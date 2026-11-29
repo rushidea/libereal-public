@@ -1,5 +1,17 @@
 # BoardUI source integration
 
+- Start with the official integration-entry inventory in
+  `docs/boardui-source-review.md`. Read its pinned BoardUI Skill and the relevant
+  catalog, theme, pattern and motion references before selecting components.
+  If the reference checkout is absent, retrieve the pinned source identified
+  there; do not rely on conversation memory or guess component names/props.
+- Record the existing component, source/version, adaptation and verification
+  for each feature. Inspect installed source first, then the official catalog,
+  MCP/registry and examples. Use real free components when available; compose
+  missing business layouts independently within the user's no-Pro scope.
+- This host already has a scoped BoardUI integration. Do not blindly run init,
+  overwrite rules/themes, install all components, or upgrade to latest. MCP/CLI
+  write operations require an identified integration need and a reviewable diff.
 - Source is pinned in `upstream.json`. Preserve source/license headers and update
   the precise adaptation notes when changing vendored behavior.
 - `styles/theme.css`, `styles/typography.css` and `styles/globals.css` are original

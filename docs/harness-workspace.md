@@ -7,6 +7,107 @@ the main workspace, with business agent reports alongside it. One conversation
 instance remains mounted when changing views, so drafts and in-flight sends
 continue; changing the verified identity/permission scope or thread resets them.
 
+## Preparation and continuation for the next iteration
+
+Updated **2026-11-29** after the user asked for research and planning before
+further application changes. The implementation described elsewhere in this
+document remains the current candidate; the following items are planned work.
+
+The user confirms that the Harness is based on Deep Agents. Preserve that
+foundation and the Mac runtime. This preparation pass reviewed the Public
+candidate at `64090ad71b143b326f02075ae243059d55a2d303`; it did not verify the
+latest Mac/private checkout, installed dependencies, services or handshake.
+
+### Confirmed product scope
+
+Keep four top-level views and six functional panels:
+
+| Top-level view | Functional panels and purpose |
+| --- | --- |
+| Home | Business overview is the default: real business status, supervisor brief, decisions, goals and blockers |
+| Finance | Receivables, aging, reconciliation and invoice follow-up backed by existing authoritative records |
+| Marketing | Customer/inquiry changes, promotion status/dates, follow-up and business results |
+| AI & Agents | Supervisor conversation; business team/direct and task-based collaboration chats; agent profile and model configuration |
+
+Agent profiles retain stable identity, role, tools, knowledge and results while
+allowing supported per-agent model choices. A transient SDK subagent is not
+automatically a permanent business-team member. Reuse an existing registry if
+available; only add minimal identity registration if it is actually missing.
+
+Use Libereal's light green/light surface and dark blue themes, inherited from
+the main site's light/dark/system preference. Brand mapping targets: light page
+`#ECFDF5`, white cards; dark page `#243851`, cards `#2E445F`; primary `#047857`
+and hover `#059669`. Map semantic tokens at the host layer and verify readable
+foregrounds/states. Do not rewrite the original vendor theme.
+
+Promotional images are created in ChatGPT. Check the existing promotion/asset
+association entry before adding a minimal reference adapter; an image field or
+upload workflow has not been established by the current display contract. This
+iteration does not add an image-generation API or a separate asset-management
+product.
+
+### Reuse before custom code
+
+- Follow the [official BoardUI entry inventory](boardui-source-review.md).
+  Its Skill/MCP assist development; free components supply the interface.
+- Reuse compatible Deep Agents tools, Skills, model integrations and subagent
+  mechanisms, and LangGraph persistence. Keep Phase 1-8 controls and stable
+  operations where they already work.
+- Evaluate the official frontend SDK against the actual locked versions.
+  Current docs use `@langchain/react`; custom HTTP/SSE servers can use its
+  `HttpAgentServerAdapter`. Do not mix old SDK examples, upgrade automatically,
+  or maintain competing send/stop/reconcile logic beside the existing UI.
+- Current MCP and Profiles documentation includes Beta APIs. Verify version
+  support before choosing them; Profiles are optional for model settings.
+- Runtime Skills/tools and coding-assistant plugins are different resources.
+  Neither replaces business identity, scope, approvals, idempotency or receipts.
+
+Official references checked in preparation: [Deep Agents](https://docs.langchain.com/oss/python/deepagents/overview),
+[Skills](https://docs.langchain.com/oss/python/deepagents/skills),
+[frontend](https://docs.langchain.com/oss/javascript/deepagents/frontend/overview),
+[transports](https://reference.langchain.com/javascript/langchain-react/transports),
+[persistence](https://docs.langchain.com/oss/python/langgraph/persistence),
+[MCP](https://docs.langchain.com/oss/python/langchain/mcp),
+[Profiles](https://docs.langchain.com/oss/python/deepagents/profiles),
+[coding plugins](https://github.com/langchain-ai/langchain-plugins).
+
+### Next action and completion sequence
+
+1. **M0 - Verify current runtime and reusable capabilities.** Record actual
+   revisions, locked versions, existing threads/runs/streams/stop/resume,
+   persistence, registry, models and tool interfaces. Classify each as existing,
+   needing connection, or missing. Do not rebuild from a presumed absence.
+2. **M1 - Confirm page and interface ownership.** Map the six panels and shared
+   business references to real sources. Keep business facts on the website and
+   durable conversation/execution on the Mac.
+3. **M2 - Connect one real supervisor conversation.** Verify durable history,
+   reconnect/replay, deduplicated sends, unknown outcomes, interruption and scope
+   isolation through a meaningful business read.
+4. **M3 - Connect profiles, roster and agent-specific conversation.** Bind stable
+   agent IDs to real configuration, threads, tasks and results.
+5. **M4 - Connect per-agent model configuration.** Match saved and effective
+   versions; preserve running-task configuration snapshots and server-side keys.
+6. **M5 - Complete one task-based business collaboration.** Reuse current tools,
+   delegation and task control; distinguish preparation, approval and actual
+   business completion.
+7. **M6 - Surface results on the business panels.** Preserve source definitions,
+   loaded data scope and traceable links.
+8. **M7 - Verify the actual candidate and integration environment.** Review
+   themes, desktop/narrow layouts, real conversation and business outcomes.
+   Source checks, previews, Mac connectivity and deployment are separate claims.
+
+Every item starts with a short reuse decision: existing code, official resource
+and version, compatibility, actual gap, smallest adaptation, acceptance. One
+code author implements; other agents may research and review. On handoff, update
+the actual revision, completed result, outstanding uncertainty and next action
+here. These documents and scoped AGENTS are the continuation source; conversation
+memory and a local clone alone are insufficient.
+
+**Current state:** source/demo/ecosystem preparation and this documentation
+correction are complete; M0's actual Mac runtime verification remains next.
+No application implementation, plugin installation or deployment is included in
+this preparation update.
+
 ## Free components and provenance
 
 The presentation layer is built from the pinned **free BoardUI source** after

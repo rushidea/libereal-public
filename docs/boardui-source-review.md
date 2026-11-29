@@ -23,6 +23,78 @@ Reading/review was divided among root and three read-only reviewers. Root was
 the only code author. The implementation started after the reading partitions
 reported complete coverage with no omissions.
 
+## Preparation correction and official integration entries
+
+Follow-up review on **2026-11-29** found an actionable omission in the original
+preparation: the official Skill and MCP were already present in the pinned
+README, AGENTS and plugin metadata, and those files were marked fully read in
+the inventory, but their use was not recorded in the implementation baseline.
+Reading coverage alone did not establish that reusable capabilities had been
+identified and selected. Do not describe these entries as newly added upstream
+or as evidence that a clone was missing.
+
+The local reference is a Git checkout of `https://github.com/BoardUI/boardui.git`
+at `c87984b6bb7cb691a1cd560e9ae2a75a7ffb6c89` (2026-11-26). A read-only GitHub
+default-branch commit check on 2026-11-29 returned the same SHA. The existing
+inventory hashes for README, AGENTS, marketplace, plugin manifest, SKILL and
+skills.sh match the reference files.
+
+### Entry points every following agent must inspect
+
+Pinned source root:
+https://github.com/BoardUI/boardui/tree/c87984b6bb7cb691a1cd560e9ae2a75a7ffb6c89
+
+| Resource | Exact entry | Purpose and current use |
+| --- | --- | --- |
+| Repository guide | `README.md`, `AGENTS.md` | Component-first workflow, source layout, CLI/MCP/Skill setup and design conventions; read |
+| Official Skill | `plugins/boardui/skills/boardui/SKILL.md` | Detect, discover, install, compose and verify; read as upstream guidance, not installed into a client in this preparation pass |
+| Skill references | Same directory: `references/components.md`, `theming.md`, `patterns.md`, `motion.md` | Exact registry names/examples, semantic tokens, page recipes and interaction timings; part of the pinned reading inventory |
+| Plugin discovery | `plugins/boardui/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `skills.sh.json` | Declares the official Skill and stdio MCP; manifest version 2026.11.26 |
+| Stdio MCP | [Official MCP docs](https://www.boardui.com/mcp); documented command `npx -y boardui@latest mcp` | Catalog, source/examples/theme reads plus install/init/rules operations; documented, not installed or handshake-tested here |
+| HTTP MCP | `https://www.boardui.com/mcp`, documented in [llms.txt](https://www.boardui.com/llms.txt) | Read-only catalog/search/source/examples/theme tools; endpoint documented, not handshake-tested here |
+| CLI and registry | [CLI docs](https://www.boardui.com/docs/cli), `https://www.boardui.com/r/registry.json`, `/r/{exact-name}.json` | Discover component names and source/dependencies; add/init can write files and install dependencies |
+| Live templates | [AI Chat](https://www.boardui.com/zh-hans/templates/ai-chat), component docs | Public visual and interaction evidence; does not provide private Pro source or prove live model execution |
+
+The public checkout is a generated chat-starter/source export. Its
+`package.json` is a Next.js application and does not contain the CLI's `bin` or
+the complete MCP server implementation. Repository reading must therefore be
+combined with the official documentation. Do not infer current server behavior
+only from this application's dependencies or claim that the MCP server was run.
+
+### How to use these resources in Libereal
+
+1. Read this record, the pinned Skill and relevant references, then the actual
+   installed component and its provenance in `upstream.json`.
+2. For missing resources, inspect the exact official catalog entry and example.
+   Prefer read-only discovery. Record the resolved source/package version;
+   `@latest` in upstream examples is not a standing upgrade instruction.
+3. Reuse existing free primitives and blocks. Preserve the user's no-Pro scope;
+   independently compose missing business layouts from available resources.
+4. Treat `init`, `add`, `install_components`, `install_rules` and `install_skill`
+   as mutations. This host is already initialized and scoped; never blindly
+   overwrite its rules, vendor source, theme or dependencies.
+5. Keep upstream semantic tokens and typography. Map the user's brand in the
+   host integration layer, preserving the original upstream files and scoped
+   overlay behavior.
+6. Before custom implementation, record: user goal, existing project code,
+   upstream resource/version, compatibility, actual gap, adaptation and
+   acceptance evidence. If an existing resource is unsuitable, state why.
+
+Status vocabulary must stay precise: **discovered**, **read**, **integrated**,
+and **verified in a named environment** are different states. Selected free UI
+components are already integrated in the candidate described below. The Skill
+and MCP are development resources; their existence does not install capabilities
+into the running business agents.
+
+### Public demo evidence from this preparation pass
+
+At a 1363 x 936 desktop viewport, the live AI Chat demo exposed a 260px sidebar
+with 24px radius/12px padding, a 410px right pane, and 14px/20px input typography.
+Model-menu selection, attachment-menu opening, light/dark switching and right
+pane tabs were observed. No message, upload, microphone access or actual model
+call was tested. No mobile viewport was captured. These are upstream-demo
+observations, not browser acceptance of the Libereal candidate.
+
 ## What the free project already provides
 
 The source contains a coherent design system: semantic light/dark colors,

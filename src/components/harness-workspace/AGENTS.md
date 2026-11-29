@@ -3,6 +3,20 @@
 This is a business workspace with a supervisor conversation. Its users need
 business status, goals, blockers, decisions and original records.
 
+## Preparation before implementation
+
+- Read the preparation/continuation section in `docs/harness-workspace.md` and
+  the official integration entries in `docs/boardui-source-review.md` first.
+- For each capability, record the current project implementation, compatible
+  official SDK/plugin/Skill/tool, actual gap and smallest adaptation. Reuse
+  existing Deep Agents/LangGraph mechanisms before writing equivalents.
+- Distinguish coding-assistant plugins from tools available to business agents;
+  distinguish discovered/read resources from installed, connected and verified
+  capabilities. A read-complete inventory is not a completed adoption review.
+- Verify the actual Mac runtime and locked versions before changing transport,
+  persistence, model configuration or delegation. Keep one authoritative source
+  for conversation state and one owner for send/stop/reconcile behavior.
+
 ## Presentation
 
 - Use the actual BoardUI components in `../boardui`; follow that directory's

@@ -4,6 +4,8 @@ This repository is rushidea/libereal-public. Develop generic application code, p
 
 Use the local .agents/skills/astra-orchestrator/SKILL.md for complex tasks when its trigger conditions match.
 
+For Harness or BoardUI work, first read `docs/boardui-source-review.md` and the preparation/continuation section of `docs/harness-workspace.md`, then the scoped AGENTS files. Check existing upstream capabilities and record a reuse decision before implementing an equivalent component or runtime mechanism.
+
 Never import legacy Git history, old branches/tags, private business configuration, supplier-specific formulas, real SKU/price/discount rules, supplier documents, real customer/order data, databases, secrets or deployment assets.
 
 Public CI must run independently on GitHub-hosted runners without private repository checkout or commercial secrets. Use the Owner-approved Node 26.13.0 version pinned in .node-version and .github/workflows/ci.yml.
