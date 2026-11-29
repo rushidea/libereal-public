@@ -19,6 +19,10 @@ business status, goals, blockers, decisions and original records.
 
 ## Presentation
 
+- The user approved the currently running Harness palette on 2026-11-30.
+  Preserve it in the new panels, including pale-green table content surfaces.
+  Resolve exact colors and hover/selection states from that running theme;
+  do not impose white table fills or the superseded blanket white-card target.
 - Use the actual BoardUI components in `../boardui`; follow that directory's
   AGENTS and source manifest. Keep its theme, typography, spacing and states.
 - `workspace.css` is for layout integration only. Do not reintroduce an

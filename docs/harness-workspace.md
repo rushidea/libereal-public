@@ -9,9 +9,9 @@ continue; changing the verified identity/permission scope or thread resets them.
 
 ## Preparation and continuation for the next iteration
 
-Updated **2026-11-29** after the user asked for research and planning before
-further application changes. The implementation described elsewhere in this
-document remains the current candidate; the following items are planned work.
+Updated **2026-11-30** with the user's running-theme correction and start of
+runtime inventory. The implementation described elsewhere in this document
+remains the current candidate; the following items are planned work.
 
 The user confirms that the Harness is based on Deep Agents. Preserve that
 foundation and the Mac runtime. This preparation pass reviewed the Public
@@ -34,11 +34,14 @@ allowing supported per-agent model choices. A transient SDK subagent is not
 automatically a permanent business-team member. Reuse an existing registry if
 available; only add minimal identity registration if it is actually missing.
 
-Use Libereal's light green/light surface and dark blue themes, inherited from
-the main site's light/dark/system preference. Brand mapping targets: light page
-`#ECFDF5`, white cards; dark page `#243851`, cards `#2E445F`; primary `#047857`
-and hover `#059669`. Map semantic tokens at the host layer and verify readable
-foregrounds/states. Do not rewrite the original vendor theme.
+**Owner correction, 2026-11-30:** the currently running Harness palette is
+approved and must carry into the new panels. Table content surfaces are pale
+green; do not replace them with white fills or apply a blanket white-card rule.
+Read the running theme's exact semantic token values and state variants before
+changing presentation. Preserve its light-green and dark-blue appearance and
+the main site's light/dark/system preference. The earlier proposed white-card
+description is superseded. Map at the host integration layer and preserve the
+original vendor theme; do not guess replacement colors from an upstream demo.
 
 Promotional images are created in ChatGPT. Check the existing promotion/asset
 association entry before adding a minimal reference adapter; an image field or
@@ -57,8 +60,10 @@ product.
   Current docs use `@langchain/react`; custom HTTP/SSE servers can use its
   `HttpAgentServerAdapter`. Do not mix old SDK examples, upgrade automatically,
   or maintain competing send/stop/reconcile logic beside the existing UI.
-- Current MCP and Profiles documentation includes Beta APIs. Verify version
-  support before choosing them; Profiles are optional for model settings.
+- Match SDK and integration documentation to the runtime's actual language and
+  locked versions. Python-specific MCP/Profiles APIs are reference material,
+  not prerequisites for a TypeScript runtime. Verify supported APIs before
+  choosing them; optional Profiles are not a requirement for model settings.
 - Runtime Skills/tools and coding-assistant plugins are different resources.
   Neither replaces business identity, scope, approvals, idempotency or receipts.
 
@@ -103,10 +108,17 @@ the actual revision, completed result, outstanding uncertainty and next action
 here. These documents and scoped AGENTS are the continuation source; conversation
 memory and a local clone alone are insufficient.
 
-**Current state:** source/demo/ecosystem preparation and this documentation
-correction are complete; M0's actual Mac runtime verification remains next.
-No application implementation, plugin installation or deployment is included in
-this preparation update.
+**Preparation state, 2026-11-30:** M0 source inventory is underway, but the
+current execution session has not established a Mac filesystem or terminal
+connection. Repository dependencies and interfaces are source evidence, not
+proof of packages installed or services running on that Mac. Use the existing
+runtime's read-only diagnostics once connected; do not replace an actual local
+readback with an old export or remote commit. No application implementation,
+plugin installation or deployment is included in this preparation update.
+
+The runtime's existing canonical host handoff remains authoritative for its
+execution state. This section records UI preparation only; do not create a
+competing runtime state file when the host handoff is temporarily inaccessible.
 
 ## Free components and provenance
 
