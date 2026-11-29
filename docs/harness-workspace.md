@@ -9,14 +9,20 @@ continue; changing the verified identity/permission scope or thread resets them.
 
 ## Preparation and continuation for the next iteration
 
-Updated **2026-11-30** with the user's running-theme correction and start of
-runtime inventory. The implementation described elsewhere in this document
-remains the current candidate; the following items are planned work.
+Updated **2026-11-30** after the owner returned the completed Mac M0 inventory.
+The implementation described elsewhere in this document remains the current
+candidate. M1's interface and ownership decisions are recorded in
+[the supervisor conversation contract](harness-conversation-contract.md);
+the conversation service and its real connection remain M2 implementation.
 
 The user confirms that the Harness is based on Deep Agents. Preserve that
-foundation and the Mac runtime. This preparation pass reviewed the Public
-candidate at `64090ad71b143b326f02075ae243059d55a2d303`; it did not verify the
-latest Mac/private checkout, installed dependencies, services or handshake.
+foundation and the Mac runtime. The original UI review used Public candidate
+`64090ad71b143b326f02075ae243059d55a2d303`. The owner has since supplied the Mac
+inventory, including installed versions, successful regional doctor checks,
+the running HTTPS monitor, and unpublished monitor/account/provider changes.
+Their exact runtime details remain in the original private host handoff. This
+Public documentation records the supplied result; it does not claim a separate
+Mac run from the cloud authoring session.
 
 ### Confirmed product scope
 
@@ -42,6 +48,13 @@ changing presentation. Preserve its light-green and dark-blue appearance and
 the main site's light/dark/system preference. The earlier proposed white-card
 description is superseded. Map at the host integration layer and preserve the
 original vendor theme; do not guess replacement colors from an upstream demo.
+
+The owner subsequently confirmed these values from the running page: table
+content `#ECFDF5`, table header `#DCFCE7`, hover `#D1FAE5`, selected control
+`#BBF7D0`. These are distinct semantic roles, not a blanket color for every card
+or table-selection state. The complete light/dark mapping is in the host
+handoff; use it when wiring the host theme. M1 records the mapping and does not
+claim that the candidate CSS or deployed page has already changed.
 
 Promotional images are created in ChatGPT. Check the existing promotion/asset
 association entry before adding a minimal reference adapter; an image field or
@@ -108,13 +121,28 @@ the actual revision, completed result, outstanding uncertainty and next action
 here. These documents and scoped AGENTS are the continuation source; conversation
 memory and a local clone alone are insufficient.
 
-**Preparation state, 2026-11-30:** M0 source inventory is underway, but the
-current execution session has not established a Mac filesystem or terminal
-connection. Repository dependencies and interfaces are source evidence, not
-proof of packages installed or services running on that Mac. Use the existing
-runtime's read-only diagnostics once connected; do not replace an actual local
-readback with an old export or remote commit. No application implementation,
-plugin installation or deployment is included in this preparation update.
+**Preparation state, 2026-11-30:** M0 is complete on the basis of the owner's
+Mac readback and update to the original host handoff. Default doctor checks
+completed successfully for both configured regions; they did not perform a
+model call or prove the conversation service. The report confirms existing
+business threads/tools and regional models, and identifies the missing generic
+supervisor service, browser streaming/history/run cancellation, persistent
+roster/delegation and per-agent model configuration. Do not restart the same M0
+inventory solely because the documentation author uses a cloud terminal.
+
+M1 now defines the panel/data ownership, minimal conversation semantics,
+identity/permission mapping, official SDK reuse and confirmed theme roles.
+Its source review found a concrete read-only integration gap: the existing
+inquiry context GET calls `settleExpiredQuotes` and can update business rows
+and create notifications. The first M2 business adapter must use an explicit
+read-only projection, not that unchanged route or the full write-capable
+inquiry Worker. The fix and live conversation are not claimed complete here.
+
+The next implementation work belongs in the actual monitor/account service,
+including its unpublished changes. Read those local files before choosing URL,
+cookie or auth-binding details. The interface contract specifies the required
+behavior without guessing those host details. This update adds no runtime
+implementation, dependency installation or deployment.
 
 The runtime's existing canonical host handoff remains authoritative for its
 execution state. This section records UI preparation only; do not create a

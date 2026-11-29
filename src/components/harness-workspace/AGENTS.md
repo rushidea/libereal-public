@@ -7,6 +7,9 @@ business status, goals, blockers, decisions and original records.
 
 - Read the preparation/continuation section in `docs/harness-workspace.md` and
   the official integration entries in `docs/boardui-source-review.md` first.
+- For supervisor integration, follow `docs/harness-conversation-contract.md`.
+  M0 has an owner-provided Mac readback in the original private handoff; read
+  the unpublished monitor/account changes before selecting host auth/routes.
 - For each capability, record the current project implementation, compatible
   official SDK/plugin/Skill/tool, actual gap and smallest adaptation. Reuse
   existing Deep Agents/LangGraph mechanisms before writing equivalents.
@@ -23,6 +26,9 @@ business status, goals, blockers, decisions and original records.
   Preserve it in the new panels, including pale-green table content surfaces.
   Resolve exact colors and hover/selection states from that running theme;
   do not impose white table fills or the superseded blanket white-card target.
+  Confirmed light roles: table content `#ECFDF5`, header `#DCFCE7`, hover
+  `#D1FAE5`, selected control `#BBF7D0`. Use the host handoff for the complete
+  dark-blue mapping; do not spread these values to unrelated surface roles.
 - Use the actual BoardUI components in `../boardui`; follow that directory's
   AGENTS and source manifest. Keep its theme, typography, spacing and states.
 - `workspace.css` is for layout integration only. Do not reintroduce an
@@ -50,6 +56,9 @@ business status, goals, blockers, decisions and original records.
   unknown-result reconciliation, late-response isolation and permission reset.
 - Preserve `businessHref` allowlisting and existing business permission/MFA
   handling. The preview fixture never enters an application route.
+- The current inquiry context GET can settle quote expiry and write customer
+  notifications. A read-only supervisor must use an explicit read-only
+  projection and tool subset; do not expose the full inquiry Worker unchanged.
 
 ## Verification and handoff
 
