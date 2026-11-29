@@ -8,9 +8,9 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
   const pathname = usePathname();
   const harness = pathname === '/admin/harness' || pathname.startsWith('/admin/harness/');
   return (
-    <div className="min-h-screen libereal-service-page flex flex-col">
-      <AdaptiveHeader isAdmin />
-      <main className={'mx-auto w-full flex-1 px-4 pb-24 pt-1 lg:pb-6 ' + (harness ? 'max-w-[1920px]' : 'max-w-7xl')}>
+    <div className={'min-h-screen flex flex-col' + (harness ? '' : ' libereal-service-page')}>
+      {!harness && <AdaptiveHeader isAdmin />}
+      <main className={harness ? 'w-full flex-1' : 'mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-1 lg:pb-6'}>
         <AdminShell hideNavigation={harness}>{children}</AdminShell>
       </main>
     </div>

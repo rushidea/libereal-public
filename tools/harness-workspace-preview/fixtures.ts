@@ -9,7 +9,10 @@ export const previewData: WorkspaceData = {
     newCustomersMonth: 17, revenueToday: 12460,
     receivableAmount: 86450, receivableCount: 19, receivableOverdueCount: 3,
     revenue30d: [2300, 3600, 2800, 3200, 2100, 4500, 3800, 5100, 4200, 6100, 4600, 5700, 4900, 7200, 6400, 5900, 8200, 7400, 9100, 7300, 8600, 7800, 10200, 9200, 11000, 9800, 10500, 12300, 10800, 12460]
-      .map((amount, index) => ({ date: '2026-11-' + String(index + 1).padStart(2, '0'), label: '11/' + (index + 1), amount })),
+      .map((amount, index) => {
+        const date = new Date(Date.UTC(2026, 10, index));
+        return { date: date.toISOString().slice(0, 10), label: (date.getUTCMonth() + 1) + '/' + date.getUTCDate(), amount };
+      }),
     aging: [
       { key: 'not-due', label: '未到期', amount: 53200, count: 12 },
       { key: '1-30', label: '逾期 1–30 天', amount: 18450, count: 3 },

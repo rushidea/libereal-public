@@ -1,11 +1,14 @@
-body { margin:0; padding:15px; background:#eef0f5; font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
-.dark body { background:#12131a; }
-.preview-controls { display:flex; justify-content:space-between; align-items:center; gap:14px; max-width:1900px; margin:0 auto 14px; color:#5d6178; font-size:11px; flex-wrap:wrap; }
-.preview-controls strong { font-size:10px; letter-spacing:1.1px; font-weight:600; }
-.preview-controls>div { display:flex; align-items:center; gap:10px; }
-.preview-controls button,.preview-controls select { background:white; border:1px solid #e0e2ed; border-radius:7px; color:#41455c; padding:6px 10px; font-size:10px; cursor:pointer; }
-.dark .preview-controls { color:#bfc2d6; }
-.harness-workspace { max-width:1900px; margin:0 auto; }
-.preview-toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#242138; color:white; padding:12px 15px; font-size:12px; border-radius:10px; box-shadow:0 5px 20px #0003; display:flex; align-items:center; gap:15px; max-width:90vw; z-index:100; }
-.preview-toast button { border:0; background:transparent; color:white; font-size:20px; cursor:pointer; }
-@media(max-width:640px) { body { padding:8px; } .preview-controls { font-size:9px; gap:8px; margin-bottom:9px; } .preview-controls>div { flex-wrap:wrap; } }
+/* Preview-only controls. Product colors and dimensions come from BoardUI. */
+body { margin:0; background:#fff; font-family:LiberealBoardInter,"PingFang SC",system-ui,sans-serif; --harness-top-offset:48px; }
+.dark body { background:#0a0a0a; }
+.preview-controls { box-sizing:border-box; display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:48px; padding:8px 20px; border-bottom:1px solid #ebebeb; color:#737373; font-size:13px; flex-wrap:wrap; }
+.preview-controls strong { color:#262626; font-size:13px; font-weight:500; }
+.preview-controls>div { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.preview-controls button,.preview-controls select { background:#fff; border:1px solid #e5e5e5; border-radius:8px; color:#404040; padding:5px 8px; font:inherit; cursor:pointer; }
+.preview-controls label { display:flex; align-items:center; gap:8px; }
+.dark .preview-controls { border-color:#262626; color:#a3a3a3; }
+.dark .preview-controls strong { color:#e5e5e5; }
+.dark .preview-controls button,.dark .preview-controls select { background:#171717; color:#d4d4d4; border-color:#404040; }
+.preview-toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#262626; color:#fff; padding:12px 16px; font-size:14px; line-height:20px; border-radius:12px; box-shadow:0 5px 20px #0002; display:flex; align-items:center; gap:16px; max-width:90vw; z-index:260; }
+.preview-toast button { border:0; background:transparent; color:#fff; font-size:20px; cursor:pointer; }
+@media(max-width:640px) { .preview-controls { padding:10px 12px; } }

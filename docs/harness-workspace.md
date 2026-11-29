@@ -2,33 +2,56 @@
 
 The workspace is available at `/admin/harness` under the existing authenticated
 admin layout. Its four views are Home, Finance, Marketing, and AI & Agents.
-The supervisor conversation stays beside business records on wide screens and
-can be opened above the current view on smaller screens.
+Every view has a supervisor conversation entry. The AI view gives conversation
+the main workspace, with business agent reports alongside it. One conversation
+instance remains mounted when changing views, so drafts and in-flight sends
+continue; changing the verified identity/permission scope or thread resets them.
 
 ## Free components and provenance
 
-Three components are adapted from the **free, MIT-licensed** BoardUI repository:
+The presentation layer is built from the pinned **free BoardUI source** after
+complete source reading, replacing the first candidate's independent CSS skin.
 
-| Local component | Upstream source |
+| Local integration | Upstream resources |
 | --- | --- |
-| `boardui/AgentComposer.tsx` | `components/application/agent-chat/agent-composer.tsx` |
-| `boardui/StatCards.tsx` | `components/application/dashboard/stat-cards.tsx` |
-| `boardui/StatusDot.tsx` | `components/base/badges/status-dot.tsx` |
+| Scoped design system | Complete original theme, typography and global component recipes |
+| Workspace and navigation | AppShell geometry, floating DashboardSidebar, Breadcrumb, Avatar, SearchField |
+| Business metrics and charts | Plain StatCards, RevenueChartCard and OrdersChartCard recipes with Recharts |
+| Business tables | DataTableExample adapted to generic data; real Table, TanStack sorting/pagination, Select and SearchField |
+| Supervisor conversation | AgentChat framing, AgentComposer, AgentThinking and ComposerLoader; existing Libereal conversation state machine |
+| Shared interactions | Button, IconButton, Chip, StatusDot, Tooltip, Drawer, Modal, Skeleton, ScrollFade, direction provider and original cx utilities |
 
 Upstream: https://github.com/BoardUI/boardui/tree/c87984b6bb7cb691a1cd560e9ae2a75a7ffb6c89
 
-The full original notice is shipped in `public/licenses/BoardUI-MIT.txt`, linked
-from the workspace, and referenced in adapted source headers. The adaptation
-uses the application's existing React, Lucide and CSS support. It adds no
-production dependency, license purchase, subscription, model SDK or hosted
-service. BoardUI Pro template source, Pro assets and starter model routes are
-not included.
+The source review and full 207-file inventory are in
+[boardui-source-review.md](boardui-source-review.md) and
+[boardui-source-inventory.json](boardui-source-inventory.json). File-level source
+paths, upstream SHA-256 hashes and adaptation notes are in
+`src/components/boardui/upstream.json`. The original three CSS files are unchanged.
 
-Changes to the free components include mandatory supplied metrics (no demo
-defaults), explicit unavailable values, scoped Libereal styles, multiline
-Chinese IME handling, accessible status text, and host-controlled messaging.
-Navigation, charts, business lists, financial views, marketing views and the
-team composition are written for this application.
+BoardUI's MIT notice is shipped in `public/licenses/BoardUI-MIT.txt`.
+The added UI dependencies are React Aria, TanStack Table, Remix Icon, tailwind-merge
+and locally embedded Inter; they retain their own licenses. Inter uses OFL 1.1;
+the pinned Remix Icon 4.9.0 uses **Remix Icon License v1.0**, not MIT. Their full
+notices are in `public/licenses/Inter-OFL.txt` and
+`public/licenses/Remix-Icon-License.txt`. The offline exporter also gathers the
+actual bundled dependency licenses and notices. No Pro purchase, paid assets,
+subscription, model SDK or hosted model service is added.
+
+Original component structure, semantic palette, composite typography and sizing
+are retained. Adaptations remove demo metrics, fake actions and provider defaults;
+add Chinese/IME support; connect host-owned data; and preserve explicit unknown
+states. Charts expose full values for touch/keyboard and in a detail table.
+KPI columns respond to available container width without shrinking currency text.
+
+`npm run harness:styles` compiles the original design resources into an isolated
+`.boardui-scope`. It namespaces Tailwind internal properties/keyframes, keeps
+Aria overlays in the same scope, preserves the source mobile input override,
+and converts declaration lengths from rem to the original 16px basis because
+the existing storefront uses an 18px root. The site root font is unchanged.
+The standard build, preview and offline export regenerate this stylesheet.
+Only `/admin/harness` uses the workspace shell instead of the storefront header;
+existing authentication and the AdminShell MFA notice remain in place.
 
 ## Website data already connected in the candidate
 
@@ -122,7 +145,7 @@ To export the same synthetic interface as a single offline file:
 npm run harness:preview:export -- /absolute/path/preview.html
 ```
 
-The exported file embeds its JavaScript, CSS and full BoardUI MIT notice. It
+The exported file embeds JavaScript, CSS, the Inter font and dependency notices. It
 does not fetch website data or use a model. This is a review artifact, not a
 deployment or installed Mac application.
 
@@ -131,11 +154,21 @@ deployment or installed Mac application.
 ```sh
 npx vitest run src/test/harness-workspace.test.tsx
 npm run typecheck
-npx eslint src/components/harness-workspace src/test/harness-workspace.test.tsx tools/harness-workspace-preview
+npm run harness:styles
+npx eslint src/components/harness-workspace src/components/boardui src/test/harness-workspace.test.tsx tools/harness-workspace-preview
 ```
 
 Tests cover withheld values versus zero, permission-gated reads, revoked access,
 payment observation shape, canonical business links, Chinese input composition,
-unknown message outcomes, late responses across threads and the four views.
+unknown message outcomes, late responses across threads, sends across all four
+views, search focus, and actual Select/Drawer portal placement. The copied
+upstream primitives retain their source style. The TanStack controller is
+explicitly outside React Compiler memoization; its mutable functions remain
+inside the table component rather than being passed to memoized consumers.
 These checks and the synthetic preview do not establish a real supervisor
 conversation, real business completion or a deployed Mac version.
+
+DOM tests do not establish visual fidelity. This revision has no browser
+screenshot acceptance: preview rendering was unavailable in the execution
+environment. Review the offline artifact in an authorized browser before calling
+its visual/mobile layout verified.

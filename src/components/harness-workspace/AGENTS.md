@@ -1,0 +1,43 @@
+# Business workspace implementation baseline
+
+This is a business workspace with a supervisor conversation. Its users need
+business status, goals, blockers, decisions and original records.
+
+## Presentation
+
+- Use the actual BoardUI components in `../boardui`; follow that directory's
+  AGENTS and source manifest. Keep its theme, typography, spacing and states.
+- `workspace.css` is for layout integration only. Do not reintroduce an
+  independent palette, tiny text, decorative slogans or a generic card skin.
+- Maintain Home, Finance, Marketing, and AI & Agents, with a universal entry to
+  the supervisor. Use real business content and permission-filtered links.
+- Preserve readable full monetary values. Adapt columns to container width;
+  do not shrink the full app to match a template thumbnail.
+
+## Business and runtime boundaries
+
+- `contracts.ts` and `website-data.ts` own the existing display/validation
+  boundary. Unknown, withheld and failed data must not become zero or success.
+- Orders remain original business statuses; finance book amounts are not cash
+  received; inquiry populations do not establish a conversion funnel; promotion
+  enabled status is separate from dates and quote applicability.
+- Respect loaded-row scope and API totals. Do not fabricate global pagination,
+  company financial totals, attribution or growth comparisons.
+- The supervisor transport, roster and decision feed are host-owned. Until real
+  adapters exist, keep those resources unavailable. No browser model keys,
+  starter model route, one-shot task-as-chat, fake reports or parallel ledger.
+- Keep one ConversationPanel mounted across view changes. Reset the entire
+  WorkspaceSession only on verified `scopeKey + threadId` changes.
+- Preserve IME handling, synchronous send lock, original client message identity,
+  unknown-result reconciliation, late-response isolation and permission reset.
+- Preserve `businessHref` allowlisting and existing business permission/MFA
+  handling. The preview fixture never enters an application route.
+
+## Verification and handoff
+
+- Regenerate scoped styles, typecheck, run the focused tests, and lint the host
+  and adapted components. Test meaningful interaction risks, not CSS snapshots.
+- Report actual visual evidence separately from DOM/type/source checks. Do not
+  call an unrendered screen visually verified or a draft PR deployed.
+- Maintain the existing documentation and source manifest. Keep one active code
+  author; independent agents may read and review without competing edits.

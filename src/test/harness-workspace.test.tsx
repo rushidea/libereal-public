@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import HarnessWorkspace from '@/components/harness-workspace/HarnessWorkspace';
 import WebsiteHarnessWorkspace from '@/components/harness-workspace/WebsiteHarnessWorkspace';
-import { AgentComposer } from '@/components/harness-workspace/boardui/AgentComposer';
+import { AgentComposer } from '@/components/boardui/application/agent-chat/agent-composer';
 import { businessHref, emptyWorkspace, type ConversationState, type SendOutcome } from '@/components/harness-workspace/contracts';
 import { loadWebsiteWorkspace, parseAnalytics, parseOrders } from '@/components/harness-workspace/website-data';
 import { previewData } from '../../tools/harness-workspace-preview/fixtures';
@@ -40,7 +40,12 @@ function responder(permissions: string[], overrides: Record<string, unknown> = {
 }
 beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
+  // JSDOM has no layout engine; these shims enable the real Aria controls.
+  // They do not simulate or assert rendered geometry.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   Element.prototype.scrollIntoView = vi.fn();
+  Element.prototype.scrollTo = vi.fn();
 });
 afterEach(() => {
   cleanup();
@@ -57,6 +62,7 @@ describe('business source boundaries', () => {
     render(<HarnessWorkspace scopeKey="test" data={emptyWorkspace('unavailable')} />);
     expect(within(screen.getByRole('region', { name: '应收账面合计' })).getByText('—')).toBeInTheDocument();
     expect(screen.queryByText(/DEMO-ORDER/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '与主管对话' }));
     expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled();
   });
   it('requires an explicit payment observation before deriving an unpaid order', () => {
@@ -119,6 +125,7 @@ describe('conversation and workspace continuity', () => {
     const send = vi.fn(async () => ({ state: 'unknown' as const, message: '原消息待核对' }));
     const reconcile = vi.fn(async () => ({ state: 'accepted' as const }));
     render(<HarnessWorkspace scopeKey="actor-a" data={emptyWorkspace('unavailable')} conversation={conversation} conversationActions={{ send, reconcile }} />);
+    fireEvent.click(screen.getByRole('button', { name: '与主管对话' }));
     fireEvent.change(screen.getByRole('textbox', { name: '和主管交流' }), { target: { value: '核对一项业务' } });
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
     await screen.findByText('原消息待核对');
@@ -133,11 +140,14 @@ describe('conversation and workspace continuity', () => {
     let resolve!: (result: SendOutcome) => void;
     const send = vi.fn(() => new Promise<SendOutcome>((done) => { resolve = done; }));
     const { rerender } = render(<HarnessWorkspace scopeKey="actor-a" data={previewData} conversation={conversation} conversationActions={{ send }} />);
+    fireEvent.click(screen.getByRole('button', { name: '与主管对话' }));
     fireEvent.change(screen.getByRole('textbox', { name: '和主管交流' }), { target: { value: '第一条会话的草稿' } });
     fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    fireEvent.click(screen.getByRole('button', { name: '主页仪表盘' }));
     fireEvent.click(screen.getByRole('button', { name: '询问主管：DEMO-ORDER-001' }));
     expect(screen.getByRole('textbox', { name: '和主管交流' })).toHaveValue('第一条会话的草稿');
     rerender(<HarnessWorkspace scopeKey="actor-a" data={previewData} conversation={{ ...conversation, threadId: 'thread-b' }} conversationActions={{ send }} />);
+    fireEvent.click(screen.getByRole('button', { name: '与主管对话' }));
     expect(screen.getByRole('textbox', { name: '和主管交流' })).toHaveValue('');
     fireEvent.change(screen.getByRole('textbox', { name: '和主管交流' }), { target: { value: '新会话的草稿' } });
     await act(async () => { resolve({ state: 'accepted' }); });
@@ -156,7 +166,8 @@ describe('conversation and workspace continuity', () => {
     expect((screen.getByRole('textbox', { name: '和主管交流' }) as HTMLTextAreaElement).value).toContain('SYNTHETIC-ORDER');
     denied = true;
     fireEvent.click(screen.getByRole('button', { name: '刷新业务数据' }));
-    await screen.findByText(/无法确认业务数据或当前访问权限/, { selector: '.hw-inline-error' });
+    await screen.findByText(/无法确认业务数据或当前访问权限.*当前不显示上次读取的业务金额/);
+    fireEvent.click(screen.getByRole('button', { name: '与主管对话' }));
     expect(screen.getByRole('textbox', { name: '和主管交流' })).toHaveValue('');
     expect(screen.queryByText('讨论：SYNTHETIC-ORDER')).not.toBeInTheDocument();
   });
@@ -171,5 +182,45 @@ describe('conversation and workspace continuity', () => {
     expect(screen.getByRole('heading', { name: '业务 Agent 团队' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '主页仪表盘' }));
     expect(screen.getByRole('heading', { level: 1, name: '业务总览' })).toBeInTheDocument();
+  });
+  it('keeps the same conversation and send lock while navigating all business views', async () => {
+    let resolve!: (result: SendOutcome) => void;
+    const send = vi.fn(() => new Promise<SendOutcome>((done) => { resolve = done; }));
+    render(<HarnessWorkspace scopeKey="actor-a" data={previewData} conversation={conversation} conversationActions={{ send }} />);
+    fireEvent.click(screen.getByRole('button', { name: '与主管对话' }));
+    const composer = screen.getByRole('textbox', { name: '和主管交流' });
+    fireEvent.change(composer, { target: { value: '保持这次对话' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    for (const name of ['财务仪表盘', '营销仪表盘', '主页仪表盘', 'AI 与智能体']) fireEvent.click(screen.getByRole('button', { name }));
+    expect(screen.getByRole('textbox', { name: '和主管交流' })).toBe(composer);
+    expect(composer).toHaveValue('保持这次对话');
+    expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '财务仪表盘' }));
+    await act(async () => { resolve({ state: 'accepted' }); });
+    fireEvent.click(screen.getByRole('button', { name: 'AI 与智能体' }));
+    expect(composer).toHaveValue('');
+    expect(screen.getByText('消息已受理，回复会显示在当前会话中。')).toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+  it('keeps search focus and mounts real Select and Drawer overlays in the theme scope', async () => {
+    const { container } = render(<HarnessWorkspace scopeKey="controls" data={previewData} />);
+    const input = screen.getByRole('searchbox', { name: '搜索当前载入的订单' });
+    input.focus();
+    fireEvent.change(input, { target: { value: '实验室 C' } });
+    expect(screen.getByRole('searchbox', { name: '搜索当前载入的订单' })).toBe(input);
+    expect(input).toHaveFocus();
+    expect(screen.getByText(/筛选后 1 笔/)).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /按订单状态筛选/ }));
+    const listbox = await screen.findByRole('listbox');
+    expect(listbox.closest('[data-boardui-portals]')).toBeInTheDocument();
+    expect(container.querySelector('.boardui-scope')).toContainElement(listbox);
+    fireEvent.click(within(listbox).getByRole('option', { name: '已完成' }));
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '打开工作区导航' }));
+    const drawer = await screen.findByRole('dialog', { name: '工作区导航' });
+    expect(drawer.closest('[data-boardui-portals]')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: '关闭工作区导航' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '工作区导航' })).not.toBeInTheDocument());
   });
 });

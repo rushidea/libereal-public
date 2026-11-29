@@ -21,8 +21,8 @@ function Preview() {
         setNotice('这是界面预览；正式工作台会打开对应的原业务页面。');
       }
     };
-    document.addEventListener('click', clicked);
-    return () => document.removeEventListener('click', clicked);
+    document.addEventListener('click', clicked, true);
+    return () => document.removeEventListener('click', clicked, true);
   }, []);
   async function send(request: SendRequest) {
     const now = new Date().toISOString();
