@@ -329,6 +329,7 @@ describe('M2 harness scoped inquiry/quote/feedback tool APIs', () => {
         tokenSha256: sha256Hex(READONLY_TOKEN),
         scopes: ['inquiry.supervisor.read'],
         supervisorInquiryId: inquiry.id,
+        supervisorActorId: 'authorized-admin',
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
       }, {
         clientId: PILOT_CLIENT_ID,
@@ -365,6 +366,7 @@ describe('M2 harness scoped inquiry/quote/feedback tool APIs', () => {
       { ...config, environment: 'production' },
       { ...config, clients: [{ ...config.clients[0], expiresAt: undefined }] },
       { ...config, clients: [{ ...config.clients[0], supervisorInquiryId: undefined }] },
+      { ...config, clients: [{ ...config.clients[0], supervisorActorId: undefined }] },
       { ...config, clients: [{ ...config.clients[0], scopes: ['inquiry.supervisor.read', 'events.read'] }] },
     ]) {
       process.env.LIBEREAL_HARNESS_TOOLS_CONFIG = JSON.stringify(expectedConfig);

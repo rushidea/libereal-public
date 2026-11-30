@@ -70,6 +70,7 @@ export interface HarnessClientConfig {
   tokenSha256: string;
   scopes: HarnessToolScope[];
   supervisorInquiryId?: string;
+  supervisorActorId?: string;
   pilotPricingInquiryIds?: string[];
   pilotOrderIds?: string[];
   pilotAfterSaleCaseIds?: string[];
@@ -144,14 +145,15 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     if (client.revoked !== undefined && typeof client.revoked !== 'boolean') {
       return null;
     }
-    const { supervisorInquiryId, pilotPricingInquiryIds, pilotOrderIds, pilotAfterSaleCaseIds } = client;
+    const { supervisorInquiryId, supervisorActorId, pilotPricingInquiryIds, pilotOrderIds, pilotAfterSaleCaseIds } = client;
     if (client.scopes.includes(SUPERVISOR_SCOPE)) {
       if (obj.environment !== 'staging' || client.scopes.length !== 1 || !client.expiresAt
         || typeof supervisorInquiryId !== 'string' || !OBJECT_ID_RE.test(supervisorInquiryId)
         || supervisorInquiryId === '.' || supervisorInquiryId === '..'
+        || typeof supervisorActorId !== 'string' || !OBJECT_ID_RE.test(supervisorActorId)
         || pilotPricingInquiryIds !== undefined || pilotOrderIds !== undefined
         || pilotAfterSaleCaseIds !== undefined) return null;
-    } else if (supervisorInquiryId !== undefined) {
+    } else if (supervisorInquiryId !== undefined || supervisorActorId !== undefined) {
       return null;
     }
     if (pilotPricingInquiryIds !== undefined && !isPilotObjectList(pilotPricingInquiryIds)) return null;
@@ -162,6 +164,7 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       tokenSha256: client.tokenSha256,
       scopes: [...new Set(client.scopes as HarnessToolScope[])],
       ...(typeof supervisorInquiryId === 'string' ? { supervisorInquiryId } : {}),
+      ...(typeof supervisorActorId === 'string' ? { supervisorActorId } : {}),
       ...(pilotPricingInquiryIds !== undefined ? { pilotPricingInquiryIds } : {}),
       ...(pilotOrderIds !== undefined ? { pilotOrderIds } : {}),
       ...(pilotAfterSaleCaseIds !== undefined ? { pilotAfterSaleCaseIds } : {}),
