@@ -154,14 +154,43 @@ failed their assertions. The updated existing inquiry API suite passed all
 targeted ESLint checks passed. This does not establish a deployed website
 route, a Mac model call or a functioning supervisor conversation.
 
-The next implementation work belongs in the actual monitor/account service,
-including its unpublished changes. Read those local files before choosing URL,
-cookie or auth-binding details. The interface contract specifies the required
-behavior without guessing those host details. This cloud session has no access
-to the Mac's unpublished source or original host handoff; no replacement host
-service, browser model route or duplicate runtime state was created. M2 remains
-in progress until the real supervisor read, persistence, reconnect and targeted
-cancellation are observed on the Mac.
+**Mac M2 readback, 2026-11-30:** the owner reports that the supervisor's four
+read-only inquiry tools are wired locally. Context uses the fixed
+`/context/read-only` path and propagates errors without a legacy fallback.
+Mac TypeScript checks passed, targeted tests passed 3/3, and non-Monitor tests
+passed 40/40. The 23 Monitor tests could not run because that execution
+environment denied loopback listeners; they are not recorded as passes. The
+running monitor was not restarted and these local changes were not pushed.
+This records the owner's readback, not a separate Mac run from this checkout.
+
+The conversation service remains unconnected. The known staging website lacks
+the fixed read-only route, and the Mac account is not yet bound to an authorized
+website staff identity and selected inquiry. Website `requireAdmin` and current
+permission resolution can be reused; `/api/admin/access?view=current` is a
+session-authenticated UI response, not a portable authorization grant. Machine
+credentials, copied permission arrays and matching account emails do not prove
+human authority. Read the unpublished Mac account implementation before
+selecting that binding. The ordinary inquiry GET is not an authorization probe
+because it still settles expiry.
+
+PR #53 targets `codex/harness-m2-inquiry-tools-20261124`. Its head had no GitHub
+workflow runs or submitted reviews when checked after this Mac readback; the
+CI pull-request branch filter does not include that target. The bounded website
+fix is being promoted serially in [PR #54](https://github.com/rushidea/libereal-public/pull/54)
+to the existing `staging-main` integration path, whose pull requests already
+run the required CI. Candidate `d75173d8efa4c81b87797687ee8eb44a51681fa1`
+contains the five reviewed fix files and the approved repository-guidance
+removal; no workflow or dependency change is required. Before promotion, the service,
+legacy context route, test file and machine API documentation in `staging-main`
+were verified byte-identical to their pre-fix versions. This permits reuse of
+the reviewed fix without including the separate workspace UI changes.
+Use actual run results for verification. Source promotion does not itself
+deploy staging; follow the current private release selector and build/cutover
+instructions rather than historical pinned release commands.
+
+This cloud checkout still lacks the Mac's unpublished source and original host
+handoff. M2 remains in progress until an authorized real supervisor inquiry,
+persistence, reconnect and targeted cancellation are observed on the Mac.
 
 The runtime's existing canonical host handoff remains authoritative for its
 execution state. This section records Public source preparation and verification
