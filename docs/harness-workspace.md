@@ -9,15 +9,17 @@ continue; changing the verified identity/permission scope or thread resets them.
 
 ## Preparation and continuation for the next iteration
 
-Updated **2026-12-01** after the owner reported M3's successful host acceptance
-and M4's installation and saved-configuration readback. The implementation
+Updated **2026-12-01** after the owner reported M3's successful host acceptance,
+M4's installation and saved-configuration readback, and an incomplete browser
+binding attempt with verified identity cleanup. The implementation
 described elsewhere in this document remains the Public workspace candidate;
 the host report does not prove that this entire
 candidate was deployed. M1's interface and ownership decisions are recorded in
 [the supervisor conversation contract](harness-conversation-contract.md).
 See the M2-M4 readbacks below for completed host outcomes, isolated-test evidence
 and the next execution scope. The running Monitor is now reported to have M4
-installed; the two regional real model calls remain pending.
+installed; the two regional real model calls remain pending because neither
+administrator-binding confirmation completed.
 
 The user confirms that the Harness is based on Deep Agents. Preserve that
 foundation and the Mac runtime. The original UI review used Public candidate
@@ -255,7 +257,7 @@ checkpoint, the live Monitor remained on M3. Read exact candidate identity and
 host implementation from the original handoff; this Public checkout does not
 contain or independently verify the reported Mac changes.
 
-**Latest M4 installation readback, 2026-12-01:** the owner reports installation
+**M4 installation readback, 2026-12-01:** the owner reports installation
 and a controlled restart after the Monitor was idle. Independent review checked
 the installed version and M3 rollback files; the original accounts, state
 database and conversation history were retained. The China-region inquiry
@@ -264,6 +266,27 @@ model setting, and a refresh read back the same saved version. Exact private
 configuration identifiers remain in the host handoff. Neither region yet has
 a model-call receipt from this acceptance run. Saving and reloading a setting
 does not establish that a real run used it.
+
+**Latest M4 binding-attempt readback, 2026-12-01:** the owner reports that both
+Chrome administrator-binding confirmations remained incomplete. Neither region
+sent a model request, and no new run identifier or model response receipt was
+created. This is an unfinished binding step, not an observed model-call failure.
+The short-lived identity was revoked; an actual read-only context request using
+the old credential returned `401 INVALID_CREDENTIALS`. The original permission
+policy was restored, and the five related business tables, original conversation
+history and both saved configuration versions were verified unchanged. Two
+read-only reviewers checked the result, recorded in the original host handoff.
+
+Before retrying, inspect the actual confirmation text and existing binding flow
+to identify the waiting action and actor. Do not reuse the revoked identity or
+its stale confirmation windows. Follow the existing issuance/binding dependency
+order, then validate one region at a time: confirm that its binding is effective
+on the server before its real call, collect that run's evidence, and proceed to
+the other region. Do not assume one confirmation satisfies both regional checks.
+Request a specific manual action only if the observed prompt requires the owner
+and the existing tools cannot perform it. The window text and blocking cause have
+not been supplied to this checkout; no particular browser or system fault has
+been established.
 
 The remaining execution scope is the approved non-production real model
 validation using those two regional agent/model configurations and existing
@@ -289,7 +312,8 @@ and exercised. This scope is ready for the host execution line; no command
 delivery, identity issuance or real model call from this checkout is asserted
 by this documentation update.
 
-Task-based supervisor delegation remains M5. Continue using the actual host
+Task-based supervisor delegation remains M5, pending both regional real-call
+checks. Continue using the actual host
 registry, model factory, tool scopes and persisted conversation mechanisms;
 do not recreate those facilities from this earlier Public candidate.
 
