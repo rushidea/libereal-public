@@ -9,14 +9,15 @@ continue; changing the verified identity/permission scope or thread resets them.
 
 ## Preparation and continuation for the next iteration
 
-Updated **2026-11-30** after the owner reported the completed staging build,
-offline artifact verification, cutover and first real supervisor inquiry
-conversation. The implementation described elsewhere in this document remains
+Updated **2026-12-01** after the owner reported M3's successful host acceptance
+and M4's reviewed isolated candidate. The implementation described elsewhere in
+this document remains
 the Public workspace candidate; the host report does not prove that this entire
 candidate was deployed. M1's interface and ownership decisions are recorded in
 [the supervisor conversation contract](harness-conversation-contract.md).
-See the latest M2 readback below for the completed live path and the separate
-isolated-test evidence.
+See the M2-M4 readbacks below for completed host outcomes, isolated-test evidence
+and the next execution scope. The running Monitor remains on M3 in the latest
+report; M4's installation and real model validation are not yet reported.
 
 The user confirms that the Harness is based on Deep Agents. Preserve that
 foundation and the Mac runtime. The original UI review used Public candidate
@@ -227,18 +228,55 @@ unknown-send scenario, production readiness, or permanent access for the
 revoked temporary identity. These are evidence boundaries, not newly observed
 failures or reasons to repeat the completed normal-path run.
 
-The next implementation outcome is M3's persistent business-agent identity and
-an inquiry-agent conversation. Read the latest Mac code and original handoff
-before deciding what remains missing; reuse the now-connected supervisor
-service, tools, permission binding, persistence and transport. Preserve the
-existing seven business domains and their actual configuration. Bind a stable
-inquiry-agent identity to its own authorized thread, keep its messages and
-history separate from the supervisor, and expose verified identity, role,
-tools and effective model information through the existing team/profile UI.
-Verify access through the normal account-binding lifecycle rather than reviving
-the revoked temporary identity. Per-agent model editing remains M4 and
-task-based delegation remains M5. This records the next scope, not a claim that
-a host task has been dispatched or that M3 has started.
+**M3 implementation and host acceptance readback, 2026-12-01:** the owner
+previously reported 77 passing tests and independent review of the isolated
+candidate. The roster reuses the supervisor and seven business-domain
+identities, and profiles read actual configuration. The latest report confirms
+a controlled Monitor restart after it was idle, preserving the state database,
+accounts, conversations and rollback source.
+
+The owner reports a successful Chrome flow from the roster to the inquiry
+agent's profile, independent question and answer, reload recovery, and return
+to the original supervisor conversation. Each of the four read-only tools ran
+once; their receipts referenced the same inquiry version. The new conversation
+and supervisor history were stored separately, and the original supervisor
+record remained byte-identical. The five inspected business tables were
+unchanged. The temporary identity was revoked, and a request using the old
+binding returned 403. Two read-only reviewers checked release and conversation
+results. Record M3 as host acceptance passed on this owner readback; do not
+expand M2's isolated stopping/reconnection evidence into live verification.
+
+**M4 isolated candidate readback, 2026-12-01:** the owner reports 79 passing tests
+and independent review. Supervisor and inquiry-agent model settings distinguish
+saved and effective configuration versions, while running requests retain
+their start-time model configuration. Each region currently has one default
+model; alternate selection has been checked with simulated requests. The live
+Monitor remains on M3. Read exact candidate identity and host implementation
+from the original handoff before installation; this Public checkout does not
+contain or independently verify the reported Mac changes.
+
+The next execution scope is non-production M4 installation and real model
+validation for the supervisor and inquiry agent in the two existing regions,
+using existing authorized providers, models and credentials. Reuse the existing
+controlled Monitor update and rollback process, state database, accounts and
+conversation history. This continuation does not call for a new provider,
+credential or paid service, and does not authorize production deployment.
+
+Record saved configuration readback separately from the version bound to an
+actual run and the available provider/model response evidence. Only an observed
+sequence of run start, subsequent configuration save and original-run completion
+can establish in-flight snapshot behavior on the host; otherwise retain its
+isolated-test classification. Use a supported configuration change, not an
+invented model or a forced version increment for a no-op save. Calling each
+region's single default model, or saving the same model again, does not prove
+an A-to-B model switch for one agent in one region. Keep alternate switching
+marked as isolated verification until a real supported alternative is available
+and exercised. This scope is ready for the host execution line; no M4 command
+delivery, installation or model call is asserted by this documentation update.
+
+Task-based supervisor delegation remains M5. Continue using the actual host
+registry, model factory, tool scopes and persisted conversation mechanisms;
+do not recreate those facilities from this earlier Public candidate.
 
 This cloud checkout still lacks the Mac's unpublished source and original host
 handoff. The latest status is the owner's real-execution readback, not an
