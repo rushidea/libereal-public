@@ -9,6 +9,7 @@ export async function GET(
   return handleHarnessInquiryGet(req, context, {
     tool: 'get_customer_feedback',
     requiredScope: 'inquiry.read',
+    allowSupervisorRead: true,
     run: (inquiryId) => getCustomerFeedbackForHarness(inquiryId),
   });
 }

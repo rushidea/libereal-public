@@ -9,6 +9,7 @@ export async function GET(
   return handleHarnessInquiryGet(req, context, {
     tool: 'get_supplier_quote_evidence',
     requiredScope: 'inquiry.read',
+    allowSupervisorRead: true,
     run: (inquiryId) => getSupplierQuoteEvidenceForHarness(inquiryId),
   });
 }

@@ -317,6 +317,94 @@ describe('M2 harness scoped inquiry/quote/feedback tool APIs', () => {
     expect(await prisma.notification.count()).toBe(0);
   });
 
+  it('limits a staging supervisor to four reads on exactly one inquiry', async () => {
+    const { inquiry, quote } = await seedUnsettledExpiredQuote();
+    const options = { env: 'staging', clientId: READONLY_CLIENT_ID, token: READONLY_TOKEN };
+    const config = {
+      enabled: true,
+      environment: 'staging',
+      pilotInquiryIds: ['legacy-pilot-only'],
+      clients: [{
+        clientId: READONLY_CLIENT_ID,
+        tokenSha256: sha256Hex(READONLY_TOKEN),
+        scopes: ['inquiry.supervisor.read'],
+        supervisorInquiryId: inquiry.id,
+        supervisorActorId: 'authorized-admin',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }, {
+        clientId: PILOT_CLIENT_ID,
+        tokenSha256: sha256Hex(PILOT_TOKEN),
+        scopes: ['inquiry.read'],
+      }],
+    };
+    process.env.LIBEREAL_HARNESS_TOOLS_CONFIG = JSON.stringify(config);
+    const url = (id: string, suffix: string) => `/api/internal/harness/inquiries/${id}/${suffix}`;
+    const params = { params: Promise.resolve({ id: inquiry.id }) };
+    for (const [suffix, handler] of [
+      ['context/read-only', getReadOnlyContext], ['feedback', getFeedback],
+      ['supplier-evidence', getSupplierEvidence], ['status', getStatus],
+    ] as const) {
+      expect((await handler(makeRequest(url(inquiry.id, suffix), options), params)).status, suffix).toBe(200);
+      const wrong = await handler(makeRequest(url('another-inquiry', suffix), options), {
+        params: Promise.resolve({ id: 'another-inquiry' }),
+      });
+      expect(wrong.status, suffix).toBe(403);
+      expect((await wrong.json()).code).toBe('PILOT_SCOPE_FORBIDDEN');
+      expect((await handler(makeRequest(url(inquiry.id, suffix + '?extra=true'), options), params)).status).toBe(400);
+    }
+    expect((await getContext(makeRequest(url(inquiry.id, 'context'), options), params)).status).toBe(403);
+    const head = new NextRequest(`http://localhost:3000${url(inquiry.id, 'context/read-only')}`, {
+      method: 'HEAD', headers: makeRequest(url(inquiry.id, 'context/read-only'), options).headers,
+    });
+    expect((await getReadOnlyContext(head, params)).status).toBe(405);
+    expect((await postQuotePreview(makeRequest(url(inquiry.id, 'quote-preview'), { ...options, method: 'POST' }), params)).status).toBe(403);
+    expect((await getReadOnlyContext(makeRequest(url(inquiry.id, 'context/read-only'), { env: 'staging' }), params)).status).toBe(403);
+    expect(await prisma.inquiry.findUnique({ where: { id: inquiry.id } })).toEqual(inquiry);
+    expect(await prisma.quote.findUnique({ where: { id: quote.id }, include: { items: { orderBy: { position: 'asc' } } } })).toEqual(quote);
+    expect(await prisma.notification.count()).toBe(0);
+    for (const expectedConfig of [
+      { ...config, environment: 'production' },
+      { ...config, clients: [{ ...config.clients[0], expiresAt: undefined }] },
+      { ...config, clients: [{ ...config.clients[0], supervisorInquiryId: undefined }] },
+      { ...config, clients: [{ ...config.clients[0], supervisorActorId: undefined }] },
+      { ...config, clients: [{ ...config.clients[0], scopes: ['inquiry.supervisor.read', 'events.read'] }] },
+    ]) {
+      process.env.LIBEREAL_HARNESS_TOOLS_CONFIG = JSON.stringify(expectedConfig);
+      expect((await getReadOnlyContext(makeRequest(url(inquiry.id, 'context/read-only'), options), params)).status).toBe(503);
+    }
+  });
+
+  it('ignores a supplier review linked from an item when the task belongs to another inquiry', async () => {
+    const { inquiry } = await seedSyntheticInquiryFixtures();
+    const item = inquiry.inquiryItems[1];
+    const unrelated = await prisma.backgroundTask.create({
+      data: {
+        type: 'inquiry.supplier_written_quote', status: 'awaiting_human',
+        payload: JSON.stringify({
+          scope: { inquiryId: 'unrelated-inquiry', inquiryItemId: item.id },
+          ownerEmail: 'out-of-scope-owner@example.invalid',
+        }),
+      },
+    });
+    await prisma.inquiryItem.update({
+      where: { id: item.id },
+      data: { metadata: JSON.stringify({ brand: 'SynthBrand', supplierQuoteRequests: { [item.quantity]: unrelated.id } }) },
+    });
+    const params = { params: Promise.resolve({ id: inquiry.id }) };
+    const base = `/api/internal/harness/inquiries/${inquiry.id}`;
+    const evidence = await getSupplierEvidence(makeRequest(base + '/supplier-evidence'), params);
+    const status = await getStatus(makeRequest(base + '/status'), params);
+    expect(evidence.status).toBe(200);
+    expect(status.status).toBe(200);
+    expect((await evidence.json()).data.entries).toContainEqual(expect.objectContaining({
+      inquiryItemId: item.id, reviewId: null, owner: null, requestedAt: null,
+    }));
+    const accepted = await status.json();
+    expect(accepted.data.supplierQuoteTasks).toEqual([]);
+    await prisma.backgroundTask.update({ where: { id: unrelated.id }, data: { status: 'failed' } });
+    expect(await computeInquiryVersion(prisma, inquiry.id)).toBe(accepted.inquiryVersion);
+  });
+
   it('preserves default Worker expiry settlement and emits the notification only once', async () => {
     const { inquiry, quote } = await seedUnsettledExpiredQuote();
     const storedVersion = await computeInquiryVersion(prisma, inquiry.id);

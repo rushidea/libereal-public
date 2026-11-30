@@ -32,6 +32,7 @@ import {
   prepareSupplierQuoteReview,
   supplierQuoteErrorMessage,
   supplierQuoteReviewView,
+  supplierReviewItemId,
 } from '@/lib/supplier-quote-review';
 import { deliveryReviewable } from '@/lib/task-delivery-review';
 import type { HarnessErrorClass, HarnessLeaseHeader, HarnessPrincipal } from './auth';
@@ -104,6 +105,20 @@ function collectSupplierReviewIds(items: Array<{ metadata: string | null }>): st
   return [...ids].sort();
 }
 
+type SupplierReviewLink = Pick<BackgroundTask, 'id' | 'type' | 'payload'>;
+
+function scopedSupplierReviews<T extends SupplierReviewLink>(
+  tasks: T[],
+  inquiryId: string,
+  items: { id: string; metadata: string | null }[],
+): T[] {
+  const references = new Map(items.map((item) => [item.id, new Set(collectSupplierReviewIds([item]))]));
+  return tasks.filter((task) => {
+    const itemId = supplierReviewItemId(task, inquiryId);
+    return itemId !== null && references.get(itemId)?.has(task.id);
+  });
+}
+
 export async function computeInquiryVersion(db: Db, inquiryId: string): Promise<string | null> {
   const inquiry = await db.inquiry.findUnique({
     where: { id: inquiryId },
@@ -161,7 +176,7 @@ export async function computeInquiryVersion(db: Db, inquiryId: string): Promise<
     ? await db.backgroundTask.findMany({
         where: { id: { in: reviewIds }, type: 'inquiry.supplier_written_quote' },
         orderBy: { id: 'asc' },
-        select: { id: true, status: true, updatedAt: true },
+        select: { id: true, type: true, payload: true, status: true, updatedAt: true },
       })
     : [];
 
@@ -201,7 +216,7 @@ export async function computeInquiryVersion(db: Db, inquiryId: string): Promise<
       handlingStatus: f.handlingStatus,
       updatedAt: f.updatedAt.toISOString(),
     })),
-    supplierReviewTasks: supplierReviewTasks.map((t) => ({
+    supplierReviewTasks: scopedSupplierReviews(supplierReviewTasks, inquiryId, inquiry.inquiryItems).map((t) => ({
       id: t.id,
       status: t.status,
       updatedAt: t.updatedAt.toISOString(),
@@ -429,7 +444,7 @@ export async function getInquiryHumanActionsAndReceiptsForHarness(
       computeInquiryVersion(prisma, inquiryId),
     ]);
 
-  const supplierQuoteTasks = supplierReviewRows.map((task) => {
+  const supplierQuoteTasks = scopedSupplierReviews(supplierReviewRows, inquiryId, inquiry.inquiryItems).map((task) => {
     const payloadObj = jsonObject(task.payload);
     const scope = (payloadObj.scope ?? {}) as Record<string, unknown>;
     return {

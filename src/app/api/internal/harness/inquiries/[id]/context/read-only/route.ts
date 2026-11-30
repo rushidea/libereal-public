@@ -9,6 +9,7 @@ export async function GET(
   return handleHarnessInquiryGet(req, context, {
     tool: 'get_inquiry_context',
     requiredScope: 'inquiry.read',
+    allowSupervisorRead: true,
     run: async (inquiryId) => {
       if (req.nextUrl.searchParams.size !== 0) {
         throw new HarnessServiceError(

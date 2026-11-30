@@ -20,6 +20,14 @@ function references(metadata: Record<string, unknown>, key: string): Record<stri
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, string> : {};
 }
 
+export function supplierReviewItemId(task: { type: string; payload: string }, inquiryId: string): string | null {
+  if (task.type !== TASK_TYPE) return null;
+  const scope = object(task.payload).scope as Record<string, unknown> | undefined;
+  return scope?.inquiryId === inquiryId && typeof scope.inquiryItemId === 'string'
+    ? scope.inquiryItemId
+    : null;
+}
+
 /** The source is rebuilt from records; client-supplied role, price and scope claims are not authority. */
 export async function loadSupplierQuoteScope(db: Db, inquiryId: string, inquiryItemId: string, quantity?: number, requireExistingQuantity = false) {
   const inquiry = await db.inquiry.findUnique({ where: { id: inquiryId }, select: {
@@ -206,7 +214,8 @@ export async function supplierQuoteReviewView(db: Db, inquiryId: string) {
     try {
       const current = await loadSupplierQuoteScope(db, inquiryId, item.id, quantity);
       const reviewId = references(object(item.metadata), 'supplierQuoteRequests')[String(quantity)];
-      const task = typeof reviewId === 'string' ? await db.backgroundTask.findUnique({ where: { id: reviewId } }) : null;
+      const linked = typeof reviewId === 'string' ? await db.backgroundTask.findUnique({ where: { id: reviewId } }) : null;
+      const task = linked && supplierReviewItemId(linked, inquiryId) === item.id ? linked : null;
       const request = object(task?.payload); const result = object(task?.result);
       const currentRequest = task?.type === TASK_TYPE && request.sourceHash === current.requestHash;
       const reply = result.reply as SupplierQuoteReply | undefined;
