@@ -17,6 +17,7 @@ import {
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { discountPricingFailure, verifyAndPriceItems } from '@/lib/pricing';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
+import { effectiveInquiryStatus, presentedQuoteStatus } from '@/lib/quote-expiry';
 import { applySettledQuoteExpiry, settleExpiredQuotes } from '@/lib/quote-expiry-settle';
 import { loadQuoteProductTaxonomy } from '@/lib/quote-item-taxonomy';
 import { quoteContentHash, quoteView } from '@/lib/quote-records';
@@ -208,7 +209,10 @@ export async function computeInquiryVersion(db: Db, inquiryId: string): Promise<
   });
 }
 
-export async function getInquiryContextForHarness(inquiryId: string) {
+export async function getInquiryContextForHarness(
+  inquiryId: string,
+  mode: 'default' | 'read_only' = 'default',
+) {
   const inquiry = await prisma.inquiry.findUnique({
     where: { id: inquiryId },
     include: {
@@ -223,8 +227,10 @@ export async function getInquiryContextForHarness(inquiryId: string) {
     throw new HarnessServiceError(404, 'not_found', 'INQUIRY_NOT_FOUND', '未找到指定询价单');
   }
 
-  const settled = await settleExpiredQuotes(prisma, [inquiry.id]);
-  const currentInquiry = applySettledQuoteExpiry(inquiry, settled);
+  const readOnly = mode === 'read_only';
+  const currentInquiry = readOnly
+    ? inquiry
+    : applySettledQuoteExpiry(inquiry, await settleExpiredQuotes(prisma, [inquiry.id]));
   const { inquiryItems, quotes, ...inquiryBase } = currentInquiry;
 
   const [itemViews, quoteTaxonomy, feedbackRows, publishDecision, catalogDraft, inquiryVersion] =
@@ -245,16 +251,24 @@ export async function getInquiryContextForHarness(inquiryId: string) {
   const feedbackSummary =
     buildFeedbackSummaryMap(feedbackRows, 'admin').get(inquiry.id) ??
     emptyFeedbackSummary();
+  const observedAt = new Date();
+  // Hash the stored records first. Time-derived statuses must not change their identity.
+  const quoteVersions = quotes.map((quote) => ({
+    ...quoteView(quote, quoteTaxonomy),
+    ...(readOnly ? { effectiveStatus: presentedQuoteStatus(quote, observedAt) } : {}),
+  }));
 
   return {
     inquiryVersion,
     data: {
+      ...(readOnly ? { mode: 'read_only' as const, observedAt: observedAt.toISOString() } : {}),
       inquiry: {
         ...inquiryBase,
+        ...(readOnly ? { effectiveStatus: effectiveInquiryStatus(inquiryBase.status, quotes[0], observedAt) } : {}),
         items: itemViews,
       },
-      activeQuote: quotes[0] ? quoteView(quotes[0], quoteTaxonomy) : null,
-      quoteVersions: quotes.map((q) => quoteView(q, quoteTaxonomy)),
+      activeQuote: quoteVersions[0] ?? null,
+      quoteVersions,
       catalogRepricingDraft: catalogDraft
         ? {
             id: catalogDraft.id,
