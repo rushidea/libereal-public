@@ -1,0 +1,274 @@
+{
+  "repository": "https://github.com/BoardUI/boardui",
+  "commit": "c87984b6bb7cb691a1cd560e9ae2a75a7ffb6c89",
+  "files": [
+    {
+      "upstream": "components/application/agent-chat/agent-chat.tsx",
+      "local": "../harness-workspace/ConversationPanel.tsx",
+      "upstreamSha256": "cf94deb98209a0c6b32a0f3607d41ed420792931057824141f1b356600a1516a",
+      "adaptation": "Chat geometry and message column adapted around existing host conversation contract; no API transport, default model or localStorage history"
+    },
+    {
+      "upstream": "components/application/app-shell/app-shell.tsx",
+      "local": "../harness-workspace/HarnessWorkspace.tsx",
+      "upstreamSha256": "1e0d7181184c1e3860ff6bb164c18cedb091321480837e572335fd338d715993",
+      "adaptation": "Application framing adapted: 12px page inset, 16px sidebar gap, 1300px main column, responsive navigation; catalog/starter data removed"
+    },
+    {
+      "upstream": "components/application/agent-chat/agent-composer.tsx",
+      "local": "application/agent-chat/agent-composer.tsx",
+      "upstreamSha256": "776f2ec6bc98eb234494397a0f754321013ce72f00c4b811446df1da67c20713",
+      "adaptation": "Original 52px pill, 36px controls and loader; multiline IME, existing send locks, no attachment/model/provider demo"
+    },
+    {
+      "upstream": "components/application/agent-thinking/agent-thinking.tsx",
+      "local": "application/agent-thinking/agent-thinking.tsx",
+      "upstreamSha256": "3f5fd82e603d49a8d3f9862dacd12fda874aa43fb958f3784425aa52b62f7d90",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/application/composer-loader/composer-loader.tsx",
+      "local": "application/composer-loader/composer-loader.tsx",
+      "upstreamSha256": "369857e20f5cf4c94a9311fdb32c8daa473d8c72339ac0b72b331598d52b6115",
+      "adaptation": "imports localized; inline keyframe name follows generated namespace"
+    },
+    {
+      "upstream": "components/application/dashboard/orders-chart-card.tsx",
+      "local": "application/dashboard/business-chart-cards.tsx",
+      "upstreamSha256": "38f48d0d5d02785210d1926659670a6d4d1ca94fe949126614677bf31225ddc4",
+      "adaptation": "Original bar card recipe and chart palette; explicit receivable aging buckets and full-label tooltip/details"
+    },
+    {
+      "upstream": "components/application/dashboard/revenue-chart-card.tsx",
+      "local": "application/dashboard/business-chart-cards.tsx",
+      "upstreamSha256": "060bee7d6484cfa36d07796c7aa62ffbe1fbb62850a6cc0f4094866f3592279e",
+      "adaptation": "Original card/axis/area/line palette; host daily order amounts, CNY, 7/30 day choice, keyboard/touch tooltip; no fake comparison"
+    },
+    {
+      "upstream": "components/application/dashboard/dashboard-sidebar.tsx",
+      "local": "application/dashboard/dashboard-sidebar.tsx",
+      "upstreamSha256": "3579c392e4b314ece33a396d50fe50e7b7189a7c7533e144c1be234794a83695",
+      "adaptation": "Floating 260/60px sidebar and selected row recipe; real identity, search and scoped business navigation; no demo user, settings, catalog, theme mutation or upsell"
+    },
+    {
+      "upstream": "components/application/dashboard/stat-cards.tsx",
+      "local": "application/dashboard/stat-cards.tsx",
+      "upstreamSha256": "dae486b140863e7ea10978575cd51cadeab8ed1185835084b0248437e1072125",
+      "adaptation": "Original plain card recipe and hint tooltip; required host values, no demo/delta defaults; container breakpoints preserve full currency values"
+    },
+    {
+      "upstream": "components/application/data-table/data-table.tsx",
+      "local": "application/data-table/data-table.tsx",
+      "upstreamSha256": "4bdabb040572a0c2a04acecd11c2295dd252a7a6738f6c55a631d475e76af9e3",
+      "adaptation": "Generic host data/columns using original toolbar, React Aria table and TanStack sorting/pagination; demo customers and fake writes removed"
+    },
+    {
+      "upstream": "components/base/avatar/avatar.tsx",
+      "local": "base/avatar/avatar.tsx",
+      "upstreamSha256": "548bb7e2a5e80bf066b8cad70b8b40774fa80452e21afa89bc33e8e1bb251d4c",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/badges/chip.tsx",
+      "local": "base/badges/chip.tsx",
+      "upstreamSha256": "31d08c816ce85c3175800fecd40225c3e469c401ec6dcbc804ae93d3f0e39775",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/badges/counter.tsx",
+      "local": "base/badges/counter.tsx",
+      "upstreamSha256": "c9f6354511cb77d9d1052468cf3b6aada87da1f2abcfff40019ff335d00988e5",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/badges/status-dot.tsx",
+      "local": "base/badges/status-dot.tsx",
+      "upstreamSha256": "b69fd06d17c2dcb522e906bdedadbd7d058f06d60242ee4e879de393b1ec7871",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/breadcrumb/breadcrumb.tsx",
+      "local": "base/breadcrumb/breadcrumb.tsx",
+      "upstreamSha256": "02e2050799b82c7cc63f4db25f095fdb2adae1c564084aadf3b1942eb8f9ce61",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/buttons/button.tsx",
+      "local": "base/buttons/button.tsx",
+      "upstreamSha256": "b147c988c73dd8c226ab6ede3d7019eac9a7125191bbd646fcdd25bea803ca41",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/buttons/close-button.tsx",
+      "local": "base/buttons/close-button.tsx",
+      "upstreamSha256": "0cfe4372b4990726e0819095f690506d5d6b1ceabbc8319c7dab12e3ee524f06",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/buttons/icon-button.tsx",
+      "local": "base/buttons/icon-button.tsx",
+      "upstreamSha256": "f418df039e41ab65368500c6bd05719fe196c7cc1057f2a30cda2b0411aae662",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/buttons/link-button.tsx",
+      "local": "base/buttons/link-button.tsx",
+      "upstreamSha256": "a0ea455383b9fb834b086c92e37d553dac84455b9c471b754993da678f9bce3c",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/drawer/drawer.tsx",
+      "local": "base/drawer/drawer.tsx",
+      "upstreamSha256": "f44f18cfccb471b9cfb4074c60749ed8e82fb7a18b257d29b6fa1df408e4a76e",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/dropdown/menu-styles.ts",
+      "local": "base/dropdown/menu-styles.ts",
+      "upstreamSha256": "7f6a77125b570fd50e3092fefda8596fd149f5625c6fc319deb4f9961deeed21",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/input/hint-text.tsx",
+      "local": "base/input/hint-text.tsx",
+      "upstreamSha256": "b37d026d5f2bd78536b7e08259a086afdaf171defea7484ecd8ace9b1c254b06",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/input/input.tsx",
+      "local": "base/input/input.tsx",
+      "upstreamSha256": "f6bdef1bbd04c8285f938455f86e8d704ff7d81218cc0f361e004984ecd021aa",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/input/label.tsx",
+      "local": "base/input/label.tsx",
+      "upstreamSha256": "a053bec8ad9f79f15ad8d7f031eac740588781d4e1b34d1cb1b3c5d44a4b2199",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/modal/modal.tsx",
+      "local": "base/modal/modal.tsx",
+      "upstreamSha256": "93a7142ff3288a45fecbb508ee97144bfd3b5457b222b636e4a01fbad7f5c06d",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/pagination/pagination.tsx",
+      "local": "base/pagination/pagination.tsx",
+      "upstreamSha256": "944b90dbb2bd2b16c1438fc4382c8c0643b1cfb954c984b96a169407f3f52644",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/search-field/search-field.tsx",
+      "local": "base/search-field/search-field.tsx",
+      "upstreamSha256": "0eab68a5bf81ee93bfdcb1f1a0e8561aa696989749b72c63ba45f62b96b6c670",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/segmented-control/segmented-control.tsx",
+      "local": "base/segmented-control/segmented-control.tsx",
+      "upstreamSha256": "629b165aadfb42fcd2ed7a77e338f1b1aeb2e906533fcd78be5f11e729447878",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/select/select.tsx",
+      "local": "base/select/select.tsx",
+      "upstreamSha256": "b237a42ce6234abc52209766eb6d97707b5c062f5ac2cfcf87e44080791d1900",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/skeleton/skeleton.tsx",
+      "local": "base/skeleton/skeleton.tsx",
+      "upstreamSha256": "013e2dd6f1eb620290137d89dc1a235e8446c4d1f315768d382ae50df6c2a6d3",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/spinner/spinner.tsx",
+      "local": "base/spinner/spinner.tsx",
+      "upstreamSha256": "f40fdb7ff5142afa60dcd917ee06d01967a0a169d666fc64ee244f26830fdcdd",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/table/table.tsx",
+      "local": "base/table/table.tsx",
+      "upstreamSha256": "f960c50c679e3473328fb7e1c9c35f746a65c73011248c827274c1433a482419",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/base/tooltip/tooltip.tsx",
+      "local": "base/tooltip/tooltip.tsx",
+      "upstreamSha256": "6343aad02ef90bd33cae951f6b0321d79e4fa24c68e15e48c85b7c69ab059460",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/foundations/direction/direction.tsx",
+      "local": "foundations/direction/direction.tsx",
+      "upstreamSha256": "7bfab075a6d5fe3a2b3f3b810ba2ab4e870f50029a41d8c4b0bee9bfd4a43756",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/foundations/icons/chevrons.tsx",
+      "local": "foundations/icons/chevrons.tsx",
+      "upstreamSha256": "00d6cc454b23560e56f8134a4d0e87e5a99affa6b8b60174165a19dc1e4435d5",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/foundations/scroll-fade/scroll-fade.tsx",
+      "local": "foundations/scroll-fade/scroll-fade.tsx",
+      "upstreamSha256": "94a1d1032e59b40091ed546835b796d0776838aa82fa554be176f926d0b3b54d",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "components/foundations/template-copy/template-copy.tsx",
+      "local": "foundations/template-copy/template-copy.tsx",
+      "upstreamSha256": "1db60e15c1a5d6a710a08d249e05e3853521f604e8dcf5757c1ad4a75bad011f",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "styles/globals.css",
+      "local": "styles/globals.css",
+      "upstreamSha256": "86d8d2930ac7db39da4bfb2660216e58f70b2c518b7fb562c5762a4d41ed42d5",
+      "adaptation": "none; compiled with workspace scope"
+    },
+    {
+      "upstream": "styles/theme.css",
+      "local": "styles/theme.css",
+      "upstreamSha256": "4a19226dac23f931a3d5d431e96e5ff84e86e57d7fce201ed47fa48bc1af8643",
+      "adaptation": "none; compiled with workspace scope"
+    },
+    {
+      "upstream": "styles/typography.css",
+      "local": "styles/typography.css",
+      "upstreamSha256": "dfd4e9b446998d063efe96a47fc31fd2492639bf641d0da1b60645fe4dcc32a1",
+      "adaptation": "none; compiled with workspace scope"
+    },
+    {
+      "upstream": "utils/cx.ts",
+      "local": "utils/cx.ts",
+      "upstreamSha256": "db35ea5afa8b2e0fd51319bc49288c4df7c98ec53440b43903636a32e3319d9d",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "utils/directional-icon.ts",
+      "local": "utils/directional-icon.ts",
+      "upstreamSha256": "02692ff42abfea0e3ddf0ca79cd1f816cdce65f923efb0d61d2f3663a9202c47",
+      "adaptation": "imports only"
+    },
+    {
+      "upstream": "utils/use-dismiss-on-outside-press.ts",
+      "local": "utils/use-dismiss-on-outside-press.ts",
+      "upstreamSha256": "01c70c3b25018e9c8d1d6d84ca67facb9392b5d4baf1c7207bbcfe13d4b33699",
+      "adaptation": "imports only"
+    }
+  ],
+  "integration": {
+    "generatedCss": "styles/scoped.generated.css",
+    "command": "npm run harness:styles",
+    "font": "@fontsource-variable/inter 5.3.0; unmodified Latin variable WOFF2 embedded; public/licenses/Inter-OFL.txt",
+    "notes": [
+      "Original CSS files are unchanged. Compiled declarations use the original 16px dimension basis; the host html root stays unchanged.",
+      "Selectors, property registrations and animation names are isolated. Aria portals share the same scope.",
+      "No paid template code, paid assets, demo data/transport, original demo avatars or model SDK is included."
+    ]
+  }
+}

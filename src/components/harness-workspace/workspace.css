@@ -1,0 +1,18 @@
+/* Layout integration only. Colors, typography, controls and card surfaces come
+ * from the pinned BoardUI design system, including its light/dark variants. */
+.boardui-scope .harness-shell {
+  height: calc(100dvh - var(--harness-top-offset, 0px));
+  min-height: 640px;
+}
+.boardui-scope .harness-chat { height: max(560px, calc(100dvh - 290px)); }
+.boardui-scope .harness-team { max-height: max(500px, calc(100dvh - 348px)); }
+.boardui-scope [hidden] { display: none !important; }
+@media (max-width: 639px) {
+  .boardui-scope .harness-shell {
+    height: auto;
+    min-height: calc(100dvh - var(--harness-top-offset, 0px));
+    padding: 8px;
+  }
+  .boardui-scope .harness-chat { height: 620px; }
+  .boardui-scope .harness-team { max-height: none; }
+}

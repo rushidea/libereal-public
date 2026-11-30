@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Archive, Receipt, MessageSquare,
   Users, Coins, Tag, Home, ClipboardList, Zap, Package, BookOpen, MoreHorizontal, Scale,
   Warehouse, BadgePercent, ShieldCheck, ListTodo, Megaphone, Newspaper, Building2,
-  SlidersHorizontal, Ticket,
+  SlidersHorizontal, Ticket, Bot,
 } from 'lucide-react';
 import BottomPopup from '@/components/mobile/BottomPopup';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -40,6 +40,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     items: [
       { href: '/admin', label: '管理概览', icon: LayoutDashboard, exact: true, permission: 'admin.access' },
+      { href: '/admin/harness', label: '业务与智能体', icon: Bot, permission: 'admin.access' },
     ],
   },
   {

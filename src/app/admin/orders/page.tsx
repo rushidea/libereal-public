@@ -306,8 +306,9 @@ function OrdersPanel() {
   const [receivableSummary, setReceivableSummary] = useState<{ count: number; amount: number } | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  // Business dashboard links locate the original order through the existing list.
+  const [search, setSearch] = useState(() => searchParams.get('orderId')?.slice(0, 128) ?? '');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => searchParams.get('orderId')?.slice(0, 128) ?? '');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = ADMIN_ORDER_LIST_PAGE_SIZE;

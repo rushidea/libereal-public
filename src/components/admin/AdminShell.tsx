@@ -8,7 +8,7 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const ADMIN_SIDEBAR_COLLAPSED_KEY = 'admin-sidebar-collapsed';
 
-export default function AdminShell({ children }: { children: React.ReactNode }) {
+export default function AdminShell({ children, hideNavigation = false }: { children: React.ReactNode; hideNavigation?: boolean }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [adminMfaRequired, setAdminMfaRequired] = useState(false);
 
@@ -41,9 +41,9 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:gap-6">
-      <AdminSidebar collapsed={sidebarCollapsed} />
+      {!hideNavigation && <AdminSidebar collapsed={sidebarCollapsed} />}
       <div className="min-w-0 flex-1">
-        <div className="mb-3 hidden justify-end lg:flex">
+        {!hideNavigation && <div className="mb-3 hidden justify-end lg:flex">
           <button
             type="button"
             onClick={toggleSidebar}
@@ -53,7 +53,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           >
             {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
           </button>
-        </div>
+        </div>}
         {adminMfaRequired && (
           <div className="mb-4 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100" role="alert">
             <ShieldAlert size={18} className="mt-0.5 shrink-0" />
