@@ -7,7 +7,10 @@ import {
   sha256Hex,
 } from '@/lib/harness-tools/auth';
 import { verifyAndPriceItems } from '@/lib/pricing';
+import { computeInquiryVersion } from '@/lib/harness-tools/inquiry-tools-service';
+import { quoteContentHash } from '@/lib/quote-records';
 import { GET as getContext } from '@/app/api/internal/harness/inquiries/[id]/context/route';
+import { GET as getReadOnlyContext } from '@/app/api/internal/harness/inquiries/[id]/context/read-only/route';
 import { GET as getFeedback } from '@/app/api/internal/harness/inquiries/[id]/feedback/route';
 import { GET as getSupplierEvidence } from '@/app/api/internal/harness/inquiries/[id]/supplier-evidence/route';
 import { GET as getStatus } from '@/app/api/internal/harness/inquiries/[id]/status/route';
@@ -197,6 +200,41 @@ async function seedSyntheticInquiryFixtures() {
   return { brand, normalProduct, highValueProduct, customer, inquiry };
 }
 
+async function seedUnsettledExpiredQuote() {
+  const { inquiry, normalProduct } = await seedSyntheticInquiryFixtures();
+  const storedInquiry = await prisma.inquiry.update({
+    where: { id: inquiry.id },
+    data: { status: 'quote_sent' },
+  });
+  const quote = await prisma.quote.create({
+    data: {
+      inquiryId: inquiry.id,
+      version: 1,
+      status: 'sent',
+      subtotal: 1600,
+      currency: 'CNY',
+      validUntil: new Date(Date.now() - 60_000),
+      sentAt: new Date(Date.now() - 86_400_000),
+      items: {
+        create: {
+          position: 0,
+          inquiryItemId: inquiry.inquiryItems[0].id,
+          productId: normalProduct.id,
+          catalogNumber: normalProduct.catalogNumber,
+          name: normalProduct.name,
+          quantity: 2,
+          unitPrice: 800,
+          lineTotal: 1600,
+          available: true,
+        },
+      },
+    },
+    include: { items: { orderBy: { position: 'asc' } } },
+  });
+  process.env.LIBEREAL_HARNESS_TOOLS_CONFIG = makeConfig([inquiry.id]);
+  return { inquiry: storedInquiry, quote };
+}
+
 describe('M2 harness scoped inquiry/quote/feedback tool APIs', () => {
   let savedConfigEnv: string | undefined;
 
@@ -214,6 +252,115 @@ describe('M2 harness scoped inquiry/quote/feedback tool APIs', () => {
   beforeEach(() => {
     clearAllTables(getTestDb());
     process.env.LIBEREAL_HARNESS_TOOLS_CONFIG = makeConfig();
+  });
+
+  it.each(['context?mode=read_only', 'context/read-only'])('projects expired quotes through %s while preserving stored rows, versions and hashes', async (endpoint) => {
+    const { inquiry, quote } = await seedUnsettledExpiredQuote();
+    const storedVersion = await computeInquiryVersion(prisma, inquiry.id);
+    const storedHash = quoteContentHash(quote);
+    const startedAt = Date.now();
+    const handler = endpoint === 'context/read-only' ? getReadOnlyContext : getContext;
+
+    for (let read = 0; read < 2; read += 1) {
+      const res = await handler(
+        makeRequest(`/api/internal/harness/inquiries/${inquiry.id}/${endpoint}`, {
+          clientId: READONLY_CLIENT_ID,
+          token: READONLY_TOKEN,
+        }),
+        { params: Promise.resolve({ id: inquiry.id }) },
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.inquiryVersion).toBe(storedVersion);
+      expect(body.data.mode).toBe('read_only');
+      expect(Date.parse(body.data.observedAt)).toBeGreaterThanOrEqual(startedAt);
+      expect(Date.parse(body.data.observedAt)).toBeLessThanOrEqual(Date.now());
+      expect(body.data.inquiry).toMatchObject({ status: 'quote_sent', effectiveStatus: 'quote_expired' });
+      expect(body.data.activeQuote).toMatchObject({
+        id: quote.id, status: 'sent', effectiveStatus: 'expired', contentHash: storedHash,
+      });
+      expect(body.data.quoteVersions).toEqual([body.data.activeQuote]);
+    }
+
+    expect(await prisma.inquiry.findUnique({ where: { id: inquiry.id } })).toEqual(inquiry);
+    expect(await prisma.quote.findUnique({
+      where: { id: quote.id }, include: { items: { orderBy: { position: 'asc' } } },
+    })).toEqual(quote);
+    expect(await computeInquiryVersion(prisma, inquiry.id)).toBe(storedVersion);
+    expect(await prisma.notification.count()).toBe(0);
+    expect(await prisma.backgroundTask.count()).toBe(0);
+    expect(await prisma.auditLog.count()).toBe(0);
+  });
+
+  it('enforces auth and inquiry scope on the fixed read-only path and rejects mode overrides', async () => {
+    const { inquiry, quote } = await seedUnsettledExpiredQuote();
+    const params = Promise.resolve({ id: inquiry.id });
+    const path = `/api/internal/harness/inquiries/${inquiry.id}/context/read-only`;
+    const unauthenticated = await getReadOnlyContext(makeRequest(path, { token: null }), { params });
+    expect(unauthenticated.status).toBe(401);
+    const outOfScope = await getReadOnlyContext(
+      makeRequest('/api/internal/harness/inquiries/INQ-NOT-IN-PILOT/context/read-only'),
+      { params: Promise.resolve({ id: 'INQ-NOT-IN-PILOT' }) },
+    );
+    expect(outOfScope.status).toBe(403);
+    expect((await outOfScope.json()).code).toBe('PILOT_SCOPE_FORBIDDEN');
+
+    for (const query of ['mode=default', 'mode=read_only&mode=write', 'include_private=true']) {
+      const res = await getReadOnlyContext(makeRequest(`${path}?${query}`), { params });
+      expect(res.status, query).toBe(400);
+      expect((await res.json()).code).toBe('INVALID_CONTEXT_MODE');
+    }
+    expect(await prisma.inquiry.findUnique({ where: { id: inquiry.id } })).toEqual(inquiry);
+    expect(await prisma.quote.findUnique({
+      where: { id: quote.id }, include: { items: { orderBy: { position: 'asc' } } },
+    })).toEqual(quote);
+    expect(await prisma.notification.count()).toBe(0);
+  });
+
+  it('preserves default Worker expiry settlement and emits the notification only once', async () => {
+    const { inquiry, quote } = await seedUnsettledExpiredQuote();
+    const storedVersion = await computeInquiryVersion(prisma, inquiry.id);
+    for (let read = 0; read < 2; read += 1) {
+      const res = await getContext(
+        makeRequest(`/api/internal/harness/inquiries/${inquiry.id}/context`),
+        { params: Promise.resolve({ id: inquiry.id }) },
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.inquiryVersion).not.toBe(storedVersion);
+      expect(body.data.inquiry.status).toBe('quote_expired');
+      expect(body.data.activeQuote).toMatchObject({
+        status: 'expired', contentHash: quoteContentHash({ ...quote, status: 'expired' }),
+      });
+      expect(body.data).not.toHaveProperty('mode');
+      expect(body.data).not.toHaveProperty('observedAt');
+      expect(body.data.inquiry).not.toHaveProperty('effectiveStatus');
+    }
+    expect(await prisma.inquiry.findUnique({ where: { id: inquiry.id } })).toMatchObject({ status: 'quote_expired' });
+    expect(await prisma.quote.findUnique({ where: { id: quote.id } })).toMatchObject({ status: 'expired' });
+    expect(await prisma.notification.count({ where: { type: 'quote_expired' } })).toBe(1);
+  });
+
+  it('rejects invalid or duplicate context modes after auth and before any settlement', async () => {
+    const { inquiry, quote } = await seedUnsettledExpiredQuote();
+    const params = Promise.resolve({ id: inquiry.id });
+    const path = `/api/internal/harness/inquiries/${inquiry.id}/context`;
+    const unauthenticated = await getContext(makeRequest(`${path}?mode=invalid`, { token: null }), { params });
+    expect(unauthenticated.status).toBe(401);
+
+    for (const query of [
+      'mode=', 'mode=write', 'mode=default', 'mode=READ_ONLY',
+      'mode=read_only&mode=read_only', 'mode=read_only&mode=write',
+    ]) {
+      const res = await getContext(makeRequest(`${path}?${query}`), { params });
+      expect(res.status, query).toBe(400);
+      expect(await res.json()).toMatchObject({ errorClass: 'validation_error', code: 'INVALID_CONTEXT_MODE' });
+    }
+    expect(await prisma.inquiry.findUnique({ where: { id: inquiry.id } })).toEqual(inquiry);
+    expect(await prisma.quote.findUnique({
+      where: { id: quote.id }, include: { items: { orderBy: { position: 'asc' } } },
+    })).toEqual(quote);
+    expect(await prisma.notification.count()).toBe(0);
   });
 
   it('enforces auth, scope, revocation, expiry, pilot allowlist, and untrusted field rejection', async () => {
