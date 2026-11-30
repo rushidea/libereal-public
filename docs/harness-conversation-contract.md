@@ -47,7 +47,7 @@ permission checks. Existing display contracts stay in
 | State persistence | Runtime SQLite checkpointer and stable `thread_id` | Bind supervisor threads to verified identities and business scope |
 | Live messages | LangGraph TypeScript streaming; official `@langchain/react` transport | Adapt the existing monitor to the supported protocol and project its output into the existing UI contract |
 | Unknown sends | Existing `clientMessageId`, `pending`, `send` and `reconcile` | Persist a server submission receipt and query it without resending |
-| Business reads | Existing inquiry, feedback, supplier-evidence and status services | Add the explicit context read-only projection described below |
+| Business reads | Existing inquiry, feedback, supplier-evidence and status services; explicit context read-only route | Bind the Mac supervisor to the fixed read-only path and permitted tool subset below |
 | Model selection for this outcome | Existing regional model/provider factory | Use the effective region configuration and existing failover path; do not introduce a second provider factory |
 | Theme | Running host theme; BoardUI semantic tokens | Map the confirmed roles in a host-owned theme layer |
 
@@ -150,7 +150,7 @@ may later be hosted on the website through an authorized bridge; a deployed
 browser must not blindly fetch its own loopback address or receive machine or
 model credentials. No new bridge is implied by this M1 decision.
 
-## Required correction before the read-only inquiry is connected
+## Read-only inquiry correction and remaining host binding
 
 Source evidence: `getInquiryContextForHarness()` in
 `src/lib/harness-tools/inquiry-tools-service.ts` calls `settleExpiredQuotes()`.
@@ -159,25 +159,35 @@ customer notifications. The current context GET is therefore not a purely
 read-only business tool. The ordinary inquiry-detail GET also uses this
 settlement path; substituting that endpoint is not a fix.
 
-Preserve the existing Worker path and add an explicit, strictly validated
-read-only projection for the supervisor. A `mode=read_only` option on the
-existing context route is the smallest proposed adaptation; it is not yet an
-implemented route option. The server-side supervisor tool must fix this mode
-and its allowed inquiry rather than letting the model select a URL or mode.
-Invalid or duplicate mode values must fail instead of falling back to the
-existing settlement behavior.
+The M2 website prerequisite now implements the explicit read-only projection
+while preserving the existing Worker path. Bind the supervisor to
+`GET /api/internal/harness/inquiries/[id]/context/read-only`, which uses the
+same machine authentication and inquiry scope, accepts no query parameters,
+and hardwires the read-only service mode. The model must not select the URL,
+mode or an inquiry outside the verified actor's scope. An unavailable route
+must remain unavailable, with no fallback to the expiry-settling context path.
 
-The read-only projection should reuse the current queries and pure
+The original query-only proposal was strengthened during implementation:
+the pre-change handler was observed to ignore a supplied mode and perform
+settlement. A response marker cannot prevent that earlier write. The distinct
+path therefore protects an updated Mac client from an older website handler.
+The patched `/context` also accepts exactly one `mode=read_only` value and
+rejects invalid or duplicate values, but that option is not the supervisor
+compatibility boundary. Actual website deployment and Mac binding remain
+separate from this source change.
+
+The read-only projection reuses the current queries and pure
 `effectiveInquiryStatus()` / `presentedQuoteStatus()` helpers. Preserve stored
 `status`, `inquiryVersion` and quote `contentHash`; separately expose the
-time-derived effective status and observation time. `quoteContentHash()`
+time-derived `effectiveStatus` and `data.observedAt`. `quoteContentHash()`
 includes the quote status, so overwriting the stored status before hashing
-would create a misleading version. This correction remains an M2 code change,
-not a completed fix in this documentation update.
+would create a misleading version. Observation time is shared by the derived
+fields; the existing separate database queries do not promise an atomic
+snapshot during concurrent business writes.
 
 The first supervisor tool set is limited to:
 
-- `get_inquiry_context` through the corrected read-only projection;
+- `get_inquiry_context` through the fixed `/context/read-only` path;
 - `get_customer_feedback`;
 - `get_supplier_quote_evidence`;
 - `get_inquiry_human_actions` through the existing status read.
@@ -216,7 +226,7 @@ region/profile selection and the related unpublished changes. Preserve them
 and the existing provider/failover behavior. Resolve the concrete HTTP/auth
 binding there; no repeat M0 inventory is needed without a material change.
 
-Correct the proven read-side business write, then connect one authenticated
+Integrate the corrected read-only website route, then connect one authenticated
 supervisor thread using the official protocol and current UI boundary. Judge
 completion from the real inquiry read and observed conversation persistence,
 reconnection and targeted cancellation. Source checks, a UI preview, a Mac

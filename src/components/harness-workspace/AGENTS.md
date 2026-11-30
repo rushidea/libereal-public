@@ -56,9 +56,11 @@ business status, goals, blockers, decisions and original records.
   unknown-result reconciliation, late-response isolation and permission reset.
 - Preserve `businessHref` allowlisting and existing business permission/MFA
   handling. The preview fixture never enters an application route.
-- The current inquiry context GET can settle quote expiry and write customer
-  notifications. A read-only supervisor must use an explicit read-only
-  projection and tool subset; do not expose the full inquiry Worker unchanged.
+- The default inquiry context GET can settle quote expiry and write customer
+  notifications. A read-only supervisor must use the fixed
+  `/api/internal/harness/inquiries/[id]/context/read-only` route and permitted
+  tool subset, with no fallback to the default route. Do not expose the full
+  inquiry Worker unchanged.
 
 ## Verification and handoff
 

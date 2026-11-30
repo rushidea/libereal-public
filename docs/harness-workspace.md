@@ -130,23 +130,43 @@ supervisor service, browser streaming/history/run cancellation, persistent
 roster/delegation and per-agent model configuration. Do not restart the same M0
 inventory solely because the documentation author uses a cloud terminal.
 
-M1 now defines the panel/data ownership, minimal conversation semantics,
+M1 defines the panel/data ownership, minimal conversation semantics,
 identity/permission mapping, official SDK reuse and confirmed theme roles.
 Its source review found a concrete read-only integration gap: the existing
 inquiry context GET calls `settleExpiredQuotes` and can update business rows
 and create notifications. The first M2 business adapter must use an explicit
 read-only projection, not that unchanged route or the full write-capable
-inquiry Worker. The fix and live conversation are not claimed complete here.
+inquiry Worker.
+
+**M2 website prerequisite, 2026-11-30:** the context service now has a read-only
+projection that preserves stored statuses, hashes and inquiry versions and adds
+separate effective statuses and an observation time. The supervisor binding
+must use `/api/internal/harness/inquiries/[id]/context/read-only`, hardwired to
+that projection, with no fallback. The distinct path avoids an older deployment
+silently ignoring the newly added query-mode option. Existing Worker requests
+without a mode keep their settlement behavior.
+
+Verification in the cloud checkout used the repository-pinned Node `26.13.0`
+and the unchanged lockfile. Before the fix, the expired-quote regression
+changed its inquiry version and the invalid-mode request returned 200; both
+failed their assertions. The updated existing inquiry API suite passed all
+13 tests against its isolated synthetic SQLite database. TypeScript and
+targeted ESLint checks passed. This does not establish a deployed website
+route, a Mac model call or a functioning supervisor conversation.
 
 The next implementation work belongs in the actual monitor/account service,
 including its unpublished changes. Read those local files before choosing URL,
 cookie or auth-binding details. The interface contract specifies the required
-behavior without guessing those host details. This update adds no runtime
-implementation, dependency installation or deployment.
+behavior without guessing those host details. This cloud session has no access
+to the Mac's unpublished source or original host handoff; no replacement host
+service, browser model route or duplicate runtime state was created. M2 remains
+in progress until the real supervisor read, persistence, reconnect and targeted
+cancellation are observed on the Mac.
 
 The runtime's existing canonical host handoff remains authoritative for its
-execution state. This section records UI preparation only; do not create a
-competing runtime state file when the host handoff is temporarily inaccessible.
+execution state. This section records Public source preparation and verification
+only; do not create a competing runtime state file when the host handoff is
+temporarily inaccessible.
 
 ## Free components and provenance
 
