@@ -9,7 +9,8 @@ continue; changing the verified identity/permission scope or thread resets them.
 
 ## Preparation and continuation for the next iteration
 
-Updated **2026-11-30** after the owner returned the completed Mac M0 inventory.
+Updated **2026-11-30** after the owner's Mac M2 readback and the website
+read-only prerequisite passed CI and merged into `staging-main`.
 The implementation described elsewhere in this document remains the current
 candidate. M1's interface and ownership decisions are recorded in
 [the supervisor conversation contract](harness-conversation-contract.md);
@@ -163,9 +164,11 @@ environment denied loopback listeners; they are not recorded as passes. The
 running monitor was not restarted and these local changes were not pushed.
 This records the owner's readback, not a separate Mac run from this checkout.
 
-The conversation service remains unconnected. The known staging website lacks
-the fixed read-only route, and the Mac account is not yet bound to an authorized
-website staff identity and selected inquiry. Website `requireAdmin` and current
+The conversation service remains unconnected. The last host readback reports
+that the deployed staging website lacks the fixed read-only route; the source
+merge below does not establish a new deployment. The Mac account is not yet
+bound to an authorized website staff identity and selected inquiry.
+Website `requireAdmin` and current
 permission resolution can be reused; `/api/admin/access?view=current` is a
 session-authenticated UI response, not a portable authorization grant. Machine
 credentials, copied permission arrays and matching account emails do not prove
@@ -176,17 +179,33 @@ because it still settles expiry.
 PR #53 targets `codex/harness-m2-inquiry-tools-20261124`. Its head had no GitHub
 workflow runs or submitted reviews when checked after this Mac readback; the
 CI pull-request branch filter does not include that target. The bounded website
-fix is being promoted serially in [PR #54](https://github.com/rushidea/libereal-public/pull/54)
-to the existing `staging-main` integration path, whose pull requests already
-run the required CI. Candidate `d75173d8efa4c81b87797687ee8eb44a51681fa1`
+fix was promoted serially in [PR #54](https://github.com/rushidea/libereal-public/pull/54)
+through the existing `staging-main` integration path, whose pull requests already
+run the required CI. Reviewed candidate `d75173d8efa4c81b87797687ee8eb44a51681fa1`
 contains the five reviewed fix files and the approved repository-guidance
 removal; no workflow or dependency change is required. Before promotion, the service,
 legacy context route, test file and machine API documentation in `staging-main`
 were verified byte-identical to their pre-fix versions. This permits reuse of
 the reviewed fix without including the separate workspace UI changes.
-Use actual run results for verification. Source promotion does not itself
-deploy staging; follow the current private release selector and build/cutover
-instructions rather than historical pinned release commands.
+
+All six jobs in [GitHub CI run 46367006355](https://github.com/rushidea/libereal-public/actions/runs/46367006355)
+completed successfully: unit tests (329 files, 2617 tests), end-to-end tests
+(51 tests), security audit, catalog/search/promotion validation, lint/type
+checks and build. PR #54 was then merged into `staging-main` at
+`18a2d1057bbba757ee2b61991385887219563e5c`. These results verify that exact
+source candidate; they do not replace the Mac's blocked Monitor checks or
+establish a functioning supervisor conversation.
+
+The next Mac execution step is to read the original host handoff and actual
+release/artifact state, prepare a reviewed M2 candidate for that Public commit
+using the existing private release selector and retained business overlays,
+and follow its build/plan/cutover checks. Historical release scripts contain
+candidate-specific pins; do not replay them unchanged or weaken their checks
+to accommodate a new source revision. Source promotion does not itself deploy
+staging. After the fixed route is deployed and the actual Mac account is bound
+to an authorized website identity and inquiry scope, validate one real read-only
+supervisor conversation, history restoration, stream reconnection and stopping
+one run.
 
 This cloud checkout still lacks the Mac's unpublished source and original host
 handoff. M2 remains in progress until an authorized real supervisor inquiry,
