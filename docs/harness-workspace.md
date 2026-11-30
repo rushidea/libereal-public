@@ -9,12 +9,14 @@ continue; changing the verified identity/permission scope or thread resets them.
 
 ## Preparation and continuation for the next iteration
 
-Updated **2026-11-30** after the owner's Mac M2 readback and the website
-read-only prerequisite passed CI and merged into `staging-main`.
-The implementation described elsewhere in this document remains the current
-candidate. M1's interface and ownership decisions are recorded in
-[the supervisor conversation contract](harness-conversation-contract.md);
-the conversation service and its real connection remain M2 implementation.
+Updated **2026-11-30** after the owner reported the completed staging build,
+offline artifact verification, cutover and first real supervisor inquiry
+conversation. The implementation described elsewhere in this document remains
+the Public workspace candidate; the host report does not prove that this entire
+candidate was deployed. M1's interface and ownership decisions are recorded in
+[the supervisor conversation contract](harness-conversation-contract.md).
+See the latest M2 readback below for the completed live path and the separate
+isolated-test evidence.
 
 The user confirms that the Harness is based on Deep Agents. Preserve that
 foundation and the Mac runtime. The original UI review used Public candidate
@@ -155,7 +157,7 @@ failed their assertions. The updated existing inquiry API suite passed all
 targeted ESLint checks passed. This does not establish a deployed website
 route, a Mac model call or a functioning supervisor conversation.
 
-**Mac M2 readback, 2026-11-30:** the owner reports that the supervisor's four
+**Earlier Mac M2 readback, 2026-11-30:** the owner reported that the supervisor's four
 read-only inquiry tools are wired locally. Context uses the fixed
 `/context/read-only` path and propagates errors without a legacy fallback.
 Mac TypeScript checks passed, targeted tests passed 3/3, and non-Monitor tests
@@ -164,10 +166,10 @@ environment denied loopback listeners; they are not recorded as passes. The
 running monitor was not restarted and these local changes were not pushed.
 This records the owner's readback, not a separate Mac run from this checkout.
 
-The conversation service remains unconnected. The last host readback reports
-that the deployed staging website lacks the fixed read-only route; the source
-merge below does not establish a new deployment. The Mac account is not yet
-bound to an authorized website staff identity and selected inquiry.
+At that earlier checkpoint, the conversation service was unconnected, the
+staging deployment lacked the fixed read-only route, and the Mac account was
+not yet bound to an authorized website identity and selected inquiry. The
+latest owner readback below supersedes those execution blockers.
 Website `requireAdmin` and current
 permission resolution can be reused; `/api/admin/access?view=current` is a
 session-authenticated UI response, not a portable authorization grant. Machine
@@ -196,25 +198,56 @@ checks and build. PR #54 was then merged into `staging-main` at
 source candidate; they do not replace the Mac's blocked Monitor checks or
 establish a functioning supervisor conversation.
 
-The next Mac execution step is to read the original host handoff and actual
-release/artifact state, prepare a reviewed M2 candidate for that Public commit
-using the existing private release selector and retained business overlays,
-and follow its build/plan/cutover checks. Historical release scripts contain
-candidate-specific pins; do not replay them unchanged or weaken their checks
-to accommodate a new source revision. Source promotion does not itself deploy
-staging. After the fixed route is deployed and the actual Mac account is bound
-to an authorized website identity and inquiry scope, validate one real read-only
-supervisor conversation, history restoration, stream reconnection and stopping
-one run.
+**Latest M2 deployment and conversation readback, 2026-11-30:** the owner reports
+that staging was built, formally verified offline and switched to the new
+release. A fresh snapshot was taken after the previous service stopped. The
+existing staging database was retained, with zero new migrations; the previous
+application and rollback service configuration were preserved. Exact release
+identity, artifact evidence and rollback details remain in the original private
+host handoff. Do not infer a new Public commit from a shortened host release
+identifier.
+
+The owner reports one completed supervisor conversation against an authorized
+real inquiry, using an administrator binding from Chrome. All four read-only
+tool receipts referenced the same observed inquiry version. The supervisor
+created one reply, and a page reload restored the same persisted record.
+The owner reports that the inquiry, its details, quotes, feedback and orders
+were unchanged.
+The temporary identity was revoked and the original permission policy restored.
+Do not copy the real inquiry identifier or private deployment records into
+this Public repository.
+
+The demonstrated outcome is a deployed staging prerequisite and one live,
+read-only supervisor conversation with history restoration. Targeted stopping
+and disconnect deduplication passed isolated tests according to the owner;
+they were not exercised during the single normally completed real inquiry run.
+Keep those verification environments distinct. The report does not establish
+the result of all previously blocked Monitor tests, every reconnect/replay or
+unknown-send scenario, production readiness, or permanent access for the
+revoked temporary identity. These are evidence boundaries, not newly observed
+failures or reasons to repeat the completed normal-path run.
+
+The next implementation outcome is M3's persistent business-agent identity and
+an inquiry-agent conversation. Read the latest Mac code and original handoff
+before deciding what remains missing; reuse the now-connected supervisor
+service, tools, permission binding, persistence and transport. Preserve the
+existing seven business domains and their actual configuration. Bind a stable
+inquiry-agent identity to its own authorized thread, keep its messages and
+history separate from the supervisor, and expose verified identity, role,
+tools and effective model information through the existing team/profile UI.
+Verify access through the normal account-binding lifecycle rather than reviving
+the revoked temporary identity. Per-agent model editing remains M4 and
+task-based delegation remains M5. This records the next scope, not a claim that
+a host task has been dispatched or that M3 has started.
 
 This cloud checkout still lacks the Mac's unpublished source and original host
-handoff. M2 remains in progress until an authorized real supervisor inquiry,
-persistence, reconnect and targeted cancellation are observed on the Mac.
+handoff. The latest status is the owner's real-execution readback, not an
+independent host run performed from this checkout.
 
 The runtime's existing canonical host handoff remains authoritative for its
-execution state. This section records Public source preparation and verification
-only; do not create a competing runtime state file when the host handoff is
-temporarily inaccessible.
+execution state. This section records Public source preparation, verification
+and attributed owner readbacks; do not create a competing runtime state file
+when the host handoff is temporarily inaccessible.
 
 ## Free components and provenance
 

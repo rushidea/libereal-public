@@ -2,8 +2,10 @@
 
 Updated 2026-11-30. This is the interface baseline for the existing Harness
 workspace. The owner has completed Mac M0 and updated the original private
-`HANDOFF_CURRENT.md`. This document does not replace that handoff or assert
-that the M2 service is implemented.
+`HANDOFF_CURRENT.md`. This document remains the M1 interface contract; current
+implementation evidence is in the original host handoff and the latest owner
+readback in [the workspace continuation](harness-workspace.md). It does not
+replace that handoff or independently verify the host implementation.
 
 M1 keeps the existing TypeScript Deep Agents runtime, regional provider
 configuration, business tools, HTTPS monitor, account sessions and BoardUI
@@ -219,6 +221,12 @@ BoardUI's original theme/typography/globals remain unchanged;
 claim that CSS or the running page was modified.
 
 ## M2 entry and continuation
+
+The following is the original M2 implementation sequence. The owner has since
+reported staging cutover, one real read-only supervisor conversation and
+history restoration, with stopping and disconnect deduplication checked in
+isolated tests. Read the current workspace continuation and host handoff before
+acting on this sequence; do not restart work already completed on the Mac.
 
 The next code author works in the actual Mac worktree, first reading the
 existing `src/monitor-cli.ts`, request router, account/session validation,
