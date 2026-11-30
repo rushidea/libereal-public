@@ -17,6 +17,7 @@ export async function handleHarnessInquiryGet<T>(
   options: {
     tool: string;
     requiredScope: HarnessToolScope;
+    allowSupervisorRead?: true;
     run: (inquiryId: string, principal: HarnessPrincipal) => Promise<{
       inquiryVersion: string | null;
       data: T;
@@ -26,9 +27,18 @@ export async function handleHarnessInquiryGet<T>(
   const { id } = await params;
   const auth = authorizeHarnessRequest(req, {
     requiredScope: options.requiredScope,
+    allowSupervisorRead: options.allowSupervisorRead,
     inquiryId: id,
   });
   if (!auth.ok) return auth.response;
+  if (auth.principal.scopes.includes('inquiry.supervisor.read')) {
+    if (req.method !== 'GET') {
+      return harnessError(405, 'validation_error', 'SUPERVISOR_METHOD_FORBIDDEN', '主管只读入口只接受 GET');
+    }
+    if (req.nextUrl.searchParams.size !== 0) {
+      return harnessError(400, 'validation_error', 'SUPERVISOR_QUERY_FORBIDDEN', '主管只读入口不接受查询参数');
+    }
+  }
 
   try {
     const result = await options.run(id.trim(), auth.principal);

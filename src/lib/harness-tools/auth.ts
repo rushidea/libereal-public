@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 
 export const HARNESS_TOOL_SCOPES = [
   'inquiry.read',
+  'inquiry.supervisor.read',
   'inquiry.quote.preview',
   'inquiry.supplier_review.prepare',
   'inquiry.lease',
@@ -68,6 +69,7 @@ export interface HarnessClientConfig {
   clientId: string;
   tokenSha256: string;
   scopes: HarnessToolScope[];
+  supervisorInquiryId?: string;
   pilotPricingInquiryIds?: string[];
   pilotOrderIds?: string[];
   pilotAfterSaleCaseIds?: string[];
@@ -93,6 +95,7 @@ const CLIENT_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const ENV_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 const OBJECT_ID_RE = /^[A-Za-z0-9._-]{1,160}$/;
+const SUPERVISOR_SCOPE = 'inquiry.supervisor.read';
 
 function isPilotObjectList(input: unknown): input is string[] {
   return Array.isArray(input) && input.every(id => typeof id === 'string' && OBJECT_ID_RE.test(id));
@@ -141,7 +144,16 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     if (client.revoked !== undefined && typeof client.revoked !== 'boolean') {
       return null;
     }
-    const { pilotPricingInquiryIds, pilotOrderIds, pilotAfterSaleCaseIds } = client;
+    const { supervisorInquiryId, pilotPricingInquiryIds, pilotOrderIds, pilotAfterSaleCaseIds } = client;
+    if (client.scopes.includes(SUPERVISOR_SCOPE)) {
+      if (obj.environment !== 'staging' || client.scopes.length !== 1 || !client.expiresAt
+        || typeof supervisorInquiryId !== 'string' || !OBJECT_ID_RE.test(supervisorInquiryId)
+        || supervisorInquiryId === '.' || supervisorInquiryId === '..'
+        || pilotPricingInquiryIds !== undefined || pilotOrderIds !== undefined
+        || pilotAfterSaleCaseIds !== undefined) return null;
+    } else if (supervisorInquiryId !== undefined) {
+      return null;
+    }
     if (pilotPricingInquiryIds !== undefined && !isPilotObjectList(pilotPricingInquiryIds)) return null;
     if (pilotOrderIds !== undefined && !isPilotObjectList(pilotOrderIds)) return null;
     if (pilotAfterSaleCaseIds !== undefined && !isPilotObjectList(pilotAfterSaleCaseIds)) return null;
@@ -149,6 +161,7 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       clientId: client.clientId,
       tokenSha256: client.tokenSha256,
       scopes: [...new Set(client.scopes as HarnessToolScope[])],
+      ...(typeof supervisorInquiryId === 'string' ? { supervisorInquiryId } : {}),
       ...(pilotPricingInquiryIds !== undefined ? { pilotPricingInquiryIds } : {}),
       ...(pilotOrderIds !== undefined ? { pilotOrderIds } : {}),
       ...(pilotAfterSaleCaseIds !== undefined ? { pilotAfterSaleCaseIds } : {}),
@@ -275,12 +288,13 @@ export type HarnessAuthResult =
 
 type HarnessRequest = { headers: { get(name: string): string | null } };
 type HarnessEventAuthResult =
-  | { ok: true; principal: HarnessPrincipal; pilotInquiryIds?: string[]; pilotPricingInquiryIds?: string[]; pilotOrderIds?: string[]; pilotAfterSaleCaseIds?: string[] }
+  | { ok: true; principal: HarnessPrincipal; supervisorInquiryId?: string; pilotInquiryIds?: string[]; pilotPricingInquiryIds?: string[]; pilotOrderIds?: string[]; pilotAfterSaleCaseIds?: string[] }
   | { ok: false; response: NextResponse };
 
 function authorizeHarnessPrincipal(
   req: HarnessRequest,
   requiredScope: HarnessToolScope,
+  allowSupervisorRead = false,
 ): HarnessEventAuthResult {
   const config = loadHarnessToolsConfig();
   if (!config || !config.enabled) {
@@ -340,7 +354,9 @@ function authorizeHarnessPrincipal(
     };
   }
 
-  if (!client.scopes.includes(requiredScope)) {
+  const usesSupervisorScope = allowSupervisorRead && requiredScope === 'inquiry.read'
+    && client.scopes.includes(SUPERVISOR_SCOPE);
+  if (!client.scopes.includes(requiredScope) && !usesSupervisorScope) {
     return {
       ok: false,
       response: harnessError(403, 'forbidden', 'SCOPE_FORBIDDEN', `缺少所需工具权限: ${requiredScope}`),
@@ -354,6 +370,7 @@ function authorizeHarnessPrincipal(
       environment: config.environment,
       scopes: client.scopes,
     },
+    supervisorInquiryId: usesSupervisorScope ? client.supervisorInquiryId : undefined,
     pilotInquiryIds: config.pilotInquiryIds,
     pilotPricingInquiryIds: client.pilotPricingInquiryIds,
     pilotOrderIds: client.pilotOrderIds,
@@ -389,9 +406,9 @@ export function authorizeHarnessEventRequest(req: HarnessRequest): HarnessEventA
 
 export function authorizeHarnessRequest(
   req: HarnessRequest,
-  options: { requiredScope: HarnessToolScope; inquiryId: string },
+  options: { requiredScope: HarnessToolScope; inquiryId: string; allowSupervisorRead?: true },
 ): HarnessAuthResult {
-  const auth = authorizeHarnessPrincipal(req, options.requiredScope);
+  const auth = authorizeHarnessPrincipal(req, options.requiredScope, options.allowSupervisorRead);
   if (!auth.ok) return auth;
 
   const inquiryId = options.inquiryId.trim();
@@ -402,7 +419,10 @@ export function authorizeHarnessRequest(
     };
   }
 
-  if (auth.pilotInquiryIds !== undefined && !auth.pilotInquiryIds.includes(inquiryId)) {
+  const allowedIds = auth.principal.scopes.includes(SUPERVISOR_SCOPE)
+    ? (auth.supervisorInquiryId ? [auth.supervisorInquiryId] : [])
+    : auth.pilotInquiryIds;
+  if (allowedIds !== undefined && !allowedIds.includes(inquiryId)) {
     return {
       ok: false,
       response: harnessError(403, 'forbidden', 'PILOT_SCOPE_FORBIDDEN', '该询价单不在当前试点允许范围内'),
