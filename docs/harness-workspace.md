@@ -9,18 +9,18 @@ continue; changing the verified identity/permission scope or thread resets them.
 
 ## Preparation and continuation for the next iteration
 
-Updated **2026-12-01** after the owner reported M4's successful real-call
-acceptance in both regions and M5 installation with browser binding still pending.
+Updated **2026-12-01** after the owner reported successful M5 host delegation
+acceptance and installation of the four M6 views in the actual Mac Monitor.
 The implementation
 described elsewhere in this document remains the Public workspace candidate;
 the host report does not prove that this entire
 candidate was deployed. M1's interface and ownership decisions are recorded in
 [the supervisor conversation contract](harness-conversation-contract.md).
-See the M2-M5 readbacks below for completed host outcomes, isolated-test evidence
-and the next execution scope. The running Monitor is now reported to have M5
-installed. Its live delegation acceptance did not start because the binding
-confirmation expired without a callback. The next authorized step is one
-international-region read-only supervisor delegation after fresh binding.
+See the M2-M6 readbacks below for completed host outcomes, isolated-test evidence
+and the next execution scope. The running Monitor is now reported to have M6's
+UI installed. Website business summaries, receivables and aging, customer
+statistics and promotion data remain unconnected. These are remaining M6 tasks;
+M7's complete integration acceptance remains pending.
 
 The user confirms that the Harness is based on Deep Agents. Preserve that
 foundation and the Mac runtime. The original UI review used Public candidate
@@ -322,42 +322,76 @@ runs and model calls were all zero. The temporary identity was revoked and the o
 credential returned `401 INVALID_CREDENTIALS`. The five business tables, four
 earlier conversation records and both regional model configurations were unchanged.
 Exact runtime revision and process details remain in the original private handoff.
-This is pending administrator confirmation, not an observed delegation failure.
+That attempt awaited administrator confirmation; it did not demonstrate a
+delegation failure.
 
-The remaining authorized host scope is one international-region read-only
-supervisor-to-inquiry-agent-to-supervisor run on the installed M5 version, using
-the existing default configuration and designated inquiry. Coordinate the fresh
-binding window with the administrator's readiness to confirm it, rather than
-starting another expiring window while the administrator is unavailable. Follow
-the existing issuance, binding and expiry flow for one fresh short-lived identity
-limited to the original administrator and four read-only operations. Confirm the
-Monitor callback and effective binding before dispatch. Delegation must retain
-the verified human, region, machine and inquiry scope. This readback provides no
-reason to reinstall M5 or repeat its entire isolated test suite.
+**M5 host acceptance readback, 2026-12-01:** the owner reports one real
+international-region supervisor delegation for the designated inquiry. The
+inquiry agent obtained four read-only receipts for one inquiry version, and the
+supervisor summarized the result in its original conversation. Refresh restored
+the same child task and answer. The temporary identity was revoked, its old
+credential returned HTTP 401, and the five business tables were unchanged.
+Accept the single read-only delegation path on this report. Do not repeat M5
+solely to proceed with unrelated panel data integration, or extend this outcome
+to untested business domains or write operations.
 
-Start the business question in the supervisor conversation. Verify an actual
-supervisor dispatch, inquiry-agent execution, returned child result and final
-supervisor answer through the existing linked task/run records. Manually opening
-the agent's direct conversation does not establish delegation. The child's read
-receipts must identify the authorized inquiry and a consistent version; the
-supervisor's answer must use those results and identify next actions or blockers.
-Completing this read-only task must not imply that a quote was sent or an order
-was completed. If a send outcome is unknown, inspect the existing task state
-before retrying instead of creating a second delegation.
+**M6 UI installation readback, 2026-12-01:** the owner reports that Home,
+Finance, Marketing and AI & Agents are installed in the Mac Monitor and were
+checked in Chrome. The implementation reuses BoardUI and retains pale-green
+tables and the dark-blue theme. Eighty tests and independent review passed;
+the M5 rollback version is retained. Exact runtime identifiers remain in the
+original private handoff. This is actual UI installation on owner readback,
+not yet complete business-panel delivery or independent visual review here.
 
-Verify that refresh restores this task relationship and answer, earlier supervisor
-messages and independent agent conversations remain intact, and the same five
-business tables and saved model settings are unchanged. Revoke the temporary
-identity after success or interruption and restore temporary permission changes.
-This acceptance is one real read-only delegation, not a seven-domain or two-region
-matrix; it does not include business writes, production release or live failover
-testing. Retain isolated-test labels where no host observation exists.
+Website business summaries, receivables and aging, customer statistics and
+promotion data remain unconnected. The installed panels currently display local
+records and links to the original website. Preserve those records with accurate
+scope labels; they are not substitutes for website-wide business totals. Missing,
+withheld and failed website data must not be displayed as zero or success.
 
-Continue using the actual host registry, model factory, tool scopes, delegation
-and persisted conversation mechanisms. M6 UI implementation and business-panel
-integration follow M5's host acceptance; M7 checks the integrated visual and
-business experience. This documentation update does not assert delivery to the Mac
-execution conversation, host installation, identity issuance or a model call.
+**Public source reuse check, 2026-12-01:**
+`src/components/harness-workspace/website-data.ts` already supplies
+`loadWebsiteWorkspace` and parsers for analytics, orders, finance and promotions.
+It reads current administrator access before loading permitted resources. Its
+relative URLs and `credentials: 'same-origin'` depend on a website session; moving
+the component to the Mac origin does not connect that session or website data.
+
+| Existing website source | Reusable result and scope |
+| --- | --- |
+| `GET /api/admin/analytics` | Business summary, receivable aging and creation timestamp; fields are filtered by administrator permissions |
+| `GET /api/admin/orders?page=1&pageSize=12` | Actual order rows, pagination and API total |
+| `GET /api/admin/finance?attention=1` | Supplier reconciliation differences and invoice follow-up; at most 100 loaded rows, not a company total |
+| `GET /api/admin/promotions` | Configured promotion status and dates, parsed for display |
+
+The current Public analytics query named `newCustomersMonth` counts users created
+since the start of the month without a customer-role filter, whereas the customers
+GET filters `role: 'customer'`. Resolve the actual deployed definition before
+labeling a customer-specific statistic. A summary does not require transferring
+the full customer list, which contains contact and address information.
+
+Continue the single implementation line with a real Home data connection first:
+verify the deployed source and response contract, reuse existing website metrics
+and the host's authenticated transport, and compare Mac values with the website
+under the same permissions, time window and data scope. Then reuse that connection
+for Finance and Marketing. The old single-inquiry temporary identity does not
+authorize aggregate finance, customer or website data; use the existing identity
+and permission flow for the explicitly needed resources, retaining server-side
+field filtering and revocation. Do not copy browser credentials, broaden the old
+inquiry token or create an unrestricted URL proxy.
+
+These inspected GET paths read business data; normal authentication may update
+security-session metadata. Verify business-row preservation without claiming
+that all database writes are prohibited or absent. Keep data timestamps and
+loaded-row limits visible, and preserve unavailable/error states on permission
+loss or read failure. No new model run is needed merely to populate these panels.
+
+M7 may review the installed navigation, themes and existing conversation
+integration while remaining data connections are explicit. Complete M7 acceptance
+requires the actual candidate's remaining business panels to be connected and
+verified; source inspection and local-record displays cannot close that gap.
+Continue reusing the actual host runtime and keep earlier isolated-test evidence
+separate. This update does not assert delivery to the Mac execution conversation,
+host installation, identity issuance or website access by this documentation author.
 
 This cloud checkout still lacks the Mac's unpublished source and original host
 handoff. The latest status is the owner's real-execution readback, not an
