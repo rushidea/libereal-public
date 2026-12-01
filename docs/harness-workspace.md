@@ -9,18 +9,18 @@ continue; changing the verified identity/permission scope or thread resets them.
 
 ## Preparation and continuation for the next iteration
 
-Updated **2026-12-01** after the owner reported successful M5 host delegation
-acceptance and installation of the four M6 views in the actual Mac Monitor.
+Updated **2026-12-01** after the owner reported completed M6 business data wiring
+and successful M7 host acceptance on the installed Mac Monitor and staging build.
 The implementation
 described elsewhere in this document remains the Public workspace candidate;
 the host report does not prove that this entire
 candidate was deployed. M1's interface and ownership decisions are recorded in
 [the supervisor conversation contract](harness-conversation-contract.md).
-See the M2-M6 readbacks below for completed host outcomes, isolated-test evidence
-and the next execution scope. The running Monitor is now reported to have M6's
-UI installed. Website business summaries, receivables and aging, customer
-statistics and promotion data remain unconnected. These are remaining M6 tasks;
-M7's complete integration acceptance remains pending.
+See the M2-M7 readbacks below for completed host outcomes and retained evidence
+limits. The defined M0-M7 UI and read-only collaboration delivery is accepted
+for the local Monitor and staging on the owner's reports. Production deployment
+has not been reported and still requires Peter's explicit approval. Do not reopen
+completed stages or extend this acceptance to autonomous business writes.
 
 The user confirms that the Harness is based on Deep Agents. Preserve that
 foundation and the Mac runtime. The original UI review used Public candidate
@@ -340,16 +340,16 @@ Finance, Marketing and AI & Agents are installed in the Mac Monitor and were
 checked in Chrome. The implementation reuses BoardUI and retains pale-green
 tables and the dark-blue theme. Eighty tests and independent review passed;
 the M5 rollback version is retained. Exact runtime identifiers remain in the
-original private handoff. This is actual UI installation on owner readback,
-not yet complete business-panel delivery or independent visual review here.
+original private handoff. At that checkpoint, this established UI installation
+but not complete business-panel delivery or independent visual review here.
 
-Website business summaries, receivables and aging, customer statistics and
-promotion data remain unconnected. The installed panels currently display local
-records and links to the original website. Preserve those records with accurate
-scope labels; they are not substitutes for website-wide business totals. Missing,
-withheld and failed website data must not be displayed as zero or success.
+At that checkpoint, website business summaries, receivables and aging, customer
+statistics and promotion data remained unconnected; panels displayed local
+records and website links. The completed data connection is recorded below.
+Continue labeling local records accurately, and do not convert missing, withheld
+or failed website data into zero or success.
 
-**Public source reuse check, 2026-12-01:**
+**Earlier Public source reuse check, 2026-12-01:**
 `src/components/harness-workspace/website-data.ts` already supplies
 `loadWebsiteWorkspace` and parsers for analytics, orders, finance and promotions.
 It reads current administrator access before loading permitted resources. Its
@@ -363,35 +363,58 @@ the component to the Mac origin does not connect that session or website data.
 | `GET /api/admin/finance?attention=1` | Supplier reconciliation differences and invoice follow-up; at most 100 loaded rows, not a company total |
 | `GET /api/admin/promotions` | Configured promotion status and dates, parsed for display |
 
-The current Public analytics query named `newCustomersMonth` counts users created
-since the start of the month without a customer-role filter, whereas the customers
-GET filters `role: 'customer'`. Resolve the actual deployed definition before
-labeling a customer-specific statistic. A summary does not require transferring
-the full customer list, which contains contact and address information.
-
-Continue the single implementation line with a real Home data connection first:
-verify the deployed source and response contract, reuse existing website metrics
-and the host's authenticated transport, and compare Mac values with the website
-under the same permissions, time window and data scope. Then reuse that connection
-for Finance and Marketing. The old single-inquiry temporary identity does not
-authorize aggregate finance, customer or website data; use the existing identity
-and permission flow for the explicitly needed resources, retaining server-side
-field filtering and revocation. Do not copy browser credentials, broaden the old
-inquiry token or create an unrestricted URL proxy.
+The Public analytics query inspected during preparation counted newly created
+users without a customer-role filter, whereas the customers GET filtered
+`role: 'customer'`. The latest host readback below reports the deployed correction;
+this documentation update does not modify that earlier Public implementation or
+assert that its entire tree matches the installed build. A summary does not
+require transferring the full customer list and its contact/address information.
 
 These inspected GET paths read business data; normal authentication may update
-security-session metadata. Verify business-row preservation without claiming
-that all database writes are prohibited or absent. Keep data timestamps and
-loaded-row limits visible, and preserve unavailable/error states on permission
-loss or read failure. No new model run is needed merely to populate these panels.
+security-session metadata. Preserve business-row integrity, permission filtering,
+data timestamps and loaded-row limits. The earlier single-inquiry identity does
+not grant aggregate-domain access; continue using the host's scoped authenticated
+connection rather than broadening an old token or adding an arbitrary URL proxy.
 
-M7 may review the installed navigation, themes and existing conversation
-integration while remaining data connections are explicit. Complete M7 acceptance
-requires the actual candidate's remaining business panels to be connected and
-verified; source inspection and local-record displays cannot close that gap.
-Continue reusing the actual host runtime and keep earlier isolated-test evidence
-separate. This update does not assert delivery to the Mac execution conversation,
-host installation, identity issuance or website access by this documentation author.
+**M6 data connection and M7 host acceptance readback, 2026-12-01:** the owner
+reports that business summaries, recent orders, receivables and aging, and
+promotion status/dates matched the original website under the same administrator
+permissions and time window. Monthly new-customer counts now select only the
+customer role from the start of the month in Shanghai time. Finance attention
+lists were empty on both sides, so that part of host acceptance covers the empty
+list only; it does not establish a nonempty finance-attention scenario.
+
+The owner reports Chrome checks of all four panels on the same installed version:
+desktop and 420-pixel narrow layouts, light/dark themes, original website links,
+promotion sorting, conversation navigation and refresh recovery. Changing regions
+clears the preceding region's website data. Website data is loaded on demand,
+displays its update time and has a five-minute validity period; this does not
+claim continuous live streaming or automatic polling. Narrow desktop-browser
+verification does not establish a test on every physical mobile device.
+
+Formal offline-package verification and the staging cutover are reported complete.
+There were no database migrations; the schemas and data of 113 tables matched
+before and after the switch. Earlier conversation history, model configurations
+and rollback versions were retained. All 82 current Monitor tests passed, and the
+original host handoff contains the actual runtime/build identifiers and results.
+These are owner-supplied host outcomes, not a separate deployment or test run by
+the author of this Public documentation.
+
+**Closure:** accept the defined M0-M7 local/staging UI, website business-data
+display and read-only supervisor-collaboration delivery. Retain the accepted
+candidate, rollback material and verification evidence. Further implementation
+requires a concrete observed defect or separately agreed scope; do not add another
+test matrix, fabricate finance tasks or repeat completed runs just to close the
+phase. Production deployment remains a separate action requiring Peter's explicit
+approval and has not been reported as started or completed.
+
+Keep earlier limits with the result: finance attention was verified only when
+empty; independent provider response/model identifiers were not retained in the
+M4 ledger; in-flight model freezing and alternate switching remain isolated-test
+evidence; M5 established one real read-only inquiry delegation, not autonomous
+operation of all seven business domains. These limits do not undo the completed
+M6 data connection and M7 acceptance. This update does not assert delivery to the
+Mac conversation, host mutations or production authorization by this author.
 
 This cloud checkout still lacks the Mac's unpublished source and original host
 handoff. The latest status is the owner's real-execution readback, not an
