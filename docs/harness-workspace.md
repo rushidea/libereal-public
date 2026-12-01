@@ -9,17 +9,17 @@ continue; changing the verified identity/permission scope or thread resets them.
 
 ## Preparation and continuation for the next iteration
 
-Updated **2026-12-01** after the owner reported M3's successful host acceptance,
-M4's installation and saved-configuration readback, and an incomplete browser
-binding attempt with verified identity cleanup. The implementation
+Updated **2026-12-01** after the owner reported M4's successful real-call
+acceptance in both regions and an isolated M5 read-only delegation candidate.
+The implementation
 described elsewhere in this document remains the Public workspace candidate;
 the host report does not prove that this entire
 candidate was deployed. M1's interface and ownership decisions are recorded in
 [the supervisor conversation contract](harness-conversation-contract.md).
-See the M2-M4 readbacks below for completed host outcomes, isolated-test evidence
+See the M2-M5 readbacks below for completed host outcomes, isolated-test evidence
 and the next execution scope. The running Monitor is now reported to have M4
-installed; the two regional real model calls remain pending because neither
-administrator-binding confirmation completed.
+installed; M5 has not yet been installed or accepted on the host. The next
+authorized step is one controlled, read-only supervisor-delegation acceptance.
 
 The user confirms that the Harness is based on Deep Agents. Preserve that
 foundation and the Mac runtime. The original UI review used Public candidate
@@ -263,11 +263,11 @@ the installed version and M3 rollback files; the original accounts, state
 database and conversation history were retained. The China-region inquiry
 agent and international-region supervisor each saved their existing default
 model setting, and a refresh read back the same saved version. Exact private
-configuration identifiers remain in the host handoff. Neither region yet has
-a model-call receipt from this acceptance run. Saving and reloading a setting
+configuration identifiers remain in the host handoff. At that checkpoint,
+neither region had a model-call receipt. Saving and reloading a setting
 does not establish that a real run used it.
 
-**Latest M4 binding-attempt readback, 2026-12-01:** the owner reports that both
+**Earlier M4 binding-attempt readback, 2026-12-01:** the owner reported that both
 Chrome administrator-binding confirmations remained incomplete. Neither region
 sent a model request, and no new run identifier or model response receipt was
 created. This is an unfinished binding step, not an observed model-call failure.
@@ -277,45 +277,70 @@ policy was restored, and the five related business tables, original conversation
 history and both saved configuration versions were verified unchanged. Two
 read-only reviewers checked the result, recorded in the original host handoff.
 
-Before retrying, inspect the actual confirmation text and existing binding flow
-to identify the waiting action and actor. Do not reuse the revoked identity or
-its stale confirmation windows. Follow the existing issuance/binding dependency
-order, then validate one region at a time: confirm that its binding is effective
-on the server before its real call, collect that run's evidence, and proceed to
-the other region. Do not assume one confirmation satisfies both regional checks.
-Request a specific manual action only if the observed prompt requires the owner
-and the existing tools cannot perform it. The window text and blocking cause have
-not been supplied to this checkout; no particular browser or system fault has
-been established.
+**M4 real-call acceptance readback, 2026-12-01:** the owner identified the
+earlier blocker as the staging website awaiting the administrator's confirmation
+of the Monitor session's inquiry binding. Both regions separately completed
+that confirmation and the Monitor callback. Each then sent a real request with
+its selected default model configuration, saved a response, and restored the same
+record after refresh. Each run had four read-only receipts; all eight referenced
+the same inquiry version. The runs used their selected providers without
+fallback. Exact run identifiers and saved-to-run configuration mappings remain
+in the original private handoff. These configuration identifiers represent
+different records and are not required to be identical strings.
 
-The remaining execution scope is the approved non-production real model
-validation using those two regional agent/model configurations and existing
-model API credentials. One new short-lived website identity for the original
-administrator and the designated inquiry is limited to the four read-only
-operations. A single acceptance authorization covers both regional checks;
-each request must still satisfy its own verified human, region, machine and
-inquiry-scope checks. Reuse the established issuance and expiry mechanism, and
-revoke the new identity after acceptance or failure cleanup. Do not reuse the
-previously revoked binding. This scope does not introduce a new model provider,
-model API credential or paid service, and does not authorize production release.
+The runtime ledger did not retain an independent provider response identifier
+or the response's model field. Record the configured request target and the
+received answer without claiming independent verification of the model identity
+from provider response metadata. The international run's initial website read
+timed out; the four read-only checks succeeded before the model request was
+submitted. That recovered read is not an outstanding model-call failure.
 
-Record saved configuration readback separately from the version bound to an
-actual run and the available provider/model response evidence. Only an observed
-sequence of run start, subsequent configuration save and original-run completion
-can establish in-flight snapshot behavior on the host; otherwise retain its
-isolated-test classification. Use a supported configuration change, not an
-invented model or a forced version increment for a no-op save. Calling each
-region's single default model, or saving the same model again, does not prove
-an A-to-B model switch for one agent in one region. Keep alternate switching
-marked as isolated verification until a real supported alternative is available
-and exercised. This scope is ready for the host execution line; no command
-delivery, identity issuance or real model call from this checkout is asserted
-by this documentation update.
+The owner reports that the temporary identity was revoked and the old credential
+returned `401 INVALID_CREDENTIALS` on the read-only context route. The original
+permission policy, five related business tables, earlier conversation records
+and both saved model settings were unchanged; independent review passed.
+Accept M4's default-model configuration and real-call path on this readback.
+In-flight configuration freezing and alternate-provider/model switching remain
+isolated-test evidence. This acceptance does not require repeating either real
+default-model run or broadening the model/provider scope.
 
-Task-based supervisor delegation remains M5, pending both regional real-call
-checks. Continue using the actual host
-registry, model factory, tool scopes and persisted conversation mechanisms;
-do not recreate those facilities from this earlier Public candidate.
+**M5 isolated candidate readback, 2026-12-01:** the owner reports that the first
+read-only supervisor-delegation candidate passed 80 isolated tests and independent
+review. The live Monitor still runs M4. Candidate tests do not establish host
+installation or successful live delegation.
+
+The next authorized non-production host scope is controlled installation of the
+reviewed M5 candidate while the Monitor is idle, retaining the M4 rollback source,
+accounts, state database, conversations and model settings. Verify the actual
+candidate identity against the existing private handoff. Use one existing region,
+its supported default configuration and the same designated inquiry for one
+normal supervisor-to-inquiry-agent-to-supervisor run. A fresh short-lived website
+identity may be issued for the original administrator and the existing four
+read-only operations, using the established issuance, binding and expiry flow.
+Delegation must retain the verified human, region, machine and inquiry scope.
+
+Start the business question in the supervisor conversation. Verify an actual
+supervisor dispatch, inquiry-agent execution, returned child result and final
+supervisor answer through the existing linked task/run records. Manually opening
+the agent's direct conversation does not establish delegation. The child's read
+receipts must identify the authorized inquiry and a consistent version; the
+supervisor's answer must use those results and identify next actions or blockers.
+Completing this read-only task must not imply that a quote was sent or an order
+was completed. If a send outcome is unknown, inspect the existing task state
+before retrying instead of creating a second delegation.
+
+Verify that refresh restores this task relationship and answer, earlier supervisor
+messages and independent agent conversations remain intact, and the same five
+business tables and saved model settings are unchanged. Revoke the temporary
+identity after success or interruption and restore temporary permission changes.
+This acceptance is one real read-only delegation, not a seven-domain or two-region
+matrix; it does not include business writes, production release or live failover
+testing. Retain isolated-test labels where no host observation exists.
+
+Continue using the actual host registry, model factory, tool scopes, delegation
+and persisted conversation mechanisms. M6 business-panel work follows M5's host
+acceptance. This documentation update does not assert delivery to the Mac
+execution conversation, host installation, identity issuance or a model call.
 
 This cloud checkout still lacks the Mac's unpublished source and original host
 handoff. The latest status is the owner's real-execution readback, not an
