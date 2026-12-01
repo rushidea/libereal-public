@@ -10,16 +10,17 @@ continue; changing the verified identity/permission scope or thread resets them.
 ## Preparation and continuation for the next iteration
 
 Updated **2026-12-01** after the owner reported M4's successful real-call
-acceptance in both regions and an isolated M5 read-only delegation candidate.
+acceptance in both regions and M5 installation with browser binding still pending.
 The implementation
 described elsewhere in this document remains the Public workspace candidate;
 the host report does not prove that this entire
 candidate was deployed. M1's interface and ownership decisions are recorded in
 [the supervisor conversation contract](harness-conversation-contract.md).
 See the M2-M5 readbacks below for completed host outcomes, isolated-test evidence
-and the next execution scope. The running Monitor is now reported to have M4
-installed; M5 has not yet been installed or accepted on the host. The next
-authorized step is one controlled, read-only supervisor-delegation acceptance.
+and the next execution scope. The running Monitor is now reported to have M5
+installed. Its live delegation acceptance did not start because the binding
+confirmation expired without a callback. The next authorized step is one
+international-region read-only supervisor delegation after fresh binding.
 
 The user confirms that the Harness is based on Deep Agents. Preserve that
 foundation and the Mac runtime. The original UI review used Public candidate
@@ -114,8 +115,12 @@ Official references checked in preparation: [Deep Agents](https://docs.langchain
 6. **M5 - Complete one task-based business collaboration.** Reuse current tools,
    delegation and task control; distinguish preparation, approval and actual
    business completion.
-7. **M6 - Surface results on the business panels.** Preserve source definitions,
-   loaded data scope and traceable links.
+7. **M6 - Deliver the redesigned UI in the actual Mac Monitor.** Adapt the
+   prepared BoardUI components and verified capabilities across Home,
+   Finance, Marketing and AI & Agents. Keep Home as the business overview,
+   preserve the approved pale-green tables and dark-blue theme, and connect
+   business results with explicit source definitions, data scope and traceable
+   links. A Public candidate or backend completion alone is not UI delivery.
 8. **M7 - Verify the actual candidate and integration environment.** Review
    themes, desktop/narrow layouts, real conversation and business outcomes.
    Source checks, previews, Mac connectivity and deployment are separate claims.
@@ -306,18 +311,29 @@ default-model run or broadening the model/provider scope.
 
 **M5 isolated candidate readback, 2026-12-01:** the owner reports that the first
 read-only supervisor-delegation candidate passed 80 isolated tests and independent
-review. The live Monitor still runs M4. Candidate tests do not establish host
-installation or successful live delegation.
+review. At that checkpoint, the live Monitor still ran M4. Candidate tests do not
+establish host installation or successful live delegation.
 
-The next authorized non-production host scope is controlled installation of the
-reviewed M5 candidate while the Monitor is idle, retaining the M4 rollback source,
-accounts, state database, conversations and model settings. Verify the actual
-candidate identity against the existing private handoff. Use one existing region,
-its supported default configuration and the same designated inquiry for one
-normal supervisor-to-inquiry-agent-to-supervisor run. A fresh short-lived website
-identity may be issued for the original administrator and the existing four
-read-only operations, using the established issuance, binding and expiry flow.
-Delegation must retain the verified human, region, machine and inquiry scope.
+**M5 installation and interrupted binding readback, 2026-12-01:** the owner
+reports that M5 is installed and the M4 rollback source is retained. After result
+return and supervisor aggregation were completed, 80 tests and independent review
+passed. The binding window expired before a callback arrived; new delegations,
+runs and model calls were all zero. The temporary identity was revoked and the old
+credential returned `401 INVALID_CREDENTIALS`. The five business tables, four
+earlier conversation records and both regional model configurations were unchanged.
+Exact runtime revision and process details remain in the original private handoff.
+This is pending administrator confirmation, not an observed delegation failure.
+
+The remaining authorized host scope is one international-region read-only
+supervisor-to-inquiry-agent-to-supervisor run on the installed M5 version, using
+the existing default configuration and designated inquiry. Coordinate the fresh
+binding window with the administrator's readiness to confirm it, rather than
+starting another expiring window while the administrator is unavailable. Follow
+the existing issuance, binding and expiry flow for one fresh short-lived identity
+limited to the original administrator and four read-only operations. Confirm the
+Monitor callback and effective binding before dispatch. Delegation must retain
+the verified human, region, machine and inquiry scope. This readback provides no
+reason to reinstall M5 or repeat its entire isolated test suite.
 
 Start the business question in the supervisor conversation. Verify an actual
 supervisor dispatch, inquiry-agent execution, returned child result and final
@@ -338,8 +354,9 @@ matrix; it does not include business writes, production release or live failover
 testing. Retain isolated-test labels where no host observation exists.
 
 Continue using the actual host registry, model factory, tool scopes, delegation
-and persisted conversation mechanisms. M6 business-panel work follows M5's host
-acceptance. This documentation update does not assert delivery to the Mac
+and persisted conversation mechanisms. M6 UI implementation and business-panel
+integration follow M5's host acceptance; M7 checks the integrated visual and
+business experience. This documentation update does not assert delivery to the Mac
 execution conversation, host installation, identity issuance or a model call.
 
 This cloud checkout still lacks the Mac's unpublished source and original host
