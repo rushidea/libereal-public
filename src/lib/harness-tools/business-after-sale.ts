@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { afterSaleIssues, afterSaleRemedies, hasChoice } from '@/lib/after-sale-options';
 import { previewAfterSalePhysical } from '@/lib/after-sale-actions';
 import { activeRefundSourceReview, actualRefunded, previewApprovedRefund, refundPosition } from '@/lib/after-sale-refunds';
 import { afterSaleWorkspace, caseEvents, currentSaleAgreement, originalSaleParcelShares, saleOperation, supplierProgress, unambiguousOriginalSaleDelivery } from '@/lib/after-sale-workspace';
@@ -80,6 +81,29 @@ export function getAfterSaleCase(caseId: string) {
   return prisma.$transaction(async tx => {
     const { data, objectVersion } = await readAfterSale(tx, caseId);
     return { data, objectVersion };
+  });
+}
+
+export function getMonitorAfterSaleSummary(caseId: string, includeFinance: boolean) {
+  return prisma.$transaction(async tx => {
+    const { row, data, now, position } = await readAfterSale(tx, caseId);
+    const returnPackageReceived = caseEvents(row, 'physical').some(event => {
+      const operation = saleOperation(event);
+      return event.occurredAt.getTime() <= now && operation.result === 'return' && Number(operation.quantity) > 0;
+    });
+    const issue = hasChoice(afterSaleIssues, row.issue) ? row.issue : null;
+    const remedy = hasChoice(afterSaleRemedies, data.remedy) ? data.remedy : null;
+    const caseType = includeFinance && remedy === 'refund' && returnPackageReceived ? 'refund_after_return' : issue;
+    const common = { caseStatus: data.customerState, caseType, orderId: data.orderId, returnPackageReceived, financialSummaryIncluded: includeFinance };
+    if (!includeFinance) return common;
+    let approvedRefundAmount: number | null = null;
+    try {
+      const { approvalId } = previewApprovedRefund(row, position, 1);
+      const approved = approvalId && caseEvents(row, 'approve_refund').find(event => event.id === approvalId);
+      const cents = approved && saleOperation(approved).amountCents;
+      if (typeof cents === 'number' && Number.isSafeInteger(cents) && cents > 0) approvedRefundAmount = cents / 100;
+    } catch (error) { if (!(error instanceof PurchaseError)) throw error; }
+    return { ...common, currency: 'CNY', approvedRefundAmount };
   });
 }
 

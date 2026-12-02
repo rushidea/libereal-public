@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { loadHarnessToolsConfig } from '@/lib/harness-tools/auth';
 import {
-  signSupervisorGrant, supervisorGrantPublicKey, SUPERVISOR_MONITOR_URL,
+  monitorAudience, signSupervisorGrant, supervisorGrantPublicKey, SUPERVISOR_MONITOR_URL,
   SUPERVISOR_PAIRING_CHALLENGE, SUPERVISOR_STAGING_ORIGIN,
 } from '@/lib/harness-tools/supervisor-grant';
 import { prisma } from '@/lib/prisma';
@@ -16,6 +16,8 @@ const safeClientId = /^[A-Za-z0-9._-]{1,128}$/;
 const grantDurationMs = 10 * 60 * 1000;
 
 async function authorizedPair(clientId: string | null, challenge: string | null) {
+  const actor = await requireAdmin('inquiries.read');
+  if (actor instanceof NextResponse) return actor;
   if (!clientId || !safeClientId.test(clientId) || !challenge || !SUPERVISOR_PAIRING_CHALLENGE.test(challenge)) {
     return NextResponse.json({ error: 'INVALID_SUPERVISOR_PAIR' }, { status: 400, headers: noStore });
   }
@@ -26,8 +28,6 @@ async function authorizedPair(clientId: string | null, challenge: string | null)
     || !peer.scopes.includes('inquiry.supervisor.read') || !peer.supervisorInquiryId || !peer.supervisorActorId) {
     return NextResponse.json({ error: 'SUPERVISOR_PAIR_UNAVAILABLE' }, { status: 403, headers: noStore });
   }
-  const actor = await requireAdmin('inquiries.read');
-  if (actor instanceof NextResponse) return actor;
   if (actor.id !== peer.supervisorActorId || !(await getAdminPermissions(actor)).includes('admin.access')) {
     return NextResponse.json({ error: 'SUPERVISOR_ACTOR_FORBIDDEN' }, { status: 403, headers: noStore });
   }
@@ -39,6 +39,10 @@ async function authorizedPair(clientId: string | null, challenge: string | null)
 
 export async function GET(request: NextRequest) {
   const search = request.nextUrl.searchParams;
+  const audience = monitorAudience(search.get('returnOrigin'), SUPERVISOR_MONITOR_URL);
+  if (!audience || search.getAll('returnOrigin').length > 1) {
+    return NextResponse.json({ error: 'INVALID_RETURN_ORIGIN' }, { status: 400, headers: noStore });
+  }
   const pair = await authorizedPair(search.get('clientId'), search.get('challenge'));
   if (pair instanceof NextResponse) return pair;
   if (search.get('format') === 'key') {
@@ -49,6 +53,7 @@ export async function GET(request: NextRequest) {
 <form method="post" action="/api/admin/harness/supervisor-grant">
 <input type="hidden" name="clientId" value="${pair.clientId}">
 <input type="hidden" name="challenge" value="${pair.challenge}">
+<input type="hidden" name="returnOrigin" value="${audience}">
 <button type="submit">确认绑定</button></form></main></html>`, {
     headers: { ...formHeaders, 'Referrer-Policy': 'same-origin' },
   });
@@ -61,11 +66,17 @@ export async function POST(request: NextRequest) {
     || !Number.isSafeInteger(size) || size < 1 || size > 1024) {
     return NextResponse.json({ error: 'INVALID_SUPERVISOR_REQUEST' }, { status: 403, headers: noStore });
   }
-  const body = new URLSearchParams(await request.text());
+  const raw = await request.text();
+  if (Buffer.byteLength(raw) > 1024) return NextResponse.json({ error: 'INVALID_SUPERVISOR_REQUEST' }, { status: 400, headers: noStore });
+  const body = new URLSearchParams(raw);
+  const audience = monitorAudience(body.get('returnOrigin'), SUPERVISOR_MONITOR_URL);
+  if (!audience || body.getAll('returnOrigin').length > 1) {
+    return NextResponse.json({ error: 'INVALID_RETURN_ORIGIN' }, { status: 400, headers: noStore });
+  }
   const pair = await authorizedPair(body.get('clientId'), body.get('challenge'));
   if (pair instanceof NextResponse) return pair;
-  const grant = signSupervisorGrant({ ...pair, expiresAt: Math.min(pair.expiresAt, Date.now() + grantDurationMs) });
-  const returnUrl = SUPERVISOR_MONITOR_URL + '#supervisorGrant=' + grant;
+  const grant = signSupervisorGrant({ ...pair, expiresAt: Math.min(pair.expiresAt, Date.now() + grantDurationMs) }, audience);
+  const returnUrl = audience + '#supervisorGrant=' + grant;
   return new NextResponse(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>返回 Monitor</title>
 <main><h1>网站身份已核实</h1><p><a rel="noreferrer" href="${returnUrl}">返回 Monitor</a></p></main></html>`,
     { headers: formHeaders });

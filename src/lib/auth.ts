@@ -34,7 +34,7 @@ import { createMfaLoginChallenge, isUserMfaEnabled, verifyMfaLoginChallenge } fr
 import { getRequestIp } from './security/mfa-rate-limit';
 import { consumePasskeyVerifiedToken } from './security/passkey-session';
 import { recordSecurityEvent } from './security/security-events';
-import { isSecuritySessionActive, registerSecuritySession } from './security/security-session-service';
+import { isSecuritySessionActive, registerSecuritySession, revokeSecuritySession } from './security/security-session-service';
 import { createGoogleOAuthFetch } from './google-oauth-fetch';
 
 const googleOAuthFetch = createGoogleOAuthFetch(process.env.GOOGLE_OAUTH_PROXY_URL?.trim());
@@ -551,6 +551,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     }),
   ],
   events: {
+    async signOut(message) {
+      const token = 'token' in message ? message.token : null;
+      if (typeof token?.id === 'string' && typeof token.sessionId === 'string') {
+        await revokeSecuritySession(token.id, token.sessionId);
+      }
+    },
     async signIn({ user, account }) {
       const signInEmail = user.email || getWeChatEmail(account?.providerAccountId);
       if (!signInEmail) return;
