@@ -29,16 +29,33 @@ async function nativePaymentReferences(tx: Db, references: string[]) {
   return new Set(attempts.flatMap(row => row.tradeNo ? [row.outTradeNo, row.tradeNo] : [row.outTradeNo]).map(bankTraceKey));
 }
 
-async function verifiedReceipts(tx: Db, owner: string) {
+async function verifiedReceipts(tx: Db, owners: string | string[]) {
   const rows = await tx.$queryRaw<Array<{ id: string; actorId: string; detail: string; createdAt: string }>>`
     SELECT id, actorId, detail, createdAt FROM PurchaseActivity WHERE action='verify_bank_receipt'
-      AND json_extract(detail,'$.snapshot.operation.bank.owner')=${owner} ORDER BY rowid`;
+      AND json_extract(detail,'$.snapshot.operation.bank.owner') IN (SELECT value FROM json_each(${JSON.stringify(typeof owners === 'string' ? [owners] : owners)})) ORDER BY rowid`;
   return rows.map(row => ({ id: row.id, actorId: row.actorId, recordedAt: row.createdAt,
     bank: purchaseOperation(jsonObject(row.detail)).bank as BankReceipt }));
 }
 
-export async function purchaseReceiptAllocations(tx: Db, order: Debtor, activities: PurchaseActivity[]) {
-  const banks = await verifiedReceipts(tx, ownerKey(order));
+export async function paymentEvidenceForOrders(tx: Db, orders: SourceOrder[], activities: ReadonlyMap<string, PurchaseActivity[]>) {
+  const banks = await verifiedReceipts(tx, [...new Set(orders.map(ownerKey))]);
+  const aliases = [...banks.map(row => row.bank.bankTrace)];
+  for (const order of orders) {
+    for (const row of activities.get(order.id) ?? []) {
+      const ref = purchaseOperation(row.detail).transactionReference;
+      if (row.purchaseOrderId === null && row.action === 'record_customer_receipt' && typeof ref === 'string') aliases.push(ref);
+    }
+  }
+  const [native, payments] = await Promise.all([
+    nativePaymentReferences(tx, [...new Set(aliases.flatMap(alias => [alias, bankTraceKey(alias)]))]),
+    tx.orderEvent.findMany({ where: { orderId: { in: orders.map(row => row.id) }, type: 'payment_received' },
+      select: { orderId: true, metadata: true } }),
+  ]);
+  return { banks: Map.groupBy(banks, row => row.bank.owner), native, events: Map.groupBy(payments, row => row.orderId) };
+}
+type PaymentEvidenceBatch = Awaited<ReturnType<typeof paymentEvidenceForOrders>>;
+export async function purchaseReceiptAllocations(tx: Db, order: Debtor, activities: PurchaseActivity[], cached?: PaymentEvidenceBatch) {
+  const banks = cached ? cached.banks.get(ownerKey(order)) ?? [] : await verifiedReceipts(tx, ownerKey(order));
   const allocations = activities.filter(row => row.action === 'record_customer_receipt' && row.purchaseOrderId === null).map(row => {
     const operation = purchaseOperation(row.detail);
     const bank = banks.find(entry => entry.id === operation.bankReceiptId);
@@ -46,7 +63,7 @@ export async function purchaseReceiptAllocations(tx: Db, order: Debtor, activiti
   });
   const aliases = [...banks.map(row => row.bank.bankTrace), ...allocations.flatMap(row =>
     typeof row.operation.transactionReference === 'string' ? [row.operation.transactionReference] : [])];
-  const knownNative = await nativePaymentReferences(tx, [...new Set(aliases.flatMap(alias => [alias, bankTraceKey(alias)]))]);
+  const knownNative = cached?.native ?? await nativePaymentReferences(tx, [...new Set(aliases.flatMap(alias => [alias, bankTraceKey(alias)]))]);
   const bankReceipts = banks.filter(row => !knownNative.has(bankTraceKey(row.bank.bankTrace)));
   const countedAllocations = allocations.filter(row => {
     if (!row.bank || !bankReceipts.includes(row.bank) || !positiveCents(row.amountCents)) return false;
@@ -140,15 +157,15 @@ export async function previewBankAllocation(tx: Db, order: Debtor, activities: P
     bank, receiptReferenceKey };
 }
 
-export async function orderReceiptEvidence(tx: Db, order: SourceOrder, activities: PurchaseActivity[], principal: number) {
-  const { bankReceipts, ...recorded } = await purchaseReceiptAllocations(tx, order, activities);
+export async function orderReceiptEvidence(tx: Db, order: SourceOrder, activities: PurchaseActivity[], principal: number, cached?: PaymentEvidenceBatch) {
+  const { bankReceipts, ...recorded } = await purchaseReceiptAllocations(tx, order, activities, cached);
   const alipay = order.paymentAttempts.filter(row => row.provider === 'alipay' && row.status === 'paid'
     && row.paidAt && row.tradeNo && order.paidAt && Math.round(row.amount * 100) === principal);
   let paymentAttemptId: string | null = null;
   let nativePaidAt: string | null = null;
   if (alipay.length === 1) {
     const [attempt] = alipay;
-    const events = await tx.orderEvent.findMany({ where: { orderId: order.id, type: 'payment_received' } });
+    const events = cached ? cached.events.get(order.id) ?? [] : await tx.orderEvent.findMany({ where: { orderId: order.id, type: 'payment_received' } });
     if (events.some(row => {
       const meta = jsonObject(row.metadata);
       return meta.outTradeNo === attempt.outTradeNo && meta.tradeNo === attempt.tradeNo;

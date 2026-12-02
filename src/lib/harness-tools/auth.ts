@@ -12,6 +12,7 @@ export const HARNESS_TOOL_SCOPES = [
   'inquiry.supplier_review.prepare',
   'inquiry.lease',
   'events.read',
+  'harness.brain.read',
   'pricing.read',
   'pricing.impact.preview',
   'order.read',
@@ -28,6 +29,8 @@ export const HARNESS_TOOL_SCOPES = [
   'after_sale.action.preview',
 ] as const;
 
+// Reserved for later phases. These values are deliberately absent from the grantable scopes.
+export type ReservedBrainWriteScope = 'harness.brain.write.draft' | 'harness.brain.write.approved';
 export type HarnessToolScope = (typeof HARNESS_TOOL_SCOPES)[number];
 
 export type HarnessErrorClass =
@@ -47,6 +50,7 @@ export type HarnessErrorClass =
 export const HARNESS_HEADER_TOKEN = 'x-libereal-harness-token';
 export const HARNESS_HEADER_CLIENT_ID = 'x-libereal-harness-client-id';
 export const HARNESS_HEADER_ENV = 'x-libereal-harness-env';
+export const HARNESS_HEADER_REGION = 'x-libereal-harness-region';
 export const HARNESS_HEADER_LEASE_TOKEN = 'x-libereal-harness-lease-token';
 export const HARNESS_HEADER_FENCE_TOKEN = 'x-libereal-harness-fence-token';
 
@@ -101,6 +105,12 @@ const CLIENT_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const ENV_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 const OBJECT_ID_RE = /^[A-Za-z0-9._-]{1,160}$/;
+function validBrainExpiry(value: unknown) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value)) return false;
+  const day = value.slice(0, 10);
+  const date = new Date(day + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day && Number.isFinite(Date.parse(value));
+}
 const SUPERVISOR_SCOPE = 'inquiry.supervisor.read';
 export const MONITOR_DOMAINS = ['pricing', 'order', 'purchase', 'fulfillment', 'finance', 'after_sale'] as const;
 export type MonitorDomain = (typeof MONITOR_DOMAINS)[number];
@@ -181,7 +191,12 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     const { allowedRegions, allowedDomains, allowedProviderIds } = client;
     const monitorWorkspace = client.scopes.includes('supervisor.workspace.verify');
     const monitorBusiness = client.scopes.includes('supervisor.business.read');
-    if (monitorWorkspace || monitorBusiness) {
+    const brain = client.scopes.includes('harness.brain.read');
+    if (brain) {
+      const fields = ['clientId', 'tokenSha256', 'scopes', 'expiresAt', 'revoked', 'allowedRegions'];
+      if (Object.keys(client).some(key => !fields.includes(key)) || obj.environment !== 'staging'
+        || client.scopes.length !== 1 || !validBrainExpiry(client.expiresAt) || !nonemptyList(allowedRegions, isMonitorRegion)) return null;
+    } else if (monitorWorkspace || monitorBusiness) {
       const known = ['clientId', 'scopes', 'tokenSha256', 'expiresAt', 'revoked', 'supervisorActorId', 'allowedRegions', 'allowedDomains',
         'allowedProviderIds', 'pilotPricingInquiryIds', 'pilotOrderIds', 'pilotAfterSaleCaseIds'];
       if (Object.keys(client).some(key => !known.includes(key))) return null;
@@ -228,7 +243,7 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
   }
 
   // A monitor credential must never be an alias for a second identity or a broader worker.
-  for (const client of clients.filter(row => row.scopes.some(scope => scope.startsWith('supervisor.')))) {
+  for (const client of clients.filter(row => row.scopes.some(scope => scope.startsWith('supervisor.') || scope === 'harness.brain.read'))) {
     if (clients.some(other => client !== other && (client.clientId === other.clientId || client.tokenSha256 === other.tokenSha256))) return null;
   }
   return {
@@ -466,7 +481,7 @@ export function authorizeHarnessEventRequest(req: HarnessRequest): HarnessEventA
   return authorizeHarnessPrincipal(req, 'events.read');
 }
 
-export function authorizeMonitorMachine(req: HarnessRequest, scope: MonitorScope) {
+export function authorizeMonitorMachine(req: HarnessRequest, scope: MonitorScope | 'harness.brain.read') {
   if (req.headers.get('cookie') !== null || req.headers.get('authorization') !== null) {
     return { ok: false, response: harnessError(403, 'forbidden', 'MONITOR_MACHINE_ONLY', '此入口仅接受专用机器身份') } as const;
   }

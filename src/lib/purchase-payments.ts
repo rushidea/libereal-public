@@ -28,10 +28,11 @@ type PaymentCorrectionOperation = {
   amountCents: number; paymentEvidence: PaymentEvidence;
 };
 
-export async function supplierPaymentCorrections(tx: Prisma.TransactionClient, orderId: string) {
+export async function supplierPaymentCorrections(tx: Prisma.TransactionClient, orderIds: string | string[]) {
+  const ids = JSON.stringify(typeof orderIds === 'string' ? [orderIds] : orderIds);
   const rows = await tx.$queryRaw<Array<{ id: string; purchaseOrderId: string; actorId: string; createdAt: string; detail: string }>>`
     SELECT id,purchaseOrderId,actorId,createdAt,detail FROM PurchaseActivity WHERE action='correct_payment_attribution'
-      AND (orderId=${orderId} OR json_extract(detail,'$.snapshot.operation.source.orderId')=${orderId}) ORDER BY rowid`;
+      AND (orderId IN (SELECT value FROM json_each(${ids})) OR json_extract(detail,'$.snapshot.operation.source.orderId') IN (SELECT value FROM json_each(${ids}))) ORDER BY rowid`;
   return rows.map(row => ({ id: row.id, targetPurchaseOrderId: row.purchaseOrderId, actorId: row.actorId, recordedAt: row.createdAt,
     operation: purchaseOperation(jsonObject(row.detail)) as PaymentCorrectionOperation }));
 }
@@ -105,13 +106,14 @@ export async function assertNewSupplierPaymentRoutingEvidence(tx: Prisma.Transac
   if (previous.length) throw new PurchaseError('这份书证已经用于确定此笔原款的去向，请登记本次核实的新依据');
 }
 
-export async function readSupplierPaymentIssues(tx: Prisma.TransactionClient, orderId: string) {
+export async function readSupplierPaymentIssues(tx: Prisma.TransactionClient, orderIds: string | string[]) {
+  const ids = JSON.stringify(typeof orderIds === 'string' ? [orderIds] : orderIds);
   const events = await tx.$queryRaw<PaymentIssueRow[]>`
     WITH issues AS (
-      SELECT id FROM PurchaseActivity WHERE orderId=${orderId} AND action='record_payment_exception'
+      SELECT id FROM PurchaseActivity WHERE orderId IN (SELECT value FROM json_each(${ids})) AND action='record_payment_exception'
       UNION
       SELECT json_extract(detail,'$.snapshot.operation.paymentIssueId') FROM PurchaseActivity
-        WHERE action='review_payment_exception' AND (orderId=${orderId} OR json_extract(detail,'$.snapshot.operation.target.orderId')=${orderId})
+        WHERE action='review_payment_exception' AND (orderId IN (SELECT value FROM json_each(${ids})) OR json_extract(detail,'$.snapshot.operation.target.orderId') IN (SELECT value FROM json_each(${ids})))
     ), history AS (
       SELECT rowid AS ordinal,id,purchaseOrderId,actorId,createdAt,action,detail,
         CASE WHEN action='record_payment_exception' THEN id ELSE json_extract(detail,'$.snapshot.operation.paymentIssueId') END AS issueId

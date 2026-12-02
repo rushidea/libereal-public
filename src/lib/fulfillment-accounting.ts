@@ -40,9 +40,9 @@ export function customerLineReturnableAt(parcel: FulfillmentParcelRecord, line: 
   return Math.max(0,available);
 }
 
-export async function customerShipmentRows(tx: Db, orderId: string) {
+export async function customerShipmentRows(tx: Db, orderId: string | string[]) {
   const rows = await tx.shipmentItem.findMany({
-    where: { shipment: { orderId, shippedAt: { not: null }, status: { in: ['shipped','delivered','completed'] } } },
+    where: { shipment: { orderId: typeof orderId === 'string' ? orderId : { in: orderId }, shippedAt: { not: null }, status: { in: ['shipped','delivered','completed'] } } },
     include: { shipment: { include: { fulfillmentParcel: { select: { route: true,
       events: { where: { kind: {in:['backfill_legacy','dispatch','review_dispatch_hold']} }, select: {kind:true,status:true,details:true,createdAt:true} }, lines: { select: {
       id: true, orderItemId: true, purchaseOrderId: true, quantity: true, receivedQuantity: true, resolutions: true, afterSaleApprovalId: true,
@@ -70,13 +70,18 @@ export async function confirmedCustomerDelivery(tx: Db, orderId: string) {
   const items = await tx.orderItem.findMany({ where: { orderId }, select: { id: true, quantity: true } });
   if (!items.length) return false;
   const actual = await customerShipmentRows(tx, orderId);
+  return confirmedFromShipmentRows(items, actual);
+}
+
+export function confirmedFromShipmentRows(items: { id: string; quantity: number }[], actual: Awaited<ReturnType<typeof customerShipmentRows>>, now = Date.now()) {
+  if (!items.length) return false;
   const quantities = new Map<string, number>();
   for (const row of actual) {
     if (!items.some(item => item.id === row.orderItemId) || row.quantity <= 0) return false;
     if (!row.effectiveQuantity) continue;
     const { shipment } = row;
     if (row.commercialPending || row.received !== row.effectiveQuantity || shipment.status === 'shipped' || !shipment.shippedAt || !shipment.deliveredAt
-      || shipment.deliveredAt < shipment.shippedAt || shipment.deliveredAt.getTime() > Date.now()) return false;
+      || shipment.deliveredAt < shipment.shippedAt || shipment.deliveredAt.getTime() > now) return false;
     quantities.set(row.orderItemId, (quantities.get(row.orderItemId) ?? 0) + row.received);
   }
   return items.every(item => quantities.get(item.id) === item.quantity);

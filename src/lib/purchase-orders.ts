@@ -162,6 +162,77 @@ function fundingUnchangedSince(approval: PurchaseActivity, review: StartReview, 
     || fundingVersion(review, paymentPlanFromReview(review.orderTerms, review.termsVersion, row)) === authorized);
 }
 
+function preparedLines(rows: RequirementRow[], activities: PurchaseActivity[]) {
+  const withdrawnReplacements = new Set(activities.flatMap(row => {
+    if (row.action !== 'resolve_change') return [];
+    const withdrawn = purchaseOperation(row.detail).withdrawnDraftLines;
+    return Array.isArray(withdrawn) ? withdrawn.flatMap(line => typeof line?.replacementId === 'string' ? [line.replacementId] : []) : [];
+  }));
+  return rows.filter(row=>!row.replacementId || !withdrawnReplacements.has(row.replacementId))
+    .map(rowView).sort((a, b) => a.source.position - b.source.position);
+}
+
+function contractPosition(orderId: string, header: { id: string }, rowsByPosition: Line[], activities: PurchaseActivity[],
+  paymentIssues: Awaited<ReturnType<typeof readSupplierPaymentIssues>>, paymentCorrections: Awaited<ReturnType<typeof supplierPaymentCorrections>>) {
+  const ledger = activities.filter(row => row.purchaseOrderId === header.id);
+  const commitment = supplierCommitmentReview(ledger);
+  const committed = ledger.find(row => row.action === 'register_order' || row.action === 'record_payment' || row.action === 'correct_payment_attribution'
+    || commitment.exceptions.some(exception => exception.id === row.id));
+  const normalRegistration = ledger.find(row => row.action === 'register_order');
+  const registration = normalRegistration ?? ledger.find(row => row.id === commitment.payable?.id);
+  const registered = snapshot(registration);
+  const execution = registered?.operation?.execution;
+  const lines = contractLines(rowsByPosition.filter(line => line.purchaseOrderId === header.id), header.id, committed);
+  const totalCents = lines.reduce((sum, line) => sum + (line.terms.linePayableCents ?? 0), 0);
+  if (!Number.isSafeInteger(totalCents)) throw new PurchaseError('采购合计超过可精确表示的金额');
+  const payments = purchasePaymentRecords(ledger, header.id, paymentCorrections);
+  const corrections = paymentCorrections.filter(row => row.targetPurchaseOrderId === header.id || row.operation.source.purchaseOrderId === header.id);
+  const paymentExceptions = supplierPaymentExceptions(header.id, paymentIssues);
+  const disputedPayments = new Set(paymentExceptions.filter(issue => issue.purchaseOrderId === header.id && !issue.postingId)
+    .map(issue => issue.original.sourcePaymentId));
+  const disputedPaidCents = payments.filter(row => disputedPayments.has(row.id)).reduce((sum, row) => sum + row.amountCents, 0);
+  const paidCents = payments.reduce((sum, row) => sum + row.amountCents, 0);
+  if (!Number.isSafeInteger(paidCents)) throw new PurchaseError('历史已付款超过可精确表示的金额');
+  const contentHash = pricingContentHash(contractContent(orderId, header.id, totalCents, lines));
+  const disposed = dispositionSummary(ledger);
+  const remaining = lines.flatMap(line => {
+    const quantity = line.source.quantity - (disposed.quantities.get(line.orderItemId) ?? 0);
+    return quantity > 0 ? [{ orderItemId: line.orderItemId, quantity }] : [];
+  });
+  const supplierCancelled = commitment.state === 'supplier_cancelled';
+  const hasGoodsPayable = commitment.state === 'ordinary' || commitment.state === 'payable_verified';
+  const remainingDecision = supplierCancelled ? undefined : remainingApproval(ledger, disposed.ids, payments);
+  const reviewedScope = snapshot(remainingDecision)?.operation.scope;
+  const contractDueCents = !hasGoodsPayable ? null : disposed.ids.length ? (reviewedScope
+    ? Math.max(0, reviewedScope.totalCents - reviewedScope.appliedPaidCents - (paidCents - snapshot(remainingDecision)!.paidCents)) : null)
+    : Math.max(0, totalCents - paidCents);
+  return { ledger, commitment, normalRegistration, registration, registered, execution, lines, totalCents, payments, corrections, paymentExceptions, disputedPaidCents, paidCents, contentHash, disposed, remaining, supplierCancelled, hasGoodsPayable, reviewedScope, contractDueCents };
+}
+
+export async function pendingSupplierPayments(tx: Db, orderIds: string[], activities: ReadonlyMap<string, PurchaseActivity[]>) {
+  const where = { orderId: { in: orderIds } };
+  const [ordinary, replacements, headers, issues, corrections] = await Promise.all([
+    tx.purchaseRequirement.findMany({ where }), tx.purchaseReplacementLine.findMany({ where }),
+    tx.purchaseOrder.findMany({ where, select: { id: true, orderId: true } }),
+    readSupplierPaymentIssues(tx, orderIds), supplierPaymentCorrections(tx, orderIds),
+  ]);
+  const inputs = Map.groupBy([
+    ...ordinary.map(row => ({ ...row, replacementId: null, fromPurchaseOrderId: null, authorizationId: null })),
+    ...replacements.map(row => ({ ...row, replacementId: row.id })),
+  ], row => row.orderId);
+  const byOrder = new Map<string, number>();
+  for (const [orderId, purchases] of Map.groupBy(headers, row => row.orderId)) {
+    const ledger = activities.get(orderId) ?? [];
+    const lines = preparedLines(inputs.get(orderId) ?? [], ledger);
+    for (const header of purchases) {
+      const po = contractPosition(orderId, header, lines, ledger, issues, corrections);
+      if ((po.registration || po.paidCents > 0 || po.paymentExceptions.length) && !po.disputedPaidCents
+        && po.contractDueCents !== null && po.contractDueCents > 0) byOrder.set(orderId, (byOrder.get(orderId) ?? 0) + 1);
+    }
+  }
+  return byOrder;
+}
+
 export async function purchaseWorkspace(tx: Db, orderId: string) {
   const order = await loadPurchaseOrderSource(tx, orderId);
   const activities = await readPurchaseActivities(tx, orderId);
@@ -186,46 +257,11 @@ export async function purchaseWorkspace(tx: Db, orderId: string) {
         AND (a.action IN ('register_order','record_payment','record_late_order_exception','record_payment_exception','correct_payment_attribution')
           OR json_type(a.detail,'$.snapshot.operation.withdrawnDraftLines')='array'
           OR json_array_length(a.detail,'$.draftTransfers')>0))) ORDER BY createdAt,id`;
-  const withdrawnReplacements = new Set(activities.flatMap(row => {
-    if (row.action !== 'resolve_change') return [];
-    const withdrawn = purchaseOperation(row.detail).withdrawnDraftLines;
-    return Array.isArray(withdrawn) ? withdrawn.flatMap(line => typeof line?.replacementId === 'string' ? [line.replacementId] : []) : [];
-  }));
-  const rowsByPosition = rows.filter(row=>!row.replacementId || !withdrawnReplacements.has(row.replacementId))
-    .map(rowView).sort((a, b) => a.source.position - b.source.position);
+  const rowsByPosition = preparedLines(rows, activities);
   const orders = headers.map(header => {
-    const ledger = activities.filter(row => row.purchaseOrderId === header.id);
-    const commitment = supplierCommitmentReview(ledger);
-    const committed = ledger.find(row => row.action === 'register_order' || row.action === 'record_payment' || row.action === 'correct_payment_attribution'
-      || commitment.exceptions.some(exception => exception.id === row.id));
-    const normalRegistration = ledger.find(row => row.action === 'register_order');
-    const registration = normalRegistration ?? ledger.find(row => row.id === commitment.payable?.id);
-    const registered = snapshot(registration);
-    const execution = registered?.operation?.execution;
-    const lines = contractLines(rowsByPosition.filter(line => line.purchaseOrderId === header.id), header.id, committed);
-    const totalCents = lines.reduce((sum, line) => sum + (line.terms.linePayableCents ?? 0), 0);
-    if (!Number.isSafeInteger(totalCents)) throw new PurchaseError('采购合计超过可精确表示的金额');
-    const payments = purchasePaymentRecords(ledger, header.id, paymentCorrections);
-    const corrections = paymentCorrections.filter(row => row.targetPurchaseOrderId === header.id || row.operation.source.purchaseOrderId === header.id);
-    const paymentExceptions = supplierPaymentExceptions(header.id, paymentIssues);
-    const disputedPayments = new Set(paymentExceptions.filter(issue => issue.purchaseOrderId === header.id && !issue.postingId)
-      .map(issue => issue.original.sourcePaymentId));
-    const disputedPaidCents = payments.filter(row => disputedPayments.has(row.id)).reduce((sum, row) => sum + row.amountCents, 0);
-    const paidCents = payments.reduce((sum, row) => sum + row.amountCents, 0);
-    if (!Number.isSafeInteger(paidCents)) throw new PurchaseError('历史已付款超过可精确表示的金额');
-    const contentHash = pricingContentHash(contractContent(orderId, header.id, totalCents, lines));
-    const disposed = dispositionSummary(ledger);
-    const remaining = lines.flatMap(line => {
-      const quantity = line.source.quantity - (disposed.quantities.get(line.orderItemId) ?? 0);
-      return quantity > 0 ? [{ orderItemId: line.orderItemId, quantity }] : [];
-    });
-    const supplierCancelled = commitment.state === 'supplier_cancelled';
-    const hasGoodsPayable = commitment.state === 'ordinary' || commitment.state === 'payable_verified';
-    const remainingDecision = supplierCancelled ? undefined : remainingApproval(ledger, disposed.ids, payments);
-    const reviewedScope = snapshot(remainingDecision)?.operation.scope;
-    const contractDueCents = !hasGoodsPayable ? null : disposed.ids.length ? (reviewedScope
-      ? Math.max(0, reviewedScope.totalCents - reviewedScope.appliedPaidCents - (paidCents - snapshot(remainingDecision)!.paidCents)) : null)
-      : Math.max(0, totalCents - paidCents);
+    const { ledger, commitment, normalRegistration, registration, registered, execution, lines, totalCents, payments, corrections, paymentExceptions,
+      disputedPaidCents, paidCents, contentHash, disposed, remaining, supplierCancelled, hasGoodsPayable, reviewedScope, contractDueCents }
+      = contractPosition(orderId, header, rowsByPosition, activities, paymentIssues, paymentCorrections);
     const legacy = legacyApproval(ledger);
     const legacyReview = legacy && legacyApprovalReview(ledger, legacy.id);
     const latestApproval = ledger.findLast(isPurchaseApproval);

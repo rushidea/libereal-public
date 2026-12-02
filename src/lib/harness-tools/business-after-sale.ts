@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { afterSaleIssues, afterSaleRemedies, hasChoice } from '@/lib/after-sale-options';
 import { previewAfterSalePhysical } from '@/lib/after-sale-actions';
 import { activeRefundSourceReview, actualRefunded, previewApprovedRefund, refundPosition } from '@/lib/after-sale-refunds';
-import { afterSaleWorkspace, caseEvents, currentSaleAgreement, originalSaleParcelShares, saleOperation, supplierProgress, unambiguousOriginalSaleDelivery } from '@/lib/after-sale-workspace';
+import { afterSaleWorkspace, caseEvents, currentSaleAgreement, originalSaleParcelShares, saleOperation, supplierProgress, unambiguousOriginalSaleDelivery, type SaleCase } from '@/lib/after-sale-workspace';
 import { prisma } from '@/lib/prisma';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { purchaseObject } from '@/lib/purchase-activity';
@@ -84,16 +84,21 @@ export function getAfterSaleCase(caseId: string) {
   });
 }
 
+export function monitorCaseClassification(row: SaleCase, now: number, remedyValue: unknown, includeFinance: boolean) {
+  const returnPackageReceived = caseEvents(row, 'physical').some(event => {
+    const operation = saleOperation(event);
+    return event.occurredAt.getTime() <= now && operation.result === 'return' && Number(operation.quantity) > 0;
+  });
+  const issue = hasChoice(afterSaleIssues, row.issue) ? row.issue : null;
+  const remedy = hasChoice(afterSaleRemedies, remedyValue) ? remedyValue : null;
+  const caseType: typeof issue | 'refund_after_return' = includeFinance && remedy === 'refund' && returnPackageReceived ? 'refund_after_return' : issue;
+  return { caseType, returnPackageReceived };
+}
+
 export function getMonitorAfterSaleSummary(caseId: string, includeFinance: boolean) {
   return prisma.$transaction(async tx => {
     const { row, data, now, position } = await readAfterSale(tx, caseId);
-    const returnPackageReceived = caseEvents(row, 'physical').some(event => {
-      const operation = saleOperation(event);
-      return event.occurredAt.getTime() <= now && operation.result === 'return' && Number(operation.quantity) > 0;
-    });
-    const issue = hasChoice(afterSaleIssues, row.issue) ? row.issue : null;
-    const remedy = hasChoice(afterSaleRemedies, data.remedy) ? data.remedy : null;
-    const caseType = includeFinance && remedy === 'refund' && returnPackageReceived ? 'refund_after_return' : issue;
+    const { caseType, returnPackageReceived } = monitorCaseClassification(row, now, data.remedy, includeFinance);
     const common = { caseStatus: data.customerState, caseType, orderId: data.orderId, returnPackageReceived, financialSummaryIncluded: includeFinance };
     if (!includeFinance) return common;
     let approvedRefundAmount: number | null = null;

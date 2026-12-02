@@ -213,6 +213,37 @@ export function afterSaleAdminView(view: AfterSaleWorkspace, permissions: readon
     }) };
 }
 
+async function supplierStatesForCases(tx: Db, rows: SaleCase[]) {
+  const ids = [...new Set(rows.flatMap(row => originalSaleParcelShares(row).map(part=>part.parcelLineId)))];
+  const lines = ids.length ? await tx.fulfillmentParcelLine.findMany({where:{id:{in:ids}},select:{id:true,purchaseOrderId:true,
+    parcel:{select:{trackingNumber:true,reference:true}}}}) : [];
+  const parcels = lines.map(line=>({id:line.id,purchaseOrderId:line.purchaseOrderId,reference:line.parcel.trackingNumber??line.parcel.reference}));
+  const shortfallIds = [...new Set(rows.flatMap(row=>row.shortfallId?[row.shortfallId]:[]))];
+  const resolvedLines = shortfallIds.length ? await tx.fulfillmentLineResolution.findMany({where:{id:{in:shortfallIds}},
+    select:{id:true,parcelLine:{select:{purchaseOrderId:true}},event:{select:{reference:true}}}}) : [];
+  const losses = new Map(resolvedLines.flatMap(record=>record.parcelLine.purchaseOrderId
+    ? [[record.id,{purchaseOrderId:record.parcelLine.purchaseOrderId,reference:record.event.reference}] as const] : []));
+  return new Map(rows.map(row => [row.id, supplierProgress(row, parcels, row.shortfallId ? losses.get(row.shortfallId) : undefined)]));
+}
+
+// Closed customer cases can still have unresolved supplier portions after historical parcel attribution.
+export async function openSupplierCases(tx: Db, orderIds: string[], stale: Date) {
+  const result = new Map<string, { overdue: boolean }>();
+  let after: string | undefined;
+  for (;;) {
+    const rows = await tx.afterSaleCase.findMany({ where: { orderId: { in: orderIds }, customerState: 'closed',
+      ...(after ? { id: { gt: after } } : {}) }, include: afterSaleCaseInclude, orderBy: { id: 'asc' }, take: 100 });
+    const states = await supplierStatesForCases(tx, rows);
+    for (const row of rows) {
+      if (['resolved', 'no_claim'].includes(states.get(row.id)!.state)) continue;
+      const overdue = row.reportedAt < stale && row.events.every(event => event.createdAt < stale);
+      result.set(row.orderId, { overdue: overdue || Boolean(result.get(row.orderId)?.overdue) });
+    }
+    if (rows.length < 100) return result;
+    after = rows[rows.length - 1].id;
+  }
+}
+
 export async function afterSaleQueue(tx: Db, search: string | undefined, pending: boolean) {
   const result = [];
   let cursor: { id: string } | undefined;
@@ -225,17 +256,9 @@ export async function afterSaleQueue(tx: Db, search: string | undefined, pending
       ],
     }, include: { ...afterSaleCaseInclude, item: { select: { name:true } } },
       orderBy: [{createdAt:'desc'},{id:'desc'}], cursor, skip:cursor?1:0, take:100 });
-    const ids = [...new Set(rows.flatMap(row => originalSaleParcelShares(row).map(part=>part.parcelLineId)))];
-    const lines = ids.length ? await tx.fulfillmentParcelLine.findMany({where:{id:{in:ids}},select:{id:true,purchaseOrderId:true,
-      parcel:{select:{trackingNumber:true,reference:true}}}}) : [];
-    const parcels = lines.map(line=>({id:line.id,purchaseOrderId:line.purchaseOrderId,reference:line.parcel.trackingNumber??line.parcel.reference}));
-    const shortfallIds = [...new Set(rows.flatMap(row=>row.shortfallId?[row.shortfallId]:[]))];
-    const resolvedLines = shortfallIds.length ? await tx.fulfillmentLineResolution.findMany({where:{id:{in:shortfallIds}},
-      select:{id:true,parcelLine:{select:{purchaseOrderId:true}},event:{select:{reference:true}}}}) : [];
-    const losses = new Map(resolvedLines.flatMap(record=>record.parcelLine.purchaseOrderId
-      ? [[record.id,{purchaseOrderId:record.parcelLine.purchaseOrderId,reference:record.event.reference}] as const] : []));
+    const states = await supplierStatesForCases(tx, rows);
     for (const row of rows) {
-      const supply = supplierProgress(row,parcels,row.shortfallId ? losses.get(row.shortfallId) : undefined);
+      const supply = states.get(row.id)!;
       if (pending && row.customerState==='closed' && ['resolved','no_claim'].includes(supply.state)) continue;
       result.push({id:row.id,orderId:row.orderId,quantity:row.quantity,issue:row.issue,ownerId:row.ownerId,customerState:row.customerState,
         supplierState:supply.state,item:row.item});

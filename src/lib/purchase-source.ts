@@ -21,6 +21,10 @@ export async function loadPurchaseOrderSource(tx: Db, id: string) {
   return order;
 }
 
+export function loadPurchaseOrderSources(tx: Db, orderIds: string[]) {
+  return tx.order.findMany({ where: { id: { in: orderIds } }, include });
+}
+
 async function acceptedQuoteLinks(tx: Db, order: SourceOrder) {
   if (!order.inquiryId) return [];
   const matches = (await tx.quoteConfirmation.findMany({ where: { action: { in: ['accept','partial_accept'] },

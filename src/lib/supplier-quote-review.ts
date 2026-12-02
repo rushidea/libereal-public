@@ -144,7 +144,7 @@ export function validateSupplierQuoteReply(value: unknown, asOf = new Date()): S
   const reply = Object.fromEntries(['supplier', 'channel', 'reference', 'leadTime', 'conditions', 'customerConditions', 'validUntil']
     .map(key => [key, typeof raw[key] === 'string' ? raw[key].trim() : ''])) as Pick<SupplierQuoteReply, 'supplier' | 'channel' | 'reference' | 'leadTime' | 'conditions' | 'customerConditions' | 'validUntil'>;
   if (Object.values(reply).some(entry => !entry || entry.length > 2000)
-    || raw.currency !== 'CNY' || !['included', 'excluded'].includes(String(raw.taxBasis))) fail('SUPPLIER_QUOTE_REPLY_INVALID');
+    || raw.currency !== 'CNY' || (raw.taxBasis !== 'included' && raw.taxBasis !== 'excluded')) fail('SUPPLIER_QUOTE_REPLY_INVALID');
   for (const key of ['supplierUnitPrice', 'customerUnitPrice']) {
     const amount = raw[key];
     if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000
@@ -152,7 +152,7 @@ export function validateSupplierQuoteReply(value: unknown, asOf = new Date()): S
   }
   const validUntil = new Date(reply.validUntil);
   if (!Number.isFinite(asOf.getTime()) || !Number.isFinite(validUntil.getTime()) || validUntil <= asOf) fail('SUPPLIER_QUOTE_REPLY_EXPIRED');
-  return { ...reply, validUntil: validUntil.toISOString(), currency: 'CNY', taxBasis: raw.taxBasis as SupplierQuoteReply['taxBasis'],
+  return { ...reply, validUntil: validUntil.toISOString(), currency: 'CNY', taxBasis: raw.taxBasis,
     supplierUnitPrice: raw.supplierUnitPrice as number, customerUnitPrice: raw.customerUnitPrice as number };
 }
 
@@ -263,6 +263,43 @@ export function supplierQuoteErrorMessage(error: unknown) {
     SUPPLIER_QUOTE_ALREADY_RECORDED: '这版回复已经登记；如条件变化，请重新准备询价，保留原回复',
   };
   return messages[code] ?? '供应商询价处理未完成，请核对资料后重试';
+}
+
+// The customer's original inquiry remains an evidence source after the live quoting action closes.
+// Bind the saved response to its original item, quantity, request and recorded approval; do not reconstruct a current price.
+export async function recordedSupplierOffers(db: Db, inquiryId: string, now: Date) {
+  const items = await db.inquiryItem.findMany({ where: { inquiryId }, select: { id: true, metadata: true }, orderBy: { position: 'asc' } });
+  const links = items.flatMap(item => {
+    const map = references(object(item.metadata), 'supplierQuoteReviews');
+    return Object.entries(map).flatMap(([units, reviewId]) => {
+      const quantity = Number(units);
+      return typeof reviewId === 'string' && Number.isSafeInteger(quantity) && quantity > 0 && String(quantity) === units
+        ? [{ itemId: item.id, quantity, reviewId }] : [];
+    });
+  });
+  if (!links.length) return [];
+  const rows = await db.backgroundTask.findMany({ where: { id: { in: links.map(row => row.reviewId) }, type: TASK_TYPE, status: 'succeeded' },
+    select: { id: true, payload: true, result: true, dedupeKey: true, completedAt: true } });
+  const byId = new Map(rows.map(row => [row.id, row]));
+  return links.flatMap(link => {
+    const row = byId.get(link.reviewId);
+    if (!row) return [];
+    const request = object(row.payload), result = object(row.result);
+    const scope = request.scope as Record<string, unknown> | undefined;
+    if (scope?.inquiryId !== inquiryId || scope.inquiryItemId !== link.itemId || scope.quantity !== link.quantity
+      || request.sourceHash !== pricingContentHash(scope) || typeof result.confirmedBy !== 'string' || !result.confirmedBy
+      || typeof result.confirmedAt !== 'string' || !row.completedAt || row.completedAt > now) return [];
+    const requestHash = pricingContentHash({ sourceHash: request.sourceHash, previousReviewId: request.previousReviewId ?? null,
+      renewalReason: request.renewalReason ?? null, quantityChange: request.quantityChange ?? null });
+    if (request.requestHash !== requestHash || result.requestHash !== requestHash || row.dedupeKey !== 'supplier-written-quote:' + requestHash) return [];
+    try {
+      const at = new Date(result.confirmedAt);
+      if (at > now) return [];
+      const reply = validateSupplierQuoteReply(result.reply, at);
+      if (result.replyHash !== pricingContentHash({ requestHash, reply })) return [];
+      return [{ ...link, reply, expired: Date.parse(reply.validUntil) <= now.getTime() }];
+    } catch { return []; }
+  });
 }
 
 export async function readApprovedSupplierQuote(db: Db, input: {

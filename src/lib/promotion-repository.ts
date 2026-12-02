@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { getDatabasePath } from './databasePath';
@@ -55,6 +56,35 @@ function sameBindings(left: PromotionSkuBinding[], right: PromotionSkuBinding[])
   return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
 }
 
+function promotionWindow(startsAt: number | string, endsAt: number | string, now: Date) {
+  const start = new Date(startsAt).getTime(), end = new Date(endsAt).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'unknown';
+  if (start > now.getTime()) return 'scheduled';
+  return end <= now.getTime() ? 'ended' : 'active';
+}
+
+export async function promotionStatusCounts(db: Prisma.TransactionClient, now: Date) {
+  const counts = { activeCount: 0, scheduledCount: 0, pausedCount: 0, draftCount: 0, endedCount: 0 };
+  let after: string | undefined;
+  for (;;) {
+    const rows = await db.promotion.findMany({ where: after ? { id: { gt: after } } : {}, orderBy: { id: 'asc' }, take: 100,
+      select: { id: true, status: true, startsAt: true, endsAt: true } });
+    for (const row of rows) {
+      const status = row.status === 'active' ? promotionWindow(row.startsAt.getTime(), row.endsAt.getTime(), now) : row.status;
+      switch (status) {
+        case 'active': counts.activeCount++; break;
+        case 'scheduled': counts.scheduledCount++; break;
+        case 'paused': counts.pausedCount++; break;
+        case 'draft': counts.draftCount++; break;
+        case 'ended': counts.endedCount++; break;
+        default: throw new Error('Invalid promotion status or dates');
+      }
+    }
+    if (rows.length < 100) return counts;
+    after = rows[rows.length - 1].id;
+  }
+}
+
 /** 写操作统一经同一 SQLite immediate 事务，发布前检查与写入不可分割。 */
 export class PromotionRepository {
   constructor(private db: Database.Database, private readonly catalogRuntimeReady: () => boolean = unifiedPromotionRuntimeEnabled) {}
@@ -96,7 +126,7 @@ export class PromotionRepository {
     const ids = [...new Set(productIds)];
     const rows = this.db.prepare(`SELECT DISTINCT p.* FROM Promotion p JOIN PromotionProduct pp ON pp.promotionId = p.id
       WHERE p.status = 'active' AND p.ruleDefinition IS NOT NULL AND pp.productId IN (${ids.map(() => '?').join(',')})`).all(...ids) as PromotionRow[];
-    return rows.map((row) => this.map(row)).filter((row) => new Date(row.startsAt) <= now && new Date(row.endsAt) > now)
+    return rows.map((row) => this.map(row)).filter((row) => promotionWindow(row.startsAt, row.endsAt, now) === 'active')
       .map((row) => ({ id: row.id, name: row.name, status: row.status, startsAt: new Date(row.startsAt), endsAt: new Date(row.endsAt),
         version: row.ruleVersion, priority: row.priority, exclusive: Boolean(row.exclusive), definition: row.ruleDefinition!, bindings: row.products.map(({ productId, variantId, groupKey }) => ({ productId, variantId, groupKey })),
       }));

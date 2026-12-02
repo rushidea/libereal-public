@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
+import { prisma } from '@/lib/prisma';
 import { PurchaseError } from '@/lib/purchase-terms';
 import type { MonitorDomain } from './auth';
 import { getMonitorAfterSaleSummary } from './business-after-sale';
 import { getMonitorFinanceSummary } from './business-finance';
-import { getFulfillmentState } from './business-fulfillment';
+import { readMonitorFulfillmentSummary } from './business-fulfillment';
 import { getMonitorOrderSummary, getMonitorPricingSummary } from './business-order-pricing';
-import { getPurchaseWorkspaceForHarness } from './business-purchase';
+import { readMonitorPurchaseSummary } from './business-purchase';
 import { HarnessServiceError } from './inquiry-tools-service';
 import { businessHeader, businessPolicy, businessReadAuthority } from './monitor-business-grant';
 import {
@@ -20,21 +21,8 @@ async function projectedRead(domain: MonitorDomain, id: string, includeFinance: 
     case 'order': return getMonitorOrderSummary(id);
     case 'finance': return getMonitorFinanceSummary(id);
     case 'after_sale': return getMonitorAfterSaleSummary(id, includeFinance);
-    case 'purchase': {
-      const { data } = await getPurchaseWorkspaceForHarness(id);
-      return { orderStatus: data.orderStatus, currency: 'CNY', requirementCount: data.lines.length,
-        purchaseOrderCount: data.purchases.length, pendingApprovalCount: data.purchases.filter(po => po.status === 'draft' || po.needsFundingReapproval).length,
-        supplyExceptionCount: data.purchases.flatMap(po => po.incidents).filter(incident => incident.status === 'open').length };
-    }
-    case 'fulfillment': {
-      const { data } = await getFulfillmentState(id);
-      const events = data.parcels.flatMap(parcel => parcel.events);
-      return { orderStatus: data.orderStatus, packageCount: data.parcels.length,
-        directShipmentCount: data.parcels.filter(parcel => parcel.route === 'supplier_to_customer').length,
-        warehouseReceiptCount: events.filter(event => event.physicalReceipt && event.kind === 'warehouse_receipt').length,
-        signedDeliveryCount: events.filter(event => event.physicalReceipt && event.kind === 'customer_delivery').length,
-        carrierNoticeCount: events.filter(event => event.carrierReported).length };
-    }
+    case 'purchase': return prisma.$transaction(tx => readMonitorPurchaseSummary(tx, id));
+    case 'fulfillment': return prisma.$transaction(tx => readMonitorFulfillmentSummary(tx, id));
   }
 }
 export async function readMonitorBusiness(request: NextRequest, requestedDomain: string, id: string) {
