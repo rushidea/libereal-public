@@ -69,6 +69,13 @@ function selectedPurchase(result: Awaited<ReturnType<typeof readWorkspace>>, pur
   return result.view.orders[index];
 }
 
+export async function readMonitorPurchaseSummary(tx: Prisma.TransactionClient, orderId: string) {
+  const { data } = await readWorkspace(tx, orderId);
+  return { orderStatus: data.orderStatus, currency: 'CNY', requirementCount: data.lines.length,
+    purchaseOrderCount: data.purchases.length, pendingApprovalCount: data.purchases.filter(po => po.status === 'draft' || po.needsFundingReapproval).length,
+    supplyExceptionCount: data.purchases.flatMap(po => po.incidents).filter(incident => incident.status === 'open').length };
+}
+
 export function getPurchaseWorkspaceForHarness(orderId: string) {
   return prisma.$transaction(async tx => {
     const { objectVersion, data } = await readWorkspace(tx, orderId);

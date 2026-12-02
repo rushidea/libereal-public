@@ -13,10 +13,18 @@ type ActivityRow = {
   action: string; requestKey: string | null; referenceKey: string | null; amountCents: bigint | null; detail: string; createdAt: string;
 };
 
+function projectActivity(row: ActivityRow) {
+  return { ...row, amountCents: row.amountCents == null ? null : Number(row.amountCents), detail: publicPurchaseDetail(row) };
+}
+export async function purchaseActivitiesByOrder(tx: Db, orderIds: string[]) {
+  const rows = await tx.$queryRaw<(ActivityRow & { orderId: string })[]>`SELECT orderId,id,purchaseOrderId,orderItemId,actorId,action,
+    requestKey,referenceKey,amountCents,detail,createdAt FROM PurchaseActivity WHERE orderId IN (SELECT value FROM json_each(${JSON.stringify(orderIds)})) ORDER BY rowid`;
+  return Map.groupBy(rows.map(({ orderId, ...row }) => ({ ...projectActivity(row), orderId })), row => row.orderId);
+}
 export async function readPurchaseActivities(tx: Db, orderId: string) {
   const rows = await tx.$queryRaw<ActivityRow[]>`SELECT id,purchaseOrderId,orderItemId,actorId,action,requestKey,referenceKey,amountCents,detail,createdAt
     FROM PurchaseActivity WHERE orderId=${orderId} ORDER BY rowid`;
-  return rows.map(row => ({ ...row, amountCents: row.amountCents == null ? null : Number(row.amountCents), detail: publicPurchaseDetail(row) }));
+  return rows.map(projectActivity);
 }
 
 export type PurchaseActivity = Awaited<ReturnType<typeof readPurchaseActivities>>[number];

@@ -12,10 +12,10 @@ import { HarnessServiceError } from './inquiry-tools-service';
 
 type Context = { pilotOrderIds: readonly string[] };
 
-async function readFinance(tx: Prisma.TransactionClient, orderId: string, { pilotOrderIds }: Context) {
+async function readFinance(tx: Prisma.TransactionClient, orderId: string, { pilotOrderIds }: Context, observedAt = new Date()) {
   const exists = await tx.order.findUnique({ where: { id: orderId }, select: { id: true, customerId: true } });
   if (!exists) throw new HarnessServiceError(404, 'not_found', 'OBJECT_NOT_FOUND', '未找到指定业务单据');
-  const view = await financeWorkspace(tx, orderId);
+  const view = await financeWorkspace(tx, orderId, observedAt);
   const order = await loadPurchaseOrderSource(tx, orderId);
   const scopedSources = view.banks.length ? await tx.purchaseActivity.findMany({
     where: { id: { in: view.banks.map(row => row.id) }, action: 'verify_bank_receipt', orderId: { in: [...pilotOrderIds] } },
@@ -68,27 +68,29 @@ export function getFinanceWorkspace(orderId: string, context: Context) {
   });
 }
 
+export async function readMonitorFinanceSummary(tx: Prisma.TransactionClient, orderId: string, observedAt = new Date()) {
+  const { view } = await readFinance(tx, orderId, { pilotOrderIds: [orderId] }, observedAt);
+  const now = observedAt.toISOString();
+  const principal = view.receivable?.originalCents ?? null;
+  const allocated = view.receipts.filter(row => row.counted).reduce((sum, row) => sum + row.amountCents, 0);
+  // These amounts describe this order's receivable and its verified receipt allocations, never a shared bank balance.
+  const unallocated = principal !== null && !view.authorityConflict && !view.receivable?.needsPrincipalReview && allocated <= principal
+    ? (principal - allocated) / 100 : null;
+  const customerPlans = view.invoicePlans.filter(plan => plan.side === 'customer');
+  const issued = customerPlans.flatMap(plan => plan.allocations).filter(row => row.status !== 'voided' && row.issuedAt <= now);
+  const invoiceStatus = !customerPlans.length ? 'unplanned' : !issued.length ? 'not_issued'
+    : issued.some(row => row.status === 'correction_pending') ? 'correction_pending'
+    : customerPlans.some(plan => plan.remainingCents > 0) ? 'partial' : 'complete';
+  const payable = view.purchases.map(row => row.dueCents);
+  const followups = view.invoicePlans.filter(plan => plan.side === 'supplier' && plan.remainingCents > 0
+    && typeof plan.lastFollowup?.operation.nextReviewAt === 'string' && Date.parse(plan.lastFollowup.operation.nextReviewAt) <= observedAt.getTime());
+  return { currency: 'CNY', receivableTotal: principal === null ? null : principal / 100, allocatedAmount: allocated / 100,
+    unallocatedAmount: unallocated, invoiceStatus, supplierPayablePending: payable.some(value => value === null) ? null
+      : payable.reduce<number>((sum, value) => sum + (value ?? 0), 0) / 100, pendingInvoiceFollowups: followups.length };
+}
+
 export function getMonitorFinanceSummary(orderId: string) {
-  return prisma.$transaction(async tx => {
-    const { view } = await readFinance(tx, orderId, { pilotOrderIds: [orderId] });
-    const now = new Date().toISOString();
-    const principal = view.receivable?.originalCents ?? null;
-    const allocated = view.receipts.filter(row => row.counted).reduce((sum, row) => sum + row.amountCents, 0);
-    // These amounts describe this order's receivable and its verified receipt allocations, never a shared bank balance.
-    const unallocated = principal !== null && !view.authorityConflict && !view.receivable?.needsPrincipalReview && allocated <= principal
-      ? (principal - allocated) / 100 : null;
-    const customerPlans = view.invoicePlans.filter(plan => plan.side === 'customer');
-    const issued = customerPlans.flatMap(plan => plan.allocations).filter(row => row.status !== 'voided' && row.issuedAt <= now);
-    const invoiceStatus = !customerPlans.length ? 'unplanned' : !issued.length ? 'not_issued'
-      : issued.some(row => row.status === 'correction_pending') ? 'correction_pending'
-      : customerPlans.some(plan => plan.remainingCents > 0) ? 'partial' : 'complete';
-    const payable = view.purchases.map(row => row.dueCents);
-    const followups = view.invoicePlans.filter(plan => plan.side === 'supplier' && plan.remainingCents > 0
-      && typeof plan.lastFollowup?.operation.nextReviewAt === 'string' && Date.parse(plan.lastFollowup.operation.nextReviewAt) <= Date.now());
-    return { currency: 'CNY', receivableTotal: principal === null ? null : principal / 100, allocatedAmount: allocated / 100,
-      unallocatedAmount: unallocated, invoiceStatus, supplierPayablePending: payable.some(value => value === null) ? null
-        : payable.reduce<number>((sum, value) => sum + (value ?? 0), 0) / 100, pendingInvoiceFollowups: followups.length };
-  });
+  return prisma.$transaction(tx => readMonitorFinanceSummary(tx, orderId));
 }
 
 function parseIntent(value: unknown) {

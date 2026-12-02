@@ -98,7 +98,7 @@ export function monitorPeer(clientId: string, scope: MonitorScope, region: Monit
     || !peer.supervisorActorId || !peer.allowedRegions?.includes(region)) monitorFail(403, 'monitor_client_forbidden');
   return { peer, globalInquiryIds: config.pilotInquiryIds };
 }
-export function machineIdentity(request: NextRequest, scope: MonitorScope, extraHeaders: readonly string[] = []) {
+export function machineIdentity(request: NextRequest, scope: MonitorScope | 'harness.brain.read', extraHeaders: readonly string[] = []) {
   stagingRequest(request);
   const allowed = ['x-libereal-harness-token', 'x-libereal-harness-client-id', 'x-libereal-harness-env', ...extraHeaders];
   for (const name of request.headers.keys()) {

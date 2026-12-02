@@ -63,6 +63,16 @@ async function readFulfillment(tx: Prisma.TransactionClient, orderId: string) {
   return { view, data, objectVersion, now };
 }
 
+export async function readMonitorFulfillmentSummary(tx: Prisma.TransactionClient, orderId: string) {
+  const { data } = await readFulfillment(tx, orderId);
+  const events = data.parcels.flatMap(parcel => parcel.events);
+  return { orderStatus: data.orderStatus, packageCount: data.parcels.length,
+    directShipmentCount: data.parcels.filter(parcel => parcel.route === 'supplier_to_customer').length,
+    warehouseReceiptCount: events.filter(event => event.physicalReceipt && event.kind === 'warehouse_receipt').length,
+    signedDeliveryCount: events.filter(event => event.physicalReceipt && event.kind === 'customer_delivery').length,
+    carrierNoticeCount: events.filter(event => event.carrierReported).length };
+}
+
 export function getFulfillmentState(orderId: string) {
   return prisma.$transaction(async tx => {
     const { objectVersion, data } = await readFulfillment(tx, orderId);

@@ -1,17 +1,19 @@
 import { Prisma } from '@prisma/client';
 import { afterSalePaymentUses } from '@/lib/after-sale-payment-source';
 import { isAlipayReconciliationStatus } from '@/lib/payment-concurrency';
-import { receivableOutstandingCents } from '@/lib/receivable-balance';
+import { receivablePrincipal, receivableOutstandingCents } from '@/lib/receivable-balance';
 import { invoicePeriodAt, invoicePlanStartsAt, invoiceTermsPeriods, invoiceTimeline } from '@/lib/finance-invoice-timeline';
 import { invoiceCharges, invoiceCommitments, invoiceCoverageRemaining, invoiceIssuableAmount, invoiceReservationBalances, readInvoicePortions } from '@/lib/finance-invoice-coverage';
 import { invoiceAuthorityBalances, invoiceAuthorityTimeline, invoicesOutsideAuthority, readInvoiceAuthorityChange } from '@/lib/finance-invoice-authority';
-import { confirmedCustomerDelivery, customerShipmentRows } from '@/lib/fulfillment-accounting';
+import { confirmedFromShipmentRows, customerShipmentRows } from '@/lib/fulfillment-accounting';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { alipayCancellationRequest } from '@/lib/order-payment-review';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
-import { purchaseObject } from '@/lib/purchase-activity';
-import { purchaseWorkspace } from '@/lib/purchase-orders';
-import { loadPurchaseOrderSource } from '@/lib/purchase-source';
+import { purchaseActivitiesByOrder, purchaseObject } from '@/lib/purchase-activity';
+import { pendingSupplierPayments, purchaseWorkspace } from '@/lib/purchase-orders';
+import { legacyAcceptanceEvidence, readPurchaseAcceptance } from '@/lib/purchase-acceptance';
+import { orderReceiptEvidence, paymentEvidenceForOrders } from '@/lib/purchase-receipts';
+import { loadPurchaseOrderSource, loadPurchaseOrderSources, type SourceOrder } from '@/lib/purchase-source';
 
 type Db = Prisma.TransactionClient;
 
@@ -159,11 +161,24 @@ function invoicePlanViews(plans: InvoicePlanRow[], events: FinanceEventView[], n
   });
 }
 
-export async function financeAttention(tx: Db, now: Date) {
+const obligationsCandidate: Prisma.OrderWhereInput = { OR: [
+  { invoicePlans: { some: { side: 'customer' } } },
+  { purchaseActivities: { some: { purchaseOrderId: { not: null }, action: { in: [
+    'register_order', 'record_payment', 'record_late_order_exception', 'record_payment_exception', 'correct_payment_attribution',
+  ] } } } },
+] };
+export const financeAttentionCandidates: Prisma.OrderWhereInput = { OR: [
+  obligationsCandidate,
+  { financeEvents: { some: { action: 'reconcile_supplier' } } },
+  { invoicePlans: { some: { side: 'supplier', events: { some: { action: 'chase_invoice' } } } } },
+] };
+
+export async function financeAttention(tx: Db, now: Date, orderIds?: readonly string[]) {
+  const scope = orderIds ? { orderId: { in: [...orderIds] } } : {};
   const [checks, chaseOrders] = await Promise.all([
-    tx.financeEvent.findMany({ where: { action: 'reconcile_supplier' },
+    tx.financeEvent.findMany({ where: { ...scope, action: 'reconcile_supplier' },
       select: { ...eventSelect, orderId: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
-    tx.financeInvoicePlan.findMany({ where: { side: 'supplier', events: { some: { action: 'chase_invoice' } } },
+    tx.financeInvoicePlan.findMany({ where: { ...scope, side: 'supplier', events: { some: { action: 'chase_invoice' } } },
       distinct: ['orderId'], select: { orderId: true } }),
   ]);
   const byOrder = new Map<string, { supplierDifferences: number; invoiceFollowups: number }>();
@@ -281,29 +296,102 @@ function invoiceReadyAt(view: InvoiceConditions, plan: ReturnType<typeof invoice
   return startsAt && startsAt > businessAt ? startsAt : businessAt;
 }
 
-export async function financeWorkspace(tx: Db, orderId: string) {
+function financeCustomerKey(order: SourceOrder) {
+  return order.ownerScope === 'organization' && order.organizationId ? 'organization:' + order.organizationId
+    : order.ownerScope === 'personal' && order.customerId ? 'customer:' + order.customerId : 'order:' + order.id;
+}
+
+function invoicePaymentFacts(native: string | null, allocated: number, receipts: { id: string; counted: boolean }[],
+  postings: { bankAllocationId: string | null; amountCents: number | bigint }[], principal: { cents: number } | null) {
+  const authorityConflict = Boolean(native && allocated || postings.some(post => post.bankAllocationId
+    && !receipts.some(row => row.id === post.bankAllocationId && row.counted)));
+  const cashCents = postings.reduce((sum, row) => sum + Number(row.amountCents), 0);
+  return { authorityConflict, cashCents, settlementCents: native && !authorityConflict ? principal?.cents ?? 0 : cashCents };
+}
+
+function invoiceShipmentDates(items: SourceOrder['orderItems'], physical: Awaited<ReturnType<typeof customerShipmentRows>>, now: Date) {
+  const movement = physical.filter(row => row.effectiveQuantity > 0);
+  const allDispatched = items.length > 0 && movement.every(row => !row.commercialPending && row.shipment.shippedAt
+    && row.shipment.shippedAt.getTime() <= now.getTime()) && items.every(item =>
+    movement.filter(row => row.orderItemId === item.id).reduce((sum, row) => sum + row.effectiveQuantity, 0) === item.quantity);
+  const signed = confirmedFromShipmentRows(items, physical, now.getTime());
+  return { dispatched: allDispatched ? lastDate(movement.map(row => row.shipment.shippedAt)) : null,
+    delivered: signed ? lastDate(movement.map(row => row.shipment.deliveredAt)) : null };
+}
+
+// Batches use the same receipt, acceptance, shipping, invoice timeline and supplier-contract readers as a single order.
+export async function financeQueueAttention(tx: Db, now: Date, orderIds: string[]) {
+  const [followups, candidates] = await Promise.all([financeAttention(tx, now, orderIds), tx.order.findMany({
+    where: { id: { in: orderIds }, archivedAt: null, AND: obligationsCandidate }, select: { id: true },
+  })]);
+  const result = new Map([...followups].map(([id, row]) => [id, { ...row, customerInvoices: 0, supplierPayments: 0 }]));
+  if (!candidates.length) return result;
+  const ids = candidates.map(row => row.id);
+  const [activities, plans] = await Promise.all([purchaseActivitiesByOrder(tx, ids),
+    tx.financeInvoicePlan.findMany({ where: { orderId: { in: ids }, side: 'customer' }, include: invoicePlanInclude,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })]);
+  const pending = await pendingSupplierPayments(tx, ids, activities);
+  for (const [id, count] of pending) {
+    const row = result.get(id) ?? { supplierDifferences: 0, invoiceFollowups: 0, customerInvoices: 0, supplierPayments: 0 };
+    row.supplierPayments = count;
+    result.set(id, row);
+  }
+  if (!plans.length) return result;
+  const byOrder = Map.groupBy(plans, plan => plan.orderId);
+  const invoiceIds = [...byOrder.keys()];
+  const [orders, events, movements, postings, legacy] = await Promise.all([
+    loadPurchaseOrderSources(tx, invoiceIds),
+    tx.financeEvent.findMany({ where: { orderId: { in: invoiceIds } }, select: { ...eventSelect, orderId: true }, orderBy: eventOrder }),
+    customerShipmentRows(tx, invoiceIds), tx.customerCashPosting.findMany({ where: { orderId: { in: invoiceIds } },
+      select: { orderId: true, bankAllocationId: true, amountCents: true } }), legacyAcceptanceEvidence(tx, invoiceIds),
+  ]);
+  const receipts = await paymentEvidenceForOrders(tx, orders, activities);
+  const documents = Map.groupBy(events, row => row.orderId);
+  const cash = Map.groupBy(postings, row => row.orderId);
+  const physical = Map.groupBy(movements, row => row.shipment.orderId);
+  const asOf = now.toISOString();
+  for (const order of orders) {
+    const id = order.id, ledger = activities.get(id) ?? [], history = documents.get(id) ?? [];
+    const accepted = await readPurchaseAcceptance(tx, order, ledger, legacy);
+    const { payment } = await orderReceiptEvidence(tx, order, ledger, Math.round(order.total * 100), receipts);
+    const principal = receivablePrincipal(order, order.receivable, history);
+    const payments = cash.get(id) ?? [];
+    const money = invoicePaymentFacts(payment.paymentAttemptId, payment.allocatedCents, payment.receipts, payments, principal);
+    const buyer = financeCustomerKey(order);
+    const scopes = customerInvoiceReviews(history, id, buyer, accepted.proof?.id ?? null, order.orderItems);
+    const state: InvoiceConditions = { acceptedAt: accepted.proof?.at ?? null, paidAt: order.paidAt?.toISOString() ?? null,
+      authorityConflict: money.authorityConflict, postingPrincipal: principal, shipmentDates: invoiceShipmentDates(order.orderItems, physical.get(id) ?? [], now),
+      settlementCents: money.settlementCents,
+      purchases: [] };
+    const views = invoicePlanViews(byOrder.get(id)!, history.map(eventView), now, new Map(scopes.map(row => [row.id, row.occurredAt])));
+    const due = views.filter(plan => {
+      const ready = invoiceReadyAt(state, plan);
+      return plan.remainingCents > 0 && ready !== null && ready <= asOf;
+    }).length;
+    if (!due) continue;
+    const row = result.get(id) ?? { supplierDifferences: 0, invoiceFollowups: 0, customerInvoices: 0, supplierPayments: 0 };
+    row.customerInvoices = due;
+    result.set(id, row);
+  }
+  return result;
+}
+
+export async function financeWorkspace(tx: Db, orderId: string, now = new Date()) {
   const order = await loadPurchaseOrderSource(tx, orderId);
   const purchase = await purchaseWorkspace(tx, orderId);
   const start = purchase.startReview;
-  const customerKey = order.ownerScope === 'organization' && order.organizationId ? 'organization:' + order.organizationId
-    : order.ownerScope === 'personal' && order.customerId ? 'customer:' + order.customerId : 'order:' + orderId;
-  const [postings, plans, financeEvents, physical, signed] = await Promise.all([
+  const customerKey = financeCustomerKey(order);
+  const [postings, plans, financeEvents, physical] = await Promise.all([
     tx.customerCashPosting.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
     tx.financeInvoicePlan.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: invoicePlanInclude }),
     tx.financeEvent.findMany({ where: { orderId }, select: eventSelect, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
-    customerShipmentRows(tx, orderId), confirmedCustomerDelivery(tx, orderId),
+    customerShipmentRows(tx, orderId),
   ]);
   const events = financeEvents.map(eventView);
-  const movement = physical.filter(row => row.effectiveQuantity > 0);
-  const allDispatched = order.orderItems.length > 0 && movement.every(row => !row.commercialPending && row.shipment.shippedAt
-    && row.shipment.shippedAt.getTime() <= Date.now()) && order.orderItems.every(item =>
-    movement.filter(row => row.orderItemId === item.id).reduce((sum, row) => sum + row.effectiveQuantity, 0) === item.quantity);
-  const shipmentDates = { dispatched: allDispatched ? lastDate(movement.map(row => row.shipment.shippedAt)) : null,
-    delivered: signed ? lastDate(movement.map(row => row.shipment.deliveredAt)) : null };
+  const shipmentDates = invoiceShipmentDates(order.orderItems, physical, now);
   const originalInvoiceLines = order.orderItems.map(({ id, name, quantity, unitPrice }) => ({ id, name, quantity, unitPrice }));
   const customerInvoiceReviewsFound = customerInvoiceReviews(financeEvents, orderId, customerKey, start.acceptance?.id ?? null, originalInvoiceLines);
   const scopeDates = new Map(customerInvoiceReviewsFound.map(row => [row.id, row.occurredAt]));
-  const now = new Date();
   const asOf = now.toISOString();
   const invoicePlans = invoicePlanViews(plans, events, now, scopeDates);
   const scopeRooms: ReturnType<typeof invoiceAuthorityBalances>['rooms'] = new Map();
@@ -373,16 +461,14 @@ export async function financeWorkspace(tx: Db, orderId: string) {
   });
   const cash = postings.map(row => ({ id: row.id, amountCents: Number(row.amountCents), releasedCents: Number(row.releasedCents),
     bankAllocationId: row.bankAllocationId, paymentAttemptId: row.paymentAttemptId, actorId: row.actorId }));
-  const cashCents = cash.reduce((sum, row) => sum + row.amountCents, 0);
   const native = start.payment.paymentAttemptId;
+  const { authorityConflict, cashCents, settlementCents } = invoicePaymentFacts(native, start.payment.allocatedCents, start.payment.receipts, cash, start.postingPrincipal);
   const refundUses = await afterSalePaymentUses(tx,orderId);
   const late = order.paymentAttempts.filter(row => row.provider === 'alipay' && isAlipayReconciliationStatus(row.status))
     .map(row => ({ id: row.id, status: row.status, outTradeNo: row.outTradeNo, tradeNo: row.tradeNo,
       amountCents: Math.round(row.amount * 100), gatewayPaidAt: row.paidAt?.toISOString() ?? null,
       notifiedAt: row.notifiedAt?.toISOString() ?? null, review: paymentCaseReview(events, row.id),
       refund: refundUses.get(row.id) ?? null }));
-  const authorityConflict = Boolean(native && start.payment.allocatedCents || cash.some(post => post.bankAllocationId
-    && !start.payment.receipts.some(row => row.id === post.bankAllocationId && row.counted)));
   const ar = order.receivable;
   const bankIds = start.bankReceipts.map(row => row.id);
   const totals = bankIds.length ? await tx.$queryRaw<Array<{ id: string; total: bigint }>>`SELECT
@@ -403,7 +489,7 @@ export async function financeWorkspace(tx: Db, orderId: string) {
     receipts, banks, cash, cashCents, nativePaymentId: native, latePayments: late, authorityConflict,
     cancellationRequest: late.length ? await alipayCancellationRequest(tx, orderId) : null,
     paidAt: order.paidAt?.toISOString() ?? null,
-    verifiedCents: start.payment.receivedCents, settlementCents: native && !authorityConflict ? start.postingPrincipal?.cents ?? 0 : cashCents,
+    verifiedCents: start.payment.receivedCents, settlementCents,
     customerInvoiceScope: customerInvoiceScopes[0] ?? null, customerInvoiceScopes, customerInvoiceFamilies,
     originalInvoiceLines: originalInvoiceLines.map(line => ({ ...line, unverifiedQuantity: Math.max(0, line.quantity - (verifiedQuantities.get(line.id) ?? 0)) })),
     bankVersion: start.version, paymentPlanKnown: Boolean(start.plan), shipmentDates,
