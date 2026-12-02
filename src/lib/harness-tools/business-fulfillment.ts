@@ -1,3 +1,4 @@
+import { businessSnapshot } from './business-snapshot';
 import type { Prisma } from '@prisma/client';
 import { previewReceiptScope, receiptKnownInventoryAccount } from '@/lib/fulfillment-events';
 import { fulfillmentWorkspace, previewDispatchScope } from '@/lib/fulfillment-parcels';
@@ -63,8 +64,9 @@ async function readFulfillment(tx: Prisma.TransactionClient, orderId: string) {
   return { view, data, objectVersion, now };
 }
 
-export async function readMonitorFulfillmentSummary(tx: Prisma.TransactionClient, orderId: string) {
-  const { data } = await readFulfillment(tx, orderId);
+export async function readMonitorFulfillmentSummary(tx: Prisma.TransactionClient, orderId: string, collectVersion?: (value: string) => void) {
+  const { data, objectVersion } = await readFulfillment(tx, orderId);
+  collectVersion?.(objectVersion);
   const events = data.parcels.flatMap(parcel => parcel.events);
   return { orderStatus: data.orderStatus, packageCount: data.parcels.length,
     directShipmentCount: data.parcels.filter(parcel => parcel.route === 'supplier_to_customer').length,
@@ -92,7 +94,7 @@ function trackingText(value: unknown) {
   return value;
 }
 
-function parseIntent(input: unknown) {
+export function parseFulfillmentIntent(input: unknown) {
   if (!input || typeof input !== 'object') invalidBusinessInput();
   const { action } = input as Fields;
   if (action === 'dispatch') {
@@ -141,11 +143,11 @@ function assertReceiptInventoryScope(
   }
 }
 
-export function previewFulfillmentEvent(orderId: string, _context: unknown, input: Fields, expectedVersion: string) {
-  const intent = parseIntent(input.intent);
-  return prisma.$transaction(async tx => {
+export function previewFulfillmentEvent(orderId: string, _context: unknown, input: Fields, expectedVersion: string | null, db?: Prisma.TransactionClient) {
+  const intent = parseFulfillmentIntent(input.intent);
+  return businessSnapshot(db, async tx => {
     const { view, objectVersion, data, now } = await readFulfillment(tx, orderId);
-    assertBusinessVersion(objectVersion, expectedVersion);
+    if (expectedVersion !== null) assertBusinessVersion(objectVersion, expectedVersion);
     const blockers = data.archived ? ['ORDER_ARCHIVED'] : [];
     let lines: unknown[] = [];
     if (!blockers.length) {

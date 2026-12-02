@@ -1,9 +1,12 @@
 import type { NextRequest } from 'next/server';
-import { readBrainOrderChain } from '@/lib/harness-tools/brain-chain';
-import { brainGet, readBrainId, type BrainParams } from '@/lib/harness-tools/brain-route';
+import { readBrainDraftChain, readBrainOrderChain } from '@/lib/harness-tools/brain-chain';
+import { BRAIN_CONTRACT_HEADER, brainGet, readBrainId, type BrainParams } from '@/lib/harness-tools/brain-route';
 
 export const dynamic = 'force-dynamic';
 
 export function GET(request: NextRequest, args: BrainParams) {
-  return brainGet(request, async () => readBrainOrderChain(await readBrainId(args)));
+  return brainGet(request, async () => {
+    const id = await readBrainId(args);
+    return request.headers.get(BRAIN_CONTRACT_HEADER) === '2' ? readBrainDraftChain('order', id) : readBrainOrderChain(id);
+  }, 'chain');
 }

@@ -1,3 +1,4 @@
+import { businessSnapshot } from './business-snapshot';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
@@ -11,8 +12,6 @@ import { HarnessServiceError } from './inquiry-tools-service';
 
 type IdContext = { pilotOrderIds: readonly string[] };
 type Fields = Record<string, unknown>;
-type Workspace = Awaited<ReturnType<typeof purchaseWorkspace>>;
-type Purchase = Workspace['orders'][number];
 
 function facts(blockers: string[]) {
   return { allowed: blockers.length === 0, blockers, humanActionRequired: true };
@@ -62,15 +61,17 @@ async function readWorkspace(tx: Prisma.TransactionClient, orderId: string) {
   };
 }
 
-function selectedPurchase(result: Awaited<ReturnType<typeof readWorkspace>>, purchaseOrderId: string, expectedVersion: string): Purchase {
+function selectedPurchase(result: Awaited<ReturnType<typeof readWorkspace>>, purchaseOrderId: string, expectedVersion: string | null) {
   const index = result.data.purchases.findIndex(purchase => purchase.purchaseOrderId === purchaseOrderId);
   if (index === -1) missingPurchase();
-  assertBusinessVersion(result.data.purchases[index].version, expectedVersion);
-  return result.view.orders[index];
+  const version = result.data.purchases[index].version;
+  if (expectedVersion !== null) assertBusinessVersion(version, expectedVersion);
+  return { purchase: result.view.orders[index], version };
 }
 
-export async function readMonitorPurchaseSummary(tx: Prisma.TransactionClient, orderId: string) {
-  const { data } = await readWorkspace(tx, orderId);
+export async function readMonitorPurchaseSummary(tx: Prisma.TransactionClient, orderId: string, collectVersion?: (value: string) => void) {
+  const { data, objectVersion } = await readWorkspace(tx, orderId);
+  collectVersion?.(objectVersion);
   return { orderStatus: data.orderStatus, currency: 'CNY', requirementCount: data.lines.length,
     purchaseOrderCount: data.purchases.length, pendingApprovalCount: data.purchases.filter(po => po.status === 'draft' || po.needsFundingReapproval).length,
     supplyExceptionCount: data.purchases.flatMap(po => po.incidents).filter(incident => incident.status === 'open').length };
@@ -83,27 +84,27 @@ export function getPurchaseWorkspaceForHarness(orderId: string) {
   });
 }
 
-export function previewPurchasePreparationForHarness(orderId: string, _context: IdContext, _input: Fields, expectedVersion: string) {
-  return prisma.$transaction(async tx => {
+export function previewPurchasePreparationForHarness(orderId: string, _context: IdContext, _input: Fields, expectedVersion: string | null, db?: Prisma.TransactionClient) {
+  return businessSnapshot(db, async tx => {
     const { objectVersion, data, candidates } = await readWorkspace(tx, orderId);
-    assertBusinessVersion(objectVersion, expectedVersion);
+    if (expectedVersion !== null) assertBusinessVersion(objectVersion, expectedVersion);
     const blockers = candidates.length ? [] : ['NO_UNPREPARED_PURCHASE_DEMAND'];
     if (!data.eligible || data.archived) blockers.unshift('PURCHASE_NOT_ELIGIBLE');
     return { objectVersion, data: { ...facts(blockers), orderId, candidates, preparedLineCount: data.lines.length } };
   });
 }
 
-export function previewSupplierPaymentForHarness(orderId: string, _context: IdContext, input: Fields, expectedVersion: string) {
+export function previewSupplierPaymentForHarness(orderId: string, _context: IdContext, input: Fields, expectedVersion: string | null, db?: Prisma.TransactionClient) {
   const purchaseOrderId = businessObjectId(input.purchaseOrderId);
   const { amountCents } = input;
   if (!positiveCents(amountCents)) invalidBusinessInput();
-  return prisma.$transaction(async tx => {
+  return businessSnapshot(db, async tx => {
     const result = await readWorkspace(tx, orderId);
-    const purchase = selectedPurchase(result, purchaseOrderId, expectedVersion);
+    const { purchase, version } = selectedPurchase(result, purchaseOrderId, expectedVersion);
     const { blockers, dueCents } = result.data.archived || purchase.status === 'superseded'
       ? { blockers: ['PURCHASE_INACTIVE'], dueCents: purchase.dueCents }
       : previewSupplierPaymentPreparation(result.view, purchase, amountCents, result.paymentSource);
-    return { objectVersion: expectedVersion, data: {
+    return { objectVersion: version, data: {
       ...facts(blockers), orderId, purchaseOrderId, amountCents, dueCents, paidCents: purchase.paidCents,
     } };
   });
@@ -114,7 +115,7 @@ function changeKind(value: unknown): NonNullable<PurchaseActionInput['changeKind
   return value;
 }
 
-export function previewSupplyChangeForHarness(orderId: string, _context: IdContext, input: Fields, expectedVersion: string) {
+export function previewSupplyChangeForHarness(orderId: string, _context: IdContext, input: Fields, expectedVersion: string | null, db?: Prisma.TransactionClient) {
   const purchaseOrderId = businessObjectId(input.purchaseOrderId);
   const kind = changeKind(input.changeKind);
   if (!Array.isArray(input.affectedLines) || !input.affectedLines.length || input.affectedLines.length > 100) invalidBusinessInput();
@@ -124,9 +125,9 @@ export function previewSupplyChangeForHarness(orderId: string, _context: IdConte
     return { orderItemId: businessObjectId(orderItemId), quantity };
   });
   if (new Set(affectedLines.map(line => line.orderItemId)).size !== affectedLines.length) invalidBusinessInput();
-  return prisma.$transaction(async tx => {
+  return businessSnapshot(db, async tx => {
     const result = await readWorkspace(tx, orderId);
-    const purchase = selectedPurchase(result, purchaseOrderId, expectedVersion);
+    const { purchase, version } = selectedPurchase(result, purchaseOrderId, expectedVersion);
     const blockers = [];
     let scope = null;
     if (result.data.archived || purchase.status === 'superseded') blockers.push('PURCHASE_INACTIVE');
@@ -139,7 +140,7 @@ export function previewSupplyChangeForHarness(orderId: string, _context: IdConte
         blockers.push('SUPPLY_CHANGE_SCOPE_NOT_AVAILABLE');
       }
     }
-    return { objectVersion: expectedVersion, data: {
+    return { objectVersion: version, data: {
       ...facts(blockers), orderId, purchaseOrderId, changeKind: kind,
       affectedLines: scope ?? [], currentStatus: purchase.status,
     } };

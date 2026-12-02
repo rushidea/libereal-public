@@ -199,46 +199,68 @@ export async function recordSupplierQuoteReply(db: Db, input: {
   return { reviewId: task.id, replyHash, inquiryItemId: original.inquiryItemId, recorded: true };
 }
 
+function latestSupplierReviewQuote(db: Db, inquiryId: string) {
+  return db.quote.findFirst({ where: { inquiryId }, orderBy: { version: 'desc' }, include: { items: { orderBy: { position: 'asc' } } } });
+}
+
+async function supplierReviewEntry(db: Db, current: Awaited<ReturnType<typeof loadSupplierQuoteScope>>,
+  latest: Awaited<ReturnType<typeof latestSupplierReviewQuote>>) {
+  const { item, scope: { inquiryId, quantity } } = current;
+  const reviewId = references(object(item.metadata), 'supplierQuoteRequests')[String(quantity)];
+  const linked = typeof reviewId === 'string' ? await db.backgroundTask.findUnique({ where: { id: reviewId } }) : null;
+  const task = linked && supplierReviewItemId(linked, inquiryId) === item.id ? linked : null;
+  const request = object(task?.payload); const result = object(task?.result);
+  const currentRequest = task?.type === TASK_TYPE && request.sourceHash === current.requestHash;
+  const reply = result.reply as SupplierQuoteReply | undefined;
+  const expired = task?.status === 'succeeded' && (!reply?.validUntil || new Date(reply.validUntil) <= new Date());
+  const changeable = latest && ['draft', 'sent'].includes(latest.status)
+    && latest.items.filter(line => line.inquiryItemId === item.id && !object(line.metadata).repricingOrderId
+      && line.quantity > line.orderedQty && line.quantity - line.orderedQty === quantity).length === 1;
+  return { inquiryItemId: item.id, name: item.name,
+    quantityChangeSource: changeable ? { quoteId: latest.id, quoteHash: quoteContentHash(latest) } : null,
+    scope: { catalogNumber: current.scope.catalogNumber, brand: current.scope.brand,
+      quantity: current.scope.quantity, cataloguePrice: current.scope.cataloguePrice, currency: current.scope.currency, customerPricing: current.scope.customerPricing },
+    reviewId: task?.id ?? null, requestHash: currentRequest ? request.requestHash as string : null,
+    status: currentRequest ? expired ? 'expired' : task!.status : task ? 'source_changed' : 'not_prepared',
+    owner: typeof request.ownerEmail === 'string' ? request.ownerEmail : null,
+    requestedAt: task ? (typeof request.requestedAt === 'string' ? request.requestedAt : (task.createdAt ? task.createdAt.toISOString() : null)) : null,
+    confirmedAt: currentRequest && task?.status === 'succeeded' ? (typeof result.confirmedAt === 'string' ? result.confirmedAt : (task.completedAt ? task.completedAt.toISOString() : null)) : null,
+    reply: currentRequest && task?.status === 'succeeded' ? result.reply as SupplierQuoteReply : null,
+    continuation: currentRequest && task?.status === 'succeeded' ? result.continuation ?? null : null,
+  };
+}
+
+/** Resolve exactly the quantity that the site's prepare action would accept, including its original-quantity default. */
+export async function selectedSupplierQuoteReview(db: Db, inquiryId: string, itemId: string, quantity?: number) {
+  const current = await loadSupplierQuoteScope(db, inquiryId, itemId, quantity, true);
+  const entry = await supplierReviewEntry(db, current, await latestSupplierReviewQuote(db, inquiryId));
+  return { entry, scopeHash: current.requestHash };
+}
+
+type ResolvedReviewEntry = Awaited<ReturnType<typeof supplierReviewEntry>>;
+type ReviewEntry = (ResolvedReviewEntry & { error?: undefined })
+  | (Pick<ResolvedReviewEntry, 'inquiryItemId' | 'name'> & { error: string }
+    & Partial<Record<Exclude<keyof ResolvedReviewEntry, 'inquiryItemId' | 'name'>, never>>);
+
 export async function supplierQuoteReviewView(db: Db, inquiryId: string) {
   const inquiry = await db.inquiry.findUnique({ where: { id: inquiryId }, select: {
     id: true, inquiryItems: { orderBy: { position: 'asc' }, select: { id: true, name: true, quantity: true, metadata: true } },
   } });
   if (!inquiry) fail('SUPPLIER_QUOTE_INQUIRY_NOT_ACTIVE');
-  const latest = await db.quote.findFirst({ where: { inquiryId }, orderBy: { version: 'desc' }, include: { items: { orderBy: { position: 'asc' } } } });
-  const entries = [];
+  const latest = await latestSupplierReviewQuote(db, inquiryId);
+  const entries: ReviewEntry[] = [];
   for (const item of inquiry.inquiryItems) {
     const quoteQuantities = latest && ['draft', 'sent'].includes(latest.status)
       ? latest.items.filter(line => line.inquiryItemId === item.id && line.quantity > line.orderedQty).map(line => line.quantity - line.orderedQty) : [];
     const quantities = [...new Set(quoteQuantities.length ? quoteQuantities : [item.quantity])];
     for (const quantity of quantities) {
-    try {
-      const current = await loadSupplierQuoteScope(db, inquiryId, item.id, quantity);
-      const reviewId = references(object(item.metadata), 'supplierQuoteRequests')[String(quantity)];
-      const linked = typeof reviewId === 'string' ? await db.backgroundTask.findUnique({ where: { id: reviewId } }) : null;
-      const task = linked && supplierReviewItemId(linked, inquiryId) === item.id ? linked : null;
-      const request = object(task?.payload); const result = object(task?.result);
-      const currentRequest = task?.type === TASK_TYPE && request.sourceHash === current.requestHash;
-      const reply = result.reply as SupplierQuoteReply | undefined;
-      const expired = task?.status === 'succeeded' && (!reply?.validUntil || new Date(reply.validUntil) <= new Date());
-      const changeable = latest && ['draft', 'sent'].includes(latest.status)
-        && latest.items.filter(line => line.inquiryItemId === item.id && !object(line.metadata).repricingOrderId
-          && line.quantity > line.orderedQty && line.quantity - line.orderedQty === quantity).length === 1;
-      entries.push({ inquiryItemId: item.id, name: item.name,
-        quantityChangeSource: changeable ? { quoteId: latest.id, quoteHash: quoteContentHash(latest) } : null,
-        scope: { catalogNumber: current.scope.catalogNumber, brand: current.scope.brand,
-          quantity: current.scope.quantity, cataloguePrice: current.scope.cataloguePrice, currency: current.scope.currency, customerPricing: current.scope.customerPricing },
-        reviewId: task?.id ?? null, requestHash: currentRequest ? request.requestHash as string : null,
-        status: currentRequest ? expired ? 'expired' : task!.status : task ? 'source_changed' : 'not_prepared',
-        owner: typeof request.ownerEmail === 'string' ? request.ownerEmail : null,
-        requestedAt: task ? (typeof request.requestedAt === 'string' ? request.requestedAt : (task.createdAt ? task.createdAt.toISOString() : null)) : null,
-        confirmedAt: currentRequest && task?.status === 'succeeded' ? (typeof result.confirmedAt === 'string' ? result.confirmedAt : (task.completedAt ? task.completedAt.toISOString() : null)) : null,
-        reply: currentRequest && task?.status === 'succeeded' ? result.reply as SupplierQuoteReply : null,
-        continuation: currentRequest && task?.status === 'succeeded' ? result.continuation ?? null : null,
-      });
-    } catch (error) {
-      if (error instanceof Error && ['SUPPLIER_QUOTE_NOT_REQUIRED', 'SUPPLIER_QUOTE_INQUIRY_NOT_ACTIVE'].includes(error.message)) continue;
-      entries.push({ inquiryItemId: item.id, name: item.name, error: supplierQuoteErrorMessage(error) });
-    }
+      try {
+        const current = await loadSupplierQuoteScope(db, inquiryId, item.id, quantity);
+        entries.push(await supplierReviewEntry(db, current, latest));
+      } catch (error) {
+        if (error instanceof Error && ['SUPPLIER_QUOTE_NOT_REQUIRED', 'SUPPLIER_QUOTE_INQUIRY_NOT_ACTIVE'].includes(error.message)) continue;
+        entries.push({ inquiryItemId: item.id, name: item.name, error: supplierQuoteErrorMessage(error) });
+      }
     }
   }
   return entries;

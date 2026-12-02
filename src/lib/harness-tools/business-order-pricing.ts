@@ -1,3 +1,4 @@
+import { businessSnapshot } from './business-snapshot';
 import type { Prisma } from '@prisma/client';
 import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { evaluatePostDeliveryCredit } from '@/lib/customer-credit';
@@ -95,9 +96,11 @@ export function getPricingContextForHarness(inquiryId: string, { pilotOrderIds }
   });
 }
 
-export async function readMonitorPricingSummary(tx: Prisma.TransactionClient, inquiryId: string) {
-  // A signed inquiry does not grant access to separately scoped repricing orders.
-  const { data, quote } = await readPricingContext(tx, inquiryId, []);
+export async function readMonitorPricingSummary(tx: Prisma.TransactionClient, inquiryId: string, collectVersion?: (value: string) => void,
+  linkedOrderIds: readonly string[] = []) {
+  // The separately signed v1 pricing resource has no order scope. The full-site v2 chain supplies its verified links.
+  const { data, quote, objectVersion } = await readPricingContext(tx, inquiryId, linkedOrderIds);
+  collectVersion?.(objectVersion);
   const inquiry = await tx.inquiry.findUniqueOrThrow({ where: { id: inquiryId },
     select: { hasUnresolvedPricing: true, _count: { select: { inquiryItems: true } } } });
   let subtotal: number | null = null;
@@ -117,13 +120,13 @@ export function getMonitorPricingSummary(inquiryId: string) {
   return prisma.$transaction(tx => readMonitorPricingSummary(tx, inquiryId));
 }
 
-export function previewPricingImpactForHarness(inquiryId: string, { pilotOrderIds }: IdContext, input: Fields, expectedVersion: string) {
+export function previewPricingImpactForHarness(inquiryId: string, { pilotOrderIds }: IdContext, input: Fields, expectedVersion: string | null, db?: Prisma.TransactionClient) {
   const quoteItemId = businessObjectId(input.quoteItemId);
   const { newPrice } = input;
   if (typeof newPrice !== 'number' || !Number.isFinite(newPrice) || newPrice < 0 || newPrice > 1_000_000_000) invalidBusinessInput();
-  return prisma.$transaction(async tx => {
+  return businessSnapshot(db, async tx => {
     const context = await readPricingContext(tx, inquiryId, pilotOrderIds);
-    assertBusinessVersion(context.objectVersion, expectedVersion);
+    if (expectedVersion !== null) assertBusinessVersion(context.objectVersion, expectedVersion);
     const found = context.lines.find(({ item }) => item.id === quoteItemId);
     if (!found) missingBusinessObject();
     const target = found.target;
@@ -199,8 +202,9 @@ export function getOrderContextForHarness(orderId: string) {
   return prisma.$transaction(tx => readOrderContext(tx, orderId));
 }
 
-export async function readMonitorOrderSummary(tx: Prisma.TransactionClient, orderId: string) {
-  const { data } = await readOrderContext(tx, orderId);
+export async function readMonitorOrderSummary(tx: Prisma.TransactionClient, orderId: string, collectVersion?: (value: string) => void) {
+  const { data, objectVersion } = await readOrderContext(tx, orderId);
+  collectVersion?.(objectVersion);
   const itemCount = await tx.orderItem.count({ where: { orderId } });
   const creditCheckStatus = !data.credit.applicable ? 'not_applicable' : data.credit.needsReview ? 'requires_review'
     : data.credit.shortfall === 0 ? 'sufficient' : 'not_evaluated';
@@ -213,10 +217,10 @@ export function getMonitorOrderSummary(orderId: string) {
   return prisma.$transaction(tx => readMonitorOrderSummary(tx, orderId));
 }
 
-export function previewMerchantApprovalForHarness(orderId: string, _context: IdContext, _input: Fields, expectedVersion: string) {
-  return prisma.$transaction(async tx => {
+export function previewMerchantApprovalForHarness(orderId: string, _context: IdContext, _input: Fields, expectedVersion: string | null, db?: Prisma.TransactionClient) {
+  return businessSnapshot(db, async tx => {
     const result = await readOrderContext(tx, orderId);
-    assertBusinessVersion(result.objectVersion, expectedVersion);
+    if (expectedVersion !== null) assertBusinessVersion(result.objectVersion, expectedVersion);
     return result;
   });
 }

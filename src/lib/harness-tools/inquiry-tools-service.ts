@@ -547,8 +547,9 @@ export interface QuotePreviewMissingInfoItem {
 export async function previewInquiryQuoteForHarness(
   inquiryId: string,
   input?: { lineOverrides?: PreviewLineOverrideInput[] },
+  db: Db = prisma,
 ) {
-  const inquiry = await prisma.inquiry.findUnique({
+  const inquiry = await db.inquiry.findUnique({
     where: { id: inquiryId },
     include: {
       inquiryItems: { orderBy: { position: 'asc' } },
@@ -590,9 +591,9 @@ export async function previewInquiryQuoteForHarness(
   }
 
   const [publishDecision, catalogDraft, inquiryVersion] = await Promise.all([
-    assessInquiryQuotePublish(prisma, inquiryId),
-    currentCatalogRepricingDraft(prisma, inquiryId),
-    computeInquiryVersion(prisma, inquiryId),
+    assessInquiryQuotePublish(db, inquiryId),
+    currentCatalogRepricingDraft(db, inquiryId),
+    computeInquiryVersion(db, inquiryId),
   ]);
 
   const lookupItems = inquiry.inquiryItems.map((item) => ({
@@ -607,6 +608,7 @@ export async function previewInquiryQuoteForHarness(
   }));
 
   const pricingContext = {
+    db,
     inquiryId,
     userId: inquiry.userId,
     customerEmail: inquiry.email,
@@ -750,6 +752,7 @@ export async function previewInquiryQuoteForHarness(
           unitPrice: line.unitPrice,
           quantity: line.quantity,
         })),
+        db,
       )
     : { findings: [], errors: [], warnings: [] };
 
