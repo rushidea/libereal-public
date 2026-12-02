@@ -182,7 +182,7 @@ export async function GET(_req: NextRequest) {
         _sum: { total: true },
         where: { createdAt: { gte: startOfToday }, archivedAt: null },
       }),
-      prisma.user.count({ where: { createdAt: { gte: startOfMonth } } }),
+      prisma.user.count({ where: { role: 'customer', createdAt: { gte: startOfMonth } } }),
       // 支付方式分布：近 90 天订单（未归档）—— 取原始值，JS 内 normalize 归并
       prisma.order.findMany({
         where: { createdAt: { gte: ninetyDaysAgo }, archivedAt: null },

@@ -6,6 +6,8 @@ import { NextResponse } from 'next/server';
 export const HARNESS_TOOL_SCOPES = [
   'inquiry.read',
   'inquiry.supervisor.read',
+  'supervisor.workspace.verify',
+  'supervisor.business.read',
   'inquiry.quote.preview',
   'inquiry.supplier_review.prepare',
   'inquiry.lease',
@@ -71,6 +73,9 @@ export interface HarnessClientConfig {
   scopes: HarnessToolScope[];
   supervisorInquiryId?: string;
   supervisorActorId?: string;
+  allowedRegions?: MonitorRegion[];
+  allowedDomains?: MonitorDomain[];
+  allowedProviderIds?: string[];
   pilotPricingInquiryIds?: string[];
   pilotOrderIds?: string[];
   pilotAfterSaleCaseIds?: string[];
@@ -97,6 +102,33 @@ const ENV_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 const OBJECT_ID_RE = /^[A-Za-z0-9._-]{1,160}$/;
 const SUPERVISOR_SCOPE = 'inquiry.supervisor.read';
+export const MONITOR_DOMAINS = ['pricing', 'order', 'purchase', 'fulfillment', 'finance', 'after_sale'] as const;
+export type MonitorDomain = (typeof MONITOR_DOMAINS)[number];
+export type MonitorRegion = 'cn' | 'intl';
+export type MonitorScope = 'supervisor.workspace.verify' | 'supervisor.business.read';
+
+export function isMonitorId(value: unknown): value is string {
+  return typeof value === 'string' && OBJECT_ID_RE.test(value) && value !== '.' && value !== '..';
+}
+
+export function isMonitorDomain(value: unknown): value is MonitorDomain {
+  return MONITOR_DOMAINS.some(domain => domain === value);
+}
+
+export function isMonitorRegion(value: unknown): value is MonitorRegion {
+  return value === 'cn' || value === 'intl';
+}
+
+function nonemptyList<T>(value: unknown, valid: (entry: unknown) => entry is T): value is T[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= 256
+    && value.every(valid) && new Set(value).size === value.length;
+}
+
+export function monitorAllowlist(domain: MonitorDomain) {
+  if (domain === 'pricing') return 'pilotPricingInquiryIds' as const;
+  if (domain === 'after_sale') return 'pilotAfterSaleCaseIds' as const;
+  return 'pilotOrderIds' as const;
+}
 
 function isPilotObjectList(input: unknown): input is string[] {
   return Array.isArray(input) && input.every(id => typeof id === 'string' && OBJECT_ID_RE.test(id));
@@ -146,7 +178,26 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       return null;
     }
     const { supervisorInquiryId, supervisorActorId, pilotPricingInquiryIds, pilotOrderIds, pilotAfterSaleCaseIds } = client;
-    if (client.scopes.includes(SUPERVISOR_SCOPE)) {
+    const { allowedRegions, allowedDomains, allowedProviderIds } = client;
+    const monitorWorkspace = client.scopes.includes('supervisor.workspace.verify');
+    const monitorBusiness = client.scopes.includes('supervisor.business.read');
+    if (monitorWorkspace || monitorBusiness) {
+      const known = ['clientId', 'scopes', 'tokenSha256', 'expiresAt', 'revoked', 'supervisorActorId', 'allowedRegions', 'allowedDomains',
+        'allowedProviderIds', 'pilotPricingInquiryIds', 'pilotOrderIds', 'pilotAfterSaleCaseIds'];
+      if (Object.keys(client).some(key => !known.includes(key))) return null;
+      if (obj.environment !== 'staging' || client.scopes.length !== 1 || !client.expiresAt
+        || !isMonitorId(supervisorActorId) || supervisorInquiryId !== undefined
+        || !nonemptyList(allowedRegions, isMonitorRegion)) return null;
+      if (allowedProviderIds !== undefined && (!monitorWorkspace || !nonemptyList(allowedProviderIds, isMonitorId))) return null;
+      const lists = ['pilotPricingInquiryIds', 'pilotOrderIds', 'pilotAfterSaleCaseIds'] as const;
+      if (monitorBusiness) {
+        if (!nonemptyList(allowedDomains, isMonitorDomain)) return null;
+        const needed = new Set(allowedDomains.map(monitorAllowlist));
+        if (lists.some(field => needed.has(field) ? !nonemptyList(client[field], isMonitorId) : client[field] !== undefined)) return null;
+      } else if (allowedDomains !== undefined || lists.some(field => client[field] !== undefined)) return null;
+    } else if (allowedRegions !== undefined || allowedDomains !== undefined || allowedProviderIds !== undefined) {
+      return null;
+    } else if (client.scopes.includes(SUPERVISOR_SCOPE)) {
       if (obj.environment !== 'staging' || client.scopes.length !== 1 || !client.expiresAt
         || typeof supervisorInquiryId !== 'string' || !OBJECT_ID_RE.test(supervisorInquiryId)
         || supervisorInquiryId === '.' || supervisorInquiryId === '..'
@@ -165,6 +216,9 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       scopes: [...new Set(client.scopes as HarnessToolScope[])],
       ...(typeof supervisorInquiryId === 'string' ? { supervisorInquiryId } : {}),
       ...(typeof supervisorActorId === 'string' ? { supervisorActorId } : {}),
+      ...(nonemptyList(allowedRegions, isMonitorRegion) ? { allowedRegions } : {}),
+      ...(nonemptyList(allowedDomains, isMonitorDomain) ? { allowedDomains } : {}),
+      ...(nonemptyList(allowedProviderIds, isMonitorId) ? { allowedProviderIds } : {}),
       ...(pilotPricingInquiryIds !== undefined ? { pilotPricingInquiryIds } : {}),
       ...(pilotOrderIds !== undefined ? { pilotOrderIds } : {}),
       ...(pilotAfterSaleCaseIds !== undefined ? { pilotAfterSaleCaseIds } : {}),
@@ -173,6 +227,10 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     });
   }
 
+  // A monitor credential must never be an alias for a second identity or a broader worker.
+  for (const client of clients.filter(row => row.scopes.some(scope => scope.startsWith('supervisor.')))) {
+    if (clients.some(other => client !== other && (client.clientId === other.clientId || client.tokenSha256 === other.tokenSha256))) return null;
+  }
   return {
     enabled: obj.enabled,
     environment: obj.environment,
@@ -291,7 +349,7 @@ export type HarnessAuthResult =
 
 type HarnessRequest = { headers: { get(name: string): string | null } };
 type HarnessEventAuthResult =
-  | { ok: true; principal: HarnessPrincipal; supervisorInquiryId?: string; pilotInquiryIds?: string[]; pilotPricingInquiryIds?: string[]; pilotOrderIds?: string[]; pilotAfterSaleCaseIds?: string[] }
+  | { ok: true; principal: HarnessPrincipal; client: HarnessClientConfig; supervisorInquiryId?: string; pilotInquiryIds?: string[]; pilotPricingInquiryIds?: string[]; pilotOrderIds?: string[]; pilotAfterSaleCaseIds?: string[] }
   | { ok: false; response: NextResponse };
 
 function authorizeHarnessPrincipal(
@@ -368,6 +426,7 @@ function authorizeHarnessPrincipal(
 
   return {
     ok: true,
+    client,
     principal: {
       clientId: client.clientId,
       environment: config.environment,
@@ -405,6 +464,13 @@ export function authorizeHarnessBusinessObject(
 
 export function authorizeHarnessEventRequest(req: HarnessRequest): HarnessEventAuthResult {
   return authorizeHarnessPrincipal(req, 'events.read');
+}
+
+export function authorizeMonitorMachine(req: HarnessRequest, scope: MonitorScope) {
+  if (req.headers.get('cookie') !== null || req.headers.get('authorization') !== null) {
+    return { ok: false, response: harnessError(403, 'forbidden', 'MONITOR_MACHINE_ONLY', '此入口仅接受专用机器身份') } as const;
+  }
+  return authorizeHarnessPrincipal(req, scope);
 }
 
 export function authorizeHarnessRequest(

@@ -68,6 +68,29 @@ export function getFinanceWorkspace(orderId: string, context: Context) {
   });
 }
 
+export function getMonitorFinanceSummary(orderId: string) {
+  return prisma.$transaction(async tx => {
+    const { view } = await readFinance(tx, orderId, { pilotOrderIds: [orderId] });
+    const now = new Date().toISOString();
+    const principal = view.receivable?.originalCents ?? null;
+    const allocated = view.receipts.filter(row => row.counted).reduce((sum, row) => sum + row.amountCents, 0);
+    // These amounts describe this order's receivable and its verified receipt allocations, never a shared bank balance.
+    const unallocated = principal !== null && !view.authorityConflict && !view.receivable?.needsPrincipalReview && allocated <= principal
+      ? (principal - allocated) / 100 : null;
+    const customerPlans = view.invoicePlans.filter(plan => plan.side === 'customer');
+    const issued = customerPlans.flatMap(plan => plan.allocations).filter(row => row.status !== 'voided' && row.issuedAt <= now);
+    const invoiceStatus = !customerPlans.length ? 'unplanned' : !issued.length ? 'not_issued'
+      : issued.some(row => row.status === 'correction_pending') ? 'correction_pending'
+      : customerPlans.some(plan => plan.remainingCents > 0) ? 'partial' : 'complete';
+    const payable = view.purchases.map(row => row.dueCents);
+    const followups = view.invoicePlans.filter(plan => plan.side === 'supplier' && plan.remainingCents > 0
+      && typeof plan.lastFollowup?.operation.nextReviewAt === 'string' && Date.parse(plan.lastFollowup.operation.nextReviewAt) <= Date.now());
+    return { currency: 'CNY', receivableTotal: principal === null ? null : principal / 100, allocatedAmount: allocated / 100,
+      unallocatedAmount: unallocated, invoiceStatus, supplierPayablePending: payable.some(value => value === null) ? null
+        : payable.reduce<number>((sum, value) => sum + (value ?? 0), 0) / 100, pendingInvoiceFollowups: followups.length };
+  });
+}
+
 function parseIntent(value: unknown) {
   if (!value || typeof value !== 'object') invalidBusinessInput();
   const { action } = value as Record<string, unknown>;

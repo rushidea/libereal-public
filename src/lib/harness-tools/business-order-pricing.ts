@@ -95,6 +95,26 @@ export function getPricingContextForHarness(inquiryId: string, { pilotOrderIds }
   });
 }
 
+export function getMonitorPricingSummary(inquiryId: string) {
+  return prisma.$transaction(async tx => {
+    // A signed inquiry does not grant access to separately scoped repricing orders.
+    const { data, quote } = await readPricingContext(tx, inquiryId, []);
+    const inquiry = await tx.inquiry.findUniqueOrThrow({ where: { id: inquiryId },
+      select: { hasUnresolvedPricing: true, _count: { select: { inquiryItems: true } } } });
+    let subtotal: number | null = null;
+    if (quote) {
+      const stored = await tx.quote.findUniqueOrThrow({ where: { id: quote.id }, select: { subtotal: true, _count: { select: { items: true } } } });
+      if (stored._count.items === quote.items.length) subtotal = stored.subtotal;
+      else if (quote.items.length) {
+        const visible = await tx.quoteItem.aggregate({ where: { quoteId: quote.id, id: { in: quote.items.map(item => item.id) } }, _sum: { lineTotal: true } });
+        subtotal = visible._sum.lineTotal;
+      }
+    }
+    return { inquiryStatus: data.status, currency: quote?.currency ?? null, itemCount: quote?.items.length ?? inquiry._count.inquiryItems,
+      unresolvedPricing: inquiry.hasUnresolvedPricing, activeQuoteVersion: quote?.version ?? null, quoteStatus: quote?.status ?? null, subtotal };
+  });
+}
+
 export function previewPricingImpactForHarness(inquiryId: string, { pilotOrderIds }: IdContext, input: Fields, expectedVersion: string) {
   const quoteItemId = businessObjectId(input.quoteItemId);
   const { newPrice } = input;
@@ -175,6 +195,18 @@ async function readOrderContext(tx: Prisma.TransactionClient, orderId: string) {
 
 export function getOrderContextForHarness(orderId: string) {
   return prisma.$transaction(tx => readOrderContext(tx, orderId));
+}
+
+export function getMonitorOrderSummary(orderId: string) {
+  return prisma.$transaction(async tx => {
+    const { data } = await readOrderContext(tx, orderId);
+    const itemCount = await tx.orderItem.count({ where: { orderId } });
+    const creditCheckStatus = !data.credit.applicable ? 'not_applicable' : data.credit.needsReview ? 'requires_review'
+      : data.credit.shortfall === 0 ? 'sufficient' : 'not_evaluated';
+    return { orderStatus: data.status, currency: 'CNY', totalAmount: data.total,
+      paymentMode: data.credit.applicable ? 'credit' : data.paymentMethod ?? null, creditCheckStatus, itemCount,
+      readyForMerchantReview: data.allowed };
+  });
 }
 
 export function previewMerchantApprovalForHarness(orderId: string, _context: IdContext, _input: Fields, expectedVersion: string) {
