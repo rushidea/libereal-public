@@ -299,6 +299,7 @@ function OrdersPanel() {
   const searchParams = useSearchParams();
   // ?view=receivable：工作台/侧边栏「待收款」入口进入的视图
   const receivableView = searchParams.get('view') === 'receivable';
+  const initialOrderSearch = searchParams.get('orderId') ?? '';
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [total, setTotal] = useState(0);
@@ -306,8 +307,8 @@ function OrdersPanel() {
   const [receivableSummary, setReceivableSummary] = useState<{ count: number; amount: number } | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [search, setSearch] = useState(initialOrderSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialOrderSearch);
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = ADMIN_ORDER_LIST_PAGE_SIZE;

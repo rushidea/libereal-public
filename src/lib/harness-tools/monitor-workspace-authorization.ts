@@ -6,7 +6,7 @@ import { prisma } from '@/lib/prisma';
 import { getPublicSiteOrigin } from '@/lib/site-url';
 import {
   authorizeMonitorMachine, findUntrustedAuthField, isMonitorId, isMonitorRegion, loadHarnessToolsConfig, sha256Hex,
-  type HarnessClientConfig, type MonitorRegion, type MonitorScope,
+  type BrainWriteScope, type HarnessClientConfig, type MonitorRegion, type MonitorScope,
 } from './auth';
 import { LOCALHOST_MONITOR_URL, monitorAudience, SUPERVISOR_PAIRING_CHALLENGE, SUPERVISOR_STAGING_ORIGIN } from './supervisor-grant';
 import { aggregateResources, allowedWorkspaceResources, verifiedWorkspacePayload, WORKSPACE_TTL_MS } from './workspace-snapshot';
@@ -98,7 +98,7 @@ export function monitorPeer(clientId: string, scope: MonitorScope, region: Monit
     || !peer.supervisorActorId || !peer.allowedRegions?.includes(region)) monitorFail(403, 'monitor_client_forbidden');
   return { peer, globalInquiryIds: config.pilotInquiryIds };
 }
-export function machineIdentity(request: NextRequest, scope: MonitorScope | 'harness.brain.read', extraHeaders: readonly string[] = []) {
+export function machineIdentity(request: NextRequest, scope: MonitorScope | 'harness.brain.read' | BrainWriteScope, extraHeaders: readonly string[] = []) {
   stagingRequest(request);
   const allowed = ['x-libereal-harness-token', 'x-libereal-harness-client-id', 'x-libereal-harness-env', ...extraHeaders];
   for (const name of request.headers.keys()) {

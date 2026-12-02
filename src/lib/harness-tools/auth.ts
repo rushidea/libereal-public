@@ -2,7 +2,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { NextResponse } from 'next/server';
+import { LOCALHOST_MONITOR_URL, SUPERVISOR_STAGING_ORIGIN } from './supervisor-grant';
 
+export const BRAIN_WRITE_SCOPES = ['harness.brain.write.l2', 'harness.brain.write.l3'] as const;
 export const HARNESS_TOOL_SCOPES = [
   'inquiry.read',
   'inquiry.supervisor.read',
@@ -13,6 +15,7 @@ export const HARNESS_TOOL_SCOPES = [
   'inquiry.lease',
   'events.read',
   'harness.brain.read',
+  ...BRAIN_WRITE_SCOPES,
   'pricing.read',
   'pricing.impact.preview',
   'order.read',
@@ -29,9 +32,8 @@ export const HARNESS_TOOL_SCOPES = [
   'after_sale.action.preview',
 ] as const;
 
-// Reserved for later phases. These values are deliberately absent from the grantable scopes.
-export type ReservedBrainWriteScope = 'harness.brain.write.draft' | 'harness.brain.write.approved';
 export type HarnessToolScope = (typeof HARNESS_TOOL_SCOPES)[number];
+export type BrainWriteScope = typeof BRAIN_WRITE_SCOPES[number];
 
 export type HarnessErrorClass =
   | 'unauthorized'
@@ -83,6 +85,7 @@ export interface HarnessClientConfig {
   pilotPricingInquiryIds?: string[];
   pilotOrderIds?: string[];
   pilotAfterSaleCaseIds?: string[];
+  brainWrite?: BrainWritePolicy;
   expiresAt?: string;
   revoked?: boolean;
 }
@@ -105,6 +108,13 @@ const CLIENT_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const ENV_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 const OBJECT_ID_RE = /^[A-Za-z0-9._-]{1,160}$/;
+export function isHarnessDigest(value: unknown): value is string {
+  return typeof value === 'string' && SHA256_HEX_RE.test(value);
+}
+export function isCanonicalBase64url(value: unknown, min: number, max: number): value is string {
+  return typeof value === 'string' && value.length >= min && value.length <= max
+    && /^[A-Za-z0-9_-]+$/.test(value) && Buffer.from(value, 'base64url').toString('base64url') === value;
+}
 function validBrainExpiry(value: unknown) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value)) return false;
   const day = value.slice(0, 10);
@@ -116,6 +126,22 @@ export const MONITOR_DOMAINS = ['pricing', 'order', 'purchase', 'fulfillment', '
 export type MonitorDomain = (typeof MONITOR_DOMAINS)[number];
 export type MonitorRegion = 'cn' | 'intl';
 export type MonitorScope = 'supervisor.workspace.verify' | 'supervisor.business.read';
+const BRAIN_MONITOR_ORIGIN = LOCALHOST_MONITOR_URL.slice(0, -1);
+export type BrainApprovalPolicy = { ownerId: string; credentialId: string; publicKeySha256: string; origin: string };
+type BrainWritePolicy = {
+  inquiryIds?: string[];
+  orderIds?: string[];
+  afterSaleCaseIds?: string[];
+  approval?: BrainApprovalPolicy;
+};
+export type BrainWriteTarget = { subjectKind: 'inquiry' | 'order'; subjectId: string; afterSaleCaseId?: string };
+
+export function brainWriteTargetAllowed(client: HarnessClientConfig, scope: BrainWriteScope, region: MonitorRegion, target: BrainWriteTarget) {
+  const policy = client.brainWrite;
+  const ids = target.subjectKind === 'inquiry' ? policy?.inquiryIds : policy?.orderIds;
+  return client.scopes.includes(scope) && Boolean(client.allowedRegions?.includes(region) && ids?.includes(target.subjectId)
+    && (!target.afterSaleCaseId || policy?.afterSaleCaseIds?.includes(target.afterSaleCaseId)));
+}
 
 export function isMonitorId(value: unknown): value is string {
   return typeof value === 'string' && OBJECT_ID_RE.test(value) && value !== '.' && value !== '..';
@@ -142,6 +168,33 @@ export function monitorAllowlist(domain: MonitorDomain) {
 
 function isPilotObjectList(input: unknown): input is string[] {
   return Array.isArray(input) && input.every(id => typeof id === 'string' && OBJECT_ID_RE.test(id));
+}
+
+function configFields(value: unknown, fields: readonly string[]): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).every(key => fields.includes(key)));
+}
+
+function parseBrainWritePolicy(value: unknown): BrainWritePolicy | null {
+  if (!configFields(value, ['inquiryIds', 'orderIds', 'afterSaleCaseIds', 'approval'])) return null;
+  const { inquiryIds, orderIds, afterSaleCaseIds, approval } = value;
+  const policy: BrainWritePolicy = {};
+  for (const field of ['inquiryIds', 'orderIds', 'afterSaleCaseIds'] as const) {
+    const ids = value[field];
+    if (ids === undefined) continue;
+    if (!nonemptyList(ids, isMonitorId)) return null;
+    policy[field] = ids;
+  }
+  if ((!inquiryIds && !orderIds) || (afterSaleCaseIds && !orderIds)) return null;
+  if (approval !== undefined) {
+    if (!configFields(approval, ['ownerId', 'credentialId', 'publicKeySha256', 'origin'])
+      || !isMonitorId(approval.ownerId) || !isCanonicalBase64url(approval.credentialId, 2, 1366)
+      || !isHarnessDigest(approval.publicKeySha256)
+      || (approval.origin !== BRAIN_MONITOR_ORIGIN && approval.origin !== SUPERVISOR_STAGING_ORIGIN)) return null;
+    policy.approval = { ownerId: approval.ownerId, credentialId: approval.credentialId,
+      publicKeySha256: approval.publicKeySha256, origin: approval.origin };
+  }
+  return policy;
 }
 
 export function sha256Hex(value: string): string {
@@ -191,11 +244,22 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     const { allowedRegions, allowedDomains, allowedProviderIds } = client;
     const monitorWorkspace = client.scopes.includes('supervisor.workspace.verify');
     const monitorBusiness = client.scopes.includes('supervisor.business.read');
-    const brain = client.scopes.includes('harness.brain.read');
+    const brainWrite = client.scopes.some(scope => BRAIN_WRITE_SCOPES.some(writeScope => scope === writeScope));
+    const brain = client.scopes.includes('harness.brain.read') || brainWrite;
+    let writePolicy: BrainWritePolicy | undefined;
     if (brain) {
       const fields = ['clientId', 'tokenSha256', 'scopes', 'expiresAt', 'revoked', 'allowedRegions'];
+      if (brainWrite) fields.push('brainWrite');
       if (Object.keys(client).some(key => !fields.includes(key)) || obj.environment !== 'staging'
-        || client.scopes.length !== 1 || !validBrainExpiry(client.expiresAt) || !nonemptyList(allowedRegions, isMonitorRegion)) return null;
+        || !validBrainExpiry(client.expiresAt) || !nonemptyList(allowedRegions, isMonitorRegion)
+        || !nonemptyList(client.scopes, (scope): scope is BrainWriteScope | 'harness.brain.read' =>
+          scope === 'harness.brain.read' || BRAIN_WRITE_SCOPES.some(writeScope => scope === writeScope))) return null;
+      if (brainWrite) {
+        if (allowedRegions.length !== 1) return null;
+        const policy = parseBrainWritePolicy(client.brainWrite);
+        if (!policy) return null;
+        writePolicy = policy;
+      }
     } else if (monitorWorkspace || monitorBusiness) {
       const known = ['clientId', 'scopes', 'tokenSha256', 'expiresAt', 'revoked', 'supervisorActorId', 'allowedRegions', 'allowedDomains',
         'allowedProviderIds', 'pilotPricingInquiryIds', 'pilotOrderIds', 'pilotAfterSaleCaseIds'];
@@ -237,14 +301,29 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       ...(pilotPricingInquiryIds !== undefined ? { pilotPricingInquiryIds } : {}),
       ...(pilotOrderIds !== undefined ? { pilotOrderIds } : {}),
       ...(pilotAfterSaleCaseIds !== undefined ? { pilotAfterSaleCaseIds } : {}),
+      ...(writePolicy ? { brainWrite: writePolicy } : {}),
       ...(client.expiresAt !== undefined ? { expiresAt: client.expiresAt } : {}),
       ...(client.revoked !== undefined ? { revoked: client.revoked } : {}),
     });
   }
 
   // A monitor credential must never be an alias for a second identity or a broader worker.
-  for (const client of clients.filter(row => row.scopes.some(scope => scope.startsWith('supervisor.') || scope === 'harness.brain.read'))) {
+  for (const client of clients.filter(row => row.scopes.some(scope => scope.startsWith('supervisor.') || scope.startsWith('harness.brain.')))) {
     if (clients.some(other => client !== other && (client.clientId === other.clientId || client.tokenSha256 === other.tokenSha256))) return null;
+  }
+  // Orders and inquiries have no region column. The write allowlists assign each object to one region.
+  const writeRegions = new Map<string, MonitorRegion>();
+  for (const { brainWrite, allowedRegions } of clients) {
+    if (!brainWrite || !allowedRegions) continue;
+    const region = allowedRegions[0];
+    for (const field of ['inquiryIds', 'orderIds', 'afterSaleCaseIds'] as const) {
+      for (const id of brainWrite[field] ?? []) {
+        const key = field + ':' + id;
+        const existing = writeRegions.get(key);
+        if (existing && existing !== region) return null;
+        writeRegions.set(key, region);
+      }
+    }
   }
   return {
     enabled: obj.enabled,
@@ -481,7 +560,7 @@ export function authorizeHarnessEventRequest(req: HarnessRequest): HarnessEventA
   return authorizeHarnessPrincipal(req, 'events.read');
 }
 
-export function authorizeMonitorMachine(req: HarnessRequest, scope: MonitorScope | 'harness.brain.read') {
+export function authorizeMonitorMachine(req: HarnessRequest, scope: MonitorScope | 'harness.brain.read' | BrainWriteScope) {
   if (req.headers.get('cookie') !== null || req.headers.get('authorization') !== null) {
     return { ok: false, response: harnessError(403, 'forbidden', 'MONITOR_MACHINE_ONLY', '此入口仅接受专用机器身份') } as const;
   }

@@ -16,7 +16,7 @@ import { HarnessServiceError, previewInquiryQuoteForHarness, type PreviewLineOve
 import { objectFields } from './monitor-workspace-authorization';
 
 type Fields = Record<string, unknown>;
-type DraftInput = { subjectKind: BrainSubjectKind; subjectId: string; action: BrainDraftAction; afterSaleCaseId?: string; params: Fields };
+export type BrainDraftInput = { subjectKind: BrainSubjectKind; subjectId: string; action: BrainDraftAction; afterSaleCaseId?: string; params: Fields };
 type SeenChain = Awaited<ReturnType<typeof brainDraftChainSnapshot>>;
 type Metric = number | boolean | null;
 type Outcome = { facts: Fields; codes: string[]; authority: unknown; effectiveParams?: Fields };
@@ -71,7 +71,7 @@ function draftParams(code: BrainDraftActionCode, value: unknown): Fields {
     default: return invalidBusinessInput();
   }
 }
-function parseInput(raw: unknown): DraftInput {
+export function parseBrainDraftInput(raw: unknown): BrainDraftInput {
   if (!objectFields(raw, ['subjectKind', 'subjectId', 'domain', 'actionCode'], ['afterSaleCaseId', 'params'])
     || findUntrustedAuthField(raw)) invalidBusinessInput();
   const action = brainDraftActions.find(row => row.actionCode === raw.actionCode && row.domain === raw.domain);
@@ -88,7 +88,7 @@ function upstream(result: { objectVersion: string; data: { blockers: string[]; a
 }
 function missing(code: string, facts: Fields): Outcome { return { facts, codes: [code], authority: null }; }
 
-async function supplierReview(db: Prisma.TransactionClient, input: DraftInput): Promise<Outcome> {
+async function supplierReview(db: Prisma.TransactionClient, input: BrainDraftInput): Promise<Outcome> {
   const { subjectId, params } = input;
   let selectedHash: string | null = null;
   let effectiveParams: Fields | undefined;
@@ -120,7 +120,7 @@ async function supplierReview(db: Prisma.TransactionClient, input: DraftInput): 
     authority: [selectedHash, entries], effectiveParams };
 }
 
-async function calculate(db: Prisma.TransactionClient, input: DraftInput, chain: SeenChain): Promise<Outcome> {
+async function calculate(db: Prisma.TransactionClient, input: BrainDraftInput, chain: SeenChain): Promise<Outcome> {
   const { subjectId: id, params, action } = input;
   const context = { pilotOrderIds: input.subjectKind === 'order' ? [id] : [] };
   if ('inquiry' in chain) {
@@ -203,27 +203,29 @@ async function calculate(db: Prisma.TransactionClient, input: DraftInput, chain:
   }
 }
 
-export async function previewBrainDraft(raw: unknown) {
-  const input = parseInput(raw);
+export async function previewBrainDraftInTransaction(db: Prisma.TransactionClient, input: BrainDraftInput) {
   const { subjectId, subjectKind, afterSaleCaseId, action } = input;
-  return prisma.$transaction(async db => {
-    if (afterSaleCaseId && !await db.afterSaleCase.findFirst({ where: { id: afterSaleCaseId, orderId: subjectId }, select: { id: true } })) return absent();
-    const chain = await brainDraftChainSnapshot(db, subjectKind, subjectId, new Date());
-    const { codes, facts: rawFacts, authority, effectiveParams } = await calculate(db, input, chain);
-    if (!chain.availableActions.some(row => row.actionCode === action.actionCode)) codes.push('ACTION_NOT_CURRENT');
-    const blockers = [...new Set(codes.map(code => Object.hasOwn(brainDraftBlockers, code) ? brainDraftBlockers[code] : brainDraftBlockers.RULE_BLOCKED))];
-    const facts: Record<string, Metric> = {};
-    for (const field of brainDraftFactKeys[action.actionCode]) {
-      const value = rawFacts[field];
-      facts[field] = typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) ? value : null;
-    }
-    const { objectVersion } = chain;
-    const preview = { subjectKind, subjectId, ...(afterSaleCaseId && { afterSaleCaseId }), domain: action.domain, actionCode: action.actionCode,
-      riskTier: action.riskTier, requiresYubikeyApproval: action.requiresYubikeyApproval, phase3WriteReady: action.phase3WriteReady,
-      executableNow: action.executableNow, allowed: blockers.length === 0, blockers,
-      objectVersion, previewSummary: brainDraftSummaries[action.actionCode], facts };
-    const actionHash = pricingContentHash({ contract: 2, preview, params: effectiveParams ?? input.params, authority });
-    const draftId = pricingContentHash([subjectKind, subjectId, action.domain, action.actionCode, objectVersion, actionHash]);
-    return { ...preview, draftId, actionHash };
-  }, { timeout: 15_000 });
+  if (afterSaleCaseId && !await db.afterSaleCase.findFirst({ where: { id: afterSaleCaseId, orderId: subjectId }, select: { id: true } })) return absent();
+  const chain = await brainDraftChainSnapshot(db, subjectKind, subjectId, new Date());
+  const { codes, facts: rawFacts, authority, effectiveParams } = await calculate(db, input, chain);
+  if (!chain.availableActions.some(row => row.actionCode === action.actionCode)) codes.push('ACTION_NOT_CURRENT');
+  const blockers = [...new Set(codes.map(code => Object.hasOwn(brainDraftBlockers, code) ? brainDraftBlockers[code] : brainDraftBlockers.RULE_BLOCKED))];
+  const facts: Record<string, Metric> = {};
+  for (const field of brainDraftFactKeys[action.actionCode]) {
+    const value = rawFacts[field];
+    facts[field] = typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) ? value : null;
+  }
+  const { objectVersion } = chain;
+  const preview = { subjectKind, subjectId, ...(afterSaleCaseId && { afterSaleCaseId }), domain: action.domain, actionCode: action.actionCode,
+    riskTier: action.riskTier, requiresYubikeyApproval: action.requiresYubikeyApproval, phase3WriteReady: action.phase3WriteReady,
+    executableNow: action.executableNow, allowed: blockers.length === 0, blockers,
+    objectVersion, previewSummary: brainDraftSummaries[action.actionCode], facts };
+  const actionHash = pricingContentHash({ contract: 2, preview, params: effectiveParams ?? input.params, authority });
+  const draftId = pricingContentHash([subjectKind, subjectId, action.domain, action.actionCode, objectVersion, actionHash]);
+  return { ...preview, draftId, actionHash };
+}
+
+export async function previewBrainDraft(raw: unknown) {
+  const input = parseBrainDraftInput(raw);
+  return prisma.$transaction(db => previewBrainDraftInTransaction(db, input), { timeout: 15_000 });
 }

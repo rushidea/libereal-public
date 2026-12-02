@@ -1,11 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
+import type { AdminPermissionKey } from '@/lib/admin-permissions';
 import { clearAllTables, closeTestDb, getTestDb, seedAdmin } from './db-helpers';
 
-const { requireAdmin } = vi.hoisted(() => ({
+const { requireAdmin, getAdminPermissions } = vi.hoisted(() => ({
   requireAdmin: vi.fn(async () => ({ id: 'admin_test_id', email: 'admin@test.com', role: 'admin' })),
+  getAdminPermissions: vi.fn(async (): Promise<AdminPermissionKey[]> => [
+    'admin.access', 'tasks.read', 'tasks.manage', 'inquiries.read', 'inquiries.write', 'finance.read', 'finance.write',
+  ]),
 }));
-vi.mock('@/lib/session', () => ({ requireAdmin }));
+vi.mock('@/lib/session', () => ({ requireAdmin, getAdminPermissions }));
 
 import { GET, PATCH } from '@/app/api/admin/tasks/route';
 import { claimNextBackgroundTask, enqueueBackgroundTask, failBackgroundTask } from '@/lib/background-tasks';

@@ -5,6 +5,7 @@ import { ListTodo, RefreshCw, RotateCcw } from 'lucide-react';
 import AiOpsPanel from './AiOpsPanel';
 import DeliveryReview, { DeliveryTargets, deliveryOutcomes } from './DeliveryReview';
 import type { DeliveryScope } from '@/lib/task-delivery-review';
+import type { BrainReviewTaskView } from '@/lib/harness-tools/brain-review';
 import { getCloudMailUrl } from '@/lib/cloud-mail';
 
 type Task = {
@@ -27,6 +28,7 @@ type Task = {
   mailEmailId?: number | null;
   mailConflict?: boolean;
   mailReviewVersion?: string | null;
+  brainReview?: BrainReviewTaskView | null;
 };
 
 type TaskResponse = {
@@ -61,6 +63,7 @@ const TASK_LABELS: Record<string, string> = {
   'order.purchase_prepare': '订单采购准备',
   'inquiry.supplier_written_quote': '供应商书面询价',
   'inquiry.supplier_mail_headers': '邮件待核对',
+  'harness.brain.review': '智能体人工复核',
 };
 
 export default function AdminTasksPage() {
@@ -143,11 +146,28 @@ export default function AdminTasksPage() {
             {!loading && data.tasks.length === 0 && <tr><td colSpan={6} className="px-4 py-12 text-center text-gray-500">暂无任务</td></tr>}
             {data.tasks.filter((task) => task.type !== 'aiops.run' && !task.type.startsWith('aiops.control.')).map((task) => <tr key={task.id} className="align-top">
               <td className="px-4 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${STATUS_CLASSES[task.status] || 'bg-gray-100 text-gray-600'}`}>{task.type === 'inquiry.supplier_mail_headers' && task.status === 'succeeded' ? '收件待办已关闭' : STATUS_LABELS[task.status] || task.status}</span></td>
-              <td className="px-4 py-3 font-medium text-gray-900">{TASK_LABELS[task.type] || task.type}<span className="mt-1 block break-all font-mono text-xs font-normal text-gray-500">{task.mailEmailId ? `邮件 #${task.mailEmailId}` : task.id}</span></td>
+              <td className="px-4 py-3 font-medium text-gray-900">
+                {task.brainReview?.headline || TASK_LABELS[task.type] || task.type}
+                {task.brainReview && <>
+                  <p className="mt-1 text-xs font-normal text-gray-700">{task.brainReview.reason}</p>
+                  {(task.brainReview.facts.length > 0 || task.brainReview.references.length > 0) && <details className="mt-2 text-xs font-normal text-gray-700">
+                    <summary className="cursor-pointer">查看本次核对范围</summary>
+                    <ul className="mt-1 space-y-1">
+                      {task.brainReview.facts.map(({ label, value }) => <li key={label}>{label} {typeof value === 'boolean' ? value ? '是' : '否' : value}</li>)}
+                      {task.brainReview.references.map(({ label, id, quantity }, index) => <li key={index} className="break-all">{label} {id}{quantity ? `，数量 ${quantity}` : ''}</li>)}
+                    </ul>
+                  </details>}
+                </>}
+                <span className="mt-1 block break-all font-mono text-xs font-normal text-gray-500">{task.mailEmailId ? `邮件 #${task.mailEmailId}` : task.id}</span>
+              </td>
               <td className="px-4 py-3 text-gray-600">{new Date(task.runAt).toLocaleString('zh-CN')}</td>
               <td className="px-4 py-3 text-gray-600">{task.attempts} / {task.maxAttempts}</td>
               <td className="max-w-md px-4 py-3 text-xs leading-5 text-red-600">{task.mailConflict ? '同一邮件编号的邮件头不同，须人工核对' : task.lastError || '—'}</td>
               <td className="space-x-3 px-4 py-3 text-right">
+                {task.brainReview && <>
+                  <p className="mb-1 text-xs text-gray-700">{task.brainReview.nextStep}</p>
+                  <a href={task.brainReview.href} className="text-sm text-brand-700 underline">核对原单据</a>
+                </>}
                 {task.orderId && <a href={`/admin/purchases?orderId=${encodeURIComponent(task.orderId)}`} className="text-sm text-brand-700 underline">查看本单采购准备</a>}
                 {task.deliveryOutcome && <p className="text-xs">{deliveryOutcomes[task.deliveryOutcome]}</p>}
                 {task.deliveryVersion && task.deliveryScope && <DeliveryReview key={task.deliveryVersion} id={task.id}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/session';
+import { getAdminPermissions, requireAdmin } from '@/lib/session';
+import { BRAIN_REVIEW_TASK_PREFIX, BRAIN_REVIEW_TASK_TYPE, permittedBrainReviewTypes, projectBrainReviewTask } from '@/lib/harness-tools/brain-review';
 import { canRetryGeneralTask, retryBackgroundTask } from '@/lib/background-tasks';
 import { projectAiOpsTask } from '@/lib/ai-ops/tasks';
 import { writeAuditLog } from '@/lib/audit';
@@ -26,11 +27,19 @@ export async function GET(req: NextRequest) {
   const limit = Math.min(100, Math.max(10, Number(searchParams.get('limit')) || 30));
   if (status && !STATUSES.has(status)) return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
 
-  const visibleTask = { OR: [
-    { type: SUPPLIER_MAIL_HEADER_TASK },
-    { type: { not: { startsWith: 'aiops.control.' }, notIn: ['inquiry.supplier_mail_header_cursor'] } },
+  const reviewTypes = permittedBrainReviewTypes(await getAdminPermissions(admin));
+  const visibleTask = { AND: [
+    { OR: [
+      { type: SUPPLIER_MAIL_HEADER_TASK },
+      { type: { not: { startsWith: 'aiops.control.' }, notIn: ['inquiry.supplier_mail_header_cursor'] } },
+    ] },
+    { OR: [
+      { type: { not: { startsWith: BRAIN_REVIEW_TASK_PREFIX } } },
+      { type: { in: reviewTypes } },
+    ] },
   ] };
-  const where = { AND: [visibleTask, ...(status ? [{ status }] : []), ...(type ? [{ type }] : [])] };
+  const typeFilter = type === BRAIN_REVIEW_TASK_TYPE ? { type: { in: reviewTypes } } : { type };
+  const where = { AND: [visibleTask, ...(status ? [{ status }] : []), ...(type ? [typeFilter] : [])] };
   const [tasks, total, statusCounts, types] = await Promise.all([
     prisma.backgroundTask.findMany({
       where,
@@ -52,6 +61,11 @@ export async function GET(req: NextRequest) {
   })));
   return NextResponse.json({
     tasks: await Promise.all(tasks.map(async task => {
+      if (task.type.startsWith(BRAIN_REVIEW_TASK_PREFIX)) {
+        return { id: task.id, type: BRAIN_REVIEW_TASK_TYPE, status: task.status, attempts: task.attempts, maxAttempts: task.maxAttempts,
+          completedAt: task.completedAt, createdAt: task.createdAt, runAt: task.runAt, priority: task.priority,
+          brainReview: projectBrainReviewTask(task), canRetry: false };
+      }
       if (task.type === PURCHASE_CONTINUATION) {
         const orderId = jsonObject(task.payload).orderId;
         return { id: task.id, type: task.type, status: task.status, attempts: task.attempts, maxAttempts: task.maxAttempts,
@@ -88,7 +102,8 @@ export async function GET(req: NextRequest) {
     page,
     pageCount: Math.max(1, Math.ceil(total / limit)),
     counts: Object.fromEntries(statusCounts.map((item) => [item.status, item._count._all])),
-    types: [...new Set(types.map((item) => item.type === SUPPLIER_MAIL_HEADER_TASK ? SUPPLIER_MAIL_HEADER_VIEW : item.type))],
+    types: [...new Set(types.map(({ type: key }) => key.startsWith(BRAIN_REVIEW_TASK_PREFIX)
+      ? BRAIN_REVIEW_TASK_TYPE : key === SUPPLIER_MAIL_HEADER_TASK ? SUPPLIER_MAIL_HEADER_VIEW : key))],
   });
 }
 
