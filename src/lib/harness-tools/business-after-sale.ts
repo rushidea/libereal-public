@@ -1,3 +1,4 @@
+import { businessSnapshot } from './business-snapshot';
 import type { Prisma } from '@prisma/client';
 import { afterSaleIssues, afterSaleRemedies, hasChoice } from '@/lib/after-sale-options';
 import { previewAfterSalePhysical } from '@/lib/after-sale-actions';
@@ -112,7 +113,7 @@ export function getMonitorAfterSaleSummary(caseId: string, includeFinance: boole
   });
 }
 
-function parseIntent(value: unknown) {
+export function parseAfterSaleIntent(value: unknown) {
   if (!value || typeof value !== 'object') invalidBusinessInput();
   const { action } = value as Record<string, unknown>;
   if (action === 'refund') {
@@ -131,11 +132,11 @@ function parseIntent(value: unknown) {
     quantity: raw.quantity, resolutionId, resendApprovalId } as const;
 }
 
-export function previewAfterSaleActionForHarness(caseId: string, _context: unknown, input: Record<string, unknown>, expectedVersion: string) {
-  const intent = parseIntent(input.intent);
-  return prisma.$transaction(async tx => {
+export function previewAfterSaleActionForHarness(caseId: string, _context: unknown, input: Record<string, unknown>, expectedVersion: string | null, db?: Prisma.TransactionClient) {
+  const intent = parseAfterSaleIntent(input.intent);
+  return businessSnapshot(db, async tx => {
     const { view, row, objectVersion, position, data, now } = await readAfterSale(tx, caseId);
-    assertBusinessVersion(objectVersion, expectedVersion);
+    if (expectedVersion !== null) assertBusinessVersion(objectVersion, expectedVersion);
     const blockers = data.archived ? ['ORDER_ARCHIVED'] : [];
     let projection: Record<string, unknown> | null = null;
     if (!blockers.length && intent.action === 'refund') {

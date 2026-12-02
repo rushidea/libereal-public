@@ -77,18 +77,18 @@ export function commerceLineRefFromRecord(item: Record<string, unknown>, index: 
   };
 }
 
-export async function reviewCommerceLinesWithCatalog(lines: CommerceLineRef[]): Promise<CommerceLineReview> {
+export async function reviewCommerceLinesWithCatalog(lines: CommerceLineRef[], db: Pick<typeof prisma, 'product' | 'productVariant'> = prisma): Promise<CommerceLineReview> {
   const productIds = unique(lines.map((line) => line.productId));
   const variantIds = unique(lines.map((line) => line.variantId));
   const variants = variantIds.length
-    ? await prisma.productVariant.findMany({
+    ? await db.productVariant.findMany({
       where: { id: { in: variantIds } },
       select: { id: true, productId: true, price: true, originalPrice: true, spec: true },
     })
     : [];
   const variantProductIds = variants.map((variant) => variant.productId);
   const products = unique([...productIds, ...variantProductIds]).length
-    ? await prisma.product.findMany({
+    ? await db.product.findMany({
       where: { id: { in: unique([...productIds, ...variantProductIds]) } },
       select: { id: true, price: true, originalPrice: true, category: true, subcategory: true, type: true, spec: true, name: true },
     })

@@ -1,3 +1,4 @@
+import { businessSnapshot } from './business-snapshot';
 import type { Prisma } from '@prisma/client';
 import { customerCashProjection } from '@/lib/customer-cash';
 import { canMatchSupplierFinance, financeCustomerAllocationLimit, invoicePreviewNeedsManualPortions } from '@/lib/finance-actions';
@@ -68,8 +69,9 @@ export function getFinanceWorkspace(orderId: string, context: Context) {
   });
 }
 
-export async function readMonitorFinanceSummary(tx: Prisma.TransactionClient, orderId: string, observedAt = new Date()) {
-  const { view } = await readFinance(tx, orderId, { pilotOrderIds: [orderId] }, observedAt);
+export async function readMonitorFinanceSummary(tx: Prisma.TransactionClient, orderId: string, observedAt = new Date(), collectVersion?: (value: string) => void) {
+  const { view, objectVersion } = await readFinance(tx, orderId, { pilotOrderIds: [orderId] }, observedAt);
+  collectVersion?.(objectVersion);
   const now = observedAt.toISOString();
   const principal = view.receivable?.originalCents ?? null;
   const allocated = view.receipts.filter(row => row.counted).reduce((sum, row) => sum + row.amountCents, 0);
@@ -93,7 +95,7 @@ export function getMonitorFinanceSummary(orderId: string) {
   return prisma.$transaction(tx => readMonitorFinanceSummary(tx, orderId));
 }
 
-function parseIntent(value: unknown) {
+export function parseFinanceIntent(value: unknown) {
   if (!value || typeof value !== 'object') invalidBusinessInput();
   const { action } = value as Record<string, unknown>;
   if (action === 'allocate_receipt') {
@@ -113,11 +115,11 @@ function parseIntent(value: unknown) {
   invalidBusinessInput();
 }
 
-export function previewFinanceActionForHarness(orderId: string, context: Context, input: Record<string, unknown>, expectedVersion: string) {
-  const intent = parseIntent(input.intent);
-  return prisma.$transaction(async tx => {
+export function previewFinanceActionForHarness(orderId: string, context: Context, input: Record<string, unknown>, expectedVersion: string | null, db?: Prisma.TransactionClient) {
+  const intent = parseFinanceIntent(input.intent);
+  return businessSnapshot(db, async tx => {
     const { view, order, data, objectVersion } = await readFinance(tx, orderId, context);
-    assertBusinessVersion(objectVersion, expectedVersion);
+    if (expectedVersion !== null) assertBusinessVersion(objectVersion, expectedVersion);
     const blockers = data.archived ? ['ORDER_ARCHIVED'] : [];
     let projection: Record<string, unknown> | null = null;
     if (!blockers.length && intent.action === 'allocate_receipt') {
