@@ -14,6 +14,7 @@ type BindingResponse = { enabled: boolean; unified?: boolean; lineTotals?: Array
   campaigns?: BoundPromotion[]; resolved?: Array<{ id: string; productId: string; variantId: string | null }> };
 export type CartPromotionPreview = PromoComputation & {
   loading: boolean;
+  errorCode?: string;
   statuses?: PromotionStatus[];
   retry: () => void;
   serverLineTotals?: Array<number | null>;
@@ -29,7 +30,7 @@ export function usePromotionPreview(items: ProductCartItem[], viewerKey?: string
     catalogNumber: product.catalogNumber, brand: product.brand, quantity,
     ...(addon ? { promoMark: { ruleId: addon.ruleId, price: addon.addonPrice, choice: product.catalogNumber } } : {}) })));
   const requestKey = JSON.stringify([payload, viewerKey ?? null]);
-  const [state, setState] = useState<{ key: string; data?: BindingResponse; error?: string; refreshId?: number } | null>(null);
+  const [state, setState] = useState<{ key: string; data?: BindingResponse; error?: { message: string; code?: string }; refreshId?: number } | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const retry = useCallback(() => setRetryCount((count) => count + 1), []);
   useEffect(() => {
@@ -45,10 +46,17 @@ export function usePromotionPreview(items: ProductCartItem[], viewerKey?: string
         const response = await fetch('/api/promotions/cart', { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: payload, signal: controller.signal });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || '活动信息暂时不可用');
+        if (!response.ok) {
+          if (!disposed && !controller.signal.aborted && requestSequence === sequence) {
+            const code = typeof data?.code === 'string' ? data.code : undefined;
+            if (code === 'PROMOTION_ENUMERATION_LIMIT' || code === 'PROMOTION_SOLVER_LIMIT') clearInterval(interval);
+            setState({ key: requestKey, error: { message: typeof data?.error === 'string' && data.error ? data.error : '活动信息暂时不可用', code } });
+          }
+          return;
+        }
         if (!disposed && !controller.signal.aborted && requestSequence === sequence) setState({ key: requestKey, data, refreshId: requestSequence });
       } catch (error) {
-        if (!disposed && !controller.signal.aborted && requestSequence === sequence) setState({ key: requestKey, error: error instanceof Error ? error.message : '活动信息暂时不可用' });
+        if (!disposed && !controller.signal.aborted && requestSequence === sequence) setState({ key: requestKey, error: { message: error instanceof Error ? error.message : '活动信息暂时不可用' } });
       }
     };
     void refresh();
@@ -66,7 +74,12 @@ export function usePromotionPreview(items: ProductCartItem[], viewerKey?: string
     retry,
   };
   if (!state || state.key !== requestKey || (!state.data && !state.error)) return { ...empty, loading: items.length > 0 };
-  if (state.error) return { ...empty, issues: [{ ruleId: 'load', message: `${state.error}，请刷新后重试` }] };
+  if (state.error) {
+    const limited = state.error.code === 'PROMOTION_ENUMERATION_LIMIT' || state.error.code === 'PROMOTION_SOLVER_LIMIT';
+    return { ...empty, errorCode: state.error.code, issues: [{ ruleId: 'load', message: limited
+      ? '活动组合过多，暂时无法计算准确价格，请减少购物车商品或数量；如果仍无法计算，请联系商家处理'
+      : `${state.error.message}，请刷新后重试` }] };
+  }
   const viewKey = JSON.stringify([requestKey, retryCount, state.refreshId]);
   if (!state.data?.enabled) return { ...computePromoAdjustments(toCartLines(items.filter((item) => isPricedProduct(item.product)))), loading: false, retry, viewKey };
   if (state.data.unified) {
