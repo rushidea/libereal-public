@@ -1,11 +1,16 @@
 import type { BoundPromotion } from '@/data/promotion-calculation';
 import { promotionSkuKey } from '@/data/promotion-foundation';
 import { enumeratePromotionCandidates, type CandidateCartLine } from '@/lib/promotion-candidate-enumerator';
-import { solvePromotionPlan, type QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
+import { solvePromotionPlanWithAssignments, type QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
 
 /** Server-only shared pricing contract; caller must supply verified prices, identities and activities. */
 export function calculateUnifiedPromotionPricing(lines: CandidateCartLine[], campaigns: BoundPromotion[], now: Date,
   additionalCampaigns: BoundPromotion[] = [], additionalCandidates: QualifiedPlanCandidate[] = []) {
+  return calculateUnifiedPromotionPricingWithAssignments(lines, campaigns, now, additionalCampaigns, additionalCandidates).pricing;
+}
+
+export function calculateUnifiedPromotionPricingWithAssignments(lines: CandidateCartLine[], campaigns: BoundPromotion[], now: Date,
+  additionalCampaigns: BoundPromotion[], additionalCandidates: QualifiedPlanCandidate[], optionalCoverage?: ReadonlySet<string>) {
   const allCampaigns = [...campaigns, ...additionalCampaigns];
   const { cart, candidates: generated } = enumeratePromotionCandidates(lines, allCampaigns, now, 100000, additionalCandidates.length > 0);
   const campaignById = new Map(allCampaigns.map((campaign) => [campaign.id, campaign]));
@@ -22,17 +27,13 @@ export function calculateUnifiedPromotionPricing(lines: CandidateCartLine[], cam
         : { ...line, role: 'benefit' as const };
     });
     return { ...candidate, lines: candidateLines,
+      ...(candidate.independent ? { independent: { ...candidate.independent, omitLineRole: true as const } } : {}),
       ...(campaign.legacyRuleIdentity ? { conflictGroupId: campaign.legacyRuleIdentity } : {}) };
   });
   const allCandidates = [...candidates, ...additionalCandidates];
-  const plan = solvePromotionPlan(cart, allCandidates);
-  const selected = plan.promotionIds.map((promotionId, index) => {
-    const match = allCandidates.find((candidate) => candidate.promotionId === promotionId && (candidate.allocationId ?? candidate.promotionId) === plan.allocationIds[index]);
-    if (!match) throw new Error('INVALID_PROMOTION_PLAN');
-    return match;
-  });
+  const plan = solvePromotionPlanWithAssignments(cart, allCandidates, undefined, optionalCoverage);
   const assignments = new Map<string, { promotionId: string; totalAfterCents?: number; role: 'benefit' | 'qualifier'; priceBands?: QualifiedPlanCandidate['lines'][number]['priceBands'] }>();
-  for (const candidate of selected) {
+  for (const candidate of plan.assignments) {
     for (const line of candidate.lines) {
       const key = promotionSkuKey(line);
       if (assignments.has(key)) throw new Error('INVALID_PROMOTION_PLAN');
@@ -40,7 +41,7 @@ export function calculateUnifiedPromotionPricing(lines: CandidateCartLine[], cam
         totalAfterCents: line.totalAfterCents, priceBands: line.priceBands });
     }
   }
-  const results = cart.map((line) => {
+  const results = cart.filter((line) => !plan.omitted.has(promotionSkuKey(line))).map((line) => {
     const applied = assignments.get(promotionSkuKey(line));
     const isBenefit = applied?.role !== 'qualifier';
     const totalAfterCents = isBenefit ? (applied?.totalAfterCents ?? line.totalCents) : line.totalCents;
@@ -54,5 +55,6 @@ export function calculateUnifiedPromotionPricing(lines: CandidateCartLine[], cam
   });
   const totalCents = results.reduce((sum, line) => sum + line.totalAfterCents, 0);
   if (!Number.isSafeInteger(totalCents) || totalCents !== plan.totalCents) throw new Error('INVALID_PROMOTION_PLAN');
-  return { totalCents, lines: results, promotionIds: plan.promotionIds, allocationIds: plan.allocationIds };
+  return { pricing: { totalCents, lines: results, promotionIds: plan.promotionIds, allocationIds: plan.allocationIds },
+    selected: plan.selected, omitted: plan.omitted };
 }

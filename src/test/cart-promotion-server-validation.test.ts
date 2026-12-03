@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { solvePromotionPlan } from '@/lib/promotion-plan-solver';
+import { solvePromotionPlan, solvePromotionPlanWithAssignments } from '@/lib/promotion-plan-solver';
 import { promotionEngine } from '@/lib/cart-promotions/engine';
 import { buildUnifiedLegacyPromotionCandidates, enumerateLegacyAddonCandidates, enumerateLegacyGiftCandidates, canonicalLegacyRule, enumerateLegacyBundleCandidates, enumerateLegacyBuyNCandidates, enumerateLegacyStackCandidates, hasExceededSelectionAddonQuota, hasMisbrandedEligibleAddonMain, validateAddonPromotionLines, validatePromoMarks } from '@/lib/cart-promotions/service';
 import type { AddonRuleConfig, CartLine, GiftRuleConfig, BundleRuleConfig, BuyNGetMRuleConfig, StackDiscountRuleConfig } from '@/lib/cart-promotions/types';
@@ -20,8 +20,12 @@ describe('legacy stack promotion candidates', () => {
    { id: 'b', productId: 'b', variantId: null, quantity: 1, unitPriceCents: 100, product: { id: 'b', brand: 'X', catalogNumber: 'SKU-B', name: 'B', price: 1 } },
   ];
   const candidates = enumerateLegacyStackCandidates(lines, rule);
-  expect(candidates).toHaveLength(3);
-  const both = candidates.find((candidate) => candidate.lines.length === 2)!;
+  expect(candidates).toHaveLength(2);
+  const priced = solvePromotionPlanWithAssignments(lines.map((line) => ({ productId: line.productId, variantId: line.variantId,
+    quantity: line.quantity, totalCents: line.unitPriceCents * line.quantity })), candidates);
+  const both = priced.selected[0];
+  expect(priced.promotionIds).toEqual(['legacy-cart:stack']);
+  expect(priced.allocationIds).toEqual([JSON.stringify(both.lines)]);
   expect(both.lines.map((line) => line.totalAfterCents)).toEqual([1, 50]);
   expect(both.lines[0].priceBands).toEqual([{ unitCents: 1, quantity: 1, source: 'promotion', sourceLineId: 'a' }, { unitCents: 0, quantity: 1, source: 'promotion', sourceLineId: 'a' }]);
   expect(() => enumerateLegacyStackCandidates(lines, rule, 1)).toThrow('PROMOTION_ENUMERATION_LIMIT');

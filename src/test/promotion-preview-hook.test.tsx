@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
 const campaign = { id: 'rule', name: 'Sample add-on offer', version: 1, status: 'active', startsAt: '2026-01-01', endsAt: '2027-01-01',
@@ -23,6 +23,86 @@ it('活动接口失败时阻止静默按错误金额结算', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({ error: '活动服务不可用' }) }));
   render(<Harness />);
   await waitFor(() => expect(screen.getByText('活动服务不可用，请刷新后重试')).toBeInTheDocument());
+});
+
+const unifiedResponse = (quantity: number) => ({ ok: true, json: async () => ({ enabled: true, unified: true,
+  lineTotals: [quantity * 100, 100], lineBands: [[{ quantity, unitPriceCents: 100 }], [{ quantity: 1, unitPriceCents: 100 }]],
+  ordinaryLineTotals: [quantity * 100, 100], total: (quantity + 1) * 100, statuses: [] }) });
+
+it.each(['PROMOTION_ENUMERATION_LIMIT', 'PROMOTION_SOLVER_LIMIT'])('超限 %s 停止定时重试，购物车变化后恢复核价', async (code) => {
+  vi.useFakeTimers();
+  try {
+    const fetchMock = vi.fn().mockResolvedValueOnce(unifiedResponse(6))
+      .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: '促销组合过多', code }) })
+      .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: '促销组合过多', code }) })
+      .mockResolvedValue(unifiedResponse(5));
+    vi.stubGlobal('fetch', fetchMock);
+    const { result, rerender } = renderHook(({ cart }) => usePromotionPreview(cart as never), { initialProps: { cart: items } });
+    await act(async () => {});
+    expect(result.current.serverTotal).toBe(7);
+    await act(async () => { vi.advanceTimersByTime(60000); });
+    expect(result.current.errorCode).toBe(code);
+    expect(result.current.issues).toEqual([{ ruleId: 'load', message: expect.stringContaining('请减少购物车商品或数量') }]);
+    expect(result.current.issues[0].message).not.toContain('刷新');
+    expect(result.current.serverTotal).toBeUndefined();
+    expect(result.current.serverLineTotals).toBeUndefined();
+    await act(async () => { vi.advanceTimersByTime(180000); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { result.current.retry(); });
+    expect(result.current.errorCode).toBe(code);
+    await act(async () => { vi.advanceTimersByTime(180000); });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    rerender({ cart: [{ ...items[0], quantity: 5 }, items[1]] });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.serverTotal).toBeUndefined();
+    await act(async () => {});
+    expect(result.current.issues).toEqual([]);
+    expect(result.current.errorCode).toBeUndefined();
+    expect(result.current.serverTotal).toBe(6);
+    await act(async () => { vi.advanceTimersByTime(60000); });
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  } finally { vi.useRealTimers(); }
+});
+
+it('网络和暂时性接口错误仍可手动及定时重试', async () => {
+  vi.useFakeTimers();
+  try {
+    const fetchMock = vi.fn().mockRejectedValueOnce(new Error('网络连接中断'))
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ error: '活动服务暂不可用', code: 'TEMPORARY_ERROR' }) })
+      .mockResolvedValue(unifiedResponse(6));
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => usePromotionPreview(items as never));
+    await act(async () => {});
+    expect(result.current.issues[0].message).toContain('请刷新后重试');
+    expect(result.current.serverTotal).toBeUndefined();
+    await act(async () => { result.current.retry(); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.current.errorCode).toBe('TEMPORARY_ERROR');
+    expect(result.current.issues[0].ruleId).toBe('load');
+    await act(async () => { vi.advanceTimersByTime(60000); });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(result.current.issues).toEqual([]);
+    expect(result.current.serverTotal).toBe(7);
+  } finally { vi.useRealTimers(); }
+});
+
+it('旧购物车迟到的超限响应不能停止新购物车的定时核价', async () => {
+  vi.useFakeTimers();
+  try {
+    let resolveOld!: (value: { ok: false; json: () => Promise<unknown> }) => void;
+    const old = new Promise<{ ok: false; json: () => Promise<unknown> }>((resolve) => { resolveOld = resolve; });
+    const fetchMock = vi.fn().mockReturnValueOnce(old).mockResolvedValue(unifiedResponse(5));
+    vi.stubGlobal('fetch', fetchMock);
+    const { result, rerender } = renderHook(({ cart }) => usePromotionPreview(cart as never), { initialProps: { cart: items } });
+    rerender({ cart: [{ ...items[0], quantity: 5 }, items[1]] });
+    await act(async () => {});
+    expect(result.current.serverTotal).toBe(6);
+    await act(async () => { resolveOld({ ok: false, json: async () => ({ code: 'PROMOTION_SOLVER_LIMIT' }) }); });
+    expect(result.current.issues).toEqual([]);
+    await act(async () => { vi.advanceTimersByTime(60000); });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(result.current.serverTotal).toBe(6);
+  } finally { vi.useRealTimers(); }
 });
 it('统一购物车渲染服务端来源价格并提交数量，不使用客户端售价', async () => {
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ enabled: true, unified: true,

@@ -64,37 +64,20 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
           const base = variant ? variant.price : product.price;
           if (typeof base !== 'number' || !Number.isFinite(base) || base <= 0) uncertain.add(item.id);
         }
-        const optional = [...uncertain].filter((key) => !inquiry.has(key)).sort();
         const now = new Date();
-        const run = async (keys: Set<string>) => {
-          const indices = identities.flatMap((item, index) => !inquiry.has(item.id) && (!uncertain.has(item.id) || keys.has(item.id)) ? [index] : []);
-          if (!indices.length) return { indices, snapshot: null };
-          const subset = indices.map((index) => lines[index]);
-          const snapshot = await createUnifiedPricingSnapshot(tx, { lines: subset, userId, now });
-          return { indices, snapshot };
-        };
-        let chosen: Awaited<ReturnType<typeof run>>;
-        try { chosen = await run(new Set(optional)); }
-        catch (error) {
-          if (!(error instanceof Error) || error.message !== 'PROMOTION_PRICE_COVERAGE_REQUIRED') throw error;
-          // Exhaustive search is bounded. Multiple incomparable maximal coverage
-          // sets require the customer to resolve the cart, rather than guessing.
-          if (optional.length > 8) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-          const valid: Array<{ mask: number; value: Awaited<ReturnType<typeof run>> }> = [];
-          for (let mask = 0; mask < (1 << optional.length); mask++) {
-            try {
-              const keys = new Set(optional.filter((_, index) => (mask & (1 << index)) !== 0));
-              valid.push({ mask, value: await run(keys) });
-            } catch (candidateError) {
-              if (!(candidateError instanceof Error) || candidateError.message !== 'PROMOTION_PRICE_COVERAGE_REQUIRED') throw candidateError;
-            }
-          }
-          const maximal = valid.filter((candidate) => !valid.some((other) => other.mask !== candidate.mask && (candidate.mask & other.mask) === candidate.mask));
-          if (maximal.length !== 1) throw new Error('PROMOTION_COVERAGE_CONFLICT');
-          chosen = maximal[0].value;
+        const optional = new Set(uncertain);
+        const candidates = identities.flatMap((item, index) => inquiry.has(item.id) ? [] : [index]);
+        const run = (indices: number[], optionalCoverage?: ReadonlySet<string>) => createUnifiedPricingSnapshot(tx,
+          { lines: indices.map((index) => lines[index]), userId, now, optionalCoverage });
+        let indices = candidates;
+        let snapshot = indices.length ? await run(indices, optional) : null;
+        if (snapshot?.omittedSkuKeys?.length) {
+          const omitted = new Set(snapshot.omittedSkuKeys);
+          indices = candidates.filter((index) => !omitted.has(identities[index].id));
+          snapshot = indices.length ? await run(indices) : null;
         }
         const stockBySku = new Map<string, { quantity: number; available: boolean; stock: number | null }>();
-        for (const index of chosen.indices) {
+        for (const index of indices) {
           const item = identities[index]; const current = stockBySku.get(item.id) ?? { quantity: 0, available: item.available, stock: item.stockQuantity };
           current.quantity += item.quantity;
           if (!Number.isSafeInteger(current.quantity)) throw new Error('INVALID_PROMOTION_AMOUNT');
@@ -108,15 +91,14 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
         const lineTotals: Array<number | null> = lines.map(() => null);
         const lineBands: Array<Array<{ quantity: number; unitPriceCents: number }> | null> = lines.map(() => null);
         const ordinaryLineTotals: Array<number | null> = lines.map(() => null);
-        const snapshot = chosen.snapshot;
         if (!snapshot) return { enabled: true, unified: true, lineTotals, lineBands, ordinaryLineTotals, total: 0, statuses: [] };
-        for (const index of chosen.indices) { lineTotals[index] = 0; lineBands[index] = []; }
+        for (const index of indices) { lineTotals[index] = 0; lineBands[index] = []; }
         for (const result of snapshot.pricing.lines) {
           const sources = snapshot.items.flatMap((item, index) => promotionSkuKey(item) === promotionSkuKey(result)
-            ? [{ sourceIndex: index, quantity: item.quantity, semantics: JSON.stringify({ price: snapshot.evidence.ordinaryUnitPricesCents[index], mark: lines[chosen.indices[index]].promoMark ?? null }) }] : []);
+            ? [{ sourceIndex: index, quantity: item.quantity, semantics: JSON.stringify({ price: snapshot.evidence.ordinaryUnitPricesCents[index], mark: lines[indices[index]].promoMark ?? null }) }] : []);
           if (!result.priceBands) throw new Error('UNIFIED_PRICE_BANDS_UNSUPPORTED');
           for (const part of allocateUnifiedBandsToSources(result.priceBands, sources)) {
-            const index = chosen.indices[part.sourceIndex]; const total = part.band.unitCents * part.quantity;
+            const index = indices[part.sourceIndex]; const total = part.band.unitCents * part.quantity;
             if (!Number.isSafeInteger(total) || !Number.isSafeInteger(lineTotals[index]! + total)) throw new Error('INVALID_PROMOTION_AMOUNT');
             lineTotals[index] = lineTotals[index]! + total;
             lineBands[index]!.push({ quantity: part.quantity, unitPriceCents: part.band.unitCents });
@@ -139,14 +121,16 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
           }
         });
         snapshot.items.forEach((identity, localIndex) => {
-          const index = chosen.indices[localIndex]; const explicitMark = lines[index].promoMark;
+          const index = indices[localIndex]; const explicitMark = lines[index].promoMark;
           const selected = selectedSources.get(String(localIndex));
           if (selected && selected.quantity > identity.quantity) throw new Error('INVALID_PROMOTION_CANDIDATE');
           const base = { id: String(index), product: { id: identity.productId, variantId: identity.variantId ?? undefined,
             brand: identity.brand, catalogNumber: identity.catalogNumber, name: identity.name, spec: identity.spec,
             price: snapshot.evidence.ordinaryUnitPricesCents[localIndex] == null ? null : snapshot.evidence.ordinaryUnitPricesCents[localIndex]! / 100,
             serverVerified: true } };
-          if (explicitMark) qualificationLines.set(`${index}:marked`, { ...base, quantity: identity.quantity, promoMark: explicitMark });
+          const cartQuotaMark = explicitMark && CART_ADDON_RULES.some((rule) =>
+            rule.id === explicitMark.ruleId && rule.sharedQuotaBasis === 'cart');
+          if (explicitMark && !cartQuotaMark) qualificationLines.set(`${index}:marked`, { ...base, quantity: identity.quantity, promoMark: explicitMark });
           else {
             const selectedQuantity = selected?.quantity ?? 0;
             if (selectedQuantity) {
@@ -159,7 +143,7 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
         });
         if (lineTotals.reduce<number>((sum, cents) => sum + (cents ?? 0), 0) !== snapshot.pricing.totalCents) throw new Error('INVALID_PROMOTION_PLAN');
         snapshot.evidence.ordinaryUnitPricesCents.forEach((unit, index) => {
-          if (unit !== null) { const total = unit * lines[chosen.indices[index]].quantity; if (!Number.isSafeInteger(total)) throw new Error('INVALID_PROMOTION_AMOUNT'); ordinaryLineTotals[chosen.indices[index]] = total; }
+          if (unit !== null) { const total = unit * lines[indices[index]].quantity; if (!Number.isSafeInteger(total)) throw new Error('INVALID_PROMOTION_AMOUNT'); ordinaryLineTotals[indices[index]] = total; }
         });
         const names = new Map([...snapshot.evidence.promotions.map((rule) => [rule.id, rule.name] as const),
           ...snapshot.evidence.legacyCartPromotions.map((rule) => [rule.id, rule.name] as const)]);
@@ -209,10 +193,12 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
     return NextResponse.json({ enabled: true, ...data }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     if (error instanceof Error && ['UNIFIED_PRODUCT_OUT_OF_STOCK', 'UNIFIED_INSUFFICIENT_STOCK'].includes(error.message)) return NextResponse.json({ error: '部分商品库存不足，请调整购物车', code: error.message }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
-    if (error instanceof Error && error.message === 'PROMOTION_COVERAGE_CONFLICT') return NextResponse.json({ error: '部分询价商品无法同时适用活动，请调整购物车后重试' }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
+    if (error instanceof Error && error.message === 'PROMOTION_COVERAGE_CONFLICT') return NextResponse.json({ error: '部分询价商品无法同时适用活动，请调整购物车后重试', code: error.message }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
     const failure = promotionError(error);
     if (failure.status >= 500) console.error('[promotion bindings]', error);
-    return NextResponse.json({ error: failure.error }, { status: failure.status });
+    const code = error instanceof Error ? error.message : '';
+    const limit = code === 'PROMOTION_ENUMERATION_LIMIT' || code === 'PROMOTION_SOLVER_LIMIT';
+    return NextResponse.json({ error: failure.error, ...(limit ? { code } : {}) }, { status: failure.status });
   }
 }
 
