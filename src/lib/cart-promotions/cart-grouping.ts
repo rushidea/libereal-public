@@ -1,6 +1,6 @@
 import type { CartPricingView } from './cart-pricing-view';
 
-type CartPricedGroup = { id: string | null; name: string; savedCents: number; lineIndices: number[] };
+type CartPricedGroup = { id: string | null; name: string | null; savedCents: number; lineIndices: number[] };
 
 /** Preview indexes always refer to the original cart request, including inquiry rows. */
 export function groupCartPricedItems(
@@ -14,7 +14,7 @@ export function groupCartPricedItems(
   for (const group of preview?.appliedGroups ?? []) {
     groups.set(group.id, { id: group.id, name: group.name, savedCents: group.savedCents, lineIndices: [] });
   }
-  const ordinary: CartPricedGroup = { id: null, name: '常规购买商品', savedCents: 0, lineIndices: [] };
+  const ordinary: CartPricedGroup = { id: null, name: null, savedCents: 0, lineIndices: [] };
   for (const index of originalIndices) {
     const promotions = preview?.linePromotions?.[index]?.filter((entry) => groups.has(entry.id)) ?? [];
     const primary = promotions.find((entry) => entry.role === 'benefit' && entry.savedCents > 0)

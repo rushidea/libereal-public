@@ -83,7 +83,7 @@ function planOption(plan: PricingPlan, view: PlanView, excludedPromotionIds: str
   const targetNames = promotionIds.flatMap((id, index) => targets.has(id) ? [promotionNames[index]] : []);
   return {
     id: excludedPromotionIds.length ? createHash('sha256').update(JSON.stringify(excludedPromotionIds)).digest('hex') : 'default',
-    label: excludedPromotionIds.length ? targetNames.join(' + ') : '最优价格方案',
+    label: excludedPromotionIds.length ? targetNames.join(' + ') : '默认方案',
     promotionIds, promotionNames, totalCents, savedCents, excludedPromotionIds,
   };
 }

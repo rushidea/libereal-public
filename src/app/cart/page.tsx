@@ -127,11 +127,15 @@ export default function CartPage() {
                   const ids = JSON.parse(event.target.value) as string[];
                   setPromotionPreference(ids.length ? { excludedPromotionIds: ids } : null);
                 }} className={`max-w-full rounded-lg border px-2 py-1.5 ${uiSurfaces.border}`}>
-                  <option value="current">当前优惠方案</option>
-                  {promotion.alternativePlans?.map((plan) => <option key={plan.id} value={JSON.stringify(plan.excludedPromotionIds)}>{plan.label}{plan.promotionNames.length ? ` · ${plan.promotionNames.join('、')}` : ''} · 应付 {formatPrice(plan.totalCents / 100)} · {plan.savedCents >= 0 ? `省 ${formatPrice(plan.savedCents / 100)}` : `增加 ${formatPrice(-plan.savedCents / 100)}`}</option>)}
+                  <option value="current">当前方案</option>
+                  {promotion.alternativePlans?.map((plan) => {
+                    const names = plan.promotionNames.join('、');
+                    const label = plan.excludedPromotionIds.length ? names || plan.label : [plan.label, names].filter(Boolean).join(' · ');
+                    return <option key={plan.id} value={JSON.stringify(plan.excludedPromotionIds)}>{label} · 应付 {formatPrice(plan.totalCents / 100)} · {plan.savedCents >= 0 ? `省 ${formatPrice(plan.savedCents / 100)}` : `增加 ${formatPrice(-plan.savedCents / 100)}`}</option>;
+                  })}
                 </select>
               </label>}
-              {promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={`${uiSurfaces.linkButton} mt-2 text-sm`}>恢复默认最优方案</button>}
+              {promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={`${uiSurfaces.linkButton} mt-2 text-sm`}>恢复默认方案</button>}
             </div>}
             {pricedItems.length > 0 && <div className="min-w-0 space-y-3">
               <h2 className="flex items-center gap-2 font-semibold text-gray-800"><Zap className="h-4 w-4 text-brand-500" />直接购买</h2>
@@ -141,10 +145,10 @@ export default function CartPage() {
                 </a>)}
               </nav>}
               {pricedGroups.map((group, groupIndex) => <section id={`cart-promotion-group-${groupIndex}`} key={group.id === null ? 'ordinary' : `promotion:${group.id}`} className={`min-w-0 rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
-                <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 ${uiSurfaces.border}`}>
+                {group.id !== null && <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 ${uiSurfaces.border}`}>
                   <h3 className={`min-w-0 break-words font-semibold ${uiSurfaces.titleText}`}>{group.name} · {group.lineIndices.reduce((count, index) => count + productItems[index].quantity, 0)} 件商品</h3>
-                  {group.id !== null && <span className="text-sm font-semibold tabular-nums text-brand-600">{group.savedCents >= 0 ? `本组已省 ${formatPrice(group.savedCents / 100)}` : `本组增加 ${formatPrice(-group.savedCents / 100)}`}</span>}
-                </div>
+                  <span className="text-sm font-semibold tabular-nums text-brand-600">{group.savedCents >= 0 ? `本组已省 ${formatPrice(group.savedCents / 100)}` : `本组增加 ${formatPrice(-group.savedCents / 100)}`}</span>
+                </div>}
                 <div className={`divide-y ${uiSurfaces.border}`}>{group.lineIndices.map((sourceIndex) => {
                   const item = productItems[sourceIndex];
                   const pricedIndex = pricedItems.indexOf(item);

@@ -89,6 +89,8 @@ describe('购物车合成加购交互', () => {
     expect(requests).toHaveBeenCalledTimes(0);
     view.rerender(<CartProvider><CartPopover /><CartPage /></CartProvider>);
     await waitFor(() => expect(requests).toHaveBeenCalledTimes(1));
+    await screen.findByText('Dedupe');
+    expect(screen.queryByRole('heading', { name: /常规购买/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '购物车' }));
     await waitFor(() => expect(screen.getAllByText('Dedupe').length).toBeGreaterThan(1));
     expect(requests).toHaveBeenCalledTimes(1);

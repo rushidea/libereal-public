@@ -706,11 +706,11 @@ export default function OrderCheckoutPage() {
             {cartPricing.loading && <p className="text-sm text-gray-700 dark:text-slate-800">正在确认购物车商品价格...</p>}
             {cartPricing.issues.filter((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid').map((issue) => <p key={issue.ruleId} role="alert" className="text-sm text-red-600 dark:text-red-700">{issue.message}</p>)}
             {cartPricing.issues.length > 0 && <button type="button" onClick={cartPricing.retry} className={uiSurfaces.linkButton}>重新加载</button>}
-            {cartPricing.issues.length > 0 && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认最优方案</button>}
+            {cartPricing.issues.length > 0 && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
             {pricingLoading && <p className="text-sm text-gray-700 dark:text-slate-800">正在计算会员、品牌和活动价格...</p>}
             {pricingError && <p role="alert" className="text-sm text-red-600 dark:text-red-700">{pricingError}</p>}
             {pricingError && <button type="button" onClick={() => setPricingRefreshNonce((value) => value + 1)} className={uiSurfaces.linkButton}>重新加载价格</button>}
-            {pricingError && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认最优方案</button>}
+            {pricingError && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
           </div>
           {spotItems.length === 0 && (
             <p className="text-sm text-gray-600 dark:text-slate-700">无现货产品</p>
