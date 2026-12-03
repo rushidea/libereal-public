@@ -133,10 +133,13 @@ export function compactLegacyThreshold(lines: UnifiedLegacySourceLine[], rule: R
   const thresholdCap = specGift ? maximumDemand : Math.ceil(maximumDemand / multiplier) * rule.minQuantity;
   if (!Number.isSafeInteger(thresholdCap)) return;
   const promotionId = 'legacy-cart:' + rule.id;
+  const mainKeys = new Set(main.map(promotionSkuKey));
   const candidateFor = (state: State): QualifiedPlanCandidate => {
     const addonSelection = rule.type === 'addon' ? { ruleId: promotionId, selections: state.selections } : undefined;
+    const qualifierSourceLineIds = state.claims.flatMap((claim) =>
+      mainKeys.has(promotionSkuKey(claim)) ? [claim.priceBands![0].sourceLineId!] : []);
     return { promotionId, qualified: true, lines: state.claims, allocationId: JSON.stringify(addonSelection
-      ? [state.claims, null, addonSelection] : state.claims), ...(addonSelection ? { addonSelection } : {}) };
+      ? [state.claims, null, addonSelection] : state.claims), qualifierSourceLineIds, ...(addonSelection ? { addonSelection } : {}) };
   };
   const claim = (line: UnifiedLegacySourceLine, paid: number, role: 'benefit' | 'qualifier', priceBands: Bands) =>
     ({ productId: line.productId, variantId: line.variantId, quantity: line.quantity, totalAfterCents: paid, role, priceBands });

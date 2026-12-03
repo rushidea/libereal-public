@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { useSession } from 'next-auth/react';
 import { ShoppingCart, X, Plus, Minus, Trash2 } from 'lucide-react';
 import { useCart, getCartItemKey, type ProductCartItem } from '@/context/CartContext';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -17,16 +16,16 @@ const quantityButtonClass = `inline-flex h-8 w-8 items-center justify-center rou
 const removeButtonClass = `inline-flex h-8 w-8 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-error-bg)] hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`;
 
 export default function CartPopover() {
-  const { items, totalItems, updateQuantity, removeItem } = useCart();
-  const { data: session } = useSession();
+  const { items, totalItems, updateQuantity, removeItem, promotionPreference, promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = useCart();
   const productItems = items.filter((item) => !item.isQuickOrder) as ProductCartItem[];
-  const promotion = usePromotionPreview(productItems, session?.user?.id);
+  const [open, setOpen] = useState(false);
+  const promotion = usePromotionPreview(productItems, promotionViewerKey, { enabled: open, promotionPreference,
+    viewerReady: promotionIdentityReady, identityError: promotionIdentityError, quoteGeneration: promotionQuoteGeneration });
   const pricedItems = productItems.filter((item, index) => promotion.serverLineTotals
     ? promotion.serverLineTotals[index] !== null : isPricedProduct(item.product));
   const selectedQualification = (item: ProductCartItem) => promotion.qualifications?.find((view) => view.ruleId === item.addon?.ruleId);
   const optionStep = (item: ProductCartItem) => selectedQualification(item)?.options.find((option) => option.catalogNumber === item.product.catalogNumber)?.quantity
     ?? CART_ADDON_RULES.find((rule) => rule.id === item.addon?.ruleId)?.addonOptions?.find((option) => option.catalogNumber === item.product.catalogNumber)?.quantity ?? 1;
-  const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

@@ -8,6 +8,9 @@ import { getRuleLifecycle } from '@/lib/cart-promotions/lifecycle';
 import { isGiftProduct } from '@/lib/cart-promotions/matching';
 import { CART_ADDON_RULES, PROMOTION_RULES } from '@/lib/cart-promotions/rules';
 import { isPricedProduct } from '@/lib/product-pricing';
+import { useSession } from 'next-auth/react';
+import type { PromotionPreference } from '@/lib/cart-promotions/cart-pricing-view';
+import { parsePromotionPreference } from '@/lib/cart-promotions/promotion-preference';
 
 export interface QuickOrderItem {
   isQuickOrder: true;
@@ -98,6 +101,12 @@ export function mergeCartProductItems(items: CartItem[]): CartItem[] {
 
 interface CartContextType {
   items: CartItem[];
+  promotionPreference: PromotionPreference | null;
+  setPromotionPreference: (preference: PromotionPreference | null) => void;
+  promotionViewerKey: string | null;
+  promotionIdentityReady: boolean;
+  promotionIdentityError: boolean;
+  promotionQuoteGeneration: number;
   addItem: (product: Product) => void;
   /** 以换购价加入购物车（product 原价结算，结算页按 addon 优惠扣除差额） */
   addAddonItem: (product: Product, ruleId: string, addonPrice: number, serverQualified?: boolean) => void;
@@ -123,9 +132,38 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 const GUEST_CART_KEY = 'libereal_guest_cart';
 const CART_HISTORY_KEY = 'libereal_cart_history';
 const MAX_HISTORY = 5;
+let nextPromotionViewerGeneration = 0;
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
+  const { data: session, status } = useSession();
+  const userId = typeof session?.user?.id === 'string' ? session.user.id.trim() : '';
+  const promotionIdentityError = status !== 'loading' && (status === 'authenticated' || Boolean(session)) && !userId;
+  const promotionIdentityReady = status !== 'loading' && !promotionIdentityError;
+  const identityKey = !promotionIdentityReady ? (promotionIdentityError ? 'missing' : 'loading') : userId ? `user:${userId}` : 'guest';
+  const promotionViewerKey = userId || null;
+  // Re-fetching identical cart rows on /order must not discard the selected plan.
+  const pricingCartKey = JSON.stringify(items.map((item) => item.isQuickOrder
+    ? ['quick', item.quickId, item.quantity, item.brand, item.catalogNumber]
+    : ['product', item.product.id, item.product.variantId ?? null, item.product.brand, item.product.catalogNumber,
+      item.quantity, item.addon?.ruleId ?? null, item.addon?.addonPrice ?? null]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const [quoteScope, setQuoteScope] = useState(() => ({ identityKey, cartKey: pricingCartKey, generation: ++nextPromotionViewerGeneration }));
+  let currentQuoteScope = quoteScope;
+  if (quoteScope.identityKey !== identityKey || quoteScope.cartKey !== pricingCartKey) {
+    currentQuoteScope = { identityKey, cartKey: pricingCartKey, generation: ++nextPromotionViewerGeneration };
+    setQuoteScope(currentQuoteScope);
+  }
+  const promotionQuoteGeneration = currentQuoteScope.generation;
+  const [preferenceState, setPreferenceState] = useState<{ identityKey: string; cartKey: string; value: PromotionPreference } | null>(null);
+  if (preferenceState && (preferenceState.identityKey !== identityKey || preferenceState.cartKey !== pricingCartKey)) {
+    setPreferenceState(null);
+  }
+  const promotionPreference = preferenceState?.identityKey === identityKey && preferenceState.cartKey === pricingCartKey
+    ? preferenceState.value : null;
+  const setPromotionPreference = useCallback((value: PromotionPreference | null) => {
+    const normalized = parsePromotionPreference(value ?? undefined);
+    setPreferenceState(normalized && promotionIdentityReady ? { identityKey, cartKey: pricingCartKey, value: normalized } : null);
+  }, [identityKey, pricingCartKey, promotionIdentityReady]);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const itemsRef = useRef<CartItem[]>([]);
   const toast = useToast();
@@ -416,6 +454,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     <CartContext.Provider
       value={{
         items,
+        promotionPreference,
+        setPromotionPreference,
+        promotionViewerKey,
+        promotionIdentityReady,
+        promotionIdentityError,
+        promotionQuoteGeneration,
         addItem,
         addAddonItem,
         addPromotionItem,

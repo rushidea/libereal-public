@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { parsePromotionPreference } from '@/lib/cart-promotions/promotion-preference';
 
 /** The attempt id is a client supplied correlation key, never a secret. */
 export function validCheckoutAttemptId(value: unknown): value is string {
@@ -35,7 +36,7 @@ const INTENT_FIELDS = [
   'inquiryId', 'quoteId', 'quoteVersion', 'itemIndices', 'quantities',
 ];
 
-function projectIntent(request: Record<string, unknown>): Record<string, unknown> {
+function projectIntent(request: Record<string, unknown>, operation: 'order' | 'inquiry' | 'quote-confirmation'): Record<string, unknown> {
   const projected: Record<string, unknown> = {};
   for (const key of INTENT_FIELDS) {
     if (!(key in request)) continue;
@@ -47,6 +48,10 @@ function projectIntent(request: Record<string, unknown>): Record<string, unknown
         return Object.fromEntries(['productId', 'catalogNumber', 'variantId', 'spec', 'unit', 'quantity', 'promoMark', 'brand', 'name', 'isQuickOrder', 'customerLeadTime', 'actualLeadTime', 'leadTime'].filter((name) => name in row).map((name) => [name, row[name]]));
       });
     } else projected[key] = value;
+  }
+  if (operation === 'order') {
+    const preference = parsePromotionPreference(request.promotionPreference);
+    if (preference) projected.promotionPreference = preference;
   }
   return projected;
 }
@@ -68,7 +73,7 @@ export function buildCheckoutRequestFingerprint(input: {
     actorId: input.actorId,
     organizationId: input.organizationId ?? null,
     ownerScope: input.ownerScope ?? 'anonymous',
-    request: projectIntent(input.request),
+    request: projectIntent(input.request, input.operation),
   })).digest('hex');
 }
 

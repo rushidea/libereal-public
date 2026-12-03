@@ -20,6 +20,7 @@ export type PromotionLineView = Readonly<{
  */
 export type PromotionQualificationView = Readonly<{
   ruleId: string;
+  sharedQuotaGroup?: string;
   type: 'addon';
   lifecycle: PromotionLifecycle;
   status: 'unavailable' | 'expired' | 'not-qualified' | 'qualified' | 'limit-reached' | 'invalid-selection';
@@ -91,6 +92,7 @@ export function getPromotionQualificationViews(
 
     return Object.freeze({
       ruleId: rule.id,
+      ...(rule.sharedQuotaGroup ? { sharedQuotaGroup: rule.sharedQuotaGroup } : {}),
       type: 'addon',
       lifecycle,
       status,

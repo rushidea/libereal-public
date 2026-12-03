@@ -15,7 +15,7 @@ export type PreparedPromotionCandidate = {
 type Choice = PreparedPromotionCandidate;
 type Cart = ReadonlyMap<string, PromotionPlanLine>;
 type WideQuota = { qualifyingQuantity: Map<string, number>; capacity: number; signature: string };
-type Entry = { key: string; candidate: QualifiedPlanCandidate };
+type Entry = { key: string; candidate: QualifiedPlanCandidate; choices: Choice[] };
 type Component = { choices: Choice[]; keys: Set<string> };
 type SuffixPrices = Array<{ group: number; minimum: number }>;
 
@@ -164,15 +164,20 @@ function sharesQualifier(qualifying: Choice, fixed: Choice, key: string) {
     && !fixed.source.addonSelection && !fixed.source.sharedQuota;
 }
 
-function toEntry(candidate: QualifiedPlanCandidate): Entry {
-  return { key: JSON.stringify([candidate.promotionId, candidate.allocationId ?? candidate.promotionId]), candidate };
+function canShareClaim(choice: Choice, holders: Choice[], key: string) {
+  return holders.some((holder) => sharesQualifier(choice, holder, key))
+    || holders.every((holder) => sharesQualifier(holder, choice, key));
+}
+
+function toEntry(candidate: QualifiedPlanCandidate, choices: Choice[]): Entry {
+  return { key: JSON.stringify([candidate.promotionId, candidate.allocationId ?? candidate.promotionId]), candidate, choices };
 }
 
 function selectionEntries(chosen: Choice[]): Entry[] {
   const result: Entry[] = [];
   const families = new Map<string, Choice[]>();
   for (const choice of chosen) {
-    if (!choice.source.independent) { result.push(toEntry(choice.source)); continue; }
+    if (!choice.source.independent) { result.push(toEntry(choice.source, [choice])); continue; }
     const family = families.get(choice.id) ?? [];
     family.push(choice);
     families.set(choice.id, family);
@@ -191,7 +196,7 @@ function selectionEntries(chosen: Choice[]): Entry[] {
     const allocationId = JSON.stringify(addonSelection ? [allocationLines, sharedQuota ?? null, addonSelection] : allocationLines);
     const { promotionId, qualified, conflictGroupId } = first;
     result.push(toEntry({ promotionId, qualified, ...(conflictGroupId ? { conflictGroupId } : {}), lines, allocationId, ...(sharedQuota ? { sharedQuota } : {}),
-      ...(addonSelection ? { addonSelection } : {}), ...(exclusiveKeys.length ? { exclusiveKeys } : {}) }));
+      ...(addonSelection ? { addonSelection } : {}), ...(exclusiveKeys.length ? { exclusiveKeys } : {}) }, family));
   }
   return result.sort((left, right) => compare(left.key, right.key));
 }
@@ -422,8 +427,7 @@ function optimizeComponent(cart: Cart, component: Component, wideQuotas: ReturnT
       if (blocked.has(key)) return false;
       const holders = claimsBySku.get(key);
       if (!holders) continue;
-      const fixed = holders.find((holder) => sharesQualifier(choice, holder, key));
-      if (!fixed && !holders.every((holder) => sharesQualifier(holder, choice, key))) return false;
+      if (!canShareClaim(choice, holders, key)) return false;
     }
     const cost = costs.get(choice);
     const group = choice.source.sharedQuota?.groupId;
@@ -561,6 +565,159 @@ function optimizeComponent(cart: Cart, component: Component, wideQuotas: ReturnT
   return { best, omitted: new Set([...allMissing].filter((key) => !union.has(key))) };
 }
 
+type ExclusionProposal = { excludedPromotionIds: string[]; targets: Set<string> };
+
+/** Find activities that would improve if specific competing winners were removed. */
+export function findPromotionExclusionProposals(cart: Cart, candidates: Choice[], selected: Choice[],
+  excludable: ReadonlySet<string>, maxExclusions: number) {
+  const proposals = new Map<string, ExclusionProposal>();
+  if (!excludable.size) return proposals;
+  const { groups: quotas, costs } = cartWideQuotas(cart, candidates);
+  const coveredBy = new Map<string, string>();
+  for (const choice of selected) {
+    for (const key of choice.claims.keys()) {
+      if (cart.get(key)!.totalCents === null) coveredBy.set(key, choice.id);
+    }
+  }
+  const coverageProviders = new Map<string, Set<string>>();
+  if (coveredBy.size) {
+    for (const choice of candidates) {
+      for (const key of choice.claims.keys()) {
+        if (!coveredBy.has(key)) continue;
+        const ids = coverageProviders.get(key) ?? new Set<string>();
+        ids.add(choice.id);
+        coverageProviders.set(key, ids);
+      }
+    }
+  }
+  const savings = (choice: Choice) => {
+    let result = BigInt(0);
+    for (const line of choice.source.lines) {
+      const original = cart.get(promotionSkuKey(line))!;
+      if (original.totalCents !== null) {
+        result += BigInt(original.totalCents) - BigInt(choice.claims.get(promotionSkuKey(line))!);
+      } else {
+        const ordinary = new Map(original.ordinaryBands?.map((band) => [band.sourceLineId, band.unitCents]));
+        for (const band of line.priceBands ?? []) {
+          const baseline = ordinary.get(band.sourceLineId!);
+          if (baseline != null) result += (BigInt(baseline) - BigInt(band.unitCents)) * BigInt(band.quantity);
+        }
+      }
+    }
+    return result;
+  };
+  const selectedSavings = new Map(selected.map((choice) => [choice, savings(choice)]));
+  const selectedById = new Map<string, Choice[]>();
+  for (const choice of selected) {
+    const prior = selectedById.get(choice.id) ?? [];
+    prior.push(choice);
+    selectedById.set(choice.id, prior);
+  }
+
+  let work = 0;
+  for (const candidate of candidates) {
+    if (work > 250000 || proposals.size >= 12) break;
+    work += 1 + candidate.claims.size;
+    const replaces = (selectedChoice: Choice) => selectedChoice.id === candidate.id
+      && (!candidate.source.independent || [...candidate.claims.keys()].some((key) => selectedChoice.claims.has(key)));
+    const ownSavings = (selectedById.get(candidate.id) ?? []).reduce((total, choice) =>
+      replaces(choice) ? total + selectedSavings.get(choice)! : total, BigInt(0));
+    const candidateSavings = savings(candidate);
+    const competesForCoverage = [...candidate.claims.keys()].some((key) => {
+      const winner = coveredBy.get(key);
+      return winner !== undefined && winner !== candidate.id && excludable.has(winner);
+    });
+    if (!competesForCoverage && (candidateSavings <= BigInt(0) || candidateSavings <= ownSavings)) continue;
+
+    const retained = selected.filter((choice) => !replaces(choice));
+    const fits = (exclusions: ReadonlySet<string>) => {
+      const active = retained.filter((choice) => !exclusions.has(choice.id));
+      const bySku = new Map<string, Choice[]>();
+      const exclusive = new Set(candidate.exclusiveKeys);
+      const demand = new Map<string, number>();
+      for (const choice of [candidate, ...active]) {
+        const quotaCost = costs.get(choice);
+        if (quotaCost !== undefined) {
+          const id = choice.source.sharedQuota!.groupId;
+          demand.set(id, (demand.get(id) ?? 0) + quotaCost);
+        }
+        work += 1 + choice.claims.size + choice.exclusiveKeys.size
+          + (choice.source.sharedQuota ? choice.source.sharedQuota.qualifiers.length + choice.source.sharedQuota.selections.length : 0);
+        if (work > 250000) return false;
+        if (choice === candidate) continue;
+        if (choice.id !== candidate.id && choice.conflictGroupId === candidate.conflictGroupId) return false;
+        if ([...choice.exclusiveKeys].some((key) => candidate.claims.has(key))) return false;
+        for (const key of choice.exclusiveKeys) exclusive.add(key);
+        for (const key of choice.claims.keys()) {
+          if (candidate.exclusiveKeys.has(key)) return false;
+          if (!candidate.claims.has(key)) continue;
+          const holders = bySku.get(key) ?? [];
+          holders.push(choice);
+          bySku.set(key, holders);
+        }
+      }
+      if ([...bySku].some(([key, holders]) => !canShareClaim(candidate, holders, key))) return false;
+      for (const [id, used] of demand) {
+        const quota = quotas.get(id)!;
+        work += exclusive.size;
+        const blocked = [...exclusive].reduce((sum, key) => sum + (quota.qualifyingQuantity.get(key) ?? 0), 0);
+        if (used > quota.capacity - blocked) return false;
+      }
+      return claimedQuotasValid([candidate, ...active]);
+    };
+    if (fits(new Set())) continue;
+
+    const record = (ids: ReadonlySet<string>) => {
+      if (work > 250000 || !ids.size || ids.size > maxExclusions) return;
+      // Removing a winner must leave a qualified price source for each
+      // currently priced SKU without an ordinary price.
+      for (const [key, winner] of coveredBy) {
+        if (!ids.has(winner)) continue;
+        const providers = coverageProviders.get(key)!;
+        work += providers.size;
+        if (work > 250000 || [...providers].every((id) => ids.has(id))) return;
+      }
+      const excludedPromotionIds = [...ids].sort();
+      const key = JSON.stringify(excludedPromotionIds);
+      const proposal = proposals.get(key) ?? { excludedPromotionIds, targets: new Set<string>() };
+      proposal.targets.add(candidate.id);
+      proposals.set(key, proposal);
+    };
+    const related = new Set<string>();
+    const quota = candidate.source.sharedQuota;
+    for (const choice of retained) {
+      if (work > 250000 || !excludable.has(choice.id)) continue;
+      work += 1 + choice.claims.size + choice.exclusiveKeys.size;
+      if (choice.conflictGroupId === candidate.conflictGroupId
+        || [...choice.claims.keys()].some((key) => candidate.claims.has(key) || candidate.exclusiveKeys.has(key))
+        || [...choice.exclusiveKeys].some((key) => candidate.claims.has(key) || (quota && quotas.get(quota.groupId)?.qualifyingQuantity.has(key)))
+        || (choice.source.sharedQuota && (choice.source.sharedQuota.groupId === quota?.groupId
+          || choice.source.sharedQuota.qualifiers.some((entry) => candidate.exclusiveKeys.has(promotionSkuKey(entry)))))) {
+        related.add(choice.id);
+      }
+    }
+    let singleton = false;
+    for (const id of related) {
+      if (proposals.size >= 12 || work > 250000) break;
+      const one = new Set([id]);
+      if (fits(one)) {
+        record(one);
+        singleton = true;
+      }
+    }
+    if (singleton) continue;
+    if (related.size > 1 && fits(related)) {
+      // Keep only exclusions needed to admit the competing allocation.
+      for (const id of related) {
+        const without = new Set([...related].filter((entry) => entry !== id));
+        if (fits(without)) related.delete(id);
+      }
+      record(related);
+    }
+  }
+  return proposals;
+}
+
 export function searchPromotionPlan(cart: Cart, candidates: Choice[], maxNodes: number, optionalCoverage?: ReadonlySet<string>) {
   let nodes = 0;
   const charge = () => { if (++nodes > maxNodes) throw new Error('PROMOTION_SOLVER_LIMIT'); };
@@ -603,13 +760,16 @@ export function searchPromotionPlan(cart: Cart, candidates: Choice[], maxNodes: 
   }
   if (totalCents > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('INVALID_PROMOTION_AMOUNT');
   const selected: QualifiedPlanCandidate[] = [];
+  const selectedChoices: Choice[] = [];
   while (optimals.some((component) => !component.terminals.has(component.cursor))) {
     const next = optimals.reduce<typeof optimals[number] | undefined>((smallest, component) => {
       const entry = component.path[component.cursor];
       if (!entry) return smallest;
       return !smallest || entry.key < smallest.path[smallest.cursor].key ? component : smallest;
     }, undefined)!;
-    selected.push(next.path[next.cursor++].candidate);
+    const entry = next.path[next.cursor++];
+    selected.push(entry.candidate);
+    selectedChoices.push(...entry.choices);
   }
 
   // The authoritative source allocations stay immutable for replay and audit.
@@ -623,5 +783,5 @@ export function searchPromotionPlan(cart: Cart, candidates: Choice[], maxNodes: 
       || !repriced.has(promotionSkuKey(line))) };
   });
   return { totalCents: Number(totalCents), promotionIds: selected.map((candidate) => candidate.promotionId),
-    allocationIds: selected.map((candidate) => candidate.allocationId ?? candidate.promotionId), selected, assignments, omitted };
+    allocationIds: selected.map((candidate) => candidate.allocationId ?? candidate.promotionId), selected, assignments, omitted, selectedChoices };
 }

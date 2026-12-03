@@ -43,7 +43,7 @@ describe('结算页服务端合成活动金额', () => {
   it('结算页提供促销收费方式与库存交期复核', async () => {
     render(<OrderPage />);
     const review = await screen.findByRole('region', { name: '活动与履约复核' });
-    await waitFor(() => expect(review).toHaveTextContent('付费加购'));
+    await waitFor(() => expect(review).toHaveTextContent('优惠加购'));
     await waitFor(() => expect(review).toHaveTextContent('计入订单 ¥50.00'));
     expect(review).toHaveTextContent('货期 1-2 周');
   });

@@ -57,9 +57,11 @@ describe('购物车合成加购交互', () => {
   it('主商品显示合成规则门槛与加购项，条件失效后暂停结算', async () => {
     localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows().slice(0, 1)));
     render(<CartProvider><CartPage /><Driver /></CartProvider>);
-    expect(await screen.findByText('还需 1 件主品，可按 ¥50 加购')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('立即下单')).toBeInTheDocument());
+    expect(screen.queryByText('还需 1 件主品，可按 ¥50 加购')).not.toBeInTheDocument();
     expect(screen.queryByText('加购价 ¥50')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('补足主品'));
+    fireEvent.click(await screen.findByRole('button', { name: '选择换购商品' }));
     expect(await screen.findByText('加购价 ¥50')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '加入购物车' }));
     expect(await screen.findByText('加购价 ¥50.00')).toBeInTheDocument();
@@ -70,10 +72,47 @@ describe('购物车合成加购交互', () => {
     fireEvent.click(screen.getByText('连续加购'));
     expect(JSON.parse(screen.getByTestId('cart-data').textContent!)[1].quantity).toBe(1);
     fireEvent.click(screen.getByText('减少主品'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('活动条件不满足');
+    expect((await screen.findAllByRole('alert')).some((alert) => alert.textContent?.includes('活动条件不满足'))).toBe(true);
     expect(screen.getByRole('button', { name: '立即下单' })).toBeDisabled();
     fireEvent.click(screen.getByText('移除加购'));
     await waitFor(() => expect(screen.getByRole('button', { name: '立即下单' })).toBeEnabled());
+  });
+
+  it('真实购物车与弹层共用单次核价，关闭时不请求', async () => {
+    const rows = [{ product: { id: 'dedupe-unique', catalogNumber: 'DEDUPE', brand: 'Sample', name: 'Dedupe', price: 10, inStock: true }, quantity: 1 }];
+    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    const requests = vi.fn(async () => new Response(JSON.stringify({ enabled: true, unified: true,
+      lineTotals: [1000], lineBands: [[{ quantity: 1, unitPriceCents: 1000 }]], ordinaryLineTotals: [1000], total: 1000, statuses: [] })));
+    vi.stubGlobal('fetch', requests);
+    const view = render(<CartProvider><CartPopover /></CartProvider>);
+    await act(async () => {});
+    expect(requests).toHaveBeenCalledTimes(0);
+    view.rerender(<CartProvider><CartPopover /><CartPage /></CartProvider>);
+    await waitFor(() => expect(requests).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: '购物车' }));
+    await waitFor(() => expect(screen.getAllByText('Dedupe').length).toBeGreaterThan(1));
+    expect(requests).toHaveBeenCalledTimes(1);
+  });
+
+  it('共享额度两条规则默认折叠，展开只请求一次并支持失败重试', async () => {
+    const main = { product: { id: 'shared-main', catalogNumber: 'MAIN', brand: 'Sample', name: 'Main', price: 100, inStock: true }, quantity: 1 };
+    const qualification = (ruleId: string) => ({ ruleId, name: ruleId, sharedQuotaGroup: 'shared', canChooseAddon: true,
+      status: 'qualified', lifecycle: 'active', issues: [], qualification: { currentQuantity: 1, selectedQuantity: 0, remainingQuota: 1 }, benefit: { amount: 9 }, options: [] });
+    const preview = { loading: false, viewKey: 'shared-unique', evals: [], issues: [], adjustments: [], discountTotal: 0,
+      lineDiscounts: {}, linePromotionLabels: {}, retry: () => {}, qualifications: [qualification('one'), qualification('two')] };
+    const requests = vi.fn().mockRejectedValueOnce(new Error('inventory unavailable')).mockResolvedValueOnce(new Response(JSON.stringify({ rules: [
+      { ruleId: 'one', addonPrice: 9, products: [] }, { ruleId: 'two', addonPrice: 8, products: [] },
+    ] })));
+    vi.stubGlobal('fetch', requests);
+    render(<CartProvider><CartPromotionPanel items={[main]} preview={preview as never} /></CartProvider>);
+    expect(requests).toHaveBeenCalledTimes(0);
+    fireEvent.click(screen.getByRole('button', { name: '选择换购商品' }));
+    await screen.findByText('inventory unavailable');
+    expect(requests).toHaveBeenCalledTimes(1);
+    expect(new URL(String(requests.mock.calls[0][0]), 'http://localhost').searchParams.getAll('ruleId')).toEqual(['one', 'two']);
+    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+    expect(await screen.findAllByText('当前暂无可用库存')).toHaveLength(2);
+    expect(requests).toHaveBeenCalledTimes(2);
   });
 
   it('等待服务端分类时不按客户端价格分为直接购买或询价', async () => {
@@ -129,16 +168,17 @@ describe('购物车合成加购交互', () => {
         lineBands: selected ? [[{ quantity: 1, unitPriceCents: 5500 }], [{ quantity: 2, unitPriceCents: 1500 }]] : [[{ quantity: 1, unitPriceCents: 5500 }]],
         ordinaryLineTotals: selected ? [null, 10000] : [null], total: selected ? 8500 : 5500, statuses: [],
         qualifications: [{ ruleId: 'selection-rule', name: 'Selection', canChooseAddon: !selected, status: selected ? 'limit-reached' : 'qualified',
-          qualification: { currentQuantity: 1, selectedQuantity: selected ? 1 : 0, remainingQuota: selected ? 0 : 1 },
+          lifecycle: 'active', issues: [], qualification: { currentQuantity: 1, selectedQuantity: selected ? 1 : 0, remainingQuota: selected ? 0 : 1 },
           benefit: { kind: 'fixed_unit_price', amount: 9, currency: 'CNY' }, options: [{ catalogNumber: 'OPT-V', price: 30, quantity: 2 }] }] }), { status: 200 });
     }));
     render(<CartProvider><CartPage /><Driver /></CartProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: '选择换购商品' }));
     fireEvent.click(await screen.findByRole('button', { name: '加入购物车' }));
     await waitFor(() => {
       const rows = JSON.parse(screen.getByTestId('cart-data').textContent!);
       expect(rows[1]).toMatchObject({ quantity: 2, product: { id: 'p', variantId: 'v', catalogNumber: 'OPT-V' }, addon: { ruleId: 'selection-rule', addonPrice: 30 } });
     });
-    const row = screen.getByText('Option').closest('tr')!;
+    const row = screen.getByText('Option').parentElement!.parentElement!;
     expect(within(row).getByRole('button', { name: '增加数量' })).toBeDisabled();
     fireEvent.click(within(row).getByRole('button', { name: '减少数量' }));
     await waitFor(() => expect(JSON.parse(screen.getByTestId('cart-data').textContent!)).toHaveLength(1));
@@ -151,12 +191,13 @@ describe('购物车合成加购交互', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => new Response(JSON.stringify(String(input).includes('addon-products')
       ? { products: [option] } : { enabled: false }), { status: 200 })));
     render(<CartProvider><CartPage /><Driver /></CartProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: '选择换购商品' }));
     fireEvent.click(await screen.findByRole('button', { name: '加入购物车' }));
     await waitFor(() => expect(JSON.parse(screen.getByTestId('cart-data').textContent!)[1]).toMatchObject({ quantity: 2, addon: { addonPrice: 30 } }));
-    let row = screen.getByText('Option').closest('tr')!;
+    let row = screen.getByText('Option').parentElement!.parentElement!;
     fireEvent.click(within(row).getByRole('button', { name: '增加数量' }));
     await waitFor(() => expect(JSON.parse(screen.getByTestId('cart-data').textContent!)[1].quantity).toBe(4));
-    row = (await screen.findByText('Option')).closest('tr')!;
+    row = (await screen.findByText('Option')).parentElement!.parentElement!;
     fireEvent.click(within(row).getByRole('button', { name: '减少数量' }));
     await waitFor(() => expect(JSON.parse(screen.getByTestId('cart-data').textContent!)[1].quantity).toBe(2));
   });
@@ -175,8 +216,11 @@ describe('购物车合成加购交互', () => {
       qualifications: [{ ruleId: 'selection-rule', name: 'Selection', canChooseAddon: true, status: 'qualified',
         qualification: { currentQuantity: 1, selectedQuantity: 0, remainingQuota: 1 }, benefit: { amount: 9 }, options: [] }] });
     const view = render(<CartProvider><CartPromotionPanel items={[main]} preview={makePreview('first') as never} /></CartProvider>);
+    expect(addonCalls).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: '选择换购商品' }));
     await waitFor(() => expect(addonCalls).toBe(1));
     view.rerender(<CartProvider><CartPromotionPanel items={[main]} preview={makePreview('second') as never} /></CartProvider>);
+    fireEvent.click(screen.getByRole('button', { name: '选择换购商品' }));
     await waitFor(() => expect(addonCalls).toBe(2));
     const product = (name: string) => ({ id: name, catalogNumber: 'OPT-V', brand: 'Sample', name, inStock: true,
       addonOption: { catalogNumber: 'OPT-V', price: 30, quantity: 2 } });
@@ -203,6 +247,7 @@ describe('购物车合成加购交互', () => {
     localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows(6).slice(0, 1)));
     render(<CartProvider><CartPage /></CartProvider>);
     fireEvent.click(await screen.findByRole('button', { name: '重新加载' }));
+    fireEvent.click(await screen.findByRole('button', { name: '选择换购商品' }));
     expect(await screen.findByText('加购价 ¥50')).toBeInTheDocument();
   });
 });

@@ -4,17 +4,12 @@ import { CART_ADDON_RULES } from '@/lib/cart-promotions/rules';
 import { isRuleActive } from '@/lib/cart-promotions/detect';
 import { attachDisplayPrices, resolveIsFormalMember } from '@/lib/product-display';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
+import type { AddonRuleConfig } from '@/lib/cart-promotions/types';
 
 export const dynamic = 'force-dynamic';
 
-/** 返回某换购规则的可换购产品清单（在售、有价、非危化）。 */
-async function get(req: NextRequest, client: typeof prisma, formalMember: typeof resolveIsFormalMember) {
-  const ruleId = req.nextUrl.searchParams.get('ruleId');
-  const rule = CART_ADDON_RULES.find((r) => r.id === ruleId);
-  if (!rule || !isRuleActive(rule)) {
-    return NextResponse.json({ error: 'RULE_NOT_FOUND' }, { status: 404 });
-  }
-
+/** 返回一条换购规则的可选产品（在售、有价、非危化）。 */
+async function productsForRule(rule: AddonRuleConfig, client: typeof prisma, isFormalMember: boolean) {
   if (rule.addonOptions?.length) {
     const optionByCatalog = new Map(rule.addonOptions.map((option) => [option.catalogNumber, option]));
     const products = await client.product.findMany({
@@ -43,11 +38,14 @@ async function get(req: NextRequest, client: typeof prisma, formalMember: typeof
       });
       return [...parent, ...selectedVariants];
     });
-    const isFormalMember = await formalMember();
-    return NextResponse.json({ ruleId: rule.id, addonPrice: rule.addonPrice, products: attachDisplayPrices(choices, isFormalMember) });
+    return { ruleId: rule.id, addonPrice: rule.addonPrice, products: attachDisplayPrices(choices, isFormalMember) };
   }
 
-  const terms = rule.addonTerms.map((term) => ({ catalogNumber: { startsWith: term } }));
+  const exactTerms = rule.addonExactTerms ?? [];
+  const terms = [
+    ...rule.addonTerms.map((term) => ({ catalogNumber: { startsWith: term } })),
+    ...exactTerms.map((catalogNumber) => ({ catalogNumber })),
+  ];
   const products = await client.product.findMany({
     where: { AND: [
       { OR: [...terms, { variants: { some: { OR: terms } } }] },
@@ -61,7 +59,7 @@ async function get(req: NextRequest, client: typeof prisma, formalMember: typeof
   });
   const choices = products.flatMap((product) => {
     const { variants, ...base } = product;
-    const matches = (catalog: string) => rule.addonTerms.some((term) => catalog.startsWith(term));
+    const matches = (catalog: string) => exactTerms.includes(catalog) || rule.addonTerms.some((term) => catalog.startsWith(term));
     const parent = !variants.length && matches(product.catalogNumber) && product.price > 0 && product.price >= rule.addonPrice
       && (product.stockQuantity < 0 || product.stockQuantity >= 1) ? [base] : [];
     const selectedVariants = variants.flatMap((variant) => {
@@ -72,8 +70,31 @@ async function get(req: NextRequest, client: typeof prisma, formalMember: typeof
     });
     return [...parent, ...selectedVariants];
   });
+  return { ruleId: rule.id, addonPrice: rule.addonPrice, products: attachDisplayPrices(choices, isFormalMember) };
+}
+
+async function get(req: NextRequest, client: typeof prisma, formalMember: typeof resolveIsFormalMember) {
+  const ruleIds = req.nextUrl.searchParams.getAll('ruleId');
+  if (ruleIds.length > 16 || new Set(ruleIds).size !== ruleIds.length) {
+    return NextResponse.json({ error: 'INVALID_RULE_GROUP' }, { status: 400 });
+  }
+
+  const now = new Date();
+  const rules = ruleIds.flatMap((id) => {
+    const rule = CART_ADDON_RULES.find((entry) => entry.id === id);
+    return rule && isRuleActive(rule, now) ? [rule] : [];
+  });
+  if (!rules.length || rules.length !== ruleIds.length) {
+    return NextResponse.json({ error: 'RULE_NOT_FOUND' }, { status: 404 });
+  }
+  const group = rules[0].sharedQuotaGroup;
+  if (rules.length > 1 && (!group || rules.some((rule) => rule.sharedQuotaGroup !== group))) {
+    return NextResponse.json({ error: 'INVALID_RULE_GROUP' }, { status: 400 });
+  }
+
   const isFormalMember = await formalMember();
-  return NextResponse.json({ ruleId: rule.id, addonPrice: rule.addonPrice, products: attachDisplayPrices(choices, isFormalMember) });
+  const results = await Promise.all(rules.map((rule) => productsForRule(rule, client, isFormalMember)));
+  return NextResponse.json(results.length === 1 ? results[0] : { rules: results });
 }
 
 const productionGet = (req: NextRequest) => get(req, prisma, resolveIsFormalMember);
