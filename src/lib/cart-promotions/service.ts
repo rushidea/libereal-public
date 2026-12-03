@@ -16,6 +16,7 @@ import { buyNGetMMainLines, getBuyNGetMFreeQuantities } from './strategies/buy-n
 import { promotionSkuKey } from '@/data/promotion-foundation';
 import type { QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
 import { lookupFixedPrice } from './strategies/fixed-price';
+import { compactLegacyThreshold, compareLegacyPartialClaims, thresholdRulePotential } from './compact-threshold';
 
 export type UnifiedLegacySourceLine = CartLine & { productId: string; variantId: string | null; unitPriceCents: number | null;
   legacyOverrides?: Record<string, number> };
@@ -37,6 +38,57 @@ function allocateUnitBands(quantity: number, totalCents: number, source: 'ordina
 }
 
 function legacyRuleId(rule: RuleConfig): string { return `legacy-cart:${rule.id}`; }
+
+function enumerationBudget(maxWork: number, parent?: (units: number) => void) {
+  let work = 0;
+  return (units = 1) => {
+    work += units;
+    if (!Number.isSafeInteger(work) || work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+    parent?.(units);
+  };
+}
+
+function indexLegacySources(input: UnifiedLegacySourceLine[]) {
+  const bySku = new Map<string, UnifiedLegacySourceLine[]>();
+  for (const line of input) {
+    const key = promotionSkuKey(line);
+    const rows = bySku.get(key) ?? [];
+    rows.push(line);
+    bySku.set(key, rows);
+  }
+  return bySku;
+}
+
+function independentLegacyCandidates(rule: RuleConfig, lines: QualifiedPlanCandidate['lines'], budget: number): QualifiedPlanCandidate[] {
+  if (lines.length > budget) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+  return lines.map((line, order) => ({ promotionId: legacyRuleId(rule), qualified: true,
+    allocationId: JSON.stringify([line]), independent: { order }, lines: [line] }));
+}
+
+function legacyRuleCanClaim(line: UnifiedLegacySourceLine, rule: RuleConfig) {
+  if (rule.type === 'addon' || rule.type === 'gift') {
+    const { main, benefit } = thresholdRulePotential(line, rule);
+    return main || benefit;
+  }
+  if (line.isQuickOrder || line.promoMark || line.unitPriceCents === null) return false;
+  if (rule.type === 'bundle') return rule.items.some((group) => (!group.brand || group.brand === line.product.brand)
+    && group.terms.some((term) => line.product.catalogNumber.startsWith(term)));
+  if (rule.type === 'coupon' || (rule.brand && rule.brand !== line.product.brand)) return false;
+  return (rule.type === 'fixed-price' && rule.exactTerms?.includes(line.product.catalogNumber))
+    || rule.terms.some((term) => line.product.catalogNumber.startsWith(term));
+}
+
+function legacyRuleCanTrigger(lines: UnifiedLegacySourceLine[], rule: RuleConfig) {
+  if (rule.type !== 'addon' && rule.type !== 'gift') return true;
+  let mainQuantity = 0;
+  let hasBenefit = false;
+  for (const line of lines) {
+    const { main, benefit } = thresholdRulePotential(line, rule);
+    if (main) mainQuantity += line.quantity;
+    if (benefit) hasBenefit = true;
+  }
+  return hasBenefit && mainQuantity >= (rule.type === 'gift' && rule.specGifts?.length ? 1 : rule.minQuantity);
+}
 
 /** Add unqualified source rows as ordinary-price bands while claiming the full SKU. */
 function remainingStaticSkuRows(input: UnifiedLegacySourceLine[], key: string, included: UnifiedLegacySourceLine[]): UnifiedLegacySourceLine[] {
@@ -63,8 +115,7 @@ export function canonicalLegacyRule(rule: RuleConfig): string {
  * per-source-row rounding. A SKU is claimed in full, preventing another
  * promotion from using any of its units. Exhaustion fails, never truncates.
  */
-export function enumerateLegacyStackCandidates(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'stack-discount' }>, maxWork = 100000): QualifiedPlanCandidate[] {
-  if (!Number.isSafeInteger(maxWork) || maxWork < 1) throw new Error('INVALID_PROMOTION_ENUMERATION');
+function legacyStackOptions(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'stack-discount' }>): QualifiedPlanCandidate['lines'] {
   if (!(rule.discountRate > 0 && rule.discountRate < 1)) return [];
   const bySku = new Map<string, UnifiedLegacySourceLine[]>();
   for (const line of lines) {
@@ -77,9 +128,9 @@ export function enumerateLegacyStackCandidates(lines: UnifiedLegacySourceLine[],
     const key = promotionSkuKey(line); const group = bySku.get(key) ?? [];
     group.push(line); bySku.set(key, group);
   }
-  if (bySku.size > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
   const skus = [...bySku.entries()].sort(([a], [b]) => a.localeCompare(b));
   const options: QualifiedPlanCandidate['lines'] = [];
+  const originalRows = indexLegacySources(lines);
   for (const [key, rows] of skus) {
     let quantity = 0; let total = 0; let discountTotal = 0;
     const bands: NonNullable<QualifiedPlanCandidate['lines'][number]['priceBands']> = [];
@@ -90,34 +141,23 @@ export function enumerateLegacyStackCandidates(lines: UnifiedLegacySourceLine[],
       quantity += row.quantity; total += base - discount; discountTotal += discount;
       bands.push(...allocateUnitBands(row.quantity, base - discount, discount ? 'promotion' : 'ordinary', row.id));
     }
-    for (const row of remainingStaticSkuRows(lines, key, rows)) {
+    for (const row of remainingStaticSkuRows(originalRows.get(key)!, key, rows)) {
       quantity += row.quantity; total += row.unitPriceCents! * row.quantity;
       bands.push({ unitCents: row.unitPriceCents!, quantity: row.quantity, source: 'ordinary', sourceLineId: row.id });
     }
     if (!Number.isSafeInteger(quantity) || !Number.isSafeInteger(total)) throw new Error('INVALID_PROMOTION_AMOUNT');
     if (discountTotal) options.push({ productId: rows[0].productId, variantId: rows[0].variantId, quantity, totalAfterCents: total, priceBands: bands });
   }
-  const candidates: QualifiedPlanCandidate[] = []; let work = 0;
-  const selected: QualifiedPlanCandidate['lines'] = [];
-  const visit = (index: number) => {
-    if (++work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-    if (index === options.length) {
-      if (selected.length) {
-        const claims = selected.map((line) => ({ ...line, priceBands: line.priceBands?.map((band) => ({ ...band })) }));
-        const allocationId = JSON.stringify(claims);
-        candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims });
-        if (candidates.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-      }
-      return;
-    }
-    visit(index + 1); selected.push(options[index]); visit(index + 1); selected.pop();
-  };
-  visit(0); return candidates;
+  return options;
+}
+
+export function enumerateLegacyStackCandidates(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'stack-discount' }>, maxWork = 100000): QualifiedPlanCandidate[] {
+  if (!Number.isSafeInteger(maxWork) || maxWork < 1) throw new Error('INVALID_PROMOTION_ENUMERATION');
+  return independentLegacyCandidates(rule, legacyStackOptions(lines, rule), maxWork);
 }
 
 /** Preserve fixed-price lookup precedence and legacy per-source-row rounding. */
-export function enumerateLegacyFixedCandidates(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'fixed-price' }>, maxWork = 100000): QualifiedPlanCandidate[] {
-  if (!Number.isSafeInteger(maxWork) || maxWork < 1) throw new Error('INVALID_PROMOTION_ENUMERATION');
+function legacyFixedOptions(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'fixed-price' }>): QualifiedPlanCandidate['lines'] {
   const groups = new Map<string, UnifiedLegacySourceLine[]>();
   for (const line of lines) {
     if (line.isQuickOrder || line.promoMark || (rule.brand && rule.brand !== line.product.brand)
@@ -129,8 +169,8 @@ export function enumerateLegacyFixedCandidates(lines: UnifiedLegacySourceLine[],
     const key = promotionSkuKey(line); const rows = groups.get(key) ?? [];
     rows.push(line); groups.set(key, rows);
   }
-  if (groups.size > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
   const options: QualifiedPlanCandidate['lines'] = [];
+  const originalRows = indexLegacySources(lines);
   for (const [key, rows] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
     let quantity = 0; let total = 0; const bands: NonNullable<QualifiedPlanCandidate['lines'][number]['priceBands']> = [];
     for (const row of rows) {
@@ -141,34 +181,91 @@ export function enumerateLegacyFixedCandidates(lines: UnifiedLegacySourceLine[],
       quantity += row.quantity; total += original - discount;
       bands.push(...allocateUnitBands(row.quantity, original - discount, discount ? 'promotion' : 'ordinary', row.id));
     }
-    for (const row of remainingStaticSkuRows(lines, key, rows)) {
+    for (const row of remainingStaticSkuRows(originalRows.get(key)!, key, rows)) {
       quantity += row.quantity; total += row.unitPriceCents! * row.quantity;
       bands.push({ unitCents: row.unitPriceCents!, quantity: row.quantity, source: 'ordinary', sourceLineId: row.id });
     }
     if (!Number.isSafeInteger(total) || !Number.isSafeInteger(quantity)) throw new Error('INVALID_PROMOTION_AMOUNT');
     options.push({ productId: rows[0].productId, variantId: rows[0].variantId, quantity, totalAfterCents: total, priceBands: bands });
   }
-  const candidates: QualifiedPlanCandidate[] = []; const selected: QualifiedPlanCandidate['lines'] = []; let work = 0;
-  const visit = (index: number) => {
-    if (++work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-    if (index === options.length) {
-      if (selected.length) {
-        const claims = selected.map((line) => ({ ...line, priceBands: line.priceBands?.map((band) => ({ ...band })) }));
-        candidates.push({ promotionId: legacyRuleId(rule), allocationId: JSON.stringify(claims), qualified: true, lines: claims });
-        if (candidates.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-      }
-      return;
+  return options;
+}
+
+export function enumerateLegacyFixedCandidates(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'fixed-price' }>, maxWork = 100000): QualifiedPlanCandidate[] {
+  if (!Number.isSafeInteger(maxWork) || maxWork < 1) throw new Error('INVALID_PROMOTION_ENUMERATION');
+  return independentLegacyCandidates(rule, legacyFixedOptions(lines, rule), maxWork);
+}
+
+function compactLegacyBuyN(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'buy-n-get-m' }>,
+  contested: ReadonlySet<string>, charge: (units?: number) => void): QualifiedPlanCandidate[] | undefined {
+  const groups = indexLegacySources(lines);
+  const eligible = (buyNGetMMainLines(lines, rule) as UnifiedLegacySourceLine[]).filter((line) => line.unitPriceCents !== null);
+  const orderedKeys = eligible.map(promotionSkuKey).sort();
+  const encodedIds = [...eligible].sort((left, right) => {
+    const a = promotionSkuKey(left); const b = promotionSkuKey(right);
+    return a < b ? -1 : a > b ? 1 : 0;
+  }).map((line) => JSON.stringify(JSON.stringify({ productId: line.productId, variantId: line.variantId })));
+  if (eligible.some((line) => groups.get(promotionSkuKey(line))!.length !== 1)
+    || encodedIds.some((id, index) => index > 0 && id <= encodedIds[index - 1])) return;
+  const size = Math.max(1, rule.groupSize);
+  if (!Number.isSafeInteger(size)) throw new Error('UNIFIED_STATIC_RULE_INVALID');
+  for (const line of eligible) {
+    if (!line.id || !Number.isSafeInteger(line.quantity) || line.quantity <= 0) throw new Error('INVALID_PROMOTION_CANDIDATE');
+    if (!Number.isSafeInteger(line.unitPriceCents) || line.unitPriceCents! <= 0 || line.product.price == null
+      || moneyCents(line.product.price) !== line.unitPriceCents) throw new Error('PROMOTION_SKU_PRICE_MISMATCH');
+    if (!Number.isSafeInteger(line.quantity * line.unitPriceCents!)) throw new Error('INVALID_PROMOTION_AMOUNT');
+  }
+  const bits = new Map(orderedKeys.filter((key) => contested.has(key)).map((key, index) => [key, BigInt(1) << BigInt(index)]));
+  type Claim = QualifiedPlanCandidate['lines'][number];
+  type State = { remainder: number; mask: bigint; savings: bigint; claims: Claim[] };
+  const empty: State = { remainder: 0, mask: BigInt(0), savings: BigInt(0), claims: [] };
+  let frontier = new Map<string, State>([['0/0', empty]]);
+  const better = (left: State, right: State) => left.savings > right.savings || (left.savings === right.savings
+    && compareLegacyPartialClaims(left.claims, right.claims) < 0);
+  const ordered = [...eligible].sort((a, b) => b.product.price! - a.product.price!);
+  for (const row of ordered) {
+    const key = promotionSkuKey(row);
+    const next = new Map(frontier);
+    for (const state of frontier.values()) {
+      charge(1 + state.claims.length);
+      const end = BigInt(state.remainder) + BigInt(row.quantity);
+      const free = Number(end / BigInt(size));
+      const remainder = Number(end % BigInt(size));
+      const ordinary = row.quantity - free;
+      const unit = row.unitPriceCents!;
+      const mask = state.mask | (bits.get(key) ?? BigInt(0));
+      const priceBands: NonNullable<Claim['priceBands']> = [
+        ...(ordinary ? [{ unitCents: unit, quantity: ordinary, source: 'ordinary' as const, sourceLineId: row.id }] : []),
+        ...(free ? [{ unitCents: 0, quantity: free, source: 'promotion' as const, sourceLineId: row.id }] : []),
+      ];
+      const claim: Claim = { productId: row.productId, variantId: row.variantId, quantity: row.quantity,
+        totalAfterCents: ordinary * unit, role: free ? 'benefit' : 'qualifier', priceBands };
+      const claims = [...state.claims, claim].sort((a, b) => {
+        const left = promotionSkuKey(a); const right = promotionSkuKey(b);
+        return left < right ? -1 : left > right ? 1 : 0;
+      });
+      const option = { remainder, mask, savings: state.savings + BigInt(unit) * BigInt(free), claims };
+      const token = String(remainder) + '/' + String(mask);
+      const previous = next.get(token);
+      if (!previous || better(option, previous)) next.set(token, option);
     }
-    visit(index + 1); selected.push(options[index]); visit(index + 1); selected.pop();
-  };
-  visit(0); return candidates;
+    frontier = next;
+  }
+  const best = new Map<bigint, State>();
+  for (const state of frontier.values()) {
+    const existing = best.get(state.mask);
+    if (state.savings > 0 && (!existing || better(state, existing))) best.set(state.mask, state);
+  }
+  return [...best.values()].map((state) => ({ promotionId: legacyRuleId(rule), qualified: true,
+    allocationId: JSON.stringify(state.claims), lines: state.claims,
+    qualifierSourceLineIds: state.claims.flatMap((claim) => claim.priceBands?.map((band) => band.sourceLineId!) ?? []) }));
 }
 
 /** Enumerate legacy buy-N alternatives before selecting any other promotion.
  * Preserve the historical positions groupSize, 2*groupSize, ... even when
  * freeCount is greater than one; changing that would rewrite existing rules.
  */
-export function enumerateLegacyBuyNCandidates(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'buy-n-get-m' }>, maxWork = 100000): QualifiedPlanCandidate[] {
+export function enumerateLegacyBuyNCandidates(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'buy-n-get-m' }>, maxWork = 100000, parentCharge?: (units: number) => void): QualifiedPlanCandidate[] {
   if (!Number.isSafeInteger(maxWork) || maxWork < 1) throw new Error('INVALID_PROMOTION_ENUMERATION');
   const eligible = buyNGetMMainLines(lines, rule) as UnifiedLegacySourceLine[];
   const bySku = new Map<string, UnifiedLegacySourceLine[]>();
@@ -179,23 +276,21 @@ export function enumerateLegacyBuyNCandidates(lines: UnifiedLegacySourceLine[], 
     if (!Number.isSafeInteger(line.unitPriceCents) || line.unitPriceCents <= 0 || line.product.price == null
       || moneyCents(line.product.price) !== line.unitPriceCents) throw new Error('PROMOTION_SKU_PRICE_MISMATCH');
     quantity += line.quantity;
-    if (!Number.isSafeInteger(quantity) || quantity > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+    if (!Number.isSafeInteger(quantity)) throw new Error('INVALID_PROMOTION_AMOUNT');
     const key = promotionSkuKey(line); const group = bySku.get(key) ?? [];
     group.push(line); bySku.set(key, group);
   }
-  if (bySku.size > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
   const keys = [...bySku.keys()].sort(); const selected = new Set<string>();
-  const candidates: QualifiedPlanCandidate[] = []; let work = 0;
+  const candidates: QualifiedPlanCandidate[] = []; const chargeWork = enumerationBudget(maxWork, parentCharge);
   const visit = (index: number) => {
-    if (++work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+    chargeWork(1);
     if (index < keys.length) {
       visit(index + 1); selected.add(keys[index]); visit(index + 1); selected.delete(keys[index]); return;
     }
     if (!selected.size) return;
     // Preserve original row ordering for equal-price units.
     const subset = eligible.filter((line) => selected.has(promotionSkuKey(line)) && line.unitPriceCents !== null);
-    work += subset.reduce((sum, line) => sum + line.quantity, 0);
-    if (work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+    chargeWork(subset.length);
     const free = getBuyNGetMFreeQuantities(subset, rule);
     if (![...free.values()].some((value) => value > 0)) return;
     const claims: QualifiedPlanCandidate['lines'] = [];
@@ -217,8 +312,8 @@ export function enumerateLegacyBuyNCandidates(lines: UnifiedLegacySourceLine[], 
         ...(freeCount ? { role: 'benefit' as const, priceBands: bands } : { role: 'qualifier' as const, priceBands: bands }) });
     }
     const allocationId = JSON.stringify(claims);
-    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims });
-    if (candidates.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims,
+      qualifierSourceLineIds: subset.map((row) => row.id!) });
   };
   visit(0); return candidates;
 }
@@ -227,7 +322,8 @@ export function enumerateLegacyBuyNCandidates(lines: UnifiedLegacySourceLine[], 
  * directly from each qualified subset. Groups count independently, matching the
  * original strategy, while each source row enters the subtotal only once.
  */
-export function enumerateLegacyBundleCandidates(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'bundle' }>, maxWork = 100000): QualifiedPlanCandidate[] {
+export function enumerateLegacyBundleCandidates(lines: UnifiedLegacySourceLine[], rule: Extract<RuleConfig, { type: 'bundle' }>,
+  maxWork = 100000, parentCharge?: (units: number) => void, contested?: ReadonlySet<string>): QualifiedPlanCandidate[] {
   if (!Number.isSafeInteger(maxWork) || maxWork < 1) throw new Error('INVALID_PROMOTION_ENUMERATION');
   if (!rule.items.length || rule.items.some((group) => !Number.isSafeInteger(group.quantity) || group.quantity <= 0)
     || !Number.isFinite(rule.discountValue) || rule.discountValue < 0
@@ -244,23 +340,28 @@ export function enumerateLegacyBundleCandidates(lines: UnifiedLegacySourceLine[]
     const key = promotionSkuKey(line); const group = bySku.get(key) ?? [];
     group.push(line); bySku.set(key, group);
   }
-  if (bySku.size > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
   const keys = [...bySku.keys()].sort(); const selected = new Set<string>();
-  const candidates: QualifiedPlanCandidate[] = []; let work = 0;
-  const visit = (index: number) => {
-    if (++work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-    if (index < keys.length) {
-      visit(index + 1); selected.add(keys[index]); visit(index + 1); selected.delete(keys[index]); return;
-    }
+  const candidates: QualifiedPlanCandidate[] = []; const chargeWork = enumerationBudget(maxWork, parentCharge);
+  const allSources = indexLegacySources(lines);
+  const quantities = keys.map((key) => {
+    const rows = bySku.get(key)!;
+    chargeWork(rows.length * rule.items.length);
+    return rule.items.map((group) => rows.reduce((sum, line) => sum + (matches(line, group) ? line.quantity : 0), 0));
+  });
+  const possible = new Array<number[]>(keys.length + 1);
+  possible[keys.length] = rule.items.map(() => 0);
+  for (let i = keys.length - 1; i >= 0; i--) {
+    possible[i] = possible[i + 1].map((quantity, group) => quantity + quantities[i][group]);
+  }
+  const saved = (subtotal: number) => rule.discountKind === 'fixed' ? Math.min(moneyCents(rule.discountValue), subtotal)
+    : Math.round((subtotal / 100) * (1 - rule.discountValue) * 100);
+  const materialize = () => {
     if (!selected.size) return;
     const rows = keys.filter((key) => selected.has(key)).flatMap((key) => bySku.get(key)!);
-    work += rows.length * (1 + rule.items.length);
-    if (work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-    if (rule.items.some((group) => rows.filter((line) => matches(line, group)).reduce((sum, line) => sum + line.quantity, 0) < group.quantity)) return;
+    chargeWork(rows.length * 2);
     const subtotal = rows.reduce((sum, line) => sum + line.unitPriceCents! * line.quantity, 0);
     if (!Number.isSafeInteger(subtotal) || subtotal <= 0) throw new Error('INVALID_PROMOTION_AMOUNT');
-    const discount = rule.discountKind === 'fixed' ? Math.min(moneyCents(rule.discountValue), subtotal)
-      : Math.round((subtotal / 100) * (1 - rule.discountValue) * 100);
+    const discount = saved(subtotal);
     if (!Number.isSafeInteger(discount) || discount < 0 || discount > subtotal) throw new Error('INVALID_PROMOTION_AMOUNT');
     if (!discount) return;
     const shares = rows.map((line) => {
@@ -273,14 +374,21 @@ export function enumerateLegacyBundleCandidates(lines: UnifiedLegacySourceLine[]
     const ordered = [...shares].sort((a, b) => a.remainder === b.remainder ? a.line.id!.localeCompare(b.line.id!) : a.remainder > b.remainder ? -1 : 1);
     for (const share of ordered) { if (!left) break; share.discount++; left--; }
     if (left) throw new Error('INVALID_PROMOTION_AMOUNT');
+    const sharesBySku = new Map<string, typeof shares>();
+    for (const share of shares) {
+      const key = promotionSkuKey(share.line);
+      const group = sharesBySku.get(key) ?? [];
+      group.push(share);
+      sharesBySku.set(key, group);
+    }
     const claims: QualifiedPlanCandidate['lines'] = [];
     for (const key of keys.filter((item) => selected.has(item))) {
-      const parts = shares.filter((share) => promotionSkuKey(share.line) === key);
+      const parts = sharesBySku.get(key)!;
       const first = parts[0].line; let count = parts.reduce((sum, part) => sum + part.line.quantity, 0);
       let total = parts.reduce((sum, part) => sum + part.base - part.discount, 0);
       const bands = parts.flatMap((part) => allocateUnitBands(part.line.quantity, part.base - part.discount,
         part.discount ? 'promotion' : 'ordinary', part.line.id));
-      for (const row of remainingStaticSkuRows(lines, key, bySku.get(key)!)) {
+      for (const row of remainingStaticSkuRows(allSources.get(key)!, key, bySku.get(key)!)) {
         count += row.quantity; total += row.unitPriceCents! * row.quantity;
         bands.push({ unitCents: row.unitPriceCents!, quantity: row.quantity, source: 'ordinary', sourceLineId: row.id });
       }
@@ -288,8 +396,36 @@ export function enumerateLegacyBundleCandidates(lines: UnifiedLegacySourceLine[]
       claims.push({ productId: first.productId, variantId: first.variantId, quantity: count, totalAfterCents: total, priceBands: bands });
     }
     const allocationId = JSON.stringify(claims);
-    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims });
-    if (candidates.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims,
+      qualifierSourceLineIds: rows.map((row) => row.id!) });
+  };
+  if (rule.items.some((group, index) => possible[0][index] < group.quantity)) return [];
+  if (contested && keys.every((key) => !contested.has(key))) {
+    const subtotals = keys.map((key) => bySku.get(key)!.reduce((sum, row) => sum + row.unitPriceCents! * row.quantity, 0));
+    const total = subtotals.reduce((sum, subtotal) => sum + subtotal, 0);
+    if (!Number.isSafeInteger(total)) throw new Error('INVALID_PROMOTION_AMOUNT');
+    const maximum = saved(total);
+    if (!maximum) return [];
+    // Each removal either prevents a required group or reduces the saving.
+    // Monotonicity then proves that the entire footprint is the unique winner.
+    if (subtotals.every((subtotal, sku) => saved(total - subtotal) < maximum
+      || rule.items.some((group, index) => possible[0][index] - quantities[sku][index] < group.quantity))) {
+      keys.forEach((key) => selected.add(key));
+      materialize();
+      return candidates;
+    }
+  }
+  const claimed = rule.items.map(() => 0);
+  const visit = (index: number) => {
+    chargeWork(1 + rule.items.length);
+    if (rule.items.some((group, i) => claimed[i] + possible[index][i] < group.quantity)) return;
+    if (index === keys.length) { materialize(); return; }
+    visit(index + 1);
+    selected.add(keys[index]);
+    quantities[index].forEach((quantity, group) => { claimed[group] += quantity; });
+    visit(index + 1);
+    quantities[index].forEach((quantity, group) => { claimed[group] -= quantity; });
+    selected.delete(keys[index]);
   };
   visit(0); return candidates;
 }
@@ -307,7 +443,7 @@ function forEachAutomaticAssignment(lines: UnifiedLegacySourceLine[], rule: Addo
     charge();
     if (index === lines.length) { visit({ lines: [...current], originalIds: new Map(originals) }); return; }
     const line = lines[index]; if (!line.id) throw new Error('INVALID_PROMOTION_CANDIDATE');
-    const eligible = allowAuto && !line.isQuickOrder && !line.promoMark && Number.isFinite(line.product.price)
+    const eligible = allowAuto && !line.isQuickOrder && !line.promoMark && line.product.serverVerified !== false && Number.isFinite(line.product.price)
       && (line.product.price ?? 0) > 0 && (line.product.price ?? 0) >= target
       && (rule.type === 'gift' ? isGiftProduct(rule, line.product) : isAddonProduct(rule, line.product));
     const max = eligible ? line.quantity : 0;
@@ -327,27 +463,25 @@ function forEachAutomaticAssignment(lines: UnifiedLegacySourceLine[], rule: Addo
 }
 
 /** Enumerate add-on alternatives, including multiple explicitly selected option packs. */
-export function enumerateLegacyAddonCandidates(lines: UnifiedLegacySourceLine[], rule: AddonRuleConfig, now: Date, maxWork = 100000, allowShared = false): QualifiedPlanCandidate[] {
+export function enumerateLegacyAddonCandidates(lines: UnifiedLegacySourceLine[], rule: AddonRuleConfig, now: Date, maxWork = 100000, allowShared = false, parentCharge?: (units: number) => void): QualifiedPlanCandidate[] {
   if (!Number.isSafeInteger(maxWork) || maxWork < 1) throw new Error('INVALID_PROMOTION_ENUMERATION');
   if (!Number.isSafeInteger(rule.minQuantity) || rule.minQuantity < 1) throw new Error('UNIFIED_STATIC_RULE_INVALID');
   if (rule.sharedQuotaGroup && !allowShared) throw new Error('UNIFIED_STATIC_SHARED_ADDON_UNSUPPORTED');
   const mainMatch = (line: CartLine) => !line.isQuickOrder && !line.promoMark && isEligibleMainProduct(rule, line.product);
-  const groups = new Map<string, UnifiedLegacySourceLine[]>(); let totalQuantity = 0;
+  const groups = new Map<string, UnifiedLegacySourceLine[]>();
   for (const line of lines) {
     if (!line.id || !Number.isSafeInteger(line.quantity) || line.quantity <= 0) throw new Error('INVALID_PROMOTION_CANDIDATE');
-    totalQuantity += line.quantity; if (!Number.isSafeInteger(totalQuantity) || totalQuantity > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
     if (!mainMatch(line) && (line.isQuickOrder || (line.promoMark && line.promoMark.ruleId !== rule.id) || !isAddonProduct(rule, line.product))) continue;
     const key = promotionSkuKey(line); const rows = groups.get(key) ?? []; rows.push(line); groups.set(key, rows);
   }
-  if (groups.size > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-  const keys = [...groups.keys()].sort(); const selected = new Set<string>(); const candidates: QualifiedPlanCandidate[] = []; let work = 0;
+  const keys = [...groups.keys()].sort(); const selected = new Set<string>(); const candidates: QualifiedPlanCandidate[] = []; const chargeWork = enumerationBudget(maxWork, parentCharge);
   const visit = (index: number) => {
-    if (++work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+    chargeWork(1);
     if (index < keys.length) { visit(index + 1); selected.add(keys[index]); visit(index + 1); selected.delete(keys[index]); return; }
     if (!selected.size) return;
     const subset = lines.filter((line) => selected.has(promotionSkuKey(line)));
-    work += subset.length * (1 + totalQuantity); if (work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-    const charge = () => { if (++work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT'); };
+    chargeWork(subset.length);
+    const charge = () => chargeWork(1);
     forEachAutomaticAssignment(subset, rule, now, charge, (assignment) => {
     const main = assignment.lines.filter(mainMatch);
     const selection = rule.sharedQuotaMode === 'selection' || Boolean(rule.addonOptions?.length);
@@ -424,38 +558,34 @@ export function enumerateLegacyAddonCandidates(lines: UnifiedLegacySourceLine[],
     const addonSelection = { ruleId: legacyRuleId(rule), selections };
     const allocationId = JSON.stringify([claims, sharedQuota ?? null, addonSelection]);
     if (candidates.some((item) => item.allocationId === allocationId)) return;
-    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims, addonSelection, ...(sharedQuota ? { sharedQuota } : {}) });
-    if (candidates.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims, addonSelection,
+      qualifierSourceLineIds: [...mainIds], ...(sharedQuota ? { sharedQuota } : {}) });
     });
   };
   visit(0); return candidates;
 }
 
 /** Enumerate gift choices from qualifying source quantities and configured quota. */
-export function enumerateLegacyGiftCandidates(lines: UnifiedLegacySourceLine[], rule: GiftRuleConfig, now: Date, maxWork = 100000): QualifiedPlanCandidate[] {
+export function enumerateLegacyGiftCandidates(lines: UnifiedLegacySourceLine[], rule: GiftRuleConfig, now: Date, maxWork = 100000, parentCharge?: (units: number) => void): QualifiedPlanCandidate[] {
   if (!Number.isSafeInteger(maxWork) || maxWork < 1) throw new Error('INVALID_PROMOTION_ENUMERATION');
   if (!Number.isSafeInteger(rule.minQuantity) || rule.minQuantity < 1 || (rule.specGifts ?? []).some((item) => !Number.isSafeInteger(item.minQuantity) || item.minQuantity < 1 || !Number.isSafeInteger(item.giftQuantity) || item.giftQuantity < 0)) throw new Error('UNIFIED_STATIC_RULE_INVALID');
   const isMain = (line: CartLine) => !line.isQuickOrder && !line.promoMark && (!rule.eligibleBrand || line.product.brand === rule.eligibleBrand)
     && (!rule.eligibleTerms?.length || rule.eligibleTerms.some((term) => line.product.catalogNumber.startsWith(term)));
-  const bySku = new Map<string, UnifiedLegacySourceLine[]>(); let totalQuantity = 0;
+  const bySku = new Map<string, UnifiedLegacySourceLine[]>();
   for (const line of lines) {
     if (!line.id || !Number.isSafeInteger(line.quantity) || line.quantity <= 0) throw new Error('INVALID_PROMOTION_CANDIDATE');
-    totalQuantity += line.quantity;
-    if (!Number.isSafeInteger(totalQuantity) || totalQuantity > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
     if (!isMain(line) && (line.isQuickOrder || (line.promoMark && line.promoMark.ruleId !== rule.id) || !isGiftProduct(rule, line.product))) continue;
     const key = promotionSkuKey(line); const rows = bySku.get(key) ?? []; rows.push(line); bySku.set(key, rows);
   }
-  if (bySku.size > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-  const keys = [...bySku.keys()].sort(); const selected = new Set<string>(); const candidates: QualifiedPlanCandidate[] = []; let work = 0;
+  const keys = [...bySku.keys()].sort(); const selected = new Set<string>(); const candidates: QualifiedPlanCandidate[] = []; const chargeWork = enumerationBudget(maxWork, parentCharge);
   const identity = (line: CartLine) => `${line.product.brand}:${line.product.catalogNumber}:${line.product.spec ?? ''}`;
   const visit = (index: number) => {
-    if (++work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+    chargeWork(1);
     if (index < keys.length) { visit(index + 1); selected.add(keys[index]); visit(index + 1); selected.delete(keys[index]); return; }
     if (!selected.size) return;
     const subset = lines.filter((line) => selected.has(promotionSkuKey(line)));
-    work += subset.length * (1 + totalQuantity);
-    if (work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-    const charge = () => { if (++work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT'); };
+    chargeWork(subset.length);
+    const charge = () => chargeWork(1);
     forEachAutomaticAssignment(subset, rule, now, charge, (assignment) => {
     const main = assignment.lines.filter(isMain); let quota = 0;
     if (rule.specGifts?.length) {
@@ -482,6 +612,7 @@ export function enumerateLegacyGiftCandidates(lines: UnifiedLegacySourceLine[], 
       giftQty.set(original, (giftQty.get(original) ?? 0) + n);
     }
     if (![...giftQty.values()].some((n) => n > 0)) return;
+    const qualifierSourceLineIds = main.map((line) => assignment.originalIds.get(line.id ?? '') ?? line.id!);
     const claimKeys = new Set([...main.map((line) => promotionSkuKey({ productId: line.product.id, variantId: line.product.variantId ?? null })),
       ...subset.filter((line) => giftQty.has(line.id!)).map(promotionSkuKey)]);
     const claims: QualifiedPlanCandidate['lines'] = [];
@@ -503,11 +634,95 @@ export function enumerateLegacyGiftCandidates(lines: UnifiedLegacySourceLine[], 
     }
     const allocationId = JSON.stringify(claims);
     if (candidates.some((candidate) => candidate.allocationId === allocationId)) return;
-    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims });
-    if (candidates.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims, qualifierSourceLineIds });
     });
   };
   visit(0); return candidates;
+}
+
+function cartQuotaAddonCandidates(lines: UnifiedLegacySourceLine[], rule: AddonRuleConfig, charge: (units?: number) => void) {
+  if (!rule.sharedQuotaGroup || rule.exclusive || rule.sharedQuotaMode === 'selection' || rule.addonOptions?.length
+    || rule.minQuantity !== 1 || (rule.maxAddonsPerTrigger ?? 1) !== 1 || (rule.addonQuantityPerTrigger ?? 1) !== 1) {
+    throw new Error('UNIFIED_STATIC_RULE_INVALID');
+  }
+  const rowsBySku = indexLegacySources(lines);
+  const main = lines.filter((line) => !line.isQuickOrder && !line.promoMark && line.product.serverVerified !== false
+    && isEligibleMainProduct(rule, line.product) && !rowsBySku.get(promotionSkuKey(line))!.some((row) => row.unitPriceCents === null));
+  const qualifiers = main.map((line) => ({
+    sourceLineId: line.id!, productId: line.productId, variantId: line.variantId,
+    brand: line.product.brand, catalogNumber: line.product.catalogNumber, name: line.product.name ?? '', quantity: line.quantity,
+  }));
+  const mainKeys = new Set(main.map(promotionSkuKey));
+  const capacity = main.reduce((sum, line) => sum + line.quantity, 0);
+  if (!Number.isSafeInteger(capacity)) throw new Error('INVALID_PROMOTION_AMOUNT');
+  if (!capacity) return [];
+
+  const promotionId = legacyRuleId(rule);
+  const scope = {
+    eligibleBrand: rule.eligibleBrand, eligibleTerms: [...rule.eligibleTerms], eligibleExactTerms: [...(rule.eligibleExactTerms ?? [])],
+    eligibleNameIncludes: [...(rule.eligibleNameIncludes ?? [])], minQuantity: 1, selection: false, maxAddonsPerTrigger: 1,
+  };
+  const candidates: QualifiedPlanCandidate[] = [];
+  const sourceOrder = new Map(lines.map((line, index) => [line.id, index]));
+  const isAddon = (row: UnifiedLegacySourceLine) => !row.isQuickOrder && (!row.promoMark || row.promoMark.ruleId === rule.id)
+    && isAddonProduct(rule, row.product) && (row.promoMark?.ruleId === rule.id || (row.product.serverVerified !== false
+      && Number.isFinite(row.product.price) && (row.product.price ?? 0) > 0 && (row.product.price ?? 0) >= rule.addonPrice));
+  for (const [order, key] of [...rowsBySku.keys()].sort().entries()) {
+    const rows = rowsBySku.get(key)!;
+    if (!rows.some(isAddon)) continue;
+    if (mainKeys.has(key)) throw new Error('UNIFIED_STATIC_RULE_INVALID');
+    if (rows.some((line) => line.unitPriceCents === null)) continue;
+    const quantity = rows.reduce((sum, row) => sum + row.quantity, 0);
+    const ordinary = rows.reduce((sum, row) => sum + row.quantity * row.unitPriceCents!, 0);
+    if (!Number.isSafeInteger(quantity) || !Number.isSafeInteger(ordinary)) throw new Error('INVALID_PROMOTION_AMOUNT');
+
+    type Bands = NonNullable<QualifiedPlanCandidate['lines'][number]['priceBands']>;
+    type Selections = NonNullable<QualifiedPlanCandidate['addonSelection']>['selections'];
+    type State = { saving: number; bands: Bands; selections: Selections };
+    let frontier = new Map<number, State>([[0, { saving: 0, bands: [], selections: [] }]]);
+    for (const row of rows) {
+      const unit = row.unitPriceCents!;
+      const addon = isAddon(row) && unit / 100 >= rule.addonPrice;
+      const next = new Map<number, State>();
+      for (const [used, state] of frontier) {
+        const max = addon ? Math.min(capacity - used, row.quantity) : 0;
+        for (let count = 0; count <= max; count++) {
+          charge(1 + state.bands.length + state.selections.length);
+          const saved = Math.round(Math.max(0, unit / 100 - rule.addonPrice) * count * 100);
+          if (!Number.isSafeInteger(saved) || saved < 0 || saved > unit * count) throw new Error('INVALID_PROMOTION_AMOUNT');
+          if (count && !saved) continue;
+          const saving = state.saving + saved;
+          const existing = next.get(used + count);
+          if (existing && existing.saving > saving) continue;
+          const bands = [...state.bands];
+          const selections = [...state.selections];
+          if (count) {
+            bands.push(...allocateUnitBands(count, unit * count - saved, 'promotion', row.id));
+            selections.push({ sourceLineId: row.id!, productId: row.productId, variantId: row.variantId, quantity: count, perSelection: 1 });
+          }
+          if (row.quantity > count) bands.push({ unitCents: unit, quantity: row.quantity - count, source: 'ordinary', sourceLineId: row.id });
+          // Equal use leaves the rest of the quota problem unchanged. Keep the
+          // least payable bands, then compare the original allocation fields.
+          if (!existing || saving > existing.saving || JSON.stringify([bands, selections]) < JSON.stringify([existing.bands, existing.selections])) {
+            next.set(used + count, { saving, bands, selections });
+          }
+        }
+      }
+      frontier = next;
+    }
+    for (const state of frontier.values()) {
+      if (!state.saving) continue;
+      charge(qualifiers.length + state.bands.length + state.selections.length + 1);
+      const claims = [{ productId: rows[0].productId, variantId: rows[0].variantId, quantity,
+        totalAfterCents: ordinary - state.saving, role: 'benefit' as const, priceBands: state.bands }];
+      const sharedQuota = { groupId: rule.sharedQuotaGroup, ruleId: promotionId, cartWide: true as const,
+        scope, qualifiers, selections: state.selections, baselineSelections: [] };
+      const addonSelection = { ruleId: promotionId, selections: state.selections };
+      candidates.push({ promotionId, qualified: true, independent: { order, selectionOrder: state.selections.map((line) => sourceOrder.get(line.sourceLineId)!) }, lines: claims,
+        allocationId: JSON.stringify([claims, sharedQuota, addonSelection]), sharedQuota, addonSelection });
+    }
+  }
+  return candidates;
 }
 
 /** Validates submitted marks once, then enumerates all static rule alternatives.
@@ -516,7 +731,9 @@ export function enumerateLegacyGiftCandidates(lines: UnifiedLegacySourceLine[], 
  * not apply the old adjustment engine again after selecting this plan.
  */
 export function buildUnifiedLegacyPromotionCandidates(lines: UnifiedLegacySourceLine[], now: Date,
-  rules: RuleConfig[] = PROMOTION_RULES, maxWork = 100000): { candidates: QualifiedPlanCandidate[]; evidence: UnifiedLegacyRuleEvidence[] } {
+  rules: RuleConfig[] = PROMOTION_RULES, maxWork = 100000, externallyContended: ReadonlySet<string> = new Set()): {
+    candidates: QualifiedPlanCandidate[]; evidence: UnifiedLegacyRuleEvidence[];
+  } {
   if (!Number.isSafeInteger(maxWork) || maxWork < 1) throw new Error('INVALID_PROMOTION_ENUMERATION');
   const active = promotionEngine.activeRules(rules, now).filter((rule) => rule.type !== 'coupon');
   if (!active.length) {
@@ -524,13 +741,22 @@ export function buildUnifiedLegacyPromotionCandidates(lines: UnifiedLegacySource
     return { candidates: [], evidence: [] };
   }
   const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
-  if (active.length > 200 || lines.length > 200 || !Number.isSafeInteger(totalQuantity) || totalQuantity > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+  if (active.length > 200 || lines.length > 2000 || lines.length * active.length > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+  if (!Number.isSafeInteger(totalQuantity)) throw new Error('INVALID_PROMOTION_AMOUNT');
   for (const rule of active) {
-    if (rule.type !== 'addon' || !rule.sharedQuotaGroup) continue;
-    if (!Number.isSafeInteger(rule.minQuantity) || rule.minQuantity <= 0
-      || !Number.isSafeInteger(rule.maxAddonsPerTrigger ?? 1) || (rule.maxAddonsPerTrigger ?? 1) <= 0
+    if (rule.type === 'gift' && (!Number.isSafeInteger(rule.minQuantity) || rule.minQuantity < 1
+      || (rule.specGifts ?? []).some((item) => !Number.isSafeInteger(item.minQuantity) || item.minQuantity < 1
+        || !Number.isSafeInteger(item.giftQuantity) || item.giftQuantity < 0))) throw new Error('UNIFIED_STATIC_RULE_INVALID');
+    if (rule.type === 'bundle' && (!rule.items.length || rule.items.some((group) => !Number.isSafeInteger(group.quantity) || group.quantity <= 0)
+      || !Number.isFinite(rule.discountValue) || rule.discountValue < 0 || (rule.discountKind === 'percent' && rule.discountValue > 1))) {
+      throw new Error('UNIFIED_STATIC_RULE_INVALID');
+    }
+    if (rule.type !== 'addon') continue;
+    if (!Number.isSafeInteger(rule.minQuantity) || rule.minQuantity <= 0) throw new Error('UNIFIED_STATIC_RULE_INVALID');
+    if (rule.sharedQuotaGroup && (
+      !Number.isSafeInteger(rule.maxAddonsPerTrigger ?? 1) || (rule.maxAddonsPerTrigger ?? 1) <= 0
       || ![rule.eligibleTerms, rule.eligibleExactTerms ?? [], rule.eligibleNameIncludes ?? []].every((terms) => Array.isArray(terms) && terms.every((term) => typeof term === 'string'))
-      || (rule.addonOptions ?? []).some((option) => !Number.isSafeInteger(option.quantity) || option.quantity <= 0)) throw new Error('UNIFIED_STATIC_RULE_INVALID');
+      || (rule.addonOptions ?? []).some((option) => !Number.isSafeInteger(option.quantity) || option.quantity <= 0))) throw new Error('UNIFIED_STATIC_RULE_INVALID');
   }
   const evaluations = promotionEngine.evaluateAll(lines, active, now);
   if (validatePromoMarks(lines, evaluations).length) throw new Error('UNIFIED_PROMO_MARK_INVALID');
@@ -539,13 +765,27 @@ export function buildUnifiedLegacyPromotionCandidates(lines: UnifiedLegacySource
   if (exceededSelectionQuota || (addonError && !['ADDON_NOT_TRIGGERED', 'ADDON_QUOTA_EXCEEDED'].includes(addonError))) throw new Error(addonError ?? 'ADDON_QUOTA_EXCEEDED');
   const giftError = validateGiftPromotionLines(lines, evaluations); if (giftError) throw new Error(giftError);
   if (hasMisbrandedEligibleAddonMain(lines, evaluations)) throw new Error('ADDON_PRODUCT_INVALID');
-  const perRuleBudget = Math.floor(maxWork / active.length);
-  if (!perRuleBudget) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+  const contested = new Set(externallyContended);
+  const owners = new Map<string, string>();
+  const relevantRules = new Set<string>();
+  for (const rule of active) {
+    if (!legacyRuleCanTrigger(lines, rule)) continue;
+    for (const line of lines) {
+      if (!legacyRuleCanClaim(line, rule)) continue;
+      const key = promotionSkuKey(line);
+      const owner = owners.get(key);
+      if (owner !== undefined && owner !== rule.id) contested.add(key);
+      owners.set(key, rule.id);
+      relevantRules.add(rule.id);
+    }
+  }
+  const charge = enumerationBudget(maxWork);
+  charge(lines.length * active.length);
   const baselines = new Map<string, Array<{ sourceLineId: string; productId: string; variantId: string | null; quantity: number; perSelection: number }>>();
   for (const line of lines) {
     if (!line.promoMark) continue;
     const rule = active.find((item) => item.id === line.promoMark!.ruleId);
-    if (!rule || rule.type !== 'addon' || !rule.sharedQuotaGroup) continue;
+    if (!rule || rule.type !== 'addon' || !rule.sharedQuotaGroup || rule.sharedQuotaBasis === 'cart') continue;
     if (!line.id) throw new Error('INVALID_PROMOTION_CANDIDATE');
     const option = rule.addonOptions?.find((item) => item.catalogNumber === line.product.catalogNumber);
     const perSelection = option?.quantity ?? rule.addonQuantityPerTrigger ?? 1;
@@ -557,17 +797,36 @@ export function buildUnifiedLegacyPromotionCandidates(lines: UnifiedLegacySource
   for (const entries of baselines.values()) entries.sort((a, b) => a.sourceLineId < b.sourceLineId ? -1 : a.sourceLineId > b.sourceLineId ? 1 : 0);
   const candidates: QualifiedPlanCandidate[] = [];
   for (const rule of active) {
-    const alternatives = rule.type === 'stack-discount' ? enumerateLegacyStackCandidates(lines, rule, perRuleBudget)
-      : rule.type === 'fixed-price' ? enumerateLegacyFixedCandidates(lines, rule, perRuleBudget)
-        : rule.type === 'buy-n-get-m' ? enumerateLegacyBuyNCandidates(lines, rule, perRuleBudget)
-          : rule.type === 'bundle' ? enumerateLegacyBundleCandidates(lines, rule, perRuleBudget)
-            : rule.type === 'gift' ? enumerateLegacyGiftCandidates(lines, rule, now, perRuleBudget)
-              : rule.type === 'addon' ? enumerateLegacyAddonCandidates(lines, rule, now, perRuleBudget, true) : [];
+    if (!relevantRules.has(rule.id)) continue;
+    const compact = (rule.type === 'gift' || (rule.type === 'addon' && rule.sharedQuotaBasis !== 'cart'))
+      ? compactLegacyThreshold(lines, rule, contested, charge, allocateUnitBands)
+      : rule.type === 'buy-n-get-m' ? compactLegacyBuyN(lines, rule, contested, charge) : undefined;
+    const alternatives = compact ?? (rule.type === 'stack-discount' ? enumerateLegacyStackCandidates(lines, rule, maxWork)
+      : rule.type === 'fixed-price' ? enumerateLegacyFixedCandidates(lines, rule, maxWork)
+        : rule.type === 'buy-n-get-m' ? enumerateLegacyBuyNCandidates(lines, rule, maxWork, charge)
+          : rule.type === 'bundle' ? enumerateLegacyBundleCandidates(lines, rule, maxWork, charge, contested)
+            : rule.type === 'gift' ? enumerateLegacyGiftCandidates(lines, rule, now, maxWork, charge)
+              : rule.type === 'addon' ? rule.sharedQuotaBasis === 'cart' ? cartQuotaAddonCandidates(lines, rule, charge)
+                : enumerateLegacyAddonCandidates(lines, rule, now, maxWork, true, charge) : []);
     for (const candidate of alternatives) {
-      if (candidate.sharedQuota) candidate.sharedQuota.baselineSelections = baselines.get(candidate.sharedQuota.groupId) ?? [];
+      charge(1 + candidate.lines.length);
+      if (candidate.sharedQuota && !candidate.sharedQuota.cartWide) candidate.sharedQuota.baselineSelections = baselines.get(candidate.sharedQuota.groupId) ?? [];
       candidates.push(candidate);
     }
-    if (candidates.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+  }
+  const eligibleFixed = new Map(active.filter((rule) => rule.type === 'fixed-price' && !rule.exclusive)
+    .map((rule) => [rule.id, new Set(candidates.filter((candidate) => candidate.promotionId === legacyRuleId(rule)).flatMap((candidate) => candidate.lines.map(promotionSkuKey)))]));
+  for (const rule of active) {
+    if (rule.type !== 'addon' || !rule.fixedPriceQualifierRuleId || rule.sharedQuotaGroup) continue;
+    const keys = eligibleFixed.get(rule.fixedPriceQualifierRuleId);
+    if (!keys?.size) continue;
+    for (const candidate of candidates) {
+      if (candidate.promotionId !== legacyRuleId(rule) || !candidate.addonSelection) continue;
+      const addOns = new Set(candidate.addonSelection.selections.map(promotionSkuKey));
+      const qualifiers = candidate.lines.filter((line) => line.role === 'qualifier' && keys.has(promotionSkuKey(line))
+        && !addOns.has(promotionSkuKey(line))).map(promotionSkuKey);
+      if (qualifiers.length) candidate.fixedPriceCompanion = { promotionId: `legacy-cart:${rule.fixedPriceQualifierRuleId}`, qualifiers };
+    }
   }
   return { candidates, evidence: active.map((rule) => ({ id: legacyRuleId(rule), name: rule.name, type: rule.type,
     canonicalConfig: canonicalLegacyRule(rule), exclusive: rule.exclusive === true, stackable: rule.stackable === true })) };
@@ -620,7 +879,7 @@ export function validatePromoMarks(lines: CartLine[], evaluations: RuleEvaluatio
         message = '加购价格发生变化，请移除加购商品后重新选择';
       } else if (rule.type === 'addon' && rule.addonOptions?.length && !option) {
         message = '商品未参加所选加购活动，请移除后重新选择';
-      } else if (evaluation.details?.overSharedQuota === true) {
+      } else if (evaluation.details?.overSharedQuota === true && !(rule.type === 'addon' && rule.sharedQuotaBasis === 'cart')) {
         message = '本活动的换购额度已用完，请保留其中一件换购商品后重新结算';
       } else if ((rule.type === 'addon' && !isAddonProduct(rule, line.product))
         || (rule.type === 'gift' && !isGiftProduct(rule, line.product))) {

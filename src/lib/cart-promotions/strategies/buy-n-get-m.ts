@@ -29,18 +29,19 @@ export function buyNGetMMainLines(items: CartLine[], config: BuyNGetMRuleConfig)
 /** Exact free-unit allocation using the strategy's stable price ordering. */
 export function getBuyNGetMFreeQuantities(items: CartLine[], config: BuyNGetMRuleConfig): Map<CartLine, number> {
   const lines = buyNGetMMainLines(items, config);
-  const totalQty = lines.reduce((sum, line) => sum + line.quantity, 0);
   const groupSize = Math.max(1, config.groupSize);
-  const freeCount = Math.max(1, config.freeCount ?? 1);
-  const freeSlots = Math.floor(totalQty / groupSize) * freeCount;
-  const expanded = lines.flatMap((line) => Array.from({ length: line.quantity }, () => ({ line, price: line.product.price ?? 0 })));
-  expanded.sort((a, b) => b.price - a.price);
+  if (!Number.isSafeInteger(groupSize)) return new Map();
+  const ordered = [...lines].sort((a, b) => (b.product.price ?? 0) - (a.product.price ?? 0));
   const freeQuantities = new Map<CartLine, number>();
-  for (let k = 1; k <= freeSlots; k++) {
-    const index = k * groupSize - 1;
-    if (index >= expanded.length) continue;
-    const line = expanded[index].line;
-    freeQuantities.set(line, (freeQuantities.get(line) ?? 0) + 1);
+  const size = BigInt(groupSize);
+  let offset = BigInt(0);
+  for (const line of ordered) {
+    const end = offset + BigInt(line.quantity);
+    // The historical strategy frees positions size, 2*size, ... within the
+    // cart. freeCount above one only produces positions outside the cart.
+    const freed = Number(end / size - offset / size);
+    if (freed) freeQuantities.set(line, freed);
+    offset = end;
   }
   return freeQuantities;
 }

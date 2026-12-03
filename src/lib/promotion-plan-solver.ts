@@ -1,10 +1,13 @@
 import { promotionSkuKey } from '@/data/promotion-foundation';
+import { searchPromotionPlan, type PreparedPromotionCandidate } from './promotion-plan-search';
 
 /** Null means there is no valid ordinary price; the SKU must be covered in full. */
 export type PromotionPlanSource = { sourceLineId: string; quantity: number; unitCents: number | null };
 export type PromotionPlanLine = { productId: string; variantId: string | null; quantity: number; totalCents: number | null; ordinaryBands?: PromotionPlanSource[] };
 export type SharedQuotaWitness = {
   groupId: string; ruleId: string;
+  /** Verified cart qualifiers grant quota even when a separate activity prices them. */
+  cartWide?: true;
   scope: { eligibleBrand: string; eligibleTerms: string[]; eligibleExactTerms: string[]; eligibleNameIncludes: string[];
     minQuantity: number; selection: boolean; maxAddonsPerTrigger: number };
   qualifiers: Array<{ sourceLineId: string; productId: string; variantId: string | null; brand: string; catalogNumber: string; name: string; quantity: number }>;
@@ -21,6 +24,12 @@ export type QualifiedPlanCandidate = {
   conflictGroupId?: string;
   sharedQuota?: SharedQuotaWitness;
   addonSelection?: AddonSelectionWitness;
+  /** Additive per-SKU claims are combined back into one campaign allocation. */
+  independent?: { order: number; omitLineRole?: true; activatesCampaign?: boolean; selectionOrder?: number[] };
+  /** Opt-in qualifier sharing with a named fixed-price campaign. */
+  fixedPriceCompanion?: { promotionId: string; qualifiers: string[] };
+  /** Verified source rows that qualify the campaign, for presentation only. */
+  qualifierSourceLineIds?: string[];
   qualified: boolean;
   /** SKU keys blocked from any other selected promotion, including qualifier use. */
   exclusiveKeys?: string[];
@@ -33,10 +42,28 @@ export type PromotionPlan = { totalCents: number; promotionIds: string[]; alloca
 
 /** Exact bounded search over actual payable totals, never a fabricated missing-price baseline. */
 export function solvePromotionPlan(cart: PromotionPlanLine[], candidates: QualifiedPlanCandidate[], maxNodes = 250000): PromotionPlan {
+  const { totalCents, promotionIds, allocationIds } = solvePromotionPlanWithAssignments(cart, candidates, maxNodes);
+  return { totalCents, promotionIds, allocationIds };
+}
+
+export function solvePromotionPlanWithAssignments(cart: PromotionPlanLine[], candidates: QualifiedPlanCandidate[],
+  maxNodes = 250000, optionalCoverage?: ReadonlySet<string>) {
   if (!Number.isSafeInteger(maxNodes) || maxNodes < 1) throw new Error('INVALID_PROMOTION_SOLVER_BUDGET');
-  if (cart.length > 200 || candidates.length > 200) throw new Error('PROMOTION_SOLVER_LIMIT');
+  return preparePromotionPlan(cart, candidates).solve(optionalCoverage, undefined, maxNodes);
+}
+
+export function preparePromotionPlan(cart: PromotionPlanLine[], candidates: QualifiedPlanCandidate[]) {
+  // Bound verification and index construction independently of search. Each
+  // source, claim, witness and band is charged before it can expand an index.
+  let validationWork = 0;
+  const charge = (entries: number, characters = 0) => {
+    validationWork += entries + Math.ceil(characters / 64);
+    if (validationWork > 250000) throw new Error('PROMOTION_SOLVER_LIMIT');
+  };
+  charge(cart.length + candidates.length);
   const originals = new Map<string, PromotionPlanLine>();
   for (const line of cart) {
+    charge(line.ordinaryBands?.length ?? 0, (line.productId?.length ?? 0) + (line.variantId?.length ?? 0));
     const key = promotionSkuKey(line);
     if (!line.productId || (line.variantId !== null && !line.variantId) || originals.has(key)
       || !Number.isSafeInteger(line.quantity) || line.quantity <= 0
@@ -44,6 +71,7 @@ export function solvePromotionPlan(cart: PromotionPlanLine[], candidates: Qualif
     if (line.ordinaryBands) {
       const ids = new Set<string>(); let count = 0; let total = BigInt(0); let missing = false;
       for (const band of line.ordinaryBands) {
+        charge(1, band.sourceLineId?.length ?? 0);
         if (!band.sourceLineId || ids.has(band.sourceLineId) || !Number.isSafeInteger(band.quantity) || band.quantity <= 0
           || (band.unitCents !== null && (!Number.isSafeInteger(band.unitCents) || band.unitCents <= 0))) throw new Error('INVALID_PROMOTION_PLAN_CART');
         ids.add(band.sourceLineId); count += band.quantity;
@@ -55,8 +83,10 @@ export function solvePromotionPlan(cart: PromotionPlanLine[], candidates: Qualif
     originals.set(key, line);
   }
   const seenIds = new Set<string>();
-  const eligible = candidates.filter((candidate) => candidate.qualified).map((candidate) => {
+  const eligible: PreparedPromotionCandidate[] = candidates.filter((candidate) => candidate.qualified).map((candidate) => {
     const allocationId = candidate.allocationId ?? candidate.promotionId;
+    charge(candidate.lines.length + (candidate.exclusiveKeys?.length ?? 0),
+      (candidate.promotionId?.length ?? 0) + (allocationId?.length ?? 0) + (candidate.conflictGroupId?.length ?? 0));
     const candidateKey = JSON.stringify([candidate.promotionId, allocationId]);
     if (!candidate.promotionId || !allocationId || seenIds.has(candidateKey) || !candidate.lines.length) throw new Error('INVALID_PROMOTION_CANDIDATE');
     seenIds.add(candidateKey);
@@ -65,6 +95,7 @@ export function solvePromotionPlan(cart: PromotionPlanLine[], candidates: Qualif
     for (const line of candidate.lines) {
       const key = promotionSkuKey(line); const original = originals.get(key);
       if (!original || claims.has(key) || qualifiers.has(key) || line.quantity !== original.quantity) throw new Error('INVALID_PROMOTION_CANDIDATE');
+      charge((line.priceBands?.length ?? 0) + (original.ordinaryBands?.length ?? 0), key.length);
       const role = line.role ?? 'benefit';
       if (original.ordinaryBands && line.priceBands) {
         const sources = new Map(original.ordinaryBands.map((band) => [band.sourceLineId, band]));
@@ -121,6 +152,7 @@ export function solvePromotionPlan(cart: PromotionPlanLine[], candidates: Qualif
     const exclusiveKeys = new Set(candidate.exclusiveKeys ?? []);
     if ([...exclusiveKeys].some((key) => !originals.has(key))) throw new Error('INVALID_PROMOTION_CANDIDATE');
     const selectedAddon = candidate.addonSelection;
+    charge(selectedAddon?.selections?.length ?? 0);
     if (selectedAddon && (!selectedAddon.ruleId || selectedAddon.ruleId !== candidate.promotionId || !Array.isArray(selectedAddon.selections)
       || selectedAddon.selections.some((line) => !line.sourceLineId || !claims.has(promotionSkuKey(line))
         || !Number.isSafeInteger(line.quantity) || line.quantity <= 0 || !Number.isSafeInteger(line.perSelection) || line.perSelection < 1))) {
@@ -129,118 +161,49 @@ export function solvePromotionPlan(cart: PromotionPlanLine[], candidates: Qualif
     const quota = candidate.sharedQuota;
     if (quota) {
       const s = quota.scope;
+      charge((quota.qualifiers?.length ?? 0) + (quota.selections?.length ?? 0) + (quota.baselineSelections?.length ?? 0)
+        + (s.eligibleTerms?.length ?? 0) + (s.eligibleExactTerms?.length ?? 0) + (s.eligibleNameIncludes?.length ?? 0), quota.groupId?.length ?? 0);
+      for (const line of quota.qualifiers ?? []) {
+        charge(1, (line.sourceLineId?.length ?? 0) + (line.productId?.length ?? 0) + (line.variantId?.length ?? 0)
+          + (line.brand?.length ?? 0) + (line.catalogNumber?.length ?? 0) + (line.name?.length ?? 0));
+      }
+      for (const term of [...(s.eligibleTerms ?? []), ...(s.eligibleExactTerms ?? []), ...(s.eligibleNameIncludes ?? [])]) {
+        charge(1, term?.length ?? 0);
+      }
       if (!quota.groupId || !quota.ruleId || typeof s.eligibleBrand !== 'string' || !Number.isSafeInteger(s.minQuantity) || s.minQuantity < 1
         || !Number.isSafeInteger(s.maxAddonsPerTrigger) || s.maxAddonsPerTrigger < 1 || typeof s.selection !== 'boolean'
         || ![s.eligibleTerms, s.eligibleExactTerms, s.eligibleNameIncludes].every((values) => Array.isArray(values) && values.every((value) => typeof value === 'string'))
-        || [...quota.qualifiers, ...quota.selections].some((line) => !line.sourceLineId || !claims.has(promotionSkuKey(line))
+        || quota.qualifiers.some((line) => !line.sourceLineId || !(quota.cartWide ? originals : claims).has(promotionSkuKey(line))
+          || !Number.isSafeInteger(line.quantity) || line.quantity <= 0)
+        || quota.selections.some((line) => !line.sourceLineId || !claims.has(promotionSkuKey(line))
           || !Number.isSafeInteger(line.quantity) || line.quantity <= 0)
         || quota.selections.some((line) => !Number.isSafeInteger(line.perSelection) || line.perSelection < 1)) throw new Error('INVALID_PROMOTION_CANDIDATE');
       if (!Array.isArray(quota.baselineSelections) || quota.baselineSelections.some((line) => !line.sourceLineId || !line.productId
         || !Number.isSafeInteger(line.quantity) || line.quantity <= 0 || !Number.isSafeInteger(line.perSelection) || line.perSelection < 1)) throw new Error('INVALID_PROMOTION_CANDIDATE');
     }
-    return { id: candidate.promotionId, conflictGroupId: candidate.conflictGroupId ?? candidate.promotionId, sharedQuota: quota,
+    const companion = candidate.fixedPriceCompanion;
+    charge(companion?.qualifiers.length ?? 0, companion?.promotionId.length ?? 0);
+    if (companion && (!selectedAddon?.selections.length || quota || !companion.promotionId
+      || companion.promotionId === candidate.promotionId || !Array.isArray(companion.qualifiers) || !companion.qualifiers.length
+      || new Set(companion.qualifiers).size !== companion.qualifiers.length
+      || companion.qualifiers.some((key) => !qualifiers.has(key) || selectedAddon.selections.some((line) => promotionSkuKey(line) === key)))) {
+      throw new Error('INVALID_PROMOTION_CANDIDATE');
+    }
+    if (candidate.independent && (!Number.isSafeInteger(candidate.independent.order) || candidate.independent.order < 0
+      || claims.size !== 1 || qualifiers.size || companion || (quota && !quota.cartWide) || (selectedAddon && !quota?.cartWide)
+      || (candidate.independent.selectionOrder && (candidate.independent.selectionOrder.length !== selectedAddon?.selections.length
+        || candidate.independent.selectionOrder.some((order) => !Number.isSafeInteger(order) || order < 0))))) {
+      throw new Error('INVALID_PROMOTION_CANDIDATE');
+    }
+    return { source: candidate, id: candidate.promotionId, conflictGroupId: candidate.conflictGroupId ?? candidate.promotionId,
       allocationId, candidateKey, claims, qualifiers, exclusiveKeys };
-  }).sort((a, b) => a.candidateKey < b.candidateKey ? -1 : a.candidateKey > b.candidateKey ? 1 : 0);
-  if (eligible.length > 200) throw new Error('PROMOTION_SOLVER_LIMIT');
-  // An optimistic per-SKU lower bound deliberately ignores overlaps and campaign
-  // exclusivity. It can only underestimate a legal plan, so pruning stays exact.
-  const suffix = new Array<Map<string, number>>(eligible.length + 1);
-  suffix[eligible.length] = new Map();
-  for (let i = eligible.length - 1; i >= 0; i--) {
-    const current = new Map(suffix[i + 1]);
-    for (const [key, value] of eligible[i].claims) current.set(key, Math.min(current.get(key) ?? value, value));
-    suffix[i] = current;
-  }
-  let bestTotal: bigint | null = null; let best: string[] = []; let nodes = 0;
-  const used = new Set<string>(); const usedPromotions = new Set<string>(); const usedConflictGroups = new Set<string>(); const chosen: string[] = [];
-  const selectedKeyCounts = new Map<string, number>(); const selectedExclusiveCounts = new Map<string, number>();
-  const addCounts = (counts: Map<string, number>, keys: Iterable<string>, delta: number) => {
-    for (const key of keys) {
-      const next = (counts.get(key) ?? 0) + delta;
-      if (next <= 0) counts.delete(key); else counts.set(key, next);
-    }
+  });
+  return {
+    cart: originals,
+    candidates: eligible,
+    solve(optionalCoverage?: ReadonlySet<string>, excluded?: ReadonlySet<string>, maxNodes = 250000) {
+      const active = excluded?.size ? eligible.filter((candidate) => !excluded.has(candidate.id)) : eligible;
+      return searchPromotionPlan(originals, active, maxNodes, optionalCoverage);
+    },
   };
-  const lex = (a: string[], b: string[]) => {
-    const common = Math.min(a.length, b.length);
-    for (let i = 0; i < common; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
-    return a.length - b.length;
-  };
-  const sharedQuotasValid = (): boolean => {
-    const groups = new Map<string, SharedQuotaWitness[]>();
-    for (const key of chosen) {
-      const witness = eligible.find((entry) => entry.candidateKey === key)?.sharedQuota;
-      if (witness) groups.set(witness.groupId, [...(groups.get(witness.groupId) ?? []), witness]);
-    }
-    for (const witnesses of groups.values()) {
-      const qualifiers = witnesses.flatMap((witness) => witness.qualifiers);
-      const baseline = witnesses[0].baselineSelections;
-      if (witnesses.some((witness) => JSON.stringify(witness.baselineSelections) !== JSON.stringify(baseline))) return false;
-      const selected = witnesses.flatMap((witness) => witness.selections);
-      const baselineBySource = new Map(baseline.map((line) => [line.sourceLineId, line]));
-      if (baselineBySource.size !== baseline.length) return false;
-      for (const line of selected) {
-        const fixed = baselineBySource.get(line.sourceLineId);
-        if (fixed && (fixed.productId !== line.productId || fixed.variantId !== line.variantId
-          || fixed.perSelection !== line.perSelection || line.quantity > fixed.quantity)) return false;
-      }
-      const selections = [...baseline, ...selected.filter((line) => !baselineBySource.has(line.sourceLineId))];
-      if (new Set(qualifiers.map((line) => line.sourceLineId)).size !== qualifiers.length
-        || new Set(selected.map((line) => line.sourceLineId)).size !== selected.length
-        || new Set(selections.map((line) => line.sourceLineId)).size !== selections.length) return false;
-      for (const { scope } of witnesses) {
-        const count = qualifiers.filter((line) => line.brand === scope.eligibleBrand
-          && (scope.eligibleTerms.some((term) => line.catalogNumber.startsWith(term))
-            || scope.eligibleExactTerms.includes(line.catalogNumber)
-            || (scope.eligibleNameIncludes.length > 0 && scope.eligibleNameIncludes.every((term) => line.name.toLowerCase().includes(term.toLowerCase())))))
-          .reduce((sum, line) => sum + line.quantity, 0);
-        const used = selections.reduce((sum, line) => sum + (scope.selection ? Math.ceil(line.quantity / line.perSelection) : line.quantity), 0);
-        if (!Number.isSafeInteger(count) || !Number.isSafeInteger(used)
-          || used > Math.floor(count / scope.minQuantity) * (scope.selection ? 1 : scope.maxAddonsPerTrigger)) return false;
-      }
-    }
-    return true;
-  };
-  const visit = (index: number, assigned: bigint): void => {
-    if (++nodes > maxNodes) throw new Error('PROMOTION_SOLVER_LIMIT');
-    let lower = assigned;
-    for (const [key, original] of originals) {
-      if (used.has(key)) continue;
-      const candidate = suffix[index].get(key);
-      const fallback = original.totalCents;
-      if (candidate === undefined && fallback === null) return;
-      lower += BigInt(candidate === undefined ? fallback! : fallback === null ? candidate : Math.min(candidate, fallback));
-    }
-    if (bestTotal !== null && lower > bestTotal) return;
-    if (index === eligible.length) {
-      if (!sharedQuotasValid()) return;
-      if (bestTotal === null || lower < bestTotal || (lower === bestTotal && lex(chosen, best) < 0)) { bestTotal = lower; best = [...chosen]; }
-      return;
-    }
-    const candidate = eligible[index];
-    const allCandidateKeys = new Set([...candidate.claims.keys(), ...candidate.qualifiers]);
-    if (!usedPromotions.has(candidate.id) && !usedConflictGroups.has(candidate.conflictGroupId)
-      && ![...candidate.claims.keys()].some((key) => used.has(key))
-      && ![...allCandidateKeys].some((key) => selectedExclusiveCounts.has(key))
-      && ![...candidate.exclusiveKeys].some((key) => selectedKeyCounts.has(key))) {
-      let candidateTotal = BigInt(0);
-      for (const [key, value] of candidate.claims) { used.add(key); candidateTotal += BigInt(value); }
-      addCounts(selectedKeyCounts, allCandidateKeys, 1);
-      addCounts(selectedExclusiveCounts, candidate.exclusiveKeys, 1);
-      usedConflictGroups.add(candidate.conflictGroupId);
-      usedPromotions.add(candidate.id); chosen.push(candidate.candidateKey);
-      visit(index + 1, assigned + candidateTotal);
-      chosen.pop(); usedPromotions.delete(candidate.id);
-      addCounts(selectedKeyCounts, allCandidateKeys, -1);
-      addCounts(selectedExclusiveCounts, candidate.exclusiveKeys, -1);
-      usedConflictGroups.delete(candidate.conflictGroupId);
-      for (const key of candidate.claims.keys()) used.delete(key);
-    }
-    visit(index + 1, assigned);
-  };
-  visit(0, BigInt(0));
-  if (bestTotal === null) throw new Error('PROMOTION_PRICE_COVERAGE_REQUIRED');
-  if (bestTotal > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('INVALID_PROMOTION_AMOUNT');
-  const chosenCandidates = best.map((key) => eligible.find((candidate) => candidate.candidateKey === key)!);
-  return { totalCents: Number(bestTotal), promotionIds: chosenCandidates.map((candidate) => candidate.id),
-    allocationIds: chosenCandidates.map((candidate) => candidate.allocationId) };
 }
