@@ -276,7 +276,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                     <Tag className="w-5 h-5 text-brand-600" />
                   </div>
                   <div>
-                    <h1 className="text-2xl font-bold text-gray-900 leading-snug">{selectedVariant.name}</h1>
+                    <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-gray-900 ">{selectedVariant.name}</h1>
                     <p className="text-gray-500 text-sm mt-1">
                       {product.brand === 'Thermo Fisher' && product.subBrand
                         ? `${product.subBrand} · `
@@ -315,16 +315,16 @@ export default function ProductDetailClient({ product, variants, related }: Prod
 
                 {/* Specs table */}
                 <div className="border-t border-white/30 pt-5">
-                  <h3 className="text-sm font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                  <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-3 flex items-center gap-2">
                     <Info className="w-4 h-4 text-brand-500" />
                     产品信息
                   </h3>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="dv-kv-list sm:grid sm:grid-cols-2">
                     {specs.map(({ label, value, icon: Icon }) => (
-                      <div key={label} className="flex items-start gap-2.5 rounded-xl border border-white/60 bg-white/60 px-3 py-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
+                      <div key={label} className="flex items-baseline gap-2.5 rounded-xl border border-white/60 bg-white/60 px-3 py-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
                         <Icon className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
                         <div>
-                          <p className="text-xs text-gray-400">{label}</p>
+                          <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{label}</p>
                           <p className="text-sm font-medium text-gray-800">{value || '-'}</p>
                         </div>
                       </div>
@@ -335,14 +335,14 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 {/* Description */}
                 {product.description && (
                   <div className="border-t border-white/30 mt-5 pt-5">
-                    <h3 className="text-sm font-semibold text-gray-800 mb-2">产品描述</h3>
+                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-2">产品描述</h3>
                     <p className="text-sm text-gray-600 leading-relaxed">{product.description}</p>
                   </div>
                 )}
 
                 {(product.specificity || product.productUsage || product.speciesReactivity || product.speciesPredicted) && (
                   <div className="mt-5 border-t border-white/30 pt-5">
-                    <h3 className="mb-3 text-sm font-semibold text-gray-800">抗体资料</h3>
+                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] mb-3 text-gray-800">抗体资料</h3>
                     <dl className="space-y-3 text-sm">
                       {product.specificity && (
                         <div>
@@ -375,7 +375,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 {/* Applications */}
                 {product.applications && product.applications.length > 0 && (
                   <div className="border-t border-white/30 mt-5 pt-5">
-                    <h3 className="text-sm font-semibold text-gray-800 mb-2">应用</h3>
+                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-2">应用</h3>
                     <div className="flex flex-wrap gap-2">
                       {product.applications.map((app, i) => (
                         <span key={i} className="px-2.5 py-1 bg-white/60 backdrop-blur-sm text-gray-600 text-xs rounded-full border border-white/50 dark:border-slate-300/70 dark:bg-slate-100/58 dark:text-slate-600">{app}</span>
@@ -387,7 +387,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 {/* Reactivity */}
                 {product.reactivity && product.reactivity.length > 0 && (
                   <div className="border-t border-white/30 mt-5 pt-5">
-                    <h3 className="text-sm font-semibold text-gray-800 mb-2">反应性</h3>
+                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-2">反应性</h3>
                     <div className="flex flex-wrap gap-2">
                       {product.reactivity.map((r, i) => (
                         <span key={i} className="px-2.5 py-1 bg-white/60 backdrop-blur-sm text-gray-600 text-xs rounded-full border border-white/50 dark:border-slate-300/70 dark:bg-slate-100/58 dark:text-slate-600">{r}</span>
@@ -399,7 +399,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 {/* === P2-1: 生物医药专业信息 === */}
                 {(product.storageTemp || product.storageBuffer || product.lotNumber || product.expiryDate || product.cloneNumber || product.purity) && (
                   <div className="border-t border-white/30 mt-5 pt-5">
-                    <h3 className="text-sm font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-3 flex items-center gap-2">
                       <Info className="w-4 h-4 text-brand-600" />
                       储存与质量信息
                     </h3>
@@ -465,7 +465,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 {/* CoA / SDS / PMIDs 下载和引用 */}
                 {(product.cofaUrl || product.sdsUrl || (product.pmids && product.pmids.length > 0)) && (
                   <div className="border-t border-white/30 mt-5 pt-5">
-                    <h3 className="text-sm font-semibold text-gray-800 mb-3">证书与文献</h3>
+                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-3">证书与文献</h3>
                     <div className="flex flex-wrap gap-2 mb-3">
                       {product.cofaUrl && (
                         <a
@@ -515,7 +515,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 {product.hazardous && (
                   <div className="border-t border-white/30 mt-5 pt-5">
                     <div className="bg-red-50/80 backdrop-blur-sm border border-red-200/50 rounded-xl p-4">
-                      <h3 className="text-sm font-semibold text-red-700 mb-2 flex items-center gap-2">
+                      <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-red-700 mb-2 flex items-center gap-2">
                         <AlertTriangle className="w-4 h-4" />
                         危险化学品安全提示
                       </h3>
@@ -542,7 +542,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                     data-product-variant-panel
                     className="relative z-20 mb-5 rounded-xl border border-white/50 bg-white/60 p-4 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58"
                   >
-                    <h3 className={`mb-3 text-sm font-medium ${uiSurfaces.text}`}>选择规格</h3>
+                    <h3 className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] mb-3 ${uiSurfaces.text}`}>选择规格</h3>
                     <div className="flex flex-wrap gap-2">
                       {allVariants.map((v) => {
                         const { title, subtitle } = getVariantOptionCopy(v);
@@ -611,7 +611,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                   <section aria-label="促销活动" className="mb-5 rounded-xl border border-brand-200/60 bg-brand-50/60 p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h3 className="text-sm font-semibold text-brand-800">促销活动</h3>
+                        <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-brand-800">促销活动</h3>
                         <p className="mt-1 text-xs text-brand-700/75">加入购物车后，系统会实时核对活动条件</p>
                       </div>
                       <Tag className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
@@ -687,7 +687,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
         {/* Related products */}
         {related.length > 0 && (
           <div className="mt-12">
-            <h2 className="text-lg font-bold text-gray-900 mb-5">同类产品推荐</h2>
+            <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] text-gray-900 mb-5">同类产品推荐</h2>
             <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
               {related.map((p: Product) => (
                 <Link key={p.id} href={`/products/${encodeURIComponent(p.catalogNumber)}?brand=${encodeURIComponent(p.brand)}`} className="group">

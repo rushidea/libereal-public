@@ -33,7 +33,7 @@ export default function MobileAccountMenu({ isOpen, onClose }: MobileAccountMenu
 
   if (status === 'unauthenticated') {
     return (
-      <BottomPopup isOpen={isOpen} onClose={onClose}>
+      <BottomPopup label="账户" isOpen={isOpen} onClose={onClose}>
         <div className="px-4 py-6">
           <p className={`mb-1 text-center text-lg font-semibold ${uiSurfaces.titleText}`}>账户</p>
           <p className={`mb-6 text-center text-sm ${uiSurfaces.mutedText}`}>登录后可管理您的账户信息</p>
@@ -58,7 +58,7 @@ export default function MobileAccountMenu({ isOpen, onClose }: MobileAccountMenu
 
   if (status === 'loading') {
     return (
-      <BottomPopup isOpen={isOpen} onClose={onClose}>
+      <BottomPopup label="账户" isOpen={isOpen} onClose={onClose}>
         <div className="flex items-center justify-center py-12">
           <div className="h-5 w-5 animate-spin rounded-[var(--brand-border-radius-pill)] border-2 border-[var(--brand-color-primary)] border-t-transparent" />
         </div>
@@ -67,7 +67,7 @@ export default function MobileAccountMenu({ isOpen, onClose }: MobileAccountMenu
   }
 
   return (
-      <BottomPopup isOpen={isOpen} onClose={onClose}>
+      <BottomPopup label="账户" isOpen={isOpen} onClose={onClose}>
       <div className={`border-b px-4 py-3 ${uiSurfaces.border}`}>
         <p className={`text-sm font-semibold ${uiSurfaces.titleText}`}>账户</p>
         <p className={`mt-0.5 text-xs ${uiSurfaces.mutedText}`}>管理您的账户信息</p>

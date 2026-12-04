@@ -158,7 +158,8 @@ export function CheckoutPaymentFields({
             <label
               key={method.value}
               data-testid={`checkout-payment-${method.value}`}
-              className={`flex items-center gap-2 p-3 rounded-xl border cursor-pointer transition-colors ${
+              data-selected={paymentMethod === method.value}
+              className={`dv-selection-card flex min-h-[44px] cursor-pointer items-center gap-2 p-3 transition-colors ${
                 paymentMethod === method.value
                   ? 'border-brand-400 bg-brand-50 dark:border-brand-600 dark:bg-brand-100/75'
                   : 'border-gray-200 hover:border-brand-200 hover:bg-gray-50 dark:border-slate-400 dark:bg-slate-200/55 dark:hover:border-brand-500 dark:hover:bg-slate-200/80'
@@ -176,7 +177,7 @@ export function CheckoutPaymentFields({
               {method.image ? (
                 <Image src={method.image} alt={method.label} width={210} height={39} className="h-auto w-full max-w-[210px]" />
               ) : (
-                <span className="text-sm font-medium text-gray-800 dark:text-slate-900">{method.label}</span>
+                <span className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{method.label}</span>
               )}
             </label>
           ))}

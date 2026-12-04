@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ShoppingCart, X } from 'lucide-react';
 import type { Product, ProductVariant } from '@/types/Product';
+import { useModalFocus } from '@/hooks/useModalFocus';
 import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -31,24 +32,21 @@ export default function VariantSelectModal({
   onClose,
 }: VariantSelectModalProps) {
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocus(true, dialogRef, onClose);
   const sorted = [...variants].sort((a, b) => (a.price ?? 0) - (b.price ?? 0) || a.spec.localeCompare(b.spec, 'zh'));
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = sorted.find((variant) => variantKey(variant) === selectedKey) ?? null;
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const releaseKnocket = acquireKnocketSuppression();
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
       releaseKnocket();
     };
-  }, [onClose]);
+  }, []);
 
   const confirmLabel = mode === 'quote' ? '加入询价清单' : '加入购物车';
 
@@ -58,11 +56,14 @@ export default function VariantSelectModal({
     <div className="fixed inset-0 z-site-overlay flex items-end justify-center p-0 sm:items-center sm:p-4">
       <button
         type="button"
-        aria-label="关闭"
+        aria-hidden="true"
+        tabIndex={-1}
         className="absolute inset-0 bg-slate-950/45 backdrop-blur-[2px]"
         onClick={onClose}
       />
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -70,16 +71,17 @@ export default function VariantSelectModal({
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--brand-color-border)] px-5 py-4">
           <div className="min-w-0">
-            <p className={`text-xs font-medium ${uiSurfaces.mutedText}`}>请选择规格</p>
-            <h2 id={titleId} className={`mt-1 text-base font-semibold leading-6 ${uiSurfaces.titleText}`}>
+            <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.mutedText}`}>请选择规格</p>
+            <h2 id={titleId} className={`mt-1 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] ${uiSurfaces.titleText}`}>
               {product.name}
             </h2>
-            <p className={`mt-1 font-mono text-xs ${uiSurfaces.textSecondary}`}>{product.brand}</p>
+            <p className={`mt-1 font-mono text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{product.brand}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className={`rounded-full p-1.5 transition hover:bg-slate-100 ${uiSurfaces.textSecondary}`}
+            data-modal-initial-focus
+            className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.mobilePopupControl} ${uiSurfaces.focusRing}`}
             aria-label="关闭对话框"
           >
             <X size={18} />
@@ -99,25 +101,23 @@ export default function VariantSelectModal({
                 key={key}
                 type="button"
                 onClick={() => setSelectedKey(key)}
-                className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
-                  active
-                    ? 'border-brand-500 bg-brand-50 shadow-sm shadow-brand-500/10'
-                    : 'border-[var(--brand-color-border)] bg-white/70 hover:border-brand-300 dark:bg-slate-100/55'
-                }`}
+                aria-pressed={active}
+                data-selected={active}
+                className={`dv-selection-card flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-3 text-left ${uiSurfaces.focusRing}`}
               >
                 <div className="min-w-0">
-                  <p className={`break-words text-sm font-semibold ${uiSurfaces.titleText}`}>{title}</p>
-                  <p className={`mt-0.5 font-mono text-xs ${uiSurfaces.mutedText}`}>{variant.catalogNumber}</p>
+                  <p className={`break-words text-[length:var(--type-card-body)] font-medium ${uiSurfaces.titleText}`}>{title}</p>
+                  <p className={`mt-0.5 ${uiSurfaces.inlineCode} text-[length:var(--type-meta)]`}>{variant.catalogNumber}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-right text-sm font-semibold tabular-nums text-brand-700">
+                  <span className="text-right text-[length:var(--type-card-body)] font-medium tabular-nums text-brand-700">
                     {priceHidden ? (
-                      <span className="block text-xs font-normal">登录查看</span>
+                      <span className="block text-[length:var(--type-meta)] font-normal">登录查看</span>
                     ) : display?.hasPrice ? (
                       <>
                         <span className="block">{formatPrice(display.salePrice)}</span>
                         {display.strikethroughPrice ? (
-                          <span className={`block text-xs font-normal line-through ${uiSurfaces.textQuaternary}`}>
+                          <span className={`block text-[length:var(--type-meta)] font-normal line-through ${uiSurfaces.textQuaternary}`}>
                             {formatPrice(display.strikethroughPrice)}
                           </span>
                         ) : null}
@@ -140,7 +140,7 @@ export default function VariantSelectModal({
         </div>
 
         <div className="flex shrink-0 gap-2 border-t border-[var(--brand-color-border)] px-5 py-4">
-          <button type="button" onClick={onClose} className={`flex-1 ${uiSurfaces.ghostPill}`}>
+          <button type="button" onClick={onClose} className={`min-h-[44px] flex-1 text-[length:var(--type-button)] ${uiSurfaces.ghostPill} ${uiSurfaces.focusRing}`}>
             取消
           </button>
           <button
@@ -150,7 +150,7 @@ export default function VariantSelectModal({
               if (!selected) return;
               onConfirm(selected);
             }}
-            className={`flex flex-[1.4] items-center justify-center gap-1.5 ${uiSurfaces.primaryButton} disabled:cursor-not-allowed disabled:opacity-45`}
+            className={`flex flex-[1.4] items-center justify-center gap-1.5 min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.primaryButton} ${uiSurfaces.focusRing} disabled:cursor-not-allowed disabled:opacity-45`}
           >
             <ShoppingCart size={16} />
             {confirmLabel}

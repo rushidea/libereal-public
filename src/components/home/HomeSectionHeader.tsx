@@ -27,32 +27,28 @@ export default function HomeSectionHeader({
   const isDarkSurface = tone === 'onDark';
 
   return (
-    <div className={`mb-5 flex flex-col gap-3 sm:mb-7 sm:flex-row sm:items-end sm:justify-between ${className}`}>
+    <div className={`mb-6 flex items-baseline justify-between gap-3 sm:mb-8 ${className}`}>
       <div className="min-w-0">
-        <div className="mb-2 flex items-center">
-          <h2
-            className={`text-sm font-semibold tracking-tight sm:text-base ${
-              isDarkSurface ? 'rounded-full border border-white/15 bg-white/10 px-3 py-1 text-gray-100 shadow-[0_12px_30px_rgba(255,255,255,0.08)]' : uiSurfaces.chip
-            }`}
-          >
-            {title}
-          </h2>
-        </div>
+        <h2
+          className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${isDarkSurface ? 'text-white' : uiSurfaces.titleText}`}
+        >
+          {title}
+        </h2>
         {subtitle ? (
-          <p className={`mt-1.5 max-w-2xl text-sm leading-relaxed ${t.muted}`}>{subtitle}</p>
+          <p className={`mt-2 max-w-2xl text-[length:var(--type-body)] font-normal leading-[var(--type-leading-body)] ${t.muted}`}>
+            {subtitle}
+          </p>
         ) : null}
       </div>
       {href ? (
         <Link
           href={href}
-          className={`group inline-flex flex-shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
-            isDarkSurface
-              ? 'border-white/15 bg-white/10 text-gray-100 hover:border-white/25 hover:bg-white/15'
-              : 'border-brand-100 bg-white/70 text-brand-700 shadow-sm shadow-brand-100/50 hover:border-brand-200 hover:bg-white'
+          className={`group inline-flex min-h-[44px] shrink-0 items-center gap-1.5 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+            isDarkSurface ? 'text-white' : `${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`
           }`}
         >
           {linkLabel}
-          <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" />
+          <ArrowRight aria-hidden="true" size={14} className="motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
         </Link>
       ) : null}
     </div>

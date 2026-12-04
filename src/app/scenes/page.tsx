@@ -263,7 +263,7 @@ function SceneCard({ scene }: { scene: SceneDefinition }) {
         </div>
 
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-white">{scene.title}</h2>
+          <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] text-white">{scene.title}</h2>
           <p className="mt-2 text-sm leading-relaxed text-white/80 line-clamp-2">{scene.summary}</p>
         </div>
       </div>
@@ -299,7 +299,7 @@ function FeaturedSceneCard({ scene }: { scene: SceneDefinition }) {
           </span>
         </div>
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">{scene.title}</h2>
+          <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] text-white ">{scene.title}</h2>
           <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/84 sm:text-base">{scene.summary}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             {scene.workflow.slice(0, 3).map((step) => (
@@ -377,7 +377,7 @@ export default function ScenesIndexPage() {
               <Compass className="h-4 w-4" />
               应用与场景
             </div>
-            <h1 className={`max-w-2xl text-xl font-semibold tracking-tight sm:text-3xl ${uiSurfaces.titleText}`}>
+            <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] max-w-2xl ${uiSurfaces.titleText}`}>
               按实验类型查找资料和工具
             </h1>
             <div className="mt-4 grid gap-2 sm:grid-cols-3">
