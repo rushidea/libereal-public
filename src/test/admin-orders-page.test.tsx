@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const navigation = vi.hoisted(() => ({ search: '' }));
@@ -54,6 +54,51 @@ describe('admin active orders page', () => {
     cleanup();
     navigation.search = '';
     vi.unstubAllGlobals();
+  });
+
+  it('shows mixed selection, clears it across pages, and dispatches one request using only the current page', async () => {
+    const confirmation = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirmation);
+    let finishPage!: (response: Response) => void;
+    const pageTwo = new Promise<Response>((resolve) => { finishPage = resolve; });
+    let finishArchive!: (response: Response) => void;
+    const archive = new Promise<Response>((resolve) => { finishArchive = resolve; });
+    const pageTwoData = { ...listResponse('/?page=2'), orders: [{ ...listOrder, id: 'page-two' }] };
+    let pageTwoReads = 0;
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/admin/orders/archive' && init?.method === 'PATCH') return archive;
+      if (url.includes('page=2') && ++pageTwoReads === 1) return pageTwo;
+      if (url.includes('page=2')) return Promise.resolve(Response.json(pageTwoData));
+      return Promise.resolve(Response.json({ ...listResponse(url), orders: [listOrder, { ...listOrder, id: 'page-one-second' }] }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AdminOrdersPage />);
+    const region = await screen.findByRole('region', { name: /订单表格/ });
+    const selectAll = within(region).getByRole('checkbox', { name: '全选本页订单' });
+    fireEvent.click(within(region).getByRole('checkbox', { name: '选择订单 o1' }));
+    expect(selectAll).toBePartiallyChecked();
+    expect(screen.getByRole('group', { name: '批量操作' })).toHaveTextContent('本页已选择 1 项');
+
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    expect(screen.queryByRole('group', { name: '批量操作' })).toBeNull();
+    expect(selectAll).toBeDisabled();
+    await act(async () => finishPage(Response.json(pageTwoData)));
+    await waitFor(() => expect(selectAll).toBeEnabled());
+    expect(selectAll).not.toBeChecked();
+
+    fireEvent.click(selectAll);
+    const toolbar = screen.getByRole('group', { name: '批量操作' });
+    const archiveButton = within(toolbar).getByRole('button', { name: '批量归档' });
+    fireEvent.click(archiveButton);
+    fireEvent.click(archiveButton);
+    expect(archiveButton).toBeDisabled();
+    const calls = fetchMock.mock.calls.filter(([url]) => url === '/api/admin/orders/archive');
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(String(calls[0]?.[1]?.body))).toEqual({ orderIds: ['page-two'], action: 'archive' });
+    expect(confirmation).toHaveBeenCalledTimes(1);
+    await act(async () => finishArchive(Response.json({ success: true })));
+    expect(screen.queryByRole('group', { name: '批量操作' })).toBeNull();
   });
 
   it('loads a page from the server, then sends search, status, paging, and detail requests', async () => {

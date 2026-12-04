@@ -19,6 +19,9 @@ import AlipayPaymentStatusView from '@/components/payment/AlipayPaymentStatus';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import PricingBreakdown from '@/components/order/PricingBreakdown';
+import { AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
+import { useAccountRecord } from '@/components/account/useAccountRecord';
+import { isOrderRecord } from '@/lib/account-record-view';
 import {
   canCustomerCancelOrder,
   canReorderFromOrderStatus,
@@ -125,14 +128,16 @@ function orderActionErrorMessage(error: string | undefined): string {
   return error || '操作失败，请稍后重试。';
 }
 
-function OrdersContent() {
+function isOrderList(value: unknown): value is Order[] {
+  return Array.isArray(value) && value.every(isOrderRecord);
+}
 
+function OrdersContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { status } = useSession();
   useMarkNotificationModuleRead('orders');
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { result, retry, update: setOrders } = useAccountRecord('/api/orders', isOrderList);
+  const orders = result.status === 'ready' ? result.value : [];
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -160,23 +165,6 @@ function OrdersContent() {
       return () => clearTimeout(timer);
     }
   }, [newId, router]);
-
-  useEffect(() => {
-    if (status === 'unauthenticated') {
-      router.replace('/login?callbackUrl=/account/orders');
-    }
-  }, [status, router]);
-
-  useEffect(() => {
-    if (status !== 'authenticated') return;
-    fetch('/api/orders', { cache: 'no-store' })
-      .then(r => r.json())
-      .then(data => {
-        if (Array.isArray(data)) setOrders(data);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [status]);
 
   const cancelOrder = async (order: Order) => {
     if (!canCancelOrder(order) || orderActionId) return;
@@ -244,13 +232,18 @@ function OrdersContent() {
   const totalPages = Math.ceil(filtered.length / pageSize);
 
 
-  if (status === 'loading' || loading) {
-    return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-gray-600 dark:text-gray-400">加载中...</div>
-      </div>
-    );
-  }
+  if (result.status === 'loading') return <AccountRecordLoading />;
+  if (result.status !== 'ready') return (
+    <div className="min-h-screen libereal-service-page flex flex-col">
+      <AdaptiveHeader />
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+        <h1 className="mb-4 text-[length:var(--type-display)] font-medium">我的订单</h1>
+        <AccountRecordState message="订单暂时加载失败，请重试。" onRetry={retry} />
+      </main>
+      <MobileBottomNav />
+      <SiteFooter />
+    </div>
+  );
 
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
@@ -269,7 +262,7 @@ function OrdersContent() {
               <div className="flex items-center gap-3">
                 <Package className="text-brand-600" size={22} />
                 <div>
-                  <h1 className="text-xl font-bold text-gray-900 dark:text-slate-900">我的订单</h1>
+                  <h1 className="text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">我的订单</h1>
                   <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">管理您的订单</p>
                 </div>
               </div>
@@ -613,18 +606,20 @@ function OrdersContent() {
   );
 }
 
-function LoadingFallback() {
-  return (
-    <div className="min-h-screen libereal-service-page flex items-center justify-center">
-      <div className="text-gray-500 dark:text-gray-500">加载中...</div>
-    </div>
-  );
+function OrdersSession() {
+  const router = useRouter();
+  const { data: session, status } = useSession();
+  useEffect(() => {
+    if (status === 'unauthenticated') router.replace('/login?callbackUrl=/account/orders');
+  }, [status, router]);
+  if (status !== 'authenticated') return <AccountRecordLoading />;
+  return <OrdersContent key={JSON.stringify([session?.user?.id, session?.user?.email, session?.user?.role])} />;
 }
 
 export default function OrdersPage() {
   return (
-    <Suspense fallback={<LoadingFallback />}>
-      <OrdersContent />
+    <Suspense fallback={<AccountRecordLoading />}>
+      <OrdersSession />
     </Suspense>
   );
 }

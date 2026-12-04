@@ -13,6 +13,8 @@ import { CatalogRepricingFinance } from '@/components/admin/CatalogRepricingFina
 import FulfillmentPanel from '@/components/admin/fulfillment/FulfillmentPanel';
 import CarrierNoticeQueue from '@/components/admin/fulfillment/CarrierNoticeQueue';
 import CustomerCreditEditor from '@/components/admin/CustomerCreditEditor';
+import { AdminBatchToolbar, AdminSelectionCheckbox, useAdminBatchAction } from '@/components/admin/AdminBatchToolbar';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import { isAdminMfaStepUpResponse, useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
 import { adminPermissionErrorMessage } from '@/data/admin-permission-message';
 import { formatOrderPaymentMethod, isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
@@ -317,6 +319,9 @@ function OrdersPanel() {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
+  const [loadedOrderScope, setLoadedOrderScope] = useState('');
+  const [ordersRefreshing, setOrdersRefreshing] = useState(true);
+  const { pending: batchPending, run: runBatch } = useAdminBatchAction();
   const [addProductSearch, setAddProductSearch] = useState('');
   const [addingToOrder, setAddingToOrder] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -387,19 +392,15 @@ function OrdersPanel() {
     void loadOrderDetail(order.id, order);
   };
 
+  const query = { page, pageSize, status: statusFilter, dateFrom, dateTo, receivableOpen: receivableView };
+  const orderScope = toAdminOrderListSearchParams({ ...query, search }).toString();
+  const requestedOrderScope = toAdminOrderListSearchParams({ ...query, search: debouncedSearch }).toString();
+
   const fetchData = useCallback(async () => {
     const seq = ++listRequestRef.current;
-    const params = toAdminOrderListSearchParams({
-      page,
-      pageSize,
-      search: debouncedSearch,
-      status: statusFilter,
-      dateFrom,
-      dateTo,
-      receivableOpen: receivableView,
-    });
+    setOrdersRefreshing(true);
     try {
-      const res = await fetch(`/api/admin/orders?${params.toString()}`, { cache: 'no-store' });
+      const res = await fetch(`/api/admin/orders?${requestedOrderScope}`, { cache: 'no-store' });
       const data = await res.json().catch(() => ({}));
       if (seq !== listRequestRef.current) return;
       if (!res.ok) {
@@ -408,6 +409,7 @@ function OrdersPanel() {
       }
       setLoadError('');
       setOrders(Array.isArray(data.orders) ? data.orders : []);
+      setLoadedOrderScope(requestedOrderScope);
       setTotal(typeof data.total === 'number' ? data.total : 0);
       setStatusCounts(data.statusCounts && typeof data.statusCounts === 'object' ? data.statusCounts : {});
       setReceivableSummary(data.receivableSummary ?? null);
@@ -417,13 +419,22 @@ function OrdersPanel() {
       console.error(e);
       if (seq === listRequestRef.current) setLoadError('订单加载失败，请重试');
     } finally {
-      if (seq === listRequestRef.current) setInitialLoading(false);
+      if (seq === listRequestRef.current) {
+        setInitialLoading(false);
+        setOrdersRefreshing(false);
+      }
     }
-  }, [dateFrom, dateTo, debouncedSearch, loadOrderDetail, page, pageSize, receivableView, statusFilter]);
+  }, [loadOrderDetail, requestedOrderScope]);
 
+  const latestOrderRefresh = useRef(fetchData);
   useEffect(() => {
+    latestOrderRefresh.current = fetchData;
     void fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    setSelectedOrders(new Set());
+  }, [orderScope]);
 
   useEffect(() => {
     if (selectedOrder?.detailLoaded) setOrderItems(selectedOrder.items || []);
@@ -431,6 +442,20 @@ function OrdersPanel() {
   }, [selectedOrder]);
 
   const paginatedOrders = orders;
+  const readyOrderSelection = loadedOrderScope === orderScope && !ordersRefreshing && !loadError;
+  const selectionPending = batchPending || Boolean(mfaDialog);
+  const selectionDisabled = !readyOrderSelection || selectionPending;
+  const visibleSelectedIds = readyOrderSelection ? paginatedOrders.filter((order) => selectedOrders.has(order.id)).map((order) => order.id) : [];
+  const pageSelected = paginatedOrders.length > 0 && visibleSelectedIds.length === paginatedOrders.length;
+  const selectPage = (checked: boolean) => setSelectedOrders(checked ? new Set(paginatedOrders.map((order) => order.id)) : new Set());
+  const selectOrder = (orderId: string, checked: boolean) => {
+    setSelectedOrders((current) => {
+      const next = new Set(current);
+      if (checked) next.add(orderId);
+      else next.delete(orderId);
+      return next;
+    });
+  };
   const totalPages = Math.max(0, Math.ceil(total / pageSize));
 
   useEffect(() => {
@@ -480,13 +505,13 @@ function OrdersPanel() {
       const data = await res.json().catch(() => ({})) as { error?: string; requiredPermission?: string };
       if (!res.ok) {
         if (!stepUpToken && isAdminMfaStepUpResponse(res.status, data.error)) {
-          await beginMfaStepUp((grantToken) => submitArchiveOrders(orderIds, grantToken));
+          await beginMfaStepUp((grantToken) => runBatch(() => submitArchiveOrders(orderIds, grantToken)));
           return;
         }
         setListError(orderActionErrorMessage(data));
         return;
       }
-      await fetchData();
+      await latestOrderRefresh.current();
       setSelectedOrder(null);
       setSelectedOrders(new Set());
     } catch (e) {
@@ -496,8 +521,8 @@ function OrdersPanel() {
   }
 
   async function archiveOrders(orderIds: string[]) {
-    if (!confirm(`确定要归档 ${orderIds.length} 个订单吗？`)) return;
-    await submitArchiveOrders(orderIds);
+    if (selectionDisabled || !orderIds.length || !confirm(`确定要归档 ${orderIds.length} 个订单吗？`)) return;
+    await runBatch(() => submitArchiveOrders(orderIds));
   }
 
   async function submitDeleteOrders(orderIds: string[], stepUpToken?: string) {
@@ -511,13 +536,13 @@ function OrdersPanel() {
       const data = await res.json().catch(() => ({})) as { error?: string; orderId?: unknown };
       if (!res.ok) {
         if (!stepUpToken && isAdminMfaStepUpResponse(res.status, data.error)) {
-          await beginMfaStepUp((grantToken) => submitDeleteOrders(orderIds, grantToken));
+          await beginMfaStepUp((grantToken) => runBatch(() => submitDeleteOrders(orderIds, grantToken)));
           return;
         }
         setListError(withdrawOrderErrorMessage(data.error, data.orderId));
         return;
       }
-      await fetchData();
+      await latestOrderRefresh.current();
       setSelectedOrder(null);
       setSelectedOrders(new Set());
     } catch (e) {
@@ -527,8 +552,8 @@ function OrdersPanel() {
   }
 
   async function deleteOrders(orderIds: string[]) {
-    if (!confirm(`确定取消并归档 ${orderIds.length} 个订单吗？未发货的订单会取消，并释放预占库存、授信和已扣积分。已发货、已完成或已付款的订单不会移除。`)) return;
-    await submitDeleteOrders(orderIds);
+    if (selectionDisabled || !orderIds.length || !confirm(`确定取消并归档 ${orderIds.length} 个订单吗？未发货的订单会取消，并释放预占库存、授信和已扣积分。已发货、已完成或已付款的订单不会移除。`)) return;
+    await runBatch(() => submitDeleteOrders(orderIds));
   }
 
   async function submitAddProductToOrder(orderId: string, updatedItems: OrderItem[], newSubtotal: number, stepUpToken?: string) {
@@ -608,18 +633,6 @@ function OrdersPanel() {
             className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-medium flex items-center gap-1.5">
             <Package className="w-4 h-4" /> 已归档
           </button>
-          {selectedOrders.size > 0 && (
-            <>
-              <button onClick={() => archiveOrders(Array.from(selectedOrders))}
-                className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm font-medium flex items-center gap-1.5">
-                <Archive className="w-4 h-4" /> 批量归档 ({selectedOrders.size})
-              </button>
-              <button onClick={() => deleteOrders(Array.from(selectedOrders))}
-                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium flex items-center gap-1.5">
-                <Ban className="w-4 h-4" /> 取消并归档 ({selectedOrders.size})
-              </button>
-            </>
-          )}
         </div>
         {receivableView && (
           <div className="flex items-center gap-3 flex-wrap rounded-xl px-4 py-3 bg-brand-50/60 border border-brand-100">
@@ -684,11 +697,24 @@ function OrdersPanel() {
       )}
       {listError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{listError}</p>}
 
+      <AdminBatchToolbar count={visibleSelectedIds.length} scope="本页" pending={selectionPending} onClear={() => setSelectedOrders(new Set())}>
+        <button type="button" disabled={selectionDisabled} onClick={() => void archiveOrders(visibleSelectedIds)} className={`min-h-[44px] gap-2 text-[length:var(--type-button)] ${uiSurfaces.button} disabled:opacity-60`}>
+          <Archive className="h-4 w-4" aria-hidden="true" /> 批量归档
+        </button>
+        <button type="button" disabled={selectionDisabled} onClick={() => void deleteOrders(visibleSelectedIds)} className={`min-h-[44px] gap-2 text-[length:var(--type-button)] ${uiSurfaces.buttonDanger} disabled:opacity-60`}>
+          <Ban className="h-4 w-4" aria-hidden="true" /> 取消并归档
+        </button>
+      </AdminBatchToolbar>
+
       <div className="lg:hidden space-y-3">
+        {paginatedOrders.length > 0 && <AdminSelectionCheckbox label="全选本页订单" checked={pageSelected} mixed={visibleSelectedIds.length > 0 && !pageSelected} disabled={selectionDisabled} showLabel onChange={selectPage} />}
         {paginatedOrders.map(order => (
           <MobileOrderCard
             key={order.id}
             order={order}
+            selected={visibleSelectedIds.includes(order.id)}
+            selectionDisabled={selectionDisabled}
+            onSelect={(checked) => selectOrder(order.id, checked)}
             selectedOrder={selectedOrder}
             openOrder={openOrder}
             detailError={detailError}
@@ -715,10 +741,10 @@ function OrdersPanel() {
       </div>
 
       <div className="hidden lg:block bg-white/70 backdrop-blur-md rounded-2xl border border-white/70 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[52rem] table-fixed text-sm">
+        <div className="dv-admin-scroll" role="region" aria-label="订单表格，可横向滚动" tabIndex={0}>
+          <table className="w-full min-w-[52rem] table-fixed border-separate border-spacing-0 text-[length:var(--type-body)] tabular-nums">
             <colgroup>
-              <col className="w-10" />
+              <col className="w-[44px]" />
               <col className="w-[9rem]" />
               <col className="w-auto" />
               <col className="w-auto" />
@@ -729,13 +755,10 @@ function OrdersPanel() {
             </colgroup>
             <thead>
               <tr className="bg-gray-50/80 border-b border-gray-200">
-                <th className="text-left px-3 py-3 font-semibold text-gray-700">
-                  <input type="checkbox"
-                    checked={selectedOrders.size === paginatedOrders.length && paginatedOrders.length > 0}
-                    onChange={e => { setSelectedOrders(e.target.checked ? new Set(paginatedOrders.map(o => o.id)) : new Set()); }}
-                    className="w-4 h-4 text-brand-600 rounded border-gray-300" />
+                <th scope="col" className="dv-sticky-col dv-sticky-select">
+                  <AdminSelectionCheckbox label="全选本页订单" checked={pageSelected} mixed={visibleSelectedIds.length > 0 && !pageSelected} disabled={selectionDisabled || !paginatedOrders.length} onChange={selectPage} />
                 </th>
-                <th className="whitespace-nowrap px-3 py-3 text-left font-semibold text-gray-700">订单号</th>
+                <th scope="col" className="dv-sticky-col dv-sticky-after-select whitespace-nowrap px-3 py-3 text-left font-medium">订单号</th>
                 <th className="px-3 py-3 text-left font-semibold text-gray-700">客户</th>
                 <th className="px-3 py-3 text-left font-semibold text-gray-700">机构</th>
                 <th className="whitespace-nowrap px-3 py-3 text-left font-semibold text-gray-700">金额</th>
@@ -753,8 +776,9 @@ function OrdersPanel() {
                   openOrder={openOrder}
                   detailError={detailError}
                   retryDetail={() => { if (selectedOrder) void loadOrderDetail(selectedOrder.id); }}
-                  selectedOrders={selectedOrders}
-                  setSelectedOrders={setSelectedOrders}
+                  selected={visibleSelectedIds.includes(order.id)}
+                  selectionDisabled={selectionDisabled}
+                  onSelect={(checked) => selectOrder(order.id, checked)}
                   orderItems={orderItems}
                   setOrderItems={setOrderItems}
                   addingToOrder={addingToOrder}
@@ -807,7 +831,7 @@ function OrdersPanel() {
 }
 
 function OrdersRow({
-  order, selectedOrder, openOrder, detailError, retryDetail, selectedOrders, setSelectedOrders,
+  order, selectedOrder, openOrder, detailError, retryDetail, selected, selectionDisabled, onSelect,
   orderItems, setOrderItems, addingToOrder, setAddingToOrder, addProductSearch, setAddProductSearch,
   updateOrderStatus, archiveOrders, deleteOrders, handleAddProductToOrder,
   formatPrice, fetchData, permissions, beginMfaStepUp,
@@ -817,8 +841,9 @@ function OrdersRow({
   openOrder: (order: Order) => void;
   detailError: string;
   retryDetail: () => void;
-  selectedOrders: Set<string>;
-  setSelectedOrders: (s: Set<string>) => void;
+  selected: boolean;
+  selectionDisabled: boolean;
+  onSelect: (checked: boolean) => void;
   orderItems: OrderItem[];
   setOrderItems: (i: OrderItem[]) => void;
   addingToOrder: boolean;
@@ -838,21 +863,14 @@ function OrdersRow({
 
   return (
     <>
-      <tr className={`border-b border-gray-100 cursor-pointer ${isExpanded ? 'bg-brand-50/50' : 'hover:bg-gray-50/50'}`}
+      <tr aria-selected={selected} className={`border-b border-gray-100 cursor-pointer ${isExpanded ? 'bg-brand-50/50' : 'hover:bg-gray-50/50'}`}
         onClick={() => openOrder(order)}>
-        <td className="px-3 py-3 align-top" onClick={e => e.stopPropagation()}>
-          <input type="checkbox" checked={selectedOrders.has(order.id)}
-            onChange={e => {
-              const newSelected = new Set(selectedOrders);
-              if (e.target.checked) newSelected.add(order.id);
-              else newSelected.delete(order.id);
-              setSelectedOrders(newSelected);
-            }}
-            className="w-4 h-4 text-brand-600 rounded border-gray-300" />
+        <td className="dv-sticky-col dv-sticky-select align-top" onClick={(event) => event.stopPropagation()}>
+          <AdminSelectionCheckbox label={`选择订单 ${order.id}`} checked={selected} disabled={selectionDisabled} onChange={onSelect} />
         </td>
-        <td className="px-3 py-3 align-top">
-          <div className="break-all font-mono text-xs text-gray-700" title={order.id}>{order.id}</div>
-        </td>
+        <th scope="row" className="dv-sticky-col dv-sticky-after-select px-3 py-3 text-left align-top font-normal">
+          <div className="break-all font-mono text-[length:var(--type-meta)]" title={order.id}>{order.id}</div>
+        </th>
         <td className="min-w-0 px-3 py-3 align-top">
           <div className="break-words font-medium text-gray-900" title={order.name || order.email}>{order.name || order.email}</div>
           <div className="break-all text-xs text-gray-600" title={order.email}>{order.email}</div>
@@ -886,11 +904,11 @@ function OrdersRow({
         <td className="whitespace-nowrap px-3 py-3 align-top text-xs text-gray-600">{new Date(order.createdAt).toLocaleDateString('zh-CN')}</td>
         <td className="whitespace-nowrap px-3 py-3 align-top" onClick={e => e.stopPropagation()}>
           <div className="flex items-center gap-2">
-            <button onClick={() => archiveOrders([order.id])}
+            <button onClick={() => void archiveOrders([order.id])} disabled={selectionDisabled}
               className="text-purple-600 hover:text-purple-700 text-xs flex items-center gap-1" title="归档">
               <Archive className="w-3.5 h-3.5" />
             </button>
-            <button onClick={() => deleteOrders([order.id])}
+            <button onClick={() => void deleteOrders([order.id])} disabled={selectionDisabled}
               className="text-red-600 hover:text-red-700 text-xs flex items-center gap-1" title="取消并归档" aria-label="取消并归档">
               <Ban className="w-3.5 h-3.5" />
             </button>
@@ -927,13 +945,16 @@ function OrdersRow({
 }
 
 function MobileOrderCard({
-  order, selectedOrder, openOrder, detailError, retryDetail,
+  order, selectedOrder, openOrder, detailError, retryDetail, selected, selectionDisabled, onSelect,
   orderItems, setOrderItems, addingToOrder, setAddingToOrder, addProductSearch, setAddProductSearch,
   updateOrderStatus, archiveOrders, deleteOrders, handleAddProductToOrder,
   formatPrice, fetchData, permissions, beginMfaStepUp,
 }: {
   order: Order;
   selectedOrder: Order | null;
+  selected: boolean;
+  selectionDisabled: boolean;
+  onSelect: (checked: boolean) => void;
   openOrder: (order: Order) => void;
   detailError: string;
   retryDetail: () => void;
@@ -958,6 +979,7 @@ function MobileOrderCard({
 
   return (
     <div className={`bg-white/85 backdrop-blur-md rounded-xl border shadow-sm overflow-hidden ${isExpanded ? 'border-brand-200' : 'border-white/80'}`}>
+      <AdminSelectionCheckbox label={`选择订单 ${order.id}`} checked={selected} disabled={selectionDisabled} onChange={onSelect} />
       <button
         onClick={() => openOrder(order)}
         className="w-full text-left p-4"
@@ -1001,11 +1023,11 @@ function MobileOrderCard({
       </button>
 
       <div className="flex items-center justify-end gap-4 px-4 pb-4">
-        <button onClick={() => archiveOrders([order.id])}
+        <button onClick={() => void archiveOrders([order.id])} disabled={selectionDisabled}
           className="text-purple-600 text-sm font-medium flex items-center gap-1">
           <Archive className="w-4 h-4" /> 归档
         </button>
-        <button onClick={() => deleteOrders([order.id])}
+        <button onClick={() => void deleteOrders([order.id])} disabled={selectionDisabled}
           className="text-red-600 text-sm font-medium flex items-center gap-1">
           <Ban className="w-4 h-4" /> 取消并归档
         </button>

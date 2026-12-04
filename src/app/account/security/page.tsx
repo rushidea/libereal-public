@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import QRCode from 'qrcode';
 import { startRegistration } from '@simplewebauthn/browser';
-import { signOut } from 'next-auth/react';
+import { signOut, useSession } from 'next-auth/react';
+import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   Check,
@@ -16,12 +17,14 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import { AccountRecordLoading } from '@/components/account/AccountRecordState';
 import AccountSidebar from '@/components/account/AccountSidebar';
 import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import SecurityStepUpDialog from '@/components/security/SecurityStepUpDialog';
+import OtpCodeInput from '@/components/security/OtpCodeInput';
 
 type MfaStatus = {
   enabled: boolean;
@@ -111,6 +114,16 @@ function formatDate(value: string | null): string {
 }
 
 export default function AccountSecurityPage() {
+  const { data: session, status } = useSession();
+  const router = useRouter();
+  useEffect(() => {
+    if (status === 'unauthenticated') router.replace('/login?callbackUrl=/account/security');
+  }, [router, status]);
+  if (status !== 'authenticated') return <AccountRecordLoading />;
+  return <AccountSecurity key={JSON.stringify([session?.user?.id, session?.user?.email, session?.user?.role])} />;
+}
+
+function AccountSecurity() {
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [mfaAvailable, setMfaAvailable] = useState(true);
   const [setup, setSetup] = useState<SetupData | null>(null);
@@ -251,6 +264,7 @@ export default function AccountSecurityPage() {
   }
 
   async function confirmSetup() {
+    if (working) return;
     if (!/^\d{6}$/.test(code)) {
       setSetupError('请输入验证器显示的 6 位验证码。');
       return;
@@ -377,11 +391,14 @@ export default function AccountSecurityPage() {
   }
 
   function cancelRenamePasskey() {
+    const returnTo = editingPasskeyId;
     setEditingPasskeyId(null);
     setPasskeyNameDraft('');
+    if (returnTo) requestAnimationFrame(() => document.getElementById(`rename-passkey-${returnTo}`)?.focus());
   }
 
   async function savePasskeyName(passkey: PasskeySummary) {
+    if (passkeyWorking) return;
     const name = passkeyNameDraft.trim();
     if (!name || name.length > 80) {
       setMessage({ type: 'error', text: '请输入 1 至 80 个字符的通行密钥名称。' });
@@ -560,7 +577,7 @@ export default function AccountSecurityPage() {
             <div className="flex items-start gap-3">
               <ShieldCheck className="mt-0.5 text-brand-600" size={24} aria-hidden="true" />
               <div>
-                <h1 className="text-xl font-bold text-gray-900 dark:text-slate-900">账户安全</h1>
+                <h1 className="text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">账户安全</h1>
                 <p className="mt-1 text-sm text-gray-500 dark:text-slate-600">使用验证器为登录增加一层保护。恢复码只显示一次，请保存到安全位置。</p>
               </div>
             </div>
@@ -584,7 +601,7 @@ export default function AccountSecurityPage() {
                   <div className="flex items-start gap-3">
                     <LockKeyhole className={status.enabled ? 'mt-0.5 text-emerald-600' : 'mt-0.5 text-gray-400'} size={22} aria-hidden="true" />
                     <div>
-                      <h2 className="text-base font-semibold text-gray-900 dark:text-slate-900">验证器应用</h2>
+                      <h2 className="text-[length:var(--type-section)] font-medium text-gray-900 dark:text-slate-900">验证器应用</h2>
                       <p className="mt-1 text-sm text-gray-500 dark:text-slate-600">
                         {status.enabled ? '已启用。密码、Google、微信和小程序登录都会要求验证。' : '尚未启用。可使用 Google Authenticator、Microsoft Authenticator、腾讯身份验证器、Apple 密码、Authy、1Password 或 Bitwarden 等验证器应用。'}
                       </p>
@@ -627,9 +644,14 @@ export default function AccountSecurityPage() {
                       <RefreshCw size={16} />
                       重新生成恢复码
                     </button>
-                    <button type="button" onClick={() => void disableMfa()} disabled={working} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2">
+                  </div>
+                )}
+                {status.enabled && (
+                  <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--surface-border)] pt-4">
+                    <button type="button" onClick={() => void disableMfa()} disabled={working} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.buttonDanger} disabled:opacity-60`}>
                       关闭双因素认证
                     </button>
+                    <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>关闭后，现有恢复码会立即失效。</p>
                   </div>
                 )}
               </section>
@@ -685,16 +707,18 @@ export default function AccountSecurityPage() {
                         {copied === 'uri' ? '已复制 URI' : '复制 URI'}
                       </button>
                     </div>
-                    <div>
-                      <label htmlFor="mfa-code" className="block text-xs font-semibold text-gray-700">验证器验证码</label>
-                      <input id="mfa-code" value={code} onChange={(event) => { setCode(event.target.value.replace(/\D/g, '').slice(0, 6)); setSetupError(''); }} inputMode="numeric" maxLength={6} placeholder="输入 6 位验证码" className="mt-1 w-full max-w-xs rounded-xl border border-brand-200 bg-white px-3 py-2.5 text-center text-lg tracking-[0.35em] text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2" />
-                    </div>
+                    <form onSubmit={(event) => { event.preventDefault(); void confirmSetup(); }} aria-busy={working}>
+                      <label htmlFor="mfa-code" className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>验证器验证码</label>
+                      <p id="mfa-code-help" className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>输入应用显示的 6 位验证码。</p>
+                      <OtpCodeInput id="mfa-code" value={code} onChange={(value) => { setCode(value); setSetupError(''); }} readOnly={working} invalid={Boolean(setupError)} describedBy={setupError ? 'mfa-code-help mfa-code-error' : 'mfa-code-help'} className="mt-2" />
+                      <button type="submit" disabled={working || code.length !== 6} className={`mt-4 inline-flex min-h-[44px] items-center gap-2 text-[length:var(--type-button)] ${uiSurfaces.primaryButton} disabled:opacity-60`}>
+                        <ShieldCheck size={16} aria-hidden="true" />
+                        {working ? '确认中…' : '确认并启用'}
+                      </button>
+                      <p role="status" className="sr-only">{working ? '正在确认验证码…' : ''}</p>
+                      {setupError && <p id="mfa-code-error" className={`mt-3 text-[length:var(--type-body)] ${uiSurfaces.statusError}`} role="alert">{setupError}</p>}
+                    </form>
                   </div>
-                  <button type="button" onClick={confirmSetup} disabled={working || code.length !== 6} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2">
-                    <ShieldCheck size={16} />
-                    {working ? '确认中…' : '确认并启用'}
-                  </button>
-                  {setupError && <p className="mt-3 text-sm text-red-700" role="alert">{setupError}</p>}
                 </section>
               )}
 
@@ -702,7 +726,7 @@ export default function AccountSecurityPage() {
               <section className="mb-6 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-slate-400 dark:bg-slate-200/65">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <h2 className="text-base font-semibold text-gray-900 dark:text-slate-900">通行密钥</h2>
+                    <h2 className="text-[length:var(--type-section)] font-medium text-gray-900 dark:text-slate-900">通行密钥</h2>
                     <p className="mt-1 text-sm text-gray-500 dark:text-slate-600">使用设备生物识别或系统密钥登录。添加和删除通行密钥前，需要再次确认身份。</p>
                   </div>
                   <button type="button" onClick={() => void registerPasskey()} disabled={passkeyWorking} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand-300 bg-white px-4 py-2.5 text-sm font-medium text-brand-700 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2">
@@ -710,7 +734,6 @@ export default function AccountSecurityPage() {
                     {passkeyWorking ? '处理中…' : '添加通行密钥'}
                   </button>
                 </div>
-                <p className="mt-3 text-sm text-gray-500">添加通行密钥前，需要再次确认身份。建议优先使用验证器应用。</p>
                 {passkeys.length === 0 ? (
                   <p className="mt-4 rounded-xl border border-dashed border-gray-200 px-4 py-4 text-sm text-gray-500 dark:border-slate-300 dark:text-slate-600">尚未添加通行密钥。</p>
                 ) : (
@@ -718,19 +741,26 @@ export default function AccountSecurityPage() {
                     {passkeys.map((passkey) => (
                       <div key={passkey.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-slate-300 dark:bg-slate-100/70">
                         {editingPasskeyId === passkey.id ? (
-                          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                            <label htmlFor={`passkey-name-${passkey.id}`} className="sr-only">通行密钥名称</label>
-                            <input id={`passkey-name-${passkey.id}`} value={passkeyNameDraft} onChange={(event) => setPasskeyNameDraft(event.target.value.slice(0, 80))} maxLength={80} autoFocus className="min-h-10 min-w-[12rem] flex-1 rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-500" />
-                            <button type="button" onClick={() => void savePasskeyName(passkey)} disabled={passkeyWorking} className="min-h-10 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">保存</button>
-                            <button type="button" onClick={cancelRenamePasskey} disabled={passkeyWorking} className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 disabled:opacity-60">取消</button>
-                          </div>
+                          <form className="w-full min-w-0" aria-busy={passkeyWorking} onSubmit={(event) => { event.preventDefault(); void savePasskeyName(passkey); }} onKeyDown={(event) => { if (event.key === 'Escape' && !passkeyWorking) cancelRenamePasskey(); }}>
+                            <label htmlFor={`passkey-name-${passkey.id}`} className={`block text-[length:var(--type-body)] ${uiSurfaces.titleText}`}>通行密钥名称</label>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <input id={`passkey-name-${passkey.id}`} value={passkeyNameDraft} onChange={(event) => setPasskeyNameDraft(event.target.value.slice(0, 80))} maxLength={80} autoFocus readOnly={passkeyWorking} className={`min-h-[44px] min-w-0 basis-full px-3 py-2 text-[length:var(--type-body)] sm:flex-1 ${uiSurfaces.input}`} />
+                              <button type="submit" disabled={passkeyWorking || !passkeyNameDraft.trim()} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.primaryButton} disabled:opacity-60`}>{passkeyWorking ? '保存中…' : '保存'}</button>
+                              <button type="button" onClick={cancelRenamePasskey} disabled={passkeyWorking} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.button} disabled:opacity-60`}>取消</button>
+                            </div>
+                          </form>
                         ) : (
                           <div className="min-w-0">
                             <p className="truncate text-sm font-medium text-gray-800">{passkey.name || '通行密钥'}</p>
                             <p className="mt-1 text-xs text-gray-500">添加于 {formatDate(passkey.createdAt)}{passkey.lastUsedAt ? ` · 最近使用 ${formatDate(passkey.lastUsedAt)}` : ''}</p>
                           </div>
                         )}
-                        {editingPasskeyId !== passkey.id && <div className="flex shrink-0 items-center gap-1"><button type="button" onClick={() => beginRenamePasskey(passkey)} disabled={passkeyWorking} className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-60">重命名</button><button type="button" onClick={() => void removePasskey(passkey)} disabled={passkeyWorking} className="min-h-10 rounded-lg px-3 py-2 text-sm font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2">删除</button></div>}
+                        {editingPasskeyId !== passkey.id && (
+                          <div className="flex flex-wrap gap-2">
+                            <button id={`rename-passkey-${passkey.id}`} type="button" onClick={() => beginRenamePasskey(passkey)} disabled={passkeyWorking} aria-label={`重命名通行密钥 ${passkey.name || ''}`.trim()} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.button} disabled:opacity-60`}>重命名</button>
+                            <button type="button" onClick={() => void removePasskey(passkey)} disabled={passkeyWorking} aria-label={`删除通行密钥 ${passkey.name || ''}`.trim()} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.buttonDanger} disabled:opacity-60`}>删除</button>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

@@ -139,11 +139,7 @@ function SceneCard({ scene }: { scene: HomeSceneCard }) {
         sizes="(min-width: 1024px) 360px, (min-width: 740px) 50vw, 100vw"
         className="object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-[1.02]"
       />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-[70%] bg-[linear-gradient(to_top,rgb(0_0_0_/_78%)_0%,rgb(0_0_0_/_60%)_42%,transparent_100%)]"
-      />
-      <div className="relative px-4 pb-4 pt-6 sm:px-5 sm:pb-5">
+      <div className="relative isolate w-full px-4 pb-4 pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:-top-[42px] before:bottom-0 before:-z-10 before:bg-[linear-gradient(to_bottom,transparent,rgb(0_0_0_/_8%)_10px,rgb(0_0_0_/_24%)_28px,rgb(0_0_0_/_42%)_46px,rgb(0_0_0_/_56%)_66px,rgb(0_0_0_/_54%)_100%)] sm:px-5 sm:pb-5">
         <h3 className={`text-[18px] font-medium leading-[1.28] tracking-[-0.01em] !text-white ${uiSurfaces.headingBalance}`}>
           {scene.title}
         </h3>

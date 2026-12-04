@@ -50,6 +50,25 @@ describe('admin users page delete selection', () => {
     vi.restoreAllMocks();
   });
 
+  it('approves just the selected users counted as pending approval', async () => {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') return Promise.resolve(Response.json({ success: true }));
+      if (url === '/api/users') return Promise.resolve(Response.json([{ ...users[0], isNewUser: true }, users[1]]));
+      return Promise.resolve(Response.json([]));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AdminUsersPage />);
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: '全选当前结果' }));
+    fireEvent.click(screen.getByRole('button', { name: '审核通过 (1)' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/admin/users', expect.objectContaining({ method: 'PATCH' })));
+    const sent = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ userIds: ['user_a'], action: 'approve' });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith('确定要审核通过 1 个用户吗？');
+  });
+
   it.each([false, true])('select-all after search deactivates only visible users (compact=%s)', async (compact) => {
     vi.stubGlobal('matchMedia', vi.fn(() => ({
       matches: compact,

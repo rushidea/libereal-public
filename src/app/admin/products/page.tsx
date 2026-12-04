@@ -297,30 +297,30 @@ function ProductsPanel() {
       </div>
 
       <div className={`overflow-hidden rounded-2xl ${uiSurfaces.panel}`}>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1320px] text-xs">
+        <div className="dv-admin-scroll" role="region" aria-label="产品表格，可横向滚动" tabIndex={0}>
+          <table className="w-full min-w-[1320px] text-[length:var(--type-meta)] tabular-nums">
             <thead className="sticky top-0 z-10">
               <tr className="bg-gray-50/80 border-b border-gray-200">
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">货号</th>
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">产品名称</th>
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">品牌</th>
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">分类</th>
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">规格</th>
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">目录价</th>
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">市场价</th>
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">促销价</th>
-                {canSeeCostPrice && <th className="text-left px-3 py-2 font-semibold text-purple-700">进货价</th>}
-                <th className="text-left px-3 py-2 font-semibold text-red-700">最低成交价</th>
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">库存</th>
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">促销</th>
-                <th className="text-left px-3 py-2 font-semibold text-red-700">危化</th>
-                <th className="text-left px-3 py-2 font-semibold text-gray-700">操作</th>
+                <th scope="col" className="dv-sticky-col px-3 py-2 text-left font-medium">货号</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-gray-700">产品名称</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-gray-700">品牌</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-gray-700">分类</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-gray-700">规格</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-gray-700">目录价</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-gray-700">市场价</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-gray-700">促销价</th>
+                {canSeeCostPrice && <th scope="col" className="text-left px-3 py-2 font-semibold text-purple-700">进货价</th>}
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-red-700">最低成交价</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-gray-700">库存</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-gray-700">促销</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-red-700">危化</th>
+                <th scope="col" className="text-left px-3 py-2 font-semibold text-gray-700">操作</th>
               </tr>
             </thead>
             <tbody>
               {paginated.map(product => (
                 <tr key={product.id} className="border-b border-gray-100 hover:bg-gray-50/50">
-                  <td className="px-3 py-2 font-mono text-gray-600">{product.catalogNumber || product.id}</td>
+                  <th scope="row" className="dv-sticky-col px-3 py-2 text-left font-mono font-medium"><span className="block w-[clamp(5rem,25vw,9rem)] break-all">{product.catalogNumber || product.id}</span></th>
                   <td className="px-3 py-2 max-w-[320px] truncate font-medium text-gray-900" title={product.name}>{product.name}</td>
                   <td className="px-3 py-2 text-gray-700">{product.brand}</td>
                   <td className="px-3 py-2 text-gray-700">{product.category}</td>

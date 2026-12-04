@@ -174,6 +174,19 @@ html.dark {
   backdrop-filter: blur(12px);
 }
 
+.dv-floating-bar.dv-admin-batch {
+  /* Keep wrapping actions in flow so they never cover the last row or paging controls. */
+  position: relative;
+  bottom: auto;
+  z-index: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-radius: var(--brand-border-radius-lg);
+  color: var(--brand-color-text);
+  box-shadow: var(--shadow-panel);
+}
+
 .dv-bento-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -249,6 +262,41 @@ html.dark {
   z-index: 10;
   background: var(--surface-input);
   box-shadow: 4px 0 10px -4px rgba(15, 23, 42, 0.08);
+}
+
+.dv-admin-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  isolation: isolate;
+}
+
+.dv-admin-scroll:focus-visible {
+  outline: 2px solid var(--brand-color-focus-ring-readable);
+  outline-offset: -2px;
+}
+
+.dv-admin-scroll .dv-sticky-col {
+  background: var(--brand-color-bg-container);
+  color: var(--brand-color-text);
+  box-shadow: 1px 0 var(--dv-hairline), 6px 0 9px -8px var(--brand-color-text-secondary);
+}
+
+.dv-admin-scroll thead .dv-sticky-col {
+  z-index: 12;
+  background: var(--surface-muted);
+}
+
+.dv-admin-scroll :is(tr[aria-selected="true"], tr:focus-within) .dv-sticky-col {
+  background: color-mix(in srgb, var(--brand-color-bg-container) 85%, var(--brand-color-primary));
+}
+
+.dv-admin-scroll .dv-sticky-select {
+  width: 44px;
+  box-shadow: none;
+}
+
+.dv-admin-scroll .dv-sticky-after-select {
+  left: 44px;
 }
 
 .dv-tag-overflow-row {
@@ -563,6 +611,59 @@ html.dark {
   outline: 2px solid var(--brand-color-focus-ring-readable);
   outline-offset: 1px;
   border-color: var(--brand-color-primary);
+}
+
+.dv-otp-input {
+  --otp-gap: 6px;
+  position: relative;
+  width: min(100%, 312px);
+  container-type: inline-size;
+}
+
+.dv-otp-input .dv-otp-cluster {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--otp-gap);
+}
+
+.dv-otp-input .dv-otp-cell {
+  display: grid;
+  place-items: center;
+  width: auto;
+  height: 48px;
+  font-size: var(--type-card-title);
+  font-weight: 500;
+}
+
+.dv-otp-control {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font: 16px var(--brand-font-family-code);
+  letter-spacing: calc((100cqw + var(--otp-gap)) / 6 - 1ch);
+  padding-inline: max(0px, calc((100cqw - 5 * var(--otp-gap)) / 12 - 0.5ch)) 0;
+}
+
+.dv-otp-control::selection {
+  color: transparent;
+  background: transparent;
+}
+
+.dv-otp-input:focus-within .dv-otp-control {
+  outline: none;
+}
+
+.dv-otp-input:focus-within :is([data-active], [data-selected]) {
+  outline: 2px solid var(--brand-color-focus-ring-readable);
+  outline-offset: 1px;
+}
+
+.dv-otp-input:focus-within [data-selected] {
+  background: var(--brand-color-primary-bg);
 }
 
 .dv-inline-edit {

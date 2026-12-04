@@ -76,8 +76,8 @@ export default function PurchaseManager({initialOrder}:{initialOrder:string}) {
     {busy&&<p role="status" className="text-sm text-slate-600">正在读取或核对采购记录…</p>}
     {!workspace&&loaded&&<section>
       {list.length===0?<p className="text-sm">未找到可以查看的采购记录。</p>:
-        <div className="overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">客户订单</th><th>已准备商品行</th><th>采购单数</th></tr></thead>
-          <tbody>{list.map(row=><tr key={row.id} className="border-t"><td className="p-2"><button className="font-medium underline" onClick={()=>void load(row.id)}>{row.id}</button></td><td>{row.prepared}</td><td>{row.purchases}</td></tr>)}</tbody></table></div>}
+        <div className="dv-admin-scroll" role="region" aria-label="采购表格，可横向滚动" tabIndex={0}><table className="w-full min-w-[440px] text-left text-[length:var(--type-body)] tabular-nums"><thead><tr><th scope="col" className="dv-sticky-col p-2">客户订单</th><th scope="col">已准备商品行</th><th scope="col">采购单数</th></tr></thead>
+          <tbody>{list.map(row=><tr key={row.id} className="border-t"><th scope="row" className="dv-sticky-col px-2 text-left"><button type="button" className="min-h-[44px] w-[clamp(5.5rem,30vw,10rem)] break-all rounded-brand text-left text-[length:var(--type-button)] font-medium underline focus-visible:outline-2 focus-visible:outline-[var(--brand-color-focus-ring-readable)]" onClick={()=>void load(row.id)}>{row.id}</button></th><td>{row.prepared}</td><td>{row.purchases}</td></tr>)}</tbody></table></div>}
     </section>}
     {workspace&&<><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">客户订单 {workspace.orderId}</h2>
       <button className={button} disabled={busy} onClick={()=>void load(workspace.orderId)}>刷新原单</button></div>
