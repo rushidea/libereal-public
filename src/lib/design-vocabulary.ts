@@ -1224,8 +1224,10 @@ export function formatRelativeTime(
 export function maskSecret(value: string, head = 4, tail = 4): string {
   if (!value) return '';
   const chars = Array.from(value);
-  if (chars.length <= head + tail) return '••••';
-  return `${chars.slice(0, head).join('')}••••${chars.slice(-tail).join('')}`;
+  const headLength = Number.isFinite(head) ? Math.max(0, Math.trunc(head)) : 0;
+  const tailLength = Number.isFinite(tail) ? Math.max(0, Math.trunc(tail)) : 0;
+  if (chars.length <= headLength + tailLength) return '••••';
+  return `${chars.slice(0, headLength).join('')}••••${chars.slice(chars.length - tailLength).join('')}`;
 }
 
 /**

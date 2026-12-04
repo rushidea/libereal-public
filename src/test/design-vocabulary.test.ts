@@ -107,6 +107,16 @@ describe('design vocabulary catalog & utilities', () => {
     expect(getCharLimitState('hello world', 5)).toEqual({ length: 11, remaining: -6, over: true });
   });
 
+  it('masks secrets when one or both visible lengths are zero or invalid', () => {
+    const sample = 'DEMO-ONLY';
+    expect(maskSecret(sample, 0, 0)).toBe('••••');
+    expect(maskSecret(sample, 2, 0)).toBe('DE••••');
+    expect(maskSecret(sample, 0, 2)).toBe('••••LY');
+    expect(maskSecret(sample, -1, -2)).toBe('••••');
+    expect(maskSecret(sample, Infinity, Number.NaN)).toBe('••••');
+    expect(maskSecret(sample, -1, 2.9)).toBe('••••LY');
+  });
+
   it('groups long digits and partitions overflowing tag lists', () => {
     expect(groupDigits('')).toBe('');
     expect(groupDigits('6222 0202 0010 9876')).toBe('6222 0202 0010 9876');
