@@ -32,6 +32,7 @@ export default function VariantSelectModal({
   onClose,
 }: VariantSelectModalProps) {
   const titleId = useId();
+  const variantGroup = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocus(true, dialogRef, onClose);
   const sorted = [...variants].sort((a, b) => (a.price ?? 0) - (b.price ?? 0) || a.spec.localeCompare(b.spec, 'zh'));
@@ -88,7 +89,8 @@ export default function VariantSelectModal({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-5 py-4">
+        <fieldset className="min-h-0 min-w-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-5 py-4">
+          <legend className="sr-only">规格</legend>
           {sorted.map((variant) => {
             const key = variantKey(variant);
             const active = selectedKey === key;
@@ -97,19 +99,24 @@ export default function VariantSelectModal({
             const display = variant.displayPrice;
             const priceHidden = display === undefined && variant.price === undefined;
             return (
-              <button
+              <label
                 key={key}
-                type="button"
-                onClick={() => setSelectedKey(key)}
-                aria-pressed={active}
                 data-selected={active}
-                className={`dv-selection-card flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-3 text-left ${uiSurfaces.focusRing}`}
+                className="dv-selection-card relative flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left focus-within:ring-2 focus-within:ring-[var(--brand-color-focus-ring-readable)]"
               >
-                <div className="min-w-0">
-                  <p className={`break-words text-[length:var(--type-card-body)] font-medium ${uiSurfaces.titleText}`}>{title}</p>
-                  <p className={`mt-0.5 ${uiSurfaces.inlineCode} text-[length:var(--type-meta)]`}>{variant.catalogNumber}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <input
+                  type="radio"
+                  name={variantGroup}
+                  value={key}
+                  checked={active}
+                  onChange={() => setSelectedKey(key)}
+                  className="sr-only"
+                />
+                <span className="min-w-0">
+                  <span className={`block break-words text-[length:var(--type-card-body)] font-medium ${uiSurfaces.titleText}`}>{title}</span>
+                  <span className={`mt-0.5 ${uiSurfaces.inlineCode} text-[length:var(--type-meta)]`}>{variant.catalogNumber}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
                   <span className="text-right text-[length:var(--type-card-body)] font-medium tabular-nums text-brand-700">
                     {priceHidden ? (
                       <span className="block text-[length:var(--type-meta)] font-normal">登录查看</span>
@@ -127,17 +134,18 @@ export default function VariantSelectModal({
                     )}
                   </span>
                   <span
+                    aria-hidden="true"
                     className={`flex h-5 w-5 items-center justify-center rounded-full border ${
                       active ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 text-transparent'
                     }`}
                   >
                     <Check size={12} strokeWidth={3} />
                   </span>
-                </div>
-              </button>
+                </span>
+              </label>
             );
           })}
-        </div>
+        </fieldset>
 
         <div className="flex shrink-0 gap-2 border-t border-[var(--brand-color-border)] px-5 py-4">
           <button type="button" onClick={onClose} className={`min-h-[44px] flex-1 text-[length:var(--type-button)] ${uiSurfaces.ghostPill} ${uiSurfaces.focusRing}`}>

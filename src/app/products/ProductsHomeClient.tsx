@@ -43,7 +43,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
           <div className="pointer-events-none absolute bottom-0 left-10 h-24 w-72 rounded-full bg-sky-200/18 blur-3xl" aria-hidden />
           <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
-              <h1 className={`text-2xl font-semibold tracking-tight [text-wrap:balance] sm:text-3xl ${uiSurfaces.titleText}`}>
+              <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] lg:text-[length:var(--type-display)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}>
                 促销信息与产品入口
               </h1>
             </div>

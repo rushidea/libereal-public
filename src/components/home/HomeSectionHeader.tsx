@@ -30,7 +30,7 @@ export default function HomeSectionHeader({
     <div className={`mb-6 flex items-baseline justify-between gap-3 sm:mb-8 ${className}`}>
       <div className="min-w-0">
         <h2
-          className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${isDarkSurface ? 'text-white' : uiSurfaces.titleText}`}
+          className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] lg:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${isDarkSurface ? 'text-white' : uiSurfaces.titleText}`}
         >
           {title}
         </h2>

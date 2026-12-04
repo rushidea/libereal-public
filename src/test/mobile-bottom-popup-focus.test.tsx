@@ -24,6 +24,39 @@ describe('bottom popup keyboard focus', () => {
     cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('keeps the top-left popup mounted for its close-button transition', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+
+    function Menu() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>打开站点导航</button>
+          <BottomPopup label="站点导航" placement="top-left" isOpen={open} onClose={() => setOpen(false)}>
+            <button>栏目</button>
+          </BottomPopup>
+        </>
+      );
+    }
+
+    render(<Menu />);
+    const trigger = screen.getByRole('button', { name: '打开站点导航' });
+    act(() => trigger.focus());
+    fireEvent.click(trigger);
+    const close = screen.getByRole('button', { name: '关闭站点导航' });
+    expect(close).toHaveFocus();
+    fireEvent.click(close);
+    expect(screen.getByRole('dialog', { name: '站点导航' })).toHaveClass('opacity-0');
+    expect(close).toHaveFocus();
+
+    act(() => vi.advanceTimersByTime(200));
+    expect(screen.queryByRole('dialog', { name: '站点导航' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 
   it('traps focus in the top sheet and restores both trigger buttons in order', () => {

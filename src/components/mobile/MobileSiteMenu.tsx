@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Menu, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Menu } from 'lucide-react';
 import BottomPopup from './BottomPopup';
 import {
   mobileSiteNavigation,
@@ -149,7 +149,7 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
   return (
     <BottomPopup isOpen={isOpen} onClose={closeMenu} placement="top-left" label="站点导航">
       <div id="mobile-site-menu">
-        <div className={`flex items-center gap-2 border-b px-4 py-3 ${uiSurfaces.border}`}>
+        <div className={`flex min-h-[68px] items-center gap-2 border-b py-3 pl-4 pr-16 ${uiSurfaces.border}`}>
           {activeNavigation ? (
             <button
               type="button"
@@ -164,22 +164,13 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
           )}
           <div className="min-w-0 flex-1">
             {activeNavigation ? (
-              <Link href={activeNavigation.href} onClick={closeMenu} className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+              <Link href={activeNavigation.href} onClick={closeMenu} className={`flex min-h-[44px] items-center text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} ${uiSurfaces.focusRing}`}>
                 {activeNavigation.label}
               </Link>
             ) : (
               <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>站点导航</p>
             )}
           </div>
-          <button
-            type="button"
-            aria-label="关闭站点导航"
-            data-modal-initial-focus
-            onClick={closeMenu}
-            className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.mobilePopupControl} ${uiSurfaces.focusRing}`}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
         </div>
 
         {!activeNavigation ? (

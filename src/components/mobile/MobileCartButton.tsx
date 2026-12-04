@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { ShoppingCart, Plus, Minus, Trash2 } from 'lucide-react';
-import { useCart } from '@/context/CartContext';
+import { getCartItemKey, useCart } from '@/context/CartContext';
 import { formatBadgeCount } from '@/lib/design-vocabulary';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import BottomPopup from './BottomPopup';
@@ -77,11 +77,12 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
                     </div>
                   );
                 } else {
-                  const i = item as { product: { id: string; name: string; brand: string; catalogNumber: string; displayPrice?: { salePrice: number; hasPrice: boolean } }; quantity: number };
+                  const i = item;
+                  const itemKey = getCartItemKey(i);
                   // 方案③：展示价由服务端预计算（displayPrice），前端只渲染
                   const display = i.product.displayPrice ?? { salePrice: 0, hasPrice: false };
                   return (
-                    <div key={i.product.id} className="flex items-start gap-3 px-4 py-3">
+                    <div key={itemKey} className="flex items-start gap-3 px-4 py-3">
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[length:var(--type-card-title-compact)] font-medium text-[var(--brand-color-text)]">{i.product.name}</p>
                         <p className="mt-0.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">{i.product.brand} · {i.product.catalogNumber}</p>
@@ -90,10 +91,10 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
                             {display.hasPrice ? formatPrice(display.salePrice * i.quantity) : '待报价'}
                           </span>
                           <div className="flex items-center gap-2">
-                            <button type="button" aria-label="减少数量" onClick={() => updateQuantity(i.product.id, i.quantity - 1)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Minus size={14} /></button>
+                            <button type="button" aria-label="减少数量" onClick={() => updateQuantity(itemKey, i.quantity - 1)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Minus size={14} /></button>
                             <span className="w-8 text-center tabular-nums text-[length:var(--type-card-meta)] font-semibold text-[var(--brand-color-text)]">{i.quantity}</span>
-                            <button type="button" aria-label="增加数量" onClick={() => updateQuantity(i.product.id, i.quantity + 1)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Plus size={14} /></button>
-                            <button type="button" aria-label="移除商品" onClick={() => removeItem(i.product.id)} className={`ml-2 ${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupDangerControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 hover:border-[var(--brand-color-error-border)] hover:bg-[var(--brand-color-error-bg)] ${uiSurfaces.focusRing}`}><Trash2 size={16} /></button>
+                            <button type="button" aria-label="增加数量" onClick={() => updateQuantity(itemKey, i.quantity + 1)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Plus size={14} /></button>
+                            <button type="button" aria-label="移除商品" onClick={() => removeItem(itemKey)} className={`ml-2 ${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupDangerControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 hover:border-[var(--brand-color-error-border)] hover:bg-[var(--brand-color-error-bg)] ${uiSurfaces.focusRing}`}><Trash2 size={16} /></button>
                           </div>
                         </div>
                       </div>

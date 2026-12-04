@@ -91,6 +91,7 @@ export default function InquiryPage() {
   const [step, setStep] = useState<Step>('confirm');
   const [submitting, setSubmitting] = useState(false);
   const [rateLimitError, setRateLimitError] = useState('');
+  const [advisorError, setAdvisorError] = useState<'name' | 'phone' | null>(null);
   const [confirmedItems, setConfirmedItems] = useState<ConfirmedItem[]>([]);
   const [editStates, setEditStates] = useState<Array<{ quantity: number; maxLeadTime: string }>>([]);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
@@ -310,8 +311,11 @@ export default function InquiryPage() {
       return;
     }
 
+    setRateLimitError('');
+    setAdvisorError(null);
     if (identityRequiresAdvisor(form.identity) && !form.advisorName.trim()) {
-      setRateLimitError('请填写导师姓名');
+      setAdvisorError('name');
+      document.getElementById('inquiry-advisor-name')?.focus();
       return;
     }
 
@@ -326,7 +330,8 @@ export default function InquiryPage() {
           else { matchLen = 0; }
         }
         if (matchLen > 6) {
-          alert('导师电话与订购人电话相同数字超过6位，请填写另一电话号码');
+          setAdvisorError('phone');
+          document.getElementById('inquiry-advisor-phone')?.focus();
           return;
         }
       }
@@ -544,8 +549,9 @@ export default function InquiryPage() {
                         </div>
                       </div>
                       <div>
-                        <label className="block text-xs text-gray-500 mb-1">可等待的最长时间</label>
+                        <label htmlFor={`inquiry-lead-time-${itemId}`} className="mb-1 block text-[length:var(--type-meta)] text-gray-500">可等待的最长时间</label>
                         <select
+                          id={`inquiry-lead-time-${itemId}`}
                           value={currentEdit.maxLeadTime}
                           onChange={(e) => {
                             const newStates = [...editStates];
@@ -630,32 +636,35 @@ export default function InquiryPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className={labelClass}><span className="flex items-center gap-1.5"><UserIcon className="w-3.5 h-3.5" /> 姓名 <span className="text-red-400">*</span></span></label>
-                  <input required type="text" placeholder="张三"
+                  <label htmlFor="inquiry-name" className={labelClass}><span className="flex items-center gap-1.5"><UserIcon className="w-3.5 h-3.5" /> 姓名 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <input id="inquiry-name" required type="text" placeholder="张三"
                     value={form.name} onChange={(e) => setForm(form => ({...form, name: e.target.value }))}
                     className={inputClass(!form.name)} />
                 </div>
                 <div>
-                  <label className={labelClass}><span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> 邮箱 <span className="text-red-400">*</span></span></label>
-                  <input required type="email" placeholder="you@institution.edu.cn"
+                  <label htmlFor="inquiry-email" className={labelClass}><span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> 邮箱 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <input id="inquiry-email" required type="email" placeholder="you@institution.edu.cn"
                     value={form.email} onChange={(e) => setForm(form => ({...form, email: e.target.value }))}
                     className={inputClass(!form.email)} />
                 </div>
                 <div>
-                  <label className={labelClass}><span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> 电话 <span className="text-red-400">*</span></span></label>
-                  <input required type="tel" placeholder="138 0000 0000"
-                    value={form.phone} onChange={(e) => setForm(form => ({...form, phone: e.target.value }))}
+                  <label htmlFor="inquiry-phone" className={labelClass}><span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> 电话 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <input id="inquiry-phone" required type="tel" placeholder="138 0000 0000"
+                    value={form.phone} onChange={(e) => {
+                      if (advisorError === 'phone') setAdvisorError(null);
+                      setForm(form => ({ ...form, phone: e.target.value }));
+                    }}
                     className={inputClass(!form.phone)} />
                 </div>
                 <div>
-                  <label className={labelClass}><span className="flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5" /> 单位/机构 <span className="text-red-400">*</span></span></label>
-                  <input required type="text" placeholder="上海生物化学研究所"
+                  <label htmlFor="inquiry-institution" className={labelClass}><span className="flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5" /> 单位/机构 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <input id="inquiry-institution" required type="text" placeholder="上海生物化学研究所"
                     value={form.institution} onChange={(e) => setForm(form => ({...form, institution: e.target.value }))}
                     className={inputClass(!form.institution)} />
                 </div>
                 <div>
-                  <label className={labelClass}>部门</label>
-                  <input type="text" placeholder="细胞生物学实验室"
+                  <label htmlFor="inquiry-department" className={labelClass}>部门</label>
+                  <input id="inquiry-department" type="text" placeholder="细胞生物学实验室"
                     value={form.department} onChange={(e) => setForm(form => ({...form, department: e.target.value }))}
                     className={inputClass(false)} />
                 </div>
@@ -663,8 +672,9 @@ export default function InquiryPage() {
 
               {savedAddresses.length > 0 && (
                 <div>
-                  <label className={labelClass}>已保存的收货地址</label>
+                  <label htmlFor="inquiry-saved-address" className={labelClass}>已保存的收货地址</label>
                   <select
+                    id="inquiry-saved-address"
                     value={selectedAddressId}
                     onChange={(e) => {
                       const address = savedAddresses.find(item => item.id === e.target.value);
@@ -687,8 +697,8 @@ export default function InquiryPage() {
               )}
 
               <div>
-                <label className={labelClass}><span className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5" /> 通讯地址</span></label>
-                <input type="text" placeholder="上海市浦东新区张江高科技园区..."
+                <label htmlFor="inquiry-address" className={labelClass}><span className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5" /> 通讯地址</span></label>
+                <input id="inquiry-address" type="text" placeholder="上海市浦东新区张江高科技园区..."
                   value={form.address} onChange={(e) => setForm(form => ({...form, address: e.target.value }))}
                   className={inputClass(false)} />
               </div>
@@ -696,36 +706,59 @@ export default function InquiryPage() {
               {identityRequiresAdvisor(form.identity) ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className={labelClass}>导师姓名 <span className="text-red-400">*</span></label>
+                    <label htmlFor="inquiry-advisor-name" className={labelClass}>导师姓名 <span aria-hidden="true" className="text-red-400">*</span></label>
                     <input
+                      id="inquiry-advisor-name"
                       type="text"
                       required
                       readOnly={advisorNameFromProfile}
                       maxLength={50}
                       placeholder="导师姓名"
                       value={form.advisorName}
-                      onChange={(event) => setForm((current) => ({ ...current, advisorName: event.target.value }))}
-                      className={advisorNameFromProfile ? `${inputClass(false)} bg-gray-50` : inputClass(!form.advisorName.trim())}
+                      aria-invalid={advisorError === 'name' || undefined}
+                      aria-describedby={advisorError === 'name' ? 'inquiry-advisor-name-error' : undefined}
+                      onChange={(event) => {
+                        if (advisorError === 'name') setAdvisorError(null);
+                        setForm((current) => ({ ...current, advisorName: event.target.value }));
+                      }}
+                      className={`${inputClass(advisorError === 'name')}${advisorNameFromProfile ? ' bg-gray-50' : ''}`}
                     />
+                    {advisorError === 'name' && (
+                      <p id="inquiry-advisor-name-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]">
+                        请填写导师姓名
+                      </p>
+                    )}
                   </div>
                   <div>
-                    <label className={labelClass}>导师电话</label>
+                    <label htmlFor="inquiry-advisor-phone" className={labelClass}>导师电话</label>
                     <input
+                      id="inquiry-advisor-phone"
                       type="tel"
                       readOnly={advisorPhoneFromProfile}
                       maxLength={50}
                       placeholder="导师电话"
                       value={form.advisorPhone}
-                      onChange={(event) => setForm((current) => ({ ...current, advisorPhone: event.target.value }))}
-                      className={advisorPhoneFromProfile ? `${inputClass(false)} bg-gray-50` : inputClass(false)}
+                      aria-invalid={advisorError === 'phone' || undefined}
+                      aria-describedby={advisorError === 'phone' ? 'inquiry-advisor-phone-error' : undefined}
+                      onChange={(event) => {
+                        if (advisorError === 'phone') setAdvisorError(null);
+                        setForm((current) => ({ ...current, advisorPhone: event.target.value }));
+                      }}
+                      className={`${inputClass(advisorError === 'phone')}${advisorPhoneFromProfile ? ' bg-gray-50' : ''}`}
                     />
+                    {advisorError === 'phone' && (
+                      <p id="inquiry-advisor-phone-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]">
+                        导师电话与订购人电话相同数字超过6位，请填写另一电话号码。
+                      </p>
+                    )}
                   </div>
                 </div>
               ) : null}
 
               <div>
-                <label className={labelClass}><span className="flex items-center gap-1.5"><CreditCard className="w-3.5 h-3.5" /> 付款方式 <span className="text-red-400">*</span></span></label>
+                <label htmlFor="inquiry-payment" className={labelClass}><span className="flex items-center gap-1.5"><CreditCard className="w-3.5 h-3.5" /> 付款方式 <span aria-hidden="true" className="text-red-400">*</span></span></label>
                 <select
+                  id="inquiry-payment"
                   required
                   value={form.paymentMethod}
                   onChange={(e) => setForm(form => ({...form, paymentMethod: e.target.value }))}
@@ -740,8 +773,8 @@ export default function InquiryPage() {
               </div>
 
               <div>
-                <label className={labelClass}><span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 备注 / 特殊需求</span></label>
-                <textarea rows={3} placeholder="如：需要 COA 文档、指定批号、催单等..."
+                <label htmlFor="inquiry-notes" className={labelClass}><span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 备注 / 特殊需求</span></label>
+                <textarea id="inquiry-notes" rows={3} placeholder="如：需要 COA 文档、指定批号、催单等..."
                   value={form.notes} onChange={(e) => setForm(form => ({...form, notes: e.target.value }))}
                   className={`w-full resize-none px-3.5 py-2.5 text-sm ${uiSurfaces.input}`} />
               </div>

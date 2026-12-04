@@ -183,7 +183,17 @@ export default function BottomPopup({ isOpen, onClose, children, label = '操作
         style={isTopLeft || isClosing ? undefined : { transform: `translateY(${translateY}px)` }}
         onClick={(e) => e.stopPropagation()}
       >
-        {!isTopLeft && (
+        {isTopLeft ? (
+          <button
+            type="button"
+            data-modal-initial-focus
+            aria-label={`关闭${label}`}
+            className={`absolute right-4 top-3 z-10 flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.mobilePopupControl} ${uiSurfaces.focusRing}`}
+            onClick={handleClose}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        ) : (
           <div className="relative flex min-h-[44px] items-center justify-center px-12">
             <div
               aria-hidden="true"
