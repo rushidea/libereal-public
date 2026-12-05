@@ -6,6 +6,7 @@ import { adminPermissionErrorMessage } from '@/data/admin-permission-message';
 import { saveUserProfileThenCredit } from '@/lib/admin-user-row-save';
 import { getInstitutionLabels } from '@/data/institution-profile';
 import { PASSWORD_MIN_LENGTH, validateNewPasswordLength } from '@/lib/password-policy';
+import { AdminSelectionCheckbox } from '@/components/admin/AdminBatchToolbar';
 import { isAdminMfaStepUpResponse, useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
 import CustomerCreditEditor from '@/components/admin/CustomerCreditEditor';
 import {
@@ -175,6 +176,7 @@ interface UserRowProps {
   user: UserType & { discountRate?: number | null; brandDiscounts?: string | null; department?: string; identity?: string; sourceTemplateId?: string | null };
   onUpdate: () => void;
   selected?: boolean;
+  selectionDisabled?: boolean;
   onSelectChange?: (selected: boolean) => void;
   showEditButton?: boolean;
   templates?: DiscountTemplateLite[];
@@ -188,7 +190,7 @@ interface UserRowProps {
 
 const CUSTOMER_TIERS = [{ value: 'standard', label: 'standard' }];
 
-export default function UserRow({ user, onUpdate, selected, onSelectChange, showEditButton, templates = [], layout = 'table', canWriteCustomers = false, canWriteTier = false, canWriteCredit = false, autoOpenCredit = false, onCreditEditorHandled }: UserRowProps) {
+export default function UserRow({ user, onUpdate, selected, selectionDisabled, onSelectChange, showEditButton, templates = [], layout = 'table', canWriteCustomers = false, canWriteTier = false, canWriteCredit = false, autoOpenCredit = false, onCreditEditorHandled }: UserRowProps) {
   const creditSummary = creditSummaryFromUser(user);
   const [editing, setEditing] = useState(Boolean(autoOpenCredit && showEditButton && user.role !== 'admin'));
   const [editMode, setEditMode] = useState<'full' | 'credit'>(autoOpenCredit ? 'credit' : 'full');
@@ -931,23 +933,17 @@ export default function UserRow({ user, onUpdate, selected, onSelectChange, show
   if (layout === 'table') {
     return (
       <>
-        <tr className={`group border-b border-gray-100 ${selected ? 'bg-brand-50/50' : 'hover:bg-gray-50/50'}`}>
-          <td className="w-9 border-b border-gray-100 px-2.5 py-3 align-top">
-            <input
-              type="checkbox"
-              checked={selected ?? false}
-              onChange={e => { onSelectChange?.(e.target.checked); }}
-              className="mt-0.5 h-4 w-4 cursor-pointer rounded border-gray-300 text-brand-600"
-              aria-label={`选择${displayName}`}
-            />
+        <tr aria-selected={selected ?? false} className={`group border-b border-gray-100 ${selected ? 'bg-brand-50/50' : 'hover:bg-gray-50/50'}`}>
+          <td className="dv-sticky-col dv-sticky-select border-b border-gray-100 align-top">
+            <AdminSelectionCheckbox label={`选择${displayName}`} checked={selected ?? false} disabled={selectionDisabled} onChange={(checked) => onSelectChange?.(checked)} />
           </td>
-          <td className="min-w-0 border-b border-gray-100 px-3 py-3 align-top">
+          <th scope="row" className="dv-sticky-col dv-sticky-after-select min-w-0 border-b border-gray-100 px-3 py-3 text-left align-top font-normal">
             <div className="flex min-w-0 items-center gap-1.5">
               <TruncatedText text={displayName} className="min-w-0 font-medium text-gray-900" />
               {roleBadge}
             </div>
             <TruncatedText text={user.email} className="mt-1 text-xs text-gray-600" />
-          </td>
+          </th>
           <td className="min-w-0 border-b border-gray-100 px-3 py-3 align-top">
             <TruncatedText text={orgLabel === '-' ? '—' : orgLabel} title={orgTitle} className="text-gray-800" />
             <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs">
@@ -1031,13 +1027,7 @@ export default function UserRow({ user, onUpdate, selected, onSelectChange, show
   return (
     <div className={`min-w-0 overflow-hidden rounded-xl border bg-white/85 p-3.5 shadow-sm ${selected ? 'border-brand-300' : 'border-white/80'}`}>
       <div className="flex min-w-0 items-start gap-2.5">
-        <input
-          type="checkbox"
-          checked={selected ?? false}
-          onChange={e => { onSelectChange?.(e.target.checked); }}
-          className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 text-brand-600"
-          aria-label={`选择${displayName}`}
-        />
+        <AdminSelectionCheckbox label={`选择${displayName}`} checked={selected ?? false} disabled={selectionDisabled} onChange={(checked) => onSelectChange?.(checked)} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-start justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-1.5">

@@ -11,178 +11,144 @@ import type { CartPromotionPreview } from './usePromotionPreview';
 import type { Product } from '@/types/Product';
 
 type AddonProduct = Product & { addonOption?: { catalogNumber: string; price: number; quantity: number } };
-type AddonProductsResponse = { products?: AddonProduct[]; error?: string };
+type RuleResponse = { ruleId?: string; addonPrice?: number; products?: AddonProduct[] };
+type AddonProductsResponse = RuleResponse & { rules?: RuleResponse[]; error?: string };
+type AddonRule = { id: string; name: string; price: number; remaining: number; server: boolean; group: string };
+type Inventory = { loading?: boolean; rules?: Record<string, RuleResponse>; error?: string };
 
 function formatAddonPrice(price: number): string {
   return Number.isInteger(price) ? `¥${price}` : `¥${price.toFixed(2)}`;
 }
 
-/** 在对应购物车商品下展示资格进度，并提供经过库存接口筛选的付费加购品。 */
 export default function CartPromotionPanel({ items, preview }: { items: ProductCartItem[]; preview?: CartPromotionPreview }) {
   const cart = useOptionalCart();
   const addAddonItem = cart?.addAddonItem;
-  const [addonProducts, setAddonProducts] = useState<Record<string, AddonProduct[]>>({});
-  const [addonLoading, setAddonLoading] = useState<Record<string, boolean>>({});
-  const [addonErrors, setAddonErrors] = useState<Record<string, string>>({});
-  const [addonRefreshKey, setAddonRefreshKey] = useState(0);
-  const [serverSelectionPending, setServerSelectionPending] = useState(false);
-  const [addonScopeKey, setAddonScopeKey] = useState('');
-  const pendingCartKey = useRef<string | null>(null);
-  const cartKey = JSON.stringify(items.map((item) => [item.product.id, item.product.variantId ?? null, item.quantity, item.addon?.ruleId ?? null]));
-
-  const selectedRuleIds = new Set(items.flatMap((item) => item.addon ? [item.addon.ruleId] : []));
   const promotion = preview ?? computePromoAdjustments(toCartLines(items));
-  const evaluations = promotion.evals.filter((entry) => selectedRuleIds.has(entry.rule.id)
-    || Number(entry.details?.mainCount ?? entry.details?.totalQty ?? entry.details?.hitCount ?? 0) > 0
-    || entry.adjustments.length > 0
-    || (Array.isArray(entry.details?.counts) && entry.details.counts.some((count) => Number(count.actual) > 0)));
-  const addonEvaluations = evaluations.filter((entry) => entry.rule.type === 'addon'
-    && (Number(entry.details?.mainCount ?? 0) > 0 || selectedRuleIds.has(entry.rule.id)));
-  const qualifications = preview?.qualifications?.filter((entry) => (entry.qualification?.currentQuantity ?? 0) > 0 || (entry.qualification?.selectedQuantity ?? 0) > 0) ?? [];
-  const serverRuleIds = qualifications.filter((entry) => entry.canChooseAddon).map((entry) => entry.ruleId);
-  const addonRequestKey = [...addonEvaluations.filter((entry) => entry.triggered && Number(entry.details?.remainingQuota ?? 0) > 0)
-    .map((entry) => entry.rule.id), ...serverRuleIds].join('|');
+  const selectedRuleIds = new Set(items.flatMap((item) => item.addon ? [item.addon.ruleId] : []));
+  const cartKey = JSON.stringify(items.map((item) => [item.product.id, item.product.variantId ?? null, item.quantity, item.addon?.ruleId ?? null, item.addon?.addonPrice ?? null]));
+  const rawScope = JSON.stringify([preview?.viewKey ?? 'legacy', cartKey, preview?.qualifications ?? null]);
+  const [panelScope, setPanelScope] = useState({ value: rawScope, revision: 0 });
+  let currentScope = panelScope;
+  if (panelScope.value !== rawScope) {
+    currentScope = { value: rawScope, revision: panelScope.revision + 1 };
+    setPanelScope(currentScope);
+  }
+  const scope = JSON.stringify([currentScope.value, currentScope.revision]);
+  const mounted = useRef(true);
+  const requestGeneration = useRef(0);
+  const inFlight = useRef(new Set<string>());
+  const [open, setOpen] = useState<{ scope: string; ids: string[] }>({ scope: '', ids: [] });
+  const [inventory, setInventory] = useState<{ scope: string; groups: Record<string, Inventory> }>({ scope: '', groups: {} });
+  const [pendingCart, setPendingCart] = useState<{ cartKey: string; scope: string } | null>(null);
+  const visibleInventory = inventory.scope === scope ? inventory.groups : {};
+  const openIds = open.scope === scope ? open.ids : [];
 
-  const hasLoadIssue = promotion.issues.some((issue) => issue.ruleId === 'load');
-  const scopeKey = JSON.stringify([preview?.viewKey ?? 'legacy', cartKey, addonRequestKey, preview?.qualifications ?? null, addonRefreshKey]);
-  const displayedProducts = addonScopeKey === scopeKey ? addonProducts : {};
-  const displayedLoading = addonScopeKey === scopeKey ? addonLoading : {};
-  const displayedErrors = addonScopeKey === scopeKey ? addonErrors : {};
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => { requestGeneration.current += 1; return () => { requestGeneration.current += 1; }; }, [scope]);
 
-  useEffect(() => {
-    if (!addAddonItem || !addonRequestKey || preview?.loading || hasLoadIssue) return;
-    const controller = new AbortController(); let disposed = false;
-    const ids = [...new Set(addonRequestKey.split('|').filter(Boolean))];
-    void Promise.resolve().then(() => {
-      if (disposed) return;
-      setAddonScopeKey(scopeKey); setAddonProducts({}); setAddonErrors({});
-      setAddonLoading(Object.fromEntries(ids.map((id) => [id, true])));
-      for (const ruleId of ids) {
-        void fetch(`/api/cart-promotions/addon-products?ruleId=${encodeURIComponent(ruleId)}`, { signal: controller.signal })
-          .then(async (response) => {
-            const data = await response.json() as AddonProductsResponse;
-            if (!response.ok) throw new Error(data.error || '可选加购品暂时不可用');
-            if (!disposed) setAddonProducts((current) => ({ ...current, [ruleId]: data.products ?? [] }));
-          })
-          .catch((error) => { if (!disposed && !controller.signal.aborted) setAddonErrors((current) => ({ ...current, [ruleId]: error instanceof Error ? error.message : '可选加购品暂时不可用' })); })
-          .finally(() => { if (!disposed) setAddonLoading((current) => ({ ...current, [ruleId]: false })); });
-      }
-    });
-    return () => { disposed = true; controller.abort(); };
-  }, [addAddonItem, addonRequestKey, scopeKey, preview?.loading, hasLoadIssue]);
+  const serverRules: AddonRule[] = (preview?.qualifications ?? []).filter((view) => view.canChooseAddon && (view.qualification?.remainingQuota ?? 0) > 0)
+    .map((view) => ({ id: view.ruleId, name: view.name, price: view.benefit.amount, remaining: view.qualification!.remainingQuota,
+      server: true, group: view.sharedQuotaGroup ? `quota:${view.sharedQuotaGroup}` : `rule:${view.ruleId}` }));
+  const legacyRules: AddonRule[] = preview?.qualifications ? [] : promotion.evals.flatMap((entry) => entry.rule.type === 'addon'
+    && entry.triggered && Number(entry.details?.remainingQuota ?? 0) > 0 ? [{ id: entry.rule.id, name: entry.rule.name,
+      price: entry.rule.addonPrice, remaining: Number(entry.details?.remainingQuota ?? 0), server: false,
+      group: entry.rule.sharedQuotaGroup ? `quota:${entry.rule.sharedQuotaGroup}` : `rule:${entry.rule.id}` }] : []);
+  const groups = new Map<string, AddonRule[]>();
+  for (const rule of [...serverRules, ...legacyRules]) groups.set(rule.group, [...(groups.get(rule.group) ?? []), rule]);
 
-  useEffect(() => {
-    let active = true;
-    if (!preview?.loading && pendingCartKey.current !== null && pendingCartKey.current !== cartKey) {
-      queueMicrotask(() => { if (active) { pendingCartKey.current = null; setServerSelectionPending(false); } });
-    }
-    return () => { active = false; };
-  }, [preview?.loading, cartKey]);
+  const warnings = new Set<string>();
+  for (const view of preview?.qualifications ?? []) {
+    if (!selectedRuleIds.has(view.ruleId)) continue;
+    if (view.lifecycle !== 'active' || view.status === 'not-qualified' || view.status === 'invalid-selection') warnings.add(`${view.name}：活动条件不满足，请补足主品或移除加购商品`);
+    for (const issue of view.issues) warnings.add(issue.message);
+  }
+  for (const entry of promotion.evals) {
+    if (!selectedRuleIds.has(entry.rule.id)) continue;
+    if (!entry.triggered) warnings.add(`${entry.rule.name}：活动条件不满足，请补足主品或移除加购商品`);
+    const issue = promotion.issues.find((item) => item.ruleId === entry.rule.id);
+    if (issue) warnings.add(issue.message);
+    const used = Number(entry.details?.[entry.rule.type === 'gift' ? 'usedGifts' : 'usedQuota'] ?? 0);
+    const quota = Number(entry.details?.[entry.rule.type === 'gift' ? 'giftQuota' : 'quota'] ?? 0);
+    if (used > quota && entry.triggered) warnings.add(`${entry.rule.name}：超出活动额度的商品按原价计算`);
+  }
 
-  const retryAddons = () => {
-    setAddonRefreshKey((value) => value + 1);
+  const loadGroup = (groupId: string, rules: AddonRule[], retry = false) => {
+    const requestScope = scope;
+    const generation = requestGeneration.current;
+    const key = JSON.stringify([requestScope, generation, groupId]);
+    if (!addAddonItem || inFlight.current.has(key) || (!retry && visibleInventory[groupId])) return;
+    inFlight.current.add(key);
+    setInventory((current) => ({ scope: requestScope, groups: { ...(current.scope === requestScope ? current.groups : {}), [groupId]: { loading: true } } }));
+    const params = new URLSearchParams();
+    rules.forEach((rule) => params.append('ruleId', rule.id));
+    void fetch(`/api/cart-promotions/addon-products?${params}`)
+      .then(async (response) => {
+        const data = await response.json() as AddonProductsResponse;
+        if (!response.ok) throw new Error(data.error || '可选加购品暂时不可用');
+        const responses = Array.isArray(data.rules) ? data.rules : rules.length === 1 ? [data] : [];
+        const byRule: Record<string, RuleResponse> = Object.create(null);
+        responses.forEach((entry) => {
+          const id = entry.ruleId ?? (rules.length === 1 ? rules[0].id : '');
+          if (rules.some((rule) => rule.id === id) && Array.isArray(entry.products)) byRule[id] = entry;
+        });
+        if (rules.some((rule) => !byRule[rule.id])) throw new Error('可选加购品暂时不可用');
+        return byRule;
+      })
+      .then((ruleResults) => {
+        if (mounted.current && requestGeneration.current === generation) setInventory((current) => current.scope === requestScope
+          ? { scope: requestScope, groups: { ...current.groups, [groupId]: { rules: ruleResults } } } : current);
+      })
+      .catch((error: unknown) => {
+        if (mounted.current && requestGeneration.current === generation) setInventory((current) => current.scope === requestScope
+          ? { scope: requestScope, groups: { ...current.groups, [groupId]: { error: error instanceof Error ? error.message : '可选加购品暂时不可用' } } } : current);
+      })
+      .finally(() => { inFlight.current.delete(key); });
   };
 
   if (preview?.loading) return <p role="status" className={`py-3 text-sm ${uiSurfaces.textSecondary}`}>正在核对活动规则</p>;
+  if (promotion.issues.some((issue) => issue.ruleId === 'load')) return null;
+  if (!groups.size && !warnings.size) return null;
 
-  if (preview?.issues.some((issue) => issue.ruleId === 'load')) {
-    const issue = preview.issues.find((entry) => entry.ruleId === 'load');
-    return (
-      <section aria-label="促销活动状态" className={`space-y-2 border-t pt-4 ${uiSurfaces.border}`}>
-        <p className="text-sm text-[var(--brand-color-error-text)]">{issue?.message ?? '活动信息暂时不可用'}</p>
-        <button type="button" onClick={preview.retry} className={`${uiSurfaces.linkButton} px-3 py-1.5 text-sm`}>重新加载</button>
-      </section>
-    );
-  }
-
-  if (!evaluations.length && !preview?.statuses?.length && !qualifications.length) return null;
-
-  return (
-    <section aria-label="已选促销活动" className={`space-y-2 border-t pt-4 ${uiSurfaces.border}`}>
-      {preview?.statuses?.map((status) => <p key={status.id} className={`text-sm ${uiSurfaces.textSecondary}`}>
-        <span className={`font-medium ${uiSurfaces.titleText}`}>{status.name}</span> · {status.message}
-      </p>)}
-      {qualifications.map((view) => <div key={view.ruleId}>
-        <p className={`text-sm ${uiSurfaces.textSecondary}`}><span className={`font-medium ${uiSurfaces.titleText}`}>{view.name}</span> ·
-          {view.status === 'not-qualified' ? ` 还需 ${view.qualification?.remainingQuantity ?? 0} 件主品` : ` 剩余 ${view.qualification?.remainingQuota ?? 0} 次加购额度`}</p>
-        {view.canChooseAddon && <div className={`ml-4 mt-2 rounded-lg border p-3 ${uiSurfaces.border} ${uiSurfaces.panel}`}>
-          {serverSelectionPending && !preview?.loading && <button type="button" onClick={() => { pendingCartKey.current = null; setServerSelectionPending(false); preview?.retry(); }}>重新核对资格</button>}
-          {displayedLoading[view.ruleId] ? <p role="status">正在查询库存</p> : null}
-          {displayedErrors[view.ruleId] ? <div><p role="alert">{displayedErrors[view.ruleId]}</p><button type="button" onClick={retryAddons}>重新加载</button></div> : null}
-          {!displayedLoading[view.ruleId] && !displayedErrors[view.ruleId] && displayedProducts[view.ruleId]?.length === 0 ? <p>当前暂无可用库存</p> : null}
-          {displayedProducts[view.ruleId]?.map((product) => {
-            const option = product.addonOption; const price = option?.price ?? view.benefit.amount; const count = option?.quantity ?? 1;
-            return <div key={`${product.id}:${product.variantId ?? ''}`} className="flex items-center justify-between gap-3 py-2">
-              <span>{product.name} · {product.catalogNumber}{product.spec ? ` · ${product.spec}` : ''}</span>
-              <div><span>加购价 {formatAddonPrice(price)}{count > 1 ? ` / ${count} 件` : ''}</span>
-                <button type="button" disabled={!addAddonItem || !product.inStock || serverSelectionPending || preview?.loading} onClick={() => {
-                  pendingCartKey.current = cartKey; setServerSelectionPending(true); addAddonItem?.(product, view.ruleId, price, true);
-                }}>加入购物车</button></div>
+  return <section aria-label="优惠加购" className={`space-y-3 border-t pt-4 ${uiSurfaces.border}`}>
+    {[...warnings].map((warning) => <p key={warning} role="alert" className="text-sm text-[var(--brand-color-error-text)]">{warning}</p>)}
+    {[...groups].map(([groupId, rules]) => {
+      const expanded = openIds.includes(groupId);
+      const remaining = Math.max(...rules.map((rule) => rule.remaining));
+      const result = visibleInventory[groupId];
+      return <div key={groupId} className={`min-w-0 rounded-lg border p-3 ${uiSurfaces.border} ${uiSurfaces.panel}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className={`min-w-0 break-words text-sm ${uiSurfaces.textSecondary}`}><span className={`font-medium ${uiSurfaces.titleText}`}>{rules[0].name}</span> · 还可选 {remaining} 件</p>
+          <button type="button" aria-expanded={expanded} onClick={() => {
+            setOpen({ scope, ids: expanded ? openIds.filter((id) => id !== groupId) : [...openIds, groupId] });
+            if (!expanded) loadGroup(groupId, rules);
+          }} className={`${uiSurfaces.linkButton} px-2 py-1 text-sm`}>{expanded ? '收起' : '选择换购商品'}</button>
+        </div>
+        {expanded && <div className="mt-2 space-y-3">
+          {result?.loading && <p role="status" className="text-sm">正在查询库存</p>}
+          {result?.error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-[var(--brand-color-error-text)]">{result.error}</p><button type="button" onClick={() => loadGroup(groupId, rules, true)} className={uiSurfaces.linkButton}>重新加载</button></div>}
+          {rules.map((rule) => {
+            const response = result?.rules?.[rule.id];
+            return response && <div key={rule.id} className="min-w-0">
+              {rules.length > 1 && <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>{rule.name}</p>}
+              {response.products?.length === 0 && <p className="text-sm">当前暂无可用库存</p>}
+              {response.products?.map((product) => {
+                const price = product.addonOption?.price ?? response.addonPrice ?? rule.price;
+                const count = product.addonOption?.quantity ?? 1;
+                const selected = items.some((item) => item.addon?.ruleId === rule.id && item.product.id === product.id && item.product.variantId === product.variantId);
+                return <div key={`${rule.id}:${product.id}:${product.variantId ?? ''}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div className="min-w-0 flex-1"><p className={`break-words text-sm font-medium ${uiSurfaces.titleText}`}>{product.name}</p><p className={`break-words text-xs ${uiSurfaces.textSecondary}`}>{product.catalogNumber}{product.spec ? ` · ${product.spec}` : ''}</p></div>
+                  <div className="text-right text-sm"><p>加购价 {formatAddonPrice(price)}{count > 1 ? ` / ${count} 件` : ''}</p><p className={uiSurfaces.textSecondary}>原价 {formatAddonPrice(getEffectiveProductPrice(product))}</p>
+                    <button type="button" disabled={!addAddonItem || !product.inStock || pendingCart?.cartKey === cartKey && pendingCart.scope === scope} onClick={() => {
+                      setPendingCart({ cartKey, scope }); addAddonItem?.(product, rule.id, price, rule.server);
+                    }} className={`${uiSurfaces.primaryButton} mt-1 px-2 py-1 text-xs disabled:opacity-50`}>{selected ? '继续加购' : '加入购物车'}</button>
+                  </div>
+                </div>;
+              })}
             </div>;
           })}
+          {pendingCart?.cartKey === cartKey && pendingCart.scope === scope && <button type="button" onClick={() => { setPendingCart(null); preview?.retry(); }} className={uiSurfaces.linkButton}>重新核对资格</button>}
         </div>}
-      </div>)}
-      {evaluations.map((entry) => {
-        const issue = promotion.issues.find((item) => item.ruleId === entry.rule.id);
-        const addonPrice = entry.rule.type === 'addon' ? entry.rule.addonPrice : 0;
-        const qualificationIssue = selectedRuleIds.has(entry.rule.id) && !entry.triggered
-          ? '活动条件不满足，请补足主品或移除加购商品'
-          : undefined;
-        const selectedCount = Number(entry.details?.[entry.rule.type === 'gift' ? 'usedGifts' : 'usedQuota'] ?? 0);
-        const quota = Number(entry.details?.[entry.rule.type === 'gift' ? 'giftQuota' : 'quota'] ?? 0);
-        const discountedCount = Math.min(selectedCount, quota);
-        const applied = promotion.adjustments.find((adjustment) => adjustment.label === entry.rule.name);
-        const message = issue?.message
-          ?? (entry.rule.type !== 'addon' && entry.rule.type !== 'gift' ? entry.summary : undefined)
-          ?? (!entry.triggered
-            ? `${entry.summary}，已选附属品按原价计算`
-            : selectedCount > quota
-              ? `${entry.summary}，超出额度的 ${selectedCount - quota} 件按原价计算`
-              : applied ? '已按活动价计算' : '主品满足条件，当前未产生附属品优惠');
-        return (
-          <div key={entry.rule.id}>
-          <p className={`text-sm ${issue || qualificationIssue ? 'text-[var(--brand-color-error-text)]' : uiSurfaces.textSecondary}`}>
-            <span className={`font-medium ${uiSurfaces.titleText}`}>{entry.rule.name}</span>
-            <span className="mx-1">·</span>
-            {qualificationIssue ?? issue?.message ?? message}
-            {applied && discountedCount > 0 ? <span className="ml-1">已优惠 {discountedCount} 件</span> : null}
-          </p>
-          {entry.rule.type === 'addon' && !entry.triggered ? <p className={`mt-1 text-sm ${uiSurfaces.textSecondary}`}>
-            还需 {Number(entry.details?.shortfall ?? 0)} 件主品，可按 {formatAddonPrice(entry.rule.addonPrice)} 加购
-          </p> : null}
-          {entry.rule.type === 'addon' && entry.triggered && Number(entry.details?.remainingQuota ?? 0) > 0 ? (
-            <div className={`ml-4 mt-2 rounded-lg border p-3 ${uiSurfaces.border} ${uiSurfaces.panel}`}>
-              <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>可选加购品 · 按活动价计入</p>
-              {displayedLoading[entry.rule.id] ? <p role="status" className={`mt-2 text-sm ${uiSurfaces.textSecondary}`}>正在查询库存</p> : null}
-              {displayedErrors[entry.rule.id] ? <div className="mt-2 flex items-center justify-between gap-3"><p className="text-sm text-[var(--brand-color-error-text)]">{displayedErrors[entry.rule.id]}</p><button type="button" onClick={retryAddons} className={`${uiSurfaces.linkButton} shrink-0 px-2 py-1 text-xs`}>重新加载</button></div> : null}
-              {!displayedLoading[entry.rule.id] && !displayedErrors[entry.rule.id] && displayedProducts[entry.rule.id] !== undefined && displayedProducts[entry.rule.id].length === 0 ? <p className={`mt-2 text-sm ${uiSurfaces.textSecondary}`}>当前暂无可用库存，请稍后再试</p> : null}
-              <div className="mt-2 space-y-2">
-                {displayedProducts[entry.rule.id]?.map((product) => {
-                  const selectedPrice = product.addonOption?.price ?? addonPrice;
-                  const selectedQuantity = product.addonOption?.quantity ?? 1;
-                  const selected = items.find((item) => item.addon?.ruleId === entry.rule.id
-                    && item.product.id === product.id
-                    && item.product.variantId === product.variantId);
-                  const available = Number(entry.details?.remainingQuota ?? 0) > 0;
-                  return <div key={`${product.id}:${product.variantId ?? ''}`} className="flex items-center justify-between gap-3 rounded-md bg-white/70 px-3 py-2">
-                    <div className="min-w-0">
-                      <p className={`truncate text-sm font-medium ${uiSurfaces.titleText}`}>{product.name}</p>
-                      <p className={`mt-0.5 text-xs ${uiSurfaces.textSecondary}`}>{product.brand} · {product.catalogNumber}{product.spec ? ` · ${product.spec}` : ''}</p>
-                      <p className={`mt-0.5 text-xs ${product.inStock ? 'text-emerald-700' : 'text-amber-700'}`}>{product.inStock ? (product.leadTime || '现货') : '暂时缺货'}</p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="text-sm font-semibold text-brand-600">加购价 {formatAddonPrice(selectedPrice)}{selectedQuantity > 1 ? ` / ${selectedQuantity} 件` : ''}</p>
-                      <p className={`text-xs ${uiSurfaces.textSecondary}`}>原价 {formatAddonPrice(getEffectiveProductPrice(product))}</p>
-                      <button type="button" title={`${product.catalogNumber} · ${selected ? '已加入购物车' : product.inStock && available ? `按 ${formatAddonPrice(selectedPrice)} 加购` : '暂时不可加购'}`} disabled={!addAddonItem || !available || !product.inStock} onClick={() => addAddonItem?.(product, entry.rule.id, selectedPrice)} className={`${uiSurfaces.primaryButton} mt-1 px-2.5 py-1.5 text-xs disabled:opacity-50`}>{selected ? '已加入' : '加入购物车'}</button>
-                    </div>
-                  </div>;
-                })}
-              </div>
-            </div>
-          ) : null}
-          </div>
-        );
-      })}
-    </section>
-  );
+      </div>;
+    })}
+  </section>;
 }

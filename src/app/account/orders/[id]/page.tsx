@@ -24,6 +24,9 @@ import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import PricingBreakdown from '@/components/order/PricingBreakdown';
 import { canCustomerCancelOrder, canReorderFromOrderStatus, displayedOrderStatus } from '@/lib/order-domain';
+import { AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
+import { useAccountRecord } from '@/components/account/useAccountRecord';
+import { isOrderRecord } from '@/lib/account-record-view';
 
 function translatePaymentMethod(method: string): string {
   return formatOrderPaymentMethod(method);
@@ -108,33 +111,29 @@ const formatPrice = (price: number) =>
 
 export default function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { data: session, status } = useSession();
-  useMarkNotificationModuleRead('orders');
   const router = useRouter();
-  const [order, setOrder] = useState<Order | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [parsedItems, setParsedItems] = useState<OrderItem[]>([]);
-  const [actionLoading, setActionLoading] = useState(false);
-
   useEffect(() => {
     if (status === 'unauthenticated') {
-      router.replace('/login?callbackUrl=/account/orders');
+      router.replace(`/login?callbackUrl=${encodeURIComponent(`/account/orders/${encodeURIComponent(id)}`)}`);
     }
-  }, [status, router]);
+  }, [id, status, router]);
 
-  useEffect(() => {
-    if (status !== 'authenticated' || !id) return;
-    fetch(`/api/orders/${id}`)
-      .then(r => r.json())
-      .then(data => {
-        if (data.error) { router.replace('/account/orders'); return; }
-        setOrder(data);
-        setParsedItems(data.items);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [status, id, router]);
+  if (status !== 'authenticated') return <AccountRecordLoading />;
+  return <OrderDetail key={JSON.stringify([session?.user?.id, session?.user?.email, session?.user?.role, id])} id={id} />;
+}
+
+function validateOrder(value: unknown): value is Order {
+  return isOrderRecord(value);
+}
+
+function OrderDetail({ id }: { id: string }) {
+  useMarkNotificationModuleRead('orders');
+  const router = useRouter();
+  const { result, retry, update: setOrder } = useAccountRecord(`/api/orders/${encodeURIComponent(id)}`, validateOrder, id);
+  const order = result.status === 'ready' ? result.value : null;
+  const parsedItems = order?.items ?? [];
+  const [actionLoading, setActionLoading] = useState(false);
 
   const canCancel = Boolean(order && canCustomerCancelOrder(order));
   const canReorder = Boolean(order && canReorderFromOrderStatus(order.status) && order.items.length > 0);
@@ -160,7 +159,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             : data.error || '取消订单失败，请稍后重试。');
         return;
       }
-      setOrder((current) => current ? { ...current, status: 'cancelled' } : current);
+      setOrder((current) => ({ ...current, status: 'cancelled' }));
     } catch {
       window.alert('网络错误，请稍后重试。');
     } finally {
@@ -187,18 +186,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   };
 
 
-  if (status === 'loading' || loading) {
-    return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-gray-500 dark:text-gray-500">加载中...</div>
-      </div>
-    );
-  }
-
+  if (result.status === 'loading') return <AccountRecordLoading />;
   if (!order) {
+    const missing = result.status === 'missing';
     return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-gray-500 dark:text-gray-500">订单不存在</div>
+      <div className="min-h-screen libereal-service-page flex flex-col">
+        <AdaptiveHeader />
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+          <h1 className="mb-4 text-[length:var(--type-display)] font-medium">订单详情</h1>
+          <AccountRecordState message={missing ? '订单不存在' : '订单详情暂时加载失败，请重试。'} onRetry={missing ? undefined : retry} back={{ href: '/account/orders', label: '返回我的订单' }} />
+        </main>
+        <MobileBottomNav />
+        <SiteFooter />
       </div>
     );
   }
@@ -214,7 +213,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
         <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-6">
           <div className="flex items-start justify-between mb-5">
             <div>
-              <h1 className="text-lg font-bold text-gray-900 dark:text-slate-900 mb-1">订单详情</h1>
+              <h1 className="mb-1 text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">订单详情</h1>
               <p className="text-xs font-mono text-gray-400 dark:text-gray-500">{order.id}</p>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
                 {new Date(order.createdAt).toLocaleString('zh-CN')}

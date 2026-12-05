@@ -5,6 +5,8 @@ import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/br
 import { signIn } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { sanitizeAuthCallbackUrl } from '@/lib/auth-callback-url';
+import OtpCodeInput from '@/components/security/OtpCodeInput';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 function subscribeToWebAuthn(): () => void {
   return () => undefined;
@@ -25,29 +27,32 @@ function MfaLoginContent() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading || (useRecoveryCode ? !recoveryCode : code.length !== 6)) return;
     if (!challengeId) {
       setError('验证请求已失效，请重新登录。');
       return;
     }
     setLoading(true);
     setError('');
-    const result = await signIn('mfa-verify', {
-      challengeId,
-      code: useRecoveryCode ? '' : code,
-      recoveryCode: useRecoveryCode ? recoveryCode : '',
-      callbackUrl,
-      redirect: false,
-    });
-    if (result?.error) {
-      setError('验证码无效或验证请求已过期，请重试。');
+    try {
+      const result = await signIn('mfa-verify', {
+        challengeId,
+        code: useRecoveryCode ? '' : code,
+        recoveryCode: useRecoveryCode ? recoveryCode : '',
+        callbackUrl,
+        redirect: false,
+      });
+      if (result?.error) throw new Error('验证码无效或验证请求已过期，请重试。');
+      router.push(callbackUrl);
+      router.refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '验证暂时失败，请重试。');
       setLoading(false);
-      return;
     }
-    router.push(callbackUrl);
-    router.refresh();
   }
 
   async function handlePasskey() {
+    if (loading) return;
     if (!challengeId) {
       setError('验证请求已失效，请重新登录。');
       return;
@@ -89,19 +94,25 @@ function MfaLoginContent() {
 
   return (
     <main className="min-h-screen libereal-service-page flex items-center justify-center px-4 py-12">
-      <section className="w-full max-w-md rounded-2xl border border-white/40 bg-white/70 p-8 shadow-xl backdrop-blur-md dark:bg-slate-800/80">
+      <section className="w-full max-w-md rounded-2xl border border-white/40 bg-white/70 p-5 shadow-xl backdrop-blur-md sm:p-8 dark:bg-slate-800/80">
         <p className="mb-2 text-sm text-gray-500 dark:text-slate-300">{provider ? `${provider} 登录` : '账户登录'}</p>
-        <h1 className="mb-2 text-2xl font-bold text-gray-900 dark:text-white">验证身份</h1>
-        <p className="mb-6 text-sm leading-6 text-gray-600 dark:text-slate-200">
-          打开验证器应用，输入其中显示的 6 位验证码。验证码不会被保存。
+        <h1 className="mb-2 text-[length:var(--type-display)] font-medium text-gray-900 dark:text-white">验证身份</h1>
+        <p id="mfa-login-help" className="mb-6 text-[length:var(--type-body)] leading-6 text-gray-600 dark:text-slate-200">
+          {useRecoveryCode ? '输入已保存的恢复码。' : '打开验证器应用，输入其中显示的 6 位验证码。验证码不会被保存。'}
         </p>
 
-        {error && <p className="mb-4 rounded-lg bg-red-100 px-3 py-2 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-200">{error}</p>}
+        {error && <p id="mfa-login-error" role="alert" className="mb-4 rounded-lg bg-red-100 px-3 py-2 text-[length:var(--type-body)] text-red-700 dark:bg-red-950/50 dark:text-red-200">{error}</p>}
+        <p role="status" className="sr-only">{loading ? '正在验证身份…' : ''}</p>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading}>
+          <label htmlFor={useRecoveryCode ? 'mfa-recovery-code' : 'mfa-login-code'} className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+            {useRecoveryCode ? '恢复码' : '6 位验证码'}
+          </label>
           {useRecoveryCode ? (
             <input
+              id="mfa-recovery-code"
               autoFocus
+              readOnly={loading}
               value={recoveryCode}
               onChange={(event) => setRecoveryCode(event.target.value)}
               placeholder="恢复码"
@@ -109,22 +120,20 @@ function MfaLoginContent() {
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-gray-900 outline-none focus:ring-2 focus:ring-emerald-500 dark:border-slate-500 dark:bg-slate-900 dark:text-white"
             />
           ) : (
-            <input
+            <OtpCodeInput
+              id="mfa-login-code"
               autoFocus
-              inputMode="numeric"
-              pattern="[0-9]{6}"
-              maxLength={6}
+              readOnly={loading}
+              invalid={Boolean(error)}
+              describedBy={error ? 'mfa-login-help mfa-login-error' : 'mfa-login-help'}
               value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="6 位验证码"
-              autoComplete="one-time-code"
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-3 text-center text-xl tracking-[0.35em] text-gray-900 outline-none focus:ring-2 focus:ring-emerald-500 dark:border-slate-500 dark:bg-slate-900 dark:text-white"
+              onChange={setCode}
             />
           )}
           <button
             type="submit"
             disabled={loading || (useRecoveryCode ? !recoveryCode : code.length !== 6)}
-            className="w-full rounded-lg bg-emerald-600 px-4 py-3 font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className={`min-h-[44px] w-full rounded-lg bg-emerald-600 px-4 py-3 text-[length:var(--type-button)] font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 ${uiSurfaces.focusRing}`}
           >
             {loading ? '验证中…' : '完成验证'}
           </button>
@@ -143,8 +152,9 @@ function MfaLoginContent() {
 
         <button
           type="button"
+          disabled={loading}
           onClick={() => { setUseRecoveryCode((value) => !value); setError(''); }}
-          className="mt-5 text-sm text-emerald-700 hover:text-emerald-800 dark:text-emerald-200 dark:hover:text-white"
+          className={`mt-2 min-h-[44px] rounded-brand text-[length:var(--type-button)] text-emerald-700 hover:text-emerald-800 disabled:opacity-60 dark:text-emerald-200 dark:hover:text-white ${uiSurfaces.focusRing}`}
         >
           {useRecoveryCode ? '使用验证器验证码' : '使用恢复码'}
         </button>

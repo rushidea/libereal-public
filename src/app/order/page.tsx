@@ -118,13 +118,16 @@ const PAYMENT_METHODS: PaymentMethod[] = ORDER_PAYMENT_METHODS.map((method) => (
 }));
 
 export default function OrderCheckoutPage() {
-  const { items, removeItem, syncFromDb, syncToDb } = useCart();
+  const { items, removeItem, syncFromDb, syncToDb, promotionPreference, setPromotionPreference,
+    promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = useCart();
   const { data: session } = useSession();
   const productItems = items.filter((item): item is ProductCartItem => !item.isQuickOrder);
-  const cartPricing = usePromotionPreview(productItems, session?.user?.id);
+  const cartPricing = usePromotionPreview(productItems, promotionViewerKey, { promotionPreference,
+    viewerReady: promotionIdentityReady, identityError: promotionIdentityError, quoteGeneration: promotionQuoteGeneration });
   const cartPricingKey = JSON.stringify(cartPricing.serverLineTotals ?? null);
   const cartPricingUnavailable = cartPricing.loading || cartPricing.issues.some((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid');
-  const classificationKey = JSON.stringify([productItems.map((item) => [getCartItemKey(item), item.quantity]), cartPricingKey, cartPricingUnavailable]);
+  const classificationKey = JSON.stringify([productItems.map((item) => [getCartItemKey(item), item.quantity, item.addon?.addonPrice ?? null]),
+    cartPricingKey, cartPricingUnavailable, cartPricing.viewKey ?? null, promotionViewerKey, promotionPreference]);
   const router = useRouter();
   const [cartReady, setCartReady] = useState(false);
   const [addresses, setAddresses] = useState<Address[]>([]);
@@ -142,9 +145,11 @@ export default function OrderCheckoutPage() {
   const [inquiryItems, setInquiryItems] = useState<InquiryProduct[]>([]);
   const [spotItems, setSpotItems] = useState<ProductCartItem[]>([]);
   const [classifiedKey, setClassifiedKey] = useState('');
-  const [pricingPreview, setPricingPreview] = useState<PricingPreview | null>(null);
+  const [pricingResult, setPricingPreview] = useState<PricingPreview | null>(null);
+  const [pricingResultKey, setPricingResultKey] = useState('');
   const [pricingLoading, setPricingLoading] = useState(false);
-  const [pricingError, setPricingError] = useState('');
+  const [pricingErrorState, setPricingError] = useState('');
+  const [pricingErrorKey, setPricingErrorKey] = useState('');
   const [pointsBalance, setPointsBalance] = useState<PointsBalance | null>(null);
   const [personalPointsInput, setPersonalPointsInput] = useState(0);
   const [groupPointsInput, setGroupPointsInput] = useState(0);
@@ -164,6 +169,12 @@ export default function OrderCheckoutPage() {
   const [pricingRevision, setPricingRevision] = useState('');
   const [pricingRefreshNonce, setPricingRefreshNonce] = useState(0);
   const submitInFlightRef = useRef(false);
+  const pricingRequestKey = JSON.stringify([classificationKey, promotionPreference, paymentMethod, personalPointsInput,
+    groupPointsInput, pointsBalance?.group?.id ?? null, pointsBalance?.group?.usable ?? false, couponCode, organizationId, pricingRefreshNonce]);
+  // Never expose or submit a quote made for another cart, identity, option or checkout input.
+  const pricingPreview = pricingResultKey === pricingRequestKey && classifiedKey === classificationKey && !cartPricingUnavailable
+    ? pricingResult : null;
+  const pricingError = pricingErrorKey === pricingRequestKey ? pricingErrorState : '';
 
 
   useEffect(() => {
@@ -211,8 +222,11 @@ export default function OrderCheckoutPage() {
   }, [items, classificationKey, cartPricingKey, cartPricingUnavailable]);
 
   useEffect(() => {
-    if (spotItems.length === 0) {
+    if (!cartReady || classifiedKey !== classificationKey || cartPricingUnavailable || promotionIdentityReady === false || spotItems.length === 0) {
       setPricingPreview(null);
+      setPricingResultKey('');
+      setPricingRevision('');
+      setPricingLoading(false);
       setPricingError('');
       return;
     }
@@ -220,6 +234,8 @@ export default function OrderCheckoutPage() {
     const controller = new AbortController();
     setPricingLoading(true);
     setPricingPreview(null);
+    setPricingResultKey('');
+    setPricingRevision('');
     setPricingError('');
     setPointsError('');
     setCouponError('');
@@ -244,6 +260,7 @@ export default function OrderCheckoutPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         items: previewItems,
+        promotionPreference: promotionPreference ?? undefined,
         paymentMethod: paymentMethod || undefined,
         personalPoints: personalPointsInput,
         groupPoints: groupPointsInput,
@@ -255,6 +272,7 @@ export default function OrderCheckoutPage() {
     })
       .then(async (response) => {
         const data = await response.json();
+        if (controller.signal.aborted) return;
         if (!response.ok) {
           if (personalPointsInput > 0 || groupPointsInput > 0) {
             setPointsError(data.error || '积分抵扣无效');
@@ -268,6 +286,7 @@ export default function OrderCheckoutPage() {
         setPointsError('');
         setCouponError(data.couponError || '');
         setPricingPreview(data as PricingPreview);
+        setPricingResultKey(pricingRequestKey);
         setPricingRevision(typeof data.checkoutRevision === 'string'
           ? data.checkoutRevision
           : typeof data.pricingRevision === 'string' ? data.pricingRevision : '');
@@ -275,6 +294,9 @@ export default function OrderCheckoutPage() {
       .catch((previewError: unknown) => {
         if (controller.signal.aborted) return;
         setPricingPreview(null);
+        setPricingResultKey('');
+        setPricingRevision('');
+        setPricingErrorKey(pricingRequestKey);
         setPricingError(previewError instanceof Error ? previewError.message : '价格计算失败');
       })
       .finally(() => {
@@ -282,7 +304,8 @@ export default function OrderCheckoutPage() {
       });
 
     return () => controller.abort();
-  }, [spotItems, paymentMethod, personalPointsInput, groupPointsInput, pointsBalance?.group?.id, pointsBalance?.group?.usable, couponCode, organizationId, pricingRefreshNonce]);
+  }, [spotItems, cartReady, classifiedKey, classificationKey, cartPricingUnavailable, promotionIdentityReady, pricingRequestKey,
+    paymentMethod, personalPointsInput, groupPointsInput, pointsBalance?.group?.id, pointsBalance?.group?.usable, couponCode, organizationId, pricingRefreshNonce, promotionPreference]);
 
   useEffect(() => {
     let cancelled = false;
@@ -381,7 +404,7 @@ export default function OrderCheckoutPage() {
   };
 
   const handleSubmit = async () => {
-    if (cartPricingUnavailable || classifiedKey !== classificationKey) { setError('购物车价格尚未确认，请刷新后重试'); return; }
+    if (!pricingConfirmed) { setError('购物车价格尚未确认，请刷新后重试'); return; }
     if (!selectedAddressId && !showNewAddress) {
       setError('请选择或添加收货地址');
       return;
@@ -422,7 +445,7 @@ export default function OrderCheckoutPage() {
 
   const createSpotOrder = async (acceptedLegalIds: string[] = []) => {
     if (submitInFlightRef.current || submitting) return;
-    if (cartPricingUnavailable || classifiedKey !== classificationKey || pricingLoading || pricingError || !pricingPreview) {
+    if (!pricingConfirmed || !pricingPreview) {
       setError('购物车价格尚未确认，请刷新后重试'); return;
     }
     submitInFlightRef.current = true;
@@ -476,6 +499,7 @@ export default function OrderCheckoutPage() {
 
       const requestIntent = {
         items: orderItems,
+        promotionPreference: promotionPreference ?? undefined,
         paymentMethod,
         addressId,
         addressName: addrToUse.name,
@@ -503,6 +527,10 @@ export default function OrderCheckoutPage() {
           setPricingRevision('');
           setPricingRefreshNonce((value) => value + 1);
           throw new Error('价格或活动已变化，请重新确认后再提交');
+        }
+        if (res.status === 409) {
+          setPricingPreview(null); setPricingResultKey(''); setPricingRevision('');
+          setPricingErrorKey(pricingRequestKey); setPricingError(data.error || '价格或活动已变化，请重新确认');
         }
         throw new Error(data.error || '创建订单失败');
       }
@@ -584,7 +612,7 @@ export default function OrderCheckoutPage() {
           { label: '确认订单' }
         ]} />
 
-        <h1 className="mb-8 text-2xl font-bold text-gray-900 dark:text-slate-900">确认订单</h1>
+        <h1 className="mb-8 text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-[var(--brand-color-text)]">确认订单</h1>
 
         <div className="mb-6">
           <OrganizationContextSelect value={organizationId} onChange={setOrganizationId} />
@@ -677,8 +705,12 @@ export default function OrderCheckoutPage() {
             })}
             {cartPricing.loading && <p className="text-sm text-gray-700 dark:text-slate-800">正在确认购物车商品价格...</p>}
             {cartPricing.issues.filter((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid').map((issue) => <p key={issue.ruleId} role="alert" className="text-sm text-red-600 dark:text-red-700">{issue.message}</p>)}
+            {cartPricing.issues.length > 0 && <button type="button" onClick={cartPricing.retry} className={uiSurfaces.linkButton}>重新加载</button>}
+            {cartPricing.issues.length > 0 && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
             {pricingLoading && <p className="text-sm text-gray-700 dark:text-slate-800">正在计算会员、品牌和活动价格...</p>}
-            {pricingError && <p className="text-sm text-red-600 dark:text-red-700">{pricingError}</p>}
+            {pricingError && <p role="alert" className="text-sm text-red-600 dark:text-red-700">{pricingError}</p>}
+            {pricingError && <button type="button" onClick={() => setPricingRefreshNonce((value) => value + 1)} className={uiSurfaces.linkButton}>重新加载价格</button>}
+            {pricingError && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
           </div>
           {spotItems.length === 0 && (
             <p className="text-sm text-gray-600 dark:text-slate-700">无现货产品</p>
@@ -688,10 +720,10 @@ export default function OrderCheckoutPage() {
               <span className="text-gray-700 dark:text-slate-800">商品金额</span>
               <span className="text-gray-900 dark:text-slate-900">{pricingConfirmed ? formatPrice(spotSubtotal) : '待确认'}</span>
             </div>
-            {promoDiscount > 0 && (
+            {promoDiscount !== 0 && (
               <div className="flex justify-between items-center text-sm">
-                <span className="text-gray-700 dark:text-slate-800">活动优惠</span>
-                <span className="text-brand-700">- {formatPrice(promoDiscount)}</span>
+                <span className="text-gray-700 dark:text-slate-800">{promoDiscount > 0 ? '活动优惠' : '活动金额增加'}</span>
+                <span className="text-brand-700">{promoDiscount > 0 ? '- ' : '+ '}{formatPrice(Math.abs(promoDiscount))}</span>
               </div>
             )}
             {usableCoupons.length > 0 && (
@@ -764,10 +796,12 @@ export default function OrderCheckoutPage() {
                 </ul>
               </details>
             )}
-            <div className="flex items-center justify-between border-t border-gray-100 pt-2 dark:border-slate-400/70">
-              <span className="font-semibold text-gray-700 dark:text-slate-900">应付总额</span>
-              <span className="text-xl font-bold text-brand-600">{pricingConfirmed ? formatPrice(total) : '待确认'}</span>
-            </div>
+            <dl className={`dv-kv-list border-t pt-3 ${uiSurfaces.border}`}>
+              <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                <dt className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">应付总额</dt>
+                <dd className="text-[length:var(--type-section-mobile)] font-medium text-[var(--brand-color-text-interactive)]">{pricingConfirmed ? formatPrice(total) : '待确认'}</dd>
+              </div>
+            </dl>
           </div>
         </div>
 
@@ -793,14 +827,14 @@ export default function OrderCheckoutPage() {
               const fulfillment = getFulfillmentStatus(row.product);
               const label = row.promotionLabels.length > 0
                 ? row.promotionLabels.join('、')
-                : row.isAddon ? '付费加购活动' : '活动优惠';
+                : row.isAddon ? '优惠加购活动' : '活动优惠';
               return (
                 <div key={`${row.product.id}:${row.product.variantId ?? ''}:${row.isAddon ? 'addon' : 'regular'}`} className={`rounded-lg border p-3 ${uiSurfaces.border}`}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="break-words text-sm font-medium text-gray-900 dark:text-slate-900">{row.product.name}</p>
-                        {row.isAddon && <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-100/75 dark:text-amber-900">付费加购</span>}
+                        {row.isAddon && <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-100/75 dark:text-amber-900">优惠加购</span>}
                       </div>
                       <p className="mt-0.5 text-xs text-gray-600 dark:text-slate-700">
                         {row.product.brand} · {row.product.catalogNumber}{row.product.spec ? ` · ${row.product.spec}` : ''} · 数量 {row.quantity}
@@ -1059,15 +1093,18 @@ export default function OrderCheckoutPage() {
 
         <button
           onClick={handleSubmit}
-          disabled={submitting || classifiedKey !== classificationKey || cartPricingUnavailable || pricingLoading || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
-          className="w-full bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 text-white py-4 rounded-xl font-semibold text-base transition-colors flex items-center justify-center gap-2"
+          disabled={submitting || !pricingConfirmed || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
+          type="button"
+          aria-busy={submitting}
+          className={`dv-loading-btn flex min-h-[44px] w-full items-center justify-center gap-2 text-[length:var(--type-button)] ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
         >
           {submitting ? (
-            <><span className="animate-spin inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full" /> 处理中...</>
+            <><span aria-hidden="true" className="inline-block h-5 w-5 rounded-full border-2 border-white border-t-transparent motion-safe:animate-spin" /> 处理中…</>
           ) : (
             <><CheckCircle className="w-5 h-5" /> 确认下单</>
           )}
         </button>
+        <span className="sr-only" role="status">{submitting ? '正在提交订单' : ''}</span>
       </main>
 
       <SiteFooter />

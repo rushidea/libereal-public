@@ -8,6 +8,7 @@ import UserRow, { userTableColumn } from '@/components/admin/UserRow';
 import CreateUserModal from '@/components/admin/CreateUserModal';
 import UserDiscountTemplateSection from '@/components/admin/UserDiscountTemplateSection';
 import { parseAdminUsersResponse } from '@/data/admin-users-response';
+import { AdminBatchToolbar, AdminSelectionCheckbox, useAdminBatchAction } from '@/components/admin/AdminBatchToolbar';
 import { filterAdminUsersBySearch, retainVisibleSelection, visibleSelectedUserIds } from '@/data/admin-user-list';
 import type { CustomerCreditSummary } from '@/lib/credit-summary';
 
@@ -78,6 +79,8 @@ export default function AdminUsersPage() {
 function AdminUsersList() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const { pending: batchPending, run: runBatch } = useAdminBatchAction();
   const [loadError, setLoadError] = useState('');
   const [missing, setMissing] = useState(false);
   const [search, setSearch] = useState(() => userListQueryParam('q'));
@@ -90,7 +93,18 @@ function AdminUsersList() {
   const filteredUsers = filterAdminUsersBySearch(users, search);
   const visibleSelectedIds = visibleSelectedUserIds(filteredUsers, selectedUserIds);
   const visibleSelectedUsers = filteredUsers.filter((user) => selectedUserIds.has(user.id));
+  const eligibleApprovalIds = visibleSelectedUsers.filter((user) => user.isNewUser).map((user) => user.id);
   const allVisibleSelected = filteredUsers.length > 0 && visibleSelectedIds.length === filteredUsers.length;
+  const selectionPending = refreshing || batchPending;
+  const selectAllVisible = (checked: boolean) => setSelectedUserIds(checked ? new Set(filteredUsers.map((user) => user.id)) : new Set());
+  const selectUser = (id: string, checked: boolean) => {
+    setSelectedUserIds((current) => {
+      const next = new Set(current);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
   const useCompactList = useSyncExternalStore(subscribeToCompactList, () => window.matchMedia?.(compactListQuery).matches ?? false, () => false);
   const listRequest = useRef<AbortController | null>(null);
 
@@ -130,7 +144,10 @@ function AdminUsersList() {
       setSelectedUserIds(new Set());
       setLoadError(e instanceof Error ? e.message : '用户数据读取失败');
     }).finally(() => {
-      if (!signal.aborted) setLoading(false);
+      if (!signal.aborted) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     });
   }, []);
 
@@ -154,6 +171,7 @@ function AdminUsersList() {
   function fetchData(silent = false) {
     if (listRequest.current?.signal.aborted) return;
     if (!silent) setLoading(true);
+    setRefreshing(true);
     setLoadError('');
     void loadData();
   }
@@ -337,17 +355,57 @@ function AdminUsersList() {
         </div>
       </div>
 
+      <AdminBatchToolbar count={visibleSelectedIds.length} scope="当前结果" pending={selectionPending} onClear={() => setSelectedUserIds(new Set())}>
+            {eligibleApprovalIds.length > 0 && (
+              <button
+                type="button" disabled={selectionPending}
+                onClick={() => void runBatch(() => approveUsers(eligibleApprovalIds))}
+                className="min-h-[44px] px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-[length:var(--type-button)] font-medium disabled:opacity-60 transition-colors flex items-center gap-1.5"
+              >
+                <Check className="w-4 h-4" /> 审核通过 ({eligibleApprovalIds.length})
+              </button>
+            )}
+            {permissions?.includes('pricing.write') && (
+            <select
+              onChange={(e) => {
+                if (e.target.value) void runBatch(() => setUserTier(visibleSelectedIds, e.target.value));
+                e.target.value = "";
+              }}
+              aria-label="设置等级"
+              disabled={selectionPending}
+              defaultValue=""
+              className="min-h-[44px] px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[length:var(--type-button)] font-medium disabled:opacity-60 border-0 cursor-pointer"
+            >
+              <option value="" disabled>设置等级</option>
+              <option value="standard">standard</option>
+            </select>
+            )}
+            <button
+              type="button" disabled={selectionPending}
+              onClick={() => void runBatch(() => freezeUsers(visibleSelectedIds, true))}
+              className="min-h-[44px] px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-[length:var(--type-button)] font-medium disabled:opacity-60 transition-colors flex items-center gap-1.5"
+            >
+              <LockKeyhole className="w-4 h-4" /> 批量冻结
+            </button>
+            <button
+              type="button" disabled={selectionPending}
+              onClick={() => void runBatch(() => freezeUsers(visibleSelectedIds, false))}
+              className="min-h-[44px] px-3 py-1.5 bg-slate-500 hover:bg-slate-600 text-white rounded-lg text-[length:var(--type-button)] font-medium disabled:opacity-60 transition-colors"
+            >
+              批量解冻
+            </button>
+            <button
+              type="button" disabled={selectionPending}
+              onClick={() => void runBatch(() => deleteUsers(visibleSelectedIds))}
+              className="min-h-[44px] px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-[length:var(--type-button)] font-medium disabled:opacity-60 transition-colors flex items-center gap-1.5"
+            >
+              <UserX className="w-4 h-4" /> 停用账号 ({visibleSelectedIds.length})
+            </button>
+      </AdminBatchToolbar>
+
       {useCompactList ? (
       <div className="min-w-0 space-y-3 rounded-xl border border-white/70 bg-white/70 p-3 shadow-sm backdrop-blur-md sm:p-4">
-        <label className="flex items-center gap-2 text-xs text-gray-600">
-          <input
-            type="checkbox"
-            className="rounded border-gray-300 text-brand-500 focus:ring-brand-500"
-            checked={allVisibleSelected}
-            onChange={e => setSelectedUserIds(e.target.checked ? new Set(filteredUsers.map(user => user.id)) : new Set())}
-          />
-          全选当前结果
-        </label>
+        <AdminSelectionCheckbox label="全选当前结果" checked={allVisibleSelected} mixed={visibleSelectedIds.length > 0 && !allVisibleSelected} disabled={selectionPending || !filteredUsers.length} showLabel onChange={selectAllVisible} />
         {filteredUsers.map(user => (
           <UserRow
             key={user.id}
@@ -355,12 +413,8 @@ function AdminUsersList() {
             user={user}
             onUpdate={() => void fetchData(true)}
             selected={selectedUserIds.has(user.id)}
-            onSelectChange={selected => {
-              const next = new Set(selectedUserIds);
-              if (selected) next.add(user.id);
-              else next.delete(user.id);
-              setSelectedUserIds(next);
-            }}
+            selectionDisabled={selectionPending}
+            onSelectChange={(selected) => selectUser(user.id, selected)}
             showEditButton={user.role !== 'admin'}
             templates={templates}
             canWriteCustomers={Boolean(permissions?.includes('customers.write'))}
@@ -379,20 +433,14 @@ function AdminUsersList() {
 
       ) : (
       <div className="min-w-0 overflow-hidden rounded-2xl border border-white/70 bg-white">
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full min-w-[760px] table-fixed border-separate border-spacing-0 text-sm">
+        <div className="dv-admin-scroll" role="region" aria-label="用户表格，可横向滚动" tabIndex={0}>
+          <table className="w-full min-w-[760px] table-fixed border-separate border-spacing-0 text-[length:var(--type-body)]">
             <thead>
               <tr>
-                <th className="w-9 border-b border-gray-200 bg-gray-50 px-2.5 py-3 text-left font-semibold text-gray-700">
-                  <input
-                    type="checkbox"
-                    checked={allVisibleSelected}
-                    onChange={e => setSelectedUserIds(e.target.checked ? new Set(filteredUsers.map(user => user.id)) : new Set())}
-                    className="h-4 w-4 rounded border-gray-300 text-brand-600"
-                    aria-label="全选当前结果"
-                  />
+                <th scope="col" className="dv-sticky-col dv-sticky-select border-b border-gray-200 text-left font-medium">
+                  <AdminSelectionCheckbox label="全选当前结果" checked={allVisibleSelected} mixed={visibleSelectedIds.length > 0 && !allVisibleSelected} disabled={selectionPending || !filteredUsers.length} onChange={selectAllVisible} />
                 </th>
-                <th className="border-b border-gray-200 bg-gray-50 px-3 py-3 text-left font-semibold text-gray-700 whitespace-nowrap">用户 / 邮箱</th>
+                <th scope="col" className="dv-sticky-col dv-sticky-after-select whitespace-nowrap border-b border-gray-200 px-3 py-3 text-left font-medium">用户 / 邮箱</th>
                 <th className="border-b border-gray-200 bg-gray-50 px-3 py-3 text-left font-semibold text-gray-700 whitespace-nowrap">机构 / 电话</th>
                 <th className="w-[88px] border-b border-gray-200 bg-gray-50 px-2.5 py-3 text-left font-semibold text-gray-700 whitespace-nowrap">状态 / 等级</th>
                 <th className="w-[120px] border-b border-gray-200 bg-gray-50 px-2.5 py-3 text-left font-semibold text-gray-700 whitespace-nowrap">授信额度</th>
@@ -408,12 +456,8 @@ function AdminUsersList() {
                   user={user}
                   onUpdate={() => void fetchData(true)}
                   selected={selectedUserIds.has(user.id)}
-                  onSelectChange={selected => {
-                    const next = new Set(selectedUserIds);
-                    if (selected) next.add(user.id);
-                    else next.delete(user.id);
-                    setSelectedUserIds(next);
-                  }}
+                  selectionDisabled={selectionPending}
+                  onSelectChange={(selected) => selectUser(user.id, selected)}
                   showEditButton={user.role !== 'admin'}
                   templates={templates}
                   canWriteCustomers={Boolean(permissions?.includes('customers.write'))}
@@ -434,60 +478,6 @@ function AdminUsersList() {
           </table>
         </div>
       </div>
-      )}
-
-      {visibleSelectedIds.length > 0 && (
-        <div className="bg-brand-50 border border-brand-200 rounded-xl px-4 py-3 flex items-center gap-3 flex-wrap">
-          <span className="text-sm text-brand-700 font-medium">
-            已选择 {visibleSelectedIds.length} 个用户
-          </span>
-          <div className="flex items-center gap-2 ml-auto flex-wrap">
-            <button
-              onClick={() => setSelectedUserIds(new Set())}
-              className="text-sm text-gray-500 hover:text-gray-700"
-            >
-              取消选择
-            </button>
-            {visibleSelectedUsers.filter(u => u.isNewUser).length > 0 && (
-              <button
-                onClick={() => approveUsers(visibleSelectedIds)}
-                className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5"
-              >
-                <Check className="w-4 h-4" /> 审核通过 ({visibleSelectedUsers.filter(u => u.isNewUser).length})
-              </button>
-            )}
-            {permissions?.includes('pricing.write') && (
-            <select
-              onChange={(e) => {
-                if (e.target.value) setUserTier(visibleSelectedIds, e.target.value);
-              }}
-              defaultValue=""
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium border-0 cursor-pointer"
-            >
-              <option value="" disabled>设置等级</option>
-              <option value="standard">standard</option>
-            </select>
-            )}
-            <button
-              onClick={() => freezeUsers(visibleSelectedIds, true)}
-              className="px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5"
-            >
-              <LockKeyhole className="w-4 h-4" /> 批量冻结
-            </button>
-            <button
-              onClick={() => freezeUsers(visibleSelectedIds, false)}
-              className="px-3 py-1.5 bg-slate-500 hover:bg-slate-600 text-white rounded-lg text-sm font-medium transition-colors"
-            >
-              批量解冻
-            </button>
-            <button
-              onClick={() => deleteUsers(visibleSelectedIds)}
-              className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5"
-            >
-              <UserX className="w-4 h-4" /> 停用账号 ({visibleSelectedIds.length})
-            </button>
-          </div>
-        </div>
       )}
 
       <UserDiscountTemplateSection

@@ -1,15 +1,20 @@
 import { createHash } from 'node:crypto';
 import { calculatePrice, type PromotionCandidate } from '@/lib/price-engine';
 import { lookupBrandDiscountRate } from '@/lib/discount-brand-catalog';
-import { parsePromotionDefinition, validatePromotionBindings, type PromotionSkuBinding } from '@/data/promotion-foundation';
+import { parsePromotionDefinition, promotionSkuKey, validatePromotionBindings, type PromotionSkuBinding } from '@/data/promotion-foundation';
 import type { BoundPromotion } from '@/data/promotion-calculation';
-import { calculateUnifiedPromotionPricing } from '@/lib/unified-promotion-pricing';
+import { prepareUnifiedPromotionPricing, type calculateUnifiedPromotionPricing } from '@/lib/unified-promotion-pricing';
 import type { CandidateCartLine } from '@/lib/promotion-candidate-enumerator';
 import type { QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
 import { buildUnifiedLegacyPromotionCandidates, type UnifiedLegacyRuleEvidence, type UnifiedLegacySourceLine } from '@/lib/cart-promotions/service';
 import { legacyRuleCanonicalHash } from '@/lib/legacy-rule-version';
 import { PROMOTION_RULES } from '@/lib/cart-promotions/rules';
+import { getRuleLifecycle } from '@/lib/cart-promotions/lifecycle';
+import { lookupFixedPrice } from '@/lib/cart-promotions/strategies/fixed-price';
 import { isAddonProduct } from '@/lib/cart-promotions/matching';
+import type { CartPricingView } from '@/lib/cart-promotions/cart-pricing-view';
+import { parsePromotionPreference } from '@/lib/cart-promotions/promotion-preference';
+import { selectCartPromotionPlan } from '@/lib/cart-promotions/unified-cart-pricing-view';
 import type { Prisma, PrismaClient } from '@prisma/client';
 
 /** Real Prisma client or transaction client; callers can inject the same tx used by order writes. */
@@ -63,12 +68,15 @@ export type UnifiedPricingEvidence = {
   legacyPromotions: Array<{ skuKey: string; id: string; type: string; value: number; priority: number; exclusive: boolean; status: string; startsAt: string; endsAt: string; version: number; bindings: Array<{ productId: string; variantId: string | null; groupKey: string }> }>;
   lines: CandidateCartLine[];
   ordinaryUnitPricesCents: Array<number | null>;
+  excludedPromotionIds?: string[];
 };
 export type UnifiedPricingSnapshot = {
   items: UnifiedPricingIdentity[];
   evidence: UnifiedPricingEvidence;
   evidenceHash: string;
   pricing: ReturnType<typeof calculateUnifiedPromotionPricing>;
+  cartView?: CartPricingView;
+  omittedSkuKeys?: string[];
   unitPriceAllocations: Array<{ productId: string; variantId: string | null; quantity: number; ordinaryUnitPriceCents: number | null; reconstructable: boolean; priceBands: Array<{ quantity: number; unitPriceCents: number; promotionId: string | null; sourceLineId?: string }> | null }>;
 };
 
@@ -235,9 +243,15 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
   lines: UnifiedPricingRequestLine[]; userId?: string | null; now?: Date;
   /** Server-loaded candidate only; never populate this from an HTTP payload. */
   previewCampaign?: BoundPromotion;
+  /** Preview-only, server-resolved identities with no ordinary price. */
+  optionalCoverage?: ReadonlySet<string>;
+  excludedPromotionIds?: string[];
+  includeCartView?: boolean;
 }): Promise<UnifiedPricingSnapshot> {
   const now = request.now ?? new Date();
   if (!Number.isFinite(now.getTime())) throw new Error('INVALID_UNIFIED_PRICING_REQUEST');
+  const excludedPromotionIds = request.excludedPromotionIds === undefined ? undefined
+    : parsePromotionPreference({ excludedPromotionIds: request.excludedPromotionIds })?.excludedPromotionIds;
   const resolvedSources = await resolveSources(client, request.lines);
   const requestedQuantityBySku = new Map<string, number>();
   for (const { identity } of resolvedSources) {
@@ -256,9 +270,13 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
   if (promotionRows.length > 200 || promotionRows.some((promotion) => promotion.products.length > 2000)) throw new Error('PROMOTION_ENUMERATION_LIMIT');
   const promotionById = new Map(promotionRows.map((p) => [p.id, p]));
   const referencePromotionId = referencePricePromotionId();
+  const lockedActivities = new Set<string>(referencePromotionId ? [referencePromotionId] : []);
+  const markedSources = new Set<string>();
   const bound = new Map<string, BoundPromotion>();
   const ordinaryUnitPricesCents: Array<number | null> = [];
   const legacyPromotions: UnifiedPricingEvidence['legacyPromotions'] = [];
+  const mirroredPriceRules = PROMOTION_RULES.filter((rule) => rule.type === 'fixed-price' && rule.mirrorsProductPromotionalPrice
+    && getRuleLifecycle(rule, now) === 'active');
   const lines: CandidateCartLine[] = request.lines.map((requested, index) => {
     const { identity, product, variant } = resolvedSources[index];
     const key = identity.id;
@@ -281,7 +299,13 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     const basePrice = referencePriceApplied ? product.originalPrice : variant ? variant.price : product.price;
     const hasBasePrice = validPrice(basePrice);
     const promotions: PromotionCandidate[] = [];
-    if (!referencePriceApplied && validPrice(product.promotionalPrice)) promotions.push({ id: 'product-promotional-price', name: '商品促销价', type: 'fixed_price', value: product.promotionalPrice, priority: 0, exclusive: true });
+    const matchingMirrors = mirroredPriceRules.filter((rule) => rule.type === 'fixed-price'
+      && (!rule.brand || rule.brand === product.brand) && (rule.exactTerms?.includes(identity.catalogNumber)
+        || rule.terms.some((term) => identity.catalogNumber.startsWith(term)))
+      && lookupFixedPrice(rule, { quantity: identity.quantity, product: { id: identity.productId, brand: identity.brand,
+        catalogNumber: identity.catalogNumber, name: identity.name, spec: identity.spec, price: null } }) === product.promotionalPrice);
+    for (const rule of matchingMirrors) lockedActivities.add(`legacy-cart:${rule.id}`);
+    if (!referencePriceApplied && !matchingMirrors.length && validPrice(product.promotionalPrice)) promotions.push({ id: 'product-promotional-price', name: '商品促销价', type: 'fixed_price', value: product.promotionalPrice, priority: 0, exclusive: true });
     if (variant && validPrice(variant.promotionalPrice)) promotions.push({ id: `variant-promotional-price:${variant.id}`, name: '规格促销价', type: 'fixed_price', value: variant.promotionalPrice, priority: 0, exclusive: true });
     const eligibleUser = user && !user.isFrozen;
     let brandRate: number | null = null;
@@ -332,6 +356,10 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     // The minimum-price guard is inherited by variants in the existing
     // checkout; this is independent of the catalog reference price.
     const isPromoLine = Boolean(requested.promoMark);
+    if (requested.promoMark) {
+      lockedActivities.add(`legacy-cart:${requested.promoMark.ruleId}`);
+      markedSources.add(String(index));
+    }
     const minimumSalePrice = isPromoLine ? undefined : (variant?.minimumSalePrice ?? product.minimumSalePrice);
     if (!isPromoLine && skuCampaigns.some((campaign) => campaign.status === 'active' && campaign.startsAt <= now && campaign.endsAt > now && campaign.definition.priceBasis === 'catalog')
       && !validPrice(catalogReference)) throw new Error('PROMOTION_CATALOG_PRICE_REQUIRED');
@@ -380,7 +408,9 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
         price: ordinary.unitPriceCents === null ? null : ordinary.unitPriceCents / 100, serverVerified: true },
       isQuickOrder: false, promoMark: requested.promoMark ?? null };
   });
-  const staticPromotionPlan = buildUnifiedLegacyPromotionCandidates(legacySourceLines, now);
+  const staticPromotionPlan = buildUnifiedLegacyPromotionCandidates(legacySourceLines, now, undefined, undefined,
+    new Set(campaigns.filter((campaign) => campaign.status === 'active' && campaign.startsAt <= now && campaign.endsAt > now)
+      .flatMap((campaign) => campaign.bindings.map(promotionSkuKey))));
   for (const candidate of staticPromotionPlan.candidates) {
     const addon = candidate.addonSelection;
     if (addon) {
@@ -423,6 +453,29 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
   // source ambiguous to the coupon policy and must not be guessed.
   const dbPromotionIds = new Set([...promotionRows.map((promotion) => promotion.id), ...campaigns.map((campaign) => campaign.id)]);
   if (staticPromotionPlan.evidence.some((rule) => dbPromotionIds.has(rule.id))) throw new Error('UNIFIED_PROMOTION_ID_COLLISION');
+  campaigns.sort((a, b) => a.id.localeCompare(b.id));
+  const prepared = prepareUnifiedPromotionPricing(lines, campaigns, now, staticPromotionPlan.candidates);
+  const bestPlan = prepared.solve(request.optionalCoverage);
+  // Cart preview first identifies rows that need inquiry. Its existing second
+  // pass prices the remaining rows without those rows in the cart.
+  const needsCoveragePass = request.includeCartView && bestPlan.omitted.size > 0;
+  const { plan, cartView } = !needsCoveragePass && (excludedPromotionIds || request.includeCartView)
+    ? selectCartPromotionPlan(prepared, bestPlan, {
+      lines, lockedActivities, markedSources, optionalCoverage: request.optionalCoverage, excludedPromotionIds, includeCartView: request.includeCartView,
+      activities: new Map([
+        ...campaigns.map((campaign) => [campaign.id, { name: campaign.name }] as const),
+        ...PROMOTION_RULES.map((rule) => [`legacy-cart:${rule.id}`, { name: rule.name,
+          ...(rule.type === 'addon' && rule.sharedQuotaGroup ? { sharedQuotaGroup: rule.sharedQuotaGroup } : {}) }] as const),
+      ]),
+    }) : { plan: bestPlan };
+  const pricing = plan.pricing;
+  const staticAllocations = new Map(staticPromotionPlan.candidates.map((candidate) =>
+    [JSON.stringify([candidate.promotionId, candidate.allocationId]), candidate]));
+  const staticIds = new Set(staticPromotionPlan.evidence.map((rule) => rule.id));
+  for (const candidate of plan.selected) {
+    if (!staticIds.has(candidate.promotionId)) continue;
+    staticAllocations.set(JSON.stringify([candidate.promotionId, candidate.allocationId]), candidate);
+  }
   const evidence: UnifiedPricingEvidence = { at: now.toISOString(), userId: request.userId ?? null, referencePricePromotionId: referencePromotionId,
     products: products.map((p) => ({ id: p.id, pricingMode: p.pricingMode, price: p.price, promotionalPrice: p.promotionalPrice, minimumSalePrice: p.minimumSalePrice, originalPrice: p.originalPrice, brand: p.brand, subBrand: p.subBrand,
       variants: p.variants.map((v) => ({ id: v.id, price: v.price, promotionalPrice: v.promotionalPrice, minimumSalePrice: v.minimumSalePrice, originalPrice: v.originalPrice })).sort((a, b) => a.id.localeCompare(b.id)),
@@ -435,14 +488,19 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
       ruleDefinition: p.ruleDefinition, ruleVersion: p.ruleVersion,
       bindings: p.products.map((b) => ({ bindingId: b.id, productId: b.productId, variantId: b.variantId, groupKey: b.groupKey }))
         .sort((a, b) => JSON.stringify([a.productId, a.variantId, a.groupKey]).localeCompare(JSON.stringify([b.productId, b.variantId, b.groupKey]))) })).sort((a, b) => a.id.localeCompare(b.id)),
-    campaigns: campaigns.sort((a, b) => a.id.localeCompare(b.id)),
+    campaigns,
     legacyCartPromotions: staticPromotionPlan.evidence.map(({ canonicalConfig, ...rule }) => ({ ...rule, versionHash: legacyRuleCanonicalHash(canonicalConfig) })),
-    legacyCartCandidates: staticPromotionPlan.candidates,
+    legacyCartCandidates: [...staticAllocations.values()].map((candidate) => {
+      if (!candidate.qualifierSourceLineIds) return candidate;
+      const normalized = { ...candidate };
+      delete normalized.qualifierSourceLineIds;
+      return normalized;
+    }),
     legacyPromotions: legacyPromotions.sort((a, b) => a.skuKey.localeCompare(b.skuKey) || a.id.localeCompare(b.id)),
-    lines, ordinaryUnitPricesCents };
+    lines, ordinaryUnitPricesCents,
+    ...(!needsCoveragePass && excludedPromotionIds ? { excludedPromotionIds } : {}) };
   const stableEvidence = Object.fromEntries(Object.entries(evidence).filter(([key]) => key !== 'at'));
   const evidenceHash = createHash('sha256').update(canonical(stableEvidence)).digest('hex');
-  const pricing = calculateUnifiedPromotionPricing(lines, campaigns, now, [], staticPromotionPlan.candidates);
   const bySku = new Map(lines.map((line) => [JSON.stringify([line.productId, line.variantId]), line]));
   const unitPriceAllocations = pricing.lines.map((line) => {
     const key = JSON.stringify([line.productId, line.variantId]);
@@ -464,5 +522,7 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     return { productId: line.productId, variantId: line.variantId, quantity: line.quantity,
       ordinaryUnitPriceCents: source.unitPriceCents, reconstructable: true, priceBands: bands };
   });
-  return { items: resolvedSources.map(({ identity }) => identity), evidence, evidenceHash, pricing, unitPriceAllocations };
+  return { items: resolvedSources.map(({ identity }) => identity), evidence, evidenceHash, pricing, unitPriceAllocations,
+    ...(cartView ? { cartView } : {}),
+    ...(plan.omitted.size ? { omittedSkuKeys: [...plan.omitted] } : {}) };
 }

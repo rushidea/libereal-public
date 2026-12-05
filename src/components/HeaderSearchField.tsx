@@ -39,10 +39,10 @@ export default function HeaderSearchField({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const {
     suggestions,
-    loading,
+    status,
     open,
     activeIndex,
-    setOpen,
+    search,
     moveActive,
     reset,
     minQueryLength,
@@ -51,12 +51,12 @@ export default function HeaderSearchField({
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setOpen(false);
+        reset();
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [setOpen]);
+  }, [reset]);
 
   const goToSuggestion = (item: { catalogNumber: string; brand: string }) => {
     reset();
@@ -89,20 +89,39 @@ export default function HeaderSearchField({
       return;
     }
     if (e.key === 'Escape') {
-      reset();
-      onEscape?.();
+      if (open) {
+        e.preventDefault();
+        e.stopPropagation();
+        reset();
+      } else {
+        onEscape?.();
+      }
     }
   };
 
   const showPanel = enableSuggestions && open;
   const activeOptionId = activeIndex >= 0 ? `${listId}-option-${activeIndex}` : undefined;
 
+  const statusMessage = {
+    idle: '',
+    loading: '正在匹配产品…',
+    success: suggestions.length ? `找到 ${suggestions.length} 条产品建议` : '未找到匹配产品',
+    error: '暂时无法加载搜索建议',
+  }[status];
+
   return (
-    <div ref={wrapperRef} className={wrapperClassName}>
+    <div
+      ref={wrapperRef}
+      className={wrapperClassName}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) reset();
+      }}
+    >
       <input
         ref={inputRef}
         type="text"
         role="combobox"
+        aria-label="搜索产品"
         aria-expanded={showPanel}
         aria-controls={showPanel ? listId : undefined}
         aria-activedescendant={activeOptionId}
@@ -114,59 +133,82 @@ export default function HeaderSearchField({
         onChange={(e) => {
           onChange(e.target.value);
           if (enableSuggestions && e.target.value.trim().length >= minQueryLength) {
-            setOpen(true);
+            search();
+          } else {
+            reset();
           }
         }}
         onFocus={() => {
-          if (enableSuggestions && value.trim().length >= minQueryLength) {
-            setOpen(true);
+          if (!open && enableSuggestions && value.trim().length >= minQueryLength) {
+            search();
           }
         }}
         onKeyDown={handleKeyDown}
       />
       {showSearchIcon && (
-        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--brand-color-text-quaternary)]" />
+        <Search aria-hidden="true" size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--brand-color-text-quaternary)]" />
       )}
 
+      <span className="sr-only" role="status" aria-live="polite">{statusMessage}</span>
       {showPanel && (
-        <div
-          id={listId}
-          role="listbox"
-          data-header-popup
-          className={`absolute left-0 right-0 top-full z-[250] mt-1 overflow-hidden rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panelStrong}`}
+        <div data-header-popup
+          className={`absolute left-0 right-0 top-full z-[250] mt-1 origin-top overflow-hidden rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.popoverEnter} ${uiSurfaces.panelStrong}`}
         >
-          {loading && (
-            <div data-header-popup-body className={`flex items-center gap-2 px-4 py-3 text-sm ${uiSurfaces.textSecondary}`}>
-              <Loader2 className="h-4 w-4 animate-spin text-[var(--brand-color-primary-hover)]" />
-              正在匹配产品…
+          {status === 'loading' && (
+            <div aria-hidden="true" data-header-popup-body className={`flex items-center gap-2 px-4 py-3 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+              <Loader2 className="h-4 w-4 text-[var(--brand-color-primary-hover)] motion-safe:animate-spin" />
+              {statusMessage}
             </div>
           )}
-          {!loading && suggestions.length === 0 && (
-            <div data-header-popup-body className={`px-4 py-3 text-sm ${uiSurfaces.textQuaternary}`}>未找到匹配产品</div>
+          {status === 'success' && suggestions.length === 0 && (
+            <div aria-hidden="true" data-header-popup-body className={`px-4 py-3 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+              {statusMessage}
+            </div>
           )}
-          {!loading && suggestions.length > 0 && (
-            <ul data-header-popup-body className="max-h-72 overflow-y-auto py-1">
-              {suggestions.map((item, index) => (
-                <li key={item.id} role="presentation">
-                  <Link
-                    id={`${listId}-option-${index}`}
-                    role="option"
-                    aria-selected={index === activeIndex}
-                    href={`/products/${encodeURIComponent(item.catalogNumber)}?brand=${encodeURIComponent(item.brand)}`}
-                    onClick={() => reset()}
-                    className={`block px-4 py-2.5 transition-colors ${
-                      index === activeIndex ? 'bg-[var(--brand-color-primary-bg)]' : 'hover:bg-[var(--brand-color-bg-hover)]'
-                    }`}
-                  >
-                    <p className={`truncate text-sm font-medium ${uiSurfaces.titleText}`}>{item.name}</p>
-                    <p className={`mt-0.5 truncate text-xs ${uiSurfaces.textSecondary}`}>
-                      {item.catalogNumber} · {item.brand}
-                    </p>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+          {status === 'error' && (
+            <div data-header-popup-body className={`flex items-center justify-between gap-2 px-4 py-2 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+              <span aria-hidden="true">{statusMessage}</span>
+              <button
+                type="button"
+                className={`min-h-[44px] shrink-0 px-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                onClick={() => {
+                  wrapperRef.current?.querySelector('input')?.focus();
+                  search();
+                }}
+              >
+                重试
+              </button>
+            </div>
           )}
+          <ul
+            id={listId}
+            role="listbox"
+            aria-label="产品建议"
+            aria-busy={status === 'loading' || undefined}
+            data-header-popup-body
+            className={suggestions.length ? 'max-h-72 overflow-y-auto py-1' : 'sr-only'}
+          >
+            {suggestions.map((item, index) => (
+              <li key={item.id} role="presentation">
+                <Link
+                  id={`${listId}-option-${index}`}
+                  role="option"
+                  aria-selected={index === activeIndex}
+                  tabIndex={-1}
+                  href={`/products/${encodeURIComponent(item.catalogNumber)}?brand=${encodeURIComponent(item.brand)}`}
+                  onClick={reset}
+                  className={`block min-h-[44px] px-4 py-2.5 transition-colors ${
+                    index === activeIndex ? 'bg-[var(--brand-color-primary-bg)]' : 'hover:bg-[var(--brand-color-bg-hover)]'
+                  }`}
+                >
+                  <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{item.name}</p>
+                  <p className={`mt-0.5 truncate text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+                    {item.catalogNumber} · {item.brand}
+                  </p>
+                </Link>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>

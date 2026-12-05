@@ -25,6 +25,7 @@ vi.mock('@/lib/cart-promotions/rules', () => ({ PROMOTION_RULES: [sampleRules.sa
 
 
 vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
+vi.mock('@/lib/ephemeral-store', () => ({ getEphemeralStore: () => ({ increment: async () => 1 }) }));
 vi.mock('@/lib/cart-promotions/service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/cart-promotions/service')>();
   return {
@@ -95,6 +96,7 @@ vi.mock('@/lib/inventory', () => ({
 }));
 
 import { POST } from '@/app/api/orders/route';
+import { POST as cartPreviewPOST } from '@/app/api/promotions/cart/route';
 import { POST as pricingPreviewPOST } from '@/app/api/orders/pricing-preview/route';
 import { promotionLines, submittedPromotion, verifiedPromotion } from './cart-promotion-fixtures';
 import { buildCheckoutRevision } from '@/lib/checkout-revision';
@@ -155,7 +157,9 @@ describe('POST /api/orders', () => {
       CREATE TABLE Product (id TEXT PRIMARY KEY, catalogNumber TEXT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, price REAL NOT NULL,
         pricingMode TEXT NOT NULL DEFAULT 'fixed', originalPrice REAL, category TEXT, subcategory TEXT, inStock BOOLEAN NOT NULL DEFAULT 1,
         promotionalPrice REAL, promotion BOOLEAN NOT NULL DEFAULT 0, costPrice REAL, minimumSalePrice REAL, subBrand TEXT, leadTime TEXT,
-        hazardous BOOLEAN NOT NULL DEFAULT 0, stockQuantity INTEGER NOT NULL DEFAULT -1, deletedAt DATETIME);
+        hazardous BOOLEAN NOT NULL DEFAULT 0, stockQuantity INTEGER NOT NULL DEFAULT -1, deletedAt DATETIME, brandRecordId TEXT);
+      CREATE TABLE Brand (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, defaultDiscountRate REAL, supplierQuoteRequiredAbove REAL);
+      CREATE TABLE PromotionCatalogSelection (promotionId TEXT PRIMARY KEY, selectorsJson TEXT NOT NULL, frozenJson TEXT);
       CREATE TABLE ProductVariant (id TEXT PRIMARY KEY, productId TEXT NOT NULL, catalogNumber TEXT NOT NULL, spec TEXT NOT NULL,
         price REAL NOT NULL, originalPrice REAL, promotionalPrice REAL, costPrice REAL, minimumSalePrice REAL);
       CREATE TABLE Promotion (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, value REAL NOT NULL, ruleDefinition TEXT,
@@ -196,6 +200,37 @@ describe('POST /api/orders', () => {
       expect(mocks.orderCreate.mock.calls[0]?.[0].data).toMatchObject({ subtotal: 750, total: 750 });
       expect(mocks.capturePromoLines).not.toHaveBeenCalled();
       mocks.orderCreate.mockClear();
+      const saleRule = (basisPoints: number) => JSON.stringify({ schemaVersion: 1, template: 'direct-price',
+        groups: [{ key: 'benefit', role: 'benefit', unit: 'each', quantity: 1 }],
+        benefit: { kind: 'percentage', basisPoints }, repeat: true, partialBenefit: false, maxApplications: null });
+      for (const [id, basisPoints] of [['sale-half', 5000], ['sale-eighty', 8000]] as const) {
+        await db.$executeRaw`INSERT INTO Promotion(id,name,type,value,ruleDefinition,status,startsAt,endsAt,exclusive) VALUES (${id}, ${id}, 'discount_rate', 1, ${saleRule(basisPoints)}, 'active', '2026-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1)`;
+        await db.$executeRaw`INSERT INTO PromotionProduct(id,promotionId,productId,groupKey) VALUES (${`${id}-binding`}, ${id}, 'main', 'benefit')`;
+      }
+      const choiceInput = { items: [{ productId: 'main', quantity: 1 }], paymentMethod: 'bank_transfer' };
+      const cart = await cartPreviewPOST.forTest(request(choiceInput) as never, { client: db, userId: async () => 'user-1' } as never);
+      const cartData = await cart.json();
+      expect(cart.status, JSON.stringify(cartData)).toBe(200);
+      expect(cartData.total).toBe(5000);
+      expect(cartData.alternativePlans).toHaveLength(1);
+      const preference = { excludedPromotionIds: cartData.alternativePlans[0].excludedPromotionIds };
+      const selectedCart = await cartPreviewPOST.forTest(request({ ...choiceInput, promotionPreference: preference }) as never, { client: db, userId: async () => 'user-1' } as never);
+      expect((await selectedCart.json()).total).toBe(8000);
+      const selectedPreview = await pricingPreviewPOST(request({ ...choiceInput, promotionPreference: preference }) as never);
+      const selectedData = await selectedPreview.json();
+      expect(selectedPreview.status, JSON.stringify(selectedData)).toBe(200);
+      expect(selectedData.total).toBe(80);
+      const selectedOrder = await POST(request({ ...choiceInput, promotionPreference: preference, acceptedLegalIds: ['checkout-terms'], checkoutRevision: selectedData.checkoutRevision }) as never);
+      expect(selectedOrder.status, JSON.stringify(await selectedOrder.clone().json())).toBe(200);
+      expect(mocks.orderCreate.mock.calls[0]?.[0].data.total).toBe(80);
+      mocks.orderCreate.mockClear();
+      const forged = { excludedPromotionIds: ['forged'] };
+      expect((await cartPreviewPOST.forTest(request({ ...choiceInput, promotionPreference: forged }) as never, { client: db, userId: async () => 'user-1' } as never)).status).toBe(409);
+      expect((await pricingPreviewPOST(request({ ...choiceInput, promotionPreference: forged }) as never)).status).toBe(409);
+      expect((await POST(request({ ...choiceInput, promotionPreference: forged, acceptedLegalIds: ['checkout-terms'], checkoutRevision: selectedData.checkoutRevision }) as never)).status).toBe(409);
+      expect(mocks.orderCreate).not.toHaveBeenCalled();
+      await db.$executeRaw`DELETE FROM PromotionProduct`;
+      await db.$executeRaw`DELETE FROM Promotion`;
       mocks.transactionRunner = async (fn) => {
         await db.$executeRaw`UPDATE Product SET price = 110 WHERE id = 'addon'`;
         return db.$transaction(async (tx) => fn(new Proxy(tx, {
@@ -721,4 +756,13 @@ describe('POST /api/orders', () => {
     });
     expect(mocks.orderCreate).not.toHaveBeenCalled();
   });
+});
+
+it('默认结账指纹兼容且选定方案参与幂等意图', () => {
+  const input = { operation: 'order' as const, actorId: 'actor', request: { items: [{ productId: 'p', quantity: 1 }] } };
+  const fingerprint = buildCheckoutRequestFingerprint(input);
+  expect(buildCheckoutRequestFingerprint({ ...input, request: { ...input.request, promotionPreference: { excludedPromotionIds: [] } } })).toBe(fingerprint);
+  const selected = buildCheckoutRequestFingerprint({ ...input, request: { ...input.request, promotionPreference: { excludedPromotionIds: ['a'] } } });
+  expect(selected).not.toBe(fingerprint);
+  expect(buildCheckoutRequestFingerprint({ ...input, request: { ...input.request, promotionPreference: { excludedPromotionIds: ['b'] } } })).not.toBe(selected);
 });

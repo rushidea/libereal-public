@@ -36,7 +36,7 @@ function MobileNavigationLink({
 }: MobileNavigationLinkProps) {
   const hasChildren = Boolean(link.children?.length);
   const expanded = expandedLinkIds.has(link.id);
-  const linkTextClassName = `min-w-0 flex-1 py-2.5 text-left text-sm ${depth > 0 ? uiSurfaces.textSecondary : 'text-[var(--brand-color-header-nav)]'} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`;
+  const linkTextClassName = `min-w-0 flex-1 min-h-[44px] py-2.5 text-left text-[length:var(--type-body)] ${depth > 0 ? uiSurfaces.textSecondary : 'text-[var(--brand-color-header-nav)]'} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`;
   const toggleLabel = `${expanded ? '收起' : '展开'}${link.label}`;
 
   return (
@@ -46,7 +46,7 @@ function MobileNavigationLink({
           <button
             type="button"
             onClick={() => { onQuickOrder(); onClose(); }}
-            className={`min-w-0 flex-1 py-2.5 text-left text-sm ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+            className={`min-w-0 flex-1 min-h-[44px] py-2.5 text-left text-[length:var(--type-body)] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
           >
             {link.label}
           </button>
@@ -69,7 +69,7 @@ function MobileNavigationLink({
             {link.label}
           </Link>
         ) : (
-          <span className={`min-w-0 flex-1 py-2.5 text-left text-sm ${uiSurfaces.textSecondary}`}>{link.label}</span>
+          <span className={`min-w-0 flex-1 min-h-[44px] py-2.5 text-left text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>{link.label}</span>
         )}
         {hasChildren && (
           link.href ? (
@@ -77,7 +77,7 @@ function MobileNavigationLink({
               href={link.href}
               onClick={onClose}
               aria-label={`前往${link.label}`}
-              className={`flex h-10 w-10 shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
+              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
             >
               <ChevronRight className="h-4 w-4" />
             </Link>
@@ -87,7 +87,7 @@ function MobileNavigationLink({
               onClick={() => onToggle(link.id)}
               aria-expanded={expanded}
               aria-label={toggleLabel}
-              className={`flex h-10 w-10 shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
+              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
             >
               <ChevronRight className={`h-4 w-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
             </button>
@@ -147,14 +147,14 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
   };
 
   return (
-    <BottomPopup isOpen={isOpen} onClose={closeMenu} placement="top-left">
-      <div id="mobile-site-menu" role="dialog" aria-modal="true" aria-label="站点导航">
-        <div className={`flex items-center gap-2 border-b px-4 py-3 ${uiSurfaces.border}`}>
+    <BottomPopup isOpen={isOpen} onClose={closeMenu} placement="top-left" label="站点导航">
+      <div id="mobile-site-menu">
+        <div className={`flex min-h-[68px] items-center gap-2 border-b py-3 pl-4 pr-16 ${uiSurfaces.border}`}>
           {activeNavigation ? (
             <button
               type="button"
               onClick={() => { setActiveNavId(null); setActiveGroupId(null); setExpandedLinkIds(new Set()); }}
-              className={`flex h-9 w-9 shrink-0 items-center justify-center ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
               aria-label="返回一级栏目"
             >
               <ChevronLeft className="h-5 w-5" />
@@ -164,11 +164,11 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
           )}
           <div className="min-w-0 flex-1">
             {activeNavigation ? (
-              <Link href={activeNavigation.href} onClick={closeMenu} className={`text-sm font-semibold ${uiSurfaces.titleText}`}>
+              <Link href={activeNavigation.href} onClick={closeMenu} className={`flex min-h-[44px] items-center text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} ${uiSurfaces.focusRing}`}>
                 {activeNavigation.label}
               </Link>
             ) : (
-              <p className={`text-sm font-semibold ${uiSurfaces.titleText}`}>站点导航</p>
+              <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>站点导航</p>
             )}
           </div>
         </div>
@@ -176,11 +176,11 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
         {!activeNavigation ? (
           <nav className="max-h-[70vh] overflow-y-auto px-4 py-2" aria-label="移动端站点导航">
             {mobileSiteNavigation.map((item) => (
-              <div key={item.id} className="flex min-h-12 items-center border-b border-[var(--brand-color-border-secondary)]">
+              <div key={item.id} className="flex min-h-[48px] items-center border-b border-[var(--brand-color-border-secondary)]">
                 <button
                   type="button"
                   onClick={() => selectNavigation(item.id)}
-                  className={`min-w-0 flex-1 py-2 text-left text-base font-medium text-[var(--brand-color-header-nav)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                  className={`min-w-0 flex-1 min-h-[44px] py-2 text-left text-[length:var(--type-body)] font-medium text-[var(--brand-color-header-nav)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
                 >
                   {item.label}
                 </button>
@@ -188,7 +188,7 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
                   href={item.href}
                   onClick={closeMenu}
                   aria-label={`前往${item.label}`}
-                  className={`flex h-10 w-10 shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
+                  className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
                 >
                   <ChevronRight className="h-4 w-4" />
                 </Link>
@@ -204,7 +204,7 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
                     key={group.id}
                     type="button"
                     onClick={() => { setActiveGroupId(group.id); setExpandedLinkIds(new Set()); }}
-                    className={`shrink-0 border-b-2 px-1 py-2 text-sm ${activeGroup?.id === group.id ? 'border-[var(--brand-color-primary)] font-semibold text-[var(--brand-color-primary)]' : `border-transparent ${uiSurfaces.textSecondary}`} ${uiSurfaces.focusRing}`}
+                    className={`shrink-0 min-h-[44px] border-b-2 px-1 py-2 text-[length:var(--type-button)] ${activeGroup?.id === group.id ? 'border-[var(--brand-color-primary)] font-semibold text-[var(--brand-color-primary)]' : `border-transparent ${uiSurfaces.textSecondary}`} ${uiSurfaces.focusRing}`}
                   >
                     {group.label}
                   </button>
@@ -213,7 +213,7 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
             )}
             {activeGroup && (
               <section aria-labelledby={`mobile-${activeGroup.id}`}>
-                <h3 id={`mobile-${activeGroup.id}`} className={`mb-1 text-xs font-semibold ${uiSurfaces.textQuaternary}`}>
+                <h3 id={`mobile-${activeGroup.id}`} className={`mb-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textQuaternary}`}>
                   {activeGroup.label}
                 </h3>
                 <ul>

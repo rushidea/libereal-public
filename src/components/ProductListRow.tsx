@@ -114,7 +114,7 @@ export default function ProductListRow({
         <div className="min-w-0 flex-1">
           <Link
             href={`/products/${encodeURIComponent(displayCatalog)}?brand=${encodeURIComponent(product.brand)}`}
-            className={`${isPromotionDensity ? 'text-sm sm:text-[15px]' : 'text-[15px] sm:text-base'} font-medium leading-snug transition-colors group-hover:text-[var(--brand-color-text-interactive-hover)] ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
+            className={`text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] transition-colors group-hover:text-[var(--brand-color-text-interactive-hover)] ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
           >
             {product.name}
           </Link>
@@ -123,8 +123,8 @@ export default function ProductListRow({
             <span className={`${uiSurfaces.badge} min-h-0 px-2 py-0.5 font-mono text-[11px] tracking-wide ${uiSurfaces.textInteractive}`}>
               {displayCatalog}
             </span>
-            {displaySpec ? <span className={`text-xs ${uiSurfaces.textQuaternary}`}>{displaySpec}</span> : null}
-            {hasMultipleVariants ? <span className={`text-xs ${uiSurfaces.textQuaternary}`}>多规格</span> : null}
+            {displaySpec ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textQuaternary}`}>{displaySpec}</span> : null}
+            {hasMultipleVariants ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textQuaternary}`}>多规格</span> : null}
             {showDiscount ? <span className={`${uiSurfaces.badgeSuccess} min-h-0 px-2 py-0.5 text-[10px] font-semibold tracking-wide`}>省 {discountPct}%</span> : null}
           </div>
           {showFulfillment ? (
@@ -138,15 +138,15 @@ export default function ProductListRow({
         <div className={`${isPromotionDensity ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:contents' : 'flex items-center justify-between gap-5 sm:justify-end sm:gap-6'}`}>
           <div className={`${isPromotionDensity ? 'text-left lg:text-right' : 'text-left sm:text-right'}`}>
             {!hasPrice ? (
-              <p className={`text-sm font-medium ${uiSurfaces.textQuaternary}`}>询价</p>
+              <p className={`text-[length:var(--type-card-body)] font-medium ${uiSurfaces.textQuaternary}`}>询价</p>
             ) : (
               <>
                 {promotionAction ? <p className={`mb-0.5 text-[11px] ${uiSurfaces.textSecondary}`}>原价参考</p> : null}
-                <p className={`${isPromotionDensity ? 'text-base' : 'text-lg'} font-semibold tabular-nums tracking-tight ${uiSurfaces.textInteractive}`}>
+                <p className={`text-[length:var(--type-card-title)] font-medium tabular-nums tracking-tight ${uiSurfaces.textInteractive}`}>
                   {formatPrice(effectivePrice)}
-                  {hasMultipleVariants ? <span className={`ml-1 text-xs font-medium ${uiSurfaces.textQuaternary}`}>起</span> : null}
+                  {hasMultipleVariants ? <span className={`ml-1 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textQuaternary}`}>起</span> : null}
                 </p>
-                {showDiscount ? <p className={`mt-0.5 text-xs tabular-nums line-through ${uiSurfaces.textQuaternary}`}>{formatPrice(listPrice!)}</p> : null}
+                {showDiscount ? <p className={`mt-0.5 text-[length:var(--type-card-meta)] tabular-nums line-through ${uiSurfaces.textQuaternary}`}>{formatPrice(listPrice!)}</p> : null}
               </>
             )}
           </div>
@@ -154,7 +154,7 @@ export default function ProductListRow({
           {promotionAction ? (
             <Link
               href={promotionAction.href}
-              className={`shrink-0 text-xs ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+              className={`min-h-[44px] shrink-0 text-[length:var(--type-card-button)] ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
               aria-label={promotionAction.label}
             >
               {promotionAction.label}<ArrowRight size={14} className="opacity-70" />
@@ -163,7 +163,7 @@ export default function ProductListRow({
             type="button"
             onClick={handleCart}
             disabled={product.hazardous}
-            className={`shrink-0 text-xs ${inCart ? uiSurfaces.buttonSecondary : uiSurfaces.buttonPrimary}`}
+            className={`min-h-[44px] shrink-0 text-[length:var(--type-card-button)] ${inCart ? uiSurfaces.buttonSecondary : uiSurfaces.buttonPrimary}`}
           >
             {inCart ? <><Check size={14} strokeWidth={2.5} />已加入</> : <>{hasPrice ? '订购' : '询价'}<ArrowRight size={14} className="opacity-70" /></>}
           </button>}

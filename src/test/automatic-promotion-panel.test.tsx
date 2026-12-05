@@ -9,14 +9,14 @@ afterEach(cleanup);
 const product = (catalogNumber: string, brand: string, quantity: number): ProductCartItem => ({
   product: { id: catalogNumber, catalogNumber, brand, name: catalogNumber, price: 300, inStock: true }, quantity,
 });
-it('普通方式加入的活动主品显示缺口，且不展示无关活动', () => {
+it('未选加购且未达门槛时不打扰', () => {
   render(<CartPromotionPanel items={[product('SAMPLE-MAIN', 'Sample', 5)]} />);
-  expect(screen.getByText(/还差 1 件/)).toBeInTheDocument();
+  expect(screen.queryByText(/还差 1 件/)).not.toBeInTheDocument();
   expect(screen.queryByText(/unrelated/)).not.toBeInTheDocument();
 });
-it('无标记主品与附属品自动显示实际应用的优惠', () => {
+it('已应用活动不在底部重复显示', () => {
   render(<CartPromotionPanel items={[product('SAMPLE-MAIN', 'Sample', 6), product('SAMPLE-ADDON', 'Sample', 1)]} />);
-  expect(screen.getByText('已按活动价计算')).toBeInTheDocument();
+  expect(screen.queryByText('已按活动价计算')).not.toBeInTheDocument();
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 it('普通非活动商品不显示促销提示', () => {

@@ -322,10 +322,10 @@ export default function AdminAccessPage() {
 
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 text-xl font-semibold text-gray-900"><History className="h-5 w-5 text-brand-600" />审计记录</h2>
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="min-w-[760px] w-full text-left text-sm">
-            <thead className="bg-gray-50 text-xs text-gray-500"><tr><th className="px-4 py-3">时间</th><th className="px-4 py-3">操作人</th><th className="px-4 py-3">操作</th><th className="px-4 py-3">资源</th><th className="px-4 py-3">对象</th><th className="px-4 py-3">原因</th></tr></thead>
-            <tbody className="divide-y divide-gray-100">{logs.map((log) => <tr key={log.id}><td className="px-4 py-3 text-gray-500">{new Date(log.createdAt).toLocaleString('zh-CN')}</td><td className="px-4 py-3">{log.actorEmail || '系统'}</td><td className="px-4 py-3">{log.action}</td><td className="px-4 py-3">{log.resource}</td><td className="px-4 py-3 text-gray-500">{log.targetType}{log.targetId ? ` · ${log.targetId}` : ''}</td><td className="px-4 py-3 text-gray-500">{log.reason || '—'}</td></tr>)}</tbody>
+        <div className="dv-admin-scroll rounded-lg border border-gray-200 bg-white" role="region" aria-label="审计记录表格，可横向滚动" tabIndex={0}>
+          <table className="w-full min-w-[760px] text-left text-[length:var(--type-body)] tabular-nums">
+            <thead className="bg-gray-50 text-xs text-gray-500"><tr><th scope="col" className="dv-sticky-col px-3 py-3">时间</th><th scope="col" className="px-4 py-3">操作人</th><th scope="col" className="px-4 py-3">操作</th><th scope="col" className="px-4 py-3">资源</th><th scope="col" className="px-4 py-3">对象</th><th scope="col" className="px-4 py-3">原因</th></tr></thead>
+            <tbody className="divide-y divide-gray-100">{logs.map((log) => <tr key={log.id}><th scope="row" className="dv-sticky-col px-3 py-3 text-left font-normal"><span className="block w-[clamp(5rem,25vw,8rem)]">{new Date(log.createdAt).toLocaleString('zh-CN')}</span></th><td className="px-4 py-3">{log.actorEmail || '系统'}</td><td className="px-4 py-3">{log.action}</td><td className="px-4 py-3">{log.resource}</td><td className="px-4 py-3 text-gray-500">{log.targetType}{log.targetId ? ` · ${log.targetId}` : ''}</td><td className="px-4 py-3 text-gray-500">{log.reason || '—'}</td></tr>)}</tbody>
           </table>
         </div>
       </section>

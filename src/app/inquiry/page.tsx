@@ -60,6 +60,29 @@ const LEAD_TIME_OPTIONS = [
   { value: '60', label: '60天' },
 ];
 
+function InquirySteps({ step }: { step: Step }) {
+  const stages = [
+    { id: 'confirm', label: '确认商品' },
+    { id: 'form', label: '填写询价' },
+    { id: 'success', label: '提交完成' },
+  ] as const;
+  const current = stages.findIndex((stage) => stage.id === step);
+
+  return (
+    <nav aria-label="询价进度" className="mb-5">
+      <ol className="dv-step-indicator flex-wrap">
+        {stages.map(({ id, label }, index) => (
+          <li key={id} aria-current={id === step ? 'step' : undefined}
+            className={`inline-flex items-center gap-1.5 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+            <span className="dv-step-node !text-[length:var(--type-meta)]" data-state={index === current ? 'current' : index < current ? 'done' : 'upcoming'} aria-hidden="true">{index + 1}</span>
+            {label}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
 export default function InquiryPage() {
   const { items, removeItem, updateQuantity } = useCart();
   const { data: session, status } = useSession();
@@ -68,6 +91,7 @@ export default function InquiryPage() {
   const [step, setStep] = useState<Step>('confirm');
   const [submitting, setSubmitting] = useState(false);
   const [rateLimitError, setRateLimitError] = useState('');
+  const [advisorError, setAdvisorError] = useState<'name' | 'phone' | null>(null);
   const [confirmedItems, setConfirmedItems] = useState<ConfirmedItem[]>([]);
   const [editStates, setEditStates] = useState<Array<{ quantity: number; maxLeadTime: string }>>([]);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
@@ -287,8 +311,11 @@ export default function InquiryPage() {
       return;
     }
 
+    setRateLimitError('');
+    setAdvisorError(null);
     if (identityRequiresAdvisor(form.identity) && !form.advisorName.trim()) {
-      setRateLimitError('请填写导师姓名');
+      setAdvisorError('name');
+      document.getElementById('inquiry-advisor-name')?.focus();
       return;
     }
 
@@ -303,7 +330,8 @@ export default function InquiryPage() {
           else { matchLen = 0; }
         }
         if (matchLen > 6) {
-          alert('导师电话与订购人电话相同数字超过6位，请填写另一电话号码');
+          setAdvisorError('phone');
+          document.getElementById('inquiry-advisor-phone')?.focus();
           return;
         }
       }
@@ -403,9 +431,9 @@ export default function InquiryPage() {
   };
 
   const inputClass = (hasError: boolean) =>
-    `w-full px-3.5 py-2.5 text-sm ${uiSurfaces.input} ${hasError ? 'border-red-300 focus:border-red-400 focus:ring-red-200' : ''}`;
+    `w-full px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input} ${uiSurfaces.focusRing} ${hasError ? uiSurfaces.inputError : ''}`;
 
-  const labelClass = 'block text-sm font-medium text-gray-700 mb-1.5';
+  const labelClass = 'block text-[length:var(--type-body)] font-medium text-gray-700 mb-1.5';
 
   if (step === 'success') {
     return (
@@ -416,7 +444,8 @@ export default function InquiryPage() {
           <div className="w-20 h-20 bg-brand-50 rounded-full flex items-center justify-center mb-6">
             <CheckCircle className="w-10 h-10 text-brand-500" />
           </div>
-          <h2 className="text-2xl font-bold text-gray-900 mb-3">询价请求已提交</h2>
+          <InquirySteps step={step} />
+          <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] mb-3 text-[var(--brand-color-text)]">询价请求已提交</h1>
           <p className="text-gray-500 text-center max-w-md mb-2">
             感谢您的询价。我们的客服团队将在 <strong>24 小时</strong>内通过邮件或电话与您联系。
           </p>
@@ -446,7 +475,8 @@ export default function InquiryPage() {
             { label: '询价确认' }
           ]} />
 
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">询价产品确认</h1>
+          <InquirySteps step={step} />
+          <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] mb-2 text-[var(--brand-color-text)]">询价产品确认</h1>
           {status !== 'authenticated' && <div className="mb-4"><InquiryAuthGate variant="banner" /></div>}
 
           <div className={`mb-6 rounded-[1.15rem] p-5 ${uiSurfaces.panelStrong}`}>
@@ -488,8 +518,8 @@ export default function InquiryPage() {
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs text-gray-500 mb-1">数量</label>
-                        <div className={`flex h-10 items-center ${uiSurfaces.input}`}>
+                        <label className="mb-1 block text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]" htmlFor={`inquiry-quantity-${itemId}`}>数量</label>
+                        <div className={`flex min-h-[44px] w-fit max-w-full items-center ${uiSurfaces.input}`}>
                           <button
                             type="button"
                             onClick={() => setQuantity(currentEdit.quantity - 1)}
@@ -500,11 +530,13 @@ export default function InquiryPage() {
                             <Minus className="h-4 w-4" />
                           </button>
                           <input
+                            id={`inquiry-quantity-${itemId}`}
+                            inputMode="numeric"
                             type="number"
                             min="1"
                             value={currentEdit.quantity}
                             onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
-                            className="h-full min-w-0 flex-1 border-0 bg-transparent text-center text-sm font-medium text-gray-800 outline-none focus:ring-0 dark:text-slate-700"
+                            className="h-10 min-w-0 w-[48px] border-0 bg-transparent text-center text-[length:var(--type-body)] font-medium tabular-nums text-gray-800 outline-none focus:ring-0 dark:text-slate-700"
                           />
                           <button
                             type="button"
@@ -517,8 +549,9 @@ export default function InquiryPage() {
                         </div>
                       </div>
                       <div>
-                        <label className="block text-xs text-gray-500 mb-1">可等待的最长时间</label>
+                        <label htmlFor={`inquiry-lead-time-${itemId}`} className="mb-1 block text-[length:var(--type-meta)] text-gray-500">可等待的最长时间</label>
                         <select
+                          id={`inquiry-lead-time-${itemId}`}
                           value={currentEdit.maxLeadTime}
                           onChange={(e) => {
                             const newStates = [...editStates];
@@ -560,12 +593,13 @@ export default function InquiryPage() {
       <AdaptiveHeader />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+        <InquirySteps step={step} />
         <div className="flex items-center gap-3 mb-8">
           <div className="w-10 h-10 bg-brand-500 rounded-lg flex items-center justify-center">
             <FileText className="w-5 h-5 text-white" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">提交询价</h1>
+            <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-[var(--brand-color-text)]">提交询价</h1>
             {status !== 'authenticated' && <div className="mt-3"><InquiryAuthGate variant="banner" /></div>}
           </div>
         </div>
@@ -602,32 +636,35 @@ export default function InquiryPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className={labelClass}><span className="flex items-center gap-1.5"><UserIcon className="w-3.5 h-3.5" /> 姓名 <span className="text-red-400">*</span></span></label>
-                  <input required type="text" placeholder="张三"
+                  <label htmlFor="inquiry-name" className={labelClass}><span className="flex items-center gap-1.5"><UserIcon className="w-3.5 h-3.5" /> 姓名 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <input id="inquiry-name" required type="text" placeholder="张三"
                     value={form.name} onChange={(e) => setForm(form => ({...form, name: e.target.value }))}
                     className={inputClass(!form.name)} />
                 </div>
                 <div>
-                  <label className={labelClass}><span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> 邮箱 <span className="text-red-400">*</span></span></label>
-                  <input required type="email" placeholder="you@institution.edu.cn"
+                  <label htmlFor="inquiry-email" className={labelClass}><span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> 邮箱 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <input id="inquiry-email" required type="email" placeholder="you@institution.edu.cn"
                     value={form.email} onChange={(e) => setForm(form => ({...form, email: e.target.value }))}
                     className={inputClass(!form.email)} />
                 </div>
                 <div>
-                  <label className={labelClass}><span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> 电话 <span className="text-red-400">*</span></span></label>
-                  <input required type="tel" placeholder="138 0000 0000"
-                    value={form.phone} onChange={(e) => setForm(form => ({...form, phone: e.target.value }))}
+                  <label htmlFor="inquiry-phone" className={labelClass}><span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> 电话 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <input id="inquiry-phone" required type="tel" placeholder="138 0000 0000"
+                    value={form.phone} onChange={(e) => {
+                      if (advisorError === 'phone') setAdvisorError(null);
+                      setForm(form => ({ ...form, phone: e.target.value }));
+                    }}
                     className={inputClass(!form.phone)} />
                 </div>
                 <div>
-                  <label className={labelClass}><span className="flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5" /> 单位/机构 <span className="text-red-400">*</span></span></label>
-                  <input required type="text" placeholder="上海生物化学研究所"
+                  <label htmlFor="inquiry-institution" className={labelClass}><span className="flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5" /> 单位/机构 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <input id="inquiry-institution" required type="text" placeholder="上海生物化学研究所"
                     value={form.institution} onChange={(e) => setForm(form => ({...form, institution: e.target.value }))}
                     className={inputClass(!form.institution)} />
                 </div>
                 <div>
-                  <label className={labelClass}>部门</label>
-                  <input type="text" placeholder="细胞生物学实验室"
+                  <label htmlFor="inquiry-department" className={labelClass}>部门</label>
+                  <input id="inquiry-department" type="text" placeholder="细胞生物学实验室"
                     value={form.department} onChange={(e) => setForm(form => ({...form, department: e.target.value }))}
                     className={inputClass(false)} />
                 </div>
@@ -635,8 +672,9 @@ export default function InquiryPage() {
 
               {savedAddresses.length > 0 && (
                 <div>
-                  <label className={labelClass}>已保存的收货地址</label>
+                  <label htmlFor="inquiry-saved-address" className={labelClass}>已保存的收货地址</label>
                   <select
+                    id="inquiry-saved-address"
                     value={selectedAddressId}
                     onChange={(e) => {
                       const address = savedAddresses.find(item => item.id === e.target.value);
@@ -659,8 +697,8 @@ export default function InquiryPage() {
               )}
 
               <div>
-                <label className={labelClass}><span className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5" /> 通讯地址</span></label>
-                <input type="text" placeholder="上海市浦东新区张江高科技园区..."
+                <label htmlFor="inquiry-address" className={labelClass}><span className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5" /> 通讯地址</span></label>
+                <input id="inquiry-address" type="text" placeholder="上海市浦东新区张江高科技园区..."
                   value={form.address} onChange={(e) => setForm(form => ({...form, address: e.target.value }))}
                   className={inputClass(false)} />
               </div>
@@ -668,36 +706,59 @@ export default function InquiryPage() {
               {identityRequiresAdvisor(form.identity) ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className={labelClass}>导师姓名 <span className="text-red-400">*</span></label>
+                    <label htmlFor="inquiry-advisor-name" className={labelClass}>导师姓名 <span aria-hidden="true" className="text-red-400">*</span></label>
                     <input
+                      id="inquiry-advisor-name"
                       type="text"
                       required
                       readOnly={advisorNameFromProfile}
                       maxLength={50}
                       placeholder="导师姓名"
                       value={form.advisorName}
-                      onChange={(event) => setForm((current) => ({ ...current, advisorName: event.target.value }))}
-                      className={advisorNameFromProfile ? `${inputClass(false)} bg-gray-50` : inputClass(!form.advisorName.trim())}
+                      aria-invalid={advisorError === 'name' || undefined}
+                      aria-describedby={advisorError === 'name' ? 'inquiry-advisor-name-error' : undefined}
+                      onChange={(event) => {
+                        if (advisorError === 'name') setAdvisorError(null);
+                        setForm((current) => ({ ...current, advisorName: event.target.value }));
+                      }}
+                      className={`${inputClass(advisorError === 'name')}${advisorNameFromProfile ? ' bg-gray-50' : ''}`}
                     />
+                    {advisorError === 'name' && (
+                      <p id="inquiry-advisor-name-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]">
+                        请填写导师姓名
+                      </p>
+                    )}
                   </div>
                   <div>
-                    <label className={labelClass}>导师电话</label>
+                    <label htmlFor="inquiry-advisor-phone" className={labelClass}>导师电话</label>
                     <input
+                      id="inquiry-advisor-phone"
                       type="tel"
                       readOnly={advisorPhoneFromProfile}
                       maxLength={50}
                       placeholder="导师电话"
                       value={form.advisorPhone}
-                      onChange={(event) => setForm((current) => ({ ...current, advisorPhone: event.target.value }))}
-                      className={advisorPhoneFromProfile ? `${inputClass(false)} bg-gray-50` : inputClass(false)}
+                      aria-invalid={advisorError === 'phone' || undefined}
+                      aria-describedby={advisorError === 'phone' ? 'inquiry-advisor-phone-error' : undefined}
+                      onChange={(event) => {
+                        if (advisorError === 'phone') setAdvisorError(null);
+                        setForm((current) => ({ ...current, advisorPhone: event.target.value }));
+                      }}
+                      className={`${inputClass(advisorError === 'phone')}${advisorPhoneFromProfile ? ' bg-gray-50' : ''}`}
                     />
+                    {advisorError === 'phone' && (
+                      <p id="inquiry-advisor-phone-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]">
+                        导师电话与订购人电话相同数字超过6位，请填写另一电话号码。
+                      </p>
+                    )}
                   </div>
                 </div>
               ) : null}
 
               <div>
-                <label className={labelClass}><span className="flex items-center gap-1.5"><CreditCard className="w-3.5 h-3.5" /> 付款方式 <span className="text-red-400">*</span></span></label>
+                <label htmlFor="inquiry-payment" className={labelClass}><span className="flex items-center gap-1.5"><CreditCard className="w-3.5 h-3.5" /> 付款方式 <span aria-hidden="true" className="text-red-400">*</span></span></label>
                 <select
+                  id="inquiry-payment"
                   required
                   value={form.paymentMethod}
                   onChange={(e) => setForm(form => ({...form, paymentMethod: e.target.value }))}
@@ -712,31 +773,33 @@ export default function InquiryPage() {
               </div>
 
               <div>
-                <label className={labelClass}><span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 备注 / 特殊需求</span></label>
-                <textarea rows={3} placeholder="如：需要 COA 文档、指定批号、催单等..."
+                <label htmlFor="inquiry-notes" className={labelClass}><span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 备注 / 特殊需求</span></label>
+                <textarea id="inquiry-notes" rows={3} placeholder="如：需要 COA 文档、指定批号、催单等..."
                   value={form.notes} onChange={(e) => setForm(form => ({...form, notes: e.target.value }))}
                   className={`w-full resize-none px-3.5 py-2.5 text-sm ${uiSurfaces.input}`} />
               </div>
 
               {rateLimitError && (
-                <div className="bg-red-50 border border-red-200 text-red-600 rounded-lg px-4 py-3 text-sm">{rateLimitError}</div>
+                <div role="alert" className="rounded-lg bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">{rateLimitError}</div>
               )}
 
               <div className="pt-2">
                 <button
                   type="submit"
                   disabled={submitting}
+                  aria-busy={submitting}
                   onClick={(event) => {
                     if (status === 'authenticated') return;
                     event.preventDefault();
                     setShowAuthGate(true);
                   }}
-                  className={`${uiSurfaces.primaryButton} w-full py-3.5 disabled:bg-brand-300`}>
+                  className={`dv-loading-btn min-h-[44px] w-full text-[length:var(--type-button)] ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}>
                   {submitting ? (
                     <><span className="animate-spin inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full" /> 提交中...</>
                   ) : <><Send className="w-4 h-4" /> 提交询价请求</>}
                 </button>
-                <p className="text-xs text-gray-400 text-center mt-2">提交即表示您同意我们的 <a href="/privacy" className="text-brand-500 hover:underline">隐私政策</a> 和 <a href="/terms" className="text-brand-500 hover:underline">销售条款</a></p>
+                <span className="sr-only" role="status">{submitting ? '正在提交询价' : ''}</span>
+                <p className="text-[length:var(--type-meta)] text-gray-400 text-center mt-2">提交即表示您同意我们的 <a href="/privacy" className="text-brand-500 hover:underline">隐私政策</a> 和 <a href="/terms" className="text-brand-500 hover:underline">销售条款</a></p>
               </div>
             </form>
           </div>

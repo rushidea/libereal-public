@@ -43,6 +43,7 @@ describe('security step-up dialog', () => {
       if (!body.challengeId) return Response.json({ challengeId: 'email-challenge' });
       if (++codeAttempts === 1) return Response.json({ error: '验证码错误。' }, { status: 400 });
       expect(body.challengeId).toBe('email-challenge');
+      expect(body.code).toBe('025174');
       return Response.json({ grantToken: 'normal-grant' });
     }));
     render(<SecurityStepUpDialog open action="admin_sensitive" title="管理员身份确认" description="确认后继续" onCancel={vi.fn()} onVerified={onVerified} />);
@@ -52,7 +53,7 @@ describe('security step-up dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: '验证并继续' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('验证码错误');
     expect(onVerified).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('邮箱验证码'), { target: { value: '825174' } });
+    fireEvent.paste(screen.getByLabelText('邮箱验证码'), { clipboardData: { getData: () => '025 174' } });
     fireEvent.click(screen.getByRole('button', { name: '验证并继续' }));
     await waitFor(() => expect(onVerified).toHaveBeenCalledExactlyOnceWith('normal-grant'));
   });

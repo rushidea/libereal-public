@@ -121,9 +121,9 @@ export default function FinanceManager({ initialOrder }: { initialOrder: string 
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {message && <p role="status" className="text-emerald-800">{message}</p>}
     {busy && <p role="status">正在核对账务记录…</p>}
-    {loaded && !view && (list.length ? <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-      <thead><tr><th>客户订单</th><th>履约状态</th><th>订单金额</th><th>应收</th>{attentionOnly && <th>待办</th>}</tr></thead><tbody>{list.map(row =>
-        <tr key={row.id} className="border-t"><td className="py-2"><button className="font-medium underline" onClick={() => void load(row.id)}>{row.id}</button></td>
+    {loaded && !view && (list.length ? <div className="dv-admin-scroll" role="region" aria-label="票款表格，可横向滚动" tabIndex={0}><table className="w-full min-w-[540px] text-left text-[length:var(--type-body)] tabular-nums">
+      <thead><tr><th scope="col" className="dv-sticky-col px-2 py-2">客户订单</th><th scope="col">履约状态</th><th scope="col">订单金额</th><th scope="col">应收</th>{attentionOnly && <th scope="col">待办</th>}</tr></thead><tbody>{list.map(row =>
+        <tr key={row.id} className="border-t"><th scope="row" className="dv-sticky-col px-2 text-left"><button type="button" className="min-h-[44px] w-[clamp(5.5rem,30vw,10rem)] break-all rounded-brand text-left text-[length:var(--type-button)] font-medium underline focus-visible:outline-2 focus-visible:outline-[var(--brand-color-focus-ring-readable)]" onClick={() => void load(row.id)}>{row.id}</button></th>
           <td>{orderLabel(row.status)}</td><td>{money(Math.round(row.amount * 100))}</td><td>{arLabel[row.receivableStatus ?? ''] ?? '另按订单核对'}</td>
           {attentionOnly && <td>{row.attention?.supplierDifferences ? `供方差异 ${row.attention.supplierDifferences} 项` : ''}
             {row.attention?.invoiceFollowups ? ` 到期追票 ${row.attention.invoiceFollowups} 项` : ''}</td>}</tr>)}</tbody></table></div>

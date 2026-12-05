@@ -36,7 +36,10 @@ export default function MobileSupportButton({ active = false }: MobileSupportBut
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                setOpen(true);
+              }}
         className={`${uiSurfaces.mobileNavItem} ${active || open ? uiSurfaces.mobileNavItemActive : ''}`}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -45,7 +48,7 @@ export default function MobileSupportButton({ active = false }: MobileSupportBut
         <span>工具</span>
       </button>
 
-      <BottomPopup isOpen={open} onClose={() => setOpen(false)}>
+      <BottomPopup label="技术支持" isOpen={open} onClose={() => setOpen(false)}>
         <div className={`flex items-center justify-between border-b px-4 py-3 ${uiSurfaces.border}`}>
           <span className={`text-sm font-semibold ${uiSurfaces.titleText}`}>实验与支持</span>
           <Link

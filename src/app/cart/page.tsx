@@ -18,9 +18,11 @@ import { CART_ADDON_RULES } from '@/lib/cart-promotions/rules';
 import { canIncreasePromotionItem as legacyCanIncreasePromotionItem } from '@/lib/cart-promotions/detect';
 import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
 import CartPromotionPanel from '@/components/promotions/CartPromotionPanel';
+import { groupCartPricedItems } from '@/lib/cart-promotions/cart-grouping';
 
 export default function CartPage() {
-  const { items, removeItem, updateQuantity, clearCart, totalItems, saveCartHistory, getCartHistory, restoreFromHistory, forceSync } = useCart();
+  const { items, removeItem, updateQuantity, clearCart, totalItems, saveCartHistory, getCartHistory, restoreFromHistory, forceSync,
+    promotionPreference, setPromotionPreference, promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = useCart();
   const router = useRouter();
   const { data: session } = useSession();
   const [touchState, setTouchState] = useState<{ id: string; startX: number } | null>(null);  const [swipedId, setSwipedId] = useState<string | null>(null);
@@ -30,13 +32,15 @@ export default function CartPage() {
   const productItems = items.filter(i => !i.isQuickOrder) as ProductCartItem[];
   const quickItems = items.filter(i => i.isQuickOrder) as QuickOrderItem[];
 
-  const promotion = usePromotionPreview(productItems, session?.user?.id);
+  const promotion = usePromotionPreview(productItems, promotionViewerKey, { promotionPreference,
+    viewerReady: promotionIdentityReady, identityError: promotionIdentityError, quoteGeneration: promotionQuoteGeneration });
   // Until the server responds, show neither a checkout nor inquiry classification.
   const classificationPending = productItems.length > 0 && (promotion.loading || promotion.issues.length > 0);
   const pricedItems = classificationPending ? [] : productItems.filter((item, index) => promotion.serverLineTotals
     ? promotion.serverLineTotals[index] !== null : isPricedProduct(item.product));
   const unpricedItems = [...(classificationPending ? [] : productItems.filter((item, index) => promotion.serverLineTotals
     ? promotion.serverLineTotals[index] === null : !isPricedProduct(item.product))), ...quickItems];
+  const pricedGroups = groupCartPricedItems(pricedItems, promotion, pricedItems.map((item) => productItems.indexOf(item)));
   const selectedQualification = (item: ProductCartItem) => promotion.qualifications?.find((view) => view.ruleId === item.addon?.ruleId);
   const optionStep = (item: ProductCartItem) => selectedQualification(item)?.options.find((option) => option.catalogNumber === item.product.catalogNumber)?.quantity
     ?? CART_ADDON_RULES.find((rule) => rule.id === item.addon?.ruleId)?.addonOptions?.find((option) => option.catalogNumber === item.product.catalogNumber)?.quantity ?? 1;
@@ -47,7 +51,8 @@ export default function CartPage() {
     ['addon', 'gift'].includes(entry.rule.type)
     && pricedItems.some((item) => item.addon?.ruleId === entry.rule.id)
     && !entry.triggered,
-  );
+  ) || Boolean(promotion.qualifications?.some((view) => pricedItems.some((item) => item.addon?.ruleId === view.ruleId)
+    && (view.lifecycle !== 'active' || view.status === 'not-qualified' || view.status === 'invalid-selection' || view.issues.length > 0)));
   const subtotal = pricedItems.reduce((sum, item) => sum + getEffectiveProductPrice(item.product) * item.quantity, 0);
   const estimatedTotal = promotion.serverTotal ?? Math.max(0, subtotal - promotion.discountTotal);
 
@@ -100,12 +105,12 @@ export default function CartPage() {
 
         <div className="flex items-center gap-3 mb-8">
           <ShoppingCart className="w-7 h-7 text-brand-600" />
-          <h1 className="text-2xl font-bold text-gray-900">购物车</h1>
-          <span className="text-sm text-gray-600">({totalItems} 件商品)</span>
+          <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-[var(--brand-color-text)]">购物车</h1>
+          <span className="text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">({totalItems} 件商品)</span>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 space-y-4">
+        <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-3">
+          <div className="min-w-0 space-y-4 lg:col-span-2">
 
             {classificationPending && <section aria-label="商品价格核对" className={`rounded-xl p-4 ${uiSurfaces.panel}`}>
               {productItems.map((item) => <p key={getCartItemKey(item)} className="py-1 text-sm">{item.product.name} · 待确认</p>)}
@@ -114,42 +119,60 @@ export default function CartPage() {
                 <button type="button" onClick={promotion.retry}>重新加载</button>
               </>}
             </section>}
-            {pricedItems.length > 0 && (
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="font-semibold text-gray-800 flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-brand-500" /> 直接购买
-                  </h2>
-                </div>
-                <div className={`libereal-cart-product-list overflow-x-auto rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
-                  <table className="w-full min-w-[640px] text-left text-sm">
-                    <thead className={`border-b text-xs ${uiSurfaces.border} ${uiSurfaces.textSecondary}`}>
-                      <tr><th className="w-12 px-3 py-2.5 text-center font-medium">序号</th><th className="px-3 py-2.5 font-medium">商品</th><th className="px-3 py-2.5 font-medium">单价</th><th className="px-3 py-2.5 text-center font-medium">数量</th><th className="px-3 py-2.5 text-right font-medium">小计</th><th className="w-12 px-3 py-2.5" /></tr>
-                    </thead>
-                    <tbody className={`divide-y ${uiSurfaces.border}`}>
-                      {pricedItems.map((item, index) => {
-                        const basePrice = getEffectiveProductPrice(item.product);
-                        const previewIndex = promotion.serverLineTotals ? productItems.indexOf(item) : index;
-                        const lineDiscount = promotion.lineDiscounts[String(previewIndex)] ?? 0;
-                        const serverBands = promotion.serverLineBands?.[previewIndex];
-                        const salePrice = serverBands?.length === 1 ? serverBands[0].unitPrice : basePrice - lineDiscount / item.quantity;
-                        const lineTotal = promotion.serverLineTotals?.[previewIndex] ?? (basePrice * item.quantity - lineDiscount);
-                        const priceUnavailable = promotion.loading || promotion.issues.length > 0;
-                        return <tr key={getCartItemKey(item)}>
-                          <td className={`px-3 py-3 text-center tabular-nums ${uiSurfaces.textSecondary}`}>{index + 1}</td>
-                          <td className="px-3 py-3"><Link href={`/products/${item.product.id}`} className={`block font-medium hover:text-brand-600 ${uiSurfaces.titleText}`}>{item.product.name}</Link><p className={`mt-0.5 text-xs ${uiSurfaces.textSecondary}`}>{item.product.catalogNumber}{item.product.spec ? ` · ${item.product.spec}` : ''}</p></td>
-                          <td className="px-3 py-3 whitespace-nowrap"><span className="font-semibold text-brand-600">{priceUnavailable ? '核价中' : serverBands && serverBands.length > 1 ? '多档价格' : <>{lineDiscount > 0 ? (item.addon ? '加购价 ' : '活动价 ') : item.addon ? '原价 ' : ''}{formatPrice(salePrice)}</>}</span></td>
-                          <td className="px-3 py-3"><div className={`mx-auto flex w-fit items-center rounded-lg border ${uiSurfaces.border}`}><button aria-label="减少数量" onClick={() => updateQuantity(getCartItemKey(item), item.quantity - optionStep(item))} className="p-1.5"><Minus className="h-3.5 w-3.5" /></button><span className="min-w-8 text-center tabular-nums">{item.quantity}</span><button aria-label="增加数量" disabled={!canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + optionStep(item), Boolean(promotion.serverLineTotals && selectedQualification(item)?.canChooseAddon))} className="p-1.5 disabled:opacity-40"><Plus className="h-3.5 w-3.5" /></button></div></td>
-                          <td className="px-3 py-3 text-right font-semibold text-brand-600 whitespace-nowrap">{priceUnavailable ? '待确认' : formatPrice(lineTotal)}</td>
-                          <td className="px-3 py-3 text-right"><button aria-label={`移除 ${item.product.name}`} onClick={() => removeItem(getCartItemKey(item))} className="p-1.5 text-gray-500 hover:text-red-500"><Trash2 className="h-4 w-4" /></button></td>
-                        </tr>;
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <CartPromotionPanel items={pricedItems} preview={promotion} />
-              </div>
-            )}
+            {(Boolean(promotion.alternativePlans?.length) || promotionPreference) && <div className={`rounded-xl p-4 ${uiSurfaces.panel}`}>
+              {Boolean(promotion.alternativePlans?.length) && <label className="flex flex-wrap items-center gap-2 text-sm">
+                <span>切换其他方案</span>
+                <select aria-label="切换其他方案" value="current" onChange={(event) => {
+                  if (event.target.value === 'current') return;
+                  const ids = JSON.parse(event.target.value) as string[];
+                  setPromotionPreference(ids.length ? { excludedPromotionIds: ids } : null);
+                }} className={`max-w-full rounded-lg border px-2 py-1.5 ${uiSurfaces.border}`}>
+                  <option value="current">当前方案</option>
+                  {promotion.alternativePlans?.map((plan) => {
+                    const names = plan.promotionNames.join('、');
+                    const label = plan.excludedPromotionIds.length ? names || plan.label : [plan.label, names].filter(Boolean).join(' · ');
+                    return <option key={plan.id} value={JSON.stringify(plan.excludedPromotionIds)}>{label} · 应付 {formatPrice(plan.totalCents / 100)} · {plan.savedCents >= 0 ? `省 ${formatPrice(plan.savedCents / 100)}` : `增加 ${formatPrice(-plan.savedCents / 100)}`}</option>;
+                  })}
+                </select>
+              </label>}
+              {promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={`${uiSurfaces.linkButton} mt-2 text-sm`}>恢复默认方案</button>}
+            </div>}
+            {pricedItems.length > 0 && <div className="min-w-0 space-y-3">
+              <h2 className="flex items-center gap-2 font-semibold text-gray-800"><Zap className="h-4 w-4 text-brand-500" />直接购买</h2>
+              {pricedGroups.some((group) => group.id !== null) && <nav aria-label="当前生效活动" className="flex flex-wrap gap-2">
+                {pricedGroups.map((group, groupIndex) => group.id !== null && <a key={group.id} href={`#cart-promotion-group-${groupIndex}`} className={`max-w-full break-words rounded-full border px-3 py-1 text-xs ${uiSurfaces.border}`}>
+                  {group.name} · {group.savedCents >= 0 ? `省 ${formatPrice(group.savedCents / 100)}` : `增加 ${formatPrice(-group.savedCents / 100)}`}
+                </a>)}
+              </nav>}
+              {pricedGroups.map((group, groupIndex) => <section id={`cart-promotion-group-${groupIndex}`} key={group.id === null ? 'ordinary' : `promotion:${group.id}`} className={`min-w-0 rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
+                {group.id !== null && <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 ${uiSurfaces.border}`}>
+                  <h3 className={`min-w-0 break-words text-[length:var(--type-card-title)] font-medium tabular-nums ${uiSurfaces.titleText}`}>{group.name} · {group.lineIndices.reduce((count, index) => count + productItems[index].quantity, 0)} 件商品</h3>
+                  <span className="text-[length:var(--type-card-body)] font-medium tabular-nums text-brand-600">{group.savedCents >= 0 ? `本组已省 ${formatPrice(group.savedCents / 100)}` : `本组增加 ${formatPrice(-group.savedCents / 100)}`}</span>
+                </div>}
+                <div className={`divide-y ${uiSurfaces.border}`}>{group.lineIndices.map((sourceIndex) => {
+                  const item = productItems[sourceIndex];
+                  const pricedIndex = pricedItems.indexOf(item);
+                  const previewIndex = promotion.serverLineTotals ? sourceIndex : pricedIndex;
+                  const lineDiscount = promotion.lineDiscounts[String(previewIndex)] ?? 0;
+                  const serverBands = promotion.serverLineBands?.[previewIndex];
+                  const basePrice = getEffectiveProductPrice(item.product);
+                  const salePrice = serverBands?.length === 1 ? serverBands[0].unitPrice : basePrice - lineDiscount / item.quantity;
+                  const lineTotal = promotion.serverLineTotals?.[previewIndex] ?? (basePrice * item.quantity - lineDiscount);
+                  const otherQualifications = promotion.linePromotions?.[sourceIndex]?.filter((line) => line.role === 'qualifier' && line.id !== group.id) ?? [];
+                  return <div key={getCartItemKey(item)} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">
+                    <div className="min-w-0 flex-1 basis-40"><Link href={`/products/${item.product.id}`} className={`block break-words font-medium hover:text-brand-600 ${uiSurfaces.titleText}`}>{item.product.name}</Link>
+                      <p className={`break-words text-xs ${uiSurfaces.textSecondary}`}>{item.product.catalogNumber}{item.product.spec ? ` · ${item.product.spec}` : ''}</p>
+                      {otherQualifications.map((line) => <p key={line.id} className={`text-xs ${uiSurfaces.textSecondary}`}>同时满足 {line.name} 条件</p>)}
+                    </div>
+                    <div className="tabular-nums"><span className="font-semibold text-brand-600">{serverBands && serverBands.length > 1 ? '多档价格' : <>{lineDiscount > 0 ? (item.addon ? '加购价 ' : '活动价 ') : item.addon ? '原价 ' : ''}{formatPrice(salePrice)}</>}</span></div>
+                    <div className={`flex items-center rounded-lg border ${uiSurfaces.border}`}><button aria-label="减少数量" onClick={() => updateQuantity(getCartItemKey(item), item.quantity - optionStep(item))} className="p-1.5"><Minus className="h-3.5 w-3.5" /></button><span className="min-w-8 text-center tabular-nums">{item.quantity}</span><button aria-label="增加数量" disabled={!canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + optionStep(item), Boolean(promotion.serverLineTotals && selectedQualification(item)?.canChooseAddon))} className="p-1.5 disabled:opacity-40"><Plus className="h-3.5 w-3.5" /></button></div>
+                    <span className="font-semibold tabular-nums text-brand-600">{formatPrice(lineTotal)}</span>
+                    <button aria-label={`移除 ${item.product.name}`} onClick={() => removeItem(getCartItemKey(item))} className="p-1.5 text-gray-500 hover:text-red-500"><Trash2 className="h-4 w-4" /></button>
+                  </div>;
+                })}</div>
+              </section>)}
+              <CartPromotionPanel items={pricedItems} preview={promotion} />
+            </div>}
 
             {unpricedItems.length > 0 && (
               <div className="mt-6">
@@ -247,17 +270,19 @@ export default function CartPage() {
           </div>
           <div className="lg:col-span-1">
             <div className={`sticky top-20 rounded-[1.15rem] p-5 ${uiSurfaces.panelStrong}`}>
-              <h2 className="font-semibold text-gray-900 mb-4">订单操作</h2>
+              <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] sm:text-[length:var(--type-section)] mb-4 text-[var(--brand-color-text)]">订单操作</h2>
 
               {pricedItems.length > 0 && (
                 <div className="mb-4">
                   <div className="text-sm text-gray-500 mb-2">商品预估金额</div>
-                  {promotion.discountTotal > 0 && <p className="mb-2 text-sm">活动优惠 −{formatPrice(promotion.discountTotal)}</p>}
+                  {promotion.discountTotal !== 0 && <p className="mb-2 text-sm">{promotion.discountTotal > 0 ? `活动优惠 −${formatPrice(promotion.discountTotal)}` : `活动金额增加 ${formatPrice(-promotion.discountTotal)}`}</p>}
                   {hasInvalidPromotionQualification && <p role="alert" className="mb-3 text-sm text-[var(--brand-color-error-text)]">活动条件不满足，请补足主品或移除加购商品</p>}
                   {promotion.issues.map((issue) => <p key={issue.ruleId} role="alert" className="mb-3 text-sm text-[var(--brand-color-error-text)]">{issue.message}</p>)}
-                  <div className="flex justify-between items-center mb-3">
-                    <span className="text-gray-600">{pricedItems.reduce((s, i) => s + i.quantity, 0)} 件商品</span>
-                    <span className="font-bold text-brand-600">{promotion.loading || promotion.issues.length ? '待确认' : formatPrice(estimatedTotal)}</span>
+                  <div className="dv-kv-list mb-3">
+                    <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                    <span className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">{pricedItems.reduce((s, i) => s + i.quantity, 0)} 件商品</span>
+                    <span className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text-interactive)]">{promotion.loading || promotion.issues.length ? '待确认' : formatPrice(estimatedTotal)}</span>
+                    </div>
                   </div>
                   <button
                     onClick={() => {
@@ -268,7 +293,7 @@ export default function CartPage() {
                       }
                     }}
                     disabled={promotion.loading || promotion.issues.length > 0 || hasInvalidPromotionQualification}
-                    className={`${uiSurfaces.primaryButton} w-full py-3 disabled:opacity-50`}
+                    className={`${uiSurfaces.primaryButton} w-full min-h-[44px] py-3 text-[length:var(--type-button)] disabled:opacity-50`}
                   >
                     <Zap className="w-4 h-4" /> 立即下单
                   </button>
@@ -286,14 +311,14 @@ export default function CartPage() {
                     onClick={() => {
                       router.push('/inquiry');
                     }}
-                    className="flex w-full items-center justify-center gap-2 rounded-full bg-amber-500 py-3 text-sm font-semibold text-white shadow-[0_12px_28px_rgba(245,158,11,0.22)] transition hover:-translate-y-px hover:bg-amber-600 active:translate-y-0"
+                    className="flex w-full items-center justify-center gap-2 rounded-full bg-amber-500 py-3 text-[length:var(--type-button)] font-medium text-white shadow-[0_12px_28px_rgba(245,158,11,0.22)] transition hover:-translate-y-px hover:bg-amber-600 active:translate-y-0"
                   >
                     <CheckCircle className="w-4 h-4" />提交询价
                   </button>
                 </div>
               )}
 
-              {pricedItems.length === 0 && unpricedItems.length === 0 && (
+              {!classificationPending && pricedItems.length === 0 && unpricedItems.length === 0 && (
                 <div className="text-center text-gray-600 text-sm py-4">购物车是空的</div>
               )}
 
