@@ -58,11 +58,17 @@ export interface AddonRuleConfig extends BaseRuleConfig {
    */
   sharedQuotaGroup?: string;
   sharedQuotaMode?: 'item' | 'selection';
+  /** Opt in to counting verified cart main rows for a shared 1:1 item quota. */
+  sharedQuotaBasis?: 'cart';
+  /** Opt in to having a named fixed-price rule price an occupied qualifier. */
+  fixedPriceQualifierRuleId?: string;
   addonQuantityPerTrigger?: number;
   /** 换购品品牌（不限定则为 undefined） */
   addonBrand?: string;
   /** 换购品货号前缀（命中任一前缀即为可换购品） */
   addonTerms: string[];
+  /** Optional exact add-on catalog numbers, in addition to prefix terms. */
+  addonExactTerms?: string[];
   eligibleExactTerms?: string[];
   addonOptions?: { catalogNumber: string; price: number; quantity: number }[];
 }
@@ -143,6 +149,8 @@ export interface FixedPriceRuleConfig extends BaseRuleConfig {
   priceBySpec?: { term?: string; spec: string; price: number }[];
   /** 按货号前缀匹配的一口价（spec 未命中时使用） */
   priceByTerm?: { term: string; price: number }[];
+  /** The product display price mirrors this rule and must be attributed only once. */
+  mirrorsProductPromotionalPrice?: true;
 }
 
 /** 折上折规则（叠加型折扣）：在行价（含会员/品牌折扣后）基础上再打折，与「互斥取最低」相反 */
