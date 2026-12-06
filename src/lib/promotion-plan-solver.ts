@@ -28,6 +28,8 @@ export type QualifiedPlanCandidate = {
   independent?: { order: number; omitLineRole?: true; activatesCampaign?: boolean; selectionOrder?: number[] };
   /** Opt-in qualifier sharing with a named fixed-price campaign. */
   fixedPriceCompanion?: { promotionId: string; qualifiers: string[] };
+  /** Verified source rows that qualify the campaign, for presentation only. */
+  qualifierSourceLineIds?: string[];
   qualified: boolean;
   /** SKU keys blocked from any other selected promotion, including qualifier use. */
   exclusiveKeys?: string[];
@@ -47,6 +49,10 @@ export function solvePromotionPlan(cart: PromotionPlanLine[], candidates: Qualif
 export function solvePromotionPlanWithAssignments(cart: PromotionPlanLine[], candidates: QualifiedPlanCandidate[],
   maxNodes = 250000, optionalCoverage?: ReadonlySet<string>) {
   if (!Number.isSafeInteger(maxNodes) || maxNodes < 1) throw new Error('INVALID_PROMOTION_SOLVER_BUDGET');
+  return preparePromotionPlan(cart, candidates).solve(optionalCoverage, undefined, maxNodes);
+}
+
+export function preparePromotionPlan(cart: PromotionPlanLine[], candidates: QualifiedPlanCandidate[]) {
   // Bound verification and index construction independently of search. Each
   // source, claim, witness and band is charged before it can expand an index.
   let validationWork = 0;
@@ -192,5 +198,12 @@ export function solvePromotionPlanWithAssignments(cart: PromotionPlanLine[], can
     return { source: candidate, id: candidate.promotionId, conflictGroupId: candidate.conflictGroupId ?? candidate.promotionId,
       allocationId, candidateKey, claims, qualifiers, exclusiveKeys };
   });
-  return searchPromotionPlan(originals, eligible, maxNodes, optionalCoverage);
+  return {
+    cart: originals,
+    candidates: eligible,
+    solve(optionalCoverage?: ReadonlySet<string>, excluded?: ReadonlySet<string>, maxNodes = 250000) {
+      const active = excluded?.size ? eligible.filter((candidate) => !excluded.has(candidate.id)) : eligible;
+      return searchPromotionPlan(originals, active, maxNodes, optionalCoverage);
+    },
+  };
 }

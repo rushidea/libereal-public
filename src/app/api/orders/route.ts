@@ -42,6 +42,7 @@ import { ownerPrepaySettlementViews } from '@/lib/order-prepay-settlement';
 import { createUnifiedPricingSnapshot, resolveUnifiedPricingIdentities, type UnifiedPricingClient, type UnifiedPricingIdentity, type UnifiedPricingSnapshot } from '@/lib/unified-pricing-snapshot';
 import { allocateUnifiedBandsToSources } from '@/lib/unified-price-band-sources';
 import { unifiedPromotionRuntimeEnabled } from '@/lib/unified-promotion-config';
+import { INVALID_PROMOTION_PREFERENCE, parsePromotionPreference, PROMOTION_PREFERENCE_UNAVAILABLE } from '@/lib/cart-promotions/promotion-preference';
 
 type UnifiedOrderDependencies = {
   ready: boolean;
@@ -101,6 +102,7 @@ async function unifiedOrderItems(
   resolveIdentities: typeof resolveUnifiedPricingIdentities,
   rawItems: PriceLookupItem[],
   userId: string,
+  excludedPromotionIds?: string[],
 ): Promise<{ verifiedItems: Array<import('@/lib/pricing').VerifiedItem & { sourceIndex: number }>; verifiedSubtotal: number; mismatchedCount: number; evidenceHash: string }> {
   const build = async (tx: import('@prisma/client').Prisma.TransactionClient) => {
     const identities: UnifiedPricingIdentity[] = [];
@@ -121,7 +123,8 @@ async function unifiedOrderItems(
     const groups = [...grouped.entries()];
     const now = new Date();
     const snapshot = await createSnapshot(tx, { lines: identities.map((identity, sourceIndex) => ({ productId: identity.productId,
-      variantId: identity.variantId, quantity: identity.quantity, promoMark: rawItems[sourceIndex]?.promoMark ?? null })), userId, now });
+      variantId: identity.variantId, quantity: identity.quantity, promoMark: rawItems[sourceIndex]?.promoMark ?? null })),
+      userId, now, ...(excludedPromotionIds ? { excludedPromotionIds } : {}) });
     const bySku = new Map(snapshot.pricing.lines.map((line) => [JSON.stringify([line.productId, line.variantId]), line]));
     const rows: Array<import('@/lib/pricing').VerifiedItem & { sourceIndex: number }> = [];
     let verifiedSubtotalCents = BigInt(0);
@@ -306,6 +309,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       organizationId?: string | null;
       checkoutRevision?: unknown;
       checkoutAttemptId?: unknown;
+      promotionPreference?: unknown;
     };
     const { items, paymentMethod, addressId, addressName, addressPhone, addressText, addressInstitution,
       acceptedLegalIds, personalPoints, groupPoints, groupId, couponCode, organizationId } = typedBody;
@@ -322,6 +326,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'items must be a non-empty array' }, { status: 400 });
     }
+    const promotionPreference = parsePromotionPreference(typedBody.promotionPreference);
     const normalizedPaymentMethod = normalizeOrderPaymentMethod(paymentMethod);
     if (!normalizedPaymentMethod) {
       return NextResponse.json({ error: '请选择有效的付款方式' }, { status: 400 });
@@ -368,6 +373,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
         return NextResponse.json({ order: existing, orderId: existing.id, replayed: true });
       }
     }
+    if (promotionPreference && !dependencies.ready) throw new Error('PROMOTION_UNIFIED_RUNTIME_REQUIRED');
 
     const legalAcceptedAt = new Date();
     const { requiredIds: requiredLegalIds, snapshot: legalAcceptedSnapshot } =
@@ -379,7 +385,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
 
     // Server-side price verification: never trust client-submitted prices
     const priced = dependencies.ready
-      ? await unifiedOrderItems(dependencies.client, dependencies.createSnapshot, dependencies.resolveIdentities, items, session.user.id as string)
+      ? await unifiedOrderItems(dependencies.client, dependencies.createSnapshot, dependencies.resolveIdentities,
+        items, session.user.id as string, promotionPreference?.excludedPromotionIds)
       : await verifyAndPriceItems(items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true });
     const { verifiedItems, verifiedSubtotal, mismatchedCount } = priced;
     const sourceIndices = (verifiedItems as Array<VerifiedItem & { sourceIndex?: number }>).map((item, index) => item.sourceIndex ?? index);
@@ -654,7 +661,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
           // Re-read ordinary prices, member inputs and database promotion evidence
           // inside the transaction before persisting the previously quoted order.
           const recheckPromise = dependencies.ready
-            ? unifiedOrderItems(tx, dependencies.createSnapshot, dependencies.resolveIdentities, items, session.user.id as string)
+            ? unifiedOrderItems(tx, dependencies.createSnapshot, dependencies.resolveIdentities,
+              items, session.user.id as string, promotionPreference?.excludedPromotionIds)
             : verifyAndPriceItems(items, { db: tx, userId: session.user.id as string,
               allowClientFallback: false, strictQuantity: true });
           const rechecked = await recheckPromise.catch((error: unknown) => {
@@ -663,7 +671,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
               'UNIFIED_PRICE_BANDS_UNSUPPORTED', 'UNIFIED_INSUFFICIENT_STOCK', 'UNIFIED_PRODUCT_OUT_OF_STOCK',
               'UNIFIED_REFERENCE_PRICE_PRICING_UNSUPPORTED', 'UNIFIED_PROMO_MARK_INVALID',
               'PROMOTION_ENUMERATION_LIMIT', 'PROMOTION_SOLVER_LIMIT', 'PROMOTION_PRICE_COVERAGE_REQUIRED',
-              'UNIFIED_PROMOTION_ID_COLLISION'].includes(error.message)
+              'UNIFIED_PROMOTION_ID_COLLISION', PROMOTION_PREFERENCE_UNAVAILABLE].includes(error.message)
               || error instanceof Error && (error.message.startsWith('UNIFIED_STATIC_')
                 || error.message.startsWith('ADDON_') || error.message.startsWith('GIFT_'))) {
               throw new Error('CHECKOUT_PRICE_DRIFT');
@@ -862,6 +870,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       );
     }
     if (err instanceof Error) {
+      if (err.message === INVALID_PROMOTION_PREFERENCE) return NextResponse.json({ error: '优惠方案格式无效', code: err.message }, { status: 400 });
+      if (err.message === PROMOTION_PREFERENCE_UNAVAILABLE) return NextResponse.json({ error: '所选优惠方案已不可用，请刷新后重新选择', code: err.message }, { status: 409 });
       if (err.message === 'PROMOTION_UNIFIED_RUNTIME_REQUIRED') return NextResponse.json({ error: '促销定价暂不可用，请稍后重试', code: err.message }, { status: 503 });
       if (['UNIFIED_PROMO_MARK_UNSUPPORTED', 'UNIFIED_PROMO_MARK_INVALID', 'UNIFIED_PRICE_BANDS_UNSUPPORTED', 'UNIFIED_COUPON_EVIDENCE_UNSUPPORTED',
         'UNIFIED_REFERENCE_PRICE_PRICING_UNSUPPORTED', 'UNIFIED_REFERENCE_PRICE_CONFIG_INVALID', 'REFERENCE_PRICE_PROMOTION_INVALID',

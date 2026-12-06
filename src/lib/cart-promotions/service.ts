@@ -257,7 +257,8 @@ function compactLegacyBuyN(lines: UnifiedLegacySourceLine[], rule: Extract<RuleC
     if (state.savings > 0 && (!existing || better(state, existing))) best.set(state.mask, state);
   }
   return [...best.values()].map((state) => ({ promotionId: legacyRuleId(rule), qualified: true,
-    allocationId: JSON.stringify(state.claims), lines: state.claims }));
+    allocationId: JSON.stringify(state.claims), lines: state.claims,
+    qualifierSourceLineIds: state.claims.flatMap((claim) => claim.priceBands?.map((band) => band.sourceLineId!) ?? []) }));
 }
 
 /** Enumerate legacy buy-N alternatives before selecting any other promotion.
@@ -311,7 +312,8 @@ export function enumerateLegacyBuyNCandidates(lines: UnifiedLegacySourceLine[], 
         ...(freeCount ? { role: 'benefit' as const, priceBands: bands } : { role: 'qualifier' as const, priceBands: bands }) });
     }
     const allocationId = JSON.stringify(claims);
-    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims });
+    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims,
+      qualifierSourceLineIds: subset.map((row) => row.id!) });
   };
   visit(0); return candidates;
 }
@@ -394,7 +396,8 @@ export function enumerateLegacyBundleCandidates(lines: UnifiedLegacySourceLine[]
       claims.push({ productId: first.productId, variantId: first.variantId, quantity: count, totalAfterCents: total, priceBands: bands });
     }
     const allocationId = JSON.stringify(claims);
-    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims });
+    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims,
+      qualifierSourceLineIds: rows.map((row) => row.id!) });
   };
   if (rule.items.some((group, index) => possible[0][index] < group.quantity)) return [];
   if (contested && keys.every((key) => !contested.has(key))) {
@@ -555,7 +558,8 @@ export function enumerateLegacyAddonCandidates(lines: UnifiedLegacySourceLine[],
     const addonSelection = { ruleId: legacyRuleId(rule), selections };
     const allocationId = JSON.stringify([claims, sharedQuota ?? null, addonSelection]);
     if (candidates.some((item) => item.allocationId === allocationId)) return;
-    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims, addonSelection, ...(sharedQuota ? { sharedQuota } : {}) });
+    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims, addonSelection,
+      qualifierSourceLineIds: [...mainIds], ...(sharedQuota ? { sharedQuota } : {}) });
     });
   };
   visit(0); return candidates;
@@ -608,6 +612,7 @@ export function enumerateLegacyGiftCandidates(lines: UnifiedLegacySourceLine[], 
       giftQty.set(original, (giftQty.get(original) ?? 0) + n);
     }
     if (![...giftQty.values()].some((n) => n > 0)) return;
+    const qualifierSourceLineIds = main.map((line) => assignment.originalIds.get(line.id ?? '') ?? line.id!);
     const claimKeys = new Set([...main.map((line) => promotionSkuKey({ productId: line.product.id, variantId: line.product.variantId ?? null })),
       ...subset.filter((line) => giftQty.has(line.id!)).map(promotionSkuKey)]);
     const claims: QualifiedPlanCandidate['lines'] = [];
@@ -629,7 +634,7 @@ export function enumerateLegacyGiftCandidates(lines: UnifiedLegacySourceLine[], 
     }
     const allocationId = JSON.stringify(claims);
     if (candidates.some((candidate) => candidate.allocationId === allocationId)) return;
-    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims });
+    candidates.push({ promotionId: legacyRuleId(rule), allocationId, qualified: true, lines: claims, qualifierSourceLineIds });
     });
   };
   visit(0); return candidates;

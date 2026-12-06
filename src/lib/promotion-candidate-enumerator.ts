@@ -142,14 +142,20 @@ function enumerateSourceCandidates(lines: CandidateCartLine[], campaigns: BoundP
       } });
     }
   }
+  const qualifierKeys = new Map(campaigns.map(({ id, bindings, definition }) => {
+    const groups = new Set(definition.groups.filter((group) => group.role !== 'benefit').map((group) => group.key));
+    return [id, new Set(bindings.filter((binding) => groups.has(binding.groupKey)).map(promotionSkuKey))];
+  }));
   for (const candidate of ordinary) {
     const touched = new Map<string, Map<string, QualifiedPlanCandidate['lines'][number]>>();
+    const qualifierSourceLineIds: string[] = [];
     charge(candidate.lines.length);
     for (const claim of candidate.lines) {
       const source = byVirtual.get(promotionSkuKey(claim));
       if (!source || !source.sourceLineId || !claim.priceBands) throw new Error('INVALID_PROMOTION_CANDIDATE');
       const key = promotionSkuKey(source); const entries = touched.get(key) ?? new Map();
       entries.set(source.sourceLineId, claim); touched.set(key, entries);
+      if (qualifierKeys.get(candidate.promotionId)?.has(key)) qualifierSourceLineIds.push(source.sourceLineId);
     }
     const claims: QualifiedPlanCandidate['lines'] = []; let missing = false;
     for (const [key, entries] of touched) {
@@ -168,6 +174,7 @@ function enumerateSourceCandidates(lines: CandidateCartLine[], campaigns: BoundP
     if (missing || !claims.length) continue;
     claims.sort((a, b) => promotionSkuKey(a).localeCompare(promotionSkuKey(b)));
     candidates.push({ promotionId: candidate.promotionId, qualified: true, allocationId: JSON.stringify(claims), lines: claims,
+      ...(qualifierSourceLineIds.length ? { qualifierSourceLineIds } : {}),
       ...(candidate.independent ? { independent: candidate.independent } : {}) });
   }
   const unique = new Map(candidates.map((candidate) => [JSON.stringify([candidate.promotionId, candidate.allocationId]), candidate]));
