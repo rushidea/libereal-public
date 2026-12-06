@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CartProvider, getCartItemKey, useCart, type ProductCartItem } from '@/context/CartContext';
 import CartPage from '@/app/cart/page';
@@ -294,6 +295,109 @@ describe('购物车合成加购交互', () => {
     await act(async () => pending.shift()!(quote(1200)));
     expect(await screen.findByRole('button', { name: '立即下单' })).toBeEnabled();
     expect(screen.getByText('¥12.00', { selector: 'span.font-medium' })).toBeInTheDocument();
+  });
+
+  it('备选方案被拒后能恢复默认，重新核价完成前不允许下单', async () => {
+    const item = { id: 'rejected-plan', catalogNumber: 'REJECTED-PLAN', brand: 'Sample', name: 'Rejected Plan Product', price: 10, inStock: true };
+    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product: item, quantity: 1 }]));
+    const plans = [{ id: 'other', label: '备选方案', promotionIds: [], promotionNames: ['合成备选'], totalCents: 900, savedCents: 100, excludedPromotionIds: ['omit-a'] }];
+    const quote = (cents: number) => new Response(JSON.stringify({ enabled: true, unified: true, lineTotals: [cents],
+      lineBands: [[{ quantity: 1, unitPriceCents: cents }]], ordinaryLineTotals: [cents], total: cents, statuses: [],
+      linePromotions: [[]], appliedGroups: [], alternativePlans: plans }));
+    const requests: unknown[] = [];
+    let rejectAlternative!: (response: Response) => void;
+    let resolveDefault!: (response: Response) => void;
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request, init?: RequestInit) => {
+      if (!String(input).includes('/api/promotions/cart')) return Promise.resolve(new Response('{}'));
+      requests.push(JSON.parse(String(init?.body)));
+      if (requests.length === 1) return Promise.resolve(quote(1000));
+      if (requests.length === 2) return new Promise<Response>((resolve) => { rejectAlternative = resolve; });
+      if (requests.length === 3) return new Promise<Response>((resolve) => { resolveDefault = resolve; });
+      throw new Error('unexpected quote request');
+    }));
+    function PageSwitch() {
+      const [visible, setVisible] = useState(true);
+      const { setPromotionPreference } = useCart();
+      return <>
+        <button onClick={() => setVisible((current) => !current)}>切换页面</button>
+        <button onClick={() => setPromotionPreference(null)}>重复默认</button>
+        <button onClick={() => setPromotionPreference({ excludedPromotionIds: ['omit-a'] })}>重复方案</button>
+        {visible && <CartPage />}
+      </>;
+    }
+    render(<CartProvider><CartPopover /><PageSwitch /></CartProvider>);
+    await screen.findByRole('button', { name: '立即下单' });
+    expect(requests).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '购物车' }));
+    fireEvent.click(screen.getByRole('button', { name: '重复默认' }));
+    fireEvent.click(screen.getByRole('button', { name: '切换页面' }));
+    fireEvent.click(screen.getByRole('button', { name: '切换页面' }));
+    expect(requests).toHaveLength(1);
+    fireEvent.change(screen.getByRole('combobox', { name: '切换其他方案' }), { target: { value: JSON.stringify(['omit-a']) } });
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({ promotionPreference: { excludedPromotionIds: ['omit-a'] } });
+    expect(screen.getByRole('button', { name: '恢复默认方案' })).toBeDisabled();
+    await act(async () => rejectAlternative(new Response(JSON.stringify({ error: '合成备选方案被拒绝' }), { status: 409 })));
+    const status = screen.getByRole('region', { name: '商品价格核对' });
+    expect(within(status).getByRole('alert')).toHaveTextContent('合成备选方案被拒绝');
+    expect(screen.getByRole('button', { name: '立即下单' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '重复方案' }));
+    fireEvent.click(screen.getByRole('button', { name: '切换页面' }));
+    fireEvent.click(screen.getByRole('button', { name: '切换页面' }));
+    expect(requests).toHaveLength(2);
+    const restore = screen.getByRole('button', { name: '恢复默认方案' });
+    expect(restore).toBeEnabled();
+    fireEvent.click(restore);
+    expect(requests).toHaveLength(3);
+    expect(Array.isArray(requests[2])).toBe(true);
+    expect(JSON.stringify(requests[2])).not.toContain('omit-a');
+    expect(screen.getByText('正在核对商品价格…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '立即下单' })).not.toBeInTheDocument();
+    expect(screen.queryByText('合成备选方案被拒绝，请刷新后重试')).not.toBeInTheDocument();
+    await act(async () => resolveDefault(quote(1200)));
+    const order = screen.getByRole('heading', { name: '订单操作' }).parentElement!;
+    expect(within(order).getByText('¥12.00')).toBeInTheDocument();
+    expect(within(order).getByRole('button', { name: '立即下单' })).toBeEnabled();
+    expect(requests).toHaveLength(3);
+  });
+
+  it('旧模式同步同键同数量商品时，沿用同一请求但刷新价格与询价分类', async () => {
+    const product = { id: 'legacy-sync', catalogNumber: 'LEGACY-SYNC', brand: 'Sample', name: 'Legacy Sync', price: 10, inStock: true };
+    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product, quantity: 1 }]));
+    let syncedItems = [{ product: { ...product, price: 20 }, quantity: 1 }];
+    let quoteCalls = 0;
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      if (String(input).includes('/api/promotions/cart')) {
+        quoteCalls += 1;
+        return Promise.resolve(new Response(JSON.stringify({ enabled: false })));
+      }
+      if (String(input) === '/api/cart') return Promise.resolve(new Response(JSON.stringify({ items: syncedItems })));
+      return Promise.resolve(new Response('{}'));
+    }));
+    function SyncDriver() {
+      const cart = useCart();
+      const productItems = cart.items.filter((item): item is ProductCartItem => !item.isQuickOrder);
+      const preview = promotionPreviewModule.usePromotionPreview(productItems, cart.promotionViewerKey, {
+        promotionPreference: cart.promotionPreference, viewerReady: cart.promotionIdentityReady,
+        identityError: cart.promotionIdentityError, quoteGeneration: cart.promotionQuoteGeneration,
+      });
+      return <><button onClick={() => void cart.syncFromDb()}>同步合成购物车</button><output data-testid="legacy-view-key">{preview.viewKey}</output></>;
+    }
+    render(<CartProvider><CartPage /><SyncDriver /></CartProvider>);
+    await screen.findByText('¥10.00', { selector: 'span.font-medium' });
+    const originalKey = screen.getByTestId('legacy-view-key').textContent;
+    expect(originalKey).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '同步合成购物车' }));
+    await screen.findByText('¥20.00', { selector: 'span.font-medium' });
+    expect(screen.getByTestId('legacy-view-key')).toHaveTextContent(originalKey!);
+    expect(quoteCalls).toBe(1);
+    expect(screen.getByRole('button', { name: '立即下单' })).toBeEnabled();
+    syncedItems = [{ product: { ...product, price: 0 }, quantity: 1 }];
+    fireEvent.click(screen.getByRole('button', { name: '同步合成购物车' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '立即下单' })).not.toBeInTheDocument());
+    expect(screen.getByText('Legacy Sync').closest('div.relative')).toHaveTextContent('待报价');
+    expect(screen.getByTestId('legacy-view-key')).toHaveTextContent(originalKey!);
+    expect(quoteCalls).toBe(1);
   });
 
   it('统一模式按服务器覆盖结果展示无普通价商品，未覆盖商品仍询价', async () => {

@@ -29,11 +29,11 @@ type DisplayRow = {
   promotions: NonNullable<CartPromotionPreview['linePromotions']>[number];
   labels: string[];
 };
-type DisplayQuote = { viewKey: string; keys: string[]; rows: Map<string, DisplayRow>; preview: CartPromotionPreview; total: number };
+type DisplayQuote = { viewKey: string; legacyBasis: string | null; keys: string[]; rows: Map<string, DisplayRow>; preview: CartPromotionPreview; total: number };
 
 // A resolved quote is retained only for display. Its rows are tied to cart keys,
 // never to a later array position or quantity.
-function captureDisplayQuote(items: ProductCartItem[], preview: CartPromotionPreview): DisplayQuote {
+function captureDisplayQuote(items: ProductCartItem[], preview: CartPromotionPreview, legacyBasis: string | null): DisplayQuote {
   const keys = items.map(getCartItemKey);
   let pricedIndex = 0;
   const rows = new Map<string, DisplayRow>();
@@ -55,7 +55,7 @@ function captureDisplayQuote(items: ProductCartItem[], preview: CartPromotionPre
     if (priced) pricedIndex += 1;
   });
   const subtotal = items.reduce((sum, item) => sum + (rows.get(getCartItemKey(item))?.priced ? getEffectiveProductPrice(item.product) * item.quantity : 0), 0);
-  return { viewKey: preview.viewKey!, keys, rows, preview, total: preview.serverTotal ?? Math.max(0, subtotal - preview.discountTotal) };
+  return { viewKey: preview.viewKey!, legacyBasis, keys, rows, preview, total: preview.serverTotal ?? Math.max(0, subtotal - preview.discountTotal) };
 }
 
 export default function CartPage() {
@@ -77,11 +77,17 @@ export default function CartPage() {
   const [displayCache, setDisplayCache] = useState<{ scope: string; quote: DisplayQuote | null }>({ scope: cacheScope, quote: null });
   let currentCache = displayCache;
   const freshQuote = identityUsable && productItems.length > 0 && !promotion.loading && promotion.issues.length === 0 && Boolean(promotion.viewKey);
+  // Legacy previews calculate from local product fields even if the request key
+  // does not change when cart synchronization replaces the product object.
+  const legacyBasis = promotion.serverLineTotals ? null : JSON.stringify(productItems.map((item) => [
+    getCartItemKey(item), item.product.id, item.product.name, item.product.spec ?? null, item.quantity,
+    getEffectiveProductPrice(item.product), isPricedProduct(item.product), item.addon?.addonPrice ?? null,
+  ]));
   const presentKeys = new Set(productItems.map(getCartItemKey));
   const removedKeys = displayCache.quote && [...displayCache.quote.rows.keys()].some((key) => !presentKeys.has(key));
-  if (displayCache.scope !== cacheScope || (freshQuote && promotion.viewKey !== displayCache.quote?.viewKey) || removedKeys) {
+  if (displayCache.scope !== cacheScope || (freshQuote && (promotion.viewKey !== displayCache.quote?.viewKey || legacyBasis !== displayCache.quote?.legacyBasis)) || removedKeys) {
     const previousQuote = displayCache.scope === cacheScope ? displayCache.quote : null;
-    currentCache = { scope: cacheScope, quote: freshQuote ? captureDisplayQuote(productItems, promotion) : previousQuote && {
+    currentCache = { scope: cacheScope, quote: freshQuote ? captureDisplayQuote(productItems, promotion, legacyBasis) : previousQuote && {
       ...previousQuote, rows: new Map([...previousQuote.rows].filter(([key]) => presentKeys.has(key))),
     } };
     setDisplayCache(currentCache);
@@ -200,7 +206,7 @@ export default function CartPage() {
                   })}
                 </select>
               </label>}
-              {promotionPreference && <button type="button" disabled={pricingUnavailable} onClick={() => setPromotionPreference(null)} className={`${uiSurfaces.linkButton} mt-2 text-sm`}>恢复默认方案</button>}
+              {promotionPreference && <button type="button" disabled={promotion.loading || !identityUsable} onClick={() => setPromotionPreference(null)} className={`${uiSurfaces.linkButton} mt-2 text-sm`}>恢复默认方案</button>}
             </div>}
             {pricedItems.length > 0 && <div className="min-w-0 space-y-3">
               <h2 className="flex items-center gap-2 font-semibold text-gray-800"><Zap className="h-4 w-4 text-brand-500" />直接购买</h2>
