@@ -4,6 +4,76 @@ import PromotionsPage from '@/app/admin/promotions/page';
 
 afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); });
 
+const longTermLabel = '长期有效（售完即止，无固定截止时间）';
+
+it('creates a long-term promotion using the UTC sentinel and retains a typed date when toggled off', async () => {
+  const create = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes('/products?')) return { ok: true, json: async () => ({ products: [{ id: 'p1', name: 'Sample', catalogNumber: 'ABC', variants: [] }] }) };
+    if (init?.method === 'POST') create(JSON.parse(init.body as string));
+    return { ok: true, json: async () => ({ promotions: [], actorId: 'admin' }) };
+  }));
+  render(<PromotionsPage />);
+  await screen.findByText('暂无活动');
+  fireEvent.change(screen.getByLabelText('活动名称'), { target: { value: 'Sample offer' } });
+  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2030-01-01T00:00' } });
+  const endInput = screen.getByLabelText('结束时间');
+  const checkbox = screen.getByRole('checkbox', { name: longTermLabel });
+  fireEvent.change(endInput, { target: { value: '2030-01-10T12:00' } });
+  fireEvent.click(checkbox);
+  expect(endInput).toBeDisabled();
+  expect(endInput).toHaveValue('');
+  fireEvent.click(checkbox);
+  expect(endInput).toBeEnabled();
+  expect(endInput).toHaveValue('2030-01-10T12:00');
+  fireEvent.click(checkbox);
+  fireEvent.change(screen.getByLabelText('搜索货号或商品名称'), { target: { value: 'ABC' } });
+  fireEvent.click(await screen.findByRole('button', { name: /ABC · Sample · 商品本身/ }));
+  fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
+    startsAt: new Date('2030-01-01T00:00').toISOString(),
+    endsAt: '2099-12-31T23:59:59.000Z',
+  })));
+  await screen.findByText('草稿保存成功');
+  expect(checkbox).not.toBeChecked();
+});
+
+it.each([true, false])('edits a loaded long-term promotion with the checkbox left %s', async (keepOpenEnded) => {
+  const activity = {
+    id: 'sample', name: 'Sample offer', type: 'discount_rate', value: 0.6,
+    status: 'paused', startsAt: '2030-01-01T00:00:12.123Z', endsAt: '2100-01-01T00:00:00.000+08:00',
+    priority: 2, ruleVersion: 3, ruleDefinition: null,
+    products: [{ productId: 'p1', variantId: null, groupKey: 'main', product: { id: 'p1', name: 'Sample', catalogNumber: 'ABC' }, variant: null }],
+  };
+  const update = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') update(JSON.parse(init.body as string));
+    return { ok: true, json: async () => ({ promotions: [activity], actorId: 'admin' }) };
+  }));
+  render(<PromotionsPage />);
+  expect(await screen.findByText(/长期有效（售完即止）/)).toBeInTheDocument();
+  expect(screen.queryByText(/2099|2100/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+  const checkbox = screen.getByRole('checkbox', { name: longTermLabel });
+  const endInput = screen.getByLabelText('结束时间');
+  expect(checkbox).toBeChecked();
+  expect(endInput).toBeDisabled();
+  const finiteEnd = '2030-01-10T12:00';
+  if (!keepOpenEnded) {
+    fireEvent.click(checkbox);
+    expect(endInput).toBeEnabled();
+    expect(endInput).toHaveValue('');
+    fireEvent.change(endInput, { target: { value: finiteEnd } });
+  }
+  fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({
+    startsAt: activity.startsAt,
+    endsAt: keepOpenEnded ? '2099-12-31T23:59:59.000Z' : new Date(finiteEnd).toISOString(),
+    expectedVersion: 3,
+  })));
+  await screen.findByText('草稿保存成功');
+});
+
 it('resolves current all-variant bindings before showing catalog trial quantities', async () => {
   const definition = { schemaVersion: 1, template: 'direct-price', repeat: true, maxApplications: null, partialBenefit: true,
     groups: [{ key: 'main', role: 'benefit', quantity: 1, unit: '件' }], benefit: { kind: 'percentage', basisPoints: 5000 }, priceBasis: 'catalog' };

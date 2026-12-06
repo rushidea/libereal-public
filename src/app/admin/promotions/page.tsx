@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
+import { isOpenEndedPromotionEnd, OPEN_ENDED_PROMOTION_END, OPEN_ENDED_PROMOTION_LABEL } from '@/lib/promotion-dates';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { parsePromotionDefinition, promotionSkuKey, type PromotionDefinition, type PromotionGroup, type PromotionSkuBinding } from '@/data/promotion-foundation';
 import type { ManagedPromotion } from '@/lib/promotion-repository';
@@ -41,6 +42,7 @@ export default function PromotionsPage() {
   const [name, setName] = useState('');
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
+  const [longTerm, setLongTerm] = useState(false);
   const [priority, setPriority] = useState(0);
   const [definition, setDefinition] = useState<PromotionDefinition>(initial);
   const [bindings, setBindings] = useState<Choice[]>([]);
@@ -89,7 +91,7 @@ export default function PromotionsPage() {
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [search, productOffset, productsRetry]);
-  const reset = () => { setEditing(null); setEditVersion(null); setLegacy(null); setOriginalDates(null); setName(''); setStartsAt(''); setEndsAt(''); setPriority(0); setBindings([]); setDefinition(initial); setGroupKey('main'); setSearch(''); setProducts([]); setProductOffset(0); setProductsHaveMore(false); setProductsPageFailed(false); };
+  const reset = () => { setEditing(null); setEditVersion(null); setLegacy(null); setOriginalDates(null); setName(''); setStartsAt(''); setEndsAt(''); setLongTerm(false); setPriority(0); setBindings([]); setDefinition(initial); setGroupKey('main'); setSearch(''); setProducts([]); setProductOffset(0); setProductsHaveMore(false); setProductsPageFailed(false); };
   const selectTemplate = (template: PromotionDefinition['template']) => {
     const shared = template === 'same-sku-gift' || template === 'buy-n-get-m';
     const direct = template === 'direct-price';
@@ -104,7 +106,7 @@ export default function PromotionsPage() {
     if (savingRef.current) return;
     setError(''); setMessage('');
     if (!editing && !capabilityKnown) { setError('活动服务状态未知，请刷新后重试'); return; }
-    if (!name.trim() || !startsAt || !endsAt) { setError('请填写活动名称和有效期'); return; }
+    if (!name.trim() || !startsAt || (!longTerm && !endsAt)) { setError('请填写活动名称和有效期'); return; }
     let parsed: PromotionDefinition | null = null;
     if (legacy) {
       const value = Number(legacy.value);
@@ -120,9 +122,11 @@ export default function PromotionsPage() {
     savingRef.current = true;
     setSaving(true);
     try {
+      const endDate = longTerm ? OPEN_ENDED_PROMOTION_END
+        : originalDates && endsAt === localDate(originalDates.endsAt) ? originalDates.endsAt : new Date(endsAt).toISOString();
       const body = JSON.stringify({ name,
         startsAt: originalDates && startsAt === localDate(originalDates.startsAt) ? originalDates.startsAt : new Date(startsAt).toISOString(),
-        endsAt: originalDates && endsAt === localDate(originalDates.endsAt) ? originalDates.endsAt : new Date(endsAt).toISOString(),
+        endsAt: endDate,
         ...(editing ? {} : { status: 'draft' }), priority, ...(editing && editVersion !== null ? { expectedVersion: editVersion } : {}),
         ...(legacy ? { type: legacy.type, value: Number(legacy.value), ruleDefinition: null } : { ruleDefinition: parsed }),
         ...(parsed?.priceBasis === 'catalog' ? { catalogSelections: bindings.map(({ productId, variantId, groupKey: key, allVariants }) =>
@@ -182,7 +186,9 @@ export default function PromotionsPage() {
     finally { setSaving(false); }
   };
   const edit = (promotion: ManagedPromotion) => {
-    setEditing(promotion.id); setName(promotion.name); setStartsAt(localDate(promotion.startsAt)); setEndsAt(localDate(promotion.endsAt));
+    const openEnded = isOpenEndedPromotionEnd(promotion.endsAt);
+    setEditing(promotion.id); setName(promotion.name); setStartsAt(localDate(promotion.startsAt));
+    setEndsAt(openEnded ? '' : localDate(promotion.endsAt)); setLongTerm(openEnded);
     setEditVersion(promotion.ruleVersion);
     setOriginalDates({ startsAt: promotion.startsAt, endsAt: promotion.endsAt });
     setLegacy(promotion.ruleDefinition ? null : { type: promotion.type, value: String(promotion.value) });
@@ -287,7 +293,8 @@ export default function PromotionsPage() {
           <label className="space-y-1 text-sm">最多参与次数<input className={inputClass} type="number" min="1" placeholder="不限" value={definition.maxApplications ?? ''} onChange={(event) => setDefinition({ ...definition, maxApplications: event.target.value ? Number(event.target.value) : null })} /></label>
         </>}
         <label className="space-y-1 text-sm">开始时间<input className={inputClass} type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></label>
-        <label className="space-y-1 text-sm">结束时间<input className={inputClass} type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} /></label>
+        <label className="space-y-1 text-sm">结束时间<input className={inputClass} type="datetime-local" disabled={longTerm} value={longTerm ? '' : endsAt} onChange={(event) => setEndsAt(event.target.value)} /></label>
+        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={longTerm} onChange={(event) => setLongTerm(event.target.checked)} />长期有效（售完即止，无固定截止时间）</label>
         <label className="space-y-1 text-sm">规则优先级<input className={inputClass} type="number" min="-1000" max="1000" value={priority} onChange={(event) => setPriority(Number(event.target.value))} /></label>
         {!legacy && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={definition.repeat} onChange={(event) => setDefinition({ ...definition, repeat: event.target.checked })} />每达到一次条件重复享受</label>}
       </div>
@@ -359,7 +366,11 @@ export default function PromotionsPage() {
     <section className="space-y-3"><h2 className="text-xl font-semibold">活动记录</h2>
       {loading ? <p role="status">正在加载活动</p> : !promotions.length ? <p>暂无活动</p> : promotions.map((promotion) => <div key={promotion.id} className={`space-y-2 border-b py-4 ${uiSurfaces.border}`}>
         <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-medium">{promotion.name}</h3><span className="text-sm">{statuses[promotion.status]}</span></div>
-        <p className={`text-sm ${uiSurfaces.textSecondary}`}>{new Date(promotion.startsAt).toLocaleString('zh-CN')} 至 {new Date(promotion.endsAt).toLocaleString('zh-CN')} · 优先级 {promotion.priority}</p>
+        <p className={`text-sm ${uiSurfaces.textSecondary}`}>
+          {new Date(promotion.startsAt).toLocaleString('zh-CN')}
+          {isOpenEndedPromotionEnd(promotion.endsAt) ? ` · ${OPEN_ENDED_PROMOTION_LABEL}` : ` 至 ${new Date(promotion.endsAt).toLocaleString('zh-CN')}`}
+          {' · 优先级 '}{promotion.priority}
+        </p>
         <details className="text-sm"><summary className="cursor-pointer py-2">参与商品</summary>{promotion.products.map((entry) => <p key={promotionSkuKey(entry)} className="py-1">{entry.variant?.catalogNumber ?? entry.product.catalogNumber} · {entry.product.name}</p>)}</details>
         <div className="flex flex-wrap gap-2">
           {promotion.ruleDefinition && (promotion.ruleDefinition.priceBasis !== 'catalog' || unifiedPricingEnabled) && <button disabled={saving} className={uiSurfaces.buttonSecondary} onClick={() => { void openTrial(promotion); }}>试算活动</button>}
