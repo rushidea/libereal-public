@@ -20,6 +20,20 @@ function formatAddonPrice(price: number): string {
   return Number.isInteger(price) ? `¥${price}` : `¥${price.toFixed(2)}`;
 }
 
+function formatAddonBenefitPhrase(name: string, amount?: number): string {
+  if (typeof amount === 'number' && Number.isFinite(amount) && amount > 0
+    && !name.includes(formatAddonPrice(amount)) && !name.includes(`¥${amount}`)) {
+    return `按 ${formatAddonPrice(amount)} 享受加购优惠`;
+  }
+  return '享受加购优惠';
+}
+
+function formatShortfallWarning(name: string, missing: number, benefit: string, selectedItem: string): string {
+  return missing > 0
+    ? `「${name}」还差 ${missing} 件活动主品，补足后即可${benefit}；如暂不凑单，移除${selectedItem}即可下单。`
+    : `「${name}」暂未达到活动门槛，补足活动主品后即可${benefit}，或移除${selectedItem}后下单。`;
+}
+
 export default function CartPromotionPanel({ items, preview }: { items: ProductCartItem[]; preview?: CartPromotionPreview }) {
   const cart = useOptionalCart();
   const addAddonItem = cart?.addAddonItem;
@@ -57,19 +71,58 @@ export default function CartPromotionPanel({ items, preview }: { items: ProductC
   for (const rule of [...serverRules, ...legacyRules]) groups.set(rule.group, [...(groups.get(rule.group) ?? []), rule]);
 
   const warnings = new Set<string>();
+  const issueKeys = new Set<string>();
+  const addIssue = (ruleId: string, name: string | undefined, message: string) => {
+    // The same source issue can arrive both on the qualification and the preview.
+    const content = name ? message.replace(name, '') : message;
+    const key = JSON.stringify([ruleId, content.replace(/[「」:：\s]/g, '')]);
+    if (issueKeys.has(key)) return;
+    issueKeys.add(key);
+    warnings.add(name && !message.includes(name) ? `「${name}」${message}` : message);
+  };
   for (const view of preview?.qualifications ?? []) {
     if (!selectedRuleIds.has(view.ruleId)) continue;
-    if (view.lifecycle !== 'active' || view.status === 'not-qualified' || view.status === 'invalid-selection') warnings.add(`${view.name}：活动条件不满足，请补足主品或移除加购商品`);
-    for (const issue of view.issues) warnings.add(issue.message);
+    const ruleIssues = [...(view.issues ?? []), ...promotion.issues.filter((issue) => issue.ruleId === view.ruleId)];
+    if (view.lifecycle === 'expired' || view.status === 'expired') {
+      warnings.add(`「${view.name}」活动已结束，请移除该加购商品后再下单。`);
+    } else if (view.lifecycle === 'disabled' || view.status === 'unavailable') {
+      warnings.add(`「${view.name}」活动暂未开启，请移除该加购商品后再下单。`);
+    } else if (view.status === 'not-qualified') {
+      const qualification = view.qualification;
+      const remaining = qualification?.remainingQuantity;
+      const threshold = Number(qualification?.thresholdQuantity ?? 0);
+      const current = Number(qualification?.currentQuantity ?? 0);
+      const missing = typeof remaining === 'number' && Number.isFinite(remaining)
+        ? Math.max(0, remaining)
+        : Number.isFinite(threshold) && Number.isFinite(current) ? Math.max(0, threshold - current) : 0;
+      warnings.add(formatShortfallWarning(view.name, missing, formatAddonBenefitPhrase(view.name, view.benefit?.amount), '加购商品'));
+    } else if (view.status === 'invalid-selection' && ruleIssues.length === 0) {
+      warnings.add(`「${view.name}」所选加购商品暂不符合活动要求，请移除后重新选择。`);
+    }
+    for (const issue of ruleIssues) addIssue(view.ruleId, view.name, issue.message);
   }
-  for (const entry of promotion.evals) {
+  for (const entry of preview?.qualifications ? [] : promotion.evals) {
     if (!selectedRuleIds.has(entry.rule.id)) continue;
-    if (!entry.triggered) warnings.add(`${entry.rule.name}：活动条件不满足，请补足主品或移除加购商品`);
-    const issue = promotion.issues.find((item) => item.ruleId === entry.rule.id);
-    if (issue) warnings.add(issue.message);
+    if (!entry.triggered && (entry.rule.type === 'addon' || entry.rule.type === 'gift')) {
+      const shortfall = entry.details?.shortfall;
+      const mainCount = Number(entry.details?.mainCount ?? 0);
+      const threshold = Number(entry.rule.minQuantity ?? 0);
+      const missing = shortfall != null && Number.isFinite(Number(shortfall)) ? Math.max(0, Number(shortfall))
+        : shortfall == null && Number.isFinite(mainCount) && Number.isFinite(threshold)
+          ? Math.max(0, threshold - mainCount) : 0;
+      const gift = entry.rule.type === 'gift';
+      const benefit = entry.rule.type === 'gift' ? '免费领取赠品' : formatAddonBenefitPhrase(entry.rule.name, entry.rule.addonPrice);
+      warnings.add(formatShortfallWarning(entry.rule.name, missing, benefit, gift ? '赠品' : '加购商品'));
+    }
     const used = Number(entry.details?.[entry.rule.type === 'gift' ? 'usedGifts' : 'usedQuota'] ?? 0);
     const quota = Number(entry.details?.[entry.rule.type === 'gift' ? 'giftQuota' : 'quota'] ?? 0);
-    if (used > quota && entry.triggered) warnings.add(`${entry.rule.name}：超出活动额度的商品按原价计算`);
+    if (used > quota && entry.triggered) warnings.add(`「${entry.rule.name}」已超出可享优惠额度，超出部分将按原价计算。`);
+  }
+  for (const issue of promotion.issues) {
+    if (!selectedRuleIds.has(issue.ruleId)) continue;
+    const name = preview?.qualifications?.find((view) => view.ruleId === issue.ruleId)?.name
+      ?? promotion.evals.find((entry) => entry.rule.id === issue.ruleId)?.rule.name;
+    addIssue(issue.ruleId, name, issue.message);
   }
 
   const loadGroup = (groupId: string, rules: AddonRule[], retry = false) => {

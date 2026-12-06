@@ -175,7 +175,7 @@ export default function ProductCard({
         )}
       </Link>
 
-      <div className="flex flex-1 flex-col px-3.5 pb-3.5 pt-3">
+      <div className="flex min-w-0 flex-1 flex-col px-2 pb-3.5 pt-3 sm:px-2.5">
         <Link
           href={`/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`}
           className={`line-clamp-2 text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] transition-colors hover:text-[var(--brand-color-primary-hover)] ${uiSurfaces.titleText}`}
@@ -230,15 +230,16 @@ export default function ProductCard({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-nowrap items-center gap-1.5">
             {promotionAction ? (
               <Link
                 href={promotionAction.href}
-                className={`ml-auto flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-[var(--brand-border-radius-pill)] px-3 py-1.5 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                className={`flex h-[44px] min-w-0 flex-1 items-center justify-center !gap-1 !rounded-[var(--brand-border-radius-pill)] !min-h-0 !px-2 !text-[length:var(--type-card-button)] font-medium sm:h-[36px] ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
                 aria-label={promotionAction.label}
+                title={promotionAction.label}
               >
-                <span>{promotionAction.label}</span>
-                <ShoppingCart className="h-3.5 w-3.5" />
+                <span className="min-w-0 truncate whitespace-nowrap">{promotionAction.label}</span>
+                <ShoppingCart aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               </Link>
             ) : <button
               onClick={(e) => {
@@ -250,7 +251,7 @@ export default function ProductCard({
                   addToCompare(product);
                 }
               }}
-              className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-[var(--brand-border-radius-pill)] border px-2.5 py-1.5 text-[length:var(--type-card-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+              className={`flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border transition-colors sm:h-[36px] sm:w-[36px] ${uiSurfaces.focusRing} ${
                 inCompare
                   ? 'border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-primary)]'
                   : 'border-[var(--brand-color-border)] text-[var(--brand-color-text-secondary)] hover:border-[var(--brand-color-primary-border-hover)] hover:text-[var(--brand-color-primary-hover)]'
@@ -258,8 +259,8 @@ export default function ProductCard({
               aria-label={inCompare ? '已在对比中，点击查看' : '加入对比'}
               title={inCompare ? '已在对比中' : '加入对比'}
             >
-              <GitCompare className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">对比</span>
+              <GitCompare aria-hidden="true" className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+              <span className="sr-only">对比</span>
             </button>}
 
             <button
@@ -268,7 +269,7 @@ export default function ProductCard({
                 e.stopPropagation();
                 toggleWishlist(product);
               }}
-              className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-[var(--brand-border-radius-pill)] border px-2.5 py-1.5 text-[length:var(--type-card-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+              className={`flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border transition-colors sm:h-[36px] sm:w-[36px] ${uiSurfaces.focusRing} ${
                 inWishlist
                   ? 'border-pink-300 bg-pink-50 text-pink-600 dark:border-pink-200 dark:bg-pink-50/80 dark:text-pink-700'
                   : 'border-[var(--brand-color-border)] text-[var(--brand-color-text-secondary)] hover:border-pink-300 hover:text-pink-500 dark:hover:border-pink-200 dark:hover:text-pink-300'
@@ -276,8 +277,8 @@ export default function ProductCard({
               aria-label={inWishlist ? '移除心愿单' : '加入心愿单'}
               title={inWishlist ? '移除心愿单' : '加入心愿单'}
             >
-              <Heart className={`h-3.5 w-3.5 ${inWishlist ? 'fill-current' : ''}`} />
-              <span className="hidden sm:inline">收藏</span>
+              <Heart aria-hidden="true" className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${inWishlist ? 'fill-current' : ''}`} />
+              <span className="sr-only">收藏</span>
             </button>
 
             <button
@@ -307,7 +308,7 @@ export default function ProductCard({
                 handleAddToCart();
               }}
               disabled={!product.inStock || product.hazardous}
-              className={`ml-auto flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-[var(--brand-border-radius-pill)] px-3 py-1.5 text-[length:var(--type-card-button)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${uiSurfaces.focusRing} ${
+              className={`flex h-[44px] min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-[var(--brand-border-radius-pill)] px-2 text-[length:var(--type-card-button)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:h-[36px] ${promotionAction ? 'shrink-0' : 'flex-1'} ${uiSurfaces.focusRing} ${
                 isInCart || inQuickOrder
                   ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-hover)]'
                 : needsQuote
@@ -324,7 +325,7 @@ export default function ProductCard({
               ) : isInCart ? (
                 <><Check className="h-3.5 w-3.5" /><span>已加入</span></>
               ) : (
-                <><ShoppingCart className="h-3.5 w-3.5" /><span className="hidden sm:inline">加入购物车</span></>
+                <><ShoppingCart className="h-3.5 w-3.5" /><span>加入购物车</span></>
               )}
             </button>
           </div>

@@ -78,13 +78,73 @@ describe('购物车合成加购交互', () => {
     fireEvent.click(screen.getByText('连续加购'));
     expect(JSON.parse(screen.getByTestId('cart-data').textContent!)[1].quantity).toBe(1);
     fireEvent.click(screen.getByText('减少主品'));
-    const warning = (await screen.findAllByRole('alert')).find((alert) => alert.textContent?.includes('活动条件不满足'));
+    const warning = (await screen.findAllByRole('alert')).find((alert) => alert.textContent?.includes('还差 1 件活动主品'));
     expect(warning?.closest('section')).toHaveAttribute('aria-label', '优惠加购');
+    expect(warning).toHaveTextContent('按 ¥50 享受加购优惠');
+    expect(screen.queryByText(/活动条件不满足，请补足主品或移除加购商品/)).not.toBeInTheDocument();
     const orderPanel = screen.getByRole('heading', { name: '订单操作' }).parentElement!;
-    expect(within(orderPanel).queryByText(/活动条件不满足/)).not.toBeInTheDocument();
+    expect(within(orderPanel).queryByRole('alert')).not.toBeInTheDocument();
     expect(within(orderPanel).getByRole('button', { name: '立即下单' })).toBeDisabled();
     fireEvent.click(screen.getByText('移除加购'));
     await waitFor(() => expect(screen.getByRole('button', { name: '立即下单' })).toBeEnabled());
+  });
+
+  it('服务端资格显示缺口，规则名称已有价格时不重复显示', () => {
+    const view = { ruleId: sampleRule.id, name: '合成活动 ¥4586', lifecycle: 'active', status: 'not-qualified',
+      canChooseAddon: false, issues: [], benefit: { amount: 4586 },
+      qualification: { currentQuantity: 3, thresholdQuantity: 5, remainingQuantity: 2 } };
+    const preview = { loading: false, evals: [], issues: [], qualifications: [view] };
+    const rendered = render(<CartPromotionPanel items={[cartRows()[1]]} preview={preview as never} />);
+    const warning = screen.getByRole('alert');
+    expect(warning).toHaveTextContent('「合成活动 ¥4586」还差 2 件活动主品，补足后即可享受加购优惠；如暂不凑单，移除加购商品即可下单。');
+    expect(warning.textContent?.match(/¥4586/g)).toHaveLength(1);
+    rendered.rerender(<CartPromotionPanel items={[cartRows()[1]]} preview={{ ...preview, qualifications: [{ ...view,
+      name: '合成活动', benefit: { amount: 50 }, qualification: { currentQuantity: 3, thresholdQuantity: 5 } }] } as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('「合成活动」还差 2 件活动主品，补足后即可按 ¥50 享受加购优惠');
+    rendered.rerender(<CartPromotionPanel items={[cartRows()[1]]} preview={{ ...preview, qualifications: [{ ...view,
+      name: '合成活动', qualification: { thresholdQuantity: 5 } }] } as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('还差 5 件活动主品');
+  });
+
+  it('活动结束优先于不可用，未开启单独提示，失效选择只展示去重的问题', () => {
+    const view = { ruleId: sampleRule.id, name: '合成活动', lifecycle: 'expired', status: 'unavailable',
+      canChooseAddon: false, issues: [], benefit: { amount: 50 }, qualification: null };
+    const preview = { loading: false, evals: [], issues: [], qualifications: [view] };
+    const rendered = render(<CartPromotionPanel items={[cartRows()[1]]} preview={preview as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('「合成活动」活动已结束，请移除该加购商品后再下单。');
+    rendered.rerender(<CartPromotionPanel items={[cartRows()[1]]} preview={{ ...preview, qualifications: [{ ...view, lifecycle: 'disabled' }] } as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('「合成活动」活动暂未开启，请移除该加购商品后再下单。');
+    const issue = { ruleId: sampleRule.id, message: '商品未参加活动，请移除后重新选择' };
+    rendered.rerender(<CartPromotionPanel items={[cartRows()[1]]} preview={{ ...preview, issues: [issue],
+      qualifications: [{ ...view, lifecycle: 'active', status: 'invalid-selection', issues: [{ ...issue, message: `「合成活动」${issue.message}` }] }] } as never} />);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('「合成活动」商品未参加活动，请移除后重新选择');
+    rendered.rerender(<CartPromotionPanel items={[cartRows()[1]]} preview={{ ...preview,
+      qualifications: [{ ...view, lifecycle: 'active', status: 'invalid-selection' }] } as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('「合成活动」所选加购商品暂不符合活动要求，请移除后重新选择。');
+  });
+
+  it('旧版资格在有足够信息时显示缺口，赠品和超额提示使用相应文案', () => {
+    const item = cartRows()[1];
+    const entry = { rule: sampleRule, active: true, triggered: false, details: { mainCount: 4 }, adjustments: [] };
+    const preview = { loading: false, evals: [entry], issues: [] };
+    const rendered = render(<CartPromotionPanel items={[item]} preview={preview as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('还差 2 件活动主品，补足后即可按 ¥50 享受加购优惠');
+    rendered.rerender(<CartPromotionPanel items={[item]} preview={{ ...preview, evals: [{ ...entry, details: {} }] } as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('还差 6 件活动主品');
+    const giftRule = { ...sampleRule, type: 'gift', name: '合成赠品', specGifts: [{ spec: 'S', minQuantity: 2, giftQuantity: 1 }] };
+    rendered.rerender(<CartPromotionPanel items={[item]} preview={{ ...preview, evals: [{ ...entry, rule: giftRule,
+      details: { mainCount: 4 } }] } as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('还差 2 件活动主品');
+    rendered.rerender(<CartPromotionPanel items={[item]} preview={{ ...preview, evals: [{ ...entry, rule: giftRule,
+      details: { shortfall: 1, mainCount: 0 } }] } as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('还差 1 件活动主品，补足后即可免费领取赠品；如暂不凑单，移除赠品即可下单。');
+    rendered.rerender(<CartPromotionPanel items={[item]} preview={{ ...preview, evals: [{ ...entry, rule: giftRule,
+      details: { shortfall: 0, mainCount: 0 } }] } as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('暂未达到活动门槛，补足活动主品后即可免费领取赠品，或移除赠品后下单。');
+    rendered.rerender(<CartPromotionPanel items={[item]} preview={{ ...preview, evals: [{ ...entry, triggered: true,
+      details: { usedQuota: 2, quota: 1 } }] } as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('「Synthetic add-on offer」已超出可享优惠额度，超出部分将按原价计算。');
   });
 
   it('真实购物车与弹层共用单次核价，关闭时不请求', async () => {
