@@ -7,6 +7,8 @@ import CartPopover from '@/components/CartPopover';
 import CartPromotionPanel from '@/components/promotions/CartPromotionPanel';
 import * as promotionPanelModule from '@/components/promotions/CartPromotionPanel';
 import * as promotionPreviewModule from '@/components/promotions/usePromotionPreview';
+import { toCartLines } from '@/lib/cart-promotions/detect';
+import { getPromotionQualificationViews } from '@/lib/cart-promotions/qualification';
 import { promotionLines } from './cart-promotion-fixtures';
 const sampleRule = vi.hoisted(() => ({ id: 'sample-addon-rule', type: 'addon' as const, name: 'Synthetic add-on offer', enabled: true, description: 'Synthetic fixture.', eligibleBrand: 'Sample', eligibleTerms: ['SAMPLE-MAIN'], minQuantity: 6, addonPrice: 50, addonBrand: 'Sample', addonTerms: ['SAMPLE-ADDON'] }));
 const selectionRule = vi.hoisted(() => ({ id: 'selection-rule', type: 'addon' as const, name: 'Selection', enabled: true, description: 'Synthetic selection.', eligibleBrand: 'Sample', eligibleTerms: ['MAIN'], minQuantity: 1, addonPrice: 9, addonBrand: 'Sample', addonTerms: ['OPT'], addonOptions: [{ catalogNumber: 'OPT-V', price: 30, quantity: 2 }] }));
@@ -122,6 +124,33 @@ describe('购物车合成加购交互', () => {
     rendered.rerender(<CartPromotionPanel items={[cartRows()[1]]} preview={{ ...preview,
       qualifications: [{ ...view, lifecycle: 'active', status: 'invalid-selection' }] } as never} />);
     expect(screen.getByRole('alert')).toHaveTextContent('「合成活动」所选加购商品暂不符合活动要求，请移除后重新选择。');
+  });
+
+  it.each([
+    ['expired', { ...sampleRule, name: '合成活动', validUntil: '2020-01-01T00:00:00Z' }, '活动已结束'],
+    ['disabled', { ...sampleRule, name: '合成活动', enabled: false }, '活动暂未开启'],
+  ])('实际资格投影的 %s 只替换通用失效问题，保留其他问题', (_kind, rule, lifecycleText) => {
+    const rows = cartRows();
+    const [qualification] = getPromotionQualificationViews(toCartLines(rows), [rule], new Date('2026-01-01T00:00:00Z'));
+    const generic = { ruleId: sampleRule.id, message: '促销活动失效，请移除加购商品后重新选择' };
+    const other = { ruleId: sampleRule.id, message: '库存待确认' };
+    expect(qualification.issues).toEqual([generic]);
+    const projected = { ...qualification, name: rule.name, options: [] };
+    const preview = { loading: false, evals: [], issues: [generic, { ...generic, message: `「${rule.name}」${generic.message}` }, other], qualifications: [projected] };
+    const rendered = render(<CartPromotionPanel items={rows} preview={preview as never} />);
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      `「合成活动」${lifecycleText}，请移除该加购商品后再下单。`, '「合成活动」库存待确认',
+    ]);
+    // The top-level issue must also be replaced when it is absent from the view.
+    rendered.rerender(<CartPromotionPanel items={rows} preview={{ ...preview,
+      qualifications: [{ ...projected, issues: [] }] } as never} />);
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      `「合成活动」${lifecycleText}，请移除该加购商品后再下单。`, '「合成活动」库存待确认',
+    ]);
+    // The same issue is still meaningful when the activity is active.
+    rendered.rerender(<CartPromotionPanel items={rows} preview={{ ...preview, issues: [],
+      qualifications: [{ ...projected, lifecycle: 'active', status: 'invalid-selection', issues: [generic] }] } as never} />);
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([`「合成活动」${generic.message}`]);
   });
 
   it('旧版资格在有足够信息时显示缺口，赠品和超额提示使用相应文案', () => {

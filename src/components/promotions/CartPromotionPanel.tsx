@@ -73,6 +73,11 @@ export default function CartPromotionPanel({ items, preview }: { items: ProductC
   const warnings = new Set<string>();
   const issueKeys = new Set<string>();
   const addIssue = (ruleId: string, name: string | undefined, message: string) => {
+    const view = preview?.qualifications?.find((item) => item.ruleId === ruleId);
+    const genericLifecycleIssue = '促销活动失效，请移除加购商品后重新选择';
+    if (view && (view.lifecycle === 'expired' || view.status === 'expired'
+      || view.lifecycle === 'disabled' || view.status === 'unavailable')
+      && [genericLifecycleIssue, `「${name}」${genericLifecycleIssue}`, `${name}：${genericLifecycleIssue}`].includes(message.trim())) return;
     // The same source issue can arrive both on the qualification and the preview.
     const content = name ? message.replace(name, '') : message;
     const key = JSON.stringify([ruleId, content.replace(/[「」:：\s]/g, '')]);
