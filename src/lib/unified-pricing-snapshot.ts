@@ -15,7 +15,7 @@ import { isAddonProduct } from '@/lib/cart-promotions/matching';
 import type { CartPricingView } from '@/lib/cart-promotions/cart-pricing-view';
 import { parsePromotionPreference } from '@/lib/cart-promotions/promotion-preference';
 import { selectCartPromotionPlan } from '@/lib/cart-promotions/unified-cart-pricing-view';
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 
 /** Real Prisma client or transaction client; callers can inject the same tx used by order writes. */
 export type UnifiedPricingClient = PrismaClient | Prisma.TransactionClient;
@@ -24,14 +24,11 @@ const variantSourceSelect = {
   id: true, productId: true, catalogNumber: true, spec: true, price: true, originalPrice: true, promotionalPrice: true,
   minimumSalePrice: true, inventoryAccounts: { select: { availableQuantity: true }, take: 1 },
 } as const satisfies Prisma.ProductVariantSelect;
-const promotionLinkSourceSelect = {
-  id: true, promotionId: true, productId: true, variantId: true, groupKey: true,
-} as const satisfies Prisma.PromotionProductSelect;
 const productSourceSelect = {
   id: true, catalogNumber: true, name: true, brand: true, subBrand: true, category: true, subcategory: true,
   deletedAt: true, pricingMode: true, inStock: true, stockQuantity: true, leadTime: true, hazardous: true,
   price: true, originalPrice: true, promotionalPrice: true, minimumSalePrice: true,
-  variants: { select: variantSourceSelect }, promotionLinks: { select: promotionLinkSourceSelect },
+  variants: { select: variantSourceSelect },
 } as const satisfies Prisma.ProductSelect;
 type ProductSource = Prisma.ProductGetPayload<{ select: typeof productSourceSelect }>;
 type VariantSource = ProductSource['variants'][number];
@@ -41,8 +38,33 @@ const promotionSourceSelect = {
   products: { select: { id: true, productId: true, variantId: true, groupKey: true } },
 } as const satisfies Prisma.PromotionSelect;
 type PromotionSource = Prisma.PromotionGetPayload<{ select: typeof promotionSourceSelect }>;
+type PromotionLinkSource = PromotionSource['products'][number] & { promotionId: string };
 function promotionBindings(rows: PromotionSource['products'], groupOverride?: string): PromotionSkuBinding[] {
   return rows.map((binding) => ({ productId: binding.productId, variantId: binding.variantId, groupKey: groupOverride ?? binding.groupKey }));
+}
+
+function promotionTimestamp(column: Prisma.Sql): Prisma.Sql {
+  // The promotion repository writes epoch milliseconds. Older Prisma writes use
+  // ISO text. SQLite compares the storage classes differently without conversion.
+  return Prisma.sql`CASE WHEN typeof(${column}) IN ('integer', 'real') THEN ${column}
+    ELSE CAST(strftime('%s', ${column}) AS INTEGER) * 1000 + CAST(substr(strftime('%f', ${column}), 4, 3) AS INTEGER)
+    END`;
+}
+
+async function activePromotionIdsForProducts(client: UnifiedPricingClient, productIds: string[], now: Date) {
+  const instant = now.getTime();
+  const rows = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT p.id FROM Promotion p
+    WHERE p.status = 'active'
+      AND ${promotionTimestamp(Prisma.sql`p.startsAt`)} <= ${instant}
+      AND ${promotionTimestamp(Prisma.sql`p.endsAt`)} > ${instant}
+      AND EXISTS (
+        SELECT 1 FROM PromotionProduct pp WHERE pp.promotionId = p.id AND pp.productId IN (${Prisma.join(productIds)})
+      )
+    LIMIT 201
+  `);
+  if (rows.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+  return rows.map(({ id }) => id);
 }
 
 export type UnifiedPricingRequestLine = { productId?: string | null; catalogNumber?: string | null; variantId?: string | null; brand?: string | null; quantity: number;
@@ -107,7 +129,6 @@ async function resolveSources(client: UnifiedPricingClient, lines: UnifiedPricin
   const selectForVariants = (variantConditions: Prisma.ProductVariantWhereInput[]) => ({
     ...productSourceSelect,
     variants: { where: variantConditions.length ? { OR: variantConditions } : { id: { in: [] } }, take: 201, select: variantSourceSelect },
-    promotionLinks: { take: 2001, select: promotionLinkSourceSelect },
   });
   let products = await client.product.findMany({ where: { OR: ors }, take: 201,
     select: selectForVariants([...(variantIds.length ? [{ id: { in: variantIds } }] : []), ...(variantCatalogNumbers.length ? [{ catalogNumber: { in: variantCatalogNumbers } }] : [])]) });
@@ -120,7 +141,6 @@ async function resolveSources(client: UnifiedPricingClient, lines: UnifiedPricin
     products = [...new Map([...products, ...fallbackRows].map((product) => [product.id, product])).values()];
   }
   if (products.length > 200 || products.some((product) => (product.variants ?? []).length > 200)) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-  if (products.some((product) => (product.promotionLinks ?? []).length > 2000)) throw new Error('PROMOTION_ENUMERATION_LIMIT');
   const resolved = selectors.map((input) => {
     let candidates: Array<{ product: ProductSource; variant: VariantSource | null }> = [];
     if (input.variantId) {
@@ -264,11 +284,20 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     request.userId ? client.user.findUnique({ where: { id: request.userId }, select: { tier: true, discountRate: true, brandDiscounts: true, isFrozen: true } }) : Promise.resolve(null),
   ]);
   if (request.userId && !user) throw new Error('UNIFIED_PRICING_USER_NOT_FOUND');
-  const promotionIds = [...new Set(products.flatMap((p) => p.promotionLinks.map((link) => link.promotionId)))];
-  const promotionRows = promotionIds.length ? await client.promotion.findMany({ where: { id: { in: promotionIds } }, take: 201,
+  const promotionIds = await activePromotionIdsForProducts(client, products.map(({ id }) => id), now);
+  const promotionRows = promotionIds.length ? await client.promotion.findMany({ where: { id: { in: promotionIds }, status: 'active' }, take: 201,
     select: { ...promotionSourceSelect, products: { take: 2001, select: promotionSourceSelect.products.select } } }) : [];
   if (promotionRows.length > 200 || promotionRows.some((promotion) => promotion.products.length > 2000)) throw new Error('PROMOTION_ENUMERATION_LIMIT');
   const promotionById = new Map(promotionRows.map((p) => [p.id, p]));
+  const promotionLinksByProduct = new Map<string, PromotionLinkSource[]>(products.map(({ id }) => [id, []]));
+  for (const promotion of promotionRows) {
+    for (const binding of promotion.products) {
+      const links = promotionLinksByProduct.get(binding.productId);
+      if (!links) continue;
+      if (links.length >= 2000) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+      links.push({ ...binding, promotionId: promotion.id });
+    }
+  }
   const referencePromotionId = referencePricePromotionId();
   const lockedActivities = new Set<string>(referencePromotionId ? [referencePromotionId] : []);
   const markedSources = new Set<string>();
@@ -281,7 +310,8 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     const { identity, product, variant } = resolvedSources[index];
     const key = identity.id;
     if (product.pricingMode === 'inquiry') throw new Error('PRODUCT_REQUIRES_INQUIRY');
-    const referenceLinks = referencePromotionId ? product.promotionLinks.filter((link) => link.promotionId === referencePromotionId
+    const promotionLinks = promotionLinksByProduct.get(product.id) ?? [];
+    const referenceLinks = referencePromotionId ? promotionLinks.filter((link) => link.promotionId === referencePromotionId
       && (link.variantId == null || link.variantId === (variant?.id ?? null))
       && promotionById.get(link.promotionId)?.status === 'active'
       && new Date(promotionById.get(link.promotionId)!.startsAt) <= now && new Date(promotionById.get(link.promotionId)!.endsAt) > now) : [];
@@ -313,7 +343,7 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
       try { brandRate = lookupBrandDiscountRate(JSON.parse(user.brandDiscounts), product.brand, product.subBrand) ?? null; } catch { throw new Error('INVALID_USER_BRAND_DISCOUNTS'); }
     }
     const skuCampaigns: BoundPromotion[] = [];
-    for (const link of product.promotionLinks) {
+    for (const link of promotionLinks) {
       const promotion = promotionById.get(link.promotionId);
       if (!promotion) throw new Error('UNIFIED_PRICING_PROMOTION_INCOMPLETE');
       const effective = promotion.status === 'active' && new Date(promotion.startsAt) <= now && new Date(promotion.endsAt) > now;
@@ -479,8 +509,7 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
   const evidence: UnifiedPricingEvidence = { at: now.toISOString(), userId: request.userId ?? null, referencePricePromotionId: referencePromotionId,
     products: products.map((p) => ({ id: p.id, pricingMode: p.pricingMode, price: p.price, promotionalPrice: p.promotionalPrice, minimumSalePrice: p.minimumSalePrice, originalPrice: p.originalPrice, brand: p.brand, subBrand: p.subBrand,
       variants: p.variants.map((v) => ({ id: v.id, price: v.price, promotionalPrice: v.promotionalPrice, minimumSalePrice: v.minimumSalePrice, originalPrice: v.originalPrice })).sort((a, b) => a.id.localeCompare(b.id)),
-      promotionLinks: p.promotionLinks.map((link) => ({ id: link.id, promotionId: link.promotionId, productId: link.productId, variantId: link.variantId, groupKey: link.groupKey }))
-        .sort((a, b) => a.id.localeCompare(b.id)) })).sort((a, b) => a.id.localeCompare(b.id)),
+      promotionLinks: (promotionLinksByProduct.get(p.id) ?? []).sort((a, b) => a.id.localeCompare(b.id)) })).sort((a, b) => a.id.localeCompare(b.id)),
     user: user ? { tier: user.tier, discountRate: user.discountRate, brandDiscounts: user.brandDiscounts, isFrozen: user.isFrozen } : null,
     items: resolvedSources.map(({ identity }) => identity),
     promotions: promotionRows.map((p) => ({ id: p.id, name: p.name, type: p.type, value: p.value, status: p.status,

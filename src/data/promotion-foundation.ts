@@ -23,7 +23,7 @@ export interface PromotionDefinition {
   priceBasis?: 'catalog';
   repeat: boolean;
   maxApplications: number | null;
-  /** 同款买赠、买 N 免 M：quantity 为一组总件数，freeQuantity 为其中免费件数。 */
+  /** 同款活动、买 N 免 M：quantity 为一组总件数，freeQuantity 为其中按权益价计价的件数。 */
   freeQuantity?: number;
   /** 成组价必须满足完整权益组，单件价允许按可用额度购买。 */
   partialBenefit: boolean;
@@ -41,6 +41,15 @@ export interface PromotionAssignment {
   startsAt: Date;
   endsAt: Date;
   bindings: PromotionSkuBinding[];
+}
+
+export function sameSkuAddonUnitPrice(definition: PromotionDefinition | null): number | null {
+  return definition?.template === 'same-sku-gift' && definition.benefit.kind === 'fixed-price'
+    ? definition.benefit.unitPriceCents : null;
+}
+
+export function sameSkuAddonPriceLabel(cents: number): string {
+  return `${cents / 100} 元加购`;
 }
 
 function positiveInteger(value: unknown): value is number {
@@ -89,7 +98,9 @@ export function parsePromotionDefinition(value: unknown): PromotionDefinition {
     || (benefit.kind === 'group-price' && cents(benefit.groupPriceCents) && !definition.partialBenefit)
     || (benefit.kind === 'percentage' && positiveInteger(benefit.basisPoints) && benefit.basisPoints <= 10000);
   if (!validBenefit) throw new Error('INVALID_PROMOTION_BENEFIT');
-  if (['gift', 'same-sku-gift', 'buy-n-get-m'].includes(definition.template) && benefit.kind !== 'gift') {
+  const paidSameSkuAddon = definition.template === 'same-sku-gift' && benefit.kind === 'fixed-price'
+    && positiveInteger(benefit.unitPriceCents);
+  if (['gift', 'same-sku-gift', 'buy-n-get-m'].includes(definition.template) && benefit.kind !== 'gift' && !paidSameSkuAddon) {
     throw new Error('INVALID_PROMOTION_TEMPLATE_BENEFIT');
   }
   if (['same-sku-gift', 'buy-n-get-m'].includes(definition.template)) {

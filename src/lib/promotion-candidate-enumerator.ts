@@ -1,5 +1,5 @@
 import { calculateBoundPromotions, type BoundPromotion, type PromotionPricingLine } from '@/data/promotion-calculation';
-import { promotionSkuKey, validatePromotionBindings } from '@/data/promotion-foundation';
+import { promotionSkuKey, sameSkuAddonUnitPrice, validatePromotionBindings } from '@/data/promotion-foundation';
 import type { PromotionPlanLine, QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
 import { catalogPercentageCents } from '@/lib/promotion-catalog-pricing';
 
@@ -244,6 +244,7 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
     if (campaign.status !== 'active' || campaign.startsAt > now || campaign.endsAt <= now) continue;
     charge(1 + campaign.bindings.length + campaign.definition.groups.length);
     validatePromotionBindings(campaign.definition, campaign.bindings);
+    const sameSkuPrice = sameSkuAddonUnitPrice(campaign.definition);
     const bound = new Set(campaign.bindings.map(promotionSkuKey));
     const bindingsBySku = new Map(campaign.bindings.map((binding) => [promotionSkuKey(binding), binding]));
     let relevant = normalized.filter((line) => bound.has(promotionSkuKey(line)));
@@ -477,14 +478,20 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
           return { productId: original.productId, variantId: original.variantId, quantity: original.quantity,
             totalAfterCents: priceBandTotal(priceBands), priceBands };
         }
-        const giftPackage = campaign.definition.template === 'same-sku-gift' || campaign.definition.template === 'buy-n-get-m';
-        if (giftPackage) {
-          if (discount % original.unitPriceCents! !== 0) throw new Error('PROMOTION_MINIMUM_PRICE_UNSUPPORTED');
-          const freeQuantity = discount / original.unitPriceCents!;
-          if (freeQuantity > allocatedQuantity) throw new Error('INVALID_PROMOTION_CANDIDATE');
-          appendPriceBand(priceBands, floor * freeQuantity, freeQuantity,
-            floor < original.unitPriceCents! ? 'promotion' : 'ordinary');
-          appendPriceBand(priceBands, original.unitPriceCents! * (original.quantity - freeQuantity), original.quantity - freeQuantity, 'ordinary');
+        const sameGroupBenefit = campaign.definition.template === 'same-sku-gift' || campaign.definition.template === 'buy-n-get-m';
+        if (sameGroupBenefit) {
+          const originalUnit = original.unitPriceCents!;
+          const benefitUnit = Math.min(originalUnit, Math.max(floor, sameSkuPrice ?? 0));
+          if (sameSkuPrice === null && discount % originalUnit !== 0) throw new Error('PROMOTION_MINIMUM_PRICE_UNSUPPORTED');
+          const benefitQuantity = sameSkuPrice === null ? discount / originalUnit : result?.lineAllocations[id]?.[0]?.benefitQuantity;
+          if (benefitQuantity === undefined || benefitQuantity > allocatedQuantity
+            || (sameSkuPrice !== null && discount !== (originalUnit - benefitUnit) * benefitQuantity)) {
+            throw new Error('INVALID_PROMOTION_CANDIDATE');
+          }
+          appendPriceBand(priceBands, benefitUnit * benefitQuantity, benefitQuantity,
+            benefitUnit < originalUnit ? 'promotion' : 'ordinary');
+          const ordinaryQuantity = original.quantity - benefitQuantity;
+          appendPriceBand(priceBands, originalUnit * ordinaryQuantity, ordinaryQuantity, 'ordinary');
           return { productId: original.productId, variantId: original.variantId, quantity: original.quantity,
             totalAfterCents: priceBandTotal(priceBands), priceBands };
         }

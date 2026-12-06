@@ -50,6 +50,16 @@ describe('促销规则与 SKU 绑定基础定义', () => {
     expect(() => parsePromotionDefinition({ ...sameSku, freeQuantity: 2 })).toThrow('INVALID_PROMOTION_FREE_QUANTITY');
     expect(() => parsePromotionDefinition({ ...sameSku, freeQuantity: undefined })).toThrow('INVALID_PROMOTION_FREE_QUANTITY');
   });
+  it('允许同款活动使用有价权益，赠品和买 N 免 M 仍使用赠品权益', () => {
+    const paid = { ...definition, template: 'same-sku-gift', freeQuantity: 1,
+      groups: [{ key: 'main', role: 'qualifier-and-benefit', quantity: 3, unit: '件' }],
+      benefit: { kind: 'fixed-price', unitPriceCents: 100 } };
+    expect(parsePromotionDefinition(paid)).toEqual(paid);
+    expect(() => parsePromotionDefinition({ ...paid, benefit: { kind: 'percentage', basisPoints: 5000 } })).toThrow('INVALID_PROMOTION_TEMPLATE_BENEFIT');
+    expect(() => parsePromotionDefinition({ ...paid, benefit: { kind: 'fixed-price', unitPriceCents: 0 } })).toThrow('INVALID_PROMOTION_TEMPLATE_BENEFIT');
+    expect(() => parsePromotionDefinition({ ...paid, template: 'buy-n-get-m' })).toThrow('INVALID_PROMOTION_TEMPLATE_BENEFIT');
+    expect(() => parsePromotionDefinition({ ...definition, template: 'gift' })).toThrow('INVALID_PROMOTION_TEMPLATE_BENEFIT');
+  });
   it('普通加购不允许主品同时充当附属品', () => {
     expect(() => parsePromotionDefinition({ ...definition, groups: [
       { key: 'main', role: 'qualifier-and-benefit', quantity: 6, unit: '盒' },

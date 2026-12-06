@@ -113,7 +113,7 @@ it('accepts the union when all optional items can be priced together', async () 
   const create = vi.spyOn(snapshot, 'createUnifiedPricingSnapshot').mockResolvedValue({ items,
     pricing: { totalCents: 150, promotionIds: [], allocationIds: [], lines: items.map((item, index) => ({ ...item, totalAfterCents: 50,
       priceBands: [{ sourceLineId: String(index), quantity: 1, unitCents: 50, source: 'promotion' }] })) },
-    evidence: { ordinaryUnitPricesCents: [null, null, null], promotions: [], legacyCartPromotions: [], legacyCartCandidates: [] } } as never);
+    evidence: { ordinaryUnitPricesCents: [null, null, null], promotions: [], campaigns: [], legacyCartPromotions: [], legacyCartCandidates: [] } } as never);
   const tx = { product: { findMany: async () => items.map((item) => ({ id: item.productId, price: null, pricingMode: 'fixed', brand: 'Synthetic', brandRecordId: null, variants: [] })) } };
   try {
     const { POST } = await import('@/app/api/promotions/cart/route');
@@ -136,7 +136,8 @@ it.each([false, true])('compares real optional coverage for a repeated offer (re
   const promotion = { id: 'single', name: 'single', type: 'discount_rate', value: 0.5, status: 'active', startsAt: new Date('2020-01-01'),
     endsAt: new Date('2040-01-01'), ruleVersion: 1, priority: 1, exclusive: false, ruleDefinition: JSON.stringify(rule),
     products: products.map((product) => ({ id: `binding-${product.id}`, productId: product.id, variantId: null, groupKey: 'main' })) };
-  const tx = { product: { findMany: async () => products }, promotion: { findMany: async () => [promotion] }, user: { findUnique: async () => null } };
+  const tx = { product: { findMany: async () => products }, promotion: { findMany: async () => [promotion] }, user: { findUnique: async () => null },
+    $queryRaw: async () => [{ id: promotion.id }] };
   try {
     const { POST } = await import('@/app/api/promotions/cart/route');
     const request = new Request('https://example.test/api/promotions/cart', { method: 'POST',
@@ -159,7 +160,8 @@ it('prices two ordinary products while leaving seventeen unpriced products pendi
     price: i < 17 ? null : 10, originalPrice: null, promotionalPrice: null, minimumSalePrice: null, pricingMode: 'fixed', brand: 'Synthetic',
     subBrand: null, category: null, subcategory: null, deletedAt: null, hazardous: false, inStock: true, stockQuantity: 100,
     leadTime: null, variants: [], promotionLinks: [] }));
-  const tx = { product: { findMany: async () => products }, promotion: { findMany: async () => [] }, user: { findUnique: async () => null } };
+  const tx = { product: { findMany: async () => products }, promotion: { findMany: async () => [] }, user: { findUnique: async () => null },
+    $queryRaw: async () => [] };
   try {
     const { POST } = await import('@/app/api/promotions/cart/route');
     const request = new Request('https://example.test/api/promotions/cart', { method: 'POST',

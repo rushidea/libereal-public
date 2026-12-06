@@ -4,14 +4,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { isOpenEndedPromotionEnd, OPEN_ENDED_PROMOTION_END, OPEN_ENDED_PROMOTION_LABEL } from '@/lib/promotion-dates';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import { parsePromotionDefinition, promotionSkuKey, type PromotionDefinition, type PromotionGroup, type PromotionSkuBinding } from '@/data/promotion-foundation';
+import { parsePromotionDefinition, promotionSkuKey, sameSkuAddonPriceLabel, sameSkuAddonUnitPrice,
+  type PromotionDefinition, type PromotionGroup, type PromotionSkuBinding } from '@/data/promotion-foundation';
 import type { ManagedPromotion } from '@/lib/promotion-repository';
 
 type Choice = PromotionSkuBinding & { label: string; allVariants?: true };
 const choiceKey = (choice: Choice) => choice.allVariants ? JSON.stringify([choice.productId, 'all-variants']) : promotionSkuKey(choice);
 type SearchProduct = { id: string; name: string; catalogNumber: string; variantsTruncated?: boolean; variants: Array<{ id: string; catalogNumber: string; spec: string }> };
 const templates: Record<PromotionDefinition['template'], string> = {
-  addon: '满数量加价购', gift: '满数量赠品', 'same-sku-gift': '同款买赠',
+  addon: '满数量加价购', gift: '满数量赠品', 'same-sku-gift': '同款买赠 / 同款加价购',
   bundle: '多组商品组合', 'direct-price': '单品活动价', 'buy-n-get-m': '买 N 件免 M 件',
 };
 const statuses: Record<string, string> = { draft: '草稿', active: '生效中', paused: '已暂停', ended: '已结束' };
@@ -276,6 +277,8 @@ export default function PromotionsPage() {
     finally { setSaving(false); }
   };
   const benefit = definition.benefit;
+  const sameSku = definition.template === 'same-sku-gift';
+  const paidSameSku = sameSkuAddonUnitPrice(definition) !== null;
   const benefitValue = benefit.kind === 'gift' ? '' : benefit.kind === 'percentage' ? benefit.basisPoints / 100
     : (benefit.kind === 'fixed-price' ? benefit.unitPriceCents : benefit.kind === 'group-price' ? benefit.groupPriceCents : benefit.amountCents) / 100;
   return <div className={`space-y-6 ${uiSurfaces.titleText}`}>
@@ -289,7 +292,7 @@ export default function PromotionsPage() {
       <div className="grid gap-3 md:grid-cols-3">
         <label className="space-y-1 text-sm">活动名称<input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} /></label>
         {legacy ? <label className="space-y-1 text-sm">原活动类型：{legacy.type}；优惠值（比例以 0–1 表示）<input className={inputClass} type="number" step="any" value={legacy.value} onChange={(event) => setLegacy({ ...legacy, value: event.target.value })} /></label> : <>
-          <label className="space-y-1 text-sm">规则模板<select className={inputClass} value={definition.template} onChange={(event) => selectTemplate(event.target.value as PromotionDefinition['template'])}>{Object.entries(templates).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+          <label className="space-y-1 text-sm">规则模板<select className={inputClass} value={definition.template} onChange={(event) => selectTemplate(event.target.value as PromotionDefinition['template'])}>{Object.entries(templates).map(([key, label]) => <option key={key} value={key}>{key === 'same-sku-gift' && paidSameSku ? '同款加价购' : label}</option>)}</select></label>
           <label className="space-y-1 text-sm">最多参与次数<input className={inputClass} type="number" min="1" placeholder="不限" value={definition.maxApplications ?? ''} onChange={(event) => setDefinition({ ...definition, maxApplications: event.target.value ? Number(event.target.value) : null })} /></label>
         </>}
         <label className="space-y-1 text-sm">开始时间<input className={inputClass} type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></label>
@@ -309,27 +312,30 @@ export default function PromotionsPage() {
         {definition.template === 'bundle' && <button className={uiSurfaces.buttonSecondary} onClick={() => setDefinition({ ...definition, groups: [...definition.groups, { key: `group-${definition.groups.length + 1}`, role: 'qualifier', quantity: 1, unit: '件' }] })}><Plus className="h-4 w-4" />添加商品组</button>}
       </div>}
       {!legacy && <div className="grid gap-3 sm:grid-cols-3">
-        <label className="space-y-1 text-sm">优惠方式<select className={inputClass} value={benefit.kind} disabled={['gift', 'same-sku-gift', 'buy-n-get-m'].includes(definition.template)} onChange={(event) => {
+        <label className="space-y-1 text-sm">优惠方式<select className={inputClass} value={benefit.kind} disabled={['gift', 'buy-n-get-m'].includes(definition.template)} onChange={(event) => {
           const kind = event.target.value;
           if (bindings.some((binding) => binding.allVariants)) { setError('请先移除发布时全部规格的选择'); return; }
           const withoutPriceBasis = { ...definition }; delete withoutPriceBasis.priceBasis;
           setDefinition({ ...withoutPriceBasis, partialBenefit: kind !== 'group-price', benefit: kind === 'gift' ? { kind }
-            : kind === 'fixed-price' ? { kind, unitPriceCents: 0 } : kind === 'amount-off' ? { kind, amountCents: 0 }
+            : kind === 'fixed-price' ? { kind, unitPriceCents: sameSku ? 100 : 0 } : kind === 'amount-off' ? { kind, amountCents: 0 }
               : kind === 'percentage' ? { kind, basisPoints: 9000 } : { kind: 'group-price', groupPriceCents: 0 } });
-        }}><option value="fixed-price">每件活动价</option><option value="group-price">整组活动价</option><option value="gift">免费赠送</option><option value="amount-off">每件减金额</option><option value="percentage">按原价百分比</option></select></label>
+        }}><option value="fixed-price">{sameSku ? '同款加价购' : '每件活动价'}</option>
+          <option value="gift">免费赠送</option>
+          {!sameSku && <><option value="group-price">整组活动价</option><option value="amount-off">每件减金额</option><option value="percentage">按原价百分比</option></>}
+        </select></label>
         {benefit.kind === 'percentage' && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={definition.priceBasis === 'catalog'} onChange={(event) => {
           if (event.target.checked) setDefinition({ ...definition, priceBasis: 'catalog' });
           else if (bindings.some((binding) => binding.allVariants)) setError('请先移除发布时全部规格的选择');
           else { const rest = { ...definition }; delete rest.priceBasis; setDefinition(rest); }
         }} />使用各商品或规格的目录价（暂不可发布）</label>}
-        {benefit.kind !== 'gift' && <label className="space-y-1 text-sm">{benefit.kind === 'percentage' ? '成交比例 %' : '金额 元'}<input className={inputClass} type="number" min="0" step="0.01" value={benefitValue} onChange={(event) => {
+        {benefit.kind !== 'gift' && <label className="space-y-1 text-sm">{paidSameSku ? '加价购单价 元' : benefit.kind === 'percentage' ? '成交比例 %' : '金额 元'}<input className={inputClass} type="number" min={paidSameSku ? 0.01 : 0} step="0.01" value={benefitValue} onChange={(event) => {
           const value = Math.round(Number(event.target.value) * 100);
           setDefinition({ ...definition, benefit: benefit.kind === 'fixed-price' ? { kind: benefit.kind, unitPriceCents: value }
             : benefit.kind === 'amount-off' ? { kind: benefit.kind, amountCents: value } : benefit.kind === 'percentage'
               ? { kind: benefit.kind, basisPoints: value } : { kind: 'group-price', groupPriceCents: value } });
         }} /></label>}
-        {definition.freeQuantity !== undefined && <label className="space-y-1 text-sm">每组免费件数<input className={inputClass} type="number" min="1" value={definition.freeQuantity} onChange={(event) => setDefinition({ ...definition, freeQuantity: Number(event.target.value) })} /></label>}
-        {benefit.kind !== 'group-price' && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={definition.partialBenefit} onChange={(event) => setDefinition({ ...definition, partialBenefit: event.target.checked })} />允许购买部分附属品</label>}
+        {definition.freeQuantity !== undefined && <label className="space-y-1 text-sm">{paidSameSku ? '每组加价购件数' : '每组免费件数'}<input className={inputClass} type="number" min="1" value={definition.freeQuantity} onChange={(event) => setDefinition({ ...definition, freeQuantity: Number(event.target.value) })} /></label>}
+        {benefit.kind !== 'group-price' && !paidSameSku && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={definition.partialBenefit} onChange={(event) => setDefinition({ ...definition, partialBenefit: event.target.checked })} />允许购买部分附属品</label>}
       </div>}
       <div className="grid gap-3 sm:grid-cols-[14rem_1fr]">
         {!legacy && <label className="space-y-1 text-sm">绑定到商品组<select className={inputClass} value={groupKey} onChange={(event) => setGroupKey(event.target.value)}>{definition.groups.map((group, index) => <option key={group.key} value={group.key}>商品组 {index + 1} · {group.role === 'qualifier' ? '主品' : '优惠商品'}</option>)}</select></label>}
@@ -366,6 +372,8 @@ export default function PromotionsPage() {
     <section className="space-y-3"><h2 className="text-xl font-semibold">活动记录</h2>
       {loading ? <p role="status">正在加载活动</p> : !promotions.length ? <p>暂无活动</p> : promotions.map((promotion) => <div key={promotion.id} className={`space-y-2 border-b py-4 ${uiSurfaces.border}`}>
         <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-medium">{promotion.name}</h3><span className="text-sm">{statuses[promotion.status]}</span></div>
+        {promotion.ruleDefinition?.template === 'same-sku-gift' && promotion.ruleDefinition.benefit.kind === 'fixed-price'
+          && <p className={`text-sm ${uiSurfaces.textSecondary}`}>同款加价购 · {sameSkuAddonPriceLabel(promotion.ruleDefinition.benefit.unitPriceCents)}</p>}
         <p className={`text-sm ${uiSurfaces.textSecondary}`}>
           {new Date(promotion.startsAt).toLocaleString('zh-CN')}
           {isOpenEndedPromotionEnd(promotion.endsAt) ? ` · ${OPEN_ENDED_PROMOTION_LABEL}` : ` 至 ${new Date(promotion.endsAt).toLocaleString('zh-CN')}`}

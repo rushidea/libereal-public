@@ -6,6 +6,31 @@ afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); });
 
 const longTermLabel = '长期有效（售完即止，无固定截止时间）';
 
+it('edits an existing paid same-SKU rule without resetting its price or labeling it free', async () => {
+  const ruleDefinition = { schemaVersion: 1, template: 'same-sku-gift', repeat: true, maxApplications: 10, partialBenefit: false,
+    groups: [{ key: 'main', role: 'qualifier-and-benefit', quantity: 3, unit: '件' }], freeQuantity: 1,
+    benefit: { kind: 'fixed-price', unitPriceCents: 100 } };
+  const activity = { id: 'paid', name: 'Sample paid activity', status: 'draft',
+    startsAt: '2030-01-01T00:00:00.000Z', endsAt: '2030-02-01T00:00:00.000Z',
+    priority: 0, ruleVersion: 3, ruleDefinition,
+    products: [{ productId: 'p', variantId: null, groupKey: 'main', product: { id: 'p', name: 'Sample', catalogNumber: 'ABC' }, variant: null }] };
+  const update = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') update(JSON.parse(init.body as string));
+    return { ok: true, json: async () => ({ promotions: [activity], actorId: 'admin' }) };
+  }));
+  render(<PromotionsPage />);
+  expect(await screen.findByText('同款加价购 · 1 元加购')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+  expect(screen.getByLabelText('优惠方式')).toHaveValue('fixed-price');
+  expect(screen.getByLabelText('加价购单价 元')).toHaveValue(1);
+  expect(screen.getByLabelText('每组加价购件数')).toHaveValue(1);
+  expect(screen.queryByLabelText('每组免费件数')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({ expectedVersion: 3, ruleDefinition })));
+  await screen.findByText('草稿保存成功');
+});
+
 it('creates a long-term promotion using the UTC sentinel and retains a typed date when toggled off', async () => {
   const create = vi.fn();
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {

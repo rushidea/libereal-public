@@ -30,6 +30,7 @@ function client() {
     product: { findMany: vi.fn(async (args: unknown) => { void args; return [product]; }) },
     user: { findUnique: vi.fn(async (args: unknown) => { void args; return null; }) },
     promotion: { findMany: vi.fn(async (args: unknown) => { void args; return [promotion]; }) },
+    $queryRaw: vi.fn(async () => [{ id: promotion.id }]),
   };
 }
 type MockClient = ReturnType<typeof client>;
@@ -113,7 +114,116 @@ function seedSyntheticPromotion(dbPath: string, promotion: { id: string; type: s
   db.close();
 }
 
+function seedPromotionWindows(dbPath: string, entries: Array<{
+  id: string; status: string; startsAt: string | number; endsAt: string | number; ruleDefinition: string;
+}>) {
+  const db = new Database(dbPath);
+  try {
+    const insertPromotion = db.prepare(`INSERT INTO Promotion (id,name,type,value,ruleDefinition,status,startsAt,endsAt)
+      VALUES (@id,@id,'discount_rate',0.5,@ruleDefinition,@status,@startsAt,@endsAt)`);
+    const insertBinding = db.prepare(`INSERT INTO PromotionProduct (id,promotionId,productId,groupKey) VALUES (?,?,?,'benefit')`);
+    db.transaction(() => {
+      for (const entry of entries) {
+        insertPromotion.run(entry);
+        insertBinding.run(`${entry.id}-binding`, entry.id, 'p');
+      }
+    })();
+  } finally { db.close(); }
+}
+
 describe('real Prisma static and database promotion integration', () => {
+  it.each([
+    { minimumSalePrice: undefined, paidUnitCents: 100, message: '同款加价购 · 1 元加购' },
+    { minimumSalePrice: 5, paidUnitCents: 500, message: '同款加价购' },
+  ])('uses the same paid same-SKU price bands for the snapshot and portal at $paidUnitCents cents', async ({ minimumSalePrice, paidUnitCents, message }) => {
+    const synthetic = createSyntheticPrisma();
+    const now = new Date('2026-06-01T00:00:00.125Z');
+    try {
+      seedSyntheticProduct(synthetic.databasePath, { id: 'p', catalogNumber: 'SYN-PAID', price: 30, originalPrice: 30, minimumSalePrice });
+      seedPromotionWindows(synthetic.databasePath, [{
+        id: 'paid', status: 'active', startsAt: now.getTime(), endsAt: '2027-01-01T00:00:00.000Z',
+        ruleDefinition: JSON.stringify({ schemaVersion: 1, template: 'same-sku-gift', repeat: true, maxApplications: 1,
+          partialBenefit: false, freeQuantity: 1, groups: [{ key: 'benefit', role: 'qualifier-and-benefit', quantity: 3, unit: 'each' }],
+          benefit: { kind: 'fixed-price', unitPriceCents: 100 } }),
+      }]);
+      const lines = [{ productId: 'p', quantity: 3 }];
+      const result = await synthetic.prisma.$transaction((tx) => snapshotService(tx, { lines, now }));
+      const total = 6000 + paidUnitCents;
+      expect(result.pricing.totalCents).toBe(total);
+      const bands = [{ unitPriceCents: paidUnitCents, quantity: 1 }, { unitPriceCents: 3000, quantity: 2 }];
+      expect(result.unitPriceAllocations[0].priceBands).toEqual(expect.arrayContaining(bands.map((band) => expect.objectContaining(band))));
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(now);
+      try {
+        const response = await cartPreviewPost.forTest(new Request('https://example.test/api/promotions/cart', {
+          method: 'POST', body: JSON.stringify(lines),
+        }) as never, { client: synthetic.prisma, userId: async () => null });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+          total, lineTotals: [total], lineBands: [expect.arrayContaining(bands)],
+          statuses: [expect.objectContaining({ message })],
+        });
+      } finally { vi.useRealTimers(); }
+    } finally { await synthetic.cleanup(); }
+  });
+
+  it('filters inactive bindings before limits, preserving mixed-format active prices and evidence', async () => {
+    const synthetic = createSyntheticPrisma();
+    const now = new Date('2026-06-01T00:00:00.125Z');
+    const end = new Date('2090-01-01T00:00:00.000Z');
+    const active = { status: 'active', startsAt: now.getTime(), endsAt: end.getTime(), ruleDefinition: rule };
+    try {
+      seedSyntheticProduct(synthetic.databasePath, { id: 'p', catalogNumber: 'SYN-ACTIVE', price: 10, originalPrice: 10 });
+      seedPromotionWindows(synthetic.databasePath, [
+        { ...active, id: 'active-epoch' },
+        { ...active, id: 'active-offset', startsAt: '2026-06-01T08:00:00.125+08:00', endsAt: end.toISOString() },
+      ]);
+      const request = { now, lines: [{ productId: 'p', quantity: 1 }] };
+      const before = await synthetic.prisma.$transaction((tx) => snapshotService(tx, request));
+      seedPromotionWindows(synthetic.databasePath, Array.from({ length: 2250 }, (_, index) => ({
+        ...active, id: `inactive-${index}`, ruleDefinition: 'invalid-inactive-definition',
+        ...([
+          { status: 'draft' },
+          { status: 'paused' },
+          { status: 'ended' },
+          { endsAt: now.getTime() },
+          { startsAt: '2026-06-01T08:00:00.126+08:00' },
+          { endsAt: '2026-06-01T08:00:00.125+08:00' },
+        ][index % 6]),
+      })));
+      const result = await synthetic.prisma.$transaction((tx) => snapshotService(tx, request));
+      expect(result.pricing.totalCents).toBe(500);
+      expect(result.pricing.lines).toEqual(before.pricing.lines);
+      expect(result.evidenceHash).toBe(before.evidenceHash);
+      expect(result.evidence.promotions.map(({ id }) => id)).toEqual(['active-epoch', 'active-offset']);
+      expect(result.evidence.products[0].promotionLinks).toHaveLength(2);
+
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(now);
+      try {
+        const response = await cartPreviewPost.forTest(new Request('https://example.test/api/promotions/cart', {
+          method: 'POST', body: JSON.stringify(request.lines),
+        }) as never, { client: synthetic.prisma, userId: async () => null });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ total: 500, lineTotals: [500] });
+      } finally { vi.useRealTimers(); }
+    } finally { await synthetic.cleanup(); }
+  });
+
+  it('keeps the hard limit for more than 200 truly active promotions', async () => {
+    const synthetic = createSyntheticPrisma();
+    try {
+      seedSyntheticProduct(synthetic.databasePath, { id: 'p', catalogNumber: 'SYN-LIMIT', price: 10, originalPrice: 10 });
+      seedPromotionWindows(synthetic.databasePath, Array.from({ length: 201 }, (_, index) => ({
+        id: `active-${index}`, status: 'active', startsAt: new Date('2026-01-01').getTime(),
+        endsAt: '2090-01-01T00:00:00.000Z', ruleDefinition: rule,
+      })));
+      await expect(synthetic.prisma.$transaction((tx) => snapshotService(tx, {
+        now: new Date('2026-06-01'), lines: [{ productId: 'p', quantity: 1 }],
+      }))).rejects.toThrow('PROMOTION_ENUMERATION_LIMIT');
+    } finally { await synthetic.cleanup(); }
+  });
+
   it('compares a multi-option activity and a database activity in one plan', async () => {
     const synthetic = createSyntheticPrisma();
     const staticRule = { id: 'static-options', type: 'addon' as const, name: 'Options', enabled: true, description: '',
