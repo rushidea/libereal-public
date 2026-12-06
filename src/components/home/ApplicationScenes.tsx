@@ -18,6 +18,7 @@ type HomeSceneCard = {
 
 const BASE_SCENE_SLOT_COUNT = 3;
 const WIDE_MOBILE_SCENE_SLOT_COUNT = 4;
+const SCENE_IMAGE_SIZES = '(min-width: 1024px) 360px, (min-width: 740px) 50vw, 100vw';
 const WIDE_MOBILE_MEDIA_QUERY = '(min-width: 740px) and (max-width: 1023px)';
 const REDUCED_MOTION_MEDIA_QUERY = '(prefers-reduced-motion: reduce)';
 
@@ -130,13 +131,14 @@ function SceneCard({ scene }: { scene: HomeSceneCard }) {
   return (
     <Link
       href={`/scenes/${scene.slug}`}
-      className={`group scene-card-enter relative isolate flex aspect-[4/3] min-h-[210px] items-end overflow-hidden rounded-brand-lg border border-[var(--surface-border)] bg-[var(--surface-muted)] shadow-sm motion-safe:transition-shadow hover:shadow-md sm:aspect-[5/4] ${uiSurfaces.focusRing}`}
+      className={`group scene-card-enter relative isolate flex aspect-[4/3] min-h-[210px] items-end overflow-hidden rounded-brand-lg border border-[var(--surface-border)] bg-slate-800 shadow-sm motion-safe:transition-shadow hover:shadow-md dark:bg-slate-900 sm:aspect-[5/4] ${uiSurfaces.focusRing}`}
     >
       <Image
         src={theme.heroIllustration ?? theme.heroImage}
         alt={`${scene.title} 应用场景`}
         fill
-        sizes="(min-width: 1024px) 360px, (min-width: 740px) 50vw, 100vw"
+        loading="eager"
+        sizes={SCENE_IMAGE_SIZES}
         className="object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-[1.02]"
       />
       <div className="relative isolate w-full px-4 pb-4 pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:-top-[42px] before:bottom-0 before:-z-10 before:bg-[linear-gradient(to_bottom,transparent,rgb(0_0_0_/_8%)_10px,rgb(0_0_0_/_24%)_28px,rgb(0_0_0_/_42%)_46px,rgb(0_0_0_/_56%)_66px,rgb(0_0_0_/_54%)_100%)] sm:px-5 sm:pb-5">
@@ -161,6 +163,11 @@ export default function ApplicationScenes() {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [index, setIndex] = useState(0);
+  const preloadScenes = Array.from(new Set([
+    (index + sceneSlotCount) % ALL_HOME_SCENES.length,
+    (index + sceneSlotCount + 1) % ALL_HOME_SCENES.length,
+    (index - 1 + ALL_HOME_SCENES.length) % ALL_HOME_SCENES.length,
+  ])).map((sceneIndex) => ALL_HOME_SCENES[sceneIndex]);
   const move = useCallback((direction: number) => {
     setIndex((current) => (current + direction + ALL_HOME_SCENES.length) % ALL_HOME_SCENES.length);
   }, []);
@@ -176,6 +183,7 @@ export default function ApplicationScenes() {
       <Reveal className="mx-auto max-w-6xl">
         <HomeSectionHeader title="应用与场景" href="/scenes" linkLabel="全部场景" />
         <div
+          className="relative"
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
           onFocus={() => setFocused(true)}
@@ -183,6 +191,21 @@ export default function ApplicationScenes() {
             if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
           }}
         >
+          <div aria-hidden="true" className="pointer-events-none absolute -z-10 h-px w-px overflow-hidden opacity-0">
+            {preloadScenes.map((scene) => {
+              const theme = getSceneTheme(scene.slug);
+              return (
+                <Image
+                  key={scene.slug}
+                  src={theme.heroIllustration ?? theme.heroImage}
+                  alt=""
+                  fill
+                  loading="eager"
+                  sizes={SCENE_IMAGE_SIZES}
+                />
+              );
+            })}
+          </div>
           <div id="home-scene-cards" className="grid gap-4 min-[740px]:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: sceneSlotCount }, (_, offset) => {
               const scene = ALL_HOME_SCENES[(index + offset) % ALL_HOME_SCENES.length];

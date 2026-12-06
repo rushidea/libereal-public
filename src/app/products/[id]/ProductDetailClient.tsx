@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
 import { getProductCartKey, useCart } from '@/context/CartContext';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -113,7 +113,9 @@ export default function ProductDetailClient({ product, variants, related }: Prod
       || product
     );
   });
+  const variantRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const selectedCartKey = getProductCartKey(selectedVariant);
+  const selectedOptionIndex = allVariants.findIndex((variant) => getProductCartKey(variant) === selectedCartKey);
   const inCart = isInCart(selectedCartKey);
   // 方案③：展示价由服务端预计算（displayPrice）；非正式会员的变体无价格时回退到主商品展示价
   const selectedDisplay =
@@ -149,6 +151,31 @@ export default function ProductDetailClient({ product, variants, related }: Prod
 
   const handleVariantChange = (variant: Product) => {
     setSelectedVariant(variant);
+  };
+
+  const handleVariantKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    let targetIndex: number;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        targetIndex = (currentIndex + 1) % allVariants.length;
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        targetIndex = (currentIndex - 1 + allVariants.length) % allVariants.length;
+        break;
+      case 'Home':
+        targetIndex = 0;
+        break;
+      case 'End':
+        targetIndex = allVariants.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    handleVariantChange(allVariants[targetIndex]);
+    variantRefs.current[targetIndex]?.focus();
   };
 
   const handleL1Click = (idx: number) => {
@@ -542,18 +569,23 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                     data-product-variant-panel
                     className="relative z-20 mb-5 rounded-xl border border-white/50 bg-white/60 p-4 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58"
                   >
-                    <h3 className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] mb-3 ${uiSurfaces.text}`}>选择规格</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {allVariants.map((v) => {
+                    <h3 id="product-variant-heading" className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] mb-3 ${uiSurfaces.text}`}>选择规格</h3>
+                    <div role="radiogroup" aria-labelledby="product-variant-heading" className="flex flex-wrap gap-2">
+                      {allVariants.map((v, optionIndex) => {
                         const { title, subtitle } = getVariantOptionCopy(v);
                         const optionKey = getProductCartKey(v);
-                        const isSelected = optionKey === selectedCartKey;
+                        const isSelected = optionIndex === selectedOptionIndex;
                         return (
                           <button
                             key={optionKey}
                             type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            tabIndex={isSelected || (selectedOptionIndex === -1 && optionIndex === 0) ? 0 : -1}
+                            ref={(element) => { variantRefs.current[optionIndex] = element; }}
                             onClick={() => handleVariantChange(v)}
-                            className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${
+                            onKeyDown={(event) => handleVariantKeyDown(event, optionIndex)}
+                            className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${uiSurfaces.focusRing} ${
  isSelected
  ? 'bg-brand-500/90 backdrop-blur-sm text-white shadow-md'
  : 'border border-white/50 bg-white/80 text-gray-700 backdrop-blur-sm hover:border-brand-300 hover:text-brand-600 dark:border-slate-300/70 dark:bg-slate-100/64 dark:text-slate-700'
