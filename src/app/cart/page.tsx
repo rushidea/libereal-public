@@ -29,11 +29,11 @@ type DisplayRow = {
   promotions: NonNullable<CartPromotionPreview['linePromotions']>[number];
   labels: string[];
 };
-type DisplayQuote = { viewKey: string; legacyBasis: string | null; keys: string[]; rows: Map<string, DisplayRow>; preview: CartPromotionPreview; total: number };
+type DisplayQuote = { signature: string; keys: string[]; rows: Map<string, DisplayRow>; preview: CartPromotionPreview; total: number };
 
 // A resolved quote is retained only for display. Its rows are tied to cart keys,
 // never to a later array position or quantity.
-function captureDisplayQuote(items: ProductCartItem[], preview: CartPromotionPreview, legacyBasis: string | null): DisplayQuote {
+function captureDisplayQuote(items: ProductCartItem[], preview: CartPromotionPreview): DisplayQuote {
   const keys = items.map(getCartItemKey);
   let pricedIndex = 0;
   const rows = new Map<string, DisplayRow>();
@@ -55,7 +55,12 @@ function captureDisplayQuote(items: ProductCartItem[], preview: CartPromotionPre
     if (priced) pricedIndex += 1;
   });
   const subtotal = items.reduce((sum, item) => sum + (rows.get(getCartItemKey(item))?.priced ? getEffectiveProductPrice(item.product) * item.quantity : 0), 0);
-  return { viewKey: preview.viewKey!, legacyBasis, keys, rows, preview, total: preview.serverTotal ?? Math.max(0, subtotal - preview.discountTotal) };
+  const total = preview.serverTotal ?? Math.max(0, subtotal - preview.discountTotal);
+  // Include the complete resolved preview and row data, not just the request key:
+  // legacy promotions can change over time without issuing another request.
+  // JSON serialization omits the retry callback and retains the data fields.
+  const signature = JSON.stringify([keys, [...rows], total, preview]);
+  return { signature, keys, rows, preview, total };
 }
 
 export default function CartPage() {
@@ -77,22 +82,19 @@ export default function CartPage() {
   const [displayCache, setDisplayCache] = useState<{ scope: string; quote: DisplayQuote | null }>({ scope: cacheScope, quote: null });
   let currentCache = displayCache;
   const freshQuote = identityUsable && productItems.length > 0 && !promotion.loading && promotion.issues.length === 0 && Boolean(promotion.viewKey);
-  // Legacy previews calculate from local product fields even if the request key
-  // does not change when cart synchronization replaces the product object.
-  const legacyBasis = promotion.serverLineTotals ? null : JSON.stringify(productItems.map((item) => [
-    getCartItemKey(item), item.product.id, item.product.name, item.product.spec ?? null, item.quantity,
-    getEffectiveProductPrice(item.product), isPricedProduct(item.product), item.addon?.addonPrice ?? null,
-  ]));
+  const resolvedQuote = freshQuote ? captureDisplayQuote(productItems, promotion) : null;
   const presentKeys = new Set(productItems.map(getCartItemKey));
   const removedKeys = displayCache.quote && [...displayCache.quote.rows.keys()].some((key) => !presentKeys.has(key));
-  if (displayCache.scope !== cacheScope || (freshQuote && (promotion.viewKey !== displayCache.quote?.viewKey || legacyBasis !== displayCache.quote?.legacyBasis)) || removedKeys) {
+  if (displayCache.scope !== cacheScope || (resolvedQuote && resolvedQuote.signature !== displayCache.quote?.signature) || removedKeys) {
     const previousQuote = displayCache.scope === cacheScope ? displayCache.quote : null;
-    currentCache = { scope: cacheScope, quote: freshQuote ? captureDisplayQuote(productItems, promotion, legacyBasis) : previousQuote && {
+    currentCache = { scope: cacheScope, quote: resolvedQuote ?? (previousQuote && {
       ...previousQuote, rows: new Map([...previousQuote.rows].filter(([key]) => presentKeys.has(key))),
-    } };
+    }) };
     setDisplayCache(currentCache);
   }
-  const displayQuote = currentCache.quote;
+  // The current resolved result is authoritative for display; the stored quote
+  // is used only while the current result is pending or unavailable.
+  const displayQuote = resolvedQuote ?? currentCache.quote;
   const pricingUnavailable = productItems.length > 0 && (!identityUsable || promotion.loading || promotion.issues.length > 0 || !promotion.viewKey);
   const classificationPending = productItems.length > 0 && (!displayQuote || pricingUnavailable);
   const pricedItems = productItems.filter((item) => displayQuote?.rows.get(getCartItemKey(item))?.priced === true);

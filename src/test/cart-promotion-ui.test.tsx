@@ -5,11 +5,13 @@ import { CartProvider, getCartItemKey, useCart, type ProductCartItem } from '@/c
 import CartPage from '@/app/cart/page';
 import CartPopover from '@/components/CartPopover';
 import CartPromotionPanel from '@/components/promotions/CartPromotionPanel';
+import * as promotionPanelModule from '@/components/promotions/CartPromotionPanel';
 import * as promotionPreviewModule from '@/components/promotions/usePromotionPreview';
 import { promotionLines } from './cart-promotion-fixtures';
 const sampleRule = vi.hoisted(() => ({ id: 'sample-addon-rule', type: 'addon' as const, name: 'Synthetic add-on offer', enabled: true, description: 'Synthetic fixture.', eligibleBrand: 'Sample', eligibleTerms: ['SAMPLE-MAIN'], minQuantity: 6, addonPrice: 50, addonBrand: 'Sample', addonTerms: ['SAMPLE-ADDON'] }));
 const selectionRule = vi.hoisted(() => ({ id: 'selection-rule', type: 'addon' as const, name: 'Selection', enabled: true, description: 'Synthetic selection.', eligibleBrand: 'Sample', eligibleTerms: ['MAIN'], minQuantity: 1, addonPrice: 9, addonBrand: 'Sample', addonTerms: ['OPT'], addonOptions: [{ catalogNumber: 'OPT-V', price: 30, quantity: 2 }] }));
-vi.mock('@/lib/cart-promotions/rules', () => ({ PROMOTION_RULES: [sampleRule, selectionRule], CART_ADDON_RULES: [sampleRule, selectionRule], CART_GIFT_RULES: [], CART_BUNDLE_RULES: [] }));
+const expiringFixedRule = vi.hoisted(() => ({ id: 'expiring-fixed', type: 'fixed-price' as const, name: '限时合成活动', enabled: true, description: 'Synthetic expiry.', terms: ['EXPIRING-LEGACY'], priceByTerm: [{ term: 'EXPIRING-LEGACY', price: 60 }], validUntil: '2026-11-02T00:00:00.000Z' }));
+vi.mock('@/lib/cart-promotions/rules', () => ({ PROMOTION_RULES: [sampleRule, selectionRule, expiringFixedRule], CART_ADDON_RULES: [sampleRule, selectionRule], CART_GIFT_RULES: [], CART_BUNDLE_RULES: [] }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const sessionState = vi.hoisted(() => ({ value: { data: null as null | { user?: { id?: string } }, status: 'unauthenticated' } }));
@@ -56,7 +58,7 @@ describe('购物车合成加购交互', () => {
       products: [{ ...addon, price: undefined, displayPrice: { salePrice: 300, hasPrice: true, isPromo: false, showGuestDiscount: false } }],
     }), { status: 200 })));
   });
-  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('主商品显示合成规则门槛与加购项，条件失效后暂停结算', async () => {
     localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows().slice(0, 1)));
@@ -398,6 +400,95 @@ describe('购物车合成加购交互', () => {
     expect(screen.getByText('Legacy Sync').closest('div.relative')).toHaveTextContent('待报价');
     expect(screen.getByTestId('legacy-view-key')).toHaveTextContent(originalKey!);
     expect(quoteCalls).toBe(1);
+  });
+
+  it('旧模式活动过期时同一核价标识更新优惠，并在下一次加载时保留到期结果', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-01T00:00:00.000Z'));
+    const product = { id: 'expiring-legacy', catalogNumber: 'EXPIRING-LEGACY-1', brand: 'Sample', name: 'Expiring Legacy', price: 100, inStock: true };
+    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product, quantity: 1 }]));
+    let quoteCalls = 0;
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      if (!String(input).includes('/api/promotions/cart')) return Promise.resolve(new Response('{}'));
+      if (++quoteCalls === 1) return Promise.resolve(new Response(JSON.stringify({ enabled: false })));
+      return new Promise<Response>(() => {});
+    }));
+    function QuoteKey() {
+      const cart = useCart();
+      const rows = cart.items.filter((item): item is ProductCartItem => !item.isQuickOrder);
+      const preview = promotionPreviewModule.usePromotionPreview(rows, cart.promotionViewerKey, {
+        promotionPreference: cart.promotionPreference, viewerReady: cart.promotionIdentityReady,
+        identityError: cart.promotionIdentityError, quoteGeneration: cart.promotionQuoteGeneration,
+      });
+      return <output data-testid="expiring-view-key">{preview.viewKey}</output>;
+    }
+    const view = render(<CartProvider><CartPage /><QuoteKey /></CartProvider>);
+    await screen.findByText('活动价 ¥60.00');
+    const initialKey = screen.getByTestId('expiring-view-key').textContent;
+    const order = screen.getByRole('heading', { name: '订单操作' }).parentElement!;
+    expect(within(order).getByText('¥60.00')).toBeInTheDocument();
+    expect(within(order).getByText('活动优惠 −¥40.00')).toBeInTheDocument();
+    expect(screen.getByText('限时合成活动')).toBeInTheDocument();
+    view.rerender(<CartProvider><CartPage /><QuoteKey /></CartProvider>);
+    expect(quoteCalls).toBe(1);
+    vi.setSystemTime(new Date('2026-11-03T00:00:00.000Z'));
+    view.rerender(<CartProvider><CartPage /><QuoteKey /></CartProvider>);
+    expect(screen.getByTestId('expiring-view-key')).toHaveTextContent(initialKey!);
+    expect(within(order).getByText('¥100.00')).toBeInTheDocument();
+    expect(within(order).queryByText(/活动优惠/)).not.toBeInTheDocument();
+    expect(screen.queryByText('活动价 ¥60.00')).not.toBeInTheDocument();
+    expect(screen.queryByText('限时合成活动')).not.toBeInTheDocument();
+    expect(quoteCalls).toBe(1);
+    const row = screen.getByText('Expiring Legacy').parentElement!.parentElement!;
+    fireEvent.click(within(row).getByRole('button', { name: '增加数量' }));
+    expect(screen.getByText('正在重新计算优惠…')).toBeInTheDocument();
+    expect(within(row).getAllByText('¥100.00').length).toBeGreaterThan(0);
+    expect(screen.queryByText('活动价 ¥60.00')).not.toBeInTheDocument();
+    expect(within(order).getByRole('button', { name: '核价中…' })).toBeDisabled();
+    expect(quoteCalls).toBe(2);
+  });
+
+  it('同一标识下更新完整结果，并在加载期间保留最新分组与资格', async () => {
+    const product = { id: 'display-complete', catalogNumber: 'DISPLAY-COMPLETE', brand: 'Sample', name: 'Display Complete', price: 10, inStock: true };
+    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product, quantity: 1 }]));
+    let preview: ReturnType<typeof promotionPreviewModule.usePromotionPreview> = { loading: false, viewKey: 'same-view', retry: vi.fn(),
+      evals: [], issues: [], adjustments: [], discountTotal: 0, lineDiscounts: {}, linePromotionLabels: {},
+      serverLineTotals: [10], serverLineBands: [[{ quantity: 1, unitPrice: 10 }]], serverTotal: 10,
+      linePromotions: [[]], appliedGroups: [], statuses: [], qualifications: [] };
+    vi.spyOn(promotionPreviewModule, 'usePromotionPreview').mockImplementation(() => preview);
+    const panelSpy = vi.spyOn(promotionPanelModule, 'default');
+    const view = render(<CartProvider><CartPage /></CartProvider>);
+    await screen.findByText('¥10.00', { selector: 'span.font-medium' });
+    const updatedStatuses = [{ id: 'status', name: '更新状态', version: 1, qualified: true, groups: [], discountedQuantity: 1, discountCents: 0, message: '更新状态' }];
+    preview = { ...preview, statuses: updatedStatuses };
+    view.rerender(<CartProvider><CartPage /></CartProvider>);
+    preview = { ...preview, loading: true, viewKey: undefined };
+    view.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(panelSpy.mock.calls.at(-1)?.[0].preview?.statuses).toEqual(updatedStatuses);
+    preview = { ...preview, loading: false, viewKey: 'same-view', qualifications: [{ ruleId: 'selection-rule', name: '更新的资格', type: 'addon', canChooseAddon: true, status: 'qualified', lifecycle: 'active', issues: [],
+      qualifyingLines: [], selectedAddons: [], selectionAvailability: 'unknown',
+      qualification: { currentQuantity: 1, thresholdQuantity: 1, remainingQuantity: 0, progressPercent: 100, quota: 1, selectedQuantity: 0, remainingQuota: 1 },
+      benefit: { kind: 'fixed_unit_price', amount: 9, currency: 'CNY' }, options: [] }] };
+    view.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(screen.getByText('更新的资格')).toBeInTheDocument();
+    preview = { ...preview, loading: true, viewKey: undefined };
+    view.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(screen.getByText('更新的资格')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '选择换购商品' })).toBeDisabled();
+    preview = { ...preview, loading: false, viewKey: 'same-view', serverLineTotals: [8], serverLineBands: [[{ quantity: 1, unitPrice: 8 }]],
+      serverTotal: 8, discountTotal: 2, lineDiscounts: { '0': 2 }, linePromotionLabels: { '0': ['更新标签'] },
+      linePromotions: [[{ id: 'updated-group', name: '更新分组', role: 'benefit', savedCents: 200 }]],
+      appliedGroups: [{ id: 'updated-group', name: '更新分组', savedCents: 200, lineIndices: [0] }] };
+    view.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(screen.getByRole('heading', { name: /更新分组/ })).toBeInTheDocument();
+    expect(screen.getByText('更新标签')).toBeInTheDocument();
+    expect(screen.getByText('活动价 ¥8.00')).toBeInTheDocument();
+    preview = { ...preview, loading: true, viewKey: undefined };
+    view.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(screen.getByRole('heading', { name: /更新分组/ })).toBeInTheDocument();
+    expect(screen.getByText('更新标签')).toBeInTheDocument();
+    expect(screen.getByText('活动价 ¥8.00')).toBeInTheDocument();
+    expect(screen.getByText('更新的资格')).toBeInTheDocument();
   });
 
   it('统一模式按服务器覆盖结果展示无普通价商品，未覆盖商品仍询价', async () => {
