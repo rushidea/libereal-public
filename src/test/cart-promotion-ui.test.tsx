@@ -10,6 +10,7 @@ import * as promotionPreviewModule from '@/components/promotions/usePromotionPre
 import type { AddonQualification, CartPromotionPreview } from '@/components/promotions/usePromotionPreview';
 import { toCartLines } from '@/lib/cart-promotions/detect';
 import { getPromotionQualificationViews } from '@/lib/cart-promotions/qualification';
+import { computePromoAdjustments, hasMisbrandedEligibleAddonMain } from '@/lib/cart-promotions/service';
 import { promotionLines } from './cart-promotion-fixtures';
 const sampleRule = vi.hoisted(() => ({ id: 'sample-addon-rule', type: 'addon' as const, name: 'Synthetic add-on offer', enabled: true, description: 'Synthetic fixture.', eligibleBrand: 'Sample', eligibleTerms: ['SAMPLE-MAIN'], minQuantity: 6, addonPrice: 50, addonBrand: 'Sample', addonTerms: ['SAMPLE-ADDON'] }));
 const selectionRule = vi.hoisted(() => ({ id: 'selection-rule', type: 'addon' as const, name: 'Selection', enabled: true, description: 'Synthetic selection.', eligibleBrand: 'Sample', eligibleTerms: ['MAIN'], minQuantity: 1, addonPrice: 9, addonBrand: 'Sample', addonTerms: ['OPT'], addonOptions: [{ catalogNumber: 'OPT-V', price: 30, quantity: 2 }] }));
@@ -197,6 +198,56 @@ describe('购物车合成加购交互', () => {
     show({ ...preview, evals: [{ ...addon, active: false }] });
     expect(orderButton()).toBeDisabled();
     expect(warning()).not.toHaveTextContent('当前按原价结算');
+  });
+
+  it.each([
+    ['主品品牌不符', true, false],
+    ['同品牌主品', false, false],
+    ['额外无关商品', false, true],
+  ])('旧版真实计算检查%s', async (_label, wrongBrand, addUnrelated) => {
+    const rows = cartRows();
+    if (wrongBrand) rows[0] = { ...rows[0], product: { ...rows[0].product, brand: 'Other Synthetic Brand' } };
+    if (addUnrelated) rows.push({ product: { id: 'unrelated', name: 'Unrelated synthetic item', brand: 'Other Synthetic Brand',
+      catalogNumber: 'UNRELATED-1', price: 20, inStock: true }, quantity: 1 });
+    const lines = toCartLines(rows);
+    const computation = computePromoAdjustments(lines);
+    expect(computation.issues).toEqual([]);
+    expect(hasMisbrandedEligibleAddonMain(lines, computation.evals)).toBe(wrongBrand);
+    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    render(<CartProvider><CartPage /></CartProvider>);
+    const order = (await screen.findByRole('heading', { name: '订单操作' })).parentElement!;
+    const button = await within(order).findByRole('button', { name: '立即下单' });
+    if (wrongBrand) {
+      await waitFor(() => expect(button).toBeDisabled());
+      expect(screen.getByText('换购商品不符合活动范围，请刷新购物车后再试')).toBeInTheDocument();
+      expect(screen.queryByText(/当前按原价结算/)).not.toBeInTheDocument();
+    } else {
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(screen.getByText(/当前按原价结算/)).toBeInTheDocument();
+      expect(screen.queryByText('换购商品不符合活动范围，请刷新购物车后再试')).not.toBeInTheDocument();
+    }
+  });
+
+  it('旧报价保留展示时，重新核价中或失败不承诺按原价结算', async () => {
+    const rows = cartRows();
+    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    const resolved: CartPromotionPreview = { ...computePromoAdjustments(toCartLines(rows)), loading: false, viewKey: 'synthetic-resolved', retry: vi.fn() };
+    let preview = resolved;
+    vi.spyOn(promotionPreviewModule, 'usePromotionPreview').mockImplementation(() => preview);
+    const rendered = render(<CartProvider><CartPage /></CartProvider>);
+    const order = (await screen.findByRole('heading', { name: '订单操作' })).parentElement!;
+    await waitFor(() => expect(within(order).getByRole('button', { name: '立即下单' })).toBeEnabled());
+    expect(screen.getByText(/当前按原价结算/)).toBeInTheDocument();
+    preview = { ...resolved, loading: true };
+    rendered.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(within(order).getByRole('button', { name: '核价中…' })).toBeDisabled();
+    expect(screen.getByText(/还差 1 件活动主品/)).toBeInTheDocument();
+    expect(screen.queryByText(/当前按原价结算/)).not.toBeInTheDocument();
+    preview = { ...resolved, viewKey: undefined, issues: [{ ruleId: 'load', message: '合成核价失败' }] };
+    rendered.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(within(order).getByRole('button', { name: '立即下单' })).toBeDisabled();
+    expect(screen.getByText(/还差 1 件活动主品/)).toBeInTheDocument();
+    expect(screen.queryByText(/当前按原价结算/)).not.toBeInTheDocument();
   });
 
   it.each([

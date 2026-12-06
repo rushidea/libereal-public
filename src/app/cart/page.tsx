@@ -15,7 +15,8 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { QuickOrderItem } from '@/context/CartContext';
 import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
 import { CART_ADDON_RULES } from '@/lib/cart-promotions/rules';
-import { canIncreasePromotionItem as legacyCanIncreasePromotionItem } from '@/lib/cart-promotions/detect';
+import { canIncreasePromotionItem as legacyCanIncreasePromotionItem, toCartLines } from '@/lib/cart-promotions/detect';
+import { hasMisbrandedEligibleAddonMain } from '@/lib/cart-promotions/service';
 import { usePromotionPreview, type CartPromotionPreview } from '@/components/promotions/usePromotionPreview';
 import CartPromotionPanel from '@/components/promotions/CartPromotionPanel';
 import { groupCartPricedItems } from '@/lib/cart-promotions/cart-grouping';
@@ -131,7 +132,8 @@ export default function CartPage() {
       || (view.status === 'not-qualified' && (Boolean(view.options?.length)
         || CART_ADDON_RULES.some((rule) => rule.id === view.ruleId
           && (rule.sharedQuotaMode === 'selection' || Boolean(rule.addonOptions?.length))))))));
-  const checkoutDisabled = pricingUnavailable || hasInvalidPromotionQualification || unknownItems.length > 0;
+  const hasMisbrandedMain = !promotion.qualifications && hasMisbrandedEligibleAddonMain(toCartLines(pricedItems), promotion.evals);
+  const checkoutDisabled = pricingUnavailable || hasInvalidPromotionQualification || hasMisbrandedMain || unknownItems.length > 0;
   const estimatedTotal = displayQuote?.total ?? 0;
 
   const formatPrice = (price: number) =>
@@ -245,7 +247,7 @@ export default function CartPage() {
                   </div>;
                 })}</div>
               </section>)}
-              <fieldset disabled={pricingUnavailable}><CartPromotionPanel items={pricedItems} preview={panelPromotion ?? undefined} /></fieldset>
+              <fieldset disabled={pricingUnavailable}><CartPromotionPanel items={pricedItems} preview={panelPromotion ?? undefined} allowOriginalPriceSettlement={!checkoutDisabled} /></fieldset>
             </div>}
 
             {unpricedItems.length > 0 && (
