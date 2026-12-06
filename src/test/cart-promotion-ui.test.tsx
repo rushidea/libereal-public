@@ -4,13 +4,15 @@ import { CartProvider, getCartItemKey, useCart, type ProductCartItem } from '@/c
 import CartPage from '@/app/cart/page';
 import CartPopover from '@/components/CartPopover';
 import CartPromotionPanel from '@/components/promotions/CartPromotionPanel';
+import * as promotionPreviewModule from '@/components/promotions/usePromotionPreview';
 import { promotionLines } from './cart-promotion-fixtures';
 const sampleRule = vi.hoisted(() => ({ id: 'sample-addon-rule', type: 'addon' as const, name: 'Synthetic add-on offer', enabled: true, description: 'Synthetic fixture.', eligibleBrand: 'Sample', eligibleTerms: ['SAMPLE-MAIN'], minQuantity: 6, addonPrice: 50, addonBrand: 'Sample', addonTerms: ['SAMPLE-ADDON'] }));
 const selectionRule = vi.hoisted(() => ({ id: 'selection-rule', type: 'addon' as const, name: 'Selection', enabled: true, description: 'Synthetic selection.', eligibleBrand: 'Sample', eligibleTerms: ['MAIN'], minQuantity: 1, addonPrice: 9, addonBrand: 'Sample', addonTerms: ['OPT'], addonOptions: [{ catalogNumber: 'OPT-V', price: 30, quantity: 2 }] }));
 vi.mock('@/lib/cart-promotions/rules', () => ({ PROMOTION_RULES: [sampleRule, selectionRule], CART_ADDON_RULES: [sampleRule, selectionRule], CART_GIFT_RULES: [], CART_BUNDLE_RULES: [] }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock('next-auth/react', () => ({ useSession: () => ({ data: null }) }));
+const sessionState = vi.hoisted(() => ({ value: { data: null as null | { user?: { id?: string } }, status: 'unauthenticated' } }));
+vi.mock('next-auth/react', () => ({ useSession: () => sessionState.value }));
 vi.mock('@/components/AdaptiveHeader', () => ({ default: () => null }));
 vi.mock('@/components/SiteFooter', () => ({ default: () => null }));
 vi.mock('@/components/WhyChooseUs', () => ({ default: () => null }));
@@ -40,6 +42,7 @@ function Driver() {
 
 describe('购物车合成加购交互', () => {
   beforeEach(() => {
+    sessionState.value = { data: null, status: 'unauthenticated' };
     const stored = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => stored.get(key) ?? null,
@@ -52,7 +55,7 @@ describe('购物车合成加购交互', () => {
       products: [{ ...addon, price: undefined, displayPrice: { salePrice: 300, hasPrice: true, isPromo: false, showGuestDiscount: false } }],
     }), { status: 200 })));
   });
-  afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('主商品显示合成规则门槛与加购项，条件失效后暂停结算', async () => {
     localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows().slice(0, 1)));
@@ -72,8 +75,11 @@ describe('购物车合成加购交互', () => {
     fireEvent.click(screen.getByText('连续加购'));
     expect(JSON.parse(screen.getByTestId('cart-data').textContent!)[1].quantity).toBe(1);
     fireEvent.click(screen.getByText('减少主品'));
-    expect((await screen.findAllByRole('alert')).some((alert) => alert.textContent?.includes('活动条件不满足'))).toBe(true);
-    expect(screen.getByRole('button', { name: '立即下单' })).toBeDisabled();
+    const warning = (await screen.findAllByRole('alert')).find((alert) => alert.textContent?.includes('活动条件不满足'));
+    expect(warning?.closest('section')).toHaveAttribute('aria-label', '优惠加购');
+    const orderPanel = screen.getByRole('heading', { name: '订单操作' }).parentElement!;
+    expect(within(orderPanel).queryByText(/活动条件不满足/)).not.toBeInTheDocument();
+    expect(within(orderPanel).getByRole('button', { name: '立即下单' })).toBeDisabled();
     fireEvent.click(screen.getByText('移除加购'));
     await waitFor(() => expect(screen.getByRole('button', { name: '立即下单' })).toBeEnabled());
   });
@@ -124,9 +130,170 @@ describe('购物车合成加购交互', () => {
     localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     render(<CartProvider><CartPage /></CartProvider>);
-    expect(await screen.findByText('Pending · 待确认')).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent('正在核对商品价格…');
+    expect(screen.getByRole('region', { name: '商品价格核对' })).toBeInTheDocument();
+    expect(screen.queryByText('Pending · 待确认')).not.toBeInTheDocument();
     expect(screen.queryByText('直接购买')).not.toBeInTheDocument();
     expect(screen.queryByText('询价产品')).not.toBeInTheDocument();
+  });
+
+  it('重新核价保留原节点与分组，移除和新增按商品键隔离，迟到结果不能覆盖', async () => {
+    const one = { id: 'warm-one', catalogNumber: 'WARM-ONE', brand: 'Sample', name: 'Warm One', price: 10, inStock: true };
+    const two = { id: 'warm-two', catalogNumber: 'WARM-TWO', brand: 'Sample', name: 'Warm Two', price: 20, inStock: true };
+    const three = { id: 'warm-three', catalogNumber: 'WARM-THREE', brand: 'Sample', name: 'Warm Three', price: 30, inStock: true };
+    localStorage.setItem('libereal_guest_cart', JSON.stringify([
+      { product: one, quantity: 1 }, { product: two, quantity: 1 },
+      { isQuickOrder: true, quickId: 'quick-warm', name: 'Quick Warm', brand: 'Sample', catalogNumber: 'QW', quantity: 1, unit: '盒' },
+    ]));
+    const quote = (quantities: number[], prices: number[], grouped = true) => new Response(JSON.stringify({ enabled: true, unified: true,
+      lineTotals: quantities.map((n, i) => n * prices[i]), lineBands: quantities.map((n, i) => [{ quantity: n, unitPriceCents: prices[i] }]),
+      ordinaryLineTotals: quantities.map((n, i) => n * prices[i]), total: quantities.reduce((sum, n, i) => sum + n * prices[i], 0), statuses: [],
+      linePromotions: quantities.map(() => grouped ? [{ id: 'warm-group', name: '合成活动', role: 'qualifier', savedCents: 0 }] : []),
+      appliedGroups: grouped ? [{ id: 'warm-group', name: '合成活动', savedCents: 0, lineIndices: quantities.map((_, i) => i) }] : [],
+    }));
+    const pending: Array<(value: Response) => void> = [];
+    let quoteCalls = 0;
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      if (!String(input).includes('/api/promotions/cart')) return Promise.resolve(new Response('{}', { status: 200 }));
+      if (++quoteCalls === 1) return Promise.resolve(quote([1, 1], [1000, 2000]));
+      return new Promise<Response>((resolve) => { pending.push(resolve); });
+    }));
+    function WarmDriver() {
+      const cart = useCart();
+      return <div><button onClick={() => cart.addItem(three)}>新增合成商品</button><button onClick={() => cart.addItem(one)}>重新加入商品</button></div>;
+    }
+    render(<CartProvider><CartPage /><WarmDriver /></CartProvider>);
+    const oneLink = await screen.findByText('Warm One');
+    const row = oneLink.parentElement!.parentElement!;
+    const group = row.closest('section')!;
+    const order = screen.getByRole('heading', { name: '订单操作' }).parentElement!;
+    expect(within(order).getByText('¥30.00')).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: '增加数量' }));
+    expect(screen.getByText('Warm One').parentElement!.parentElement).toBe(row);
+    expect(row.closest('section')).toBe(group);
+    expect(within(group).getByText(/3 件商品/)).toBeInTheDocument();
+    expect(screen.getByText('正在重新计算优惠…')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: '减少数量' })).toBeDisabled();
+    expect(within(row).getByRole('button', { name: '增加数量' })).toBeDisabled();
+    expect(within(row).getAllByText('¥10.00').every((price) => price.classList.contains('opacity-50') || price.parentElement?.classList.contains('opacity-50'))).toBe(true);
+    expect(within(order).getByText('计算中…')).toBeInTheDocument();
+    expect(within(order).getByRole('button', { name: '核价中…' })).toBeDisabled();
+    expect(within(order).getByRole('button', { name: '提交询价' })).toBeDisabled();
+    expect(screen.getByText('Quick Warm')).toBeInTheDocument();
+    await act(async () => pending.shift()!(quote([2, 1], [1000, 2000])));
+    expect(within(order).getByText('¥40.00')).toBeInTheDocument();
+    expect(within(order).getByRole('button', { name: '立即下单' })).toBeEnabled();
+    fireEvent.click(within(row).getByRole('button', { name: '移除 Warm One' }));
+    expect(screen.queryByText('Warm One')).not.toBeInTheDocument();
+    expect(screen.getByText('Warm Two').parentElement!.parentElement).toHaveTextContent('¥20.00');
+    fireEvent.click(screen.getByRole('button', { name: '新增合成商品' }));
+    expect(screen.getByText('Warm Three · 等待核价')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Warm Three' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重新加入商品' }));
+    expect(screen.getByText('Warm One · 等待核价')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Warm One' })).not.toBeInTheDocument();
+    await act(async () => pending.shift()!(quote([1], [2000])));
+    await act(async () => pending.shift()!(quote([1, 1], [2000, 3000])));
+    expect(screen.getByText('Warm Three · 等待核价')).toBeInTheDocument();
+    expect(screen.getByText('Warm One · 等待核价')).toBeInTheDocument();
+    await act(async () => pending.shift()!(quote([1, 1, 1], [2000, 3000, 1000])));
+    expect(within(order).getByText('¥60.00')).toBeInTheDocument();
+    expect(screen.getByText('Warm Three').parentElement!.parentElement).toHaveTextContent('¥30.00');
+    expect(screen.getByText('Warm One').parentElement!.parentElement).toHaveTextContent('¥10.00');
+  });
+
+  it('重新核价时保留服务端判定的询价商品，不按客户端价格改分类', async () => {
+    const rows = [
+      { product: { id: 'unpriced-stay-p', catalogNumber: 'UNPRICED-STAY-P', brand: 'Sample', name: 'Priced Stay', price: 10, inStock: true }, quantity: 1 },
+      { product: { id: 'unpriced-stay-q', catalogNumber: 'UNPRICED-STAY-Q', brand: 'Sample', name: 'Inquiry Stay', price: 999, inStock: true }, quantity: 1 },
+    ];
+    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      if (!String(input).includes('/api/promotions/cart')) return Promise.resolve(new Response('{}'));
+      if (++calls > 1) return new Promise<Response>(() => {});
+      return Promise.resolve(new Response(JSON.stringify({ enabled: true, unified: true, lineTotals: [1000, null],
+        lineBands: [[{ quantity: 1, unitPriceCents: 1000 }], null], ordinaryLineTotals: [1000, null], total: 1000, statuses: [] })));
+    }));
+    render(<CartProvider><CartPage /></CartProvider>);
+    const inquiry = await screen.findByText('Inquiry Stay');
+    const inquiryCard = inquiry.closest<HTMLElement>('div.relative')!;
+    const pricedRow = screen.getByText('Priced Stay').parentElement!.parentElement!;
+    fireEvent.click(within(pricedRow).getByRole('button', { name: '增加数量' }));
+    expect(screen.getByText('Inquiry Stay').closest('div.relative')).toBe(inquiryCard);
+    expect(inquiryCard).toHaveTextContent('待报价');
+    expect(inquiryCard).not.toHaveTextContent('¥999.00');
+    expect(within(inquiryCard).getByRole('button', { name: '增加数量' })).toBeDisabled();
+  });
+
+  it('带问题的旧模式结果不能替换有效快照，清空后不保留报价', async () => {
+    const item = { id: 'issue-snapshot', catalogNumber: 'ISSUE-SNAPSHOT', brand: 'Sample', name: 'Issue Snapshot', price: 10, inStock: true };
+    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product: item, quantity: 1 }]));
+    const retry = vi.fn();
+    let preview: ReturnType<typeof promotionPreviewModule.usePromotionPreview> = { loading: false, viewKey: 'good', retry,
+      evals: [], issues: [], adjustments: [], discountTotal: 0, lineDiscounts: {}, linePromotionLabels: {},
+      serverLineTotals: [10], serverLineBands: [[{ quantity: 1, unitPrice: 10 }]], serverTotal: 10 };
+    vi.spyOn(promotionPreviewModule, 'usePromotionPreview').mockImplementation(() => preview);
+    function ResetDriver() {
+      const cart = useCart();
+      return <div><button onClick={cart.clearCart}>清空合成车</button><button onClick={() => cart.addItem(item)}>重新添加合成商品</button></div>;
+    }
+    const tree = <CartProvider><CartPage /><ResetDriver /></CartProvider>;
+    const view = render(tree);
+    await screen.findByText('¥10.00', { selector: 'span.font-medium' });
+    preview = { ...preview, viewKey: 'bad', serverLineTotals: [90], serverLineBands: [[{ quantity: 1, unitPrice: 90 }]], serverTotal: 90,
+      issues: [{ ruleId: 'synthetic', message: '合成资格错误' }] };
+    view.rerender(<CartProvider><CartPage /><ResetDriver /></CartProvider>);
+    expect(screen.getByRole('alert')).toHaveTextContent('合成资格错误');
+    expect(screen.queryByText('¥90.00')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '立即下单' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    preview = { ...preview, loading: true, viewKey: undefined, issues: [] };
+    view.rerender(<CartProvider><CartPage /><ResetDriver /></CartProvider>);
+    expect(screen.getByText('正在重新计算优惠…')).toBeInTheDocument();
+    expect(screen.queryByText('¥90.00')).not.toBeInTheDocument();
+    expect(screen.getAllByText('¥10.00').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '清空合成车' }));
+    fireEvent.click(screen.getByRole('button', { name: '重新添加合成商品' }));
+    expect(screen.getByText('正在核对商品价格…')).toBeInTheDocument();
+    expect(screen.queryByText('¥10.00')).not.toBeInTheDocument();
+  });
+
+  it('身份切换或错误立即清除旧展示，忽略旧身份迟到结果，并支持失败重试', async () => {
+    const item = { id: 'identity-quote', catalogNumber: 'IDENTITY-QUOTE', brand: 'Sample', name: 'Identity Quote', price: 10, inStock: true };
+    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product: item, quantity: 1 }]));
+    const quote = (cents: number) => new Response(JSON.stringify({ enabled: true, unified: true, lineTotals: [cents],
+      lineBands: [[{ quantity: 1, unitPriceCents: cents }]], ordinaryLineTotals: [cents], total: cents, statuses: [] }));
+    const pending: Array<(value: Response) => void> = [];
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      if (!String(input).includes('/api/promotions/cart')) return Promise.resolve(new Response('{}', { status: 200 }));
+      if (++calls === 1) return Promise.resolve(quote(1000));
+      return new Promise<Response>((resolve) => { pending.push(resolve); });
+    }));
+    const view = render(<CartProvider><CartPage /></CartProvider>);
+    await screen.findByText('¥10.00', { selector: 'span.font-medium' });
+    sessionState.value = { data: { user: { id: 'viewer-b' } }, status: 'authenticated' };
+    view.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(screen.getByText('正在核对商品价格…')).toBeInTheDocument();
+    expect(screen.queryByText('¥10.00')).not.toBeInTheDocument();
+    sessionState.value = { data: { user: {} }, status: 'authenticated' };
+    view.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(screen.getByRole('alert')).toHaveTextContent('无法确认登录身份');
+    sessionState.value = { data: null, status: 'unauthenticated' };
+    view.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(screen.getByText('正在核对商品价格…')).toBeInTheDocument();
+    await act(async () => pending.shift()!(quote(9999)));
+    expect(screen.queryByText('¥99.99')).not.toBeInTheDocument();
+    await act(async () => pending.shift()!(new Response(JSON.stringify({ error: '合成核价错误' }), { status: 503 })));
+    expect(await screen.findByRole('alert')).toHaveTextContent('合成核价错误');
+    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+    expect(screen.queryByText(/合成核价错误/)).not.toBeInTheDocument();
+    expect(screen.getByText('正在核对商品价格…')).toBeInTheDocument();
+    await act(async () => pending.shift()!(quote(1200)));
+    expect(await screen.findByRole('button', { name: '立即下单' })).toBeEnabled();
+    expect(screen.getByText('¥12.00', { selector: 'span.font-medium' })).toBeInTheDocument();
   });
 
   it('统一模式按服务器覆盖结果展示无普通价商品，未覆盖商品仍询价', async () => {

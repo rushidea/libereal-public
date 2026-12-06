@@ -6,19 +6,20 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import Reveal from '@/components/home/Reveal';
-import { scenes } from '@/data/scenes';
 import { getSceneTheme } from '@/lib/scene-theme';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type HomeSceneCard = {
   slug: string;
+  eyebrow: string;
   title: string;
   summary: string;
+  tags: string[];
 };
 
 const BASE_SCENE_SLOT_COUNT = 3;
 const WIDE_MOBILE_SCENE_SLOT_COUNT = 4;
-const SCENE_IMAGE_SIZES = '(min-width: 1024px) 360px, (min-width: 740px) 50vw, 100vw';
+const SCENE_IMAGE_SIZES = '(min-width: 1024px) 640px, (min-width: 740px) 50vw, 100vw';
 const WIDE_MOBILE_MEDIA_QUERY = '(min-width: 740px) and (max-width: 1023px)';
 const REDUCED_MOTION_MEDIA_QUERY = '(prefers-reduced-motion: reduce)';
 
@@ -34,120 +35,39 @@ const getWideMobileSnapshot = () => window.matchMedia(WIDE_MOBILE_MEDIA_QUERY).m
 const getReducedMotionSnapshot = () => window.matchMedia(REDUCED_MOTION_MEDIA_QUERY).matches;
 const getServerSnapshot = () => false;
 
-const FEATURED_SCENES: HomeSceneCard[] = [
-  {
-    slug: 'elisa',
-    title: 'ELISA',
-    summary: '选试剂盒，做标准曲线，回算样本浓度。',
-  },
-  {
-    slug: 'western-blot',
-    title: 'Western Blot',
-    summary: '查抗体、配转膜显影试剂，处理条带和背景问题。',
-  },
-  {
-    slug: 'ihc',
-    title: 'IHC 免疫组化',
-    summary: '看组织切片中的蛋白定位，配置修复、显色和封片材料。',
-  },
-  {
-    slug: 'small-animal-imaging',
-    title: '小动物实验与成像',
-    summary: '围绕动物模型、麻醉监测、活体成像采集和 ROI 定量组织实验材料。',
-  },
-  {
-    slug: 'immunofluorescence',
-    title: '免疫荧光',
-    summary: '配一抗、荧光二抗和染色通道，减少串色和背景。',
-  },
-  {
-    slug: 'flow-cytometry',
-    title: '流式细胞术',
-    summary: '准备样本，设计 panel，安排补偿、死活染和上机质控。',
-  },
-  {
-    slug: 'molecular-biology',
-    title: '分子生物学',
-    summary: '处理核酸提取、PCR/qPCR、克隆构建和转染材料。',
-  },
-  {
-    slug: 'magnetic-cell-separation',
-    title: '免疫磁珠分选',
-    summary: '判断正选、负选和去除法，准备流式或单细胞前样本。',
-  },
-  {
-    slug: 'elispot-fluorospot',
-    title: 'ELISpot / FluoroSpot',
-    summary: '设计孔位和刺激条件，统计分泌反应细胞。',
-  },
-  {
-    slug: 'single-cell-omics',
-    title: '单细胞组学',
-    summary: '控制解离质量、细胞活率和碎片比例，准备建库前样本。',
-  },
-  {
-    slug: 'spatial-biology',
-    title: '空间生物学',
-    summary: '处理组织切片、预染定位、多重标记和图像配准。',
-  },
-  {
-    slug: 'organoid-3d-culture',
-    title: '类器官与 3D 细胞培养',
-    summary: '配置 ECM、培养基和生长因子，管理传代、冻存和药筛。',
-  },
-  {
-    slug: 'crispr-gene-editing',
-    title: 'CRISPR 基因编辑',
-    summary: '设计 sgRNA，安排递送、筛选、单克隆鉴定和功能验证。',
-  },
-  {
-    slug: 'extracellular-vesicles',
-    title: '细胞外囊泡研究',
-    summary: '做 EV 分离富集、粒径浓度检测、marker 表征和污染控制。',
-  },
-  {
-    slug: 'proteomics-mass-spec',
-    title: '蛋白组学与质谱分析',
-    summary: '准备蛋白样本，安排酶解脱盐、数据检索和候选蛋白验证。',
-  },
-];
-
-const FEATURED_SCENE_SLUGS = new Set(FEATURED_SCENES.map((scene) => scene.slug));
-
 const ALL_HOME_SCENES: HomeSceneCard[] = [
-  ...FEATURED_SCENES,
-  ...scenes
-    .filter((scene) => !FEATURED_SCENE_SLUGS.has(scene.slug))
-    .map((scene) => ({
-      slug: scene.slug,
-      title: scene.title,
-      summary: scene.summary,
-    })),
+  { slug: 'elisa', eyebrow: '酶联免疫', title: '酶联免疫吸附', summary: '选择检测试剂，绘制标准曲线，定量分析样本浓度。', tags: ['检测试剂盒', '标准曲线', '浓度定量'] },
+  { slug: 'western-blot', eyebrow: '蛋白检测', title: '蛋白免疫印迹', summary: '配置抗体与显影试剂，处理转膜、条带和背景问题。', tags: ['一抗二抗', '转膜显影', '条带排障'] },
+  { slug: 'ihc', eyebrow: '组织病理', title: '免疫组化', summary: '观察组织切片中的蛋白定位，准备修复和显色材料。', tags: ['组织切片', '抗原修复', '显色封片'] },
+  { slug: 'small-animal-imaging', eyebrow: '活体成像', title: '小动物实验与成像', summary: '围绕动物模型、麻醉监测和成像定量准备实验。', tags: ['动物模型', '麻醉监测', '定量分析'] },
+  { slug: 'immunofluorescence', eyebrow: '显微成像', title: '免疫荧光', summary: '配置荧光抗体和染色通道，减少串色与背景。', tags: ['荧光二抗', '多色标记', '背景优化'] },
+  { slug: 'flow-cytometry', eyebrow: '细胞分析', title: '流式细胞术', summary: '准备样本和多色配色，安排补偿与上机质控。', tags: ['多色配色', '荧光补偿', '上机质控'] },
+  { slug: 'molecular-biology', eyebrow: '分子实验', title: '分子生物学', summary: '准备核酸提取、扩增定量、克隆和转染材料。', tags: ['核酸提取', '扩增定量', '克隆转染'] },
+  { slug: 'magnetic-cell-separation', eyebrow: '细胞分选', title: '免疫磁珠分选', summary: '选择正选或负选方法，为后续实验准备细胞样本。', tags: ['正选分选', '负选富集', '样本制备'] },
+  { slug: 'elispot-fluorospot', eyebrow: '分泌检测', title: '酶联免疫斑点', summary: '设计孔位和刺激条件，统计分泌反应细胞。', tags: ['孔位设计', '刺激培养', '斑点计数'] },
+  { slug: 'single-cell-omics', eyebrow: '单细胞研究', title: '单细胞组学', summary: '控制组织解离质量和细胞活率，准备建库前样本。', tags: ['组织解离', '活率质控', '建库前处理'] },
+  { slug: 'spatial-biology', eyebrow: '空间组学', title: '空间组学', summary: '处理组织切片、多重标记和图像配准。', tags: ['组织切片', '多重标记', '图像配准'] },
+  { slug: 'organoid-3d-culture', eyebrow: '三维培养', title: '类器官与三维培养', summary: '配置基质和生长因子，安排培养、传代与药筛。', tags: ['基质胶', '生长因子', '传代药筛'] },
+  { slug: 'crispr-gene-editing', eyebrow: '基因编辑', title: '靶向基因编辑', summary: '设计向导，安排递送筛选和单克隆验证。', tags: ['向导设计', '递送筛选', '单克隆验证'] },
+  { slug: 'extracellular-vesicles', eyebrow: '囊泡研究', title: '细胞外囊泡研究', summary: '分离富集囊泡，检测粒径并表征标志物。', tags: ['分离富集', '粒径检测', '标志物表征'] },
+  { slug: 'proteomics-mass-spec', eyebrow: '质谱蛋白组', title: '蛋白组学与质谱分析', summary: '准备蛋白酶解与肽段脱盐，验证候选蛋白。', tags: ['样本酶解', '肽段脱盐', '候选验证'] },
 ];
 
-function SceneCard({ scene }: { scene: HomeSceneCard }) {
+function SceneCard({ scene, featured }: { scene: HomeSceneCard; featured: boolean }) {
   const theme = getSceneTheme(scene.slug);
-
   return (
-    <Link
-      href={`/scenes/${scene.slug}`}
-      className={`group scene-card-enter relative isolate flex aspect-[4/3] min-h-[210px] items-end overflow-hidden rounded-brand-lg border border-[var(--surface-border)] bg-slate-800 shadow-sm motion-safe:transition-shadow hover:shadow-md dark:bg-slate-900 sm:aspect-[5/4] ${uiSurfaces.focusRing}`}
-    >
-      <Image
-        src={theme.heroIllustration ?? theme.heroImage}
-        alt={`${scene.title} 应用场景`}
-        fill
-        loading="eager"
-        sizes={SCENE_IMAGE_SIZES}
-        className="object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-[1.02]"
-      />
-      <div className="relative isolate w-full px-4 pb-4 pt-6 before:pointer-events-none before:absolute before:inset-x-0 before:-top-[42px] before:bottom-0 before:-z-10 before:bg-[linear-gradient(to_bottom,transparent,rgb(0_0_0_/_8%)_10px,rgb(0_0_0_/_24%)_28px,rgb(0_0_0_/_42%)_46px,rgb(0_0_0_/_56%)_66px,rgb(0_0_0_/_54%)_100%)] sm:px-5 sm:pb-5">
-        <h3 className={`text-[18px] font-medium leading-[1.28] tracking-[-0.01em] !text-white ${uiSurfaces.headingBalance}`}>
-          {scene.title}
-        </h3>
-        <p className="mt-1 max-w-md text-[length:var(--type-card-body)] font-normal leading-[1.55] !text-white">
-          {scene.summary}
-        </p>
+    <Link href={`/scenes/${scene.slug}`}
+      className={`group scene-card-enter flex min-w-0 overflow-hidden rounded-brand-lg border border-[var(--surface-border)] ${uiSurfaces.panel} shadow-sm motion-safe:transition-shadow hover:shadow-md ${uiSurfaces.focusRing} ${featured ? 'flex-col lg:row-span-2' : 'flex-row'}`}>
+      <div className={`relative shrink-0 overflow-hidden bg-slate-800 dark:bg-slate-900 ${featured ? 'aspect-[16/10] w-full' : 'min-h-[150px] w-2/5'}`}>
+        <Image src={theme.heroIllustration ?? theme.heroImage} alt={`${scene.title} 应用场景`} fill loading="eager" sizes={SCENE_IMAGE_SIZES}
+          className="object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-[1.02]" />
+      </div>
+      <div className={`flex min-w-0 flex-1 flex-col p-4 sm:p-5 ${featured ? 'gap-2' : 'justify-center gap-1.5'}`}>
+        <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>{scene.eyebrow}</p>
+        <h3 className={`text-lg font-medium ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>{scene.title}</h3>
+        <p className={`text-sm leading-relaxed ${featured ? '' : 'line-clamp-2'} ${uiSurfaces.textSecondary}`}>{scene.summary}</p>
+        {featured && <div className="mt-1 flex flex-wrap gap-2">{scene.tags.map((tag) => <span key={tag} className={`rounded-full border px-2.5 py-1 text-xs ${uiSurfaces.border} ${uiSurfaces.textSecondary}`}>{tag}</span>)}</div>}
+        <span className="mt-2 text-sm font-medium text-[var(--brand-color-link)]">{featured ? '查看实验方案 →' : '查看 →'}</span>
       </div>
     </Link>
   );
@@ -206,10 +126,10 @@ export default function ApplicationScenes() {
               );
             })}
           </div>
-          <div id="home-scene-cards" className="grid gap-4 min-[740px]:grid-cols-2 lg:grid-cols-3">
+          <div id="home-scene-cards" className="grid min-w-0 gap-4 min-[740px]:grid-cols-2 lg:grid-cols-[1.32fr_1fr] lg:grid-rows-2">
             {Array.from({ length: sceneSlotCount }, (_, offset) => {
               const scene = ALL_HOME_SCENES[(index + offset) % ALL_HOME_SCENES.length];
-              return <SceneCard key={scene.slug} scene={scene} />;
+              return <SceneCard key={scene.slug} scene={scene} featured={offset === 0} />;
             })}
           </div>
           <div className="mt-2 flex justify-end gap-1">

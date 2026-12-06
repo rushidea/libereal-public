@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { getProductCartKey, useCart } from '@/context/CartContext';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -153,7 +153,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
     setSelectedVariant(variant);
   };
 
-  const handleVariantKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+  const handleVariantKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
     let targetIndex: number;
     switch (event.key) {
       case 'ArrowRight':
@@ -588,7 +588,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                             className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${uiSurfaces.focusRing} ${
  isSelected
  ? 'bg-brand-500/90 backdrop-blur-sm text-white shadow-md'
- : 'border border-white/50 bg-white/80 text-gray-700 backdrop-blur-sm hover:border-brand-300 hover:text-brand-600 dark:border-slate-300/70 dark:bg-slate-100/64 dark:text-slate-700'
+ : 'border border-slate-300 bg-white/95 text-slate-700 backdrop-blur-sm hover:border-brand-400 hover:bg-brand-50/50 hover:text-brand-700 dark:border-slate-400/80 dark:bg-white/80 dark:text-slate-800 dark:hover:border-brand-500'
  }`}
                           >
                             <div className="flex flex-col items-center">
