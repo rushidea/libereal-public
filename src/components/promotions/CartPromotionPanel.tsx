@@ -5,6 +5,7 @@ import type { ProductCartItem } from '@/context/CartContext';
 import { useOptionalCart } from '@/context/CartContext';
 import { toCartLines } from '@/lib/cart-promotions/detect';
 import { computePromoAdjustments } from '@/lib/cart-promotions/service';
+import { CART_ADDON_RULES } from '@/lib/cart-promotions/rules';
 import { getEffectiveProductPrice } from '@/lib/product-pricing';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { CartPromotionPreview } from './usePromotionPreview';
@@ -28,10 +29,11 @@ function formatAddonBenefitPhrase(name: string, amount?: number): string {
   return '享受加购优惠';
 }
 
-function formatShortfallWarning(name: string, missing: number, benefit: string, selectedItem: string): string {
+function formatShortfallWarning(name: string, missing: number, benefit: string, atOriginalPrice: boolean): string {
+  const suffix = atOriginalPrice ? '；当前按原价结算。' : '。';
   return missing > 0
-    ? `「${name}」还差 ${missing} 件活动主品，补足后即可${benefit}；如暂不凑单，移除${selectedItem}即可下单。`
-    : `「${name}」暂未达到活动门槛，补足活动主品后即可${benefit}，或移除${selectedItem}后下单。`;
+    ? `「${name}」还差 ${missing} 件活动主品，补足后即可${benefit}${suffix}`
+    : `「${name}」暂未达到活动门槛，补足活动主品后即可${benefit}${suffix}`;
 }
 
 export default function CartPromotionPanel({ items, preview }: { items: ProductCartItem[]; preview?: CartPromotionPreview }) {
@@ -100,7 +102,10 @@ export default function CartPromotionPanel({ items, preview }: { items: ProductC
       const missing = typeof remaining === 'number' && Number.isFinite(remaining)
         ? Math.max(0, remaining)
         : Number.isFinite(threshold) && Number.isFinite(current) ? Math.max(0, threshold - current) : 0;
-      warnings.add(formatShortfallWarning(view.name, missing, formatAddonBenefitPhrase(view.name, view.benefit?.amount), '加购商品'));
+      const selectionRule = CART_ADDON_RULES.some((rule) => rule.id === view.ruleId
+        && (rule.sharedQuotaMode === 'selection' || Boolean(rule.addonOptions?.length)));
+      warnings.add(formatShortfallWarning(view.name, missing, formatAddonBenefitPhrase(view.name, view.benefit?.amount),
+        !selectionRule && !view.options?.length && view.issues.length === 0 && promotion.issues.length === 0));
     } else if (view.status === 'invalid-selection' && ruleIssues.length === 0) {
       warnings.add(`「${view.name}」所选加购商品暂不符合活动要求，请移除后重新选择。`);
     }
@@ -115,9 +120,10 @@ export default function CartPromotionPanel({ items, preview }: { items: ProductC
       const missing = shortfall != null && Number.isFinite(Number(shortfall)) ? Math.max(0, Number(shortfall))
         : shortfall == null && Number.isFinite(mainCount) && Number.isFinite(threshold)
           ? Math.max(0, threshold - mainCount) : 0;
-      const gift = entry.rule.type === 'gift';
       const benefit = entry.rule.type === 'gift' ? '免费领取赠品' : formatAddonBenefitPhrase(entry.rule.name, entry.rule.addonPrice);
-      warnings.add(formatShortfallWarning(entry.rule.name, missing, benefit, gift ? '赠品' : '加购商品'));
+      const atOriginalPrice = entry.rule.type === 'addon' && entry.rule.sharedQuotaMode !== 'selection'
+        && !entry.rule.addonOptions?.length && entry.active && promotion.issues.length === 0;
+      warnings.add(formatShortfallWarning(entry.rule.name, missing, benefit, atOriginalPrice));
     }
     const used = Number(entry.details?.[entry.rule.type === 'gift' ? 'usedGifts' : 'usedQuota'] ?? 0);
     const quota = Number(entry.details?.[entry.rule.type === 'gift' ? 'giftQuota' : 'quota'] ?? 0);

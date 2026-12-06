@@ -7,13 +7,17 @@ import CartPopover from '@/components/CartPopover';
 import CartPromotionPanel from '@/components/promotions/CartPromotionPanel';
 import * as promotionPanelModule from '@/components/promotions/CartPromotionPanel';
 import * as promotionPreviewModule from '@/components/promotions/usePromotionPreview';
+import type { AddonQualification, CartPromotionPreview } from '@/components/promotions/usePromotionPreview';
 import { toCartLines } from '@/lib/cart-promotions/detect';
 import { getPromotionQualificationViews } from '@/lib/cart-promotions/qualification';
 import { promotionLines } from './cart-promotion-fixtures';
 const sampleRule = vi.hoisted(() => ({ id: 'sample-addon-rule', type: 'addon' as const, name: 'Synthetic add-on offer', enabled: true, description: 'Synthetic fixture.', eligibleBrand: 'Sample', eligibleTerms: ['SAMPLE-MAIN'], minQuantity: 6, addonPrice: 50, addonBrand: 'Sample', addonTerms: ['SAMPLE-ADDON'] }));
 const selectionRule = vi.hoisted(() => ({ id: 'selection-rule', type: 'addon' as const, name: 'Selection', enabled: true, description: 'Synthetic selection.', eligibleBrand: 'Sample', eligibleTerms: ['MAIN'], minQuantity: 1, addonPrice: 9, addonBrand: 'Sample', addonTerms: ['OPT'], addonOptions: [{ catalogNumber: 'OPT-V', price: 30, quantity: 2 }] }));
+const selectionOnlyRule = vi.hoisted(() => ({ id: 'selection-only-rule', type: 'addon' as const, name: 'Synthetic selection only', enabled: true,
+  description: 'Synthetic selection without options.', eligibleBrand: 'Sample', eligibleTerms: ['NO-SELECT-MAIN'], minQuantity: 6,
+  addonPrice: 50, addonBrand: 'Sample', addonTerms: ['NO-SELECT-ADDON'], sharedQuotaMode: 'selection' as const }));
 const expiringFixedRule = vi.hoisted(() => ({ id: 'expiring-fixed', type: 'fixed-price' as const, name: '限时合成活动', enabled: true, description: 'Synthetic expiry.', terms: ['EXPIRING-LEGACY'], priceByTerm: [{ term: 'EXPIRING-LEGACY', price: 60 }], validUntil: '2026-11-02T00:00:00.000Z' }));
-vi.mock('@/lib/cart-promotions/rules', () => ({ PROMOTION_RULES: [sampleRule, selectionRule, expiringFixedRule], CART_ADDON_RULES: [sampleRule, selectionRule], CART_GIFT_RULES: [], CART_BUNDLE_RULES: [] }));
+vi.mock('@/lib/cart-promotions/rules', () => ({ PROMOTION_RULES: [sampleRule, selectionRule, selectionOnlyRule, expiringFixedRule], CART_ADDON_RULES: [sampleRule, selectionRule, selectionOnlyRule], CART_GIFT_RULES: [], CART_BUNDLE_RULES: [] }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const sessionState = vi.hoisted(() => ({ value: { data: null as null | { user?: { id?: string } }, status: 'unauthenticated' } }));
@@ -62,7 +66,7 @@ describe('购物车合成加购交互', () => {
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-  it('主商品显示合成规则门槛与加购项，条件失效后暂停结算', async () => {
+  it('主商品不足合成规则门槛时加购商品按原价结算', async () => {
     localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows().slice(0, 1)));
     render(<CartProvider><CartPage /><Driver /></CartProvider>);
     await waitFor(() => expect(screen.getByText('立即下单')).toBeInTheDocument());
@@ -83,10 +87,13 @@ describe('购物车合成加购交互', () => {
     const warning = (await screen.findAllByRole('alert')).find((alert) => alert.textContent?.includes('还差 1 件活动主品'));
     expect(warning?.closest('section')).toHaveAttribute('aria-label', '优惠加购');
     expect(warning).toHaveTextContent('按 ¥50 享受加购优惠');
+    expect(warning).toHaveTextContent('当前按原价结算');
+    expect(warning).not.toHaveTextContent('如暂不凑单，移除加购商品即可下单');
+    expect(warning).not.toHaveTextContent('或移除加购商品后下单');
     expect(screen.queryByText(/活动条件不满足，请补足主品或移除加购商品/)).not.toBeInTheDocument();
     const orderPanel = screen.getByRole('heading', { name: '订单操作' }).parentElement!;
     expect(within(orderPanel).queryByRole('alert')).not.toBeInTheDocument();
-    expect(within(orderPanel).getByRole('button', { name: '立即下单' })).toBeDisabled();
+    await waitFor(() => expect(within(orderPanel).getByRole('button', { name: '立即下单' })).toBeEnabled());
     fireEvent.click(screen.getByText('移除加购'));
     await waitFor(() => expect(screen.getByRole('button', { name: '立即下单' })).toBeEnabled());
   });
@@ -98,7 +105,7 @@ describe('购物车合成加购交互', () => {
     const preview = { loading: false, evals: [], issues: [], qualifications: [view] };
     const rendered = render(<CartPromotionPanel items={[cartRows()[1]]} preview={preview as never} />);
     const warning = screen.getByRole('alert');
-    expect(warning).toHaveTextContent('「合成活动 ¥4586」还差 2 件活动主品，补足后即可享受加购优惠；如暂不凑单，移除加购商品即可下单。');
+    expect(warning).toHaveTextContent('「合成活动 ¥4586」还差 2 件活动主品，补足后即可享受加购优惠；当前按原价结算。');
     expect(warning.textContent?.match(/¥4586/g)).toHaveLength(1);
     rendered.rerender(<CartPromotionPanel items={[cartRows()[1]]} preview={{ ...preview, qualifications: [{ ...view,
       name: '合成活动', benefit: { amount: 50 }, qualification: { currentQuantity: 3, thresholdQuantity: 5 } }] } as never} />);
@@ -106,6 +113,117 @@ describe('购物车合成加购交互', () => {
     rendered.rerender(<CartPromotionPanel items={[cartRows()[1]]} preview={{ ...preview, qualifications: [{ ...view,
       name: '合成活动', qualification: { thresholdQuantity: 5 } }] } as never} />);
     expect(screen.getByRole('alert')).toHaveTextContent('还差 5 件活动主品');
+    rendered.rerender(<CartPromotionPanel items={[cartRows()[1]]} preview={{ ...preview, qualifications: [{ ...view,
+      name: '合成活动', benefit: { amount: 50 }, qualification: { remainingQuantity: 0 } }] } as never} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('「合成活动」暂未达到活动门槛，补足活动主品后即可按 ¥50 享受加购优惠；当前按原价结算。');
+  });
+
+  it('服务端普通加购不足门槛可原价下单，异常和选项包仍阻止下单', async () => {
+    localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows()));
+    const qualification: AddonQualification = { ruleId: sampleRule.id, name: '合成活动', type: 'addon', lifecycle: 'active', status: 'not-qualified',
+      canChooseAddon: false, issues: [], benefit: { kind: 'fixed_unit_price', amount: 50, currency: 'CNY' },
+      qualification: { currentQuantity: 5, thresholdQuantity: 6, remainingQuantity: 1, progressPercent: 83, quota: 0, selectedQuantity: 1, remainingQuota: 0 },
+      qualifyingLines: [], selectedAddons: [], selectionAvailability: 'unknown', options: [] };
+    const makePreview = (view: AddonQualification, extra: Partial<CartPromotionPreview> = {}): CartPromotionPreview => ({
+      loading: false, viewKey: 'synthetic-quote', evals: [], issues: [], adjustments: [], discountTotal: 0,
+      lineDiscounts: {}, linePromotionLabels: {}, retry: vi.fn(), serverLineTotals: [500, 300],
+      serverLineBands: [[{ quantity: 5, unitPrice: 100 }], [{ quantity: 1, unitPrice: 300 }]], serverTotal: 800,
+      qualifications: [view], ...extra,
+    });
+    let preview = makePreview(qualification);
+    vi.spyOn(promotionPreviewModule, 'usePromotionPreview').mockImplementation(() => preview);
+    const rendered = render(<CartProvider><CartPage /><Driver /></CartProvider>);
+    const order = (await screen.findByRole('heading', { name: '订单操作' })).parentElement!;
+    const orderButton = () => within(order).getByRole('button', { name: '立即下单' });
+    const panel = () => screen.getByRole('region', { name: '优惠加购' });
+    await waitFor(() => expect(orderButton()).toBeEnabled());
+    const warning = within(panel()).getByRole('alert');
+    expect(warning).toHaveTextContent('「合成活动」还差 1 件活动主品，补足后即可按 ¥50 享受加购优惠；当前按原价结算。');
+    expect(warning).not.toHaveTextContent('移除加购商品即可下单');
+    expect(warning).not.toHaveTextContent('移除加购商品后下单');
+    expect(within(order).queryByRole('alert')).not.toBeInTheDocument();
+
+    const show = (next: CartPromotionPreview) => { preview = next; rendered.rerender(<CartProvider><CartPage /><Driver /></CartProvider>); };
+    show(makePreview({ ...qualification, lifecycle: 'expired', status: 'expired' }));
+    expect(orderButton()).toBeDisabled();
+    show(makePreview({ ...qualification, lifecycle: 'disabled', status: 'unavailable' }));
+    expect(orderButton()).toBeDisabled();
+    show(makePreview({ ...qualification, status: 'invalid-selection', issues: [{ ruleId: sampleRule.id, message: '商品不符合活动' }] }));
+    expect(orderButton()).toBeDisabled();
+    show(makePreview({ ...qualification, issues: [{ ruleId: sampleRule.id, message: '资格待核对' }] }));
+    expect(orderButton()).toBeDisabled();
+    expect(within(panel()).getByText(/还差 1 件活动主品/)).not.toHaveTextContent('当前按原价结算');
+    show(makePreview({ ...qualification, options: [{ catalogNumber: 'SYNTHETIC-PACK', price: 50, quantity: 1 }] }));
+    expect(orderButton()).toBeDisabled();
+    expect(within(panel()).getByRole('alert')).not.toHaveTextContent('当前按原价结算');
+    show(makePreview(qualification, { issues: [{ ruleId: 'load', message: '合成核价错误' }] }));
+    expect(orderButton()).toBeDisabled();
+    show(makePreview(qualification, { viewKey: undefined }));
+    expect(orderButton()).toBeDisabled();
+    show(makePreview(qualification, { loading: true }));
+    expect(within(order).getByRole('button', { name: '核价中…' })).toBeDisabled();
+
+    // Older trusted responses can omit options; reducing the add-on must still work.
+    show(makePreview({ ...qualification, options: undefined } as unknown as AddonQualification));
+    expect(orderButton()).toBeEnabled();
+    const row = screen.getByText('Sample add-on item').parentElement!.parentElement!;
+    fireEvent.click(within(row).getByRole('button', { name: '减少数量' }));
+    expect(JSON.parse(screen.getByTestId('cart-data').textContent!)).toHaveLength(1);
+  });
+
+  it('旧版普通加购不足门槛可下单，赠品、选项型和失效活动仍阻止下单', async () => {
+    localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows()));
+    const addon = { rule: sampleRule, active: true, triggered: false, details: { mainCount: 5, shortfall: 1 }, summary: '', adjustments: [] };
+    let preview: CartPromotionPreview = { loading: false, viewKey: 'legacy-quote', evals: [addon], issues: [], adjustments: [],
+      discountTotal: 0, lineDiscounts: {}, linePromotionLabels: {}, retry: vi.fn() };
+    vi.spyOn(promotionPreviewModule, 'usePromotionPreview').mockImplementation(() => preview);
+    const rendered = render(<CartProvider><CartPage /></CartProvider>);
+    const order = (await screen.findByRole('heading', { name: '订单操作' })).parentElement!;
+    const orderButton = () => within(order).getByRole('button', { name: '立即下单' });
+    const warning = () => within(screen.getByRole('region', { name: '优惠加购' })).getByRole('alert');
+    await waitFor(() => expect(orderButton()).toBeEnabled());
+    expect(warning()).toHaveTextContent('当前按原价结算');
+    const show = (next: CartPromotionPreview) => { preview = next; rendered.rerender(<CartProvider><CartPage /></CartProvider>); };
+    show({ ...preview, evals: [{ ...addon, rule: { ...sampleRule, sharedQuotaMode: 'selection' } }] });
+    expect(orderButton()).toBeDisabled();
+    expect(warning()).not.toHaveTextContent('当前按原价结算');
+    show({ ...preview, evals: [{ ...addon, rule: { ...sampleRule, addonOptions: [{ catalogNumber: 'SYNTHETIC-PACK', price: 50, quantity: 1 }] } }] });
+    expect(orderButton()).toBeDisabled();
+    expect(warning()).not.toHaveTextContent('当前按原价结算');
+    show({ ...preview, evals: [{ ...addon, rule: { ...sampleRule, type: 'gift', giftTerms: ['SAMPLE-ADDON'] } }] });
+    expect(orderButton()).toBeDisabled();
+    expect(warning()).toHaveTextContent('补足后即可免费领取赠品。');
+    expect(warning()).not.toHaveTextContent('当前按原价结算');
+    show({ ...preview, evals: [{ ...addon, active: false }] });
+    expect(orderButton()).toBeDisabled();
+    expect(warning()).not.toHaveTextContent('当前按原价结算');
+  });
+
+  it.each([
+    ['已知 selection 无选项', selectionOnlyRule, true],
+    ['已知选项规则但服务端未列出选项', selectionRule, true],
+    ['本地未知的普通服务端规则', { id: 'server-only-synthetic', name: 'Server-only synthetic', addonPrice: 50 }, false],
+  ] as const)('%s 不足门槛时使用正确的下单判断', async (_name, rule, blocked) => {
+    const rows = cartRows();
+    rows[1] = { ...rows[1], addon: { ruleId: rule.id, addonPrice: rule.addonPrice } };
+    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    const qualification: AddonQualification = { ruleId: rule.id, name: rule.name, type: 'addon',
+      lifecycle: 'active', status: 'not-qualified', canChooseAddon: false, issues: [],
+      benefit: { kind: 'fixed_unit_price', amount: rule.addonPrice, currency: 'CNY' },
+      qualification: { currentQuantity: 5, thresholdQuantity: 6, remainingQuantity: 1, progressPercent: 83, quota: 0, selectedQuantity: 1, remainingQuota: 0 },
+      qualifyingLines: [], selectedAddons: [], selectionAvailability: 'unknown', options: [] };
+    vi.spyOn(promotionPreviewModule, 'usePromotionPreview').mockReturnValue({ loading: false, viewKey: 'synthetic-selection',
+      evals: [], issues: [], adjustments: [], discountTotal: 0, lineDiscounts: {}, linePromotionLabels: {}, retry: vi.fn(),
+      serverLineTotals: [500, 300], serverLineBands: [[{ quantity: 5, unitPrice: 100 }], [{ quantity: 1, unitPrice: 300 }]],
+      serverTotal: 800, qualifications: [qualification] });
+    render(<CartProvider><CartPage /></CartProvider>);
+    const order = (await screen.findByRole('heading', { name: '订单操作' })).parentElement!;
+    if (blocked) expect(within(order).getByRole('button', { name: '立即下单' })).toBeDisabled();
+    else expect(within(order).getByRole('button', { name: '立即下单' })).toBeEnabled();
+    const warning = within(screen.getByRole('region', { name: '优惠加购' })).getByRole('alert');
+    expect(warning).toHaveTextContent('还差 1 件活动主品');
+    if (blocked) expect(warning).not.toHaveTextContent('当前按原价结算');
+    else expect(warning).toHaveTextContent('当前按原价结算');
   });
 
   it('活动结束优先于不可用，未开启单独提示，失效选择只展示去重的问题', () => {
@@ -167,10 +285,10 @@ describe('购物车合成加购交互', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('还差 2 件活动主品');
     rendered.rerender(<CartPromotionPanel items={[item]} preview={{ ...preview, evals: [{ ...entry, rule: giftRule,
       details: { shortfall: 1, mainCount: 0 } }] } as never} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('还差 1 件活动主品，补足后即可免费领取赠品；如暂不凑单，移除赠品即可下单。');
+    expect(screen.getByRole('alert')).toHaveTextContent('还差 1 件活动主品，补足后即可免费领取赠品。');
     rendered.rerender(<CartPromotionPanel items={[item]} preview={{ ...preview, evals: [{ ...entry, rule: giftRule,
       details: { shortfall: 0, mainCount: 0 } }] } as never} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('暂未达到活动门槛，补足活动主品后即可免费领取赠品，或移除赠品后下单。');
+    expect(screen.getByRole('alert')).toHaveTextContent('暂未达到活动门槛，补足活动主品后即可免费领取赠品。');
     rendered.rerender(<CartPromotionPanel items={[item]} preview={{ ...preview, evals: [{ ...entry, triggered: true,
       details: { usedQuota: 2, quota: 1 } }] } as never} />);
     expect(screen.getByRole('alert')).toHaveTextContent('「Synthetic add-on offer」已超出可享优惠额度，超出部分将按原价计算。');

@@ -115,17 +115,22 @@ export default function CartPage() {
   // Show that warning while keeping the last issue-free quote for display only.
   const panelPromotion = identityUsable && !promotion.loading && promotion.viewKey ? promotion : displayPromotion;
   const selectedQualification = (item: ProductCartItem) => promotion.qualifications?.find((view) => view.ruleId === item.addon?.ruleId);
-  const optionStep = (item: ProductCartItem) => selectedQualification(item)?.options.find((option) => option.catalogNumber === item.product.catalogNumber)?.quantity
+  const optionStep = (item: ProductCartItem) => selectedQualification(item)?.options?.find((option) => option.catalogNumber === item.product.catalogNumber)?.quantity
     ?? CART_ADDON_RULES.find((rule) => rule.id === item.addon?.ruleId)?.addonOptions?.find((option) => option.catalogNumber === item.product.catalogNumber)?.quantity ?? 1;
   const canIncreasePromotionItem = (item: ProductCartItem, evaluations: typeof promotion.evals) =>
     promotion.serverLineTotals ? (!item.addon || Boolean(selectedQualification(item)?.canChooseAddon))
       : promotion.statuses !== undefined || legacyCanIncreasePromotionItem(item, evaluations);
   const hasInvalidPromotionQualification = promotion.evals.some((entry) =>
-    ['addon', 'gift'].includes(entry.rule.type)
+    (entry.rule.type === 'addon' || entry.rule.type === 'gift')
     && pricedItems.some((item) => item.addon?.ruleId === entry.rule.id)
-    && !entry.triggered,
+    && (!entry.active || (!entry.triggered && (entry.rule.type === 'gift'
+      || entry.rule.sharedQuotaMode === 'selection' || Boolean(entry.rule.addonOptions?.length)))),
   ) || Boolean(promotion.qualifications?.some((view) => pricedItems.some((item) => item.addon?.ruleId === view.ruleId)
-    && (view.lifecycle !== 'active' || view.status === 'not-qualified' || view.status === 'invalid-selection' || view.issues.length > 0)));
+    && (view.lifecycle !== 'active' || view.status === 'expired' || view.status === 'unavailable'
+      || view.status === 'invalid-selection' || view.issues.length > 0
+      || (view.status === 'not-qualified' && (Boolean(view.options?.length)
+        || CART_ADDON_RULES.some((rule) => rule.id === view.ruleId
+          && (rule.sharedQuotaMode === 'selection' || Boolean(rule.addonOptions?.length))))))));
   const checkoutDisabled = pricingUnavailable || hasInvalidPromotionQualification || unknownItems.length > 0;
   const estimatedTotal = displayQuote?.total ?? 0;
 
