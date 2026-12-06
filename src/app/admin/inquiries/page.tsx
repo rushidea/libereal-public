@@ -1,17 +1,19 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Search, Package, Archive, Check, Clock, XCircle, MessageSquare,
 } from 'lucide-react';
 import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
+import { AdminBatchToolbar, AdminSelectionCheckbox, useAdminBatchAction } from '@/components/admin/AdminBatchToolbar';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import { AdminInquiryTimelineWorkspace } from '@/components/admin/AdminInquiryTimelineWorkspace';
 import type { AdminInquiryRecord } from '@/lib/admin-inquiry-timeline';
 import { effectiveInquiryStatus } from '@/lib/quote-expiry';
 
 const GRID_COLUMNS_CLASS =
-  'xl:grid xl:grid-cols-[1.75rem_minmax(0,1.55fr)_minmax(0,1.35fr)_minmax(0,1fr)_5.25rem_6.5rem_4.25rem_2.75rem] xl:items-center xl:gap-2.5';
+  'xl:grid xl:grid-cols-[44px_minmax(0,1.55fr)_minmax(0,1.35fr)_minmax(0,1fr)_5.25rem_6.5rem_4.25rem_44px] xl:items-center xl:gap-2.5';
 
 export default function AdminInquiriesPage() {
   return (
@@ -31,19 +33,33 @@ function InquiriesPanel() {
   const router = useRouter();
   const [inquiries, setInquiries] = useState<AdminInquiryRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [archiveError, setArchiveError] = useState('');
+  const { pending: batchPending, run: runBatch } = useAdminBatchAction();
   const [search, setSearch] = useState('');
   const [inquiryDateFrom, setInquiryDateFrom] = useState('');
   const [inquiryDateTo, setInquiryDateTo] = useState('');
   const [selectedInquiry, setSelectedInquiry] = useState<AdminInquiryRecord | null>(null);
   const [selectedInquiries, setSelectedInquiries] = useState<Set<string>>(new Set());
   const initialQueryAppliedRef = useRef(false);
+  const listRequest = useRef<AbortController | null>(null);
 
-  const fetchData = async (options?: { silent?: boolean }) => {
+  const fetchData = useCallback(async (options?: { silent?: boolean }) => {
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
+    const { signal } = controller;
     if (!options?.silent) setLoading(true);
+    setRefreshing(true);
+    setLoadError('');
     try {
-      const res = await fetch('/api/inquiries');
+      const res = await fetch('/api/inquiries', { cache: 'no-store', signal });
+      if (!res.ok) throw new Error('Could not load inquiries');
       const data = await res.json();
-      const rows: AdminInquiryRecord[] = Array.isArray(data) ? data : [];
+      if (!Array.isArray(data)) throw new Error('Invalid inquiries response');
+      if (signal.aborted) return;
+      const rows = data as AdminInquiryRecord[];
       setInquiries(rows);
       let initialTargetId: string | null = null;
       if (!initialQueryAppliedRef.current) {
@@ -54,17 +70,24 @@ function InquiriesPanel() {
         const targetId = current?.id ?? initialTargetId;
         return targetId ? (rows.find((row) => row.id === targetId) ?? null) : null;
       });
-    } catch (e) {
-      console.error(e);
+    } catch {
+      if (!signal.aborted) setLoadError('询价单加载失败，请重试。');
     } finally {
-      if (!options?.silent) setLoading(false);
+      if (!signal.aborted) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  };
+  }, []);
 
-  useEffect(() => { fetchData(); }, []);
+  useEffect(() => {
+    void fetchData();
+    return () => listRequest.current?.abort();
+  }, [fetchData]);
 
   async function archiveInquiries(inquiryIds: string[]) {
-    if (!confirm(`确定要归档 ${inquiryIds.length} 个询价单吗？`)) return;
+    if (!inquiryIds.length || !confirm(`确定要归档 ${inquiryIds.length} 个询价单吗？`)) return;
+    setArchiveError('');
     try {
       const res = await fetch('/api/admin/inquiries/archive', {
         method: 'PATCH',
@@ -77,11 +100,13 @@ function InquiriesPanel() {
           for (const id of inquiryIds) next.delete(id);
           return next;
         });
-        fetchData();
+        await fetchData();
         setSelectedInquiry(null);
+      } else {
+        setArchiveError('归档失败，请稍后重试。');
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      setArchiveError('归档失败，请稍后重试。');
     }
   }
 
@@ -97,6 +122,18 @@ function InquiriesPanel() {
     return matchSearch && matchDateFrom && matchDateTo;
   });
   const visibleSelectedIds = filteredInquiries.map((i) => i.id).filter((id) => selectedInquiries.has(id));
+  const allSelected = filteredInquiries.length > 0 && visibleSelectedIds.length === filteredInquiries.length;
+  const selectionDisabled = refreshing || batchPending || Boolean(loadError);
+  const selectVisible = (checked: boolean) => {
+    setSelectedInquiries((current) => {
+      const next = new Set(current);
+      filteredInquiries.forEach(({ id }) => {
+        if (checked) next.add(id);
+        else next.delete(id);
+      });
+      return next;
+    });
+  };
 
   if (loading) {
     return (
@@ -151,30 +188,26 @@ function InquiriesPanel() {
         >
           <Package className="w-4 h-4" /> 已归档
         </button>
-        {visibleSelectedIds.length > 0 && (
-          <button
-            type="button"
-            onClick={() => archiveInquiries(visibleSelectedIds)}
-            className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm font-medium flex items-center gap-1.5"
-          >
-            <Archive className="w-4 h-4" /> 批量归档 ({visibleSelectedIds.length})
-          </button>
-        )}
       </div>
+
+      {loadError && (
+        <div className="flex flex-wrap items-center gap-3" role="alert">
+          <p className={uiSurfaces.statusError}>{loadError}</p>
+          <button type="button" onClick={() => void fetchData()} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.button}`}>重试</button>
+        </div>
+      )}
+      {archiveError && <p role="alert" className={uiSurfaces.statusError}>{archiveError}</p>}
+      <AdminBatchToolbar count={loadError ? 0 : visibleSelectedIds.length} scope="当前筛选结果" pending={selectionDisabled} onClear={() => selectVisible(false)}>
+        <button type="button" disabled={selectionDisabled} onClick={() => void runBatch(() => archiveInquiries(visibleSelectedIds))} className={`min-h-[44px] gap-2 text-[length:var(--type-button)] ${uiSurfaces.button} disabled:opacity-60`}>
+          <Archive className="h-4 w-4" aria-hidden="true" /> 批量归档 ({visibleSelectedIds.length})
+        </button>
+      </AdminBatchToolbar>
 
       <div className="bg-white/70 backdrop-blur-md rounded-2xl border border-white/70 overflow-hidden min-w-0">
         <div className={`bg-gray-50/80 border-b border-gray-200 px-4 py-3 text-sm font-semibold text-gray-700 flex items-center gap-3 min-w-0 ${GRID_COLUMNS_CLASS}`}>
-          <div className="flex items-center gap-2 min-w-0">
-            <input
-              type="checkbox"
-              aria-label="全选当前筛选结果"
-              checked={filteredInquiries.length > 0 && visibleSelectedIds.length === filteredInquiries.length}
-              onChange={(e) => {
-                setSelectedInquiries(e.target.checked ? new Set(filteredInquiries.map((i) => i.id)) : new Set());
-              }}
-              className="w-4 h-4 text-brand-600 rounded border-gray-300"
-            />
-            <span className="xl:hidden text-xs font-medium text-gray-600">全选当前筛选结果</span>
+          <div className="min-w-0">
+            <AdminSelectionCheckbox label="全选当前筛选结果" checked={allSelected} mixed={visibleSelectedIds.length > 0 && !allSelected} disabled={selectionDisabled || !filteredInquiries.length} onChange={selectVisible} />
+            <span aria-hidden="true" className="text-[length:var(--type-meta)] text-gray-600 xl:hidden">全选当前筛选结果</span>
           </div>
           <span className="hidden xl:block min-w-0">编号</span>
           <span className="hidden xl:block min-w-0">客户</span>
@@ -195,14 +228,17 @@ function InquiriesPanel() {
               isExpanded={selectedInquiry?.id === inquiry.id}
               onToggleExpand={() => setSelectedInquiry(selectedInquiry?.id === inquiry.id ? null : inquiry)}
               isSelected={selectedInquiries.has(inquiry.id)}
+              selectionDisabled={selectionDisabled}
               onToggleSelect={(checked) => {
-                const next = new Set(selectedInquiries);
-                if (checked) next.add(inquiry.id);
-                else next.delete(inquiry.id);
-                setSelectedInquiries(next);
+                setSelectedInquiries((current) => {
+                  const next = new Set(current);
+                  if (checked) next.add(inquiry.id);
+                  else next.delete(inquiry.id);
+                  return next;
+                });
               }}
               fetchData={fetchData}
-              onArchive={() => archiveInquiries([inquiry.id])}
+              onArchive={() => runBatch(() => archiveInquiries([inquiry.id]))}
             />
           ))}
         </div>
@@ -216,6 +252,7 @@ function InquiryRow({
   isExpanded,
   onToggleExpand,
   isSelected,
+  selectionDisabled,
   onToggleSelect,
   fetchData,
   onArchive,
@@ -224,6 +261,7 @@ function InquiryRow({
   isExpanded: boolean;
   onToggleExpand: () => void;
   isSelected: boolean;
+  selectionDisabled: boolean;
   onToggleSelect: (checked: boolean) => void;
   fetchData: (options?: { silent?: boolean }) => Promise<void>;
   onArchive: () => Promise<void>;
@@ -255,14 +293,8 @@ function InquiryRow({
         className={`border-b border-gray-100 px-4 py-3 cursor-pointer text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${isExpanded ? 'bg-brand-50/50' : 'hover:bg-gray-50/50'}`}
       >
         <div className={`grid grid-cols-[auto_1fr_auto] items-start gap-x-3 gap-y-1.5 min-w-0 ${GRID_COLUMNS_CLASS}`}>
-          <div className="col-start-1 row-start-1 min-w-0 pt-0.5 xl:pt-0" onClick={(e) => e.stopPropagation()}>
-            <input
-              type="checkbox"
-              aria-label={`选择询价单 ${inquiry.id}`}
-              checked={isSelected}
-              onChange={(e) => onToggleSelect(e.target.checked)}
-              className="w-4 h-4 text-brand-600 rounded border-gray-300"
-            />
+          <div className="col-start-1 row-start-1 min-w-0" onClick={(e) => e.stopPropagation()}>
+            <AdminSelectionCheckbox label={`选择询价单 ${inquiry.id}`} checked={isSelected} disabled={selectionDisabled} onChange={onToggleSelect} />
           </div>
 
           <div className="col-start-2 row-start-1 min-w-0 xl:col-start-2 xl:row-start-1">
@@ -277,7 +309,7 @@ function InquiryRow({
             {inquiry.institution}
           </div>
 
-          <div className="col-start-2 row-start-4 min-w-0 font-semibold text-gray-900 xl:col-start-5 xl:row-start-1">
+          <div className="col-start-2 row-start-4 min-w-0 font-semibold tabular-nums text-gray-900 xl:col-start-5 xl:row-start-1">
             {inquiry.hasUnresolvedPricing
               ? '待报价确认'
               : `¥${inquiry.subtotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`}
@@ -325,7 +357,8 @@ function InquiryRow({
               <button
                 type="button"
                 onClick={() => { void onArchive(); }}
-                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-purple-600 hover:bg-purple-50 hover:text-purple-700"
+                disabled={selectionDisabled}
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-purple-600 hover:bg-purple-50 hover:text-purple-700 disabled:opacity-60"
                 title="归档"
                 aria-label="归档"
               >

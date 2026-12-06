@@ -90,7 +90,7 @@ function BrandsPageContent() {
               <Tag className="w-6 h-6 text-white" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-gray-900">品牌中心</h1>
+              <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-gray-900">品牌中心</h1>
               <p className="text-sm text-gray-500">共 {brands.length} 个品牌</p>
             </div>
           </div>
@@ -120,7 +120,7 @@ function BrandsPageContent() {
                   >
                     <div className="mb-4">
                       <div className="flex items-center justify-between gap-3 mb-1 flex-wrap">
-                        <h2 className="text-lg font-bold text-gray-900">{displayName}</h2>
+                        <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] text-gray-900">{displayName}</h2>
                         <Link
                           href={brandPageHref(brand.name)}
                           className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700 transition-colors"

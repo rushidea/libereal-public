@@ -612,7 +612,7 @@ export default function OrderCheckoutPage() {
           { label: '确认订单' }
         ]} />
 
-        <h1 className="mb-8 text-2xl font-bold text-gray-900 dark:text-slate-900">确认订单</h1>
+        <h1 className="mb-8 text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-[var(--brand-color-text)]">确认订单</h1>
 
         <div className="mb-6">
           <OrganizationContextSelect value={organizationId} onChange={setOrganizationId} />
@@ -796,10 +796,12 @@ export default function OrderCheckoutPage() {
                 </ul>
               </details>
             )}
-            <div className="flex items-center justify-between border-t border-gray-100 pt-2 dark:border-slate-400/70">
-              <span className="font-semibold text-gray-700 dark:text-slate-900">应付总额</span>
-              <span className="text-xl font-bold text-brand-600">{pricingConfirmed ? formatPrice(total) : '待确认'}</span>
-            </div>
+            <dl className={`dv-kv-list border-t pt-3 ${uiSurfaces.border}`}>
+              <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                <dt className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">应付总额</dt>
+                <dd className="text-[length:var(--type-section-mobile)] font-medium text-[var(--brand-color-text-interactive)]">{pricingConfirmed ? formatPrice(total) : '待确认'}</dd>
+              </div>
+            </dl>
           </div>
         </div>
 
@@ -1092,14 +1094,17 @@ export default function OrderCheckoutPage() {
         <button
           onClick={handleSubmit}
           disabled={submitting || !pricingConfirmed || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
-          className="w-full bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 text-white py-4 rounded-xl font-semibold text-base transition-colors flex items-center justify-center gap-2"
+          type="button"
+          aria-busy={submitting}
+          className={`dv-loading-btn flex min-h-[44px] w-full items-center justify-center gap-2 text-[length:var(--type-button)] ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
         >
           {submitting ? (
-            <><span className="animate-spin inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full" /> 处理中...</>
+            <><span aria-hidden="true" className="inline-block h-5 w-5 rounded-full border-2 border-white border-t-transparent motion-safe:animate-spin" /> 处理中…</>
           ) : (
             <><CheckCircle className="w-5 h-5" /> 确认下单</>
           )}
         </button>
+        <span className="sr-only" role="status">{submitting ? '正在提交订单' : ''}</span>
       </main>
 
       <SiteFooter />

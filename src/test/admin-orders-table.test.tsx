@@ -70,7 +70,8 @@ describe('admin orders desktop table', () => {
     const table = await screen.findByRole('table');
     expect(table).toHaveClass('w-full', 'min-w-[52rem]', 'table-fixed');
     expect(table.className).not.toContain('min-w-[1000px]');
-    expect(table.parentElement).toHaveClass('overflow-x-auto');
+    expect(table.parentElement).toHaveClass('dv-admin-scroll');
+    expect(within(table).getByRole('columnheader', { name: '订单号' })).toHaveClass('dv-sticky-col');
 
     const columns = table.querySelectorAll('col');
     expect(columns).toHaveLength(8);
@@ -103,10 +104,11 @@ describe('admin orders desktop table', () => {
     const shortRow = within(table).getByText('李明').closest('tr');
     expect(shortRow).not.toBeNull();
     const shortCells = within(shortRow as HTMLElement).getAllByRole('cell');
-    expect(shortCells[2]).toHaveTextContent('李明');
-    expect(shortCells[2]).toHaveTextContent('liming@example.test');
-    expect(shortCells[3]).toHaveTextContent('-');
-    expect(shortCells[3].querySelector('[title]')).toBeNull();
+    expect(within(shortRow as HTMLElement).getByRole('rowheader', { name: 'ORD-20261015-002' })).toHaveClass('dv-sticky-col');
+    expect(shortCells[1]).toHaveTextContent('李明');
+    expect(shortCells[1]).toHaveTextContent('liming@example.test');
+    expect(shortCells[2]).toHaveTextContent('-');
+    expect(shortCells[2].querySelector('[title]')).toBeNull();
     expect(within(table).getByText('ORD-20261015-001')).not.toHaveClass('truncate');
     expect(within(table).getByText('¥1,280.50')).toHaveClass('whitespace-nowrap');
     expect(within(table).getByText('待确认')).toBeInTheDocument();

@@ -52,7 +52,7 @@ const item = { id: orderItemId, productId: 'test-product', name: '合成采购�
 const order = {
   id: orderId, email: customerEmail, name: '合成收件人', institution: '合成机构', phone: '00000000000',
   status: 'confirmed', paymentMethod: 'bank_transfer', shippingMethod: 'logistics', createdAt: '2031-04-01T00:00:00.000Z',
-  subtotal: 300, total: 300, items: [item], shipments: [], events: [], statusHistory: [], approvalPreview: null, acceptedAt: null,
+  subtotal: 300, adjustmentTotal: 0, total: 300, items: [item], shipments: [], events: [], statusHistory: [], approvalPreview: null, acceptedAt: null,
   adjustments: [], pointsDiscount: 0, pointsPersonal: 0, pointsGroup: 0, payment: null, receivable: null,
 };
 const purchase = {

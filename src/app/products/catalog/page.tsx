@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo, startTransition, useCallback, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Suspense } from 'react';
+import { useModalFocus } from '@/hooks/useModalFocus';
+import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
 
 import { ChevronDown, X, Package, Filter, SlidersHorizontal, GitCompare, LayoutGrid, List, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
@@ -94,6 +96,27 @@ function ProductsContent() {
   const [jumpValue, setJumpValue] = useState('');
   const [showQuickOrder, setShowQuickOrder] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const filterDialogRef = useRef<HTMLDivElement>(null);
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+  useModalFocus(sidebarOpen, filterDialogRef, closeSidebar);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const releaseKnocket = acquireKnocketSuppression();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const handleViewport = () => {
+      if (desktop.matches) closeSidebar();
+    };
+    desktop.addEventListener('change', handleViewport);
+    return () => {
+      desktop.removeEventListener('change', handleViewport);
+      document.body.style.overflow = previousOverflow;
+      releaseKnocket();
+    };
+  }, [closeSidebar, sidebarOpen]);
+
   const [menuOpen, setMenuOpen] = useState(false);
   const [hoverL2Open, setHoverL2Open] = useState(false);
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -494,8 +517,10 @@ function ProductsContent() {
         return (
           <div key={key} className={`border-b border-slate-100 dark:border-slate-300 ${mobile ? 'pb-3 mb-3' : 'pb-2 mb-2'} last:border-0 last:pb-0 last:mb-0`}>
             <button
+              type="button"
+              aria-expanded={isOpen}
               onClick={() => toggleCollapse(key)}
-              className={`flex items-center justify-between w-full font-medium text-slate-600 hover:text-brand-600 dark:text-slate-700 dark:hover:text-brand-500 ${mobile ? 'text-sm py-1.5' : 'text-xs py-1.5'}`}
+              className={`flex items-center justify-between w-full font-medium text-slate-600 hover:text-brand-600 dark:text-slate-700 dark:hover:text-brand-500 ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
             >
               <span>{label}{selected.size > 0 && ` (${selected.size})`}</span>
               <ChevronDown size={mobile ? 14 : 12} className={`transition-transform ${isOpen ? '' : '-rotate-90'}`} />
@@ -503,7 +528,7 @@ function ProductsContent() {
             {isOpen && (
               <div className={`space-y-1 mt-1 pl-1 max-h-60 overflow-y-auto ${mobile ? 'space-y-2 mt-3' : ''}`}>
                 {options.map((opt) => (
-                  <label key={opt} className={`flex items-start gap-2 text-slate-500 cursor-pointer hover:text-slate-700 dark:text-slate-600 dark:hover:text-slate-700 ${mobile ? 'items-center gap-3 text-sm min-h-[44px]' : 'text-xs'}`}>
+                  <label key={opt} className={`flex items-start gap-2 text-slate-500 cursor-pointer hover:text-slate-700 dark:text-slate-600 dark:hover:text-slate-700 ${mobile ? 'min-h-[44px] items-center gap-3 text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'}`}>
                     <input
                       type="checkbox"
                       checked={selected.has(opt)}
@@ -522,8 +547,10 @@ function ProductsContent() {
       {filterOptions.brands.length > 0 && (
         <div className={`border-b border-gray-100 ${mobile ? 'pb-3 mb-3' : 'pb-2 mb-2'} last:border-0`}>
           <button
+            type="button"
+            aria-expanded={!collapsed.brand}
             onClick={() => toggleCollapse('brand')}
-            className={`flex items-center justify-between w-full font-semibold text-gray-700 hover:text-brand-600 ${mobile ? 'text-sm py-1.5' : 'text-xs py-1.5'}`}
+            className={`flex items-center justify-between w-full font-semibold text-gray-700 hover:text-brand-600 ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
           >
             <span>品牌{selectedBrands.size > 0 && ` (${selectedBrands.size})`}</span>
             <ChevronDown size={mobile ? 14 : 12} className={`transition-transform ${!collapsed.brand ? '' : '-rotate-90'}`} />
@@ -535,7 +562,7 @@ function ProductsContent() {
                 const showSubBrands = selectedBrands.has(opt) && subBrands.length > 0;
                 return (
                   <div key={opt}>
-                    <label className={`flex items-start gap-2 text-gray-600 cursor-pointer hover:text-brand-600 ${mobile ? 'items-center gap-3 text-sm min-h-[44px]' : 'text-xs'}`}>
+                    <label className={`flex items-start gap-2 text-gray-600 cursor-pointer hover:text-brand-600 ${mobile ? 'min-h-[44px] items-center gap-3 text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'}`}>
                       <input
                         type="checkbox"
                         checked={selectedBrands.has(opt)}
@@ -551,11 +578,11 @@ function ProductsContent() {
                         {subBrands.map((sb) => (
                           <label
                             key={sb.name}
-                            className={`flex items-start gap-2 text-gray-500 cursor-pointer hover:text-brand-600 ${mobile ? 'items-center gap-3 text-sm min-h-[40px]' : 'text-xs'}`}
+                            className={`flex items-start gap-2 text-gray-500 cursor-pointer hover:text-brand-600 ${mobile ? 'min-h-[44px] items-center gap-3 text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'}`}
                           >
                             <input
                               type="radio"
-                              name={`subBrand-${opt}`}
+                              name={`subBrand-${mobile ? 'mobile' : 'desktop'}-${opt}`}
                               checked={subBrand === sb.name && selectedBrands.has(opt)}
                               onChange={() => selectSubBrand(opt, sb.name)}
                               className={`border-gray-300 text-brand-500 focus:ring-brand-400 ${mobile ? 'w-4 h-4' : 'mt-0.5'}`}
@@ -603,7 +630,7 @@ function ProductsContent() {
 
         <section className={`mb-6 rounded-[1.25rem] p-4 sm:p-5 ${uiSurfaces.toolbar}`}>
           <div className="mb-4">
-            <h1 className={`text-xl font-semibold tracking-tight ${uiSurfaces.titleText}`}>
+            <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
               {catalogTitle}
             </h1>
           </div>
@@ -628,8 +655,15 @@ function ProductsContent() {
 
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <button
-              onClick={() => setSidebarOpen(true)}
-              className={`lg:hidden flex items-center gap-1.5 ${uiSurfaces.ghostPill}`}
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={sidebarOpen}
+              aria-controls={sidebarOpen ? 'catalog-filter-dialog' : undefined}
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                setSidebarOpen(true);
+              }}
+              className={`flex min-h-[44px] items-center gap-1.5 text-[length:var(--type-button)] lg:hidden ${uiSurfaces.ghostPill} ${uiSurfaces.focusRing}`}
             >
               <SlidersHorizontal size={14} />
               筛选
@@ -818,45 +852,60 @@ function ProductsContent() {
 
       {sidebarOpen && (
         <div className="fixed inset-0 z-site-overlay lg:hidden">
-          <div className="absolute inset-0 bg-slate-900/35 backdrop-blur-[1px]" onClick={() => setSidebarOpen(false)} />
-          <div className="absolute bottom-0 left-0 right-0 max-h-[70vh] overflow-y-auto rounded-t-[1.25rem] bg-white shadow-2xl dark:bg-slate-100">
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-4 dark:border-slate-300 dark:bg-slate-100">
-              <span className="text-base font-semibold text-slate-900 dark:text-slate-700">筛选</span>
-              <div className="flex items-center gap-3">
+          <div className={`absolute inset-0 ${uiSurfaces.modalBackdrop}`} onClick={closeSidebar} aria-hidden="true" />
+          <div
+            ref={filterDialogRef}
+            id="catalog-filter-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="catalog-filter-title"
+            tabIndex={-1}
+            className={`absolute inset-x-0 bottom-0 flex max-h-[min(76dvh,calc(100dvh-44px))] flex-col overflow-hidden rounded-t-[var(--brand-border-radius-lg)] ${uiSurfaces.modal}`}
+          >
+            <div className={`flex shrink-0 items-center justify-between border-b px-4 py-2 ${uiSurfaces.border}`}>
+              <h2 id="catalog-filter-title" className={`text-[length:var(--type-section-mobile)] font-medium ${uiSurfaces.titleText}`}>筛选</h2>
+              <div className="flex items-center gap-2">
                 {hasActiveFilters && (
-                  <button onClick={clearAllFilters} className="text-sm text-brand-600 dark:text-brand-400 font-medium">
+                  <button type="button" onClick={clearAllFilters} className={`min-h-[44px] px-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}>
                     清除全部
                   </button>
                 )}
-                <button onClick={() => setSidebarOpen(false)} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-200 dark:hover:bg-slate-300">
-                  <X size={20} className="text-slate-500" />
+                <button
+                  type="button"
+                  data-modal-initial-focus
+                  aria-label="关闭筛选"
+                  onClick={closeSidebar}
+                  className={`flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.mobilePopupControl} ${uiSurfaces.focusRing}`}
+                >
+                  <X size={20} aria-hidden="true" />
                 </button>
               </div>
             </div>
 
-            {hasActiveFilters && (
-              <div className="border-b border-slate-100 bg-slate-50 px-4 py-3 dark:border-slate-300 dark:bg-slate-200/60">
-                <div className="flex items-center gap-2 flex-wrap">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              {hasActiveFilters && (
+                <div className={`flex flex-wrap items-center gap-2 border-b px-4 py-2 ${uiSurfaces.border}`}>
                   {activeChips.map((chip) => (
                     <button
                       key={`${chip.key}-${chip.value}`}
+                      type="button"
+                      aria-label={`移除筛选：${chip.label}`}
                       onClick={() => removeChip(chip.key, chip.value)}
-                      className="inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600 hover:bg-slate-100 dark:border-slate-300 dark:bg-slate-100 dark:text-slate-600 dark:hover:bg-slate-200"
+                      className={`inline-flex min-h-[44px] items-center gap-1 rounded-brand px-2 text-[length:var(--type-meta)] ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
                     >
                       <span className="max-w-[6rem] truncate">{chip.label.split('：')[1] || chip.label}</span>
-                      <X size={10} />
+                      <X size={12} aria-hidden="true" />
                     </button>
                   ))}
                 </div>
+              )}
+              <div className="space-y-1 p-4">
+                {renderFilterSections(true)}
               </div>
-            )}
-
-            <div className="p-4 space-y-1">
-              {renderFilterSections(true)}
             </div>
-            <div className="sticky bottom-0 border-t border-slate-200 bg-white p-4 dark:border-slate-300 dark:bg-slate-100">
-              <button onClick={() => setSidebarOpen(false)}
-                className="w-full py-3 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 dark:bg-brand-700 dark:hover:bg-brand-600 transition-colors">
+            <div className={`shrink-0 border-t px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] ${uiSurfaces.border}`}>
+              <button type="button" onClick={closeSidebar}
+                className={`min-h-[44px] w-full text-[length:var(--type-button)] ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}>
                 查看产品
               </button>
             </div>

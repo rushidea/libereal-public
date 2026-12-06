@@ -246,11 +246,11 @@ export default function InventoryPage() {
         </div>
       )}
 
-      <div className="overflow-x-auto border-y border-gray-200">
-        <table className="w-full min-w-[900px] text-sm">
+      <div className="dv-admin-scroll border-y border-gray-200" role="region" aria-label="库存表格，可横向滚动" tabIndex={0}>
+        <table className="w-full min-w-[900px] text-[length:var(--type-body)] tabular-nums">
           <thead>
             <tr className="text-left text-gray-500">
-              <th className="py-3">产品</th><th>实际</th><th>可售</th><th>预占</th><th>已发货</th><th>采购在途</th><th>批次</th>
+              <th scope="col" className="dv-sticky-col px-2 py-3">产品</th><th scope="col">实际</th><th scope="col">可售</th><th scope="col">预占</th><th scope="col">已发货</th><th scope="col">采购在途</th><th scope="col">批次</th>
             </tr>
           </thead>
           <tbody>
@@ -275,10 +275,12 @@ export default function InventoryPage() {
                 }}
                 className={`cursor-pointer border-t border-gray-100 hover:bg-gray-50 ${selectedId === account.id ? 'bg-brand-50' : ''}`}
               >
-                <td className="py-3">
-                  <p className="font-medium text-gray-900">{account.product.name}</p>
-                  <p className="font-mono text-xs text-gray-500">{subtitle(account)}</p>
-                </td>
+                <th scope="row" className="dv-sticky-col px-2 py-3 text-left font-normal">
+                  <div className="w-[clamp(5.5rem,31vw,11rem)] break-words">
+                    <p className="font-medium">{account.product.name}</p>
+                    <p className={`break-all font-mono text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{subtitle(account)}</p>
+                  </div>
+                </th>
                 <td>{quantity(account.actualQuantity)}</td>
                 <td className="font-medium text-brand-700">{quantity(account.availableQuantity)}</td>
                 <td>{quantity(account.reservedQuantity)}</td>

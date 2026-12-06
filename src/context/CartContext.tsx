@@ -162,8 +162,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
     ? preferenceState.value : null;
   const setPromotionPreference = useCallback((value: PromotionPreference | null) => {
     const normalized = parsePromotionPreference(value ?? undefined);
+    // Returning from an explicitly selected plan must revalidate the default;
+    // its previous cached quote may predate the failed or changed selection.
+    if (!normalized && promotionPreference && promotionIdentityReady) {
+      const generation = ++nextPromotionViewerGeneration;
+      setQuoteScope((scope) => ({ ...scope, generation }));
+    }
     setPreferenceState(normalized && promotionIdentityReady ? { identityKey, cartKey: pricingCartKey, value: normalized } : null);
-  }, [identityKey, pricingCartKey, promotionIdentityReady]);
+  }, [identityKey, pricingCartKey, promotionIdentityReady, promotionPreference]);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const itemsRef = useRef<CartItem[]>([]);
   const toast = useToast();
