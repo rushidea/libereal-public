@@ -252,7 +252,7 @@ function participationKey(campaignId: string, productId: string): string {
 }
 
 async function participationFor(client: HubReadClient, campaigns: Campaign[], links: { campaignId: string; productId: string }[],
-  variantId?: string | null): Promise<Map<string, HubParticipation>> {
+  variantId?: string | null, focusSku?: string): Promise<Map<string, HubParticipation>> {
   if (!links.length) return new Map();
   const rows = await client.$queryRaw<ParticipationRow[]>(Prisma.sql`${bindingCte(campaigns)}, pairs AS (
     SELECT json_extract(value, '$.campaignId') AS campaignId, json_extract(value, '$.productId') AS productId
@@ -263,7 +263,8 @@ async function participationFor(client: HubReadClient, campaigns: Campaign[], li
     ${variantId === undefined ? Prisma.empty : Prisma.sql`WHERE b.variantId IS ${variantId}`}
     GROUP BY b.campaignId, b.productId, b.variantId, b.catalogNumber
   ), ranked AS (
-    SELECT *, ROW_NUMBER() OVER (PARTITION BY campaignId, productId ORDER BY catalogNumber, variantId) AS rank,
+    SELECT *, ROW_NUMBER() OVER (PARTITION BY campaignId, productId ORDER BY
+      ${focusSku ? Prisma.sql`(lower(catalogNumber) = lower(${focusSku})) DESC,` : Prisma.empty} catalogNumber, variantId) AS rank,
       COUNT(*) OVER (PARTITION BY campaignId, productId) AS total,
       MAX(isMain) OVER (PARTITION BY campaignId, productId) AS anyMain,
       MAX(isBenefit) OVER (PARTITION BY campaignId, productId) AS anyBenefit
@@ -324,7 +325,7 @@ export async function queryUnifiedPromotionHub(client: HubReadClient, hub: HubCo
     const productId = params.productId;
     if (productId) {
       const links = rows.map(({ id }) => ({ campaignId: id, productId }));
-      const participation = await participationFor(client, selected, links, params.variantId);
+      const participation = await participationFor(client, selected, links, params.variantId, params.q);
       for (const card of cards) card.participation = participation.get(participationKey(card.id, productId));
     }
     results.promotions = page(cards, params.spotlight ? 1 : params.page, params.spotlight ? 4 : params.pageSize, count?.total);
@@ -340,7 +341,9 @@ export async function queryUnifiedPromotionHub(client: HubReadClient, hub: HubCo
     const rows = await client.$queryRaw<RankedProduct[]>(Prisma.sql`${context}, grouped AS (
       SELECT productId, COUNT(DISTINCT campaignId) AS promoCount FROM matching_products GROUP BY productId
     ), ranked AS (
-      SELECT p.*, g.promoCount, ROW_NUMBER() OVER (PARTITION BY p.productId ORDER BY p.inStock DESC, p.variantId, p.catalogNumber) AS rank
+      SELECT p.*, g.promoCount, ROW_NUMBER() OVER (PARTITION BY p.productId ORDER BY
+        ${params.q ? Prisma.sql`(lower(p.catalogNumber) = lower(${params.q})) DESC,` : Prisma.empty}
+        p.inStock DESC, p.variantId, p.catalogNumber) AS rank
       FROM matching_products p JOIN grouped g ON g.productId = p.productId
     ) SELECT * FROM ranked WHERE rank = 1 ORDER BY inStock DESC, promoCount DESC, catalogNumber, productId
       LIMIT ${params.pageSize} OFFSET ${offset}`);
@@ -352,7 +355,7 @@ export async function queryUnifiedPromotionHub(client: HubReadClient, hub: HubCo
     ) SELECT productId, campaignId FROM ranked WHERE rank <= 1 ORDER BY productId, rank`) : [];
     const selected = [...new Set(links.map(({ campaignId }) => campaignId))].map((id) => byId.get(id)!);
     const [offers, participation] = await Promise.all([
-      campaignCards(client, selected), participationFor(client, selected, links, params.variantId),
+      campaignCards(client, selected), participationFor(client, selected, links, params.variantId, params.q),
     ]);
     const cards = new Map(offers.map((offer) => [offer.id, offer]));
     results.products = page(rows.map((row): HubProductCard => {

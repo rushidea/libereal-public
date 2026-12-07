@@ -182,6 +182,22 @@ describe('registered promotion hubs', () => {
     expect(ordered.products.items.map(({ productId }) => productId)).toEqual(['OVERLAP', 'COUNTER', 'UNAVAILABLE']);
   });
 
+  it('keeps the exact searched variant and its own role when older package options fill the preview', async () => {
+    product('PACKAGE');
+    for (const suffix of ['A', 'B', 'C', 'D']) {
+      db.prepare('INSERT INTO ProductVariant VALUES (?,?,?,?,?,?,?,?)').run(suffix, 'PACKAGE', `SYN-PACK-${suffix}`, '20个', '盒', 20, 28, null);
+    }
+    rule('package-options', [['PACKAGE', 'main', 'A'], ['PACKAGE', 'main', 'B'], ['PACKAGE', 'main', 'C'],
+      ['PACKAGE', 'benefit', 'D']], { definition: addon });
+    const result = await queryUnifiedPromotionHub(client, hubA, listParams('view=products&q=syn-pack-d'), false, NOW);
+    expect(result.products.items[0]).toMatchObject({ catalogNumber: 'SYN-PACK-D', variantId: 'D', campaigns: [{
+      participation: { roles: ['main', 'benefit'], totalIdentities: 4, identities: [
+        { catalogNumber: 'SYN-PACK-D', variantId: 'D', roles: ['benefit'] },
+        { variantId: 'A' }, { variantId: 'B' },
+      ] },
+    }] });
+  });
+
   it('bounds both drawer sides and previews and searches the full binding set', async () => {
     const links: Array<[string, string]> = [];
     db.transaction(() => {

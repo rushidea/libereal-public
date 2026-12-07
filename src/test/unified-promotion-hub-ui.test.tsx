@@ -6,7 +6,7 @@ import type { HubBoundProduct, HubCampaignCard, HubConfig, HubPage } from '@/lib
 import type { ProductCartItem } from '@/context/CartContext';
 
 const mock = vi.hoisted(() => ({
-  items: [] as ProductCartItem[], addItem: vi.fn(), preview: vi.fn(),
+  items: [] as ProductCartItem[], addItem: vi.fn(), preview: vi.fn(), viewerKey: null as string | null, ready: true,
 }));
 vi.mock('next/navigation', async () => {
   const { useSyncExternalStore } = await import('react');
@@ -17,7 +17,7 @@ vi.mock('next/navigation', async () => {
   return { useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search)) };
 });
 vi.mock('@/context/CartContext', () => ({
-  useCart: () => ({ items: mock.items, addItem: mock.addItem, promotionIdentityReady: true }),
+  useCart: () => ({ items: mock.items, addItem: mock.addItem, promotionIdentityReady: mock.ready, promotionViewerKey: mock.viewerKey }),
   getProductCartKey: ({ id, variantId }: { id: string; variantId?: string }) => JSON.stringify([id, variantId]),
 }));
 vi.mock('@/components/promotions/usePromotionPreview', () => ({ usePromotionPreview: mock.preview }));
@@ -42,6 +42,8 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   mock.addItem.mockReset();
   mock.items = [];
+  mock.viewerKey = null;
+  mock.ready = true;
   mock.preview.mockReset().mockReturnValue({ loading: false, issues: [] });
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
@@ -128,5 +130,50 @@ describe('unified promotion hub v2', () => {
     expect(mock.addItem).toHaveBeenCalledWith(expect.objectContaining({ id: product.productId, variantId: product.variantId }));
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭活动抽屉' }));
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { code: 'UNIFIED_INSUFFICIENT_STOCK', message: '库存不足以加入当前数量，请调整购物车后重新核算。' },
+    { code: 'UNIFIED_PRODUCT_OUT_OF_STOCK', message: '部分商品已缺货，请调整购物车后重新核算。' },
+  ])('cannot confirm an add that the server rejects with $code', async ({ code, message }) => {
+    mock.items = [{ product: { id: product.productId, variantId: product.variantId!, name: product.name,
+      catalogNumber: product.catalogNumber, brand: product.brand, inStock: true }, quantity: 2 }];
+    mock.preview.mockImplementation((items: ProductCartItem[]) => items.some(({ quantity }) => quantity === 3) ? {
+      loading: false, errorCode: code, issues: [{ message: '库存错误' }],
+    } : { loading: false, issues: [] });
+    fetchMock.mockImplementation(async (_input: string, request: RequestInit) =>
+      Response.json(request.method === 'POST' ? { bindings: [product] }
+        : { campaign, main: page([product]), benefit: page([product]) }));
+    render(<PromotionMatcherDrawer hub={hub.key} campaignId={campaign.id} sku={product.catalogNumber} onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('button', { name: '核算权益：SYN-BOX' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(message);
+    const confirm = within(dialog).getByRole('button', { name: '加入购物车', exact: true });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(mock.addItem).not.toHaveBeenCalled();
+  });
+
+  it('discards member prices immediately during sign-out and refetches the same drawer for guests', async () => {
+    mock.viewerKey = 'synthetic-member';
+    const normal = { ...product, displayPrice: { salePrice: 287.54, hasPrice: true, isPromo: false, showGuestDiscount: false } };
+    fetchMock.mockImplementation(async () => Response.json({
+      campaign, main: page([mock.viewerKey ? normal : product]), benefit: page([]),
+    }));
+    const drawer = <PromotionMatcherDrawer hub={hub.key} campaignId={campaign.id} sku={product.catalogNumber} onClose={vi.fn()} />;
+    const { rerender } = render(drawer);
+    expect(await screen.findByText(/287\.54/)).toBeInTheDocument();
+    mock.ready = false;
+    rerender(<PromotionMatcherDrawer {...drawer.props} />);
+    expect(screen.queryByText(/287\.54/)).not.toBeInTheDocument();
+    expect(screen.getByText('正在核对登录身份…')).toBeInTheDocument();
+    mock.viewerKey = null;
+    mock.ready = true;
+    rerender(<PromotionMatcherDrawer {...drawer.props} />);
+    expect(await screen.findByText(product.name)).toBeInTheDocument();
+    expect(screen.queryByText(/287\.54/)).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.length).toBe(2);
+    expect(fetchMock.mock.calls[0][0]).toBe(fetchMock.mock.calls[1][0]);
+    expect(fetchMock.mock.calls[1][0]).not.toContain('synthetic-member');
   });
 });

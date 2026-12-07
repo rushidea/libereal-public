@@ -11,6 +11,7 @@ import { describeBenefit, describeThreshold, formatHubPeriod, hubApiUrl, useHubR
 import styles from './promotion-hub.module.css';
 
 const money = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
+type DrawerProps = { hub: string; campaignId: string; sku: string; onClose: () => void };
 
 function cartProduct(entry: HubBoundProduct): Product {
   return {
@@ -63,12 +64,17 @@ function DrawerProductList({ title, page, sku, onPage, onSelect, allowed, benefi
   </section>;
 }
 
-export function PromotionMatcherDrawer({ hub, campaignId, sku, onClose }: {
-  hub: string; campaignId: string; sku: string; onClose: () => void;
+export function PromotionMatcherDrawer(props: DrawerProps) {
+  const cart = useCart();
+  const ready = cart.promotionIdentityReady && !cart.promotionIdentityError;
+  return <MatcherForViewer {...props} cart={cart} ready={ready} key={JSON.stringify([ready, cart.promotionViewerKey])} />;
+}
+
+function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: DrawerProps & {
+  cart: ReturnType<typeof useCart>; ready: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const cart = useCart();
   const [search, setSearch] = useState('');
   const [mainPage, setMainPage] = useState(1);
   const [benefitPage, setBenefitPage] = useState(1);
@@ -92,9 +98,9 @@ export function PromotionMatcherDrawer({ hub, campaignId, sku, onClose }: {
   const allIdentities = [...new Set(ordinary.map(({ product }) => identity(product.id, product.variantId ?? null)))].sort();
   const detailParams = new URLSearchParams({ skuQ: search.trim(), focusSku: sku, mainPage: String(mainPage),
     benefitPage: String(benefitPage), pageSize: '12' });
-  const detail = useHubRequest<HubDetail>(hubApiUrl(hub, detailParams, campaignId), search ? 160 : 0);
+  const detail = useHubRequest<HubDetail>(ready ? hubApiUrl(hub, detailParams, campaignId) : '', search ? 160 : 0);
   const matched = useHubRequest<{ bindings: HubCartBinding[] }>(
-    allIdentities.length ? hubApiUrl(hub, new URLSearchParams(), campaignId) : '', 0, `[${allIdentities.join(',')}]`,
+    ready && allIdentities.length ? hubApiUrl(hub, new URLSearchParams(), campaignId) : '', 0, `[${allIdentities.join(',')}]`,
   );
   const current = new Map<string, number>();
   for (const { product, quantity } of ordinary) {
@@ -129,6 +135,10 @@ export function PromotionMatcherDrawer({ hub, campaignId, sku, onClose }: {
   const targetOffer = lineOffers.some(({ id, role }) => id === campaignId && role === 'benefit');
   const bands = targetOffer && pending && lineOffers.every(({ id, role }) => role !== 'benefit' || id === campaignId)
     ? quote.serverLineBands?.[pending.index] : undefined;
+  const candidateTotal = pending ? quote.serverLineTotals?.[pending.index] : undefined;
+  const stockProblem = quote.errorCode === 'UNIFIED_PRODUCT_OUT_OF_STOCK' ? '部分商品已缺货，请调整购物车后重新核算。'
+    : quote.errorCode === 'UNIFIED_INSUFFICIENT_STOCK' ? '库存不足以加入当前数量，请调整购物车后重新核算。' : '';
+  const canConfirm = Boolean(pending && !quote.loading && !quote.errorCode && candidateTotal != null);
 
   function add(entry: HubBoundProduct) {
     if (!entry.canAdd) return;
@@ -147,8 +157,11 @@ export function PromotionMatcherDrawer({ hub, campaignId, sku, onClose }: {
         <button type="button" ref={closeButton} onClick={onClose} aria-label="关闭活动抽屉">关闭</button>
       </header>
       <div className={styles.drawerContent}>
+        {!ready && <p className={styles.state} role="status">
+          {cart.promotionIdentityError ? '暂时无法确认登录身份。' : '正在核对登录身份…'}
+        </p>}
         {detail.error && <HubRequestError error={detail.error} retry={detail.retry} />}
-        {detail.error !== 404 && <div className={styles.searchbar}>
+        {ready && detail.error !== 404 && <div className={styles.searchbar}>
           <label className={styles.srOnly} htmlFor="promotion-matcher-sku">在本活动搜索货号或品名</label>
           <input id="promotion-matcher-sku" placeholder="在本活动搜索货号或品名" value={search}
             maxLength={120} onChange={(event) => { setSearch(event.target.value); setMainPage(1); setBenefitPage(1); }} />
@@ -175,15 +188,16 @@ export function PromotionMatcherDrawer({ hub, campaignId, sku, onClose }: {
           <h3>权益核算 · {pendingItem.catalogNumber}</h3>
           {!pending ? <p>请先配齐主品，再核算该权益。</p>
             : quote.loading ? <p role="status">正在核算加入后的价格…</p>
-              : bands?.length ? <p>加入后该商品小计 {money.format(quote.serverLineTotals?.[pending.index] ?? 0)}{' '}
+              : stockProblem ? <p role="alert">{stockProblem}</p>
+              : candidateTotal == null ? <p role="alert">暂时无法核算优惠。<button type="button" onClick={quote.retry}>重试核算</button></p>
+              : bands?.length ? <p>加入后该商品小计 {money.format(candidateTotal)}{' '}
                 （{bands.map(({ quantity, unitPrice }) => `${quantity} × ${money.format(unitPrice)}`).join(' + ')}）</p>
                 : targetOffer ? <p>此活动已参与报价，购物车可查看完整价格。</p>
-                  : quote.issues.length ? <p>暂时无法核算优惠，请在购物车重试。</p>
-                    : <p>本次报价暂未应用该权益，加入后可在购物车继续配对。</p>}
+                  : <p>本次报价暂未应用该权益，加入后可在购物车继续配对。</p>}
           <div className={styles.filters}>
             <button type="button" onClick={() => setPendingItem(null)}>取消</button>
-            <button type="button" className={styles.primary} disabled={!pending || quote.loading}
-              onClick={() => { if (pending) add(pendingItem); }}>{targetOffer ? '确认加入购物车' : '加入购物车'}</button>
+            <button type="button" className={styles.primary} disabled={!canConfirm}
+              onClick={() => { if (canConfirm) add(pendingItem); }}>{targetOffer ? '确认加入购物车' : '加入购物车'}</button>
           </div>
         </section>}
       </div>

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useId, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useCart } from '@/context/CartContext';
 import {
   HUB_DOMAINS, HUB_OFFER_TYPES, readHubListParams,
   type HubCampaignCard, type HubConfig, type HubDomain, type HubFilters, type HubListResponse, type HubProductCard,
@@ -35,11 +36,15 @@ function listSearch(filters: HubFilters) {
   return search;
 }
 
-function CampaignParticipation({ campaign, product, onOpen }: {
-  campaign: HubCampaignCard; product: HubProductCard; onOpen: OpenCampaign;
+function CampaignParticipation({ campaign, product, query, onOpen }: {
+  campaign: HubCampaignCard; product: HubProductCard; query: string; onOpen: OpenCampaign;
 }) {
   const participation = campaign.participation;
-  const roleNames = participation?.roles.map((role) => role === 'main' ? '主品' : '权益');
+  const exact = participation?.identities.find(({ catalogNumber }) => catalogNumber.toLowerCase() === query.toLowerCase());
+  const representative = participation?.identities.find(({ catalogNumber, variantId }) =>
+    variantId === product.variantId && catalogNumber === product.catalogNumber);
+  const focus = exact ?? representative ?? participation?.identities[0];
+  const roleNames = (exact?.roles ?? participation?.roles)?.map((role) => role === 'main' ? '主品' : '权益');
   return <li>
     <div><strong>{campaign.title}</strong>
       <span className={styles.meta}>{describeThreshold(campaign.definition)} · {describeBenefit(campaign.definition)}</span>
@@ -48,7 +53,7 @@ function CampaignParticipation({ campaign, product, onOpen }: {
       </div>
     </div>
     <button type="button" aria-label={`配对 / 加购：${campaign.title}`}
-      onClick={() => onOpen(campaign.id, participation?.identities[0]?.catalogNumber ?? product.catalogNumber)}>配对 / 加购</button>
+      onClick={() => onOpen(campaign.id, focus?.catalogNumber ?? product.catalogNumber)}>配对 / 加购</button>
   </li>;
 }
 
@@ -67,7 +72,8 @@ function ExpandedProductCampaigns({ hub, filters, product, onOpen, panelId }: {
     {list.error && <HubRequestError error={list.error} retry={list.retry} />}
     {list.data && <>
       <ul className={styles.participations}>
-        {list.data.promotions.items.map((campaign) => <CampaignParticipation key={campaign.id} campaign={campaign} product={product} onOpen={onOpen} />)}
+        {list.data.promotions.items.map((campaign) => <CampaignParticipation key={campaign.id} campaign={campaign}
+          product={product} query={filters.q} onOpen={onOpen} />)}
       </ul>
       <HubPagination page={list.data.promotions} onPage={setPage} label={`${product.catalogNumber} 活动分页`} />
     </>}
@@ -97,12 +103,20 @@ function ProductGroupCard({ hub, filters, product, onOpen }: {
     </div>
     {expanded ? <ExpandedProductCampaigns hub={hub} filters={filters} product={product} onOpen={onOpen} panelId={panelId} />
       : <ul className={styles.participations}>
-        {product.campaigns.map((campaign) => <CampaignParticipation key={campaign.id} campaign={campaign} product={product} onOpen={onOpen} />)}
+        {product.campaigns.map((campaign) => <CampaignParticipation key={campaign.id} campaign={campaign}
+          product={product} query={filters.q} onOpen={onOpen} />)}
       </ul>}
   </article>;
 }
 
 export function UnifiedPromotionHubClient({ hub }: { hub: HubConfig }) {
+  const cart = useCart();
+  const ready = cart.promotionIdentityReady && !cart.promotionIdentityError;
+  return <HubForViewer hub={hub} ready={ready} identityError={cart.promotionIdentityError}
+    key={JSON.stringify([hub.key, ready, cart.promotionViewerKey])} />;
+}
+
+function HubForViewer({ hub, ready, identityError }: { hub: HubConfig; ready: boolean; identityError: boolean }) {
   const location = useSearchParams();
   const browse = readHubListParams(new URLSearchParams(location.toString()));
   const typed = location.get('q') ?? '';
@@ -117,12 +131,12 @@ export function UnifiedPromotionHubClient({ hub }: { hub: HubConfig }) {
   listing.set('page', String(browse.page));
   listing.set('pageSize', '16');
   if (!atProducts) listing.set('facets', '1');
-  const results = useHubRequest<HubListResponse>(hubApiUrl(hub.key, listing), searchable ? 180 : 0);
+  const results = useHubRequest<HubListResponse>(ready ? hubApiUrl(hub.key, listing) : '', searchable ? 180 : 0);
   const oneYuan = filters.type === 'same-sku-1yuan';
   const spotParams = listSearch({ ...filters, q: '', domain: '', subcategory: '' });
   spotParams.set('view', 'promos');
   spotParams.set('spotlight', '1');
-  const spotlight = useHubRequest<HubListResponse>(atProducts ? '' : hubApiUrl(hub.key, spotParams));
+  const spotlight = useHubRequest<HubListResponse>(atProducts || !ready ? '' : hubApiUrl(hub.key, spotParams));
   const campaignId = (location.get('promo') ?? '').slice(0, 128);
   const sku = (location.get('sku') ?? '').slice(0, 120);
   const activeFacet = results.data?.facets.find((facet) => facet.domain === domain);
@@ -168,6 +182,7 @@ export function UnifiedPromotionHubClient({ hub }: { hub: HubConfig }) {
           onChange={(event) => narrow({ inStock: event.target.checked ? '1' : '', subcategory: '' })} />仅看有货</label>
       </div>
       {typed && !searchable && <p className={styles.meta}>输入至少两个字符即可搜索。</p>}
+      {!ready && <p className={styles.meta} role="status">{identityError ? '暂时无法确认登录身份。' : '正在核对登录身份…'}</p>}
       <div className={styles.mode} aria-label="浏览方式">
         <button type="button" aria-pressed={!atProducts} onClick={() => narrow({ view: 'promos' })}>按分类看活动</button>
         <button type="button" aria-pressed={atProducts} onClick={() => narrow({ view: 'products' })}>按货号看优惠</button>
