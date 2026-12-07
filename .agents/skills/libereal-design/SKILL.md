@@ -75,6 +75,17 @@ When an interface feels off, diagnose it by symptom and pick the exact term from
 
 ---
 
+## Part 3: Promotion & Catalog Merchandising Guidelines
+
+Canonical Index: `docs/design/README.md` · Full Spec: `docs/design/promotion-catalog-guidelines.md`
+
+When building or auditing promotion hubs, brand specials, or scientific catalog browsing UIs:
+1. **Buyer-First Copy (No Admin Noise)**: Omit internal dashboard counts (`N 项生效活动 · M 款参与商品`) and redundant table headers (`全量一览表`). Use short 4–7 char noun tabs without count badges, keep cards capped at 4 layers (SKU/theme, 2-line title, 1-line benefit, offer highlight + CTA), and unify drawer-opening CTAs (`去选购`) / cart actions (`加入购物车`) with `--brand-color-primary` + `--brand-color-primary-text`.
+2. **Product-Keyword Search Over Offer-Type Filters**: Do not make users filter by abstract promo mechanics; surface clickable high-frequency product keyword pills (`离心管`, `培养基`, `PCR Mix`, `血清`, `基质胶`, `吸头`, `滤器`) aligned with the active category tab.
+3. **50/50 Left-Copy / Right-Packshot Card Geometry**: Pair left text (~50%) with a clean `4:3` `object-fit: scale-down` white-ground product image container (~50%), anchored by red savings text (`--status-error-text` / `#C40003`) + solid brand-green CTA at the bottom. Keep single-offer sections (e.g. `热门产品 + 1元多得一件`) strictly pure, and drive `热门活动推荐` with per-category core theme coverage + image/stock priority (never flat `priority=0` UUID sorting).
+
+---
+
 ## Part 4: Pre-Ship Verification Checklist
 
 Before wrapping up any UI change in `libereal-public`:

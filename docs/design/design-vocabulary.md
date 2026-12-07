@@ -2,7 +2,7 @@
 
 来源：<https://www.topinspo.design/vocabulary>
 
-配套核心准则：[Libereal 排版与视觉克制 13 条规范](editorial-design-principles.md)
+配套核心准则：[设计规范总入口](README.md) · [Libereal 排版与视觉克制 13 条规范](editorial-design-principles.md) · [科研促销与导购专题设计指引](promotion-catalog-guidelines.md)
 
 整理目标：把已验证可落地的细节**直接应用到 Libereal 线上设计系统与高频组件**；把现阶段暂不需要触发的交互模式与 AI UI 模式**以零副作用的按需原语（`.dv-*` / 工具函数）保存在仓库中**，后续随业务上线随时启用。
 
