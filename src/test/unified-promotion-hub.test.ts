@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
-import { PrismaClient } from '@prisma/client';
+import { type Prisma, PrismaClient } from '@prisma/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PromotionDefinition } from '@/data/promotion-foundation';
 import { getScopedPromotionHubIds, getUnifiedPromotionHubDetail, getUnifiedPromotionHubSummary, mapCategoryToHubDomain, queryUnifiedPromotionHub,
@@ -156,6 +156,24 @@ describe('registered promotion hubs', () => {
     const products = await queryUnifiedPromotionHubProducts(client, hubA, { ...listParams(), pageSize: 300 }, false, NOW);
     expect(products.items).toHaveLength(48);
     expect(products.total).toBe(402);
+  });
+
+  it('materializes the scoped binding queries before reusing them on a large unrelated catalogue', async () => {
+    db.exec(`WITH RECURSIVE row(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM row WHERE i < 30000)
+      INSERT INTO Product (id,catalogNumber,name,brand,inStock,stockQuantity,hazardous,pricingMode,price)
+      SELECT 'unrelated-' || i, 'SYN-UNRELATED-' || i, 'Other product', 'BrandA', 1, 10, 0, 'fixed', 5 FROM row`);
+    product('ONLY');
+    rule('registered', [['ONLY', 'benefit']]);
+    const queries: Prisma.Sql[] = [];
+    const traced = { $queryRaw: ((statement: Prisma.Sql) => {
+      queries.push(statement);
+      return client.$queryRaw(statement);
+    }) as typeof client.$queryRaw };
+    expect((await queryUnifiedPromotionHub(traced, hubA, listParams('pageSize=48'), false, NOW)).products.total).toBe(1);
+    const explain = queries.flatMap((statement) => db.prepare(`EXPLAIN QUERY PLAN ${statement.sql}`).all(...statement.values)) as { detail: string }[];
+    for (const name of ['rules', 'bindings', 'matched_rules', 'matching_products']) {
+      expect(explain.some(({ detail }) => detail.endsWith(`MATERIALIZE ${name}`))).toBe(true);
+    }
   });
 
   it('uses stock accounts and no raw prices, protecting inquiry and brand-policy prices for every audience', async () => {

@@ -105,11 +105,11 @@ function bindingCte(campaigns: readonly Campaign[]): Prisma.Sql {
     id, title, type, priority, groups: definition.groups,
   })));
   return Prisma.sql`
-    WITH rules AS (
+    WITH rules AS MATERIALIZED (
       SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.title') AS title,
         json_extract(value, '$.type') AS kind, json_extract(value, '$.priority') AS priority, value AS data
       FROM json_each(${json})
-    ), bindings AS (
+    ), bindings AS MATERIALIZED (
       SELECT r.id AS campaignId, pp.productId, pp.variantId, pp.groupKey, p.name, p.brand, p.category, p.subcategory,
         COALESCE(v.catalogNumber, p.catalogNumber) AS catalogNumber, p.catalogNumber AS masterCatalogNumber,
         COALESCE(v.spec, p.spec) AS spec, COALESCE(v.salesUnit, p.salesUnit) AS salesUnit, p.imageUrl, p.pricingMode,
@@ -153,14 +153,14 @@ function bindingFilter(hub: HubConfig, filter: HubFilters): Prisma.Sql {
 function filteredCte(campaigns: readonly Campaign[], hub: HubConfig, params: HubListParams) {
   const product = params.productId ? Prisma.sql`AND b.productId = ${params.productId}
     ${params.variantId === undefined ? Prisma.empty : Prisma.sql`AND b.variantId IS ${params.variantId}`}` : Prisma.empty;
-  return Prisma.sql`${bindingCte(campaigns)}, matched_rules AS (
+  return Prisma.sql`${bindingCte(campaigns)}, matched_rules AS MATERIALIZED (
     SELECT r.*, EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND b.inStock = 1) AS inStock FROM rules r
     WHERE ${params.type ? Prisma.sql`r.kind = ${params.type}` : Prisma.sql`1 = 1`}
       AND EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND ${bindingFilter(hub, params)} ${product})
       ${params.q ? Prisma.sql`AND (instr(lower(r.title), lower(${params.q})) > 0
         OR instr(lower(r.id), lower(${params.q})) > 0
         OR EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND ${containsQuery(params.q)}))` : Prisma.empty}
-  ), matching_products AS (
+  ), matching_products AS MATERIALIZED (
     SELECT b.* FROM bindings b JOIN matched_rules r ON r.id = b.campaignId
     WHERE ${bindingFilter(hub, params)} ${product}
       ${params.q ? Prisma.sql`AND (${containsQuery(params.q)} OR NOT EXISTS (
