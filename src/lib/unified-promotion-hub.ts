@@ -3,10 +3,11 @@ import { parsePromotionDefinition, type PromotionDefinition } from '@/data/promo
 import { attachDisplayPrice, attachVariantsDisplayPrice } from '@/lib/product-display';
 import { isOpenEndedPromotionEnd } from '@/lib/promotion-dates';
 import { promotionTimestamp } from '@/lib/promotion-timestamp-sql';
-import { HUB_DOMAINS, MAX_HUB_PAGE_SIZE } from '@/lib/unified-promotion-hub-types';
+import { HUB_DOMAINS, HUB_OFFER_TYPES, MAX_HUB_PAGE_SIZE } from '@/lib/unified-promotion-hub-types';
 import type {
-  HubCampaignCard, HubCartBinding, HubCategoryFacet, HubConfig, HubDetail, HubDetailParams, HubDomain, HubItemIdentity,
-  HubFilters, HubListParams, HubListResponse, HubOfferType, HubPage, HubParticipantRole, HubParticipation, HubProduct, HubProductCard, HubSummary,
+  HubCampaignCard, HubCartBinding, HubCategoryFacet, HubConfig, HubDetail, HubDetailParams, HubDirectAdd, HubDomain,
+  HubItemIdentity, HubFilters, HubListParams, HubListResponse, HubOfferType, HubPage, HubParticipantRole, HubParticipation,
+  HubProduct, HubProductCard, HubSummary,
 } from '@/lib/unified-promotion-hub-types';
 
 export type HubReadClient = Pick<PrismaClient, '$queryRaw'>;
@@ -42,8 +43,7 @@ type BindingRow = {
   protectedPricing: number | boolean | bigint;
   price: number | null; originalPrice: number | null; promotionalPrice: number | null;
 };
-type PreviewRow = { campaignId: string; kind: 'main' | 'benefit'; catalogNumber: string; name: string;
-  total: number | bigint; hasStock: number | bigint | boolean };
+type PreviewRow = BindingRow & { campaignId: string; kind: 'main' | 'benefit'; domain: HubDomain; total: number | bigint; hasStock: number | bigint | boolean };
 type RankedProduct = BindingRow & { promoCount: number | bigint };
 type ParticipationRow = { campaignId: string; productId: string; variantId: string | null; catalogNumber: string;
   isMain: boolean | number | bigint; isBenefit: boolean | number | bigint;
@@ -170,7 +170,10 @@ function filteredCte(campaigns: readonly Campaign[], hub: HubConfig, params: Hub
     : Prisma.sql`(instr(lower(r.title), lower(${params.q})) > 0 OR instr(lower(r.id), lower(${params.q})) > 0)`;
   const matchSearch = params.q ? Prisma.sql`AND (${titleMatch} OR ${containsQuery(params.q)})` : Prisma.empty;
   return Prisma.sql`${bindingCte(campaigns)}, matched_rules AS MATERIALIZED (
-    SELECT r.*, EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND b.inStock = 1) AS inStock FROM rules r
+    SELECT r.*,
+      EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND b.inStock = 1) AS inStock,
+      EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND b.imageUrl IS NOT NULL AND TRIM(b.imageUrl) != '') AS hasImage
+    FROM rules r
     WHERE ${params.type ? Prisma.sql`r.kind = ${params.type}` : Prisma.sql`1 = 1`}
       AND EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND ${matchBinding} ${matchSearch})
   ), matching_products AS MATERIALIZED (
@@ -212,16 +215,91 @@ function page<T>(items: T[], number: number, pageSize: number, total: number | b
   return { items, page: number, pageSize, total: Number(total) };
 }
 
-async function campaignCards(client: HubReadClient, campaigns: Campaign[]): Promise<HubCampaignCard[]> {
+const CORE_DOMAIN_THEMES: Record<HubDomain, ReadonlyArray<{ label: string; pattern: RegExp }>> = {
+  reagents: [
+    { label: '血清热卖', pattern: /血清/i },
+    { label: 'PCR 常备', pattern: /pcr|taq|mix/i },
+    { label: '基质胶 / 试剂', pattern: /基质胶|修复液|缓冲|tris/i },
+    { label: '蛋白 / 抗体', pattern: /抗体|蛋白|marker|检测试剂/i },
+  ],
+  culture: [
+    { label: '无菌滤器', pattern: /滤器|过滤|滤膜/i },
+    { label: '培养板 / 摇瓶', pattern: /培养板|培养瓶|培养皿|摇瓶|细胞培养/i },
+    { label: '培养基 / 试剂瓶', pattern: /培养基|进样瓶|样品瓶|试剂瓶/i },
+  ],
+  pipette: [
+    { label: '无菌吸头', pattern: /吸头|滤芯/i },
+    { label: '离心管 / 冻存', pattern: /离心管|冻存/i },
+    { label: '移液 / 耗材', pattern: /移液管|移液器|pcr管|八联管|玻片/i },
+  ],
+  equipment: [
+    { label: '离心机', pattern: /离心机/i },
+    { label: '液氮储存', pattern: /液氮/i },
+    { label: '混匀 / 温控', pattern: /混匀|摇床|水浴|金属浴|切胶|移液器/i },
+  ],
+};
+
+function cardThemeText(card: HubCampaignCard) {
+  return [
+    card.title,
+    ...card.mainPreview.map(({ catalogNumber, name }) => `${catalogNumber} ${name}`),
+    ...card.benefitPreview.map(({ catalogNumber, name }) => `${catalogNumber} ${name}`),
+  ].join(' ');
+}
+
+function selectRecommendedCampaigns(candidates: HubCampaignCard[], domain: HubDomain): HubCampaignCard[] {
+  const themes = CORE_DOMAIN_THEMES[domain] ?? [];
+  const labelFor = (card: HubCampaignCard): string => {
+    const text = cardThemeText(card);
+    return themes.find(({ pattern }) => pattern.test(text))?.label ?? HUB_OFFER_TYPES[card.type];
+  };
+  if (candidates.length <= 3) return candidates.map((card) => ({ ...card, theme: card.theme ?? labelFor(card) }));
+  const picked: HubCampaignCard[] = [];
+  const usedIds = new Set<string>();
+  const usedSkus = new Set<string>();
+  const usedThemes = new Set<string>();
+  const primarySku = (card: HubCampaignCard) => (card.benefitPreview[0]?.catalogNumber ?? card.mainPreview[0]?.catalogNumber ?? card.id).toUpperCase();
+  const tryPick = (pool: HubCampaignCard[], requireNonOneYuan: boolean, requireNewTheme: boolean, requireNewSku: boolean) => {
+    for (const card of pool) {
+      if (picked.length >= 3) break;
+      if (usedIds.has(card.id)) continue;
+      if (requireNonOneYuan && card.type === 'same-sku-1yuan') continue;
+      const theme = labelFor(card);
+      const sku = primarySku(card);
+      if (requireNewTheme && usedThemes.has(theme)) continue;
+      if (requireNewSku && usedSkus.has(sku)) continue;
+      usedIds.add(card.id);
+      usedThemes.add(theme);
+      usedSkus.add(sku);
+      picked.push({ ...card, theme });
+    }
+  };
+  const inStockPool = candidates.filter((card) => card.inStock);
+  const pool = inStockPool.length ? inStockPool : candidates;
+  const nonOneYuanPool = candidates.some((c) => c.inStock && c.type !== 'same-sku-1yuan');
+  // Prefer imaged, distinct-theme, distinct-SKU campaigns across non-1-yuan offers first before filling remaining slots.
+  tryPick(pool.filter((c) => Boolean(c.imageUrl)), nonOneYuanPool, true, true);
+  tryPick(pool, nonOneYuanPool, true, true);
+  tryPick(pool, false, false, true);
+  tryPick(candidates, false, false, false);
+  return picked;
+}
+
+async function campaignCards(client: HubReadClient, campaigns: Campaign[], isFormalMember = false): Promise<HubCampaignCard[]> {
   if (!campaigns.length) return [];
   const rows = await client.$queryRaw<PreviewRow[]>(Prisma.sql`${bindingCte(campaigns)}, sides AS (
-    SELECT campaignId, 'main' AS kind, catalogNumber, name, inStock FROM bindings WHERE isMain
-    UNION ALL SELECT campaignId, 'benefit', catalogNumber, name, inStock FROM bindings WHERE isBenefit
+    SELECT campaignId, 'main' AS kind, productId, variantId, catalogNumber, name, brand, category, subcategory,
+      spec, salesUnit, imageUrl, pricingMode, inStock, protectedPricing, price, originalPrice, promotionalPrice, groupKey, domain
+    FROM bindings WHERE isMain
+    UNION ALL SELECT campaignId, 'benefit', productId, variantId, catalogNumber, name, brand, category, subcategory,
+      spec, salesUnit, imageUrl, pricingMode, inStock, protectedPricing, price, originalPrice, promotionalPrice, groupKey, domain
+    FROM bindings WHERE isBenefit
   ), ranked AS (
     SELECT *, COUNT(*) OVER (PARTITION BY campaignId, kind) AS total,
       MAX(inStock) OVER (PARTITION BY campaignId) AS hasStock,
-      ROW_NUMBER() OVER (PARTITION BY campaignId, kind ORDER BY catalogNumber, name) AS rank FROM sides
-  ) SELECT campaignId, kind, catalogNumber, name, total, hasStock FROM ranked WHERE rank <= 3 ORDER BY campaignId, kind, rank`);
+      ROW_NUMBER() OVER (PARTITION BY campaignId, kind ORDER BY inStock DESC,
+        (imageUrl IS NOT NULL AND TRIM(imageUrl) != '') DESC, catalogNumber, name) AS rank FROM sides
+  ) SELECT * FROM ranked WHERE rank <= 3 ORDER BY campaignId, kind, rank`);
   const byId = new Map<string, PreviewRow[]>();
   for (const row of rows) {
     const matches = byId.get(row.campaignId) ?? [];
@@ -232,9 +310,25 @@ async function campaignCards(client: HubReadClient, campaigns: Campaign[]): Prom
     const matches = byId.get(id) ?? [];
     const main = matches.filter(({ kind }) => kind === 'main');
     const benefit = matches.filter(({ kind }) => kind === 'benefit');
-    const preview = ({ catalogNumber, name }: PreviewRow) => ({ catalogNumber, name });
-    return { id, title, type, startsAt, endsAt, definition, mainPreview: main.map(preview), benefitPreview: benefit.map(preview),
-      mainCount: Number(main[0]?.total ?? 0), benefitCount: Number(benefit[0]?.total ?? 0), inStock: Boolean(matches[0]?.hasStock) };
+    const mainTotal = Number(main[0]?.total ?? 0);
+    const preview = ({ catalogNumber, name, imageUrl }: PreviewRow) => ({
+      catalogNumber, name, ...(imageUrl?.trim() ? { imageUrl: imageUrl.trim() } : {}),
+    });
+    const resolvedImage = main.find((row) => row.imageUrl?.trim())?.imageUrl?.trim()
+      ?? benefit.find((row) => row.imageUrl?.trim())?.imageUrl?.trim() ?? null;
+    let directAdd: HubDirectAdd | null = null;
+    if (type === 'same-sku-1yuan' && mainTotal === 1 && main[0]) {
+      directAdd = { product: toProduct(main[0], isFormalMember), quantity: definition.groups[0]?.quantity ?? 2 };
+    }
+    return {
+      id, title, type, startsAt, endsAt, definition,
+      mainPreview: main.map(preview), benefitPreview: benefit.map(preview),
+      mainCount: mainTotal, benefitCount: Number(benefit[0]?.total ?? 0),
+      inStock: Boolean(matches[0]?.hasStock),
+      imageUrl: resolvedImage,
+      domain: (main[0] ?? benefit[0])?.domain,
+      ...(directAdd ? { directAdd } : {}),
+    };
   });
 }
 
@@ -310,29 +404,28 @@ export async function queryUnifiedPromotionHub(client: HubReadClient, hub: HubCo
   }
   if (params.view !== 'products') {
     const spotlightFilter = params.spotlight && !params.type
-      ? Prisma.sql`WHERE kind IN ('same-sku-1yuan', 'addon', 'discount', 'bundle')` : Prisma.empty;
+      ? Prisma.sql`WHERE kind = 'same-sku-1yuan'` : Prisma.empty;
     const [count] = await client.$queryRaw<Array<{ total: number | bigint }>>(Prisma.sql`${context}
       SELECT COUNT(*) AS total FROM matched_rules ${spotlightFilter}`);
-    const rows = params.spotlight ? await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`${context}, picks AS (
-      SELECT id, inStock, priority, (kind = 'same-sku-1yuan') AS oneYuan,
-        ROW_NUMBER() OVER (PARTITION BY (kind = 'same-sku-1yuan') ORDER BY inStock DESC, priority DESC, id) AS rank
-      FROM matched_rules ${spotlightFilter}
-    ) SELECT id FROM picks ORDER BY inStock DESC, (rank <= 2) DESC, oneYuan DESC, priority DESC, id LIMIT 4`)
+    const rows = params.spotlight ? await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`${context}
+      SELECT id FROM matched_rules ${spotlightFilter}
+      ORDER BY inStock DESC, hasImage DESC, priority DESC, id LIMIT ${params.pageSize}`)
       : await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`${context}
         SELECT id FROM matched_rules ORDER BY inStock DESC, priority DESC, id LIMIT ${params.pageSize} OFFSET ${offset}`);
     const selected = rows.map(({ id }) => byId.get(id)!);
-    const cards = await campaignCards(client, selected);
+    const cards = await campaignCards(client, selected, isFormalMember);
     const productId = params.productId;
     if (productId) {
       const links = rows.map(({ id }) => ({ campaignId: id, productId }));
       const participation = await participationFor(client, selected, links, params.variantId, params.q);
       for (const card of cards) card.participation = participation.get(participationKey(card.id, productId));
     }
-    results.promotions = page(cards, params.spotlight ? 1 : params.page, params.spotlight ? 4 : params.pageSize, count?.total);
+    results.promotions = page(cards, params.spotlight ? 1 : params.page, params.pageSize, count?.total);
     if (params.includeFacets && params.domain && !params.productId) {
       const featured = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`${context}
-        SELECT id FROM matched_rules ORDER BY inStock DESC, (kind = 'same-sku-1yuan') DESC, priority DESC, id LIMIT 3`);
-      results.recommended = await campaignCards(client, featured.map(({ id }) => byId.get(id)!));
+        SELECT id FROM matched_rules ORDER BY inStock DESC, hasImage DESC, priority DESC, id LIMIT 36`);
+      const candidates = await campaignCards(client, featured.map(({ id }) => byId.get(id)!), isFormalMember);
+      results.recommended = selectRecommendedCampaigns(candidates, params.domain);
     }
   }
   if (params.view !== 'promos') {
@@ -355,7 +448,7 @@ export async function queryUnifiedPromotionHub(client: HubReadClient, hub: HubCo
     ) SELECT productId, campaignId FROM ranked WHERE rank <= 1 ORDER BY productId, rank`) : [];
     const selected = [...new Set(links.map(({ campaignId }) => campaignId))].map((id) => byId.get(id)!);
     const [offers, participation] = await Promise.all([
-      campaignCards(client, selected), participationFor(client, selected, links, params.variantId, params.q),
+      campaignCards(client, selected, isFormalMember), participationFor(client, selected, links, params.variantId, params.q),
     ]);
     const cards = new Map(offers.map((offer) => [offer.id, offer]));
     results.products = page(rows.map((row): HubProductCard => {
@@ -399,7 +492,7 @@ export async function getUnifiedPromotionHubDetail(client: HubReadClient, hub: H
     return page(rows.map((row) => ({ ...toProduct(row, isFormalMember), groupKey: row.groupKey })), number, params.pageSize, count?.total);
   }
   const [[campaign], main, benefit] = await Promise.all([
-    campaignCards(client, campaigns), side('main', params.mainPage), side('benefit', params.benefitPage),
+    campaignCards(client, campaigns, isFormalMember), side('main', params.mainPage), side('benefit', params.benefitPage),
   ]);
   return { campaign, main, benefit };
 }

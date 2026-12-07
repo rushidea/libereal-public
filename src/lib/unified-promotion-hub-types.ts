@@ -8,6 +8,13 @@ export const HUB_DOMAINS = {
   equipment: '实验仪器与低温',
 } as const;
 
+export const HUB_DOMAIN_KEYWORDS: Record<HubDomain, readonly string[]> = {
+  reagents: ['血清', 'PCR Mix', '基质胶', '修复液', 'Tris', '抗体'],
+  culture: ['培养基', '培养板', '培养瓶', '滤器', '进样瓶'],
+  pipette: ['吸头', '离心管', '移液管', '冻存管', 'PCR管'],
+  equipment: ['离心机', '液氮罐', '混匀仪', '水浴', '移液器'],
+};
+
 export const HUB_OFFER_TYPES = {
   'same-sku-1yuan': '同款 1 元加购',
   addon: '加价购',
@@ -42,12 +49,16 @@ export type HubItemIdentity = { productId: string; variantId: string | null };
 export type HubDetailParams = { skuQ: string; focusSku?: string; mainPage: number; benefitPage: number; pageSize: number };
 export type HubPage<T> = { items: T[]; page: number; pageSize: number; total: number };
 export type HubSummary = { promotions: number; products: number; sameSkuOneYuan: number; longTerm: number };
-export type HubSkuPreview = { catalogNumber: string; name: string };
+export type HubSkuPreview = { catalogNumber: string; name: string; imageUrl?: string | null };
 export type HubParticipantRole = 'main' | 'benefit';
 export type HubParticipation = {
   roles: HubParticipantRole[];
   identities: Array<{ variantId: string | null; catalogNumber: string; roles: HubParticipantRole[] }>;
   totalIdentities: number;
+};
+export type HubDirectAdd = {
+  product: HubProduct;
+  quantity: number;
 };
 export type HubCampaignCard = {
   id: string;
@@ -61,6 +72,10 @@ export type HubCampaignCard = {
   mainCount: number;
   benefitCount: number;
   inStock: boolean;
+  imageUrl?: string | null;
+  domain?: HubDomain;
+  theme?: string | null;
+  directAdd?: HubDirectAdd | null;
   participation?: HubParticipation;
 };
 export type HubProduct = {

@@ -43,14 +43,22 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-.flagship .primary, .drawer .primary {
+.flagship .primary, .drawer .primary, .hub .primaryCta {
   background: var(--brand-color-primary);
-  color: var(--brand-color-text-inverse, white);
+  color: var(--brand-color-primary-text);
+  border-color: transparent;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.flagship .primary:hover, .drawer .primary:hover:not(:disabled), .hub .primaryCta:hover:not(:disabled) {
+  background: var(--brand-color-primary-hover);
+  color: var(--brand-color-primary-text);
   border-color: transparent;
 }
-.flagship .primary:hover, .drawer .primary:hover:not(:disabled) {
-  background: var(--brand-color-primary-hover, var(--brand-color-primary));
-  color: var(--brand-color-text-inverse, white);
+.hub .primaryCta:disabled {
+  background: var(--surface-disabled);
+  color: var(--text-disabled);
+  border-color: var(--surface-border);
 }
 .flagship {
   display: grid;
@@ -105,24 +113,156 @@
 .hub .tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 0;
   border-block-end: 1px solid var(--surface-border);
-  padding-block-end: 8px;
 }
-.hub .tabs button { inline-size: 100%; text-align: start; }
-.hub .tabs button span { margin-inline-start: 4px; color: var(--text-muted); }
-.spotlight, .recommendations, .productGroups { display: grid; gap: 12px; }
-.spotlight { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.recommendations { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hub .tabs button {
+  inline-size: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  border-block-end: 3px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 12px 10px;
+}
+.hub .tabs button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-title);
+}
+.hub .tabs button[aria-selected="true"] {
+  background: transparent;
+  border-color: var(--brand-color-primary);
+  color: var(--text-title);
+}
+.spotlight, .recommendations, .productGroups { display: grid; gap: 16px; }
+.spotlight, .recommendations { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .productGroups { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.keywordStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.keywordLabel { color: var(--text-muted); font-size: 13px; }
+.kwChip {
+  min-block-size: 30px;
+  padding: 4px 12px;
+  border-radius: 999px !important;
+  font-size: 13px;
+}
+.kwChip[aria-pressed="true"] {
+  background: var(--brand-color-primary) !important;
+  border-color: var(--brand-color-primary) !important;
+  color: var(--brand-color-primary-text) !important;
+}
+.subPill[aria-pressed="true"] {
+  background: var(--brand-color-primary) !important;
+  border-color: var(--brand-color-primary) !important;
+  color: var(--brand-color-primary-text) !important;
+}
+.cardSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+.cardCopy {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  align-content: start;
+}
+.cardTitle {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cardBenefit {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cardMedia {
+  aspect-ratio: 4 / 3;
+  background: #ffffff;
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  overflow: hidden;
+}
+.cardMedia img {
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  object-fit: scale-down;
+}
+.cardMediaFallback {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  color: var(--text-interactive);
+  font-size: 11px;
+  text-align: center;
+}
+.offerAnchor {
+  color: var(--brand-color-error-text, #cf1323);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+}
 .highlight, .productGroup, .state {
-  padding: 14px;
+  padding: 16px;
   background: var(--surface);
   border: 1px solid var(--surface-border);
   border-radius: 8px;
   min-inline-size: 0;
 }
-.highlight { display: grid; gap: 7px; align-content: start; }
+.highlight {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 12px;
+  align-content: space-between;
+}
+.highlightFoot {
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--surface-border);
+  align-items: center;
+}
+.priceStack { display: grid; gap: 2px; min-inline-size: 0; }
+.toast {
+  position: fixed;
+  inset-inline-end: 20px;
+  inset-block-end: 20px;
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-inline-size: min(92vw, 420px);
+  padding: 12px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--brand-color-primary);
+  border-inline-start: 4px solid var(--brand-color-primary);
+  background: var(--surface-modal, var(--surface));
+  color: var(--text-title);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+.toast a { color: var(--text-interactive); font-weight: 500; white-space: nowrap; }
 .highlight p, .pairedTable p { color: var(--text-muted); margin: 0; }
 .highlightFoot { margin-block-start: 4px; }
 .highlightFoot small, .meta { color: var(--text-muted); font-size: 13px; }
@@ -203,14 +343,15 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-@media (width < 960px) {
-  .spotlight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pairedTable tbody tr:nth-child(odd) td { background: var(--surface-muted); }
+@media (width < 1024px) {
+  .spotlight, .recommendations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (width < 768px) {
   .flagship, .spotlight, .recommendations, .productGroups { grid-template-columns: minmax(0, 1fr); }
   .hub .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pairedTable { display: none; }
-  .pairedCards { display: grid; gap: 8px; }
-  .hub button, .flagship button, .drawer button, .chip { min-block-size: 44px; }
+  .pairedCards { display: grid; gap: 10px; }
+  .hub button, .flagship button, .drawer button, .chip, .kwChip { min-block-size: 44px; }
   .drawerContent, .drawerHeader, .drawerFooter { padding-inline: 14px; }
 }

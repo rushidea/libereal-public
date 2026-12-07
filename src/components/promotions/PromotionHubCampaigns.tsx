@@ -1,7 +1,32 @@
 import { Fragment } from 'react';
-import { HUB_OFFER_TYPES, type HubCampaignCard, type HubPage, type HubSkuPreview } from '@/lib/unified-promotion-hub-types';
-import { describeBenefit, describeThreshold, formatHubPeriod, pageCount } from './promotion-hub-client';
+import {
+  HUB_OFFER_TYPES, type HubCampaignCard, type HubDomain, type HubPage, type HubProduct, type HubSkuPreview,
+} from '@/lib/unified-promotion-hub-types';
+import { describeBenefit, describeOfferAnchor, describeThreshold, formatHubPeriod, pageCount } from './promotion-hub-client';
 import styles from './promotion-hub.module.css';
+
+export type DirectAddHandler = (product: HubProduct, quantity: number, campaignId: string) => void;
+
+export function DomainIcon({ domain }: { domain: HubDomain }) {
+  if (domain === 'culture') {
+    return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <circle cx="12" cy="12" r="8" /><circle cx="10" cy="10" r="2" /><circle cx="14.5" cy="13.5" r="1.5" />
+    </svg>;
+  }
+  if (domain === 'pipette') {
+    return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M18 3l3 3-9 9-4 1 1-4 9-9zM4 20h16" />
+    </svg>;
+  }
+  if (domain === 'equipment') {
+    return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <rect x="4" y="6" width="16" height="12" rx="2" /><circle cx="12" cy="12" r="3" />
+    </svg>;
+  }
+  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3" />
+  </svg>;
+}
 
 export function HubPagination({ page, onPage, label }: { page: HubPage<unknown>; onPage: (value: number) => void; label: string }) {
   if (pageCount(page) < 2) return null;
@@ -28,37 +53,77 @@ function Preview({ items, total, limit }: { items: HubSkuPreview[]; total: numbe
   </div>;
 }
 
-function MatchButton({ campaign, onOpen, className }: {
-  campaign: HubCampaignCard; onOpen: (campaignId: string, sku?: string) => void; className?: string;
+export function CampaignActionButton({ campaign, onOpen, onDirectAdd, directProduct, directQuantity, justAdded }: {
+  campaign: HubCampaignCard;
+  onOpen: (campaignId: string, sku?: string) => void;
+  onDirectAdd: DirectAddHandler;
+  directProduct?: HubProduct | null;
+  directQuantity?: number;
+  justAdded?: boolean;
 }) {
-  return <button type="button" className={className} aria-label={`配对 / 加购：${campaign.title}`}
-    onClick={() => onOpen(campaign.id)}>配对 / 加购</button>;
+  const target = directProduct ?? campaign.directAdd?.product ?? null;
+  const qty = directQuantity ?? campaign.directAdd?.quantity ?? (campaign.definition.groups[0]?.quantity || 2);
+  if (campaign.type === 'same-sku-1yuan' && target) {
+    const blocked = !target.canAdd;
+    const label = blocked ? (!target.inStock ? '暂时缺货' : '暂不可加购') : justAdded ? `已加 ${qty} 件 ✓` : '去选购';
+    return <button type="button" className={styles.primaryCta} disabled={blocked}
+      aria-label={`去选购：${campaign.title}`} onClick={() => onDirectAdd(target, qty, campaign.id)}>
+      {label}
+    </button>;
+  }
+  const focusSku = directProduct?.catalogNumber ?? campaign.mainPreview[0]?.catalogNumber;
+  return <button type="button" className={styles.primaryCta} aria-label={`去选购：${campaign.title}`}
+    onClick={() => onOpen(campaign.id, focusSku)}>去选购</button>;
 }
 
-export function CampaignHighlights({ items, onOpen }: {
-  items: HubCampaignCard[]; onOpen: (campaignId: string, sku?: string) => void;
+export function CampaignHighlights({ items, onOpen, onDirectAdd, justAddedId }: {
+  items: HubCampaignCard[];
+  onOpen: (campaignId: string, sku?: string) => void;
+  onDirectAdd: DirectAddHandler;
+  justAddedId?: string;
 }) {
-  return items.map((campaign) => <article className={styles.highlight} key={campaign.id}>
-    <div className={styles.badges}>
-      <span className={styles.badge}>{HUB_OFFER_TYPES[campaign.type]}</span>
-      {!campaign.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
-    </div>
-    <h3>{campaign.title}</h3>
-    <p>{describeThreshold(campaign.definition)}</p>
-    <dl className={styles.previewPairs}>
-      <div><dt>主品</dt><dd><Preview items={campaign.mainPreview} total={campaign.mainCount} limit={3} /></dd></div>
-      <div><dt>权益</dt><dd><Preview items={campaign.benefitPreview} total={campaign.benefitCount} limit={3} /></dd></div>
-    </dl>
-    <div className={styles.highlightFoot}>
-      <small>{formatHubPeriod(campaign)}</small>
-      <MatchButton campaign={campaign} onOpen={onOpen} />
-    </div>
-  </article>);
+  return items.map((campaign) => {
+    const focus = campaign.mainPreview[0] ?? campaign.benefitPreview[0];
+    const regularPrice = campaign.directAdd?.product.displayPrice;
+    return <article className={styles.highlight} key={campaign.id}>
+      <div className={styles.cardSplit}>
+        <div className={styles.cardCopy}>
+          <div className={styles.badges}>
+            {focus?.catalogNumber && <span className={styles.code}>{focus.catalogNumber}</span>}
+            <span className={styles.badge}>{campaign.theme ?? HUB_OFFER_TYPES[campaign.type]}</span>
+            {!campaign.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
+          </div>
+          <h3 className={styles.cardTitle}>{campaign.title}</h3>
+          <p className={styles.cardBenefit}>{describeThreshold(campaign.definition)}</p>
+        </div>
+        <div className={styles.cardMedia}>
+          {campaign.imageUrl
+            /* eslint-disable-next-line @next/next/no-img-element -- DB/CDN product URLs may come from unconfigured supplier hosts */
+            ? <img src={campaign.imageUrl} alt={focus?.name ?? campaign.title} loading="lazy" />
+            : <div className={styles.cardMediaFallback}>
+              <DomainIcon domain={campaign.domain ?? 'reagents'} />
+              <span>{focus?.catalogNumber ?? '实验耗材'}</span>
+            </div>}
+        </div>
+      </div>
+      <div className={styles.highlightFoot}>
+        <div className={styles.priceStack}>
+          <span className={styles.offerAnchor}>{describeOfferAnchor(campaign.definition)}</span>
+          {regularPrice?.hasPrice
+            ? <span className={styles.meta}>常规展示价 ¥{regularPrice.salePrice.toFixed(2)}</span>
+            : <small>{formatHubPeriod(campaign)}</small>}
+        </div>
+        <CampaignActionButton campaign={campaign} onOpen={onOpen} onDirectAdd={onDirectAdd}
+          justAdded={justAddedId === campaign.id} />
+      </div>
+    </article>;
+  });
 }
 
-const columns = ['优惠方式', '活动标题与门槛', '主品', '赠品 / 换购及优惠价', '有效期', '操作'];
+const columns = ['优惠', '活动名称与门槛', '主品', '赠品 / 换购权益', '有效期', '操作'];
 
-function campaignCells(campaign: HubCampaignCard, onOpen: (id: string) => void) {
+function campaignCells(campaign: HubCampaignCard, onOpen: (id: string, sku?: string) => void,
+  onDirectAdd: DirectAddHandler, justAddedId?: string) {
   return [
     <Fragment key="type"><span className={styles.badge}>{HUB_OFFER_TYPES[campaign.type]}</span>
       {!campaign.inStock && <span className={styles.outOfStock}>暂时缺货</span>}</Fragment>,
@@ -67,22 +132,27 @@ function campaignCells(campaign: HubCampaignCard, onOpen: (id: string) => void) 
     <Fragment key="benefit"><Preview items={campaign.benefitPreview} total={campaign.benefitCount} limit={2} />
       <p className={styles.meta}>{describeBenefit(campaign.definition)}</p></Fragment>,
     <span key="period" className={styles.meta}>{formatHubPeriod(campaign)}</span>,
-    <MatchButton key="action" campaign={campaign} onOpen={onOpen} />,
+    <CampaignActionButton key="action" campaign={campaign} onOpen={onOpen} onDirectAdd={onDirectAdd}
+      justAdded={justAddedId === campaign.id} />,
   ];
 }
 
-export function PromotionPairedTable({ items, onOpen }: { items: HubCampaignCard[]; onOpen: (id: string) => void }) {
+export function PromotionPairedTable({ items, onOpen, onDirectAdd, justAddedId }: {
+  items: HubCampaignCard[];
+  onOpen: (id: string, sku?: string) => void;
+  onDirectAdd: DirectAddHandler;
+  justAddedId?: string;
+}) {
   return <>
-    <table className={styles.pairedTable}>
-      <caption className={styles.srOnly}>本分类全量活动一览表</caption>
+    <table className={styles.pairedTable} aria-label="当前分类促销活动">
       <thead><tr>{columns.map((column) => <th scope="col" key={column}>{column}</th>)}</tr></thead>
       <tbody>{items.map((campaign) => <tr key={campaign.id}>
-        {campaignCells(campaign, onOpen).map((cell, index) => <td key={columns[index]}>{cell}</td>)}
+        {campaignCells(campaign, onOpen, onDirectAdd, justAddedId).map((cell, index) => <td key={columns[index]}>{cell}</td>)}
       </tr>)}</tbody>
     </table>
     <div className={styles.pairedCards}>
       {items.map((campaign) => {
-        const cells = campaignCells(campaign, onOpen);
+        const cells = campaignCells(campaign, onOpen, onDirectAdd, justAddedId);
         return <article className={styles.highlight} key={campaign.id} aria-label={campaign.title}>
           <div className={styles.badges}>{cells[0]}</div>
           <h3>{campaign.title}</h3>

@@ -317,4 +317,36 @@ describe('registered promotion hubs', () => {
     expect(mapCategoryToHubDomain(null, null)).toBe('pipette');
     expect(listParams('domain=private%27&type=broken&pageSize=80&page=-2')).toMatchObject({ domain: '', type: '', page: 1, pageSize: 48 });
   });
+
+  it('keeps spotlight pure same-sku-1yuan with image and directAdd metadata, and diversifies domain recommendations', async () => {
+    product('IMG-SERUM', { category: '化学试剂' });
+    product('IMG-PCR', { category: '化学试剂' });
+    product('IMG-MATRIGEL', { category: '化学试剂' });
+    product('ONE-YUAN', { category: '化学试剂' });
+    db.prepare('UPDATE Product SET name = ?, imageUrl = ? WHERE id = ?').run('特级胎牛血清', '/uploads/serum.jpg', 'IMG-SERUM');
+    db.prepare('UPDATE Product SET name = ?, imageUrl = ? WHERE id = ?').run('2x Taq PCR Mix', '/uploads/pcr.jpg', 'IMG-PCR');
+    db.prepare('UPDATE Product SET name = ?, imageUrl = ? WHERE id = ?').run('基质胶', '/uploads/matrigel.jpg', 'IMG-MATRIGEL');
+    db.prepare('UPDATE Product SET name = ?, imageUrl = ? WHERE id = ?').run('柠檬酸修复液', '/uploads/one.jpg', 'ONE-YUAN');
+    const same: PromotionDefinition = { ...direct, template: 'same-sku-gift', freeQuantity: 1,
+      groups: [{ key: 'same', role: 'qualifier-and-benefit', quantity: 2, unit: '瓶' }] };
+    rule('r-1y', [['ONE-YUAN', 'same']], { definition: same });
+    rule('r-serum', [['IMG-SERUM', 'main'], ['IMG-SERUM', 'benefit']], { definition: addon });
+    rule('r-serum-dup', [['IMG-SERUM', 'main'], ['IMG-SERUM', 'benefit']], { definition: addon });
+    rule('r-pcr', [['IMG-PCR', 'main'], ['IMG-PCR', 'benefit']], { definition: addon });
+    rule('r-matrigel', [['IMG-MATRIGEL', 'main'], ['IMG-MATRIGEL', 'benefit']], { definition: addon });
+
+    const spot = await queryUnifiedPromotionHub(client, hubA, listParams('view=promos&spotlight=1&pageSize=24'), false, NOW);
+    expect(spot.promotions.items.map(({ id }) => id)).toEqual(['r-1y']);
+    expect(spot.promotions.items[0]).toMatchObject({
+      imageUrl: '/uploads/one.jpg',
+      directAdd: { quantity: 2, product: { productId: 'ONE-YUAN', catalogNumber: 'SYN-ONE-YUAN', canAdd: true } },
+    });
+    expect(spot.promotions.items[0]?.directAdd?.product).not.toHaveProperty('price');
+
+    const recs = await queryUnifiedPromotionHub(client, hubA, listParams('view=promos&domain=reagents&facets=1'), false, NOW);
+    const recIds = recs.recommended.map(({ id }) => id);
+    expect(recIds).toHaveLength(3);
+    expect(recIds).not.toContain('r-1y');
+    expect(new Set(recs.recommended.map(({ mainPreview }) => mainPreview[0]?.catalogNumber)).size).toBe(3);
+  });
 });

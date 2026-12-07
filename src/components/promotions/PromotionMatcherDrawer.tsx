@@ -7,20 +7,11 @@ import type { Product } from '@/types/Product';
 import type { HubBoundProduct, HubCartBinding, HubDetail, HubPage } from '@/lib/unified-promotion-hub-types';
 import { usePromotionPreview } from './usePromotionPreview';
 import { HubPagination, HubRequestError } from './PromotionHubCampaigns';
-import { describeBenefit, describeThreshold, formatHubPeriod, hubApiUrl, useHubRequest } from './promotion-hub-client';
+import { describeBenefit, describeThreshold, formatHubPeriod, hubApiUrl, hubProductToCartProduct, useHubRequest } from './promotion-hub-client';
 import styles from './promotion-hub.module.css';
 
 const money = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
 type DrawerProps = { hub: string; campaignId: string; sku: string; onClose: () => void };
-
-function cartProduct(entry: HubBoundProduct): Product {
-  return {
-    id: entry.productId, variantId: entry.variantId ?? undefined, catalogNumber: entry.catalogNumber,
-    name: entry.name, brand: entry.brand, spec: entry.spec ?? undefined,
-    salesUnit: entry.salesUnit ?? undefined, inStock: entry.inStock, imageUrl: entry.imageUrl ?? undefined,
-    displayPrice: entry.displayPrice ?? undefined,
-  };
-}
 
 function candidateCart(items: ProductCartItem[], product: Product) {
   const key = getProductCartKey(product);
@@ -129,7 +120,7 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
     identityError: cart.promotionIdentityError, quoteGeneration: cart.promotionQuoteGeneration,
   };
   const existingQuote = usePromotionPreview(items, cart.promotionViewerKey, { ...quoteOptions, enabled: Boolean(campaign) });
-  const pending = pendingItem?.canAdd && allowed(pendingItem) ? candidateCart(items, cartProduct(pendingItem)) : undefined;
+  const pending = pendingItem?.canAdd && allowed(pendingItem) ? candidateCart(items, hubProductToCartProduct(pendingItem)) : undefined;
   const quote = usePromotionPreview(pending?.items ?? [], cart.promotionViewerKey, { ...quoteOptions, enabled: Boolean(pending) });
   const lineOffers = pending ? quote.linePromotions?.[pending.index] ?? [] : [];
   const targetOffer = lineOffers.some(({ id, role }) => id === campaignId && role === 'benefit');
@@ -142,7 +133,7 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
 
   function add(entry: HubBoundProduct) {
     if (!entry.canAdd) return;
-    cart.addItem(cartProduct(entry));
+    cart.addItem(hubProductToCartProduct(entry));
     setPendingItem(null);
     setNotice(`已加入 ${entry.catalogNumber}`);
   }

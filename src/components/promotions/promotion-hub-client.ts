@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { OPEN_ENDED_PROMOTION_LABEL, isOpenEndedPromotionEnd } from '@/lib/promotion-dates';
 import type { PromotionDefinition } from '@/data/promotion-foundation';
-import type { HubCampaignCard, HubPage } from '@/lib/unified-promotion-hub-types';
+import type { Product } from '@/types/Product';
+import type { HubCampaignCard, HubPage, HubProduct } from '@/lib/unified-promotion-hub-types';
 
 export function useHubRequest<T>(url: string, delay = 0, body?: string) {
   const [revision, setRevision] = useState(0);
@@ -52,6 +53,32 @@ export function describeBenefit(definition: PromotionDefinition) {
     case 'percentage': return `${benefit.basisPoints / 1000} 折`;
     case 'group-price': return `组合价 ¥${benefit.groupPriceCents / 100}`;
   }
+}
+
+/** Concise red benefit anchor for 50/50 cards and compact offer tables. */
+export function describeOfferAnchor(definition: PromotionDefinition) {
+  const { benefit, template, groups } = definition;
+  if (template === 'same-sku-gift' && benefit.kind === 'fixed-price' && benefit.unitPriceCents === 100) {
+    const qty = groups[0]?.quantity ?? 2;
+    return qty === 2 ? '¥1 / 第2件' : `¥1 加购同款`;
+  }
+  return describeBenefit(definition);
+}
+
+/** Convert a hub bound product record to a CartContext product payload. */
+export function hubProductToCartProduct(entry: HubProduct): Product {
+  return {
+    id: entry.productId,
+    variantId: entry.variantId ?? undefined,
+    catalogNumber: entry.catalogNumber,
+    name: entry.name,
+    brand: entry.brand,
+    spec: entry.spec ?? undefined,
+    salesUnit: entry.salesUnit ?? undefined,
+    inStock: entry.inStock,
+    imageUrl: entry.imageUrl ?? undefined,
+    displayPrice: entry.displayPrice ?? undefined,
+  };
 }
 
 export function describeThreshold(definition: PromotionDefinition) {

@@ -58,40 +58,70 @@ beforeEach(() => {
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-describe('unified promotion hub v2', () => {
-  it('starts with static recommendations and an accessible table, then groups a search across domains and expands products', async () => {
+describe('unified promotion hub v3', () => {
+  it('renders clean buyer-facing sections, keyword chips, direct 1-yuan cart add without drawer, and drawer fallback for paired offers', async () => {
     window.history.replaceState(null, '', '/promotions/synthetic?domain=reagents&brand=BrandA');
+    const pairedCampaign: HubCampaignCard = {
+      ...campaign, id: 'paired-offer', title: '跨品配对满赠活动', type: 'addon',
+      mainPreview: [{ catalogNumber: 'SYN-MAIN', name: '移液管', imageUrl: '/uploads/main.jpg' }],
+      benefitPreview: [{ catalogNumber: 'SYN-BEN', name: '胎牛血清', imageUrl: '/uploads/ben.jpg' }],
+      imageUrl: '/uploads/main.jpg',
+      definition: { schemaVersion: 1, template: 'addon', repeat: true, maxApplications: null, partialBenefit: true,
+        groups: [{ key: 'main', role: 'qualifier', quantity: 2, unit: '箱' }, { key: 'benefit', role: 'benefit', quantity: 1, unit: '瓶' }],
+        benefit: { kind: 'fixed-price', unitPriceCents: 34000 } },
+    };
+    const oneYuanCard: HubCampaignCard = {
+      ...campaign, imageUrl: '/uploads/syn.jpg',
+      directAdd: { product, quantity: 3 },
+    };
     const offers = Array.from({ length: 15 }, (_, index) => ({
-      ...campaign, id: `synthetic-${index}`, title: `合成活动 ${index}`,
-      participation: { roles: [index === 0 ? 'main' : 'benefit'], identities: [{ variantId: 'synthetic-variant', catalogNumber: 'SYN-BOX' }] },
+      ...oneYuanCard, id: `synthetic-${index}`, title: `合成活动 ${index}`,
+      participation: { roles: [index === 0 ? 'main' : 'benefit'] as Array<'main' | 'benefit'>,
+        identities: [{ variantId: 'synthetic-variant', catalogNumber: 'SYN-BOX',
+          roles: [index === 0 ? 'main' : 'benefit'] as Array<'main' | 'benefit'> }],
+        totalIdentities: 1 },
     }));
     fetchMock.mockImplementation(async (input: string) => {
       const query = new URL(input, window.location.origin).searchParams;
       const match = query.get('view') === 'products';
       const expanded = query.has('productId');
+      const isSpot = query.get('spotlight') === '1';
       return Response.json({
-        summary, facets: [{ domain: 'reagents', count: 1, subcategories: [{ name: '化学试剂', count: 1 }] }],
-        recommended: !match && !expanded ? [campaign] : [],
-        promotions: expanded ? page(offers) : page(match ? [] : [campaign]),
+        summary, facets: [{ domain: 'reagents', count: 2, subcategories: [{ name: '化学试剂', count: 2 }] }],
+        recommended: !match && !expanded && !isSpot ? [pairedCampaign] : [],
+        promotions: expanded ? page(offers) : page(match ? [] : isSpot ? [oneYuanCard] : [oneYuanCard, pairedCampaign]),
         products: page(match ? [{ ...product, promoCount: 15, campaigns: offers.slice(0, 1) }] : []),
       });
     });
     render(<UnifiedPromotionHubClient hub={hub} />);
-    expect(await screen.findByRole('table')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '同款 1 元加购与跨品热门组合' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: '试剂与分子生物学 1' })).toHaveAttribute('aria-selected', 'true');
-    fireEvent.click(screen.getByRole('button', { name: /只看 1 元加购/ }));
-    expect(screen.getByRole('combobox', { name: '优惠方式' })).toHaveValue('same-sku-1yuan');
-    expect(new URLSearchParams(window.location.search).get('type')).toBe('same-sku-1yuan');
+    expect(await screen.findByRole('table', { name: '当前分类促销活动' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '热门产品 + 1元多得一件' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '热门活动推荐' })).toBeInTheDocument();
+    expect(screen.queryByText(/项生效活动/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '本分类全量活动一览表' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: '优惠方式' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '试剂与分子生物学' })).toHaveAttribute('aria-selected', 'true');
+
+    // Direct 1-yuan add: clicking 去选购 must add directly to cart WITHOUT opening a drawer
+    fireEvent.click(screen.getAllByRole('button', { name: '去选购：同款合成活动' })[0]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mock.addItem).toHaveBeenCalledTimes(3);
+    expect(mock.addItem).toHaveBeenCalledWith(expect.objectContaining({ id: product.productId, catalogNumber: 'SYN-BOX' }));
+    expect(screen.getByText(/已直接加购 SYN-BOX × 3/)).toBeInTheDocument();
+
+    // Paired non-same-sku offer still opens the slide-over drawer
+    fireEvent.click(screen.getAllByRole('button', { name: '去选购：跨品配对满赠活动' })[0]);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '关闭活动抽屉' }));
+
+    // Keyword chip filters within current view
+    fireEvent.click(screen.getByRole('button', { name: '血清' }));
     await waitFor(() => {
-      const filteredCalls = fetchMock.mock.calls.map(([url]) => new URL(url, window.location.origin).searchParams)
-        .filter((query) => query.get('type') === 'same-sku-1yuan');
-      expect(filteredCalls.some((query) => query.has('facets'))).toBe(true);
-      expect(filteredCalls.some((query) => query.has('spotlight'))).toBe(true);
+      const calls = fetchMock.mock.calls.map(([url]) => new URL(url, window.location.origin).searchParams);
+      expect(calls.some((q) => q.get('q') === '血清' && q.get('view') === 'promos')).toBe(true);
     });
-    fireEvent.change(screen.getByRole('combobox', { name: '优惠方式' }), { target: { value: '' } });
-    expect(screen.getByRole('button', { name: /只看 1 元加购/ })).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(await screen.findByRole('button', { name: '化学试剂（1）' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: '化学试剂（2）' }));
     await waitFor(() => expect(window.location.search).toContain('subcategory='));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'SYN-BOX' } });
     fireEvent.click(await screen.findByRole('button', { name: '该货号享 15 项可选' }));
