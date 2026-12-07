@@ -148,7 +148,7 @@ describe('unified promotion hub v2', () => {
     const dialog = screen.getByRole('dialog');
     fireEvent.click(await within(dialog).findByRole('button', { name: '核算权益：SYN-BOX' }));
     expect(within(dialog).getByRole('alert')).toHaveTextContent(message);
-    const confirm = within(dialog).getByRole('button', { name: '加入购物车', exact: true });
+    const confirm = within(dialog).getByRole('button', { name: '加入购物车' });
     expect(confirm).toBeDisabled();
     fireEvent.click(confirm);
     expect(mock.addItem).not.toHaveBeenCalled();
