@@ -3,9 +3,9 @@ import { parsePromotionDefinition, type PromotionDefinition } from '@/data/promo
 import { attachDisplayPrice, attachVariantsDisplayPrice } from '@/lib/product-display';
 import { isOpenEndedPromotionEnd } from '@/lib/promotion-dates';
 import { promotionTimestamp } from '@/lib/promotion-timestamp-sql';
-import { MAX_HUB_PAGE_SIZE } from '@/lib/unified-promotion-hub-types';
+import { HUB_DOMAINS, MAX_HUB_PAGE_SIZE } from '@/lib/unified-promotion-hub-types';
 import type {
-  HubCampaignCard, HubConfig, HubDetail, HubDetailParams, HubDomain,
+  HubCampaignCard, HubCartBinding, HubCategoryFacet, HubConfig, HubDetail, HubDetailParams, HubDomain, HubItemIdentity,
   HubFilters, HubListParams, HubListResponse, HubOfferType, HubPage, HubParticipantRole, HubParticipation, HubProduct, HubProductCard, HubSummary,
 } from '@/lib/unified-promotion-hub-types';
 
@@ -94,6 +94,16 @@ export async function getScopedPromotionHubIds(client: HubReadClient, hub: HubCo
   return new Set((await scopedCampaigns(client, hub, now, ids)).map(({ id }) => id));
 }
 
+export async function getActiveProductPromotionIds(client: HubReadClient, productIds: readonly string[], now = new Date()) {
+  if (!productIds.length) return [];
+  const instant = now.getTime();
+  const rows = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT DISTINCT c.id FROM PromotionProduct pp JOIN Promotion c ON c.id = pp.promotionId
+    WHERE pp.productId IN (SELECT value FROM json_each(${JSON.stringify(productIds)})) AND c.status = 'active'
+      AND ${promotionTimestamp(Prisma.sql`c.startsAt`)} <= ${instant} AND ${promotionTimestamp(Prisma.sql`c.endsAt`)} > ${instant}`);
+  return rows.map(({ id }) => id);
+}
+
 const inventory = Prisma.sql`COALESCE(
   (SELECT ia.availableQuantity FROM InventoryAccount ia WHERE ia.productId = p.id AND ia.variantId = v.id ORDER BY ia.id LIMIT 1),
   (SELECT ia.availableQuantity FROM InventoryAccount ia WHERE ia.productId = p.id AND ia.variantId IS NULL ORDER BY ia.id LIMIT 1),
@@ -117,6 +127,7 @@ function bindingCte(campaigns: readonly Campaign[]): Prisma.Sql {
         CASE WHEN v.id IS NULL THEN p.originalPrice ELSE v.originalPrice END AS originalPrice,
         CASE WHEN v.id IS NULL THEN p.promotionalPrice ELSE v.promotionalPrice END AS promotionalPrice,
         ${available} AS inStock,
+        COALESCE(NULLIF(TRIM(p.subcategory), ''), NULLIF(TRIM(p.category), '')) AS facetCategory,
         (policy.defaultDiscountRate IS NOT NULL OR policy.supplierQuoteRequiredAbove IS NOT NULL) AS protectedPricing,
         CASE WHEN p.category = '仪器设备' THEN 'equipment'
              WHEN p.category IN (${Prisma.join(reagentCategories)}) THEN 'reagents'
@@ -147,26 +158,42 @@ function bindingFilter(hub: HubConfig, filter: HubFilters): Prisma.Sql {
     ? Prisma.sql`AND b.brand NOT IN (${Prisma.join(hub.brands.map(({ name }) => name))})`
     : canonical ? Prisma.sql`AND b.brand = ${canonical.name}` : Prisma.sql`AND 1 = 0`;
   return Prisma.sql`1 = 1 ${brand} ${filter.domain ? Prisma.sql`AND b.domain = ${filter.domain}` : Prisma.empty}
+    ${filter.subcategory ? Prisma.sql`AND b.facetCategory = ${filter.subcategory}` : Prisma.empty}
     ${filter.inStock ? Prisma.sql`AND b.inStock = 1` : Prisma.empty}`;
 }
 
 function filteredCte(campaigns: readonly Campaign[], hub: HubConfig, params: HubListParams) {
   const product = params.productId ? Prisma.sql`AND b.productId = ${params.productId}
     ${params.variantId === undefined ? Prisma.empty : Prisma.sql`AND b.variantId IS ${params.variantId}`}` : Prisma.empty;
+  const matchBinding = Prisma.sql`${bindingFilter(hub, params)} ${product}`;
+  const titleMatch = params.view === 'products' || params.productId ? Prisma.sql`0`
+    : Prisma.sql`(instr(lower(r.title), lower(${params.q})) > 0 OR instr(lower(r.id), lower(${params.q})) > 0)`;
+  const matchSearch = params.q ? Prisma.sql`AND (${titleMatch} OR ${containsQuery(params.q)})` : Prisma.empty;
   return Prisma.sql`${bindingCte(campaigns)}, matched_rules AS MATERIALIZED (
     SELECT r.*, EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND b.inStock = 1) AS inStock FROM rules r
     WHERE ${params.type ? Prisma.sql`r.kind = ${params.type}` : Prisma.sql`1 = 1`}
-      AND EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND ${bindingFilter(hub, params)} ${product})
-      ${params.q ? Prisma.sql`AND (instr(lower(r.title), lower(${params.q})) > 0
-        OR instr(lower(r.id), lower(${params.q})) > 0
-        OR EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND ${containsQuery(params.q)}))` : Prisma.empty}
+      AND EXISTS (SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND ${matchBinding} ${matchSearch})
   ), matching_products AS MATERIALIZED (
     SELECT b.* FROM bindings b JOIN matched_rules r ON r.id = b.campaignId
-    WHERE ${bindingFilter(hub, params)} ${product}
-      ${params.q ? Prisma.sql`AND (${containsQuery(params.q)} OR NOT EXISTS (
-        SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND ${containsQuery(params.q)}
-      ))` : Prisma.empty}
+    WHERE ${matchBinding}
+      ${params.q ? Prisma.sql`AND (${containsQuery(params.q)} OR (${titleMatch} AND NOT EXISTS (
+        SELECT 1 FROM bindings b WHERE b.campaignId = r.id AND ${matchBinding} AND ${containsQuery(params.q)}
+      )))` : Prisma.empty}
   )`;
+}
+
+async function categoryFacets(client: HubReadClient, context: Prisma.Sql): Promise<HubCategoryFacet[]> {
+  type FacetRow = { domain: HubDomain; name: string | null; total: number | bigint };
+  const rows = await client.$queryRaw<FacetRow[]>(Prisma.sql`${context}
+    SELECT domain, NULL AS name, COUNT(DISTINCT campaignId) AS total FROM matching_products GROUP BY domain
+    UNION ALL
+    SELECT domain, facetCategory AS name, COUNT(DISTINCT campaignId) AS total FROM matching_products
+    WHERE facetCategory IS NOT NULL GROUP BY domain, facetCategory
+    ORDER BY total DESC, name ASC`);
+  return (Object.keys(HUB_DOMAINS) as HubDomain[]).map((domain) => ({
+    domain, count: Number(rows.find((row) => row.domain === domain && row.name === null)?.total ?? 0),
+    subcategories: rows.flatMap((row) => row.domain === domain && row.name !== null ? [{ name: row.name, count: Number(row.total) }] : []),
+  }));
 }
 
 function toProduct(row: BindingRow, isFormalMember: boolean): HubProduct {
@@ -271,15 +298,27 @@ export async function queryUnifiedPromotionHub(client: HubReadClient, hub: HubCo
   const params = { ...input, page: bound(input.page, 1, 1000), pageSize: bound(input.pageSize, 24, MAX_HUB_PAGE_SIZE) };
   const campaigns = await scopedCampaigns(client, hub, now);
   const results: HubListResponse = { summary: await summaryFor(client, campaigns),
-    products: page([], params.page, params.pageSize), promotions: page([], params.page, params.pageSize) };
+    products: page([], params.page, params.pageSize), promotions: page([], params.page, params.pageSize),
+    facets: [], recommended: [] };
   if (!campaigns.length) return results;
   const context = filteredCte(campaigns, hub, params);
   const offset = (params.page - 1) * params.pageSize;
   const byId = new Map(campaigns.map((rule) => [rule.id, rule]));
+  if (params.includeFacets) {
+    results.facets = await categoryFacets(client, filteredCte(campaigns, hub, { ...params, domain: '', subcategory: '' }));
+  }
   if (params.view !== 'products') {
-    const [count] = await client.$queryRaw<Array<{ total: number | bigint }>>(Prisma.sql`${context} SELECT COUNT(*) AS total FROM matched_rules`);
-    const rows = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`${context}
-      SELECT id FROM matched_rules ORDER BY inStock DESC, priority DESC, id LIMIT ${params.pageSize} OFFSET ${offset}`);
+    const spotlightFilter = params.spotlight && !params.type
+      ? Prisma.sql`WHERE kind IN ('same-sku-1yuan', 'addon', 'discount', 'bundle')` : Prisma.empty;
+    const [count] = await client.$queryRaw<Array<{ total: number | bigint }>>(Prisma.sql`${context}
+      SELECT COUNT(*) AS total FROM matched_rules ${spotlightFilter}`);
+    const rows = params.spotlight ? await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`${context}, picks AS (
+      SELECT id, inStock, priority, (kind = 'same-sku-1yuan') AS oneYuan,
+        ROW_NUMBER() OVER (PARTITION BY (kind = 'same-sku-1yuan') ORDER BY inStock DESC, priority DESC, id) AS rank
+      FROM matched_rules ${spotlightFilter}
+    ) SELECT id FROM picks ORDER BY inStock DESC, (rank <= 2) DESC, oneYuan DESC, priority DESC, id LIMIT 4`)
+      : await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`${context}
+        SELECT id FROM matched_rules ORDER BY inStock DESC, priority DESC, id LIMIT ${params.pageSize} OFFSET ${offset}`);
     const selected = rows.map(({ id }) => byId.get(id)!);
     const cards = await campaignCards(client, selected);
     const productId = params.productId;
@@ -288,7 +327,12 @@ export async function queryUnifiedPromotionHub(client: HubReadClient, hub: HubCo
       const participation = await participationFor(client, selected, links, params.variantId);
       for (const card of cards) card.participation = participation.get(participationKey(card.id, productId));
     }
-    results.promotions = page(cards, params.page, params.pageSize, count?.total);
+    results.promotions = page(cards, params.spotlight ? 1 : params.page, params.spotlight ? 4 : params.pageSize, count?.total);
+    if (params.includeFacets && params.domain && !params.productId) {
+      const featured = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`${context}
+        SELECT id FROM matched_rules ORDER BY inStock DESC, (kind = 'same-sku-1yuan') DESC, priority DESC, id LIMIT 3`);
+      results.recommended = await campaignCards(client, featured.map(({ id }) => byId.get(id)!));
+    }
   }
   if (params.view !== 'promos') {
     const [count] = await client.$queryRaw<Array<{ total: number | bigint }>>(Prisma.sql`${context}
@@ -346,7 +390,8 @@ export async function getUnifiedPromotionHubDetail(client: HubReadClient, hub: H
       SELECT COUNT(*) AS total FROM bindings b WHERE ${column} AND ${filter}`);
     const rows = await client.$queryRaw<BindingRow[]>(Prisma.sql`${context}
       SELECT * FROM bindings b WHERE ${column} AND ${filter}
-      ORDER BY b.inStock DESC, b.catalogNumber, b.productId, b.variantId, b.groupKey
+      ORDER BY ${params.focusSku ? Prisma.sql`(lower(b.catalogNumber) = lower(${params.focusSku})) DESC,` : Prisma.empty}
+        b.inStock DESC, b.catalogNumber, b.productId, b.variantId, b.groupKey
       LIMIT ${params.pageSize} OFFSET ${(number - 1) * params.pageSize}`);
     return page(rows.map((row) => ({ ...toProduct(row, isFormalMember), groupKey: row.groupKey })), number, params.pageSize, count?.total);
   }
@@ -354,4 +399,16 @@ export async function getUnifiedPromotionHubDetail(client: HubReadClient, hub: H
     campaignCards(client, campaigns), side('main', params.mainPage), side('benefit', params.benefitPage),
   ]);
   return { campaign, main, benefit };
+}
+
+/** Find requested cart identities across all pages of one public campaign. */
+export async function getPromotionHubCartBindings(client: HubReadClient, hub: HubConfig, id: string,
+  identities: HubItemIdentity[], now = new Date()): Promise<HubCartBinding[] | null> {
+  const campaigns = await scopedCampaigns(client, hub, now, [id]);
+  if (!campaigns.length) return null;
+  if (!identities.length) return [];
+  return client.$queryRaw<HubCartBinding[]>(Prisma.sql`${bindingCte(campaigns)}
+    SELECT DISTINCT b.productId, b.variantId, b.groupKey FROM bindings b
+    JOIN json_each(${JSON.stringify(identities)}) i ON b.productId = json_extract(i.value, '$.productId')
+      AND b.variantId IS json_extract(i.value, '$.variantId')`);
 }

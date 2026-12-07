@@ -1,0 +1,248 @@
+'use client';
+
+import Link from 'next/link';
+import { useId, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'next/navigation';
+import {
+  HUB_DOMAINS, HUB_OFFER_TYPES, readHubListParams,
+  type HubCampaignCard, type HubConfig, type HubDomain, type HubFilters, type HubListResponse, type HubProductCard,
+} from '@/lib/unified-promotion-hub-types';
+import { CampaignHighlights, HubPagination, HubRequestError, PromotionPairedTable } from './PromotionHubCampaigns';
+import { PromotionMatcherDrawer } from './PromotionMatcherDrawer';
+import { describeBenefit, describeThreshold, hubApiUrl, useHubRequest } from './promotion-hub-client';
+import styles from './promotion-hub.module.css';
+
+type OpenCampaign = (id: string, sku?: string) => void;
+const domains = Object.entries(HUB_DOMAINS) as Array<[HubDomain, string]>;
+
+function changeSearch(values: Record<string, string>, replace = false) {
+  const url = new URL(window.location.href);
+  for (const [key, value] of Object.entries(values)) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  if (url.href === window.location.href) return;
+  if (replace) window.history.replaceState(null, '', url);
+  else window.history.pushState(null, '', url);
+}
+
+function listSearch(filters: HubFilters) {
+  const search = new URLSearchParams();
+  for (const key of ['q', 'brand', 'domain', 'subcategory', 'type'] as const) {
+    if (filters[key]) search.set(key, filters[key]);
+  }
+  if (filters.inStock) search.set('inStock', '1');
+  return search;
+}
+
+function CampaignParticipation({ campaign, product, onOpen }: {
+  campaign: HubCampaignCard; product: HubProductCard; onOpen: OpenCampaign;
+}) {
+  const participation = campaign.participation;
+  const roleNames = participation?.roles.map((role) => role === 'main' ? '主品' : '权益');
+  return <li>
+    <div><strong>{campaign.title}</strong>
+      <span className={styles.meta}>{describeThreshold(campaign.definition)} · {describeBenefit(campaign.definition)}</span>
+      <div className={styles.badges}>
+        {roleNames?.map((role) => <span className={styles.badge} key={role}>该货号作{role}</span>)}
+      </div>
+    </div>
+    <button type="button" aria-label={`配对 / 加购：${campaign.title}`}
+      onClick={() => onOpen(campaign.id, participation?.identities[0]?.catalogNumber ?? product.catalogNumber)}>配对 / 加购</button>
+  </li>;
+}
+
+function ExpandedProductCampaigns({ hub, filters, product, onOpen, panelId }: {
+  hub: string; filters: HubFilters; product: HubProductCard; onOpen: OpenCampaign; panelId: string;
+}) {
+  const [page, setPage] = useState(1);
+  const search = listSearch(filters);
+  search.set('view', 'promos');
+  search.set('productId', product.productId);
+  search.set('page', String(page));
+  search.set('pageSize', '12');
+  const list = useHubRequest<HubListResponse>(hubApiUrl(hub, search));
+  return <div id={panelId}>
+    {list.loading && <p role="status" className={styles.meta}>正在加载可选活动…</p>}
+    {list.error && <HubRequestError error={list.error} retry={list.retry} />}
+    {list.data && <>
+      <ul className={styles.participations}>
+        {list.data.promotions.items.map((campaign) => <CampaignParticipation key={campaign.id} campaign={campaign} product={product} onOpen={onOpen} />)}
+      </ul>
+      <HubPagination page={list.data.promotions} onPage={setPage} label={`${product.catalogNumber} 活动分页`} />
+    </>}
+  </div>;
+}
+
+function ProductGroupCard({ hub, filters, product, onOpen }: {
+  hub: string; filters: HubFilters; product: HubProductCard; onOpen: OpenCampaign;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+  return <article className={styles.productGroup}>
+    <div className={styles.productGroupHeader}>
+      <div>
+        <div className={styles.badges}>
+          <span className={styles.code}>{product.catalogNumber}</span>
+          <span className={styles.meta}>{product.brand}</span>
+          {!product.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
+        </div>
+        <h3>{product.name}</h3>
+        {(product.spec || product.salesUnit) && <p className={styles.meta}>{[product.spec, product.salesUnit].filter(Boolean).join(' · ')}</p>}
+      </div>
+      <button type="button" className={styles.chip} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
+        onClick={() => setExpanded(!expanded)}>
+        {expanded ? '收起可选活动' : `该货号享 ${product.promoCount} 项可选`}
+      </button>
+    </div>
+    {expanded ? <ExpandedProductCampaigns hub={hub} filters={filters} product={product} onOpen={onOpen} panelId={panelId} />
+      : <ul className={styles.participations}>
+        {product.campaigns.map((campaign) => <CampaignParticipation key={campaign.id} campaign={campaign} product={product} onOpen={onOpen} />)}
+      </ul>}
+  </article>;
+}
+
+export function UnifiedPromotionHubClient({ hub }: { hub: HubConfig }) {
+  const location = useSearchParams();
+  const browse = readHubListParams(new URLSearchParams(location.toString()));
+  const typed = location.get('q') ?? '';
+  const searchable = Array.from(browse.q).length >= 2;
+  const choice = location.get('view');
+  const atProducts = choice === 'products' || (choice !== 'promos' && searchable);
+  const domain = browse.domain || 'reagents';
+  const filters = { ...browse, q: searchable ? browse.q : '', domain: atProducts ? '' as const : domain,
+    subcategory: atProducts ? '' : browse.subcategory };
+  const listing = listSearch(filters);
+  listing.set('view', atProducts ? 'products' : 'promos');
+  listing.set('page', String(browse.page));
+  listing.set('pageSize', '16');
+  if (!atProducts) listing.set('facets', '1');
+  const results = useHubRequest<HubListResponse>(hubApiUrl(hub.key, listing), searchable ? 180 : 0);
+  const oneYuan = location.get('spotlight') === '1';
+  const spotParams = listSearch({ ...filters, q: '', type: oneYuan ? 'same-sku-1yuan' : filters.type, domain: '', subcategory: '' });
+  spotParams.set('view', 'promos');
+  spotParams.set('spotlight', '1');
+  const spotlight = useHubRequest<HubListResponse>(atProducts ? '' : hubApiUrl(hub.key, spotParams));
+  const campaignId = (location.get('promo') ?? '').slice(0, 128);
+  const sku = (location.get('sku') ?? '').slice(0, 120);
+  const activeFacet = results.data?.facets.find((facet) => facet.domain === domain);
+  const primary = results.data?.summary ?? spotlight.data?.summary;
+
+  function narrow(values: Record<string, string>) {
+    changeSearch({ ...values, page: '' });
+  }
+
+  const open: OpenCampaign = (id, targetSku) => changeSearch({ promo: id, sku: targetSku ?? '' });
+  const categoryPanel = (content: ReactNode) => <div id="promotion-domain-panel" role="tabpanel" tabIndex={0}
+    aria-labelledby={`promotion-domain-${domain}`}>{content}</div>;
+
+  return <main className={styles.hub}>
+    <nav aria-label="面包屑" className={styles.breadcrumb}><Link href="/">首页</Link><span aria-hidden="true">/</span>
+      <Link href="/promotions">促销活动</Link><span aria-hidden="true">/</span><span aria-current="page">{hub.title}</span></nav>
+    <header className={styles.hero}>
+      <div>
+        <h1>{hub.title}</h1>
+        {hub.description && <p>{hub.description}</p>}
+        {primary && <p className={styles.meta}>{primary.promotions} 项生效活动 · {primary.products} 款参与商品</p>}
+      </div>
+      <div className={styles.filters}>
+        <div className={styles.searchbar}>
+          <label htmlFor="promotion-hub-search" className={styles.srOnly}>搜索货号或品名</label>
+          <input id="promotion-hub-search" type="search" value={typed} maxLength={120} placeholder="搜索货号或品名"
+            onChange={(event) => changeSearch({ q: event.target.value, view: '', page: '' }, true)} />
+        </div>
+        <label className={styles.select}><span className={styles.srOnly}>品牌</span>
+          <select value={browse.brand} onChange={(event) => narrow({ brand: event.target.value, subcategory: '' })}>
+            <option value="">全部品牌</option>
+            {hub.brands.map(({ name, label }) => <option key={name} value={label ?? name}>{label ?? name}</option>)}
+            <option value="external">组合内其他品牌</option>
+          </select>
+        </label>
+        <label className={styles.select}><span className={styles.srOnly}>优惠方式</span>
+          <select value={browse.type} onChange={(event) => narrow({ type: event.target.value, subcategory: '' })}>
+            <option value="">全部优惠方式</option>
+            {Object.entries(HUB_OFFER_TYPES).map(([key, title]) => <option value={key} key={key}>{title}</option>)}
+          </select>
+        </label>
+        <label className={styles.checkbox}><input type="checkbox" checked={browse.inStock}
+          onChange={(event) => narrow({ inStock: event.target.checked ? '1' : '', subcategory: '' })} />仅看有货</label>
+      </div>
+      {typed && !searchable && <p className={styles.meta}>输入至少两个字符即可搜索。</p>}
+      <div className={styles.mode} aria-label="浏览方式">
+        <button type="button" aria-pressed={!atProducts} onClick={() => narrow({ view: 'promos' })}>按分类看活动</button>
+        <button type="button" aria-pressed={atProducts} onClick={() => narrow({ view: 'products' })}>按货号看优惠</button>
+      </div>
+    </header>
+
+    {!atProducts && <section className={styles.section} aria-labelledby="promotion-spotlight">
+      <div className={styles.sectionRow}>
+        <h2 id="promotion-spotlight">同款 1 元加购与跨品热门组合</h2>
+        <button type="button" aria-pressed={oneYuan} className={styles.chip}
+          onClick={() => narrow({ spotlight: oneYuan ? '' : '1' })}>只看 1 元加购{primary ? `（${primary.sameSkuOneYuan}）` : ''}</button>
+      </div>
+      {spotlight.loading && <p className={styles.state} role="status">正在加载精选活动…</p>}
+      {spotlight.error && <HubRequestError error={spotlight.error} retry={spotlight.retry} />}
+      {spotlight.data && (spotlight.data.promotions.items.length
+        ? <div className={styles.spotlight}><CampaignHighlights items={spotlight.data.promotions.items} onOpen={open} /></div>
+        : <p className={styles.state}>当前没有符合筛选条件的精选活动。</p>)}
+    </section>}
+
+    {!atProducts && <section className={styles.section} aria-label="按实验领域看活动">
+      <div className={styles.tabs} role="tablist" aria-label="实验领域">
+        {domains.map(([key, title], index) => <button type="button" id={`promotion-domain-${key}`} key={key}
+          role="tab" aria-selected={key === domain} tabIndex={key === domain ? 0 : -1} aria-controls="promotion-domain-panel"
+          onClick={() => narrow({ domain: key, subcategory: '' })}
+          onKeyDown={(event) => {
+            const next = event.key === 'ArrowRight' ? (index + 1) % domains.length
+              : event.key === 'ArrowLeft' ? (index + domains.length - 1) % domains.length
+                : event.key === 'Home' ? 0 : event.key === 'End' ? domains.length - 1 : -1;
+            if (next < 0) return;
+            event.preventDefault();
+            const [target] = domains[next];
+            narrow({ domain: target, subcategory: '' });
+            document.getElementById(`promotion-domain-${target}`)?.focus();
+          }}>
+          {title} {results.data && <span>{results.data.facets.find((facet) => facet.domain === key)?.count ?? 0}</span>}
+        </button>)}
+      </div>
+      {categoryPanel(<>
+        <div className={styles.filters} aria-label="产品子分类">
+          <button type="button" className={styles.chip} aria-pressed={!filters.subcategory}
+            onClick={() => narrow({ subcategory: '' })}>全部{activeFacet ? `（${activeFacet.count}）` : ''}</button>
+          {activeFacet?.subcategories.map(({ name, count }) => <button type="button" key={name} className={styles.chip}
+            aria-pressed={filters.subcategory === name} onClick={() => narrow({ subcategory: name })}>{name}（{count}）</button>)}
+        </div>
+        {results.loading && <p className={styles.state} role="status">正在加载活动…</p>}
+        {results.error && <HubRequestError error={results.error} retry={results.retry} />}
+        {!!results.data?.recommended.length && <section className={styles.section} aria-labelledby="promotion-recommended">
+          <h2 id="promotion-recommended">重点推荐方案</h2>
+          <div className={styles.recommendations}><CampaignHighlights items={results.data.recommended} onOpen={open} /></div>
+        </section>}
+        {results.data && <section className={styles.section} aria-labelledby="promotion-paired">
+          <div className={styles.sectionRow}><h2 id="promotion-paired">本分类全量活动一览表</h2>
+            <span className={styles.meta}>{results.data.promotions.total} 项活动</span></div>
+          {results.data.promotions.items.length ? <PromotionPairedTable items={results.data.promotions.items} onOpen={open} />
+            : <p className={styles.state}>当前没有符合筛选条件的活动。</p>}
+          <HubPagination page={results.data.promotions} label="活动分页" onPage={(value) => changeSearch({ page: String(value) })} />
+        </section>}
+      </>)}
+    </section>}
+
+    {atProducts && <section className={styles.section} aria-labelledby="promotion-group-by-product">
+      <div className={styles.sectionRow}><h2 id="promotion-group-by-product">按货号看优惠</h2>
+        {results.data && <span className={styles.meta}>{results.data.products.total} 款商品</span>}</div>
+      {results.loading && <p className={styles.state} role="status">正在搜索活动商品…</p>}
+      {results.error && <HubRequestError error={results.error} retry={results.retry} />}
+      {results.data && (results.data.products.items.length ? <>
+        <div className={styles.productGroups}>
+          {results.data.products.items.map((item) => <ProductGroupCard key={item.productId}
+            hub={hub.key} filters={filters} product={item} onOpen={open} />)}
+        </div>
+        <HubPagination page={results.data.products} label="商品分页" onPage={(value) => changeSearch({ page: String(value) })} />
+      </> : <p className={styles.state}>没有符合筛选条件的商品。可换个货号或品名再试。</p>)}
+    </section>}
+
+    {campaignId && <PromotionMatcherDrawer key={JSON.stringify([campaignId, sku])} hub={hub.key} campaignId={campaignId}
+      sku={sku} onClose={() => changeSearch({ promo: '', sku: '' }, true)} />}
+  </main>;
+}

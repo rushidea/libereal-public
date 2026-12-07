@@ -7,11 +7,11 @@ import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 import { type Prisma, PrismaClient } from '@prisma/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PromotionDefinition } from '@/data/promotion-foundation';
-import { getScopedPromotionHubIds, getUnifiedPromotionHubDetail, getUnifiedPromotionHubSummary, mapCategoryToHubDomain, queryUnifiedPromotionHub,
+import { getActiveProductPromotionIds, getScopedPromotionHubIds, getUnifiedPromotionHubDetail, getUnifiedPromotionHubSummary, mapCategoryToHubDomain, queryUnifiedPromotionHub,
   queryUnifiedPromotionHubProducts, queryUnifiedPromotionHubPromos } from '@/lib/unified-promotion-hub';
 import { readHubDetailParams, readHubListParams, type HubConfig } from '@/lib/unified-promotion-hub-types';
 import { GET as getList } from '@/app/api/promotions/hub/route';
-import { GET as getDetail } from '@/app/api/promotions/hub/[id]/route';
+import { GET as getDetail, POST as getCartBindings } from '@/app/api/promotions/hub/[id]/route';
 
 const mock = vi.hoisted(() => ({ client: null as PrismaClient | null, auth: vi.fn(), hubs: [] as HubConfig[] }));
 vi.mock('@/lib/prisma', () => ({ get prisma() { return mock.client; } }));
@@ -86,6 +86,53 @@ const listParams = (query = '') => readHubListParams(new URLSearchParams(query))
 const detailParams = (query = '') => readHubDetailParams(new URLSearchParams(query));
 
 describe('registered promotion hubs', () => {
+  it('counts real subcategories by distinct campaign, preserves other domain counts and narrows the matched product', async () => {
+    product('CHEM', { category: '化学试剂', subcategory: '  ' });
+    product('MOLECULAR', { category: '化学试剂', subcategory: '分子材料' });
+    product('GROW', { category: '材料合成', subcategory: '细胞培养耗材' });
+    product('SOLD', { category: '仪器设备', subcategory: '常规仪器', stock: 0 });
+    rule('one', [['CHEM', 'main'], ['MOLECULAR', 'main'], ['GROW', 'benefit']], { definition: addon });
+    rule('two', [['SOLD', 'benefit'], ['MOLECULAR', 'benefit']]);
+    rule('three', [['CHEM', 'benefit']]);
+    rule('four', [['GROW', 'benefit']], { status: 'draft' });
+    const narrowed = await queryUnifiedPromotionHub(client, hubA, listParams('view=promos&domain=reagents&subcategory=化学试剂&facets=1'), false, NOW);
+    expect(narrowed.promotions.items.map(({ id }) => id)).toEqual(['one', 'three']);
+    expect(narrowed.recommended.map(({ id }) => id)).toEqual(['one', 'three']);
+    expect(narrowed.facets).toEqual([
+      { domain: 'reagents', count: 3, subcategories: [{ name: '分子材料', count: 2 }, { name: '化学试剂', count: 2 }] },
+      { domain: 'culture', count: 1, subcategories: [{ name: '细胞培养耗材', count: 1 }] },
+      { domain: 'pipette', count: 0, subcategories: [] },
+      { domain: 'equipment', count: 1, subcategories: [{ name: '常规仪器', count: 1 }] },
+    ]);
+    const inStock = await queryUnifiedPromotionHub(client, hubA, listParams('view=products&q=SYN-SOLD&inStock=1'), false, NOW);
+    expect(inStock.products.total).toBe(0);
+    expect((await queryUnifiedPromotionHub(client, hubA, listParams('view=products&q=SYN-SOLD'), false, NOW)).products.items[0]?.inStock).toBe(false);
+    expect((await queryUnifiedPromotionHub(client, hubA, listParams('view=products&q=Synthetic offer'), false, NOW)).products.total).toBe(0);
+  });
+
+  it('finds exact cart bindings beyond drawer pagination and keeps all mixed-date sidebar statuses consistent', async () => {
+    product('CART'); product('OTHER', { brand: 'BrandB' });
+    db.prepare('INSERT INTO ProductVariant VALUES (?,?,?,?,?,?,?,?)').run('cart-box', 'CART', 'SYN-CART-BOX', '20个', '盒', 17.23, 28, null);
+    rule('cart-match', [['CART', 'main', 'cart-box'], ['OTHER', 'benefit']], { definition: addon, starts: NOW.toISOString() });
+    rule('cart-expired', [['CART', 'benefit']], { ends: NOW.getTime() });
+    rule('cart-draft', [['CART', 'benefit']], { status: 'draft' });
+    expect(await getActiveProductPromotionIds(client, ['CART'], NOW)).toEqual(['cart-match']);
+    const scopedApi = (id: string, body: unknown) => getCartBindings(new Request('http://local/api/promotions/hub?hub=synthetic-a',
+      { method: 'POST', body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+    const matched = await scopedApi('cart-match', [['CART', null], ['OTHER', null], ['CART', 'cart-box']]);
+    expect(matched.headers.get('cache-control')).toBe('private, no-store');
+    expect((await matched.json()).bindings).toEqual(expect.arrayContaining([
+      { productId: 'CART', variantId: 'cart-box', groupKey: 'main' }, { productId: 'OTHER', variantId: null, groupKey: 'benefit' },
+    ]));
+    expect((await (await scopedApi('cart-match', [['CART', null]])).json()).bindings).toEqual([]);
+    expect((await scopedApi('cart-draft', [['CART', null]])).status).toBe(404);
+    expect((await scopedApi('cart-match', [['CART', 123]])).status).toBe(400);
+    expect((await scopedApi('cart-match', 'X'.repeat(54000))).status).toBe(400);
+    const detail = await getUnifiedPromotionHubDetail(client, hubA, 'cart-match', detailParams('focusSku=SYN-CART-BOX'), false, NOW);
+    expect(detail?.main.items[0]?.catalogNumber).toBe('SYN-CART-BOX');
+    expect(detail?.benefit.items[0]?.catalogNumber).toBe('SYN-OTHER');
+  });
+
   it('uses exact activity boundaries and the same scope for counts, matches, detail and deep links', async () => {
     product('A'); product('B', { brand: 'BrandB' }); product('C', { brand: 'brandA' });
     product('gone', { deleted: true }); product('restricted', { hazardous: true });

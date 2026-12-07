@@ -1,0 +1,196 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import { getProductCartKey, useCart, type ProductCartItem } from '@/context/CartContext';
+import type { Product } from '@/types/Product';
+import type { HubBoundProduct, HubCartBinding, HubDetail, HubPage } from '@/lib/unified-promotion-hub-types';
+import { usePromotionPreview } from './usePromotionPreview';
+import { HubPagination, HubRequestError } from './PromotionHubCampaigns';
+import { describeBenefit, describeThreshold, formatHubPeriod, hubApiUrl, useHubRequest } from './promotion-hub-client';
+import styles from './promotion-hub.module.css';
+
+const money = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
+
+function cartProduct(entry: HubBoundProduct): Product {
+  return {
+    id: entry.productId, variantId: entry.variantId ?? undefined, catalogNumber: entry.catalogNumber,
+    name: entry.name, brand: entry.brand, spec: entry.spec ?? undefined,
+    salesUnit: entry.salesUnit ?? undefined, inStock: entry.inStock, imageUrl: entry.imageUrl ?? undefined,
+    displayPrice: entry.displayPrice ?? undefined,
+  };
+}
+
+function candidateCart(items: ProductCartItem[], product: Product) {
+  const key = getProductCartKey(product);
+  const index = items.findIndex((item) => !item.addon && getProductCartKey(item.product) === key);
+  if (index < 0) return { items: [...items, { product, quantity: 1 }], index: items.length };
+  return { items: items.map((item, i) => i === index ? { ...item, product, quantity: item.quantity + 1 } : item), index };
+}
+
+function identity(productId: string, variantId: string | null) {
+  return JSON.stringify([productId, variantId]);
+}
+
+function DrawerProductList({ title, page, sku, onPage, onSelect, allowed, benefit }: {
+  title: string; page: HubPage<HubBoundProduct>; sku: string; onPage: (page: number) => void;
+  onSelect: (entry: HubBoundProduct) => void; allowed?: (entry: HubBoundProduct) => boolean; benefit?: boolean;
+}) {
+  return <section className={styles.drawerSection} aria-label={title}>
+    <div className={styles.sectionRow}><h3>{title}</h3><span className={styles.meta}>{page.total} 款</span></div>
+    {page.items.length === 0 ? <p className={styles.meta}>没有符合条件的商品。</p> : <ul className={styles.drawerProducts}>
+      {page.items.map((item) => {
+        const focused = Boolean(sku) && item.catalogNumber.toLowerCase() === sku.toLowerCase();
+        const eligible = allowed?.(item) ?? true;
+        const reason = !item.inStock ? '暂时缺货' : item.requiresInquiry ? '请先询价' : !item.canAdd ? '暂不可加购'
+          : !eligible ? '请先配齐主品' : '';
+        return <li key={identity(item.productId, item.variantId) + item.groupKey} className={focused ? styles.focusedSku : undefined}>
+          <div>
+            <span className={styles.code}>{item.catalogNumber}</span> <span className={styles.meta}>{item.brand}</span>
+            <strong>{item.name}</strong>
+            {(item.spec || item.salesUnit) && <span className={styles.meta}>{[item.spec, item.salesUnit].filter(Boolean).join(' · ')}</span>}
+            {!item.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
+            {item.displayPrice?.hasPrice && <span className={styles.meta}>常规展示价 {money.format(item.displayPrice.salePrice)}</span>}
+          </div>
+          <button type="button" disabled={Boolean(reason)} onClick={() => onSelect(item)}
+            aria-label={`${reason || (benefit ? '核算权益' : '加入主品')}：${item.catalogNumber}`}>
+            {reason || (benefit ? '核算权益' : '加入主品')}
+          </button>
+        </li>;
+      })}
+    </ul>}
+    <HubPagination page={page} onPage={onPage} label={`${title}分页`} />
+  </section>;
+}
+
+export function PromotionMatcherDrawer({ hub, campaignId, sku, onClose }: {
+  hub: string; campaignId: string; sku: string; onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const cart = useCart();
+  const [search, setSearch] = useState('');
+  const [mainPage, setMainPage] = useState(1);
+  const [benefitPage, setBenefitPage] = useState(1);
+  const [pendingItem, setPendingItem] = useState<HubBoundProduct | null>(null);
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    const node = dialog.current;
+    const trigger = document.activeElement;
+    if (!node) return;
+    if (typeof node.showModal === 'function') node.showModal();
+    else node.setAttribute('open', '');
+    closeButton.current?.focus();
+    return () => {
+      if (node.open && typeof node.close === 'function') node.close();
+      if (trigger instanceof HTMLElement && document.contains(trigger)) trigger.focus();
+    };
+  }, []);
+
+  const items = cart.items.filter((item): item is ProductCartItem => !item.isQuickOrder);
+  const ordinary = items.filter((item) => !item.addon);
+  const allIdentities = [...new Set(ordinary.map(({ product }) => identity(product.id, product.variantId ?? null)))].sort();
+  const detailParams = new URLSearchParams({ skuQ: search.trim(), focusSku: sku, mainPage: String(mainPage),
+    benefitPage: String(benefitPage), pageSize: '12' });
+  const detail = useHubRequest<HubDetail>(hubApiUrl(hub, detailParams, campaignId), search ? 160 : 0);
+  const matched = useHubRequest<{ bindings: HubCartBinding[] }>(
+    allIdentities.length ? hubApiUrl(hub, new URLSearchParams(), campaignId) : '', 0, `[${allIdentities.join(',')}]`,
+  );
+  const current = new Map<string, number>();
+  for (const { product, quantity } of ordinary) {
+    const key = identity(product.id, product.variantId ?? null);
+    current.set(key, (current.get(key) ?? 0) + quantity);
+  }
+  const campaign = detail.data?.campaign;
+  const groups = campaign?.definition.groups ?? [];
+  const qualifiers = groups.filter(({ role }) => role !== 'benefit');
+  const freeQuantity = campaign?.definition.freeQuantity ?? 0;
+  const byGroup = new Map<string, number>();
+  const combined = new Map<string, number>();
+  for (const { productId, variantId, groupKey } of matched.data?.bindings ?? []) {
+    const key = identity(productId, variantId);
+    const quantity = current.get(key) ?? 0;
+    byGroup.set(groupKey, (byGroup.get(groupKey) ?? 0) + quantity);
+    combined.set(groupKey, Math.max(combined.get(groupKey) ?? 0, quantity));
+  }
+  const needed = (group: typeof qualifiers[number]) => group.quantity - (group.role === 'qualifier-and-benefit' ? freeQuantity : 0);
+  const groupProgress = (group: typeof qualifiers[number]) => (group.role === 'qualifier-and-benefit' ? combined : byGroup).get(group.key) ?? 0;
+  const allowed = (entry: HubBoundProduct) => Boolean(campaign) && qualifiers.every((group) => group.role === 'qualifier-and-benefit'
+    ? (current.get(identity(entry.productId, entry.variantId)) ?? 0) >= needed(group)
+    : groupProgress(group) >= needed(group));
+  const quoteOptions = {
+    promotionPreference: cart.promotionPreference, viewerReady: cart.promotionIdentityReady,
+    identityError: cart.promotionIdentityError, quoteGeneration: cart.promotionQuoteGeneration,
+  };
+  const existingQuote = usePromotionPreview(items, cart.promotionViewerKey, { ...quoteOptions, enabled: Boolean(campaign) });
+  const pending = pendingItem?.canAdd && allowed(pendingItem) ? candidateCart(items, cartProduct(pendingItem)) : undefined;
+  const quote = usePromotionPreview(pending?.items ?? [], cart.promotionViewerKey, { ...quoteOptions, enabled: Boolean(pending) });
+  const lineOffers = pending ? quote.linePromotions?.[pending.index] ?? [] : [];
+  const targetOffer = lineOffers.some(({ id, role }) => id === campaignId && role === 'benefit');
+  const bands = targetOffer && pending && lineOffers.every(({ id, role }) => role !== 'benefit' || id === campaignId)
+    ? quote.serverLineBands?.[pending.index] : undefined;
+
+  function add(entry: HubBoundProduct) {
+    if (!entry.canAdd) return;
+    cart.addItem(cartProduct(entry));
+    setPendingItem(null);
+    setNotice(`已加入 ${entry.catalogNumber}`);
+  }
+
+  return <dialog ref={dialog} className={styles.drawer} aria-labelledby="promotion-matcher-title"
+    onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className={styles.drawerBody}>
+      <header className={styles.drawerHeader}>
+        <div><h2 id="promotion-matcher-title">{campaign?.title ?? '配对 / 加购'}</h2>
+          {campaign && <p className={styles.meta}>{formatHubPeriod(campaign)}</p>}</div>
+        <button type="button" ref={closeButton} onClick={onClose} aria-label="关闭活动抽屉">关闭</button>
+      </header>
+      <div className={styles.drawerContent}>
+        {detail.error && <HubRequestError error={detail.error} retry={detail.retry} />}
+        {detail.error !== 404 && <div className={styles.searchbar}>
+          <label className={styles.srOnly} htmlFor="promotion-matcher-sku">在本活动搜索货号或品名</label>
+          <input id="promotion-matcher-sku" placeholder="在本活动搜索货号或品名" value={search}
+            maxLength={120} onChange={(event) => { setSearch(event.target.value); setMainPage(1); setBenefitPage(1); }} />
+          {search && <button type="button" onClick={() => { setSearch(''); setMainPage(1); setBenefitPage(1); }}>清除</button>}
+        </div>}
+        {detail.loading && <p className={styles.state} role="status">正在加载活动商品…</p>}
+        {campaign && detail.data && <>
+          <section className={styles.progress} aria-label="购物车配对进度">
+            <strong>{describeThreshold(campaign.definition)}</strong>
+            <span>{describeBenefit(campaign.definition)}，以购物车核算为准</span>
+            {matched.error && <HubRequestError error={matched.error} retry={matched.retry} />}
+            {matched.loading && <span role="status">正在核对购物车商品…</span>}
+            {!matched.loading && !matched.error && qualifiers.map((group, index) =>
+              <span key={group.key}>{group.role === 'qualifier-and-benefit' ? '同一规格主品' : qualifiers.length === 1 ? '购物车主品' : `第 ${index + 1} 组主品`}
+                {' '}{Math.min(groupProgress(group), needed(group))} / {needed(group)} {group.unit}</span>)}
+            {!!existingQuote.appliedGroups?.some(({ id }) => id === campaignId) && <span>购物车已应用此活动</span>}
+          </section>
+          {detail.data.main.total > 0 && <DrawerProductList title="选择主品" page={detail.data.main} sku={sku}
+            onPage={setMainPage} onSelect={add} />}
+          <DrawerProductList title="选择赠品 / 换购" page={detail.data.benefit} sku={sku} onPage={setBenefitPage}
+            allowed={allowed} benefit onSelect={(entry) => { setPendingItem(entry); setNotice(''); }} />
+        </>}
+        {pendingItem && <section className={styles.candidate} aria-label="权益核算">
+          <h3>权益核算 · {pendingItem.catalogNumber}</h3>
+          {!pending ? <p>请先配齐主品，再核算该权益。</p>
+            : quote.loading ? <p role="status">正在核算加入后的价格…</p>
+              : bands?.length ? <p>加入后该商品小计 {money.format(quote.serverLineTotals?.[pending.index] ?? 0)}{' '}
+                （{bands.map(({ quantity, unitPrice }) => `${quantity} × ${money.format(unitPrice)}`).join(' + ')}）</p>
+                : targetOffer ? <p>此活动已参与报价，购物车可查看完整价格。</p>
+                  : quote.issues.length ? <p>暂时无法核算优惠，请在购物车重试。</p>
+                    : <p>本次报价暂未应用该权益，加入后可在购物车继续配对。</p>}
+          <div className={styles.filters}>
+            <button type="button" onClick={() => setPendingItem(null)}>取消</button>
+            <button type="button" className={styles.primary} disabled={!pending || quote.loading}
+              onClick={() => { if (pending) add(pendingItem); }}>{targetOffer ? '确认加入购物车' : '加入购物车'}</button>
+          </div>
+        </section>}
+      </div>
+      <footer className={styles.drawerFooter}>
+        <span role="status">{notice}</span>
+        <Link href="/cart">查看购物车</Link>
+      </footer>
+    </div>
+  </dialog>;
+}
