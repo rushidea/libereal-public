@@ -118,8 +118,8 @@ export function UnifiedPromotionHubClient({ hub }: { hub: HubConfig }) {
   listing.set('pageSize', '16');
   if (!atProducts) listing.set('facets', '1');
   const results = useHubRequest<HubListResponse>(hubApiUrl(hub.key, listing), searchable ? 180 : 0);
-  const oneYuan = location.get('spotlight') === '1';
-  const spotParams = listSearch({ ...filters, q: '', type: oneYuan ? 'same-sku-1yuan' : filters.type, domain: '', subcategory: '' });
+  const oneYuan = filters.type === 'same-sku-1yuan';
+  const spotParams = listSearch({ ...filters, q: '', domain: '', subcategory: '' });
   spotParams.set('view', 'promos');
   spotParams.set('spotlight', '1');
   const spotlight = useHubRequest<HubListResponse>(atProducts ? '' : hubApiUrl(hub.key, spotParams));
@@ -178,7 +178,9 @@ export function UnifiedPromotionHubClient({ hub }: { hub: HubConfig }) {
       <div className={styles.sectionRow}>
         <h2 id="promotion-spotlight">同款 1 元加购与跨品热门组合</h2>
         <button type="button" aria-pressed={oneYuan} className={styles.chip}
-          onClick={() => narrow({ spotlight: oneYuan ? '' : '1' })}>只看 1 元加购{primary ? `（${primary.sameSkuOneYuan}）` : ''}</button>
+          onClick={() => narrow({ type: oneYuan ? '' : 'same-sku-1yuan', view: 'promos', subcategory: '' })}>
+          只看 1 元加购{primary ? `（${primary.sameSkuOneYuan}）` : ''}
+        </button>
       </div>
       {spotlight.loading && <p className={styles.state} role="status">正在加载精选活动…</p>}
       {spotlight.error && <HubRequestError error={spotlight.error} retry={spotlight.retry} />}

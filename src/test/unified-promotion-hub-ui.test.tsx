@@ -78,7 +78,18 @@ describe('unified promotion hub v2', () => {
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '同款 1 元加购与跨品热门组合' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '试剂与分子生物学 1' })).toHaveAttribute('aria-selected', 'true');
-    fireEvent.click(screen.getByRole('button', { name: '化学试剂（1）' }));
+    fireEvent.click(screen.getByRole('button', { name: /只看 1 元加购/ }));
+    expect(screen.getByRole('combobox', { name: '优惠方式' })).toHaveValue('same-sku-1yuan');
+    expect(new URLSearchParams(window.location.search).get('type')).toBe('same-sku-1yuan');
+    await waitFor(() => {
+      const filteredCalls = fetchMock.mock.calls.map(([url]) => new URL(url, window.location.origin).searchParams)
+        .filter((query) => query.get('type') === 'same-sku-1yuan');
+      expect(filteredCalls.some((query) => query.has('facets'))).toBe(true);
+      expect(filteredCalls.some((query) => query.has('spotlight'))).toBe(true);
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: '优惠方式' }), { target: { value: '' } });
+    expect(screen.getByRole('button', { name: /只看 1 元加购/ })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(await screen.findByRole('button', { name: '化学试剂（1）' }));
     await waitFor(() => expect(window.location.search).toContain('subcategory='));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'SYN-BOX' } });
     fireEvent.click(await screen.findByRole('button', { name: '该货号享 15 项可选' }));
