@@ -424,6 +424,12 @@ export async function queryUnifiedPromotionHub(client: HubReadClient, hub: HubCo
         SELECT id FROM matched_rules ORDER BY inStock DESC, priority DESC, id LIMIT ${params.pageSize} OFFSET ${offset}`);
     const selected = rows.map(({ id }) => byId.get(id)!);
     const cards = await campaignCards(client, selected, isFormalMember);
+    if (params.spotlight && cards.length > 1) {
+      const tier1 = shuffleInPlace(cards.filter((c) => c.inStock && Boolean(c.imageUrl)));
+      const tier2 = shuffleInPlace(cards.filter((c) => c.inStock && !c.imageUrl));
+      const tier3 = shuffleInPlace(cards.filter((c) => !c.inStock));
+      cards.splice(0, cards.length, ...tier1, ...tier2, ...tier3);
+    }
     const productId = params.productId;
     if (productId) {
       const links = rows.map(({ id }) => ({ campaignId: id, productId }));
