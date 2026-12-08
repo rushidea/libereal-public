@@ -84,13 +84,18 @@ export function CampaignHighlights({ items, onOpen, onDirectAdd, justAddedId }: 
 }) {
   return items.map((campaign) => {
     const focus = campaign.mainPreview[0] ?? campaign.benefitPreview[0];
+    const focusLabel = focus?.name
+      ? (focus.catalogNumber && focus.name.toUpperCase().startsWith(focus.catalogNumber.toUpperCase())
+        ? focus.name.slice(focus.catalogNumber.length).trim()
+        : focus.name)
+      : '';
     const regularPrice = campaign.directAdd?.product.displayPrice;
     const subtitle = optionalCardSubtitle(campaign);
     return <article className={styles.highlight} key={campaign.id}>
       <div className={styles.cardTop}>
         <div className={styles.cardIdentity}>
           {focus?.catalogNumber && <span className={styles.code}>{focus.catalogNumber}</span>}
-          {focus?.name && <span className={styles.cardFocusName} title={focus.name}>{focus.name}</span>}
+          {focusLabel && <span className={styles.cardFocusName} title={focus?.name}>{focusLabel}</span>}
           {!campaign.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
         </div>
         <span className={styles.badge}>{HUB_OFFER_TYPES[campaign.type]}</span>

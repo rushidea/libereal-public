@@ -169,6 +169,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 .cardIdentity {
   display: flex;
