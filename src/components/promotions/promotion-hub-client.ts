@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { OPEN_ENDED_PROMOTION_LABEL, isOpenEndedPromotionEnd } from '@/lib/promotion-dates';
+import { isOpenEndedPromotionEnd } from '@/lib/promotion-dates';
 import type { PromotionDefinition } from '@/data/promotion-foundation';
 import type { Product } from '@/types/Product';
 import type { HubCampaignCard, HubPage, HubProduct } from '@/lib/unified-promotion-hub-types';
@@ -40,7 +40,7 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', {
 });
 
 export function formatHubPeriod({ startsAt, endsAt }: Pick<HubCampaignCard, 'startsAt' | 'endsAt'>) {
-  return isOpenEndedPromotionEnd(endsAt) ? OPEN_ENDED_PROMOTION_LABEL
+  return isOpenEndedPromotionEnd(endsAt) ? '售完即止'
     : `${dateFormat.format(new Date(startsAt))} 至 ${dateFormat.format(new Date(endsAt))}`;
 }
 

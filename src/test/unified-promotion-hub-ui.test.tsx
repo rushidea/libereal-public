@@ -96,7 +96,12 @@ describe('unified promotion hub v3', () => {
     render(<UnifiedPromotionHubClient hub={hub} />);
     expect(await screen.findByRole('table', { name: '当前分类促销活动' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '热门产品 + 1元多得一件' })).toBeInTheDocument();
+    expect(screen.queryByText(/买常规包装同款/)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '热门活动推荐' })).toBeInTheDocument();
+    expect(screen.getAllByText('售完即止').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('+1元两件').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('换购').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/长期有效/)).not.toBeInTheDocument();
     expect(screen.queryByText(/项生效活动/)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '本分类全量活动一览表' })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: '优惠方式' })).not.toBeInTheDocument();

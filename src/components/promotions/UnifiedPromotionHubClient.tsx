@@ -221,10 +221,7 @@ function HubForViewer({ hub, ready, identityError }: { hub: HubConfig; ready: bo
 
     {!atProducts && (spotlight.loading || oneYuanItems.length > 0 || spotlight.error) && <section className={styles.section} aria-labelledby="promotion-spotlight">
       <div className={styles.sectionRow}>
-        <div>
-          <h2 id="promotion-spotlight">热门产品 + 1元多得一件</h2>
-          <p className={styles.meta}>买常规包装同款，第 2 件仅需 ¥1</p>
-        </div>
+        <h2 id="promotion-spotlight">热门产品 + 1元多得一件</h2>
         {oneYuanTotal > 3 && <button type="button" className={styles.chip} aria-expanded={showAllOneYuan}
           onClick={() => setShowAllOneYuan(!showAllOneYuan)}>
           {showAllOneYuan ? '收起部分 ↑' : `查看全部 ${oneYuanTotal} 项 →`}

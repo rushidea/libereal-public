@@ -16,8 +16,8 @@ export const HUB_DOMAIN_KEYWORDS: Record<HubDomain, readonly string[]> = {
 };
 
 export const HUB_OFFER_TYPES = {
-  'same-sku-1yuan': '同款 1 元加购',
-  addon: '加价购',
+  'same-sku-1yuan': '+1元两件',
+  addon: '换购',
   discount: '折扣',
   gift: '赠品',
   bundle: '组合优惠',

@@ -247,7 +247,7 @@
 .toast {
   position: fixed;
   inset-inline-end: 20px;
-  inset-block-end: 20px;
+  inset-block-end: 84px;
   z-index: 60;
   display: flex;
   flex-wrap: wrap;
