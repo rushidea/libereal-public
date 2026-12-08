@@ -88,8 +88,9 @@ export function CampaignHighlights({ items, onOpen, onDirectAdd, justAddedId }: 
     const subtitle = optionalCardSubtitle(campaign);
     return <article className={styles.highlight} key={campaign.id}>
       <div className={styles.cardTop}>
-        <div className={styles.badges}>
+        <div className={styles.cardIdentity}>
           {focus?.catalogNumber && <span className={styles.code}>{focus.catalogNumber}</span>}
+          {focus?.name && <span className={styles.cardFocusName} title={focus.name}>{focus.name}</span>}
           {!campaign.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
         </div>
         <span className={styles.badge}>{HUB_OFFER_TYPES[campaign.type]}</span>

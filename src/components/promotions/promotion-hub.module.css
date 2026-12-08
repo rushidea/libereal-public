@@ -170,6 +170,24 @@
   justify-content: space-between;
   gap: 8px;
 }
+.cardIdentity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+.cardIdentity .code, .cardIdentity .outOfStock, .cardTop .badge {
+  flex-shrink: 0;
+}
+.cardFocusName {
+  font-size: 12px;
+  color: var(--text-secondary);
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .cardSplit {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 92px;
