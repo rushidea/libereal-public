@@ -38,6 +38,7 @@ function LoginForm() {
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [localError, setLocalError] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const passkeyAvailable = useSyncExternalStore(subscribeToWebAuthn, browserSupportsWebAuthn, () => false);
 
   const authErrorMessage = useMemo(() => {
@@ -108,7 +109,15 @@ function LoginForm() {
     });
 
     if (result?.error) {
-      setLocalError(result.code === 'account-frozen' ? '账户已冻结：可登录，但无法看到折扣价，也无法下单或询价。' : '邮箱或密码错误，请重试。');
+      setTurnstileToken('');
+      setTurnstileReset((prev) => prev + 1);
+      setLocalError(
+        result.code === 'account-frozen'
+          ? '账户已冻结：可登录，但无法看到折扣价，也无法下单或询价。'
+          : result.code === 'turnstile-failed'
+            ? '人机验证未通过或已过期，请重新完成验证后重试。'
+            : '邮箱或密码错误，请重试。'
+      );
       setLoading(false);
     } else if (result?.url?.includes('/login/mfa')) {
       router.push(appendAuthCallbackUrl(result.url, callbackUrl));
@@ -265,6 +274,7 @@ function LoginForm() {
                 onVerify={(token) => setTurnstileToken(token)}
                 onExpire={() => setTurnstileToken('')}
                 theme="auto"
+                resetSignal={turnstileReset}
               />
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">邮箱</label>
