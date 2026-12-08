@@ -85,13 +85,28 @@ export function describeThreshold(definition: PromotionDefinition) {
   const combined = definition.groups.find(({ role }) => role === 'qualifier-and-benefit');
   if (combined && definition.freeQuantity) {
     const quantity = definition.freeQuantity;
-    return `买 ${combined.quantity - quantity} ${combined.unit}，${definition.benefit.kind === 'gift' ? '赠' : '按活动价加购'}同款 ${quantity} ${combined.unit}`;
+    const buy = combined.quantity - quantity;
+    if (definition.benefit.kind === 'gift') return `买 ${buy} ${combined.unit}赠同款 ${quantity} ${combined.unit}`;
+    if (definition.benefit.kind === 'fixed-price' && definition.benefit.unitPriceCents === 100) {
+      return `买 ${buy} ${combined.unit}可 +1 元多得 ${quantity} ${combined.unit}`;
+    }
+    return `买 ${buy} ${combined.unit}可优惠加购 ${quantity} ${combined.unit}`;
   }
   const qualifiers = definition.groups.filter(({ role }) => role === 'qualifier');
   const benefits = definition.groups.filter(({ role }) => role === 'benefit');
-  const quantity = (group: {quantity: number; unit: string}) => `${group.quantity} ${group.unit}`;
-  return qualifiers.length === 0 ? `选购 ${benefits.map(quantity).join('及 ')}`
-    : `每组主品满 ${qualifiers.map(quantity).join('及 ')}，可选权益 ${benefits.map(quantity).join('及 ')}`;
+  const quantity = (group: { quantity: number; unit: string }) => `${group.quantity} ${group.unit}`;
+  if (qualifiers.length === 0) return `选购 ${benefits.map(quantity).join('+')}`;
+  const threshold = qualifiers.map(quantity).join('+');
+  return definition.benefit.kind === 'gift' ? `满 ${threshold} 赠 ${benefits.map(quantity).join('+')}` : `满 ${threshold} 可优惠换购`;
+}
+
+/** Show a concise card subtitle only when it adds info not already clear from the campaign title. */
+export function optionalCardSubtitle(campaign: Pick<HubCampaignCard, 'title' | 'mainCount' | 'benefitCount' | 'definition'>): string | null {
+  const summary = describeThreshold(campaign.definition);
+  if (campaign.mainCount > 1) return `含 ${campaign.mainCount} 款主品可选 · ${summary}`;
+  if (campaign.benefitCount > 1) return `含 ${campaign.benefitCount} 款换购可选 · ${summary}`;
+  if (!/(?:买|购|满)\s*\d+/.test(campaign.title)) return summary;
+  return null;
 }
 
 export function pageCount(page: Pick<HubPage<unknown>, 'total' | 'pageSize'>) {

@@ -70,6 +70,11 @@ describe('unified promotion hub v3', () => {
         groups: [{ key: 'main', role: 'qualifier', quantity: 2, unit: '箱' }, { key: 'benefit', role: 'benefit', quantity: 1, unit: '瓶' }],
         benefit: { kind: 'fixed-price', unitPriceCents: 34000 } },
     };
+    const redundantTitleCard: HubCampaignCard = {
+      ...pairedCampaign,
+      id: 'paired-offer-clear-title',
+      title: '购2瓶 SYN-A +10元购 SYN-B',
+    };
     const oneYuanCard: HubCampaignCard = {
       ...campaign, imageUrl: '/uploads/syn.jpg',
       directAdd: { product, quantity: 3 },
@@ -88,7 +93,7 @@ describe('unified promotion hub v3', () => {
       const isSpot = query.get('spotlight') === '1';
       return Response.json({
         summary, facets: [{ domain: 'reagents', count: 2, subcategories: [{ name: '化学试剂', count: 2 }] }],
-        recommended: !match && !expanded && !isSpot ? [pairedCampaign] : [],
+        recommended: !match && !expanded && !isSpot ? [pairedCampaign, redundantTitleCard] : [],
         promotions: expanded ? page(offers) : page(match ? [] : isSpot ? [oneYuanCard] : [oneYuanCard, pairedCampaign]),
         products: page(match ? [{ ...product, promoCount: 15, campaigns: offers.slice(0, 1) }] : []),
       });
@@ -101,6 +106,9 @@ describe('unified promotion hub v3', () => {
     expect(screen.getAllByText('售完即止').length).toBeGreaterThan(0);
     expect(screen.getAllByText('+1元两件').length).toBeGreaterThan(0);
     expect(screen.getAllByText('换购').length).toBeGreaterThan(0);
+    expect(screen.getByText('购2瓶 SYN-A +10元购 SYN-B')).toBeInTheDocument();
+    expect(screen.getAllByText('满 2 箱 可优惠换购')).toHaveLength(3);
+    expect(screen.queryByText(/每组主品满/)).not.toBeInTheDocument();
     expect(screen.queryByText(/长期有效/)).not.toBeInTheDocument();
     expect(screen.queryByText(/项生效活动/)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '本分类全量活动一览表' })).not.toBeInTheDocument();

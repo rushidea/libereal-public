@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import {
   HUB_OFFER_TYPES, type HubCampaignCard, type HubDomain, type HubPage, type HubProduct, type HubSkuPreview,
 } from '@/lib/unified-promotion-hub-types';
-import { describeBenefit, describeOfferAnchor, describeThreshold, formatHubPeriod, pageCount } from './promotion-hub-client';
+import { describeBenefit, describeOfferAnchor, describeThreshold, formatHubPeriod, optionalCardSubtitle, pageCount } from './promotion-hub-client';
 import styles from './promotion-hub.module.css';
 
 export type DirectAddHandler = (product: HubProduct, quantity: number, campaignId: string) => void;
@@ -85,16 +85,19 @@ export function CampaignHighlights({ items, onOpen, onDirectAdd, justAddedId }: 
   return items.map((campaign) => {
     const focus = campaign.mainPreview[0] ?? campaign.benefitPreview[0];
     const regularPrice = campaign.directAdd?.product.displayPrice;
+    const subtitle = optionalCardSubtitle(campaign);
     return <article className={styles.highlight} key={campaign.id}>
+      <div className={styles.cardTop}>
+        <div className={styles.badges}>
+          {focus?.catalogNumber && <span className={styles.code}>{focus.catalogNumber}</span>}
+          {!campaign.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
+        </div>
+        <span className={styles.badge}>{HUB_OFFER_TYPES[campaign.type]}</span>
+      </div>
       <div className={styles.cardSplit}>
         <div className={styles.cardCopy}>
-          <div className={styles.badges}>
-            {focus?.catalogNumber && <span className={styles.code}>{focus.catalogNumber}</span>}
-            <span className={styles.badge}>{campaign.theme ?? HUB_OFFER_TYPES[campaign.type]}</span>
-            {!campaign.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
-          </div>
           <h3 className={styles.cardTitle}>{campaign.title}</h3>
-          <p className={styles.cardBenefit}>{describeThreshold(campaign.definition)}</p>
+          {subtitle && <p className={styles.cardBenefit}>{subtitle}</p>}
         </div>
         <div className={styles.cardMedia}>
           {campaign.imageUrl
