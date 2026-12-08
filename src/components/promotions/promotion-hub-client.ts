@@ -109,6 +109,24 @@ export function optionalCardSubtitle(campaign: Pick<HubCampaignCard, 'title' | '
   return null;
 }
 
+/** Format focus SKU product name below top bar, stripping duplicate leading catalog number and suppressing when already in title. */
+export function optionalFocusName(
+  focus: { catalogNumber?: string | null; name?: string | null } | undefined,
+  title: string,
+): string | null {
+  if (!focus?.name) return null;
+  let clean = focus.name.trim();
+  const sku = focus.catalogNumber?.trim();
+  if (sku && clean.toUpperCase().startsWith(sku.toUpperCase())) {
+    clean = clean.slice(sku.length).replace(/^[-\s_:：·—–]+/, '').trim();
+  }
+  if (!clean) return null;
+  const normClean = clean.toLowerCase().replace(/\s+/g, '');
+  const normTitle = title.toLowerCase().replace(/\s+/g, '');
+  if (normTitle.includes(normClean)) return null;
+  return clean;
+}
+
 export function pageCount(page: Pick<HubPage<unknown>, 'total' | 'pageSize'>) {
   return Math.max(1, Math.ceil(page.total / page.pageSize));
 }

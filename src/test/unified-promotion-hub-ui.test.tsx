@@ -63,7 +63,7 @@ describe('unified promotion hub v3', () => {
     window.history.replaceState(null, '', '/promotions/synthetic?domain=reagents&brand=BrandA');
     const pairedCampaign: HubCampaignCard = {
       ...campaign, id: 'paired-offer', title: '跨品配对满赠活动', type: 'addon',
-      mainPreview: [{ catalogNumber: 'SYN-MAIN', name: '移液管', imageUrl: '/uploads/main.jpg' }],
+      mainPreview: [{ catalogNumber: 'SYN-MAIN', name: 'SYN-MAIN 移液管', imageUrl: '/uploads/main.jpg' }],
       benefitPreview: [{ catalogNumber: 'SYN-BEN', name: '胎牛血清', imageUrl: '/uploads/ben.jpg' }],
       imageUrl: '/uploads/main.jpg',
       definition: { schemaVersion: 1, template: 'addon', repeat: true, maxApplications: null, partialBenefit: true,
@@ -73,7 +73,8 @@ describe('unified promotion hub v3', () => {
     const redundantTitleCard: HubCampaignCard = {
       ...pairedCampaign,
       id: 'paired-offer-clear-title',
-      title: '购2瓶 SYN-A +10元购 SYN-B',
+      title: '购2瓶 SYN-A 特级胎牛血清 +10元购 SYN-B',
+      mainPreview: [{ catalogNumber: 'SYN-A', name: 'SYN-A 特级胎牛血清', imageUrl: '/uploads/main.jpg' }],
     };
     const oneYuanCard: HubCampaignCard = {
       ...campaign, imageUrl: '/uploads/syn.jpg',
@@ -106,7 +107,10 @@ describe('unified promotion hub v3', () => {
     expect(screen.getAllByText('售完即止').length).toBeGreaterThan(0);
     expect(screen.getAllByText('+1元两件').length).toBeGreaterThan(0);
     expect(screen.getAllByText('换购').length).toBeGreaterThan(0);
-    expect(screen.getByText('购2瓶 SYN-A +10元购 SYN-B')).toBeInTheDocument();
+    expect(screen.getByText('购2瓶 SYN-A 特级胎牛血清 +10元购 SYN-B')).toBeInTheDocument();
+    expect(screen.getByText('移液管')).toBeInTheDocument();
+    expect(screen.queryByText('SYN-MAIN 移液管')).not.toBeInTheDocument();
+    expect(screen.queryByText('特级胎牛血清')).not.toBeInTheDocument();
     expect(screen.getAllByText('满 2 箱 可优惠换购')).toHaveLength(3);
     expect(screen.queryByText(/每组主品满/)).not.toBeInTheDocument();
     expect(screen.queryByText(/长期有效/)).not.toBeInTheDocument();

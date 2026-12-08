@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import {
   HUB_OFFER_TYPES, type HubCampaignCard, type HubDomain, type HubPage, type HubProduct, type HubSkuPreview,
 } from '@/lib/unified-promotion-hub-types';
-import { describeBenefit, describeOfferAnchor, describeThreshold, formatHubPeriod, optionalCardSubtitle, pageCount } from './promotion-hub-client';
+import { describeBenefit, describeOfferAnchor, describeThreshold, formatHubPeriod, optionalCardSubtitle, optionalFocusName, pageCount } from './promotion-hub-client';
 import styles from './promotion-hub.module.css';
 
 export type DirectAddHandler = (product: HubProduct, quantity: number, campaignId: string) => void;
@@ -84,21 +84,19 @@ export function CampaignHighlights({ items, onOpen, onDirectAdd, justAddedId }: 
 }) {
   return items.map((campaign) => {
     const focus = campaign.mainPreview[0] ?? campaign.benefitPreview[0];
-    const focusLabel = focus?.name
-      ? (focus.catalogNumber && focus.name.toUpperCase().startsWith(focus.catalogNumber.toUpperCase())
-        ? focus.name.slice(focus.catalogNumber.length).trim()
-        : focus.name)
-      : '';
+    const focusName = optionalFocusName(focus, campaign.title);
     const regularPrice = campaign.directAdd?.product.displayPrice;
     const subtitle = optionalCardSubtitle(campaign);
     return <article className={styles.highlight} key={campaign.id}>
-      <div className={styles.cardTop}>
-        <div className={styles.cardIdentity}>
-          {focus?.catalogNumber && <span className={styles.code}>{focus.catalogNumber}</span>}
-          {focusLabel && <span className={styles.cardFocusName} title={focus?.name}>{focusLabel}</span>}
-          {!campaign.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
+      <div className={styles.cardHead}>
+        <div className={styles.cardTop}>
+          <div className={styles.badges}>
+            {focus?.catalogNumber && <span className={styles.code}>{focus.catalogNumber}</span>}
+            {!campaign.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
+          </div>
+          <span className={styles.badge}>{HUB_OFFER_TYPES[campaign.type]}</span>
         </div>
-        <span className={styles.badge}>{HUB_OFFER_TYPES[campaign.type]}</span>
+        {focusName && <p className={styles.cardFocusName}>{focusName}</p>}
       </div>
       <div className={styles.cardSplit}>
         <div className={styles.cardCopy}>
