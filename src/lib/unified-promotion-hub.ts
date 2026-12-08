@@ -3,7 +3,7 @@ import { parsePromotionDefinition, type PromotionDefinition } from '@/data/promo
 import { attachDisplayPrice, attachVariantsDisplayPrice } from '@/lib/product-display';
 import { isOpenEndedPromotionEnd } from '@/lib/promotion-dates';
 import { promotionTimestamp } from '@/lib/promotion-timestamp-sql';
-import { HUB_DOMAINS, HUB_OFFER_TYPES, MAX_HUB_PAGE_SIZE } from '@/lib/unified-promotion-hub-types';
+import { HUB_DOMAINS, MAX_HUB_PAGE_SIZE } from '@/lib/unified-promotion-hub-types';
 import type {
   HubCampaignCard, HubCartBinding, HubCategoryFacet, HubConfig, HubDetail, HubDetailParams, HubDirectAdd, HubDomain,
   HubItemIdentity, HubFilters, HubListParams, HubListResponse, HubOfferType, HubPage, HubParticipantRole, HubParticipation,
@@ -247,41 +247,51 @@ function cardThemeText(card: HubCampaignCard) {
   ].join(' ');
 }
 
+function shuffleInPlace<T>(items: T[]): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
 function selectRecommendedCampaigns(candidates: HubCampaignCard[], domain: HubDomain): HubCampaignCard[] {
   const themes = CORE_DOMAIN_THEMES[domain] ?? [];
-  const labelFor = (card: HubCampaignCard): string => {
+  const bucketFor = (card: HubCampaignCard): string => {
     const text = cardThemeText(card);
-    return themes.find(({ pattern }) => pattern.test(text))?.label ?? HUB_OFFER_TYPES[card.type];
+    return themes.find(({ pattern }) => pattern.test(text))?.label ?? card.id;
   };
-  if (candidates.length <= 3) return candidates.map((card) => ({ ...card, theme: card.theme ?? labelFor(card) }));
+  if (candidates.length <= 3) return candidates;
   const picked: HubCampaignCard[] = [];
   const usedIds = new Set<string>();
   const usedSkus = new Set<string>();
-  const usedThemes = new Set<string>();
+  const usedBuckets = new Set<string>();
   const primarySku = (card: HubCampaignCard) => (card.benefitPreview[0]?.catalogNumber ?? card.mainPreview[0]?.catalogNumber ?? card.id).toUpperCase();
-  const tryPick = (pool: HubCampaignCard[], requireNonOneYuan: boolean, requireNewTheme: boolean, requireNewSku: boolean) => {
+  const tryPick = (pool: HubCampaignCard[], requireNonOneYuan: boolean, requireNewBucket: boolean, requireNewSku: boolean) => {
     for (const card of pool) {
       if (picked.length >= 3) break;
       if (usedIds.has(card.id)) continue;
       if (requireNonOneYuan && card.type === 'same-sku-1yuan') continue;
-      const theme = labelFor(card);
+      const bucket = bucketFor(card);
       const sku = primarySku(card);
-      if (requireNewTheme && usedThemes.has(theme)) continue;
+      if (requireNewBucket && usedBuckets.has(bucket)) continue;
       if (requireNewSku && usedSkus.has(sku)) continue;
       usedIds.add(card.id);
-      usedThemes.add(theme);
+      usedBuckets.add(bucket);
       usedSkus.add(sku);
-      picked.push({ ...card, theme });
+      picked.push(card);
     }
   };
-  const inStockPool = candidates.filter((card) => card.inStock);
-  const pool = inStockPool.length ? inStockPool : candidates;
-  const nonOneYuanPool = candidates.some((c) => c.inStock && c.type !== 'same-sku-1yuan');
-  // Prefer imaged, distinct-theme, distinct-SKU campaigns across non-1-yuan offers first before filling remaining slots.
-  tryPick(pool.filter((c) => Boolean(c.imageUrl)), nonOneYuanPool, true, true);
+  const inStockImaged = shuffleInPlace(candidates.filter((c) => c.inStock && Boolean(c.imageUrl)));
+  const inStockOther = shuffleInPlace(candidates.filter((c) => c.inStock && !c.imageUrl));
+  const outOfStock = shuffleInPlace(candidates.filter((c) => !c.inStock));
+  const pool = [...inStockImaged, ...inStockOther];
+  const nonOneYuanPool = inStockImaged.some((c) => c.type !== 'same-sku-1yuan') || inStockOther.some((c) => c.type !== 'same-sku-1yuan');
+  // Randomize within quality tiers while still ensuring distinct product buckets and non-duplicate SKUs.
+  tryPick(inStockImaged, nonOneYuanPool, true, true);
   tryPick(pool, nonOneYuanPool, true, true);
   tryPick(pool, false, false, true);
-  tryPick(candidates, false, false, false);
+  tryPick([...pool, ...outOfStock], false, false, false);
   return picked;
 }
 

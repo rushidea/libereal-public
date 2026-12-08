@@ -348,5 +348,6 @@ describe('registered promotion hubs', () => {
     expect(recIds).toHaveLength(3);
     expect(recIds).not.toContain('r-1y');
     expect(new Set(recs.recommended.map(({ mainPreview }) => mainPreview[0]?.catalogNumber)).size).toBe(3);
+    expect(recs.recommended.every((card) => !card.theme)).toBe(true);
   });
 });
