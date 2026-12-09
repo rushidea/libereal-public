@@ -71,7 +71,7 @@
   border: 1px solid var(--surface-border);
   border-radius: 8px;
 }
-.flagship h2 a, .breadcrumb a, .drawerFooter a { color: var(--text-interactive); }
+.flagship h2 a, .breadcrumb a { color: var(--text-interactive); }
 .flagship p { margin-block-start: 6px; color: var(--text-muted); }
 .flagship nav { margin-block-start: 10px; }
 .flagship nav a { display: inline-flex; align-items: center; }
@@ -404,7 +404,8 @@
   font-size: 13px;
 }
 .footerNotice { color: var(--brand-color-primary); font-size: 13px; font-weight: 500; }
-.cartLink {
+.drawerFooter .cartLink,
+.drawerFooter .cartLink:visited {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -412,11 +413,16 @@
   padding: 0 14px;
   border-radius: 6px;
   background: var(--brand-color-primary);
-  color: var(--brand-color-primary-text);
+  color: var(--brand-color-primary-text, #ffffff);
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
+}
+.drawerFooter .cartLink:hover {
+  background: var(--brand-color-primary-hover);
+  color: var(--brand-color-primary-text, #ffffff);
+  text-decoration: none;
 }
 .state { color: var(--text-muted); }
 .state button { margin-inline-start: 8px; }
