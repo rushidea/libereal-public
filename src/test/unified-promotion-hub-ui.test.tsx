@@ -168,6 +168,9 @@ describe('unified promotion hub v3', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('button', { name: '关闭活动抽屉' })).toHaveFocus();
     expect(await within(dialog).findByText('同一规格主品 2 / 2 盒')).toBeInTheDocument();
+    expect(within(dialog).getByText('已加主品：')).toBeInTheDocument();
+    expect(within(dialog).getByText('SYN-BOX × 2')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('已加 2 件').length).toBeGreaterThan(0);
     expect(within(dialog).getByRole('button', { name: '暂时缺货：SYN-SOLD' })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: '请先配齐主品：SYN-OTHER' })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('button', { name: '核算权益：SYN-BOX' }));
