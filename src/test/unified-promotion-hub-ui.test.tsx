@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UnifiedPromotionHubClient } from '@/components/promotions/UnifiedPromotionHubClient';
-import { PromotionMatcherDrawer } from '@/components/promotions/PromotionMatcherDrawer';
+import {
+  PromotionMatcherDrawer,
+  decrementDrawerQuantity,
+  incrementDrawerQuantity,
+  resolveDrawerQuantityRule,
+} from '@/components/promotions/PromotionMatcherDrawer';
 import type { HubBoundProduct, HubCampaignCard, HubConfig, HubPage } from '@/lib/unified-promotion-hub-types';
 import type { ProductCartItem } from '@/context/CartContext';
 
@@ -151,57 +156,137 @@ describe('unified promotion hub v3', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('gates exact same-variant rewards by cart quantity, disables sold-out items and uses the actual preview before adding', async () => {
+  it('computes deterministic bundle-step vs unit-step drawer quantities without mixing units and sets', () => {
+    expect(resolveDrawerQuantityRule(true, 2)).toEqual({
+      defaultQty: 2,
+      step: 2,
+      hint: '数量为件数 · 点 +/- 按整套（2 件/套）增减，可手输',
+    });
+    expect(resolveDrawerQuantityRule(false, 2)).toEqual({
+      defaultQty: 1,
+      step: 1,
+      hint: '数量为件数',
+    });
+    expect(incrementDrawerQuantity(2, 2)).toBe(4);
+    expect(incrementDrawerQuantity(1, 2)).toBe(2);
+    expect(incrementDrawerQuantity(3, 2)).toBe(4);
+    expect(decrementDrawerQuantity(6, 2)).toBe(4);
+    expect(decrementDrawerQuantity(5, 2)).toBe(4);
+    expect(decrementDrawerQuantity(3, 2)).toBe(2);
+    expect(decrementDrawerQuantity(2, 2)).toBe(2);
+    expect(incrementDrawerQuantity(3, 3)).toBe(6);
+    expect(decrementDrawerQuantity(6, 3)).toBe(3);
+    expect(incrementDrawerQuantity(1, 1)).toBe(2);
+    expect(decrementDrawerQuantity(2, 1)).toBe(1);
+    expect(decrementDrawerQuantity(1, 1)).toBe(1);
+  });
+
+  it('uses a streamlined single list with bundle stepper for same-SKU offers, preserves out-of-stock badge, and shows added items in footer', async () => {
     const sold = { ...product, productId: 'sold', catalogNumber: 'SYN-SOLD', canAdd: false, inStock: false };
-    const chooser = { ...product, productId: 'regular-choice', variantId: null, catalogNumber: 'SYN-OTHER' };
     mock.items = [{ product: { id: product.productId, variantId: product.variantId!, name: product.name,
       catalogNumber: product.catalogNumber, brand: product.brand, inStock: true }, quantity: 2 }];
-    mock.preview.mockImplementation((items: ProductCartItem[]) => items.some(({ quantity }) => quantity === 3) ? {
-      loading: false, issues: [], linePromotions: [[{ id: campaign.id, role: 'benefit' }]],
-      serverLineTotals: [65], serverLineBands: [[{ quantity: 2, unitPrice: 30 }, { quantity: 1, unitPrice: 5 }]],
-    } : { loading: false, issues: [] });
     fetchMock.mockImplementation(async (_input: string, request: RequestInit) =>
       Response.json(request.method === 'POST' ? { bindings: [{ productId: product.productId, variantId: product.variantId, groupKey: 'same' }] }
-        : { campaign, main: page([product]), benefit: page([product, sold, chooser]) }));
+        : { campaign, main: page([product, sold]), benefit: page([product, sold]) }));
     const close = vi.fn();
     render(<PromotionMatcherDrawer hub={hub.key} campaignId={campaign.id} sku={product.catalogNumber} onClose={close} />);
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('button', { name: '关闭活动抽屉' })).toHaveFocus();
-    expect(await within(dialog).findByText('同一规格主品 2 / 2 盒')).toBeInTheDocument();
-    expect(within(dialog).getByText('已加主品：')).toBeInTheDocument();
-    expect(within(dialog).getByText('SYN-BOX × 2')).toBeInTheDocument();
-    expect(within(dialog).getAllByText('已加 2 件').length).toBeGreaterThan(0);
+    expect(await within(dialog).findByText('选择同款商品')).toBeInTheDocument();
+    expect(within(dialog).getByText('数量为件数 · 点 +/- 按整套（3 件/套）增减，可手输')).toBeInTheDocument();
+    // Redundant top summary copy and legacy benefit evaluation section are removed
+    expect(within(dialog).queryByText(/以购物车核算为准/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/同一规格主品/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('选择赠品 / 换购')).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /核算权益/ })).not.toBeInTheDocument();
+    // Sold-out row keeps both visual badge and disabled button
     expect(within(dialog).getByRole('button', { name: '暂时缺货：SYN-SOLD' })).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: '请先配齐主品：SYN-OTHER' })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole('button', { name: '核算权益：SYN-BOX' }));
-    expect(within(dialog).getByText(/加入后该商品小计.*5\.00/)).toBeInTheDocument();
-    expect(mock.addItem).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认加入购物车' }));
+    expect(within(dialog).getAllByText('暂时缺货').length).toBeGreaterThanOrEqual(2);
+    // Bundle stepper defaults to 3 (1 bundle), + steps to 6, - steps back to 3, manual input allows 4
+    const qtyInput = within(dialog).getByLabelText('SYN-BOX 数量（件）') as HTMLInputElement;
+    expect(qtyInput.value).toBe('3');
+    expect(within(dialog).getByRole('button', { name: '减少一套（3 件）：SYN-BOX' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '增加一套（3 件）：SYN-BOX' }));
+    expect(qtyInput.value).toBe('6');
+    fireEvent.click(within(dialog).getByRole('button', { name: '减少一套（3 件）：SYN-BOX' }));
+    expect(qtyInput.value).toBe('3');
+    fireEvent.change(qtyInput, { target: { value: '4' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '加入购物车：SYN-BOX' }));
+    expect(mock.addItem).toHaveBeenCalledTimes(4);
     expect(mock.addItem).toHaveBeenCalledWith(expect.objectContaining({ id: product.productId, variantId: product.variantId }));
+    // Added summary sits in bottom footer
+    const footer = dialog.querySelector('footer')!;
+    expect(within(footer).getByText('已加主品：')).toBeInTheDocument();
+    expect(within(footer).getByText('SYN-BOX × 2')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭活动抽屉' }));
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it('gates cross-SKU addon benefits until main threshold is met, then lets user directly add chosen benefit quantity', async () => {
+    const mainItem: HubBoundProduct = { ...product, productId: 'main-1', variantId: 'mv-1', catalogNumber: 'SYN-MAIN', groupKey: 'main' };
+    const benefitItem: HubBoundProduct = { ...product, productId: 'ben-1', variantId: 'bv-1', catalogNumber: 'SYN-BEN', groupKey: 'benefit' };
+    const crossCampaign: HubCampaignCard = {
+      ...campaign,
+      id: 'cross-addon',
+      title: '任购主品1件 +6元换购耗材',
+      type: 'addon',
+      definition: {
+        schemaVersion: 1, template: 'addon', repeat: true, maxApplications: null, partialBenefit: true,
+        groups: [
+          { key: 'main', role: 'qualifier', quantity: 1, unit: '支' },
+          { key: 'benefit', role: 'benefit', quantity: 1, unit: '箱' },
+        ],
+        benefit: { kind: 'fixed-price', unitPriceCents: 600 },
+      },
+    };
+    fetchMock.mockImplementation(async (_input: string, request: RequestInit) =>
+      Response.json(request.method === 'POST'
+        ? { bindings: [
+          { productId: mainItem.productId, variantId: mainItem.variantId, groupKey: 'main' },
+          { productId: benefitItem.productId, variantId: benefitItem.variantId, groupKey: 'benefit' },
+        ] }
+        : { campaign: crossCampaign, main: page([mainItem]), benefit: page([benefitItem]) }));
+
+    // 1. Before main item is in cart, benefit is disabled with "请先配齐主品"
+    const { rerender } = render(<PromotionMatcherDrawer hub={hub.key} campaignId={crossCampaign.id} sku={mainItem.catalogNumber} onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByRole('button', { name: '请先配齐主品：SYN-BEN' })).toBeDisabled();
+
+    // 2. Once main item is in cart, benefit unlocks with [- 1 +] 换购 and adds directly without secondary confirm modal
+    mock.items = [
+      { product: { id: mainItem.productId, variantId: mainItem.variantId!, name: mainItem.name,
+        catalogNumber: mainItem.catalogNumber, brand: mainItem.brand, inStock: true }, quantity: 1 },
+      { product: { id: benefitItem.productId, variantId: benefitItem.variantId!, name: benefitItem.name,
+        catalogNumber: benefitItem.catalogNumber, brand: benefitItem.brand, inStock: true }, quantity: 1 },
+    ];
+    rerender(<PromotionMatcherDrawer hub={hub.key} campaignId={crossCampaign.id} sku={mainItem.catalogNumber} onClose={vi.fn()} />);
+    const benQty = within(dialog).getByLabelText('SYN-BEN 数量（件）') as HTMLInputElement;
+    expect(benQty.value).toBe('1');
+    fireEvent.click(within(dialog).getByRole('button', { name: '增加数量：SYN-BEN' }));
+    expect(benQty.value).toBe('2');
+    fireEvent.click(within(dialog).getByRole('button', { name: '换购：SYN-BEN' }));
+    expect(mock.addItem).toHaveBeenCalledTimes(2);
+    expect(mock.addItem).toHaveBeenCalledWith(expect.objectContaining({ id: benefitItem.productId, variantId: benefitItem.variantId }));
+    const footer = dialog.querySelector('footer')!;
+    expect(within(footer).getByText('已加主品：')).toBeInTheDocument();
+    expect(within(footer).getByText('SYN-MAIN × 1')).toBeInTheDocument();
+    expect(within(footer).getByText('已加换购：')).toBeInTheDocument();
+    expect(within(footer).getByText('SYN-BEN × 1')).toBeInTheDocument();
+  });
+
   it.each([
-    { code: 'UNIFIED_INSUFFICIENT_STOCK', message: '库存不足以加入当前数量，请调整购物车后重新核算。' },
-    { code: 'UNIFIED_PRODUCT_OUT_OF_STOCK', message: '部分商品已缺货，请调整购物车后重新核算。' },
-  ])('cannot confirm an add that the server rejects with $code', async ({ code, message }) => {
+    { code: 'UNIFIED_INSUFFICIENT_STOCK', message: '当前库存不足，请减少数量或在购物车中调整。' },
+    { code: 'UNIFIED_PRODUCT_OUT_OF_STOCK', message: '购物车中部分商品已缺货，请调整购物车后再试。' },
+  ])('surfaces stock errors from promotion preview when code is $code', async ({ code, message }) => {
     mock.items = [{ product: { id: product.productId, variantId: product.variantId!, name: product.name,
       catalogNumber: product.catalogNumber, brand: product.brand, inStock: true }, quantity: 2 }];
-    mock.preview.mockImplementation((items: ProductCartItem[]) => items.some(({ quantity }) => quantity === 3) ? {
-      loading: false, errorCode: code, issues: [{ message: '库存错误' }],
-    } : { loading: false, issues: [] });
+    mock.preview.mockReturnValue({ loading: false, errorCode: code, issues: [{ message: '库存错误' }] });
     fetchMock.mockImplementation(async (_input: string, request: RequestInit) =>
       Response.json(request.method === 'POST' ? { bindings: [product] }
         : { campaign, main: page([product]), benefit: page([product]) }));
     render(<PromotionMatcherDrawer hub={hub.key} campaignId={campaign.id} sku={product.catalogNumber} onClose={vi.fn()} />);
     const dialog = screen.getByRole('dialog');
-    fireEvent.click(await within(dialog).findByRole('button', { name: '核算权益：SYN-BOX' }));
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(message);
-    const confirm = within(dialog).getByRole('button', { name: '加入购物车' });
-    expect(confirm).toBeDisabled();
-    fireEvent.click(confirm);
-    expect(mock.addItem).not.toHaveBeenCalled();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message);
   });
 
   it('discards member prices immediately during sign-out and refetches the same drawer for guests', async () => {

@@ -298,7 +298,11 @@
   max-inline-size: 100%;
 }
 .code, .pagination span { font-variant-numeric: tabular-nums; }
-.outOfStock { color: var(--status-error-text, var(--text-muted)); }
+.outOfStock {
+  inline-size: fit-content;
+  color: var(--status-error-text, #cf1323);
+  background: color-mix(in srgb, var(--status-error-text, #cf1323) 10%, transparent);
+}
 .pairedTable { border-collapse: collapse; table-layout: fixed; inline-size: 100%; text-align: start; background: var(--surface); }
 .pairedTable th, .pairedTable td { border-block-end: 1px solid var(--surface-border); padding: 10px; vertical-align: top; overflow-wrap: anywhere; }
 .pairedTable th { background: var(--surface-muted); font-weight: 500; text-align: start; }
@@ -312,18 +316,108 @@
 .pairedCards { display: none; }
 .pagination { justify-content: center; }
 .pagination span { color: var(--text-muted); }
-.productGroupHeader, .participations li, .drawerProducts li, .drawerFooter {
+.productGroupHeader, .participations li, .drawerFooter {
   display: flex;
   align-items: start;
   justify-content: space-between;
   gap: 10px;
 }
+.drawerProducts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .productGroupHeader { flex-wrap: wrap; }
 .productGroup h3 { margin-block: 5px; }
 .participations, .drawerProducts { display: grid; margin: 8px 0 0; padding: 0; list-style: none; }
 .participations li, .drawerProducts li { padding-block: 10px; border-block-start: 1px solid var(--surface-border); }
-.participations li > div, .drawerProducts li > div { display: grid; gap: 3px; min-inline-size: 0; }
-.participations button, .drawerProducts button { flex: 0 0 auto; max-inline-size: 40%; }
+.participations li > div, .drawerItemInfo { display: grid; gap: 3px; min-inline-size: 0; flex: 1 1 auto; }
+.drawerItemTop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.participations button { flex: 0 0 auto; max-inline-size: 40%; }
+.sectionTitleGroup { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-inline-size: 0; }
+.quantityRuleHint { color: var(--text-muted); font-size: 12px; }
+.buyControl { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  block-size: 32px;
+  border: 1px solid var(--surface-border);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.stepper button {
+  inline-size: 26px;
+  block-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-title);
+  font-size: 15px;
+  line-height: 1;
+}
+.stepper button:hover:not(:disabled) { background: var(--surface-muted); }
+.stepper button:disabled { opacity: 0.45; }
+.stepper input {
+  inline-size: 36px;
+  block-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-inline: 1px solid var(--surface-border);
+  border-radius: 0;
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  color: var(--text-title);
+}
+.buyControl .primary, .secondaryAction, .disabledAction {
+  block-size: 32px;
+  min-block-size: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.secondaryAction {
+  background: var(--surface);
+  color: var(--brand-color-primary);
+  border-color: var(--brand-color-primary);
+}
+.secondaryAction:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--brand-color-primary) 10%, transparent);
+}
+.disabledAction {
+  background: var(--surface-muted);
+  border-color: var(--surface-border);
+  color: var(--text-muted);
+}
+.stockAlert {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--status-error-text, #cf1323) 10%, transparent);
+  color: var(--status-error-text, #cf1323);
+  font-size: 13px;
+}
+.footerNotice { color: var(--brand-color-primary); font-size: 13px; font-weight: 500; }
+.cartLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  block-size: 34px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: var(--brand-color-primary);
+  color: var(--brand-color-primary-text);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
 .state { color: var(--text-muted); }
 .state button { margin-inline-start: 8px; }
 .drawer {
@@ -338,9 +432,9 @@
 }
 .drawer::backdrop { background: color-mix(in srgb, black 40%, transparent); }
 .drawerBody { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; block-size: 100%; }
-.drawerHeader, .drawerFooter { padding: 14px 20px; background: var(--surface-modal); }
-.drawerHeader { display: flex; justify-content: space-between; gap: 12px; border-block-end: 1px solid var(--surface-border); }
-.drawerFooter { align-items: center; border-block-start: 1px solid var(--surface-border); }
+.drawerHeader { padding: 14px 20px; background: var(--surface-modal); display: flex; justify-content: space-between; gap: 12px; border-block-end: 1px solid var(--surface-border); }
+.drawerFooterWrap { display: grid; background: var(--surface-modal); border-block-start: 1px solid var(--surface-border); }
+.drawerFooter { padding: 12px 20px; align-items: center; }
 .drawerFooter a { white-space: nowrap; }
 .drawerContent { overflow-y: auto; overscroll-behavior-y: contain; padding: 16px 20px; display: grid; align-content: start; gap: 16px; }
 .progress, .candidate {
@@ -353,9 +447,9 @@
 .drawerCartSummary {
   display: grid;
   gap: 6px;
-  margin-block-start: 4px;
-  padding-block-start: 8px;
-  border-block-start: 1px solid var(--surface-border);
+  padding: 10px 20px;
+  background: var(--surface-muted);
+  border-block-end: 1px solid var(--surface-border);
 }
 .drawerCartRow {
   display: flex;
@@ -392,5 +486,9 @@
   .pairedTable { display: none; }
   .pairedCards { display: grid; gap: 10px; }
   .hub button, .flagship button, .drawer button, .chip, .kwChip { min-block-size: 44px; }
+  .drawer .stepper { block-size: 38px; }
+  .drawer .stepper button { min-block-size: 0; block-size: 100%; inline-size: 32px; }
+  .drawer .buyControl .primary, .drawer .secondaryAction, .drawer .disabledAction { min-block-size: 38px; block-size: 38px; }
+  .drawerProducts li { flex-wrap: wrap; }
   .drawerContent, .drawerHeader, .drawerFooter { padding-inline: 14px; }
 }
