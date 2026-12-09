@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { getProductCartKey, useCart, type ProductCartItem } from '@/context/CartContext';
+import type { PromotionDefinition } from '@/data/promotion-foundation';
 import type { HubBoundProduct, HubCartBinding, HubDetail, HubPage } from '@/lib/unified-promotion-hub-types';
 import { usePromotionPreview } from './usePromotionPreview';
 import { HubPagination, HubRequestError } from './PromotionHubCampaigns';
@@ -37,10 +38,11 @@ export function resolveDrawerQuantityRule(isSameSku: boolean, bundleQty: number)
   };
 }
 
-export function incrementDrawerQuantity(current: number, step: number): number {
-  const safe = Math.max(1, Math.min(MAX_DRAWER_QTY, Math.floor(current) || 1));
-  if (step <= 1) return Math.min(MAX_DRAWER_QTY, safe + 1);
-  return Math.min(MAX_DRAWER_QTY, (Math.floor(safe / step) + 1) * step);
+export function incrementDrawerQuantity(current: number, step: number, max = MAX_DRAWER_QTY): number {
+  const cap = Math.max(1, Math.min(MAX_DRAWER_QTY, Math.floor(max) || MAX_DRAWER_QTY));
+  const safe = Math.max(1, Math.min(cap, Math.floor(current) || 1));
+  if (step <= 1) return Math.min(cap, safe + 1);
+  return Math.min(cap, (Math.floor(safe / step) + 1) * step);
 }
 
 export function decrementDrawerQuantity(current: number, step: number): number {
@@ -49,10 +51,53 @@ export function decrementDrawerQuantity(current: number, step: number): number {
   return Math.max(step, (Math.ceil(safe / step) - 1) * step);
 }
 
-function clampDrawerQuantity(raw: string, fallback: number): number {
+export type BenefitQuotaSummary = {
+  applications: number;
+  maxAllowed: number;
+  used: number;
+  remaining: number;
+  overflow: number;
+  unit: string;
+};
+
+/**
+ * Computes the exact benefit quota for a benefit group from current cart qualifier counts.
+ * Prevents customers from selecting more benefit items than their main-product purchases earn.
+ */
+export function computeBenefitQuota(
+  definition: PromotionDefinition,
+  byGroup: Map<string, number>,
+  benefitGroupKey: string,
+): BenefitQuotaSummary {
+  const qualifiers = definition.groups.filter((g) => g.role === 'qualifier');
+  const benefitGroup = definition.groups.find((g) => g.role === 'benefit' && g.key === benefitGroupKey)
+    ?? definition.groups.find((g) => g.role === 'benefit');
+  const unit = benefitGroup?.unit ?? '件';
+  const perApp = benefitGroup?.quantity ?? 1;
+  const used = benefitGroup ? (byGroup.get(benefitGroup.key) ?? 0) : 0;
+
+  let rawApps = 0;
+  if (qualifiers.length > 0) {
+    rawApps = Math.min(...qualifiers.map((g) => Math.floor((byGroup.get(g.key) ?? 0) / g.quantity)));
+  }
+  const cappedApps = !definition.repeat
+    ? Math.min(1, rawApps)
+    : definition.maxApplications != null
+      ? Math.min(definition.maxApplications, rawApps)
+      : rawApps;
+  const applications = Math.max(0, cappedApps);
+  const maxAllowed = applications * perApp;
+  const remaining = Math.max(0, maxAllowed - used);
+  const overflow = Math.max(0, used - maxAllowed);
+
+  return { applications, maxAllowed, used, remaining, overflow, unit };
+}
+
+function clampDrawerQuantity(raw: string, fallback: number, max = MAX_DRAWER_QTY): number {
+  const cap = Math.max(1, Math.min(MAX_DRAWER_QTY, max));
   const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed < 1) return fallback;
-  return Math.min(MAX_DRAWER_QTY, parsed);
+  if (!Number.isFinite(parsed) || parsed < 1) return Math.min(fallback, cap);
+  return Math.min(cap, parsed);
 }
 
 function identity(productId: string, variantId: string | null) {
@@ -66,8 +111,13 @@ function DrawerProductList({
   sku,
   onPage,
   onAdd,
-  allowed,
+  onSetCartQty,
+  onCancel,
+  benefitMode = false,
+  quotaFor,
   actionLabel,
+  selectedActionLabel,
+  limitReachedLabel = '已达换购上限',
   buttonVariant = 'primary',
   defaultQty,
   step,
@@ -79,8 +129,13 @@ function DrawerProductList({
   sku: string;
   onPage: (page: number) => void;
   onAdd: (entry: HubBoundProduct, quantity: number) => void;
-  allowed?: (entry: HubBoundProduct) => boolean;
+  onSetCartQty?: (entry: HubBoundProduct, nextQuantity: number) => void;
+  onCancel?: (entry: HubBoundProduct) => void;
+  benefitMode?: boolean;
+  quotaFor?: (entry: HubBoundProduct) => BenefitQuotaSummary;
   actionLabel: string;
+  selectedActionLabel?: string;
+  limitReachedLabel?: string;
   buttonVariant?: 'primary' | 'secondary';
   defaultQty: number;
   step: number;
@@ -89,10 +144,10 @@ function DrawerProductList({
   const [draftQty, setDraftQty] = useState<Record<string, string>>({});
   const minSteppable = step > 1 ? step : 1;
 
-  const getRowQty = (rowKey: string): number => {
+  const getRowQty = (rowKey: string, maxCap: number): number => {
     const raw = draftQty[rowKey];
-    if (raw === undefined) return defaultQty;
-    return clampDrawerQuantity(raw, defaultQty);
+    if (raw === undefined) return Math.min(defaultQty, Math.max(1, maxCap));
+    return clampDrawerQuantity(raw, defaultQty, maxCap);
   };
 
   const setRowQty = (rowKey: string, next: number) => {
@@ -111,14 +166,34 @@ function DrawerProductList({
       {page.items.map((item) => {
         const rowKey = identity(item.productId, item.variantId) + item.groupKey;
         const focused = Boolean(sku) && item.catalogNumber.toLowerCase() === sku.toLowerCase();
-        const eligible = allowed?.(item) ?? true;
         const qtyInCart = inCartQty?.(item) ?? 0;
-        const reason = !item.inStock ? '暂时缺货' : item.requiresInquiry ? '请先询价' : !item.canAdd ? '暂不可加购'
-          : !eligible ? '请先配齐主品' : '';
-        const inputValue = draftQty[rowKey] ?? String(defaultQty);
-        const numericQty = getRowQty(rowKey);
+        const quota = benefitMode ? quotaFor?.(item) : undefined;
+        const isSelectedBenefit = benefitMode && qtyInCart > 0;
 
-        return <li key={rowKey} className={focused ? styles.focusedSku : undefined}>
+        let reason = '';
+        if (!item.inStock) reason = '暂时缺货';
+        else if (item.requiresInquiry) reason = '请先询价';
+        else if (!item.canAdd) reason = '暂不可加购';
+        else if (benefitMode && quota) {
+          if (quota.maxAllowed <= 0 && !isSelectedBenefit) reason = '请先配齐主品';
+          else if (quota.remaining <= 0 && !isSelectedBenefit) reason = limitReachedLabel;
+        }
+
+        const addMaxCap = benefitMode && quota ? Math.max(1, quota.remaining) : MAX_DRAWER_QTY;
+        const rawDraft = draftQty[rowKey];
+        const numericQty = getRowQty(rowKey, addMaxCap);
+        const inputValue = rawDraft === undefined ? String(numericQty) : (rawDraft === '' ? '' : String(numericQty));
+
+        // When a benefit item is already selected, stepper controls its live cart quantity directly
+        // and the highlighted toggle button lets the buyer cancel/unselect it in one click.
+        const selectedMaxCap = benefitMode && quota ? qtyInCart + quota.remaining : MAX_DRAWER_QTY;
+
+        const rowClassName = [
+          focused ? styles.focusedSku : '',
+          isSelectedBenefit ? styles.selectedBenefitRow : '',
+        ].filter(Boolean).join(' ') || undefined;
+
+        return <li key={rowKey} className={rowClassName}>
           <div className={styles.drawerItemInfo}>
             <div className={styles.drawerItemTop}>
               <span className={styles.code}>{item.catalogNumber}</span>
@@ -136,7 +211,39 @@ function DrawerProductList({
                 aria-label={`${reason}：${item.catalogNumber}`}>
                 {reason}
               </button>
-            ) : <>
+            ) : isSelectedBenefit ? <>
+              <div className={styles.stepper}>
+                <button
+                  type="button"
+                  onClick={() => onSetCartQty?.(item, qtyInCart - 1)}
+                  aria-label={`减少已选数量：${item.catalogNumber}`}>
+                  −
+                </button>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={String(qtyInCart)}
+                  readOnly
+                  aria-label={`${item.catalogNumber} 已选数量（件）`}
+                />
+                <button
+                  type="button"
+                  disabled={qtyInCart >= selectedMaxCap}
+                  onClick={() => onSetCartQty?.(item, Math.min(selectedMaxCap, qtyInCart + 1))}
+                  aria-label={`增加已选数量：${item.catalogNumber}`}>
+                  +
+                </button>
+              </div>
+              <button
+                type="button"
+                className={styles.selectedBenefitBtn}
+                aria-pressed="true"
+                title="点击取消所选"
+                onClick={() => onCancel?.(item)}
+                aria-label={`取消${actionLabel}：${item.catalogNumber}`}>
+                {selectedActionLabel ?? `✓ 已${actionLabel}`}
+              </button>
+            </> : <>
               <div className={styles.stepper}>
                 <button
                   type="button"
@@ -152,14 +259,19 @@ function DrawerProductList({
                   aria-label={`${item.catalogNumber} 数量（件）`}
                   onChange={(event) => {
                     const digits = event.target.value.replace(/\D/g, '').slice(0, 3);
-                    setDraftQty((prev) => ({ ...prev, [rowKey]: digits }));
+                    if (digits === '') {
+                      setDraftQty((prev) => ({ ...prev, [rowKey]: '' }));
+                      return;
+                    }
+                    const clamped = clampDrawerQuantity(digits, defaultQty, addMaxCap);
+                    setDraftQty((prev) => ({ ...prev, [rowKey]: String(clamped) }));
                   }}
-                  onBlur={() => setRowQty(rowKey, clampDrawerQuantity(inputValue, defaultQty))}
+                  onBlur={() => setRowQty(rowKey, clampDrawerQuantity(rawDraft ?? String(defaultQty), defaultQty, addMaxCap))}
                 />
                 <button
                   type="button"
-                  disabled={numericQty >= MAX_DRAWER_QTY}
-                  onClick={() => setRowQty(rowKey, incrementDrawerQuantity(numericQty, step))}
+                  disabled={numericQty >= addMaxCap}
+                  onClick={() => setRowQty(rowKey, incrementDrawerQuantity(numericQty, step, addMaxCap))}
                   aria-label={step > 1 ? `增加一套（${step} 件）：${item.catalogNumber}` : `增加数量：${item.catalogNumber}`}>
                   +
                 </button>
@@ -167,7 +279,17 @@ function DrawerProductList({
               <button
                 type="button"
                 className={buttonVariant === 'secondary' ? styles.secondaryAction : styles.primary}
-                onClick={() => onAdd(item, numericQty)}
+                aria-pressed={benefitMode ? 'false' : undefined}
+                onClick={() => {
+                  onAdd(item, numericQty);
+                  if (benefitMode) {
+                    setDraftQty((prev) => {
+                      const next = { ...prev };
+                      delete next[rowKey];
+                      return next;
+                    });
+                  }
+                }}
                 aria-label={`${actionLabel}：${item.catalogNumber}`}>
                 {actionLabel}
               </button>
@@ -223,15 +345,18 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
   );
 
   const current = new Map<string, number>();
-  const ordinaryByKey = new Map<string, { catalogNumber: string; name: string; quantity: number }>();
+  const ordinaryByKey = new Map<string, { productId: string; variantId: string | null; catalogNumber: string; name: string; quantity: number; cartKey: string }>();
   for (const { product, quantity } of ordinary) {
     const key = identity(product.id, product.variantId ?? null);
     current.set(key, (current.get(key) ?? 0) + quantity);
     const prev = ordinaryByKey.get(key);
     ordinaryByKey.set(key, {
+      productId: product.id,
+      variantId: product.variantId ?? null,
       catalogNumber: product.catalogNumber || prev?.catalogNumber || product.id,
       name: product.name || prev?.name || '',
       quantity: (prev?.quantity ?? 0) + quantity,
+      cartKey: prev?.cartKey ?? getProductCartKey(product),
     });
   }
 
@@ -239,8 +364,8 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
   const groups = campaign?.definition.groups ?? [];
   const qualifiers = groups.filter(({ role }) => role !== 'benefit');
   const qualifierGroupKeys = new Set(qualifiers.map((g) => g.key));
-  const benefitGroupKeys = new Set(groups.filter(({ role }) => role === 'benefit').map((g) => g.key));
-  const freeQuantity = campaign?.definition.freeQuantity ?? 0;
+  const benefitGroups = groups.filter(({ role }) => role === 'benefit');
+  const benefitGroupKeys = new Set(benefitGroups.map((g) => g.key));
 
   // Merge server-matched bindings with loaded drawer rows and locally added items for instant feedback.
   const bindingMap = new Map<string, HubCartBinding>();
@@ -257,15 +382,13 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
   for (const b of Object.values(addedBindings)) registerBinding(b);
 
   const byGroup = new Map<string, number>();
-  const combined = new Map<string, number>();
-  const addedMainsMap = new Map<string, { catalogNumber: string; name: string; quantity: number }>();
-  const addedBenefitsMap = new Map<string, { catalogNumber: string; name: string; quantity: number }>();
+  const addedMainsMap = new Map<string, { productId: string; variantId: string | null; catalogNumber: string; name: string; quantity: number; cartKey: string }>();
+  const addedBenefitsMap = new Map<string, { productId: string; variantId: string | null; catalogNumber: string; name: string; quantity: number; cartKey: string }>();
   for (const { productId, variantId, groupKey } of bindingMap.values()) {
     const key = identity(productId, variantId);
     const quantity = current.get(key) ?? 0;
     if (quantity <= 0) continue;
     byGroup.set(groupKey, (byGroup.get(groupKey) ?? 0) + quantity);
-    combined.set(groupKey, Math.max(combined.get(groupKey) ?? 0, quantity));
     const entry = ordinaryByKey.get(key);
     if (entry) {
       if (qualifierGroupKeys.has(groupKey)) addedMainsMap.set(key, entry);
@@ -275,11 +398,6 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
 
   const addedMains = [...addedMainsMap.values()];
   const addedBenefits = [...addedBenefitsMap.values()];
-  const needed = (group: typeof qualifiers[number]) => group.quantity - (group.role === 'qualifier-and-benefit' ? freeQuantity : 0);
-  const groupProgress = (group: typeof qualifiers[number]) => (group.role === 'qualifier-and-benefit' ? combined : byGroup).get(group.key) ?? 0;
-  const allowed = (entry: HubBoundProduct) => Boolean(campaign) && qualifiers.every((group) => group.role === 'qualifier-and-benefit'
-    ? (current.get(identity(entry.productId, entry.variantId)) ?? 0) >= needed(group)
-    : groupProgress(group) >= needed(group));
 
   const quoteOptions = {
     promotionPreference: cart.promotionPreference, viewerReady: cart.promotionIdentityReady,
@@ -299,11 +417,46 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
   const isGift = campaign?.definition.benefit.kind === 'gift';
   const benefitSectionTitle = isGift ? '选择赠品' : '选择换购品';
   const benefitActionLabel = isGift ? '选赠品' : '换购';
+  const benefitSelectedLabel = isGift ? '✓ 已选赠品' : '✓ 已换购';
+  const benefitLimitLabel = isGift ? '已达赠送上限' : '已达换购上限';
   const benefitAddedLabel = isGift ? '已加赠品：' : '已加换购：';
+
+  const primaryBenefitKey = benefitGroups[0]?.key ?? 'benefit';
+  const primaryBenefitQuota = campaign && !isSameSku
+    ? computeBenefitQuota(campaign.definition, byGroup, primaryBenefitKey)
+    : null;
+
+  const quotaForEntry = (entry: HubBoundProduct): BenefitQuotaSummary => {
+    if (!campaign) return { applications: 0, maxAllowed: 0, used: 0, remaining: 0, overflow: 0, unit: '件' };
+    return computeBenefitQuota(campaign.definition, byGroup, entry.groupKey);
+  };
+
+  const benefitHint = (() => {
+    if (!primaryBenefitQuota) return unitRule.hint;
+    const verb = isGift ? '可领' : '可换购';
+    if (primaryBenefitQuota.maxAllowed <= 0) {
+      return `请先配齐主品 · ${unitRule.hint}`;
+    }
+    if (primaryBenefitQuota.overflow > 0) {
+      return `已选 ${primaryBenefitQuota.used} / ${verb} ${primaryBenefitQuota.maxAllowed} ${primaryBenefitQuota.unit}（超出 ${primaryBenefitQuota.overflow} ${primaryBenefitQuota.unit}，请取消多余项）`;
+    }
+    if (primaryBenefitQuota.remaining === 0) {
+      return `已选 ${primaryBenefitQuota.used} / ${verb} ${primaryBenefitQuota.maxAllowed} ${primaryBenefitQuota.unit}（已满额，点“${benefitSelectedLabel}”可取消）`;
+    }
+    return `已选 ${primaryBenefitQuota.used} / ${verb} ${primaryBenefitQuota.maxAllowed} ${primaryBenefitQuota.unit}（还可再选 ${primaryBenefitQuota.remaining} ${primaryBenefitQuota.unit}）`;
+  })();
 
   function add(entry: HubBoundProduct, count: number) {
     if (!entry.canAdd) return;
-    const safeCount = Math.max(1, Math.min(MAX_DRAWER_QTY, Math.floor(count) || 1));
+    let safeCount = Math.max(1, Math.min(MAX_DRAWER_QTY, Math.floor(count) || 1));
+    if (!isSameSku && campaign && benefitGroupKeys.has(entry.groupKey)) {
+      const q = quotaForEntry(entry);
+      if (q.remaining <= 0) {
+        setNotice(`已达${isGift ? '赠送' : '换购'}上限（最多 ${q.maxAllowed} ${q.unit}），如需更换请先取消已选商品`);
+        return;
+      }
+      safeCount = Math.min(safeCount, q.remaining);
+    }
     setAddedBindings((prev) => ({
       ...prev,
       [`${identity(entry.productId, entry.variantId)}|${entry.groupKey}`]: {
@@ -313,10 +466,41 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
       },
     }));
     const payload = hubProductToCartProduct(entry);
-    // Keep CartContext addItem contract; CartContext batches functional updates and debounces DB sync.
-    void getProductCartKey(payload);
     for (let i = 0; i < safeCount; i += 1) cart.addItem(payload);
     setNotice(`已加入 ${entry.catalogNumber} × ${safeCount}`);
+  }
+
+  function setBenefitCartQuantity(entry: HubBoundProduct, nextQuantity: number) {
+    const key = identity(entry.productId, entry.variantId);
+    const payload = hubProductToCartProduct(entry);
+    const cartKey = ordinaryByKey.get(key)?.cartKey ?? getProductCartKey(payload);
+    const existingQty = current.get(key) ?? 0;
+    if (nextQuantity <= 0) {
+      cart.removeItem?.(cartKey);
+      setNotice(`已取消 ${entry.catalogNumber}`);
+      return;
+    }
+    if (!isSameSku && campaign && benefitGroupKeys.has(entry.groupKey)) {
+      const q = quotaForEntry(entry);
+      const maxForThisItem = existingQty + q.remaining;
+      if (nextQuantity > maxForThisItem) {
+        setNotice(`已达${isGift ? '赠送' : '换购'}上限（最多 ${q.maxAllowed} ${q.unit}）`);
+        return;
+      }
+    }
+    if (cart.updateQuantity) {
+      cart.updateQuantity(cartKey, nextQuantity);
+    } else if (nextQuantity > existingQty) {
+      for (let i = 0; i < nextQuantity - existingQty; i += 1) cart.addItem(payload);
+    }
+    setNotice(`已更新 ${entry.catalogNumber} 为 ${nextQuantity} 件`);
+  }
+
+  function cancelItemByIdentity(productId: string, variantId: string | null, catalogNumber: string, explicitCartKey?: string) {
+    const key = identity(productId, variantId);
+    const cartKey = explicitCartKey ?? ordinaryByKey.get(key)?.cartKey ?? getProductCartKey({ id: productId, variantId: variantId ?? undefined, brand: '', catalogNumber });
+    cart.removeItem?.(cartKey);
+    setNotice(`已取消 ${catalogNumber}`);
   }
 
   return <dialog ref={dialog} className={styles.drawer} aria-labelledby="promotion-matcher-title"
@@ -344,6 +528,11 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
         {detail.loading && <p className={styles.state} role="status">正在加载活动商品…</p>}
         {matched.error && <HubRequestError error={matched.error} retry={matched.retry} />}
         {stockProblem && <p className={styles.stockAlert} role="alert">{stockProblem}</p>}
+        {primaryBenefitQuota && primaryBenefitQuota.overflow > 0 && (
+          <p className={styles.stockAlert} role="alert">
+            当前已选 {primaryBenefitQuota.used} {primaryBenefitQuota.unit}，超出本活动可{isGift ? '领' : '换购'}上限（{primaryBenefitQuota.maxAllowed} {primaryBenefitQuota.unit}），请点击「{benefitSelectedLabel}」或「−」取消超出部分。
+          </p>
+        )}
         {campaign && detail.data && (isSameSku ? (
           <DrawerProductList
             key={`same-${campaign.id}-${sameSkuRule.step}`}
@@ -375,13 +564,18 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
           {(detail.data.benefit.total > 0 || detail.data.main.total === 0) && <DrawerProductList
             key={`benefit-${campaign.id}`}
             title={benefitSectionTitle}
-            quantityHint={unitRule.hint}
+            quantityHint={benefitHint}
             page={detail.data.benefit}
             sku={sku}
             onPage={setBenefitPage}
-            allowed={allowed}
+            benefitMode
+            quotaFor={quotaForEntry}
             onAdd={add}
+            onSetCartQty={setBenefitCartQuantity}
+            onCancel={(entry) => cancelItemByIdentity(entry.productId, entry.variantId, entry.catalogNumber)}
             actionLabel={benefitActionLabel}
+            selectedActionLabel={benefitSelectedLabel}
+            limitReachedLabel={benefitLimitLabel}
             buttonVariant="secondary"
             defaultQty={unitRule.defaultQty}
             step={unitRule.step}
@@ -393,11 +587,33 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
         {(addedMains.length > 0 || addedBenefits.length > 0) && <div className={styles.drawerCartSummary} aria-label="已加入本活动商品">
           {addedMains.length > 0 && <div className={styles.drawerCartRow}>
             <span className={styles.meta}>已加主品：</span>
-            {addedMains.map((m) => <span key={`m-${m.catalogNumber}`} className={styles.drawerCartChip} title={m.name}>{m.catalogNumber} × {m.quantity}</span>)}
+            {addedMains.map((m) => (
+              <span key={`m-${m.catalogNumber}`} className={styles.drawerCartChip} title={m.name}>
+                {m.catalogNumber} × {m.quantity}
+                <button
+                  type="button"
+                  className={styles.chipRemove}
+                  onClick={() => cancelItemByIdentity(m.productId, m.variantId, m.catalogNumber, m.cartKey)}
+                  aria-label={`移除主品 ${m.catalogNumber}`}>
+                  ×
+                </button>
+              </span>
+            ))}
           </div>}
           {addedBenefits.length > 0 && <div className={styles.drawerCartRow}>
             <span className={styles.meta}>{benefitAddedLabel}</span>
-            {addedBenefits.map((b) => <span key={`b-${b.catalogNumber}`} className={styles.drawerCartChip} title={b.name}>{b.catalogNumber} × {b.quantity}</span>)}
+            {addedBenefits.map((b) => (
+              <span key={`b-${b.catalogNumber}`} className={styles.drawerCartChip} title={b.name}>
+                {b.catalogNumber} × {b.quantity}
+                <button
+                  type="button"
+                  className={styles.chipRemove}
+                  onClick={() => cancelItemByIdentity(b.productId, b.variantId, b.catalogNumber, b.cartKey)}
+                  aria-label={`取消已选 ${b.catalogNumber}`}>
+                  ×
+                </button>
+              </span>
+            ))}
           </div>}
         </div>}
         <div className={styles.drawerFooter}>

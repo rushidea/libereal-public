@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UnifiedPromotionHubClient } from '@/components/promotions/UnifiedPromotionHubClient';
 import {
   PromotionMatcherDrawer,
+  computeBenefitQuota,
   decrementDrawerQuantity,
   incrementDrawerQuantity,
   resolveDrawerQuantityRule,
@@ -11,7 +12,13 @@ import type { HubBoundProduct, HubCampaignCard, HubConfig, HubPage } from '@/lib
 import type { ProductCartItem } from '@/context/CartContext';
 
 const mock = vi.hoisted(() => ({
-  items: [] as ProductCartItem[], addItem: vi.fn(), preview: vi.fn(), viewerKey: null as string | null, ready: true,
+  items: [] as ProductCartItem[],
+  addItem: vi.fn(),
+  removeItem: vi.fn(),
+  updateQuantity: vi.fn(),
+  preview: vi.fn(),
+  viewerKey: null as string | null,
+  ready: true,
 }));
 vi.mock('next/navigation', async () => {
   const { useSyncExternalStore } = await import('react');
@@ -22,7 +29,14 @@ vi.mock('next/navigation', async () => {
   return { useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search)) };
 });
 vi.mock('@/context/CartContext', () => ({
-  useCart: () => ({ items: mock.items, addItem: mock.addItem, promotionIdentityReady: mock.ready, promotionViewerKey: mock.viewerKey }),
+  useCart: () => ({
+    items: mock.items,
+    addItem: mock.addItem,
+    removeItem: mock.removeItem,
+    updateQuantity: mock.updateQuantity,
+    promotionIdentityReady: mock.ready,
+    promotionViewerKey: mock.viewerKey,
+  }),
   getProductCartKey: ({ id, variantId }: { id: string; variantId?: string }) => JSON.stringify([id, variantId]),
 }));
 vi.mock('@/components/promotions/usePromotionPreview', () => ({ usePromotionPreview: mock.preview }));
@@ -46,6 +60,8 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   mock.addItem.mockReset();
+  mock.removeItem.mockReset();
+  mock.updateQuantity.mockReset();
   mock.items = [];
   mock.viewerKey = null;
   mock.ready = true;
@@ -222,56 +238,105 @@ describe('unified promotion hub v3', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it('gates cross-SKU addon benefits until main threshold is met, then lets user directly add chosen benefit quantity', async () => {
+  it('enforces exact benefit quota from main purchases, highlights selected benefits, and supports canceling selections', async () => {
     const mainItem: HubBoundProduct = { ...product, productId: 'main-1', variantId: 'mv-1', catalogNumber: 'SYN-MAIN', groupKey: 'main' };
-    const benefitItem: HubBoundProduct = { ...product, productId: 'ben-1', variantId: 'bv-1', catalogNumber: 'SYN-BEN', groupKey: 'benefit' };
+    const ben1: HubBoundProduct = { ...product, productId: 'ben-1', variantId: 'bv-1', catalogNumber: 'SYN-BEN-1', groupKey: 'benefit' };
+    const ben2: HubBoundProduct = { ...product, productId: 'ben-2', variantId: 'bv-2', catalogNumber: 'SYN-BEN-2', groupKey: 'benefit' };
+    const ben3: HubBoundProduct = { ...product, productId: 'ben-3', variantId: 'bv-3', catalogNumber: 'SYN-BEN-3', groupKey: 'benefit' };
     const crossCampaign: HubCampaignCard = {
       ...campaign,
-      id: 'cross-addon',
-      title: '任购主品1件 +6元换购耗材',
+      id: 'cross-addon-2-for-2',
+      title: '任购主品2支 +2元换购耗材 2箱',
       type: 'addon',
       definition: {
         schemaVersion: 1, template: 'addon', repeat: true, maxApplications: null, partialBenefit: true,
         groups: [
-          { key: 'main', role: 'qualifier', quantity: 1, unit: '支' },
-          { key: 'benefit', role: 'benefit', quantity: 1, unit: '箱' },
+          { key: 'main', role: 'qualifier', quantity: 2, unit: '支' },
+          { key: 'benefit', role: 'benefit', quantity: 2, unit: '箱' },
         ],
-        benefit: { kind: 'fixed-price', unitPriceCents: 600 },
+        benefit: { kind: 'fixed-price', unitPriceCents: 200 },
       },
     };
+
+    // Pure quota calculation checks
+    expect(computeBenefitQuota(crossCampaign.definition, new Map([['main', 1]]), 'benefit')).toMatchObject({
+      applications: 0, maxAllowed: 0, used: 0, remaining: 0, overflow: 0,
+    });
+    expect(computeBenefitQuota(crossCampaign.definition, new Map([['main', 2], ['benefit', 2]]), 'benefit')).toMatchObject({
+      applications: 1, maxAllowed: 2, used: 2, remaining: 0, overflow: 0,
+    });
+    expect(computeBenefitQuota(crossCampaign.definition, new Map([['main', 4], ['benefit', 1]]), 'benefit')).toMatchObject({
+      applications: 2, maxAllowed: 4, used: 1, remaining: 3, overflow: 0,
+    });
+    expect(computeBenefitQuota({ ...crossCampaign.definition, repeat: false }, new Map([['main', 6]]), 'benefit')).toMatchObject({
+      applications: 1, maxAllowed: 2, remaining: 2,
+    });
+
     fetchMock.mockImplementation(async (_input: string, request: RequestInit) =>
       Response.json(request.method === 'POST'
         ? { bindings: [
           { productId: mainItem.productId, variantId: mainItem.variantId, groupKey: 'main' },
-          { productId: benefitItem.productId, variantId: benefitItem.variantId, groupKey: 'benefit' },
+          { productId: ben1.productId, variantId: ben1.variantId, groupKey: 'benefit' },
+          { productId: ben2.productId, variantId: ben2.variantId, groupKey: 'benefit' },
+          { productId: ben3.productId, variantId: ben3.variantId, groupKey: 'benefit' },
         ] }
-        : { campaign: crossCampaign, main: page([mainItem]), benefit: page([benefitItem]) }));
+        : { campaign: crossCampaign, main: page([mainItem]), benefit: page([ben1, ben2, ben3]) }));
 
-    // 1. Before main item is in cart, benefit is disabled with "请先配齐主品"
+    // 1. Only 1 main item (below threshold 2) -> all benefits disabled with "请先配齐主品"
+    mock.items = [{ product: { id: mainItem.productId, variantId: mainItem.variantId!, name: mainItem.name,
+      catalogNumber: mainItem.catalogNumber, brand: mainItem.brand, inStock: true }, quantity: 1 }];
     const { rerender } = render(<PromotionMatcherDrawer hub={hub.key} campaignId={crossCampaign.id} sku={mainItem.catalogNumber} onClose={vi.fn()} />);
     const dialog = screen.getByRole('dialog');
-    expect(await within(dialog).findByRole('button', { name: '请先配齐主品：SYN-BEN' })).toBeDisabled();
+    expect(await within(dialog).findByRole('button', { name: '请先配齐主品：SYN-BEN-1' })).toBeDisabled();
 
-    // 2. Once main item is in cart, benefit unlocks with [- 1 +] 换购 and adds directly without secondary confirm modal
+    // 2. 2 main items -> earns 2 boxes total; stepper on SYN-BEN-1 caps at 2 (cannot increment to 3)
+    mock.items = [{ product: { id: mainItem.productId, variantId: mainItem.variantId!, name: mainItem.name,
+      catalogNumber: mainItem.catalogNumber, brand: mainItem.brand, inStock: true }, quantity: 2 }];
+    rerender(<PromotionMatcherDrawer hub={hub.key} campaignId={crossCampaign.id} sku={mainItem.catalogNumber} onClose={vi.fn()} />);
+    const ben1Qty = within(dialog).getByLabelText('SYN-BEN-1 数量（件）') as HTMLInputElement;
+    expect(ben1Qty.value).toBe('1');
+    const ben1Plus = within(dialog).getByRole('button', { name: '增加数量：SYN-BEN-1' });
+    fireEvent.click(ben1Plus);
+    expect(ben1Qty.value).toBe('2');
+    expect(ben1Plus).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '换购：SYN-BEN-1' }));
+    expect(mock.addItem).toHaveBeenCalledTimes(2);
+
+    // 3. When 2 benefit items (SYN-BEN-1 × 1, SYN-BEN-2 × 1) fill the 2-box quota:
+    //    - Selected rows highlight with "✓ 已换购" (aria-pressed="true"), "+" disabled, "-" & toggle cancel cleanly
+    //    - Unselected SYN-BEN-3 is disabled with "已达换购上限" so customer cannot over-select!
     mock.items = [
       { product: { id: mainItem.productId, variantId: mainItem.variantId!, name: mainItem.name,
-        catalogNumber: mainItem.catalogNumber, brand: mainItem.brand, inStock: true }, quantity: 1 },
-      { product: { id: benefitItem.productId, variantId: benefitItem.variantId!, name: benefitItem.name,
-        catalogNumber: benefitItem.catalogNumber, brand: benefitItem.brand, inStock: true }, quantity: 1 },
+        catalogNumber: mainItem.catalogNumber, brand: mainItem.brand, inStock: true }, quantity: 2 },
+      { product: { id: ben1.productId, variantId: ben1.variantId!, name: ben1.name,
+        catalogNumber: ben1.catalogNumber, brand: ben1.brand, inStock: true }, quantity: 1 },
+      { product: { id: ben2.productId, variantId: ben2.variantId!, name: ben2.name,
+        catalogNumber: ben2.catalogNumber, brand: ben2.brand, inStock: true }, quantity: 1 },
     ];
     rerender(<PromotionMatcherDrawer hub={hub.key} campaignId={crossCampaign.id} sku={mainItem.catalogNumber} onClose={vi.fn()} />);
-    const benQty = within(dialog).getByLabelText('SYN-BEN 数量（件）') as HTMLInputElement;
-    expect(benQty.value).toBe('1');
-    fireEvent.click(within(dialog).getByRole('button', { name: '增加数量：SYN-BEN' }));
-    expect(benQty.value).toBe('2');
-    fireEvent.click(within(dialog).getByRole('button', { name: '换购：SYN-BEN' }));
-    expect(mock.addItem).toHaveBeenCalledTimes(2);
-    expect(mock.addItem).toHaveBeenCalledWith(expect.objectContaining({ id: benefitItem.productId, variantId: benefitItem.variantId }));
+    expect(within(dialog).getByRole('button', { name: '已达换购上限：SYN-BEN-3' })).toBeDisabled();
+    const cancelBen2 = within(dialog).getByRole('button', { name: '取消换购：SYN-BEN-2' });
+    expect(cancelBen2).toHaveAttribute('aria-pressed', 'true');
+    expect(cancelBen2).toHaveTextContent('✓ 已换购');
+    expect(within(dialog).getByRole('button', { name: '增加已选数量：SYN-BEN-2' })).toBeDisabled();
+    fireEvent.click(cancelBen2);
+    expect(mock.removeItem).toHaveBeenCalledWith(JSON.stringify([ben2.productId, ben2.variantId]));
+    fireEvent.click(within(dialog).getByRole('button', { name: '减少已选数量：SYN-BEN-1' }));
+    expect(mock.removeItem).toHaveBeenCalledWith(JSON.stringify([ben1.productId, ben1.variantId]));
+
+    // Footer shows both main and benefit items with quick remove buttons
     const footer = dialog.querySelector('footer')!;
     expect(within(footer).getByText('已加主品：')).toBeInTheDocument();
-    expect(within(footer).getByText('SYN-MAIN × 1')).toBeInTheDocument();
     expect(within(footer).getByText('已加换购：')).toBeInTheDocument();
-    expect(within(footer).getByText('SYN-BEN × 1')).toBeInTheDocument();
+
+    // 4. If cart already has 3 benefits against quota 2, alert clearly warns the user to cancel excess
+    mock.items = [
+      ...mock.items,
+      { product: { id: ben3.productId, variantId: ben3.variantId!, name: ben3.name,
+        catalogNumber: ben3.catalogNumber, brand: ben3.brand, inStock: true }, quantity: 1 },
+    ];
+    rerender(<PromotionMatcherDrawer hub={hub.key} campaignId={crossCampaign.id} sku={mainItem.catalogNumber} onClose={vi.fn()} />);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('超出本活动可换购上限（2 箱）');
   });
 
   it.each([

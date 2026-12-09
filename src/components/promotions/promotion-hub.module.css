@@ -375,20 +375,36 @@
   background: transparent;
   color: var(--text-title);
 }
-.buyControl .primary, .secondaryAction, .disabledAction {
+.buyControl .primary, .secondaryAction, .selectedBenefitBtn, .disabledAction {
   block-size: 32px;
   min-block-size: 32px;
   padding: 0 12px;
   font-size: 12.5px;
   white-space: nowrap;
 }
-.secondaryAction {
+.drawer .secondaryAction {
   background: var(--surface);
   color: var(--brand-color-primary);
   border-color: var(--brand-color-primary);
 }
-.secondaryAction:hover:not(:disabled) {
+.drawer .secondaryAction:hover:not(:disabled) {
   background: color-mix(in srgb, var(--brand-color-primary) 10%, transparent);
+}
+.drawer .selectedBenefitBtn {
+  background: var(--brand-color-primary);
+  color: var(--brand-color-primary-text, #ffffff);
+  border-color: var(--brand-color-primary);
+  font-weight: 500;
+}
+.drawer .selectedBenefitBtn:hover:not(:disabled) {
+  background: var(--brand-color-primary-hover);
+  color: var(--brand-color-primary-text, #ffffff);
+  border-color: var(--brand-color-primary-hover);
+}
+.drawerProducts .selectedBenefitRow {
+  background: color-mix(in srgb, var(--brand-color-primary) 7%, transparent);
+  box-shadow: inset 3px 0 0 var(--brand-color-primary);
+  padding-inline: 8px;
 }
 .disabledAction {
   background: var(--surface-muted);
@@ -464,13 +480,33 @@
   gap: 6px;
 }
 .drawerCartChip, .inCartBadge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 2px 7px;
   border-radius: 4px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--brand-color-primary) 12%, transparent);
   color: var(--brand-color-primary);
+}
+.drawer .chipRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 16px;
+  block-size: 16px;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1;
+}
+.drawer .chipRemove:hover {
+  background: color-mix(in srgb, var(--brand-color-primary) 18%, transparent);
 }
 .drawerSection { display: grid; gap: 5px; }
 .drawerProducts .focusedSku { background: var(--surface-active); }
@@ -494,7 +530,7 @@
   .hub button, .flagship button, .drawer button, .chip, .kwChip { min-block-size: 44px; }
   .drawer .stepper { block-size: 38px; }
   .drawer .stepper button { min-block-size: 0; block-size: 100%; inline-size: 32px; }
-  .drawer .buyControl .primary, .drawer .secondaryAction, .drawer .disabledAction { min-block-size: 38px; block-size: 38px; }
+  .drawer .buyControl .primary, .drawer .secondaryAction, .drawer .selectedBenefitBtn, .drawer .disabledAction { min-block-size: 38px; block-size: 38px; }
   .drawerProducts li { flex-wrap: wrap; }
   .drawerContent, .drawerHeader, .drawerFooter { padding-inline: 14px; }
 }
