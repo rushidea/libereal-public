@@ -2,7 +2,7 @@
 
 制定日期：2026-11-26
 
-配套参考：[Libereal 设计词汇手册（TopInspo 105 项）](design-vocabulary.md)
+配套参考：[设计规范总入口](README.md) · [Libereal 设计词汇手册（TopInspo 105 项）](design-vocabulary.md) · [科研促销与导购专题设计指引](promotion-catalog-guidelines.md)
 
 本规范确立 Libereal 站点在字号尺度、字重、字形、间距、留白、元素精简与影像呈现上的统一标准，确保全站阅读安静、秩序清晰、卡片层级分明。
 
