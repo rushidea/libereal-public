@@ -124,3 +124,8 @@ next-env.d.ts
 /docs/private/
 /scripts/private/
 /.local-commercial/
+
+# WorkBuddy local session memory (work logs, may contain server IPs / internal paths).
+# This repo is public on GitHub — keep them out. Mirror goes to the private repo
+# under operations/workbuddy/memory/.
+/.workbuddy/
