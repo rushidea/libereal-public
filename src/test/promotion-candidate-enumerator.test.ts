@@ -348,3 +348,37 @@ it('deduplicates catalog quantity assignments with the same actual unit prices a
   expect(result.candidates[0].lines[0].priceBands).toEqual([{ unitCents: 100, quantity: 2, source: 'ordinary' }]);
   expect(solvePromotionPlan(result.cart, result.candidates).totalCents).toBe(200);
 });
+it('rebuilds paid same-SKU bands from the discounted quantity and honors the floor', () => {
+  const paid: BoundPromotion = { ...campaign('same-sku', 100, ['a']), definition: { schemaVersion: 1, template: 'same-sku-gift',
+    groups: [{ key: 'benefit', role: 'qualifier-and-benefit', quantity: 3, unit: 'each' }],
+    benefit: { kind: 'fixed-price', unitPriceCents: 100 }, freeQuantity: 1, repeat: true, maxApplications: 1, partialBenefit: false },
+    bindings: [{ productId: 'a', variantId: null, groupKey: 'benefit' }] };
+  const cartLine = { ...line('a'), quantity: 3, unitPriceCents: 3000, basePriceCents: 3000 };
+  for (const minimum of [null, 300]) {
+    const result = enumeratePromotionCandidates([{ ...cartLine, minimumUnitCents: minimum }], [paid], now);
+    expect(result.candidates).toHaveLength(1);
+    expect(result.candidates[0].lines[0]).toMatchObject({ totalAfterCents: 6000 + (minimum ?? 100), priceBands: [
+      { unitCents: minimum ?? 100, quantity: 1, source: 'promotion' },
+      { unitCents: 3000, quantity: 2, source: 'ordinary' },
+    ] });
+  }
+  const result = enumeratePromotionCandidates([{ ...cartLine, unitPriceCents: 90 }], [paid], now);
+  expect(result.candidates).toEqual([]);
+});
+
+it('keeps same-SKU source price order and cannot combine two different variants', () => {
+  const paid: BoundPromotion = { ...campaign('same-sku', 100, ['a']), definition: { schemaVersion: 1, template: 'same-sku-gift',
+    groups: [{ key: 'benefit', role: 'qualifier-and-benefit', quantity: 2, unit: 'each' }],
+    benefit: { kind: 'fixed-price', unitPriceCents: 100 }, freeQuantity: 1, repeat: true, maxApplications: 1, partialBenefit: false },
+    bindings: ['small', 'large'].map((variantId) => ({ productId: 'a', variantId, groupKey: 'benefit' })) };
+  const high = { ...line('a'), sourceLineId: 'high', variantId: 'small', unitPriceCents: 3000, basePriceCents: 3000 };
+  const low = { ...line('a'), sourceLineId: 'low', variantId: 'small', unitPriceCents: 2500, basePriceCents: 2500 };
+  const result = enumeratePromotionCandidates([low, high], [paid], now);
+  expect(result.candidates).toHaveLength(1);
+  expect(result.candidates[0].lines[0]).toMatchObject({ totalAfterCents: 3100, priceBands: expect.arrayContaining([
+    { unitCents: 100, quantity: 1, source: 'promotion', sourceLineId: 'low' },
+    { unitCents: 3000, quantity: 1, source: 'ordinary', sourceLineId: 'high' },
+  ]) });
+  expect(enumeratePromotionCandidates([low, { ...high, variantId: 'large' }], [paid], now).candidates).toEqual([]);
+  expect(enumeratePromotionCandidates([low, { ...high, databasePromotionEligible: false }], [paid], now).candidates).toEqual([]);
+});
