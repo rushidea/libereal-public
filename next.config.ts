@@ -12,6 +12,14 @@ const nextConfig: NextConfig = {
       bodySizeLimit: '50mb',
     },
   },
+  webpack(config) {
+    config.resolve = config.resolve ?? {};
+    config.resolve.fallback = {
+      ...(config.resolve.fallback ?? {}),
+      '@aws-sdk/client-s3': false,
+    };
+    return config;
+  },
   // www → apex (nginx should redirect first; this is a fallback if traffic reaches Next.js)
   async redirects() {
     return [
