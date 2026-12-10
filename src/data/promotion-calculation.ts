@@ -1,4 +1,4 @@
-import { parsePromotionDefinition, promotionSkuKey, validatePromotionBindings,
+import { parsePromotionDefinition, promotionSkuKey, sameSkuAddonUnitPrice, validatePromotionBindings,
   type PromotionAssignment, type PromotionDefinition } from './promotion-foundation';
 
 export interface BoundPromotion extends PromotionAssignment {
@@ -35,7 +35,7 @@ export interface PromotionCalculation {
   discountCents: number;
   lineDiscounts: Record<string, number>;
   lineRules: Record<string, { id: string; version: number }>;
-  lineAllocations: Record<string, Array<{ id: string; version: number; quantity: number; discountCents: number }>>;
+  lineAllocations: Record<string, Array<{ id: string; version: number; quantity: number; discountCents: number; benefitQuantity?: number }>>;
   appliedRules: Record<string, number>;
   statuses: PromotionStatus[];
 }
@@ -92,6 +92,8 @@ export function calculateBoundPromotions(lines: PromotionPricingLine[], campaign
     }
     let discountCents = 0;
     let discountedQuantity = 0;
+    const sameSkuPrice = sameSkuAddonUnitPrice(definition);
+    const sameSkuBenefits = sameSkuPrice === null ? null : new Map<string, number>();
     const allocationDiscounts = new Map<string, number>();
     const allocations = new Map<string, number>();
     const reserve = (candidates: PromotionPricingLine[], quantity: number) => {
@@ -134,10 +136,14 @@ export function calculateBoundPromotions(lines: PromotionPricingLine[], campaign
           const lineQuantity = availableQuantity(line);
           const end = Math.min(offset + lineQuantity, allowed * size);
           const start = Math.min(offset, allowed * size);
-          apply(line, freeBefore(end) - freeBefore(start), 0);
+          const benefitQuantity = freeBefore(end) - freeBefore(start);
+          const benefitUnitPrice = sameSkuPrice === null ? 0
+            : Math.min(line.unitPriceCents, Math.max(line.minimumUnitCents ?? 0, sameSkuPrice));
+          sameSkuBenefits?.set(line.id, benefitQuantity);
+          apply(line, benefitQuantity, benefitQuantity * benefitUnitPrice);
           offset += lineQuantity;
         }
-        reserve(options?.reserveFreeUnitsInPriceOrder ? priceOrderedBatch : batch, allowed * size);
+        reserve(sameSkuPrice !== null || options?.reserveFreeUnitsInPriceOrder ? priceOrderedBatch : batch, allowed * size);
       }
     } else if (applications > 0) {
       for (const group of qualifiers) {
@@ -228,13 +234,14 @@ export function calculateBoundPromotions(lines: PromotionPricingLine[], campaign
         result.lineRules[lineId] ??= { id: campaign.id, version: campaign.version };
         result.lineAllocations[lineId] ??= [];
         result.lineAllocations[lineId].push({ id: campaign.id, version: campaign.version, quantity,
-          discountCents: allocationDiscounts.get(lineId) ?? 0 });
+          discountCents: allocationDiscounts.get(lineId) ?? 0,
+          ...(sameSkuBenefits ? { benefitQuantity: sameSkuBenefits.get(lineId) ?? 0 } : {}) });
       }
     }
     const remainingGroups = groups.filter((group) => qualifiers.some((entry) => entry.key === group.key) && group.remaining > 0);
     result.statuses.push({ id: campaign.id, name: campaign.name, version: campaign.version, qualified,
       groups, discountedQuantity, discountCents,
-      message: discountCents > 0 ? `按活动价计算 ${discountedQuantity} 件，其余商品按普通价格计算`
+      message: discountCents > 0 ? `${sameSkuPrice === null ? '按活动价计算' : '同款加价购适用'} ${discountedQuantity} 件，其余商品按普通价格计算`
         : !qualified ? remainingGroups.length ? `还需${remainingGroups.map((group) => `${group.remaining} ${group.unit}`).join('、')}` : '同款商品数量尚未满足条件'
           : '主品满足条件，当前所选商品未产生活动优惠',
     });
