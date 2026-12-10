@@ -49,6 +49,10 @@ class MfaVerifyError extends CredentialsSignin {
   code = 'mfa-invalid';
 }
 
+class TurnstileVerifyError extends CredentialsSignin {
+  code = 'turnstile-failed';
+}
+
 // FrozenAccountError retained for backward-compatible error code mapping in clients.
 void FrozenAccountError;
 
@@ -374,9 +378,16 @@ async function verifyTurnstile(token: string): Promise<boolean> {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ secret, response: token }),
     });
-    const data = await res.json() as { success: boolean };
+    const data = await res.json() as { success: boolean; 'error-codes'?: string[]; hostname?: string };
+    if (!data.success) {
+      console.error('[verifyTurnstile] rejected:', JSON.stringify({
+        errorCodes: data['error-codes'] ?? [],
+        hostname: data.hostname ?? null,
+      }));
+    }
     return data.success;
-  } catch {
+  } catch (err) {
+    console.error('[verifyTurnstile] fetch error:', err instanceof Error ? err.message : String(err));
     return false;
   }
 }
@@ -533,11 +544,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             const valid = await verifyTurnstile(token);
             if (!valid) {
               recordLoginFailure({ userId: user.id, reason: 'turnstile' });
-              return null;
+              throw new TurnstileVerifyError();
             }
           } else if (!isTestSiteKey && !isTestSecretKey) {
             recordLoginFailure({ userId: user.id, reason: 'turnstile_missing' });
-            return null;
+            throw new TurnstileVerifyError();
           }
         }
 
