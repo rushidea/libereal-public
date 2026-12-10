@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   organizationRbacErrorStatus: vi.fn(() => 403),
   orderFindMany: vi.fn(),
   inquiryFindMany: vi.fn(),
+  quoteFindMany: vi.fn(),
   OrganizationRbacError: class OrganizationRbacError extends Error {
     code: string;
     constructor(code: string, message = code) {
@@ -24,12 +25,16 @@ vi.mock('@/lib/organization-service', () => ({
   hasOrganizationPermission: mocks.hasOrganizationPermission,
   organizationRbacErrorStatus: mocks.organizationRbacErrorStatus,
 }));
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
+vi.mock('@/lib/prisma', () => {
+  const prisma = {
     order: { findMany: mocks.orderFindMany },
     inquiry: { findMany: mocks.inquiryFindMany },
-  },
-}));
+    quote: { findMany: mocks.quoteFindMany },
+    notification: { create: vi.fn() },
+    $transaction: (run: (tx: unknown) => unknown) => run(prisma),
+  };
+  return { prisma };
+});
 
 import { GET } from '@/app/api/organizations/[id]/history/route';
 
@@ -49,34 +54,36 @@ describe('organization history route', () => {
         createdAt: new Date('2026-08-01T00:00:00Z'),
         updatedAt: new Date('2026-08-01T00:00:00Z'),
         archivedAt: null,
+        events: [],
+        statusHistory: [],
         receivable: { id: 'receivable-1', amount: 100, status: 'paid', dueAt: null, paidAt: new Date('2026-08-02T00:00:00Z') },
       },
     ]);
     mocks.inquiryFindMany.mockResolvedValue([
       { id: 'inquiry-1', status: 'closed', subtotal: 100, createdAt: new Date('2026-08-01T00:00:00Z'), archivedAt: null },
     ]);
+    mocks.quoteFindMany.mockResolvedValue([]);
   });
 
   it('allows the original owner or authorized administrator to read organization-owned history only', async () => {
     const response = await GET(new Request('http://localhost/api/organizations/org-1/history'), { params: Promise.resolve({ id: 'org-1' }) });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    const body = await response.json();
+    expect(body).toMatchObject({
       organization: { id: 'org-1', name: '原组织' },
-      orders: [{ id: 'order-1' }],
+      orders: [{ id: 'order-1', organizationReview: null, canCancel: false, canReview: false }],
       inquiries: [{ id: 'inquiry-1' }],
       payables: [{ orderId: 'order-1', id: 'receivable-1', overdueDays: -1, trigger: 'normal' }],
     });
+    expect(body.orders[0]).not.toHaveProperty('events');
     expect(mocks.requireOrganizationPermission).toHaveBeenCalledWith('owner-1', 'org-1', 'organization.records.read');
     expect(mocks.orderFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId: 'org-1', ownerScope: 'organization' } }));
     expect(mocks.orderFindMany).toHaveBeenCalledWith(expect.objectContaining({
-      select: expect.objectContaining({
-        pointsPersonal: true,
-        pointsGroup: true,
-        pointsGroupId: true,
-        pointsDiscount: true,
-        pointsRefundedPersonal: true,
-        pointsRefundedGroup: true,
+      include: expect.objectContaining({
+        events: expect.any(Object),
+        statusHistory: expect.any(Object),
+        orderItems: expect.any(Object),
         researchGroup: expect.any(Object),
       }),
     }));

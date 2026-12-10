@@ -1,0 +1,371 @@
+{
+  "contractId": "libereal-harness-monitor-v2",
+  "schemaVersion": 2,
+  "frozenAt": "2026-12-02T01:20:00+08:00",
+  "issuer": "https://staging.libereal.cn",
+  "allowedMonitorAudiences": [
+    "https://localhost:4321/",
+    "https://127.0.0.1:4321/"
+  ],
+  "preferredMonitorAudience": "https://localhost:4321/",
+  "legacyMonitorAudience": "https://127.0.0.1:4321/",
+  "regions": ["cn", "intl"],
+  "scopes": {
+    "workspaceVerify": "supervisor.workspace.verify",
+    "businessRead": "supervisor.business.read",
+    "legacyInquiryRead": "inquiry.supervisor.read"
+  },
+  "workspaceSnapshotV2": {
+    "tokenPrefix": "w2",
+    "keyContext": "libereal/staging/workspace-snapshot/v2",
+    "purpose": "workspace_assistant_read",
+    "ttlMs": 300000,
+    "tokenLimitBytes": 65536,
+    "jsonLimitBytes": 524288,
+    "authorizeReadRoute": "/api/internal/harness/monitor/workspace/authorize-read",
+    "aggregateResources": ["analytics", "finance", "promotions"],
+    "displayResources": ["analytics", "orders", "finance", "promotions"],
+    "forbiddenModelFields": [
+      "customer",
+      "customerName",
+      "customerEmail",
+      "customerPhone",
+      "bankAccount",
+      "receiptAttachment",
+      "rawRemarks",
+      "cookie",
+      "sessionId",
+      "token"
+    ]
+  },
+  "businessDomainsV2": {
+    "grantTokenPrefix": "b2",
+    "apiProofPrefix": "b2api",
+    "keyContext": "libereal/staging/supervisor-business-grant/v2",
+    "grantPurpose": "monitor_business_grant",
+    "apiProofPurpose": "monitor_business_context_read",
+    "apiProofAudience": "https://staging.libereal.cn/api/internal/harness/monitor/business",
+    "maxGrantTtlMs": 600000,
+    "challengePattern": "^[A-Za-z0-9_-]{43}$",
+    "grantRoute": "/api/admin/harness/business-grant",
+    "contextRouteTemplate": "/api/internal/harness/monitor/business/[domain]/[id]/context",
+    "proofHeader": "x-libereal-harness-business-proof",
+    "domains": {
+      "pricing": {
+        "objectKind": "inquiry",
+        "tool": "monitor_read_pricing_context",
+        "requiredAdminPermissions": ["admin.access", "pricing.read"],
+        "allowlistField": "pilotPricingInquiryIds"
+      },
+      "order": {
+        "objectKind": "order",
+        "tool": "monitor_read_order_context",
+        "requiredAdminPermissions": ["admin.access", "orders.read"],
+        "allowlistField": "pilotOrderIds"
+      },
+      "purchase": {
+        "objectKind": "order",
+        "tool": "monitor_read_purchase_context",
+        "requiredAdminPermissions": ["admin.access", "purchases.read"],
+        "allowlistField": "pilotOrderIds"
+      },
+      "fulfillment": {
+        "objectKind": "order",
+        "tool": "monitor_read_fulfillment_context",
+        "requiredAdminPermissions": ["admin.access", "orders.read"],
+        "allowlistField": "pilotOrderIds"
+      },
+      "finance": {
+        "objectKind": "order",
+        "tool": "monitor_read_finance_context",
+        "requiredAdminPermissions": ["admin.access", "finance.read"],
+        "allowlistField": "pilotOrderIds"
+      },
+      "after_sale": {
+        "objectKind": "afterSaleCase",
+        "tool": "monitor_read_after_sale_context",
+        "requiredAdminPermissions": ["admin.access"],
+        "requiredAnyAdminPermissions": ["orders.read", "purchases.read", "finance.read"],
+        "optionalFinancialPermission": "finance.read",
+        "allowlistField": "pilotAfterSaleCaseIds"
+      }
+    }
+  },
+  "unifiedReceiptFields": [
+    "schemaVersion",
+    "tool",
+    "domain",
+    "objectKind",
+    "objectId",
+    "objectVersion",
+    "siteOrigin",
+    "environment",
+    "region",
+    "readAt",
+    "source",
+    "completeness",
+    "data"
+  ],
+  "fixtures": {
+    "workspaceAggregateNormal": {
+      "schemaVersion": 2,
+      "purpose": "workspace_assistant_read",
+      "snapshotId": "snap_v2_demo_normal_001",
+      "issuer": "https://staging.libereal.cn",
+      "audience": "https://localhost:4321/",
+      "environment": "staging",
+      "region": "cn",
+      "clientId": "monitor-ws-cn-01",
+      "actorId": "admin_demo_01",
+      "sessionRef": "sref_8a4b2c9d1e0f3a5b6c7d8e9f0a1b2c3d",
+      "permissionVersion": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "allowedResources": ["analytics", "finance", "promotions"],
+      "issuedAt": 1796145600000,
+      "expiresAt": 1796145900000,
+      "resources": {
+        "analytics": {
+          "state": "ready",
+          "collectedAt": "2026-12-02T01:20:00.000Z",
+          "timezone": "Asia/Shanghai",
+          "window": "today_and_30d",
+          "currency": "CNY",
+          "data": {
+            "generatedAt": "2026-12-02T01:20:00.000Z",
+            "pendingInquiries": 4,
+            "pendingOrders": 2,
+            "overdueInquiries": 1,
+            "overdueOrders": 0,
+            "newCustomersMonth": 3,
+            "revenueToday": 12800,
+            "revenue30d": [
+              { "date": "2026-12-01T00:00:00.000Z", "label": "12/01", "amount": 12800 }
+            ],
+            "receivableAmount": 5400,
+            "receivableCount": 2,
+            "receivableOverdueCount": 1,
+            "aging": [
+              { "key": "0_30", "label": "0-30天", "amount": 3400, "count": 1 },
+              { "key": "31_60", "label": "31-60天", "amount": 2000, "count": 1 }
+            ],
+            "inquiryCounts": { "inquiries": 10, "quoted": 7, "ordered": 3 }
+          }
+        },
+        "orders": {
+          "state": "ready",
+          "collectedAt": "2026-12-02T01:20:00.000Z",
+          "timezone": "Asia/Shanghai",
+          "window": "latest_12",
+          "currency": "CNY",
+          "total": 15,
+          "pageSize": 12,
+          "truncated": true,
+          "data": {
+            "total": 15,
+            "pageSize": 12,
+            "rows": [
+              { "id": "ORD-DEMO-01", "statusLabel": "待接单", "amount": 3200, "createdAt": "2026-12-01T10:00:00.000Z" }
+            ]
+          }
+        },
+        "finance": {
+          "state": "ready",
+          "collectedAt": "2026-12-02T01:20:00.000Z",
+          "timezone": "Asia/Shanghai",
+          "window": "attention",
+          "currency": "CNY",
+          "data": [
+            { "id": "ORD-DEMO-01", "supplierDifferences": 1, "invoiceFollowups": 1 }
+          ]
+        },
+        "promotions": {
+          "state": "ready",
+          "collectedAt": "2026-12-02T01:20:00.000Z",
+          "timezone": "Asia/Shanghai",
+          "window": "active_catalog",
+          "data": [
+            {
+              "id": "PROMO-DEMO-01",
+              "name": "冬季标准活动",
+              "status": "active",
+              "startsAt": "2026-12-01T00:00:00.000Z",
+              "endsAt": "2026-12-31T23:59:59.000Z"
+            }
+          ]
+        }
+      }
+    },
+    "workspaceAggregateTrimmed": {
+      "allowedResources": ["analytics"],
+      "resources": {
+        "analytics": { "state": "ready" },
+        "orders": { "state": "unavailable", "message": "缺少订单读取权限" },
+        "finance": { "state": "unavailable", "message": "缺少财务读取权限" },
+        "promotions": { "state": "unavailable", "message": "缺少促销读取权限" }
+      }
+    },
+    "workspaceAggregateExpired": {
+      "issuedAt": 1796145000000,
+      "expiresAt": 1796145300000,
+      "checkedAt": 1796145600000,
+      "expectedRejection": "workspace_snapshot_rejected"
+    },
+    "businessReceipts": {
+      "pricing": {
+        "schemaVersion": 2,
+        "tool": "monitor_read_pricing_context",
+        "domain": "pricing",
+        "objectKind": "inquiry",
+        "objectId": "INQ-PILOT-01",
+        "objectVersion": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "siteOrigin": "https://staging.libereal.cn",
+        "environment": "staging",
+        "region": "cn",
+        "readAt": "2026-12-02T01:20:00.000Z",
+        "source": "website_authoritative_read",
+        "completeness": "projected",
+        "data": {
+          "inquiryStatus": "pending_quote",
+          "currency": "CNY",
+          "itemCount": 2,
+          "unresolvedPricing": false,
+          "activeQuoteVersion": 1,
+          "quoteStatus": "draft",
+          "subtotal": 2400
+        }
+      },
+      "order": {
+        "schemaVersion": 2,
+        "tool": "monitor_read_order_context",
+        "domain": "order",
+        "objectKind": "order",
+        "objectId": "ORD-PILOT-01",
+        "objectVersion": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "siteOrigin": "https://staging.libereal.cn",
+        "environment": "staging",
+        "region": "cn",
+        "readAt": "2026-12-02T01:20:00.000Z",
+        "source": "website_authoritative_read",
+        "completeness": "projected",
+        "data": {
+          "orderStatus": "pending_merchant_approval",
+          "currency": "CNY",
+          "totalAmount": 3000,
+          "paymentMode": "credit",
+          "creditCheckStatus": "sufficient",
+          "itemCount": 2,
+          "readyForMerchantReview": true
+        }
+      },
+      "purchase": {
+        "schemaVersion": 2,
+        "tool": "monitor_read_purchase_context",
+        "domain": "purchase",
+        "objectKind": "order",
+        "objectId": "ORD-PILOT-01",
+        "objectVersion": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "siteOrigin": "https://staging.libereal.cn",
+        "environment": "staging",
+        "region": "cn",
+        "readAt": "2026-12-02T01:20:00.000Z",
+        "source": "website_authoritative_read",
+        "completeness": "projected",
+        "data": {
+          "orderStatus": "accepted",
+          "currency": "CNY",
+          "requirementCount": 2,
+          "purchaseOrderCount": 1,
+          "pendingApprovalCount": 1,
+          "supplyExceptionCount": 0
+        }
+      },
+      "fulfillment": {
+        "schemaVersion": 2,
+        "tool": "monitor_read_fulfillment_context",
+        "domain": "fulfillment",
+        "objectKind": "order",
+        "objectId": "ORD-PILOT-01",
+        "objectVersion": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "siteOrigin": "https://staging.libereal.cn",
+        "environment": "staging",
+        "region": "cn",
+        "readAt": "2026-12-02T01:20:00.000Z",
+        "source": "website_authoritative_read",
+        "completeness": "projected",
+        "data": {
+          "orderStatus": "partially_shipped",
+          "packageCount": 2,
+          "directShipmentCount": 1,
+          "warehouseReceiptCount": 1,
+          "signedDeliveryCount": 1,
+          "carrierNoticeCount": 1
+        }
+      },
+      "finance": {
+        "schemaVersion": 2,
+        "tool": "monitor_read_finance_context",
+        "domain": "finance",
+        "objectKind": "order",
+        "objectId": "ORD-PILOT-01",
+        "objectVersion": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "siteOrigin": "https://staging.libereal.cn",
+        "environment": "staging",
+        "region": "cn",
+        "readAt": "2026-12-02T01:20:00.000Z",
+        "source": "website_authoritative_read",
+        "completeness": "projected",
+        "data": {
+          "currency": "CNY",
+          "receivableTotal": 3000,
+          "allocatedAmount": 2500,
+          "unallocatedAmount": 500,
+          "invoiceStatus": "partial",
+          "supplierPayablePending": 64.46,
+          "pendingInvoiceFollowups": 1
+        }
+      },
+      "after_sale": {
+        "schemaVersion": 2,
+        "tool": "monitor_read_after_sale_context",
+        "domain": "after_sale",
+        "objectKind": "afterSaleCase",
+        "objectId": "ASC-PILOT-01",
+        "objectVersion": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "siteOrigin": "https://staging.libereal.cn",
+        "environment": "staging",
+        "region": "cn",
+        "readAt": "2026-12-02T01:20:00.000Z",
+        "source": "website_authoritative_read",
+        "completeness": "projected",
+        "data": {
+          "caseStatus": "awaiting_human_review",
+          "caseType": "refund_after_return",
+          "orderId": "ORD-PILOT-01",
+          "returnPackageReceived": true,
+          "financialSummaryIncluded": true,
+          "currency": "CNY",
+          "approvedRefundAmount": 100
+        }
+      }
+    },
+    "negativeCases": {
+      "unauthenticated": { "expectedStatus": 401 },
+      "forbiddenPermissionOrObject": { "expectedStatus": 403 },
+      "deletedAuthorizedObject": { "expectedStatus": 404 },
+      "versionConflict": { "expectedStatus": 409 },
+      "disabledOrAuthorityUnverifiable": { "expectedStatus": 503 }
+    },
+    "delegationReceiptChain": {
+      "parentRunId": "run_sup_001",
+      "taskId": "task_order_ord_pilot_01_001",
+      "childRunId": "run_child_order_001",
+      "threadKey": "acct:demo|actor:admin_demo_01|site:staging|region:cn|profile:staging-cn|domain:order|object:ORD-PILOT-01",
+      "profileId": "staging-cn-readonly.env",
+      "parentAgentId": "supervisor",
+      "childAgentId": "order",
+      "parentModelConfigVersion": "mver_sup_001",
+      "childModelConfigVersion": "mver_order_002",
+      "objectVersion": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "outcome": "awaiting_human_review"
+    }
+  }
+}

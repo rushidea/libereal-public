@@ -137,10 +137,10 @@ export default function ProductCard({
   const displayBrand = getDisplayBrand(product);
 
   return (
-    <div className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] transition duration-200 hover:-translate-y-1 hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel}`}>
+    <div className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-md hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel}`}>
       <Link
         href={`/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`}
-        className={`relative block aspect-[4/3] overflow-hidden bg-gradient-to-br ${categoryGradient} dark:opacity-80`}
+        className={`relative block aspect-[4/3] overflow-hidden bg-gradient-to-br ${categoryGradient}`}
       >
         {imageUrl ? (
           <Image
@@ -148,14 +148,13 @@ export default function ProductCard({
             alt={imageAlt}
             fill
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-            className="object-cover object-center transition-transform duration-500 ease-out group-hover:scale-105"
+            className="object-cover object-center motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]"
           />
         ) : (
           <div className="absolute inset-0 flex items-center justify-center">
             <Package className="h-10 w-10 text-white/40" />
           </div>
         )}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/34 via-slate-950/6 to-transparent" />
 
         {product.hazardous ? (
           <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] bg-red-600/92 px-2 py-0.5 text-[10px] font-semibold text-white">
@@ -176,10 +175,10 @@ export default function ProductCard({
         )}
       </Link>
 
-      <div className="flex flex-1 flex-col px-3.5 pb-3.5 pt-3">
+      <div className="flex min-w-0 flex-1 flex-col px-2 pb-3.5 pt-3 sm:px-2.5">
         <Link
           href={`/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`}
-          className={`line-clamp-2 text-sm font-semibold leading-5 transition-colors hover:text-[var(--brand-color-primary-hover)] ${uiSurfaces.titleText}`}
+          className={`line-clamp-2 text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] transition-colors hover:text-[var(--brand-color-primary-hover)] ${uiSurfaces.titleText}`}
         >
           {product.name}
         </Link>
@@ -209,21 +208,21 @@ export default function ProductCard({
             <div className="mb-2.5 flex items-baseline gap-1.5">
               {promotionAction ? <span className={`text-[11px] ${uiSurfaces.textSecondary}`}>原价</span> : null}
               {!hasDisplayPrice ? (
-                <span className="text-base font-semibold text-amber-600 dark:text-amber-500">待报价</span>
+                <span className="text-[length:var(--type-card-body)] font-medium tabular-nums text-amber-600 dark:text-amber-500">待报价</span>
             ) : hasMultipleVariants ? (
               <>
-                <span className={`text-base font-bold ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? 'text-[var(--brand-color-primary)]' : uiSurfaces.titleText}`}>
+                <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? 'text-[var(--brand-color-primary)]' : uiSurfaces.titleText}`}>
                   ¥{displayPrice.toLocaleString()}
                 </span>
                 <span className={`text-[11px] ${uiSurfaces.textSecondary}`}>起</span>
               </>
             ) : (
               <>
-                <span className={`text-base font-bold ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? 'text-[var(--brand-color-primary)]' : uiSurfaces.titleText}`}>
+                <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? 'text-[var(--brand-color-primary)]' : uiSurfaces.titleText}`}>
                   ¥{displayPrice.toLocaleString()}
                 </span>
                 {displayOriginalPrice && displayOriginalPrice > displayPrice ? (
-                  <span className={`text-xs line-through ${uiSurfaces.textQuaternary}`}>
+                  <span className={`text-[length:var(--type-card-meta)] tabular-nums line-through ${uiSurfaces.textQuaternary}`}>
                     ¥{displayOriginalPrice.toLocaleString()}
                   </span>
                 ) : null}
@@ -231,15 +230,16 @@ export default function ProductCard({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-nowrap items-center gap-1.5">
             {promotionAction ? (
               <Link
                 href={promotionAction.href}
-                className={`ml-auto flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] px-3 py-1.5 text-xs font-semibold ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                className={`flex h-[44px] min-w-0 flex-1 items-center justify-center !gap-1 !rounded-[var(--brand-border-radius-pill)] !min-h-0 !px-2 !text-[length:var(--type-card-button)] font-medium sm:h-[36px] ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
                 aria-label={promotionAction.label}
+                title={promotionAction.label}
               >
-                <span>{promotionAction.label}</span>
-                <ShoppingCart className="h-3.5 w-3.5" />
+                <span className="min-w-0 truncate whitespace-nowrap">{promotionAction.label}</span>
+                <ShoppingCart aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               </Link>
             ) : <button
               onClick={(e) => {
@@ -251,7 +251,7 @@ export default function ProductCard({
                   addToCompare(product);
                 }
               }}
-              className={`flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] border px-2.5 py-1.5 text-xs font-medium transition-colors ${uiSurfaces.focusRing} ${
+              className={`flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border transition-colors sm:h-[36px] sm:w-[36px] ${uiSurfaces.focusRing} ${
                 inCompare
                   ? 'border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-primary)]'
                   : 'border-[var(--brand-color-border)] text-[var(--brand-color-text-secondary)] hover:border-[var(--brand-color-primary-border-hover)] hover:text-[var(--brand-color-primary-hover)]'
@@ -259,8 +259,8 @@ export default function ProductCard({
               aria-label={inCompare ? '已在对比中，点击查看' : '加入对比'}
               title={inCompare ? '已在对比中' : '加入对比'}
             >
-              <GitCompare className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">对比</span>
+              <GitCompare aria-hidden="true" className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+              <span className="sr-only">对比</span>
             </button>}
 
             <button
@@ -269,7 +269,7 @@ export default function ProductCard({
                 e.stopPropagation();
                 toggleWishlist(product);
               }}
-              className={`flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] border px-2.5 py-1.5 text-xs font-medium transition-colors ${uiSurfaces.focusRing} ${
+              className={`flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border transition-colors sm:h-[36px] sm:w-[36px] ${uiSurfaces.focusRing} ${
                 inWishlist
                   ? 'border-pink-300 bg-pink-50 text-pink-600 dark:border-pink-200 dark:bg-pink-50/80 dark:text-pink-700'
                   : 'border-[var(--brand-color-border)] text-[var(--brand-color-text-secondary)] hover:border-pink-300 hover:text-pink-500 dark:hover:border-pink-200 dark:hover:text-pink-300'
@@ -277,8 +277,8 @@ export default function ProductCard({
               aria-label={inWishlist ? '移除心愿单' : '加入心愿单'}
               title={inWishlist ? '移除心愿单' : '加入心愿单'}
             >
-              <Heart className={`h-3.5 w-3.5 ${inWishlist ? 'fill-current' : ''}`} />
-              <span className="hidden sm:inline">收藏</span>
+              <Heart aria-hidden="true" className={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${inWishlist ? 'fill-current' : ''}`} />
+              <span className="sr-only">收藏</span>
             </button>
 
             <button
@@ -308,7 +308,7 @@ export default function ProductCard({
                 handleAddToCart();
               }}
               disabled={!product.inStock || product.hazardous}
-              className={`ml-auto flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] px-3 py-1.5 text-xs font-semibold transition-all hover:-translate-y-px active:translate-y-0 ${
+              className={`flex h-[44px] min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-[var(--brand-border-radius-pill)] px-2 text-[length:var(--type-card-button)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:h-[36px] ${promotionAction ? 'shrink-0' : 'flex-1'} ${uiSurfaces.focusRing} ${
                 isInCart || inQuickOrder
                   ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-hover)]'
                 : needsQuote
@@ -325,7 +325,7 @@ export default function ProductCard({
               ) : isInCart ? (
                 <><Check className="h-3.5 w-3.5" /><span>已加入</span></>
               ) : (
-                <><ShoppingCart className="h-3.5 w-3.5" /><span className="hidden sm:inline">加入购物车</span></>
+                <><ShoppingCart className="h-3.5 w-3.5" /><span>加入购物车</span></>
               )}
             </button>
           </div>

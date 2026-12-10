@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 
@@ -21,7 +21,10 @@ import { ProtocolsPanel, RecipesPanel } from '@/components/community/Panels';
 import OrdersPanel from '@/components/account/OrdersPanel';
 import InquiriesPanel from '@/components/account/InquiriesPanel';
 import AccountSidebar from '@/components/account/AccountSidebar';
+import { useCustomerNotifications, useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
+import { dashboardTabNotificationModule } from '@/lib/customer-notification-modules';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { InquiryIdText } from '@/components/InquiryIdDisplay';
 
 interface Order {
   id: string;
@@ -120,6 +123,7 @@ export default function AccountPage() {
   const [userSubTab, setUserSubTab] = useState(
     requestedTab && DASHBOARD_TAB_KEYS.includes(requestedTab) ? requestedTab : 'overview',
   );
+  useMarkNotificationModuleRead(dashboardTabNotificationModule(userSubTab));
 
   return (
     <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
@@ -155,7 +159,6 @@ export default function AccountPage() {
         <div className="flex flex-col gap-4 lg:flex-row lg:gap-6">
           <AccountSidebar activeKey={userSubTab} onTabChange={setUserSubTab} />
 
-          {/* Content */}
           <div className="min-w-0 flex-1 space-y-6">
             <UserDashboard activeTab={userSubTab} setActiveTab={setUserSubTab} tier={tier} points={points} />
           </div>
@@ -183,8 +186,6 @@ type Address = {
 
 function UserDashboard({ activeTab, setActiveTab, tier, points }: { activeTab: string; setActiveTab: (tab: string) => void; tier: string; points: number }) {
   const { wishlist } = useWishlist();
-  // IME 中文输入跟踪：composition 期间不要 setState（React 18+ 修复了大部分场景，但 Edge + 某些 IME 仍有问题）
-  // composingRef 已移除（之前是 IME 处理用的，但简化后不需要）
   const [userProfile, setUserProfile] = useState({ name: '', email: '', tel: '', company: '', identity: '', advisorName: '', advisorPhone: '' });
   const [myOrders, setMyOrders] = useState<Order[]>([]);
   const [addresses, setAddresses] = useState<Address[]>([]);
@@ -347,24 +348,43 @@ function UserDashboard({ activeTab, setActiveTab, tier, points }: { activeTab: s
 }
 
 function NotificationsPanel() {
+  const { markIdsRead, markAllRead, unreadByModule } = useCustomerNotifications();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const previousNotificationUnread = useRef(unreadByModule.notifications);
 
   useEffect(() => {
-    fetch('/api/notifications').then(r => r.json()).then(data => {
-      setNotifications(data.notifications || []);
-      setLoading(false);
-    }).catch(() => setLoading(false));
+    let cancelled = false;
+    const load = () => {
+      fetch('/api/notifications').then(r => r.json()).then(data => {
+        if (cancelled) return;
+        setNotifications(data.notifications || []);
+        setLoading(false);
+      }).catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    };
+    load();
+    return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    const previousCount = previousNotificationUnread.current;
+    previousNotificationUnread.current = unreadByModule.notifications;
+    if (previousCount <= 0 || unreadByModule.notifications !== 0) return;
+    fetch('/api/notifications').then(r => r.json()).then(data => {
+      setNotifications(data.notifications || []);
+    }).catch(() => undefined);
+  }, [unreadByModule.notifications]);
+
   async function markAsRead(id: string) {
-    await fetch('/api/notifications', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [id] }) });
+    await markIdsRead([id]);
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
   }
 
   async function markAllAsRead() {
-    await fetch('/api/notifications', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markAll: true }) });
+    await markAllRead();
     setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
   }
 
@@ -418,7 +438,11 @@ function NotificationsPanel() {
                       </div>
                       {!notif.isRead && <div className="w-2 h-2 rounded-full bg-brand-500 flex-shrink-0 mt-1.5" />}
                     </div>
-                    <p className={`text-sm mt-1 leading-relaxed ${notif.isRead ? 'text-gray-400 dark:text-gray-500' : 'text-gray-600 dark:text-gray-600'}`}>{notif.content}</p>
+                    <InquiryIdText
+                      as="p"
+                      text={notif.content}
+                      className={`mt-1 text-sm leading-relaxed ${notif.isRead ? 'text-gray-400 dark:text-gray-500' : 'text-gray-600 dark:text-gray-600'}`}
+                    />
                   </div>
                   {!notif.isRead && <button onClick={() => markAsRead(notif.id)} className="p-1.5 text-gray-400 dark:text-gray-500 hover:text-brand-600 dark:hover:text-brand-500 rounded-lg transition-colors flex-shrink-0" title="标记为已读"><Check className="w-4 h-4" /></button>}
                 </div>

@@ -13,7 +13,8 @@ export function isAddonProduct(rule: AddonRuleConfig, product: ProductIdentity):
   return (!rule.addonBrand || product.brand === rule.addonBrand)
     && (rule.addonOptions?.length
       ? rule.addonOptions.some((option) => option.catalogNumber === product.catalogNumber)
-      : rule.addonTerms.some((term) => product.catalogNumber.startsWith(term)));
+      : rule.addonTerms.some((term) => product.catalogNumber.startsWith(term))
+        || Boolean(rule.addonExactTerms?.includes(product.catalogNumber)));
 }
 
 export function isGiftProduct(rule: GiftRuleConfig, product: ProductIdentity): boolean {

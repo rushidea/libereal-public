@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
 const campaign = { id: 'rule', name: 'Sample add-on offer', version: 1, status: 'active', startsAt: '2026-01-01', endsAt: '2027-01-01',
   definition: { schemaVersion: 1, template: 'addon', repeat: true, maxApplications: null, partialBenefit: true,
@@ -11,7 +11,9 @@ function Harness() {
   const preview = usePromotionPreview(items as never);
   return <div>{preview.loading ? '加载中' : preview.issues.length ? preview.issues[0].message : `${preview.discountTotal}:${preview.statuses?.[0]?.message}`}</div>;
 }
-afterEach(() => vi.restoreAllMocks());
+let testSerial = 0;
+beforeEach(() => { testSerial += 1; items[0].product.id = `sample-main-${testSerial}`; });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it('购物车等待服务端绑定后计算合成规则', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ enabled: true,
     resolved: [{ id: '0', productId: 'sample-main', variantId: null }, { id: '1', productId: 'sample-addon', variantId: null }], campaigns: [campaign] }) }));
@@ -23,4 +25,129 @@ it('活动接口失败时阻止静默按错误金额结算', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({ error: '活动服务不可用' }) }));
   render(<Harness />);
   await waitFor(() => expect(screen.getByText('活动服务不可用，请刷新后重试')).toBeInTheDocument());
+});
+
+const unifiedResponse = (quantity: number) => ({ ok: true, json: async () => ({ enabled: true, unified: true,
+  lineTotals: [quantity * 100, 100], lineBands: [[{ quantity, unitPriceCents: 100 }], [{ quantity: 1, unitPriceCents: 100 }]],
+  ordinaryLineTotals: [quantity * 100, 100], total: (quantity + 1) * 100, statuses: [] }) });
+
+it.each(['PROMOTION_ENUMERATION_LIMIT', 'PROMOTION_SOLVER_LIMIT'])('超限 %s 清除旧价格并允许手动重试', async (code) => {
+  const fetchMock = vi.fn().mockResolvedValueOnce(unifiedResponse(6))
+    .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: '促销组合过多', code }) })
+    .mockResolvedValueOnce(unifiedResponse(6));
+  vi.stubGlobal('fetch', fetchMock);
+  const { result } = renderHook(() => usePromotionPreview(items as never));
+  await waitFor(() => expect(result.current.serverTotal).toBe(7));
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.errorCode).toBe(code));
+  expect(result.current.serverTotal).toBeUndefined();
+  expect(result.current.issues[0].message).toContain('请减少购物车商品或数量');
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.serverTotal).toBe(7));
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+it('五分钟不轮询，同一请求由两个订阅者共用，重试同步更新两者', async () => {
+  vi.useFakeTimers();
+  try {
+    const fetchMock = vi.fn().mockResolvedValueOnce(unifiedResponse(6)).mockResolvedValueOnce(unifiedResponse(6));
+    vi.stubGlobal('fetch', fetchMock);
+    const first = renderHook(() => usePromotionPreview(items as never, 'shared'));
+    const second = renderHook(() => usePromotionPreview(items as never, 'shared'));
+    await act(async () => {});
+    expect(first.result.current.serverTotal).toBe(7);
+    expect(second.result.current.serverTotal).toBe(7);
+    await act(async () => vi.advanceTimersByTime(300000));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    act(() => first.result.current.retry());
+    expect(second.result.current.loading).toBe(true);
+    await act(async () => {});
+    expect(second.result.current.serverTotal).toBe(7);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it('迟到的旧购物车 409 不能覆盖新购物车价格', async () => {
+  let resolveOld!: (value: unknown) => void;
+  const old = new Promise((resolve) => { resolveOld = resolve; });
+  const fetchMock = vi.fn().mockReturnValueOnce(old).mockResolvedValue(unifiedResponse(5));
+  vi.stubGlobal('fetch', fetchMock);
+  const { result, rerender } = renderHook(({ cart }) => usePromotionPreview(cart as never), { initialProps: { cart: items } });
+  rerender({ cart: [{ ...items[0], quantity: 5 }, items[1]] });
+  await waitFor(() => expect(result.current.serverTotal).toBe(6));
+  await act(async () => { resolveOld({ ok: false, status: 409, json: async () => ({ code: 'PROMOTION_SOLVER_LIMIT' }) }); });
+  expect(result.current.serverTotal).toBe(6);
+  expect(result.current.issues).toEqual([]);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('统一购物车渲染服务端来源价格并提交数量，不使用客户端售价', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ enabled: true, unified: true,
+    lineTotals: [9000, null], lineBands: [[{ quantity: 6, unitPriceCents: 1500 }], null],
+    ordinaryLineTotals: [12000, null], total: 9000, statuses: [] }) });
+  vi.stubGlobal('fetch', fetchMock);
+  function UnifiedHarness() {
+    const preview = usePromotionPreview(items as never);
+    return <div>{preview.loading ? '加载中' : `${preview.serverTotal}:${preview.serverLineTotals?.[0]}:${preview.serverLineTotals?.[1]}`}</div>;
+  }
+  render(<UnifiedHarness />);
+  await waitFor(() => expect(screen.getByText('90:90:null')).toBeInTheDocument());
+  const request = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(request[0].quantity).toBe(6);
+  expect(request[0]).not.toHaveProperty('price');
+});
+it('会话切换时先隐藏旧账号价格，再请求新账号的服务端结果', async () => {
+  const pending = new Promise<{ ok: boolean; json: () => Promise<unknown> }>(() => {});
+  const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ enabled: true, unified: true,
+    lineTotals: [60000, 30000], lineBands: [[{ quantity: 6, unitPriceCents: 10000 }], [{ quantity: 1, unitPriceCents: 30000 }]],
+    ordinaryLineTotals: [60000, 30000], total: 90000, statuses: [] }) }).mockReturnValueOnce(pending);
+  vi.stubGlobal('fetch', fetchMock);
+  function Viewer({ id }: { id: string }) {
+    const preview = usePromotionPreview(items as never, id);
+    return <div>{preview.loading ? '正在重新核价' : String(preview.serverTotal)}</div>;
+  }
+  const view = render(<Viewer id="first" />);
+  await waitFor(() => expect(screen.getByText('900')).toBeInTheDocument());
+  view.rerender(<Viewer id="second" />);
+  expect(screen.getByText('正在重新核价')).toBeInTheDocument();
+  expect(screen.queryByText('900')).not.toBeInTheDocument();
+});
+
+it('旧模式选品视图也随用户切换更新作用域', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ enabled: false }) });
+  vi.stubGlobal('fetch', fetchMock);
+  function LegacyViewer({ id }: { id: string }) {
+    const preview = usePromotionPreview(items as never, id);
+    return <div>{preview.loading ? '核价中' : preview.viewKey?.includes('first') ? 'first' : 'second'}</div>;
+  }
+  const view = render(<LegacyViewer id="first" />);
+  await waitFor(() => expect(screen.getByText('first')).toBeInTheDocument());
+  view.rerender(<LegacyViewer id="second" />);
+  expect(screen.getByText('核价中')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText('second')).toBeInTheDocument());
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('数量与账号往返重新核价，错误后的重试对两个订阅者生效', async () => {
+  const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ error: 'temporary' }) })
+    .mockResolvedValueOnce(unifiedResponse(6)).mockResolvedValueOnce(unifiedResponse(5))
+    .mockResolvedValueOnce(unifiedResponse(6)).mockResolvedValueOnce(unifiedResponse(6)).mockResolvedValueOnce(unifiedResponse(6));
+  vi.stubGlobal('fetch', fetchMock);
+  const first = renderHook(({ quantity, viewer }) => usePromotionPreview([{ ...items[0], quantity }, items[1]] as never, viewer),
+    { initialProps: { quantity: 6, viewer: 'A' } });
+  const second = renderHook(() => usePromotionPreview(items as never, 'A'));
+  await waitFor(() => expect(first.result.current.issues[0]?.message).toContain('temporary'));
+  expect(second.result.current.issues[0]?.message).toContain('temporary');
+  act(() => first.result.current.retry());
+  await waitFor(() => expect(second.result.current.serverTotal).toBe(7));
+  first.rerender({ quantity: 5, viewer: 'A' });
+  await waitFor(() => expect(first.result.current.serverTotal).toBe(6));
+  first.rerender({ quantity: 6, viewer: 'A' });
+  await waitFor(() => expect(first.result.current.serverTotal).toBe(7));
+  first.rerender({ quantity: 6, viewer: 'B' });
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+  await waitFor(() => expect(first.result.current.serverTotal).toBe(7));
+  first.rerender({ quantity: 6, viewer: 'A' });
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(6));
+  await waitFor(() => expect(first.result.current.serverTotal).toBe(7));
 });

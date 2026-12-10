@@ -4,11 +4,14 @@ import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 import { requireAdminPointsMutation } from '@/lib/admin-points-step-up';
 import type { Prisma } from '@prisma/client';
+import { customerProfileFieldsChanged, tierChangeRequiresPricing } from '@/lib/customer-profile-permissions';
 import { TIER_DISCOUNT_RATES } from '@/lib/discount';
 import { writeAuditLog } from '@/lib/audit';
 import { validatePointsTarget } from '@/lib/points';
 import { normalizeEmail } from '@/lib/auth-helpers';
 import { buildLegacyInstitution, buildLegacySchoolFields, type InstitutionProfileInput } from '@/data/institution-profile';
+import { validateNewPasswordLength } from '@/lib/password-policy';
+import { normalizeAdminIdentity } from '@/lib/identity-options';
 
 function isEmptyBrandDiscounts(value: unknown): boolean {
   return value === null || value === '' || (typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value as object).length === 0);
@@ -37,8 +40,13 @@ function parseBrandDiscountsPayload(brandDiscounts: unknown): { ok: true; value:
   }
 }
 
+/**
+ * 更新用户资料。
+ * 权限：管理员。修改身份等客户资料需要 customers.write（用户管理）。
+ * 身份只接受客户可选值与内部角色，也允许清空。与当前值相同的历史自由文本可以原样保存。
+ */
 export async function PUT(req: NextRequest) {
-  const user = await requireAdmin('customers.write');
+  const user = await requireAdmin();
   if (user instanceof NextResponse) return user;
 
   try {
@@ -74,16 +82,6 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'userId required' }, { status: 400 });
     }
 
-    const touchesPricing = discountRate !== undefined || brandDiscounts !== undefined;
-    if (touchesPricing) {
-      const pricingAdmin = await requireAdmin('pricing.write');
-      if (pricingAdmin instanceof NextResponse) return pricingAdmin;
-    }
-    if (points !== undefined) {
-      const pointsAdmin = await requireAdminPointsMutation(typeof body.stepUpToken === 'string' ? body.stepUpToken.trim() : undefined);
-      if (pointsAdmin instanceof NextResponse) return pointsAdmin;
-    }
-
     const targetUser = await prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -117,6 +115,30 @@ export async function PUT(req: NextRequest) {
     });
     if (!targetUser) {
       return NextResponse.json({ error: '用户不存在' }, { status: 404 });
+    }
+
+    const tierChanged = tierChangeRequiresPricing(targetUser.tier, tier);
+    const pricingFieldsPresent = discountRate !== undefined || brandDiscounts !== undefined || tierChanged;
+    const roleChangingEarly = role !== undefined && role !== targetUser.role;
+    const customerFieldsChanged = customerProfileFieldsChanged(targetUser, body) || roleChangingEarly || role === 'admin';
+    if (customerFieldsChanged) {
+      const customerAdmin = await requireAdmin('customers.write');
+      if (customerAdmin instanceof NextResponse) return customerAdmin;
+    }
+    if (pricingFieldsPresent) {
+      const pricingAdmin = await requireAdmin('pricing.write');
+      if (pricingAdmin instanceof NextResponse) return pricingAdmin;
+    }
+    if (points !== undefined) {
+      const pointsAdmin = await requireAdminPointsMutation(typeof body.stepUpToken === 'string' ? body.stepUpToken.trim() : undefined);
+      if (pointsAdmin instanceof NextResponse) return pointsAdmin;
+    }
+    if (!customerFieldsChanged && !pricingFieldsPresent && points === undefined) {
+      const reader = await requireAdmin('customers.read');
+      if (reader instanceof NextResponse) {
+        const pricingReader = await requireAdmin('pricing.read');
+        if (pricingReader instanceof NextResponse) return pricingReader;
+      }
     }
 
     const hasStatusChange = approvalStatus !== undefined || isBlacklisted !== undefined || isFrozen !== undefined;
@@ -179,7 +201,13 @@ export async function PUT(req: NextRequest) {
       if (typeof department === 'string') updateData.department = department.trim() || null;
     }
     if (typeof phone === 'string') updateData.phone = phone.trim() || null;
-    if (typeof identity === 'string') updateData.identity = identity.trim() || null;
+    if (identity !== undefined) {
+      const normalizedIdentity = normalizeAdminIdentity(identity, targetUser.identity);
+      if (!normalizedIdentity.ok) {
+        return NextResponse.json({ error: '身份不在可选列表中' }, { status: 400 });
+      }
+      updateData.identity = normalizedIdentity.identity;
+    }
     if (role === 'customer' || role === 'admin') updateData.role = role;
 
     if (typeof email === 'string' && email.trim()) {
@@ -197,8 +225,9 @@ export async function PUT(req: NextRequest) {
     }
 
     if (typeof password === 'string' && password.length > 0) {
-      if (password.length < 8) {
-        return NextResponse.json({ error: '密码至少 8 位' }, { status: 400 });
+      const passwordLengthError = validateNewPasswordLength(password);
+      if (passwordLengthError) {
+        return NextResponse.json({ error: passwordLengthError }, { status: 400 });
       }
       updateData.password = await bcrypt.hash(password, 12);
     }

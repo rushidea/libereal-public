@@ -66,8 +66,15 @@ describe('ProductListRow variant selection', () => {
     expect(onAddToCart).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: product.name })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /100 µl/ }));
-    fireEvent.click(screen.getByRole('button', { name: /加入购物车/ }));
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(2);
+    expect(radios[0].getAttribute('name')).toBe(radios[1].getAttribute('name'));
+    const secondVariant = screen.getByRole('radio', { name: /100 µl/ });
+    const confirm = screen.getByRole('button', { name: /加入购物车/ });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(secondVariant);
+    expect(secondVariant).toBeChecked();
+    fireEvent.click(confirm);
 
     expect(onAddToCart).toHaveBeenCalledWith(
       expect.objectContaining({

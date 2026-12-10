@@ -1,20 +1,27 @@
 'use client';
 
+import ShipmentProgress from '@/components/customer/ShipmentProgress';
+
 import React, { useEffect, useState, useRef, Suspense, startTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 
 import { Package, Search, Filter, Check, Truck, Eye, XCircle, RotateCcw } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 
 import Breadcrumb from '@/components/Breadcrumb';
 import AlipayPaymentButton from '@/components/account/AlipayPaymentButton';
+import OrderPrepaySettlement from '@/components/account/OrderPrepaySettlement';
 import AlipayPaymentStatusView from '@/components/payment/AlipayPaymentStatus';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import PricingBreakdown from '@/components/order/PricingBreakdown';
+import { AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
+import { useAccountRecord } from '@/components/account/useAccountRecord';
+import { isOrderRecord } from '@/lib/account-record-view';
 import {
   canCustomerCancelOrder,
   canReorderFromOrderStatus,
@@ -55,18 +62,29 @@ type Order = {
   adjustmentTotal: number;
   total: number;
   status: string;
+  creditReviewPending?: boolean;
   paymentMethod?: string;
   paidAt?: string | null;
   payment?: AlipayPaymentSummary | null;
   adjustments: Array<{ id: string; label: string; amount: number; reason?: string | null }>;
   shipments: Array<{
     id: string; method: string; carrier?: string; trackingNumber?: string; pickupPoint?: string;
-    contactName?: string; contactPhone?: string; shippedAt?: string;
+    contactName?: string; contactPhone?: string; shippedAt?: string; deliveredAt?: string | null; fulfillmentParcel?: { status: string } | null;
   }>;
   createdAt: string;
   updatedAt: string;
   leadTime?: string;
   notes?: string;
+  pointsPersonal?: number;
+  pointsGroup?: number;
+  pointsGroupId?: string | null;
+  ownerPrepaySettlement?: {
+    eligible: boolean;
+    couponCode: string | null;
+    personalPoints: number;
+    groupPoints: number;
+    groupId: string | null;
+  } | null;
 };
 
 const STATUS_OPTIONS = [...ORDER_STATUSES];
@@ -103,18 +121,23 @@ function canReorderOrder(order: Order): boolean {
 
 function orderActionErrorMessage(error: string | undefined): string {
   if (error === 'PAID_ORDER_REFUND_REQUIRED') return '已付款订单需要退款审核，暂时不能自助取消。';
+  if (error === 'ALIPAY_RECEIPT_PENDING_REVIEW') return '已记录取消申请。支付宝到账正由财务核对。';
   if (error === 'INVALID_ORDER_TRANSITION') return '订单当前状态不能取消。';
+  if (error === 'POINTS_REFUND_FAILED') return '积分没有退回，订单没有取消。请稍后重试。';
   if (error === 'REORDER_PRODUCT_UNAVAILABLE') return '订单中的部分商品已下架，暂时无法再次下单。';
   return error || '操作失败，请稍后重试。';
 }
 
-function OrdersContent() {
+function isOrderList(value: unknown): value is Order[] {
+  return Array.isArray(value) && value.every(isOrderRecord);
+}
 
+function OrdersContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { status } = useSession();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
+  useMarkNotificationModuleRead('orders');
+  const { result, retry, update: setOrders } = useAccountRecord('/api/orders', isOrderList);
+  const orders = result.status === 'ready' ? result.value : [];
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -143,23 +166,6 @@ function OrdersContent() {
     }
   }, [newId, router]);
 
-  useEffect(() => {
-    if (status === 'unauthenticated') {
-      router.replace('/login?callbackUrl=/account/orders');
-    }
-  }, [status, router]);
-
-  useEffect(() => {
-    if (status !== 'authenticated') return;
-    fetch('/api/orders', { cache: 'no-store' })
-      .then(r => r.json())
-      .then(data => {
-        if (Array.isArray(data)) setOrders(data);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [status]);
-
   const cancelOrder = async (order: Order) => {
     if (!canCancelOrder(order) || orderActionId) return;
     if (!window.confirm(`确定取消订单 ${order.id} 吗？`)) return;
@@ -175,8 +181,8 @@ function OrdersContent() {
         window.alert(orderActionErrorMessage(data.error));
         return;
       }
-      setOrders((current) => current.map((item) => item.id === order.id ? { ...item, status: 'cancelled' } : item));
-      setSelectedOrder((current) => current?.id === order.id ? { ...current, status: 'cancelled' } : current);
+      setOrders((current) => current.map((item) => item.id === order.id ? { ...item, status: 'cancelled', creditReviewPending: false } : item));
+      setSelectedOrder((current) => current?.id === order.id ? { ...current, status: 'cancelled', creditReviewPending: false } : current);
     } catch {
       window.alert('网络错误，请稍后重试。');
     } finally {
@@ -226,13 +232,18 @@ function OrdersContent() {
   const totalPages = Math.ceil(filtered.length / pageSize);
 
 
-  if (status === 'loading' || loading) {
-    return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-gray-600 dark:text-gray-400">加载中...</div>
-      </div>
-    );
-  }
+  if (result.status === 'loading') return <AccountRecordLoading />;
+  if (result.status !== 'ready') return (
+    <div className="min-h-screen libereal-service-page flex flex-col">
+      <AdaptiveHeader />
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+        <h1 className="mb-4 text-[length:var(--type-display)] font-medium">我的订单</h1>
+        <AccountRecordState message="订单暂时加载失败，请重试。" onRetry={retry} />
+      </main>
+      <MobileBottomNav />
+      <SiteFooter />
+    </div>
+  );
 
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
@@ -251,7 +262,7 @@ function OrdersContent() {
               <div className="flex items-center gap-3">
                 <Package className="text-brand-600" size={22} />
                 <div>
-                  <h1 className="text-xl font-bold text-gray-900 dark:text-slate-900">我的订单</h1>
+                  <h1 className="text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">我的订单</h1>
                   <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">管理您的订单</p>
                 </div>
               </div>
@@ -339,6 +350,11 @@ function OrdersContent() {
                             <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${STATUS_COLORS[displayedOrderStatus(order)] || 'bg-gray-100 text-gray-600'}`}>
                               {STATUS_LABELS[displayedOrderStatus(order)] || order.status}
                             </span>
+                            {order.status === 'pending' && order.creditReviewPending && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
+                                待授信审核
+                              </span>
+                            )}
                             {order.payment && <AlipayPaymentStatusView payment={order.payment} compact />}
                           </div>
                         </td>
@@ -368,18 +384,16 @@ function OrdersContent() {
                         <tr>
                           <td colSpan={7} className="bg-brand-100/70 dark:bg-brand-900/30 p-4 border-b border-brand-200 dark:border-brand-700">
                             <div className="bg-white dark:bg-slate-200/65 rounded-lg border border-brand-300 dark:border-brand-700 shadow-sm p-4 space-y-4">
-                              {/* 配送信息 */}
                               <div className="space-y-2">
                                 <p className="text-xs text-gray-600 dark:text-gray-400 font-medium">发货记录</p>
                                 {selectedOrder.shipments.length === 0 ? <p className="text-sm text-gray-500">暂未发货</p> : selectedOrder.shipments.map((shipment) => (
                                   <div key={shipment.id} className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-400">
                                     <Truck className="w-4 h-4 mt-0.5" />
-                                    <span>{SHIPPING_LABELS[shipment.method] || shipment.method}{shipment.carrier ? ` · ${shipment.carrier}` : ''}{shipment.trackingNumber ? ` · ${shipment.trackingNumber}` : ''}{shipment.pickupPoint ? ` · ${shipment.pickupPoint}` : ''}</span>
+                                    <span>{SHIPPING_LABELS[shipment.method] || shipment.method}{shipment.carrier ? ` · ${shipment.carrier}` : ''}{shipment.trackingNumber ? ` · ${shipment.trackingNumber}` : ''}{shipment.pickupPoint ? ` · ${shipment.pickupPoint}` : ''}<ShipmentProgress shipment={shipment}/></span>
                                   </div>
                                 ))}
                               </div>
 
-                              {/* 产品清单 */}
                               <div>
                                 <p className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-medium">产品清单</p>
                                 <div className="space-y-3">
@@ -423,7 +437,6 @@ function OrdersContent() {
                                 </div>
                               </div>
 
-                              {/* 总计 + 付款方式 */}
                               <div className="space-y-2 border-t border-gray-200 pt-4 dark:border-slate-400">
                                 <div className="flex justify-between text-sm">
                                   <span className="text-gray-600 dark:text-gray-400">商品合计</span>
@@ -445,6 +458,26 @@ function OrdersContent() {
                                   付款方式：<span className="font-bold text-orange-600">{translatePaymentMethod(selectedOrder.paymentMethod)}</span>
                                 </div>
                               )}
+                              {selectedOrder.status === 'pending' && selectedOrder.creditReviewPending && (
+                                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-200">
+                                  <strong>订单已提交，待人工授信审核：</strong>
+                                  当前订单金额超出可用授信额度，暂未占用额度或锁价，待财务审核并确认接单后生效。
+                                </div>
+                              )}
+                              {selectedOrder.ownerPrepaySettlement?.eligible && (
+                                <OrderPrepaySettlement
+                                  orderId={selectedOrder.id}
+                                  paymentMethod={selectedOrder.paymentMethod || ''}
+                                  personalPoints={selectedOrder.pointsPersonal ?? selectedOrder.ownerPrepaySettlement.personalPoints}
+                                  groupPoints={selectedOrder.pointsGroup ?? selectedOrder.ownerPrepaySettlement.groupPoints}
+                                  groupId={selectedOrder.pointsGroupId ?? selectedOrder.ownerPrepaySettlement.groupId}
+                                  couponCode={selectedOrder.ownerPrepaySettlement.couponCode}
+                                  onSettled={(patch) => {
+                                    setOrders((current) => current.map((item) => item.id === patch.id ? { ...item, ...patch } : item));
+                                    setSelectedOrder((current) => current?.id === patch.id ? { ...current, ...patch } : current);
+                                  }}
+                                />
+                              )}
                               <AlipayPaymentButton order={selectedOrder} payment={selectedOrder.payment} />
                             </div>
                           </td>
@@ -456,7 +489,6 @@ function OrdersContent() {
               </table>
             </div>
 
-            {/* Mobile card list */}
             <div className="md:hidden divide-y divide-gray-100 dark:divide-gray-700">
               {filtered.length === 0 ? (
                 <div className="text-center py-12 text-gray-600 dark:text-gray-400">暂无订单</div>
@@ -468,6 +500,11 @@ function OrdersContent() {
                       <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${STATUS_COLORS[displayedOrderStatus(order)] || 'bg-gray-100 text-gray-600'}`}>
                         {STATUS_LABELS[displayedOrderStatus(order)] || order.status}
                       </span>
+                      {order.status === 'pending' && order.creditReviewPending && (
+                        <span className="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
+                          待授信审核
+                        </span>
+                      )}
                       {order.payment && <div className="mt-1.5"><AlipayPaymentStatusView payment={order.payment} compact /></div>}
                     </div>
                     <div className="text-right">
@@ -504,7 +541,7 @@ function OrdersContent() {
                       {selectedOrder.shipments.length > 0 && (
                         <div>
                           <p className="text-xs text-gray-500 dark:text-gray-500 mb-1">发货记录</p>
-                          {selectedOrder.shipments.map((shipment) => <p key={shipment.id} className="text-gray-700 dark:text-slate-900">{SHIPPING_LABELS[shipment.method] || shipment.method}{shipment.trackingNumber ? ` · ${shipment.trackingNumber}` : ''}</p>)}
+                          {selectedOrder.shipments.map((shipment) => <p key={shipment.id} className="text-gray-700 dark:text-slate-900">{SHIPPING_LABELS[shipment.method] || shipment.method}{shipment.trackingNumber ? ` · ${shipment.trackingNumber}` : ''}<ShipmentProgress shipment={shipment}/></p>)}
                         </div>
                       )}
                       {selectedOrder.paymentMethod && (
@@ -512,6 +549,26 @@ function OrdersContent() {
                           <p className="text-xs text-gray-500 dark:text-gray-500 mb-1">付款方式</p>
                           <p className="text-orange-600 font-medium">{translatePaymentMethod(selectedOrder.paymentMethod)}</p>
                         </div>
+                      )}
+                      {selectedOrder.status === 'pending' && selectedOrder.creditReviewPending && (
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-200">
+                          <strong>订单已提交，待人工授信审核：</strong>
+                          当前订单金额超出可用授信额度，暂未占用额度或锁价，待财务审核并确认接单后生效。
+                        </div>
+                      )}
+                      {selectedOrder.ownerPrepaySettlement?.eligible && (
+                        <OrderPrepaySettlement
+                          orderId={selectedOrder.id}
+                          paymentMethod={selectedOrder.paymentMethod || ''}
+                          personalPoints={selectedOrder.pointsPersonal ?? selectedOrder.ownerPrepaySettlement.personalPoints}
+                          groupPoints={selectedOrder.pointsGroup ?? selectedOrder.ownerPrepaySettlement.groupPoints}
+                          groupId={selectedOrder.pointsGroupId ?? selectedOrder.ownerPrepaySettlement.groupId}
+                          couponCode={selectedOrder.ownerPrepaySettlement.couponCode}
+                          onSettled={(patch) => {
+                            setOrders((current) => current.map((item) => item.id === patch.id ? { ...item, ...patch } : item));
+                            setSelectedOrder((current) => current?.id === patch.id ? { ...current, ...patch } : current);
+                          }}
+                        />
                       )}
                       <AlipayPaymentButton order={selectedOrder} payment={selectedOrder.payment} />
                       <div>
@@ -549,18 +606,20 @@ function OrdersContent() {
   );
 }
 
-function LoadingFallback() {
-  return (
-    <div className="min-h-screen libereal-service-page flex items-center justify-center">
-      <div className="text-gray-500 dark:text-gray-500">加载中...</div>
-    </div>
-  );
+function OrdersSession() {
+  const router = useRouter();
+  const { data: session, status } = useSession();
+  useEffect(() => {
+    if (status === 'unauthenticated') router.replace('/login?callbackUrl=/account/orders');
+  }, [status, router]);
+  if (status !== 'authenticated') return <AccountRecordLoading />;
+  return <OrdersContent key={JSON.stringify([session?.user?.id, session?.user?.email, session?.user?.role])} />;
 }
 
 export default function OrdersPage() {
   return (
-    <Suspense fallback={<LoadingFallback />}>
-      <OrdersContent />
+    <Suspense fallback={<AccountRecordLoading />}>
+      <OrdersSession />
     </Suspense>
   );
 }

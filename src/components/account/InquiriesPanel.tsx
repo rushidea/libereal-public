@@ -4,11 +4,24 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { Package, FileText, Check, Clock, ExternalLink } from 'lucide-react';
+import { Package, FileText, Check, Clock, ExternalLink, X } from 'lucide-react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import LegalConsentModal from '@/components/legal/LegalConsentModal';
+import { QuoteAcceptancePreview, QuoteQuantityEditor } from '@/components/account/QuoteQuantityEditor';
+import { QuoteQuantityNudgeNotice } from '@/components/account/QuoteQuantityNudge';
+import { findQuoteQuantityNudges } from '@/lib/quote-quantity-nudge';
+import { customerCanAcceptQuote, effectiveInquiryStatus, quoteIsExpired } from '@/lib/quote-expiry';
+import DeclineQuoteDialog from '@/components/account/DeclineQuoteDialog';
+import InquiryFeedbackSection from '@/components/account/InquiryFeedbackSection';
+import { CheckoutPaymentFields, useCheckoutPointsBalance } from '@/components/checkout/CheckoutPaymentFields';
+import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
+import { quoteConfirmSettlementFields } from '@/lib/admin-acting-points';
+import { describeCheckoutPayable } from '@/lib/checkout-payment';
+import { startAlipayCheckout } from '@/lib/alipay-checkout-client';
+import { formatQuoteConfirmError } from '@/lib/credit-summary';
 
 interface InquiryItem {
+  notes?: string | null;
   id?: string;
   isQuickOrder?: boolean;
   name?: string;
@@ -31,6 +44,11 @@ interface InquiryItem {
   available?: boolean | null;
   ordered?: boolean;
   locked?: boolean;
+  minQuantity?: number | null;
+  quantityStep?: number | null;
+  category?: string | null;
+  subcategory?: string | null;
+  type?: string | null;
 }
 
 interface LinkedOrder {
@@ -57,14 +75,30 @@ interface Inquiry {
   createdAt: string;
   organizationId?: string | null;
   ownerScope?: 'personal' | 'organization';
-  activeQuote?: { id: string; version: number; status: string; subtotal: number; validUntil?: string | null; sentAt?: string; acceptedAt?: string; items: InquiryItem[] } | null;
+  activeQuote?: {
+    id: string;
+    version: number;
+    status: string;
+    subtotal: number;
+    validUntil?: string | null;
+    sentAt?: string;
+    acceptedAt?: string;
+    declineReasonCode?: string | null;
+    declineNote?: string | null;
+    declinedAt?: string | null;
+    declinedByEmail?: string | null;
+    items: InquiryItem[];
+  } | null;
   orderCount?: number;
+  feedbackSummary?: { totalCount: number; pendingCount: number };
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ComponentType<{ className?: string }> }> = {
   'pending_quote': { label: '待报价', color: uiSurfaces.badgeWarning, icon: Clock },
   'quote_sent': { label: '已报价', color: uiSurfaces.badgeSuccess, icon: FileText },
+  'quote_expired': { label: '已过期', color: 'bg-amber-100 text-amber-800', icon: Clock },
   'closed': { label: '待报价', color: uiSurfaces.badgeWarning, icon: Clock },
+  'declined': { label: '已放弃', color: 'bg-gray-100 text-gray-600', icon: X },
 };
 
 const formatPrice = (price: number) => {
@@ -77,7 +111,7 @@ function remainingQuantity(item: InquiryItem) {
   return Math.max(0, quoted - Math.min(quoted, item.orderedQty ?? (item.ordered ? quoted : 0)));
 }
 
-type AcceptanceSnapshot = { inquiryId: string; quoteId: string; quoteVersion: number; itemIndices: number[]; itemIds: string[]; quantities: number[]; acceptedLegalIds: string[]; actorScope: string; attemptId: string; createdAt: string };
+type AcceptanceSnapshot = { inquiryId: string; quoteId: string; quoteVersion: number; itemIndices: number[]; itemIds: string[]; quantities: number[]; acceptedLegalIds: string[]; actorScope: string; attemptId: string; createdAt: string; paymentFingerprint?: string };
 const ACCEPTANCE_STORAGE_PREFIX = 'libereal:pending-acceptance:';
 
 function acceptanceStorageKey(snapshot: AcceptanceSnapshot) {
@@ -109,6 +143,7 @@ const LINKED_ORDER_STATUS: Record<string, { label: string; color: string }> = {
 export default function InquiriesPanel() {
   const router = useRouter();
   const { data: session } = useSession();
+  const actorRole = session?.user?.role;
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedInquiry, setSelectedInquiry] = useState<Inquiry | null>(null);
@@ -117,13 +152,18 @@ export default function InquiriesPanel() {
   const [acceptanceAttempts, setAcceptanceAttempts] = useState<Record<string, AcceptanceSnapshot>>({});
   const acceptanceAttemptsRef = useRef<Record<string, AcceptanceSnapshot>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [quotePaymentMethod, setQuotePaymentMethod] = useState('');
+  const [personalPoints, setPersonalPoints] = useState(0);
+  const [groupPoints, setGroupPoints] = useState(0);
+  const [showDecline, setShowDecline] = useState(false);
+  const pointsBalance = useCheckoutPointsBalance();
   const [selectedItems, setSelectedItems] = useState<Record<string, Set<number>>>({});
   const [editedQuantities, setEditedQuantities] = useState<Record<string, Record<number, number>>>({});
   const [inquiryOrders, setInquiryOrders] = useState<Record<string, LinkedOrder[]>>({});
   const actorScope = useCallback((inq: Inquiry) => `${session?.user?.id || session?.user?.email || 'unknown'}:${inq.ownerScope || 'personal'}:${inq.organizationId || ''}`, [session?.user?.id, session?.user?.email]);
 
-  const fetchInquiries = useCallback(async (preserveSelection = true) => {
-    setLoading(true);
+  const fetchInquiries = useCallback(async (preserveSelection = true, options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoading(true);
     try {
       const res = await fetch('/api/my-orders');
       const data = await res.json();
@@ -173,7 +213,7 @@ export default function InquiriesPanel() {
     } catch (e) {
       console.error(e);
     } finally {
-      setLoading(false);
+      if (!options?.silent) setLoading(false);
     }
   }, [actorScope]);
 
@@ -252,14 +292,24 @@ export default function InquiriesPanel() {
       const requestQuantities = Object.fromEntries(itemIndices.map((idx, n) => [idx, quantityVector[n]]));
       const currentAttempt = acceptanceAttemptsRef.current[inquiryId];
       const normalizedLegalIds = [...new Set(acceptedLegalIds)].sort();
+      const settlement = quoteConfirmSettlementFields({
+        actorRole,
+        paymentMethod: quotePaymentMethod,
+        personalPoints,
+        groupPoints,
+        groupId: pointsBalance?.group?.usable ? pointsBalance.group.id : undefined,
+      });
+      const groupId = settlement.groupId ?? '';
+      const paymentFingerprint = JSON.stringify({ method: settlement.paymentMethod, personalPoints: settlement.personalPoints, groupPoints: settlement.groupPoints, groupId });
       const matches = currentAttempt
         && currentAttempt.quoteId === quote.id && currentAttempt.quoteVersion === quote.version
         && JSON.stringify(currentAttempt.itemIndices) === JSON.stringify(itemIndices)
         && JSON.stringify(currentAttempt.quantities) === JSON.stringify(quantityVector)
-        && JSON.stringify(currentAttempt.acceptedLegalIds) === JSON.stringify(normalizedLegalIds);
+        && JSON.stringify(currentAttempt.acceptedLegalIds) === JSON.stringify(normalizedLegalIds)
+        && currentAttempt.paymentFingerprint === paymentFingerprint;
       const attemptId = matches ? currentAttempt.attemptId : `quote-${inquiryId}-${quote.id}-${quote.version}-${crypto.randomUUID()}`;
       if (!matches) {
-        const attempt = { inquiryId, quoteId: quote.id, quoteVersion: quote.version, itemIndices: [...itemIndices], itemIds: itemIndices.map((idx) => quote.items[idx]?.id ?? String(idx)), quantities: [...quantityVector], acceptedLegalIds: normalizedLegalIds, actorScope: actorScope(inquiries.find((inq) => inq.id === inquiryId) || ({ ownerScope: 'personal' } as Inquiry)), attemptId, createdAt: new Date().toISOString() };
+        const attempt = { inquiryId, quoteId: quote.id, quoteVersion: quote.version, itemIndices: [...itemIndices], itemIds: itemIndices.map((idx) => quote.items[idx]?.id ?? String(idx)), quantities: [...quantityVector], acceptedLegalIds: normalizedLegalIds, actorScope: actorScope(inquiries.find((inq) => inq.id === inquiryId) || ({ ownerScope: 'personal' } as Inquiry)), attemptId, createdAt: new Date().toISOString(), paymentFingerprint };
         removeAcceptanceSnapshots(inquiryId);
         try { window.sessionStorage.setItem(acceptanceStorageKey(attempt), JSON.stringify(attempt)); } catch {}
         acceptanceAttemptsRef.current[inquiryId] = attempt;
@@ -268,7 +318,18 @@ export default function InquiriesPanel() {
       const res = await fetch(`/api/orders/${inquiryId}/confirm-items`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attemptId },
-        body: JSON.stringify({ itemIndices, quantities: requestQuantities, quoteId: quote.id, quoteVersion: quote.version, acceptanceAttemptId: attemptId, acceptedLegalIds }),
+        body: JSON.stringify({
+          itemIndices,
+          quantities: requestQuantities,
+          quoteId: quote.id,
+          quoteVersion: quote.version,
+          acceptanceAttemptId: attemptId,
+          acceptedLegalIds,
+          paymentMethod: settlement.paymentMethod || undefined,
+          personalPoints: settlement.personalPoints,
+          groupPoints: settlement.groupPoints,
+          groupId: settlement.groupId,
+        }),
       });
       if (res.ok) {
         const data = await res.json() as { orderId?: string };
@@ -276,6 +337,14 @@ export default function InquiriesPanel() {
         delete acceptanceAttemptsRef.current[inquiryId];
         setAcceptanceAttempts(prev => { const next = { ...prev }; delete next[inquiryId]; return next; });
         clearSelection(inquiryId, true);
+        if (data.orderId && quotePaymentMethod === 'alipay') {
+          try {
+            await startAlipayCheckout(data.orderId);
+            return;
+          } catch (payError) {
+            alert(payError instanceof Error ? payError.message : '支付宝支付创建失败');
+          }
+        }
         if (data.orderId) router.push(`/account/orders/${encodeURIComponent(data.orderId)}`);
         else await fetchInquiries();
       } else {
@@ -284,7 +353,7 @@ export default function InquiriesPanel() {
         if (code === 'QUOTE_STALE' || code === 'QUOTE_EXPIRED' || code === 'QUOTE_NOT_ACTIONABLE' || code === 'QUOTE_VERSION_CONFLICT' || res.status === 400 || res.status === 409) {
           await fetchInquiries();
         }
-          alert(code ? `${err.error || '报价状态已变化'} 请刷新后重新核对。` : (res.status === 400 || res.status === 409 ? `${err.detail || err.error || '报价状态已变化'} 请刷新后重新核对。` : (err.detail || err.error || '提交失败')));
+        alert(formatQuoteConfirmError(err, res.status));
       }
     } catch (e) {
       console.error(e);
@@ -294,7 +363,10 @@ export default function InquiriesPanel() {
     }
   }
 
-  const quoteSentCount = inquiries.filter(i => i.activeQuote?.status === 'sent').length;
+  const quoteSentCount = inquiries.filter((inquiry) => customerCanAcceptQuote({
+    inquiryStatus: inquiry.status,
+    quote: inquiry.activeQuote,
+  })).length;
 
   if (loading) {
     return (
@@ -331,7 +403,9 @@ export default function InquiriesPanel() {
       ) : (
         <div className="space-y-4">
           {inquiries.map(inquiry => {
-            const statusCfg = STATUS_CONFIG[inquiry.status] || STATUS_CONFIG['pending_quote'];
+            const quoteExpired = Boolean(inquiry.activeQuote && quoteIsExpired(inquiry.activeQuote));
+            const quoteOpen = customerCanAcceptQuote({ inquiryStatus: inquiry.status, quote: inquiry.activeQuote });
+            const statusCfg = STATUS_CONFIG[effectiveInquiryStatus(inquiry.status, inquiry.activeQuote)] || STATUS_CONFIG['pending_quote'];
             const items = parseItems(inquiry.activeQuote?.items ?? inquiry.items);
             const linkedOrders = inquiryOrders[inquiry.id] || [];
 
@@ -344,7 +418,7 @@ export default function InquiriesPanel() {
                   <div className="flex items-start justify-between">
                     <div>
                       <div className="flex items-center gap-2 mb-1">
-                        <span className={`text-sm font-medium ${uiSurfaces.titleText}`}>{inquiry.id.slice(0, 16)}...</span>
+                        <InquiryIdDisplay id={inquiry.id} className={uiSurfaces.titleText} />
                         <span className={`${statusCfg.color} min-h-0 px-2 py-0.5 text-xs font-medium`}>
                           {statusCfg.label}
                         </span>
@@ -361,8 +435,19 @@ export default function InquiriesPanel() {
 
                 {selectedInquiry?.id === inquiry.id && (
                   <div className={`space-y-3 border-t p-6 ${uiSurfaces.border} bg-[var(--surface-muted)]`}>
-                    {/* Quote received banner */}
-                    {inquiry.activeQuote?.status === 'sent' && (
+                    {quoteExpired && inquiry.activeQuote && (
+                      <div className="rounded-[var(--brand-border-radius)] border border-amber-200 bg-amber-50 p-4">
+                        <div className="mb-2 flex items-center gap-2 text-amber-800">
+                          <Clock className="w-5 h-5" />
+                          <p className="font-medium">报价已过期</p>
+                        </div>
+                        <p className="text-sm text-amber-800/80">
+                          报价版本：v{inquiry.activeQuote.version} · 有效期：{inquiry.activeQuote.validUntil ? new Date(inquiry.activeQuote.validUntil).toLocaleString('zh-CN') : '未提供'}
+                        </p>
+                      </div>
+                    )}
+
+                    {quoteOpen && inquiry.activeQuote && (
                       <div className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] p-4">
                         <div className="mb-2 flex items-center gap-2 text-[var(--brand-color-success-text)]">
                           <FileText className="w-5 h-5" />
@@ -374,7 +459,6 @@ export default function InquiriesPanel() {
                       </div>
                     )}
 
-                    {/* Linked Orders */}
                     {linkedOrders.length > 0 && (
                       <div>
                         <p className={`mb-2 text-sm font-medium ${uiSurfaces.titleText}`}>已生成的订单</p>
@@ -405,8 +489,7 @@ export default function InquiriesPanel() {
                       </div>
                     )}
 
-                    {/* Product selection controls */}
-                    {inquiry.activeQuote?.status === 'sent' && (
+                    {quoteOpen && (
                       <div className="flex items-center justify-between">
                         <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>
                           选择产品生成订单（已选 {selectedItems[inquiry.id]?.size || 0} 种）
@@ -428,7 +511,6 @@ export default function InquiriesPanel() {
                       </div>
                     )}
 
-                    {/* Products */}
                     <div className="space-y-3">
                       {items.map((item, i) => {
                         // 支持两种数据结构：
@@ -449,7 +531,7 @@ export default function InquiriesPanel() {
                         const leadTime = item.actualLeadTime || item.customerLeadTime || item.leadTime;
                         const isOrdered = remaining === 0;
                         const isSelected = selectedItems[inquiry.id]?.has(i) || false;
-                        const canEdit = inquiry.activeQuote?.status === 'sent' && price != null && remaining > 0 && item.available !== false && !item.locked;
+                        const canEdit = quoteOpen && price != null && remaining > 0 && item.available !== false && !item.locked;
                         const canSelect = canEdit;
                         const finalQty = getItemQty(inquiry.id, i, remaining);
                         const subtotal = (price || 0) * finalQty;
@@ -466,7 +548,6 @@ export default function InquiriesPanel() {
                             }`}
                             onClick={() => canSelect && !acceptanceAttempts[inquiry.id] ? toggleItem(inquiry.id, i) : undefined}
                           >
-                            {/* 顶部：复选框 + 产品名 + 状态徽章 */}
                             <div className="p-4 flex items-center gap-3">
                               {canSelect && (
                                 <div className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-[var(--brand-border-radius-sm)] border-2 transition-colors ${
@@ -503,7 +584,6 @@ export default function InquiriesPanel() {
                               </div>
                             </div>
 
-                            {/* 底部：单价 / 数量 / 货期 三栏 */}
                             <div className={`grid grid-cols-4 gap-3 border-t px-4 pb-4 pt-3 text-sm ${uiSurfaces.border}`}>
                               <div>
                                 <p className={`mb-1 text-xs ${uiSurfaces.mutedText}`}>单价</p>
@@ -514,18 +594,15 @@ export default function InquiriesPanel() {
                               <div>
                                 <p className={`mb-1 text-xs ${uiSurfaces.mutedText}`}>数量</p>
                                 {canEdit ? (
-                                  <input
-                                    type="number"
-                                      min="1"
-                                      max={remaining}
+                                  <QuoteQuantityEditor
+                                    quotedQuantity={quotedQty}
+                                    orderedQty={alreadyAccepted}
+                                    minQuantity={item.minQuantity}
+                                    quantityStep={item.quantityStep}
                                     value={finalQty}
                                     disabled={Boolean(acceptanceAttempts[inquiry.id])}
-                                    onChange={e => {
-                                      e.stopPropagation();
-                                      setItemQty(inquiry.id, i, Math.min(remaining, parseInt(e.target.value) || 1));
-                                    }}
-                                    onClick={e => e.stopPropagation()}
-                                    className={`w-16 px-2 text-sm font-medium ${uiSurfaces.inputCompact} ${uiSurfaces.focusRing}`}
+                                    onChange={(qty) => setItemQty(inquiry.id, i, qty)}
+                                    className={`w-20 px-2 text-sm font-medium ${uiSurfaces.inputCompact} ${uiSurfaces.focusRing}`}
                                   />
                                 ) : (
                                   <p className={`font-medium ${uiSurfaces.textSecondary}`}>{finalQty}</p>
@@ -534,11 +611,11 @@ export default function InquiriesPanel() {
                               <div>
                                 <p className={`mb-1 text-xs ${uiSurfaces.mutedText}`}>接受情况</p>
                                 <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>报价 {quotedQty} · 已接受 {alreadyAccepted} · 剩余 {remaining}</p>
-                                {canEdit && <p className={`text-xs ${uiSurfaces.textInteractive}`}>本次接受 ≤ {remaining}</p>}
                               </div>
                               <div>
                                 <p className={`mb-1 text-xs ${uiSurfaces.mutedText}`}>货期</p>
                                 <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>{leadTime || '-'}</p>
+                                {item.notes && <p className={`text-xs ${uiSurfaces.textSecondary}`}>{item.notes}</p>}
                               </div>
                             </div>
                           </div>
@@ -546,8 +623,23 @@ export default function InquiriesPanel() {
                       })}
                     </div>
 
-                    {/* Bottom: Submit selected items as order */}
-                    {(inquiry.activeQuote?.status === 'sent' || acceptanceAttempts[inquiry.id]) && (
+                    {quoteExpired && inquiry.activeQuote && (
+                      <div className={`mt-4 border-t pt-4 ${uiSurfaces.border}`}>
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <p className={`text-sm ${uiSurfaces.textSecondary}`}>报价已过期，不能再接受。可以放弃该报价，或等待重新报价。</p>
+                          <button
+                            type="button"
+                            data-testid="decline-quote-button"
+                            onClick={(e) => { e.stopPropagation(); setSelectedInquiry(inquiry); setShowDecline(true); }}
+                            className="min-h-11 w-full rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 sm:w-auto"
+                          >
+                            放弃
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {(quoteOpen || acceptanceAttempts[inquiry.id]) && (
                       <div className={`mt-4 border-t pt-4 ${uiSurfaces.border}`}>
                         {(() => {
                           const selId = selectedItems[inquiry.id];
@@ -576,6 +668,15 @@ export default function InquiriesPanel() {
                                     清除选择
                                   </button>
                                 )}
+                                {inquiry.activeQuote?.status === 'sent' && items.every((line) => (line.orderedQty ?? (line.ordered ? line.quantity || 1 : 0)) === 0) && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); setSelectedInquiry(inquiry); setShowDecline(true); }}
+                                    className={`text-sm underline ${uiSurfaces.textSecondary}`}
+                                  >
+                                    放弃报价
+                                  </button>
+                                )}
                                 <button
                                     onClick={(e) => { e.stopPropagation(); setShowConfirmModal(true); }}
                                   disabled={selCount === 0}
@@ -589,6 +690,12 @@ export default function InquiriesPanel() {
                         })()}
                       </div>
                     )}
+                    <InquiryFeedbackSection
+                      inquiryId={inquiry.id}
+                      inquiryStatus={inquiry.status}
+                      activeQuote={inquiry.activeQuote}
+                      onSubmitted={() => { void fetchInquiries(true, { silent: true }); }}
+                    />
                   </div>
                 )}
               </div>
@@ -597,7 +704,6 @@ export default function InquiriesPanel() {
         </div>
       )}
 
-      {/* Confirm Submit Modal */}
       {showConfirmModal && selectedInquiry && (() => {
         const items = parseItems(selectedInquiry.activeQuote?.items ?? selectedInquiry.items);
         const selId = selectedItems[selectedInquiry.id];
@@ -605,17 +711,60 @@ export default function InquiriesPanel() {
         const selTotal = selItems.reduce((sum, { item, idx }) => {
           return sum + (item.price || 0) * getItemQty(selectedInquiry.id, idx, remainingQuantity(item));
         }, 0);
+        const settlement = quoteConfirmSettlementFields({
+          actorRole,
+          paymentMethod: quotePaymentMethod,
+          personalPoints,
+          groupPoints,
+          groupId: pointsBalance?.group?.usable ? pointsBalance.group.id : undefined,
+        });
+        const payable = describeCheckoutPayable({
+          goodsSubtotal: selTotal,
+          paymentMethod: quotePaymentMethod,
+          personalPoints: settlement.personalPoints,
+          groupPoints: settlement.groupPoints,
+        });
+        const quantityNudges = findQuoteQuantityNudges(selItems.map(({ item, idx }) => ({
+          key: item.id || String(idx),
+          name: item.name,
+          catalogNumber: item.catalogNumber,
+          quantity: getItemQty(selectedInquiry.id, idx, remainingQuantity(item)),
+          category: item.category,
+          subcategory: item.subcategory,
+          type: item.type,
+        })));
 
         return (
           <div className={`fixed inset-0 z-site-overlay flex justify-center overflow-y-auto px-4 pb-4 pt-[calc(var(--site-header-height)+var(--site-header-gap))] ${uiSurfaces.modalBackdrop}`}>
-            <div className={`mx-4 w-full max-w-sm rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.modal} p-6`}>
+            <div className={`mx-4 my-4 w-full max-w-2xl rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.modal} p-6`}>
               <h3 className={`mb-2 text-lg font-bold ${uiSurfaces.titleText}`}>确认提交订单</h3>
               <p className={`mb-4 text-sm ${uiSurfaces.textSecondary}`}>
-                你正在接受报价 v{selectedInquiry.activeQuote?.version}。确认前请核对报价编号、商品、规格、数量与金额；本次选择将转为独立订单。
+                {actorRole === 'admin'
+                  ? `你正在代客户接受报价 v${selectedInquiry.activeQuote?.version}。请核对报价编号、商品、规格、数量与金额。本次选择将转为独立订单。数量可以多于报价，按报价单价计。积分由客户在结算时自行选择，此处不能代扣。`
+                  : `你正在接受报价 v${selectedInquiry.activeQuote?.version}。确认前请核对报价编号、商品、规格、数量与金额；本次选择将转为独立订单。数量可以多于报价，按报价单价计。积分可与支付宝或其他付款方式组合抵扣。`}
               </p>
+              <QuoteQuantityNudgeNotice nudges={quantityNudges} />
+              <QuoteAcceptancePreview lines={selItems.map(({ item, idx }) => ({
+                name: item.name || item.product?.name || '产品',
+                quotedQuantity: item.quantity || 1,
+                quantity: getItemQty(selectedInquiry.id, idx, remainingQuantity(item)),
+                unitPrice: item.price || 0,
+              }))} />
+              <CheckoutPaymentFields
+                paymentMethod={quotePaymentMethod}
+                onPaymentMethodChange={setQuotePaymentMethod}
+                personalPoints={settlement.personalPoints}
+                onPersonalPointsChange={setPersonalPoints}
+                groupPoints={settlement.groupPoints}
+                onGroupPointsChange={setGroupPoints}
+                pointsBalance={pointsBalance}
+                pointsDiscount={payable.pointsDiscount}
+                showPointsSection={actorRole !== 'admin'}
+                compact
+              />
               <div className="mb-4 rounded-[var(--brand-border-radius)] bg-[var(--brand-color-primary-bg)] p-3">
                 <p className={`text-sm ${uiSurfaces.textInteractive}`}>
-                  报价 {selectedInquiry.activeQuote?.id} · 本次接受金额：<span className="font-bold">{formatPrice(selTotal)}</span>
+                  报价 {selectedInquiry.activeQuote?.id} · 商品 {formatPrice(selTotal)} · 应付 <span className="font-bold">{formatPrice(payable.payable)}</span>
                 </p>
               </div>
               <div className="flex gap-3">
@@ -630,7 +779,7 @@ export default function InquiriesPanel() {
                     setShowConfirmModal(false);
                     setShowLegalModal(true);
                   }}
-                  disabled={submitting}
+                  disabled={submitting || !quotePaymentMethod}
                   className={`${uiSurfaces.buttonPrimary} flex-1 text-sm`}
                 >
                   {submitting ? '提交中...' : '确认提交'}
@@ -640,6 +789,16 @@ export default function InquiriesPanel() {
           </div>
         );
       })()}
+
+      {showDecline && selectedInquiry?.activeQuote && (
+        <DeclineQuoteDialog
+          inquiryId={selectedInquiry.id}
+          quoteId={selectedInquiry.activeQuote.id}
+          quoteVersion={selectedInquiry.activeQuote.version}
+          onClose={() => setShowDecline(false)}
+          onDeclined={() => { setShowDecline(false); void fetchInquiries(); }}
+        />
+      )}
 
       <LegalConsentModal
         open={showLegalModal}
@@ -656,6 +815,3 @@ export default function InquiriesPanel() {
     </div>
   );
 }
-
-
-// Last modified: Thu Jun  4 11:37:29 CST 202 

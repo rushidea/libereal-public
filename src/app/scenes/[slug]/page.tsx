@@ -180,7 +180,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
                       <Icon className="h-3.5 w-3.5" />
                       {scene.eyebrow}
                     </div>
-                    <h1 className={`text-3xl font-bold sm:text-4xl ${theme.heroGlassTitle}`}>{heroHeading}</h1>
+                    <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${theme.heroGlassTitle}`}>{heroHeading}</h1>
                     <p className={`mt-1.5 line-clamp-2 text-sm leading-relaxed ${theme.heroGlassSummary}`}>{scene.summary}</p>
                   </div>
                 </div>
@@ -216,7 +216,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
                         <Icon className="h-4 w-4" />
                         {scene.eyebrow}
                       </div>
-                      <h1 className="text-3xl font-bold text-gray-900 sm:text-4xl">{heroHeading}</h1>
+                      <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-gray-900 ">{heroHeading}</h1>
                       <p className="mt-3 max-w-2xl text-base leading-relaxed text-gray-600">{scene.summary}</p>
                     </div>
                   </div>
@@ -289,7 +289,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
         <section id="faq" className="mb-8 scroll-mt-site-header rounded-2xl border border-slate-200 bg-white p-5 shadow-sm scroll-mt-site-header">
           <div className="mb-4 flex items-center gap-2">
             <Library className={`h-5 w-5 ${theme.sectionIcon}`} />
-            <h2 className="text-lg font-semibold text-gray-900">{ui.faqTitle}</h2>
+            <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] text-gray-900">{ui.faqTitle}</h2>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             {scene.faqs.map((faq) => (

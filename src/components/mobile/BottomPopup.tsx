@@ -2,12 +2,15 @@
 
 import { ReactNode, useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
+import { useModalFocus } from '@/hooks/useModalFocus';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 interface BottomPopupProps {
   isOpen: boolean;
   onClose: () => void;
   children: ReactNode;
+  label?: string;
   placement?: 'bottom' | 'top-left';
 }
 
@@ -67,16 +70,26 @@ function unlockBodyScroll() {
   window.scrollTo(0, scrollY);
 }
 
-export default function BottomPopup({ isOpen, onClose, children, placement = 'bottom' }: BottomPopupProps) {
+export default function BottomPopup({ isOpen, onClose, children, label = '操作面板', placement = 'bottom' }: BottomPopupProps) {
   const [translateY, setTranslateY] = useState(0);
   const [isClosing, setIsClosing] = useState(false);
   const isTopLeft = placement === 'top-left';
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const visible = isOpen || isClosing;
   const pointerStartY = useRef(0);
   const currentTranslateY = useRef(0);
 
   const handleClose = useCallback(() => {
+    if (closeTimer.current !== null) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setTranslateY(0);
+      onClose();
+      return;
+    }
     setIsClosing(true);
-    setTimeout(() => {
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
       setIsClosing(false);
       setTranslateY(0);
       onClose();
@@ -108,10 +121,14 @@ export default function BottomPopup({ isOpen, onClose, children, placement = 'bo
     }
   }, [handleClose]);
 
+  useModalFocus(visible, dialogRef, handleClose);
+
+  useEffect(() => () => {
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+  }, []);
+
   useEffect(() => {
-    if (!isOpen && !isClosing) {
-      return;
-    }
+    if (!visible) return;
 
     const currentCount = Number(document.body.getAttribute(ACTIVE_POPUP_COUNT_ATTR) || '0');
     document.body.setAttribute(ACTIVE_POPUP_COUNT_ATTR, String(currentCount + 1));
@@ -142,13 +159,13 @@ export default function BottomPopup({ isOpen, onClose, children, placement = 'bo
         document.body.setAttribute(ACTIVE_POPUP_COUNT_ATTR, String(nextCount));
       }
     };
-  }, [isOpen, isClosing]);
+  }, [visible]);
 
-  if (!isOpen && !isClosing) return null;
+  if (!visible) return null;
 
   const popupContent = (
     <div
-      className={`fixed inset-0 z-site-overlay transition-opacity duration-200 ${isClosing ? 'opacity-0' : 'opacity-100'}`}
+      className={`fixed inset-0 z-site-overlay motion-safe:transition-opacity motion-safe:duration-200 ${isClosing ? 'opacity-0' : 'opacity-100'}`}
     >
       <div
         className={`absolute inset-0 touch-none ${uiSurfaces.modalBackdrop}`}
@@ -156,21 +173,47 @@ export default function BottomPopup({ isOpen, onClose, children, placement = 'bo
         aria-hidden
       />
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
         data-mobile-popup-placement={placement}
-        className={`absolute overscroll-contain ${isTopLeft ? 'libereal-mobile-top-popup transition-[opacity,transform] duration-200 ease-out' : 'left-0 right-0 rounded-t-[var(--brand-border-radius-lg)] transition-transform duration-200 ease-out libereal-mobile-bottom-sheet'} ${uiSurfaces.modal} ${isClosing ? (isTopLeft ? '-translate-y-2 scale-[.98] opacity-0' : 'translate-y-full') : ''}`}
-        style={isTopLeft ? undefined : { transform: `translateY(${translateY}px)` }}
+        className={`absolute overscroll-contain ${isTopLeft ? 'libereal-mobile-top-popup motion-safe:transition-[opacity,transform] motion-safe:duration-200 ease-out' : 'left-0 right-0 rounded-t-[var(--brand-border-radius-lg)] motion-safe:transition-transform motion-safe:duration-200 ease-out libereal-mobile-bottom-sheet'} ${uiSurfaces.modal} ${isClosing ? (isTopLeft ? '-translate-y-2 scale-[.98] opacity-0' : 'translate-y-full') : ''}`}
+        style={isTopLeft || isClosing ? undefined : { transform: `translateY(${translateY}px)` }}
         onClick={(e) => e.stopPropagation()}
       >
-        {!isTopLeft && (
-          <div
-            className="flex touch-none cursor-grab justify-center pt-3 pb-2 active:cursor-grabbing"
-            onPointerDown={handlePointerStart}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerEnd}
-            onPointerCancel={handlePointerEnd}
-            aria-label="拖动关闭"
+        {isTopLeft ? (
+          <button
+            type="button"
+            data-modal-initial-focus
+            aria-label={`关闭${label}`}
+            className={`absolute right-4 top-3 z-10 flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.mobilePopupControl} ${uiSurfaces.focusRing}`}
+            onClick={handleClose}
           >
-            <div className="h-1.5 w-12 rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-primary)]" />
+            <X size={18} aria-hidden="true" />
+          </button>
+        ) : (
+          <div className="relative flex min-h-[44px] items-center justify-center px-12">
+            <div
+              aria-hidden="true"
+              className="flex min-h-[44px] w-full touch-none cursor-grab items-center justify-center active:cursor-grabbing"
+              onPointerDown={handlePointerStart}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerEnd}
+              onPointerCancel={() => setTranslateY(0)}
+            >
+              <div className="h-1 w-10 rounded-full bg-[var(--brand-color-border)]" />
+            </div>
+            <button
+              type="button"
+              data-modal-initial-focus
+              aria-label={`关闭${label}`}
+              className={`absolute right-2 top-0 flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.mobilePopupControl} ${uiSurfaces.focusRing}`}
+              onClick={handleClose}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
           </div>
         )}
         {children}

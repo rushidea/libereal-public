@@ -5,9 +5,12 @@ const mocks = vi.hoisted(() => ({
   requireActiveSession: vi.fn(),
   requireAdmin: vi.fn(),
   orderFindUnique: vi.fn(),
+  transactionOrderUpdateMany: vi.fn(),
   transactionOrderUpdate: vi.fn(),
+  transactionOrderFindUnique: vi.fn(),
   notificationCreate: vi.fn(),
   releaseOrderInventory: vi.fn(),
+  restoreRedeemedOrderCoupons: vi.fn(),
   refundOrderPointsProportionally: vi.fn(),
   releaseOrderReceivableOnCancellation: vi.fn(),
   requireOrganizationPermission: vi.fn(),
@@ -31,7 +34,9 @@ vi.mock('@/lib/prisma', () => ({
     user: { findUnique: mocks.userFindUnique },
     cart: { findUnique: mocks.cartFindUnique, upsert: mocks.cartUpsert },
     $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({
-      order: { update: mocks.transactionOrderUpdate },
+      order: { findUnique: mocks.transactionOrderFindUnique, update: mocks.transactionOrderUpdate, updateMany: mocks.transactionOrderUpdateMany },
+      paymentAttempt: { findMany: vi.fn(async () => []) },
+      orderEvent: { findMany: vi.fn(async () => []) },
     }),
   },
 }));
@@ -39,14 +44,21 @@ vi.mock('@/lib/inventory', () => ({
   releaseOrderInventory: mocks.releaseOrderInventory,
   reserveOrderInventory: vi.fn(),
 }));
+vi.mock('@/lib/coupon-service', () => ({
+  restoreRedeemedOrderCoupons: mocks.restoreRedeemedOrderCoupons,
+}));
 vi.mock('@/lib/customer-credit', () => ({
   releaseOrderReceivableOnCancellation: mocks.releaseOrderReceivableOnCancellation,
   reserveOrderCredit: vi.fn(),
   settleOrderReceivable: vi.fn(),
 }));
-vi.mock('@/lib/points-checkout-service', () => ({
-  refundOrderPointsProportionally: mocks.refundOrderPointsProportionally,
-}));
+vi.mock('@/lib/points-checkout-service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/points-checkout-service')>();
+  return {
+    ...actual,
+    refundOrderPointsProportionally: mocks.refundOrderPointsProportionally,
+  };
+});
 vi.mock('@/lib/organization-service', () => ({
   requireOrganizationPermission: mocks.requireOrganizationPermission,
 }));
@@ -56,6 +68,7 @@ vi.mock('@/lib/product-pricing', () => ({
 
 import { PATCH } from '@/app/api/orders/[id]/route';
 import { POST as reorderPOST } from '@/app/api/orders/[id]/reorder/route';
+import { alipayReceiptWhere } from '@/lib/payment-concurrency';
 
 function patchRequest(body: object) {
   return new NextRequest('https://libereal.cn/api/orders/order-1', {
@@ -89,9 +102,12 @@ describe('customer order actions', () => {
     mocks.requireAdmin.mockResolvedValue({ id: 'user-1', email: 'buyer@example.com', role: 'customer' });
     mocks.orderFindUnique.mockResolvedValue(customerOrder());
     mocks.transactionOrderUpdate.mockResolvedValue({});
+    mocks.transactionOrderFindUnique.mockResolvedValue({ id: 'order-1', status: 'cancelled', inquiryId: null });
+    mocks.transactionOrderUpdateMany.mockResolvedValue({ count: 1 });
     mocks.notificationCreate.mockResolvedValue({});
     mocks.releaseOrderInventory.mockResolvedValue(undefined);
-    mocks.refundOrderPointsProportionally.mockResolvedValue(undefined);
+    mocks.restoreRedeemedOrderCoupons.mockResolvedValue(1);
+    mocks.refundOrderPointsProportionally.mockResolvedValue({ ok: true, personal: 0, group: 0 });
     mocks.releaseOrderReceivableOnCancellation.mockResolvedValue(undefined);
     mocks.productFindMany.mockResolvedValue([{
       id: 'product-1', catalogNumber: 'CAT-1', brand: '测试品牌', subBrand: null, name: '产品A',
@@ -114,10 +130,27 @@ describe('customer order actions', () => {
 
     expect(response.status).toBe(200);
     expect(mocks.transactionOrderUpdate).toHaveBeenCalled();
+    expect(mocks.transactionOrderUpdateMany).toHaveBeenCalledWith({
+      where: { id: 'order-1', status: 'unpaid', paidAt: null, NOT: { paymentAttempts: { some: alipayReceiptWhere } } },
+      data: { status: 'cancelled', autoCloseAt: null },
+    });
     expect(mocks.releaseOrderInventory).toHaveBeenCalled();
+    expect(mocks.restoreRedeemedOrderCoupons).toHaveBeenCalledWith(expect.anything(), 'order-1');
     expect(mocks.notificationCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ title: '订单状态更新' }),
     }));
+  });
+
+  it('keeps the cancellation from succeeding when points are not returned', async () => {
+    mocks.refundOrderPointsProportionally.mockResolvedValue({ ok: false, error: '订单缺少课题组' });
+
+    const response = await PATCH(patchRequest({ status: 'cancelled', reason: '用户取消订单' }), {
+      params: Promise.resolve({ id: 'order-1' }),
+    });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ error: 'POINTS_REFUND_FAILED' });
+    expect(mocks.notificationCreate).not.toHaveBeenCalled();
   });
 
   it('allows the owner to cancel a pending personal transfer order', async () => {

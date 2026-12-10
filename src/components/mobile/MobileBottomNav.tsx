@@ -49,7 +49,10 @@ export default function MobileBottomNav() {
 
           {status === 'authenticated' ? (
             <button
-              onClick={() => setShowAccountMenu(true)}
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                setShowAccountMenu(true);
+              }}
               aria-expanded={showAccountMenu}
               aria-haspopup="dialog"
               className={`${uiSurfaces.mobileNavItem} ${accountActive || showAccountMenu ? uiSurfaces.mobileNavItemActive : ''}`}

@@ -15,11 +15,9 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
+import Reveal from '@/components/home/Reveal';
 import { protocolSummaries, type ProtocolSummary } from '@/data/protocols-summary';
-import {
-  difficultyBadgeClass,
-  getIcon,
-} from '@/data/home-resources';
+import { getIcon } from '@/data/home-resources';
 import { scenes, type SceneResource } from '@/data/scenes';
 import { getToolFaviconSrc } from '@/lib/tool-favicon';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -81,29 +79,22 @@ const WIDE_MOBILE_MEDIA_QUERY = '(min-width: 740px) and (max-width: 1023px)';
 const TOOL_LIST_VIEWPORT_HEIGHT = `calc(${TOOL_ROWS_VISIBLE} * ${TOOL_ROW_HEIGHT} + ${TOOL_ROWS_VISIBLE - 1} * 0.5rem)`;
 /** Space below list so page controls clear the last row edge */
 const LIST_INDICATOR_SPACING = 'mt-8';
-/** 自动轮播间隔 */
 const SUPPORT_ADVANCE_MS = 4500;
 const PROTOCOL_ADVANCE_MS = 5600;
 const TOOL_ADVANCE_MS = 5200;
-/** 切换动画时长 */
 const SUPPORT_TRANSITION_MS = 500;
 const PROTOCOL_TRANSITION_MS = 520;
 const TOOL_TRANSITION_MS = 520;
-/** 触屏 swipe 调参：水平滑动方向 */
 const SWIPE_MIN_DELTA_PX = 40;
 const SWIPE_MAX_DURATION_MS = 400;
-/** 触屏 touch 后暂停多久才恢复 */
 const TOUCH_RESUME_DELAY_MS = 8000;
-/** 鼠标 hover 后暂停多久才恢复 */
 const HOVER_RESUME_DELAY_MS = 1500;
 
 function ColumnShell({
-  eyebrow,
   title,
   subtitle,
   count,
   imageSrc,
-  titlePillClass,
   viewAllHref,
   viewAllLabel,
   accentLinkClass,
@@ -111,12 +102,10 @@ function ColumnShell({
   preventSnippet,
   children,
 }: {
-  eyebrow?: string;
   title: string;
   subtitle?: string;
   count?: string;
   imageSrc: string;
-  titlePillClass: string;
   viewAllHref: string;
   viewAllLabel: string;
   accentLinkClass: string;
@@ -125,51 +114,38 @@ function ColumnShell({
   children: React.ReactNode;
 }) {
   return (
-    // 外层托盘（Double-Bezel 外壳）：柔和漫射阴影 + 发丝级描边，营造悬浮硬件质感
     <div
-      className={`group/card h-full rounded-brand-lg p-1.5 transition-[transform,box-shadow] duration-700 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-1 sm:p-2 ${uiSurfaces.panelStrong} ${className ?? ''}`}
+      className={`group/card h-full rounded-2xl p-1.5 motion-safe:transition-[transform,box-shadow] motion-safe:duration-300 motion-safe:ease-[var(--brand-motion-ease-out)] motion-safe:hover:-translate-y-0.5 sm:p-2 ${uiSurfaces.panelStrong} ${className ?? ''}`}
       data-nosnippet={preventSnippet ? '' : undefined}
     >
-      {/* 内层核心（玻璃面板）：同心较小圆角 + 顶部内高光 */}
-      <div className={`flex h-full flex-col overflow-hidden rounded-brand ${uiSurfaces.panel}`}>
+      <div className={`dv-card-bottom-cta h-full overflow-hidden rounded-[10px] sm:rounded-[8px] ${uiSurfaces.panel}`}>
         <div
-          className="relative min-h-[5.75rem] overflow-hidden p-3.5 sm:p-5"
+          className="relative h-[5.75rem] overflow-hidden bg-cover bg-center sm:h-[6.25rem]"
           style={{
-            backgroundImage: `linear-gradient(110deg, rgba(15,23,42,0.22), rgba(15,23,42,0.04) 52%, rgba(255,255,255,0.24)), url("${imageSrc}")`,
-            backgroundPosition: 'center',
-            backgroundSize: 'cover',
+            backgroundImage: `url("${imageSrc}")`,
           }}
         >
-          <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-white/42 to-transparent dark:from-slate-100" />
-          <div className="relative flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              {eyebrow ? (
-                <span className={`mb-2 inline-block rounded-full border border-[var(--surface-border)] bg-[var(--surface-badge)] px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.18em] shadow-sm backdrop-blur ${uiSurfaces.textSecondary}`}>
-                  {eyebrow}
-                </span>
-              ) : null}
-              <h3 className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold shadow-sm backdrop-blur-md ${titlePillClass}`}>
-                {title}
-              </h3>
-            </div>
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-transparent" />
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col px-4 pb-5 pt-4 sm:px-5 sm:pb-6">
+          <div className="mb-1.5 flex items-baseline justify-between gap-2">
+            <h3 className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${t.title}`}>
+              {title}
+            </h3>
             {count ? (
-              <span className={`flex-shrink-0 rounded-full border border-[var(--surface-border)] bg-[var(--surface-badge)] px-2.5 py-1 text-[11px] font-semibold shadow-sm backdrop-blur ${uiSurfaces.textSecondary}`}>
+              <span className={`flex-shrink-0 text-[11px] font-normal tabular-nums ${t.muted}`}>
                 {count}
               </span>
             ) : null}
           </div>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-3 sm:px-6 sm:pb-6">
-          {subtitle ? <p className={`mb-4 text-xs leading-relaxed ${t.muted}`}>{subtitle}</p> : null}
+          {subtitle ? <p className={`mb-4 text-[13px] font-normal leading-[1.55] ${t.muted}`}>{subtitle}</p> : null}
           <div className="min-h-0 flex-1">{children}</div>
           <Link
             href={viewAllHref}
-            className={`group/cta mt-4 inline-flex w-full items-center justify-between gap-3 rounded-full px-4 py-2.5 text-sm font-semibold shadow-sm transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-px hover:shadow-md active:translate-y-0 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+            className={`group/cta mt-3 inline-flex min-h-[44px] w-fit items-center gap-1.5 text-[length:var(--type-card-button)] font-medium transition-colors ${accentLinkClass} ${uiSurfaces.focusRing}`}
           >
-            <span className={accentLinkClass}>{viewAllLabel}</span>
-            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-black/5 transition-transform duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover/cta:translate-x-0.5 group-hover/cta:-translate-y-px dark:bg-white/10">
-              <ArrowRight size={14} />
-            </span>
+            <span>{viewAllLabel}</span>
+            <ArrowRight size={13} aria-hidden="true" className="motion-safe:transition-transform motion-safe:group-hover/cta:translate-x-0.5" />
           </Link>
         </div>
       </div>
@@ -189,21 +165,14 @@ function ProtocolListItem({
       className={`group flex h-[3.75rem] items-center gap-3 rounded-brand border px-2.5 py-2.5 backdrop-blur-sm transition-all hover:shadow-md active:shadow-sm sm:px-3 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
     >
       <div
-        className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl shadow-sm transition-transform group-hover:scale-105 ${protocol.bgColor}`}
+        className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ring-black/5 shadow-sm motion-safe:transition-transform motion-safe:group-hover:scale-[1.02] dark:ring-white/10 ${protocol.bgColor}`}
       >
         {createElement(Icon, { size: 19, className: protocol.iconColor })}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="mb-1 flex min-w-0 items-center gap-2">
-          <h4 className={`truncate text-sm font-bold leading-tight ${t.title}`}>{protocol.title}</h4>
-          <span
-            className={`flex-shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${difficultyBadgeClass[protocol.difficulty]}`}
-          >
-            {protocol.difficulty}
-          </span>
-        </div>
-        <p className={`truncate text-xs leading-snug ${t.muted}`}>
-          {protocol.category} · {protocol.duration}
+        <h4 className={`mb-0.5 truncate text-[13px] font-medium leading-[1.35] ${t.title}`}>{protocol.title}</h4>
+        <p className={`truncate text-[11px] font-normal leading-snug ${t.muted}`}>
+          {protocol.category} · {protocol.difficulty} · {protocol.duration}
         </p>
       </div>
       <ChevronRight
@@ -464,18 +433,13 @@ function PublicToolListItem({ tool }: { tool: PublicToolItem }) {
   const external = isExternalHref(tool.href);
   const content = (
     <>
-      <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 shadow-sm transition-transform group-hover:scale-105 dark:bg-blue-100/70">
+      <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-inset ring-black/5 shadow-sm motion-safe:transition-transform motion-safe:group-hover:scale-[1.02] dark:bg-blue-100/70 dark:ring-white/10">
         <PublicToolIcon tool={tool} />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <h4 className={`truncate text-sm font-bold leading-tight ${t.title}`}>{tool.label}</h4>
-          <span className="flex-shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-100/70">
-            {tool.category}
-          </span>
-        </div>
-        <p className={`truncate text-[11px] leading-snug ${t.muted}`}>{tool.sceneTitle}</p>
-        <p className={`truncate text-[11px] leading-snug dark:text-slate-600 text-slate-500`} title={tool.description}>
+        <h4 className={`truncate text-[13px] font-medium leading-[1.35] ${t.title}`}>{tool.label}</h4>
+        <p className={`truncate text-[11px] font-normal leading-snug ${t.muted}`}>{tool.category} · {tool.sceneTitle}</p>
+        <p className={`truncate text-[11px] font-normal leading-snug dark:text-slate-600 text-slate-500`} title={tool.description}>
           {tool.description}
         </p>
       </div>
@@ -724,7 +688,6 @@ function PublicToolLibraryList() {
 
 function SupportListItem({ item }: { item: (typeof SUPPORT_ITEMS)[number] }) {
   const Icon = item.icon;
-  // Row 布局：icon 在左 + label/desc 在右，与实验方案/品牌卡片字号一致
   return (
     <Link
       href={item.href}
@@ -732,13 +695,13 @@ function SupportListItem({ item }: { item: (typeof SUPPORT_ITEMS)[number] }) {
       className={`group flex h-[3.75rem] touch-manipulation items-center gap-3 rounded-brand border px-2.5 py-2.5 backdrop-blur-sm transition-all hover:shadow-md active:shadow-sm sm:px-3 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
     >
       <div
-        className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl shadow-sm transition-transform group-hover:scale-105 ${item.color}`}
+        className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ring-black/5 shadow-sm motion-safe:transition-transform motion-safe:group-hover:scale-[1.02] dark:ring-white/10 ${item.color}`}
       >
         <Icon size={20} />
       </div>
       <div className="min-w-0 flex-1">
-        <h4 className={`line-clamp-2 text-sm font-bold leading-tight ${t.title}`}>{item.label}</h4>
-        {item.desc ? <p className={`line-clamp-1 text-xs leading-snug ${t.muted}`}>{item.desc}</p> : null}
+        <h4 className={`line-clamp-2 text-[13px] font-medium leading-[1.35] ${t.title}`}>{item.label}</h4>
+        {item.desc ? <p className={`line-clamp-1 text-[11px] font-normal leading-snug ${t.muted}`}>{item.desc}</p> : null}
       </div>
       <ChevronRight
         size={16}
@@ -750,7 +713,6 @@ function SupportListItem({ item }: { item: (typeof SUPPORT_ITEMS)[number] }) {
 }
 
 function SupportList() {
-  // 每页固定三项；末页不足时从首项循环补齐，避免轮播产生大块空白。
   const pages: (typeof SUPPORT_ITEMS)[] = [];
   for (let i = 0; i < SUPPORT_ITEMS.length; i += SUPPORT_ROWS_VISIBLE) {
     const page = SUPPORT_ITEMS.slice(i, i + SUPPORT_ROWS_VISIBLE);
@@ -787,7 +749,6 @@ function SupportList() {
     return () => window.clearInterval(id);
   }, [reducedMotion, isPaused, totalPages]);
 
-  // 组件卸载时清理恢复 timer，避免 setState on unmounted
   useEffect(() => {
     return () => {
       if (resumeTimerRef.current !== null) {
@@ -815,7 +776,6 @@ function SupportList() {
     }
   };
 
-  // 触屏：暂停 + 水平 swipe 翻页（左滑看下一页 / 右滑看上一页）
   const handleTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
     touchStartXRef.current = event.touches[0].clientX;
     touchStartTimeRef.current = Date.now();
@@ -832,16 +792,13 @@ function SupportList() {
     // 快速 + 大幅的 swipe 才翻页，慢拖动视为 page scroll
     if (Math.abs(deltaX) >= SWIPE_MIN_DELTA_PX && elapsed <= SWIPE_MAX_DURATION_MS) {
       if (deltaX > 0) {
-        // 左滑 → 下一页
         setCurrentPage((p) => (p + 1) % totalPages);
       } else {
-        // 右滑 → 上一页
         setCurrentPage((p) => (p - 1 + totalPages) % totalPages);
       }
     }
   };
 
-  // 鼠标 hover 暂停 + 离开后短暂延迟再恢复
   const handleMouseEnter = () => scheduleResume(HOVER_RESUME_DELAY_MS);
   const handleMouseLeave = () => {
     if (resumeTimerRef.current !== null) {
@@ -908,7 +865,6 @@ function SupportList() {
     >
       <div
         className="-mr-1 overflow-hidden pr-1"
-        // 固定高度：4 行 row 卡片纵向堆叠（3.75rem × 4 + gap × 3）
         style={{ height: SUPPORT_LIST_VIEWPORT_HEIGHT }}
       >
         <div
@@ -939,18 +895,19 @@ function SupportList() {
 
 export default function HomeResourceServices() {
   return (
-    <section className="px-4 py-6 sm:py-10">
+    <section className="px-4 py-12 sm:py-16">
       <div className="mx-auto max-w-6xl">
-        <HomeSectionHeader
-          title="资源与服务"
-          className="mb-6 sm:mb-8"
-        />
-        <div className="grid grid-cols-1 gap-4 sm:gap-8 min-[740px]:grid-cols-2 min-[740px]:gap-4 lg:grid-cols-3 lg:gap-10 lg:[&>*:last-child]:col-span-1">
+        <Reveal>
+          <HomeSectionHeader
+            title="资源与服务"
+            className="mb-6 sm:mb-8"
+          />
+        </Reveal>
+        <Reveal className="grid grid-cols-1 gap-4 sm:gap-8 min-[740px]:grid-cols-2 min-[740px]:gap-4 lg:grid-cols-3 lg:gap-10 lg:[&>*:last-child]:col-span-1" stagger={80}>
           <ColumnShell
             title="实验方法"
             subtitle="从基础入手，熟悉流程，助您轻松科研起步。"
             imageSrc="/images/home/resource-methods.webp"
-            titlePillClass={`border-[var(--surface-border)] bg-[var(--surface-badge)] ${uiSurfaces.titleText}`}
             viewAllHref="/support?tab=protocols"
             viewAllLabel="浏览全部方案"
             accentLinkClass={interactiveText}
@@ -964,7 +921,6 @@ export default function HomeResourceServices() {
             imageSrc="/images/home/resource-tools.webp"
             className="min-[740px]:order-3 min-[740px]:col-span-2 lg:order-none lg:col-span-1"
             preventSnippet
-            titlePillClass={`border-[var(--surface-border)] bg-[var(--surface-badge)] ${uiSurfaces.titleText}`}
             viewAllHref="/scenes#public-tools"
             viewAllLabel="查看全部工具"
             accentLinkClass={interactiveText}
@@ -976,14 +932,13 @@ export default function HomeResourceServices() {
             title="技术支持"
             imageSrc="/images/home/resource-support.webp"
             className="min-[740px]:order-2 lg:order-none"
-            titlePillClass={`border-[var(--surface-border)] bg-[var(--surface-badge)] ${uiSurfaces.titleText}`}
             viewAllHref="/support"
             viewAllLabel="进入支持中心"
             accentLinkClass={interactiveText}
           >
             <SupportList />
           </ColumnShell>
-        </div>
+        </Reveal>
       </div>
     </section>
   );

@@ -32,13 +32,14 @@ export async function GET() {
             spec: true,
             imageUrl: true,
             inStock: true,
+            deletedAt: true,
           },
         },
       },
     });
 
     // Reshape to flat structure matching previous SQL response
-    const flat = items.map((w) => ({
+    const flat = items.filter((w) => !w.product.deletedAt).map((w) => ({
       wishlistId: w.id,
       addedAt: w.createdAt,
       id: w.product.id,
@@ -79,16 +80,14 @@ export async function POST(req: NextRequest) {
 
     const userId = session.user.id as string;
 
-    // Verify product exists
     const product = await prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true },
+      select: { id: true, deletedAt: true },
     });
-    if (!product) {
+    if (!product || product.deletedAt) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    // Upsert to handle duplicates gracefully
     await prisma.wishlist.upsert({
       where: { userId_productId: { userId, productId } },
       create: { userId, productId },

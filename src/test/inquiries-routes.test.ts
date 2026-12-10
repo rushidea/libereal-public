@@ -12,7 +12,9 @@ import { POST as confirmQuotePOST } from '@/app/api/orders/[id]/confirm-items/ro
 import { PATCH as archivePATCH } from '@/app/api/admin/inquiries/archive/route';
 import { GET as archivedGET } from '@/app/api/admin/inquiries/archived/route';
 import { NextRequest } from 'next/server';
-import { getTestDb, closeTestDb, seedAdmin, clearAllTables } from './db-helpers';
+import { prisma } from '@/lib/prisma';
+import { getTestDb, closeTestDb, seedAdmin, seedUser, clearAllTables } from './db-helpers';
+import { calculateOrderPoints } from '@/lib/points';
 
 function seedInquiry(db: ReturnType<typeof getTestDb>, inquiry: {
   id: string;
@@ -56,9 +58,11 @@ function seedInquiry(db: ReturnType<typeof getTestDb>, inquiry: {
   ));
 }
 
+// The handlers and fixtures share one SQLite file and keep separate connections for this suite.
+beforeAll(() => { getTestDb(); });
+afterAll(() => { closeTestDb(); });
+
 describe('GET /api/inquiries (admin list)', () => {
-  beforeAll(() => { getTestDb(); });
-  afterAll(() => { closeTestDb(); });
   beforeEach(() => {
     const db = getTestDb();
     clearAllTables(db);
@@ -110,11 +114,38 @@ describe('GET /api/inquiries (admin list)', () => {
     });
     expect(inquiry?.items[0]?.customerLeadTime).toBe('14 天');
   });
+
+  it('lazily expires a sent quote that is past validUntil and leaves a current quote alone', async () => {
+    const db = getTestDb();
+    const past = new Date(Date.now() - 86_400_000).toISOString();
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    db.prepare(`UPDATE Inquiry SET status = 'quote_sent' WHERE id = 'i1'`).run();
+    db.prepare(`
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, currency, validUntil, sentAt, createdAt, updatedAt)
+      VALUES ('q-live', 'i1', 1, 'sent', 100, 'CNY', ?, ?, datetime('now'), datetime('now'))
+    `).run(future, future);
+    db.prepare(`
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, currency, validUntil, sentAt, createdAt, updatedAt)
+      VALUES ('q-due', 'i2', 1, 'sent', 80, 'CNY', ?, ?, datetime('now'), datetime('now'))
+    `).run(past, past);
+
+    const response = await inquiriesGET(new NextRequest('http://localhost:3000/api/inquiries') as NextRequest);
+    const inquiries = await response.json() as Array<{ id: string; status: string; activeQuote: { id: string; status: string } | null }>;
+    expect(inquiries.find((inquiry) => inquiry.id === 'i1')).toMatchObject({ status: 'quote_sent', activeQuote: { id: 'q-live', status: 'sent' } });
+    expect(inquiries.find((inquiry) => inquiry.id === 'i2')).toMatchObject({ status: 'quote_expired', activeQuote: { id: 'q-due', status: 'expired' } });
+
+    const stored = db.prepare('SELECT status FROM Inquiry WHERE id = ?').get('i2') as { status: string };
+    expect(stored.status).toBe('quote_expired');
+    const notifications = db.prepare(`SELECT type FROM Notification WHERE email = 'z2@test.com' AND type = 'quote_expired'`).all();
+    expect(notifications).toHaveLength(1);
+
+    await inquiriesGET(new NextRequest('http://localhost:3000/api/inquiries') as NextRequest);
+    const again = db.prepare(`SELECT COUNT(*) AS count FROM Notification WHERE type = 'quote_expired'`).get() as { count: number };
+    expect(again.count).toBe(1);
+  });
 });
 
 describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
-  beforeAll(() => { getTestDb(); });
-  afterAll(() => { closeTestDb(); });
   beforeEach(() => {
     const db = getTestDb();
     clearAllTables(db);
@@ -211,6 +242,191 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
     ]);
   });
 
+  it('publishes a quote for pre-quote statuses and clears unresolved pricing', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE Inquiry SET status = '待人工审核', has_unresolved_pricing = 1 WHERE id = 'i1'`).run();
+    const res = await quotePOST(makeReq('i1') as NextRequest, { params: Promise.resolve({ id: 'i1' }) });
+    expect(res.status).toBe(200);
+    expect(db.prepare('SELECT status, has_unresolved_pricing FROM Inquiry WHERE id = ?').get('i1')).toEqual({
+      status: 'quote_sent',
+      has_unresolved_pricing: 0,
+    });
+  });
+
+  it('republishes after the previous quote expired and nothing was ordered', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE Inquiry SET status = 'quote_sent' WHERE id = 'i1'`).run();
+    db.prepare(`
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, currency, createdAt, updatedAt)
+      VALUES ('q-exp', 'i1', 1, 'expired', 100, 'CNY', datetime('now'), datetime('now'))
+    `).run();
+
+    const res = await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 80, quantity: 1 }] }) as NextRequest, {
+      params: Promise.resolve({ id: 'i1' }),
+    });
+    expect(res.status).toBe(200);
+    expect(db.prepare('SELECT version, status, subtotal FROM Quote WHERE inquiryId = ? ORDER BY version').all('i1')).toEqual([
+      { version: 1, status: 'expired', subtotal: 100 },
+      { version: 2, status: 'sent', subtotal: 80 },
+    ]);
+  });
+
+  it.each([
+    ['declined', '询价已放弃，不能发布报价', 'INQUIRY_DECLINED'],
+    ['closed', '询价已关闭，不能发布报价', 'INQUIRY_CLOSED'],
+    ['处理中', '当前询价状态不能发布报价', 'INQUIRY_NOT_QUOTABLE'],
+  ])('returns 409 and does not write a quote when the inquiry status is %s', async (status, error, code) => {
+    const db = getTestDb();
+    db.prepare('UPDATE Inquiry SET status = ? WHERE id = ?').run(status, 'i1');
+    const res = await quotePOST(makeReq('i1') as NextRequest, { params: Promise.resolve({ id: 'i1' }) });
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json).toMatchObject({ error, code });
+    expect(db.prepare('SELECT status FROM Inquiry WHERE id = ?').get('i1')).toEqual({ status });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM Quote').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM Notification').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM BackgroundTask').get()).toEqual({ count: 0 });
+  });
+
+  it('returns 409 when the inquiry is archived', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE Inquiry SET archivedAt = datetime('now') WHERE id = 'i1'`).run();
+    const res = await quotePOST(makeReq('i1') as NextRequest, { params: Promise.resolve({ id: 'i1' }) });
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json).toMatchObject({ error: '询价已归档，不能发布报价', code: 'INQUIRY_ARCHIVED' });
+    const inquiry = db.prepare('SELECT status, archivedAt FROM Inquiry WHERE id = ?').get('i1') as { status: string; archivedAt: string | null };
+    expect(inquiry.status).toBe('pending_quote');
+    expect(inquiry.archivedAt).not.toBeNull();
+    expect(db.prepare('SELECT COUNT(*) AS count FROM Quote').get()).toEqual({ count: 0 });
+  });
+
+  it('returns 409 and keeps the sent quote when the inquiry already has an order', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE Inquiry SET status = 'quote_sent' WHERE id = 'i1'`).run();
+    db.prepare(`
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, currency, createdAt, updatedAt)
+      VALUES ('q-sent', 'i1', 1, 'sent', 100, 'CNY', datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO "Order" (id, inquiryId, email, subtotal, total, status, shippingMethod, operationLogs, createdAt, updatedAt)
+      VALUES ('o1', 'i1', 'q@test.com', 100, 100, 'confirmed', 'logistics', '[]', datetime('now'), datetime('now'))
+    `).run();
+
+    const res = await quotePOST(makeReq('i1') as NextRequest, { params: Promise.resolve({ id: 'i1' }) });
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json).toMatchObject({ error: '询价已下单，不能发布报价', code: 'INQUIRY_ORDERED' });
+    expect(db.prepare('SELECT status FROM Inquiry WHERE id = ?').get('i1')).toEqual({ status: 'quote_sent' });
+    expect(db.prepare('SELECT id, version, status FROM Quote').all()).toEqual([{ id: 'q-sent', version: 1, status: 'sent' }]);
+  });
+
+  it('returns 409 when a quote line is already partially ordered', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE Inquiry SET status = 'quote_sent' WHERE id = 'i1'`).run();
+    db.prepare(`
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, currency, createdAt, updatedAt)
+      VALUES ('q-part', 'i1', 1, 'sent', 200, 'CNY', datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO QuoteItem (id, quoteId, position, name, unitPrice, quantity, orderedQty, lineTotal, createdAt, updatedAt)
+      VALUES ('qi-part', 'q-part', 0, 'A', 100, 2, 1, 200, datetime('now'), datetime('now'))
+    `).run();
+
+    const res = await quotePOST(makeReq('i1') as NextRequest, { params: Promise.resolve({ id: 'i1' }) });
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json).toMatchObject({ error: '询价已下单，不能发布报价', code: 'INQUIRY_ORDERED' });
+    expect(db.prepare('SELECT status FROM Quote WHERE id = ?').get('q-part')).toEqual({ status: 'sent' });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM Quote').get()).toEqual({ count: 1 });
+  });
+
+  it('returns 409 when a quote was already accepted', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE Inquiry SET status = 'quote_sent' WHERE id = 'i1'`).run();
+    db.prepare(`
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, currency, createdAt, updatedAt)
+      VALUES ('q-acc', 'i1', 1, 'accepted', 100, 'CNY', datetime('now'), datetime('now'))
+    `).run();
+
+    const res = await quotePOST(makeReq('i1') as NextRequest, { params: Promise.resolve({ id: 'i1' }) });
+    const json = await res.json();
+    expect(res.status).toBe(409);
+    expect(json).toMatchObject({ error: '报价已接受，不能发布报价', code: 'QUOTE_ACCEPTED' });
+    expect(db.prepare('SELECT status FROM Inquiry WHERE id = ?').get('i1')).toEqual({ status: 'quote_sent' });
+    expect(db.prepare('SELECT id, status FROM Quote').all()).toEqual([{ id: 'q-acc', status: 'accepted' }]);
+  });
+
+  it('lets an admin send a new quote after the previous one expired', async () => {
+    const db = getTestDb();
+    const past = new Date(Date.now() - 86_400_000).toISOString();
+    db.prepare(`
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, currency, validUntil, sentAt, createdAt, updatedAt)
+      VALUES ('q-old', 'i1', 1, 'expired', 90, 'CNY', ?, ?, datetime('now'), datetime('now'))
+    `).run(past, past);
+    db.prepare(`UPDATE Inquiry SET status = 'quote_expired' WHERE id = 'i1'`).run();
+
+    const response = await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 130, quantity: 1 }] }) as NextRequest, {
+      params: Promise.resolve({ id: 'i1' }),
+    });
+    expect(response.status).toBe(200);
+
+    const inquiry = db.prepare('SELECT status FROM Inquiry WHERE id = ?').get('i1') as { status: string };
+    expect(inquiry.status).toBe('quote_sent');
+    const quotes = db.prepare('SELECT version, status, subtotal FROM Quote WHERE inquiryId = ? ORDER BY version').all('i1') as Array<{ version: number; status: string; subtotal: number }>;
+    expect(quotes).toEqual([
+      { version: 1, status: 'expired', subtotal: 90 },
+      { version: 2, status: 'sent', subtotal: 130 },
+    ]);
+  });
+
+  it('refuses to accept an expired quote and does not create an order', async () => {
+    const db = getTestDb();
+    const past = new Date(Date.now() - 86_400_000).toISOString();
+    db.prepare(`
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, currency, validUntil, sentAt, createdAt, updatedAt)
+      VALUES ('q-exp', 'i1', 1, 'expired', 100, 'CNY', ?, ?, datetime('now'), datetime('now'))
+    `).run(past, past);
+    db.prepare(`UPDATE Inquiry SET status = 'quote_sent' WHERE id = 'i1'`).run();
+
+    const response = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemIndices: [0], quoteId: 'q-exp', quoteVersion: 1, acceptanceAttemptId: 'accept-expired' }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ code: 'QUOTE_EXPIRED' });
+
+    const inquiry = db.prepare('SELECT status FROM Inquiry WHERE id = ?').get('i1') as { status: string };
+    const quote = db.prepare('SELECT status FROM Quote WHERE id = ?').get('q-exp') as { status: string };
+    expect(inquiry.status).toBe('quote_expired');
+    expect(quote.status).toBe('expired');
+    expect(await prisma.order.count({ where: { inquiryId: 'i1' } })).toBe(0);
+  });
+
+  it('refuses to accept a sent quote whose validUntil has passed', async () => {
+    const db = getTestDb();
+    const past = new Date(Date.now() - 3_600_000).toISOString();
+    db.prepare(`
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, currency, validUntil, sentAt, createdAt, updatedAt)
+      VALUES ('q-due', 'i1', 1, 'sent', 100, 'CNY', ?, ?, datetime('now'), datetime('now'))
+    `).run(past, past);
+    db.prepare(`UPDATE Inquiry SET status = 'quote_sent' WHERE id = 'i1'`).run();
+
+    const response = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemIndices: [0], quoteId: 'q-due', quoteVersion: 1, acceptanceAttemptId: 'accept-due' }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ code: 'QUOTE_EXPIRED' });
+    const inquiry = db.prepare('SELECT status FROM Inquiry WHERE id = ?').get('i1') as { status: string };
+    const quote = db.prepare('SELECT status FROM Quote WHERE id = ?').get('q-due') as { status: string };
+    expect(inquiry.status).toBe('quote_expired');
+    expect(quote.status).toBe('expired');
+    expect(await prisma.order.count({ where: { inquiryId: 'i1' } })).toBe(0);
+  });
+
   it('records quote acceptance and creates an order from the quote snapshot', async () => {
     await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 150, quantity: 2 }] }) as NextRequest, {
       params: Promise.resolve({ id: 'i1' }),
@@ -229,8 +445,8 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
     expect(quote.acceptedAt).not.toBeNull();
     const confirmation = db.prepare('SELECT action, email FROM QuoteConfirmation').get() as { action: string; email: string };
     expect(confirmation).toEqual({ action: 'accept', email: 'admin@test.com' });
-    const orderItem = db.prepare('SELECT unitPrice, quantity FROM OrderItem').get() as { unitPrice: number; quantity: number };
-    expect(orderItem).toEqual({ unitPrice: 150, quantity: 2 });
+    const orderItem = db.prepare('SELECT unitPrice, quantity, quotedQuantity FROM OrderItem').get() as { unitPrice: number; quantity: number; quotedQuantity: number };
+    expect(orderItem).toEqual({ unitPrice: 150, quantity: 2, quotedQuantity: 2 });
   });
 
   it('round trips variant, spec, and unit metadata from inquiry to quote to order', async () => {
@@ -321,8 +537,307 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ itemIndices: [0], quantities: { 0: 2 }, quoteId: quote.id, quoteVersion: quote.version }),
     }), { params: Promise.resolve({ id: 'i1' }) });
-    expect(changedQuantity.status).toBe(409);
-    expect(getTestDb().prepare('SELECT orderedQty FROM QuoteItem WHERE quoteId = ?').get(quote.id)).toEqual({ orderedQty: 1 });
+    expect(changedQuantity.status).toBe(200);
+    expect(getTestDb().prepare('SELECT quantity, quotedQuantity FROM OrderItem').get()).toEqual({ quantity: 2, quotedQuantity: 2 });
+    expect(getTestDb().prepare('SELECT orderedQty FROM QuoteItem WHERE quoteId = ?').get(quote.id)).toEqual({ orderedQty: 2 });
+  });
+
+  it('accepts a lower quantity and keeps the quoted quantity for audit', async () => {
+    await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 1000, quantity: 2 }] }) as NextRequest, {
+      params: Promise.resolve({ id: 'i1' }),
+    });
+    const quoteRow = getTestDb().prepare('SELECT id FROM Quote WHERE inquiryId = ?').get('i1') as { id: string };
+    const response = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemIndices: [0], quantities: { 0: 1 }, quoteId: quoteRow.id, quoteVersion: 1, acceptanceAttemptId: 'accept-lower-1' }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(response.status).toBe(200);
+    const db = getTestDb();
+    expect(db.prepare('SELECT subtotal, total FROM "Order"').get()).toEqual({ subtotal: 1000, total: 1000 });
+    expect(db.prepare('SELECT quantity, quotedQuantity, unitPrice FROM OrderItem').get()).toEqual({ quantity: 1, quotedQuantity: 2, unitPrice: 1000 });
+    expect(db.prepare('SELECT quantity, orderedQty FROM QuoteItem').get()).toEqual({ quantity: 2, orderedQty: 1 });
+    const confirmation = db.prepare('SELECT action, details FROM QuoteConfirmation').get() as { action: string; details: string };
+    expect(confirmation.action).toBe('partial_accept');
+    expect(JSON.parse(confirmation.details).items[0]).toMatchObject({ quotedQuantity: 2, orderedQuantity: 1, quantity: 1 });
+    const event = db.prepare('SELECT metadata FROM OrderEvent').get() as { metadata: string };
+    const metadata = JSON.parse(event.metadata) as { pointsBasisAmount: number; earnablePoints: number; pointsRedeemed: number };
+    expect(metadata.pointsBasisAmount).toBe(1000);
+    expect(metadata.earnablePoints).toBe(calculateOrderPoints(1000));
+    expect(metadata.pointsRedeemed).toBe(0);
+  });
+
+  it('accepts a quantity above the quote and caps ordered quantity', async () => {
+    await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 150, quantity: 2 }] }) as NextRequest, {
+      params: Promise.resolve({ id: 'i1' }),
+    });
+    const quoteRow = getTestDb().prepare('SELECT id FROM Quote WHERE inquiryId = ?').get('i1') as { id: string };
+    const over = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemIndices: [0], quantities: { 0: 5 }, quoteId: quoteRow.id, quoteVersion: 1, acceptanceAttemptId: 'accept-over' }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(over.status).toBe(200);
+    const db = getTestDb();
+    expect(db.prepare('SELECT subtotal, total FROM "Order"').get()).toEqual({ subtotal: 750, total: 750 });
+    expect(db.prepare('SELECT quantity, quotedQuantity FROM OrderItem').get()).toEqual({ quantity: 5, quotedQuantity: 2 });
+    expect(db.prepare('SELECT quantity, orderedQty FROM QuoteItem').get()).toEqual({ quantity: 2, orderedQty: 2 });
+    expect(db.prepare('SELECT status FROM Quote WHERE id = ?').get(quoteRow.id)).toEqual({ status: 'accepted' });
+  });
+
+  async function confirmSelection(
+    quoteId: string,
+    attemptId: string,
+    itemIndices: number[],
+    quantities: Record<string, number>,
+  ) {
+    return confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        itemIndices,
+        quantities,
+        quoteId,
+        quoteVersion: 1,
+        acceptanceAttemptId: attemptId,
+        acceptedLegalIds: ['site-sales-terms', 'customer-purchase'],
+      }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+  }
+
+  it('creates a separate order for each partial confirmation and closes the inquiry only when every line is done', async () => {
+    await quotePOST(makeReq('i1', {
+      items: [
+        { productId: 'p1', name: 'A', price: 10, quantity: 2 },
+        { productId: 'p2', name: 'B', price: 20, quantity: 1 },
+      ],
+    }) as NextRequest, { params: Promise.resolve({ id: 'i1' }) });
+    const db = getTestDb();
+    const quoteRow = db.prepare('SELECT id FROM Quote WHERE inquiryId = ?').get('i1') as { id: string };
+
+    const first = await confirmSelection(quoteRow.id, 'batch-1', [0], { 0: 1 });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ allOrdered: false });
+    expect(db.prepare('SELECT status FROM Inquiry WHERE id = ?').get('i1')).toEqual({ status: 'quote_sent' });
+    expect(db.prepare('SELECT status FROM Quote WHERE id = ?').get(quoteRow.id)).toEqual({ status: 'sent' });
+
+    const second = await confirmSelection(quoteRow.id, 'batch-2', [0], { 0: 1 });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({ allOrdered: false });
+    expect(db.prepare('SELECT status FROM Inquiry WHERE id = ?').get('i1')).toEqual({ status: 'quote_sent' });
+    expect(db.prepare('SELECT orderedQty FROM QuoteItem WHERE name = ?').get('A')).toEqual({ orderedQty: 2 });
+    expect(db.prepare('SELECT orderedQty FROM QuoteItem WHERE name = ?').get('B')).toEqual({ orderedQty: 0 });
+
+    const third = await confirmSelection(quoteRow.id, 'batch-3', [1], { 1: 1 });
+    expect(third.status).toBe(200);
+    expect(await third.json()).toMatchObject({ allOrdered: true });
+    expect(db.prepare('SELECT status FROM Inquiry WHERE id = ?').get('i1')).toEqual({ status: 'closed' });
+    expect(db.prepare('SELECT status FROM Quote WHERE id = ?').get(quoteRow.id)).toEqual({ status: 'accepted' });
+
+    const orders = db.prepare('SELECT id, inquiry_order_seq FROM "Order" ORDER BY inquiry_order_seq').all() as Array<{ id: string; inquiry_order_seq: number }>;
+    expect(orders.map((order) => order.inquiry_order_seq)).toEqual([1, 2, 3]);
+    const suffixes = orders.map((order) => {
+      expect(order.id.startsWith('i1-')).toBe(true);
+      expect(order.id).not.toMatch(/^ORD-\d{8}-\d+$/);
+      return order.id.slice('i1-'.length);
+    });
+    expect(new Set(suffixes).size).toBe(3);
+    for (const [index, suffix] of suffixes.entries()) {
+      expect(suffix).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
+      expect(suffix).not.toBe(String(index + 1).padStart(4, '0'));
+    }
+
+    const again = await confirmSelection(quoteRow.id, 'batch-4', [1], { 1: 1 });
+    expect(again.status).toBe(409);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 3 });
+  });
+
+  it('refuses confirmation when the inquiry is declined, closed, or archived even if the quote is still sent', async () => {
+    await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 10, quantity: 1 }] }) as NextRequest, {
+      params: Promise.resolve({ id: 'i1' }),
+    });
+    const db = getTestDb();
+    const quoteRow = db.prepare('SELECT id FROM Quote WHERE inquiryId = ?').get('i1') as { id: string };
+
+    db.prepare(`UPDATE Inquiry SET status = 'declined' WHERE id = 'i1'`).run();
+    const declined = await confirmSelection(quoteRow.id, 'block-declined', [0], { 0: 1 });
+    expect(declined.status).toBe(409);
+    expect(await declined.json()).toMatchObject({ code: 'INQUIRY_DECLINED' });
+
+    db.prepare(`UPDATE Inquiry SET status = 'closed' WHERE id = 'i1'`).run();
+    const closed = await confirmSelection(quoteRow.id, 'block-closed', [0], { 0: 1 });
+    expect(closed.status).toBe(409);
+    expect(await closed.json()).toMatchObject({ code: 'INQUIRY_CLOSED' });
+
+    db.prepare(`UPDATE Inquiry SET status = 'quote_sent', archivedAt = datetime('now') WHERE id = 'i1'`).run();
+    const archived = await confirmSelection(quoteRow.id, 'block-archived', [0], { 0: 1 });
+    expect(archived.status).toBe(409);
+    expect(await archived.json()).toMatchObject({ code: 'INQUIRY_ARCHIVED' });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT status FROM Quote WHERE id = ?').get(quoteRow.id)).toEqual({ status: 'sent' });
+  });
+
+  it('omits removed lines and enforces quote package constraints', async () => {
+    await quotePOST(makeReq('i1', {
+      items: [
+        { productId: 'p1', name: 'A', price: 10, quantity: 4 },
+        { productId: 'p2', name: 'B', price: 20, quantity: 1 },
+      ],
+    }) as NextRequest, { params: Promise.resolve({ id: 'i1' }) });
+    const db = getTestDb();
+    const quoteRow = db.prepare('SELECT id FROM Quote WHERE inquiryId = ?').get('i1') as { id: string };
+    db.prepare('UPDATE QuoteItem SET metadata = ? WHERE name = ?').run(JSON.stringify({ minQuantity: 2, quantityStep: 2 }), 'A');
+    const invalid = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemIndices: [0], quantities: { 0: 1 }, quoteId: quoteRow.id, quoteVersion: 1, acceptanceAttemptId: 'accept-moq' }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(invalid.status).toBe(400);
+    const response = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemIndices: [0], quantities: { 0: 2 }, quoteId: quoteRow.id, quoteVersion: 1, acceptanceAttemptId: 'accept-partial-line' }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(response.status).toBe(200);
+    expect(db.prepare('SELECT name, quantity FROM OrderItem').all()).toEqual([{ name: 'A', quantity: 2 }]);
+    expect(db.prepare('SELECT status FROM Quote WHERE id = ?').get(quoteRow.id)).toEqual({ status: 'sent' });
+  });
+
+  it('accepts Alipay and public-policy fees for a quote-converted order', async () => {
+    await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 150, quantity: 2 }] }) as NextRequest, {
+      params: Promise.resolve({ id: 'i1' }),
+    });
+    const quoteRow = getTestDb().prepare('SELECT id FROM Quote WHERE inquiryId = ?').get('i1') as { id: string };
+    const alipay = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemIndices: [0], quantities: { 0: 2 }, quoteId: quoteRow.id, quoteVersion: 1, acceptanceAttemptId: 'accept-alipay', paymentMethod: '支付宝' }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(alipay.status).toBe(200);
+    expect(getTestDb().prepare('SELECT paymentMethod, status, total, adjustmentTotal FROM "Order"').get()).toEqual({
+      paymentMethod: 'alipay', status: 'unpaid', total: 300, adjustmentTotal: 0,
+    });
+  });
+
+  it('rejects an unknown payment method on quote conversion', async () => {
+    await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 150, quantity: 2 }] }) as NextRequest, {
+      params: Promise.resolve({ id: 'i1' }),
+    });
+    const quoteRow = getTestDb().prepare('SELECT id FROM Quote WHERE inquiryId = ?').get('i1') as { id: string };
+    const response = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemIndices: [0], quantities: { 0: 2 }, quoteId: quoteRow.id, quoteVersion: 1, acceptanceAttemptId: 'accept-weixin', paymentMethod: '微信支付' }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: '请选择有效的付款方式' });
+  });
+
+  it('rejects admin point redemption without creating an order or spending customer points', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_points', email: 'buyer-points@test.com', points: 40 });
+    db.prepare('UPDATE Inquiry SET userId = ? WHERE id = ?').run('buyer_points', 'i1');
+    await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 150, quantity: 2 }] }) as NextRequest, {
+      params: Promise.resolve({ id: 'i1' }),
+    });
+    const quoteRow = db.prepare('SELECT id FROM Quote WHERE inquiryId = ?').get('i1') as { id: string };
+    const personal = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        itemIndices: [0], quantities: { 0: 2 }, quoteId: quoteRow.id, quoteVersion: 1,
+        acceptanceAttemptId: 'accept-points-admin', paymentMethod: 'alipay', personalPoints: 40,
+      }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(personal.status).toBe(400);
+    expect(await personal.json()).toEqual({ error: '管理员代客接受报价不能使用客户积分，请由客户在结算时自行选择积分抵扣' });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM PointsLog').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT points FROM User WHERE id = ?').get('buyer_points')).toEqual({ points: 40 });
+    expect(db.prepare('SELECT status FROM Quote').get()).toEqual({ status: 'sent' });
+  });
+
+  it('rejects admin group points and numeric strings without spending customer points', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_points', email: 'buyer-points@test.com', points: 40 });
+    db.prepare('UPDATE Inquiry SET userId = ? WHERE id = ?').run('buyer_points', 'i1');
+    await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 150, quantity: 2 }] }) as NextRequest, {
+      params: Promise.resolve({ id: 'i1' }),
+    });
+    const quoteRow = db.prepare('SELECT id FROM Quote WHERE inquiryId = ?').get('i1') as { id: string };
+    const group = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        itemIndices: [0], quantities: { 0: 2 }, quoteId: quoteRow.id, quoteVersion: 1,
+        acceptanceAttemptId: 'accept-group-admin', paymentMethod: 'alipay', groupPoints: '10', groupId: 'g1',
+      }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(group.status).toBe(400);
+    expect(await group.json()).toEqual({ error: '管理员代客接受报价不能使用客户积分，请由客户在结算时自行选择积分抵扣' });
+    expect(db.prepare('SELECT points FROM User WHERE id = ?').get('buyer_points')).toEqual({ points: 40 });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 0 });
+  });
+
+  it('still lets an admin accept a quote when points are omitted or zero', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_points', email: 'buyer-points@test.com', points: 40 });
+    db.prepare('UPDATE Inquiry SET userId = ? WHERE id = ?').run('buyer_points', 'i1');
+    await quotePOST(makeReq('i1', { items: [{ productId: 'p1', name: 'A', price: 150, quantity: 2 }] }) as NextRequest, {
+      params: Promise.resolve({ id: 'i1' }),
+    });
+    const quoteRow = db.prepare('SELECT id FROM Quote WHERE inquiryId = ?').get('i1') as { id: string };
+    const response = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        itemIndices: [0], quantities: { 0: 2 }, quoteId: quoteRow.id, quoteVersion: 1,
+        acceptanceAttemptId: 'accept-zero-points', paymentMethod: 'alipay', personalPoints: 0, groupPoints: 0,
+      }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(response.status).toBe(200);
+    const order = db.prepare('SELECT total, pointsPersonal, pointsGroup, pointsDiscount, pointsApplied, customerId FROM "Order"').get();
+    expect(order).toEqual({
+      total: 300,
+      pointsPersonal: 0,
+      pointsGroup: 0,
+      pointsDiscount: 0,
+      pointsApplied: 0,
+      customerId: 'buyer_points',
+    });
+    expect(db.prepare('SELECT points FROM User WHERE id = ?').get('buyer_points')).toEqual({ points: 40 });
+  });
+
+  it('returns product taxonomy on the quote and still accepts a quantity past both nudge thresholds', async () => {
+    const db = getTestDb();
+    db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, price, category, subcategory, type, applications, reactivity, createdAt, updatedAt)
+      VALUES ('prod-reagent', 'RG-1', 'Buffer', 'Brand', 10, '化学试剂', '常规化学试剂', NULL, '[]', '[]', datetime('now'), datetime('now'))
+    `).run();
+    db.prepare('UPDATE InquiryItem SET productId = ?, catalogNumber = ?, name = ? WHERE inquiryId = ?')
+      .run('prod-reagent', 'RG-1', 'Buffer', 'i1');
+    const response = await quotePOST(makeReq('i1', {
+      items: [{ productId: 'prod-reagent', catalogNumber: 'RG-1', name: 'Buffer', price: 10, quantity: 1 }],
+    }) as NextRequest, { params: Promise.resolve({ id: 'i1' }) });
+    expect(response.status).toBe(200);
+    const view = await response.json() as { quote: { id: string; items: Array<{ category: string | null; subcategory: string | null; type: string | null }> } };
+    expect(view.quote.items[0]).toMatchObject({ category: '化学试剂', subcategory: '常规化学试剂', type: null });
+
+    const accepted = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        itemIndices: [0],
+        quantities: { 0: 51 },
+        quoteId: view.quote.id,
+        quoteVersion: 1,
+        acceptanceAttemptId: 'accept-reagent-51',
+        acceptedLegalIds: ['site-sales-terms', 'customer-purchase'],
+        paymentMethod: 'bank_transfer',
+      }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(accepted.status).toBe(200);
+    expect(db.prepare('SELECT quantity, unitPrice FROM OrderItem').get()).toEqual({ quantity: 51, unitPrice: 10 });
   });
 
   it('returns 400 for invalid items JSON string', async () => {
@@ -341,8 +856,6 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
 });
 
 describe('PATCH /api/admin/inquiries/archive', () => {
-  beforeAll(() => { getTestDb(); });
-  afterAll(() => { closeTestDb(); });
   beforeEach(() => {
     const db = getTestDb();
     clearAllTables(db);
@@ -381,13 +894,41 @@ describe('PATCH /api/admin/inquiries/archive', () => {
     expect(i1.archivedAt).toBeNull();
   });
 
-  it('deletes inquiries', async () => {
+  it('archives instead of deleting, and keeps quotes and linked orders', async () => {
+    const db = getTestDb();
+    db.prepare(`
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, currency, createdAt, updatedAt)
+      VALUES ('q1', 'i1', 1, 'accepted', 100, 'CNY', datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO "Order" (id, inquiryId, email, subtotal, total, status, shippingMethod, operationLogs, createdAt, updatedAt)
+      VALUES ('o1', 'i1', 'a@test.com', 100, 100, 'confirmed', 'logistics', '[]', datetime('now'), datetime('now'))
+    `).run();
+
     const res = await archivePATCH(makeReq({ inquiryIds: ['i1'], action: 'delete' }) as NextRequest);
     expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json).toEqual({ success: true, count: 1 });
 
-    const db = getTestDb();
-    const remaining = db.prepare('SELECT id FROM Inquiry').all() as Array<{ id: string }>;
-    expect(remaining.map(i => i.id)).toEqual(['i2']);
+    const inquiry = db.prepare('SELECT id, archivedAt FROM Inquiry WHERE id = ?').get('i1') as { id: string; archivedAt: string | null };
+    expect(inquiry.id).toBe('i1');
+    expect(inquiry.archivedAt).not.toBeNull();
+    expect(db.prepare('SELECT id FROM InquiryItem WHERE inquiryId = ?').all('i1')).toHaveLength(1);
+    expect(db.prepare('SELECT id, inquiryId, status FROM Quote WHERE id = ?').get('q1')).toEqual({
+      id: 'q1',
+      inquiryId: 'i1',
+      status: 'accepted',
+    });
+    expect(db.prepare('SELECT id, inquiryId FROM "Order" WHERE id = ?').get('o1')).toEqual({
+      id: 'o1',
+      inquiryId: 'i1',
+    });
+    const sibling = db.prepare('SELECT archivedAt FROM Inquiry WHERE id = ?').get('i2') as { archivedAt: string | null };
+    expect(sibling.archivedAt).toBeNull();
+
+    const list = await inquiriesGET(new NextRequest('http://localhost:3000/api/inquiries') as NextRequest);
+    const active = await list.json() as Array<{ id: string }>;
+    expect(active.map((inquiry) => inquiry.id)).toEqual(['i2']);
   });
 
   it('returns 400 for empty inquiryIds', async () => {
@@ -402,8 +943,6 @@ describe('PATCH /api/admin/inquiries/archive', () => {
 });
 
 describe('GET /api/admin/inquiries/archived', () => {
-  beforeAll(() => { getTestDb(); });
-  afterAll(() => { closeTestDb(); });
   beforeEach(() => {
     const db = getTestDb();
     clearAllTables(db);
