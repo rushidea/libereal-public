@@ -1,18 +1,26 @@
 'use client';
 
 import { use } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
-  ArrowLeft, FileText, Clock, Check,
+  ArrowLeft, FileText, Clock, Check, X,
   Building2, MapPin, MessageSquare
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
+import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import { effectiveInquiryStatus, quoteIsExpired } from '@/lib/quote-expiry';
+import InquiryFeedbackSection from '@/components/account/InquiryFeedbackSection';
+import { AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
+import { useAccountRecord } from '@/components/account/useAccountRecord';
+import { isInquiryRecord } from '@/lib/account-record-view';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 function translatePaymentMethod(method: string): string {
   const map: Record<string, string> = {
@@ -36,6 +44,9 @@ type InquiryItem = {
   unit?: string | null;
   quantity?: number;
   price?: number;
+  category?: string | null;
+  subcategory?: string | null;
+  type?: string | null;
   leadTime?: string;
   customerLeadTime?: string | null;
   actualLeadTime?: string | null;
@@ -68,7 +79,20 @@ type Inquiry = {
   advisorName?: string;
   advisorPhone?: string;
   createdAt: string;
-  activeQuote?: { id: string; version: number; status: string; subtotal: number; validUntil?: string | null; sentAt?: string; acceptedAt?: string; items: InquiryItem[] } | null;
+  activeQuote?: {
+    id: string;
+    version: number;
+    status: string;
+    subtotal: number;
+    validUntil?: string | null;
+    sentAt?: string;
+    acceptedAt?: string;
+    declineReasonCode?: string | null;
+    declineNote?: string | null;
+    declinedAt?: string | null;
+    declinedByEmail?: string | null;
+    items: InquiryItem[];
+  } | null;
   currentQuote?: { id: string; version: number; status: string; subtotal: number; validUntil?: string | null; sentAt?: string; acceptedAt?: string; items: InquiryItem[] } | null;
   quoteIsHistorical?: boolean;
   operationLogs?: string;
@@ -77,7 +101,9 @@ type Inquiry = {
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: React.ComponentType<{ size?: number; className?: string }> }> = {
   'pending_quote': { label: '待报价', color: 'text-amber-700 dark:text-amber-300', bg: 'bg-amber-50 dark:bg-amber-500/20', icon: Clock },
   'quote_sent': { label: '已报价', color: 'text-brand-700 dark:text-brand-300', bg: 'bg-brand-50 dark:bg-brand-500/20', icon: FileText },
+  'quote_expired': { label: '已过期', color: 'text-amber-800 dark:text-amber-200', bg: 'bg-amber-50 dark:bg-amber-500/20', icon: Clock },
   'closed': { label: '已关闭', color: 'text-gray-500 dark:text-gray-400', bg: 'bg-gray-100 dark:bg-gray-500/20', icon: Check },
+  'declined': { label: '已放弃', color: 'text-gray-600 dark:text-gray-400', bg: 'bg-gray-100 dark:bg-gray-500/20', icon: X },
 };
 
 const formatPrice = (price: number) =>
@@ -92,77 +118,80 @@ interface LogEntry {
 }
 
 function parseLogs(json: string): LogEntry[] {
-  try { return JSON.parse(json); } catch { return []; }
+  try {
+    const entries = JSON.parse(json);
+    return Array.isArray(entries) ? entries : [];
+  } catch { return []; }
 }
 
 export default function InquiryDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { data: session, status } = useSession();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [inquiry, setInquiry] = useState<Inquiry | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [parsedItems, setParsedItems] = useState<InquiryItem[]>([]);
-  const [parsedLogs, setParsedLogs] = useState<LogEntry[]>([]);
+  const quoteId = searchParams.get('quoteId');
+  const version = searchParams.get('version');
+  const query = quoteId && version ? `?quoteId=${encodeURIComponent(quoteId)}&version=${encodeURIComponent(version)}` : '';
 
   useEffect(() => {
     if (status === 'unauthenticated') {
-      router.replace('/login?callbackUrl=/account/inquiries');
+      router.replace(`/login?callbackUrl=${encodeURIComponent(`/account/inquiries/${encodeURIComponent(id)}${query}`)}`);
     }
-  }, [status, router]);
+  }, [id, query, status, router]);
 
-  useEffect(() => {
-    if (status !== 'authenticated' || !id) return;
-    const quoteId = searchParams.get('quoteId');
-    const version = searchParams.get('version');
-    const query = quoteId && version ? `?quoteId=${encodeURIComponent(quoteId)}&version=${encodeURIComponent(version)}` : '';
-    fetch(`/api/inquiries/${id}${query}`)
-      .then(r => r.json())
-      .then(data => {
-        if (data.error) {
-          router.replace('/account/inquiries');
-          return;
-        }
-        setInquiry(data);
-        setParsedItems(data.activeQuote?.items ?? data.items);
-        setParsedLogs(parseLogs(data.operationLogs || '[]'));
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [status, id, router, searchParams]);
+  if (status !== 'authenticated') return <AccountRecordLoading />;
+  return <InquiryDetail key={JSON.stringify([session?.user?.id, session?.user?.email, session?.user?.role, id, query])} id={id} query={query} quoteId={quoteId} version={version} />;
+}
 
-  if (status === 'loading' || loading) {
+function validateInquiry(value: unknown): value is Inquiry {
+  return isInquiryRecord(value);
+}
+
+function InquiryDetail({ id, query, quoteId, version }: { id: string; query: string; quoteId: string | null; version: string | null }) {
+  useMarkNotificationModuleRead('inquiries');
+  const { result, retry } = useAccountRecord(`/api/inquiries/${encodeURIComponent(id)}${query}`, validateInquiry, id);
+  if (result.status === 'loading') return <AccountRecordLoading />;
+  const versionUnavailable = result.status === 'ready' && query
+    && (result.value.activeQuote?.id !== quoteId || String(result.value.activeQuote?.version) !== version);
+  if (result.status !== 'ready' || versionUnavailable) {
+    const missing = result.status === 'missing';
+    const message = versionUnavailable ? '该报价版本无法查看' : missing ? '询价单不存在' : '询价详情暂时加载失败，请重试。';
+    const back = versionUnavailable
+      ? { href: `/account/inquiries/${encodeURIComponent(id)}`, label: '查看当前询价详情' }
+      : { href: '/account/inquiries', label: '返回我的询价' };
     return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-gray-500 dark:text-gray-400">加载中...</div>
+      <div className="min-h-screen libereal-service-page flex flex-col">
+        <AdaptiveHeader />
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+          <h1 className="mb-4 text-[length:var(--type-display)] font-medium">询价单详情</h1>
+          <AccountRecordState message={message} onRetry={missing || versionUnavailable ? undefined : retry} back={back} />
+        </main>
+        <MobileBottomNav />
+        <SiteFooter />
       </div>
     );
   }
 
-  if (!inquiry) {
-    return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-gray-500 dark:text-gray-400">询价单不存在</div>
-      </div>
-    );
-  }
-
-  const s = STATUS_CONFIG[inquiry.status] || STATUS_CONFIG['pending_quote'];
+  const inquiry = result.value;
+  const quote = inquiry.activeQuote;
+  const parsedItems = quote?.items ?? inquiry.items;
+  const parsedLogs = parseLogs(inquiry.operationLogs || '[]');
+  const statusQuote = inquiry.quoteIsHistorical ? inquiry.currentQuote : quote;
+  const quoteExpired = Boolean(quote && !inquiry.quoteIsHistorical && quoteIsExpired(quote));
+  const s = STATUS_CONFIG[effectiveInquiryStatus(inquiry.status, statusQuote)] || STATUS_CONFIG['pending_quote'];
 
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
 
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 py-8 space-y-5">
-        {/* Header */}
-          <div className="flex items-center gap-3">
-          <Link href="/account/inquiries" className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700/50">
-            <ArrowLeft className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+          <div className="flex flex-wrap items-center gap-3">
+          <Link href="/account/inquiries" aria-label="返回我的询价" className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-brand hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}>
+            <ArrowLeft aria-hidden="true" className={`h-5 w-5 ${uiSurfaces.textSecondary}`} />
           </Link>
-          <div>
-            <h1 className="text-xl font-bold text-gray-900 dark:text-slate-900">询价单详情</h1>
-            <p className="text-xs font-mono text-gray-400">{inquiry.id}</p>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">询价单详情</h1>
+            <InquiryIdDisplay id={inquiry.id} className="text-gray-400" />
           </div>
           <span className={`ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium ${s.bg} ${s.color}`}>
             <s.icon size={14} />
@@ -174,21 +203,21 @@ export default function InquiryDetailPage({ params }: { params: Promise<{ id: st
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-700 dark:text-brand-500">当前采购状态</p>
-              <h2 className="mt-1 text-lg font-semibold text-gray-900 dark:text-slate-900">
-                {inquiry.quoteIsHistorical ? '历史报价版本（已被新版本替代）' : inquiry.activeQuote?.status === 'sent' && inquiry.activeQuote.validUntil && new Date(inquiry.activeQuote.validUntil) < new Date() ? '报价已失效，需要重新报价' : inquiry.activeQuote?.status === 'sent' ? '报价可供核对与接受' : inquiry.activeQuote?.status === 'accepted' ? '报价已接受，订单已生成' : '询价已提交，等待报价'}
+              <h2 className="mt-1 text-[length:var(--type-section)] font-medium text-gray-900 dark:text-slate-900">
+                {inquiry.quoteIsHistorical ? '历史报价版本（已被新版本替代）' : quoteExpired ? '报价已过期' : inquiry.activeQuote?.status === 'sent' ? '报价可供核对与接受' : inquiry.activeQuote?.status === 'accepted' ? '报价已接受，订单已生成' : '询价已提交，等待报价'}
               </h2>
               <p className="mt-1 text-sm text-gray-600 dark:text-slate-600">
-                {inquiry.quoteIsHistorical ? '该版本仅用于历史核对，不能接受；请打开当前报价版本。' : inquiry.activeQuote?.status === 'sent' && inquiry.activeQuote.validUntil && new Date(inquiry.activeQuote.validUntil) < new Date() ? '下一步：联系 Libereal 获取新的报价版本。当前报价不可接受。' : inquiry.activeQuote?.status === 'sent' ? `下一步：确认报价 v${inquiry.activeQuote.version} 的商品、规格、数量与金额。` : inquiry.activeQuote?.status === 'accepted' ? '下一步：查看由该报价生成的订单记录。' : '下一步：Libereal 将根据本次提交准备报价；最终金额尚未确定。'}
+                {inquiry.quoteIsHistorical ? '该版本仅用于历史核对，不能接受；请打开当前报价版本。' : quoteExpired ? '当前报价不能接受。可以放弃该报价，或等待 Libereal 重新报价。' : inquiry.activeQuote?.status === 'sent' ? `下一步：确认报价 v${inquiry.activeQuote.version} 的商品、规格、数量与金额。` : inquiry.activeQuote?.status === 'accepted' ? '下一步：查看由该报价生成的订单记录。' : '下一步：Libereal 将根据本次提交准备报价；最终金额尚未确定。'}
               </p>
             </div>
             {inquiry.activeQuote && <span className="whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-brand-700 shadow-sm dark:bg-slate-200 dark:text-brand-600">报价 v{inquiry.activeQuote.version}{inquiry.quoteIsHistorical ? ' · superseded' : ''}</span>}
           </div>
-          {inquiry.activeQuote && (
-            <div className="mt-4 grid gap-3 border-t border-brand-200/70 pt-4 text-sm sm:grid-cols-3 dark:border-brand-500/20">
-              <div><p className="text-xs text-gray-500 dark:text-slate-600">报价编号</p><p className="mt-1 break-all font-mono text-gray-900 dark:text-slate-900">{inquiry.activeQuote.id}</p></div>
-              <div><p className="text-xs text-gray-500 dark:text-slate-600">发送时间</p><p className="mt-1 text-gray-900 dark:text-slate-900">{inquiry.activeQuote.sentAt ? new Date(inquiry.activeQuote.sentAt).toLocaleString('zh-CN') : '-'}</p></div>
-              <div><p className="text-xs text-gray-500 dark:text-slate-600">有效期</p><p className="mt-1 text-gray-900 dark:text-slate-900">{inquiry.activeQuote.validUntil ? new Date(inquiry.activeQuote.validUntil).toLocaleString('zh-CN') : '未提供'}</p></div>
-            </div>
+          {quote && (
+            <dl className="dv-kv-list mt-4 border-t border-brand-200/70 pt-4 text-[length:var(--type-body)] dark:border-brand-500/20">
+              <div className="dv-kv-row"><dt className="dv-kv-key">报价编号</dt><dd className="dv-kv-value break-all font-mono">{quote.id}</dd></div>
+              <div className="dv-kv-row"><dt className="dv-kv-key">发送时间</dt><dd className="dv-kv-value tabular-nums">{quote.sentAt ? new Date(quote.sentAt).toLocaleString('zh-CN') : '未提供'}</dd></div>
+              <div className="dv-kv-row"><dt className="dv-kv-key">有效期</dt><dd className="dv-kv-value tabular-nums">{quote.validUntil ? new Date(quote.validUntil).toLocaleString('zh-CN') : '未提供'}</dd></div>
+            </dl>
           )}
           {inquiry.quoteIsHistorical && inquiry.currentQuote && (
             <Link href={`/account/inquiries/${encodeURIComponent(inquiry.id)}?quoteId=${encodeURIComponent(inquiry.currentQuote.id)}&version=${inquiry.currentQuote.version}`} className="mt-4 inline-flex text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-500">
@@ -198,7 +227,6 @@ export default function InquiryDetailPage({ params }: { params: Promise<{ id: st
         </section>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Left: Contact Info */}
           <div className="lg:col-span-1 space-y-5">
             <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-5">
               <h2 className="font-semibold text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
@@ -275,7 +303,7 @@ export default function InquiryDetailPage({ params }: { params: Promise<{ id: st
                   <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
                     <span className="text-gray-500 dark:text-gray-400">报价发送</span>
                     <span className="text-brand-600 dark:text-brand-500 text-right font-medium">
-                      {inquiry.activeQuote.sentAt ? new Date(inquiry.activeQuote.sentAt).toLocaleString('zh-CN') : '是'}
+                      {inquiry.activeQuote.sentAt ? new Date(inquiry.activeQuote.sentAt).toLocaleString('zh-CN') : '未记录发送时间'}
                     </span>
                   </div>
                 )}
@@ -307,7 +335,6 @@ export default function InquiryDetailPage({ params }: { params: Promise<{ id: st
               )}
             </div>
 
-            {/* Operation Logs */}
             {parsedLogs.length > 0 && (
               <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-5">
                 <h2 className="font-semibold text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
@@ -334,14 +361,13 @@ export default function InquiryDetailPage({ params }: { params: Promise<{ id: st
             )}
           </div>
 
-          {/* Right: Item List */}
           <div className="lg:col-span-2">
             <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100 dark:border-slate-400 bg-gray-50/50 dark:bg-gray-700/30">
                 <h2 className="font-semibold text-gray-800 dark:text-slate-900">询价产品明细</h2>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
+                <table className="w-full text-left text-[length:var(--type-body)] tabular-nums">
                   <thead className="border-b border-gray-100 bg-brand-50/40 text-gray-500 dark:border-slate-400 dark:bg-slate-200/40 dark:text-slate-600">
                     <tr>
                       <th className="px-4 py-3 font-medium">产品</th>
@@ -413,6 +439,15 @@ export default function InquiryDetailPage({ params }: { params: Promise<{ id: st
                   </div>
                 </div>
               </div>
+            </div>
+
+            <div className="mt-5">
+              <InquiryFeedbackSection
+                inquiryId={inquiry.id}
+                inquiryStatus={inquiry.status}
+                activeQuote={inquiry.activeQuote}
+                quoteIsHistorical={Boolean(inquiry.quoteIsHistorical)}
+              />
             </div>
           </div>
         </div>

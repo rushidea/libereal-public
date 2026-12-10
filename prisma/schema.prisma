@@ -26,10 +26,10 @@ model User {
   advisorPhone  String?
 
   // === 注册资料结构化字段 (锁定) ===
-  school        String?  // 学校
-  college       String?  // 学院
+  school        String?
+  college       String?
   major         String?  // 学系
-  building      String?  // 楼号
+  building      String?
   piLab         String?  // PI 实验室（导师的实验室，锁定）
   affiliatedLab String?  // 依托实验室（注册人实际所在实验室，选填）
   points        Int       @default(0)   // 累计积分
@@ -39,16 +39,16 @@ model User {
   avatar        String?   // 用户头像（Google/Alipay等通用）
   googleEmail   String?   // 绑定的Google账号邮箱
   alipayId      String?   // 支付宝用户唯一标识
-  alipayAvatar  String?   // 支付宝头像
-  alipayNickname String?  // 支付宝昵称
+  alipayAvatar  String?
+  alipayNickname String?
   alipayGender  String?   // 支付宝性别：m/f/null
-  alipayCity    String?   // 支付宝城市
-  alipayProvince String? // 支付宝省份
+  alipayCity    String?
+  alipayProvince String?
   isNewUser    Boolean  @default(true)  // 首单需人工审核
   approvalStatus String  @default("approved")  // approved | rejected (新字段; 旧 user 通过 default 兼容)
-  resetToken       String?  // 密码重置 token
-  resetTokenExpiry DateTime? // 密码重置过期时间 (新字段; 旧 user 通过 default 兼容)
-  isBlacklisted Boolean @default(false) // 黑名单用户
+  resetToken       String?
+  resetTokenExpiry DateTime?
+  isBlacklisted Boolean @default(false)
   isFrozen     Boolean @default(false) // 冻结后可登录，但看不到折扣价且不可下单/询价
   tier         String    @default("璞玉")
   wechatNickname String?  // 微信昵称（用户贡献时显示用）
@@ -469,6 +469,8 @@ model WechatMiniLoginChallenge {
   providerAccountId String?
   userId            String?
   loginToken        String?   @unique
+  /// SHA-256 of the httpOnly browser secret. The raw secret is never stored.
+  browserSecretHash String?
   oauthName         String?
   oauthImage        String?
   oauthSex          Int?
@@ -504,7 +506,7 @@ model Inquiry {
   identity     String?
   advisorName  String?
   advisorPhone String?
-  status       String   @default("pending_quote")  // pending_quote | quote_sent | closed
+  status       String   @default("pending_quote")  // pending_quote | quote_sent | quote_expired | declined | closed
   operationLogs String  @default("[]")  // JSON: [{adminId, adminEmail, time, items: [{name, price, quantity, leadTime}]}]
   ip           String?
   userAgent    String?
@@ -512,9 +514,10 @@ model Inquiry {
   archivedAt   DateTime? // 归档时间，非null表示已归档
   user         User?    @relation(fields: [userId], references: [id])
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
-  orders       Order[]  // 该询价单关联的所有订单
+  orders       Order[]
   inquiryItems InquiryItem[]
   quotes       Quote[]
+  feedbacks    InquiryFeedback[]
 
   @@index([email])
   @@index([createdAt])
@@ -530,11 +533,15 @@ model Order {
   id              String   @id @default(cuid())
   inquiryId       String?  // 外键 → Inquiry.id (可选，用于直接购买)
   inquiry         Inquiry? @relation(fields: [inquiryId], references: [id])
+  // 同一询价内第几次确认。只做映射，不写进公开订单号。购物车订单和本字段加入前的订单为空。
+  inquiryOrderSeq Int?     @map("inquiry_order_seq")
   organizationId   String?  @map("organization_id")
   ownerScope       String   @default("personal") @map("owner_scope") // personal | organization
   email           String
   customerId      String?
-  subtotal        Float    // 商品小计
+  // 后台代客下单的管理员。客户自行下单以及本字段加入前的订单为空。
+  createdByAdminId String? @map("created_by_admin_id")
+  subtotal        Float
   adjustmentTotal Float    @default(0)
   total           Float    @default(0)
   status          String   @default("pending")  // unpaid | pending | confirmed | partially_shipped | shipped | completed | cancelled | closed
@@ -549,10 +556,11 @@ model Order {
   // 自动关闭时刻：unpaid/pending 超时后应被系统自动关闭的时间点（= createdAt + AUTO_CLOSE_HOURS）。
   // 订单离开 unpaid/pending（付款进入待确认、确认、取消、关闭、归档）时置 null。定时任务按 autoCloseAt < now 查询处理。
   autoCloseAt     DateTime? @map("auto_close_at")
-  quoteSent       Boolean  @default(false) // 报价已发送
-  quoteSentAt     DateTime? // 报价发送时间
+  quoteSent       Boolean  @default(false)
+  quoteSentAt     DateTime?
   addressSnapshot OrderAddressSnapshot?
   orderItems      OrderItem[]
+  afterSaleCases  AfterSaleCase[]
   statusHistory   OrderStatusHistory[]
   adjustments     OrderAdjustment[]
   shipments       Shipment[]
@@ -561,6 +569,10 @@ model Order {
   organization    Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   receivable      AccountReceivable?
   creditTransactions CreditTransaction[]
+  purchaseOrders PurchaseOrder[]
+  purchaseRequirements PurchaseRequirement[]
+  purchaseReplacementLines PurchaseReplacementLine[]
+  purchaseActivities PurchaseActivity[]
   inventoryReservations InventoryReservation[]
   inventoryTransactions InventoryTransaction[]
   paymentAttempts PaymentAttempt[]
@@ -573,14 +585,24 @@ model Order {
   pointsAppliedAt     DateTime?
   pointsRefundedPersonal Int   @default(0)
   pointsRefundedGroup Int      @default(0)
+  pointsRefundedCash   Float    @default(0) // 已计入积分退款比例的现金（元）
   researchGroup       ResearchGroup? @relation(fields: [pointsGroupId], references: [id], onDelete: SetNull)
+  fulfillmentParcels FulfillmentParcel[]
 
+  cashPostings CustomerCashPosting[]
+  invoicePlans FinanceInvoicePlan[]
+  financeEvents FinanceEvent[]
+
+  @@unique([inquiryId, inquiryOrderSeq])
   @@index([email])
   @@index([inquiryId])
   @@index([createdAt])
   @@index([status])
   @@index([archivedAt])
   @@index([customerId])
+  // 活跃订单列表：未归档按创建时间倒序，以及按状态筛选
+  @@index([archivedAt, createdAt])
+  @@index([archivedAt, status, createdAt])
   @@index([paidAt])
   @@index([status, autoCloseAt])
   @@index([pointsGroupId])
@@ -603,6 +625,8 @@ model PaymentAttempt {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  cashPosting CustomerCashPosting?
 
   @@index([orderId, createdAt])
   @@index([provider, status])
@@ -673,6 +697,7 @@ model Shipment {
   updatedAt      DateTime @updatedAt
   order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   items          ShipmentItem[]
+  fulfillmentParcel FulfillmentParcel?
 
   @@index([orderId, createdAt])
   @@index([trackingNumber])
@@ -716,6 +741,8 @@ model CreditAccount {
   temporaryUntil   DateTime?
   usedAmount       Float    @default(0)
   status           String   @default("active")
+  // system：审查或结清按未结应收计算；manual：财务设置的限额、停单或暂停，审查和结清不覆盖。
+  statusSource     String   @default("system")
   paymentTermDays  Int      @default(30)
   manuallyUnlockedAt DateTime?
   createdAt        DateTime @default(now())
@@ -738,6 +765,8 @@ model CreditTransaction {
   createdAt    DateTime @default(now())
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   order        Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  cashPosting CustomerCashPosting?
 
   @@index([userId, createdAt])
   @@index([orderId])
@@ -762,8 +791,104 @@ model AccountReceivable {
   order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  cashPostings CustomerCashPosting[]
+
   @@index([userId, status])
   @@index([status, dueAt])
+}
+
+// A posting records money already verified against a bank allocation or an order-bound payment.
+model CustomerCashPosting {
+  id                  String @id @default(cuid())
+  orderId             String
+  receivableId        String?
+  bankAllocationId    String? @unique
+  paymentAttemptId    String? @unique
+  creditTransactionId String? @unique
+  amountCents         BigInt
+  releasedCents       BigInt @default(0)
+  actorId             String?
+  createdAt           DateTime @default(now())
+  order               Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  receivable          AccountReceivable? @relation(fields: [receivableId], references: [id], onDelete: Restrict)
+  bankAllocation      PurchaseActivity? @relation(fields: [bankAllocationId], references: [id], onDelete: Restrict)
+  paymentAttempt      PaymentAttempt? @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
+  creditTransaction   CreditTransaction? @relation(fields: [creditTransactionId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+}
+
+model FinanceInvoicePlan {
+  id              String @id @default(cuid())
+  orderId         String
+  purchaseOrderId String?
+  side            String
+  partyKey        String
+  issuer          String
+  recipient       String
+  grossCents      BigInt
+  trigger         String
+  ownerId         String
+  reference       String
+  sha256          String
+  createdAt       DateTime @default(now())
+  order           Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId, orderId], references: [id, orderId], onDelete: Restrict)
+  allocations     FinanceInvoiceAllocation[]
+  events          FinanceEvent[]
+
+  @@index([orderId, side])
+  @@index([purchaseOrderId])
+}
+
+model FinanceInvoice {
+  id          String @id @default(cuid())
+  side        String
+  partyKey    String
+  issuer      String
+  recipient   String
+  number      String
+  identityKey String @unique
+  reference   String
+  sha256      String @unique
+  issuedAt    DateTime
+  grossCents  BigInt
+  actorId     String
+  createdAt   DateTime @default(now())
+  allocations FinanceInvoiceAllocation[]
+  events      FinanceEvent[]
+}
+
+model FinanceInvoiceAllocation {
+  id          String @id @default(cuid())
+  planId      String
+  invoiceId   String
+  amountCents BigInt
+  plan        FinanceInvoicePlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  invoice     FinanceInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([planId, invoiceId])
+  @@index([invoiceId])
+}
+
+model FinanceEvent {
+  id           String @id @default(cuid())
+  orderId      String
+  planId       String?
+  invoiceId    String?
+  action       String
+  actorId      String
+  requestKey   String @unique
+  intentHash   String
+  approvedHash String
+  detail       String
+  createdAt    DateTime @default(now())
+  order        Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  plan         FinanceInvoicePlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
+  invoice      FinanceInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+  @@index([invoiceId])
 }
 
 model UserTierHistory {
@@ -782,7 +907,6 @@ model UserTierHistory {
   @@index([toTier])
 }
 
-// 询价商品关系表。Inquiry.items 暂时保留为兼容快照。
 model InquiryItem {
   id            String   @id @default(cuid())
   inquiryId     String
@@ -814,18 +938,24 @@ model Quote {
   id            String    @id @default(cuid())
   inquiryId     String
   version       Int
-  status        String    @default("draft")
+  status        String    @default("draft") // draft | sent | superseded | accepted | expired | declined
   subtotal      Float
   currency      String    @default("CNY")
   validUntil    DateTime?
   sentAt        DateTime?
   acceptedAt    DateTime?
+  declineReasonCode String?
+  declineNote       String?
+  declinedAt        DateTime?
+  declinedByUserId  String?
+  declinedByEmail   String?
   createdBy     String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   inquiry       Inquiry   @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
   items         QuoteItem[]
   confirmations QuoteConfirmation[]
+  feedbacks     InquiryFeedback[]
 
   @@unique([inquiryId, version])
   @@index([inquiryId, status, version])
@@ -876,7 +1006,39 @@ model QuoteConfirmation {
   @@index([email])
 }
 
-// 订单商品关系表。Order.items 暂时保留为成交快照。
+model InquiryFeedback {
+  id                  String    @id @default(cuid())
+  inquiryId           String
+  quoteId             String?
+  quoteVersion        Int?
+  actorType           String    // customer | admin_proxy
+  actorUserId         String?
+  actorEmail          String
+  actorName           String?
+  channel             String    // website | wechat | email | phone | offline | other
+  channelReference    String?
+  feedbackType        String    // price_negotiation | terms_change | consultation | intent_confirm
+  content             String
+  handlingStatus      String    @default("pending") // pending | resolved | ignored
+  handledByAdminId    String?
+  handledByAdminEmail String?
+  handledAt           DateTime?
+  resolutionNote      String?
+  resolvedByQuoteId   String?
+  clientRequestId     String?
+  ip                  String?
+  userAgent           String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  inquiry             Inquiry   @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  quote               Quote?    @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+
+  @@unique([inquiryId, clientRequestId])
+  @@index([inquiryId, createdAt])
+  @@index([inquiryId, handlingStatus])
+  @@index([quoteId])
+}
+
 model OrderItem {
   id            String   @id @default(cuid())
   orderId       String
@@ -888,6 +1050,7 @@ model OrderItem {
   unitPrice     Float
   clientPrice   Float?
   quantity      Int      @default(1)
+  quotedQuantity Int?    // 报价行原始数量；实际下单数量见 quantity
   shippedQty    Int      @default(0)
   leadTime      String?
   status        String   @default("pending")
@@ -897,12 +1060,105 @@ model OrderItem {
   updatedAt     DateTime @updatedAt
   order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   shipmentItems ShipmentItem[]
+  purchaseRequirement PurchaseRequirement?
+  purchaseReplacementLines PurchaseReplacementLine[]
   inventoryReservation InventoryReservation?
+  fulfillmentParcelLines FulfillmentParcelLine[]
 
+  afterSaleCases AfterSaleCase[]
+
+  @@unique([id, orderId])
   @@unique([orderId, position])
   @@index([orderId])
   @@index([catalogNumber])
   @@index([productId])
+}
+
+model PurchaseOrder {
+  id           String @id
+  orderId      String
+  groupKey     String
+  status       String
+  revision     Int @default(1)
+  approvedHash String?
+  createdAt    String
+  updatedAt    String
+  order        Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  lines        PurchaseRequirement[]
+  replacements PurchaseReplacementLine[] @relation("ReplacementPurchase")
+  replacedLines PurchaseReplacementLine[] @relation("OriginalPurchase")
+  activities   PurchaseActivity[]
+  fulfillmentParcelLines FulfillmentParcelLine[]
+
+  invoicePlans FinanceInvoicePlan[]
+
+  @@unique([id, orderId])
+  @@index([orderId, status])
+}
+
+model PurchaseRequirement {
+  orderItemId     String @id
+  orderId         String
+  ownerId         String
+  source          String
+  terms           String
+  revision        Int @default(1)
+  purchaseOrderId String?
+  createdAt       String
+  updatedAt       String
+  orderItem       OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  order           Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId, orderId], references: [id, orderId], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([purchaseOrderId])
+}
+
+model PurchaseActivity {
+  id              String @id
+  orderId         String
+  purchaseOrderId String?
+  orderItemId     String?
+  actorId         String
+  action          String
+  requestKey      String? @unique
+  referenceKey    String? @unique
+  amountCents     BigInt?
+  detail          String
+  createdAt       String
+  order           Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId, orderId], references: [id, orderId], onDelete: Restrict)
+  authorizedReplacements PurchaseReplacementLine[]
+
+  cashPosting CustomerCashPosting?
+
+  @@index([orderId, createdAt])
+}
+
+model PurchaseReplacementLine {
+  id                  String @id
+  orderId             String
+  orderItemId         String
+  fromPurchaseOrderId String
+  purchaseOrderId     String
+  authorizationId     String
+  quantity            Int
+  ownerId             String
+  source              String
+  terms               String
+  revision            Int @default(1)
+  createdAt           String
+  updatedAt           String
+  order               Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  orderItem           OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  fromPurchaseOrder   PurchaseOrder @relation("OriginalPurchase", fields: [fromPurchaseOrderId, orderId], references: [id, orderId], onDelete: Restrict)
+  purchaseOrder       PurchaseOrder @relation("ReplacementPurchase", fields: [purchaseOrderId, orderId], references: [id, orderId], onDelete: Restrict)
+  authorization       PurchaseActivity @relation(fields: [authorizationId], references: [id], onDelete: Restrict)
+
+  @@unique([purchaseOrderId, orderItemId])
+  @@unique([authorizationId, orderItemId])
+  @@index([orderId])
+  @@index([fromPurchaseOrderId])
 }
 
 model OrderStatusHistory {
@@ -926,7 +1182,7 @@ model Notification {
   userId          String?   // null for admin notifications (all admins see them)
   email           String    // customer's email for routing, or 'admin' / 'broadcast'
   role            String    // 'customer' | 'admin'
-  type            String    // notification type
+  type            String
   title           String
   content         String
   isRead          Boolean   @default(false)
@@ -976,7 +1232,7 @@ model Address {
   id          String   @id @default(cuid())
   userId      String
   name        String   // 收货人姓名
-  phone       String   // 手机号
+  phone       String
   address     String   // 收货地址（地址栏1，必填）
   institution String?  // 单位/实验室（地址栏2，选填）
   label       String?  // 标签（如"家"/"公司"）
@@ -1005,6 +1261,7 @@ model Product {
   host            String?
   applications    String   @default("[]") // JSON array
   reactivity      String   @default("[]") // JSON array
+  filterTags      String   @default("[]") // JSON array
   description     String?
   specificity     String?
   productUsage    String?
@@ -1020,21 +1277,21 @@ model Product {
   casNumber       String?
   hazardous       Boolean  @default(false)  // 危险化学品标记
 
-  // === P2-1: 生物医药专业字段 ===
   leadTime        String?  // 货期/交货时间（如 "1-2 周" / "现货"）
   storageTemp     String?  // 储存温度（如 "-20°C" / "4°C" / "室温"）
   storageBuffer   String?  // 储存缓冲液/条件
   expiryDate      String?  // 有效期/保质期
-  lotNumber       String?  // 批号
+  lotNumber       String?
   cloneNumber     String?  // 克隆号（抗体）/ 目录株号
   purity          String?  // 纯度（如 ">95%" / "HPLC"）
   molecularWeight Float?   // 分子量 (kDa)
   isoelectricPoint Float?  // 等电点 (pI)
-  concentration   String?  // 浓度
+  concentration   String?
   cofaUrl         String?  // CoA 证书 PDF 下载链接
   sdsUrl          String?  // SDS 安全表下载链接
   pmids           String   @default("[]")  // JSON 引用文献 PMID 列表
   stockQuantity   Int      @default(-1)  // 库存数量，-1 = 无限
+  deletedAt       DateTime? // 后台软删除；非空则从目录和管理列表隐藏，订单与库存记录保留
   brandRecordId   String?
   categoryRecordId String?
   subcategoryRecordId String?
@@ -1063,6 +1320,7 @@ model Product {
   @@index([catalogNumber])
   @@index([casNumber])
   @@index([stockQuantity])
+  @@index([deletedAt])
   @@index([pricingMode])
   @@index([brandRecordId])
   @@index([categoryRecordId])
@@ -1130,6 +1388,25 @@ model ProductVariant {
   @@index([source])
 }
 
+model BusinessLetterContact {
+  id String @id
+  companyName String
+  contactName String
+  salutation String @default("")
+  email String @default("")
+  phone String @default("")
+  qq String @default("")
+  brandIds String @default("[]")
+  notes String @default("")
+  sourceReference String @default("")
+  enabled Int @default(0)
+  revision Int @default(1)
+  updatedAt String
+  updatedBy String
+
+  @@index([companyName, contactName])
+}
+
 model Brand {
   id          String    @id @default(cuid())
   name        String    @unique
@@ -1139,6 +1416,8 @@ model Brand {
   logoUrl     String?
   isActive    Boolean   @default(true)
   sortOrder   Int       @default(0)
+  defaultDiscountRate Float? // 本品牌全店默认折扣；null 表示尚未确认，不从客户历史单值推断
+  supplierQuoteRequiredAbove Float? // 单个销售包装目录价超过此金额时，先核验供应商书面询价回复
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   products    Product[]
@@ -1252,6 +1531,24 @@ model Promotion {
   @@index([priority])
 }
 
+// Durable operation receipts for explicitly idempotent promotion creation.
+model PromotionCreateReceipt {
+  actorId     String
+  requestKey  String
+  requestHash String
+  resultJson  String
+  createdAt   DateTime @default(now())
+
+  @@id([actorId, requestKey])
+}
+
+// Selection intent for catalog drafts and its publication-time price evidence.
+model PromotionCatalogSelection {
+  promotionId       String @id
+  selectorsJson     String
+  frozenJson        String?
+}
+
 model PromotionProduct {
   id          String   @id @default(cuid())
   promotionId String
@@ -1301,6 +1598,7 @@ model InventoryBatch {
   account          InventoryAccount @relation(fields: [inventoryAccountId], references: [id], onDelete: Cascade)
   transactions     InventoryTransaction[]
   batchAllocations InventoryReservationBatch[]
+  fulfillmentReceipts FulfillmentReceipt[]
 
   @@unique([inventoryAccountId, batchNumber])
   @@index([expiryDate])
@@ -1312,6 +1610,7 @@ model InventoryReservationBatch {
   batchId       String
   quantity      Int
   fulfilledQuantity Int @default(0)
+  releasedQuantity Int @default(0)
   reservation   InventoryReservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
   batch         InventoryBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
 
@@ -1326,6 +1625,7 @@ model InventoryReservation {
   orderItemId      String   @unique
   quantity         Int
   fulfilledQuantity Int     @default(0)
+  releasedQuantity Int @default(0)
   status           String   @default("active")
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
@@ -1402,8 +1702,6 @@ model Wishlist {
   @@index([userId])
   @@index([productId])
 }
-
-// ============ 积分系统 ============
 
 // 课题组（一人仅可加入一个课题组；成员自动共享课题组积分）
 // status: pending 待审核 | active 已通过 | archived 已归档
@@ -1485,7 +1783,7 @@ model PointsLog {
   id         String   @id @default(cuid())
   userId     String
   delta      Int      // 正数=收入，负数=支出
-  type       String   // admin_adjust | order_credit | redemption | admin_undo | order_redeem | order_redeem_refund | topup_alipay | admin_inject
+  type       String   // admin_adjust | order_credit | redemption | redemption_refund | admin_undo | order_redeem | order_redeem_refund | topup_alipay | admin_inject
   reason     String?  // 管理员备注
   relatedId  String?  // 关联订单/兑换 ID
   undoOfId   String?  @unique // admin_undo 唯一对应的原始管理员调整记录
@@ -1500,7 +1798,6 @@ model PointsLog {
   @@index([undoOfId])
 }
 
-// 积分商城商品
 model PointsProduct {
   id          String   @id @default(cuid())
   name        String
@@ -1518,7 +1815,6 @@ model PointsProduct {
   @@index([category])
 }
 
-// 兑换记录
 model PointsRedemption {
   id             String   @id @default(cuid())
   userId         String
@@ -1526,6 +1822,7 @@ model PointsRedemption {
   productName    String   // 冗余存储（商品可能被下架）
   pointsCost     Int
   status         String   @default("pending")  // pending | shipped | completed | cancelled
+  pointsReturned Boolean  @default(false) // 取消时退回积分并回库存，只做一次
   shippingInfo   String?  // JSON 收货地址（实物）
   trackingNumber String?
   adminNote      String?
@@ -1548,6 +1845,39 @@ model SystemSettings {
   organizationCreationEnabled Boolean @default(false) // 是否开放用户创建组织
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+}
+
+model BusinessLetterTemplate {
+  id String @id
+  name String
+  subject String
+  body String
+  enabled Int @default(0)
+  revision Int @default(1)
+  updatedAt String
+  drafts BusinessLetterDraft[]
+}
+
+model BusinessLetterDraft {
+  id String @id
+  templateId String
+  templateRevision Int
+  businessReference String
+  snapshot String
+  approvalHash String @unique
+  // Partial unique sending/terminal index is maintained in the SQL migration.
+  deliveryKey String
+  status String @default("draft")
+  origin String
+  createdBy String
+  approvedBy String?
+  approvedAt String?
+  result String?
+  createdAt String
+  updatedAt String
+  template BusinessLetterTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
 }
 
 model OrganizationCreationGrant {
@@ -1589,13 +1919,17 @@ model Coupon {
   approvalStatus   String @default("auto") // auto（满减券直接生效）| pending | approved | rejected
   approvedBy       String?
   approvedAt       DateTime?
-  // 有效期与总量
   validFrom   DateTime @default(now())
   validUntil  DateTime?
   maxUses     Int      @default(0) // 0=不限；>0=模板累计发放上限
   usedCount   Int      @default(0)
   description String?
   createdBy   String?
+  // 适用范围。all=全站（默认，与历史券一致）；brand/category/product 只抵扣范围内商品。
+  // scopeTargets 为 JSON：all 为 []；brand/category 为名称数组；product 为 { productId, variantId, label }[]。
+  // variantId 为空表示该商品全部规格。已下架商品不计入范围。
+  scopeType    String @default("all")
+  scopeTargets String @default("[]")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   instances   CouponInstance[]
@@ -1688,4 +2022,167 @@ model LegalDocument {
 
   @@index([published])
   @@index([sortOrder])
+}
+
+// A parcel follows one physical route. Customer-facing legs also use the existing Shipment record.
+model FulfillmentParcel {
+  id                 String   @id @default(cuid())
+  orderId            String
+  shipmentId         String?  @unique
+  route              String
+  carrier            String?
+  trackingNumber     String?
+  feedSource         String?
+  status             String
+  dispatchedAt       DateTime
+  reference          String
+  evidenceSha256     String
+  evidenceRow        Int
+  requestKey         String   @unique
+  businessKey        String   @unique
+  contentHash        String
+  actorId            String
+  createdAt          DateTime @default(now())
+  order              Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  shipment           Shipment? @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  lines              FulfillmentParcelLine[]
+  events             FulfillmentEvent[]
+
+  @@index([orderId, createdAt])
+  @@index([feedSource, carrier, trackingNumber])
+}
+
+model FulfillmentParcelLine {
+  id                String @id @default(cuid())
+  parcelId          String
+  purchaseOrderId   String?
+  orderItemId       String
+  sourceReceiptId   String?
+  afterSaleApprovalId String?
+  catalogNumber     String?
+  productId         String?
+  variantId         String?
+  quantity          Int
+  receivedQuantity  Int    @default(0)
+  parcel            FulfillmentParcel  @relation(fields: [parcelId], references: [id], onDelete: Restrict)
+  purchase          PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  orderItem         OrderItem          @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  sourceReceipt     FulfillmentReceipt? @relation("ForwardedReceipt", fields: [sourceReceiptId], references: [id], onDelete: Restrict)
+  afterSaleApproval AfterSaleEvent?    @relation(fields: [afterSaleApprovalId], references: [id], onDelete: Restrict)
+  receipts          FulfillmentReceipt[] @relation("ParcelLineReceipts")
+  resolutions       FulfillmentLineResolution[]
+
+  @@index([parcelId])
+  @@index([purchaseOrderId, orderItemId])
+  @@index([sourceReceiptId])
+  @@index([afterSaleApprovalId])
+}
+
+model FulfillmentReceipt {
+  id                 String @id @default(cuid())
+  parcelLineId       String
+  eventId            String
+  inventoryBatchId   String
+  quantity           Int
+  forwardedQuantity  Int    @default(0)
+  releasedQuantity   Int    @default(0)
+  parcelLine         FulfillmentParcelLine @relation("ParcelLineReceipts", fields: [parcelLineId], references: [id], onDelete: Restrict)
+  event              FulfillmentEvent      @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  inventoryBatch     InventoryBatch        @relation(fields: [inventoryBatchId], references: [id], onDelete: Restrict)
+  forwardedLines     FulfillmentParcelLine[] @relation("ForwardedReceipt")
+
+  @@unique([parcelLineId, eventId, inventoryBatchId])
+  @@index([inventoryBatchId])
+}
+
+// Carrier reports are retained if a parcel has not been matched. Physical receipts are separate staff actions.
+model FulfillmentEvent {
+  id              String   @id @default(cuid())
+  parcelId        String?
+  source          String
+  kind            String
+  status          String
+  occurredAt      DateTime
+  requestKey      String   @unique
+  businessKey     String   @unique
+  contentHash     String
+  reference       String
+  evidenceSha256  String
+  evidenceRow     Int
+  details         String
+  actorId         String?
+  createdAt       DateTime @default(now())
+  parcel          FulfillmentParcel? @relation(fields: [parcelId], references: [id], onDelete: Restrict)
+  receipts        FulfillmentReceipt[]
+  lineResolutions FulfillmentLineResolution[]
+
+  @@index([parcelId, occurredAt])
+  @@index([source, status])
+}
+
+model FulfillmentLineResolution {
+  id           String @id @default(cuid())
+  eventId      String
+  parcelLineId String
+  kind         String
+  quantity     Int
+  event        FulfillmentEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  parcelLine   FulfillmentParcelLine @relation(fields: [parcelLineId], references: [id], onDelete: Restrict)
+
+  afterSaleCases AfterSaleCase[]
+
+  @@unique([eventId, parcelLineId])
+  @@index([parcelLineId])
+}
+
+model AfterSaleCase {
+  id              String @id @default(cuid())
+  orderId         String
+  orderItemId     String
+  quantity        Int
+  relatedCents    BigInt?
+  issue           String
+  channel         String
+  report          String
+  reportedAt      DateTime
+  sourceReference String
+  sourceSha256    String
+  sourceRow       Int
+  sourceKey       String @unique
+  shortfallId     String?
+  createdBy       String
+  ownerId         String?
+  customerState   String @default("reported")
+  supplierState   String @default("unreviewed")
+  revision        Int @default(1)
+  createdAt       DateTime @default(now())
+  order           Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  item            OrderItem @relation(fields: [orderItemId, orderId], references: [id, orderId], onDelete: Restrict)
+  shortfall       FulfillmentLineResolution? @relation(fields: [shortfallId], references: [id], onDelete: Restrict)
+  events          AfterSaleEvent[]
+
+  @@index([orderId, orderItemId])
+  @@index([shortfallId])
+  @@index([customerState, supplierState])
+}
+
+model AfterSaleEvent {
+  id             String @id @default(cuid())
+  caseId         String
+  action         String
+  actorId        String
+  requestKey     String @unique
+  businessKey    String @unique
+  intentHash     String
+  approvedHash   String
+  occurredAt     DateTime
+  reference      String
+  sha256         String
+  documentRow    Int
+  detail         String
+  createdAt      DateTime @default(now())
+  case           AfterSaleCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  exchangeParcels FulfillmentParcelLine[]
+
+  @@index([caseId, createdAt])
 }

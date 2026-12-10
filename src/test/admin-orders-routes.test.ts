@@ -24,7 +24,10 @@ import { PATCH as archivePATCH } from '@/app/api/admin/orders/archive/route';
 import { GET as archivedGET } from '@/app/api/admin/orders/archived/route';
 import { NextRequest, NextResponse } from 'next/server';
 import { isAdminMfaScenarioEnabled, requiresAdminMfaForPermission } from '@/lib/admin-mfa-settings';
-import { getTestDb, closeTestDb, seedAdmin, clearAllTables } from './db-helpers';
+import { getTestDb, closeTestDb, seedAdmin, seedUser, clearAllTables } from './db-helpers';
+
+beforeAll(() => { getTestDb(); });
+afterAll(() => { closeTestDb(); });
 
 function seedOrder(db: ReturnType<typeof getTestDb>, order: {
   id: string;
@@ -56,8 +59,6 @@ function seedOrder(db: ReturnType<typeof getTestDb>, order: {
 }
 
 describe('GET /api/admin/orders/[id]', () => {
-  beforeAll(() => { getTestDb(); });
-  afterAll(() => { closeTestDb(); });
   beforeEach(() => {
     const db = getTestDb();
     clearAllTables(db);
@@ -76,6 +77,8 @@ describe('GET /api/admin/orders/[id]', () => {
     expect(json.order.items).toEqual([
       expect.objectContaining({ productId: 'p1', name: '产品A', price: 100, quantity: 2 }),
     ]);
+    expect(json.order.payment).toBeNull();
+    expect(json.order).not.toHaveProperty('paymentAttempts');
   });
 
   it('returns 404 for non-existent order', async () => {
@@ -87,8 +90,6 @@ describe('GET /api/admin/orders/[id]', () => {
 });
 
 describe('PATCH /api/admin/orders/[id]', () => {
-  beforeAll(() => { getTestDb(); });
-  afterAll(() => { closeTestDb(); });
   beforeEach(() => {
     const db = getTestDb();
     clearAllTables(db);
@@ -192,14 +193,15 @@ describe('PATCH /api/admin/orders/[id]', () => {
 });
 
 describe('PATCH /api/admin/orders/archive', () => {
-  beforeAll(() => { getTestDb(); });
-  afterAll(() => { closeTestDb(); });
   beforeEach(() => {
     const db = getTestDb();
     clearAllTables(db);
     seedAdmin(db);
     seedOrder(db, { id: 'o1', email: 'u1@test.com' });
     seedOrder(db, { id: 'o2', email: 'u2@test.com' });
+    vi.mocked(isAdminMfaScenarioEnabled).mockReset();
+    vi.mocked(isAdminMfaScenarioEnabled).mockResolvedValue(false);
+    sessionMocks.requireAdminStepUp.mockReset();
   });
 
   function makeReq(body: object): NextRequest {
@@ -223,7 +225,6 @@ describe('PATCH /api/admin/orders/archive', () => {
   });
 
   it('unarchives orders (sets archivedAt to NULL)', async () => {
-    // 先归档
     const db = getTestDb();
     db.prepare('UPDATE "Order" SET archivedAt = datetime(\'now\') WHERE id IN (?, ?)').run('o1', 'o2');
 
@@ -234,13 +235,203 @@ describe('PATCH /api/admin/orders/archive', () => {
     expect(o1.archivedAt).toBeNull();
   });
 
-  it('deletes orders', async () => {
+  it('cancels and archives an order instead of deleting it', async () => {
+    const res = await archivePATCH(makeReq({ orderIds: ['o1'], action: 'delete' }) as NextRequest);
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json.count).toBe(1);
+
+    const db = getTestDb();
+    const orders = db.prepare('SELECT id, status, archivedAt FROM "Order" ORDER BY id').all() as Array<{ id: string; status: string; archivedAt: string | null }>;
+    expect(orders).toEqual([
+      expect.objectContaining({ id: 'o1', status: 'cancelled', archivedAt: expect.any(String) }),
+      expect.objectContaining({ id: 'o2', status: 'pending', archivedAt: null }),
+    ]);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM OrderItem').get()).toEqual({ count: 2 });
+    expect(db.prepare('SELECT toStatus, reason FROM OrderStatusHistory WHERE orderId = ?').get('o1')).toEqual({
+      toStatus: 'cancelled',
+      reason: 'admin_withdraw',
+    });
+  });
+
+  it('releases reserved stock, credit, and deducted points before archiving', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_1', email: 'buyer@test.com', points: 80 });
+    db.prepare(`
+      UPDATE "Order"
+      SET email = 'buyer@test.com', customerId = 'buyer_1', status = 'confirmed', paymentMethod = 'bank_transfer',
+          subtotal = 200, total = 180, pointsPersonal = 20, pointsDiscount = 20, pointsApplied = 1
+      WHERE id = 'o1'
+    `).run();
+    db.prepare(`UPDATE Product SET stockQuantity = 10, inStock = 1 WHERE id = 'p1'`).run();
+    db.prepare(`
+      INSERT INTO InventoryAccount (
+        id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
+      ) VALUES ('ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO InventoryReservation (
+        id, inventoryAccountId, orderId, orderItemId, quantity, fulfilledQuantity, status, createdAt, updatedAt
+      ) VALUES ('ir1', 'ia1', 'o1', 'o1_item_0', 2, 0, 'active', datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO CreditAccount (id, userId, baseLimit, usedAmount, status, paymentTermDays, createdAt, updatedAt)
+      VALUES ('ca1', 'buyer_1', 20000, 180, 'active', 30, datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO AccountReceivable (
+        id, orderId, userId, amount, status, confirmedAt, paymentTermDaysSnapshot, createdAt, updatedAt
+      ) VALUES ('ar1', 'o1', 'buyer_1', 180, 'open', datetime('now'), 30, datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO CreditTransaction (id, userId, orderId, type, amount, balanceAfter, actorId, createdAt)
+      VALUES ('ct1', 'buyer_1', 'o1', 'reserve', 180, 180, 'admin_test_id', datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO PaymentAttempt (id, orderId, provider, outTradeNo, amount, status, createdAt, updatedAt)
+      VALUES ('pa1', 'o1', 'bank_transfer', 'out-o1', 180, 'created', datetime('now'), datetime('now'))
+    `).run();
+
     const res = await archivePATCH(makeReq({ orderIds: ['o1'], action: 'delete' }) as NextRequest);
     expect(res.status).toBe(200);
 
+    expect(db.prepare('SELECT status, archivedAt FROM "Order" WHERE id = ?').get('o1')).toMatchObject({
+      status: 'cancelled',
+    });
+    expect(db.prepare('SELECT reservedQuantity, availableQuantity FROM InventoryAccount WHERE id = ?').get('ia1')).toEqual({
+      reservedQuantity: 0,
+      availableQuantity: 10,
+    });
+    expect(db.prepare('SELECT status FROM InventoryReservation WHERE id = ?').get('ir1')).toEqual({ status: 'released' });
+    expect(db.prepare('SELECT stockQuantity FROM Product WHERE id = ?').get('p1')).toEqual({ stockQuantity: 10 });
+    expect(db.prepare('SELECT usedAmount FROM CreditAccount WHERE id = ?').get('ca1')).toEqual({ usedAmount: 0 });
+    expect(db.prepare('SELECT status FROM AccountReceivable WHERE id = ?').get('ar1')).toEqual({ status: 'cancelled' });
+    expect(db.prepare('SELECT points FROM User WHERE id = ?').get('buyer_1')).toEqual({ points: 100 });
+    expect(db.prepare('SELECT pointsRefundedPersonal FROM "Order" WHERE id = ?').get('o1')).toEqual({ pointsRefundedPersonal: 20 });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM PaymentAttempt').get()).toEqual({ count: 1 });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 2 });
+    expect(db.prepare("SELECT action FROM AuditLog WHERE targetId = 'o1'").get()).toEqual({ action: 'order.withdrawn' });
+  });
+
+  it('releases a leftover reservation when archiving an already cancelled order', async () => {
     const db = getTestDb();
-    const remaining = db.prepare('SELECT id FROM "Order"').all() as Array<{ id: string }>;
-    expect(remaining.map(o => o.id)).toEqual(['o2']);
+    db.prepare(`UPDATE "Order" SET status = 'cancelled' WHERE id = 'o1'`).run();
+    db.prepare(`UPDATE Product SET stockQuantity = 8 WHERE id = 'p1'`).run();
+    db.prepare(`
+      INSERT INTO InventoryAccount (
+        id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
+      ) VALUES ('ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO InventoryReservation (
+        id, inventoryAccountId, orderId, orderItemId, quantity, fulfilledQuantity, status, createdAt, updatedAt
+      ) VALUES ('ir1', 'ia1', 'o1', 'o1_item_0', 2, 0, 'active', datetime('now'), datetime('now'))
+    `).run();
+
+    const res = await archivePATCH(makeReq({ orderIds: ['o1'], action: 'delete' }) as NextRequest);
+    expect(res.status).toBe(200);
+    expect(db.prepare('SELECT status, archivedAt IS NOT NULL AS archived FROM "Order" WHERE id = ?').get('o1')).toEqual({
+      status: 'cancelled',
+      archived: 1,
+    });
+    expect(db.prepare('SELECT reservedQuantity, availableQuantity FROM InventoryAccount WHERE id = ?').get('ia1')).toEqual({
+      reservedQuantity: 0,
+      availableQuantity: 10,
+    });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM OrderStatusHistory WHERE orderId = ?').get('o1')).toEqual({ count: 0 });
+  });
+
+  it('rejects shipped or paid orders and leaves the batch unchanged', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE "Order" SET status = 'confirmed' WHERE id = 'o1'`).run();
+    db.prepare(`UPDATE "Order" SET status = 'shipped' WHERE id = 'o2'`).run();
+    db.prepare(`
+      INSERT INTO InventoryAccount (
+        id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
+      ) VALUES ('ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO InventoryReservation (
+        id, inventoryAccountId, orderId, orderItemId, quantity, fulfilledQuantity, status, createdAt, updatedAt
+      ) VALUES ('ir1', 'ia1', 'o1', 'o1_item_0', 2, 0, 'active', datetime('now'), datetime('now'))
+    `).run();
+
+    const blocked = await archivePATCH(makeReq({ orderIds: ['o1', 'o2'], action: 'delete' }) as NextRequest);
+    expect(blocked.status).toBe(409);
+    await expect(blocked.json()).resolves.toEqual({ error: 'ORDER_DELETE_BLOCKED', orderId: 'o2' });
+    expect(db.prepare('SELECT status, archivedAt FROM "Order" WHERE id = ?').get('o1')).toEqual({ status: 'confirmed', archivedAt: null });
+    expect(db.prepare('SELECT reservedQuantity FROM InventoryAccount WHERE id = ?').get('ia1')).toEqual({ reservedQuantity: 2 });
+    expect(db.prepare('SELECT status FROM InventoryReservation WHERE id = ?').get('ir1')).toEqual({ status: 'active' });
+
+    db.prepare(`UPDATE "Order" SET status = 'confirmed', paymentMethod = 'alipay', paidAt = datetime('now') WHERE id = 'o2'`).run();
+    const paid = await archivePATCH(makeReq({ orderIds: ['o2'], action: 'delete' }) as NextRequest);
+    expect(paid.status).toBe(409);
+    await expect(paid.json()).resolves.toEqual({ error: 'PAID_ORDER_REFUND_REQUIRED', orderId: 'o2' });
+    expect(db.prepare('SELECT status FROM "Order" WHERE id = ?').get('o2')).toEqual({ status: 'confirmed' });
+  });
+
+  it('rejects a paid receivable and keeps the order open', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_1', email: 'buyer@test.com' });
+    db.prepare(`
+      UPDATE "Order"
+      SET email = 'buyer@test.com', customerId = 'buyer_1', status = 'confirmed', paymentMethod = 'bank_transfer', total = 180
+      WHERE id = 'o1'
+    `).run();
+    db.prepare(`
+      INSERT INTO CreditAccount (id, userId, baseLimit, usedAmount, status, paymentTermDays, createdAt, updatedAt)
+      VALUES ('ca1', 'buyer_1', 20000, 0, 'active', 30, datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO AccountReceivable (
+        id, orderId, userId, amount, status, confirmedAt, paymentTermDaysSnapshot, paidAt, createdAt, updatedAt
+      ) VALUES ('ar1', 'o1', 'buyer_1', 180, 'paid', datetime('now'), 30, datetime('now'), datetime('now'), datetime('now'))
+    `).run();
+
+    const res = await archivePATCH(makeReq({ orderIds: ['o1'], action: 'delete' }) as NextRequest);
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({ error: 'PAID_ORDER_REFUND_REQUIRED', orderId: 'o1' });
+    expect(db.prepare('SELECT status, archivedAt FROM "Order" WHERE id = ?').get('o1')).toEqual({
+      status: 'confirmed',
+      archivedAt: null,
+    });
+    expect(db.prepare('SELECT status FROM AccountReceivable WHERE id = ?').get('ar1')).toEqual({ status: 'paid' });
+    expect(db.prepare('SELECT usedAmount FROM CreditAccount WHERE id = ?').get('ca1')).toEqual({ usedAmount: 0 });
+  });
+
+  it('does not archive an order when deducted points cannot be refunded', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE "Order" SET pointsApplied = 1, pointsPersonal = 10, customerId = NULL WHERE id = 'o1'`).run();
+
+    const res = await archivePATCH(makeReq({ orderIds: ['o1'], action: 'delete' }) as NextRequest);
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({ error: 'POINTS_REFUND_FAILED', orderId: 'o1' });
+    expect(db.prepare('SELECT status, archivedAt FROM "Order" WHERE id = ?').get('o1')).toEqual({ status: 'pending', archivedAt: null });
+  });
+
+  it('returns 404 and changes nothing when an order id is missing', async () => {
+    const res = await archivePATCH(makeReq({ orderIds: ['o1', 'missing'], action: 'delete' }) as NextRequest);
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toEqual({ error: 'ORDER_NOT_FOUND' });
+    expect(getTestDb().prepare('SELECT status, archivedAt FROM "Order" WHERE id = ?').get('o1')).toEqual({
+      status: 'pending',
+      archivedAt: null,
+    });
+  });
+
+  it('requires finance step-up before withdrawing orders when that scenario is enabled', async () => {
+    vi.mocked(isAdminMfaScenarioEnabled).mockImplementation(async (id) => id === 'finance.write');
+    sessionMocks.requireAdminStepUp.mockResolvedValue(
+      NextResponse.json({ error: 'Admin MFA required' }, { status: 403 }),
+    );
+
+    const res = await archivePATCH(makeReq({ orderIds: ['o1'], action: 'delete' }) as NextRequest);
+    expect(res.status).toBe(403);
+    expect(sessionMocks.requireAdminStepUp).toHaveBeenCalledWith(expect.objectContaining({ id: 'admin_test_id' }));
+    expect(getTestDb().prepare('SELECT status, archivedAt FROM "Order" WHERE id = ?').get('o1')).toEqual({
+      status: 'pending',
+      archivedAt: null,
+    });
   });
 
   it('returns 400 for empty orderIds', async () => {
@@ -255,8 +446,6 @@ describe('PATCH /api/admin/orders/archive', () => {
 });
 
 describe('GET /api/admin/orders/archived', () => {
-  beforeAll(() => { getTestDb(); });
-  afterAll(() => { closeTestDb(); });
   beforeEach(() => {
     const db = getTestDb();
     clearAllTables(db);
@@ -285,8 +474,6 @@ describe('finance.write MFA scenario gating', () => {
     });
   }
 
-  beforeAll(() => { getTestDb(); });
-  afterAll(() => { closeTestDb(); });
   beforeEach(() => {
     const db = getTestDb();
     clearAllTables(db);
@@ -298,29 +485,43 @@ describe('finance.write MFA scenario gating', () => {
     sessionMocks.requireAdminStepUp.mockImplementation(async (user) => user);
   });
 
-  it('requires admin step-up when cancelling an order with finance.write enabled', async () => {
-    vi.mocked(isAdminMfaScenarioEnabled).mockImplementation(async (id) => id === 'finance.write');
+  it('does not apply finance step-up when cancelling an order that has not used credit', async () => {
+    vi.mocked(requiresAdminMfaForPermission).mockImplementation(async (permission) => permission === 'finance.write');
 
     const res = await orderPATCH(makePatch('o1', { status: 'cancelled' }) as NextRequest, {
       params: Promise.resolve({ id: 'o1' }),
     });
 
-    expect(sessionMocks.requireAdminStepUp).toHaveBeenCalledWith(expect.objectContaining({ id: 'admin_test_id' }));
+    expect(sessionMocks.requireAdminStepUp).not.toHaveBeenCalled();
     expect(res.status).toBe(200);
   });
 
-  it('blocks cancellation when the finance step-up is rejected', async () => {
-    vi.mocked(isAdminMfaScenarioEnabled).mockImplementation(async (id) => id === 'finance.write');
-    sessionMocks.requireAdminStepUp.mockResolvedValue(
-      NextResponse.json({ error: 'Admin MFA required' }, { status: 403 }),
-    );
+  it('blocks cancellation of a postpaid order with occupied credit when the finance step-up is rejected', async () => {
+    vi.mocked(requiresAdminMfaForPermission).mockImplementation(async (permission) => permission === 'finance.write');
+    const previousMfa = process.env.MFA_ADMIN_REQUIRED;
+    process.env.MFA_ADMIN_REQUIRED = 'true';
+    const db = getTestDb();
+    seedUser(db, { id: 'credit-buyer', email: 'credit-buyer@example.test' });
+    db.prepare(`UPDATE "Order" SET status = 'confirmed', paymentMethod = 'bank_transfer', customerId='credit-buyer' WHERE id = 'o1'`).run();
+    db.prepare(`INSERT INTO CreditAccount (id,userId,baseLimit,usedAmount,status,paymentTermDays,createdAt,updatedAt)
+      VALUES ('credit-hold','credit-buyer',200,40,'active',30,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`).run();
+    db.prepare(`INSERT INTO AccountReceivable (id,orderId,userId,amount,status,confirmedAt,paymentTermDaysSnapshot,createdAt,updatedAt)
+      VALUES ('credit-receivable','o1','credit-buyer',40,'open',CURRENT_TIMESTAMP,30,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`).run();
 
-    const res = await orderPATCH(makePatch('o1', { status: 'cancelled' }) as NextRequest, {
-      params: Promise.resolve({ id: 'o1' }),
-    });
+    try {
+      const res = await orderPATCH(makePatch('o1', { status: 'cancelled' }) as NextRequest, {
+        params: Promise.resolve({ id: 'o1' }),
+      });
 
-    expect(res.status).toBe(403);
-    expect(getTestDb().prepare('SELECT status FROM "Order" WHERE id = ?').get('o1')).toEqual({ status: 'pending' });
+      expect(res.status).toBe(403);
+      await expect(res.json()).resolves.toMatchObject({ error: 'Admin MFA required' });
+      expect(db.prepare('SELECT status FROM "Order" WHERE id = ?').get('o1')).toEqual({ status: 'confirmed' });
+      expect(db.prepare('SELECT status,paidAt FROM AccountReceivable WHERE id = ?').get('credit-receivable')).toEqual({ status: 'open', paidAt: null });
+      expect(db.prepare('SELECT usedAmount FROM CreditAccount WHERE id = ?').get('credit-hold')).toEqual({ usedAmount: 40 });
+    } finally {
+      if (previousMfa === undefined) delete process.env.MFA_ADMIN_REQUIRED;
+      else process.env.MFA_ADMIN_REQUIRED = previousMfa;
+    }
   });
 
   it('skips finance step-up when finance.write is disabled', async () => {
@@ -332,32 +533,58 @@ describe('finance.write MFA scenario gating', () => {
     expect(res.status).toBe(200);
   });
 
-  it('does not apply finance step-up to a confirming transition even when enabled', async () => {
-    vi.mocked(isAdminMfaScenarioEnabled).mockImplementation(async (id) => id === 'finance.write');
+  it('denies merchant acceptance without orders.write and leaves no acceptance history', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE "Order" SET paymentMethod = 'alipay', paidAt = datetime('now') WHERE id = 'o1'`).run();
+    db.prepare("UPDATE AdminRole SET key = 'test_order_reader' WHERE key = 'super_admin'").run();
+    db.prepare("DELETE FROM AdminRolePermission WHERE permissionId = 'perm_orders_write'").run();
 
-    const res = await orderPATCH(makePatch('o1', { status: 'confirmed' }) as NextRequest, {
+    const res = await orderPATCH(makePatch('o1', { status: 'confirmed' }), {
       params: Promise.resolve({ id: 'o1' }),
     });
 
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({ requiredPermission: 'orders.write' });
+    expect(db.prepare('SELECT status FROM "Order" WHERE id = ?').get('o1')).toEqual({ status: 'pending' });
+    expect(db.prepare('SELECT id FROM OrderStatusHistory WHERE orderId = ?').all('o1')).toEqual([]);
+  });
+
+  it('does not apply finance step-up to a confirming transition even when enabled', async () => {
+    vi.mocked(requiresAdminMfaForPermission).mockImplementation(async (permission) => permission === 'finance.write');
+    getTestDb().prepare(`UPDATE "Order" SET paymentMethod = 'alipay', paidAt = datetime('now') WHERE id = 'o1'`).run();
+
+    const params = { params: Promise.resolve({ id: 'o1' }) };
+    const detail = await orderGET(new NextRequest('http://localhost:3000/api/admin/orders/o1'), params);
+    const approval = (await detail.json()).order.approvalPreview;
+    const res = await orderPATCH(makePatch('o1', { status: 'confirmed', approvalVersion: approval.version }), params);
+
     expect(sessionMocks.requireAdminStepUp).not.toHaveBeenCalled();
     expect(res.status).toBe(200);
+    const history = getTestDb().prepare('SELECT actorId, metadata FROM OrderStatusHistory WHERE orderId = ? AND toStatus = ?')
+      .get('o1', 'confirmed') as { actorId: string; metadata: string };
+    expect(history.actorId).toBe('admin_test_id');
+    expect(JSON.parse(history.metadata)).toMatchObject({ action: 'accept_order', actorType: 'libereal_admin', orderVersion: approval.version });
   });
 
   it('requires admin step-up for points refund with finance.write enabled', async () => {
-    vi.mocked(isAdminMfaScenarioEnabled).mockImplementation(async (id) => id === 'finance.write');
-    sessionMocks.requireAdminStepUp.mockResolvedValue(
-      NextResponse.json({ error: 'Admin MFA required' }, { status: 403 }),
-    );
+    vi.mocked(requiresAdminMfaForPermission).mockImplementation(async (permission) => permission === 'finance.write');
+    const previousMfa = process.env.MFA_ADMIN_REQUIRED;
+    process.env.MFA_ADMIN_REQUIRED = 'true';
 
-    const req = new NextRequest('http://localhost:3000/api/admin/orders/o1/points-refund', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refundYuan: 100 }),
-    });
-    const res = await pointsRefundPOST(req, { params: Promise.resolve({ id: 'o1' }) });
+    try {
+      const req = new NextRequest('http://localhost:3000/api/admin/orders/o1/points-refund', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refundYuan: 100 }),
+      });
+      const res = await pointsRefundPOST(req, { params: Promise.resolve({ id: 'o1' }) });
 
-    expect(sessionMocks.requireAdminStepUp).toHaveBeenCalled();
-    expect(res.status).toBe(403);
+      expect(res.status).toBe(403);
+      await expect(res.json()).resolves.toMatchObject({ error: 'Admin MFA required' });
+    } finally {
+      if (previousMfa === undefined) delete process.env.MFA_ADMIN_REQUIRED;
+      else process.env.MFA_ADMIN_REQUIRED = previousMfa;
+    }
   });
 
   it('skips finance step-up for points refund when disabled and keeps order validation', async () => {

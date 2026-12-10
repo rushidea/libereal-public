@@ -14,12 +14,10 @@
 /** 活动类型枚举。新增类型时在此登记 + 新建 strategies/<type>.ts。 */
 export type RuleType = 'addon' | 'gift' | 'bundle' | 'buy-n-get-m' | 'fixed-price' | 'stack-discount' | 'coupon';
 
-/** 所有规则共有的基础字段 */
 export interface BaseRuleConfig {
   /** 规则唯一 id（同时用于购物车促销标记 promoMark.ruleId） */
   id: string;
   type: RuleType;
-  /** 活动名称 */
   name: string;
   /** 是否启用（管理员下架 = false，视为活动终止） */
   enabled: boolean;
@@ -60,11 +58,17 @@ export interface AddonRuleConfig extends BaseRuleConfig {
    */
   sharedQuotaGroup?: string;
   sharedQuotaMode?: 'item' | 'selection';
+  /** Opt in to counting verified cart main rows for a shared 1:1 item quota. */
+  sharedQuotaBasis?: 'cart';
+  /** Opt in to having a named fixed-price rule price an occupied qualifier. */
+  fixedPriceQualifierRuleId?: string;
   addonQuantityPerTrigger?: number;
   /** 换购品品牌（不限定则为 undefined） */
   addonBrand?: string;
   /** 换购品货号前缀（命中任一前缀即为可换购品） */
   addonTerms: string[];
+  /** Optional exact add-on catalog numbers, in addition to prefix terms. */
+  addonExactTerms?: string[];
   eligibleExactTerms?: string[];
   addonOptions?: { catalogNumber: string; price: number; quantity: number }[];
 }
@@ -145,6 +149,8 @@ export interface FixedPriceRuleConfig extends BaseRuleConfig {
   priceBySpec?: { term?: string; spec: string; price: number }[];
   /** 按货号前缀匹配的一口价（spec 未命中时使用） */
   priceByTerm?: { term: string; price: number }[];
+  /** The product display price mirrors this rule and must be attributed only once. */
+  mirrorsProductPromotionalPrice?: true;
 }
 
 /** 折上折规则（叠加型折扣）：在行价（含会员/品牌折扣后）基础上再打折，与「互斥取最低」相反 */
@@ -163,6 +169,8 @@ export interface CouponRuleConfig extends BaseRuleConfig {
   type: 'coupon';
   /** 券模板 id（Coupon.id） */
   couponId: string;
+  /** Trusted coupon type loaded from the template. */
+  couponType: 'threshold' | 'unrestricted';
   /** 券码（CouponInstance.code，下单时提交） */
   code: string;
   /** 满减门槛金额（满 X 减 Y；无门槛券为 0） */
@@ -175,9 +183,15 @@ export interface CouponRuleConfig extends BaseRuleConfig {
   approvalStatus: 'auto' | 'pending' | 'approved' | 'rejected';
   /** 实例发放二次授权状态 */
   issueApprovalStatus: 'auto' | 'pending' | 'approved' | 'rejected';
+  /**
+   * 适用范围。缺省视为全站，兼容未带范围字段的旧规则。
+   * 门槛与抵扣只看范围内且未下架的商品小计。
+   */
+  scope?: import('@/lib/coupon-scope').CouponScope;
+  /** Server-owned policy; omitted preserves the historical coupon behavior. */
+  promotionPolicy?: import('@/lib/coupon-scope').CouponPromotionPolicy;
 }
 
-/** 规则配置联合类型 */
 export type RuleConfig =
   | AddonRuleConfig
   | GiftRuleConfig
@@ -197,6 +211,11 @@ export interface CartLine {
     id: string;
     /** 实际选中的规格主键，用于展示状态中的 SKU 身份；不参与规则前缀匹配。 */
     variantId?: string;
+    /** Trusted DB Promotion identity when established; null does not imply no active restriction. */
+    selectedPromotionId?: string | null;
+    /** Trusted certainty for promotion identity; null selectedPromotionId is not proof of none. */
+    promotionIdentity?: import('@/lib/coupon-scope').CouponPromotionIdentity;
+    promotionPricingEvidence?: import('@/lib/pricing').CouponPromotionPricingEvidence;
     brand: string;
     catalogNumber: string;
     price: number | null;
@@ -206,6 +225,12 @@ export interface CartLine {
     name?: string;
     /** 规格（一口价按规格匹配用，可选） */
     spec?: string | null;
+    /** 一级品类（Product.category），优惠券品类范围用。 */
+    category?: string;
+    /** 二级品类（Product.subcategory），优惠券品类范围用。 */
+    subcategory?: string;
+    /** 已下架（Product.deletedAt 非空）。不计入优惠券范围。 */
+    delisted?: boolean;
   };
   quantity: number;
   /** 快速下单行不参与活动 */

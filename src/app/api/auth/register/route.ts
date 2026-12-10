@@ -8,6 +8,7 @@ import { rateLimitAsync } from "@/lib/rateLimit";
 import { reportError } from "@/lib/errorReporting";
 import {
   clearPendingOAuthLinkCookie,
+  consumePendingOAuthLinkCookie,
   readPendingOAuthLinkCookie,
   setPendingOAuthLinkCookie,
   upgradePendingOAuthToMerge,
@@ -20,6 +21,7 @@ import {
   validateAcceptedLegalIds,
 } from '@/lib/legal-documents';
 import { normalizeChinaMobilePhone, verifySmsCode } from '@/lib/sms-verification';
+import { validateNewPasswordLength } from '@/lib/password-policy';
 import { consumeRegistrationEmailCode } from '@/lib/email-verification';
 import { storePendingRegistration, type VerifiedRegistrationProfile } from '@/lib/pending-registration';
 import {
@@ -157,7 +159,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "缺少必填信息" }, { status: 400 });
     }
 
-    // === 注册资料结构化字段必填校验 ===
     // 学校/学院/学系/楼号/PI实验室 注册后锁定，必须如实填写
     if (!institutionProfile.institutionType || !institutionProfile.institutionName || !institutionProfile.institutionUnit || !institutionProfile.department || !institutionProfile.institutionFacility || !institutionProfile.piLab) {
       return NextResponse.json({
@@ -169,8 +170,9 @@ export async function POST(req: NextRequest) {
     const fullInstitution = buildLegacyInstitution(institutionProfile);
     const legacyRegistration = buildLegacySchoolFields(institutionProfile);
 
-    if (password.length < 8) {
-      return NextResponse.json({ error: "密码至少8个字符" }, { status: 400 });
+    const passwordLengthError = validateNewPasswordLength(password);
+    if (passwordLengthError) {
+      return NextResponse.json({ error: passwordLengthError }, { status: 400 });
     }
 
     const normalizedPhone = normalizeChinaMobilePhone(String(phone));
@@ -189,7 +191,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Check IP registration limit
     const { allowed } = await rateLimitAsync(`register:${ip}`);
     if (!allowed) {
       return NextResponse.json(
@@ -249,6 +250,16 @@ export async function POST(req: NextRequest) {
           });
           if (!profileUpdate.ok) {
             return NextResponse.json({ error: profileUpdate.error }, { status: profileUpdate.status });
+          }
+
+          const consumed = await consumePendingOAuthLinkCookie();
+          if (
+            !consumed
+            || consumed.mode !== 'register'
+            || consumed.provider !== pending.provider
+            || consumed.providerAccountId !== pending.providerAccountId
+          ) {
+            return NextResponse.json({ error: '第三方登录已失效，请重新授权' }, { status: 400 });
           }
 
           const linked = await linkPendingOAuthToUser(pendingMerge, existing.id);
@@ -349,7 +360,6 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Notify admin of new user registration
     await prisma.notification.create({
       data: {
         email: 'admin',

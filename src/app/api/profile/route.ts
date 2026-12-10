@@ -7,12 +7,26 @@ import { normalizeChinaMobilePhone, verifySmsCode } from '@/lib/sms-verification
 
 const PHONE_CHANGE_INTERVAL_MS = 365 * 24 * 60 * 60 * 1000;
 
-export async function GET() {
+function presentedSessionCookie(req: NextRequest): boolean {
+  return req.cookies.getAll().some((cookie) =>
+    cookie.name === 'authjs.session-token'
+    || cookie.name === '__Secure-authjs.session-token'
+    || cookie.name.startsWith('authjs.session-token.')
+    || cookie.name.startsWith('__Secure-authjs.session-token.')
+  );
+}
+
+export async function GET(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   const email = session?.user?.email;
 
   if (!userId || !email) {
+    // Anonymous reads stay empty. A presented session cookie that auth()
+    // rejected (revoked, expired, or unknown) must not look like a soft miss.
+    if (presentedSessionCookie(req)) {
+      return NextResponse.json({ error: '未登录' }, { status: 401 });
+    }
     return NextResponse.json({ profile: null });
   }
 
@@ -26,6 +40,7 @@ export async function GET() {
         identity: true, advisorName: true, advisorPhone: true, avatar: true,
         school: true, college: true, major: true, building: true, piLab: true, affiliatedLab: true,
         password: true,
+        emailVerified: true,
         wechatNickname: true, displayAvatarUrl: true,
         accounts: {
           select: { provider: true },
@@ -73,6 +88,7 @@ export async function GET() {
         wechatLinked,
         hasPassword,
         placeholderEmail,
+        emailVerified: Boolean(row.emailVerified) && !placeholderEmail,
         linkedProviders,
         credentialsEnabled: hasPassword,
       }
@@ -94,8 +110,9 @@ export async function PUT(req: NextRequest) {
   try {
     const body = await req.json();
     const { name, phone, smsCode, wechatNickname, displayAvatarUrl } = body;
-    // institution, department, identity, advisorName, advisorPhone, school, college, major, building, piLab, affiliatedLab
+    // institution, department, advisorName, advisorPhone, school, college, major, building, piLab, affiliatedLab
     // are LOCKED at registration time — cannot be updated from settings.
+    // identity is chosen once via PUT /api/profile/identity, not this route.
 
     const current = await prisma.user.findUnique({
       where: { id: userId },

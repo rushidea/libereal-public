@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { PricingAdjustmentDetails } from '@/components/admin/PricingAdjustmentDetails';
+import { BrandDefaultDiscountForm } from '@/components/admin/BrandDefaultDiscountForm';
 import {
   AlertCircle,
   ArrowDown,
@@ -42,7 +44,9 @@ import {
   toCatalogPriceItem,
   type ImportedAdjustmentRow,
 } from '@/lib/pricing-adjustment-import';
+import { buildPreviewChunkBody, splitPreviewUpload } from '@/lib/pricing-adjustment-preview-chunks';
 import type { CatalogMatchResult, CatalogNameReviewItem } from '@/lib/pricing-adjustment-rules';
+import { resumeConfirmedPricingApplication } from '@/lib/pricing-confirmation-refresh';
 
 type ScopeMode = 'category' | 'catalog';
 type PriceField = 'price' | 'promotionalPrice' | 'originalPrice';
@@ -62,6 +66,9 @@ type PreviewSample = {
 };
 
 type PreviewResult = {
+  approvalHash?: string;
+  quoteImpact?: { quoteCount: number; pendingOrderCount: number };
+  repricedQuotes?: Array<{ quoteId: string; inquiryId: string; version: number; subtotal: number }>;
   matchedCount: number;
   changeCount: number;
   skippedInquiryCount: number;
@@ -73,9 +80,33 @@ type PreviewResult = {
   reviewItems?: CatalogNameReviewItem[];
   samples: PreviewSample[];
   updatedCount?: number;
+  recovered?: boolean;
 };
 
 const REVIEW_LIST_LIMIT = 200;
+
+async function postPricingJson(url: string, body: Record<string, unknown>) {
+  const response = await fetch(url, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  let data: {
+    error?: string;
+    preview?: PreviewResult;
+    complete?: boolean;
+    batchId?: string;
+    chunkPreview?: PreviewResult;
+  } = {};
+  try {
+    data = text ? JSON.parse(text) as typeof data : {};
+  } catch {
+    data = {};
+  }
+  return { response, text, data };
+}
 
 function pricingActionError(error: unknown, fallback: string): string {
   if (error === 'Admin MFA required' || error === 'Recent MFA verification required' || error === '安全验证已失效，请重新验证') {
@@ -94,6 +125,36 @@ const PRICE_FIELDS: Array<{ value: PriceField; label: string; description: strin
 const PAGE_SIZE = 20;
 const MAX_IMPORT_ROWS = 50000;
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
+
+type SheetProgress = {
+  label: string;
+  completed: number;
+  total: number;
+  detail?: string;
+};
+
+function SheetProgressBar({ progress }: { progress: SheetProgress }) {
+  const pct = progress.total > 0 ? Math.min(100, Math.round((progress.completed / progress.total) * 100)) : 0;
+  return (
+    <div
+      className="mt-3 max-w-xl"
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={progress.total}
+      aria-valuenow={progress.completed}
+      aria-label={progress.label}
+    >
+      <div className="mb-1 flex items-center justify-between gap-3 text-xs text-gray-500">
+        <span>{progress.label}</span>
+        <span className="tabular-nums">{progress.completed}/{progress.total}</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-gray-100">
+        <div className="h-full bg-brand-600" style={{ width: `${pct}%` }} />
+      </div>
+      {progress.detail ? <p className="mt-1 text-xs text-gray-500">{progress.detail}</p> : null}
+    </div>
+  );
+}
 
 function formatPrice(value: number | null): string {
   if (value === null) return '—';
@@ -241,12 +302,24 @@ export default function PricingAdjustmentsPage() {
   const [classifySuggestions, setClassifySuggestions] = useState<Record<string, string>>({});
   const [reviewBrandChoices, setReviewBrandChoices] = useState<Record<string, string>>({});
   const [appliedCatalogKeys, setAppliedCatalogKeys] = useState<string[]>([]);
+  const [sheetProgress, setSheetProgress] = useState<SheetProgress | null>(null);
   const previewPayloadRef = useRef<Record<string, unknown> | null>(null);
   const previewGenerationRef = useRef(0);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      previewPayloadRef.current = null;
+      previewGenerationRef.current++;
+    };
+  }, []);
 
   function invalidatePreview() {
     previewGenerationRef.current += 1;
     previewPayloadRef.current = null;
+    setSheetProgress(null);
     setPreviewLoading(false);
     setPreviewVisible(false);
     setPreviewResult(null);
@@ -370,22 +443,44 @@ export default function PricingAdjustmentsPage() {
     || ((previewResult.skippedUnchangedCount ?? 0) > 0 && (previewResult.matchedCount ?? 0) > 0)
   );
 
-  async function rematchImportedRows(rows: ImportedAdjustmentRow[]): Promise<ImportedAdjustmentRow[]> {
+  async function rematchImportedRows(
+    rows: ImportedAdjustmentRow[],
+    onProgress?: (progress: SheetProgress) => void,
+  ): Promise<ImportedAdjustmentRow[]> {
     const matchable = rows.filter((row) => row.status === 'ready' || row.status === 'warning' || importedRowIsMissing(row));
     if (matchable.length === 0) return rows;
-    const response = await fetch('/api/admin/pricing-adjustments/match', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...(selectedBrand ? { brand: selectedBrand } : {}),
-        catalogItems: matchable.map(toCatalogMatchItem),
-      }),
-    });
-    const data = await response.json().catch(() => ({})) as { error?: string; matches?: CatalogMatchResult[] };
-    if (!response.ok || !Array.isArray(data.matches)) {
-      throw new Error(typeof data.error === 'string' ? data.error : '商品匹配失败，预览时会再次核对货号。');
+    const slices = splitPreviewUpload({ catalogItems: matchable.map(toCatalogMatchItem) });
+    const matches: CatalogMatchResult[] = [];
+    for (let index = 0; index < slices.length; index += 1) {
+      if (slices.length > 1) {
+        onProgress?.({
+          completed: index,
+          total: slices.length,
+          label: `正在核对货号（${index + 1}/${slices.length}）`,
+        });
+      }
+      const response = await fetch('/api/admin/pricing-adjustments/match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(selectedBrand ? { brand: selectedBrand } : {}),
+          catalogItems: slices[index]?.catalogItems ?? [],
+        }),
+      });
+      const data = await response.json().catch(() => ({})) as { error?: string; matches?: CatalogMatchResult[] };
+      if (!response.ok || !Array.isArray(data.matches)) {
+        throw new Error(typeof data.error === 'string' ? data.error : '商品匹配失败，预览时会再次核对货号。');
+      }
+      matches.push(...data.matches);
     }
-    return applyCatalogMatchResults(rows, data.matches);
+    if (slices.length > 1) {
+      onProgress?.({
+        completed: slices.length,
+        total: slices.length,
+        label: `正在核对货号（${slices.length}/${slices.length}）`,
+      });
+    }
+    return applyCatalogMatchResults(rows, matches);
   }
 
   function decideReviewRow(row: ImportedAdjustmentRow, decision: { action: 'confirm'; brand?: string } | { action: 'skip' }) {
@@ -449,7 +544,9 @@ export default function PricingAdjustmentsPage() {
       let rows = importedRows;
       if (scopeMode === 'catalog' && importedRowsNeedCatalogRematch(rows)) {
         try {
-          rows = await rematchImportedRows(rows);
+          rows = await rematchImportedRows(rows, (progress) => {
+            if (previewStillCurrent()) setSheetProgress(progress);
+          });
           if (!previewStillCurrent()) return;
           setImportedRows(rows);
         } catch (error) {
@@ -481,18 +578,73 @@ export default function PricingAdjustmentsPage() {
       }
 
       const payload = adjustmentPayload(token, rows, readiness.effectiveReason);
-      const response = await fetch('/api/admin/pricing-adjustments/preview', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(payload),
+      const slices = splitPreviewUpload({
+        catalogItems: Array.isArray(payload.catalogItems) ? payload.catalogItems : undefined,
+        catalogNumbers: Array.isArray(payload.catalogNumbers) ? payload.catalogNumbers : undefined,
       });
-      const text = await response.text();
-      let data: { error?: string; preview?: PreviewResult } = {};
-      try {
-        data = text ? JSON.parse(text) as { error?: string; preview?: PreviewResult } : {};
-      } catch {
-        data = {};
+      let response: Response;
+      let text: string;
+      let data: { error?: string; preview?: PreviewResult; complete?: boolean; batchId?: string; chunkPreview?: PreviewResult };
+      if (slices.length > 1) {
+        let batchId: string | undefined;
+        let last: { response: Response; text: string; data: typeof data } | null = null;
+        for (let index = 0; index < slices.length; index += 1) {
+          if (!previewStillCurrent()) return;
+          const slice = slices[index];
+          if (!slice) continue;
+          setSheetProgress({
+            completed: index,
+            total: slices.length,
+            label: `正在生成预览（${index + 1}/${slices.length}）`,
+          });
+          let attempt = 0;
+          let posted: { response: Response; text: string; data: typeof data } | null = null;
+          while (attempt < 2) {
+            attempt += 1;
+            try {
+              posted = await postPricingJson('/api/admin/pricing-adjustments/preview/chunk', buildPreviewChunkBody(payload as Record<string, unknown>, slice, {
+                batchId,
+                chunkIndex: index,
+                chunkCount: slices.length,
+              }));
+              if (posted.response.ok || posted.response.status < 500) break;
+            } catch (error) {
+              if (attempt >= 2) throw error;
+            }
+          }
+          if (!posted) return;
+          last = posted;
+          if (!previewStillCurrent()) return;
+          if (allowMfaStepUp && isAdminMfaStepUpResponse(posted.response.status, posted.data.error)) {
+            await beginMfaStepUp(async (grantToken) => {
+              await generatePreview(grantToken, false);
+            });
+            return;
+          }
+          if (!posted.response.ok) {
+            setPreviewError(pricingActionError(posted.data.error, '生成调价预览失败'));
+            return;
+          }
+          batchId = posted.data.batchId || batchId;
+          const chunkChanges = posted.data.chunkPreview?.changeCount;
+          setSheetProgress({
+            completed: index + 1,
+            total: slices.length,
+            label: `正在生成预览（${index + 1}/${slices.length}）`,
+            ...(typeof chunkChanges === 'number' && posted.data.complete !== true
+              ? { detail: `这一块有 ${chunkChanges.toLocaleString('zh-CN')} 条价格变化` }
+              : {}),
+          });
+        }
+        if (!last || !previewStillCurrent()) return;
+        response = last.response;
+        text = last.text;
+        data = last.data;
+      } else {
+        const posted = await postPricingJson('/api/admin/pricing-adjustments/preview', payload as Record<string, unknown>);
+        response = posted.response;
+        text = posted.text;
+        data = posted.data;
       }
       if (!previewStillCurrent()) return;
       if (allowMfaStepUp && isAdminMfaStepUpResponse(response.status, data.error)) {
@@ -518,8 +670,9 @@ export default function PricingAdjustmentsPage() {
         ));
         return;
       }
-      const { stepUpToken: _stepUpToken, ...frozen } = payload;
-      previewPayloadRef.current = frozen;
+      const frozen = { ...payload };
+      delete frozen.stepUpToken;
+      previewPayloadRef.current = { ...frozen, approvalHash: data.preview.approvalHash };
       setPreviewResult(data.preview);
       setPreviewVisible(true);
     } catch {
@@ -528,31 +681,45 @@ export default function PricingAdjustmentsPage() {
       setPreviewResult(null);
       setPreviewError('生成调价预览失败，请稍后重试');
     } finally {
-      if (previewStillCurrent()) setPreviewLoading(false);
+      if (previewStillCurrent()) {
+        setPreviewLoading(false);
+        setSheetProgress(null);
+      }
     }
   }
 
-  async function applyAdjustment(token?: string, allowMfaStepUp = true) {
+  async function applyAdjustment(token?: string, allowMfaStepUp = true, expectedApprovalHash?: unknown) {
     const frozen = previewPayloadRef.current;
     if (!previewResult || !frozen || previewLoading || (applyLoading && allowMfaStepUp)) return;
+    if (expectedApprovalHash && frozen.approvalHash !== expectedApprovalHash) {
+      setPreviewError('验证期间预览已变化，请核对当前预览后重新确认');
+      return;
+    }
+    const stillCurrent = () => mounted.current && previewPayloadRef.current === frozen;
     setApplyLoading(true);
     setApplyMessage('');
     setPreviewError('');
     try {
-      const response = await fetch('/api/admin/pricing-adjustments/apply', {
+      const response = token ? await resumeConfirmedPricingApplication(frozen, token, stillCurrent) : await fetch('/api/admin/pricing-adjustments/apply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...frozen, ...(token ? { stepUpToken: token } : {}) }),
       });
+      if (!response) return;
       const data = await response.json().catch(() => ({})) as { error?: string; result?: PreviewResult & { updatedCount: number } };
+      if (!stillCurrent()) return;
       if (allowMfaStepUp && isAdminMfaStepUpResponse(response.status, data.error)) {
         await beginMfaStepUp(async (grantToken) => {
-          await applyAdjustment(grantToken, false);
+          await applyAdjustment(grantToken, false, frozen.approvalHash);
         });
         return;
       }
       if (!response.ok) {
         setPreviewError(pricingActionError(data.error, '执行调价失败'));
+        return;
+      }
+      if (!data.result || data.result.approvalHash !== frozen.approvalHash || typeof data.result.updatedCount !== 'number') {
+        setPreviewError('未取得本次预览的执行结果，请核对后再操作');
         return;
       }
       const updatedCount = data.result?.updatedCount ?? 0;
@@ -566,13 +733,13 @@ export default function PricingAdjustmentsPage() {
         setAppliedCatalogKeys((current) => [...new Set([...current, ...writtenKeys])]);
       }
       setPreviewResult(data.result ?? previewResult);
-      setApplyMessage(updatedCount > 0
+      setApplyMessage(data.result.recovered ? '已核实此前调价成功，本次没有重复改写价格。' : updatedCount > 0
         ? `已更新 ${updatedCount.toLocaleString('zh-CN')} 条价格${skippedUnchanged > 0 ? `，另有 ${skippedUnchanged.toLocaleString('zh-CN')} 条匹配后价格未变` : ''}`
         : '价格已与本次预览一致，没有需要改写的条目。');
-    } catch {
-      setPreviewError('执行调价失败，请稍后重试');
+    } catch (cause) {
+      if (stillCurrent()) setPreviewError(cause instanceof Error ? cause.message : '执行调价失败，请稍后重试');
     } finally {
-      setApplyLoading(false);
+      if (mounted.current) setApplyLoading(false);
     }
   }
 
@@ -621,7 +788,7 @@ export default function PricingAdjustmentsPage() {
         return;
       }
       const reopened = reopenMissingCatalogRows(importedRows, data.result.createdCatalogs);
-      const rematched = await rematchImportedRows(reopened);
+      const rematched = await rematchImportedRows(reopened, setSheetProgress);
       setImportedRows(rematched);
       invalidatePreview();
       setCreateMessage(`已导入 ${data.result.createdCount.toLocaleString('zh-CN')} 个商品${data.result.classifiedCount ? `，其中 ${data.result.classifiedCount.toLocaleString('zh-CN')} 个按名称归入现有分类` : ''}${data.result.fallbackCount ? `，${data.result.fallbackCount.toLocaleString('zh-CN')} 个使用备用分类` : ''}${data.result.skippedCount > 0 ? `，跳过 ${data.result.skippedCount.toLocaleString('zh-CN')} 个` : ''}。`);
@@ -629,6 +796,7 @@ export default function PricingAdjustmentsPage() {
       setImportError('导入商品失败，请稍后重试。');
     } finally {
       setCreateLoading(false);
+      setSheetProgress(null);
     }
   }
 
@@ -668,7 +836,7 @@ export default function PricingAdjustmentsPage() {
       setReviewBrandChoices({});
       let rows = parsed.rows;
       try {
-        rows = await rematchImportedRows(rows);
+        rows = await rematchImportedRows(rows, setSheetProgress);
       } catch (error) {
         setImportError(error instanceof Error ? error.message : '商品匹配失败，预览时会再次核对货号。');
       }
@@ -688,6 +856,7 @@ export default function PricingAdjustmentsPage() {
       setImportError(error instanceof Error ? error.message : '表格读取失败，请检查文件格式。');
     } finally {
       setImporting(false);
+      setSheetProgress(null);
     }
   }
 
@@ -881,6 +1050,7 @@ export default function PricingAdjustmentsPage() {
               </div>
 
               {importError && <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800" role="alert"><AlertCircle size={17} className="mt-0.5 shrink-0" />{importError}</div>}
+              {sheetProgress && !previewLoading ? <SheetProgressBar progress={sheetProgress} /> : null}
 
               {fileName && (
                 <div className="rounded-xl border border-gray-200 bg-white">
@@ -1043,6 +1213,7 @@ export default function PricingAdjustmentsPage() {
         </div>
       </section>
 
+      <BrandDefaultDiscountForm key={selectedBrand} brand={selectedBrand} />
       <section className={`rounded-xl ${uiSurfaces.panel}`}>
         <div className="border-b border-gray-100 px-4 py-4 sm:px-5">
           <div className="flex items-center gap-3">
@@ -1166,10 +1337,11 @@ export default function PricingAdjustmentsPage() {
                       : `还需：${missingPreviewRequirements.join('、')}`}
                 </p>
               )}
+              {previewLoading && sheetProgress ? <SheetProgressBar progress={sheetProgress} /> : null}
             </div>
             <button type="button" disabled={!canOpenPreview || previewLoading} onClick={() => void generatePreview()} className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-2 px-5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${uiSurfaces.buttonPrimary}`}>
               {previewLoading ? <Loader2 size={17} className="animate-spin" /> : <PackageSearch size={17} />}
-              {previewLoading ? '正在生成预览' : '生成调价预览'}
+              {previewLoading ? (sheetProgress?.label ?? '正在生成预览') : '生成调价预览'}
             </button>
           </div>
         </div>
@@ -1257,7 +1429,7 @@ export default function PricingAdjustmentsPage() {
                       className={`mt-2 inline-flex min-h-10 items-center gap-2 px-4 text-sm font-medium disabled:opacity-50 ${uiSurfaces.buttonPrimary}`}
                     >
                       {previewLoading ? <Loader2 size={15} className="animate-spin" /> : <PackageSearch size={15} />}
-                      为已确认货号生成预览
+                      {previewLoading ? (sheetProgress?.label ?? '正在生成预览') : '为已确认货号生成预览'}
                     </button>
                   </div>
                 )}
@@ -1272,7 +1444,13 @@ export default function PricingAdjustmentsPage() {
                     {reviewRows.length > 0 ? '下方待审核货号确认后，再生成预览并执行，即可完成整批调价。' : '调整范围或规则后请重新预览。'}
                   </p>
                 ) : (previewResult.changeCount ?? 0) > 0 ? (
-                  <p className="text-xs text-gray-500">将写入 {previewResult.changeCount.toLocaleString('zh-CN')} 条价格。</p>
+                  <div className="space-y-1 text-xs text-gray-500">
+                    <p>将写入 {previewResult.changeCount.toLocaleString('zh-CN')} 条价格。</p>
+                    {previewResult.approvalHash && <PricingAdjustmentDetails key={previewResult.approvalHash} approvalHash={previewResult.approvalHash} />}
+                    {previewResult.quoteImpact && (
+                      <p>将核对 {previewResult.quoteImpact.quoteCount} 份报价、{previewResult.quoteImpact.pendingOrderCount} 笔待接受订单；价格变化的报价会重新核算并进入报价审核。Libereal 已接受订单保留原价。</p>
+                    )}
+                  </div>
                 ) : previewResult.skippedUnchangedCount > 0 && previewResult.matchedCount > 0 ? (
                   <p className="text-xs text-gray-500">库中价格已与本次规则一致。确认执行后价格保持当前值。</p>
                 ) : (
@@ -1281,6 +1459,12 @@ export default function PricingAdjustmentsPage() {
                       ? `当前范围 ${previewResult.skippedInquiryCount.toLocaleString('zh-CN')} 条都是询价商品，没有公开售价，不能按比例或金额调整。如需写入公开售价，请把调价方式改为「设置统一价格」。`
                       : `当前范围内没有可更新的价格，已跳过询价 ${previewResult.skippedInquiryCount.toLocaleString('zh-CN')} 条、未变化 ${previewResult.skippedUnchangedCount.toLocaleString('zh-CN')} 条。`}
                   </p>
+                )}
+                {previewResult.repricedQuotes && previewResult.repricedQuotes.length > 0 && (
+                  <div className="space-y-1 text-sm">
+                    <p>已重新核算 {previewResult.repricedQuotes.length} 份报价，待审核后发送。</p>
+                    <a className="underline" href="/admin/inquiries">查看待审核报价</a>
+                  </div>
                 )}
                 <button
                   type="button"

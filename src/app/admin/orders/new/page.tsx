@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { ArrowLeft, Users, MapPin, CreditCard, CheckCircle, Zap, ChevronRight, Package, ShoppingCart } from 'lucide-react';
 import type { User } from '@prisma/client';
+import { ADMIN_PROXY_ORDER_PATH, adminProxyOrderErrorMessage, buildAdminProxyOrderBody, proxyOrderServiceFees, type AdminProxyOrderItem } from '@/data/admin-proxy-order';
 import { formatOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
 
 interface Customer extends User {
@@ -68,7 +69,6 @@ export default function NewOrderPage() {
   const [error, setError] = useState('');
 
 
-  // Load customers
   useEffect(() => {
     fetch('/api/admin/customers')
       .then(r => r.json())
@@ -86,7 +86,8 @@ export default function NewOrderPage() {
   const formatPrice = (price: number) =>
     new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(price);
 
-  const extraFee = 0;
+  const { platformFee, transferFee } = proxyOrderServiceFees(paymentMethod, subtotal);
+  const extraFee = platformFee + transferFee;
   const grandTotal = subtotal + extraFee;
 
   const handleCustomerSelect = (c: Customer) => {
@@ -96,7 +97,6 @@ export default function NewOrderPage() {
     setCustomerSearch('');
   };
 
-  // Close dropdown on outside click
   useEffect(() => {
     if (!showCustomerDropdown) return;
     const handler = (e: MouseEvent) => {
@@ -114,7 +114,7 @@ export default function NewOrderPage() {
     setSubmitting(true);
     setError('');
     try {
-      const orderItems = productItems.map(item => ({
+      const orderItems: AdminProxyOrderItem[] = productItems.map(item => ({
         productId: item.product.id,
         name: item.product.name,
         brand: item.product.brand,
@@ -126,25 +126,24 @@ export default function NewOrderPage() {
         leadTime: null,
         status: 'pending',
       }));
-      const body = {
+      const body = buildAdminProxyOrderBody({
         items: orderItems,
         paymentMethod,
-        forCustomerId: selectedCustomer.id,
-        addressId: selectedAddress?.id,
-        extraFee,
-      };
-      const res = await fetch('/api/orders', {
+        customerEmail: selectedCustomer.email,
+        subtotal,
+        address: selectedAddress,
+      });
+      const res = await fetch(ADMIN_PROXY_ORDER_PATH, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || '创建订单失败');
+        throw new Error(adminProxyOrderErrorMessage(res.status, data.error));
       }
-      const data = await res.json();
       productItems.forEach(item => removeItem(item.product.id));
-      router.push(`/account/orders?new=${data.orderId}`);
+      router.push('/admin/orders');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : '创建订单失败，请重试');
       setSubmitting(false);
@@ -175,7 +174,6 @@ export default function NewOrderPage() {
 
   return (
     <div className="max-w-3xl">
-        {/* Step indicator */}
         <div className="mb-8 w-full overflow-x-auto pb-1">
           <div className="flex min-w-max items-center gap-2">
             {STEP_ORDER.map((step, idx) => {
@@ -208,7 +206,6 @@ export default function NewOrderPage() {
           </div>
         </div>
 
-        {/* Step 1: Customer */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-4">
           <div className="flex items-center gap-2 mb-4">
             <Users className="w-5 h-5 text-brand-600" />
@@ -280,7 +277,6 @@ export default function NewOrderPage() {
           </div>
         </div>
 
-        {/* Step 2: Address */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-4">
           <div className="flex items-center gap-2 mb-4">
             <MapPin className="w-5 h-5 text-brand-600" />
@@ -319,7 +315,6 @@ export default function NewOrderPage() {
           )}
         </div>
 
-        {/* Step 3: Payment */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-4">
           <div className="flex items-center gap-2 mb-4">
             <CreditCard className="w-5 h-5 text-brand-600" />
@@ -348,14 +343,12 @@ export default function NewOrderPage() {
           </div>
         </div>
 
-        {/* Step 4: Confirm */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-4">
           <div className="flex items-center gap-2 mb-4">
             <Package className="w-5 h-5 text-brand-600" />
             <h2 className="text-lg font-semibold text-gray-900">确认订单</h2>
           </div>
 
-          {/* Order summary */}
           <div className="bg-gray-50 rounded-xl p-4 mb-4">
             <div className="flex items-center gap-2 mb-3">
               <Users className="w-4 h-4 text-gray-400" />
@@ -380,7 +373,6 @@ export default function NewOrderPage() {
             </div>
           </div>
 
-          {/* Product list */}
           {productItems.length === 0 ? (
             <div className="text-center py-6">
               <ShoppingCart className="w-10 h-10 text-gray-300 mx-auto mb-2" />
@@ -407,13 +399,24 @@ export default function NewOrderPage() {
             </div>
           )}
 
-          {/* Total */}
           {productItems.length > 0 && (
             <div className="mt-4 pt-4 border-t border-gray-100">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-gray-500">小计</span>
                 <span className="text-gray-800">{formatPrice(subtotal)}</span>
               </div>
+              {(platformFee > 0 || transferFee > 0) && (
+                <>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-gray-500">服务费（2%）</span>
+                    <span className="text-orange-600">+{formatPrice(platformFee)}</span>
+                  </div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-gray-500">验收费</span>
+                    <span className="text-orange-600">+{formatPrice(transferFee)}</span>
+                  </div>
+                </>
+              )}
 
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-gray-900">合计</span>
@@ -427,7 +430,6 @@ export default function NewOrderPage() {
           )}
         </div>
 
-        {/* Submit button */}
         <div className="flex items-center gap-3 mt-6">
           <Link
             href="/cart"

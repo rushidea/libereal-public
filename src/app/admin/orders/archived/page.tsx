@@ -3,11 +3,13 @@
 import React, { useEffect, useState } from 'react';
 
 import {
-  Package, Search, Eye, RotateCcw, Trash2
+  Package, Search, Eye, RotateCcw
 } from 'lucide-react';
 import AlipayPaymentStatusView from '@/components/payment/AlipayPaymentStatus';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
+import { isAdminMfaStepUpResponse, useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
+import { adminPermissionErrorMessage } from '@/data/admin-permission-message';
 
 interface OrderItem {
   id?: string;
@@ -57,6 +59,8 @@ export default function ArchivedOrdersPage() {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [search, setSearch] = useState('');
+  const [actionError, setActionError] = useState('');
+  const { begin: beginMfaStepUp, dialog: mfaDialog } = useAdminMfaStepUp();
 
   useEffect(() => {
     fetchArchivedOrders();
@@ -85,38 +89,34 @@ export default function ArchivedOrdersPage() {
     }
   }, [selectedOrder]);
 
-  async function handleUnarchive(orderIds: string[]) {
-    if (!confirm(`确定要还原 ${orderIds.length} 个订单吗？`)) return;
+  async function submitUnarchive(orderIds: string[], stepUpToken?: string) {
+    setActionError('');
     try {
       const res = await fetch('/api/admin/orders/archive', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderIds, action: 'unarchive' }),
+        body: JSON.stringify({ orderIds, action: 'unarchive', ...(stepUpToken ? { stepUpToken } : {}) }),
       });
-      if (res.ok) {
-        fetchArchivedOrders();
-        setSelectedOrder(null);
+      const data = await res.json().catch(() => ({})) as { error?: string; requiredPermission?: string };
+      if (!res.ok) {
+        if (!stepUpToken && isAdminMfaStepUpResponse(res.status, data.error)) {
+          await beginMfaStepUp((grantToken) => submitUnarchive(orderIds, grantToken));
+          return;
+        }
+        setActionError(adminPermissionErrorMessage(data.error, data.requiredPermission));
+        return;
       }
+      fetchArchivedOrders();
+      setSelectedOrder(null);
     } catch (e) {
       console.error(e);
+      setActionError('还原失败，请稍后重试。');
     }
   }
 
-  async function handleDelete(orderIds: string[]) {
-    if (!confirm(`确定要永久删除 ${orderIds.length} 个订单吗？此操作不可恢复！`)) return;
-    try {
-      const res = await fetch('/api/admin/orders/archive', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderIds, action: 'delete' }),
-      });
-      if (res.ok) {
-        fetchArchivedOrders();
-        setSelectedOrder(null);
-      }
-    } catch (e) {
-      console.error(e);
-    }
+  async function handleUnarchive(orderIds: string[]) {
+    if (!confirm(`确定要还原 ${orderIds.length} 个订单吗？`)) return;
+    await submitUnarchive(orderIds);
   }
 
   const filteredOrders = orders.filter(o =>
@@ -144,6 +144,7 @@ export default function ArchivedOrdersPage() {
               />
             </div>
           </div>
+          {actionError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{actionError}</p>}
 
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
             <div className="overflow-x-auto">
@@ -198,13 +199,6 @@ export default function ArchivedOrdersPage() {
                               className="text-brand-600 hover:text-brand-700 font-medium text-xs flex items-center gap-1"
                             >
                               <Eye className="w-3.5 h-3.5" /> 详情
-                            </button>
-                            <button
-                              onClick={() => handleDelete([order.id])}
-                              className="text-red-600 hover:text-red-700 font-medium text-xs flex items-center gap-1"
-                              title="永久删除"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </td>
@@ -271,12 +265,6 @@ export default function ArchivedOrdersPage() {
                                 >
                                   <RotateCcw className="w-4 h-4" /> 还原此订单
                                 </button>
-                                <button
-                                  onClick={() => handleDelete([selectedOrder.id])}
-                                  className="px-6 py-3 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 transition-colors flex items-center justify-center gap-2"
-                                >
-                                  <Trash2 className="w-4 h-4" /> 删除
-                                </button>
                               </div>
                               <div className="text-xs text-gray-500 text-center">
                                 归档时间：{selectedOrder.archivedAt ? new Date(selectedOrder.archivedAt).toLocaleString('zh-CN') : '-'}
@@ -291,6 +279,7 @@ export default function ArchivedOrdersPage() {
               </table>
             </div>
           </div>
+          {mfaDialog}
         </div>
   );
 }

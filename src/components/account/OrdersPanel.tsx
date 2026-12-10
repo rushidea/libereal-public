@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Package, Search, Filter, Truck, Eye } from 'lucide-react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import AlipayPaymentButton from '@/components/account/AlipayPaymentButton';
+import OrderPrepaySettlement from '@/components/account/OrderPrepaySettlement';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import { displayedOrderStatus, ORDER_STATUS_LABELS, ORDER_STATUSES } from '@/lib/order-domain';
@@ -15,6 +16,7 @@ type OrderItem = {
   quantity?: number;
   shippedQty?: number;
   leadTime?: string;
+  customerSupplyConditions?: string | null;
   status?: string;
 };
 
@@ -40,6 +42,18 @@ type Order = {
   updatedAt: string;
   leadTime?: string;
   notes?: string;
+  pointsPersonal?: number;
+  pointsGroup?: number;
+  pointsGroupId?: string | null;
+  adjustments?: Array<{ id: string; label: string; amount: number; reason?: string | null }>;
+  ownerPrepaySettlement?: {
+    eligible: boolean;
+    couponCode: string | null;
+    personalPoints: number;
+    groupPoints: number;
+    groupId: string | null;
+  } | null;
+  creditReviewPending?: boolean;
 };
 
 const STATUS_OPTIONS = [...ORDER_STATUSES];
@@ -177,9 +191,16 @@ export default function OrdersPanel() {
                     <td className={`max-w-[120px] truncate px-4 py-3 ${uiSurfaces.textSecondary}`}>{order.userInstitution || '-'}</td>
                     <td className={`px-4 py-3 font-semibold ${uiSurfaces.titleText}`}>{formatPrice(order.total)}</td>
                     <td className="px-4 py-3">
-                      <span className={`${STATUS_COLORS[displayedOrderStatus(order)] || uiSurfaces.badge} min-h-0 px-2 py-1 text-xs font-medium`}>
-                        {STATUS_LABELS[displayedOrderStatus(order)] || order.status}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`${STATUS_COLORS[displayedOrderStatus(order)] || uiSurfaces.badge} min-h-0 px-2 py-1 text-xs font-medium`}>
+                          {STATUS_LABELS[displayedOrderStatus(order)] || order.status}
+                        </span>
+                        {order.status === 'pending' && order.creditReviewPending && (
+                          <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                            待授信审核
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className={`px-4 py-3 text-xs ${uiSurfaces.textSecondary}`}>{new Date(order.createdAt).toLocaleDateString('zh-CN')}</td>
                     <td className="px-4 py-3">
@@ -205,7 +226,6 @@ export default function OrdersPanel() {
                             ))}
                           </div>
 
-                          {/* 产品清单 */}
                           <div>
                             <p className={`mb-2 text-xs font-medium ${uiSurfaces.textSecondary}`}>产品清单</p>
                             <div className="space-y-3">
@@ -237,6 +257,7 @@ export default function OrdersPanel() {
                                       <div>
                                         <p className={`mb-1 text-xs ${uiSurfaces.textQuaternary}`}>货期</p>
                                         <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>{item.leadTime || '-'}</p>
+                                        {item.customerSupplyConditions && <p className="text-xs text-gray-600">{item.customerSupplyConditions}</p>}
                                       </div>
                                     </div>
                                     <div className="mt-2 text-right">
@@ -251,7 +272,6 @@ export default function OrdersPanel() {
                             </div>
                           </div>
 
-                          {/* 总计 + 付款方式 */}
                           <div className={`flex items-center justify-between border-t pt-4 ${uiSurfaces.border}`}>
                             <span className={`font-medium ${uiSurfaces.titleText}`}>订单总计</span>
                             <span className={`text-xl font-bold ${uiSurfaces.textInteractive}`}>{formatPrice(order.subtotal)}</span>
@@ -260,6 +280,25 @@ export default function OrdersPanel() {
                             <div className={`text-right text-sm ${uiSurfaces.textSecondary}`}>
                               付款方式：<span className="font-bold text-[var(--brand-color-warning-text)]">{translatePaymentMethod(order.paymentMethod)}</span>
                             </div>
+                          )}
+                          {order.status === 'pending' && order.creditReviewPending && (
+                            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                              订单已提交，待人工授信审核：当前金额超出可用授信额度，暂未占用授信，需等待 Libereal 核对后再确认接单。
+                            </div>
+                          )}
+                          {order.ownerPrepaySettlement?.eligible && (
+                            <OrderPrepaySettlement
+                              orderId={order.id}
+                              paymentMethod={order.paymentMethod || ''}
+                              personalPoints={order.pointsPersonal ?? order.ownerPrepaySettlement.personalPoints}
+                              groupPoints={order.pointsGroup ?? order.ownerPrepaySettlement.groupPoints}
+                              groupId={order.pointsGroupId ?? order.ownerPrepaySettlement.groupId}
+                              couponCode={order.ownerPrepaySettlement.couponCode}
+                              onSettled={(patch) => {
+                                setOrders((current) => current.map((item) => item.id === patch.id ? { ...item, ...patch } : item));
+                                setSelectedOrder((current) => current?.id === patch.id ? { ...current, ...patch } : current);
+                              }}
+                            />
                           )}
                           <AlipayPaymentButton order={order} payment={order.payment} />
                         </div>

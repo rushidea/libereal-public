@@ -1,9 +1,8 @@
-// 积分系统工具函数
-
 export type PointsLogType =
   | 'admin_adjust'
   | 'order_credit'
   | 'redemption'
+  | 'redemption_refund'
   | 'admin_undo'
   | 'order_redeem'
   | 'order_redeem_refund'
@@ -14,6 +13,7 @@ export const POINTS_LOG_TYPE_LABELS: Record<PointsLogType, string> = {
   admin_adjust: '管理员调整',
   order_credit: '订单获得',
   redemption: '商品兑换',
+  redemption_refund: '兑换退回',
   admin_undo: '撤销调整',
   order_redeem: '订单抵扣',
   order_redeem_refund: '抵扣退回',
@@ -25,6 +25,7 @@ export const POINTS_LOG_TYPE_COLORS: Record<PointsLogType, string> = {
   admin_adjust: 'bg-amber-100 text-amber-700',
   order_credit: 'bg-green-100 text-green-700',
   redemption: 'bg-purple-100 text-purple-700',
+  redemption_refund: 'bg-fuchsia-100 text-fuchsia-700',
   admin_undo: 'bg-rose-100 text-rose-700',
   order_redeem: 'bg-blue-100 text-blue-700',
   order_redeem_refund: 'bg-sky-100 text-sky-700',
@@ -32,26 +33,16 @@ export const POINTS_LOG_TYPE_COLORS: Record<PointsLogType, string> = {
   admin_inject: 'bg-indigo-100 text-indigo-700',
 };
 
-/**
- * 计算订单完成时应获得的积分（基于金额）
- * @param amount 订单金额（元）
- */
 export function calculateOrderPoints(amount: number, _pointsPerYuan = 0.001, active = true): number {
   if (!active) return 0;
   if (amount <= 0) return 0;
   return Math.floor(amount / 1000);
 }
 
-/**
- * 检查用户积分是否足够兑换
- */
 export function canRedeem(userPoints: number, cost: number): boolean {
   return userPoints >= cost && cost > 0;
 }
 
-/**
- * 验证积分变动值
- */
 export function validatePointsDelta(delta: number): { valid: boolean; error?: string } {
   if (!Number.isInteger(delta)) {
     return { valid: false, error: '积分变动必须为整数' };
@@ -79,16 +70,10 @@ export function validatePointsTarget(points: number): { valid: boolean; error?: 
   return { valid: true };
 }
 
-/**
- * 格式化积分显示
- */
 export function formatPoints(points: number): string {
   return new Intl.NumberFormat('zh-CN').format(points);
 }
 
-/**
- * 根据积分获取推荐分类
- */
 export type ProductCategory = 'tool' | 'digital' | 'physical';
 
 export const PRODUCT_CATEGORY_LABELS: Record<ProductCategory, string> = {

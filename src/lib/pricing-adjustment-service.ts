@@ -1,4 +1,3 @@
-import { createHash } from 'crypto';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { writeAuditLog } from '@/lib/audit';
@@ -6,6 +5,10 @@ import { enqueueBackgroundTask } from '@/lib/background-tasks';
 import { invalidateProductFilters } from '@/lib/product-filter-cache';
 import { recordProductPriceChanges } from '@/lib/product-catalog-records';
 import { getEphemeralStore } from '@/lib/ephemeral-store';
+import { isPriceAdjustmentApprovalHash, priceAdjustmentApprovalHash } from '@/lib/pricing-adjustment-approval';
+import { brandDiscountImpactProducts, findPricingQuoteImpact, type PricingQuoteImpact } from '@/lib/pricing-adjustment-impact';
+import { CONFIRMED_TIER_DISCOUNT_RATES } from '@/lib/discount';
+import { repriceQuotesAfterCatalogChange } from '@/lib/quote-catalog-repricing';
 import {
   applyPublicPriceFloor,
   computeAdjustedPrice,
@@ -18,7 +21,6 @@ import {
   type CatalogNameReviewItem,
   type CatalogPriceItem,
   type FilePriceField,
-  type PriceAdjustmentField,
   type PriceAdjustmentRequest,
   type PriceAdjustmentSample,
 } from '@/lib/pricing-adjustment-rules';
@@ -26,7 +28,6 @@ import { assessImportedProductName } from '@/lib/pricing-adjustment-import';
 
 const PRODUCT_PAGE = 200;
 const CATALOG_CHUNK = 400;
-const APPLY_CHUNK = 40;
 const REVIEW_ITEM_LIMIT = 200;
 const PLAN_TTL_MS = 60 * 60 * 1000;
 
@@ -34,6 +35,13 @@ export class PriceAdjustmentPlanMissingError extends Error {
   constructor() {
     super('请先生成调价预览，再确认执行');
     this.name = 'PriceAdjustmentPlanMissingError';
+  }
+}
+
+export class PriceAdjustmentApprovalChangedError extends Error {
+  constructor() {
+    super('确认内容与当前预览不一致，请重新查看预览后确认');
+    this.name = 'PriceAdjustmentApprovalChangedError';
   }
 }
 
@@ -68,13 +76,27 @@ type LoadedProduct = PricedRecord & {
 
 type PricePatch = Partial<Record<FilePriceField, number>>;
 
-type PlannedChange = PriceAdjustmentSample & {
+export type PlannedChange = PriceAdjustmentSample & {
   minimumSalePrice: number | null;
   patch: PricePatch;
   before: PriceSnapshot;
 };
 
+export type FilePreviewDraft = {
+  unmatchedCatalogs: string[];
+  reviewItems: CatalogNameReviewItem[];
+  skippedInquiryCount: number;
+  skippedUnchangedCount: number;
+  skippedMissingCount: number;
+  matchedIds: string[];
+  changes: PlannedChange[];
+};
+
 export type PriceAdjustmentPreview = {
+  brandDefaultChange?: { brandId: string; brandName: string; beforeRate: number | null; afterRate: number;
+    beforeQuoteLimit?: number | null; afterQuoteLimit?: number | null };
+  approvalHash?: string;
+  quoteImpact?: { quoteCount: number; pendingOrderCount: number };
   matchedCount: number;
   changeCount: number;
   skippedInquiryCount: number;
@@ -91,6 +113,7 @@ const productSelect = {
   id: true,
   name: true,
   brand: true,
+  brandRecordId: true,
   catalogNumber: true,
   pricingMode: true,
   price: true,
@@ -116,6 +139,50 @@ function chunk<T>(items: T[], size: number): T[][] {
   const groups: T[][] = [];
   for (let index = 0; index < items.length; index += size) groups.push(items.slice(index, index + size));
   return groups;
+}
+
+const CATALOG_LOOKUP_INDEXES = [
+  'CREATE INDEX IF NOT EXISTS "Product_catalog_lower_idx" ON "Product"(LOWER("catalogNumber")) WHERE "deletedAt" IS NULL',
+  'CREATE INDEX IF NOT EXISTS "Product_brand_catalog_lower_idx" ON "Product"("brand", LOWER("catalogNumber")) WHERE "deletedAt" IS NULL',
+  'CREATE INDEX IF NOT EXISTS "ProductVariant_catalog_lower_idx" ON "ProductVariant"(LOWER("catalogNumber"))',
+];
+
+let catalogLookupIndexesReady: Promise<void> | null = null;
+
+export function ensureCatalogLookupIndexes(): Promise<void> {
+  if (!catalogLookupIndexesReady) {
+    catalogLookupIndexesReady = (async () => {
+      for (const statement of CATALOG_LOOKUP_INDEXES) {
+        await prisma.$executeRawUnsafe(statement);
+      }
+    })().catch((error: unknown) => {
+      catalogLookupIndexesReady = null;
+      throw error;
+    });
+  }
+  return catalogLookupIndexesReady;
+}
+
+async function lookupCatalogProductIds(brand: string | undefined, keys: string[]): Promise<string[]> {
+  if (keys.length === 0) return [];
+  await ensureCatalogLookupIndexes();
+  const placeholders = keys.map(() => '?').join(', ');
+  const brandClause = brand ? 'AND p.brand = ?' : '';
+  const params = brand ? [brand, ...keys] : [...keys];
+  const productRows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+    `SELECT p.id AS id FROM Product p
+     WHERE p.deletedAt IS NULL ${brandClause}
+     AND LOWER(p.catalogNumber) IN (${placeholders})`,
+    ...params,
+  );
+  const variantRows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
+    `SELECT DISTINCT v.productId AS id FROM ProductVariant v
+     INNER JOIN Product p ON p.id = v.productId
+     WHERE p.deletedAt IS NULL ${brandClause}
+     AND LOWER(v.catalogNumber) IN (${placeholders})`,
+    ...params,
+  );
+  return [...new Set([...productRows, ...variantRows].map((row) => row.id))];
 }
 
 function snapshotOf(record: PriceSnapshot): PriceSnapshot {
@@ -163,6 +230,24 @@ function planRecord(
   };
 }
 
+/** The machine preview addresses one exact catalog record and never freezes an approval plan. */
+export function previewCatalogRecordPrice(
+  product: LoadedProduct,
+  variantId: string | null,
+  price: number,
+) {
+  const record = variantId ? product.variants.find(variant => variant.id === variantId) : product;
+  if (!record) return null;
+  const planned = planRecord(product, record, variantId, {
+    brand: product.brand, scope: 'catalog', priceField: 'price', mode: 'set',
+    direction: 'increase', amount: price, includeVariants: Boolean(variantId), reason: 'machine_preview',
+  });
+  return { currentPrice: record.price, nextPrice: planned.change?.nextPrice ?? record.price,
+    floored: planned.change?.floored ?? false, changed: planned.change !== undefined };
+}
+
+export const catalogRecordPriceSelect = productSelect;
+
 function findByCatalog(product: LoadedProduct, token: string): { record: PricedRecord; variantId: string | null } | null {
   const key = normalizeCatalogNumber(token);
   if (!key) return null;
@@ -186,14 +271,36 @@ function brandMatches(filter: string | undefined, productBrand: string): boolean
   return key === productBrand.trim().toLocaleLowerCase();
 }
 
+type CatalogMatchIndex = Map<string, LoadedProduct[]>;
+
+function buildCatalogMatchIndex(products: LoadedProduct[]): CatalogMatchIndex {
+  const index: CatalogMatchIndex = new Map();
+  const add = (catalogNumber: string, product: LoadedProduct) => {
+    const key = normalizeCatalogNumber(catalogNumber);
+    if (!key) return;
+    const list = index.get(key);
+    if (!list) {
+      index.set(key, [product]);
+      return;
+    }
+    if (!list.some((item) => item.id === product.id)) list.push(product);
+  };
+  for (const product of products) {
+    add(product.catalogNumber, product);
+    for (const variant of product.variants) add(variant.catalogNumber, product);
+  }
+  return index;
+}
+
 type FileResolve =
   | { status: 'matched'; product: LoadedProduct; record: PricedRecord; variantId: string | null }
   | { status: 'missing' }
   | { status: 'ambiguous'; products: LoadedProduct[] };
 
-function resolveFileItem(products: LoadedProduct[], item: CatalogPriceItem): FileResolve {
+function resolveFileItem(index: CatalogMatchIndex, item: CatalogPriceItem): FileResolve {
   const parentKey = normalizeCatalogNumber(item.catalogNumber);
-  const matches = products.filter((product) => {
+  if (!parentKey) return { status: 'missing' };
+  const matches = (index.get(parentKey) ?? []).filter((product) => {
     if (!brandMatches(item.brand, product.brand)) return false;
     return normalizeCatalogNumber(product.catalogNumber) === parentKey
       || product.variants.some((variant) => normalizeCatalogNumber(variant.catalogNumber) === parentKey);
@@ -348,10 +455,27 @@ function toPlannedFileChange(
   };
 }
 
-function planFileChanges(products: LoadedProduct[], request: PriceAdjustmentRequest): {
-  preview: PriceAdjustmentPreview;
-  changes: PlannedChange[];
-} {
+function previewFromFileDraft(draft: FilePreviewDraft): PriceAdjustmentPreview {
+  const changes = draft.changes;
+  return {
+    matchedCount: new Set(draft.matchedIds).size,
+    changeCount: changes.length,
+    skippedInquiryCount: draft.skippedInquiryCount,
+    skippedUnchangedCount: draft.skippedUnchangedCount,
+    skippedMissingCount: draft.skippedMissingCount,
+    flooredCount: changes.filter((change) => change.floored).length,
+    unmatchedCatalogs: draft.unmatchedCatalogs.slice(0, 50),
+    reviewCount: draft.reviewItems.length,
+    reviewItems: draft.reviewItems.slice(0, REVIEW_ITEM_LIMIT),
+    samples: fieldSamples(changes),
+  };
+}
+
+function clonePlannedChange(change: PlannedChange): PlannedChange {
+  return { ...change, patch: { ...change.patch }, before: { ...change.before } };
+}
+
+export function mergeFilePreviewDrafts(drafts: FilePreviewDraft[]): { preview: PriceAdjustmentPreview; changes: PlannedChange[] } {
   const unmatchedCatalogs: string[] = [];
   const reviewItems: CatalogNameReviewItem[] = [];
   let skippedInquiryCount = 0;
@@ -359,9 +483,56 @@ function planFileChanges(products: LoadedProduct[], request: PriceAdjustmentRequ
   let skippedMissingCount = 0;
   const matchedIds = new Set<string>();
   const byRecord = new Map<string, PlannedChange>();
+  const changes: PlannedChange[] = [];
+
+  for (const draft of drafts) {
+    unmatchedCatalogs.push(...draft.unmatchedCatalogs);
+    reviewItems.push(...draft.reviewItems);
+    skippedInquiryCount += draft.skippedInquiryCount;
+    skippedUnchangedCount += draft.skippedUnchangedCount;
+    skippedMissingCount += draft.skippedMissingCount;
+    for (const id of draft.matchedIds) matchedIds.add(id);
+    for (const change of draft.changes) {
+      const key = recordKey(change.productId, change.variantId);
+      const existing = byRecord.get(key);
+      if (existing) {
+        existing.patch = { ...existing.patch, ...change.patch };
+        existing.floored = existing.floored || change.floored;
+        applyMergedPublicFloor(existing);
+        continue;
+      }
+      const copy = clonePlannedChange(change);
+      byRecord.set(key, copy);
+      changes.push(copy);
+    }
+  }
+
+  return {
+    changes,
+    preview: previewFromFileDraft({
+      unmatchedCatalogs,
+      reviewItems,
+      skippedInquiryCount,
+      skippedUnchangedCount,
+      skippedMissingCount,
+      matchedIds: [...matchedIds],
+      changes,
+    }),
+  };
+}
+
+function draftFileChanges(products: LoadedProduct[], request: PriceAdjustmentRequest): FilePreviewDraft {
+  const unmatchedCatalogs: string[] = [];
+  const reviewItems: CatalogNameReviewItem[] = [];
+  let skippedInquiryCount = 0;
+  let skippedUnchangedCount = 0;
+  let skippedMissingCount = 0;
+  const matchedIds = new Set<string>();
+  const byRecord = new Map<string, PlannedChange>();
+  const index = buildCatalogMatchIndex(products);
 
   for (const item of request.catalogItems ?? []) {
-    const resolved = resolveFileItem(products, item);
+    const resolved = resolveFileItem(index, item);
     if (resolved.status === 'missing') {
       unmatchedCatalogs.push(itemLabel(item));
       continue;
@@ -406,20 +577,22 @@ function planFileChanges(products: LoadedProduct[], request: PriceAdjustmentRequ
 
   const changes = [...byRecord.values()];
   return {
+    unmatchedCatalogs,
+    reviewItems,
+    skippedInquiryCount,
+    skippedUnchangedCount,
+    skippedMissingCount,
+    matchedIds: [...matchedIds],
     changes,
-    preview: {
-      matchedCount: matchedIds.size,
-      changeCount: changes.length,
-      skippedInquiryCount,
-      skippedUnchangedCount,
-      skippedMissingCount,
-      flooredCount: changes.filter((change) => change.floored).length,
-      unmatchedCatalogs: unmatchedCatalogs.slice(0, 50),
-      reviewCount: reviewItems.length,
-      reviewItems: reviewItems.slice(0, REVIEW_ITEM_LIMIT),
-      samples: fieldSamples(changes),
-    },
   };
+}
+
+function planFileChanges(products: LoadedProduct[], request: PriceAdjustmentRequest): {
+  preview: PriceAdjustmentPreview;
+  changes: PlannedChange[];
+} {
+  const draft = draftFileChanges(products, request);
+  return { changes: draft.changes, preview: previewFromFileDraft(draft) };
 }
 
 async function loadProducts(request: PriceAdjustmentRequest): Promise<{ products: LoadedProduct[]; unmatchedCatalogs: string[] }> {
@@ -432,23 +605,10 @@ async function loadProducts(request: PriceAdjustmentRequest): Promise<{ products
     for (const group of chunk(catalogNumbers, CATALOG_CHUNK)) {
       const keys = [...new Set(group.map(normalizeCatalogNumber).filter(Boolean))];
       if (keys.length === 0) continue;
-      const placeholders = keys.map(() => '?').join(', ');
-      const brandClause = request.brand ? 'AND p.brand = ?' : '';
-      const params = request.brand ? [request.brand, ...keys, ...keys] : [...keys, ...keys];
-      const idRows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(
-        `SELECT p.id AS id FROM Product p
-         WHERE 1 = 1 ${brandClause}
-         AND (
-           LOWER(p.catalogNumber) IN (${placeholders})
-           OR EXISTS (
-             SELECT 1 FROM ProductVariant v
-             WHERE v.productId = p.id AND LOWER(v.catalogNumber) IN (${placeholders})
-           )
-         )`,
-        ...params,
-      );
+      const idRows = await lookupCatalogProductIds(request.brand, keys);
+      if (idRows.length === 0) continue;
       const rows = await prisma.product.findMany({
-        where: { id: { in: idRows.map((row) => row.id) } },
+        where: { id: { in: idRows } },
         select: productSelect,
       });
       for (const row of rows) {
@@ -476,6 +636,7 @@ async function loadProducts(request: PriceAdjustmentRequest): Promise<{ products
   while (true) {
     const rows = await prisma.product.findMany({
       where: {
+        deletedAt: null,
         ...(request.brand ? { brand: request.brand } : {}),
         ...(request.category ? { category: request.category } : {}),
         ...(request.subcategory ? { subcategory: request.subcategory } : {}),
@@ -491,6 +652,11 @@ async function loadProducts(request: PriceAdjustmentRequest): Promise<{ products
     if (!cursor) break;
   }
   return { products, unmatchedCatalogs: [] };
+}
+
+export async function draftFilePreviewChunk(request: PriceAdjustmentRequest): Promise<FilePreviewDraft> {
+  const loaded = await loadProducts(request);
+  return draftFileChanges(loaded.products, request);
 }
 
 function planChanges(products: LoadedProduct[], request: PriceAdjustmentRequest, unmatchedCatalogs: string[]): {
@@ -584,30 +750,53 @@ function priceKind(field: FilePriceField): string {
   return 'list';
 }
 
-function planCacheKey(request: PriceAdjustmentRequest): string {
-  const payload = JSON.stringify({
-    brand: request.brand,
-    scope: request.scope,
-    category: request.category ?? null,
-    subcategory: request.subcategory ?? null,
-    catalogNumbers: request.catalogNumbers ?? [],
-    catalogItems: request.catalogItems ?? [],
-    priceField: request.priceField,
-    mode: request.mode,
-    direction: request.direction,
-    amount: request.amount,
-    includeVariants: request.includeVariants,
-  });
-  return `price-adjustment-plan:${createHash('sha256').update(payload).digest('hex')}`;
+function planCacheKey(approvalHash: string): string {
+  return `price-adjustment-plan:${approvalHash}`;
 }
 
-async function readFrozenPlan(request: PriceAdjustmentRequest): Promise<{ preview: PriceAdjustmentPreview; changes: PlannedChange[] } | null> {
-  const raw = await getEphemeralStore().get(planCacheKey(request));
+type FrozenPlan = { preview: PriceAdjustmentPreview; changes: PlannedChange[]; impact?: PricingQuoteImpact; source?: unknown };
+
+async function sourceSnapshot(changes: Array<{ productId: string }>, db: Prisma.TransactionClient = prisma, targetBrandId?: string) {
+  const rows = [];
+  for (const ids of chunk([...new Set(changes.map((change) => change.productId))].sort(), CATALOG_CHUNK)) {
+    rows.push(...await db.product.findMany({
+      where: { id: { in: ids } }, orderBy: { id: 'asc' },
+      select: { ...productSelect, deletedAt: true, updatedAt: true,
+        variants: { ...productSelect.variants, orderBy: { id: 'asc' } } },
+    }));
+  }
+  // Brand and tier policy are authoritative inputs too, including a previously unset default.
+  const brandIds = [...new Set([...(targetBrandId ? [targetBrandId] : []), ...rows.flatMap((row) => row.brandRecordId ? [row.brandRecordId] : [])])];
+  const brandNames = [...new Set(rows.filter((row) => !row.brandRecordId).map((row) => row.brand))];
+  const brands = await db.brand.findMany({ where: { OR: [{ id: { in: brandIds } }, { name: { in: brandNames } }] }, orderBy: { id: 'asc' },
+    select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true, updatedAt: true } });
+  return { products: rows, brands, tiers: CONFIRMED_TIER_DISCOUNT_RATES, discountPolicyVersion: 1 };
+}
+
+function assertDisplayedBrandSource(preview: PriceAdjustmentPreview, source: Awaited<ReturnType<typeof sourceSnapshot>>) {
+  const displayed = preview.brandDefaultChange;
+  if (!displayed) return;
+  const actual = source.brands.find((brand) => brand.id === displayed.brandId);
+  if (!actual?.isActive || actual.name !== displayed.brandName || actual.defaultDiscountRate !== displayed.beforeRate
+    || (actual.supplierQuoteRequiredAbove ?? null) !== (displayed.beforeQuoteLimit ?? null)) {
+    throw new PriceAdjustmentApprovalChangedError();
+  }
+}
+
+async function affectedProducts(plan: FrozenPlan, db: Prisma.TransactionClient = prisma) {
+  const change = plan.preview.brandDefaultChange;
+  return change && (change.beforeRate !== change.afterRate || (change.beforeQuoteLimit ?? null) !== (change.afterQuoteLimit ?? null))
+    ? brandDiscountImpactProducts(change.brandId, change.brandName, db) : plan.changes;
+}
+
+async function readFrozenPlan(approvalHash: string): Promise<FrozenPlan | null> {
+  if (!isPriceAdjustmentApprovalHash(approvalHash)) return null;
+  const raw = await getEphemeralStore().get(planCacheKey(approvalHash));
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as { preview?: PriceAdjustmentPreview; changes?: PlannedChange[] };
+    const parsed = JSON.parse(raw) as Partial<FrozenPlan>;
     if (!parsed.preview || !Array.isArray(parsed.changes)) return null;
-    return { preview: parsed.preview, changes: parsed.changes };
+    return { preview: parsed.preview, changes: parsed.changes, impact: parsed.impact, source: parsed.source };
   } catch {
     return null;
   }
@@ -615,12 +804,55 @@ async function readFrozenPlan(request: PriceAdjustmentRequest): Promise<{ previe
 
 const PLAN_STORE_LIMIT = 8 * 1024 * 1024;
 
-async function writeFrozenPlan(request: PriceAdjustmentRequest, plan: { preview: PriceAdjustmentPreview; changes: PlannedChange[] }): Promise<void> {
-  const raw = JSON.stringify(plan);
+async function writeFrozenPlan(request: PriceAdjustmentRequest, plan: { preview: PriceAdjustmentPreview; changes: PlannedChange[] }): Promise<PriceAdjustmentPreview> {
+  const products = await affectedProducts(plan);
+  const impact = await findPricingQuoteImpact(products);
+  const source = await sourceSnapshot(products, prisma, plan.preview.brandDefaultChange?.brandId);
+  assertDisplayedBrandSource(plan.preview, source);
+  const unboundPreview = { ...plan.preview };
+  delete unboundPreview.approvalHash;
+  const preview = { ...unboundPreview, quoteImpact: { quoteCount: impact.quoteIds.length, pendingOrderCount: impact.pendingOrderIds.length } };
+  const approvalHash = priceAdjustmentApprovalHash(request, { preview, changes: plan.changes, impact, source });
+  const boundPreview = { ...preview, approvalHash };
+  const raw = JSON.stringify({ preview: boundPreview, changes: plan.changes, impact, source });
   if (raw.length > PLAN_STORE_LIMIT) {
     throw new Error('PREVIEW_PLAN_TOO_LARGE');
   }
-  await getEphemeralStore().set(planCacheKey(request), raw, PLAN_TTL_MS);
+  await getEphemeralStore().set(planCacheKey(approvalHash), raw, PLAN_TTL_MS);
+  return boundPreview;
+}
+
+export async function readPriceAdjustmentDetails(approvalHash: string, offset: number) {
+  const plan = await readFrozenPlan(approvalHash);
+  if (!plan) return null;
+  const brandChange = plan.preview.brandDefaultChange;
+  if (brandChange) {
+    const rows: Array<{ productId: string; variantId: null; brand: string; catalogNumber: string; name: string;
+      field: string; unit: 'rate' | 'money'; before: number | null; after: number | null }> = brandChange.beforeRate === brandChange.afterRate ? [] : [{
+      productId: brandChange.brandId, variantId: null, brand: brandChange.brandName,
+      catalogNumber: '全品牌', name: brandChange.brandName, field: '全店默认折扣',
+      unit: 'rate', before: brandChange.beforeRate, after: brandChange.afterRate,
+    }];
+    if ((brandChange.beforeQuoteLimit ?? null) !== (brandChange.afterQuoteLimit ?? null)) rows.push({
+      productId: brandChange.brandId, variantId: null, brand: brandChange.brandName,
+      catalogNumber: '单个销售包装', name: brandChange.brandName, field: '目录价超过此金额先核验供应商书面回复',
+      unit: 'money', before: brandChange.beforeQuoteLimit ?? null, after: brandChange.afterQuoteLimit ?? null,
+    });
+    return { approvalHash, offset, total: rows.length, rows: rows.slice(offset, offset + 100) };
+  }
+  const rows = plan.changes.flatMap((change) => FILE_PRICE_FIELDS
+    .filter((field) => change.patch[field] != null && !pricesMatch(change.before[field], change.patch[field]))
+    .map((field) => ({ productId: change.productId, variantId: change.variantId, brand: change.brand,
+      catalogNumber: change.catalogNumber, name: change.name, field: FIELD_LABELS[field],
+      before: change.before[field], after: change.patch[field] })));
+  return { approvalHash, offset, total: rows.length, rows: rows.slice(offset, offset + 100) };
+}
+
+export async function commitPriceAdjustmentPlan(
+  request: PriceAdjustmentRequest,
+  plan: { preview: PriceAdjustmentPreview; changes: PlannedChange[] },
+): Promise<PriceAdjustmentPreview> {
+  return writeFrozenPlan(request, plan);
 }
 
 export async function matchCatalogItems(brand: string, items: CatalogPriceItem[]): Promise<CatalogMatchResult[]> {
@@ -646,8 +878,9 @@ export async function matchCatalogItems(brand: string, items: CatalogPriceItem[]
     includeVariants: false,
     reason: 'match',
   });
+  const index = buildCatalogMatchIndex(loaded.products);
   return items.map((item) => {
-    const resolved = resolveFileItem(loaded.products, item);
+    const resolved = resolveFileItem(index, item);
     if (resolved.status === 'missing') {
       return { catalogNumber: item.catalogNumber, spec: item.spec ?? '', matched: false, name: null, productName: null };
     }
@@ -685,23 +918,63 @@ export async function matchCatalogItems(brand: string, items: CatalogPriceItem[]
 }
 
 export async function previewPriceAdjustment(request: PriceAdjustmentRequest): Promise<PriceAdjustmentPreview> {
+  if (request.target === 'brand_default_discount') {
+    const brand = await prisma.brand.findUnique({ where: { name: request.brand } });
+    if (!brand?.isActive) throw new Error('BRAND_NOT_ACTIVE');
+    const rate = request.brandDefaultDiscountRate;
+    if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0 || rate > 1) throw new Error('INVALID_DISCOUNT_RATE');
+    const beforeQuoteLimit = brand.supplierQuoteRequiredAbove ?? null;
+    const afterQuoteLimit = request.supplierQuoteRequiredAbove === undefined ? beforeQuoteLimit : request.supplierQuoteRequiredAbove;
+    if (afterQuoteLimit !== null && (!Number.isFinite(afterQuoteLimit) || afterQuoteLimit <= 0 || afterQuoteLimit > 1_000_000_000)) throw new Error('INVALID_SUPPLIER_QUOTE_POLICY');
+    const changeCount = Number(brand.defaultDiscountRate !== rate) + Number(beforeQuoteLimit !== afterQuoteLimit);
+    return writeFrozenPlan(request, { changes: [], preview: {
+      brandDefaultChange: { brandId: brand.id, brandName: brand.name, beforeRate: brand.defaultDiscountRate, afterRate: rate, beforeQuoteLimit, afterQuoteLimit },
+      matchedCount: 1, changeCount, skippedUnchangedCount: changeCount ? 0 : 1,
+      skippedInquiryCount: 0, skippedMissingCount: 0, flooredCount: 0,
+      unmatchedCatalogs: [], reviewCount: 0, reviewItems: [], samples: [],
+    } });
+  }
   const loaded = await loadProducts(request);
   const planned = planChanges(loaded.products, request, loaded.unmatchedCatalogs);
-  await writeFrozenPlan(request, planned);
-  return planned.preview;
+  return writeFrozenPlan(request, planned);
 }
 
 export async function applyPriceAdjustment(
   request: PriceAdjustmentRequest,
   actor: { id: string; email: string },
-): Promise<PriceAdjustmentPreview & { updatedCount: number }> {
-  const planned = await readFrozenPlan(request);
+): Promise<PriceAdjustmentPreview & { updatedCount: number; repricedQuotes: Awaited<ReturnType<typeof repriceQuotesAfterCatalogChange>> }> {
+  const planned = await readFrozenPlan(request.approvalHash ?? '');
   if (!planned) throw new PriceAdjustmentPlanMissingError();
-  let updatedCount = 0;
-
-  for (const group of chunk(planned.changes, APPLY_CHUNK)) {
-    await prisma.$transaction(async (tx) => {
-      for (const change of group) {
+  const { approvalHash, ...preview } = planned.preview;
+  if (!isPriceAdjustmentApprovalHash(request.approvalHash)
+    || request.approvalHash !== approvalHash
+    || approvalHash !== priceAdjustmentApprovalHash(request, { preview, changes: planned.changes, impact: planned.impact, source: planned.source })) {
+    throw new PriceAdjustmentApprovalChangedError();
+  }
+  const result = await prisma.$transaction(async (tx) => {
+      const dedupeKey = `pricing-apply:${approvalHash}`;
+      const prior = await tx.backgroundTask.findUnique({ where: { dedupeKey } });
+      if (prior?.status === 'succeeded' && prior.result) {
+        return { ...JSON.parse(prior.result), updatedCount: 0 };
+      }
+      const products = await affectedProducts(planned, tx);
+      const currentSource = await sourceSnapshot(products, tx, planned.preview.brandDefaultChange?.brandId);
+      assertDisplayedBrandSource(planned.preview, currentSource);
+      const currentImpact = await findPricingQuoteImpact(products, tx);
+      if (priceAdjustmentApprovalHash(request, planned.source) !== priceAdjustmentApprovalHash(request, currentSource)
+        || priceAdjustmentApprovalHash(request, planned.impact) !== priceAdjustmentApprovalHash(request, currentImpact)) {
+        throw new PriceAdjustmentApprovalChangedError();
+      }
+      let updatedCount = 0;
+      const brandChange = planned.preview.brandDefaultChange;
+      if (brandChange && (brandChange.beforeRate !== brandChange.afterRate || (brandChange.beforeQuoteLimit ?? null) !== (brandChange.afterQuoteLimit ?? null))) {
+        await tx.brand.update({ where: { id: brandChange.brandId }, data: {
+          defaultDiscountRate: brandChange.afterRate,
+          ...(brandChange.afterQuoteLimit !== undefined ? { supplierQuoteRequiredAbove: brandChange.afterQuoteLimit } : {}),
+        } });
+        updatedCount = 1;
+      }
+      for (const change of planned.changes) {
         const fields = FILE_PRICE_FIELDS.filter((field) => change.patch[field] != null);
         if (fields.length === 0) continue;
 
@@ -710,9 +983,9 @@ export async function applyPriceAdjustment(
             where: { id: change.variantId },
             select: { price: true, originalPrice: true, promotionalPrice: true, costPrice: true, minimumSalePrice: true },
           });
-          if (!previous) continue;
+          if (!previous) throw new PriceAdjustmentApprovalChangedError();
           const drifted = fields.some((field) => !pricesMatch(previous[field], change.before[field]));
-          if (drifted) continue;
+          if (drifted) throw new PriceAdjustmentApprovalChangedError();
           const unchanged = fields.every((field) => pricesMatch(previous[field], change.patch[field]));
           if (unchanged) continue;
           await tx.productVariant.update({
@@ -734,9 +1007,9 @@ export async function applyPriceAdjustment(
             where: { id: change.productId },
             select: { price: true, originalPrice: true, promotionalPrice: true, costPrice: true, minimumSalePrice: true, pricingMode: true },
           });
-          if (!previous) continue;
+          if (!previous) throw new PriceAdjustmentApprovalChangedError();
           const drifted = fields.some((field) => !pricesMatch(previous[field], change.before[field]));
-          if (drifted) continue;
+          if (drifted) throw new PriceAdjustmentApprovalChangedError();
           const unchanged = fields.every((field) => pricesMatch(previous[field], change.patch[field]));
           if (unchanged) continue;
           const next = nextSnapshot(previous, change.patch);
@@ -754,20 +1027,28 @@ export async function applyPriceAdjustment(
         }
         updatedCount += 1;
       }
-    });
-  }
-
-  await writeAuditLog({
+      const repricedQuotes = await repriceQuotesAfterCatalogChange(tx, {
+        impact: currentImpact, changes: products, approvalHash, actor,
+      });
+      await writeAuditLog({
     actorId: actor.id,
     actorEmail: actor.email,
     action: 'pricing.bulk_adjusted',
     resource: 'pricing',
-    targetType: 'Product',
-    targetId: request.brand,
-    before: { matchedCount: planned.preview.matchedCount },
-    after: { updatedCount, changeCount: planned.preview.changeCount, priceField: request.priceField, mode: request.mode },
+    targetType: brandChange ? 'Brand' : 'Product',
+    targetId: brandChange?.brandId ?? request.brand,
+    before: { matchedCount: planned.preview.matchedCount, ...(brandChange ? { defaultDiscountRate: brandChange.beforeRate, supplierQuoteRequiredAbove: brandChange.beforeQuoteLimit } : {}) },
+    after: { updatedCount, changeCount: planned.preview.changeCount, priceField: request.priceField, mode: request.mode, approvalHash, repricedQuotes,
+      ...(brandChange ? { defaultDiscountRate: brandChange.afterRate, supplierQuoteRequiredAbove: brandChange.afterQuoteLimit } : {}) },
     reason: request.reason,
-  });
+      }, tx);
+      const completed = { ...planned.preview, updatedCount, repricedQuotes };
+      await tx.backgroundTask.create({ data: {
+        type: 'pricing.apply', status: 'succeeded', dedupeKey, completedAt: new Date(),
+        payload: JSON.stringify({ approvalHash, actorId: actor.id }), result: JSON.stringify(completed),
+      } });
+      return completed;
+  }, { timeout: 60_000 });
 
   invalidateProductFilters();
   try {
@@ -779,5 +1060,5 @@ export async function applyPriceAdjustment(
     console.error('[pricing-adjustment] search index enqueue failed', error);
   }
 
-  return { ...planned.preview, updatedCount };
+  return result;
 }

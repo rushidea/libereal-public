@@ -19,7 +19,10 @@ export default function MobileProductButton({ active = false }: MobileProductBut
   return (
     <>
       <button
-        onClick={() => setOpen(true)}
+        onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                setOpen(true);
+              }}
         className={`${uiSurfaces.mobileNavItem} ${active || open ? uiSurfaces.mobileNavItemActive : ''}`}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -28,7 +31,7 @@ export default function MobileProductButton({ active = false }: MobileProductBut
         <span>产品</span>
       </button>
 
-      <BottomPopup isOpen={open} onClose={() => { setOpen(false); setActiveSub(null); }}>
+      <BottomPopup label="产品与目录" isOpen={open} onClose={() => { setOpen(false); setActiveSub(null); }}>
         <div className={`flex items-center justify-between border-b px-4 py-3 ${uiSurfaces.border}`}>
           <span className={`text-sm font-semibold ${uiSurfaces.titleText}`}>产品分类</span>
           <Link

@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>推荐卡片白模与基线草图（3 种不拥挤排版对比）</title>
+<style>
+  :root {
+    --bg: #f6f8f7;
+    --surface: #ffffff;
+    --surface-muted: #f8fafc;
+    --border: #d8e2dc;
+    --border-dashed: #cbd5e1;
+    --text-title: #1e293b;
+    --text-body: #475569;
+    --text-muted: #64748b;
+    --brand: #047857;
+    --brand-ink: #f8fafc;
+    --promo-red: #cf1323;
+    --pill-bg: #f1f5f9;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #eef2f0;
+    color: var(--text-title);
+    line-height: 1.5;
+    padding: 20px 16px 60px;
+  }
+  .toolbar {
+    max-width: 1280px;
+    margin: 0 auto 18px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .toolbar h1 { font-size: 16px; font-weight: 500; }
+  .toolbar p { font-size: 13px; color: var(--text-muted); }
+  .ctrl-group { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ctrl-btn {
+    padding: 7px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-title);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .ctrl-btn[aria-pressed="true"] {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: var(--brand-ink);
+  }
+  .frame {
+    max-width: 1280px;
+    margin: 0 auto;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px 28px;
+    transition: max-width 0.2s ease;
+  }
+  .frame.mobile {
+    max-width: 390px;
+    padding: 16px;
+  }
+  .option-block {
+    margin-bottom: 36px;
+    padding-bottom: 28px;
+    border-bottom: 1px dashed var(--border-dashed);
+  }
+  .option-block:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+  .option-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .option-head h2 { font-size: 17px; font-weight: 500; }
+  .option-tag {
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    color: var(--brand);
+    border: 1px solid #a7f3d0;
+  }
+  .option-note {
+    font-size: 13px;
+    color: var(--text-body);
+    margin-bottom: 14px;
+    background: var(--surface);
+    border-left: 3px solid var(--brand);
+    padding: 8px 12px;
+    border-radius: 4px;
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .badge {
+    display: inline-block;
+    padding: 2px 7px;
+    font-size: 12px;
+    border-radius: 4px;
+    background: var(--pill-bg);
+    color: var(--text-title);
+  }
+  .btn-buy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 6px 14px;
+    border-radius: 6px;
+    border: 0;
+    background: var(--brand);
+    color: var(--brand-ink);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .frame.mobile .btn-buy { min-height: 44px; }
+  .price-offer { color: var(--promo-red); font-size: 15px; font-weight: 500; }
+  .meta { color: var(--text-muted); font-size: 12px; }
+
+  /* White-box wireframe placeholder photo */
+  .wire-img {
+    background: #ffffff;
+    border: 1px dashed #94a3b8;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #64748b;
+    font-size: 12px;
+    gap: 4px;
+    text-align: center;
+    padding: 8px;
+  }
+  .wire-img svg { width: 42px; height: 42px; stroke: #94a3b8; fill: none; stroke-width: 1.5; }
+
+  /* OPTION A: Top-Image / Full-Width Text (3 Columns) */
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .frame.mobile .grid-3 { grid-template-columns: 1fr; }
+  .card-a {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    gap: 12px;
+  }
+  .card-a .wire-img { height: 148px; width: 100%; }
+  .card-a .copy { display: grid; gap: 6px; align-content: start; }
+  .card-a .title { font-size: 15px; font-weight: 500; line-height: 1.45; }
+  .card-a .desc { font-size: 13px; color: var(--text-muted); line-height: 1.45; }
+  .card-foot {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* OPTION B: 2-Column Wide Split (True Benchmark 62% Text / 38% Image) */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .frame.mobile .grid-2 { grid-template-columns: 1fr; }
+  .card-b {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    display: grid;
+    grid-template-rows: 1fr auto;
+    gap: 12px;
+  }
+  .card-b-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: center;
+  }
+  .frame.mobile .card-b-split { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  .card-b .wire-img { aspect-ratio: 4 / 3; width: 100%; }
+  .card-b .copy { display: grid; gap: 6px; align-content: start; }
+  .card-b .title { font-size: 15px; font-weight: 500; line-height: 1.45; }
+  .card-b .desc { font-size: 13px; color: var(--text-muted); line-height: 1.45; }
+
+  /* OPTION C: 3-Column Header-Bar + Text-Left (70%) / Compact-Thumb-Right (30%) */
+  .card-c {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    gap: 10px;
+  }
+  .card-c-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card-c-mid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 92px;
+    gap: 12px;
+    align-items: start;
+  }
+  .card-c .wire-img { width: 92px; height: 92px; }
+  .card-c .title { font-size: 14.5px; font-weight: 500; line-height: 1.45; }
+  .card-c .desc { font-size: 12.5px; color: var(--text-muted); line-height: 1.45; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <div>
+    <h1>推荐产品卡片白模草图（对比 3 种解决截断与拥挤的方案）</h1>
+    <p>故意采用全站最长标题（如 SYN-205A、SYN-CAT-A）实测对比：零省略号截断、文字宽度与图片比例一览。</p>
+  </div>
+  <div class="ctrl-group">
+    <button type="button" class="ctrl-btn" id="btn-desktop" aria-pressed="true" onclick="setMode('desktop')">桌面端 1280px</button>
+    <button type="button" class="ctrl-btn" id="btn-mobile" aria-pressed="false" onclick="setMode('mobile')">手机端 390px</button>
+  </div>
+</div>
+
+<div class="frame" id="frame">
+  <!-- OPTION A -->
+  <section class="option-block">
+    <div class="option-head">
+      <h2>方案 A：上图下文（保留 3 列，文字拿满整卡 100% 宽度）</h2>
+      <span class="option-tag">最推荐 · 信息零截断 · 图文最舒展</span>
+    </div>
+    <p class="option-note">
+      <b>解决思路：</b>把产品白底图放到顶部通栏（高度 ~148px），下面整卡 `360px` 全宽都留给文字，长标题完整显示两行甚至一行半就能写完，不再被挤成两窄条。
+    </p>
+    <div class="grid-3" id="grid-a"></div>
+  </section>
+
+  <!-- OPTION B -->
+  <section class="option-block">
+    <div class="option-head">
+      <h2>方案 B：2 列横排「左文 62% / 右图 38%」（还原飞世尔真宽度）</h2>
+      <span class="option-tag">最贴近飞世尔左文右图 · 每次展示 2 或 4 张</span>
+    </div>
+    <p class="option-note">
+      <b>解决思路：</b>之前挤成一团是因为 3 列里硬拆 50/50（左半只剩 160px）。改为 2 列后单卡变宽到 ~580px，左侧文字区约 `340px`，左文右图立刻舒展开、不截断。
+    </p>
+    <div class="grid-2" id="grid-b"></div>
+  </section>
+
+  <!-- OPTION C -->
+  <section class="option-block">
+    <div class="option-head">
+      <h2>方案 C：3 列保留左右，但「货号顶栏置顶 + 右侧缩略图 92×92」</h2>
+      <span class="option-tag">改动最小 · 保留 3 列</span>
+    </div>
+    <p class="option-note">
+      <b>解决思路：</b>把货号/标签单独放到顶栏通栏，右侧图片缩成 `92×92px` 小方框，左侧文字宽度从 `160px` 扩大到 `~240px`，缓解截断（但标题特别长时仍可能折 3 行）。
+    </p>
+    <div class="grid-3" id="grid-c"></div>
+  </section>
+</div>
+
+<script>
+const SAMPLES = [
+  {
+    sku: 'SYN-205A',
+    offerType: '换购',
+    title: '购2瓶 SYN-205A 特级胎牛血清 +10元购 SYN-VM400 迷你涡旋混匀仪',
+    desc: '', // 主标题已写清，无需重复副标题
+    price: '活动价 ¥10/件',
+    expiry: '售完即止',
+    imgLabel: '产品实拍白模\n(SYN-205A / SYN-VM400)'
+  },
+  {
+    sku: 'SYN-CAT-A',
+    offerType: '换购',
+    title: '购1箱细胞摇瓶享 6孔细胞培养板 +80元整箱换购',
+    desc: '多规格摇瓶可选，满 1 箱可优惠换购', // 仅在需补充说明（如多规格可选）时保留简短一句
+    price: '活动价 ¥80/件',
+    expiry: '2026/12/31',
+    imgLabel: '产品实拍白模\n(细胞摇瓶 / 培养板)'
+  },
+  {
+    sku: 'SYN-1836B',
+    offerType: '+1元两件',
+    title: '5mL 基质胶 · 同款加价购（每满1件，可按1元/件加购1件）',
+    desc: '含 8 款规格可选 · 满 1 支可 +1 元多得同款',
+    price: '¥1 / 第2件',
+    expiry: '售完即止',
+    imgLabel: '产品实拍白模\n(5mL 基质胶)'
+  }
+];
+
+function wireImg(label, cls = '') {
+  return `<div class="wire-img ${cls}">
+    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+    <span>${label.replace('\n', '<br>')}</span>
+  </div>`;
+}
+
+document.getElementById('grid-a').innerHTML = SAMPLES.map((s) => `
+  <article class="card-a">
+    ${wireImg(s.imgLabel)}
+    <div class="copy">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <span class="badge tabular">${s.sku}</span>
+        <span class="badge">${s.offerType}</span>
+      </div>
+      <h3 class="title">${s.title}</h3>
+      ${s.desc ? `<p class="desc">${s.desc}</p>` : ''}
+    </div>
+    <div class="card-foot">
+      <div>
+        <div class="price-offer tabular">${s.price}</div>
+        <div class="meta">${s.expiry}</div>
+      </div>
+      <button type="button" class="btn-buy">去选购</button>
+    </div>
+  </article>
+`).join('');
+
+document.getElementById('grid-b').innerHTML = SAMPLES.slice(0, 2).map((s) => `
+  <article class="card-b">
+    <div class="card-b-split">
+      <div class="copy">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <span class="badge tabular">${s.sku}</span>
+          <span class="badge">${s.offerType}</span>
+        </div>
+        <h3 class="title">${s.title}</h3>
+        ${s.desc ? `<p class="desc">${s.desc}</p>` : ''}
+      </div>
+      ${wireImg(s.imgLabel)}
+    </div>
+    <div class="card-foot">
+      <div>
+        <div class="price-offer tabular">${s.price}</div>
+        <div class="meta">${s.expiry}</div>
+      </div>
+      <button type="button" class="btn-buy">去选购</button>
+    </div>
+  </article>
+`).join('');
+
+document.getElementById('grid-c').innerHTML = SAMPLES.map((s) => `
+  <article class="card-c">
+    <div class="card-c-top">
+      <span class="badge tabular">${s.sku}</span>
+      <span class="badge">${s.offerType}</span>
+    </div>
+    <div class="card-c-mid">
+      <div>
+        <h3 class="title">${s.title}</h3>
+        ${s.desc ? `<p class="desc">${s.desc}</p>` : ''}
+      </div>
+      ${wireImg('92×92\n缩略图')}
+    </div>
+    <div class="card-foot">
+      <div>
+        <div class="price-offer tabular">${s.price}</div>
+        <div class="meta">${s.expiry}</div>
+      </div>
+      <button type="button" class="btn-buy">去选购</button>
+    </div>
+  </article>
+`).join('');
+
+function setMode(m) {
+  const f = document.getElementById('frame');
+  f.classList.toggle('mobile', m === 'mobile');
+  document.getElementById('btn-desktop').setAttribute('aria-pressed', String(m === 'desktop'));
+  document.getElementById('btn-mobile').setAttribute('aria-pressed', String(m === 'mobile'));
+}
+</script>
+</body>
+</html>

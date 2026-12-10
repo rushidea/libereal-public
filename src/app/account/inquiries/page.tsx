@@ -1,17 +1,32 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useEffectEvent, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Package, FileText, Check, Clock, ExternalLink } from 'lucide-react';
+import { Package, FileText, Check, Clock, ExternalLink, X } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import LegalConsentModal from '@/components/legal/LegalConsentModal';
+import { QuoteAcceptancePreview, QuoteQuantityEditor } from '@/components/account/QuoteQuantityEditor';
+import { QuoteQuantityNudgeNotice } from '@/components/account/QuoteQuantityNudge';
+import { findQuoteQuantityNudges } from '@/lib/quote-quantity-nudge';
+import { customerCanAcceptQuote, effectiveInquiryStatus, quoteIsExpired } from '@/lib/quote-expiry';
+import DeclineQuoteDialog from '@/components/account/DeclineQuoteDialog';
+import InquiryFeedbackSection from '@/components/account/InquiryFeedbackSection';
+import { CheckoutPaymentFields, useCheckoutPointsBalance } from '@/components/checkout/CheckoutPaymentFields';
+import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
+import { quoteConfirmSettlementFields } from '@/lib/admin-acting-points';
+import { describeCheckoutPayable } from '@/lib/checkout-payment';
+import { startAlipayCheckout } from '@/lib/alipay-checkout-client';
+import { formatQuoteConfirmError } from '@/lib/credit-summary';
 
 import Breadcrumb from '@/components/Breadcrumb';
 import { ORDER_STATUS_LABELS } from '@/lib/order-domain';
+import { AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
+import { isInquiryRecord, isLinkedOrderRecord, isRecord } from '@/lib/account-record-view';
 
 interface InquiryItem {
   id?: string;
@@ -36,6 +51,11 @@ interface InquiryItem {
   available?: boolean | null;
   ordered?: boolean;
   locked?: boolean;
+  minQuantity?: number | null;
+  quantityStep?: number | null;
+  category?: string | null;
+  subcategory?: string | null;
+  type?: string | null;
 }
 
 interface Order {
@@ -62,18 +82,34 @@ interface Inquiry {
   createdAt: string;
   organizationId?: string | null;
   ownerScope?: 'personal' | 'organization';
-  activeQuote?: { id: string; version: number; status: string; subtotal: number; validUntil?: string | null; sentAt?: string; acceptedAt?: string; items: InquiryItem[] } | null;
+  activeQuote?: {
+    id: string;
+    version: number;
+    status: string;
+    subtotal: number;
+    validUntil?: string | null;
+    sentAt?: string;
+    acceptedAt?: string;
+    declineReasonCode?: string | null;
+    declineNote?: string | null;
+    declinedAt?: string | null;
+    declinedByEmail?: string | null;
+    items: InquiryItem[];
+  } | null;
   orderCount?: number;
   orders?: Order[];
+  feedbackSummary?: { totalCount: number; pendingCount: number };
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ComponentType<{ className?: string }> }> = {
   'pending_quote': { label: '待报价', color: 'bg-amber-100 text-amber-700', icon: Clock },
   'quote_sent': { label: '已报价', color: 'bg-brand-100 text-brand-700', icon: FileText },
+  'quote_expired': { label: '已过期', color: 'bg-amber-100 text-amber-800', icon: Clock },
   'closed': { label: '待报价', color: 'bg-amber-100 text-amber-700', icon: Clock },
+  'declined': { label: '已放弃', color: 'bg-gray-100 text-gray-600', icon: X },
 };
 
-type AcceptanceSnapshot = { inquiryId: string; quoteId: string; quoteVersion: number; itemIndices: number[]; itemIds: string[]; quantities: number[]; acceptedLegalIds: string[]; actorScope: string; attemptId: string; createdAt: string };
+type AcceptanceSnapshot = { inquiryId: string; quoteId: string; quoteVersion: number; itemIndices: number[]; itemIds: string[]; quantities: number[]; acceptedLegalIds: string[]; actorScope: string; attemptId: string; createdAt: string; paymentFingerprint?: string };
 const ACCEPTANCE_STORAGE_PREFIX = 'libereal:pending-acceptance:';
 function remainingQuantity(item: InquiryItem) {
   const quoted = item.quantity || 1;
@@ -97,36 +133,107 @@ function removeAcceptanceSnapshots(inquiryId: string) {
   }
 }
 
+type QuoteIdentity = { inquiryId: string; quoteId: string; version: number };
+type QuoteConfirmation = QuoteIdentity & { itemIndices: number[]; itemIds: string[] };
+
+function quoteIdentity(inquiry: Inquiry): QuoteIdentity | null {
+  const quote = inquiry.activeQuote;
+  return quote ? { inquiryId: inquiry.id, quoteId: quote.id, version: quote.version } : null;
+}
+
+function matchesQuoteIdentity(identity: QuoteIdentity, inquiry?: Inquiry): boolean {
+  return inquiry?.id === identity.inquiryId && inquiry.activeQuote?.id === identity.quoteId
+    && inquiry.activeQuote.version === identity.version;
+}
+
 export default function MyInquiriesPage() {
-  const router = useRouter();
   const { data: session, status } = useSession();
+  if (status === 'loading') return <AccountRecordLoading />;
+  if (status !== 'authenticated' || !session) {
+    return (
+      <div className="min-h-screen libereal-service-page flex items-center justify-center px-4">
+        <AccountRecordState message="请先登录查看您的询价记录" back={{ href: '/login', label: '前往登录' }} />
+      </div>
+    );
+  }
+  return <MyInquiries key={JSON.stringify([session.user?.id, session.user?.email, session.user?.role])} session={session} />;
+}
+
+function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSession>['data']> }) {
+  const router = useRouter();
+  useMarkNotificationModuleRead('inquiries');
+  const actorRole = session?.user?.role;
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
+  const latestInquiries = useRef<Inquiry[]>([]);
+  const confirmationQuote = useRef<QuoteConfirmation | null>(null);
+  const submissionPending = useRef(false);
+  const [declineQuote, setDeclineQuote] = useState<QuoteIdentity | null>(null);
+  const [quoteNotice, setQuoteNotice] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [orderLinksError, setOrderLinksError] = useState(false);
+  const loadingRequest = useRef<AbortController | null>(null);
+  const mounted = useRef(false);
   const [selectedInquiry, setSelectedInquiry] = useState<Inquiry | null>(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [acceptanceAttempts, setAcceptanceAttempts] = useState<Record<string, AcceptanceSnapshot>>({});
   const acceptanceAttemptsRef = useRef<Record<string, AcceptanceSnapshot>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [quotePaymentMethod, setQuotePaymentMethod] = useState('');
+  const [personalPoints, setPersonalPoints] = useState(0);
+  const [groupPoints, setGroupPoints] = useState(0);
+  const pointsBalance = useCheckoutPointsBalance();
   const [selectedItems, setSelectedItems] = useState<Record<string, Set<number>>>({});
   const [editedQuantities, setEditedQuantities] = useState<Record<string, Record<number, number>>>({});
   const [inquiryOrders, setInquiryOrders] = useState<Record<string, Order[]>>({});
   const actorScope = (inq: Inquiry) => `${session?.user?.id || session?.user?.email || 'unknown'}:${inq.ownerScope || 'personal'}:${inq.organizationId || ''}`;
 
-  useEffect(() => {
-    if (status === 'authenticated') {
-      fetchInquiries();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+  function closeStaleConfirmation() {
+    confirmationQuote.current = null;
+    setShowConfirmModal(false);
+    setShowLegalModal(false);
+    setQuoteNotice('报价已更新，请重新确认。');
+  }
 
-  async function fetchInquiries() {
-    setLoading(true);
+  async function fetchInquiries(options?: { silent?: boolean }) {
+    if (!mounted.current) return;
+    loadingRequest.current?.abort();
+    const controller = new AbortController();
+    loadingRequest.current = controller;
+    const { signal } = controller;
+    if (!options?.silent) {
+      setLoading(true);
+      setLoadError(false);
+    }
     try {
-      const res = await fetch('/api/my-orders');
-      const data = await res.json();
-      const freshInquiries: Inquiry[] = data.inquiries || [];
+      const res = await fetch('/api/my-orders', { cache: 'no-store', signal });
+      if (!res.ok) throw new Error('Could not load inquiries');
+      const data: unknown = await res.json();
+      if (!isRecord(data) || 'error' in data || !Array.isArray(data.inquiries) || !data.inquiries.every(isInquiryRecord)) {
+        throw new Error('Invalid inquiries response');
+      }
+      if (signal.aborted) return;
+      const freshInquiries = data.inquiries as Inquiry[];
+      const byId = new Map(freshInquiries.map((inquiry) => [inquiry.id, inquiry]));
+      const changedQuotes = latestInquiries.current.flatMap((inquiry) => {
+        const previous = quoteIdentity(inquiry);
+        return previous && !matchesQuoteIdentity(previous, byId.get(previous.inquiryId)) ? [inquiry.id] : [];
+      });
+      latestInquiries.current = freshInquiries;
       setInquiries(freshInquiries);
+      setSelectedInquiry((current) => current ? byId.get(current.id) ?? null : null);
+      setDeclineQuote((current) => current && matchesQuoteIdentity(current, byId.get(current.inquiryId)) ? current : null);
+      setLoadError(false);
+      if (changedQuotes.length) {
+        for (const id of changedQuotes) delete acceptanceAttemptsRef.current[id];
+        const changed = new Set(changedQuotes);
+        setAcceptanceAttempts((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !changed.has(id))));
+        setSelectedItems((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !changed.has(id))));
+        setEditedQuantities((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !changed.has(id))));
+      }
+      const reviewed = confirmationQuote.current;
+      if (reviewed && !matchesQuoteIdentity(reviewed, byId.get(reviewed.inquiryId))) closeStaleConfirmation();
       if (typeof window !== 'undefined') freshInquiries.forEach((inq) => {
         const quote = inq.activeQuote;
         if (!quote || acceptanceAttemptsRef.current[inq.id]) return;
@@ -146,31 +253,38 @@ export default function MyInquiriesPage() {
         }
       });
 
-      // Fetch orders for each inquiry that has associated orders
-      const ordersMap: Record<string, Order[]> = {};
-      const inqsWithOrders = freshInquiries.filter((inq: Inquiry) => (inq.orderCount || 0) > 0);
-      await Promise.all(inqsWithOrders.map(async (inq: Inquiry) => {
-        try {
-          const r = await fetch(`/api/orders/${inq.id}/confirm-items`);
-          if (r.ok) {
-            const d = await r.json();
-            ordersMap[inq.id] = d.orders || [];
-          }
-        } catch {}
+      const inqsWithOrders = freshInquiries.filter((inq) => (inq.orderCount || 0) > 0);
+      const orderResults = await Promise.allSettled(inqsWithOrders.map(async (inq) => {
+        const response = await fetch(`/api/orders/${encodeURIComponent(inq.id)}/confirm-items`, { cache: 'no-store', signal });
+        if (!response.ok) throw new Error('Could not load related orders');
+        const data: unknown = await response.json();
+        if (!isRecord(data) || !Array.isArray(data.orders) || !data.orders.every((order) => isLinkedOrderRecord(order, inq.id))) {
+          throw new Error('Invalid related orders response');
+        }
+        return [inq.id, data.orders as Order[]] as const;
       }));
-      setInquiryOrders(ordersMap);
-
-      if (selectedInquiry) {
-        const updated = freshInquiries.find((o: Inquiry) => o.id === selectedInquiry.id);
-        if (updated) setSelectedInquiry(updated);
-        else setSelectedInquiry(null);
-      }
-    } catch (e) {
-      console.error(e);
+      if (signal.aborted) return;
+      const relatedOrders = orderResults.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+      setInquiryOrders(Object.fromEntries(relatedOrders));
+      setOrderLinksError(relatedOrders.length < inqsWithOrders.length);
+    } catch {
+      if (!signal.aborted) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }
+
+  const loadInitialInquiries = useEffectEvent(() => { void fetchInquiries(); });
+  useEffect(() => {
+    mounted.current = true;
+    let active = true;
+    queueMicrotask(() => { if (active) loadInitialInquiries(); });
+    return () => {
+      active = false;
+      mounted.current = false;
+      loadingRequest.current?.abort();
+    };
+  }, []);
 
   function formatPrice(price: number) {
     return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(price);
@@ -231,25 +345,60 @@ export default function MyInquiriesPage() {
     });
   }
 
-  async function submitOrder(inquiryId: string, itemIndices: number[], acceptedLegalIds: string[]) {
-    if (itemIndices.length === 0) return;
+  function openQuoteConfirmation(inquiry: Inquiry) {
+    const quote = inquiry.activeQuote;
+    const identity = quoteIdentity(inquiry);
+    const itemIndices = Array.from(selectedItems[inquiry.id] ?? []);
+    if (!quote || !identity || !itemIndices.length || submissionPending.current) return;
+    if (!matchesQuoteIdentity(identity, latestInquiries.current.find((current) => current.id === inquiry.id))) {
+      closeStaleConfirmation();
+      return;
+    }
+    confirmationQuote.current = { ...identity, itemIndices, itemIds: itemIndices.map((index) => quote.items[index]?.id ?? String(index)) };
+    setQuoteNotice('');
+    setSelectedInquiry(inquiry);
+    setShowConfirmModal(true);
+  }
+
+  async function submitOrder(acceptedLegalIds: string[]) {
+    if (submissionPending.current) return;
+    const reviewed = confirmationQuote.current;
+    if (!reviewed) return;
+    const { inquiryId, itemIndices, itemIds } = reviewed;
+    const currentInquiry = latestInquiries.current.find((inquiry) => inquiry.id === inquiryId);
+    const quote = currentInquiry?.activeQuote;
+    if (!currentInquiry || !quote || !matchesQuoteIdentity(reviewed, currentInquiry)
+      || itemIndices.some((index, position) => !quote.items[index] || (quote.items[index].id ?? String(index)) !== itemIds[position])) {
+      closeStaleConfirmation();
+      return;
+    }
+    submissionPending.current = true;
+    confirmationQuote.current = null;
     setSubmitting(true);
     try {
       const quantities = editedQuantities[inquiryId] || {};
-      const quote = inquiries.find((inq) => inq.id === inquiryId)?.activeQuote;
-      if (!quote) return;
       const quantityVector = itemIndices.map((idx) => quantities[idx] ?? remainingQuantity(quote.items[idx]));
       const requestQuantities = Object.fromEntries(itemIndices.map((idx, n) => [idx, quantityVector[n]]));
       const currentAttempt = acceptanceAttemptsRef.current[inquiryId];
       const normalizedLegalIds = [...new Set(acceptedLegalIds)].sort();
+      const settlement = quoteConfirmSettlementFields({
+        actorRole,
+        paymentMethod: quotePaymentMethod,
+        personalPoints,
+        groupPoints,
+        groupId: pointsBalance?.group?.usable ? pointsBalance.group.id : undefined,
+      });
+      const groupId = settlement.groupId ?? '';
+      const paymentFingerprint = JSON.stringify({ method: settlement.paymentMethod, personalPoints: settlement.personalPoints, groupPoints: settlement.groupPoints, groupId });
       const matches = currentAttempt
         && currentAttempt.quoteId === quote.id && currentAttempt.quoteVersion === quote.version
         && JSON.stringify(currentAttempt.itemIndices) === JSON.stringify(itemIndices)
         && JSON.stringify(currentAttempt.quantities) === JSON.stringify(quantityVector)
-        && JSON.stringify(currentAttempt.acceptedLegalIds) === JSON.stringify(normalizedLegalIds);
+        && JSON.stringify(currentAttempt.acceptedLegalIds) === JSON.stringify(normalizedLegalIds)
+        && currentAttempt.paymentFingerprint === paymentFingerprint;
       const attemptId = matches ? currentAttempt.attemptId : `quote-${inquiryId}-${quote.id}-${quote.version}-${crypto.randomUUID()}`;
       if (!matches) {
-        const attempt = { inquiryId, quoteId: quote.id, quoteVersion: quote.version, itemIndices: [...itemIndices], itemIds: itemIndices.map((idx) => quote.items[idx]?.id ?? String(idx)), quantities: [...quantityVector], acceptedLegalIds: normalizedLegalIds, actorScope: actorScope(inquiries.find((inq) => inq.id === inquiryId) || ({ ownerScope: 'personal' } as Inquiry)), attemptId, createdAt: new Date().toISOString() };
+        const attempt = { inquiryId, quoteId: quote.id, quoteVersion: quote.version, itemIndices: [...itemIndices], itemIds: itemIndices.map((idx) => quote.items[idx]?.id ?? String(idx)), quantities: [...quantityVector], acceptedLegalIds: normalizedLegalIds, actorScope: actorScope(currentInquiry), attemptId, createdAt: new Date().toISOString(), paymentFingerprint };
         removeAcceptanceSnapshots(inquiryId);
         try { window.sessionStorage.setItem(acceptanceStorageKey(attempt), JSON.stringify(attempt)); } catch {}
         acceptanceAttemptsRef.current[inquiryId] = attempt;
@@ -258,7 +407,18 @@ export default function MyInquiriesPage() {
       const res = await fetch(`/api/orders/${inquiryId}/confirm-items`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attemptId },
-        body: JSON.stringify({ itemIndices, quantities: requestQuantities, quoteId: quote?.id, quoteVersion: quote?.version, acceptanceAttemptId: attemptId, acceptedLegalIds }),
+        body: JSON.stringify({
+          itemIndices,
+          quantities: requestQuantities,
+          quoteId: quote?.id,
+          quoteVersion: quote?.version,
+          acceptanceAttemptId: attemptId,
+          acceptedLegalIds,
+          paymentMethod: settlement.paymentMethod || undefined,
+          personalPoints: settlement.personalPoints,
+          groupPoints: settlement.groupPoints,
+          groupId: settlement.groupId,
+        }),
       });
       if (res.ok) {
         const data = await res.json() as { orderId?: string };
@@ -266,6 +426,14 @@ export default function MyInquiriesPage() {
         delete acceptanceAttemptsRef.current[inquiryId];
         setAcceptanceAttempts(prev => { const next = { ...prev }; delete next[inquiryId]; return next; });
         clearSelection(inquiryId, true);
+        if (data.orderId && quotePaymentMethod === 'alipay') {
+          try {
+            await startAlipayCheckout(data.orderId);
+            return;
+          } catch (payError) {
+            alert(payError instanceof Error ? payError.message : '支付宝支付创建失败');
+          }
+        }
         if (data.orderId) router.push(`/account/orders/${encodeURIComponent(data.orderId)}`);
         else await fetchInquiries();
       } else {
@@ -274,36 +442,23 @@ export default function MyInquiriesPage() {
         if (code === 'QUOTE_STALE' || code === 'QUOTE_EXPIRED' || code === 'QUOTE_NOT_ACTIONABLE' || code === 'QUOTE_VERSION_CONFLICT' || res.status === 400 || res.status === 409) {
           await fetchInquiries();
         }
-        alert(code ? `${err.error || '报价状态已变化'} 请刷新后重新核对。` : (res.status === 400 || res.status === 409 ? `${err.detail || err.error || '报价状态已变化'} 请刷新后重新核对。` : (err.detail || err.error || '提交失败')));
+        alert(formatQuoteConfirmError(err, res.status));
       }
     } catch (e) {
       console.error(e);
       alert('提交失败');
     } finally {
+      submissionPending.current = false;
       setSubmitting(false);
     }
   }
 
-  if (status === 'loading' || loading) {
-    return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full" />
-      </div>
-    );
-  }
+  if (loading) return <AccountRecordLoading />;
 
-  if (!session) {
-    return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm p-8 text-center">
-          <p className="text-gray-600 dark:text-slate-900 mb-4">请先登录查看您的询价记录</p>
-          <Link href="/login" className="text-brand-600 hover:text-brand-700">前往登录</Link>
-        </div>
-      </div>
-    );
-  }
-
-  const quoteSentCount = inquiries.filter(i => i.activeQuote?.status === 'sent').length;
+  const quoteSentCount = inquiries.filter((inquiry) => customerCanAcceptQuote({
+    inquiryStatus: inquiry.status,
+    quote: inquiry.activeQuote,
+  })).length;
 
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
@@ -321,11 +476,11 @@ export default function MyInquiriesPage() {
             <div className="flex items-center gap-3">
               <FileText className="text-brand-600" size={22} />
               <div>
-                <h1 className="text-xl font-bold text-gray-900 dark:text-slate-900">我的询价</h1>
+                <h1 className="text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">我的询价</h1>
                 <p className="text-xs text-gray-400 mt-0.5">管理您的询价记录</p>
               </div>
             </div>
-            {quoteSentCount > 0 && (
+            {!loadError && quoteSentCount > 0 && (
               <span className="text-xs bg-amber-100 dark:bg-amber-500/30 text-amber-700 dark:text-amber-600 px-3 py-1 rounded-full">
                 {quoteSentCount} 条新报价待确认
               </span>
@@ -333,7 +488,13 @@ export default function MyInquiriesPage() {
           </div>
         </div>
 
-        {inquiries.length === 0 ? (
+        {quoteNotice && <p role="alert" className="mb-4 rounded-brand border border-brand-200 px-4 py-3 text-[length:var(--type-body)]">{quoteNotice}</p>}
+        {orderLinksError && !loadError && (
+          <div className="mb-4"><AccountRecordState message="部分关联订单暂时加载失败。" onRetry={() => void fetchInquiries()} /></div>
+        )}
+        {loadError ? (
+          <AccountRecordState message="询价暂时加载失败，请重试。" onRetry={() => void fetchInquiries()} />
+        ) : inquiries.length === 0 ? (
           <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm p-12 text-center">
             <Package className="w-12 h-12 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-500">暂无询价记录</p>
@@ -345,7 +506,9 @@ export default function MyInquiriesPage() {
           <div className="space-y-4">
             {inquiries.map((inquiry) => {
               const items = parseItems(inquiry.activeQuote?.items ?? inquiry.items);
-              const statusCfg = STATUS_CONFIG[inquiry.status] || STATUS_CONFIG['pending_quote'];
+              const quoteExpired = Boolean(inquiry.activeQuote && quoteIsExpired(inquiry.activeQuote));
+              const quoteOpen = customerCanAcceptQuote({ inquiryStatus: inquiry.status, quote: inquiry.activeQuote });
+              const statusCfg = STATUS_CONFIG[effectiveInquiryStatus(inquiry.status, inquiry.activeQuote)] || STATUS_CONFIG['pending_quote'];
               const linkedOrders = inquiryOrders[inquiry.id] || [];
 
               return (
@@ -353,7 +516,6 @@ export default function MyInquiriesPage() {
                   key={inquiry.id}
                   className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 overflow-hidden hover:shadow-md transition-shadow"
                 >
-                  {/* Header */}
                   <div
                     className="p-6 cursor-pointer"
                     onClick={() => setSelectedInquiry(selectedInquiry?.id === inquiry.id ? null : inquiry)}
@@ -361,7 +523,7 @@ export default function MyInquiriesPage() {
                     <div className="flex items-start justify-between mb-4">
                       <div>
                         <div className="flex items-center gap-2 mb-1">
-                          <span className="text-sm font-medium text-gray-800 dark:text-slate-900">{inquiry.id.slice(0, 16)}...</span>
+                          <InquiryIdDisplay id={inquiry.id} className="text-gray-800 dark:text-slate-900" />
                           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusCfg.color}`}>
                             {statusCfg.label}
                           </span>
@@ -383,11 +545,21 @@ export default function MyInquiriesPage() {
                     <p className="text-sm text-gray-600 dark:text-gray-500">{inquiry.institution}</p>
                   </div>
 
-                  {/* Expanded Details */}
                   {selectedInquiry?.id === inquiry.id && (
                     <div className="border-t border-gray-100 dark:border-slate-400 bg-gray-50/50 dark:bg-gray-700/30 p-6">
-                      {/* Quote received banner */}
-                      {inquiry.activeQuote?.status === 'sent' && (
+                      {quoteExpired && inquiry.activeQuote && (
+                        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-400/40 dark:bg-amber-500/15">
+                          <div className="mb-2 flex items-center gap-2 text-amber-800 dark:text-amber-100">
+                            <Clock className="w-5 h-5" />
+                            <p className="font-medium">报价已过期</p>
+                          </div>
+                          <p className="text-sm text-amber-800/80 dark:text-amber-100/80">
+                            报价版本：v{inquiry.activeQuote.version} · 有效期：{inquiry.activeQuote.validUntil ? new Date(inquiry.activeQuote.validUntil).toLocaleString('zh-CN') : '未提供'}
+                          </p>
+                        </div>
+                      )}
+
+                      {quoteOpen && inquiry.activeQuote && (
                         <div className="mb-4 p-4 bg-brand-50 dark:bg-brand-500/20 border border-brand-200 dark:border-brand-500/40 rounded-xl">
                           <div className="flex items-center gap-2 text-brand-700 dark:text-brand-500 mb-2">
                             <FileText className="w-5 h-5" />
@@ -399,7 +571,6 @@ export default function MyInquiriesPage() {
                         </div>
                       )}
 
-                      {/* Linked Orders */}
                       {linkedOrders.length > 0 && (
                         <div className="mb-4">
                           <p className="text-sm font-medium text-gray-700 dark:text-gray-600 mb-2">已生成的订单</p>
@@ -432,8 +603,7 @@ export default function MyInquiriesPage() {
                         </div>
                       )}
 
-                      {/* Product selection controls */}
-                      {inquiry.activeQuote?.status === 'sent' && (
+                      {quoteOpen && (
                         <div className="mb-3 flex items-center justify-between">
                           <p className="text-sm font-medium text-gray-700 dark:text-gray-600">
                             选择产品生成订单（已选 {selectedItems[inquiry.id]?.size || 0} 种）
@@ -455,7 +625,6 @@ export default function MyInquiriesPage() {
                         </div>
                       )}
 
-                      {/* Products */}
                       <div className="space-y-3">
                         {items.map((item, i) => {
                           // 支持两种数据结构：
@@ -476,7 +645,7 @@ export default function MyInquiriesPage() {
                           const leadTime = item.actualLeadTime || item.customerLeadTime || item.leadTime;
                           const isOrdered = remaining === 0;
                           const isSelected = selectedItems[inquiry.id]?.has(i) || false;
-                          const canEdit = inquiry.activeQuote?.status === 'sent' && price != null && remaining > 0 && item.available !== false && !item.locked;
+                          const canEdit = quoteOpen && price != null && remaining > 0 && item.available !== false && !item.locked;
                           const canSelect = canEdit;
                           const finalQty = getItemQty(inquiry.id, i, remaining);
                           const subtotal = (price || 0) * finalQty;
@@ -493,7 +662,6 @@ export default function MyInquiriesPage() {
  }`}
                               onClick={() => canSelect && !acceptanceAttempts[inquiry.id] ? toggleItem(inquiry.id, i) : undefined}
                             >
-                              {/* 顶部：复选框 + 产品名 + 状态徽章 */}
                               <div className="p-4 flex items-center gap-3">
                                 {canSelect && (
                                   <div className={`w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors ${
@@ -530,8 +698,7 @@ export default function MyInquiriesPage() {
                                 </div>
                               </div>
 
-                              {/* 底部：单价 / 数量 / 货期 三栏 */}
-                              <div className="grid grid-cols-4 gap-3 px-4 pb-4 text-sm border-t border-gray-100 dark:border-slate-400 pt-3">
+                              <div className="grid grid-cols-2 gap-3 border-t border-gray-100 px-4 pb-4 pt-3 text-[length:var(--type-card-body)] tabular-nums sm:grid-cols-4 dark:border-slate-400">
                                 <div>
                                   <p className="text-xs text-gray-400 dark:text-gray-500 mb-1">单价</p>
                                   <p className={`font-medium ${needsQuote ? 'text-amber-600 dark:text-amber-500' : 'text-brand-600 dark:text-brand-500'}`}>
@@ -541,18 +708,15 @@ export default function MyInquiriesPage() {
                                 <div>
                                   <p className="text-xs text-gray-400 dark:text-gray-500 mb-1">数量</p>
                                   {canEdit ? (
-                                    <input
-                                      type="number"
-                                      min="1"
-                                      max={remaining}
+                                    <QuoteQuantityEditor
+                                      quotedQuantity={quotedQty}
+                                      orderedQty={alreadyAccepted}
+                                      minQuantity={item.minQuantity}
+                                      quantityStep={item.quantityStep}
                                       value={finalQty}
                                       disabled={Boolean(acceptanceAttempts[inquiry.id])}
-                                      onChange={e => {
-                                        e.stopPropagation();
-                                        setItemQty(inquiry.id, i, Math.min(remaining, parseInt(e.target.value) || 1));
-                                      }}
-                                      onClick={e => e.stopPropagation()}
-                                      className="w-16 px-2 py-1 border border-gray-200 dark:border-slate-400 rounded-lg text-sm font-medium text-gray-700 dark:text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-400"
+                                      onChange={(qty) => setItemQty(inquiry.id, i, qty)}
+                                      className="w-20 px-2 py-1 border border-gray-200 dark:border-slate-400 rounded-lg text-sm font-medium text-gray-700 dark:text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-400"
                                     />
                                   ) : (
                                     <p className="font-medium text-gray-700 dark:text-slate-900">{finalQty}</p>
@@ -561,7 +725,6 @@ export default function MyInquiriesPage() {
                                 <div>
                                   <p className="text-xs text-gray-400 dark:text-gray-500 mb-1">接受情况</p>
                                   <p className="text-xs font-medium text-gray-600 dark:text-gray-500">报价 {quotedQty} · 已接受 {alreadyAccepted} · 剩余 {remaining}</p>
-                                  {canEdit && <p className="text-xs text-brand-600 dark:text-brand-500">本次接受 ≤ {remaining}</p>}
                                 </div>
                                 <div>
                                   <p className="text-xs text-gray-400 dark:text-gray-500 mb-1">货期</p>
@@ -573,8 +736,23 @@ export default function MyInquiriesPage() {
                         })}
                       </div>
 
-                      {/* Bottom: Submit selected items as order */}
-                      {(inquiry.activeQuote?.status === 'sent' || acceptanceAttempts[inquiry.id]) && (
+                      {quoteExpired && inquiry.activeQuote && (
+                        <div className="mt-4 border-t border-gray-200 pt-4 dark:border-slate-400">
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <p className="text-sm text-gray-600 dark:text-gray-500">报价已过期，不能再接受。可以放弃该报价，或等待重新报价。</p>
+                            <button
+                              type="button"
+                              data-testid="decline-quote-button"
+                              onClick={(e) => { e.stopPropagation(); setDeclineQuote(quoteIdentity(inquiry)); }}
+                              className="min-h-11 w-full rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 dark:border-slate-500 dark:text-slate-900 dark:hover:bg-slate-300/50 sm:w-auto"
+                            >
+                              放弃
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {(quoteOpen || acceptanceAttempts[inquiry.id]) && (
                         <div className="mt-4 pt-4 border-t border-gray-200 dark:border-slate-400">
                           {(() => {
                             const selId = selectedItems[inquiry.id];
@@ -603,9 +781,18 @@ export default function MyInquiriesPage() {
                                       清除选择
                                     </button>
                                   )}
+                                  {inquiry.activeQuote?.status === 'sent' && linkedOrders.length === 0 && items.every((line) => (line.orderedQty ?? (line.ordered ? line.quantity || 1 : 0)) === 0) && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); setDeclineQuote(quoteIdentity(inquiry)); }}
+                                      className="text-sm text-gray-600 underline"
+                                    >
+                                      放弃报价
+                                    </button>
+                                  )}
                                   <button
-                                    onClick={(e) => { e.stopPropagation(); setShowConfirmModal(true); }}
-                                    disabled={selCount === 0}
+                                    onClick={(e) => { e.stopPropagation(); openQuoteConfirmation(inquiry); }}
+                                    disabled={selCount === 0 || submitting}
                                     className="bg-brand-500 hover:bg-brand-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-sm font-medium px-6 py-2.5 rounded-xl transition-colors"
                                   >
                                     确认提交订单 ({selCount})
@@ -616,6 +803,14 @@ export default function MyInquiriesPage() {
                           })()}
                         </div>
                       )}
+                      <div className="mt-4">
+                        <InquiryFeedbackSection
+                          inquiryId={inquiry.id}
+                          inquiryStatus={inquiry.status}
+                          activeQuote={inquiry.activeQuote}
+                          onSubmitted={() => { void fetchInquiries({ silent: true }); }}
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
@@ -625,7 +820,6 @@ export default function MyInquiriesPage() {
         )}
       </main>
 
-      {/* Confirm Submit Modal */}
       {showConfirmModal && selectedInquiry && (() => {
         const items = parseItems(selectedInquiry.activeQuote?.items ?? selectedInquiry.items);
         const selId = selectedItems[selectedInquiry.id];
@@ -633,29 +827,72 @@ export default function MyInquiriesPage() {
         const selTotal = selItems.reduce((sum, { item, idx }) => {
           return sum + (item.price || 0) * getItemQty(selectedInquiry.id, idx, remainingQuantity(item));
         }, 0);
+        const settlement = quoteConfirmSettlementFields({
+          actorRole,
+          paymentMethod: quotePaymentMethod,
+          personalPoints,
+          groupPoints,
+          groupId: pointsBalance?.group?.usable ? pointsBalance.group.id : undefined,
+        });
+        const payable = describeCheckoutPayable({
+          goodsSubtotal: selTotal,
+          paymentMethod: quotePaymentMethod,
+          personalPoints: settlement.personalPoints,
+          groupPoints: settlement.groupPoints,
+        });
+        const quantityNudges = findQuoteQuantityNudges(selItems.map(({ item, idx }) => ({
+          key: item.id || String(idx),
+          name: item.name,
+          catalogNumber: item.catalogNumber,
+          quantity: getItemQty(selectedInquiry.id, idx, remainingQuantity(item)),
+          category: item.category,
+          subcategory: item.subcategory,
+          type: item.type,
+        })));
 
         return (
           <div className="fixed inset-0 z-site-overlay flex justify-center overflow-y-auto bg-black/40 px-4 pb-4 pt-[calc(var(--site-header-height)+var(--site-header-gap))]">
-            <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-xl p-6 max-w-sm w-full mx-4">
-              <h3 className="text-lg font-bold text-gray-900 dark:text-slate-900 mb-2">确认提交订单</h3>
+            <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-xl p-6 max-w-2xl w-full mx-4 my-4">
+              <h3 className="mb-2 text-[length:var(--type-section)] font-medium text-gray-900 dark:text-slate-900">确认提交订单</h3>
               <p className="text-sm text-gray-600 dark:text-gray-500 mb-4">
-                你正在接受报价 v{selectedInquiry.activeQuote?.version}。确认前请核对报价编号、商品、规格、数量与金额；本次选择将转为独立订单。
+                {actorRole === 'admin'
+                  ? `你正在代客户接受报价 v${selectedInquiry.activeQuote?.version}。请核对报价编号、商品、规格、数量与金额。本次选择将转为独立订单。数量可以多于报价，按报价单价计。积分由客户在结算时自行选择，此处不能代扣。`
+                  : `你正在接受报价 v${selectedInquiry.activeQuote?.version}。确认前请核对报价编号、商品、规格、数量与金额；本次选择将转为独立订单。数量可以多于报价，按报价单价计。积分可与支付宝或其他付款方式组合抵扣。`}
               </p>
+              <QuoteQuantityNudgeNotice nudges={quantityNudges} />
+              <QuoteAcceptancePreview lines={selItems.map(({ item, idx }) => ({
+                name: item.name || item.product?.name || '产品',
+                quotedQuantity: item.quantity || 1,
+                quantity: getItemQty(selectedInquiry.id, idx, remainingQuantity(item)),
+                unitPrice: item.price || 0,
+              }))} />
+              <CheckoutPaymentFields
+                paymentMethod={quotePaymentMethod}
+                onPaymentMethodChange={setQuotePaymentMethod}
+                personalPoints={settlement.personalPoints}
+                onPersonalPointsChange={setPersonalPoints}
+                groupPoints={settlement.groupPoints}
+                onGroupPointsChange={setGroupPoints}
+                pointsBalance={pointsBalance}
+                pointsDiscount={payable.pointsDiscount}
+                showPointsSection={actorRole !== 'admin'}
+                compact
+              />
               <div className="bg-brand-50 dark:bg-brand-500/20 rounded-xl p-3 mb-4">
-                <p className="text-sm text-brand-700 dark:text-brand-600">
-                  报价 {selectedInquiry.activeQuote?.id} · 本次接受金额：<span className="font-bold">{formatPrice(selTotal)}</span>
+                <p className="break-words text-[length:var(--type-body)] tabular-nums text-brand-700 dark:text-brand-600">
+                  报价 {selectedInquiry.activeQuote?.id} · 商品 {formatPrice(selTotal)} · 应付 <span className="font-bold">{formatPrice(payable.payable)}</span>
                 </p>
               </div>
               <div className="flex gap-3">
                 <button
-                  onClick={() => setShowConfirmModal(false)}
+                  onClick={() => { confirmationQuote.current = null; setShowConfirmModal(false); }}
                   className="flex-1 py-2.5 rounded-xl border border-gray-200 dark:border-slate-400 text-gray-600 dark:text-gray-600 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-400/20 transition-colors"
                 >
                   取消
                 </button>
                 <button
                   onClick={() => { setShowConfirmModal(false); setShowLegalModal(true); }}
-                  disabled={submitting}
+                  disabled={submitting || !quotePaymentMethod}
                   className="flex-1 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 text-white text-sm font-medium transition-colors"
                 >
                   {submitting ? '提交中...' : '确认提交'}
@@ -668,16 +905,29 @@ export default function MyInquiriesPage() {
 
       <LegalConsentModal
         open={showLegalModal}
-        onClose={() => setShowLegalModal(false)}
+        onClose={() => { confirmationQuote.current = null; setShowLegalModal(false); }}
         onConfirm={async (acceptedIds) => {
           setShowLegalModal(false);
-          if (!selectedInquiry) return;
-          const selId = selectedItems[selectedInquiry.id];
-          const persistedLegalIds = acceptanceAttemptsRef.current[selectedInquiry.id]?.acceptedLegalIds;
-          await submitOrder(selectedInquiry.id, selId ? Array.from(selId) : [], persistedLegalIds !== undefined ? persistedLegalIds : acceptedIds);
+          const reviewed = confirmationQuote.current;
+          if (!reviewed) return;
+          const persisted = acceptanceAttemptsRef.current[reviewed.inquiryId];
+          const persistedLegalIds = persisted?.quoteId === reviewed.quoteId && persisted.quoteVersion === reviewed.version
+            ? persisted.acceptedLegalIds
+            : undefined;
+          await submitOrder(persistedLegalIds ?? acceptedIds);
         }}
         submitting={submitting}
       />
+
+      {declineQuote && (
+        <DeclineQuoteDialog
+          inquiryId={declineQuote.inquiryId}
+          quoteId={declineQuote.quoteId}
+          quoteVersion={declineQuote.version}
+          onClose={() => setDeclineQuote(null)}
+          onDeclined={() => { setDeclineQuote(null); void fetchInquiries(); }}
+        />
+      )}
 
       <SiteFooter />
       <MobileBottomNav />

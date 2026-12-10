@@ -6,8 +6,11 @@ import { useToast } from './ToastContext';
 import { detectAddonEligibility, isAddonProduct } from '@/lib/cart-promotions/detect';
 import { getRuleLifecycle } from '@/lib/cart-promotions/lifecycle';
 import { isGiftProduct } from '@/lib/cart-promotions/matching';
-import { PROMOTION_RULES } from '@/lib/cart-promotions/rules';
+import { CART_ADDON_RULES, PROMOTION_RULES } from '@/lib/cart-promotions/rules';
 import { isPricedProduct } from '@/lib/product-pricing';
+import { useSession } from 'next-auth/react';
+import type { PromotionPreference } from '@/lib/cart-promotions/cart-pricing-view';
+import { parsePromotionPreference } from '@/lib/cart-promotions/promotion-preference';
 
 export interface QuickOrderItem {
   isQuickOrder: true;
@@ -98,14 +101,20 @@ export function mergeCartProductItems(items: CartItem[]): CartItem[] {
 
 interface CartContextType {
   items: CartItem[];
+  promotionPreference: PromotionPreference | null;
+  setPromotionPreference: (preference: PromotionPreference | null) => void;
+  promotionViewerKey: string | null;
+  promotionIdentityReady: boolean;
+  promotionIdentityError: boolean;
+  promotionQuoteGeneration: number;
   addItem: (product: Product) => void;
   /** 以换购价加入购物车（product 原价结算，结算页按 addon 优惠扣除差额） */
-  addAddonItem: (product: Product, ruleId: string, addonPrice: number) => void;
+  addAddonItem: (product: Product, ruleId: string, addonPrice: number, serverQualified?: boolean) => void;
   /** 活动页选中的换购品或赠品带活动标记入车，价格由购物车和服务端重新计算。 */
   addPromotionItem: (product: Product, ruleId: string) => void;
   addQuickOrderItem: (item: Omit<QuickOrderItem, 'isQuickOrder' | 'quickId'>) => void;
   removeItem: (itemId: string) => void;
-  updateQuantity: (itemId: string, quantity: number) => void;
+  updateQuantity: (itemId: string, quantity: number, serverQualified?: boolean) => void;
   clearCart: () => void;
   clearQuickOrderItems: () => void;
   isInCart: (productId: string) => boolean;
@@ -123,9 +132,44 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 const GUEST_CART_KEY = 'libereal_guest_cart';
 const CART_HISTORY_KEY = 'libereal_cart_history';
 const MAX_HISTORY = 5;
+let nextPromotionViewerGeneration = 0;
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
+  const { data: session, status } = useSession();
+  const userId = typeof session?.user?.id === 'string' ? session.user.id.trim() : '';
+  const promotionIdentityError = status !== 'loading' && (status === 'authenticated' || Boolean(session)) && !userId;
+  const promotionIdentityReady = status !== 'loading' && !promotionIdentityError;
+  const identityKey = !promotionIdentityReady ? (promotionIdentityError ? 'missing' : 'loading') : userId ? `user:${userId}` : 'guest';
+  const promotionViewerKey = userId || null;
+  // Re-fetching identical cart rows on /order must not discard the selected plan.
+  const pricingCartKey = JSON.stringify(items.map((item) => item.isQuickOrder
+    ? ['quick', item.quickId, item.quantity, item.brand, item.catalogNumber]
+    : ['product', item.product.id, item.product.variantId ?? null, item.product.brand, item.product.catalogNumber,
+      item.quantity, item.addon?.ruleId ?? null, item.addon?.addonPrice ?? null]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const [quoteScope, setQuoteScope] = useState(() => ({ identityKey, cartKey: pricingCartKey, generation: ++nextPromotionViewerGeneration }));
+  let currentQuoteScope = quoteScope;
+  if (quoteScope.identityKey !== identityKey || quoteScope.cartKey !== pricingCartKey) {
+    currentQuoteScope = { identityKey, cartKey: pricingCartKey, generation: ++nextPromotionViewerGeneration };
+    setQuoteScope(currentQuoteScope);
+  }
+  const promotionQuoteGeneration = currentQuoteScope.generation;
+  const [preferenceState, setPreferenceState] = useState<{ identityKey: string; cartKey: string; value: PromotionPreference } | null>(null);
+  if (preferenceState && (preferenceState.identityKey !== identityKey || preferenceState.cartKey !== pricingCartKey)) {
+    setPreferenceState(null);
+  }
+  const promotionPreference = preferenceState?.identityKey === identityKey && preferenceState.cartKey === pricingCartKey
+    ? preferenceState.value : null;
+  const setPromotionPreference = useCallback((value: PromotionPreference | null) => {
+    const normalized = parsePromotionPreference(value ?? undefined);
+    // Returning from an explicitly selected plan must revalidate the default;
+    // its previous cached quote may predate the failed or changed selection.
+    if (!normalized && promotionPreference && promotionIdentityReady) {
+      const generation = ++nextPromotionViewerGeneration;
+      setQuoteScope((scope) => ({ ...scope, generation }));
+    }
+    setPreferenceState(normalized && promotionIdentityReady ? { identityKey, cartKey: pricingCartKey, value: normalized } : null);
+  }, [identityKey, pricingCartKey, promotionIdentityReady, promotionPreference]);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const itemsRef = useRef<CartItem[]>([]);
   const toast = useToast();
@@ -144,7 +188,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [toast]);
 
   useEffect(() => {
-    // Mount-time initialization: load guest cart from localStorage.
     try {
       const stored = localStorage.getItem(GUEST_CART_KEY);
       if (stored) {
@@ -253,22 +296,32 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const addAddonItem = (product: Product, ruleId: string, addonPrice: number) => {
+  const addAddonItem = (product: Product, ruleId: string, addonPrice: number, serverQualified = false) => {
     const key = getProductCartKey(product);
     setItemsAndSync((prev) => {
-      const eligibility = detectAddonEligibility(prev.filter((item) => !item.isQuickOrder && isPricedProduct(item.product)))
-        .find((entry) => entry.rule.id === ruleId);
-      if (!eligibility?.active || !eligibility.triggered || eligibility.remainingQuota <= 0
-        || eligibility.rule.addonPrice !== addonPrice || !isAddonProduct(eligibility.rule, product)) return prev;
+      // The server-qualified branch records cart intent only. Pricing, stock and
+      // eligibility are always re-read by the server before preview and order.
+      const rule = CART_ADDON_RULES.find((entry) => entry.id === ruleId);
+      if (!rule || getRuleLifecycle(rule) !== 'active' || !isAddonProduct(rule, product)) return prev;
+      const option = rule.addonOptions?.find((entry) => entry.catalogNumber === product.catalogNumber);
+      if (rule.addonOptions?.length && !option) return prev;
+      const expected = option?.price ?? rule.addonPrice;
+      const quantity = option?.quantity ?? 1;
+      if (!Number.isFinite(addonPrice) || addonPrice !== expected || !Number.isSafeInteger(quantity) || quantity <= 0 || !product.inStock) return prev;
+      if (!serverQualified) {
+        const eligibility = detectAddonEligibility(prev.filter((item) => !item.isQuickOrder && isPricedProduct(item.product)))
+          .find((entry) => entry.rule.id === ruleId);
+        if (!eligibility?.active || !eligibility.triggered || eligibility.remainingQuota <= 0) return prev;
+      }
       const existing = prev.find(
         (item) => !item.isQuickOrder && item.addon?.ruleId === ruleId && getProductCartKey(item.product) === key,
       );
       if (existing) {
         return prev.map((item) =>
-          item === existing ? { ...item, quantity: item.quantity + 1 } : item,
+          item === existing ? { ...item, quantity: item.quantity + quantity } : item,
         );
       }
-      return [...prev, { product, quantity: 1, addon: { ruleId, addonPrice } }];
+      return [...prev, { product, quantity, addon: { ruleId, addonPrice } }];
     });
   };
 
@@ -308,7 +361,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     );
   };
 
-  const updateQuantity = (itemId: string, quantity: number) => {
+  const updateQuantity = (itemId: string, quantity: number, serverQualified = false) => {
     if (!Number.isSafeInteger(quantity)) return;
     if (quantity <= 0) {
       removeItem(itemId);
@@ -316,10 +369,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
     setItemsAndSync((prev) => {
       const target = prev.find((item) => cartItemMatchesIdentifier(item, itemId));
-      if (target && !target.isQuickOrder && target.addon && quantity > target.quantity) {
-        const eligibility = detectAddonEligibility(prev.filter((item) => !item.isQuickOrder && isPricedProduct(item.product)))
-          .find((entry) => entry.rule.id === target.addon!.ruleId);
-        if (!eligibility?.active || quantity - target.quantity > eligibility.remainingQuota) return prev;
+      if (target && !target.isQuickOrder && target.addon) {
+        const rule = CART_ADDON_RULES.find((entry) => entry.id === target.addon!.ruleId);
+        const option = rule?.addonOptions?.find((entry) => entry.catalogNumber === target.product.catalogNumber);
+        if (option && (quantity % option.quantity !== 0 || target.addon.addonPrice !== option.price)) return prev;
+        if (quantity > target.quantity && !serverQualified) {
+          const eligibility = detectAddonEligibility(prev.filter((item) => !item.isQuickOrder && isPricedProduct(item.product)))
+            .find((entry) => entry.rule.id === target.addon!.ruleId);
+          const selectionCount = option ? (quantity - target.quantity) / option.quantity : quantity - target.quantity;
+          if (!eligibility?.active || selectionCount > eligibility.remainingQuota) return prev;
+        }
       }
       return prev.map((item) =>
         cartItemMatchesIdentifier(item, itemId)
@@ -401,6 +460,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     <CartContext.Provider
       value={{
         items,
+        promotionPreference,
+        setPromotionPreference,
+        promotionViewerKey,
+        promotionIdentityReady,
+        promotionIdentityError,
+        promotionQuoteGeneration,
         addItem,
         addAddonItem,
         addPromotionItem,
