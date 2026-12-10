@@ -6,7 +6,7 @@ import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
 import { usesProtectedBrandPricing } from '@/lib/pricing';
 import { createUnifiedPricingSnapshot, resolveUnifiedPricingIdentities, type UnifiedPricingRequestLine } from '@/lib/unified-pricing-snapshot';
-import { promotionSkuKey } from '@/data/promotion-foundation';
+import { promotionSkuKey, sameSkuAddonPriceLabel, sameSkuAddonUnitPrice } from '@/data/promotion-foundation';
 import { allocateUnifiedBandsToSources } from '@/lib/unified-price-band-sources';
 import { unifiedPromotionRuntimeEnabled } from '@/lib/unified-promotion-config';
 import { getPromotionQualificationViews } from '@/lib/cart-promotions/qualification';
@@ -164,8 +164,25 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
         });
         const names = new Map([...snapshot.evidence.promotions.map((rule) => [rule.id, rule.name] as const),
           ...snapshot.evidence.legacyCartPromotions.map((rule) => [rule.id, rule.name] as const)]);
-        const statuses = snapshot.pricing.promotionIds.map((id, index) => ({ id: `activity-${index}`, name: names.get(id) ?? '促销活动',
-          version: 0, qualified: true, groups: [], discountedQuantity: 0, discountCents: 0, message: '活动已应用' }));
+        const sameSkuPrices = new Map(snapshot.evidence.campaigns.map((rule) => [rule.id, sameSkuAddonUnitPrice(rule.definition)]));
+        const sameSkuPriceMatches = new Map<string, boolean>();
+        for (const line of snapshot.pricing.lines) {
+          const id = line.promotionId;
+          const configuredUnit = id ? sameSkuPrices.get(id) : null;
+          if (!id || configuredUnit == null) continue;
+          for (const band of line.priceBands ?? []) {
+            if (band.source !== 'promotion') continue;
+            const matches = (sameSkuPriceMatches.get(id) ?? true) && band.unitCents === configuredUnit;
+            sameSkuPriceMatches.set(id, matches);
+          }
+        }
+        const statuses = snapshot.pricing.promotionIds.map((id, index) => {
+          const sameSkuPrice = sameSkuPrices.get(id);
+          const message = sameSkuPrice == null ? '活动已应用' : sameSkuPriceMatches.get(id)
+            ? `同款加价购 · ${sameSkuAddonPriceLabel(sameSkuPrice)}` : '同款加价购';
+          return { id: `activity-${index}`, name: names.get(id) ?? '促销活动',
+            version: 0, qualified: true, groups: [], discountedQuantity: 0, discountCents: 0, message };
+        });
         const qualifications = getPromotionQualificationViews([...qualificationLines.values()], CART_ADDON_RULES, now).map((view) => {
           const rule = CART_ADDON_RULES.find((entry) => entry.id === view.ruleId)!;
           return { ...view, name: rule.name, options: rule.addonOptions ?? [],

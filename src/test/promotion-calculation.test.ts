@@ -82,6 +82,39 @@ describe('绑定规则共享计价', () => {
     expect(calculate([{ ...main, quantity: 3 }], [same]).discountCents).toBe(10000);
     expect(calculate([{ ...main, quantity: 1 }, { ...main, id: 'b', quantity: 1 }], [same]).discountCents).toBe(10000);
   });
+  it('同款 1 元加购只优惠完整组的权益件，并遵守重复次数上限', () => {
+    const same: BoundPromotion = { ...campaign, definition: { ...campaign.definition, template: 'same-sku-gift', freeQuantity: 1,
+      groups: [{ key: 'main', role: 'qualifier-and-benefit', quantity: 3, unit: '件' }],
+      benefit: { kind: 'fixed-price', unitPriceCents: 100 } },
+      bindings: [{ productId: 'sample-main', variantId: null, groupKey: 'main' }] };
+    const item = { ...main, quantity: 7, unitPriceCents: 3000, basePriceCents: 3000 };
+    const result = calculate([item], [same]);
+    expect(result.discountCents).toBe(5800);
+    expect(result.lineAllocations.m).toEqual([{ id: 'addon', version: 1, quantity: 6, benefitQuantity: 2, discountCents: 5800 }]);
+    expect(result.statuses[0].message).toContain('同款加价购');
+    expect(calculate([{ ...item, quantity: 2 }], [same]).discountCents).toBe(0);
+    expect(calculate([item], [{ ...same, definition: { ...same.definition, maxApplications: 1 } }]).discountCents).toBe(2900);
+    expect(calculate([item], [{ ...same, definition: { ...same.definition, repeat: false } }]).discountCents).toBe(2900);
+    expect(calculate([{ ...item, unitPriceCents: 75 }], [same]).discountCents).toBe(0);
+  });
+  it('同款付费活动按选中价格顺序占用源行，后续活动不能重复使用权益件', () => {
+    const binding = { productId: 'sample-main', variantId: null, groupKey: 'main' };
+    const first: BoundPromotion = { ...campaign, id: 'paid', priority: 1, bindings: [binding],
+      definition: { ...campaign.definition, template: 'same-sku-gift', freeQuantity: 1, maxApplications: 1,
+        groups: [{ key: 'main', role: 'qualifier-and-benefit', quantity: 2, unit: '件' }],
+        benefit: { kind: 'fixed-price', unitPriceCents: 100 } } };
+    const second: BoundPromotion = { ...campaign, id: 'second', priority: 0, bindings: [binding],
+      definition: { ...campaign.definition, template: 'direct-price',
+        groups: [{ key: 'main', role: 'benefit', quantity: 1, unit: '件' }],
+        benefit: { kind: 'fixed-price', unitPriceCents: 50 } } };
+    const item = (id: string, cents: number) => ({ ...main, id, quantity: 1, unitPriceCents: cents, basePriceCents: cents });
+    const result = calculate([item('a', 1000), item('b', 3000), item('c', 2000)], [first, second]);
+    expect(result.lineDiscounts).toEqual({ c: 1900, a: 950 });
+    expect(result.discountCents).toBe(2850);
+    expect(result.lineAllocations.c).toEqual([{ id: 'paid', version: 1, quantity: 1, benefitQuantity: 1, discountCents: 1900 }]);
+    expect(result.lineAllocations.b).toEqual([{ id: 'paid', version: 1, quantity: 1, benefitQuantity: 0, discountCents: 0 }]);
+    expect(result.lineAllocations.a).toEqual([{ id: 'second', version: 1, quantity: 1, discountCents: 950 }]);
+  });
   it('买三免一按价格分组，每组最低价免费', () => {
     const buy: BoundPromotion = { ...campaign, definition: { ...campaign.definition, template: 'buy-n-get-m', freeQuantity: 1,
       groups: [{ key: 'main', role: 'qualifier-and-benefit', quantity: 3, unit: '件' }], benefit: { kind: 'gift' } },
