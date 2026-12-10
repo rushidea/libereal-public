@@ -6,6 +6,8 @@ import Image from 'next/image';
 import { ArrowRight, CalendarDays, Search } from 'lucide-react';
 import { isOpenEndedPromotionEnd, OPEN_ENDED_PROMOTION_LABEL } from '@/lib/promotion-dates';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import type { HubConfig } from '@/lib/unified-promotion-hub-types';
+import { PromotionHubFlagship } from './PromotionHubFlagship';
 
 export type PromotionStatus = '进行中' | '即将结束';
 
@@ -180,7 +182,7 @@ function PromotionCardView({ promotion }: { promotion: PromotionCatalogCard }) {
   );
 }
 
-export default function PromotionCatalogClient({ cards }: { cards: readonly PromotionCatalogCard[] }) {
+export default function PromotionCatalogClient({ cards, featuredHub }: { cards: readonly PromotionCatalogCard[]; featuredHub?: HubConfig }) {
   const locationSearch = useSyncExternalStore(subscribeToLocation, getLocationSearch, getServerLocationSearch);
   const filters = useMemo(() => readFiltersFromSearch(locationSearch), [locationSearch]);
   const brandOptions = useMemo(() => [...new Set(cards.map((card) => card.brand))], [cards]);
@@ -205,11 +207,15 @@ export default function PromotionCatalogClient({ cards }: { cards: readonly Prom
 
   return (
     <>
+      {featuredHub && <>
+        <h1 className={`mb-4 text-2xl font-semibold tracking-tight ${uiSurfaces.titleText}`}>促销活动</h1>
+        <PromotionHubFlagship hub={featuredHub} />
+      </>}
       <section aria-label="活动筛选" className={`mb-8 rounded-2xl border p-4 sm:p-5 ${uiSurfaces.panel}`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className={`text-xs font-semibold uppercase tracking-[0.14em] ${uiSurfaces.textInteractive}`}>活动筛选</p>
-            <h1 className={`mt-1 text-2xl font-semibold tracking-tight ${uiSurfaces.titleText}`}>促销活动</h1>
+            {!featuredHub && <h1 className={`mt-1 text-2xl font-semibold tracking-tight ${uiSurfaces.titleText}`}>促销活动</h1>}
           </div>
           {hasActiveFilters ? <button type="button" onClick={() => writeFiltersToUrl(emptyFilters)} className={`${uiSurfaces.linkButton} ${uiSurfaces.focusRing} px-2 py-1 text-xs`}>清除筛选</button> : null}
         </div>

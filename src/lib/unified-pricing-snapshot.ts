@@ -15,6 +15,7 @@ import { isAddonProduct } from '@/lib/cart-promotions/matching';
 import type { CartPricingView } from '@/lib/cart-promotions/cart-pricing-view';
 import { parsePromotionPreference } from '@/lib/cart-promotions/promotion-preference';
 import { selectCartPromotionPlan } from '@/lib/cart-promotions/unified-cart-pricing-view';
+import { promotionTimestamp } from '@/lib/promotion-timestamp-sql';
 import { Prisma, type PrismaClient } from '@prisma/client';
 
 /** Real Prisma client or transaction client; callers can inject the same tx used by order writes. */
@@ -41,14 +42,6 @@ type PromotionSource = Prisma.PromotionGetPayload<{ select: typeof promotionSour
 type PromotionLinkSource = PromotionSource['products'][number] & { promotionId: string };
 function promotionBindings(rows: PromotionSource['products'], groupOverride?: string): PromotionSkuBinding[] {
   return rows.map((binding) => ({ productId: binding.productId, variantId: binding.variantId, groupKey: groupOverride ?? binding.groupKey }));
-}
-
-function promotionTimestamp(column: Prisma.Sql): Prisma.Sql {
-  // The promotion repository writes epoch milliseconds. Older Prisma writes use
-  // ISO text. SQLite compares the storage classes differently without conversion.
-  return Prisma.sql`CASE WHEN typeof(${column}) IN ('integer', 'real') THEN ${column}
-    ELSE CAST(strftime('%s', ${column}) AS INTEGER) * 1000 + CAST(substr(strftime('%f', ${column}), 4, 3) AS INTEGER)
-    END`;
 }
 
 async function activePromotionIdsForProducts(client: UnifiedPricingClient, productIds: string[], now: Date) {
