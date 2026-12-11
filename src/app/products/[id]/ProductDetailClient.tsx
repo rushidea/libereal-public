@@ -189,17 +189,20 @@ export default function ProductDetailClient({ product, variants, related }: Prod
   const handleL1Click = (idx: number) => {
     const category = productCategories[idx];
     setMenuOpen(false);
+    setHoverL2Open(false);
     router.push(`/products/catalog?cat=${encodeURIComponent(category.name)}`);
   };
 
   const handleL2Click = (l1: typeof productCategories[0], l2Idx: number) => {
     const subcategory = l1.sub[l2Idx];
     setMenuOpen(false);
+    setHoverL2Open(false);
     router.push(`/products/catalog?cat=${encodeURIComponent(l1.name)}&sub=${encodeURIComponent(subcategory.name)}`);
   };
 
   const handleL3Click = (child: string) => {
     setMenuOpen(false);
+    setHoverL2Open(false);
     if (l1IndexNav === null || l2IndexNav === null) return;
     const l1 = productCategories[l1IndexNav];
     const l2 = l1.sub[l2IndexNav];
@@ -210,6 +213,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
     const handler = (e: MouseEvent) => {
       if (!document.getElementById('products-nav')?.contains(e.target as Node)) {
         setMenuOpen(false);
+        setHoverL2Open(false);
       }
     };
     document.addEventListener('click', handler);

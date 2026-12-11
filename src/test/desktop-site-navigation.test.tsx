@@ -7,18 +7,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('keeps product group links direct and delays switching the displayed group only on hover', () => {
+it('keeps 品牌中心 leftmost before 产品目录 while defaulting to 产品目录 on open', () => {
   vi.useFakeTimers();
   render(<DesktopSiteNavigation activeNavId="products" onActiveNavChange={vi.fn()} onQuickOrder={vi.fn()} />);
 
-  const catalog = screen.getByRole('link', { name: '产品目录' });
+  const groupNav = screen.getByRole('group', { name: '产品中心分组' });
+  const groupLinks = Array.from(groupNav.querySelectorAll('a'));
+  expect(groupLinks.map((link) => link.textContent?.trim())).toEqual(['品牌中心', '产品目录', '促销产品']);
+
   const brands = screen.getByRole('link', { name: '品牌中心' });
+  const catalog = screen.getByRole('link', { name: '产品目录' });
   const promotions = screen.getByRole('link', { name: '促销产品' });
 
   expect(catalog).toHaveAttribute('href', '/products');
   expect(brands).toHaveAttribute('href', '/brands');
   expect(promotions).toHaveAttribute('href', '/promotions');
   expect(catalog).toHaveAttribute('aria-current', 'true');
+  expect(brands).not.toHaveAttribute('aria-current');
 
   fireEvent.mouseEnter(brands);
   act(() => vi.advanceTimersByTime(119));

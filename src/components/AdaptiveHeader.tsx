@@ -83,12 +83,15 @@ export default function AdaptiveHeader({
   const [mobileSearchExpanded, setMobileSearchExpanded] = useState(false);
   const [isMobileWidth, setIsMobileWidth] = useState(false);
   const [searchDraft, setSearchDraft] = useState('');
-  const [hoverL3Open, setHoverL3Open] = useState(false);
+  const l3Scope = `${l1Index ?? ''}-${l2Index ?? ''}-${l3Type}`;
+  const [openL3Scope, setOpenL3Scope] = useState<string | null>(null);
+  const hoverL3Open = openL3Scope === l3Scope;
   const [activeNavId, setActiveNavId] = useState<SiteNavigationId | null>(null);
   const [mobileSiteMenuOpen, setMobileSiteMenuOpen] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
   const [headerScrolled, setHeaderScrolled] = useState(false);
   const { cancelHover, scheduleHover } = useNavigationHoverIntent();
+  const pointerMovedAfterNavRef = useRef(false);
 
   const changeActiveNav = useCallback((id: SiteNavigationId | null, hover = false) => {
     if (hover) {
@@ -162,7 +165,30 @@ export default function AdaptiveHeader({
   const l2CloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const l3CloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const clearProductMenuTimers = useCallback(() => {
+    if (menuCloseTimerRef.current) {
+      clearTimeout(menuCloseTimerRef.current);
+      menuCloseTimerRef.current = null;
+    }
+    if (l2CloseTimerRef.current) {
+      clearTimeout(l2CloseTimerRef.current);
+      l2CloseTimerRef.current = null;
+    }
+    if (l3CloseTimerRef.current) {
+      clearTimeout(l3CloseTimerRef.current);
+      l3CloseTimerRef.current = null;
+    }
+  }, []);
+
+  const closeAllProductMenus = useCallback(() => {
+    clearProductMenuTimers();
+    onMenuOpenChange?.(false);
+    onHoverL2OpenChange?.(false);
+    setOpenL3Scope(null);
+  }, [clearProductMenuTimers, onMenuOpenChange, onHoverL2OpenChange]);
+
   const openProductMenu = () => {
+    if (!pointerMovedAfterNavRef.current) return;
     if (menuCloseTimerRef.current) {
       clearTimeout(menuCloseTimerRef.current);
       menuCloseTimerRef.current = null;
@@ -175,6 +201,7 @@ export default function AdaptiveHeader({
   };
 
   const openL2Menu = () => {
+    if (!pointerMovedAfterNavRef.current) return;
     if (l2CloseTimerRef.current) {
       clearTimeout(l2CloseTimerRef.current);
       l2CloseTimerRef.current = null;
@@ -187,21 +214,30 @@ export default function AdaptiveHeader({
   };
 
   const openL3Menu = () => {
+    if (!pointerMovedAfterNavRef.current) return;
     if (l3CloseTimerRef.current) clearTimeout(l3CloseTimerRef.current);
-    setHoverL3Open(true);
+    setOpenL3Scope(l3Scope);
   };
 
   const closeL3Menu = () => {
-    l3CloseTimerRef.current = setTimeout(() => setHoverL3Open(false), 150);
+    l3CloseTimerRef.current = setTimeout(() => setOpenL3Scope(null), 150);
   };
 
   useEffect(() => {
-    return () => {
-      if (menuCloseTimerRef.current) clearTimeout(menuCloseTimerRef.current);
-      if (l2CloseTimerRef.current) clearTimeout(l2CloseTimerRef.current);
-      if (l3CloseTimerRef.current) clearTimeout(l3CloseTimerRef.current);
+    return clearProductMenuTimers;
+  }, [clearProductMenuTimers]);
+
+  useEffect(() => {
+    pointerMovedAfterNavRef.current = false;
+    clearProductMenuTimers();
+    onMenuOpenChange?.(false);
+    onHoverL2OpenChange?.(false);
+    const unlockHover = () => {
+      pointerMovedAfterNavRef.current = true;
     };
-  }, []);
+    window.addEventListener('pointermove', unlockHover, { passive: true, once: true });
+    return () => window.removeEventListener('pointermove', unlockHover);
+  }, [clearProductMenuTimers, l1Index, l2Index, l3Type, onHoverL2OpenChange, onMenuOpenChange, showProductNav]);
 
   useEffect(() => {
     if (!session?.user) return;
@@ -217,6 +253,9 @@ export default function AdaptiveHeader({
       if (!(target instanceof Element) || !target.closest('[data-site-nav]')) {
         changeActiveNav(null);
       }
+      if (!(target instanceof Element) || !target.closest('#products-nav')) {
+        closeAllProductMenus();
+      }
       if (showUserMenu && userRef.current && !userRef.current.contains(e.target as Node)) {
         setShowUserMenu(false);
       }
@@ -226,7 +265,7 @@ export default function AdaptiveHeader({
     };
     document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
-  }, [changeActiveNav, showUserMenu, showNotifMenu]);
+  }, [changeActiveNav, closeAllProductMenus, showUserMenu, showNotifMenu]);
 
   useEffect(() => {
     if (mobileSearchExpanded && searchInputRef.current) {
@@ -238,13 +277,14 @@ export default function AdaptiveHeader({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !(e.target instanceof Element && e.target.closest('[aria-modal="true"]'))) {
         changeActiveNav(null);
+        closeAllProductMenus();
         setShowUserMenu(false);
         setShowNotifMenu(false);
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [changeActiveNav]);
+  }, [changeActiveNav, closeAllProductMenus]);
 
   const unreadBadge = formatBadgeCount(unreadCount);
   const name = session?.user?.name ?? session?.user?.email ?? '用户';
@@ -614,7 +654,7 @@ export default function AdaptiveHeader({
                 onMouseEnter={openProductMenu}
                 onMouseLeave={closeProductMenu}
               >
-                <Link href="/products" className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
+                <Link href="/products" onClick={closeAllProductMenus} className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
                   产品中心
                   <ChevronDown size={14} className={`transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
                 </Link>
@@ -625,7 +665,7 @@ export default function AdaptiveHeader({
                 >
                   <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-48 overflow-y-auto py-2 ${popupSurface}`}>
                     {productCategories.map((c, i) => (
-                      <button key={c.name} onClick={() => onL1Click?.(i)}
+                      <button key={c.name} onClick={() => { closeAllProductMenus(); onL1Click?.(i); }}
                         className={`flex w-full items-center justify-between px-4 py-2 text-left text-sm ${popupItem}`}>
                         {c.name}
                       </button>
@@ -643,6 +683,7 @@ export default function AdaptiveHeader({
                     onMouseLeave={closeL2Menu}
                   >
                     <Link href={`/products?cat=${encodeURIComponent(productCategories[l1Index].name)}`}
+                      onClick={closeAllProductMenus}
                       className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
                       {productCategories[l1Index].name}
                       {productCategories[l1Index].sub.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL2Open ? 'rotate-180' : ''}`} />}
@@ -655,7 +696,7 @@ export default function AdaptiveHeader({
                       >
                         <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-56 overflow-y-auto py-2 ${popupSurface}`}>
                           {productCategories[l1Index].sub.map((s, j) => (
-                            <button key={s.name} onClick={() => onL2Click?.(productCategories[l1Index], j)}
+                            <button key={s.name} onClick={() => { closeAllProductMenus(); onL2Click?.(productCategories[l1Index], j); }}
                               className={`flex w-full items-center justify-between px-4 py-2 text-left text-sm ${popupItem}`}>
                               {s.name}
                               {s.child && <ChevronRight size={12} className={headerMutedText} />}
@@ -680,6 +721,7 @@ export default function AdaptiveHeader({
                       onMouseLeave={closeL3Menu}
                     >
                       <Link href={`/products?cat=${encodeURIComponent(l1Name)}&sub=${encodeURIComponent(l2Item.name)}`}
+                        onClick={closeAllProductMenus}
                         className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
                         {l2Item.name}
                         {l2Item.child && l2Item.child.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL3Open ? 'rotate-180' : ''}`} />}
@@ -694,7 +736,7 @@ export default function AdaptiveHeader({
                             {l2Item.child.map((child) => (
                               <button
                                 key={child}
-                                onClick={() => onL3Click?.(child)}
+                                onClick={() => { closeAllProductMenus(); onL3Click?.(child); }}
                                 className={`w-full px-4 py-2 text-left text-sm ${popupItem} ${l3Type === child ? `bg-[var(--brand-color-primary-bg)] font-medium ${headerInteractiveActive}` : ''}`}
                               >
                                 {child}
@@ -713,24 +755,6 @@ export default function AdaptiveHeader({
                   </>
                 );
               })()}
-
-              <div className="ml-auto flex items-center gap-1">
-                <button
-                  onClick={toggleTheme}
-                  className={`flex items-center justify-center rounded-[var(--brand-border-radius)] p-1.5 transition-colors hover:bg-[var(--brand-color-primary-bg-hover)] ${uiSurfaces.focusRing}`}
-                  title={theme === 'light' ? '浅色模式' : theme === 'dark' ? '深色模式' : '跟随系统'}
-                >
-                  {!mounted ? (
-                    <Sunset size={16} className={headerMutedText} />
-                  ) : theme === 'light' ? (
-                    <Sun size={16} className="text-[var(--brand-color-warning)]" />
-                  ) : theme === 'dark' ? (
-                    <Moon size={16} className={headerMutedText} />
-                  ) : (
-                    <Sunset size={16} className="text-[var(--brand-color-warning-text)]" />
-                  )}
-                </button>
-              </div>
             </div>
             </div>
           )}

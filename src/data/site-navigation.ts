@@ -98,8 +98,8 @@ const researchTrendLink: SiteNavigationLink = {
 };
 
 const productFooterLinks: SiteNavigationLink[] = [
-  { id: 'product-catalog', label: '产品目录', href: '/products' },
   { id: 'product-brands', label: '品牌中心', href: '/brands' },
+  { id: 'product-catalog', label: '产品目录', href: '/products' },
   { id: 'product-promotions', label: '促销产品', href: '/promotions' },
   { id: 'product-quick-order', label: '快速订购', href: '/products/catalog', action: 'quick-order' },
 ];
@@ -274,14 +274,14 @@ export const siteNavigation: SiteNavigationItem[] = [
     href: '/products',
     groups: [
       {
-        id: 'product-catalog',
-        label: '产品目录',
-        links: productCategoryLinks,
-      },
-      {
         id: 'product-brands',
         label: '品牌中心',
         links: productBrandLinks,
+      },
+      {
+        id: 'product-catalog',
+        label: '产品目录',
+        links: productCategoryLinks,
       },
       {
         id: 'product-promotions',

@@ -28,7 +28,7 @@ A practical, engineering-ready design skill combining **13 Editorial Typography 
 
 ## Part 1: 13 Editorial Typography & Visual Restraint Rules
 
-Reference: `docs/design/editorial-design-principles.md`
+Reference: `docs/design/editorial-design-principles.md` · `docs/design/copywriting-and-typography-guidelines.md`
 
 1. **Small, unified type scale**: No oversized `text-5xl`/`text-6xl`. Use fixed token steps: Display `28px`/`24px` (`--type-display`), Section `22px`/`20px` (`--type-section`), Card Title `16px` / compact `13px`, Body `14px`, Card Body `13px`, Meta `12px`, Card Meta `11px`, Button `13px`, Card Button `12px`.
 2. **Card titles < Section titles**: Section headings `20–22px`, scene cards `17–18px`, resource cards `16px`, product cards `13px`.

@@ -469,8 +469,6 @@ function ProductPromotionBrowser({
 function ProductDropdown({
   onClose,
   onQuickOrder,
-  activeTabId,
-  onTabChange,
   activeCategoryId,
   onCategoryChange,
   activeSubcategoryId,
@@ -480,8 +478,6 @@ function ProductDropdown({
 }: {
   onClose: () => void;
   onQuickOrder: () => void;
-  activeTabId: string | null;
-  onTabChange: (id: string) => void;
   activeCategoryId: string | null;
   onCategoryChange: (id: string) => void;
   activeSubcategoryId: string | null;
@@ -489,10 +485,11 @@ function ProductDropdown({
   activePromotionBrandId: string | null;
   onPromotionBrandChange: (id: string) => void;
 }) {
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const { cancelHover, scheduleHover } = useNavigationHoverIntent();
   const tabs = siteNavigationById.products.groups;
   const catalogTab = tabs.find((group) => group.id === 'product-catalog') ?? tabs[0];
-  const activeTab = tabs.find((group) => group.id === activeTabId) ?? tabs[0];
+  const activeTab = tabs.find((group) => group.id === activeTabId) ?? catalogTab;
   const activeCategory = catalogTab?.links.find((link) => link.id === activeCategoryId) ?? catalogTab?.links[0];
   const activeSubcategory = activeCategory?.children?.find((link) => link.id === activeSubcategoryId) ?? activeCategory?.children?.[0];
   const productMenuFooterLinks = siteNavigationById.products.footerLinks.filter(
@@ -514,9 +511,9 @@ function ProductDropdown({
                 href={href}
                 aria-current={active ? 'true' : undefined}
                 onClick={() => { cancelHover(); onClose(); }}
-                onMouseEnter={() => scheduleHover(() => onTabChange(group.id))}
+                onMouseEnter={() => scheduleHover(() => setActiveTabId(group.id))}
                 onMouseLeave={cancelHover}
-                onFocus={() => { cancelHover(); onTabChange(group.id); }}
+                onFocus={() => { cancelHover(); setActiveTabId(group.id); }}
                 className={`inline-flex items-center gap-1 rounded-[var(--brand-border-radius)] px-3.5 py-2 text-[length:var(--type-button)] transition-colors ${active ? `bg-[var(--brand-color-primary-bg)] font-medium ${headerInteractiveActive} ${uiSurfaces.focusRing}` : popupItem}`}
               >
                 {group.label}
@@ -737,7 +734,6 @@ export default function DesktopSiteNavigation({ activeNavId, onActiveNavChange, 
     return () => window.removeEventListener('resize', place);
   }, [activeNavId]);
 
-  const [activeProductTabId, setActiveProductTabId] = useState<string | null>(null);
   const [activeProductCategoryId, setActiveProductCategoryId] = useState<string | null>(null);
   const [activeProductSubcategoryId, setActiveProductSubcategoryId] = useState<string | null>(null);
   const [activePromotionBrandId, setActivePromotionBrandId] = useState<string | null>(null);
@@ -781,8 +777,6 @@ export default function DesktopSiteNavigation({ activeNavId, onActiveNavChange, 
                   <ProductDropdown
                     onClose={close}
                     onQuickOrder={onQuickOrder}
-                    activeTabId={activeProductTabId}
-                    onTabChange={setActiveProductTabId}
                     activeCategoryId={activeProductCategoryId}
                     onCategoryChange={setActiveProductCategoryId}
                     activeSubcategoryId={activeProductSubcategoryId}

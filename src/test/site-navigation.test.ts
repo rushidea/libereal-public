@@ -35,8 +35,8 @@ describe('site navigation', () => {
   it('keeps the product center tabs and footer shortcuts aligned', () => {
     const products = siteNavigation.find((item) => item.id === 'products');
 
-    expect(products?.groups.map((group) => group.label)).toEqual(['产品目录', '品牌中心', '促销产品']);
-    expect(products?.footerLinks.map((link) => link.label)).toEqual(['产品目录', '品牌中心', '促销产品', '快速订购']);
+    expect(products?.groups.map((group) => group.label)).toEqual(['品牌中心', '产品目录', '促销产品']);
+    expect(products?.footerLinks.map((link) => link.label)).toEqual(['品牌中心', '产品目录', '促销产品', '快速订购']);
     expect(products?.groups.find((group) => group.id === 'product-brands')?.links.some((link) => link.label === 'Cell Signaling Technology')).toBe(true);
     expect(products?.groups.find((group) => group.id === 'product-promotions')?.links).toEqual([]);
   });

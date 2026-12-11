@@ -251,6 +251,7 @@ function ProductsContent() {
     const handler = (e: MouseEvent) => {
       if (!document.getElementById('products-nav')?.contains(e.target as Node)) {
         setMenuOpen(false);
+        setHoverL2Open(false);
       }
     };
     document.addEventListener('click', handler);
@@ -258,7 +259,10 @@ function ProductsContent() {
   }, []);
 
   useEffect(() => {
-    startTransition(() => { setMenuOpen(false); });
+    startTransition(() => {
+      setMenuOpen(false);
+      setHoverL2Open(false);
+    });
   }, [cat, sub, typeParam]);
 
   // Auto-cleanup stale sub: if sub doesn't exist under currentCat (e.g. old subcategory name from
@@ -279,12 +283,6 @@ function ProductsContent() {
   }, [cat, sub, router, searchParams]);
 
   useEffect(() => {
-    if (l1Index !== null) {
-      setHoverL2Open(true);
-    }
-  }, [l1Index]);
-
-  useEffect(() => {
     startTransition(() => { setPage(1); });
   }, [cat, sub, brand, subBrand, sortBy, query, typeParam, hostParam, applicationParam, reactivityParam, promotionParam]);
 
@@ -295,11 +293,13 @@ function ProductsContent() {
   const handleL1Click = (idx: number) => {
     const c = productCategories[idx];
     setMenuOpen(false);
+    setHoverL2Open(false);
     router.push(`/products/catalog?cat=${encodeURIComponent(c.name)}`);
   };
   const handleL2Click = (l1: typeof productCategories[0], l2Idx: number) => {
     const s = l1.sub[l2Idx];
     setMenuOpen(false);
+    setHoverL2Open(false);
     const params = new URLSearchParams();
     params.set('cat', l1.name);
     params.set('sub', s.name);
@@ -307,6 +307,7 @@ function ProductsContent() {
   };
   const handleL3Click = (child: string) => {
     setMenuOpen(false);
+    setHoverL2Open(false);
     updateParams({ type: child, cat, sub });
   };
 
