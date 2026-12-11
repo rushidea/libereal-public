@@ -1299,12 +1299,12 @@ header[data-fixed-header="true"] [data-header-popup-section] {
 
 header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup],
 header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup-section] {
-  background-color: rgba(236, 253, 245, 0.82);
+  background-color: rgba(236, 253, 245, 0.96);
 }
 
 html.dark header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup],
 html.dark header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup-section] {
-  background-color: color-mix(in srgb, var(--brand-color-bg-elevated) 84%, transparent);
+  background-color: color-mix(in srgb, var(--brand-color-bg-elevated) 96%, transparent);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -1315,7 +1315,7 @@ html.dark header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup
 
   header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup],
   header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup-section] {
-    background-color: rgba(236, 253, 245, 0.9);
+    background-color: rgba(236, 253, 245, 0.98);
   }
 }
 
