@@ -12,6 +12,7 @@ import {
 
 
 import SiteFooter from '@/components/SiteFooter';
+import { ProductAliases, ProductDocumentLinks, ProductTechnicalAttributes } from '@/components/ProductDetailContent';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { Product } from '@/types/Product';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
@@ -19,6 +20,7 @@ import { productCategories } from '@/data/categories';
 import { getProductImageAlt, getProductImageUrl } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getEffectiveProductPrice } from '@/lib/product-pricing';
+import { getProductDocumentLinks } from '@/lib/product-detail-content';
 import { getVariantOptionCopy, mergeProductPackageOptions } from '@/lib/product-variants';
 import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
 import type { ProductVariant } from '@/types/Product';
@@ -244,6 +246,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
     ...(product.molecularWeight ? [{ label: '分子量', value: `${product.molecularWeight} kDa`, icon: Activity }] : []),
     ...(product.concentration ? [{ label: '浓度', value: product.concentration, icon: Activity }] : []),
   ].filter(s => s.value);
+  const documentLinks = getProductDocumentLinks(product.documents);
 
   return (
     <>
@@ -316,6 +319,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                         : ''}
                       {selectedVariant.brand} · Cat# {selectedVariant.catalogNumber}
                     </p>
+                    <ProductAliases aliases={product.aliases} />
                   </div>
                 </div>
 
@@ -495,8 +499,10 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                   </div>
                 )}
 
-                {/* CoA / SDS / PMIDs 下载和引用 */}
-                {(product.cofaUrl || product.sdsUrl || (product.pmids && product.pmids.length > 0)) && (
+                <ProductTechnicalAttributes attributes={product.attributes} />
+
+                {/* 资料下载和文献引用 */}
+                {(product.cofaUrl || product.sdsUrl || documentLinks.length > 0 || (product.pmids && product.pmids.length > 0)) && (
                   <div className="border-t border-white/30 mt-5 pt-5">
                     <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-3">证书与文献</h3>
                     <div className="flex flex-wrap gap-2 mb-3">
@@ -522,6 +528,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                           SDS 安全表
                         </a>
                       )}
+                      <ProductDocumentLinks links={documentLinks} />
                     </div>
                     {product.pmids && product.pmids.length > 0 && (
                       <div className="rounded-lg border border-white/50 bg-white/60 p-3 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">

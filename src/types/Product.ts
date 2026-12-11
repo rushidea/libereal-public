@@ -27,6 +27,24 @@ export interface ProductVariant {
   inStock?: boolean;
 }
 
+export interface ProductAttributeItem {
+  id: string;
+  key: string;
+  label: string;
+  value: string;
+  unit?: string | null;
+  sortOrder?: number;
+}
+
+export interface ProductDocumentItem {
+  id: string;
+  type: string;
+  title: string;
+  url: string;
+  language?: string | null;
+  sortOrder?: number;
+}
+
 export interface Product {
   pricingMode?: string;
   hasProductPromotionalPrice?: boolean;
@@ -43,6 +61,7 @@ export interface Product {
   type?: string;
   spec?: string;
   target?: string;
+  aliases?: string;
   host?: string;
   applications?: string[];
   reactivity?: string[];
@@ -82,6 +101,8 @@ export interface Product {
   cofaUrl?: string;
   sdsUrl?: string;
   pmids?: string[];
+  attributes?: ProductAttributeItem[];
+  documents?: ProductDocumentItem[];
   /** 是否有库存（精确数字，-1 = 无限）*/
   stockQuantity?: number;
 }

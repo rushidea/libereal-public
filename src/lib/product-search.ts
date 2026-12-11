@@ -79,6 +79,7 @@ export function buildProductSearchWhere(
         { brand: { contains: keyword } },
         { category: { contains: keyword } },
         { target: { contains: keyword } },
+        { aliases: { contains: keyword } },
         { applications: { contains: keyword } },
         { casNumber: { contains: keyword } },
       ],
