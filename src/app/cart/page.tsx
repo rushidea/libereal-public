@@ -70,8 +70,8 @@ export default function CartPage() {
   const router = useRouter();
   const { data: session } = useSession();
   const [touchState, setTouchState] = useState<{ id: string; startX: number } | null>(null);  const [swipedId, setSwipedId] = useState<string | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
-  const [history, setHistory] = useState<ReturnType<typeof getCartHistory>>([]);
+  const [historyDialog, setHistoryDialog] = useState<{ owner: string | null; records: ReturnType<typeof getCartHistory> } | null>(null);
+  const history = promotionIdentityReady && historyDialog?.owner === promotionViewerKey ? historyDialog.records : null;
 
   const productItems = items.filter(i => !i.isQuickOrder) as ProductCartItem[];
   const quickItems = items.filter(i => i.isQuickOrder) as QuickOrderItem[];
@@ -147,11 +147,20 @@ export default function CartPage() {
           <div className={`mb-6 flex h-24 w-24 items-center justify-center rounded-full ${uiSurfaces.panel}`}>
             <ShoppingCart className="w-12 h-12 text-gray-500" />
           </div>
-          <h2 className="text-2xl font-semibold text-gray-800 mb-2">购物车是空的</h2>
-          <p className="text-gray-600 mb-8 text-center">还没找到合适的试剂？去逛逛产品列表吧。</p>
-          <Link href="/products" className={`${uiSurfaces.primaryButton} px-8 py-3`}>
-            浏览产品 <ArrowRightIcon className="w-4 h-4" />
-          </Link>
+          {!promotionIdentityReady ? (
+            <div className="space-y-4 text-center">
+              <p role={promotionIdentityError ? 'alert' : 'status'}>{promotionIdentityError ? '无法确认登录身份，请重新登录后查看购物车' : '正在核对购物车身份…'}</p>
+              {promotionIdentityError && <Link href="/login?callbackUrl=/cart" className={uiSurfaces.primaryButton}>重新登录</Link>}
+            </div>
+          ) : (
+            <>
+              <h2 className="text-2xl font-semibold text-gray-800 mb-2">购物车是空的</h2>
+              <p className="text-gray-600 mb-8 text-center">还没找到合适的试剂？去逛逛产品列表吧。</p>
+              <Link href="/products" className={`${uiSurfaces.primaryButton} px-8 py-3`}>
+                浏览产品 <ArrowRightIcon className="w-4 h-4" />
+              </Link>
+            </>
+          )}
         </div>
         <MobileBottomNav />
         <SiteFooter />
@@ -400,8 +409,7 @@ export default function CartPage() {
               <div className="mt-5 pt-4 border-t border-gray-200 space-y-2">
                 <button
                   onClick={() => {
-                    setHistory(getCartHistory());
-                    setShowHistory(true);
+                    setHistoryDialog({ owner: promotionViewerKey, records: getCartHistory() });
                   }}
                   className={`${uiSurfaces.linkButton} w-full py-2.5`}
                 >
@@ -438,14 +446,14 @@ export default function CartPage() {
 
       <WhyChooseUs />
 
-      {showHistory && (
-        <div className="fixed inset-0 z-site-overlay flex justify-center overflow-y-auto bg-black/50 px-4 pb-4 pt-[calc(var(--site-header-height)+var(--site-header-gap))]" onClick={() => setShowHistory(false)}>
+      {history && (
+        <div className="fixed inset-0 z-site-overlay flex justify-center overflow-y-auto bg-black/50 px-4 pb-4 pt-[calc(var(--site-header-height)+var(--site-header-gap))]" onClick={() => setHistoryDialog(null)}>
           <div className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-xl bg-white shadow-2xl dark:bg-slate-100" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
               <h3 className="font-semibold text-gray-900 flex items-center gap-2">
                 <History className="w-5 h-5 text-brand-500" /> 购物车历史
               </h3>
-              <button onClick={() => setShowHistory(false)} className="p-1 hover:bg-gray-100 rounded-lg transition-colors">
+              <button onClick={() => setHistoryDialog(null)} className="p-1 hover:bg-gray-100 rounded-lg transition-colors">
                 <X className="w-5 h-5 text-gray-400" />
               </button>
             </div>
@@ -459,7 +467,7 @@ export default function CartPage() {
                       key={idx}
                       onClick={() => {
                         restoreFromHistory(idx);
-                        setShowHistory(false);
+                        setHistoryDialog(null);
                         router.push('/cart');
                       }}
                       className="w-full text-left px-5 py-4 hover:bg-gray-50 transition-colors"

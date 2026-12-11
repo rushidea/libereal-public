@@ -145,14 +145,53 @@ interface CartContextType {
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
-const GUEST_CART_KEY = 'libereal_guest_cart';
-const CART_HISTORY_KEY = 'libereal_cart_history';
+// Earlier releases wrote signed-in and guest data to the same keys. Their ownership is unknown.
+const GUEST_CART_KEY = 'libereal_guest_cart_v2';
 const MAX_HISTORY = 5;
 let nextPromotionViewerGeneration = 0;
 
-type LocalCart = { items: CartItem[]; pending: string | null };
-type CartSyncScope = { key: string; userId: string | null; controller: AbortController;
-  timer?: ReturnType<typeof setTimeout>; writing: Promise<void>; pending: string | null; revision: number };
+type CartEdit = { kind: 'add' | 'set' | 'restore'; item: CartItem } | { kind: 'remove'; key: string }
+  | { kind: 'clear' | 'clear-quick' };
+type EditMode = Exclude<CartEdit['kind'], 'remove'>;
+type ColdCart = { edits: CartEdit[]; guestSeed: CartItem[] };
+type DeferredCart = { edits: CartEdit[]; memberOnly: boolean };
+type LocalCart = { items: CartItem[]; pending: string | null; cold?: ColdCart };
+type CartSyncScope = { key: string; identity: string; userId: string | null; controller: AbortController;
+  timer?: ReturnType<typeof setTimeout>; reading?: Promise<void>; writing: Promise<void>;
+  pending: string | null; cold?: ColdCart; revision: number };
+
+function cartEdits(before: CartItem[], after: CartItem[], mode: EditMode): CartEdit[] {
+  if (mode === 'clear' || mode === 'clear-quick') return [{ kind: mode }];
+  const previous = new Map(before.map((item) => [getCartItemKey(item), item]));
+  const changes: CartEdit[] = [];
+  for (const item of after) {
+    const key = getCartItemKey(item);
+    const quantity = previous.get(key)?.quantity ?? 0;
+    previous.delete(key);
+    if (quantity === item.quantity) continue;
+    changes.push({ kind: mode, item: mode === 'add' ? { ...item, quantity: item.quantity - quantity } : item });
+  }
+  for (const key of previous.keys()) changes.push({ kind: 'remove', key });
+  return changes;
+}
+
+function applyCartEdits(base: CartItem[], edits: CartEdit[]): CartItem[] {
+  const result = new Map(base.map((item) => [getCartItemKey(item), item]));
+  for (const edit of edits) {
+    if (edit.kind === 'clear') result.clear();
+    else if (edit.kind === 'clear-quick') {
+      for (const [key, row] of result) if (row.isQuickOrder) result.delete(key);
+    } else if (edit.kind === 'remove') result.delete(edit.key);
+    else if ('item' in edit) {
+      const key = getCartItemKey(edit.item);
+      const existing = result.get(key);
+      if (edit.kind === 'restore' && existing) continue;
+      const quantity = edit.kind === 'add' ? (existing?.quantity ?? 0) + edit.item.quantity : edit.item.quantity;
+      result.set(key, { ...(existing ?? edit.item), quantity });
+    }
+  }
+  return [...result.values()];
+}
 
 function readLocalCart(key: string): LocalCart | null {
   try {
@@ -161,14 +200,31 @@ function readLocalCart(key: string): LocalCart | null {
     const stored = JSON.parse(raw);
     const rows = Array.isArray(stored) ? stored : stored?.items;
     if (!Array.isArray(rows)) return null;
-    return { items: mergeCartProductItems(rows), pending: typeof stored.pending === 'string' ? stored.pending : null };
+    const cold = stored.cold && Array.isArray(stored.cold.edits) && Array.isArray(stored.cold.guestSeed) ? stored.cold as ColdCart : undefined;
+    return { items: mergeCartProductItems(rows), pending: typeof stored.pending === 'string' ? stored.pending : null, cold };
   } catch { return null; }
 }
 
-function writeLocalCart(key: string, items: CartItem[], pending: string | null = null) {
+function writeLocalCart(key: string, items: CartItem[], pending: string | null = null, cold?: ColdCart) {
   try {
-    localStorage.setItem(key, JSON.stringify(key === GUEST_CART_KEY ? items : { items, pending }));
+    localStorage.setItem(key, JSON.stringify(key === GUEST_CART_KEY ? items : { items, pending, cold }));
   } catch { /* Cart state remains usable when local storage is unavailable. */ }
+}
+
+const DEFERRED_CART_KEY = 'libereal_tab_cart_intent_v2';
+function readDeferredCart(): DeferredCart | null {
+  try {
+    const raw = sessionStorage.getItem(DEFERRED_CART_KEY);
+    const stored = raw && JSON.parse(raw);
+    return Array.isArray(stored?.edits) ? stored : null;
+  } catch { return null; }
+}
+
+function storeDeferredCart(deferred: DeferredCart | null) {
+  try {
+    if (deferred?.edits.length) sessionStorage.setItem(DEFERRED_CART_KEY, JSON.stringify(deferred));
+    else sessionStorage.removeItem(DEFERRED_CART_KEY);
+  } catch { /* The provider retains the intent if this tab cannot use session storage. */ }
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -209,38 +265,60 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [identityKey, pricingCartKey, promotionIdentityReady, promotionPreference]);
   const itemsRef = useRef<CartItem[]>([]);
   const scopeRef = useRef<CartSyncScope | null>(null);
+  const deferredRef = useRef<DeferredCart | null>(null);
   const guestSaveToastShownRef = useRef(false);
   const toast = useToast();
   const account = status === 'authenticated' && userId ? userId : null;
+  const historyKey = account ? `libereal_user_cart_history_v2:${account}` : 'libereal_guest_cart_history_v2';
 
   useLayoutEffect(() => {
-    const key = account ? `libereal_user_cart:${account}` : GUEST_CART_KEY;
-    const stored = readLocalCart(key);
-    const rows = stored?.items ?? (account ? readLocalCart(GUEST_CART_KEY)?.items : null) ?? [];
-    const scope: CartSyncScope = { key, userId: account, controller: new AbortController(),
-      writing: Promise.resolve(), pending: stored?.pending ?? null, revision: 0 };
+    const key = account ? `libereal_user_cart_v2:${account}` : GUEST_CART_KEY;
+    const deferred = deferredRef.current ?? readDeferredCart();
+    const stored = promotionIdentityReady ? readLocalCart(key) : null;
+    const guestSeed = account && !stored ? readLocalCart(GUEST_CART_KEY)?.items ?? [] : [];
+    let rows = stored?.items ?? guestSeed;
+    const scope: CartSyncScope = { key, identity: identityKey, userId: account, controller: new AbortController(),
+      writing: Promise.resolve(), pending: stored?.pending ?? null, revision: 0,
+      cold: stored?.cold ?? (account && !stored?.pending ? { edits: [], guestSeed } : undefined) };
+    if (!promotionIdentityReady) {
+      deferredRef.current = { edits: deferred?.edits ?? [], memberOnly: Boolean(deferred?.memberOnly || promotionIdentityError) };
+      storeDeferredCart(deferredRef.current);
+      rows = promotionIdentityError ? [] : applyCartEdits([], deferredRef.current.edits);
+    } else if (deferred) {
+      if ((!deferred.memberOnly || account) && deferred.edits.length) {
+        rows = applyCartEdits(rows, deferred.edits);
+        scope.cold?.edits.push(...deferred.edits);
+        if (account) scope.pending = crypto.randomUUID();
+        writeLocalCart(key, rows, scope.pending, scope.cold);
+      } else if (deferred.memberOnly && !account && deferred.edits.length) {
+        // A session with a missing member ID cannot establish ownership of these tab-local edits.
+        try { sessionStorage.setItem('libereal_unassigned_member_cart_v2', JSON.stringify(deferred)); } catch {}
+      }
+      deferredRef.current = null;
+      storeDeferredCart(null);
+    }
     scopeRef.current = scope;
     itemsRef.current = rows;
     // Hydrate the active identity before its cart sync effects or any user interaction.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setItems(rows);
     return () => {
       clearTimeout(scope.timer);
       scope.controller.abort();
       scopeRef.current = null;
     };
-  }, [account]);
+  }, [account, identityKey, promotionIdentityError, promotionIdentityReady]);
 
   const sendPending = useCallback((scope: CartSyncScope) => {
     clearTimeout(scope.timer);
     const pending = scope.pending;
-    if (!scope.userId || !pending || scope.controller.signal.aborted) return;
+    const owner = scope.userId;
+    if (!owner || !pending || scope.cold || scope.controller.signal.aborted) return;
     const body = JSON.stringify({ items: itemsRef.current });
     scope.writing = scope.writing.then(async () => {
       if (scope.controller.signal.aborted || scope.pending !== pending) return;
       try {
         const response = await fetch('/api/cart', {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, signal: scope.controller.signal,
+          method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Cart-Owner': owner }, body, signal: scope.controller.signal,
         });
         if (!response.ok || scope.controller.signal.aborted || scope.pending !== pending) return;
         scope.pending = null;
@@ -252,22 +330,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const syncToDb = useCallback((input: CartItem[]) => {
-    const scope = scopeRef.current;
-    if (!scope || scope.userId !== account) return;
-    const next = mergeCartProductItems(input);
-    scope.revision++;
-    scope.pending = scope.userId ? crypto.randomUUID() : null;
-    itemsRef.current = next;
-    writeLocalCart(scope.key, next, scope.pending);
-    setItems(next);
-    clearTimeout(scope.timer);
-    if (scope.userId) scope.timer = setTimeout(() => sendPending(scope), 500);
-  }, [account, sendPending]);
-
   const syncFromDb = useCallback(async () => {
     const scope = scopeRef.current;
-    if (!scope || scope.userId !== account) return;
+    if (!scope || scope.identity !== identityKey || !promotionIdentityReady) return;
     if (!scope.userId) {
       const stored = readLocalCart(scope.key);
       if (stored) {
@@ -276,35 +341,72 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
       return;
     }
-    if (scope.pending) {
+    if (scope.reading) return scope.reading;
+    if (scope.pending && !scope.cold) {
       sendPending(scope);
-      await scope.writing;
+      return scope.writing;
+    }
+    const revision = scope.revision;
+    const owner = scope.userId;
+    scope.reading = (async () => {
+      try {
+        const response = await fetch('/api/cart', { headers: { 'X-Cart-Owner': owner }, signal: scope.controller.signal });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (scope.controller.signal.aborted || !Array.isArray(data.items)) return;
+        const dbItems = mergeCartProductItems(data.items);
+        const cold = scope.cold;
+        if (!cold && scope.revision !== revision) return;
+        const seed = !dbItems.length && cold?.guestSeed.length ? cold.guestSeed : dbItems;
+        const next = cold?.edits.length ? applyCartEdits(seed, cold.edits) : seed;
+        scope.cold = undefined;
+        itemsRef.current = next;
+        setItems(next);
+        if (!scope.pending && seed !== dbItems) scope.pending = crypto.randomUUID();
+        writeLocalCart(scope.key, next, scope.pending);
+        if (scope.pending) {
+          clearTimeout(scope.timer);
+          scope.timer = setTimeout(() => sendPending(scope), 500);
+        }
+      } catch (error) {
+        if (!scope.controller.signal.aborted) console.error('[CartContext] sync from DB failed:', error);
+      } finally {
+        scope.reading = undefined;
+      }
+    })();
+    return scope.reading;
+  }, [identityKey, promotionIdentityReady, sendPending]);
+
+  const syncToDb = useCallback((input: CartItem[], mode: EditMode = 'set') => {
+    const scope = scopeRef.current;
+    if (!scope || scope.identity !== identityKey) return;
+    const next = mergeCartProductItems(input);
+    if (!promotionIdentityReady) {
+      const deferred = deferredRef.current;
+      if (!deferred) return;
+      deferred.edits.push(...cartEdits(itemsRef.current, next, mode));
+      storeDeferredCart(deferred);
+      itemsRef.current = next;
+      setItems(next);
       return;
     }
-    const revision = ++scope.revision;
-    try {
-      const response = await fetch('/api/cart', { signal: scope.controller.signal });
-      if (!response.ok) return;
-      const data = await response.json();
-      if (scope.controller.signal.aborted || scope.revision !== revision) return;
-      const dbItems = mergeCartProductItems(data.items ?? []);
-      if (!dbItems.length && !readLocalCart(scope.key) && itemsRef.current.length) {
-        // Preserve a guest cart on first sign-in when the account has no saved cart.
-        syncToDb(itemsRef.current);
-        return;
-      }
-      itemsRef.current = dbItems;
-      writeLocalCart(scope.key, dbItems);
-      setItems(dbItems);
-    } catch (error) {
-      if (!scope.controller.signal.aborted) console.error('[CartContext] sync from DB failed:', error);
-    }
-  }, [account, sendPending, syncToDb]);
+    if (scope.cold) scope.cold.edits.push(...cartEdits(itemsRef.current, next, mode));
+    scope.revision++;
+    scope.pending = scope.userId ? crypto.randomUUID() : null;
+    itemsRef.current = next;
+    writeLocalCart(scope.key, next, scope.pending, scope.cold);
+    setItems(next);
+    clearTimeout(scope.timer);
+    if (scope.userId) scope.timer = setTimeout(() => {
+      if (scope.cold) void syncFromDb();
+      else sendPending(scope);
+    }, 500);
+  }, [identityKey, promotionIdentityReady, sendPending, syncFromDb]);
 
-  const setItemsAndSync = useCallback((updater: (prev: CartItem[]) => CartItem[]) => {
+  const setItemsAndSync = useCallback((updater: (prev: CartItem[]) => CartItem[], mode: EditMode = 'set') => {
     const next = updater(itemsRef.current);
     if (next === itemsRef.current) return;
-    syncToDb(next);
+    syncToDb(next, mode);
     if (status === 'unauthenticated' && !guestSaveToastShownRef.current) {
       guestSaveToastShownRef.current = true;
       toast?.show('购物车已临时保存在本机', 'info');
@@ -324,7 +426,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       });
       if (found) return next;
       return [...prev, { product, quantity: 1 }];
-    });
+    }, 'add');
   };
 
   const addAddonItem = (product: Product, ruleId: string, addonPrice: number, serverQualified = false) => {
@@ -353,7 +455,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         );
       }
       return [...prev, { product, quantity, addon: { ruleId, addonPrice } }];
-    });
+    }, 'add');
   };
 
   const addPromotionItem = (product: Product, ruleId: string) => {
@@ -370,7 +472,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         && item.addon?.ruleId === ruleId && getProductCartKey(item.product) === key);
       if (existing) return prev.map((item) => item === existing ? { ...item, quantity: item.quantity + 1 } : item);
       return [...prev, { product, quantity: 1, addon: { ruleId, addonPrice } }];
-    });
+    }, 'add');
   };
 
   const addQuickOrderItem = (
@@ -381,7 +483,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       isQuickOrder: true,
       quickId: `qo-${crypto.randomUUID()}`,
     };
-    setItemsAndSync((prev) => [...prev, newItem]);
+    setItemsAndSync((prev) => [...prev, newItem], 'add');
   };
 
   const removeItem = (itemId: string) => {
@@ -420,11 +522,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
   };
 
   const clearCart = () => {
-    setItemsAndSync(() => []);
+    setItemsAndSync(() => [], 'clear');
   };
 
   const clearQuickOrderItems = () => {
-    setItemsAndSync((prev) => prev.filter((item) => !item.isQuickOrder));
+    setItemsAndSync((prev) => prev.filter((item) => !item.isQuickOrder), 'clear-quick');
   };
 
   const isInCart = (productId: string) =>
@@ -436,20 +538,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const forceSync = useCallback(() => {
     const scope = scopeRef.current;
-    if (scope && scope.userId === account) sendPending(scope);
-  }, [account, sendPending]);
+    if (!scope || scope.userId !== account || !scope.userId) return;
+    if (scope.cold) void syncFromDb();
+    else sendPending(scope);
+  }, [account, sendPending, syncFromDb]);
 
   const getCartHistory = useCallback((): CartHistory[] => {
     try {
-      const stored = localStorage.getItem(CART_HISTORY_KEY);
+      if (!promotionIdentityReady || scopeRef.current?.userId !== account) return [];
+      const stored = localStorage.getItem(historyKey);
       if (stored) {
         return JSON.parse(stored);
       }
     } catch {}
     return [];
-  }, []);
+  }, [account, historyKey, promotionIdentityReady]);
 
   const saveCartHistory = useCallback((name: string) => {
+    if (!promotionIdentityReady || scopeRef.current?.userId !== account) return;
     const history = getCartHistory();
     const newEntry: CartHistory = {
       name,
@@ -460,11 +566,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (history.length > MAX_HISTORY) {
       history.pop();
     }
-    localStorage.setItem(CART_HISTORY_KEY, JSON.stringify(history));
+    localStorage.setItem(historyKey, JSON.stringify(history));
     if (toast) {
       toast.show('购物车已保存在本地（清空浏览器缓存会清除记录）', 'success');
     }
-  }, [getCartHistory, toast]);
+  }, [account, getCartHistory, historyKey, promotionIdentityReady, toast]);
 
   const restoreFromHistory = useCallback((index: number) => {
     const history = getCartHistory();
@@ -480,7 +586,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
             : !existingIds.has(getCartItemKey(item))
         );
         return [...prev, ...deduped];
-      });
+      }, 'restore');
     }
   }, [getCartHistory, setItemsAndSync]);
 

@@ -67,8 +67,26 @@ describe('购物车合成加购交互', () => {
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+  it('hides an open saved-cart dialog as soon as the identity changes', async () => {
+    const item = { product: { id: 'SYNTH-HISTORY', catalogNumber: 'SYNTH-HISTORY-SKU', brand: 'SYNTH', name: 'Synthetic history item',
+      price: 9.37, inStock: true }, quantity: 1 };
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([item]));
+    localStorage.setItem('libereal_user_cart_history_v2:SYNTH-A', JSON.stringify([{ name: 'SYNTH-A saved cart', items: [item], savedAt: '2031-04-09' }]));
+    sessionState.value = { data: { user: { id: 'SYNTH-A' } }, status: 'authenticated' };
+    const view = render(<CartProvider><CartPage /></CartProvider>);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: '购物车历史' }));
+    expect(screen.getByText('SYNTH-A saved cart')).toBeInTheDocument();
+    sessionState.value = { data: { user: { id: 'SYNTH-B' } }, status: 'authenticated' };
+    view.rerender(<CartProvider><CartPage /></CartProvider>);
+    expect(screen.queryByText('SYNTH-A saved cart')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '购物车历史' }));
+    expect(screen.getByText('暂无保存的历史记录')).toBeInTheDocument();
+    await act(async () => {});
+  });
+
   it('主商品不足合成规则门槛时加购商品按原价结算', async () => {
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows().slice(0, 1)));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(cartRows().slice(0, 1)));
     render(<CartProvider><CartPage /><Driver /></CartProvider>);
     await waitFor(() => expect(screen.getByText('立即下单')).toBeInTheDocument());
     expect(screen.queryByText('还需 1 件主品，可按 ¥50 加购')).not.toBeInTheDocument();
@@ -120,7 +138,7 @@ describe('购物车合成加购交互', () => {
   });
 
   it('服务端普通加购不足门槛可原价下单，异常和选项包仍阻止下单', async () => {
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows()));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(cartRows()));
     const qualification: AddonQualification = { ruleId: sampleRule.id, name: '合成活动', type: 'addon', lifecycle: 'active', status: 'not-qualified',
       canChooseAddon: false, issues: [], benefit: { kind: 'fixed_unit_price', amount: 50, currency: 'CNY' },
       qualification: { currentQuantity: 5, thresholdQuantity: 6, remainingQuantity: 1, progressPercent: 83, quota: 0, selectedQuantity: 1, remainingQuota: 0 },
@@ -173,7 +191,7 @@ describe('购物车合成加购交互', () => {
   });
 
   it('旧版普通加购不足门槛可下单，赠品、选项型和失效活动仍阻止下单', async () => {
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows()));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(cartRows()));
     const addon = { rule: sampleRule, active: true, triggered: false, details: { mainCount: 5, shortfall: 1 }, summary: '', adjustments: [] };
     let preview: CartPromotionPreview = { loading: false, viewKey: 'legacy-quote', evals: [addon], issues: [], adjustments: [],
       discountTotal: 0, lineDiscounts: {}, linePromotionLabels: {}, retry: vi.fn() };
@@ -213,7 +231,7 @@ describe('购物车合成加购交互', () => {
     const computation = computePromoAdjustments(lines);
     expect(computation.issues).toEqual([]);
     expect(hasMisbrandedEligibleAddonMain(lines, computation.evals)).toBe(wrongBrand);
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(rows));
     render(<CartProvider><CartPage /></CartProvider>);
     const order = (await screen.findByRole('heading', { name: '订单操作' })).parentElement!;
     const button = await within(order).findByRole('button', { name: '立即下单' });
@@ -230,7 +248,7 @@ describe('购物车合成加购交互', () => {
 
   it('旧报价保留展示时，重新核价中或失败不承诺按原价结算', async () => {
     const rows = cartRows();
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(rows));
     const resolved: CartPromotionPreview = { ...computePromoAdjustments(toCartLines(rows)), loading: false, viewKey: 'synthetic-resolved', retry: vi.fn() };
     let preview = resolved;
     vi.spyOn(promotionPreviewModule, 'usePromotionPreview').mockImplementation(() => preview);
@@ -257,7 +275,7 @@ describe('购物车合成加购交互', () => {
   ] as const)('%s 不足门槛时使用正确的下单判断', async (_name, rule, blocked) => {
     const rows = cartRows();
     rows[1] = { ...rows[1], addon: { ruleId: rule.id, addonPrice: rule.addonPrice } };
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(rows));
     const qualification: AddonQualification = { ruleId: rule.id, name: rule.name, type: 'addon',
       lifecycle: 'active', status: 'not-qualified', canChooseAddon: false, issues: [],
       benefit: { kind: 'fixed_unit_price', amount: rule.addonPrice, currency: 'CNY' },
@@ -347,7 +365,7 @@ describe('购物车合成加购交互', () => {
 
   it('真实购物车与弹层共用单次核价，关闭时不请求', async () => {
     const rows = [{ product: { id: 'dedupe-unique', catalogNumber: 'DEDUPE', brand: 'Sample', name: 'Dedupe', price: 10, inStock: true }, quantity: 1 }];
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(rows));
     const requests = vi.fn(async () => new Response(JSON.stringify({ enabled: true, unified: true,
       lineTotals: [1000], lineBands: [[{ quantity: 1, unitPriceCents: 1000 }]], ordinaryLineTotals: [1000], total: 1000, statuses: [] })));
     vi.stubGlobal('fetch', requests);
@@ -388,7 +406,7 @@ describe('购物车合成加购交互', () => {
     const rows = [
       { product: { id: 'p', catalogNumber: 'P', brand: 'Sample', name: 'Pending', price: 0, inStock: true }, quantity: 1 },
     ];
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(rows));
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     render(<CartProvider><CartPage /></CartProvider>);
     expect(await screen.findByRole('status')).toHaveTextContent('正在核对商品价格…');
@@ -402,7 +420,7 @@ describe('购物车合成加购交互', () => {
     const one = { id: 'warm-one', catalogNumber: 'WARM-ONE', brand: 'Sample', name: 'Warm One', price: 10, inStock: true };
     const two = { id: 'warm-two', catalogNumber: 'WARM-TWO', brand: 'Sample', name: 'Warm Two', price: 20, inStock: true };
     const three = { id: 'warm-three', catalogNumber: 'WARM-THREE', brand: 'Sample', name: 'Warm Three', price: 30, inStock: true };
-    localStorage.setItem('libereal_guest_cart', JSON.stringify([
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([
       { product: one, quantity: 1 }, { product: two, quantity: 1 },
       { isQuickOrder: true, quickId: 'quick-warm', name: 'Quick Warm', brand: 'Sample', catalogNumber: 'QW', quantity: 1, unit: '盒' },
     ]));
@@ -468,7 +486,7 @@ describe('购物车合成加购交互', () => {
       { product: { id: 'unpriced-stay-p', catalogNumber: 'UNPRICED-STAY-P', brand: 'Sample', name: 'Priced Stay', price: 10, inStock: true }, quantity: 1 },
       { product: { id: 'unpriced-stay-q', catalogNumber: 'UNPRICED-STAY-Q', brand: 'Sample', name: 'Inquiry Stay', price: 999, inStock: true }, quantity: 1 },
     ];
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(rows));
     let calls = 0;
     vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
       if (!String(input).includes('/api/promotions/cart')) return Promise.resolve(new Response('{}'));
@@ -489,7 +507,7 @@ describe('购物车合成加购交互', () => {
 
   it('带问题的旧模式结果不能替换有效快照，清空后不保留报价', async () => {
     const item = { id: 'issue-snapshot', catalogNumber: 'ISSUE-SNAPSHOT', brand: 'Sample', name: 'Issue Snapshot', price: 10, inStock: true };
-    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product: item, quantity: 1 }]));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([{ product: item, quantity: 1 }]));
     const retry = vi.fn();
     let preview: ReturnType<typeof promotionPreviewModule.usePromotionPreview> = { loading: false, viewKey: 'good', retry,
       evals: [], issues: [], adjustments: [], discountTotal: 0, lineDiscounts: {}, linePromotionLabels: {},
@@ -523,7 +541,7 @@ describe('购物车合成加购交互', () => {
 
   it('身份切换或错误立即清除旧展示，忽略旧身份迟到结果，并支持失败重试', async () => {
     const item = { id: 'identity-quote', catalogNumber: 'IDENTITY-QUOTE', brand: 'Sample', name: 'Identity Quote', price: 10, inStock: true };
-    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product: item, quantity: 1 }]));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([{ product: item, quantity: 1 }]));
     const quote = (cents: number) => new Response(JSON.stringify({ enabled: true, unified: true, lineTotals: [cents],
       lineBands: [[{ quantity: 1, unitPriceCents: cents }]], ordinaryLineTotals: [cents], total: cents, statuses: [] }));
     const pending: Array<(value: Response) => void> = [];
@@ -559,7 +577,7 @@ describe('购物车合成加购交互', () => {
 
   it('备选方案被拒后能恢复默认，重新核价完成前不允许下单', async () => {
     const item = { id: 'rejected-plan', catalogNumber: 'REJECTED-PLAN', brand: 'Sample', name: 'Rejected Plan Product', price: 10, inStock: true };
-    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product: item, quantity: 1 }]));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([{ product: item, quantity: 1 }]));
     const plans = [{ id: 'other', label: '备选方案', promotionIds: [], promotionNames: ['合成备选'], totalCents: 900, savedCents: 100, excludedPromotionIds: ['omit-a'] }];
     const quote = (cents: number) => new Response(JSON.stringify({ enabled: true, unified: true, lineTotals: [cents],
       lineBands: [[{ quantity: 1, unitPriceCents: cents }]], ordinaryLineTotals: [cents], total: cents, statuses: [],
@@ -624,7 +642,7 @@ describe('购物车合成加购交互', () => {
   it('旧模式同步同键同数量商品时，沿用同一请求但刷新价格与询价分类', async () => {
     sessionState.value = { data: { user: { id: 'synthetic-cart-owner' } }, status: 'authenticated' };
     const product = { id: 'legacy-sync', catalogNumber: 'LEGACY-SYNC', brand: 'Sample', name: 'Legacy Sync', price: 10, inStock: true };
-    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product, quantity: 1 }]));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([{ product, quantity: 1 }]));
     let syncedItems = [{ product: { ...product, price: 20 }, quantity: 1 }];
     let quoteCalls = 0;
     vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
@@ -665,7 +683,7 @@ describe('购物车合成加购交互', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-01T00:00:00.000Z'));
     const product = { id: 'expiring-legacy', catalogNumber: 'EXPIRING-LEGACY-1', brand: 'Sample', name: 'Expiring Legacy', price: 100, inStock: true };
-    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product, quantity: 1 }]));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([{ product, quantity: 1 }]));
     let quoteCalls = 0;
     vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
       if (!String(input).includes('/api/promotions/cart')) return Promise.resolve(new Response('{}'));
@@ -709,7 +727,7 @@ describe('购物车合成加购交互', () => {
 
   it('同一标识下更新完整结果，并在加载期间保留最新分组与资格', async () => {
     const product = { id: 'display-complete', catalogNumber: 'DISPLAY-COMPLETE', brand: 'Sample', name: 'Display Complete', price: 10, inStock: true };
-    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product, quantity: 1 }]));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([{ product, quantity: 1 }]));
     let preview: ReturnType<typeof promotionPreviewModule.usePromotionPreview> = { loading: false, viewKey: 'same-view', retry: vi.fn(),
       evals: [], issues: [], adjustments: [], discountTotal: 0, lineDiscounts: {}, linePromotionLabels: {},
       serverLineTotals: [10], serverLineBands: [[{ quantity: 1, unitPrice: 10 }]], serverTotal: 10,
@@ -755,7 +773,7 @@ describe('购物车合成加购交互', () => {
       { product: { id: 'p', catalogNumber: 'P', brand: 'Sample', name: 'Covered', price: 0, inStock: true }, quantity: 1 },
       { product: { id: 'q', catalogNumber: 'Q', brand: 'Sample', name: 'Inquiry', price: 0, inStock: true }, quantity: 1 },
     ];
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(rows));
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ enabled: true, unified: true,
       lineTotals: [5500, null], lineBands: [[{ quantity: 1, unitPriceCents: 5500 }], null],
       ordinaryLineTotals: [null, null], total: 5500, statuses: [] }), { status: 200 })));
@@ -770,7 +788,7 @@ describe('购物车合成加购交互', () => {
 
   it('顶部购物车使用服务器覆盖价格，不按客户端零价判询价', async () => {
     const rows = [{ product: { id: 'p', catalogNumber: 'P', brand: 'Sample', name: 'Covered', price: 0, inStock: true }, quantity: 1 }];
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(rows));
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ enabled: true, unified: true,
       lineTotals: [5500], lineBands: [[{ quantity: 1, unitPriceCents: 5500 }]],
       ordinaryLineTotals: [null], total: 5500, statuses: [] }), { status: 200 })));
@@ -781,7 +799,7 @@ describe('购物车合成加购交互', () => {
   });
 
   it('按服务端资格选择变体包，按包数量加入且保存选择意图', async () => {
-    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product: { id: 'm', catalogNumber: 'MAIN', brand: 'Sample', name: 'Main', price: 0, inStock: true }, quantity: 1 }]));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([{ product: { id: 'm', catalogNumber: 'MAIN', brand: 'Sample', name: 'Main', price: 0, inStock: true }, quantity: 1 }]));
     const option = { id: 'p', variantId: 'v', catalogNumber: 'OPT-V', brand: 'Sample', name: 'Option', spec: 'S', inStock: true,
       addonOption: { catalogNumber: 'OPT-V', price: 30, quantity: 2 }, displayPrice: { salePrice: 50, hasPrice: true, isPromo: false, showGuestDiscount: false } };
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
@@ -808,7 +826,7 @@ describe('购物车合成加购交互', () => {
   });
 
   it('旧模式也按选项包价和包数量添加、增减', async () => {
-    localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product: { id: 'm', catalogNumber: 'MAIN', brand: 'Sample', name: 'Main', price: 100, inStock: true }, quantity: 2 }]));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([{ product: { id: 'm', catalogNumber: 'MAIN', brand: 'Sample', name: 'Main', price: 100, inStock: true }, quantity: 2 }]));
     const option = { id: 'p', variantId: 'v', catalogNumber: 'OPT-V', brand: 'Sample', name: 'Option', spec: 'S', inStock: true,
       addonOption: { catalogNumber: 'OPT-V', price: 30, quantity: 2 }, displayPrice: { salePrice: 50, hasPrice: true, isPromo: false, showGuestDiscount: false } };
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => new Response(JSON.stringify(String(input).includes('addon-products')
@@ -856,7 +874,7 @@ describe('购物车合成加购交互', () => {
   it('恢复历史中的普通与加购同商品后分别修改和移除', async () => {
     const rows = cartRows(6);
     rows.push({ product: rows[1].product, quantity: 3 });
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(rows));
     render(<CartProvider><Driver /></CartProvider>);
     fireEvent.click(screen.getByText('移除加购'));
     const restored = JSON.parse(screen.getByTestId('cart-data').textContent!);
@@ -867,7 +885,7 @@ describe('购物车合成加购交互', () => {
 
   it('加载失败显示重试入口', async () => {
     vi.mocked(fetch).mockRejectedValueOnce(new Error('network'));
-    localStorage.setItem('libereal_guest_cart', JSON.stringify(cartRows(6).slice(0, 1)));
+    localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(cartRows(6).slice(0, 1)));
     render(<CartProvider><CartPage /></CartProvider>);
     fireEvent.click(await screen.findByRole('button', { name: '重新加载' }));
     fireEvent.click(await screen.findByRole('button', { name: '选择换购商品' }));
