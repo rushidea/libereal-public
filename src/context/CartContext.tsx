@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, ReactNode, useRef, useCallback, useEffect } from 'react';
+import { createContext, useContext, useState, ReactNode, useRef, useCallback, useLayoutEffect } from 'react';
 import { Product } from '@/types/Product';
 import { useToast } from './ToastContext';
 import { detectAddonEligibility, isAddonProduct } from '@/lib/cart-promotions/detect';
@@ -150,6 +150,27 @@ const CART_HISTORY_KEY = 'libereal_cart_history';
 const MAX_HISTORY = 5;
 let nextPromotionViewerGeneration = 0;
 
+type LocalCart = { items: CartItem[]; pending: string | null };
+type CartSyncScope = { key: string; userId: string | null; controller: AbortController;
+  timer?: ReturnType<typeof setTimeout>; writing: Promise<void>; pending: string | null; revision: number };
+
+function readLocalCart(key: string): LocalCart | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const stored = JSON.parse(raw);
+    const rows = Array.isArray(stored) ? stored : stored?.items;
+    if (!Array.isArray(rows)) return null;
+    return { items: mergeCartProductItems(rows), pending: typeof stored.pending === 'string' ? stored.pending : null };
+  } catch { return null; }
+}
+
+function writeLocalCart(key: string, items: CartItem[], pending: string | null = null) {
+  try {
+    localStorage.setItem(key, JSON.stringify(key === GUEST_CART_KEY ? items : { items, pending }));
+  } catch { /* Cart state remains usable when local storage is unavailable. */ }
+}
+
 export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const { data: session, status } = useSession();
@@ -186,115 +207,109 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
     setPreferenceState(normalized && promotionIdentityReady ? { identityKey, cartKey: pricingCartKey, value: normalized } : null);
   }, [identityKey, pricingCartKey, promotionIdentityReady, promotionPreference]);
-  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const itemsRef = useRef<CartItem[]>([]);
-  const toast = useToast();
+  const scopeRef = useRef<CartSyncScope | null>(null);
   const guestSaveToastShownRef = useRef(false);
+  const toast = useToast();
+  const account = status === 'authenticated' && userId ? userId : null;
 
-  const saveToLocalStorage = (items: CartItem[]) => {
-    try {
-      localStorage.setItem(GUEST_CART_KEY, JSON.stringify(items));
-    } catch {}
-  };
+  useLayoutEffect(() => {
+    const key = account ? `libereal_user_cart:${account}` : GUEST_CART_KEY;
+    const stored = readLocalCart(key);
+    const rows = stored?.items ?? (account ? readLocalCart(GUEST_CART_KEY)?.items : null) ?? [];
+    const scope: CartSyncScope = { key, userId: account, controller: new AbortController(),
+      writing: Promise.resolve(), pending: stored?.pending ?? null, revision: 0 };
+    scopeRef.current = scope;
+    itemsRef.current = rows;
+    // Hydrate the active identity before its cart sync effects or any user interaction.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setItems(rows);
+    return () => {
+      clearTimeout(scope.timer);
+      scope.controller.abort();
+      scopeRef.current = null;
+    };
+  }, [account]);
 
-  const notifyGuestCartSaved = useCallback(() => {
-    if (guestSaveToastShownRef.current) return;
-    guestSaveToastShownRef.current = true;
-    toast?.show('购物车已临时保存在本机', 'info');
-  }, [toast]);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem(GUEST_CART_KEY);
-      if (stored) {
-        const storedItems = mergeCartProductItems(JSON.parse(stored));
-        itemsRef.current = storedItems;
-        saveToLocalStorage(storedItems);
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setItems(storedItems);
+  const sendPending = useCallback((scope: CartSyncScope) => {
+    clearTimeout(scope.timer);
+    const pending = scope.pending;
+    if (!scope.userId || !pending || scope.controller.signal.aborted) return;
+    const body = JSON.stringify({ items: itemsRef.current });
+    scope.writing = scope.writing.then(async () => {
+      if (scope.controller.signal.aborted || scope.pending !== pending) return;
+      try {
+        const response = await fetch('/api/cart', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, signal: scope.controller.signal,
+        });
+        if (!response.ok || scope.controller.signal.aborted || scope.pending !== pending) return;
+        scope.pending = null;
+        // A different tab may have persisted a newer change while the request was in flight.
+        if (readLocalCart(scope.key)?.pending === pending) writeLocalCart(scope.key, itemsRef.current);
+      } catch (error) {
+        if (!scope.controller.signal.aborted) console.error('[CartContext] sync to DB failed:', error);
       }
-    } catch {}
+    });
   }, []);
 
-  const syncToDb = useCallback((items: CartItem[]) => {
-    const normalizedItems = mergeCartProductItems(items);
-    itemsRef.current = normalizedItems;
-    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = setTimeout(async () => {
-      try {
-        const res = await fetch('/api/cart', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ items: itemsRef.current }),
-        });
-        if (res.status === 401) {
-          saveToLocalStorage(itemsRef.current);
-          notifyGuestCartSaved();
-        }
-      } catch (err) {
-        console.error('[CartContext] sync to DB failed:', err);
-        saveToLocalStorage(itemsRef.current);
-        notifyGuestCartSaved();
-      }
-    }, 500);
-  }, [notifyGuestCartSaved]);
+  const syncToDb = useCallback((input: CartItem[]) => {
+    const scope = scopeRef.current;
+    if (!scope || scope.userId !== account) return;
+    const next = mergeCartProductItems(input);
+    scope.revision++;
+    scope.pending = scope.userId ? crypto.randomUUID() : null;
+    itemsRef.current = next;
+    writeLocalCart(scope.key, next, scope.pending);
+    setItems(next);
+    clearTimeout(scope.timer);
+    if (scope.userId) scope.timer = setTimeout(() => sendPending(scope), 500);
+  }, [account, sendPending]);
 
   const syncFromDb = useCallback(async () => {
-    try {
-      const res = await fetch('/api/cart');
-      if (res.ok) {
-        const data = await res.json();
-        const dbItems: CartItem[] = mergeCartProductItems(data.items ?? []);
-        setItems((prevLocal) => {
-          if (dbItems.length > 0) {
-            itemsRef.current = dbItems;
-            saveToLocalStorage(dbItems);
-            return dbItems;
-          }
-          const stored = localStorage.getItem(GUEST_CART_KEY);
-          if (stored) {
-            try {
-              const localData = mergeCartProductItems(JSON.parse(stored));
-              itemsRef.current = localData;
-              saveToLocalStorage(localData);
-              return localData;
-            } catch {}
-          }
-          return prevLocal;
-        });
-      } else if (res.status === 401) {
-        try {
-          const stored = localStorage.getItem(GUEST_CART_KEY);
-          if (stored) {
-            const localData = mergeCartProductItems(JSON.parse(stored));
-            itemsRef.current = localData;
-            saveToLocalStorage(localData);
-            setItems(localData);
-          }
-        } catch {}
+    const scope = scopeRef.current;
+    if (!scope || scope.userId !== account) return;
+    if (!scope.userId) {
+      const stored = readLocalCart(scope.key);
+      if (stored) {
+        itemsRef.current = stored.items;
+        setItems(stored.items);
       }
-    } catch (err) {
-      console.error('[CartContext] sync from DB failed:', err);
-      try {
-        const stored = localStorage.getItem(GUEST_CART_KEY);
-        if (stored) {
-          const localData = mergeCartProductItems(JSON.parse(stored));
-          itemsRef.current = localData;
-          saveToLocalStorage(localData);
-          setItems(localData);
-        }
-      } catch {}
+      return;
     }
-  }, []);
+    if (scope.pending) {
+      sendPending(scope);
+      await scope.writing;
+      return;
+    }
+    const revision = ++scope.revision;
+    try {
+      const response = await fetch('/api/cart', { signal: scope.controller.signal });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (scope.controller.signal.aborted || scope.revision !== revision) return;
+      const dbItems = mergeCartProductItems(data.items ?? []);
+      if (!dbItems.length && !readLocalCart(scope.key) && itemsRef.current.length) {
+        // Preserve a guest cart on first sign-in when the account has no saved cart.
+        syncToDb(itemsRef.current);
+        return;
+      }
+      itemsRef.current = dbItems;
+      writeLocalCart(scope.key, dbItems);
+      setItems(dbItems);
+    } catch (error) {
+      if (!scope.controller.signal.aborted) console.error('[CartContext] sync from DB failed:', error);
+    }
+  }, [account, sendPending, syncToDb]);
 
   const setItemsAndSync = useCallback((updater: (prev: CartItem[]) => CartItem[]) => {
-    setItems((prev) => {
-      const next = mergeCartProductItems(updater(prev));
-      itemsRef.current = next;
-      syncToDb(next);
-      return next;
-    });
-  }, [syncToDb]);
+    const next = updater(itemsRef.current);
+    if (next === itemsRef.current) return;
+    syncToDb(next);
+    if (status === 'unauthenticated' && !guestSaveToastShownRef.current) {
+      guestSaveToastShownRef.current = true;
+      toast?.show('购物车已临时保存在本机', 'info');
+    }
+  }, [status, syncToDb, toast]);
 
   const addItem = (product: Product) => {
     setItemsAndSync((prev) => {
@@ -420,12 +435,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
 
   const forceSync = useCallback(() => {
-    if (syncTimerRef.current) {
-      clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = null;
-    }
-    syncToDb(itemsRef.current);
-  }, [syncToDb]);
+    const scope = scopeRef.current;
+    if (scope && scope.userId === account) sendPending(scope);
+  }, [account, sendPending]);
 
   const getCartHistory = useCallback((): CartHistory[] => {
     try {

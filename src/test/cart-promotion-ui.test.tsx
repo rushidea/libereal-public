@@ -622,6 +622,7 @@ describe('购物车合成加购交互', () => {
   });
 
   it('旧模式同步同键同数量商品时，沿用同一请求但刷新价格与询价分类', async () => {
+    sessionState.value = { data: { user: { id: 'synthetic-cart-owner' } }, status: 'authenticated' };
     const product = { id: 'legacy-sync', catalogNumber: 'LEGACY-SYNC', brand: 'Sample', name: 'Legacy Sync', price: 10, inStock: true };
     localStorage.setItem('libereal_guest_cart', JSON.stringify([{ product, quantity: 1 }]));
     let syncedItems = [{ product: { ...product, price: 20 }, quantity: 1 }];
