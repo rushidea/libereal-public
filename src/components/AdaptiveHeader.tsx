@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Bell, Menu, Plus, Search, X, User, ChevronDown, ChevronRight, LogOut, Package, Sun, Moon, Sunset, ArrowLeft, Shield } from 'lucide-react';
@@ -11,7 +11,7 @@ import CartPopover from './CartPopover';
 import QuickOrderModal from './QuickOrderModal';
 import HeaderSearchField from './HeaderSearchField';
 import UserAvatar from './UserAvatar';
-import DesktopSiteNavigation from './DesktopSiteNavigation';
+import DesktopSiteNavigation, { useNavigationHoverIntent } from './DesktopSiteNavigation';
 import MobileSiteMenu from './mobile/MobileSiteMenu';
 import type { SiteNavigationId } from '@/data/site-navigation';
 import { formatBadgeCount } from '@/lib/design-vocabulary';
@@ -88,6 +88,20 @@ export default function AdaptiveHeader({
   const [mobileSiteMenuOpen, setMobileSiteMenuOpen] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
   const [headerScrolled, setHeaderScrolled] = useState(false);
+  const { cancelHover, scheduleHover } = useNavigationHoverIntent();
+
+  const changeActiveNav = useCallback((id: SiteNavigationId | null, hover = false) => {
+    if (hover) {
+      scheduleHover(() => setActiveNavId(id));
+      return;
+    }
+    cancelHover();
+    setActiveNavId(id);
+  }, [cancelHover, scheduleHover]);
+
+  useEffect(() => {
+    if (!showNav) cancelHover();
+  }, [cancelHover, showNav]);
 
   // 8/4：header 固定 + 滚动隐藏（仅移动端 <1024px，桌面端始终固定显示）
   // 向下滚动隐藏让内容延伸到顶部，向上滚动/回顶显示
@@ -199,9 +213,9 @@ export default function AdaptiveHeader({
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
-      const target = e.target as Element;
-      if (activeNavId && !target.closest('[data-site-nav]')) {
-        setActiveNavId(null);
+      const target = e.target;
+      if (!(target instanceof Element) || !target.closest('[data-site-nav]')) {
+        changeActiveNav(null);
       }
       if (showUserMenu && userRef.current && !userRef.current.contains(e.target as Node)) {
         setShowUserMenu(false);
@@ -212,7 +226,7 @@ export default function AdaptiveHeader({
     };
     document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
-  }, [activeNavId, showUserMenu, showNotifMenu]);
+  }, [changeActiveNav, showUserMenu, showNotifMenu]);
 
   useEffect(() => {
     if (mobileSearchExpanded && searchInputRef.current) {
@@ -223,14 +237,14 @@ export default function AdaptiveHeader({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !(e.target instanceof Element && e.target.closest('[aria-modal="true"]'))) {
-        setActiveNavId(null);
+        changeActiveNav(null);
         setShowUserMenu(false);
         setShowNotifMenu(false);
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [changeActiveNav]);
 
   const unreadBadge = formatBadgeCount(unreadCount);
   const name = session?.user?.name ?? session?.user?.email ?? '用户';
@@ -581,7 +595,7 @@ export default function AdaptiveHeader({
           {showNav && (
             <DesktopSiteNavigation
               activeNavId={activeNavId}
-              onActiveNavChange={setActiveNavId}
+              onActiveNavChange={changeActiveNav}
               onQuickOrder={handleQuickOrderClick}
             />
           )}

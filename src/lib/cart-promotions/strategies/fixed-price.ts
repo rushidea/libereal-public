@@ -20,38 +20,29 @@ import type {
   RuleEvaluation,
   RuleStrategy,
 } from '../types';
+import { hasValidPromoPrice, matchesCatalogRule, normalizePromoSpec } from '../matching';
 
-/** 规格归一化：小写、去空格（与库内 spec 宽容匹配） */
-function normSpec(s: string) {
-  return s.toLowerCase().replace(/\s/g, '');
-}
-
-/** 是否命中主品范围：exactTerms 精确优先，terms 前缀匹配（原语义） */
-function inScope(config: FixedPriceRuleConfig, line: CartLine): boolean {
-  if (config.exactTerms?.includes(line.product.catalogNumber)) return true;
-  return config.terms.some((t) => line.product.catalogNumber.startsWith(t));
-}
-
-export function lookupFixedPrice(config: FixedPriceRuleConfig, line: CartLine): number | null {
+export function lookupFixedPrice(config: FixedPriceRuleConfig, line: { product: Pick<CartLine['product'], 'spec' | 'catalogNumber'> }): number | null {
   const spec = line.product.spec ?? line.product.catalogNumber;
   const cat = line.product.catalogNumber;
-  const nSpec = normSpec(spec);
+  const nSpec = normalizePromoSpec(spec);
   // 1. 货号精确 + 规格联合匹配（Annexin 同规格异价场景）
   const byTermSpec = config.priceBySpec?.find(
-    (s) => s.term && cat === s.term && normSpec(s.spec) === nSpec,
+    (s) => s.term && cat === s.term && normalizePromoSpec(s.spec) === nSpec,
   );
   if (byTermSpec) return byTermSpec.price;
   // 2. 全局规格精确匹配（EasyGo 48T/96T 场景）
   const bySpec = config.priceBySpec?.find(
-    (s) => !s.term && normSpec(s.spec) === nSpec,
+    (s) => !s.term && normalizePromoSpec(s.spec) === nSpec,
   );
   if (bySpec) return bySpec.price;
   // 3. 货号前缀匹配
   const byTerm = config.priceByTerm?.find((t) => cat.startsWith(t.term));
   if (byTerm) return byTerm.price;
+  if (!nSpec || config.matchAllInBrand) return null;
   // 4. 兜底：spec 包含关系（如「48T」包含在「48T/96T」中）
   const loose = config.priceBySpec?.find(
-    (s) => !s.term && (nSpec.includes(normSpec(s.spec)) || normSpec(s.spec).includes(nSpec)),
+    (s) => !s.term && (nSpec.includes(normalizePromoSpec(s.spec)) || normalizePromoSpec(s.spec).includes(nSpec)),
   );
   if (loose) return loose.price;
   return null;
@@ -64,8 +55,7 @@ export const fixedPriceStrategy: RuleStrategy<FixedPriceRuleConfig> = {
       (i) =>
         !i.isQuickOrder &&
         !i.promoMark &&
-        (!config.brand || i.product.brand === config.brand) &&
-        inScope(config, i),
+        hasValidPromoPrice(i.product.price) && matchesCatalogRule(i.product, config),
     );
 
     const adjustments: PriceAdjustment[] = [];
@@ -73,7 +63,7 @@ export const fixedPriceStrategy: RuleStrategy<FixedPriceRuleConfig> = {
     for (const line of lines) {
       const fixed = lookupFixedPrice(config, line);
       const original = line.product.price ?? 0;
-      if (fixed == null || fixed <= 0 || fixed >= original) continue;
+      if (!hasValidPromoPrice(fixed) || fixed >= original) continue;
       const amount = Math.round((original - fixed) * line.quantity * 100) / 100;
       adjustments.push({
         lineId: line.id,
@@ -83,7 +73,7 @@ export const fixedPriceStrategy: RuleStrategy<FixedPriceRuleConfig> = {
         description: config.description,
         amount,
         catalogNumber: line.product.catalogNumber,
-        meta: { qty: line.quantity, original, fixedPrice: fixed, name: line.product.name },
+        meta: { ...(config.promoCode ? { promoCode: config.promoCode } : {}), qty: line.quantity, original, fixedPrice: fixed, name: line.product.name },
       });
       discountTotal += amount;
     }

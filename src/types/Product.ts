@@ -1,6 +1,14 @@
 import type { ProductDisplayPrice } from '@/lib/product-pricing';
 
 export interface ProductVariant {
+  /** A package represented by a separate Product row uses its own productId and no variant id. */
+  productId?: string;
+  name?: string;
+  category?: string | null;
+  subcategory?: string | null;
+  pricingMode?: string;
+  hasProductPromotionalPrice?: boolean;
+  catalogReferenceCents?: number | null;
   /** ProductVariant 表主键；有值时加购需写入 cart.variantId 以便计价。 */
   id?: string;
   catalogNumber: string;
@@ -20,6 +28,9 @@ export interface ProductVariant {
 }
 
 export interface Product {
+  pricingMode?: string;
+  hasProductPromotionalPrice?: boolean;
+  catalogReferenceCents?: number | null;
   id: string;
   variantId?: string;
   name: string;

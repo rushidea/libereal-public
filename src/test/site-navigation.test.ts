@@ -12,8 +12,9 @@ describe('site navigation', () => {
     ]);
   });
 
-  it('omits the product center from the mobile site menu', () => {
+  it('includes the product center in the mobile site menu', () => {
     expect(mobileSiteNavigation.map((item) => item.id)).toEqual([
+      'products',
       'research-tools',
       'resources',
       'academic-support',

@@ -31,6 +31,7 @@ import { fixedPriceStrategy } from './strategies/fixed-price';
 import { stackDiscountStrategy } from './strategies/stack-discount';
 import { couponStrategy } from './strategies/coupon';
 import { getRuleLifecycle } from './lifecycle';
+import { resolveCartOfferAdjustments } from './service';
 
 export class PromotionEngine {
   private strategies = new Map<RuleType, RuleStrategy>();
@@ -54,7 +55,7 @@ export class PromotionEngine {
    * 评估全部规则。只评估有效规则，按类型分发给对应策略。
    * 未注册类型的规则会被跳过（安全降级）。
    */
-  evaluateAll(items: CartLine[], rules: RuleConfig[], now: Date = new Date()): RuleEvaluation[] {
+  evaluateRules(items: CartLine[], rules: RuleConfig[], now: Date = new Date()): RuleEvaluation[] {
     const activeRules = this.activeRules(rules, now);
     const ctx = { items: items.map((item, index) => ({ ...item, id: item.id ?? String(index) })), now, rules: activeRules };
     const results: RuleEvaluation[] = [];
@@ -65,6 +66,14 @@ export class PromotionEngine {
       results.push({ rule, ...partial });
     }
     return results;
+  }
+
+  evaluateAll(items: CartLine[], rules: RuleConfig[], now: Date = new Date(), originalItems = items): RuleEvaluation[] {
+    const evaluations = this.evaluateRules(items, rules, now);
+    const plan = resolveCartOfferAdjustments(originalItems, evaluations, now);
+    if (!plan) return evaluations;
+    return evaluations.map((evaluation) => evaluation.rule.type === 'coupon' ? evaluation
+      : { ...evaluation, adjustments: plan.get(evaluation.rule.id) ?? [], planResolved: true });
   }
 
   /** 汇总全部优惠金额（已去重） */
@@ -80,6 +89,10 @@ export class PromotionEngine {
    * 4. 整单优惠（无 catalogNumber，如组合折扣）始终保留。
    */
   dedupeAdjustments(evaluations: RuleEvaluation[]): PriceAdjustment[] {
+    // The selected plan already accounts for every qualifying SKU, benefit and order-wide alternative.
+    const resolved = evaluations.filter((evaluation) => evaluation.planResolved);
+    if (resolved.length) return [...resolved.flatMap((evaluation) => evaluation.adjustments),
+      ...this.dedupeAdjustments(evaluations.filter((evaluation) => !evaluation.planResolved))];
     const exclusiveLines = new Set<string>();
     for (const ev of evaluations) {
       if (!ev.rule.exclusive) continue;

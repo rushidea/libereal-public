@@ -14,21 +14,7 @@ import type {
   RuleEvaluation,
   RuleStrategy,
 } from '../types';
-import { isGiftProduct } from '../matching';
-
-/** 统计主品累计件数（按配置的品牌/货号条件过滤；均不配置 = 全部商品；排除促销标记行） */
-function mainProductCount(items: CartLine[], config: GiftRuleConfig): number {
-  return items
-    .filter(
-      (i) =>
-        !i.isQuickOrder &&
-        !i.promoMark &&
-        (!config.eligibleBrand || i.product.brand === config.eligibleBrand) &&
-        (!config.eligibleTerms?.length ||
-          config.eligibleTerms.some((t) => i.product.catalogNumber.startsWith(t))),
-    )
-    .reduce((sum, i) => sum + i.quantity, 0);
-}
+import { hasValidPromoPrice, isEligibleMainProduct, isGiftProduct, normalizePromoSpec } from '../matching';
 
 /** 统计购物车中已加入的赠品行件数 */
 function usedGifts(items: CartLine[], ruleId: string): number {
@@ -44,9 +30,7 @@ export const giftStrategy: RuleStrategy<GiftRuleConfig> = {
       (i) =>
         !i.isQuickOrder &&
         !i.promoMark &&
-        (!config.eligibleBrand || i.product.brand === config.eligibleBrand) &&
-        (!config.eligibleTerms?.length ||
-          config.eligibleTerms.some((t) => i.product.catalogNumber.startsWith(t))),
+        hasValidPromoPrice(i.product.price) && isEligibleMainProduct(config, i.product),
     );
 
     // 按规格赠品表：逐行匹配规格，累加赠品额度（floor(qty/minQuantity) × giftQuantity）
@@ -58,9 +42,9 @@ export const giftStrategy: RuleStrategy<GiftRuleConfig> = {
       const specGifts = config.specGifts;
       for (const line of mainLines) {
         const spec = line.product.spec ?? line.product.catalogNumber;
-        const norm = spec.toLowerCase().replace(/\s/g, '');
-        const sg = specGifts.find((s) => s.spec.toLowerCase().replace(/\s/g, '') === norm)
-          ?? specGifts.find((s) => norm.includes(s.spec.toLowerCase().replace(/\s/g, '')));
+        const norm = normalizePromoSpec(spec);
+        const sg = specGifts.find((s) => normalizePromoSpec(s.spec) === norm)
+          ?? specGifts.find((s) => norm.includes(normalizePromoSpec(s.spec)));
         if (!sg) continue;
         mainCount += line.quantity;
         giftQuota += Math.floor(line.quantity / sg.minQuantity) * sg.giftQuantity;
@@ -68,7 +52,7 @@ export const giftStrategy: RuleStrategy<GiftRuleConfig> = {
       triggered = giftQuota > 0;
       shortfall = 0;
     } else {
-      mainCount = mainProductCount(ctx.items, config);
+      mainCount = mainLines.reduce((sum, line) => sum + line.quantity, 0);
       triggered = mainCount >= config.minQuantity;
       const perTrigger = config.maxGiftsPerTrigger ?? 1;
       giftQuota = triggered ? Math.floor(mainCount / config.minQuantity) * perTrigger : 0;
@@ -108,7 +92,7 @@ export const giftStrategy: RuleStrategy<GiftRuleConfig> = {
           description: config.description,
           amount,
           catalogNumber: item.product.catalogNumber,
-          meta: { qty: quantity, original: item.product.price ?? 0, gift: true, name: item.product.name },
+          meta: { ...(config.promoCode ? { promoCode: config.promoCode } : {}), qty: quantity, original: item.product.price ?? 0, gift: true, name: item.product.name },
         });
       }
     }

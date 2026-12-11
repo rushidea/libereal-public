@@ -24,6 +24,7 @@ export const PRODUCT_LIST_SELECT = {
   hazardous: true,
   spec: true,
   price: true,
+  pricingMode: true,
   promotionalPrice: true,
   promotion: true,
   originalPrice: true,

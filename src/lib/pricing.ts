@@ -89,7 +89,7 @@ export type CouponPromotionPricingEvidence = {
   pricedAt: string;
   identity: import('@/lib/coupon-scope').CouponPromotionIdentity;
   product: { price: number; originalPrice?: number | null; promotionalPrice: number | null; minimumSalePrice: number | null };
-  variant: { price: number | null; promotionalPrice: number | null; minimumSalePrice: number | null } | null;
+  variant: { price: number | null; originalPrice?: number | null; promotionalPrice: number | null; minimumSalePrice: number | null } | null;
   candidates: Array<{
     bindingId: string;
     productId: string;
@@ -120,7 +120,7 @@ function referencePricePromotionConfig(): { promotionId: string } | null | 'unkn
 
 function promotionPricingEvidence(
   product: PricingProduct,
-  variant: { id: string; productId: string; price: number; promotionalPrice: number | null; minimumSalePrice: number | null } | null,
+  variant: { id: string; productId: string; price: number; originalPrice: number | null; promotionalPrice: number | null; minimumSalePrice: number | null } | null,
   now: Date,
 ): CouponPromotionPricingEvidence {
   const variantId = variant?.id ?? null;
@@ -130,7 +130,7 @@ function promotionPricingEvidence(
     pricedAt: now.toISOString(),
     identity: { state: 'unknown' },
     product: { price: product.price, originalPrice: product.originalPrice, promotionalPrice: product.promotionalPrice, minimumSalePrice: product.minimumSalePrice },
-    variant: variant ? { price: variant.price, promotionalPrice: variant.promotionalPrice, minimumSalePrice: variant.minimumSalePrice } : null,
+    variant: variant ? { price: variant.price, originalPrice: variant.originalPrice, promotionalPrice: variant.promotionalPrice, minimumSalePrice: variant.minimumSalePrice } : null,
     candidates: product.promotionLinks
       .filter((link) => !link.variantId || link.variantId === variantId)
       .map((link) => ({
@@ -299,7 +299,7 @@ export async function revalidateCouponPromotionEvidence(
     const variant = expected.variantId
       ? await tx.productVariant.findUnique({
         where: { id: expected.variantId },
-        select: { id: true, productId: true, price: true, promotionalPrice: true, minimumSalePrice: true },
+        select: { id: true, productId: true, price: true, originalPrice: true, promotionalPrice: true, minimumSalePrice: true },
       })
       : null;
     if (expected.variantId && (!variant || variant.productId !== expected.productId)) return false;
@@ -324,7 +324,8 @@ export async function revalidateCouponPromotionEvidence(
       identity: expected.identity,
       product: { price: product.price, ...(Object.hasOwn(expected.product, 'originalPrice') || currentReferenceConfig !== null
         ? { originalPrice: product.originalPrice } : {}), promotionalPrice: product.promotionalPrice, minimumSalePrice: product.minimumSalePrice },
-      variant: variant ? { price: variant.price, promotionalPrice: variant.promotionalPrice, minimumSalePrice: variant.minimumSalePrice } : null,
+      variant: variant ? { price: variant.price, ...(expected.variant && Object.hasOwn(expected.variant, 'originalPrice') ? { originalPrice: variant.originalPrice } : {}),
+        promotionalPrice: variant.promotionalPrice, minimumSalePrice: variant.minimumSalePrice } : null,
       candidates: bindings.map((link) => ({
         bindingId: link.id,
         productId: link.productId,
@@ -451,6 +452,7 @@ export async function revalidateReferencePriceEvidence(
 }
 
 const pricingProductSelect = {
+  spec: true,
   id: true,
   catalogNumber: true,
   price: true,
@@ -562,6 +564,7 @@ export async function verifyAndPriceItems(
     let matchedVariantId: string | null = null;
     let baseUnitPrice: number | undefined;
     let matchedSpec: string | null = null;
+    let matchedName: string | null = null;
     let matchedCategory: string | null = null;
     let matchedSubcategory: string | null = null;
     let matchedDelisted = false;
@@ -619,7 +622,8 @@ export async function verifyAndPriceItems(
         const variantAvailable = variant?.inventoryAccounts?.[0]?.availableQuantity;
         stockQuantity = variantAvailable ?? product.stockQuantity;
         matchedVariantId = variant?.id || null;
-        matchedSpec = variant?.spec ?? item.spec ?? null;
+        matchedSpec = variant ? variant.spec : product.spec;
+        matchedName = product.name;
         matchedCategory = product.category;
         matchedSubcategory = product.subcategory;
         matchedDelisted = product.deletedAt != null;
@@ -810,7 +814,7 @@ export async function verifyAndPriceItems(
       productId: matchedProductId || item.productId || null,
       catalogNumber: matchedCatalog || item.catalogNumber || item.productId || null,
       brand: matchedBrand || item.brand || null,
-      name: item.name,
+      name: matchedName ?? item.name,
     unitPrice,
     baseUnitPrice,
       quantity: qty,
@@ -820,7 +824,7 @@ export async function verifyAndPriceItems(
       source,
       quoteRequired,
       variantId: matchedVariantId,
-      spec: matchedSpec ?? item.spec ?? null,
+      spec: source === 'db' ? matchedSpec ?? null : item.spec ?? null,
       unit: item.unit ?? null,
       category: matchedCategory,
       subcategory: matchedSubcategory,

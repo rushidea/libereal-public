@@ -34,7 +34,7 @@ export function assignAutomaticPromotions(input: CartLine[], rules: RuleConfig[]
     let high = current.quantity;
     while (low < high) {
       const quantity = Math.ceil((low + high) / 2);
-      const evaluation = promotionEngine.evaluateAll(withQuantity(quantity), [candidate.rule], now)[0];
+      const evaluation = promotionEngine.evaluateRules(withQuantity(quantity), [candidate.rule], now)[0];
       const quota = Number(evaluation?.details?.[candidate.rule.type === 'gift' ? 'giftQuota' : 'quota'] ?? 0);
       const used = Number(evaluation?.details?.[candidate.rule.type === 'gift' ? 'usedGifts' : 'usedQuota'] ?? 0);
       const discounted = evaluation?.adjustments.reduce((sum, adjustment) => sum + Number(adjustment.meta?.qty ?? 0), 0) ?? 0;

@@ -14,7 +14,7 @@ import { NextRequest } from 'next/server';
 import { prisma as appPrisma } from '@/lib/prisma';
 import { legacyRuleVersionHash } from '@/lib/legacy-rule-version';
 import { CART_ADDON_RULES, PROMOTION_RULES } from '@/lib/cart-promotions/rules';
-import { createUnifiedPricingSnapshot as snapshotService, resolveUnifiedPricingIdentities as identityService,
+import { createUnifiedPricingSnapshot as snapshotService, resolveCartCatalogOfferTargets, resolveUnifiedPricingIdentities as identityService,
   type UnifiedPricingClient, type UnifiedPricingRequestLine } from '@/lib/unified-pricing-snapshot';
 
 const rule = JSON.stringify({ schemaVersion: 1, template: 'direct-price', groups: [{ key: 'benefit', role: 'benefit', unit: 'each', quantity: 1 }], benefit: { kind: 'percentage', basisPoints: 5000 }, repeat: false, partialBenefit: false, maxApplications: null });
@@ -132,6 +132,51 @@ function seedPromotionWindows(dbPath: string, entries: Array<{
 }
 
 describe('real Prisma static and database promotion integration', () => {
+  it('prices only the selected catalog scope using its own reference and preserves existing database prices', async () => {
+    const synthetic = createSyntheticPrisma();
+    const ruleId = 'SYNTH-CATALOG-CHOICE';
+    PROMOTION_RULES.push({ id: ruleId, type: 'stack-discount', name: 'Synthetic offer', description: 'Synthetic catalog', enabled: true,
+      brand: 'Synthetic Brand', matchAllInBrand: true, allowedCategories: ['reagents'], allowedSubcategories: ['buffers'],
+      allowedSpecs: ['17 µZ'], discountRate: 0.5, discountBasis: 'catalog-price', excludeProductPromotionalPrice: true,
+      conflictGroupId: 'SYNTH-CATALOG-GROUP' });
+    try {
+      seedSyntheticProduct(synthetic.databasePath, { id: 'SYNTH-PLAIN', catalogNumber: 'SYNTH-SKU-C', price: 70, originalPrice: 100, minimumSalePrice: 60 });
+      seedSyntheticProduct(synthetic.databasePath, { id: 'SYNTH-PROMO', catalogNumber: 'SYNTH-SKU-P', price: 70, originalPrice: 100, promotionalPrice: 41.37 });
+      seedSyntheticProduct(synthetic.databasePath, { id: 'SYNTH-PACK', catalogNumber: 'SYNTH-SKU-D', price: 70, originalPrice: 100, minimumSalePrice: 25.71,
+        variants: ['SYNTH-OWN', 'SYNTH-V-PROMO', 'SYNTH-NO-REF', 'SYNTH-OWN-FLOOR'].map((id) => ({ id, catalogNumber: id, price: 31.37,
+          originalPrice: id === 'SYNTH-NO-REF' ? null : 45.93 })) });
+      seedSyntheticProduct(synthetic.databasePath, { id: 'SYNTH-QUOTE', catalogNumber: 'SYNTH-SKU-Q', price: -1, originalPrice: null });
+      const db = new Database(synthetic.databasePath);
+      try {
+        db.prepare('UPDATE Product SET spec=?').run('17uZ');
+        db.prepare('UPDATE ProductVariant SET spec=?').run('17 μz');
+        db.prepare('UPDATE ProductVariant SET promotionalPrice=? WHERE id=?').run(19.17, 'SYNTH-V-PROMO');
+        db.prepare('UPDATE ProductVariant SET minimumSalePrice=? WHERE id=?').run(29.33, 'SYNTH-OWN-FLOOR');
+        db.prepare('UPDATE Product SET pricingMode=? WHERE id=?').run('inquiry', 'SYNTH-QUOTE');
+      } finally { db.close(); }
+      const lines = [
+        { productId: 'SYNTH-PLAIN', quantity: 1 }, { productId: 'SYNTH-PROMO', quantity: 1 },
+        ...['SYNTH-OWN', 'SYNTH-V-PROMO', 'SYNTH-NO-REF', 'SYNTH-OWN-FLOOR'].map((variantId) => ({ productId: 'SYNTH-PACK', variantId, quantity: 1 })),
+      ];
+      const plan = await synthetic.prisma.$transaction((tx) => snapshotService(tx, { lines }));
+      const payable = [6000, 4137, 2571, 2571, 3137, 2933];
+      expect(plan.pricing.totalCents).toBe(payable.reduce((sum, cents) => sum + cents, 0));
+      expect(plan.pricing.lines.filter((line) => line.promotionId === `legacy-cart:${ruleId}`)).toHaveLength(3);
+      const selectors = lines.map((line, index) => ({ id: String(index), productId: line.productId, variantId: 'variantId' in line ? line.variantId : null }));
+      const memberTargets = await resolveCartCatalogOfferTargets(synthetic.prisma, selectors, new Date(), true);
+      expect(memberTargets).toEqual({ 0: { [ruleId]: 6000 }, 2: { [ruleId]: 2571 }, 5: { [ruleId]: 2933 } });
+      expect(await resolveCartCatalogOfferTargets(synthetic.prisma, selectors, new Date(), false)).toEqual({ 0: { [ruleId]: 6000 } });
+      const response = await cartPreviewPost.forTest(new Request('https://example.test/api/promotions/cart', { method: 'POST',
+        body: JSON.stringify([...lines, { productId: 'SYNTH-QUOTE', quantity: 2 }]
+          .map((line) => ({ ...line, spec: 'SYNTH-WRONG', originalPrice: 0.01, catalogReferenceCents: 1 }))) }) as never,
+        { client: synthetic.prisma, userId: async () => null });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ lineTotals: [...payable, null], total: plan.pricing.totalCents });
+    } finally {
+      PROMOTION_RULES.splice(PROMOTION_RULES.findIndex((entry) => entry.id === ruleId), 1);
+      await synthetic.cleanup();
+    }
+  });
   it.each([
     { minimumSalePrice: undefined, paidUnitCents: 100, message: '同款加价购 · 1 元加购' },
     { minimumSalePrice: 5, paidUnitCents: 500, message: '同款加价购' },

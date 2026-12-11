@@ -1,6 +1,7 @@
 import type { RuleConfig } from './cart-promotions/types';
 import { getRuleLifecycle, type PromotionLifecycle } from './cart-promotions/lifecycle';
-import { isAddonProduct, isEligibleMainProduct } from './cart-promotions/matching';
+import { isAddonProduct, isEligibleMainProduct, isGiftProduct, matchesCatalogRule, matchesCatalogRuleFilter } from './cart-promotions/matching';
+import { lookupFixedPrice } from './cart-promotions/strategies/fixed-price';
 
 export type PromotionSkuRecord = {
   productId: string;
@@ -9,6 +10,9 @@ export type PromotionSkuRecord = {
   catalogNumber: string;
   name: string;
   spec: string | null;
+  category?: string | null;
+  subcategory?: string | null;
+  hasProductPromotionalPrice?: boolean;
 };
 
 export type PromotionMigrationGroup = {
@@ -48,23 +52,6 @@ function sameBrand(actual: string, expected: string | undefined): boolean {
   return !expected || actual === expected;
 }
 
-function normalizedSpec(value: string): string {
-  return value.toLowerCase().replace(/\s/g, '');
-}
-
-function fixedPriceForSku(rule: Extract<RuleConfig, { type: 'fixed-price' }>, sku: PromotionSkuRecord): number | null {
-  const spec = normalizedSpec(sku.spec ?? sku.catalogNumber);
-  const exact = rule.priceBySpec?.find((entry) => entry.term === sku.catalogNumber && normalizedSpec(entry.spec) === spec);
-  if (exact) return exact.price;
-  const bySpec = rule.priceBySpec?.find((entry) => !entry.term && normalizedSpec(entry.spec) === spec);
-  if (bySpec) return bySpec.price;
-  const byTerm = rule.priceByTerm?.find((entry) => sku.catalogNumber.startsWith(entry.term));
-  if (byTerm) return byTerm.price;
-  const loose = rule.priceBySpec?.find((entry) => !entry.term
-    && (spec.includes(normalizedSpec(entry.spec)) || normalizedSpec(entry.spec).includes(spec)));
-  return loose?.price ?? null;
-}
-
 function group(key: string, role: PromotionMigrationGroup['role'], skus: PromotionSkuRecord[], match: (sku: PromotionSkuRecord) => boolean): PromotionMigrationGroup {
   return { key, role, skus: skus.filter(match) };
 }
@@ -79,29 +66,25 @@ export function resolveLegacyPromotionGroups(rule: RuleConfig, skus: PromotionSk
   if (rule.type === 'gift') {
     if (rule.specGifts?.length) blockers.push('不同规格使用不同门槛或赠品数量');
     if (rule.sameProduct) return { groups: [
-      group('same', 'qualifier-and-benefit', skus, (sku) => sameBrand(sku.brand, rule.eligibleBrand)
-        && (!rule.eligibleTerms?.length || startsWithAny(sku.catalogNumber, rule.eligibleTerms))),
+      group('same', 'qualifier-and-benefit', skus, (sku) => isEligibleMainProduct(rule, sku)),
     ], blockers };
     return { groups: [
-      group('main', 'qualifier', skus, (sku) => sameBrand(sku.brand, rule.eligibleBrand)
-        && (!rule.eligibleTerms?.length || startsWithAny(sku.catalogNumber, rule.eligibleTerms))),
-      group('benefit', 'benefit', skus, (sku) => sameBrand(sku.brand, rule.giftBrand) && startsWithAny(sku.catalogNumber, rule.giftTerms)),
+      group('main', 'qualifier', skus, (sku) => isEligibleMainProduct(rule, sku)),
+      group('benefit', 'benefit', skus, (sku) => isGiftProduct(rule, sku)),
     ], blockers };
   }
   if (rule.type === 'bundle') return { groups: rule.items.map((item, index) =>
     group(`group-${index + 1}`, 'qualifier-and-benefit', skus,
-      (sku) => sameBrand(sku.brand, item.brand) && startsWithAny(sku.catalogNumber, item.terms))), blockers };
+      (sku) => matchesCatalogRuleFilter(sku, rule) && sameBrand(sku.brand, item.brand) && startsWithAny(sku.catalogNumber, item.terms))), blockers };
   if (rule.type === 'buy-n-get-m') return { groups: [
-    group('same', 'qualifier-and-benefit', skus, (sku) => sameBrand(sku.brand, rule.brand) && startsWithAny(sku.catalogNumber, rule.terms)),
+    group('same', 'qualifier-and-benefit', skus, (sku) => matchesCatalogRule(sku, rule)),
   ], blockers };
   if (rule.type === 'stack-discount') return { groups: [
-    group('benefit', 'benefit', skus, (sku) => sameBrand(sku.brand, rule.brand) && startsWithAny(sku.catalogNumber, rule.terms)),
+    group('benefit', 'benefit', skus, (sku) => matchesCatalogRule(sku, rule)),
   ], blockers };
 
-  const priced = skus.filter((sku) => sameBrand(sku.brand, rule.brand)
-    && (rule.exactTerms?.includes(sku.catalogNumber) || startsWithAny(sku.catalogNumber, rule.terms)))
-    .filter((sku) => fixedPriceForSku(rule, sku) !== null);
-  const prices = new Set(priced.map((sku) => fixedPriceForSku(rule, sku)));
+  const priced = skus.filter((sku) => matchesCatalogRule(sku, rule) && lookupFixedPrice(rule, { product: sku }) !== null);
+  const prices = new Set(priced.map((sku) => lookupFixedPrice(rule, { product: sku })));
   if (prices.size > 1) blockers.push('同一活动包含多个规格活动价');
   return { groups: [{ key: 'benefit', role: 'benefit', skus: priced }], blockers };
 }

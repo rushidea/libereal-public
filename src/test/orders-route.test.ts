@@ -155,7 +155,7 @@ describe('POST /api/orders', () => {
     const sqlite = new Database(path);
     sqlite.exec(`
       CREATE TABLE Product (id TEXT PRIMARY KEY, catalogNumber TEXT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, price REAL NOT NULL,
-        pricingMode TEXT NOT NULL DEFAULT 'fixed', originalPrice REAL, category TEXT, subcategory TEXT, inStock BOOLEAN NOT NULL DEFAULT 1,
+        pricingMode TEXT NOT NULL DEFAULT 'fixed', originalPrice REAL, category TEXT, subcategory TEXT, spec TEXT, inStock BOOLEAN NOT NULL DEFAULT 1,
         promotionalPrice REAL, promotion BOOLEAN NOT NULL DEFAULT 0, costPrice REAL, minimumSalePrice REAL, subBrand TEXT, leadTime TEXT,
         hazardous BOOLEAN NOT NULL DEFAULT 0, stockQuantity INTEGER NOT NULL DEFAULT -1, deletedAt DATETIME, brandRecordId TEXT);
       CREATE TABLE Brand (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, defaultDiscountRate REAL, supplierQuoteRequiredAbove REAL);

@@ -359,7 +359,7 @@ export const siteNavigation: SiteNavigationItem[] = [
   },
 ];
 
-export const mobileSiteNavigation = siteNavigation.filter((item) => item.id !== 'products');
+export const mobileSiteNavigation = siteNavigation;
 
 export const siteNavigationById = Object.fromEntries(
   siteNavigation.map((item) => [item.id, item]),

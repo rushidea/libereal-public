@@ -112,6 +112,7 @@ export const couponStrategy: RuleStrategy<CouponRuleConfig> = {
       description: config.description,
       amount,
       meta: {
+        ...(config.promoCode ? { promoCode: config.promoCode } : {}),
         subtotal,
         threshold: config.threshold,
         discount: config.discount,

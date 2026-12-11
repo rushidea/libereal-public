@@ -14,7 +14,24 @@
 /** 活动类型枚举。新增类型时在此登记 + 新建 strategies/<type>.ts。 */
 export type RuleType = 'addon' | 'gift' | 'bundle' | 'buy-n-get-m' | 'fixed-price' | 'stack-discount' | 'coupon';
 
-export interface BaseRuleConfig {
+export interface CatalogRuleFilter {
+  /** Use the configured brand when no catalog prefixes or exact numbers are specified. */
+  matchAllInBrand?: boolean;
+  allowedCategories?: string[];
+  allowedSubcategories?: string[];
+  excludeCategories?: string[];
+  excludeSubcategories?: string[];
+  allowedSpecs?: string[];
+  excludeSpecs?: string[];
+  nameIncludes?: string[];
+  nameIncludesAny?: string[];
+  excludeNameIncludes?: string[];
+  excludeExactTerms?: string[];
+  excludeTermPrefixes?: string[];
+  excludeProductPromotionalPrice?: boolean;
+}
+
+export interface BaseRuleConfig extends CatalogRuleFilter {
   /** 规则唯一 id（同时用于购物车促销标记 promoMark.ruleId） */
   id: string;
   type: RuleType;
@@ -37,6 +54,11 @@ export interface BaseRuleConfig {
   exclusive?: boolean;
   /** 叠加型促销（见 exclusive 注释）：true = 优惠与其他规则叠加，不参与互斥去重 */
   stackable?: boolean;
+  /** The order may use one option per group. By default each rule is its own option. */
+  conflictGroupId?: string;
+  /** Set the same option on complementary rules within a single offer. */
+  conflictGroupOptionId?: string;
+  promoCode?: string;
 }
 
 /** 换购规则：主品累计件数达到门槛 → 可加价换购指定产品 */
@@ -45,7 +67,7 @@ export interface AddonRuleConfig extends BaseRuleConfig {
   /** 主品品牌（精确匹配 Product.brand） */
   eligibleBrand: string;
   /** 主品货号前缀（混搭累计，命中任一前缀即计入） */
-  eligibleTerms: string[];
+  eligibleTerms?: string[];
   eligibleNameIncludes?: string[];
   /** 触发换购的最小件数 */
   minQuantity: number;
@@ -69,6 +91,7 @@ export interface AddonRuleConfig extends BaseRuleConfig {
   addonTerms: string[];
   /** Optional exact add-on catalog numbers, in addition to prefix terms. */
   addonExactTerms?: string[];
+  addonSpecs?: string[];
   eligibleExactTerms?: string[];
   addonOptions?: { catalogNumber: string; price: number; quantity: number }[];
 }
@@ -126,7 +149,8 @@ export interface BuyNGetMRuleConfig extends BaseRuleConfig {
   /** 主品品牌（不限定则为 undefined） */
   brand?: string;
   /** 主品货号前缀（命中任一前缀即参与） */
-  terms: string[];
+  terms?: string[];
+  exactTerms?: string[];
   /** 每满 groupSize 件触发一组免单 */
   groupSize: number;
   /** 每组免单件数（默认 1） */
@@ -134,7 +158,7 @@ export interface BuyNGetMRuleConfig extends BaseRuleConfig {
 }
 
 /** Fixed-price rule: applies a configured price to matching product variants. */
-export interface FixedPriceRuleConfig extends BaseRuleConfig {
+interface FixedPriceRuleWithTerms extends BaseRuleConfig {
   type: 'fixed-price';
   /** 主品品牌（不限定则为 undefined） */
   brand?: string;
@@ -153,15 +177,22 @@ export interface FixedPriceRuleConfig extends BaseRuleConfig {
   mirrorsProductPromotionalPrice?: true;
 }
 
+/** A fixed price needs a catalog selector even when its prefix list is omitted. */
+export type FixedPriceRuleConfig = FixedPriceRuleWithTerms
+  | (Omit<FixedPriceRuleWithTerms, 'terms'> & { terms?: undefined } & ({ matchAllInBrand: true } | { exactTerms: string[] }));
+
 /** 折上折规则（叠加型折扣）：在行价（含会员/品牌折扣后）基础上再打折，与「互斥取最低」相反 */
 export interface StackDiscountRuleConfig extends BaseRuleConfig {
   type: 'stack-discount';
   /** 主品品牌（不限定则为 undefined） */
   brand?: string;
   /** 主品货号前缀（命中任一前缀即参与） */
-  terms: string[];
+  terms?: string[];
+  exactTerms?: string[];
   /** 叠加折扣率（0~1，0.9 = 在现有价格上再打 9 折） */
   discountRate: number;
+  /** Catalog pricing computes a target unit price and only lowers the current payable price. */
+  discountBasis?: 'line-price' | 'catalog-price';
 }
 
 /** 优惠券规则（落地 5）：订单级满减/无门槛券 */
@@ -216,6 +247,11 @@ export interface CartLine {
     /** Trusted certainty for promotion identity; null selectedPromotionId is not proof of none. */
     promotionIdentity?: import('@/lib/coupon-scope').CouponPromotionIdentity;
     promotionPricingEvidence?: import('@/lib/pricing').CouponPromotionPricingEvidence;
+    hasProductPromotionalPrice?: boolean;
+    catalogReferenceCents?: number | null;
+    minimumUnitCents?: number | null;
+    /** Public cart projection. Only the target prices of applicable catalog offers are exposed. */
+    catalogOfferTargets?: Readonly<Record<string, number>>;
     brand: string;
     catalogNumber: string;
     price: number | null;
@@ -264,6 +300,8 @@ export interface PriceAdjustment {
 
 /** 单条规则的评估结果 */
 export interface RuleEvaluation<T extends RuleConfig = RuleConfig> {
+  /** Adjustments already allocated by the checkout solver, including any order-wide exclusions. */
+  planResolved?: boolean;
   rule: T;
   /** 活动是否有效（启用 + 未过期） */
   active: boolean;

@@ -8,11 +8,40 @@
  * 服务端下单时行价 = 会员折扣后的单价，因此折上折实际叠乘在会员价之上。
  */
 import type {
+  CartLine,
   PriceAdjustment,
   RuleEvaluation,
   RuleStrategy,
   StackDiscountRuleConfig,
 } from '../types';
+import { hasValidPromoPrice, matchesCatalogRule } from '../matching';
+import { catalogPercentageCents, optionalCatalogReferenceCents } from '@/lib/promotion-catalog-pricing';
+
+export function catalogOfferTargetCents(rate: number, reference?: number | null, minimum?: number | null) {
+  const basisPoints = Math.round(rate * 10000);
+  if (reference == null || !Number.isSafeInteger(reference) || reference <= 0 || basisPoints <= 0 || basisPoints >= 10000
+    || basisPoints / 10000 !== rate || reference > Math.floor(Number.MAX_SAFE_INTEGER / basisPoints)
+    || reference * basisPoints < 5000) return null;
+  return Math.max(minimum ?? 0, catalogPercentageCents(reference, basisPoints));
+}
+
+/** Keep existing per-source rounding for line-price rules. Catalog rules set a per-unit target. */
+export function stackDiscountCents(config: StackDiscountRuleConfig, line: CartLine) {
+  const price = line.product.price;
+  if (!hasValidPromoPrice(price) || !(config.discountRate > 0 && config.discountRate < 1)) return 0;
+  if (config.discountBasis !== 'catalog-price') return Math.round(price * (1 - config.discountRate) * line.quantity * 100);
+  const evidence = line.product.promotionPricingEvidence;
+  const reference = evidence
+    ? optionalCatalogReferenceCents(evidence.variantId ? evidence.variant?.originalPrice : evidence.product.originalPrice)
+    : line.product.catalogReferenceCents;
+  const minimum = evidence ? optionalCatalogReferenceCents(evidence.variant?.minimumSalePrice ?? evidence.product.minimumSalePrice)
+    : line.product.minimumUnitCents;
+  const target = !evidence && line.product.catalogOfferTargets
+    ? line.product.catalogOfferTargets[config.id] : catalogOfferTargetCents(config.discountRate, reference, minimum);
+  if (target == null || !Number.isSafeInteger(target) || target <= 0) return 0;
+  const ordinary = Math.round((price + Number.EPSILON) * 100);
+  return Math.max(0, ordinary - target) * line.quantity;
+}
 
 export const stackDiscountStrategy: RuleStrategy<StackDiscountRuleConfig> = {
   type: 'stack-discount',
@@ -21,11 +50,10 @@ export const stackDiscountStrategy: RuleStrategy<StackDiscountRuleConfig> = {
       (i) =>
         !i.isQuickOrder &&
         !i.promoMark &&
-        (!config.brand || i.product.brand === config.brand) &&
-        config.terms.some((t) => i.product.catalogNumber.startsWith(t)),
+        hasValidPromoPrice(i.product.price) && matchesCatalogRule(i.product, config),
     );
     const rate = config.discountRate;
-    if (rate <= 0 || rate >= 1) {
+    if (!(rate > 0 && rate < 1)) {
       return { active: true, triggered: false, summary: `${config.name}：折扣率配置无效`, details: {}, adjustments: [] };
     }
 
@@ -34,7 +62,7 @@ export const stackDiscountStrategy: RuleStrategy<StackDiscountRuleConfig> = {
     for (const line of lines) {
       const price = line.product.price ?? 0;
       if (price <= 0) continue;
-      const amount = Math.round(price * (1 - rate) * line.quantity * 100) / 100;
+      const amount = stackDiscountCents(config, line) / 100;
       if (amount <= 0) continue;
       adjustments.push({
         lineId: line.id,
@@ -44,7 +72,7 @@ export const stackDiscountStrategy: RuleStrategy<StackDiscountRuleConfig> = {
         description: config.description,
         amount,
         catalogNumber: line.product.catalogNumber,
-        meta: { qty: line.quantity, price, discountRate: rate, name: line.product.name },
+        meta: { ...(config.promoCode ? { promoCode: config.promoCode } : {}), qty: line.quantity, price, discountRate: rate, name: line.product.name },
       });
       discountTotal += amount;
     }

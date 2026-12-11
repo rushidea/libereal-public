@@ -73,6 +73,21 @@ function cartItemMatchesIdentifier(item: CartItem, identifier: string): boolean 
     : getCartItemKey(item) === identifier || (!item.addon && productMatchesIdentifier(item.product, identifier));
 }
 
+function resolveCartProductOwner(product: Product): Product {
+  const options = product.variants;
+  if (product.variantId || !options?.length) return product;
+  const selected = options.find((option) => !option.id && option.catalogNumber === product.catalogNumber);
+  if (!selected) return product;
+  // Older independent packages only stored a catalog number. Checkout supports that selector with a brand.
+  const owner = selected.productId ?? (options.length > 1 && options.every((option) => !option.id) ? selected.catalogNumber : undefined);
+  if (!owner) return product;
+  return { ...product, id: owner, name: selected.name ?? product.name,
+    ...(selected.category !== undefined ? { category: selected.category ?? undefined } : {}),
+    ...(selected.subcategory !== undefined ? { subcategory: selected.subcategory ?? undefined } : {}),
+    pricingMode: selected.pricingMode ?? product.pricingMode, hasProductPromotionalPrice: selected.hasProductPromotionalPrice,
+    catalogReferenceCents: selected.catalogReferenceCents, originalPrice: undefined, promotionalPrice: undefined };
+}
+
 export function mergeCartProductItems(items: CartItem[]): CartItem[] {
   const mergedProducts = new Map<string, ProductCartItem>();
   const result: CartItem[] = [];
@@ -83,15 +98,16 @@ export function mergeCartProductItems(items: CartItem[]): CartItem[] {
       continue;
     }
 
+    const product = resolveCartProductOwner(item.product);
     const key = getCartItemKey(item);
     const existing = mergedProducts.get(key);
     if (existing) {
       existing.quantity += item.quantity;
-      existing.product = item.product;
+      existing.product = product;
       continue;
     }
 
-    const entry: ProductCartItem = { ...item };
+    const entry: ProductCartItem = { ...item, product };
     mergedProducts.set(key, entry);
     result.push(entry);
   }

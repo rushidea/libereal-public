@@ -11,7 +11,14 @@ export function catalogReferenceCents(reference: CatalogReference): number {
     throw new Error('INVALID_PROMOTION_VARIANT');
   }
   const value = reference.variant ? reference.variant.originalPrice : reference.productOriginalPrice;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error('PROMOTION_CATALOG_PRICE_REQUIRED');
+  const cents = optionalCatalogReferenceCents(value);
+  if (cents === null) throw new Error('PROMOTION_CATALOG_PRICE_REQUIRED');
+  return cents;
+}
+
+/** Missing or unusable catalog amounts do not qualify for optional catalog-based offers. */
+export function optionalCatalogReferenceCents(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
   // Convert the canonical decimal representation, not the binary float product,
   // so values such as 10.075 round to 1008 cents consistently.
   const [coefficient, exponentText] = value.toString().toLowerCase().split('e');
@@ -24,8 +31,7 @@ export function catalogReferenceCents(reference: CatalogReference): number {
     const divisor = BigInt(10) ** BigInt(-power);
     cents = (digits + divisor / BigInt(2)) / divisor;
   }
-  if (cents <= BigInt(0) || cents > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('PROMOTION_CATALOG_PRICE_REQUIRED');
-  return Number(cents);
+  return cents > BigInt(0) && cents <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(cents) : null;
 }
 
 /** Apply exactly one catalog percentage, in basis points, using half-up cent rounding. */

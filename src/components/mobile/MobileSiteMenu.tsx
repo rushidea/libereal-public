@@ -20,6 +20,7 @@ type MobileSiteMenuProps = {
 type MobileNavigationLinkProps = {
   link: SiteNavigationLink;
   depth?: number;
+  directLinksWithChildren?: boolean;
   expandedLinkIds: Set<string>;
   onToggle: (id: string) => void;
   onClose: () => void;
@@ -29,6 +30,7 @@ type MobileNavigationLinkProps = {
 function MobileNavigationLink({
   link,
   depth = 0,
+  directLinksWithChildren = false,
   expandedLinkIds,
   onToggle,
   onClose,
@@ -50,7 +52,7 @@ function MobileNavigationLink({
           >
             {link.label}
           </button>
-        ) : hasChildren ? (
+        ) : hasChildren && (!directLinksWithChildren || !link.href) ? (
           <button
             type="button"
             onClick={() => onToggle(link.id)}
@@ -72,7 +74,7 @@ function MobileNavigationLink({
           <span className={`min-w-0 flex-1 min-h-[44px] py-2.5 text-left text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>{link.label}</span>
         )}
         {hasChildren && (
-          link.href ? (
+          link.href && !directLinksWithChildren ? (
             <Link
               href={link.href}
               onClick={onClose}
@@ -87,6 +89,7 @@ function MobileNavigationLink({
               onClick={() => onToggle(link.id)}
               aria-expanded={expanded}
               aria-label={toggleLabel}
+              aria-controls={expanded ? `mobile-submenu-${link.id}` : undefined}
               className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
             >
               <ChevronRight className={`h-4 w-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
@@ -101,6 +104,7 @@ function MobileNavigationLink({
               key={child.id}
               link={child}
               depth={depth + 1}
+              directLinksWithChildren={directLinksWithChildren}
               expandedLinkIds={expandedLinkIds}
               onToggle={onToggle}
               onClose={onClose}
@@ -118,7 +122,9 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [expandedLinkIds, setExpandedLinkIds] = useState<Set<string>>(new Set());
   const activeNavigation = mobileSiteNavigation.find((item) => item.id === activeNavId) ?? null;
-  const activeGroup = activeNavigation?.groups.find((group) => group.id === activeGroupId) ?? activeNavigation?.groups[0];
+  const isProductNavigation = activeNavigation?.id === 'products';
+  const activeGroup = activeNavigation?.groups.find((group) => group.id === activeGroupId)
+    ?? (isProductNavigation ? undefined : activeNavigation?.groups[0]);
 
   const closeMenu = () => {
     setActiveNavId(null);
@@ -130,7 +136,7 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
   const selectNavigation = (id: SiteNavigationId) => {
     const navigation = mobileSiteNavigation.find((item) => item.id === id);
     setActiveNavId(id);
-    setActiveGroupId(navigation?.groups[0]?.id ?? null);
+    setActiveGroupId(id === 'products' ? null : navigation?.groups[0]?.id ?? null);
     setExpandedLinkIds(new Set());
   };
 
@@ -197,39 +203,72 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
           </nav>
         ) : (
           <div className="max-h-[70vh] overflow-y-auto px-4 py-3">
-            {activeNavigation.groups.length > 1 && (
+            {isProductNavigation ? (
+              <nav className={`mb-3 divide-y border-b ${uiSurfaces.border}`} aria-label="产品中心分组">
+                {activeNavigation.groups.map((group) => {
+                  const groupLink = activeNavigation.footerLinks.find((link) => link.id === group.id);
+                  const selected = activeGroup?.id === group.id;
+                  return (
+                    <div key={group.id} className={`flex items-center gap-6 ${uiSurfaces.border}`}>
+                      {groupLink?.href && (
+                        <Link
+                          href={groupLink.href}
+                          onClick={closeMenu}
+                          className={`flex min-h-11 flex-1 items-center px-3.5 py-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                        >
+                          {group.label}
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => { setActiveGroupId(selected ? null : group.id); setExpandedLinkIds(new Set()); }}
+                        aria-expanded={selected}
+                        aria-controls="mobile-product-group"
+                        aria-label={`${selected ? '收起' : '展开'}${group.label}`}
+                        className={`ml-auto flex size-11 shrink-0 items-center justify-center ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
+                      >
+                        <ChevronRight aria-hidden="true" className={`size-4 motion-safe:transition-transform ${selected ? 'rotate-90' : ''}`} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </nav>
+            ) : activeNavigation.groups.length > 1 ? (
               <div className="mb-3 flex gap-2 overflow-x-auto pb-1" aria-label={`${activeNavigation.label}分组`}>
                 {activeNavigation.groups.map((group) => (
                   <button
                     key={group.id}
                     type="button"
                     onClick={() => { setActiveGroupId(group.id); setExpandedLinkIds(new Set()); }}
-                    className={`shrink-0 min-h-[44px] border-b-2 px-1 py-2 text-[length:var(--type-button)] ${activeGroup?.id === group.id ? 'border-[var(--brand-color-primary)] font-semibold text-[var(--brand-color-primary)]' : `border-transparent ${uiSurfaces.textSecondary}`} ${uiSurfaces.focusRing}`}
+                    className={`shrink-0 min-h-[44px] border-b-2 px-1 py-2 text-[length:var(--type-button)] ${activeGroup?.id === group.id ? 'border-[var(--brand-color-primary)] font-medium text-[var(--brand-color-primary)]' : `border-transparent ${uiSurfaces.textSecondary}`} ${uiSurfaces.focusRing}`}
                   >
                     {group.label}
                   </button>
                 ))}
               </div>
-            )}
-            {activeGroup && (
-              <section aria-labelledby={`mobile-${activeGroup.id}`}>
-                <h3 id={`mobile-${activeGroup.id}`} className={`mb-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textQuaternary}`}>
-                  {activeGroup.label}
-                </h3>
-                <ul>
-                  {activeGroup.links.map((link) => (
-                    <MobileNavigationLink
-                      key={link.id}
-                      link={link}
-                      expandedLinkIds={expandedLinkIds}
-                      onToggle={toggleLink}
-                      onClose={closeMenu}
-                      onQuickOrder={onQuickOrder}
-                    />
-                  ))}
-                </ul>
-              </section>
-            )}
+            ) : null}
+            <div id={isProductNavigation ? 'mobile-product-group' : undefined}>
+              {activeGroup && (
+                <section aria-labelledby={`mobile-${activeGroup.id}`}>
+                  <h3 id={`mobile-${activeGroup.id}`} className={`mb-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textQuaternary}`}>
+                    {activeGroup.label}
+                  </h3>
+                  <ul>
+                    {activeGroup.links.map((link) => (
+                      <MobileNavigationLink
+                        key={link.id}
+                        link={link}
+                        directLinksWithChildren={activeGroup.id === 'product-promotions'}
+                        expandedLinkIds={expandedLinkIds}
+                        onToggle={toggleLink}
+                        onClose={closeMenu}
+                        onQuickOrder={onQuickOrder}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
           </div>
         )}
       </div>

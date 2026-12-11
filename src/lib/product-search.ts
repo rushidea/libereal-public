@@ -12,6 +12,9 @@ import { mergeProductPackageOptions } from '@/lib/product-variants';
 export type { ProductSearchParams, ProductSearchPagination, ProductSearchSort } from '@/lib/product-search-contract';
 
 export type ProductSearchVariant = {
+  productId?: string;
+  promotionalPrice?: number | null;
+  originalPrice?: number | null;
   id?: string;
   catalogNumber: string;
   spec: string | null;
@@ -144,14 +147,15 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
             catalogNumber: { in: bases.flatMap((base) => [`${base}T`, `${base}S`, `${base}L`]) },
             ...STOREFRONT_HIDDEN_HAZARDOUS,
           },
-          select: { brand: true, catalogNumber: true, spec: true, price: true },
+          select: { id: true, name: true, brand: true, category: true, subcategory: true, pricingMode: true,
+            catalogNumber: true, spec: true, price: true, originalPrice: true, promotionalPrice: true },
           orderBy: { catalogNumber: 'asc' },
         })
       : Promise.resolve([]),
     deduplicated.length
       ? prisma.productVariant.findMany({
           where: { productId: { in: deduplicated.map((row) => row.id) } },
-          select: { id: true, productId: true, catalogNumber: true, spec: true, price: true },
+          select: { id: true, productId: true, catalogNumber: true, spec: true, price: true, originalPrice: true, promotionalPrice: true },
           orderBy: [{ price: 'asc' }, { catalogNumber: 'asc' }],
         })
       : Promise.resolve([]),
@@ -165,6 +169,8 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
       catalogNumber: variant.catalogNumber,
       spec: variant.spec,
       price: variant.price,
+      promotionalPrice: variant.promotionalPrice,
+      originalPrice: variant.originalPrice,
     });
     packageByProductId.set(variant.productId, list);
   }
@@ -172,7 +178,11 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
   return deduplicated.map((row) => {
     const packageList = packageByProductId.get(row.id) ?? [];
     if (packageList.length > 0) {
-      const merged = mergeProductPackageOptions(row, packageList);
+      const byId = new Map(packageList.map((variant) => [variant.id, variant]));
+      const merged = mergeProductPackageOptions(row, packageList).map((option) => {
+        const source = option.id ? byId.get(option.id) : row;
+        return { ...option, originalPrice: source?.originalPrice, promotionalPrice: source?.promotionalPrice };
+      });
       return {
         ...row,
         applications: safeStringArray(row.applications),
@@ -190,7 +200,7 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
       applications: safeStringArray(row.applications),
       reactivity: safeStringArray(row.reactivity),
       ...(matching.length > 1
-        ? { variants: matching.map(({ catalogNumber, spec, price }) => ({ catalogNumber, spec, price })) }
+        ? { variants: matching.map(({ id, ...fields }) => ({ productId: id, ...fields })) }
         : {}),
     };
   });
@@ -205,7 +215,7 @@ export class ProductSearchService {
     const page = Math.max(Math.floor(params.page || 1), 1);
     const limit = Math.min(Math.max(Math.floor(params.limit || 12), 1), maxLimit);
     const cacheKey = scope === 'storefront' && isRedisEphemeralStoreConfigured()
-      ? `product-search:${createHash('sha256').update(JSON.stringify({ ...params, page, limit })).digest('hex')}`
+      ? `product-search:v2:${createHash('sha256').update(JSON.stringify({ ...params, page, limit })).digest('hex')}`
       : null;
     if (cacheKey) {
       try {

@@ -5,10 +5,12 @@ import { auditLegacyPromotionBindings, type PromotionSkuRecord } from '../src/li
 
 const db = new Database(getDatabasePath(), { readonly: true, fileMustExist: true });
 try {
-  const skus = db.prepare(`SELECT p.id AS productId, NULL AS variantId, p.brand, p.catalogNumber, p.name, p.spec
+  const skus = db.prepare(`SELECT p.id AS productId, NULL AS variantId, p.brand, p.catalogNumber, p.name, p.spec,
+    p.category, p.subcategory, (p.promotionalPrice > 0) AS hasProductPromotionalPrice
     FROM Product p WHERE p.hazardous=0
     UNION ALL
-    SELECT p.id AS productId, v.id AS variantId, p.brand, v.catalogNumber, p.name, v.spec
+    SELECT p.id AS productId, v.id AS variantId, p.brand, v.catalogNumber, p.name, v.spec,
+    p.category, p.subcategory, (p.promotionalPrice > 0 OR v.promotionalPrice > 0) AS hasProductPromotionalPrice
     FROM ProductVariant v JOIN Product p ON p.id=v.productId WHERE p.hazardous=0`).all() as PromotionSkuRecord[];
   const report = auditLegacyPromotionBindings(PROMOTION_RULES, skus);
   if (process.argv.includes('--json')) {

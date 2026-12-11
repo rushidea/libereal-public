@@ -1,6 +1,6 @@
 import { promotionEngine } from './engine';
 import { getRuleLifecycle, type PromotionLifecycle } from './lifecycle';
-import { isEligibleMainProduct } from './matching';
+import { hasValidPromoPrice, isEligibleMainProduct } from './matching';
 import { CART_ADDON_RULES } from './rules';
 import { validatePromoMarks } from './service';
 import type { AddonRuleConfig, CartLine } from './types';
@@ -67,7 +67,7 @@ export function getPromotionQualificationViews(
   rules: AddonRuleConfig[] = CART_ADDON_RULES,
   now: Date = new Date(),
 ): readonly PromotionQualificationView[] {
-  const evaluations = promotionEngine.evaluateAll(lines, rules, now);
+  const evaluations = promotionEngine.evaluateRules(lines, rules, now);
   const issues = validatePromoMarks(lines, evaluations);
   return Object.freeze(rules.map((rule): PromotionQualificationView => {
     const lifecycle = getRuleLifecycle(rule, now);
@@ -98,7 +98,7 @@ export function getPromotionQualificationViews(
       status,
       qualification,
       qualifyingLines: Object.freeze(lines.filter((line) => lifecycle === 'active'
-        && !line.isQuickOrder && !line.promoMark && isEligibleMainProduct(rule, line.product))
+        && !line.isQuickOrder && !line.promoMark && hasValidPromoPrice(line.product.price) && isEligibleMainProduct(rule, line.product))
         .map(toLineView)),
       selectedAddons: Object.freeze(lines.filter((line) => line.promoMark?.ruleId === rule.id).map(toLineView)),
       benefit: Object.freeze({ kind: 'fixed_unit_price', amount: rule.addonPrice, currency: 'CNY' }),
