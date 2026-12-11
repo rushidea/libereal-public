@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Bell, Menu, Plus, Search, X, User, ChevronDown, ChevronRight, LogOut, Package, Sun, Moon, Sunset, ArrowLeft, Shield } from 'lucide-react';
 import { useSession, signOut } from 'next-auth/react';
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { useTheme } from './ThemeProvider';
 import CartPopover from './CartPopover';
 import QuickOrderModal from './QuickOrderModal';
@@ -14,7 +14,10 @@ import UserAvatar from './UserAvatar';
 import DesktopSiteNavigation from './DesktopSiteNavigation';
 import MobileSiteMenu from './mobile/MobileSiteMenu';
 import type { SiteNavigationId } from '@/data/site-navigation';
+import { formatBadgeCount } from '@/lib/design-vocabulary';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { useCustomerNotifications } from '@/context/CustomerNotificationsContext';
+import { InquiryIdText } from '@/components/InquiryIdDisplay';
 
 const headerMutedText = 'text-[var(--brand-color-text-secondary)] dark:text-[var(--brand-color-header-nav)]';
 const headerPrimaryText = 'text-[var(--brand-color-text)] dark:text-[var(--brand-color-header-nav)]';
@@ -27,7 +30,7 @@ const headerAction = `cursor-pointer select-none touch-manipulation rounded-[var
 const popupSurface = `${uiSurfaces.panelStrong} rounded-[var(--brand-border-radius)] border-[var(--brand-color-border)]`;
 const popupSection = 'border-[var(--brand-color-border-secondary)]';
 const popupItem = `${uiSurfaces.focusRing} ${headerPrimaryText} hover:bg-[var(--brand-color-bg-hover)] ${headerInteractiveHover}`;
-const notificationBadge = 'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-error)] px-1 text-[10px] font-bold leading-none text-[var(--brand-color-text-on-primary)]';
+const notificationBadge = 'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-error)] px-1 text-[10px] font-bold leading-none tabular-nums text-[var(--brand-color-text-on-primary)]';
 
 interface AdaptiveHeaderProps {
   showNav?: boolean;
@@ -47,16 +50,6 @@ interface AdaptiveHeaderProps {
   onMenuOpenChange?: (open: boolean) => void;
   hoverL2Open?: boolean;
   onHoverL2OpenChange?: (open: boolean) => void;
-}
-
-interface Notification {
-  id: string;
-  type: string;
-  title: string;
-  content: string;
-  isRead: boolean;
-  linkUrl?: string;
-  createdAt: string;
 }
 
 export default function AdaptiveHeader({
@@ -80,11 +73,10 @@ export default function AdaptiveHeader({
   onHoverL2OpenChange,
 }: AdaptiveHeaderProps) {
   const router = useRouter();
-  const pathname = usePathname();
   const { data: session } = useSession();
   const { theme, mounted, toggleTheme } = useTheme();
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [recentNotifs, setRecentNotifs] = useState<Notification[]>([]);
+  const { unreadTotal: unreadCount, recentUnread: recentNotifs, bellPulse } = useCustomerNotifications();
+  const bellClass = `${headerIconText}${bellPulse ? ' notification-bell-pulse' : ''}`;
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [showQuickOrderModal, setShowQuickOrderModal] = useState(false);
@@ -95,18 +87,20 @@ export default function AdaptiveHeader({
   const [activeNavId, setActiveNavId] = useState<SiteNavigationId | null>(null);
   const [mobileSiteMenuOpen, setMobileSiteMenuOpen] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
 
   // 8/4：header 固定 + 滚动隐藏（仅移动端 <1024px，桌面端始终固定显示）
   // 向下滚动隐藏让内容延伸到顶部，向上滚动/回顶显示
   useEffect(() => {
     let lastY = window.scrollY;
     const onScroll = () => {
+      const y = window.scrollY;
+      setHeaderScrolled(y > 8);
       if (window.innerWidth >= 1024) {
         setHeaderHidden(false);
-        lastY = window.scrollY;
+        lastY = y;
         return;
       }
-      const y = window.scrollY;
       const delta = y - lastY;
       if (delta > 6 && y > 120) {
         setHeaderHidden(true);
@@ -115,12 +109,14 @@ export default function AdaptiveHeader({
       }
       lastY = y;
     };
+    const initialScroll = window.requestAnimationFrame(onScroll);
     window.addEventListener('scroll', onScroll, { passive: true });
     const onResize = () => {
       if (window.innerWidth >= 1024) setHeaderHidden(false);
     };
     window.addEventListener('resize', onResize);
     return () => {
+      window.cancelAnimationFrame(initialScroll);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onResize);
     };
@@ -132,7 +128,6 @@ export default function AdaptiveHeader({
   });
   const submitSearch = () => handleSearch(searchDraft);
 
-  // Auto-expand search bar on tablet (768px - 1023px)
   useEffect(() => {
     const checkWidth = () => {
       const w = window.innerWidth;
@@ -203,35 +198,6 @@ export default function AdaptiveHeader({
   }, [session]);
 
   useEffect(() => {
-    if (!session?.user) return;
-
-    let cancelled = false;
-    const loadNotifications = async () => {
-      try {
-        const response = await fetch('/api/notifications', { cache: 'no-store' });
-        const data = await response.json();
-        if (cancelled) return;
-        const notifs: Notification[] = data.notifications || [];
-        const unread = notifs.filter((n: Notification) => !n.isRead);
-        setUnreadCount(unread.length);
-        setRecentNotifs(unread.slice(0, 5));
-      } catch {
-        // Notification refresh is best effort and must not interrupt page navigation.
-      }
-    };
-
-    void loadNotifications();
-    const timer = window.setInterval(() => { void loadNotifications(); }, 30_000);
-    const handleFocus = () => { void loadNotifications(); };
-    window.addEventListener('focus', handleFocus);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-      window.removeEventListener('focus', handleFocus);
-    };
-  }, [session, pathname]);
-
-  useEffect(() => {
     const handleClick = (e: MouseEvent) => {
       const target = e.target as Element;
       if (activeNavId && !target.closest('[data-site-nav]')) {
@@ -256,17 +222,17 @@ export default function AdaptiveHeader({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented && !(e.target instanceof Element && e.target.closest('[aria-modal="true"]'))) {
         setActiveNavId(null);
         setShowUserMenu(false);
         setShowNotifMenu(false);
-        setMobileSiteMenuOpen(false);
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const unreadBadge = formatBadgeCount(unreadCount);
   const name = session?.user?.name ?? session?.user?.email ?? '用户';
   const themeToggleLabel = !mounted
     ? '切换日夜间模式'
@@ -311,6 +277,7 @@ export default function AdaptiveHeader({
       <header
         ref={headerRef}
         data-fixed-header="true"
+        data-scrolled={headerScrolled || undefined}
         data-header-hidden={headerHidden || undefined}
         className={`overflow-visible border-b border-[var(--brand-color-border)] ${headerHidden ? 'hidden' : 'block'}`}
       >
@@ -319,11 +286,15 @@ export default function AdaptiveHeader({
             {isMobileWidth && (
               <button
                 type="button"
-                onClick={() => setMobileSiteMenuOpen(true)}
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  setMobileSiteMenuOpen(true);
+                }}
                 className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${headerAction} -webkit-tap-highlight-transparent`}
                 aria-label="打开站点导航"
                 aria-expanded={mobileSiteMenuOpen}
-                aria-controls="mobile-site-menu"
+                aria-controls={mobileSiteMenuOpen ? "mobile-site-menu" : undefined}
+                aria-haspopup="dialog"
                 data-mobile-site-menu-trigger
               >
                 <Menu size={20} className={headerInteractiveIcon} />
@@ -394,10 +365,10 @@ export default function AdaptiveHeader({
                       className={`relative flex min-h-[44px] min-w-[44px] items-center justify-center ${headerAction} -webkit-tap-highlight-transparent`}
                       aria-label="通知"
                     >
-                      <Bell size={18} className={headerIconText} />
-                      {unreadCount > 0 && (
+                      <Bell size={18} className={bellClass} />
+                      {unreadBadge && (
                         <span className={notificationBadge}>
-                          {unreadCount > 99 ? '99+' : unreadCount}
+                          {unreadBadge}
                         </span>
                       )}
                     </Link>
@@ -450,15 +421,17 @@ export default function AdaptiveHeader({
                       className={`relative flex min-h-[44px] min-w-[44px] items-center justify-center ${headerAction} -webkit-tap-highlight-transparent`}
                       aria-label="通知"
                     >
-                      <Bell size={18} className={headerIconText} />
-                      {unreadCount > 0 && (
+                      <Bell size={18} className={bellClass} />
+                      {unreadBadge && (
                         <span className={notificationBadge}>
-                          {unreadCount > 99 ? '99+' : unreadCount}
+                          {unreadBadge}
                         </span>
                       )}
                     </Link>
                   )}
                   <button
+                    type="button"
+                    aria-label="关闭搜索"
                     onClick={() => setMobileSearchExpanded(false)}
                     className={`flex min-h-[44px] min-w-[44px] items-center justify-center ${headerAction} -webkit-tap-highlight-transparent`}
                   >
@@ -505,16 +478,16 @@ export default function AdaptiveHeader({
                     className={`relative rounded-[var(--brand-border-radius)] p-1.5 transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
                     title="消息中心"
                   >
-                    <Bell size={18} className={headerIconText} />
-                    {unreadCount > 0 && (
+                    <Bell size={18} className={bellClass} />
+                    {unreadBadge && (
                       <span className={notificationBadge}>
-                        {unreadCount > 99 ? '99+' : unreadCount}
+                        {unreadBadge}
                       </span>
                     )}
                   </button>
 
                   {showNotifMenu && (
-                    <div data-header-popup className={`absolute right-0 top-full z-[100] mt-2 w-80 overflow-hidden ${popupSurface}`}>
+                    <div data-header-popup className={`absolute right-0 top-full z-[100] mt-2 w-80 origin-top-right overflow-hidden ${uiSurfaces.popoverEnter} ${popupSurface}`}>
                       <div data-header-popup-section className={`flex items-center justify-between border-b px-4 py-3 ${popupSection}`}>
                         <p className={`text-sm font-semibold ${headerPrimaryText}`}>未读消息</p>
                         <Link href="/account/notifications" onClick={() => setShowNotifMenu(false)} className={`text-xs font-medium ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>
@@ -525,7 +498,7 @@ export default function AdaptiveHeader({
                         <div data-header-popup-body className={`px-4 py-8 text-center text-sm ${uiSurfaces.mutedText}`}>暂无未读消息</div>
                       ) : (
                         <div data-header-popup-body className="py-1 max-h-80 overflow-y-auto">
-                          {recentNotifs.map((n: Notification) => (
+                          {recentNotifs.map((n) => (
                             <Link
                               key={n.id}
                               href={n.linkUrl || '/account/notifications'}
@@ -535,7 +508,7 @@ export default function AdaptiveHeader({
                               <div className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-error)]" />
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-sm font-medium">{n.title}</p>
-                                <p className={`mt-0.5 truncate text-xs ${uiSurfaces.mutedText}`}>{n.content}</p>
+                                <InquiryIdText text={n.content} className={`mt-0.5 block text-xs ${uiSurfaces.mutedText}`} />
                               </div>
                             </Link>
                           ))}
@@ -560,7 +533,7 @@ export default function AdaptiveHeader({
                   </button>
 
                   {showUserMenu && (
-                    <div data-header-popup className={`absolute right-0 top-full z-[210] mt-2 w-52 overflow-hidden ${popupSurface}`}>
+                    <div data-header-popup className={`absolute right-0 top-full z-[210] mt-2 w-52 origin-top-right overflow-hidden ${uiSurfaces.popoverEnter} ${popupSurface}`}>
                       <div data-header-popup-section className={`border-b px-4 py-3 ${popupSection}`}>
                         <p className={`truncate text-sm font-semibold ${headerPrimaryText}`}>{name}</p>
                         <p className={`mt-0.5 truncate text-xs ${uiSurfaces.mutedText}`}>{session.user.email}</p>
@@ -577,8 +550,9 @@ export default function AdaptiveHeader({
                             <Shield className={`h-4 w-4 ${headerMutedText}`} /> 管理后台
                           </Link>
                         )}
-                        <button onClick={() => signOut({ callbackUrl: '/' })} className={`flex w-full items-center justify-start gap-2.5 px-4 py-2.5 text-left text-sm transition-colors ${uiSurfaces.buttonDanger} !min-h-0 !justify-start !border-0 !bg-transparent !px-4 !py-2.5 !shadow-none hover:!bg-[var(--brand-color-error-bg)]`}>
-                          <LogOut className={`h-4 w-4 ${headerMutedText}`} /> 退出登录
+                        <div className="dv-destructive-divider mx-4" aria-hidden="true" />
+                        <button type="button" onClick={() => signOut({ callbackUrl: '/' })} className={`flex w-full items-center justify-start gap-2.5 px-4 py-2.5 text-left !text-[length:var(--type-button)] transition-colors ${uiSurfaces.buttonDanger} !min-h-0 !justify-start !border-0 !bg-transparent !px-4 !py-2.5 !shadow-none hover:!bg-[var(--brand-color-error-bg)]`}>
+                          <LogOut aria-hidden="true" className="h-4 w-4 text-[var(--brand-color-error-text)]" /> 退出登录
                         </button>
                       </div>
                     </div>

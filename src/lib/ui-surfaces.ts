@@ -20,7 +20,7 @@ export const uiSurfaces = {
   buttonSecondary: 'libereal-button-secondary text-[var(--brand-color-text-interactive)]',
   buttonGhost: 'libereal-button-ghost',
   buttonDanger: 'libereal-button-danger',
-  chip: 'libereal-section-title text-sm font-semibold tracking-tight',
+  chip: 'libereal-section-title text-[20px] font-medium leading-[1.2] tracking-[-0.02em] sm:text-[22px]',
   activePill:
     'rounded-[var(--brand-border-radius)] bg-brand-700 px-3 py-1.5 text-sm font-semibold text-[var(--brand-color-primary-text)] shadow-[0_10px_24px_color-mix(in_srgb,var(--brand-color-primary)_22%,transparent)] transition hover:-translate-y-px hover:bg-brand-500 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]',
   ghostPill: 'libereal-ghost-pill',
@@ -57,6 +57,11 @@ export const uiSurfaces = {
   bgLayout: 'bg-[var(--brand-color-bg-layout)]',
   focusRing:
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]',
+  kbd: 'libereal-kbd',
+  inlineCode: 'libereal-inline-code',
+  iconTile: 'libereal-icon-tile',
+  popoverEnter: 'libereal-popover-enter',
+  headingBalance: 'libereal-heading-balance',
   mobileNav: 'libereal-mobile-nav',
   mobileNavItem: 'libereal-mobile-nav-item',
   mobileNavItemActive: 'libereal-mobile-nav-item-active',

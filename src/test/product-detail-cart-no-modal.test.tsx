@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ProductDetailClient from '@/app/products/[id]/ProductDetailClient';
 import type { Product } from '@/types/Product';
@@ -160,7 +160,7 @@ describe('ProductDetailClient add to cart', () => {
     };
 
     render(<ProductDetailClient product={product} variants={[variant]} related={[]} />);
-    fireEvent.click(screen.getByRole('button', { name: /500 mL/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /500 mL/ }));
     expect(screen.getByText('SAMPLE-PRODUCT-2B')).toBeInTheDocument();
     expect(screen.getAllByText('¥90.00')).toHaveLength(2);
     expect(router.replace).not.toHaveBeenCalled();
@@ -185,9 +185,9 @@ describe('ProductDetailClient add to cart', () => {
       catalogNumber: 'SAMPLE-HIDDEN', name: 'Sample reagent', spec: '500 mL', inStock: true,
     };
     render(<ProductDetailClient product={{ ...routeProduct, price: undefined }} variants={[hiddenOption]} related={[]} />);
-    fireEvent.click(screen.getByRole('button', { name: /500 mL/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /500 mL/ }));
     expect(screen.getByText('待报价')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /500 mL/ })).toHaveTextContent('登录查看');
+    expect(screen.getByRole('radio', { name: /500 mL/ })).toHaveTextContent('登录查看');
     expect(screen.getAllByText('¥55.00')).toHaveLength(1); // only the unselected base option
     expect(router.replace).not.toHaveBeenCalled();
   });
@@ -198,7 +198,7 @@ describe('ProductDetailClient add to cart', () => {
       name: 'Sample trial', spec: '20 mL', inStock: true,
     };
     render(<ProductDetailClient product={routeProduct} variants={[standalone]} related={[]} />);
-    fireEvent.click(screen.getByRole('button', { name: /20 mL/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /20 mL/ }));
     expect(router.replace).toHaveBeenCalledWith('/products/SAMPLE%2FT?brand=Sample%20Brand');
     expect(screen.getByText('SAMPLE-S')).toBeInTheDocument();
     expect(screen.queryByText('SAMPLE/T')).not.toBeInTheDocument();
@@ -225,18 +225,82 @@ describe('ProductDetailClient add to cart', () => {
       displayPrice: { salePrice: 90, showGuestDiscount: false, isPromo: false, hasPrice: true },
     };
     render(<ProductDetailClient product={routeProduct} variants={[memberOption]} related={[]} />);
-    const base = screen.getByRole('button', { name: /100 mL/ });
+    const base = screen.getByRole('radio', { name: /100 mL/ });
     fireEvent.keyDown(base, { key: 'ArrowRight' });
-    expect(screen.getByRole('button', { name: /500 mL/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('radio', { name: /500 mL/ })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getAllByText('¥90.00')).toHaveLength(2);
     expect(router.replace).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /500 mL/ }));
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: /500 mL/ }));
     fireEvent.keyDown(document.activeElement!, { key: 'Home' });
-    expect(base).toHaveAttribute('aria-pressed', 'true');
+    expect(base).toHaveAttribute('aria-checked', 'true');
     fireEvent.keyDown(base, { key: 'ArrowLeft' });
-    expect(screen.getByRole('button', { name: /500 mL/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('radio', { name: /500 mL/ })).toHaveAttribute('aria-checked', 'true');
     fireEvent.keyDown(document.activeElement!, { key: 'End' });
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /500 mL/ }));
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: /500 mL/ }));
+  });
+
+  it('makes the selected specification a keyboard-operable radio group', () => {
+    const product: Product = {
+      id: 'keyboard-parent', brand: 'Sample', catalogNumber: 'KEYBOARD-1',
+      name: 'Sample buffer', price: 55, spec: '100 mL', inStock: true,
+      displayPrice: { salePrice: 55, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+    const variants: Product[] = [
+      { ...product, id: 'keyboard-2', variantId: 'keyboard-2', catalogNumber: 'KEYBOARD-2', price: 90, spec: '500 mL', displayPrice: { salePrice: 90, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...product, id: 'keyboard-3', variantId: 'keyboard-3', catalogNumber: 'KEYBOARD-3', price: 110, spec: '1 L', displayPrice: { salePrice: 110, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+    ];
+    render(<ProductDetailClient product={product} variants={variants} related={[]} />);
+
+    const group = screen.getByRole('radiogroup', { name: '选择规格' });
+    const radios = within(group).getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+
+    const expectSelection = (selected: number) => {
+      radios.forEach((radio, index) => {
+        expect(radio).toHaveAttribute('aria-checked', String(index === selected));
+        expect(radio).toHaveAttribute('tabindex', index === selected ? '0' : '-1');
+        expect(radio).toHaveClass('focus-visible:ring-2');
+      });
+    };
+    expectSelection(0);
+    radios[0].focus();
+
+    let current = 0;
+    for (const [key, next] of [
+      ['ArrowUp', 2], ['ArrowDown', 0], ['End', 2], ['ArrowRight', 0],
+      ['ArrowLeft', 2], ['Home', 0], ['ArrowRight', 1], ['ArrowLeft', 0], ['End', 2],
+    ] as const) {
+      expect(fireEvent.keyDown(radios[current], { key, cancelable: true })).toBe(false);
+      expectSelection(next);
+      expect(radios[next]).toHaveFocus();
+      current = next;
+    }
+
+    expect(fireEvent.keyDown(radios[current], { key: 'Tab', cancelable: true })).toBe(true);
+    expectSelection(2);
+    fireEvent.click(screen.getByRole('button', { name: /加入购物车/ }));
+    expect(addItem).toHaveBeenCalledWith(expect.objectContaining({ variantId: 'keyboard-3', spec: '1 L' }));
+  });
+
+  it('keeps the radio group reachable when the initial product is absent from the options', () => {
+    const product: Product = {
+      id: 'no-catalog', brand: 'Sample', catalogNumber: '', name: 'Sample buffer', inStock: true,
+    };
+    const variants: Product[] = [
+      { ...product, id: 'option-1', catalogNumber: 'OPTION-1', spec: '100 mL' },
+      { ...product, id: 'option-2', catalogNumber: 'OPTION-2', spec: '500 mL' },
+    ];
+    render(<ProductDetailClient product={product} variants={variants} related={[]} />);
+    const radios = within(screen.getByRole('radiogroup', { name: '选择规格' })).getAllByRole('radio');
+    expect(radios[0]).toHaveAttribute('tabindex', '0');
+    expect(radios[0]).toHaveAttribute('aria-checked', 'false');
+    expect(radios[1]).toHaveAttribute('tabindex', '-1');
+
+    radios[0].focus();
+    fireEvent.keyDown(radios[0], { key: 'ArrowRight' });
+    expect(radios[1]).toHaveFocus();
+    expect(router.replace).toHaveBeenCalledWith('/products/OPTION-2?brand=Sample');
+    expect(radios[1]).toHaveAttribute('aria-checked', 'false');
   });
 
   it('缺货规格显示货期并禁用采购动作', () => {

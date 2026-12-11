@@ -19,6 +19,7 @@ import PricingBreakdown from '@/components/order/PricingBreakdown';
 import OrganizationContextSelect from '@/components/account/OrganizationContextSelect';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { clearCheckoutAttempt, getOrCreateCheckoutAttempt } from '@/lib/checkout-attempt';
+import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
 
 interface Address {
   id: string;
@@ -53,7 +54,10 @@ interface PaymentMethod {
 interface PricingPreviewItem {
   productId: string | null;
   catalogNumber: string | null;
-  unitPrice: number;
+  unitPrice: number | null;
+  originalUnitPrice?: number | null;
+  includedPromotionDiscount?: number;
+  priceTiers?: Array<{ unitPrice: number; quantity: number }>;
   finalUnitPrice?: number;
   quantity: number;
   lineTotal: number;
@@ -78,8 +82,10 @@ interface PricingPreview {
     label: string;
     amount: number;
     reason: string | null;
+    scopeLabel?: string | null;
   } | null;
   couponError?: string | null;
+  couponScopeLabel?: string | null;
   points?: {
     personalPoints: number;
     groupPoints: number;
@@ -112,9 +118,17 @@ const PAYMENT_METHODS: PaymentMethod[] = ORDER_PAYMENT_METHODS.map((method) => (
 }));
 
 export default function OrderCheckoutPage() {
-  const { items, removeItem, syncFromDb, syncToDb } = useCart();
-  const router = useRouter();
+  const { items, removeItem, syncFromDb, syncToDb, promotionPreference, setPromotionPreference,
+    promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = useCart();
   const { data: session } = useSession();
+  const productItems = items.filter((item): item is ProductCartItem => !item.isQuickOrder);
+  const cartPricing = usePromotionPreview(productItems, promotionViewerKey, { promotionPreference,
+    viewerReady: promotionIdentityReady, identityError: promotionIdentityError, quoteGeneration: promotionQuoteGeneration });
+  const cartPricingKey = JSON.stringify(cartPricing.serverLineTotals ?? null);
+  const cartPricingUnavailable = cartPricing.loading || cartPricing.issues.some((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid');
+  const classificationKey = JSON.stringify([productItems.map((item) => [getCartItemKey(item), item.quantity, item.addon?.addonPrice ?? null]),
+    cartPricingKey, cartPricingUnavailable, cartPricing.viewKey ?? null, promotionViewerKey, promotionPreference]);
+  const router = useRouter();
   const [cartReady, setCartReady] = useState(false);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
@@ -130,19 +144,37 @@ export default function OrderCheckoutPage() {
   const [checkoutAcceptedLegalIds, setCheckoutAcceptedLegalIds] = useState<string[]>([]);
   const [inquiryItems, setInquiryItems] = useState<InquiryProduct[]>([]);
   const [spotItems, setSpotItems] = useState<ProductCartItem[]>([]);
-  const [pricingPreview, setPricingPreview] = useState<PricingPreview | null>(null);
+  const [classifiedKey, setClassifiedKey] = useState('');
+  const [pricingResult, setPricingPreview] = useState<PricingPreview | null>(null);
+  const [pricingResultKey, setPricingResultKey] = useState('');
   const [pricingLoading, setPricingLoading] = useState(false);
-  const [pricingError, setPricingError] = useState('');
+  const [pricingErrorState, setPricingError] = useState('');
+  const [pricingErrorKey, setPricingErrorKey] = useState('');
   const [pointsBalance, setPointsBalance] = useState<PointsBalance | null>(null);
   const [personalPointsInput, setPersonalPointsInput] = useState(0);
   const [groupPointsInput, setGroupPointsInput] = useState(0);
   const [pointsError, setPointsError] = useState('');
   const [couponCode, setCouponCode] = useState('');
   const [couponError, setCouponError] = useState('');
+  const [usableCoupons, setUsableCoupons] = useState<Array<{
+    instanceId: string;
+    code: string;
+    name: string;
+    scopeLabel: string;
+    type: string;
+    threshold: number;
+    discount: number;
+  }>>([]);
   const [organizationId, setOrganizationId] = useState('');
   const [pricingRevision, setPricingRevision] = useState('');
   const [pricingRefreshNonce, setPricingRefreshNonce] = useState(0);
   const submitInFlightRef = useRef(false);
+  const pricingRequestKey = JSON.stringify([classificationKey, promotionPreference, paymentMethod, personalPointsInput,
+    groupPointsInput, pointsBalance?.group?.id ?? null, pointsBalance?.group?.usable ?? false, couponCode, organizationId, pricingRefreshNonce]);
+  // Never expose or submit a quote made for another cart, identity, option or checkout input.
+  const pricingPreview = pricingResultKey === pricingRequestKey && classifiedKey === classificationKey && !cartPricingUnavailable
+    ? pricingResult : null;
+  const pricingError = pricingErrorKey === pricingRequestKey ? pricingErrorState : '';
 
 
   useEffect(() => {
@@ -150,18 +182,24 @@ export default function OrderCheckoutPage() {
     syncFromDb().finally(() => {
       if (active) setCartReady(true);
     });
+    fetch('/api/coupons')
+      .then((response) => (response.ok ? response.json() : []))
+      .then((data) => { if (active && Array.isArray(data)) setUsableCoupons(data); })
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [syncFromDb]);
+  }, []);
 
   useEffect(() => {
     const allProductItems = items.filter((i): i is ProductCartItem => !i.isQuickOrder);
     const allQuickOrderItems = items.filter(i => i.isQuickOrder) as QuickOrderItem[];
-
-    const spot = allProductItems.filter(i => isPricedProduct(i.product));
+    if (cartPricingUnavailable) { setSpotItems([]); setInquiryItems([]); setClassifiedKey(classificationKey); return; }
+    const totals = cartPricing.serverLineTotals;
+    const isSpot = (item: ProductCartItem, index: number) => totals ? totals[index] !== null : isPricedProduct(item.product);
+    const spot = allProductItems.filter(isSpot);
     const inquiry: InquiryProduct[] = [
-      ...allProductItems.filter(i => !isPricedProduct(i.product)).map(i => ({
+      ...allProductItems.filter((item, index) => !isSpot(item, index)).map(i => ({
         name: i.product.name,
         brand: i.product.brand,
         catalogNumber: i.product.catalogNumber,
@@ -180,11 +218,15 @@ export default function OrderCheckoutPage() {
     ];
     setSpotItems(spot);
     setInquiryItems(inquiry);
-  }, [items]);
+    setClassifiedKey(classificationKey);
+  }, [items, classificationKey, cartPricingKey, cartPricingUnavailable]);
 
   useEffect(() => {
-    if (spotItems.length === 0) {
+    if (!cartReady || classifiedKey !== classificationKey || cartPricingUnavailable || promotionIdentityReady === false || spotItems.length === 0) {
       setPricingPreview(null);
+      setPricingResultKey('');
+      setPricingRevision('');
+      setPricingLoading(false);
       setPricingError('');
       return;
     }
@@ -192,6 +234,8 @@ export default function OrderCheckoutPage() {
     const controller = new AbortController();
     setPricingLoading(true);
     setPricingPreview(null);
+    setPricingResultKey('');
+    setPricingRevision('');
     setPricingError('');
     setPointsError('');
     setCouponError('');
@@ -207,7 +251,7 @@ export default function OrderCheckoutPage() {
         price: getEffectiveProductPrice(product),
         quantity: item.quantity,
         // 换购/赠品行促销标记（服务端定价预览据此按原价计价并计算活动优惠）
-        promoMark: !item.isQuickOrder && item.addon ? { ruleId: item.addon.ruleId, price: item.addon.addonPrice } : null,
+        promoMark: !item.isQuickOrder && item.addon ? { ruleId: item.addon.ruleId, price: item.addon.addonPrice, choice: product.catalogNumber } : null,
       };
     });
 
@@ -216,6 +260,7 @@ export default function OrderCheckoutPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         items: previewItems,
+        promotionPreference: promotionPreference ?? undefined,
         paymentMethod: paymentMethod || undefined,
         personalPoints: personalPointsInput,
         groupPoints: groupPointsInput,
@@ -227,6 +272,7 @@ export default function OrderCheckoutPage() {
     })
       .then(async (response) => {
         const data = await response.json();
+        if (controller.signal.aborted) return;
         if (!response.ok) {
           if (personalPointsInput > 0 || groupPointsInput > 0) {
             setPointsError(data.error || '积分抵扣无效');
@@ -240,6 +286,7 @@ export default function OrderCheckoutPage() {
         setPointsError('');
         setCouponError(data.couponError || '');
         setPricingPreview(data as PricingPreview);
+        setPricingResultKey(pricingRequestKey);
         setPricingRevision(typeof data.checkoutRevision === 'string'
           ? data.checkoutRevision
           : typeof data.pricingRevision === 'string' ? data.pricingRevision : '');
@@ -247,6 +294,9 @@ export default function OrderCheckoutPage() {
       .catch((previewError: unknown) => {
         if (controller.signal.aborted) return;
         setPricingPreview(null);
+        setPricingResultKey('');
+        setPricingRevision('');
+        setPricingErrorKey(pricingRequestKey);
         setPricingError(previewError instanceof Error ? previewError.message : '价格计算失败');
       })
       .finally(() => {
@@ -254,7 +304,8 @@ export default function OrderCheckoutPage() {
       });
 
     return () => controller.abort();
-  }, [spotItems, paymentMethod, personalPointsInput, groupPointsInput, pointsBalance?.group?.id, pointsBalance?.group?.usable, couponCode, organizationId, pricingRefreshNonce]);
+  }, [spotItems, cartReady, classifiedKey, classificationKey, cartPricingUnavailable, promotionIdentityReady, pricingRequestKey,
+    paymentMethod, personalPointsInput, groupPointsInput, pointsBalance?.group?.id, pointsBalance?.group?.usable, couponCode, organizationId, pricingRefreshNonce, promotionPreference]);
 
   useEffect(() => {
     let cancelled = false;
@@ -298,12 +349,9 @@ export default function OrderCheckoutPage() {
     };
   }, [router]);
 
-  const cartSubtotal = spotItems.reduce((sum, item) => {
-    if (item.isQuickOrder) return sum;
-    const p = item as { product: import('@/types/Product').Product };
-    return sum + getEffectiveProductPrice(p.product) * item.quantity;
-  }, 0);
-  const spotSubtotal = pricingPreview?.subtotal ?? cartSubtotal;
+  const pricingConfirmed = classifiedKey === classificationKey && !cartPricingUnavailable && !pricingLoading && !pricingError
+    && (spotItems.length === 0 || pricingPreview !== null);
+  const spotSubtotal = pricingPreview?.subtotal ?? 0;
 
   const promoDiscount = pricingPreview?.promotionDiscount ?? 0;
   const isPlatformPayment = paymentMethod === 'rjmart' || paymentMethod === 'casmart';
@@ -356,6 +404,7 @@ export default function OrderCheckoutPage() {
   };
 
   const handleSubmit = async () => {
+    if (!pricingConfirmed) { setError('购物车价格尚未确认，请刷新后重试'); return; }
     if (!selectedAddressId && !showNewAddress) {
       setError('请选择或添加收货地址');
       return;
@@ -396,6 +445,9 @@ export default function OrderCheckoutPage() {
 
   const createSpotOrder = async (acceptedLegalIds: string[] = []) => {
     if (submitInFlightRef.current || submitting) return;
+    if (!pricingConfirmed || !pricingPreview) {
+      setError('购物车价格尚未确认，请刷新后重试'); return;
+    }
     submitInFlightRef.current = true;
     if (!selectedAddressId && !showNewAddress) {
       setError('请选择或添加收货地址');
@@ -441,12 +493,13 @@ export default function OrderCheckoutPage() {
         status: 'pending',
         // 换购/赠品行促销标记（服务端据此校验额度并按原价计价）
         promoMark: item.addon
-          ? { ruleId: item.addon.ruleId, price: item.addon.addonPrice }
+          ? { ruleId: item.addon.ruleId, price: item.addon.addonPrice, choice: item.product.catalogNumber }
           : null,
       }));
 
       const requestIntent = {
         items: orderItems,
+        promotionPreference: promotionPreference ?? undefined,
         paymentMethod,
         addressId,
         addressName: addrToUse.name,
@@ -475,6 +528,10 @@ export default function OrderCheckoutPage() {
           setPricingRefreshNonce((value) => value + 1);
           throw new Error('价格或活动已变化，请重新确认后再提交');
         }
+        if (res.status === 409) {
+          setPricingPreview(null); setPricingResultKey(''); setPricingRevision('');
+          setPricingErrorKey(pricingRequestKey); setPricingError(data.error || '价格或活动已变化，请重新确认');
+        }
         throw new Error(data.error || '创建订单失败');
       }
 
@@ -492,7 +549,7 @@ export default function OrderCheckoutPage() {
             return;
           }
           spotItems.forEach(item => removeItem(getCartItemKey(item)));
-          syncToDb(inquiryItems.length > 0 ? items.filter((item) => item.isQuickOrder || !isPricedProduct(item.product)) : []);
+          syncToDb(inquiryItems.length > 0 ? items.filter((item) => item.isQuickOrder || !spotItems.some((spot) => getCartItemKey(spot) === getCartItemKey(item))) : []);
           clearCheckoutAttempt('order');
           window.location.assign(paymentData.redirectUrl);
           return;
@@ -503,7 +560,7 @@ export default function OrderCheckoutPage() {
       }
 
       spotItems.forEach(item => removeItem(getCartItemKey(item)));
-      syncToDb(inquiryItems.length > 0 ? items.filter((item) => item.isQuickOrder || !isPricedProduct(item.product)) : []);
+      syncToDb(inquiryItems.length > 0 ? items.filter((item) => item.isQuickOrder || !spotItems.some((spot) => getCartItemKey(spot) === getCartItemKey(item))) : []);
       clearCheckoutAttempt('order');
       try { window.sessionStorage.removeItem('libereal:last-checkout-order-id'); } catch {}
       await new Promise(resolve => setTimeout(resolve, 600));
@@ -526,7 +583,6 @@ export default function OrderCheckoutPage() {
     await createSpotOrder(checkoutAcceptedLegalIds);
   };
 
-  const productItems = items.filter(i => !i.isQuickOrder) as Array<{ product: import('@/types/Product').Product; quantity: number }>;
   const promotionReviewRows = spotItems.map((item, index) => {
     const product = item.product;
     const previewItem = pricingPreview?.items[index];
@@ -535,7 +591,7 @@ export default function OrderCheckoutPage() {
       quantity: item.quantity,
       isAddon: Boolean(item.addon),
       addonPrice: item.addon?.addonPrice,
-      promotionDiscount: previewItem?.promotionDiscount ?? 0,
+      promotionDiscount: (previewItem?.promotionDiscount ?? 0) + (previewItem?.includedPromotionDiscount ?? 0),
       promotionLabels: previewItem?.promotionLabels ?? [],
       finalLineTotal: previewItem?.finalLineTotal,
     };
@@ -556,7 +612,7 @@ export default function OrderCheckoutPage() {
           { label: '确认订单' }
         ]} />
 
-        <h1 className="mb-8 text-2xl font-bold text-gray-900 dark:text-slate-900">确认订单</h1>
+        <h1 className="mb-8 text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-[var(--brand-color-text)]">确认订单</h1>
 
         <div className="mb-6">
           <OrganizationContextSelect value={organizationId} onChange={setOrganizationId} />
@@ -568,7 +624,6 @@ export default function OrderCheckoutPage() {
           </div>
         )}
 
-        {/* Product list */}
         <div className={`mb-6 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
           <h2 className="mb-4 flex items-center gap-2 font-semibold text-gray-900 dark:text-slate-900">
             <Package className="w-5 h-5 text-brand-600" />
@@ -581,8 +636,8 @@ export default function OrderCheckoutPage() {
               const fallbackUnitPrice = getEffectiveProductPrice(product);
               const finalLineTotal = previewItem?.finalLineTotal ?? fallbackUnitPrice * item.quantity;
               const finalUnitPrice = previewItem?.finalUnitPrice ?? finalLineTotal / item.quantity;
-              const prePromotionUnitPrice = previewItem?.unitPrice ?? fallbackUnitPrice;
-              const promotionDiscount = previewItem?.promotionDiscount ?? 0;
+              const prePromotionUnitPrice = previewItem?.originalUnitPrice ?? previewItem?.unitPrice ?? fallbackUnitPrice;
+              const promotionDiscount = (previewItem?.promotionDiscount ?? 0) + (previewItem?.includedPromotionDiscount ?? 0);
               const promotionLabels = previewItem?.promotionLabels ?? [];
               return (
                 <div key={product.id} className="border-b border-gray-100 pb-3 last:border-b-0 last:pb-0 dark:border-slate-400/70">
@@ -604,7 +659,7 @@ export default function OrderCheckoutPage() {
                       })()}
                     </div>
                     <div className="shrink-0 text-right">
-                      {promotionDiscount > 0 && item.quantity === 1 ? (
+                      {!previewItem || !pricingConfirmed ? <p className="text-sm text-gray-600">价格待确认</p> : promotionDiscount > 0 && item.quantity === 1 ? (
                         <p className="text-brand-600 font-semibold tabular-nums">
                           <span className="mr-1 text-gray-500 line-through dark:text-slate-600">{formatPrice(prePromotionUnitPrice)}</span>
                           <span className="mr-1 text-sm font-normal text-gray-600 dark:text-slate-700">活动价</span>
@@ -615,7 +670,13 @@ export default function OrderCheckoutPage() {
                           <p className="text-brand-600 font-semibold tabular-nums">
                             {formatPrice(finalLineTotal)}
                           </p>
-                          {item.quantity > 1 && (
+                          {item.quantity > 1 && (previewItem?.priceTiers?.length ?? 0) > 1 ? (
+                            <div className="mt-0.5 text-sm text-gray-600 dark:text-slate-700 tabular-nums">
+                              {previewItem!.priceTiers!.map((tier) => (
+                                <p key={tier.unitPrice}>{formatPrice(tier.unitPrice)} × {tier.quantity}</p>
+                              ))}
+                            </div>
+                          ) : item.quantity > 1 && (
                             <p className="mt-0.5 text-sm text-gray-600 dark:text-slate-700 tabular-nums">
                               {promotionDiscount > 0 && (
                                 <span className="mr-1 text-gray-500 line-through dark:text-slate-600">
@@ -642,8 +703,14 @@ export default function OrderCheckoutPage() {
                 </div>
               );
             })}
+            {cartPricing.loading && <p className="text-sm text-gray-700 dark:text-slate-800">正在确认购物车商品价格...</p>}
+            {cartPricing.issues.filter((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid').map((issue) => <p key={issue.ruleId} role="alert" className="text-sm text-red-600 dark:text-red-700">{issue.message}</p>)}
+            {cartPricing.issues.length > 0 && <button type="button" onClick={cartPricing.retry} className={uiSurfaces.linkButton}>重新加载</button>}
+            {cartPricing.issues.length > 0 && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
             {pricingLoading && <p className="text-sm text-gray-700 dark:text-slate-800">正在计算会员、品牌和活动价格...</p>}
-            {pricingError && <p className="text-sm text-red-600 dark:text-red-700">{pricingError}</p>}
+            {pricingError && <p role="alert" className="text-sm text-red-600 dark:text-red-700">{pricingError}</p>}
+            {pricingError && <button type="button" onClick={() => setPricingRefreshNonce((value) => value + 1)} className={uiSurfaces.linkButton}>重新加载价格</button>}
+            {pricingError && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
           </div>
           {spotItems.length === 0 && (
             <p className="text-sm text-gray-600 dark:text-slate-700">无现货产品</p>
@@ -651,15 +718,30 @@ export default function OrderCheckoutPage() {
           <div className="mt-4 space-y-1 border-t border-gray-100 pt-4 dark:border-slate-400/70">
             <div className="flex justify-between items-center text-sm">
               <span className="text-gray-700 dark:text-slate-800">商品金额</span>
-              <span className="text-gray-900 dark:text-slate-900">{formatPrice(spotSubtotal)}</span>
+              <span className="text-gray-900 dark:text-slate-900">{pricingConfirmed ? formatPrice(spotSubtotal) : '待确认'}</span>
             </div>
-            {promoDiscount > 0 && (
+            {promoDiscount !== 0 && (
               <div className="flex justify-between items-center text-sm">
-                <span className="text-gray-700 dark:text-slate-800">活动优惠</span>
-                <span className="text-brand-700">- {formatPrice(promoDiscount)}</span>
+                <span className="text-gray-700 dark:text-slate-800">{promoDiscount > 0 ? '活动优惠' : '活动金额增加'}</span>
+                <span className="text-brand-700">{promoDiscount > 0 ? '- ' : '+ '}{formatPrice(Math.abs(promoDiscount))}</span>
               </div>
             )}
-            {/* 优惠券 */}
+            {usableCoupons.length > 0 && (
+              <div className="mt-3 space-y-1">
+                <p className="text-xs text-gray-500 dark:text-slate-600">选择优惠券</p>
+                {usableCoupons.map((coupon) => (
+                  <button
+                    key={coupon.instanceId}
+                    type="button"
+                    onClick={() => setCouponCode(coupon.code)}
+                    className={`flex w-full min-h-11 flex-col items-start rounded-md border px-3 py-2 text-left text-sm ${couponCode.trim() === coupon.code ? 'border-brand-500 bg-brand-50' : 'border-gray-200 dark:border-slate-400/70'}`}
+                  >
+                    <span className="text-gray-800 dark:text-slate-900">{coupon.name} · {coupon.type === 'threshold' ? `满 ${coupon.threshold} 减 ${coupon.discount}` : `减 ${coupon.discount}`}</span>
+                    <span className="text-xs text-brand-700">{coupon.scopeLabel || '全站商品'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="mt-3 flex items-center gap-2">
               <input
                 type="text"
@@ -669,6 +751,9 @@ export default function OrderCheckoutPage() {
                 className="w-full rounded-md border border-gray-200 px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none dark:border-slate-400/70 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
+            {(pricingPreview?.coupon?.scopeLabel || pricingPreview?.couponScopeLabel) && (
+              <p className="text-xs text-gray-500 dark:text-slate-600">{pricingPreview?.coupon?.scopeLabel || pricingPreview?.couponScopeLabel}</p>
+            )}
             {couponError && (
               <div className="mb-2 text-xs text-red-600 dark:text-red-400">{couponError}</div>
             )}
@@ -711,14 +796,15 @@ export default function OrderCheckoutPage() {
                 </ul>
               </details>
             )}
-            <div className="flex items-center justify-between border-t border-gray-100 pt-2 dark:border-slate-400/70">
-              <span className="font-semibold text-gray-700 dark:text-slate-900">应付总额</span>
-              <span className="text-xl font-bold text-brand-600">{formatPrice(total)}</span>
-            </div>
+            <dl className={`dv-kv-list border-t pt-3 ${uiSurfaces.border}`}>
+              <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                <dt className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">应付总额</dt>
+                <dd className="text-[length:var(--type-section-mobile)] font-medium text-[var(--brand-color-text-interactive)]">{pricingConfirmed ? formatPrice(total) : '待确认'}</dd>
+              </div>
+            </dl>
           </div>
         </div>
 
-        {/* Promotion and fulfillment review */}
         <section aria-label="活动与履约复核" className={`mb-6 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -741,14 +827,14 @@ export default function OrderCheckoutPage() {
               const fulfillment = getFulfillmentStatus(row.product);
               const label = row.promotionLabels.length > 0
                 ? row.promotionLabels.join('、')
-                : row.isAddon ? '付费加购活动' : '活动优惠';
+                : row.isAddon ? '优惠加购活动' : '活动优惠';
               return (
                 <div key={`${row.product.id}:${row.product.variantId ?? ''}:${row.isAddon ? 'addon' : 'regular'}`} className={`rounded-lg border p-3 ${uiSurfaces.border}`}>
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="break-words text-sm font-medium text-gray-900 dark:text-slate-900">{row.product.name}</p>
-                        {row.isAddon && <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-100/75 dark:text-amber-900">付费加购</span>}
+                        {row.isAddon && <span className="rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-100/75 dark:text-amber-900">优惠加购</span>}
                       </div>
                       <p className="mt-0.5 text-xs text-gray-600 dark:text-slate-700">
                         {row.product.brand} · {row.product.catalogNumber}{row.product.spec ? ` · ${row.product.spec}` : ''} · 数量 {row.quantity}
@@ -756,10 +842,7 @@ export default function OrderCheckoutPage() {
                       <p className={`mt-1 text-xs ${fulfillment.className}`}>{fulfillment.label}{fulfillment.detail ? ` · ${fulfillment.detail}` : ''}</p>
                     </div>
                     <div className="shrink-0 text-right text-xs">
-                      {row.isAddon && row.addonPrice !== undefined && (
-                        <p className="font-semibold text-brand-700">加购价 {formatPrice(row.addonPrice)} / 件</p>
-                      )}
-                      {row.finalLineTotal !== undefined && (
+                      {row.finalLineTotal !== undefined && pricingConfirmed && (
                         <p className="mt-0.5 text-gray-700 dark:text-slate-800">计入订单 {formatPrice(row.finalLineTotal)}</p>
                       )}
                     </div>
@@ -784,7 +867,6 @@ export default function OrderCheckoutPage() {
           </div>
         </section>
 
-        {/* Address section */}
         <div className={`mb-6 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
           <h2 className="mb-4 flex items-center gap-2 font-semibold text-gray-900 dark:text-slate-900">
             <MapPin className="w-5 h-5 text-brand-600" />
@@ -793,7 +875,6 @@ export default function OrderCheckoutPage() {
 
           {!showNewAddress ? (
             <>
-              {/* Saved addresses */}
               {addresses.length > 0 ? (
                 <div className="space-y-3 mb-4">
                   {addresses.map(addr => (
@@ -842,7 +923,6 @@ export default function OrderCheckoutPage() {
             </>
           ) : (
             <>
-              {/* New address form */}
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
@@ -903,7 +983,6 @@ export default function OrderCheckoutPage() {
           )}
         </div>
 
-        {/* Points redeem */}
         <div className={`mb-8 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
           <h2 className="mb-4 flex items-center gap-2 font-semibold text-gray-900 dark:text-slate-900">
             <Coins className="w-5 h-5 text-brand-600" />
@@ -972,7 +1051,6 @@ export default function OrderCheckoutPage() {
           )}
         </div>
 
-        {/* Payment method */}
         <div className={`mb-8 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
           <h2 className="mb-4 flex items-center gap-2 font-semibold text-gray-900 dark:text-slate-900">
             <CreditCard className="w-5 h-5 text-brand-600" />
@@ -1013,24 +1091,25 @@ export default function OrderCheckoutPage() {
           )}
         </div>
 
-        {/* Submit button */}
         <button
           onClick={handleSubmit}
-          disabled={submitting || pricingLoading || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
-          className="w-full bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 text-white py-4 rounded-xl font-semibold text-base transition-colors flex items-center justify-center gap-2"
+          disabled={submitting || !pricingConfirmed || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
+          type="button"
+          aria-busy={submitting}
+          className={`dv-loading-btn flex min-h-[44px] w-full items-center justify-center gap-2 text-[length:var(--type-button)] ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
         >
           {submitting ? (
-            <><span className="animate-spin inline-block w-5 h-5 border-2 border-white border-t-transparent rounded-full" /> 处理中...</>
+            <><span aria-hidden="true" className="inline-block h-5 w-5 rounded-full border-2 border-white border-t-transparent motion-safe:animate-spin" /> 处理中…</>
           ) : (
             <><CheckCircle className="w-5 h-5" /> 确认下单</>
           )}
         </button>
+        <span className="sr-only" role="status">{submitting ? '正在提交订单' : ''}</span>
       </main>
 
       <SiteFooter />
       <MobileBottomNav />
 
-      {/* Inquiry Confirmation Modal */}
       {showInquiryModal && (
         <div className="fixed inset-0 z-site-overlay flex justify-center overflow-y-auto bg-black/50 px-4 pb-4 pt-[calc(var(--site-header-height)+var(--site-header-gap))]">
           <div className={`flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl shadow-xl ${uiSurfaces.panelStrong}`}>

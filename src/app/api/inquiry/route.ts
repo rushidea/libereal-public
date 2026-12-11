@@ -1,10 +1,9 @@
-import { generateId } from '@/lib/id';
 import { NextRequest, NextResponse } from 'next/server';
-import { rateLimitAsync } from '@/lib/rateLimit';
+import { withUniqueInquiryPublicId } from '@/data/inquiry-order-number';
+import { rateLimitAsyncWithWindow } from '@/lib/rateLimit';
 import { prisma } from '@/lib/prisma';
 import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, CustomerUnavailableProductError, verifyAndPriceItems, type PriceLookupItem } from '@/lib/pricing';
 import { reportError } from '@/lib/errorReporting';
-import { auth } from '@/lib/auth';
 import { requireActiveSession } from '@/lib/session';
 import { sendAdminOperationalEmail } from '@/lib/mail';
 import { toInquiryItemCreates } from '@/lib/commerce-records';
@@ -12,6 +11,9 @@ import { assertNoPendingForcedAck } from '@/lib/notification-ack';
 import { resolveRecordOwnership } from '@/lib/organization-record-access';
 import { organizationRbacErrorStatus, OrganizationRbacError } from '@/lib/organization-service';
 import { buildCheckoutRequestFingerprint, isUniqueConstraintError, validCheckoutAttemptId } from '@/lib/checkout-idempotency';
+import { getTrustedClientIp } from '@/lib/trusted-client-ip';
+import { identityForInquiryFromProfile, INQUIRY_IP_LIMIT_PER_WINDOW, INQUIRY_IP_WINDOW_MS, INQUIRY_MAX_ADVISOR_FIELD_LENGTH } from '@/lib/inquiry-validation';
+import { identityRequiresAdvisor } from '@/lib/identity-options';
 
 const HIGH_VALUE_INQUIRY_THRESHOLD = Number(process.env.HIGH_VALUE_INQUIRY_THRESHOLD ?? 5000);
 const BATCH_INQUIRY_ITEM_THRESHOLD = Number(process.env.BATCH_INQUIRY_ITEM_THRESHOLD ?? 5);
@@ -25,10 +27,9 @@ type InquiryBody = {
 };
 
 export async function POST(req: NextRequest) {
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim()
-    ?? req.headers.get('x-real-ip') ?? 'unknown';
+  const ip = getTrustedClientIp(req);
 
-  const { allowed, remaining, resetIn } = await rateLimitAsync(ip);
+  const { allowed, remaining, resetIn } = await rateLimitAsyncWithWindow(`inquiry:${ip}`, INQUIRY_IP_LIMIT_PER_WINDOW, INQUIRY_IP_WINDOW_MS);
   if (!allowed) {
     return NextResponse.json(
       { error: '请求过于频繁，请稍后再试。', retryAfter: Math.ceil(resetIn / 1000) },
@@ -37,16 +38,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const session = await auth();
-    let sessionUserId = session?.user?.id ?? null;
-    if (sessionUserId) {
-      const activeUser = await requireActiveSession();
-      if (activeUser instanceof NextResponse) return activeUser;
-      sessionUserId = activeUser.id;
-    }
+    const activeUser = await requireActiveSession();
+    if (activeUser instanceof NextResponse) return activeUser;
+    const sessionUserId = activeUser.id;
 
     const body = await req.json() as InquiryBody;
-    const { name, email, phone, institution, department, address, notes, items, paymentMethod, identity, advisorName, advisorPhone, organizationId, honeypot } = body;
+    const { name, email, phone, institution, department, address, notes, items, paymentMethod, advisorName, advisorPhone, organizationId, honeypot } = body;
     const headerAttemptId = req.headers.get('idempotency-key');
     const bodyAttemptId = body.checkoutAttemptId;
     if (headerAttemptId !== null && bodyAttemptId !== undefined && headerAttemptId !== bodyAttemptId) return NextResponse.json({ error: '幂等键不一致' }, { status: 400 });
@@ -60,7 +57,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, message: 'Inquiry received' });
     }
 
-    // Validate required fields
     if (!name || !email || !phone || !institution) {
       return NextResponse.json({ error: '缺少必填字段' }, { status: 400 });
     }
@@ -69,10 +65,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '邮箱格式无效' }, { status: 400 });
     }
 
-    // Validate items: must be array with at least one entry
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: '询价单至少包含一个商品' }, { status: 400 });
     }
+
+    // 身份从账户资料宽松抄入，不因不在可选列表而拦截询价。
 
     // Commerce restrictions are checked before an existing keyed request can replay.
     if (sessionUserId) {
@@ -105,7 +102,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const id = generateId();
     const itemsArray = Array.isArray(items) ? items : [];
     // Server-side price verification: never trust client-submitted prices
     const { verifiedItems, verifiedSubtotal, mismatchedCount } = await verifyAndPriceItems(itemsArray, { userId: sessionUserId, allowQuoteRequired: true });
@@ -137,10 +133,13 @@ export async function POST(req: NextRequest) {
 
     // Determine initial status and check order limit for new users
     let initialStatus = '待确认';
+    let storedIdentity: string | null = null;
+    let storedAdvisorName: string | null = null;
+    let storedAdvisorPhone: string | null = null;
     if (sessionUserId) {
       const user = await prisma.user.findUnique({
         where: { id: sessionUserId },
-        select: { isNewUser: true, phone: true, phoneVerifiedAt: true, approvalStatus: true, isBlacklisted: true, isFrozen: true, role: true, creditAccount: { select: { status: true } } },
+        select: { isNewUser: true, phone: true, phoneVerifiedAt: true, approvalStatus: true, isBlacklisted: true, isFrozen: true, role: true, identity: true, advisorName: true, advisorPhone: true, creditAccount: { select: { status: true } } },
       });
       const forcedAckBlock = await assertNoPendingForcedAck(sessionUserId, user?.role);
       if (forcedAckBlock) return forcedAckBlock;
@@ -172,42 +171,66 @@ export async function POST(req: NextRequest) {
         }
         initialStatus = '待人工审核';
       }
-    } else if (requiresVerifiedAccount) {
-      return NextResponse.json(
-        { error: '高价值或批量询价需登录并完成手机号验证后提交。' },
-        { status: 401 }
-      );
+      storedIdentity = identityForInquiryFromProfile(user?.identity);
+      storedAdvisorName = user?.advisorName?.trim() || null;
+      storedAdvisorPhone = user?.advisorPhone?.trim() || null;
     }
 
+    // 学生、博士研究生、硕士研究生若资料里没有导师姓名，询价单必须带上。
+    // 请求里的导师姓名和电话只写入这张询价单，不回写账户资料。已有资料导师时保持原值。
+    if (identityRequiresAdvisor(storedIdentity)) {
+      if (!storedAdvisorName) {
+        const submittedName = typeof advisorName === 'string' ? advisorName.trim() : '';
+        if (!submittedName) {
+          return NextResponse.json({ error: '请填写导师姓名' }, { status: 400 });
+        }
+        if (submittedName.length > INQUIRY_MAX_ADVISOR_FIELD_LENGTH) {
+          return NextResponse.json({ error: '导师信息字段过长' }, { status: 400 });
+        }
+        storedAdvisorName = submittedName;
+      }
+      if (!storedAdvisorPhone && typeof advisorPhone === 'string' && advisorPhone.trim()) {
+        const submittedPhone = advisorPhone.trim();
+        if (submittedPhone.length > INQUIRY_MAX_ADVISOR_FIELD_LENGTH) {
+          return NextResponse.json({ error: '导师信息字段过长' }, { status: 400 });
+        }
+        storedAdvisorPhone = submittedPhone;
+      }
+    }
+
+    let id = '';
     try {
-      await prisma.inquiry.create({
-      data: {
-        id,
-        name,
-        email,
-        phone,
-        institution,
-        department: department || null,
-        address: address || null,
-        notes: notes || null,
-        subtotal: pricedItems.some((item) => item.quoteRequired) ? 0 : verifiedSubtotal,
-        paymentMethod: paymentMethod || null,
-        identity: identity || null,
-        advisorName: advisorName || null,
-        advisorPhone: advisorPhone || null,
-        status: initialStatus,
-        ip,
-        userAgent: ua,
-        userId: sessionUserId,
-        organizationId: ownership.organizationId,
-        ownerScope: ownership.ownerScope,
-        checkoutAttemptId: checkoutAttemptId ?? null,
-        checkoutRequestFingerprint: requestFingerprint,
-        hasUnresolvedPricing: pricedItems.some((item) => item.quoteRequired),
-        inquiryItems: {
-          create: toInquiryItemCreates(pricedItems),
-        },
-      },
+      id = await withUniqueInquiryPublicId(prisma, async (tx, inquiryId) => {
+        await tx.inquiry.create({
+          data: {
+            id: inquiryId,
+            name,
+            email,
+            phone,
+            institution,
+            department: department || null,
+            address: address || null,
+            notes: notes || null,
+            subtotal: pricedItems.some((item) => item.quoteRequired) ? 0 : verifiedSubtotal,
+            paymentMethod: paymentMethod || null,
+            identity: storedIdentity,
+            advisorName: storedAdvisorName,
+            advisorPhone: storedAdvisorPhone,
+            status: initialStatus,
+            ip,
+            userAgent: ua,
+            userId: sessionUserId,
+            organizationId: ownership.organizationId,
+            ownerScope: ownership.ownerScope,
+            checkoutAttemptId: checkoutAttemptId ?? null,
+            checkoutRequestFingerprint: requestFingerprint,
+            hasUnresolvedPricing: pricedItems.some((item) => item.quoteRequired),
+            inquiryItems: {
+              create: toInquiryItemCreates(pricedItems),
+            },
+          },
+        });
+        return inquiryId;
       });
     } catch (error) {
       if (isUniqueConstraintError(error) && checkoutAttemptId) {
@@ -222,7 +245,6 @@ export async function POST(req: NextRequest) {
       throw error;
     }
 
-    // Notify admin of new inquiry
     await prisma.notification.create({
       data: {
         email: 'admin',

@@ -1,0 +1,1225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>BrandA联合促销中心 v3 改版视觉预览图（对照飞世尔基准）</title>
+<style>
+  :root {
+    --bg: #f6f8fa;
+    --surface: #ffffff;
+    --surface-muted: #f7f8fa;
+    --surface-active: #ecfdf5;
+    --surface-img: #ffffff;
+    --border: #dcdcdc;
+    --border-strong: #bdbdbd;
+    --text-title: #1b1b1d;
+    --text-body: #54545c;
+    --text-muted: #70707a;
+    --brand: #047857;
+    --brand-hover: #065f46;
+    --brand-ink: #ffffff;
+    --promo-red: #c40003;
+    --promo-red-bg: #fff1f2;
+    --badge-bg: #f1f5f9;
+    --tag-border: #d1fae5;
+    --tag-ink: #065f46;
+    --callout-bg: #fffbeb;
+    --callout-border: #fcd34d;
+    --callout-ink: #92400e;
+    --font-sans: "Aptos", system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  html.dark {
+    --bg: #0f1b28;
+    --surface: #162433;
+    --surface-muted: #1b2c3e;
+    --surface-active: #0c2f28;
+    --surface-img: #ffffff;
+    --border: #2a3e54;
+    --border-strong: #3c5875;
+    --text-title: #f1f5f9;
+    --text-body: #cbd5e1;
+    --text-muted: #94a3b8;
+    --brand: #059669;
+    --brand-hover: #047857;
+    --brand-ink: #ffffff;
+    --promo-red: #f87171;
+    --promo-red-bg: rgba(248, 113, 113, 0.14);
+    --badge-bg: #203449;
+    --tag-border: #115e59;
+    --tag-ink: #6ee7b7;
+    --callout-bg: rgba(245, 158, 11, 0.12);
+    --callout-border: rgba(251, 191, 36, 0.45);
+    --callout-ink: #fde68a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text-title);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  h1, h2, h3, h4 { margin: 0; font-weight: 500; font-style: normal; text-wrap: balance; }
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* Preview Shell Toolbar */
+  .preview-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .preview-bar-title { font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: var(--surface-active);
+    color: var(--tag-ink);
+    border: 1px solid var(--tag-border);
+  }
+  .preview-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ctrl-btn {
+    min-height: 34px;
+    padding: 4px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .ctrl-btn[aria-pressed="true"] {
+    border-color: var(--brand);
+    background: var(--surface-active);
+    color: var(--tag-ink);
+  }
+
+  /* Viewport Frame */
+  .stage-wrap {
+    padding: 20px 16px 64px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+  .device-frame {
+    width: 100%;
+    max-width: 1280px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    transition: max-width 0.2s ease;
+  }
+  .device-frame.mobile {
+    max-width: 390px;
+  }
+
+  /* Mock Site Header */
+  .site-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 32px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .device-frame.mobile .site-header { padding: 10px 16px; }
+  .brand-logo {
+    font-size: 18px;
+    letter-spacing: 0.08em;
+    font-weight: 500;
+    color: var(--brand);
+  }
+  .cart-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 13px;
+    background: var(--surface);
+  }
+  .cart-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--brand);
+    color: #fff;
+    font-size: 11px;
+  }
+
+  /* Main Container */
+  .page {
+    padding: 24px 36px 56px;
+  }
+  .device-frame.mobile .page {
+    padding: 16px 16px 40px;
+  }
+
+  .breadcrumb {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 12px;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .breadcrumb span.link { color: var(--brand); }
+
+  /* Hero */
+  .hero {
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .hero-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .hero h1 {
+    font-size: 28px;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    margin-bottom: 6px;
+  }
+  .device-frame.mobile .hero h1 { font-size: 24px; }
+  .hero-sub {
+    margin: 0;
+    font-size: 14px;
+    color: var(--text-body);
+  }
+
+  /* Callout Annotations */
+  .callout-box {
+    display: none;
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: var(--callout-bg);
+    border: 1px dashed var(--callout-border);
+    color: var(--callout-ink);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  body.show-notes .callout-box { display: block; }
+
+  /* Filters + Product Keyword Chips */
+  .filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .search-input {
+    flex: 1 1 280px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    font-size: 14px;
+  }
+  .select-box {
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    font-size: 13px;
+  }
+  .stock-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 6px;
+    font-size: 13px;
+    color: var(--text-body);
+    cursor: pointer;
+  }
+  .stock-label input { accent-color: var(--brand); width: 16px; height: 16px; }
+
+  .keyword-strip {
+    margin-top: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .keyword-label { font-size: 12px; color: var(--text-muted); margin-right: 4px; }
+  .kw-chip {
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 12px;
+    color: var(--text-body);
+    cursor: pointer;
+  }
+  .kw-chip[aria-pressed="true"] {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: var(--brand-ink);
+  }
+  .device-frame.mobile .kw-chip { min-height: 40px; padding: 6px 14px; }
+
+  .mode-row {
+    margin-top: 14px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .mode-btn {
+    min-height: 40px;
+    padding: 6px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .mode-btn[aria-pressed="true"] {
+    border-color: var(--brand);
+    background: var(--surface-active);
+    color: var(--tag-ink);
+  }
+
+  /* Section Spacing */
+  .section {
+    margin-top: 36px;
+  }
+  .device-frame.mobile .section { margin-top: 28px; }
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .section-head h2 {
+    font-size: 20px;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .section-sub {
+    font-size: 13px;
+    color: var(--text-muted);
+    margin: 4px 0 0;
+  }
+  .more-link {
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 12px;
+    color: var(--brand);
+    cursor: pointer;
+  }
+
+  /* Category Tabs (Thermo-BrandRef Clean Style) */
+  .domain-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-bottom: 2px solid var(--border);
+    gap: 4px;
+  }
+  .device-frame.mobile .domain-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .domain-tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 10px 8px;
+    background: transparent;
+    border: none;
+    border-bottom: 4px solid transparent;
+    margin-bottom: -2px;
+    color: var(--text-muted);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .domain-tab[aria-selected="true"] {
+    color: var(--text-title);
+    border-bottom-color: var(--brand);
+  }
+  .domain-tab svg { width: 18px; height: 18px; stroke: currentColor; flex-shrink: 0; }
+  .domain-tab[aria-selected="true"] svg { color: var(--brand); }
+
+  /* Thermo-style 50/50 Card Grid */
+  .card-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+  .device-frame.mobile .card-grid-3 {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .promo-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    min-width: 0;
+  }
+  .card-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+  }
+  .card-copy { min-width: 0; display: grid; gap: 5px; }
+  .card-sku-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .theme-pill {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    background: var(--badge-bg);
+    color: var(--text-body);
+  }
+  .card-title {
+    font-size: 15px;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    color: var(--text-title);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .card-benefit {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .card-img-box {
+    aspect-ratio: 4 / 3;
+    width: 100%;
+    background: var(--surface-img);
+    border: 1px solid rgba(0, 0, 0, 0.06);
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    overflow: hidden;
+  }
+  .card-img-box svg { width: 100%; height: 100%; object-fit: scale-down; }
+
+  .card-foot {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .price-stack { display: grid; gap: 2px; min-width: 0; }
+  .price-offer {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--promo-red);
+  }
+  .price-regular {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* Brand-Green Primary CTA ("去选购") */
+  .btn-go-buy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 6px 14px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: var(--brand);
+    color: var(--brand-ink);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .btn-go-buy:hover { background: var(--brand-hover); }
+  .device-frame.mobile .btn-go-buy { min-height: 44px; padding: 8px 16px; font-size: 13px; }
+  .cart-toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 950;
+    background: var(--surface);
+    color: var(--text-title);
+    border: 1px solid var(--brand);
+    border-left: 4px solid var(--brand);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 13px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+    display: none;
+    align-items: center;
+    gap: 10px;
+  }
+  .cart-toast.show { display: inline-flex; }
+
+  /* Level-2 Pill Sub-Tabs */
+  .sub-pills {
+    margin-top: 24px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .sub-pill {
+    min-height: 34px;
+    padding: 5px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--brand);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .sub-pill[aria-pressed="true"] {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: var(--brand-ink);
+  }
+  .device-frame.mobile .sub-pill { min-height: 44px; }
+
+  /* Clean Paired Order Table (NO redundant header) */
+  .offer-table {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 13px;
+  }
+  .offer-table th {
+    background: var(--surface-muted);
+    color: var(--text-title);
+    font-weight: 500;
+    text-align: left;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .offer-table td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .offer-table tbody tr:nth-child(odd) td { background: var(--surface-muted); }
+  .offer-table tbody tr:nth-child(even) td { background: var(--surface); }
+  .device-frame.mobile .offer-table { display: none; }
+  .mobile-list { display: none; gap: 10px; }
+  .device-frame.mobile .mobile-list { display: grid; }
+  .mobile-row-card {
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    display: grid;
+    gap: 8px;
+  }
+  .mobile-row-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Product-Grouped View */
+  .group-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .device-frame.mobile .group-grid { grid-template-columns: 1fr; }
+  .group-card {
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    display: grid;
+    gap: 10px;
+  }
+  .group-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* Slide-over Matcher Drawer */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    display: none;
+    justify-content: flex-end;
+    z-index: 60;
+  }
+  .drawer-backdrop.open { display: flex; }
+  .drawer {
+    width: min(500px, 100vw);
+    height: 100%;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    padding: 20px;
+    overflow-y: auto;
+    display: grid;
+    align-content: start;
+    gap: 14px;
+  }
+  .drawer-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .drawer-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body class="show-notes">
+
+<div class="preview-bar">
+  <div class="preview-bar-title">
+    <span>BrandA联合促销中心 · v3 改版视觉交互稿</span>
+    <span class="pill-tag">对照飞世尔基准 · 含全部最新确认</span>
+  </div>
+  <div class="preview-controls">
+    <button type="button" class="ctrl-btn" id="vp-desktop" aria-pressed="true" onclick="setViewport('desktop')">桌面端 1280px</button>
+    <button type="button" class="ctrl-btn" id="vp-mobile" aria-pressed="false" onclick="setViewport('mobile')">手机端 390px</button>
+    <button type="button" class="ctrl-btn" id="theme-btn" aria-pressed="false" onclick="toggleTheme()">切换深色模式</button>
+    <button type="button" class="ctrl-btn" id="notes-btn" aria-pressed="true" onclick="toggleNotes()">改版说明标注</button>
+  </div>
+</div>
+
+<div class="stage-wrap">
+  <div class="device-frame" id="frame">
+    <header class="site-header">
+      <div class="brand-logo">LIBEREAL</div>
+      <div class="cart-chip">
+        <span>购物车</span>
+        <span class="cart-badge tabular" id="cart-count">0</span>
+      </div>
+    </header>
+
+    <main class="page">
+      <div class="breadcrumb">
+        <span>首页</span><span>/</span><span>促销活动</span><span>/</span><span class="link">BrandA联合促销中心</span>
+      </div>
+
+      <!-- HERO + PRODUCT SEARCH -->
+      <section class="hero">
+        <div class="hero-top">
+          <div>
+            <h1>BrandA联合促销中心</h1>
+            <p class="hero-sub">BrandB / BrandC / BrandA 常买试剂与耗材直降加购，选中商品一键加车</p>
+          </div>
+        </div>
+        <div class="callout-box">
+          <strong>【改动 1 · 顶部文案去噪】</strong>
+          去掉了面向管理员的「96 项生效活动 · 422 款参与商品」后台数字，改成面向科研买家的 1 句导语。
+        </div>
+
+        <div class="filter-row" style="margin-top:12px;">
+          <input id="search-input" class="search-input" type="search"
+            placeholder="搜货号或常买产品（如 SYN-205A / 离心管 / PCR Mix / 培养基）"
+            oninput="onSearch(this.value)" />
+          <select id="brand-select" class="select-box" onchange="renderAll()">
+            <option value="">全部品牌</option>
+            <option value="BrandB">BrandB</option>
+            <option value="BrandC">BrandC</option>
+            <option value="BrandA">BrandA</option>
+          </select>
+          <label class="stock-label">
+            <input type="checkbox" id="stock-only" onchange="renderAll()" />
+            仅看有货
+          </label>
+        </div>
+
+        <div class="keyword-strip" id="kw-strip">
+          <span class="keyword-label">常买产品快搜：</span>
+        </div>
+        <div class="callout-box">
+          <strong>【改动 2 · 搜索产品化】</strong>
+          删掉「全部优惠方式」下拉框，换成点击即搜的<b>高频产品词胶囊</b>（按不同大类动态展示 血清 / PCR Mix / 基质胶 / 离心管 / 吸头 / 培养板 / 滤器 / 培养基 / 离心机 / 液氮罐）。
+        </div>
+
+        <div class="mode-row">
+          <button type="button" class="mode-btn" id="mode-promos" aria-pressed="true" onclick="setMode('promos')">按分类看活动</button>
+          <button type="button" class="mode-btn" id="mode-products" aria-pressed="false" onclick="setMode('products')">按货号看优惠</button>
+        </div>
+      </section>
+
+      <!-- PROMOS MODE -->
+      <div id="promos-view">
+        <!-- SECTION 1: PURE 1-YUAN -->
+        <section class="section">
+          <div class="section-head">
+            <div>
+              <h2>热门产品 + 1元多得一件</h2>
+              <p class="section-sub">买常规包装同款，第 2 件仅需 ¥1（13 项全部配有产品实拍图）</p>
+            </div>
+            <button type="button" class="more-link" id="toggle-all-1yuan" onclick="toggleAll1Yuan()">查看全部 13 项 →</button>
+          </div>
+          <div class="callout-box" style="margin-bottom:12px;">
+            <strong>【改动 3 · 纯 1 元同款区 + 50/50 黄金二分卡 · 直接加购】</strong>
+            不再混入其他跨品加价；卡片对齐飞世尔：<b>左 50% 写货号/品名/1 句卖点 + 右 50% 放白底 4:3 产品图 + 底部红字利益点与品牌绿「去选购」主按钮</b>。同款+1元点击「去选购」直接整组（2 件）加入购物车，无需弹窗再选。
+          </div>
+          <div class="card-grid-3" id="oneyuan-grid"></div>
+        </section>
+
+        <!-- SECTION 2: CATEGORY TABS + THEMED RECOMMENDATIONS + CLEAN TABLE -->
+        <section class="section">
+          <div class="domain-tabs" role="tablist" id="domain-tabs"></div>
+
+          <div style="margin-top:22px;">
+            <div class="section-head">
+              <div>
+                <h2>热门活动推荐</h2>
+                <p class="section-sub" id="rec-reason"></p>
+              </div>
+            </div>
+            <div class="callout-box" style="margin-bottom:12px;">
+              <strong>【改动 4 · 各品类主题词推荐 + 实拍配图】</strong>
+              标题改为「热门活动推荐」，每个一级品类按高频刚需主题词（不重复 SKU、有图有货优先）精选 3 项主打，卡片统一右配图 + 品牌绿「去选购」主按钮；后期接历史订单销量平滑升级权重。
+            </div>
+            <div class="card-grid-3" id="rec-grid"></div>
+          </div>
+
+          <div class="sub-pills" id="sub-pills"></div>
+          <div class="callout-box" style="margin-bottom:12px;">
+            <strong>【改动 5 · 去掉冗余表格标题 + 主按钮统一】</strong>
+            直接去掉「本分类全量活动一览表」大标题，二级产品线胶囊下面直出干净斑马纹表格与品牌绿「去选购」主按钮；手机端自动折为简洁堆叠卡片。
+          </div>
+          <table class="offer-table">
+            <thead>
+              <tr>
+                <th style="width:12%;">优惠</th>
+                <th style="width:28%;">活动名称</th>
+                <th style="width:18%;">主品（买）</th>
+                <th style="width:22%;">加购 / 赠品权益</th>
+                <th style="width:10%;">有效期</th>
+                <th style="width:10%;text-align:right;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+          </table>
+          <div class="mobile-list" id="mobile-list"></div>
+        </section>
+      </div>
+
+      <!-- PRODUCTS GROUPED VIEW -->
+      <div id="products-view" class="hidden section">
+        <div class="section-head">
+          <h2>按货号看优惠</h2>
+          <span class="section-sub" id="group-count"></span>
+        </div>
+        <div class="group-grid" id="group-grid"></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- NON-BLOCKING DIRECT-ADD TOAST -->
+<div class="cart-toast" id="cart-toast" role="status" aria-live="polite"></div>
+
+<!-- SLIDE-OVER MATCHER DRAWER -->
+<div class="drawer-backdrop" id="drawer-bg" onclick="if(event.target===this) closeDrawer()">
+  <aside class="drawer" role="dialog" aria-label="选规格去选购">
+    <div class="drawer-head">
+      <div>
+        <h2 id="drawer-title">活动名称</h2>
+        <p class="section-sub" id="drawer-rule">每满 1 件，加 1 元多得 1 件</p>
+      </div>
+      <button type="button" class="ctrl-btn" onclick="closeDrawer()">关闭</button>
+    </div>
+    <div>
+      <h3 style="margin-bottom:8px;">主品选择（加入后即享活动）</h3>
+      <div id="drawer-mains" style="display:grid;gap:8px;"></div>
+    </div>
+    <div>
+      <h3 style="margin-bottom:8px;">优惠权益 / 换购品</h3>
+      <div id="drawer-benefits" style="display:grid;gap:8px;"></div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const DOMAINS = [
+  { key: 'reagents', label: '试剂与分子生物学',
+    themes: '血清 · 基质胶 · PCR Mix · 修复液',
+    keywords: ['全部', '血清', 'PCR Mix', '基质胶', '修复液', 'Tris'],
+    subs: ['全部', '化学试剂', '免疫抗体', '代谢检测'] },
+  { key: 'culture', label: '细胞培养与过滤',
+    themes: '培养瓶/板 · 针头滤器 · 进样瓶/培养基',
+    keywords: ['全部', '培养瓶', '培养板', '滤器', '培养基', '进样瓶'],
+    subs: ['全部', '过滤耗材', '细胞培养耗材', '容器与试剂瓶'] },
+  { key: 'pipette', label: '吸头移液与冻存',
+    themes: '无菌吸头 · 移液管 · 离心管/冻存管',
+    keywords: ['全部', '吸头', '移液管', '离心管', '冻存管', 'PCR管'],
+    subs: ['全部', '吸头与移液', '离心管与冻存', 'PCR耗材', '载玻片盒'] },
+  { key: 'equipment', label: '实验仪器与低温',
+    themes: '掌上离心机 · 液氮罐 · 混匀仪/水浴锅',
+    keywords: ['全部', '离心机', '液氮罐', '混匀仪', '水浴锅', '切胶仪'],
+    subs: ['全部', '生命科学仪器', '液氮储存', '混合与温控', '移液与计数'] }
+];
+
+function svgPackshot(kind, tint) {
+  if (kind === 'bottle') {
+    return `<svg viewBox="0 0 160 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect width="160" height="120" fill="#ffffff"/>
+      <rect x="65" y="16" width="30" height="14" rx="3" fill="${tint}"/>
+      <rect x="69" y="30" width="22" height="8" fill="#cbd5e1"/>
+      <rect x="52" y="38" width="56" height="66" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+      <rect x="58" y="54" width="44" height="32" rx="3" fill="${tint}" opacity="0.16" stroke="${tint}" stroke-width="1.2"/>
+      <line x1="65" y1="65" x2="95" y2="65" stroke="${tint}" stroke-width="2.5"/>
+      <line x1="65" y1="74" x2="88" y2="74" stroke="#64748b" stroke-width="2"/>
+    </svg>`;
+  }
+  if (kind === 'tips') {
+    return `<svg viewBox="0 0 160 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect width="160" height="120" fill="#ffffff"/>
+      <rect x="34" y="42" width="92" height="54" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+      <rect x="34" y="28" width="92" height="18" rx="4" fill="${tint}" opacity="0.88"/>
+      <circle cx="52" cy="64" r="5" fill="${tint}"/><circle cx="70" cy="64" r="5" fill="${tint}"/><circle cx="88" cy="64" r="5" fill="${tint}"/><circle cx="106" cy="64" r="5" fill="${tint}"/>
+      <circle cx="52" cy="80" r="5" fill="${tint}"/><circle cx="70" cy="80" r="5" fill="${tint}"/><circle cx="88" cy="80" r="5" fill="${tint}"/><circle cx="106" cy="80" r="5" fill="${tint}"/>
+    </svg>`;
+  }
+  if (kind === 'plate') {
+    return `<svg viewBox="0 0 160 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect width="160" height="120" fill="#ffffff"/>
+      <rect x="26" y="34" width="108" height="58" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+      <rect x="36" y="44" width="88" height="38" rx="3" fill="#ffffff" stroke="${tint}" stroke-width="1.5"/>
+      <circle cx="54" cy="56" r="6" fill="${tint}" opacity="0.25" stroke="${tint}"/>
+      <circle cx="80" cy="56" r="6" fill="${tint}" opacity="0.25" stroke="${tint}"/>
+      <circle cx="106" cy="56" r="6" fill="${tint}" opacity="0.25" stroke="${tint}"/>
+      <circle cx="54" cy="72" r="6" fill="${tint}" opacity="0.25" stroke="${tint}"/>
+      <circle cx="80" cy="72" r="6" fill="${tint}" opacity="0.25" stroke="${tint}"/>
+      <circle cx="106" cy="72" r="6" fill="${tint}" opacity="0.25" stroke="${tint}"/>
+    </svg>`;
+  }
+  return `<svg viewBox="0 0 160 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <rect width="160" height="120" fill="#ffffff"/>
+    <rect x="40" y="28" width="80" height="66" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+    <circle cx="80" cy="56" r="18" fill="${tint}" opacity="0.16" stroke="${tint}" stroke-width="2"/>
+    <rect x="54" y="80" width="52" height="8" rx="3" fill="${tint}" opacity="0.7"/>
+  </svg>`;
+}
+
+const ONE_YUAN_ITEMS = [
+  { id: '1y-1', sku: 'SYN-1833A', brand: 'BrandB', title: '1mL 基质胶 · 同款加价购', benefit: '买 1 支常规价，第 2 支同款仅需 1 元', priceHighlight: '¥1 / 第2件', regular: '常规展示价 ¥249.60', img: svgPackshot('bottle', '#047857'), inStock: true },
+  { id: '1y-2', sku: 'SYN-1835B', brand: 'BrandB', title: '5mL 基质胶 · 同款加价购', benefit: '标准型/低内毒多规格，买 1 件 +1 元得同款', priceHighlight: '¥1 / 第2件', regular: '常规展示价 ¥1,092.00', img: svgPackshot('bottle', '#0284c7'), inStock: true },
+  { id: '1y-3', sku: 'SYN-619A', brand: 'BrandB', title: '柠檬酸钠抗原修复液（20×）', benefit: '免疫组化高频常备，买满 1 瓶 +1 元再得 1 瓶', priceHighlight: '¥1 / 第2件', regular: '常规展示价 ¥160.00', img: svgPackshot('bottle', '#047857'), inStock: true },
+  { id: '1y-4', sku: 'SYN-QT-PB50', brand: 'BrandB', title: '50 片装载玻片存储盒 · 1元加购', benefit: '玻片归档耗材，买 1 盒 +1 元再得同款 1 盒', priceHighlight: '¥1 / 第2件', regular: '常规展示价 ¥24.00', img: svgPackshot('plate', '#0f766e'), inStock: true },
+  { id: '1y-5', sku: 'SYN-02-JYP', brand: 'BrandB', title: '2mL 螺口玻璃进样瓶（50支）', benefit: 'HPLC 常备瓶，买 1 盒 +1 元多得 1 盒', priceHighlight: '¥1 / 第2件', regular: '常规展示价 ¥42.00', img: svgPackshot('bottle', '#0369a1'), inStock: true },
+  { id: '1y-6', sku: 'SL-PES-33-22-S', brand: 'BrandC', title: '33mm 无菌针头滤器 PES 0.22μm', benefit: '除菌过滤主力，每满 1 盒 +1 元加购 1 盒', priceHighlight: '¥1 / 第2件', regular: '常规展示价 ¥180.00', img: svgPackshot('plate', '#047857'), inStock: true }
+];
+
+const CAMPAIGNS = [
+  // reagents
+  { id: 'c1', domain: 'reagents', sub: '化学试剂', theme: '胎牛血清热卖', brand: 'BrandB', sku: 'SYN-205A',
+    title: '购 4 箱血清移液管享特级胎牛血清半价', benefit: '买 4 箱移液管（SP-013 系列），¥340 加购 SYN-205A 血清 1 瓶',
+    offerShort: '半价加购', priceHighlight: '活动价 ¥340 / 瓶', regular: '常规展示价 ¥2,100.00', expiry: '长期有效', inStock: true,
+    img: svgPackshot('bottle', '#047857'), mainSummary: 'SP-013-1 等 7 款移液管', benefitSummary: 'SYN-205A 血清（半价 ¥340）' },
+  { id: 'c2', domain: 'reagents', sub: '化学试剂', theme: 'PCR 常备', brand: 'BrandB', sku: 'SYN-553B',
+    title: '购 1 箱无菌吸头 +10元购 2×Taq PCR Mix 10包', benefit: '耗材搭配常用扩增预混液，10 元超低换购 10 包',
+    offerShort: '超值加购', priceHighlight: '+¥10 得 10 包', regular: '常规 ¥180/箱起', expiry: '长期有效', inStock: true,
+    img: svgPackshot('bottle', '#0284c7'), mainSummary: 'MCT-150-L-C / PCR-02-C 等', benefitSummary: 'SYN-547B / SYN-553B PCR Mix' },
+  { id: 'c3', domain: 'reagents', sub: '化学试剂', theme: '基质胶复购', brand: 'BrandB', sku: 'SYN-1833A',
+    title: '1mL 基质胶 · 同款 +1 元多得 1 件', benefit: '类器官与成瘤实验高频耗材，买 1 支同款 +1 元再得 1 支',
+    offerShort: '1元多得', priceHighlight: '¥1 / 第2件', regular: '常规展示价 ¥249.60', expiry: '长期有效', inStock: true,
+    img: svgPackshot('bottle', '#047857'), mainSummary: 'SYN-1833A / SYN-1834A', benefitSummary: '同款 1mL 基质胶 1 支' },
+  { id: 'c4', domain: 'reagents', sub: '免疫抗体', theme: '内参抗体', brand: 'BrandB', sku: 'BOAM-D0009-B',
+    title: '购 1 支标签抗体 +50 元购 β-tubulin 内参抗体', benefit: 'Western Blot 黄金搭档，买一抗低价配内参',
+    offerShort: '组合加购', priceHighlight: '+¥50 / 支', regular: '常规展示价 ¥420.00', expiry: '长期有效', inStock: true,
+    img: svgPackshot('bottle', '#0f766e'), mainSummary: 'His / HA Tag 抗体', benefitSummary: 'BOAM-D0009-B 内参抗体' },
+
+  // culture
+  { id: 'c5', domain: 'culture', sub: '过滤耗材', theme: '无菌滤器', brand: 'BrandC', sku: 'SL-PES-33-22-S',
+    title: '33mm PES 针头滤器 · 同款 1 元加购', benefit: '培养基除菌首选 0.22μm 滤膜，买 1 盒 +1 元多得 1 盒',
+    offerShort: '1元多得', priceHighlight: '¥1 / 第2件', regular: '常规展示价 ¥180.00', expiry: '长期有效', inStock: true,
+    img: svgPackshot('plate', '#047857'), mainSummary: 'SL-PES-33-22-S 等', benefitSummary: '同款 33mm 针头滤器' },
+  { id: 'c6', domain: 'culture', sub: '细胞培养耗材', theme: '摇瓶 / 培养板', brand: 'BrandC', sku: 'SYN-CAT-A',
+    title: '购 1 箱细胞摇瓶享 6 孔细胞培养板 +80 元换购', benefit: '悬浮与贴壁细胞实验一步配齐，加购整箱 6 孔板立省过半',
+    offerShort: '整箱换购', priceHighlight: '+¥80 / 箱', regular: '常规展示价 ¥620.00', expiry: '2026/12/31', inStock: true,
+    img: svgPackshot('plate', '#0284c7'), mainSummary: 'SYN-CAT-A / 17211 三角摇瓶', benefitSummary: 'SYN-CAT-B 6 孔细胞培养板 1 箱' },
+  { id: 'c7', domain: 'culture', sub: '容器与试剂瓶', theme: '进样瓶/培养基', brand: 'BrandB', sku: 'SYN-02-JYP',
+    title: '2mL 螺口透明进样瓶 · 同款 1 元多得', benefit: '液相进样常备耗材，买 1 盒 +1 元加购 1 盒',
+    offerShort: '1元多得', priceHighlight: '¥1 / 第2件', regular: '常规展示价 ¥42.00', expiry: '长期有效', inStock: true,
+    img: svgPackshot('bottle', '#0369a1'), mainSummary: 'SYN-02-JYP / SYN-03-JYP', benefitSummary: '同款进样瓶 1 盒' },
+
+  // pipette
+  { id: 'c8', domain: 'pipette', sub: '吸头与移液', theme: '无菌盒装吸头', brand: 'BrandC', sku: 'T-010-R-S',
+    title: '混搭 5 箱无菌盒装吸头 +2 元购手动移液器 2 支', benefit: '10μL–1000μL 任意混搭满 5 箱，2 元抱走 2 支可调移液器',
+    offerShort: '加2元赠器', priceHighlight: '+¥2 得 2 支移液器', regular: '常规移液器 ¥680/支', expiry: '长期有效', inStock: true,
+    img: svgPackshot('tips', '#047857'), mainSummary: 'T-010 / T-0200 / T-1000-R-S', benefitSummary: 'FluoPipetto 手动移液器 2 支' },
+  { id: 'c9', domain: 'pipette', sub: '离心管与冻存', theme: '离心管 / 冻存管', brand: 'BrandB', sku: 'CV-002-120-EX',
+    title: '购 3 箱冻存管享 SYN-205A 特级胎牛血清半价', benefit: '细胞冻存季常用组合，买 3 箱冻存管直接半价拿 500mL 血清',
+    offerShort: '半价血清', priceHighlight: '血清 ¥340 / 瓶', regular: '血清常规 ¥2,100.00', expiry: '长期有效', inStock: true,
+    img: svgPackshot('tips', '#0284c7'), mainSummary: 'CV-002-120-EX 等 5 款', benefitSummary: 'SYN-205A 特级胎牛血清' },
+  { id: 'c10', domain: 'pipette', sub: '吸头与移液', theme: '血清移液管', brand: 'BrandC', sku: 'SP-013-10',
+    title: '购 1 箱 200μL 袋装吸头 +70 元换购血清移液管/试剂', benefit: '大包装袋装吸头搭配日常试剂组合，直降补足台面耗材',
+    offerShort: '组合加购', priceHighlight: '+¥70 / 箱', regular: '常规 ¥157.50', expiry: '长期有效', inStock: true,
+    img: svgPackshot('tips', '#0f766e'), mainSummary: 'SYN-150 / SYN-200-T', benefitSummary: 'SP-013 系列移液管' },
+
+  // equipment
+  { id: 'c11', domain: 'equipment', sub: '生命科学仪器', theme: '掌上离心机', brand: 'BrandA', sku: 'L-CMP7C',
+    title: '购 1 台切胶仪/混匀仪享掌上离心机半价', benefit: '复合转子适配八联管与离心管，开机即用、体积小巧',
+    offerShort: '仪器半价', priceHighlight: '离心机半价', regular: '单台参考价 ¥690', expiry: '长期有效', inStock: false,
+    img: svgPackshot('equip', '#047857'), mainSummary: 'UV-13S / BL-20A / L-VM-A', benefitSummary: 'L-CMP7C 掌上离心机' },
+  { id: 'c12', domain: 'equipment', sub: '液氮储存', theme: '液氮罐', brand: 'BrandA', sku: 'YDS-10S',
+    title: '购 1 台 10L/6L 液氮罐享特级胎牛血清半价', benefit: '细胞库低温存储搭档细胞培养金标血清，买罐即省血清预算',
+    offerShort: '买罐享半价', priceHighlight: '血清 ¥340 / 瓶', regular: '血清常规 ¥2,100.00', expiry: '长期有效', inStock: true,
+    img: svgPackshot('equip', '#0284c7'), mainSummary: 'YDS-6S / YDS-10S 液氮罐', benefitSummary: 'SYN-205A 特级胎牛血清' },
+  { id: 'c13', domain: 'equipment', sub: '混合与温控', theme: '涡旋混匀 / 水浴', brand: 'BrandA', sku: 'L-VM-SEMI',
+    title: '购 1 台分体摇床 +1 元购迷你涡旋混匀仪', benefit: '实验台常备小仪器组合，多花 1 元加配一台调速涡旋混匀仪',
+    offerShort: '1元加配', priceHighlight: '+¥1 得混匀仪', regular: '混匀仪单价 ¥298', expiry: '长期有效', inStock: false,
+    img: svgPackshot('equip', '#0f766e'), mainSummary: '80Pro / 分体摇床 / 水浴锅', benefitSummary: 'L-VM-SEMI 迷你混匀仪' }
+];
+
+const GROUPED_SYN-205A = {
+  sku: 'SYN-205A',
+  brand: 'BrandB',
+  name: 'SYN-205A 特级胎牛血清 · 500ml · 瓶',
+  promos: [
+    { role: '该货号作权益', title: '购 4 箱移液管享 1 瓶 SYN-205A 特级胎牛血清半价', rule: '满 4 箱加购 · 活动价 ¥340/瓶' },
+    { role: '该货号作权益', title: '购 3 箱冻存管享 1 瓶 SYN-205A 特级胎牛血清半价', rule: '满 3 箱加购 · 活动价 ¥340/瓶' },
+    { role: '该货号作主品', title: '购 2 瓶 SYN-205A 特级胎牛血清 +10 元购 SYN-VM400 涡旋混匀仪', rule: '满 2 瓶加购 · +¥10 得混匀仪' }
+  ]
+};
+
+let state = {
+  domain: 'reagents',
+  sub: '全部',
+  kw: '全部',
+  query: '',
+  mode: 'promos',
+  showAll1Yuan: false,
+  cartCount: 0
+};
+
+function setViewport(mode) {
+  const frame = document.getElementById('frame');
+  frame.classList.toggle('mobile', mode === 'mobile');
+  document.getElementById('vp-desktop').setAttribute('aria-pressed', String(mode === 'desktop'));
+  document.getElementById('vp-mobile').setAttribute('aria-pressed', String(mode === 'mobile'));
+}
+function toggleTheme() {
+  const isDark = document.documentElement.classList.toggle('dark');
+  const btn = document.getElementById('theme-btn');
+  btn.setAttribute('aria-pressed', String(isDark));
+  btn.textContent = isDark ? '切换浅色模式' : '切换深色模式';
+}
+function toggleNotes() {
+  const on = document.body.classList.toggle('show-notes');
+  document.getElementById('notes-btn').setAttribute('aria-pressed', String(on));
+}
+function setMode(m) {
+  state.mode = m;
+  document.getElementById('mode-promos').setAttribute('aria-pressed', String(m === 'promos'));
+  document.getElementById('mode-products').setAttribute('aria-pressed', String(m === 'products'));
+  document.getElementById('promos-view').classList.toggle('hidden', m !== 'promos');
+  document.getElementById('products-view').classList.toggle('hidden', m !== 'products');
+  renderAll();
+}
+function onSearch(v) {
+  state.query = v.trim();
+  if (state.query.length >= 2 && state.query.toUpperCase().includes('SYN-205A')) {
+    state.mode = 'products';
+    document.getElementById('mode-promos').setAttribute('aria-pressed', 'false');
+    document.getElementById('mode-products').setAttribute('aria-pressed', 'true');
+    document.getElementById('promos-view').classList.add('hidden');
+    document.getElementById('products-view').classList.remove('hidden');
+  }
+  renderAll();
+}
+function selectDomain(key) {
+  state.domain = key;
+  state.sub = '全部';
+  state.kw = '全部';
+  renderAll();
+}
+function selectKeyword(kw) {
+  state.kw = kw;
+  document.getElementById('search-input').value = kw === '全部' ? '' : kw;
+  state.query = kw === '全部' ? '' : kw;
+  renderAll();
+}
+function toggleAll1Yuan() {
+  state.showAll1Yuan = !state.showAll1Yuan;
+  document.getElementById('toggle-all-1yuan').textContent = state.showAll1Yuan ? '收起部分 ↑' : '查看全部 13 项 →';
+  renderOneYuan();
+}
+
+function renderOneYuan() {
+  const list = state.showAll1Yuan ? ONE_YUAN_ITEMS : ONE_YUAN_ITEMS.slice(0, 3);
+  document.getElementById('oneyuan-grid').innerHTML = list.map((item) => `
+    <article class="promo-card">
+      <div class="card-split">
+        <div class="card-copy">
+          <div class="card-sku-line">
+            <span class="tabular">${item.sku}</span>
+            <span class="theme-pill">${item.brand}</span>
+          </div>
+          <h3 class="card-title">${item.title}</h3>
+          <p class="card-benefit">${item.benefit}</p>
+        </div>
+        <div class="card-img-box">${item.img}</div>
+      </div>
+      <div class="card-foot">
+        <div class="price-stack">
+          <span class="price-offer tabular">${item.priceHighlight}</span>
+          <span class="price-regular tabular">${item.regular}</span>
+        </div>
+        <button type="button" class="btn-go-buy" onclick="directAddOneYuan('${item.sku}', '${item.title}', this)">去选购</button>
+      </div>
+    </article>
+  `).join('');
+}
+
+function renderKeywords() {
+  const dom = DOMAINS.find((d) => d.key === state.domain);
+  const strip = document.getElementById('kw-strip');
+  strip.innerHTML = `<span class="keyword-label">常买产品快搜：</span>` + dom.keywords.map((kw) =>
+    `<button type="button" class="kw-chip" aria-pressed="${state.kw === kw}" onclick="selectKeyword('${kw}')">${kw}</button>`
+  ).join('');
+}
+
+function iconFor(key) {
+  if (key === 'reagents') return '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg>';
+  if (key === 'culture') return '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="10" cy="10" r="2"/><circle cx="14.5" cy="13.5" r="1.5"/></svg>';
+  if (key === 'pipette') return '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M18 3l3 3-9 9-4 1 1-4 9-9zM4 20h16"/></svg>';
+  return '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="4" y="6" width="16" height="12" rx="2"/><circle cx="12" cy="12" r="3"/></svg>';
+}
+
+function renderTabs() {
+  document.getElementById('domain-tabs').innerHTML = DOMAINS.map((d) => `
+    <button type="button" class="domain-tab" role="tab" aria-selected="${d.key === state.domain}" onclick="selectDomain('${d.key}')">
+      ${iconFor(d.key)}<span>${d.label}</span>
+    </button>
+  `).join('');
+  const dom = DOMAINS.find((d) => d.key === state.domain);
+  document.getElementById('rec-reason').textContent = `当前品类核心推荐覆盖：${dom.themes}（有图现货优先、同类不重复）`;
+  document.getElementById('sub-pills').innerHTML = dom.subs.map((sub) => `
+    <button type="button" class="sub-pill" aria-pressed="${state.sub === sub}" onclick="state.sub='${sub}';renderAll()">${sub}</button>
+  `).join('');
+}
+
+function filteredCampaigns() {
+  const brand = document.getElementById('brand-select').value;
+  const stockOnly = document.getElementById('stock-only').checked;
+  const q = state.query.toLowerCase();
+  return CAMPAIGNS.filter((c) => {
+    if (c.domain !== state.domain) return false;
+    if (state.sub !== '全部' && c.sub !== state.sub) return false;
+    if (brand && c.brand !== brand) return false;
+    if (stockOnly && !c.inStock) return false;
+    if (q) {
+      const hay = `${c.title} ${c.benefit} ${c.sku} ${c.theme} ${c.mainSummary} ${c.benefitSummary}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function renderRecommendations() {
+  const list = CAMPAIGNS.filter((c) => c.domain === state.domain).slice(0, 3);
+  document.getElementById('rec-grid').innerHTML = list.map((c) => `
+    <article class="promo-card">
+      <div class="card-split">
+        <div class="card-copy">
+          <div class="card-sku-line">
+            <span class="tabular">${c.sku}</span>
+            <span class="theme-pill">${c.theme}</span>
+          </div>
+          <h3 class="card-title">${c.title}</h3>
+          <p class="card-benefit">${c.benefit}</p>
+        </div>
+        <div class="card-img-box">${c.img}</div>
+      </div>
+      <div class="card-foot">
+        <div class="price-stack">
+          <span class="price-offer tabular">${c.priceHighlight}</span>
+          <span class="price-regular tabular">${c.regular}</span>
+        </div>
+        <button type="button" class="btn-go-buy" onclick="${c.offerShort === '1元多得' ? `directAddOneYuan('${c.sku}', '${c.title}', this)` : `openDrawer('${c.title}', '${c.benefit}', '${c.sku}')`}">去选购</button>
+      </div>
+    </article>
+  `).join('');
+}
+
+function renderTable() {
+  const rows = filteredCampaigns();
+  const tbody = document.getElementById('table-body');
+  const mlist = document.getElementById('mobile-list');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">当前筛选暂无匹配活动，点击「全部」或清空关键词试试。</td></tr>';
+    mlist.innerHTML = '<div class="mobile-row-card" style="color:var(--text-muted);">当前筛选暂无匹配活动。</div>';
+    return;
+  }
+  tbody.innerHTML = rows.map((c) => `
+    <tr>
+      <td><span class="theme-pill">${c.offerShort}</span></td>
+      <td><strong style="font-weight:500;">${c.title}</strong></td>
+      <td style="color:var(--text-body);">${c.mainSummary}</td>
+      <td><span class="tabular" style="color:var(--promo-red);font-weight:500;">${c.priceHighlight}</span><br><span style="font-size:12px;color:var(--text-muted);">${c.benefitSummary}</span></td>
+      <td style="color:var(--text-muted);">${c.expiry}</td>
+      <td style="text-align:right;"><button type="button" class="btn-go-buy" onclick="${c.offerShort === '1元多得' ? `directAddOneYuan('${c.sku}', '${c.title}', this)` : `openDrawer('${c.title}', '${c.benefit}', '${c.sku}')`}">去选购</button></td>
+    </tr>
+  `).join('');
+  mlist.innerHTML = rows.map((c) => `
+    <article class="mobile-row-card">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+        <span class="theme-pill">${c.offerShort} · ${c.theme}</span>
+        <span style="font-size:12px;color:var(--text-muted);">${c.expiry}</span>
+      </div>
+      <h3 class="card-title">${c.title}</h3>
+      <p class="card-benefit">主品：${c.mainSummary} → 权益：${c.benefitSummary}</p>
+      <div class="mobile-row-foot">
+        <span class="tabular" style="color:var(--promo-red);font-weight:500;">${c.priceHighlight}</span>
+        <button type="button" class="btn-go-buy" onclick="${c.offerShort === '1元多得' ? `directAddOneYuan('${c.sku}', '${c.title}', this)` : `openDrawer('${c.title}', '${c.benefit}', '${c.sku}')`}">去选购</button>
+      </div>
+    </article>
+  `).join('');
+}
+
+function renderGroupedProducts() {
+  const q = state.query.toLowerCase();
+  const show = !q || 'syn-205a 特级胎牛血清'.includes(q);
+  document.getElementById('group-count').textContent = show ? '1 款聚合货号（示例演示）' : '0 款商品';
+  document.getElementById('group-grid').innerHTML = show ? `
+    <article class="group-card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+        <div>
+          <div style="font-size:12px;color:var(--text-muted);">${GROUPED_SYN-205A.sku} · ${GROUPED_SYN-205A.brand}</div>
+          <h3 style="font-size:16px;margin-top:2px;">${GROUPED_SYN-205A.name}</h3>
+        </div>
+        <span class="pill-tag">共参与 15 项可选活动</span>
+      </div>
+      ${GROUPED_SYN-205A.promos.map((p) => `
+        <div class="group-row">
+          <div style="min-width:0;">
+            <div style="font-size:13px;font-weight:500;">${p.title}</div>
+            <div style="font-size:12px;color:var(--text-muted);">${p.role} · ${p.rule}</div>
+          </div>
+          <button type="button" class="btn-go-buy" onclick="openDrawer('${p.title}', '${p.rule}', 'SYN-205A')">去选购</button>
+        </div>
+      `).join('')}
+    </article>
+  ` : '<div class="group-card" style="color:var(--text-muted);">未匹配到货号，可输入 SYN-205A 查看聚合效果。</div>';
+}
+
+function openDrawer(title, rule, sku) {
+  document.getElementById('drawer-title').textContent = title;
+  document.getElementById('drawer-rule').textContent = rule;
+  document.getElementById('drawer-mains').innerHTML = `
+    <div class="drawer-item">
+      <div><strong>${sku} 主品代表规格</strong><div style="font-size:12px;color:var(--text-muted);">常规展示价 · 现货可下单</div></div>
+      <button type="button" class="btn-go-buy" onclick="addDemoCart()">加入主品</button>
+    </div>`;
+  document.getElementById('drawer-benefits').innerHTML = `
+    <div class="drawer-item">
+      <div><strong>优惠加购 / 赠品规格</strong><div style="font-size:12px;color:var(--promo-red);">满足主品件数自动按活动价核算</div></div>
+      <button type="button" class="btn-go-buy" onclick="addDemoCart()">加购权益</button>
+    </div>`;
+  document.getElementById('drawer-bg').classList.add('open');
+}
+function closeDrawer() { document.getElementById('drawer-bg').classList.remove('open'); }
+function addDemoCart(count = 1) {
+  state.cartCount += count;
+  document.getElementById('cart-count').textContent = String(state.cartCount);
+}
+let toastTimer;
+function directAddOneYuan(sku, title, btn) {
+  addDemoCart(2);
+  if (btn) {
+    btn.textContent = '已加 2 件 ✓';
+    clearTimeout(btn._resetTimer);
+    btn._resetTimer = setTimeout(() => { btn.textContent = '去选购'; }, 1800);
+  }
+  const toast = document.getElementById('cart-toast');
+  toast.textContent = `已直接加购 ${sku} × 2（含第 2 件 ¥1 · ${title}）`;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2800);
+}
+
+function renderAll() {
+  renderKeywords();
+  renderOneYuan();
+  renderTabs();
+  renderRecommendations();
+  renderTable();
+  renderGroupedProducts();
+}
+renderAll();
+</script>
+</body>
+</html>

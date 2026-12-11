@@ -7,9 +7,10 @@ interface Props {
   onExpire?: () => void;
   theme?: 'light' | 'dark' | 'auto';
   siteKey?: string;
+  resetSignal?: number;
 }
 
-export default function TurnstileWidget({ onVerify, onExpire, theme = 'auto', siteKey: siteKeyOverride }: Props) {
+export default function TurnstileWidget({ onVerify, onExpire, theme = 'auto', siteKey: siteKeyOverride, resetSignal = 0 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | undefined>(undefined);
   const onVerifyRef = useRef(onVerify);
@@ -17,9 +18,15 @@ export default function TurnstileWidget({ onVerify, onExpire, theme = 'auto', si
   const resetTimerRef = useRef<number | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
 
-  // Keep refs up to date
   useEffect(() => { onVerifyRef.current = onVerify; });
   useEffect(() => { onExpireRef.current = onExpire; });
+
+  useEffect(() => {
+    if (resetSignal > 0 && widgetIdRef.current && window.turnstile) {
+      setErrorCode(null);
+      window.turnstile.reset(widgetIdRef.current);
+    }
+  }, [resetSignal]);
 
   useEffect(() => {
     const siteKey = siteKeyOverride ?? process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
@@ -79,7 +86,6 @@ export default function TurnstileWidget({ onVerify, onExpire, theme = 'auto', si
       }
     };
 
-    // Avoid loading the script multiple times
     const existingScript = document.querySelector('script[src*="cloudflare.com/turnstile"]');
     if (existingScript) {
       if (window.turnstile) {

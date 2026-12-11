@@ -1,15 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, Check, CheckCheck, Package, FileText, Truck, ExternalLink } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import { useCustomerNotifications, useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 
 import Breadcrumb from '@/components/Breadcrumb';
+import { InquiryIdText } from '@/components/InquiryIdDisplay';
 
 type Notification = {
   id: string;
@@ -52,10 +54,13 @@ function formatTime(dateStr: string) {
 export default function NotificationsPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const { markIdsRead, markAllRead, unreadByModule } = useCustomerNotifications();
+  useMarkNotificationModuleRead('notifications');
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [marking, setMarking] = useState(false);
+  const previousNotificationUnread = useRef(unreadByModule.notifications);
 
   useEffect(() => {
     if (status === 'unauthenticated') {
@@ -68,6 +73,15 @@ export default function NotificationsPage() {
       fetchNotifications();
     }
   }, [status]);
+
+  useEffect(() => {
+    const previousCount = previousNotificationUnread.current;
+    previousNotificationUnread.current = unreadByModule.notifications;
+    if (status !== 'authenticated' || previousCount <= 0 || unreadByModule.notifications !== 0) return;
+    fetch('/api/notifications').then((response) => response.json()).then((data) => {
+      setNotifications(data.notifications || []);
+    }).catch(() => undefined);
+  }, [status, unreadByModule.notifications]);
 
   async function fetchNotifications() {
     setLoading(true);
@@ -83,11 +97,7 @@ export default function NotificationsPage() {
   }
 
   async function markAsRead(id: string) {
-    await fetch('/api/notifications', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids: [id] }),
-    });
+    await markIdsRead([id]);
     setNotifications(prev =>
       prev.map(n => n.id === id ? { ...n, isRead: true } : n)
     );
@@ -96,11 +106,7 @@ export default function NotificationsPage() {
   async function markAllAsRead() {
     setMarking(true);
     try {
-      await fetch('/api/notifications', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ markAll: true }),
-      });
+      await markAllRead();
       setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
     } finally {
       setMarking(false);
@@ -153,7 +159,6 @@ export default function NotificationsPage() {
             )}
           </div>
         </div>
-        {/* Filter tabs */}
         <div className="flex gap-2 mb-4">
           {[
             { key: 'all', label: '全部', count: notifications.length },
@@ -178,7 +183,6 @@ export default function NotificationsPage() {
           ))}
         </div>
 
-        {/* Notification list */}
         {filtered.length === 0 ? (
           <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm p-12 text-center">
             <Bell className="w-12 h-12 text-gray-300 dark:text-gray-500 mx-auto mb-4" />
@@ -198,12 +202,10 @@ export default function NotificationsPage() {
  }`}
                 >
                   <div className="p-4 flex items-start gap-3">
-                    {/* Icon */}
                     <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${cfg.color}`}>
                       <Icon className="w-5 h-5" />
                     </div>
 
-                    {/* Content */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
                         <div>
@@ -221,9 +223,11 @@ export default function NotificationsPage() {
                           <div className="w-2 h-2 rounded-full bg-brand-500 flex-shrink-0 mt-1.5" />
                         )}
                       </div>
-                      <p className={`text-sm mt-1 leading-relaxed ${notif.isRead ? 'text-gray-400 dark:text-gray-500' : 'text-gray-600 dark:text-gray-500'}`}>
-                        {notif.content}
-                      </p>
+                      <InquiryIdText
+                        as="p"
+                        text={notif.content}
+                        className={`mt-1 text-sm leading-relaxed ${notif.isRead ? 'text-gray-400 dark:text-gray-500' : 'text-gray-600 dark:text-gray-500'}`}
+                      />
                       {notif.linkUrl && (
                         <Link
                           href={notif.linkUrl}
@@ -234,7 +238,6 @@ export default function NotificationsPage() {
                       )}
                     </div>
 
-                    {/* Mark as read button */}
                     {!notif.isRead && (
                       <button
                         onClick={() => markAsRead(notif.id)}

@@ -5,8 +5,9 @@ import React, { useEffect, useState } from 'react';
 
 import {
   Package, Search, Eye, Check, Clock, XCircle,
-  RotateCcw, Trash2
+  RotateCcw,
 } from 'lucide-react';
+import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 
 
 interface InquiryItem {
@@ -102,23 +103,6 @@ const [loading, setLoading] = useState(true);
     }
   }
 
-  async function handleDelete(inquiryIds: string[]) {
-    if (!confirm(`确定要永久删除 ${inquiryIds.length} 个询价单吗？此操作不可恢复！`)) return;
-    try {
-      const res = await fetch('/api/admin/inquiries/archive', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ inquiryIds, action: 'delete' }),
-      });
-      if (res.ok) {
-        fetchArchivedInquiries();
-        setSelectedInquiry(null);
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
   const filteredInquiries = inquiries.filter(i =>
     !search ||
     i.name.includes(search) ||
@@ -168,7 +152,9 @@ const [loading, setLoading] = useState(true);
                         className={`border-b border-gray-100 cursor-pointer ${selectedInquiry?.id === inquiry.id ? 'bg-purple-100/50 hover:bg-purple-100/50' : 'hover:bg-gray-50/50'}`}
                         onClick={() => setSelectedInquiry(selectedInquiry?.id === inquiry.id ? null : inquiry)}
                       >
-                        <td className="px-4 py-3 font-mono text-xs text-gray-600 break-all">{inquiry.id}</td>
+                        <td className="w-[34%] min-w-[11rem] px-4 py-3 align-top lg:min-w-[22rem]">
+                          <InquiryIdDisplay id={inquiry.id} size="compact" className="text-gray-700" />
+                        </td>
                         <td className="px-4 py-3">
                           <div className="font-medium text-gray-900">{inquiry.name}（{inquiry.email}）</div>
                         </td>
@@ -178,14 +164,18 @@ const [loading, setLoading] = useState(true);
                           <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${
                             inquiry.status === 'closed' ? 'bg-gray-100 text-gray-600' :
                             inquiry.status === 'pending_quote' ? 'bg-yellow-100 text-yellow-700' :
+                            inquiry.status === 'quote_expired' ? 'bg-amber-100 text-amber-800' :
                             inquiry.status === 'quote_sent' ? 'bg-blue-100 text-blue-700' :
+                            inquiry.status === 'declined' ? 'bg-gray-100 text-gray-600' :
                             'bg-green-100 text-green-700'
                           }`}>
-                            {inquiry.status === 'closed' ? <XCircle className="w-3 h-3" /> :
-                             inquiry.status === 'pending_quote' ? <Clock className="w-3 h-3" /> :
+                            {inquiry.status === 'closed' || inquiry.status === 'declined' ? <XCircle className="w-3 h-3" /> :
+                             inquiry.status === 'pending_quote' || inquiry.status === 'quote_expired' ? <Clock className="w-3 h-3" /> :
                              <Check className="w-3 h-3" />}
                             {inquiry.status === 'closed' ? '已关闭' :
+                             inquiry.status === 'declined' ? '已放弃' :
                              inquiry.status === 'pending_quote' ? '待报价' :
+                             inquiry.status === 'quote_expired' ? '已过期' :
                              inquiry.status === 'quote_sent' ? '已发报价' :
                              inquiry.status}
                           </span>
@@ -208,13 +198,6 @@ const [loading, setLoading] = useState(true);
                             >
                               <Eye className="w-3.5 h-3.5" /> 详情
                             </button>
-                            <button
-                              onClick={() => handleDelete([inquiry.id])}
-                              className="text-red-600 hover:text-red-700 font-medium text-xs flex items-center gap-1"
-                              title="永久删除"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
                           </div>
                         </td>
                       </tr>
@@ -222,7 +205,11 @@ const [loading, setLoading] = useState(true);
                         <tr>
                           <td colSpan={7} className="bg-purple-100/70 p-4 border-b border-purple-200">
                             <div className="bg-white rounded-lg border border-purple-300 shadow-sm p-4 space-y-4">
-                              <div className="grid grid-cols-2 gap-4">
+                              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <div className="sm:col-span-2">
+                                  <p className="text-xs text-gray-600 mb-1">询价编号</p>
+                                  <InquiryIdDisplay id={selectedInquiry.id} className="text-gray-800" />
+                                </div>
                                 <div>
                                   <p className="text-xs text-gray-600 mb-1">客户姓名</p>
                                   <p className="font-medium text-gray-800">{selectedInquiry.name}</p>
@@ -278,18 +265,12 @@ const [loading, setLoading] = useState(true);
                                   <p className="text-sm text-gray-700 bg-gray-50 p-3 rounded-lg">{selectedInquiry.notes}</p>
                                 </div>
                               )}
-                              <div className="flex gap-2 pt-4 border-t border-gray-200">
+                              <div className="pt-4 border-t border-gray-200">
                                 <button
                                   onClick={() => handleUnarchive([selectedInquiry.id])}
-                                  className="flex-1 py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
+                                  className="w-full py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
                                 >
                                   <RotateCcw className="w-4 h-4" /> 还原此询价单
-                                </button>
-                                <button
-                                  onClick={() => handleDelete([selectedInquiry.id])}
-                                  className="px-6 py-3 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 transition-colors flex items-center justify-center gap-2"
-                                >
-                                  <Trash2 className="w-4 h-4" /> 删除
                                 </button>
                               </div>
                               <div className="text-xs text-gray-500 text-center">

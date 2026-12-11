@@ -1,8 +1,9 @@
-// 测试辅助：建 SQLite DB（in-memory 共享）+ 真实 schema + seed 数据
-// 关键：route handler 内部 `new Database(process.env.DATABASE_PATH)` 也要指向同一文件
-// vitest `env` 在 worker 启动时设 DATABASE_PATH；这个 module 只需读它
+// The setup file assigns DATABASE_PATH before routes or fixtures import Prisma.
+// Keep the fixture connection open until the test file's final afterAll.
 
 import Database from 'better-sqlite3';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 let _db: Database.Database | null = null;
 
@@ -13,7 +14,6 @@ export function getTestDb(): Database.Database {
   _db.pragma('journal_mode = WAL');
   _db.pragma('foreign_keys = ON');
 
-  // 关键表（按 libereal schema 完整定义）
   _db.exec(`
     CREATE TABLE IF NOT EXISTS User (
       id TEXT PRIMARY KEY,
@@ -184,6 +184,36 @@ export function getTestDb(): Database.Database {
       adminEmail TEXT,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS ResearchGroup (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      points INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'pending',
+      locked INTEGER NOT NULL DEFAULT 0,
+      lockedAt DATETIME,
+      reviewedAt DATETIME,
+      reviewedByEmail TEXT,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS ResearchGroupMember (
+      id TEXT PRIMARY KEY,
+      groupId TEXT NOT NULL,
+      userId TEXT NOT NULL UNIQUE,
+      role TEXT NOT NULL DEFAULT 'member',
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS GroupPointsLog (
+      id TEXT PRIMARY KEY,
+      groupId TEXT NOT NULL,
+      delta INTEGER NOT NULL,
+      type TEXT NOT NULL,
+      reason TEXT,
+      relatedId TEXT,
+      actorUserId TEXT,
+      adminEmail TEXT,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE IF NOT EXISTS PointsProduct (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -205,6 +235,7 @@ export function getTestDb(): Database.Database {
       productName TEXT NOT NULL,
       pointsCost INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending',
+      pointsReturned INTEGER NOT NULL DEFAULT 0,
       shippingInfo TEXT,
       trackingNumber TEXT,
       adminNote TEXT,
@@ -251,6 +282,14 @@ export function getTestDb(): Database.Database {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS Cart (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL UNIQUE,
+      items TEXT NOT NULL,
+      updatedAt DATETIME NOT NULL,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (userId) REFERENCES User(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS Inquiry (
       id TEXT PRIMARY KEY,
       checkoutAttemptId TEXT UNIQUE,
@@ -289,6 +328,7 @@ export function getTestDb(): Database.Database {
       addressId TEXT,
       email TEXT NOT NULL,
       customerId TEXT,
+      created_by_admin_id TEXT,
       subtotal REAL NOT NULL,
       adjustmentTotal REAL NOT NULL DEFAULT 0,
       total REAL NOT NULL DEFAULT 0,
@@ -321,8 +361,13 @@ export function getTestDb(): Database.Database {
       pointsAppliedAt DATETIME,
       pointsRefundedPersonal INTEGER NOT NULL DEFAULT 0,
       pointsRefundedGroup INTEGER NOT NULL DEFAULT 0,
-      auto_close_at DATETIME
+      pointsRefundedCash REAL NOT NULL DEFAULT 0,
+      auto_close_at DATETIME,
+      inquiry_order_seq INTEGER
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS Order_inquiryId_inquiryOrderSeq_key ON "Order"(inquiryId, inquiry_order_seq);
+    CREATE INDEX IF NOT EXISTS Order_archivedAt_createdAt_idx ON "Order"(archivedAt, createdAt);
+    CREATE INDEX IF NOT EXISTS Order_archivedAt_status_createdAt_idx ON "Order"(archivedAt, status, createdAt);
     CREATE TABLE IF NOT EXISTS user_devices (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -386,6 +431,7 @@ export function getTestDb(): Database.Database {
       host TEXT,
       applications TEXT NOT NULL DEFAULT '[]',
       reactivity TEXT NOT NULL DEFAULT '[]',
+      filterTags TEXT NOT NULL DEFAULT '[]',
       description TEXT,
       specificity TEXT,
       productUsage TEXT,
@@ -414,6 +460,7 @@ export function getTestDb(): Database.Database {
       sdsUrl TEXT,
       pmids TEXT NOT NULL DEFAULT '[]',
       stockQuantity INTEGER NOT NULL DEFAULT -1,
+      deletedAt DATETIME,
       brandRecordId TEXT,
       categoryRecordId TEXT,
       subcategoryRecordId TEXT,
@@ -421,6 +468,7 @@ export function getTestDb(): Database.Database {
       updatedAt DATETIME NOT NULL,
       UNIQUE(brand, catalogNumber)
     );
+    CREATE INDEX IF NOT EXISTS Product_deletedAt_idx ON Product(deletedAt);
     CREATE TABLE IF NOT EXISTS ProductVariant (
       id TEXT PRIMARY KEY,
       productId TEXT NOT NULL,
@@ -445,6 +493,8 @@ export function getTestDb(): Database.Database {
       logoUrl TEXT,
       isActive INTEGER NOT NULL DEFAULT 1,
       sortOrder INTEGER NOT NULL DEFAULT 0,
+      defaultDiscountRate REAL,
+      supplierQuoteRequiredAbove REAL,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL
     );
@@ -562,7 +612,9 @@ export function getTestDb(): Database.Database {
     CREATE TABLE IF NOT EXISTS Quote (
       id TEXT PRIMARY KEY, inquiryId TEXT NOT NULL, version INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'draft', subtotal REAL NOT NULL, currency TEXT NOT NULL DEFAULT 'CNY',
-      validUntil DATETIME, sentAt DATETIME, acceptedAt DATETIME, createdBy TEXT,
+      validUntil DATETIME, sentAt DATETIME, acceptedAt DATETIME,
+      declineReasonCode TEXT, declineNote TEXT, declinedAt DATETIME, declinedByUserId TEXT, declinedByEmail TEXT,
+      createdBy TEXT,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL,
       UNIQUE(inquiryId, version)
     );
@@ -581,6 +633,37 @@ export function getTestDb(): Database.Database {
       action TEXT NOT NULL, details TEXT, ip TEXT, userAgent TEXT,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS InquiryFeedback (
+      id TEXT PRIMARY KEY,
+      inquiryId TEXT NOT NULL,
+      quoteId TEXT,
+      quoteVersion INTEGER,
+      actorType TEXT NOT NULL,
+      actorUserId TEXT,
+      actorEmail TEXT NOT NULL,
+      actorName TEXT,
+      channel TEXT NOT NULL,
+      channelReference TEXT,
+      feedbackType TEXT NOT NULL,
+      content TEXT NOT NULL,
+      handlingStatus TEXT NOT NULL DEFAULT 'pending',
+      handledByAdminId TEXT,
+      handledByAdminEmail TEXT,
+      handledAt DATETIME,
+      resolutionNote TEXT,
+      resolvedByQuoteId TEXT,
+      clientRequestId TEXT,
+      ip TEXT,
+      userAgent TEXT,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL,
+      FOREIGN KEY (inquiryId) REFERENCES Inquiry(id) ON DELETE CASCADE,
+      FOREIGN KEY (quoteId) REFERENCES Quote(id) ON DELETE SET NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS InquiryFeedback_inquiryId_clientRequestId_key ON InquiryFeedback(inquiryId, clientRequestId);
+    CREATE INDEX IF NOT EXISTS InquiryFeedback_inquiryId_createdAt_idx ON InquiryFeedback(inquiryId, createdAt);
+    CREATE INDEX IF NOT EXISTS InquiryFeedback_inquiryId_handlingStatus_idx ON InquiryFeedback(inquiryId, handlingStatus);
+    CREATE INDEX IF NOT EXISTS InquiryFeedback_quoteId_idx ON InquiryFeedback(quoteId);
     CREATE TABLE IF NOT EXISTS OrderItem (
       id TEXT PRIMARY KEY,
       orderId TEXT NOT NULL,
@@ -592,6 +675,7 @@ export function getTestDb(): Database.Database {
       unitPrice REAL NOT NULL,
       clientPrice REAL,
       quantity INTEGER NOT NULL DEFAULT 1,
+      quotedQuantity INTEGER,
       shippedQty INTEGER NOT NULL DEFAULT 0,
       leadTime TEXT,
       status TEXT NOT NULL DEFAULT 'pending',
@@ -671,7 +755,8 @@ export function getTestDb(): Database.Database {
     CREATE TABLE IF NOT EXISTS CreditAccount (
       id TEXT PRIMARY KEY, userId TEXT UNIQUE NOT NULL, baseLimit REAL NOT NULL, overrideLimit REAL,
       temporaryLimit REAL NOT NULL DEFAULT 0, temporaryUntil DATETIME, usedAmount REAL NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'active', paymentTermDays INTEGER NOT NULL DEFAULT 30,
+      status TEXT NOT NULL DEFAULT 'active', statusSource TEXT NOT NULL DEFAULT 'system',
+      paymentTermDays INTEGER NOT NULL DEFAULT 30,
       manuallyUnlockedAt DATETIME, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL
     );
     CREATE TABLE IF NOT EXISTS CreditTransaction (
@@ -698,6 +783,15 @@ export function getTestDb(): Database.Database {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS organizations (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      pending_name TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      owner_user_id TEXT NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE IF NOT EXISTS organization_creation_grants (
       id TEXT PRIMARY KEY,
       user_id TEXT UNIQUE NOT NULL,
@@ -711,6 +805,7 @@ export function getTestDb(): Database.Database {
       providerAccountId TEXT,
       userId TEXT,
       loginToken TEXT UNIQUE,
+      browserSecretHash TEXT,
       oauthName TEXT,
       oauthImage TEXT,
       oauthSex INTEGER,
@@ -725,8 +820,91 @@ export function getTestDb(): Database.Database {
       request_count INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (ip, window_start)
     );
+    CREATE TABLE IF NOT EXISTS Coupon (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      threshold REAL NOT NULL DEFAULT 0,
+      discount REAL NOT NULL,
+      stackable INTEGER NOT NULL DEFAULT 0,
+      requiresApproval INTEGER NOT NULL DEFAULT 0,
+      approvalStatus TEXT NOT NULL DEFAULT 'auto',
+      approvedBy TEXT,
+      approvedAt DATETIME,
+      validFrom DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      validUntil DATETIME,
+      maxUses INTEGER NOT NULL DEFAULT 0,
+      usedCount INTEGER NOT NULL DEFAULT 0,
+      description TEXT,
+      createdBy TEXT,
+      scopeType TEXT NOT NULL DEFAULT 'all',
+      scopeTargets TEXT NOT NULL DEFAULT '[]',
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS CouponInstance (
+      id TEXT PRIMARY KEY,
+      couponId TEXT NOT NULL,
+      userId TEXT,
+      code TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      issueApprovalStatus TEXT NOT NULL DEFAULT 'auto',
+      issuedBy TEXT,
+      approvedBy TEXT,
+      approvedAt DATETIME,
+      redeemedOrderId TEXT,
+      redeemedAt DATETIME,
+      expiresAt DATETIME,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL,
+      FOREIGN KEY (couponId) REFERENCES Coupon (id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS CouponInstance_code_key ON CouponInstance(code);
+    CREATE INDEX IF NOT EXISTS Coupon_type_approvalStatus_idx ON Coupon(type, approvalStatus);
+    CREATE INDEX IF NOT EXISTS Coupon_validUntil_idx ON Coupon(validUntil);
+    CREATE INDEX IF NOT EXISTS CouponInstance_userId_status_idx ON CouponInstance(userId, status);
+    CREATE INDEX IF NOT EXISTS CouponInstance_code_idx ON CouponInstance(code);
+    CREATE INDEX IF NOT EXISTS CouponInstance_couponId_idx ON CouponInstance(couponId);
+    CREATE INDEX IF NOT EXISTS CouponInstance_redeemedOrderId_idx ON CouponInstance(redeemedOrderId);
+    CREATE INDEX IF NOT EXISTS "Product_catalog_lower_idx" ON "Product"(LOWER("catalogNumber")) WHERE "deletedAt" IS NULL;
+    CREATE INDEX IF NOT EXISTS "Product_brand_catalog_lower_idx" ON "Product"("brand", LOWER("catalogNumber")) WHERE "deletedAt" IS NULL;
+    CREATE INDEX IF NOT EXISTS "ProductVariant_catalog_lower_idx" ON "ProductVariant"(LOWER("catalogNumber"));
   `);
+  ensureColumn(_db, 'Coupon', 'scopeType', `scopeType TEXT NOT NULL DEFAULT 'all'`);
+  ensureColumn(_db, 'Coupon', 'scopeTargets', `scopeTargets TEXT NOT NULL DEFAULT '[]'`);
+  ensureColumn(_db, 'Order', 'pointsRefundedCash', 'pointsRefundedCash REAL NOT NULL DEFAULT 0');
+  ensureColumn(_db, 'Order', 'inquiry_order_seq', 'inquiry_order_seq INTEGER');
+  _db.exec('CREATE UNIQUE INDEX IF NOT EXISTS Order_inquiryId_inquiryOrderSeq_key ON "Order"(inquiryId, inquiry_order_seq)');
+  ensureColumn(_db, 'PointsRedemption', 'pointsReturned', 'pointsReturned INTEGER NOT NULL DEFAULT 0');
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='PurchaseOrder'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261122010000_purchase_orders/migration.sql'), 'utf8'));
+  }
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='PurchaseReplacementLine'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261122020000_purchase_replacement_lines/migration.sql'), 'utf8'));
+  }
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='FulfillmentParcel'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261123010000_fulfillment_parcels/migration.sql'), 'utf8'));
+  }
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='FulfillmentLineResolution'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261123020000_fulfillment_resolutions/migration.sql'), 'utf8'));
+  }
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='CustomerCashPosting'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261123030000_finance_settlement/migration.sql'), 'utf8'));
+  }
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='AfterSaleCase'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261123040000_after_sales/migration.sql'), 'utf8'));
+  }
+  const fulfillmentLineColumns = _db.pragma('table_info(FulfillmentParcelLine)') as { name: string }[];
+  if (!fulfillmentLineColumns.some(column=>column.name==='afterSaleApprovalId')) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261123050000_after_sale_exchange_source/migration.sql'), 'utf8'));
+  }
   return _db;
+}
+
+function ensureColumn(db: Database.Database, table: string, column: string, definition: string) {
+  const columns = db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>;
+  if (columns.some((item) => item.name === column)) return;
+  db.exec(`ALTER TABLE "${table}" ADD COLUMN ${definition}`);
 }
 
 export function closeTestDb(): void {
@@ -734,8 +912,6 @@ export function closeTestDb(): void {
     _db.close();
     _db = null;
   }
-  // 不删 file —— 下次 getTestDb() 会重新打开同一 file + 用 IF NOT EXISTS 幂等创建 schema
-  // file 由 vitest env 指定的 /tmp/... 路径，进程退出后 OS 自动清理
 }
 
 export function seedUserWithPassword(db: Database.Database, user: {
@@ -746,8 +922,8 @@ export function seedUserWithPassword(db: Database.Database, user: {
   role?: string;
 }) {
   db.prepare(`
-    INSERT INTO User (id, name, email, password, role, points, tier, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, 0, 'tier-2', datetime('now'), datetime('now'))
+    INSERT INTO User (id, name, email, password, role, points, tier, emailVerified, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, 0, 'tier-2', datetime('now'), datetime('now'), datetime('now'))
   `).run(
     user.id,
     user.name ?? 'Test User',
@@ -778,15 +954,16 @@ export function seedUser(db: Database.Database, user: {
   building?: string | null;
   piLab?: string | null;
   affiliatedLab?: string | null;
+  emailVerified?: string | null;
 }) {
   db.prepare(`
     INSERT INTO User (
       id, name, email, role, points, tier, phone, phoneVerifiedAt,
       institution, department, institutionType, institutionName, institutionUnit, institutionFacility,
-      school, college, major, building, piLab, affiliatedLab,
+      school, college, major, building, piLab, affiliatedLab, emailVerified,
       createdAt, updatedAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
   `).run(
     user.id,
     user.name ?? 'Test User',
@@ -808,6 +985,7 @@ export function seedUser(db: Database.Database, user: {
     user.building ?? null,
     user.piLab ?? null,
     user.affiliatedLab ?? null,
+    user.emailVerified === undefined ? new Date().toISOString() : user.emailVerified,
   );
 }
 
@@ -834,6 +1012,26 @@ export function seedAdmin(db: Database.Database, id = 'admin_test_id', email = '
 export function clearAllTables(db: Database.Database) {
   // 清表顺序：先子表后父表（外键依赖）
   db.exec(`
+    DELETE FROM FinanceEvent;
+    DELETE FROM FinanceInvoiceAllocation;
+    DELETE FROM FinanceInvoice;
+    DELETE FROM FinanceInvoicePlan;
+    DELETE FROM CustomerCashPosting;
+    UPDATE AfterSaleCase SET shortfallId=NULL;
+    DELETE FROM FulfillmentLineResolution;
+    DELETE FROM FulfillmentParcelLine WHERE sourceReceiptId IS NOT NULL;
+    DELETE FROM FulfillmentReceipt;
+    DELETE FROM FulfillmentEvent;
+    DELETE FROM FulfillmentParcelLine;
+    DELETE FROM AfterSaleEvent;
+    DELETE FROM AfterSaleCase;
+    DELETE FROM FulfillmentParcel;
+    DELETE FROM PurchaseReplacementLine;
+    DELETE FROM PurchaseActivity;
+    DELETE FROM PurchaseRequirement;
+    DELETE FROM PurchaseOrder;
+    DELETE FROM CouponInstance;
+    DELETE FROM Coupon;
     DELETE FROM WechatMiniLoginChallenge;
     DELETE FROM AuditLog;
     DELETE FROM BackgroundTask;
@@ -846,6 +1044,8 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM Account;
     DELETE FROM VerificationToken;
     DELETE FROM PointsRedemption;
+    DELETE FROM GroupPointsLog;
+    DELETE FROM ResearchGroup;
     DELETE FROM PointsLog;
     DELETE FROM ShipmentItem;
     DELETE FROM Shipment;
@@ -864,6 +1064,7 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM AccountReceivable;
     DELETE FROM UserTierHistory;
     DELETE FROM CreditAccount;
+    DELETE FROM InquiryFeedback;
     DELETE FROM QuoteConfirmation;
     DELETE FROM QuoteItem;
     DELETE FROM Quote;
@@ -880,6 +1081,8 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM Brand;
     DELETE FROM "Order";
     DELETE FROM Inquiry;
+    DELETE FROM organizations;
+    DELETE FROM Cart;
     DELETE FROM Address;
     DELETE FROM NotificationReceipt;
     DELETE FROM Notification;

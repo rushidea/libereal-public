@@ -4,13 +4,26 @@ import { NextResponse } from 'next/server';
 const mocks = vi.hoisted(() => ({
   requireActiveSession: vi.fn(),
   verifyAndPriceItems: vi.fn(),
+  capturePromoLines: vi.fn(),
 }));
 const sampleRules = vi.hoisted(() => ({ sample: { id: 'sample-addon-rule', type: 'addon' as const, name: 'Synthetic add-on offer', enabled: true, description: 'Synthetic fixture only.', eligibleBrand: 'Sample', eligibleTerms: ['SAMPLE-MAIN'], minQuantity: 6, addonPrice: 50, addonBrand: 'Sample', addonTerms: ['SAMPLE-ADDON'] } }));
 vi.mock('@/lib/cart-promotions/rules', () => ({ PROMOTION_RULES: [sampleRules.sample], CART_ADDON_RULES: [sampleRules.sample], CART_GIFT_RULES: [], CART_BUNDLE_RULES: [] }));
 
 
 vi.mock('@/lib/session', () => ({ requireActiveSession: mocks.requireActiveSession }));
-vi.mock('@/lib/pricing', () => ({
+vi.mock('@/lib/cart-promotions/service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/cart-promotions/service')>();
+  return {
+    ...actual,
+    computePromoAdjustments: (lines: Parameters<typeof actual.computePromoAdjustments>[0], now?: Date) => {
+      mocks.capturePromoLines(lines);
+      return actual.computePromoAdjustments(lines, now);
+    },
+  };
+});
+vi.mock('@/lib/pricing', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/pricing')>(),
+  assertBrandDiscountPricesCurrent: vi.fn(),
   AMBIGUOUS_PRODUCT_CATALOG_NUMBER: 'AMBIGUOUS_PRODUCT_CATALOG_NUMBER',
   verifyAndPriceItems: mocks.verifyAndPriceItems,
   getVerifiedInventoryError: (item: { available?: boolean | null; stockQuantity?: number | null; quantity: number }) => {
@@ -25,6 +38,59 @@ import { POST } from '@/app/api/orders/pricing-preview/route';
 import { promotionLines, submittedPromotion, verifiedPromotion } from './cart-promotion-fixtures';
 
 describe('POST /api/orders/pricing-preview', () => {
+
+  it('hides draft/future server promotion evidence even when no coupon policy is configured', async () => {
+    const previousPolicy = process.env.COUPON_PROMOTION_POLICY;
+    delete process.env.COUPON_PROMOTION_POLICY;
+    try {
+      const verified = verifiedPromotion();
+      verified.verifiedItems[0].pricingSnapshot = JSON.stringify({
+        finalPrice: 100,
+        legacyPriceSource: 'catalog',
+        couponPromotionIdentity: { state: 'restricted', promotionId: 'synthetic-draft' },
+        couponPromotionPricingEvidence: {
+          candidates: [{
+            promotion: {
+              id: 'synthetic-draft', status: 'draft', startsAt: '2099-01-01T00:00:00Z',
+              ruleDefinition: 'synthetic-secret-rule', value: 55, minimumSalePrice: 77,
+            },
+          }],
+        },
+        couponPolicyAudit: { policy: { state: 'restricted', promotionIds: ['synthetic-draft'] } },
+      });
+      mocks.verifyAndPriceItems.mockResolvedValue(verified);
+      const response = await POST(new Request('https://libereal.cn/api/orders/pricing-preview', {
+        method: 'POST', body: JSON.stringify({ items: submittedPromotion(), paymentMethod: 'bank_transfer' }),
+      }) as never);
+
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(JSON.parse(data.items[0].pricingSnapshot)).toEqual({ finalPrice: 100, legacyPriceSource: 'catalog' });
+      expect(JSON.stringify(data)).not.toContain('synthetic-secret-rule');
+      expect(JSON.stringify(data)).not.toContain('synthetic-draft');
+    } finally {
+      if (previousPolicy === undefined) delete process.env.COUPON_PROMOTION_POLICY;
+      else process.env.COUPON_PROMOTION_POLICY = previousPolicy;
+    }
+  });
+
+  it('uses only verified promotion identity for cart lines', async () => {
+    const verified = verifiedPromotion();
+    verified.verifiedItems[0].selectedPromotionId = 'trusted-promotion';
+    verified.verifiedItems[0].promotionIdentity = { state: 'restricted', promotionId: 'trusted-promotion' };
+    const submitted = submittedPromotion().map((item) => ({ ...item, selectedPromotionId: 'forged-promotion' }));
+    mocks.verifyAndPriceItems.mockResolvedValue(verified);
+    const response = await POST(new Request('https://libereal.cn/api/orders/pricing-preview', {
+      method: 'POST', body: JSON.stringify({ items: submitted, paymentMethod: 'bank_transfer' }),
+    }) as never);
+
+    expect(response.status).toBe(200);
+    const [lines] = mocks.capturePromoLines.mock.calls.at(-1) as [Array<{ product: { selectedPromotionId?: string | null; promotionIdentity?: unknown } }>];
+    expect(lines.map((line) => line.product.selectedPromotionId)).toEqual(['trusted-promotion', null]);
+    expect(lines.map((line) => line.product.promotionIdentity)).toEqual([
+      { state: 'restricted', promotionId: 'trusted-promotion' }, { state: 'unknown' },
+    ]);
+  });
 
   it('普通合成商品根据服务端确认身份自动计算加购价', async () => {
     const submitted = submittedPromotion().map((item) => ({ ...item, promoMark: undefined, price: 0 }));
@@ -144,7 +210,7 @@ describe('POST /api/orders/pricing-preview', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
-      checkoutRevision: buildCheckoutRevision({ items: [{ productId: 'product-1', catalogNumber: 'CAT-1', unitPrice: 99, quantity: 1 }], adjustments: [], total: 99, points: null }),
+      checkoutRevision: buildCheckoutRevision({ items: [{ productId: 'product-1', catalogNumber: 'CAT-1', unitPrice: 99, quantity: 1, pricingSnapshot: '{"finalPrice":99}' }], adjustments: [], total: 99, points: null }),
       subtotal: 99,
       totalBeforePoints: 99,
       adjustmentTotal: 0,
@@ -155,6 +221,7 @@ describe('POST /api/orders/pricing-preview', () => {
       total: 99,
       coupon: null,
       couponError: null,
+      couponScopeLabel: null,
       items: [{
         productId: 'product-1', catalogNumber: 'CAT-1', unitPrice: 99,
         finalUnitPrice: 99, quantity: 1, lineTotal: 99, finalLineTotal: 99,

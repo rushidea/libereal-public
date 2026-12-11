@@ -4,6 +4,7 @@ import {
   CREDIT_REVIEW_POLICY,
   creditLimitForAccount,
   creditRestrictionForOverdueDays,
+  creditStatusForOverdueReceivables,
   effectiveCreditLimit,
   ensureCreditAccount,
   overdueDaysFromDueAt,
@@ -11,6 +12,7 @@ import {
   reserveOrderCredit,
   settleOrderReceivable,
   startOrderReceivableTerm,
+  syncUnsettledReceivableAmount,
 } from '@/lib/customer-credit';
 import { getTierByRollingSpend } from '@/lib/discount';
 const tierFixture = vi.hoisted(() => [{ level: 1, min: 0, name: 'Sample tier', creditLimit: 5000, discountRate: 0.9 }, { level: 2, min: 1000, name: 'Sample plus', creditLimit: 8000, discountRate: 0.85 }]);
@@ -102,6 +104,39 @@ describe('membership and customer credit', () => {
     expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({ status: 'cancelled' });
   });
 
+  it('cancels only the net reservation proved for this order when the original receivable amount differs', async () => {
+    seedOrder('order_1', 'buyer@test.com', 2500);
+    seedOrder('order_2', 'buyer@test.com', 900);
+    await prisma.$transaction(async tx => {
+      await reserveOrderCredit(tx, 'order_1', 'admin_1');
+      await reserveOrderCredit(tx, 'order_2', 'admin_1');
+      await syncUnsettledReceivableAmount(tx, 'order_1', 2100, 'admin_1');
+    });
+    await prisma.accountReceivable.update({ where: { orderId: 'order_1' }, data: { amount: 3400 } });
+
+    await prisma.$transaction(tx => releaseOrderReceivableOnCancellation(tx, 'order_1', 'admin_1'));
+    await prisma.$transaction(tx => releaseOrderReceivableOnCancellation(tx, 'order_1', 'admin_1'));
+
+    expect(await prisma.creditAccount.findUniqueOrThrow({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 900 });
+    expect(await prisma.creditTransaction.findMany({ where: { type: 'release' }, select: { orderId: true, amount: true, balanceAfter: true } }))
+      .toEqual([{ orderId: 'order_1', amount: -2100, balanceAfter: 900 }]);
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({ status: 'cancelled', amount: 3400 });
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_2' } })).toMatchObject({ status: 'open', amount: 900 });
+  });
+
+  it('preserves the other order when an older receivable has no reservation evidence of its own', async () => {
+    seedOrder('order_1', 'buyer@test.com', 200);
+    seedOrder('order_2', 'buyer@test.com', 900);
+    await prisma.$transaction(tx => reserveOrderCredit(tx, 'order_2', 'admin_1'));
+    await prisma.accountReceivable.create({ data: { orderId: 'order_1', userId: 'user_1', confirmedAt: new Date(), amount: 200 } });
+
+    await expect(prisma.$transaction(tx => releaseOrderReceivableOnCancellation(tx, 'order_1', 'admin_1')))
+      .rejects.toThrow('CREDIT_RESERVATION_REVIEW_REQUIRED');
+    expect(await prisma.creditAccount.findUniqueOrThrow({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 900 });
+    expect(await prisma.creditTransaction.count({ where: { type: 'release' } })).toBe(0);
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({ status: 'open' });
+  });
+
   it('rejects orders above the available credit limit', async () => {
     seedOrder('order_1', 'buyer@test.com', 6000);
     await expect(prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_1'))).rejects.toThrow('CREDIT_LIMIT_EXCEEDED');
@@ -113,6 +148,180 @@ describe('membership and customer credit', () => {
     seedOrder('order_1', 'buyer@test.com', 600);
     await expect(prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_1'))).rejects.toThrow('CREDIT_LIMIT_EXCEEDED');
     expect(await prisma.accountReceivable.count()).toBe(0);
+  });
+
+  it('keeps a manual limit or stop when one order is settled and only clears a system restriction that is no longer warranted', async () => {
+    seedOrder('order_old', 'buyer@test.com', 2000);
+    seedOrder('order_new', 'buyer@test.com', 1500);
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_old', 'admin_1'));
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_new', 'admin_1'));
+    const dueOld = new Date(Date.now() - 95 * 86400000);
+    const dueNew = new Date(Date.now() - 70 * 86400000);
+    await prisma.accountReceivable.update({ where: { orderId: 'order_old' }, data: { dueAt: dueOld, termStartedAt: dueOld } });
+    await prisma.accountReceivable.update({ where: { orderId: 'order_new' }, data: { dueAt: dueNew, termStartedAt: dueNew } });
+    await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { status: 'overdue_hold', statusSource: 'system' } });
+
+    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_old', 'finance_1'));
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({
+      status: 'credit_limited',
+      statusSource: 'system',
+      usedAmount: 1500,
+    });
+
+    await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { status: 'overdue_hold', statusSource: 'manual' } });
+    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_new', 'finance_1'));
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({
+      status: 'overdue_hold',
+      statusSource: 'manual',
+      usedAmount: 0,
+    });
+  });
+
+  it('restores a system restriction only after no due receivable remains, and leaves a manual pause in place', async () => {
+    seedOrder('order_1', 'buyer@test.com', 4000);
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_1', 'admin_1'));
+    const dueAt = new Date(Date.now() - 90 * 86400000);
+    await prisma.accountReceivable.update({ where: { orderId: 'order_1' }, data: { dueAt, termStartedAt: dueAt } });
+    await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { status: 'credit_limited', statusSource: 'system' } });
+
+    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_1', 'finance_1'));
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({
+      status: 'active',
+      statusSource: 'system',
+      usedAmount: 0,
+    });
+
+    seedOrder('order_2', 'buyer@test.com', 1000);
+    await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { status: 'paused', statusSource: 'manual', usedAmount: 1000 } });
+    await prisma.accountReceivable.create({
+      data: {
+        orderId: 'order_2',
+        userId: 'user_1',
+        amount: 1000,
+        status: 'open',
+        confirmedAt: new Date(),
+        dueAt: new Date(Date.now() - 10 * 86400000),
+        paymentTermDaysSnapshot: 30,
+      },
+    });
+    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_2', 'finance_1'));
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({
+      status: 'paused',
+      statusSource: 'manual',
+      usedAmount: 0,
+    });
+  });
+
+  it('does not treat a manual limit as cleared when overdue days would otherwise allow ordering', () => {
+    expect(creditStatusForOverdueReceivables({
+      currentStatus: 'credit_limited',
+      statusSource: 'manual',
+      maxOverdueDays: 10,
+      hasEligibleHold: false,
+    })).toBe('credit_limited');
+    expect(creditStatusForOverdueReceivables({
+      currentStatus: 'overdue_hold',
+      statusSource: 'manual',
+      maxOverdueDays: -1,
+      hasEligibleHold: false,
+    })).toBe('overdue_hold');
+    expect(creditStatusForOverdueReceivables({
+      currentStatus: 'paused',
+      statusSource: 'system',
+      maxOverdueDays: 120,
+      hasEligibleHold: true,
+    })).toBe('paused');
+    expect(creditStatusForOverdueReceivables({
+      currentStatus: 'credit_limited',
+      statusSource: 'system',
+      maxOverdueDays: -1,
+      hasEligibleHold: false,
+    })).toBe('active');
+  });
+
+  it('keeps later settlement on the adjusted receivable instead of the original total', async () => {
+    seedOrder('order_1', 'buyer@test.com', 4000);
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_1', 'admin_1'));
+    await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { usedAmount: 4500 } });
+
+    await prisma.$transaction((tx) => syncUnsettledReceivableAmount(tx, 'order_1', 3000, 'admin_1'));
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({
+      status: 'open',
+      amount: 3000,
+    });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 3500 });
+    expect(await prisma.creditTransaction.findFirst({ where: { orderId: 'order_1', type: 'amount_adjust' } })).toMatchObject({
+      amount: -1000,
+      balanceAfter: 3500,
+      reason: '订单改价同步应收',
+      actorId: 'admin_1',
+    });
+
+    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_1', 'finance_1'));
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 500 });
+    expect(await prisma.creditTransaction.findFirst({
+      where: { orderId: 'order_1', type: 'release' },
+      orderBy: { createdAt: 'desc' },
+    })).toMatchObject({ amount: -3000 });
+    expect(await prisma.user.findUnique({ where: { id: 'user_1' }, select: { points: true } })).toEqual({ points: 3 });
+  });
+
+  it('rejects a price increase that would exceed available credit and leaves the receivable unchanged', async () => {
+    seedOrder('order_1', 'buyer@test.com', 4000);
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_1', 'admin_1'));
+    await expect(prisma.$transaction((tx) => syncUnsettledReceivableAmount(tx, 'order_1', 5600, 'admin_1')))
+      .rejects.toThrow('CREDIT_LIMIT_EXCEEDED');
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({ amount: 4000, status: 'open' });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 4000 });
+    expect(await prisma.creditTransaction.count({ where: { type: 'amount_adjust' } })).toBe(0);
+  });
+
+  it('syncs an overdue receivable without clearing the overdue status', async () => {
+    seedOrder('order_1', 'buyer@test.com', 4000);
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_1', 'admin_1'));
+    await prisma.accountReceivable.update({ where: { orderId: 'order_1' }, data: { status: 'overdue' } });
+    await prisma.$transaction((tx) => syncUnsettledReceivableAmount(tx, 'order_1', 5000, 'admin_1'));
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({
+      status: 'overdue',
+      amount: 5000,
+    });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 5000 });
+  });
+
+  it('refuses to change a paid receivable and releases the adjusted amount on cancellation', async () => {
+    seedOrder('order_1', 'buyer@test.com', 4000);
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_1', 'admin_1'));
+    await prisma.$transaction((tx) => syncUnsettledReceivableAmount(tx, 'order_1', 2500, 'admin_1'));
+    await prisma.$transaction((tx) => releaseOrderReceivableOnCancellation(tx, 'order_1', 'admin_1'));
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 0 });
+    expect(await prisma.creditTransaction.findFirst({ where: { orderId: 'order_1', type: 'release' } })).toMatchObject({ amount: -2500 });
+
+    seedOrder('order_2', 'buyer@test.com', 1000);
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_2', 'admin_1'));
+    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_2', 'finance_1'));
+    await expect(prisma.$transaction((tx) => syncUnsettledReceivableAmount(tx, 'order_2', 800, 'admin_1')))
+      .rejects.toThrow('ORDER_AMOUNT_LOCKED');
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_2' } })).toMatchObject({ status: 'paid', amount: 1000 });
+  });
+
+  it('rejects an increase on a held account and a decrease that would make occupied credit negative', async () => {
+    seedOrder('order_1', 'buyer@test.com', 4000);
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_1', 'admin_1'));
+    await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { status: 'overdue_hold' } });
+    await expect(prisma.$transaction((tx) => syncUnsettledReceivableAmount(tx, 'order_1', 4500, 'admin_1')))
+      .rejects.toThrow('CREDIT_ACCOUNT_SUSPENDED');
+    await prisma.$transaction((tx) => syncUnsettledReceivableAmount(tx, 'order_1', 3500, 'admin_1'));
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({ amount: 3500, status: 'open' });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({
+      usedAmount: 3500,
+      status: 'overdue_hold',
+    });
+
+    await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { usedAmount: 100, status: 'active' } });
+    await expect(prisma.$transaction((tx) => syncUnsettledReceivableAmount(tx, 'order_1', 3000, 'admin_1')))
+      .rejects.toThrow('CREDIT_USED_INVALID');
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({ amount: 3500 });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 100 });
   });
 
   it('credits one point per completed thousand yuan', () => {

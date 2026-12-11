@@ -13,6 +13,7 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { getWeChatLinkHint, getWeChatSignInButtonLabel, isWeChatMobileLoginAvailable } from '@/lib/wechat-auth';
 import { signInWithWeChat, WeChatMobileUnavailableError } from '@/lib/wechat-sign-in';
+import { appendAuthCallbackUrl, sanitizeAuthCallbackUrl } from '@/lib/auth-callback-url';
 
 function subscribeToWebAuthn(): () => void {
   return () => undefined;
@@ -21,7 +22,7 @@ function subscribeToWebAuthn(): () => void {
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get('callbackUrl') ?? '/';
+  const callbackUrl = sanitizeAuthCallbackUrl(searchParams.get('callbackUrl'), '/');
   const error = searchParams.get('error');
   const errorCode = searchParams.get('code');
   const wechatParam = searchParams.get('wechat');
@@ -37,6 +38,7 @@ function LoginForm() {
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [localError, setLocalError] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const passkeyAvailable = useSyncExternalStore(subscribeToWebAuthn, browserSupportsWebAuthn, () => false);
 
   const authErrorMessage = useMemo(() => {
@@ -102,14 +104,23 @@ function LoginForm() {
       email: form.email,
       password: form.password,
       turnstileToken,
+      callbackUrl,
       redirect: false,
     });
 
     if (result?.error) {
-      setLocalError(result.code === 'account-frozen' ? '账户已冻结：可登录，但无法看到折扣价，也无法下单或询价。' : '邮箱或密码错误，请重试。');
+      setTurnstileToken('');
+      setTurnstileReset((prev) => prev + 1);
+      setLocalError(
+        result.code === 'account-frozen'
+          ? '账户已冻结：可登录，但无法看到折扣价，也无法下单或询价。'
+          : result.code === 'turnstile-failed'
+            ? '人机验证未通过或已过期，请重新完成验证后重试。'
+            : '邮箱或密码错误，请重试。'
+      );
       setLoading(false);
     } else if (result?.url?.includes('/login/mfa')) {
-      router.push(result.url);
+      router.push(appendAuthCallbackUrl(result.url, callbackUrl));
       router.refresh();
     } else {
       router.push(callbackUrl);
@@ -205,7 +216,6 @@ function LoginForm() {
               </div>
             )}
 
-            {/* OAuth */}
             <div className="space-y-3">
               {wechatHint && (
                 <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
@@ -244,7 +254,7 @@ function LoginForm() {
                 type="button"
                 onClick={() => void handlePasskeySignIn()}
                 disabled={loading || googleLoading || wechatLoading || passkeyLoading}
-                className="mt-3 w-full flex items-center justify-center gap-2 border border-brand-300 hover:bg-brand-50 rounded-xl px-4 py-3 text-sm font-medium text-brand-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-brand-300 px-4 py-3 text-sm font-medium text-brand-700 transition-colors hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-2 dark:border-[#4ade80] dark:text-[#a7f3d0] dark:hover:border-[#86efac] dark:focus-visible:border-[#86efac] dark:focus-visible:outline-none dark:focus-visible:ring-2 dark:focus-visible:ring-[#86efac] dark:focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[var(--brand-color-bg-container)]"
               >
                 {passkeyLoading ? '验证中...' : '使用通行密钥登录'}
               </button>
@@ -259,12 +269,12 @@ function LoginForm() {
               </div>
             </div>
 
-            {/* Email login */}
             <form onSubmit={handleSubmit} className="space-y-4">
               <TurnstileWidget
                 onVerify={(token) => setTurnstileToken(token)}
                 onExpire={() => setTurnstileToken('')}
                 theme="auto"
+                resetSignal={turnstileReset}
               />
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">邮箱</label>
@@ -323,7 +333,7 @@ function LoginForm() {
             </form>
 
             <div className="mt-5 text-center">
-              <Link href="/register" className="text-sm text-gray-400 hover:text-brand-600">
+              <Link href={callbackUrl === '/' ? '/register' : `/register?callbackUrl=${encodeURIComponent(callbackUrl)}`} className="text-sm text-gray-400 hover:text-brand-600">
                 还没有账户？<span className="text-brand-600 font-medium">立即注册</span>
               </Link>
             </div>

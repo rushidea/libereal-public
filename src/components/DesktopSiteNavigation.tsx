@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   Atom,
   Archive,
@@ -105,6 +105,19 @@ function closeAfter(onActiveNavChange: (id: SiteNavigationId | null) => void) {
   return () => onActiveNavChange(null);
 }
 
+const NAV_VIEWPORT_GUTTER = 12;
+
+function placeCascadeSubmenu(trigger: HTMLDivElement) {
+  const menu = trigger.querySelector<HTMLElement>(':scope > [data-nav-submenu]');
+  if (!menu || !menu.offsetWidth) return;
+
+  const bounds = trigger.getBoundingClientRect();
+  const spaceRight = document.documentElement.clientWidth - NAV_VIEWPORT_GUTTER - bounds.right;
+  const spaceLeft = bounds.left - NAV_VIEWPORT_GUTTER;
+  const opensLeft = menu.offsetWidth > spaceRight && spaceLeft > spaceRight;
+  menu.dataset.side = opensLeft ? 'left' : 'right';
+}
+
 function MenuTrigger({
   link,
   hasChildren,
@@ -188,10 +201,15 @@ function CascadeMenuItem({
     : `flex items-start justify-between gap-2 rounded-[var(--brand-border-radius)] px-3 py-2 text-left text-xs leading-5 ${popupItem}`;
 
   return (
-    <div data-nav-item className="relative">
+    <div
+      data-nav-item
+      className="relative"
+      onMouseEnter={(event) => placeCascadeSubmenu(event.currentTarget)}
+      onFocusCapture={(event) => placeCascadeSubmenu(event.currentTarget)}
+    >
       <MenuTrigger link={link} hasChildren={hasChildren} onClose={onClose} onQuickOrder={onQuickOrder} className={className} />
       {hasChildren ? (
-        <div data-nav-submenu className="left-full top-0 pl-2">
+        <div data-nav-submenu className="left-full top-0 pl-2 data-[side=left]:left-auto data-[side=left]:right-full data-[side=left]:pl-0 data-[side=left]:pr-2">
           <div data-header-popup className={`max-h-[calc(100vh-7rem)] ${depth === 0 ? 'w-[min(24rem,calc(100vw-3rem))]' : 'w-[min(20rem,calc(100vw-3rem))]'} overflow-y-auto p-2 ${popupSurface}`}>
             <div className="space-y-0.5">
               {link.children?.map((child) => (
@@ -662,6 +680,25 @@ function AcademicDropdown({
 
 export default function DesktopSiteNavigation({ activeNavId, onActiveNavChange, onQuickOrder }: DesktopSiteNavigationProps) {
   const close = closeAfter(onActiveNavChange);
+  const navRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const menu = navRef.current?.querySelector<HTMLElement>('[data-nav-open="true"]');
+    if (!menu || menu.dataset.navViewportDropdown) return;
+
+    const place = () => {
+      menu.style.marginLeft = '0px';
+      const bounds = menu.getBoundingClientRect();
+      const viewport = document.documentElement.clientWidth;
+      const offset = Math.max(NAV_VIEWPORT_GUTTER - bounds.left, 0)
+        - Math.max(bounds.right - viewport + NAV_VIEWPORT_GUTTER, 0);
+      menu.style.marginLeft = `${offset}px`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [activeNavId]);
+
   const [activeProductTabId, setActiveProductTabId] = useState<string | null>(null);
   const [activeProductCategoryId, setActiveProductCategoryId] = useState<string | null>(null);
   const [activeProductSubcategoryId, setActiveProductSubcategoryId] = useState<string | null>(null);
@@ -671,7 +708,7 @@ export default function DesktopSiteNavigation({ activeNavId, onActiveNavChange, 
   const [activeResearchSectionId, setActiveResearchSectionId] = useState<string | null>(null);
 
   return (
-    <nav data-site-nav className="relative z-[60] hidden max-h-11 items-center justify-between overflow-visible border-t border-[var(--brand-color-primary-border)] px-4 py-2 lg:flex">
+    <nav ref={navRef} data-site-nav className="relative z-[60] hidden max-h-11 items-center justify-between overflow-visible border-t border-[var(--brand-color-primary-border)] px-4 py-2 lg:flex">
       <div className="flex min-w-0 flex-1 items-center justify-center gap-2 xl:gap-6">
         {siteNavigation.map((item) => {
           const open = activeNavId === item.id;
@@ -690,7 +727,7 @@ export default function DesktopSiteNavigation({ activeNavId, onActiveNavChange, 
                 onClick={close}
                 aria-expanded={open}
                 aria-haspopup="menu"
-                className={`flex items-center gap-1 whitespace-nowrap px-2 text-sm font-medium transition-colors ${open ? headerInteractiveActive : headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}
+                className={`flex items-center gap-1 whitespace-nowrap px-2 text-[length:var(--type-button)] font-medium transition-colors ${open ? headerInteractiveActive : headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}
               >
                 {item.label}
                 <ChevronDown size={14} className={`transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />

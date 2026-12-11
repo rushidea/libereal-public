@@ -4,8 +4,6 @@ import {
   classifyProduct,
   type ProductClassifyExample,
   type ProductClassifyIndex,
-  type ProductClassifyInput,
-  type ProductClassifyResult,
 } from '@/data/product-smart-classify';
 
 const EXAMPLE_SELECT = {
@@ -21,20 +19,13 @@ export async function loadProductClassifyIndex(options?: {
 }): Promise<ProductClassifyIndex> {
   const examples = await prisma.product.findMany({
     where: {
+      deletedAt: null,
       category: { not: null },
       ...(options?.brand ? { brand: options.brand } : {}),
     },
     select: EXAMPLE_SELECT,
   });
   return buildProductClassifyIndex(examples as ProductClassifyExample[]);
-}
-
-export async function classifyCatalogProduct(
-  input: ProductClassifyInput,
-  index?: ProductClassifyIndex,
-): Promise<ProductClassifyResult> {
-  const resolved = index ?? await loadProductClassifyIndex(input.brand ? { brand: input.brand } : undefined);
-  return classifyProduct(input, { index: resolved });
 }
 
 export const MAX_CLASSIFY_PREVIEW = 200;

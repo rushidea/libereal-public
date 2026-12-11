@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
-import { Package } from 'lucide-react';
+import { ArrowRight, Package } from 'lucide-react';
 import type { Product } from '@/types/Product';
 import { getCategoryGradient, getProductImageAlt, getProductImageUrl } from '@/lib/productImage';
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
+import Reveal from '@/components/home/Reveal';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type HotProduct = Product;
@@ -37,16 +38,18 @@ export default function ProductHighlights() {
   }, []);
 
   return (
-    <section className="py-6 sm:py-10 px-4">
+    <section className="py-12 sm:py-16 px-4">
       <div className="max-w-6xl mx-auto">
-        <HomeSectionHeader
-          title="热门产品"
-          href="/products"
-          linkLabel="查看全部"
-        />
-        <div className={productGridClass}>
+        <Reveal>
+          <HomeSectionHeader
+            title="热门产品"
+            href="/products"
+            linkLabel="查看全部"
+          />
+        </Reveal>
+        <Reveal className={productGridClass} stagger={60}>
           {loading ? Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className={`grid min-h-32 grid-cols-[7.25rem_minmax(0,1fr)] overflow-hidden rounded-lg animate-pulse sm:block ${uiSurfaces.panel} ${hotProductVisibilityClass(i)}`}>
+            <div key={i} className={`grid min-h-32 grid-cols-[7.25rem_minmax(0,1fr)] overflow-hidden rounded-lg motion-safe:animate-pulse sm:block ${uiSurfaces.panel} ${hotProductVisibilityClass(i)}`}>
               <div className={`sm:h-36 ${uiSurfaces.skeleton}`} />
               <div className="space-y-3 p-3 sm:p-4">
                 <div className={`h-5 w-20 rounded-full ${uiSurfaces.skeleton}`} />
@@ -60,19 +63,14 @@ export default function ProductHighlights() {
             const category = p.category || '新产品';
             const imgPath = getProductImageUrl(p);
             const imageAlt = getProductImageAlt(p);
-            const tags = [
-              ...(p.applications || []),
-              p.subcategory,
-              p.brand,
-            ].filter(Boolean).slice(0, 2);
             return (
                 <Link
                   key={p.id}
                   href={`/products/${encodeURIComponent(p.catalogNumber)}?brand=${encodeURIComponent(p.brand)}`}
-                  className={`group grid min-h-32 grid-cols-[7.25rem_minmax(0,1fr)] overflow-hidden rounded-brand transition hover:shadow-md sm:flex sm:h-full sm:flex-col ${uiSurfaces.panel} ${uiSurfaces.focusRing} ${hotProductVisibilityClass(index)}`}
+                  className={`group grid min-h-32 grid-cols-[7.25rem_minmax(0,1fr)] overflow-hidden rounded-brand motion-safe:transition-shadow hover:shadow-md sm:flex sm:h-full sm:flex-col ${uiSurfaces.panel} ${uiSurfaces.focusRing} ${hotProductVisibilityClass(index)}`}
                 >
                 <div
-                  className={`relative min-h-32 w-full flex-shrink-0 overflow-hidden bg-gradient-to-br sm:aspect-[4/3] sm:min-h-0 ${getCategoryGradient(p.category)} dark:opacity-80`}
+                  className={`relative min-h-32 w-full flex-shrink-0 overflow-hidden bg-gradient-to-br sm:aspect-[4/3] sm:min-h-0 ${getCategoryGradient(p.category)}`}
                 >
                   {imgPath ? (
                     <Image
@@ -80,40 +78,28 @@ export default function ProductHighlights() {
                       alt={imageAlt}
                       fill
                       sizes="(max-width: 639px) 116px, (max-width: 1024px) 50vw, 25vw"
-                      className="object-cover object-center transition-transform duration-500 ease-out group-hover:scale-105"
+                      className="object-cover object-center motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]"
                     />
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center">
                       <Package className="h-10 w-10 text-white/40" />
                     </div>
                   )}
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/30 via-black/5 to-transparent" />
-                  {tags.length > 0 ? (
-                    <div className="absolute right-2 top-2 z-10 flex gap-1">
-                      {tags.map((tag, index) => (
-                        <span
-                          key={String(tag)}
-                          className={`${index === 0 ? 'bg-brand-500/90' : 'hidden bg-violet-500/90 sm:inline'} max-w-16 truncate rounded px-1.5 py-0.5 text-[10px] font-medium text-white shadow-sm backdrop-blur-sm`}
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
                 </div>
-                <div className="flex flex-col flex-1 p-3">
+                <div className="dv-card-bottom-cta flex-1 p-3">
                   <p className={`mb-0.5 truncate text-[11px] font-medium ${uiSurfaces.mutedText}`}>
                     {category}
                   </p>
-                  <p className={`mb-1 line-clamp-3 text-sm font-semibold leading-snug sm:line-clamp-2 ${uiSurfaces.titleText}`}>{p.name}</p>
-                  <div className="mt-auto flex items-center justify-between gap-2">
+                  <p className={`mb-1 line-clamp-3 text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] sm:line-clamp-2 ${uiSurfaces.titleText}`}>{p.name}</p>
+                  <div className="dv-card-cta-slot flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pt-2">
                     <p className={`truncate font-mono text-[11px] ${uiSurfaces.textQuaternary}`}>货号：{p.catalogNumber}</p>
+                    <span className={`inline-flex items-center gap-1 text-[length:var(--type-card-button)] ${uiSurfaces.textInteractive}`}>查看详情 <ArrowRight size={12} aria-hidden="true" /></span>
                   </div>
                 </div>
               </Link>
             );
           })}
-        </div>
+        </Reveal>
       </div>
     </section>
   );

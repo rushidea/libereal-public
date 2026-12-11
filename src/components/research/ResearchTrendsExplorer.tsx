@@ -33,7 +33,7 @@ export default function ResearchTrendsExplorer({ snapshot }: { snapshot: Researc
       <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
         <div>
           <p className="font-mono text-[11px] tracking-[0.15em] text-[var(--brand-color-text-quaternary)]">研究方向</p>
-          <h2 id="trend-explorer-heading" className="mt-3 font-serif text-3xl tracking-[-0.03em] text-[var(--brand-color-text)] sm:text-4xl">
+          <h2 id="trend-explorer-heading" className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] mt-3 text-[var(--brand-color-text)] ">
             研究热点目录
           </h2>
         </div>
@@ -94,7 +94,7 @@ export default function ResearchTrendsExplorer({ snapshot }: { snapshot: Researc
                   <span className="rounded-full bg-[var(--brand-color-success-bg)] px-2.5 py-1 text-[var(--brand-color-success-text)]">研究热点</span>
                   <span className="font-mono tracking-[0.08em] text-[var(--brand-color-text-quaternary)]">{hotspot.id}</span>
                 </div>
-                <h3 className="mt-5 text-xl font-semibold leading-7 tracking-[-0.015em] text-[var(--brand-color-text)]">{hotspot.nameZh}</h3>
+                <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] mt-5 text-[var(--brand-color-text)]">{hotspot.nameZh}</h3>
                 <p className="mt-1 text-xs leading-5 text-[var(--brand-color-text-quaternary)]">{hotspot.nameEn}</p>
                 <p className="mt-4 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{hotspot.summary}</p>
                 <div className="mt-5 border-l-2 border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-3">

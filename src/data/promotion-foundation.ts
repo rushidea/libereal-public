@@ -19,9 +19,11 @@ export interface PromotionDefinition {
   template: 'addon' | 'gift' | 'same-sku-gift' | 'bundle' | 'direct-price' | 'buy-n-get-m';
   groups: PromotionGroup[];
   benefit: PromotionBenefit;
+  /** Absent for existing rules. Catalog mode is a separately gated new contract. */
+  priceBasis?: 'catalog';
   repeat: boolean;
   maxApplications: number | null;
-  /** 同款买赠、买 N 免 M：quantity 为一组总件数，freeQuantity 为其中免费件数。 */
+  /** 同款活动、买 N 免 M：quantity 为一组总件数，freeQuantity 为其中按权益价计价的件数。 */
   freeQuantity?: number;
   /** 成组价必须满足完整权益组，单件价允许按可用额度购买。 */
   partialBenefit: boolean;
@@ -39,6 +41,15 @@ export interface PromotionAssignment {
   startsAt: Date;
   endsAt: Date;
   bindings: PromotionSkuBinding[];
+}
+
+export function sameSkuAddonUnitPrice(definition: PromotionDefinition | null): number | null {
+  return definition?.template === 'same-sku-gift' && definition.benefit.kind === 'fixed-price'
+    ? definition.benefit.unitPriceCents : null;
+}
+
+export function sameSkuAddonPriceLabel(cents: number): string {
+  return `${cents / 100} 元加购`;
 }
 
 function positiveInteger(value: unknown): value is number {
@@ -72,6 +83,9 @@ export function parsePromotionDefinition(value: unknown): PromotionDefinition {
     keys.add(group.key);
   }
   const definition = value as unknown as PromotionDefinition;
+  if (value.priceBasis !== undefined && (value.priceBasis !== 'catalog' || definition.benefit.kind !== 'percentage')) {
+    throw new Error('INVALID_PROMOTION_PRICE_BASIS');
+  }
   const qualifiers = definition.groups.filter((group) => group.role !== 'benefit');
   const benefits = definition.groups.filter((group) => group.role !== 'qualifier');
   if (!benefits.length || (definition.template !== 'direct-price' && !qualifiers.length)) {
@@ -84,7 +98,9 @@ export function parsePromotionDefinition(value: unknown): PromotionDefinition {
     || (benefit.kind === 'group-price' && cents(benefit.groupPriceCents) && !definition.partialBenefit)
     || (benefit.kind === 'percentage' && positiveInteger(benefit.basisPoints) && benefit.basisPoints <= 10000);
   if (!validBenefit) throw new Error('INVALID_PROMOTION_BENEFIT');
-  if (['gift', 'same-sku-gift', 'buy-n-get-m'].includes(definition.template) && benefit.kind !== 'gift') {
+  const paidSameSkuAddon = definition.template === 'same-sku-gift' && benefit.kind === 'fixed-price'
+    && positiveInteger(benefit.unitPriceCents);
+  if (['gift', 'same-sku-gift', 'buy-n-get-m'].includes(definition.template) && benefit.kind !== 'gift' && !paidSameSkuAddon) {
     throw new Error('INVALID_PROMOTION_TEMPLATE_BENEFIT');
   }
   if (['same-sku-gift', 'buy-n-get-m'].includes(definition.template)) {
@@ -116,6 +132,7 @@ export function parsePromotionDefinition(value: unknown): PromotionDefinition {
     groups: definition.groups.map(({ key, role, unit, quantity }) => ({ key, role, unit, quantity })),
     benefit: normalizedBenefit, repeat: definition.repeat, maxApplications: definition.maxApplications,
     partialBenefit: definition.partialBenefit,
+    ...(definition.priceBasis === 'catalog' ? { priceBasis: 'catalog' as const } : {}),
     ...(definition.freeQuantity === undefined ? {} : { freeQuantity: definition.freeQuantity }),
   };
 }

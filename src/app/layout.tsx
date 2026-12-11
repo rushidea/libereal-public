@@ -9,7 +9,7 @@ import CartSync from "@/context/CartSync";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import ErrorBoundaryProvider from "@/components/ErrorBoundaryProvider";
 import ThemeInit from "@/components/ThemeInit";
-import ChatwayWidget from "@/components/ChatwayWidget";
+import KnocketWidget from "@/components/KnocketWidget";
 import ViewportDebug from "@/components/ViewportDebug";
 import ForcedAckOverlay from "@/components/ForcedAckOverlay";
 import JsonLd from "@/components/JsonLd";
@@ -17,6 +17,7 @@ import { buildSearchEngineOtherMeta } from "@/lib/seo/crawlers";
 import { buildOrganizationJsonLd, buildWebSiteJsonLd } from "@/lib/seo/json-ld";
 import {
   SITE_BRAND_NAME,
+  SITE_DEFAULT_DESCRIPTION,
   SITE_DISPLAY_NAME,
   SITE_HOME_DESCRIPTION,
   SITE_HOME_TITLE,
@@ -33,7 +34,7 @@ export const metadata: Metadata = {
     default: SITE_HOME_TITLE,
     template: '%s | LIBEREAL',
   },
-  description: SITE_HOME_DESCRIPTION,
+  description: SITE_DEFAULT_DESCRIPTION,
   keywords: [
     "biological reagents",
     "antibodies",
@@ -117,8 +118,11 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Next.js 16 leaves `scroll-behavior: smooth` in place during SPA transitions
+  // unless this attribute is set. The homepage is a fragment, so the router's
+  // scrollIntoView starts on the footer and that smooth scroll sticks after login.
   return (
-    <html lang="zh-CN" suppressHydrationWarning>
+    <html lang="zh-CN" suppressHydrationWarning data-scroll-behavior="smooth">
       <head />
       <body suppressHydrationWarning>
         <JsonLd data={buildOrganizationJsonLd()} />
@@ -139,7 +143,7 @@ export default function RootLayout({
             </ToastProvider>
           </ThemeProvider>
         </Providers>
-        <ChatwayWidget />
+        <KnocketWidget />
         <ViewportDebug />
       </body>
     </html>

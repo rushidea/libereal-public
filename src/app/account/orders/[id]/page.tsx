@@ -1,23 +1,32 @@
 'use client';
 
+import ShipmentProgress from '@/components/customer/ShipmentProgress';
+
 import { Fragment, use } from 'react';
 
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
+import OrderAfterSales from '@/components/account/OrderAfterSales';
 import Link from 'next/link';
 import {
   Package, CheckCircle, Clock, Truck, XCircle, RotateCcw,
   User, MapPin, CreditCard
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
 import AlipayPaymentButton from '@/components/account/AlipayPaymentButton';
+import OrderPrepaySettlement from '@/components/account/OrderPrepaySettlement';
+import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import PricingBreakdown from '@/components/order/PricingBreakdown';
 import { canCustomerCancelOrder, canReorderFromOrderStatus, displayedOrderStatus } from '@/lib/order-domain';
+import { AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
+import { useAccountRecord } from '@/components/account/useAccountRecord';
+import { isOrderRecord } from '@/lib/account-record-view';
 
 function translatePaymentMethod(method: string): string {
   return formatOrderPaymentMethod(method);
@@ -56,7 +65,7 @@ type Order = {
   addressSnapshot?: { name: string; phone: string; address: string; institution?: string };
   shipments: Array<{
     id: string; method: string; status: string; carrier?: string; trackingNumber?: string;
-    pickupPoint?: string; contactName?: string; contactPhone?: string; shippedAt?: string;
+    pickupPoint?: string; contactName?: string; contactPhone?: string; shippedAt?: string; deliveredAt?: string | null; fulfillmentParcel?: { status: string } | null;
   }>;
   createdAt: string;
   updatedAt: string;
@@ -69,6 +78,19 @@ type Order = {
     phone?: string;
   };
   quoteOrigin?: { inquiryId: string; quoteId: string; quoteVersion: number; acceptedAt?: string | null } | null;
+  pointsPersonal?: number;
+  pointsGroup?: number;
+  pointsGroupId?: string | null;
+  pointsDiscount?: number;
+  pointsApplied?: boolean;
+  ownerPrepaySettlement?: {
+    eligible: boolean;
+    couponCode: string | null;
+    personalPoints: number;
+    groupPoints: number;
+    groupId: string | null;
+  } | null;
+  creditReviewPending?: boolean;
 };
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: React.ComponentType<{ size?: number; className?: string }> }> = {
@@ -89,32 +111,29 @@ const formatPrice = (price: number) =>
 
 export default function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { data: session, status } = useSession();
   const router = useRouter();
-  const [order, setOrder] = useState<Order | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [parsedItems, setParsedItems] = useState<OrderItem[]>([]);
-  const [actionLoading, setActionLoading] = useState(false);
-
   useEffect(() => {
     if (status === 'unauthenticated') {
-      router.replace('/login?callbackUrl=/account/orders');
+      router.replace(`/login?callbackUrl=${encodeURIComponent(`/account/orders/${encodeURIComponent(id)}`)}`);
     }
-  }, [status, router]);
+  }, [id, status, router]);
 
-  useEffect(() => {
-    if (status !== 'authenticated' || !id) return;
-    fetch(`/api/orders/${id}`)
-      .then(r => r.json())
-      .then(data => {
-        if (data.error) { router.replace('/account/orders'); return; }
-        setOrder(data);
-        setParsedItems(data.items);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [status, id, router]);
+  if (status !== 'authenticated') return <AccountRecordLoading />;
+  return <OrderDetail key={JSON.stringify([session?.user?.id, session?.user?.email, session?.user?.role, id])} id={id} />;
+}
+
+function validateOrder(value: unknown): value is Order {
+  return isOrderRecord(value);
+}
+
+function OrderDetail({ id }: { id: string }) {
+  useMarkNotificationModuleRead('orders');
+  const router = useRouter();
+  const { result, retry, update: setOrder } = useAccountRecord(`/api/orders/${encodeURIComponent(id)}`, validateOrder, id);
+  const order = result.status === 'ready' ? result.value : null;
+  const parsedItems = order?.items ?? [];
+  const [actionLoading, setActionLoading] = useState(false);
 
   const canCancel = Boolean(order && canCustomerCancelOrder(order));
   const canReorder = Boolean(order && canReorderFromOrderStatus(order.status) && order.items.length > 0);
@@ -131,10 +150,16 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       });
       const data = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) {
-        window.alert(data.error === 'PAID_ORDER_REFUND_REQUIRED' ? '已付款订单需要退款审核，暂时不能自助取消。' : data.error || '取消订单失败，请稍后重试。');
+        window.alert(data.error === 'ALIPAY_RECEIPT_PENDING_REVIEW'
+          ? '已记录取消申请。支付宝到账正由财务核对。'
+          : data.error === 'PAID_ORDER_REFUND_REQUIRED'
+          ? '已付款订单需要退款审核，暂时不能自助取消。'
+          : data.error === 'POINTS_REFUND_FAILED'
+            ? '积分没有退回，订单没有取消。请稍后重试。'
+            : data.error || '取消订单失败，请稍后重试。');
         return;
       }
-      setOrder((current) => current ? { ...current, status: 'cancelled' } : current);
+      setOrder((current) => ({ ...current, status: 'cancelled' }));
     } catch {
       window.alert('网络错误，请稍后重试。');
     } finally {
@@ -161,18 +186,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   };
 
 
-  if (status === 'loading' || loading) {
-    return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-gray-500 dark:text-gray-500">加载中...</div>
-      </div>
-    );
-  }
-
+  if (result.status === 'loading') return <AccountRecordLoading />;
   if (!order) {
+    const missing = result.status === 'missing';
     return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-gray-500 dark:text-gray-500">订单不存在</div>
+      <div className="min-h-screen libereal-service-page flex flex-col">
+        <AdaptiveHeader />
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+          <h1 className="mb-4 text-[length:var(--type-display)] font-medium">订单详情</h1>
+          <AccountRecordState message={missing ? '订单不存在' : '订单详情暂时加载失败，请重试。'} onRetry={missing ? undefined : retry} back={{ href: '/account/orders', label: '返回我的订单' }} />
+        </main>
+        <MobileBottomNav />
+        <SiteFooter />
       </div>
     );
   }
@@ -185,11 +210,10 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
 
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 py-8 space-y-5">
 
-        {/* Status + Shipping */}
         <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-6">
           <div className="flex items-start justify-between mb-5">
             <div>
-              <h1 className="text-lg font-bold text-gray-900 dark:text-slate-900 mb-1">订单详情</h1>
+              <h1 className="mb-1 text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">订单详情</h1>
               <p className="text-xs font-mono text-gray-400 dark:text-gray-500">{order.id}</p>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
                 {new Date(order.createdAt).toLocaleString('zh-CN')}
@@ -216,6 +240,15 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             </div>
           </div>
 
+          {order.status === 'pending' && order.creditReviewPending && (
+            <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-900/20 dark:text-amber-100">
+              <p className="font-semibold">订单已提交，待人工授信审核</p>
+              <p className="mt-1 text-xs leading-5 text-amber-800 dark:text-amber-200">
+                本单金额超出您当前的可用授信额度，暂未占用授信额度也尚未正式接单。请等待 Libereal 工作人员人工核对授信后再确认接单；如需尽快安排采购，也可以联系客服沟通调额或改用支付宝付款。
+              </p>
+            </div>
+          )}
+
           <div className="border-t border-gray-100 dark:border-slate-400 pt-4 space-y-3">
             <p className="text-xs text-gray-500 dark:text-gray-500">发货记录</p>
             {order.shipments.length === 0 ? (
@@ -226,6 +259,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 <div>
                   <p className="font-medium text-gray-800 dark:text-slate-900">{SHIPPING_LABELS[shipment.method] || shipment.method}</p>
                   {shipment.trackingNumber && <p className="text-gray-600 dark:text-gray-400">{shipment.carrier || '物流'} · {shipment.trackingNumber}</p>}
+                  <ShipmentProgress shipment={shipment}/>
                   {shipment.pickupPoint && <p className="text-gray-600 dark:text-gray-400">{shipment.pickupPoint}</p>}
                   {shipment.contactName && <p className="text-gray-600 dark:text-gray-400">{shipment.contactName} {shipment.contactPhone || ''}</p>}
                 </div>
@@ -236,7 +270,6 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
 
-          {/* Left: Contact + Shipping */}
           <div className="lg:col-span-1 space-y-5">
             {order.inquiry && (
               <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-5">
@@ -289,9 +322,15 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 {order.quoteOrigin && (
                   <div className="rounded-lg border border-brand-200 bg-brand-50/60 p-3 dark:border-brand-500/30 dark:bg-brand-500/10">
                     <p className="text-xs font-semibold text-brand-700 dark:text-brand-500">报价来源追溯</p>
-                    <Link href={`/account/inquiries/${encodeURIComponent(order.quoteOrigin.inquiryId)}?quoteId=${encodeURIComponent(order.quoteOrigin.quoteId)}&version=${order.quoteOrigin.quoteVersion}`} className="mt-2 block text-xs leading-5 text-gray-700 underline decoration-brand-300 underline-offset-2 dark:text-slate-700">
-                      询价 {order.quoteOrigin.inquiryId} → 报价 {order.quoteOrigin.quoteId} · v{order.quoteOrigin.quoteVersion} → 订单 {order.id}
-                    </Link>
+                    <div className="mt-2 space-y-1 text-xs leading-5 text-gray-700 dark:text-slate-700">
+                      <div className="flex flex-wrap items-start gap-1">
+                        <span className="pt-1">询价</span>
+                        <InquiryIdDisplay id={order.quoteOrigin.inquiryId} size="compact" />
+                      </div>
+                      <Link href={`/account/inquiries/${encodeURIComponent(order.quoteOrigin.inquiryId)}?quoteId=${encodeURIComponent(order.quoteOrigin.quoteId)}&version=${order.quoteOrigin.quoteVersion}`} className="block break-all font-mono underline decoration-brand-300 underline-offset-2">
+                        报价 {order.quoteOrigin.quoteId} · v{order.quoteOrigin.quoteVersion} → 订单 {order.id}
+                      </Link>
+                    </div>
                   </div>
                 )}
                 <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
@@ -303,17 +342,27 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                   <span className="text-gray-800 dark:text-slate-900 text-right">{new Date(order.createdAt).toLocaleString('zh-CN')}</span>
                 </div>
                 {order.inquiryId && (
-                  <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-500">关联询价</span>
-                    <span className="text-gray-800 dark:text-slate-900 text-right font-mono text-xs">{order.inquiryId.slice(0, 16)}...</span>
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-50 pb-2 dark:border-slate-400">
+                    <span className="shrink-0 pt-1 text-gray-500 dark:text-gray-500">关联询价</span>
+                    <InquiryIdDisplay id={order.inquiryId} size="compact" className="max-w-full text-gray-800 dark:text-slate-900 sm:max-w-[70%] sm:justify-end" />
                   </div>
+                )}
+                {order.ownerPrepaySettlement?.eligible && (
+                  <OrderPrepaySettlement
+                    orderId={order.id}
+                    paymentMethod={order.paymentMethod || ''}
+                    personalPoints={order.pointsPersonal ?? order.ownerPrepaySettlement.personalPoints}
+                    groupPoints={order.pointsGroup ?? order.ownerPrepaySettlement.groupPoints}
+                    groupId={order.pointsGroupId ?? order.ownerPrepaySettlement.groupId}
+                    couponCode={order.ownerPrepaySettlement.couponCode}
+                    onSettled={(patch) => setOrder((current) => current ? { ...current, ...patch } : current)}
+                  />
                 )}
                 <AlipayPaymentButton order={order} payment={order.payment} className="pt-1" />
               </div>
             </div>
           </div>
 
-          {/* Right: Product List */}
           <div className="lg:col-span-2">
             <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100 dark:border-slate-400 bg-gray-50/50 dark:bg-slate-200/55">
@@ -399,6 +448,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                 </div>
               </div>
             </div>
+            <OrderAfterSales key={order.id} orderId={order.id} items={parsedItems}/>
           </div>
         </div>
 

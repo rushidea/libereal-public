@@ -5,6 +5,7 @@ import { Check, History, KeyRound, LockKeyhole, Save, ShieldCheck } from 'lucide
 import SecurityStepUpDialog from '@/components/security/SecurityStepUpDialog';
 import { isAdminMfaStepUpResponse, useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
 import { formatAdminMfaScenarioCount, getAdminMfaProtectionView } from '@/lib/admin-mfa-protection-view';
+import { PASSWORD_MIN_LENGTH } from '@/lib/password-policy';
 
 type Role = { id: string; key: string; name: string; description?: string; permissions: Array<{ permission: { key: string; name: string } }> };
 type AdminUser = { id: string; name?: string; email: string; adminRoleAssignments: Array<{ roleId: string }> };
@@ -104,7 +105,7 @@ export default function AdminAccessPage() {
 
   const createInternalUser = async (stepUpToken?: string) => {
     setInternalMessage(null);
-    if (!internalName.trim() || !internalEmail.trim() || internalPassword.length < 8 || internalRoleIds.length === 0) {
+    if (!internalName.trim() || !internalEmail.trim() || internalPassword.length < PASSWORD_MIN_LENGTH || internalRoleIds.length === 0) {
       setInternalMessage({ type: 'error', text: '请填写姓名、邮箱、至少 8 位密码并选择管理角色。' });
       return;
     }
@@ -213,7 +214,7 @@ export default function AdminAccessPage() {
             <input type="email" value={internalEmail} onChange={(event) => setInternalEmail(event.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm" placeholder="name@example.com" />
           </label>
           <label className="text-sm text-gray-700">初始密码
-            <input type="password" minLength={8} value={internalPassword} onChange={(event) => setInternalPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm" placeholder="至少 8 位" />
+            <input type="password" minLength={PASSWORD_MIN_LENGTH} value={internalPassword} onChange={(event) => setInternalPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm" placeholder={`至少 ${PASSWORD_MIN_LENGTH} 位`} />
           </label>
           <div className="text-sm text-gray-700 sm:col-span-2">
             <p className="font-medium">管理角色</p>
@@ -321,10 +322,10 @@ export default function AdminAccessPage() {
 
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 text-xl font-semibold text-gray-900"><History className="h-5 w-5 text-brand-600" />审计记录</h2>
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="min-w-[760px] w-full text-left text-sm">
-            <thead className="bg-gray-50 text-xs text-gray-500"><tr><th className="px-4 py-3">时间</th><th className="px-4 py-3">操作人</th><th className="px-4 py-3">操作</th><th className="px-4 py-3">资源</th><th className="px-4 py-3">对象</th><th className="px-4 py-3">原因</th></tr></thead>
-            <tbody className="divide-y divide-gray-100">{logs.map((log) => <tr key={log.id}><td className="px-4 py-3 text-gray-500">{new Date(log.createdAt).toLocaleString('zh-CN')}</td><td className="px-4 py-3">{log.actorEmail || '系统'}</td><td className="px-4 py-3">{log.action}</td><td className="px-4 py-3">{log.resource}</td><td className="px-4 py-3 text-gray-500">{log.targetType}{log.targetId ? ` · ${log.targetId}` : ''}</td><td className="px-4 py-3 text-gray-500">{log.reason || '—'}</td></tr>)}</tbody>
+        <div className="dv-admin-scroll rounded-lg border border-gray-200 bg-white" role="region" aria-label="审计记录表格，可横向滚动" tabIndex={0}>
+          <table className="w-full min-w-[760px] text-left text-[length:var(--type-body)] tabular-nums">
+            <thead className="bg-gray-50 text-xs text-gray-500"><tr><th scope="col" className="dv-sticky-col px-3 py-3">时间</th><th scope="col" className="px-4 py-3">操作人</th><th scope="col" className="px-4 py-3">操作</th><th scope="col" className="px-4 py-3">资源</th><th scope="col" className="px-4 py-3">对象</th><th scope="col" className="px-4 py-3">原因</th></tr></thead>
+            <tbody className="divide-y divide-gray-100">{logs.map((log) => <tr key={log.id}><th scope="row" className="dv-sticky-col px-3 py-3 text-left font-normal"><span className="block w-[clamp(5rem,25vw,8rem)]">{new Date(log.createdAt).toLocaleString('zh-CN')}</span></th><td className="px-4 py-3">{log.actorEmail || '系统'}</td><td className="px-4 py-3">{log.action}</td><td className="px-4 py-3">{log.resource}</td><td className="px-4 py-3 text-gray-500">{log.targetType}{log.targetId ? ` · ${log.targetId}` : ''}</td><td className="px-4 py-3 text-gray-500">{log.reason || '—'}</td></tr>)}</tbody>
           </table>
         </div>
       </section>

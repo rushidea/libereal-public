@@ -12,12 +12,14 @@ import Database from "better-sqlite3";
 import { getDatabasePath } from "./databasePath";
 import {
   clearAccountLinkIntentCookie,
+  consumeAccountLinkIntentForSession,
   createPendingOAuthLink,
   linkConflictParam,
-  readAccountLinkIntentCookie,
   setPendingOAuthLinkCookie,
+  shouldIssueSessionForProviderLink,
 } from "./account-linking";
 import { isAdminEmail, isGoogleAuthConfigured, MERGE_VERIFIED_COOKIE, normalizeEmail, normalizeWeChatSex, resolveSessionRole, wechatProfileUpdates, WECHAT_EMAIL_DOMAIN } from "./auth-helpers";
+import { callbackPathFromAuthUrl, sanitizeAuthCallbackUrl, withAuthCallback } from "./auth-callback-url";
 import {
   isWeChatMpOAuthConfigured,
   isWeChatProvider,
@@ -32,7 +34,7 @@ import { createMfaLoginChallenge, isUserMfaEnabled, verifyMfaLoginChallenge } fr
 import { getRequestIp } from './security/mfa-rate-limit';
 import { consumePasskeyVerifiedToken } from './security/passkey-session';
 import { recordSecurityEvent } from './security/security-events';
-import { registerSecuritySession } from './security/security-session-service';
+import { isSecuritySessionActive, registerSecuritySession, revokeSecuritySession } from './security/security-session-service';
 import { createGoogleOAuthFetch } from './google-oauth-fetch';
 
 const googleOAuthFetch = createGoogleOAuthFetch(process.env.GOOGLE_OAUTH_PROXY_URL?.trim());
@@ -47,6 +49,10 @@ class MfaVerifyError extends CredentialsSignin {
   code = 'mfa-invalid';
 }
 
+class TurnstileVerifyError extends CredentialsSignin {
+  code = 'turnstile-failed';
+}
+
 // FrozenAccountError retained for backward-compatible error code mapping in clients.
 void FrozenAccountError;
 
@@ -59,7 +65,11 @@ function ensureAdminRoleInDb(db: Database.Database, userId: string, email: strin
 
 const AUTH_SECRET = process.env.AUTH_SECRET ?? "";
 
-async function maybeMfaRedirect(userId: string, provider: 'credentials' | 'google' | 'wechat' | 'wechat-mini') {
+async function maybeMfaRedirect(
+  userId: string,
+  provider: 'credentials' | 'google' | 'wechat' | 'wechat-mini',
+  callbackUrl?: string,
+) {
   try {
     if (!isMfaPhase1Enabled() || !isUserMfaEnabled(userId)) return true;
     const db = new Database(DB_PATH);
@@ -70,7 +80,15 @@ async function maybeMfaRedirect(userId: string, provider: 'credentials' | 'googl
     const ip = await getRequestIp();
     const challenge = await createMfaLoginChallenge(userId, provider, ip);
     await setMfaChallengeCookie(challenge.id, challenge.token);
-    return `/login/mfa?challengeId=${encodeURIComponent(challenge.id)}&provider=${encodeURIComponent(provider)}`;
+    const params = new URLSearchParams({
+      challengeId: challenge.id,
+      provider,
+    });
+    const safeCallback = sanitizeAuthCallbackUrl(callbackUrl, '');
+    if (safeCallback) {
+      params.set('callbackUrl', safeCallback);
+    }
+    return `/login/mfa?${params.toString()}`;
   } catch (error) {
     if (error instanceof Error && error.message === 'MFA_CHALLENGE_RATE_LIMITED') {
       return '/login?error=MfaRateLimited';
@@ -99,7 +117,28 @@ function recordLoginFailure(input: { userId?: string | null; reason: string }): 
   }
 }
 
-async function getCurrentAuthToken(): Promise<{ id?: string; email?: string } | null> {
+/**
+ * Fail closed. A JWT is a login only while its server session row is active.
+ * Unknown, revoked, and expired rows are rejected so auth()-only routes cannot
+ * keep using a cookie after revoke or password reset.
+ */
+async function sessionHasActiveServerRecord(userId: string, sessionId: string): Promise<boolean> {
+  try {
+    return await isSecuritySessionActive(userId, sessionId);
+  } catch (error) {
+    console.error('[auth.session] active session check failed:', error instanceof Error ? error.message : 'unknown');
+    return false;
+  }
+}
+
+function unauthenticatedSession(expires: Date | string) {
+  return {
+    expires: expires instanceof Date ? expires.toISOString() : expires,
+    user: undefined,
+  };
+}
+
+async function getCurrentAuthToken(): Promise<{ id?: string; email?: string; sessionId?: string } | null> {
   if (!AUTH_SECRET) return null;
   try {
     const cookieStore = await cookies();
@@ -108,7 +147,13 @@ async function getCurrentAuthToken(): Promise<{ id?: string; email?: string } | 
       const sessionToken = cookieStore.get(name)?.value;
       if (!sessionToken) continue;
       const token = await decode({ token: sessionToken, secret: AUTH_SECRET, salt: name });
-      if (token) return { id: token.id as string | undefined, email: token.email as string | undefined };
+      if (token) {
+        return {
+          id: typeof token.id === 'string' ? token.id : undefined,
+          email: typeof token.email === 'string' ? token.email : undefined,
+          sessionId: typeof token.sessionId === 'string' ? token.sessionId : undefined,
+        };
+      }
     }
   } catch {}
   return null;
@@ -141,23 +186,21 @@ function oauthEmailTakenByOtherUser(
 async function resolveLinkingUserId(
   db: Database.Database,
   provider: 'google' | 'wechat',
-): Promise<string | undefined> {
+): Promise<{ userId: string; callbackUrl?: string } | undefined> {
   const currentToken = await getCurrentAuthToken();
-  const currentUser = currentToken?.id
-    ? db.prepare('SELECT id, email FROM User WHERE id = ?').get(currentToken.id) as { id: string; email: string } | undefined
-    : currentToken?.email
-      ? db.prepare('SELECT id, email FROM User WHERE lower(email) = ?').get(normalizeEmail(currentToken.email)) as { id: string; email: string } | undefined
-      : undefined;
+  const sessionActive = currentToken?.id && currentToken.sessionId
+    ? await sessionHasActiveServerRecord(currentToken.id, currentToken.sessionId)
+    : false;
+  const session = sessionActive && currentToken?.id && currentToken.sessionId
+    ? { userId: currentToken.id, sessionId: currentToken.sessionId }
+    : null;
+  // Logged-out or forged cookies never select a user. The intent must match this session.
+  const linkIntent = await consumeAccountLinkIntentForSession(provider, session);
+  if (!linkIntent) return undefined;
 
-  if (currentUser) return currentUser.id;
-
-  const linkIntent = await readAccountLinkIntentCookie();
-  if (linkIntent?.provider === provider) {
-    const intentUser = db.prepare('SELECT id FROM User WHERE id = ?').get(linkIntent.userId) as { id: string } | undefined;
-    if (intentUser) return intentUser.id;
-  }
-
-  return undefined;
+  const intentUser = db.prepare('SELECT id FROM User WHERE id = ?').get(linkIntent.userId) as { id: string } | undefined;
+  if (!intentUser) return undefined;
+  return { userId: intentUser.id, callbackUrl: linkIntent.callbackUrl };
 }
 
 async function redirectWithPendingOAuth(
@@ -180,6 +223,25 @@ async function redirectWithPendingOAuth(
     oauthSex: opts.oauthSex,
   }));
   return redirectUrl;
+}
+
+async function readRequestCallbackPath(): Promise<string | undefined> {
+  try {
+    const cookieStore = await cookies();
+    const raw = cookieStore.get('__Secure-authjs.callback-url')?.value
+      ?? cookieStore.get('authjs.callback-url')?.value
+      ?? cookieStore.get('__Secure-next-auth.callback-url')?.value
+      ?? cookieStore.get('next-auth.callback-url')?.value;
+    return callbackPathFromAuthUrl(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveAuthReturnPath(explicit?: string | null): Promise<string | undefined> {
+  const fromExplicit = sanitizeAuthCallbackUrl(explicit, '');
+  if (fromExplicit) return fromExplicit;
+  return readRequestCallbackPath();
 }
 
 function applyWeChatProfileSql(
@@ -316,9 +378,16 @@ async function verifyTurnstile(token: string): Promise<boolean> {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ secret, response: token }),
     });
-    const data = await res.json() as { success: boolean };
+    const data = await res.json() as { success: boolean; 'error-codes'?: string[]; hostname?: string };
+    if (!data.success) {
+      console.error('[verifyTurnstile] rejected:', JSON.stringify({
+        errorCodes: data['error-codes'] ?? [],
+        hostname: data.hostname ?? null,
+      }));
+    }
     return data.success;
-  } catch {
+  } catch (err) {
+    console.error('[verifyTurnstile] fetch error:', err instanceof Error ? err.message : String(err));
     return false;
   }
 }
@@ -475,11 +544,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             const valid = await verifyTurnstile(token);
             if (!valid) {
               recordLoginFailure({ userId: user.id, reason: 'turnstile' });
-              return null;
+              throw new TurnstileVerifyError();
             }
           } else if (!isTestSiteKey && !isTestSecretKey) {
             recordLoginFailure({ userId: user.id, reason: 'turnstile_missing' });
-            return null;
+            throw new TurnstileVerifyError();
           }
         }
 
@@ -493,6 +562,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     }),
   ],
   events: {
+    async signOut(message) {
+      const token = 'token' in message ? message.token : null;
+      if (typeof token?.id === 'string' && typeof token.sessionId === 'string') {
+        await revokeSecuritySession(token.id, token.sessionId);
+      }
+    },
     async signIn({ user, account }) {
       const signInEmail = user.email || getWeChatEmail(account?.providerAccountId);
       if (!signInEmail) return;
@@ -565,15 +640,25 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     },
   },
   callbacks: {
+    async redirect({ url, baseUrl }) {
+      if (url.startsWith('/') && !url.startsWith('//')) return `${baseUrl}${url}`;
+      try {
+        const target = new URL(url);
+        if (target.origin === new URL(baseUrl).origin) return url;
+      } catch {
+        // Reject protocol-relative and malformed callback targets.
+      }
+      return baseUrl;
+    },
     async signIn({ user, account, profile }) {
       if (account?.provider === 'mfa-verify') return true;
 
       if (account?.provider === 'credentials' && (user as { mfaRequired?: boolean }).mfaRequired) {
-        return maybeMfaRedirect(user.id as string, 'credentials');
+        return maybeMfaRedirect(user.id as string, 'credentials', await resolveAuthReturnPath());
       }
 
       if (account?.provider === WECHAT_MINI_LOGIN_PROVIDER_ID) {
-        return maybeMfaRedirect(user.id as string, 'wechat-mini');
+        return maybeMfaRedirect(user.id as string, 'wechat-mini', await resolveAuthReturnPath());
       }
 
       if (account?.provider === 'google') {
@@ -594,9 +679,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             WHERE Account.provider = ? AND Account.providerAccountId = ?
           `).get('google', providerAccountId) as { id: string; email: string } | undefined;
 
-          const linkingUserId = await resolveLinkingUserId(db, 'google');
-          const currentUser = linkingUserId
-            ? db.prepare('SELECT id, email FROM User WHERE id = ?').get(linkingUserId) as { id: string; email: string } | undefined
+          const linkTarget = await resolveLinkingUserId(db, 'google');
+          const currentUser = linkTarget
+            ? db.prepare('SELECT id, email FROM User WHERE id = ?').get(linkTarget.userId) as { id: string; email: string } | undefined
             : undefined;
 
           if (currentUser) {
@@ -614,6 +699,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             user.email = currentUser.email;
             user.id = currentUser.id;
             await clearAccountLinkIntentCookie();
+            const mfaRedirect = await maybeMfaRedirect(currentUser.id, 'google', await resolveAuthReturnPath(linkTarget?.callbackUrl));
+            if (!shouldIssueSessionForProviderLink(mfaRedirect)) return mfaRedirect;
             return true;
           }
 
@@ -621,13 +708,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             ensureAdminRoleInDb(db, linked.id, googleEmail);
             user.email = linked.email;
             user.id = linked.id;
-            return maybeMfaRedirect(linked.id, 'google');
+            return maybeMfaRedirect(linked.id, 'google', await resolveAuthReturnPath());
           }
 
+          const googleReturnPath = await resolveAuthReturnPath();
           return await redirectWithPendingOAuth(
             account,
             'google',
-            `/register?oauth=google&email=${encodeURIComponent(googleEmail)}`,
+            withAuthCallback(`/register?oauth=google&email=${encodeURIComponent(googleEmail)}`, googleReturnPath),
             { mode: 'register', oauthEmail: googleEmail, oauthName: user.name ?? undefined, oauthImage: user.image ?? undefined },
           );
         } catch (e) {
@@ -641,7 +729,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (!account || !isWeChatProvider(account.provider)) return true;
 
       const providerAccountId = account.providerAccountId;
-      if (!providerAccountId) return '/register?wechat=unlinked';
+      if (!providerAccountId) return withAuthCallback('/register?wechat=unlinked', await resolveAuthReturnPath());
 
       const db = new Database(DB_PATH);
       try {
@@ -652,9 +740,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           WHERE Account.provider = ? AND Account.providerAccountId = ?
         `).get('wechat', providerAccountId) as { id: string; email: string } | undefined;
 
-        const linkingUserId = await resolveLinkingUserId(db, 'wechat');
-        const currentUser = linkingUserId
-          ? db.prepare('SELECT id, email FROM User WHERE id = ?').get(linkingUserId) as { id: string; email: string } | undefined
+        const linkTarget = await resolveLinkingUserId(db, 'wechat');
+        const currentUser = linkTarget
+          ? db.prepare('SELECT id, email FROM User WHERE id = ?').get(linkTarget.userId) as { id: string; email: string } | undefined
           : undefined;
 
         if (currentUser) {
@@ -667,19 +755,22 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           user.email = currentUser.email;
           user.id = currentUser.id;
           await clearAccountLinkIntentCookie();
+          const mfaRedirect = await maybeMfaRedirect(currentUser.id, 'wechat', await resolveAuthReturnPath(linkTarget?.callbackUrl));
+          if (!shouldIssueSessionForProviderLink(mfaRedirect)) return mfaRedirect;
           return true;
         }
 
         if (linked) {
           user.email = linked.email;
           user.id = linked.id;
-          return maybeMfaRedirect(linked.id, 'wechat');
+          return maybeMfaRedirect(linked.id, 'wechat', await resolveAuthReturnPath());
         }
 
+        const wechatReturnPath = await resolveAuthReturnPath();
         return await redirectWithPendingOAuth(
           account,
           'wechat',
-          '/register?wechat=unlinked',
+          withAuthCallback('/register?wechat=unlinked', wechatReturnPath),
           {
             mode: 'register',
             oauthName: user.name,
@@ -749,7 +840,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
              }
            } catch {}
         } else {
-           // Credentials login uses the DB ID directly
            token.id = user.id as string;
         }
       } else if (token.email && !token.id) {
@@ -774,13 +864,19 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.id as string;
-        // Also expose email in session
         session.user.email = token.email as string;
         session.user.image = typeof token.picture === 'string' ? token.picture : null;
         session.user.authLevel = token.authLevel === 'mfa_verified' ? 'mfa_verified' : 'primary_verified';
         session.user.mfaVerifiedAt = typeof token.mfaVerifiedAt === 'number' ? token.mfaVerifiedAt : null;
         session.user.mfaMethod = token.mfaMethod === 'totp' || token.mfaMethod === 'recovery' || token.mfaMethod === 'passkey' ? token.mfaMethod : null;
         session.user.sessionId = typeof token.sessionId === 'string' ? token.sessionId : null;
+        // 直接调用 auth() 的接口不会走 requireActiveSession。在回调里拒绝
+        // 缺失、已撤销或已过期的服务端会话，避免撤销后的 JWT 继续使用。
+        const userId = typeof session.user.id === 'string' ? session.user.id : '';
+        const sessionId = session.user.sessionId ?? '';
+        if (!userId || !sessionId || !(await sessionHasActiveServerRecord(userId, sessionId))) {
+          return unauthenticatedSession(session.expires);
+        }
         // Fetch real role and avatar from DB, fallback to email lookup
         try {
           const db = new Database(DB_PATH, { readonly: true });
@@ -789,7 +885,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           if (!roleUser && token.email) {
              const normalizedEmail = normalizeEmail(token.email as string);
              roleUser = db.prepare('SELECT role, avatar, displayAvatarUrl FROM User WHERE lower(email) = ?').get(normalizedEmail) as { role: string; avatar: string | null; displayAvatarUrl: string | null } | undefined;
-             // If we found by email, update session ID too
              if (roleUser) {
                 const idUser = db.prepare('SELECT id FROM User WHERE lower(email) = ?').get(normalizedEmail) as { id: string } | undefined;
                 if (idUser) session.user.id = idUser.id;

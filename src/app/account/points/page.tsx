@@ -7,6 +7,7 @@ import { Coins, Filter, Package, FileText, AlertCircle, Info, Wallet } from 'luc
 import { formatPoints } from '@/lib/points';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import PointsProductCard from '@/components/points/PointsProductCard';
@@ -58,6 +59,7 @@ function MyPointsPage() {
   const { data: session, status } = useSession();
   const searchParams = useSearchParams();
   const router = useRouter();
+  useMarkNotificationModuleRead('points');
   const tabParam = searchParams.get('tab');
   const initialTab = (
     tabParam === 'history' || tabParam === 'redemptions' || tabParam === 'topup' || tabParam === 'shop'
@@ -228,7 +230,6 @@ function MyPointsPage() {
       <AdaptiveHeader />
 
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 pb-8">
-        {/* Blind-box notice */}
         <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2 text-sm text-amber-800">
           <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <p>
@@ -243,7 +244,6 @@ function MyPointsPage() {
           </div>
         )}
 
-        {/* Header: Points card */}
         <div className="bg-emerald-500 rounded-2xl shadow-xl p-6 mb-6 text-white">
           <div className="flex items-center gap-3 mb-2">
             <Coins className="w-6 h-6" />
@@ -266,7 +266,6 @@ function MyPointsPage() {
           )}
         </div>
 
-        {/* Tabs */}
         <div className="flex items-center gap-2 mb-6 bg-white/60 backdrop-blur-md rounded-xl p-1.5 w-fit flex-wrap">
           {[
             { key: 'shop' as const, label: '积分商城', icon: Package },
@@ -293,7 +292,6 @@ function MyPointsPage() {
           <PointsTopupSection balance={pointsBalance} onBalanceChange={fetchBalance} />
         )}
 
-        {/* Shop tab */}
         {tab === 'shop' && (
           <div>
             <div className="flex items-center gap-2 mb-4 flex-wrap">
@@ -346,7 +344,6 @@ function MyPointsPage() {
           </div>
         )}
 
-        {/* History tab */}
         {tab === 'history' && (
           <div className="space-y-6">
             {loadingLogs ? (
@@ -368,7 +365,6 @@ function MyPointsPage() {
           </div>
         )}
 
-        {/* Redemptions tab */}
         {tab === 'redemptions' && (
           <div>
             {loadingRedemptions ? (

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { buildProductSearchQuery, type ProductSearchResponse } from '@/lib/product-search-contract';
 
 export type SearchSuggestion = {
@@ -10,93 +10,87 @@ export type SearchSuggestion = {
   brand: string;
 };
 
+type CompletedRequest = {
+  query: string;
+  attempt: number;
+  outcome: { status: 'success'; suggestions: SearchSuggestion[] } | { status: 'error' };
+};
+
 const DEBOUNCE_MS = 300;
 const MIN_QUERY_LENGTH = 2;
 const SUGGESTION_LIMIT = 8;
+const NO_SUGGESTIONS: SearchSuggestion[] = [];
 
 export function useProductSearchSuggestions(query: string, enabled: boolean) {
-  const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [request, setRequest] = useState({ open: false, attempt: 0 });
+  const [completed, setCompleted] = useState<CompletedRequest | null>(null);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const abortRef = useRef<AbortController | null>(null);
 
   const trimmed = query.trim();
-  const canSuggest = enabled && trimmed.length >= MIN_QUERY_LENGTH;
+  const open = enabled && request.open && trimmed.length >= MIN_QUERY_LENGTH;
+  const attempt = request.attempt;
+  const outcome = open && completed?.query === trimmed && completed.attempt === attempt
+    ? completed.outcome
+    : undefined;
+  const status = !open ? 'idle' : outcome?.status ?? 'loading';
+  const suggestions = outcome?.status === 'success' ? outcome.suggestions : NO_SUGGESTIONS;
 
   useEffect(() => {
-    if (!canSuggest) {
-      abortRef.current?.abort();
-      return;
-    }
+    if (!open) return;
 
-    const timer = window.setTimeout(() => {
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const params = buildProductSearchQuery({ keyword: trimmed, limit: SUGGESTION_LIMIT });
+        const response = await fetch(`/api/products?${params}`, { signal: controller.signal });
+        if (!response.ok) throw new Error('Search request failed');
 
-      setSuggestions([]);
-      setLoading(true);
-      setPanelOpen(true);
-      setActiveIndex(-1);
+        const data: ProductSearchResponse<SearchSuggestion> = await response.json();
+        if (!Array.isArray(data.products)) throw new Error('Invalid search response');
 
-      const params = buildProductSearchQuery({ keyword: trimmed, limit: SUGGESTION_LIMIT });
-
-      fetch(`/api/products?${params}`, { signal: controller.signal })
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error('fetch failed'))))
-        .then((data: ProductSearchResponse<SearchSuggestion>) => {
-          if (controller.signal.aborted) return;
-          setSuggestions(
-            (data.products ?? []).map((p) => ({
-              id: p.id,
-              name: p.name,
-              catalogNumber: p.catalogNumber,
-              brand: p.brand,
-            }))
-          );
-        })
-        .catch((err: Error) => {
-          if (err.name !== 'AbortError' && !controller.signal.aborted) {
-            setSuggestions([]);
-          }
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) {
-            setLoading(false);
-          }
-        });
+        if (!controller.signal.aborted) {
+          const suggestions = data.products.map(({ id, name, catalogNumber, brand }) => ({
+            id, name, catalogNumber, brand,
+          }));
+          setCompleted({ query: trimmed, attempt, outcome: { status: 'success', suggestions } });
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setCompleted({ query: trimmed, attempt, outcome: { status: 'error' } });
+        }
+      }
     }, DEBOUNCE_MS);
 
     return () => {
       window.clearTimeout(timer);
-      abortRef.current?.abort();
+      controller.abort();
     };
-  }, [trimmed, canSuggest]);
+  }, [attempt, open, trimmed]);
+
+  const search = useCallback(() => {
+    setActiveIndex(-1);
+    setRequest((current) => ({ open: true, attempt: current.attempt + 1 }));
+  }, []);
 
   const reset = useCallback(() => {
-    abortRef.current?.abort();
-    setLoading(false);
-    setPanelOpen(false);
     setActiveIndex(-1);
+    setRequest((current) => current.open ? { ...current, open: false } : current);
   }, []);
 
   const moveActive = useCallback((delta: number) => {
-    setActiveIndex((prev) => {
+    setActiveIndex((current) => {
       if (suggestions.length === 0) return -1;
-      if (prev < 0) return delta > 0 ? 0 : suggestions.length - 1;
-      const next = prev + delta;
-      if (next < 0) return suggestions.length - 1;
-      if (next >= suggestions.length) return 0;
-      return next;
+      if (current < 0) return delta > 0 ? 0 : suggestions.length - 1;
+      return (current + delta + suggestions.length) % suggestions.length;
     });
   }, [suggestions.length]);
 
   return {
-    suggestions: canSuggest ? suggestions : [],
-    loading: canSuggest && loading,
-    open: canSuggest && panelOpen,
-    activeIndex,
-    setOpen: setPanelOpen,
+    suggestions,
+    status,
+    open,
+    activeIndex: activeIndex < suggestions.length ? activeIndex : -1,
+    search,
     moveActive,
     reset,
     minQueryLength: MIN_QUERY_LENGTH,
