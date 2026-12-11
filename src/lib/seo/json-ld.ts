@@ -43,6 +43,56 @@ export function buildWebSiteJsonLd() {
   };
 }
 
+export type ArticleJsonLdInput = {
+  headline: string;
+  description: string;
+  canonicalPath: string;
+  imageUrl?: string;
+  datePublished: string;
+  dateModified: string;
+  articleSection?: string;
+  keywords?: string[];
+  wordCount?: number;
+  authorName?: string;
+};
+
+/**
+ * Article structured data for /discoveries/[slug].
+ *
+ * publisher/author reference the root layout Organization by @id instead of
+ * re-declaring it, so the logo and legal name stay defined in exactly one place.
+ */
+export function buildArticleJsonLd(input: ArticleJsonLdInput) {
+  const origin = getCanonicalSiteOrigin();
+  const url = canonicalSiteUrl(input.canonicalPath);
+  const image = input.imageUrl ? toAbsoluteCanonicalUrl(input.imageUrl) : undefined;
+  const jsonLd: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    '@id': `${url}#article`,
+    url,
+    mainEntityOfPage: { '@type': 'WebPage', '@id': url },
+    headline: input.headline,
+    description: input.description,
+    datePublished: input.datePublished,
+    dateModified: input.dateModified,
+    inLanguage: 'zh-CN',
+    isPartOf: { '@id': `${origin}/#website` },
+    author: {
+      '@type': 'Organization',
+      '@id': `${origin}/#organization`,
+      name: input.authorName ?? SITE_LEGAL_NAME,
+    },
+    publisher: { '@id': `${origin}/#organization` },
+  };
+  if (image) jsonLd.image = [image];
+  if (input.articleSection) jsonLd.articleSection = input.articleSection;
+  if (input.keywords?.length) jsonLd.keywords = input.keywords;
+  if (typeof input.wordCount === 'number' && input.wordCount > 0) jsonLd.wordCount = input.wordCount;
+
+  return jsonLd;
+}
+
 export type BreadcrumbJsonLdItem = {
   name: string;
   path?: string;

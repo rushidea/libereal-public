@@ -78,7 +78,32 @@ export async function buildPagesSitemapEntries(): Promise<SitemapUrlEntry[]> {
   for (const article of articles) {
     entries.push({
       loc: canonicalSiteUrl(`/discoveries/${article.slug}`),
-      lastModified: article.publishedDate ?? article.date,
+      // Match the page metadata and JSON-LD: a real dateModified wins over the
+      // publication date, so a revised article gets recrawled.
+      lastModified: article.dateModified ?? article.publishedDate ?? article.date,
+    });
+  }
+
+  // Topic pages are only generated for tags with enough articles (see
+  // src/app/discoveries/topics/[tag]/page.tsx), so mirror that threshold here
+  // to avoid submitting URLs that would 404.
+  const MIN_ARTICLES_PER_TOPIC = 3;
+  const topicCounts = new Map<string, { count: number; lastModified: string }>();
+  for (const article of articles) {
+    const lastModified = article.dateModified ?? article.publishedDate ?? article.date;
+    for (const tag of article.tags ?? []) {
+      const current = topicCounts.get(tag);
+      topicCounts.set(tag, {
+        count: (current?.count ?? 0) + 1,
+        lastModified: current && current.lastModified > lastModified ? current.lastModified : lastModified,
+      });
+    }
+  }
+  for (const [tag, { count, lastModified }] of topicCounts) {
+    if (count < MIN_ARTICLES_PER_TOPIC) continue;
+    entries.push({
+      loc: canonicalSiteUrl(`/discoveries/topics/${encodeURIComponent(tag)}`),
+      lastModified,
     });
   }
 

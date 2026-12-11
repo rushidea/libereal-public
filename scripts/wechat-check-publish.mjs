@@ -3,30 +3,7 @@
  * 临时诊断脚本：查询已发表内容状态
  * 用法: node scripts/wechat-check-publish.mjs
  */
-import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-
-async function loadEnv() {
-  const envPath = join(process.cwd(), '.env');
-  if (!existsSync(envPath)) {
-    console.error('Error: .env not found');
-    process.exit(1);
-  }
-  const content = await readFile(envPath, 'utf-8');
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eqIdx = trimmed.indexOf('=');
-    if (eqIdx === -1) continue;
-    const key = trimmed.slice(0, eqIdx).trim();
-    let value = trimmed.slice(eqIdx + 1).trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    if (!process.env[key]) process.env[key] = value;
-  }
-}
+import { loadEnv } from './wechat-env.mjs';
 
 const API_BASE = 'https://api.weixin.qq.com/cgi-bin';
 
