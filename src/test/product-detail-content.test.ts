@@ -34,7 +34,7 @@ function attribute(id: string, label: string, value: string, unit?: string): Pro
 }
 
 describe('product technical attributes', () => {
-  it('groups by the first delimiter and merges matching fields while preserving the input order', () => {
+  it('groups by the first delimiter, merges matching fields, and omits ungrouped attributes', () => {
     const groups = groupProductAttributes([
       attribute('a', ' 测量 :: 范围::起点 ', ' 2 ', ' cm '),
       attribute('b', '颜色', '蓝'),
@@ -46,7 +46,7 @@ describe('product technical attributes', () => {
       attribute('h', '忽略::空白项', '   '),
     ]);
 
-    expect(groups.map(({ name }) => name)).toEqual(['测量', '更多技术参数']);
+    expect(groups.map(({ name }) => name)).toEqual(['测量']);
     expect(groups[0].fields).toEqual([
       { label: '范围::起点', values: [
         { id: 'a', value: '2', unit: 'cm' },
@@ -55,7 +55,6 @@ describe('product technical attributes', () => {
       ] },
       { label: '', values: [{ id: 'f', value: '第一行\n第二行', unit: undefined }] },
     ]);
-    expect(groups[1].fields.map(({ label }) => label)).toEqual(['颜色', '形状']);
   });
 
   it('localizes known labels and collects custom columns across every object row', () => {

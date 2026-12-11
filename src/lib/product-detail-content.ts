@@ -14,9 +14,10 @@ export function groupProductAttributes(attributes: readonly ProductAttributeItem
     if (!value) continue;
 
     const separator = attribute.label.indexOf('::');
-    const prefix = separator === -1 ? '' : attribute.label.slice(0, separator).trim();
-    const name = prefix || '更多技术参数';
-    const label = (separator === -1 ? attribute.label : attribute.label.slice(separator + 2)).trim();
+    if (separator === -1) continue;
+    const name = attribute.label.slice(0, separator).trim();
+    if (!name) continue;
+    const label = attribute.label.slice(separator + 2).trim();
     const unit = attribute.unit?.trim() || undefined;
 
     const fields = groups.get(name) ?? new Map<string, ProductTechnicalValue[]>();
