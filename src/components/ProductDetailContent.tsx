@@ -1,4 +1,7 @@
-import { FileText } from 'lucide-react';
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, FileText } from 'lucide-react';
 import {
   groupProductAttributes,
   parseProductAttributeTable,
@@ -11,14 +14,74 @@ import type { ProductAttributeItem } from '@/types/Product';
 const headingClass = `text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] [overflow-wrap:anywhere] ${uiSurfaces.titleText}`;
 const valueClass = `whitespace-pre-line text-sm leading-6 tabular-nums [overflow-wrap:anywhere] ${uiSurfaces.text}`;
 
+function getTableCellClass(columnKey: string): string {
+  switch (columnKey) {
+    case 'species':
+      return 'px-3 py-2 align-top min-w-[6rem] whitespace-normal break-normal [overflow-wrap:normal]';
+    case 'application':
+    case 'dilution':
+      return 'px-3 py-2 align-top whitespace-nowrap';
+    default:
+      return 'px-3 py-2 align-top whitespace-pre-line [overflow-wrap:break-word]';
+  }
+}
+
 export function ProductAliases({ aliases }: { aliases?: string | null }) {
   const names = splitProductAliases(aliases);
+  const [expanded, setExpanded] = useState(false);
+  const [isTruncated, setIsTruncated] = useState(false);
+  const textRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    const el = textRef.current;
+    if (!el || expanded) return;
+
+    const measure = () => {
+      setIsTruncated(el.scrollHeight > el.clientHeight + 1);
+    };
+    measure();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [aliases, expanded]);
+
   if (!names.length) return null;
 
+  const showToggle = isTruncated || expanded;
+
   return (
-    <dl className={`mt-1 flex gap-x-2 text-sm leading-6 tabular-nums ${uiSurfaces.textSecondary}`}>
+    <dl className={`mt-1 flex items-start gap-x-2 text-sm leading-6 tabular-nums ${uiSurfaces.textSecondary}`}>
       <dt className="shrink-0">别名</dt>
-      <dd className="min-w-0 [overflow-wrap:anywhere]">{names.join('、')}</dd>
+      <dd className="flex min-w-0 flex-1 items-start gap-2">
+        <span
+          ref={textRef}
+          className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${expanded ? '' : 'line-clamp-1 md:line-clamp-none'}`}
+        >
+          {names.join('、')}
+        </span>
+        {showToggle && (
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={expanded}
+            className={`inline-flex shrink-0 items-center gap-0.5 text-xs font-medium leading-6 md:hidden ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+          >
+            {expanded ? (
+              <>
+                收起
+                <ChevronUp aria-hidden="true" className="size-3.5" />
+              </>
+            ) : (
+              <>
+                展开
+                <ChevronDown aria-hidden="true" className="size-3.5" />
+              </>
+            )}
+          </button>
+        )}
+      </dd>
     </dl>
   );
 }
@@ -37,7 +100,7 @@ function TechnicalValue({ value, unit, label }: { value: string; unit?: string |
           <thead className={uiSurfaces.bgLayout}>
             <tr>
               {table.columns.map((column) => (
-                <th key={column.key} scope="col" className="px-3 py-2 font-medium [overflow-wrap:anywhere]">{column.label}</th>
+                <th key={column.key} scope="col" className="px-3 py-2 font-medium whitespace-nowrap">{column.label}</th>
               ))}
             </tr>
           </thead>
@@ -45,7 +108,7 @@ function TechnicalValue({ value, unit, label }: { value: string; unit?: string |
             {table.rows.map((row, index) => (
               <tr key={index} className={`border-t ${uiSurfaces.border}`}>
                 {table.columns.map((column, columnIndex) => (
-                  <td key={column.key} className="px-3 py-2 align-top whitespace-pre-line [overflow-wrap:anywhere]">{row[columnIndex]}</td>
+                  <td key={column.key} className={getTableCellClass(column.key)}>{row[columnIndex]}</td>
                 ))}
               </tr>
             ))}
