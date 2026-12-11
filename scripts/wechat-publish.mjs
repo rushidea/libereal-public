@@ -184,7 +184,21 @@ function processInline(text) {
   result = result.replace(/\*\*(.+?)\*\*/g, `<strong style="${STYLE_STRONG}">$1</strong>`);
   result = result.replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, '<em>$1</em>');
   result = result.replace(/`(.+?)`/g, '<code style="background:#f0f0f0;padding:2px 5px;border-radius:3px;font-size:14px;">$1</code>');
-  result = result.replace(/\[(.+?)\]\((https?:\/\/[^\s)]+)\)/g, `<a href="$2" style="${STYLE_A}">$1</a>`);
+  // Site-internal relative links exist for the website's own SEO. WeChat cannot
+  // resolve them, so drop the markup and keep the anchor text — otherwise raw
+  // "[text](/path)" would leak into the published article.
+  // This runs BEFORE the absolute-link pass: it emits plain text, so the next
+  // regex still sees a clean label instead of one containing HTML tags.
+  result = result.replace(/\[([^\][(]+)\]\((\/[^)\s]*)\)/g, '$1');
+  // Absolute links become anchors; nofollow keeps article bodies from exporting
+  // authority to third-party hosts. WeChat downgrades non-whitelisted external
+  // links to plain text anyway, so the anchor is best-effort.
+  // The label must not contain "]", "[" or "(" — otherwise neighbouring link
+  // markup gets swallowed into this match's anchor text.
+  result = result.replace(
+    /\[([^\][(]+)\]\((https?:\/\/[^)\s]+)\)/g,
+    `<a href="$2" rel="nofollow" style="${STYLE_A}">$1</a>`,
+  );
   return result;
 }
 
@@ -338,7 +352,6 @@ function parseArticle(md) {
 // ---------------------------------------------------------------------------
 
 async function main() {
-  await loadEnv();
   const opts = parseArgs();
 
   if (!opts.articlePath) {
@@ -346,11 +359,25 @@ async function main() {
     process.exit(1);
   }
 
+  // --dry-run renders locally and never touches the WeChat API, so it must not
+  // require credentials (loading them here used to block offline previews).
+  if (!opts.dryRun) {
+    await loadEnv();
+  }
+
   const articlePath = resolve(opts.articlePath);
   if (!existsSync(articlePath)) {
     console.error(`Error: Article not found: ${articlePath}`);
     process.exit(1);
   }
+
+  // "阅读原文" should land on the article's own page, not the homepage: it is the
+  // strongest WeChat → site signal we have, and pointing it at the homepage
+  // wasted it. The slug equals the filename without extension, matching
+  // src/lib/wechat-articles.ts.
+  const articleSlug = basename(articlePath, '.md');
+  const siteOrigin = (process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://libereal.cn').replace(/\/$/, '');
+  const contentSourceUrl = `${siteOrigin}/discoveries/${articleSlug}`;
 
   // Auto-detect cover image if not specified
   let coverPath = opts.coverPath;
@@ -460,7 +487,7 @@ async function main() {
     author: opts.author,
     digest: parsed.digest,
     content: parsed.html,
-    content_source_url: 'https://libereal.cn',
+    content_source_url: contentSourceUrl,
     thumb_media_id: thumbMediaId,
     need_open_comment: 0,
     only_fans_can_comment: 0,

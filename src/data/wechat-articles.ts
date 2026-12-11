@@ -24,9 +24,16 @@ export type WechatArticleMeta = {
   summary: string;
   /** 期号，展示用，可选。 */
   issue?: string;
+  /** 内容线分类，例如「实验室生活」「产品+实验」，用于相关推荐与 Article.articleSection。 */
+  category?: string;
+  /** 主题标签，来自 front-matter 的单行逗号分隔字符串，用于相关推荐、聚合页与 Article.keywords。 */
+  tags?: string[];
   /** 微信服务号原文永久链接，可选；填写后首发标注带链接。 */
   wechatUrl?: string;
-  /** 是否首发于微信服务号，默认 true。设为 false 时不显示首发标注。 */
+  /**
+   * 是否显示首发标注，默认 true。设为 false 时不显示。
+   * 站点统一标注「首发于 libereal.cn」；wechatUrl 存在时另附「查看微信原文」链接。
+   */
   wechatFirst: boolean;
 };
 
@@ -34,6 +41,8 @@ export type WechatArticleMeta = {
 export type WechatArticle = WechatArticleMeta & {
   /** 由 markdown-it 渲染后的正文 HTML。 */
   contentHtml: string;
+  /** 正文可见字符数（不含 front-matter 与图片语法），用于 Article 结构化数据。 */
+  wordCount: number;
 };
 
 /** 发现页文章标签展示的最新文章数量，超出部分在归档页查看。 */
