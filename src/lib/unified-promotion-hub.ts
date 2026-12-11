@@ -1,3 +1,5 @@
+import { isSecureProductImageSource } from '@/lib/product-image-source';
+import { getProductImageUrl } from '@/lib/productImage';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { parsePromotionDefinition, type PromotionDefinition } from '@/data/promotion-foundation';
 import { attachDisplayPrice, attachVariantsDisplayPrice } from '@/lib/product-display';
@@ -199,14 +201,22 @@ async function categoryFacets(client: HubReadClient, context: Prisma.Sql): Promi
   }));
 }
 
+function safeProductImage(row: Pick<BindingRow, 'imageUrl' | 'category' | 'subcategory'>): string | null {
+  return getProductImageUrl({
+    imageUrl: isSecureProductImageSource(row.imageUrl) ? row.imageUrl ?? undefined : undefined,
+    category: row.category ?? undefined,
+    subcategory: row.subcategory ?? undefined,
+  }) ?? null;
+}
+
 function toProduct(row: BindingRow, isFormalMember: boolean): HubProduct {
-  const { variantId, productId, catalogNumber, name, brand, category, subcategory, spec, salesUnit, imageUrl,
+  const { variantId, productId, catalogNumber, name, brand, category, subcategory, spec, salesUnit,
     pricingMode, inStock, price, originalPrice, promotionalPrice, protectedPricing } = row;
   const requiresInquiry = pricingMode === 'inquiry' || Boolean(protectedPricing);
   const displayPrice = requiresInquiry ? null : variantId === null
     ? attachDisplayPrice({ price, originalPrice, promotionalPrice, brand }, isFormalMember).displayPrice
     : attachVariantsDisplayPrice([{ price, originalPrice, promotionalPrice }], isFormalMember)[0].displayPrice ?? null;
-  return { variantId, productId, catalogNumber, name, brand, category, subcategory, spec, salesUnit, imageUrl,
+  return { variantId, productId, catalogNumber, name, brand, category, subcategory, spec, salesUnit, imageUrl: safeProductImage(row),
     pricingMode, inStock: Boolean(inStock), displayPrice, requiresInquiry,
     canAdd: Boolean(inStock) && !requiresInquiry && (price ?? 0) > 0 };
 }
@@ -321,11 +331,12 @@ async function campaignCards(client: HubReadClient, campaigns: Campaign[], isFor
     const main = matches.filter(({ kind }) => kind === 'main');
     const benefit = matches.filter(({ kind }) => kind === 'benefit');
     const mainTotal = Number(main[0]?.total ?? 0);
-    const preview = ({ catalogNumber, name, imageUrl }: PreviewRow) => ({
-      catalogNumber, name, ...(imageUrl?.trim() ? { imageUrl: imageUrl.trim() } : {}),
-    });
-    const resolvedImage = main.find((row) => row.imageUrl?.trim())?.imageUrl?.trim()
-      ?? benefit.find((row) => row.imageUrl?.trim())?.imageUrl?.trim() ?? null;
+    const preview = (row: PreviewRow) => {
+      const imageUrl = safeProductImage(row);
+      return { catalogNumber: row.catalogNumber, name: row.name, ...(imageUrl ? { imageUrl } : {}) };
+    };
+    const imageRow = [...main, ...benefit].find((row) => isSecureProductImageSource(row.imageUrl)) ?? main[0] ?? benefit[0];
+    const resolvedImage = imageRow ? safeProductImage(imageRow) : null;
     let directAdd: HubDirectAdd | null = null;
     if (type === 'same-sku-1yuan' && mainTotal === 1 && main[0]) {
       directAdd = { product: toProduct(main[0], isFormalMember), quantity: definition.groups[0]?.quantity ?? 2 };
