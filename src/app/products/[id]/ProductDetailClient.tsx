@@ -7,12 +7,13 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   Package, ShoppingCart, Check,
-  Tag, FlaskConical, Target, Activity, Box, Info, AlertTriangle,
+  Tag, AlertTriangle,
 } from 'lucide-react';
 
-
 import SiteFooter from '@/components/SiteFooter';
-import { ProductAliases, ProductDocumentLinks, ProductTechnicalAttributes } from '@/components/ProductDetailContent';
+import {
+  ProductAliases, ProductBackgroundSection, ProductCatalogNumber, ProductDocumentLinks, ProductSpecsSection, ProductUsageSection,
+} from '@/components/ProductDetailContent';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { Product } from '@/types/Product';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
@@ -20,7 +21,14 @@ import { productCategories } from '@/data/categories';
 import { getProductImageAlt, getProductImageUrl } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getEffectiveProductPrice } from '@/lib/product-pricing';
-import { getProductDocumentLinks } from '@/lib/product-detail-content';
+import {
+  buildProductLegacyUsageGroups,
+  buildProductQuickSpecs,
+  buildProductStorageGroup,
+  categorizeProductAttributes,
+  getProductDocumentLinks,
+  getSafeProductDocumentUrl,
+} from '@/lib/product-detail-content';
 import { getVariantOptionCopy, mergeProductPackageOptions } from '@/lib/product-variants';
 import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
 import type { ProductVariant } from '@/types/Product';
@@ -31,6 +39,9 @@ import { getRuleLifecycle } from '@/lib/cart-promotions/lifecycle';
 import type { AddonRuleConfig } from '@/lib/cart-promotions/types';
 import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
+
+const mobileImageMask = 'linear-gradient(to bottom, #000 0%, #000 56%, rgba(0, 0, 0, 0.35) 82%, transparent 100%)';
+const inventoryBadge = { success: uiSurfaces.badgeSuccess, warning: uiSurfaces.badgeWarning, error: uiSurfaces.badgeError };
 
 interface ProductDetailClientProps {
   product: Product;
@@ -235,22 +246,27 @@ export default function ProductDetailClient({ product, variants, related }: Prod
     addItem(selectedVariant);
   };
 
-  const specs = [
-    { label: '品牌', value: selectedVariant.brand, icon: Tag },
-    { label: '货号', value: selectedVariant.catalogNumber, icon: Box },
-    { label: '规格', value: selectedVariant.spec, icon: Package },
-    { label: '类型', value: selectedVariant.type, icon: FlaskConical },
-    { label: '靶点', value: selectedVariant.target, icon: Target },
-    { label: '宿主', value: selectedVariant.host, icon: Activity },
-    // === P2-1: 生物医药专业字段 ===
-    { label: '货期', value: selectedVariant.leadTime, icon: Package },
-    { label: '储存温度', value: product.storageTemp, icon: Activity },
-    { label: '克隆号', value: product.cloneNumber, icon: Info },
-    { label: '纯度', value: product.purity, icon: Check },
-    ...(product.molecularWeight ? [{ label: '分子量', value: `${product.molecularWeight} kDa`, icon: Activity }] : []),
-    ...(product.concentration ? [{ label: '浓度', value: product.concentration, icon: Activity }] : []),
-  ].filter(s => s.value);
+  const imageUrl = getProductImageUrl(product);
+  const imageCaption = `${product.subcategory || product.category || '产品'} · 品类示意`;
+  const brandLabel = [...new Set([product.subBrand, selectedVariant.brand].filter(Boolean))].join(' · ');
+  const quickSpecs = buildProductQuickSpecs(product, selectedVariant);
+  const categorized = useMemo(() =>
+    categorizeProductAttributes(product.attributes, product.description),
+  [product.attributes, product.description]);
+  const legacyUsageGroups = !categorized.usage && !categorized.specs ? buildProductLegacyUsageGroups(product) : [];
+  const storageGroup = buildProductStorageGroup(product, categorized.storage, quickSpecs);
+  const sectionLinks = [
+    { href: '#sec-usage', label: '应用与稀释比', present: Boolean(categorized.usage) || legacyUsageGroups.length > 0 },
+    { href: '#sec-specs', label: '产品规格', present: Boolean(categorized.specs) || categorized.extraSpecGroups.length > 0 },
+    { href: '#sec-storage', label: '储存与运输', present: Boolean(storageGroup) },
+    { href: '#sec-background', label: '靶点背景', present: Boolean(categorized.background) },
+  ].filter(({ present }) => present);
+
   const documentLinks = getProductDocumentLinks(product.documents);
+  const cofa = product.cofaUrl && getSafeProductDocumentUrl(product.cofaUrl);
+  const sds = product.sdsUrl && getSafeProductDocumentUrl(product.sdsUrl);
+  if (cofa) documentLinks.push({ id: 'coa', label: 'CoA 分析证书', href: cofa });
+  if (sds) documentLinks.push({ id: 'sds', label: 'SDS 安全数据表', href: sds });
 
   return (
     <>
@@ -274,317 +290,110 @@ export default function ProductDetailClient({ product, variants, related }: Prod
 
       <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-8">
-        {/* Main content */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Left: Image + Details */}
-          <div className="lg:col-span-2 space-y-6">
-            {/* Product card */}
-            <div className={`overflow-hidden rounded-3xl ${uiSurfaces.panelStrong}`}>
-              {/* Image */}
-              <div className="relative flex h-56 w-full items-center justify-center overflow-hidden bg-gradient-to-br from-white/70 to-white/30 backdrop-blur-sm dark:from-slate-100/80 dark:to-slate-200/40">
-                {getProductImageUrl(product) ? (
-                  <Image
-                    src={getProductImageUrl(product)!}
-                    alt={getProductImageAlt(product)}
-                    fill
-                    className="object-cover"
-                  />
-                ) : (
-                  <Package size={64} className="text-gray-300" />
-                )}
-                <div className="absolute inset-0 pointer-events-none z-10 overflow-hidden select-none" aria-hidden="true">
-                  <div
-                    className="absolute left-1/2 top-1/2 w-[170%] h-[170%] -translate-x-1/2 -translate-y-1/2 rotate-[-28deg] grid gap-x-3 gap-y-1 justify-items-center content-center"
-                    style={{ gridTemplateColumns: 'repeat(10, minmax(0, 1fr))' }}
-                  >
-                    {Array.from({ length: 50 }).map((_, i) => (
-                      <span
-                        key={i}
-                        className="text-[8px] sm:text-[9px] font-semibold font-library tracking-[0.12em] text-brand-500/10 dark:text-brand-400/12 whitespace-nowrap"
-                      >
-                        LIBEREAL
-                      </span>
-                    ))}
-                  </div>
-                </div>
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1.65fr)_minmax(260px,1fr)] md:grid-rows-[auto_1fr] md:gap-x-6 md:gap-y-4 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
+          <section aria-label="核心概览" className={`relative min-w-0 overflow-hidden rounded-2xl p-5 md:col-start-1 md:row-start-1 ${uiSurfaces.panelStrong}`}>
+            {imageUrl && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-[152px] overflow-hidden md:hidden"
+                style={{ maskImage: mobileImageMask, WebkitMaskImage: mobileImageMask }}
+              >
+                <Image
+                  src={imageUrl}
+                  alt=""
+                  fill
+                  sizes="(max-width: 767px) 100vw, 1px"
+                  className="object-cover object-[center_52%] opacity-[0.92] dark:opacity-[0.78] dark:brightness-[0.86] dark:contrast-[1.04]"
+                />
               </div>
+            )}
 
-              {/* Basic info */}
-              <div className="p-6">
-                <div className="flex items-start gap-3 mb-4">
-                  <div className="bg-brand-100/70 backdrop-blur-sm rounded-xl p-2.5 flex-shrink-0 border border-brand-200/50">
-                    <Tag className="w-5 h-5 text-brand-600" />
-                  </div>
-                  <div>
-                    <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-gray-900 ">{selectedVariant.name}</h1>
-                    <p className="text-gray-500 text-sm mt-1">
-                      {product.brand === 'Thermo Fisher' && product.subBrand
-                        ? `${product.subBrand} · `
-                        : ''}
-                      {selectedVariant.brand} · Cat# {selectedVariant.catalogNumber}
-                    </p>
-                    <ProductAliases aliases={product.aliases} />
-                  </div>
-                </div>
-
-                {/* Stock badge */}
-                <div className="flex items-center gap-2 mb-6">
-                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium backdrop-blur-sm ${
- inventory.tone === 'success'
- ? 'bg-green-100/70 text-green-700 border border-green-200/50'
- : inventory.tone === 'warning'
- ? 'bg-amber-100/70 text-amber-700 border border-amber-200/50'
- : 'bg-red-100/70 text-red-600 border border-red-200/50'
- }`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${
- inventory.tone === 'success' ? 'bg-green-500' : inventory.tone === 'warning' ? 'bg-amber-500' : 'bg-red-500'
- }`} />
-                    {inventory.label}
-                  </span>
-                  {inventory.detail ? <span className="text-xs text-gray-500">{inventory.detail}</span> : null}
-                  {product.hazardous && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-red-100/70 backdrop-blur-sm text-red-700 border border-red-200/50">
-                      ⚠️ 危险化学品 · 暂不可订购
-                    </span>
-                  )}
-                  {selectedDisplay.isPromo && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-brand-100/70 backdrop-blur-sm text-brand-700 border border-brand-200/50">
-                      🔥 促销中
-                    </span>
-                  )}
-                </div>
-
-                {/* Specs table */}
-                <div className="border-t border-white/30 pt-5">
-                  <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-3 flex items-center gap-2">
-                    <Info className="w-4 h-4 text-brand-500" />
-                    产品信息
-                  </h3>
-                  <div className="dv-kv-list sm:grid sm:grid-cols-2">
-                    {specs.map(({ label, value, icon: Icon }) => (
-                      <div key={label} className="flex items-baseline gap-2.5 rounded-xl border border-white/60 bg-white/60 px-3 py-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                        <Icon className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-                        <div>
-                          <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{label}</p>
-                          <p className="text-sm font-medium text-gray-800">{value || '-'}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Description */}
-                {product.description && (
-                  <div className="border-t border-white/30 mt-5 pt-5">
-                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-2">产品描述</h3>
-                    <p className="text-sm text-gray-600 leading-relaxed">{product.description}</p>
-                  </div>
-                )}
-
-                {(product.specificity || product.productUsage || product.speciesReactivity || product.speciesPredicted) && (
-                  <div className="mt-5 border-t border-white/30 pt-5">
-                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] mb-3 text-gray-800">抗体资料</h3>
-                    <dl className="space-y-3 text-sm">
-                      {product.specificity && (
-                        <div>
-                          <dt className="text-xs font-medium text-gray-500">特异性</dt>
-                          <dd className="mt-1 leading-6 text-gray-700">{product.specificity}</dd>
-                        </div>
-                      )}
-                      {product.productUsage && (
-                        <div>
-                          <dt className="text-xs font-medium text-gray-500">推荐用途</dt>
-                          <dd className="mt-1 leading-6 text-gray-700">{product.productUsage}</dd>
-                        </div>
-                      )}
-                      {product.speciesReactivity && (
-                        <div>
-                          <dt className="text-xs font-medium text-gray-500">已验证物种</dt>
-                          <dd className="mt-1 leading-6 text-gray-700">{product.speciesReactivity}</dd>
-                        </div>
-                      )}
-                      {product.speciesPredicted && (
-                        <div>
-                          <dt className="text-xs font-medium text-gray-500">预测反应物种</dt>
-                          <dd className="mt-1 leading-6 text-gray-700">{product.speciesPredicted}</dd>
-                        </div>
-                      )}
-                    </dl>
-                  </div>
-                )}
-
-                {/* Applications */}
-                {product.applications && product.applications.length > 0 && (
-                  <div className="border-t border-white/30 mt-5 pt-5">
-                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-2">应用</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {product.applications.map((app, i) => (
-                        <span key={i} className="px-2.5 py-1 bg-white/60 backdrop-blur-sm text-gray-600 text-xs rounded-full border border-white/50 dark:border-slate-300/70 dark:bg-slate-100/58 dark:text-slate-600">{app}</span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Reactivity */}
-                {product.reactivity && product.reactivity.length > 0 && (
-                  <div className="border-t border-white/30 mt-5 pt-5">
-                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-2">反应性</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {product.reactivity.map((r, i) => (
-                        <span key={i} className="px-2.5 py-1 bg-white/60 backdrop-blur-sm text-gray-600 text-xs rounded-full border border-white/50 dark:border-slate-300/70 dark:bg-slate-100/58 dark:text-slate-600">{r}</span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* === P2-1: 生物医药专业信息 === */}
-                {(product.storageTemp || product.storageBuffer || product.lotNumber || product.expiryDate || product.cloneNumber || product.purity) && (
-                  <div className="border-t border-white/30 mt-5 pt-5">
-                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-3 flex items-center gap-2">
-                      <Info className="w-4 h-4 text-brand-600" />
-                      储存与质量信息
-                    </h3>
-                    <div className="grid grid-cols-2 gap-3 text-xs">
-                      {product.storageTemp && (
-                        <div className="rounded-lg border border-white/50 bg-white/60 p-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                          <div className="text-gray-500 mb-0.5">储存温度</div>
-                          <div className="text-gray-800 font-medium">{product.storageTemp}</div>
-                        </div>
-                      )}
-                      {product.storageBuffer && (
-                        <div className="rounded-lg border border-white/50 bg-white/60 p-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                          <div className="text-gray-500 mb-0.5">储存缓冲液</div>
-                          <div className="text-gray-800 font-medium">{product.storageBuffer}</div>
-                        </div>
-                      )}
-                      {product.lotNumber && (
-                        <div className="rounded-lg border border-white/50 bg-white/60 p-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                          <div className="text-gray-500 mb-0.5">批号 / Lot</div>
-                          <div className="text-gray-800 font-medium font-mono">{product.lotNumber}</div>
-                        </div>
-                      )}
-                      {product.expiryDate && (
-                        <div className="rounded-lg border border-white/50 bg-white/60 p-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                          <div className="text-gray-500 mb-0.5">有效期</div>
-                          <div className="text-gray-800 font-medium">{product.expiryDate}</div>
-                        </div>
-                      )}
-                      {product.cloneNumber && (
-                        <div className="rounded-lg border border-white/50 bg-white/60 p-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                          <div className="text-gray-500 mb-0.5">克隆号</div>
-                          <div className="text-gray-800 font-medium font-mono">{product.cloneNumber}</div>
-                        </div>
-                      )}
-                      {product.purity && (
-                        <div className="rounded-lg border border-white/50 bg-white/60 p-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                          <div className="text-gray-500 mb-0.5">纯度</div>
-                          <div className="text-gray-800 font-medium">{product.purity}</div>
-                        </div>
-                      )}
-                      {product.molecularWeight != null && (
-                        <div className="rounded-lg border border-white/50 bg-white/60 p-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                          <div className="text-gray-500 mb-0.5">分子量</div>
-                          <div className="text-gray-800 font-medium">{product.molecularWeight} kDa</div>
-                        </div>
-                      )}
-                      {product.isoelectricPoint != null && (
-                        <div className="rounded-lg border border-white/50 bg-white/60 p-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                          <div className="text-gray-500 mb-0.5">等电点 (pI)</div>
-                          <div className="text-gray-800 font-medium">{product.isoelectricPoint}</div>
-                        </div>
-                      )}
-                      {product.concentration && (
-                        <div className="rounded-lg border border-white/50 bg-white/60 p-2.5 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                          <div className="text-gray-500 mb-0.5">浓度</div>
-                          <div className="text-gray-800 font-medium">{product.concentration}</div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <ProductTechnicalAttributes attributes={product.attributes} />
-
-                {/* 资料下载和文献引用 */}
-                {(product.cofaUrl || product.sdsUrl || documentLinks.length > 0 || (product.pmids && product.pmids.length > 0)) && (
-                  <div className="border-t border-white/30 mt-5 pt-5">
-                    <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-gray-800 mb-3">证书与文献</h3>
-                    <div className="flex flex-wrap gap-2 mb-3">
-                      {product.cofaUrl && (
-                        <a
-                          href={product.cofaUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/70 hover:bg-white border border-gray-200 text-gray-700 text-xs rounded-lg transition-colors"
-                        >
-                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
-                          CoA 证书 (PDF)
-                        </a>
-                      )}
-                      {product.sdsUrl && (
-                        <a
-                          href={product.sdsUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/70 hover:bg-white border border-gray-200 text-gray-700 text-xs rounded-lg transition-colors"
-                        >
-                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
-                          SDS 安全表
-                        </a>
-                      )}
-                      <ProductDocumentLinks links={documentLinks} />
-                    </div>
-                    {product.pmids && product.pmids.length > 0 && (
-                      <div className="rounded-lg border border-white/50 bg-white/60 p-3 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                        <div className="text-xs text-gray-500 mb-2">引用文献 (PubMed)</div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {product.pmids.map((pmid) => (
-                            <a
-                              key={pmid}
-                              href={`https://pubmed.ncbi.nlm.nih.gov/${pmid}/`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-2 py-0.5 bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs rounded border border-brand-200 transition-colors font-mono"
-                            >
-                              PMID: {pmid}
-                            </a>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Hazardous product warning */}
-                {product.hazardous && (
-                  <div className="border-t border-white/30 mt-5 pt-5">
-                    <div className="bg-red-50/80 backdrop-blur-sm border border-red-200/50 rounded-xl p-4">
-                      <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-red-700 mb-2 flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4" />
-                        危险化学品安全提示
-                      </h3>
-                      <ul className="text-xs text-red-600/80 space-y-1">
-                        <li>• 请在通风良好的环境下操作</li>
-                        <li>• 佩戴防护手套、护目镜和实验服</li>
-                        <li>• 远离火源和热源，避免阳光直射</li>
-                        <li>• 详情请参阅产品安全数据表 (SDS)</li>
-                      </ul>
-                    </div>
-                  </div>
-                )}
-
-              </div>
+            <div className="relative z-10 mb-2.5 flex flex-wrap items-center gap-2 tabular-nums">
+              <span className={inventoryBadge[inventory.tone]}>
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                {inventory.label}
+              </span>
+              {inventory.detail && (
+                <span className={`rounded-full bg-[var(--brand-color-bg-container)]/90 px-2 py-1 text-xs md:bg-transparent md:px-0 ${uiSurfaces.textSecondary}`}>
+                  {inventory.detail}
+                </span>
+              )}
+              {product.hazardous && (
+                <span className={uiSurfaces.badgeError}>
+                  <AlertTriangle aria-hidden="true" className="size-3" />
+                  危险化学品 · 暂不可订购
+                </span>
+              )}
+              {selectedDisplay.isPromo && <span className={uiSurfaces.badgeInfo}>促销中</span>}
+              {imageUrl && (
+                <span className={`ml-auto rounded-full border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)]/90 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm md:hidden ${uiSurfaces.textSecondary}`}>
+                  {imageCaption}
+                </span>
+              )}
             </div>
-          </div>
 
-          {/* Right: Price + Cart */}
-          <div className="lg:col-span-1">
-            <div className={`sticky top-28 rounded-3xl p-6 ${uiSurfaces.panelStrong}`}>
-              {/* Variant selector for CST products with multiple sizes */}
+            <div className={`relative z-10 ${imageUrl ? 'pt-[96px] md:pt-0' : 'pt-0'}`}>
+              <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] [overflow-wrap:anywhere] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>
+                {selectedVariant.name}
+              </h1>
+              <div className={`mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-sm ${uiSurfaces.textSecondary}`}>
+                <span className="[overflow-wrap:anywhere]">{brandLabel}</span>
+                <ProductCatalogNumber key={selectedVariant.catalogNumber} catalogNumber={selectedVariant.catalogNumber} />
+              </div>
+              <ProductAliases aliases={product.aliases} />
+              {product.description && (
+                <p className={`mt-3 whitespace-pre-line text-[13px] leading-6 [overflow-wrap:anywhere] ${uiSurfaces.textSecondary}`}>
+                  {product.description}
+                </p>
+              )}
+            </div>
+
+            {quickSpecs.length > 0 && (
+              <dl className="relative z-10 mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 tabular-nums">
+                {quickSpecs.map(({ label, value }) => (
+                  <div key={label} className="min-w-0 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2">
+                    <dt className={`text-[11px] ${uiSurfaces.textSecondary}`}>{label}</dt>
+                    <dd className={`mt-0.5 text-[13px] font-medium [overflow-wrap:anywhere] ${uiSurfaces.text}`}>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+
+            {sectionLinks.length >= 2 && (
+              <nav aria-label="详情跳转" className="relative z-10 mt-3 flex flex-wrap gap-2">
+                {sectionLinks.map(({ href, label }) => (
+                  <a
+                    key={href}
+                    href={href}
+                    className={`inline-flex min-h-11 items-center rounded-full border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 text-xs font-medium md:min-h-8 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                  >
+                    {label}
+                  </a>
+                ))}
+              </nav>
+            )}
+          </section>
+
+          <aside aria-label="购买与技术资料" className="min-w-0 md:sticky md:top-24 md:col-start-2 md:row-start-1 md:row-span-2">
+            <div className={`overflow-hidden rounded-2xl ${uiSurfaces.panelStrong}`}>
+              {imageUrl && (
+                <figure className="relative hidden aspect-[16/9] max-h-[185px] w-full overflow-hidden border-b border-[var(--brand-color-border)]/70 bg-slate-50 md:block dark:bg-slate-800/40">
+                  <Image
+                    src={imageUrl}
+                    alt=""
+                    fill
+                    sizes="(min-width: 1280px) 400px, (min-width: 768px) 34vw, 1px"
+                    className="object-cover object-center"
+                  />
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-900/58 via-slate-900/10 to-transparent" />
+                  <figcaption className="absolute inset-x-3 bottom-2 text-[11px] font-medium text-white">{imageCaption}</figcaption>
+                </figure>
+              )}
+              <div className="p-5">
                 {hasVariants && (
                   <div
                     data-product-variant-panel
-                    className="relative z-20 mb-5 rounded-xl border border-white/50 bg-white/60 p-4 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58"
+                    className="mb-5 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3"
                   >
                     <h3 id="product-variant-heading" className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] mb-3 ${uiSurfaces.text}`}>选择规格</h3>
                     <div role="radiogroup" aria-labelledby="product-variant-heading" className="flex flex-wrap gap-2">
@@ -602,16 +411,16 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                             ref={(element) => { variantRefs.current[optionIndex] = element; }}
                             onClick={() => handleVariantChange(v)}
                             onKeyDown={(event) => handleVariantKeyDown(event, optionIndex)}
-                            className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${uiSurfaces.focusRing} ${
- isSelected
- ? 'bg-brand-500/90 backdrop-blur-sm text-white shadow-md'
- : 'border border-slate-300 bg-white/95 text-slate-700 backdrop-blur-sm hover:border-brand-400 hover:bg-brand-50/50 hover:text-brand-700 dark:border-slate-400/80 dark:bg-white/80 dark:text-slate-800 dark:hover:border-brand-500'
- }`}
+                            className={`min-h-11 min-w-0 max-w-full rounded-xl border px-3 py-2 text-sm font-medium tabular-nums [overflow-wrap:anywhere] transition-colors ${uiSurfaces.focusRing} ${
+                              isSelected
+                                ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                                : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text)] hover:border-[var(--brand-color-primary)]'
+                            }`}
                           >
                             <div className="flex flex-col items-center">
                               <span>{title}</span>
                               {subtitle ? (
-                                <span className={`text-xs ${isSelected ? 'text-white/80' : uiSurfaces.mutedText}`}>
+                                <span className={`text-xs ${isSelected ? 'text-[var(--brand-color-primary-text)]/90' : uiSurfaces.mutedText}`}>
                                   {subtitle}
                                 </span>
                               ) : null}
@@ -631,39 +440,39 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 )}
 
                 {/* Price */}
-                <div className="mb-5">
-                  <div className="flex items-baseline gap-2 mb-1">
+                <div className="mb-5 tabular-nums">
+                  <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
                     {!selectedHasPrice ? (
-                      <span className="text-2xl font-bold text-amber-600">待报价</span>
+                      <span className="text-2xl font-medium text-[var(--brand-color-warning-text)]">待报价</span>
                     ) : (
                       <>
-                        <span className={`text-2xl font-bold ${selectedDisplay.showGuestDiscount || selectedVariant.promotion ? 'text-brand-600' : 'text-gray-900'}`}>
+                        <span className={`text-2xl font-medium ${selectedDisplay.showGuestDiscount || selectedVariant.promotion ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
                           {formatPrice(selectedPrice)}
                         </span>
                         {selectedDisplay.strikethroughPrice ? (
-                          <span className="text-sm text-gray-400 line-through">
+                          <span className="text-sm text-[var(--brand-color-text-secondary)] line-through">
                             {formatPrice(selectedDisplay.strikethroughPrice)}
                           </span>
                         ) : null}
-                        {selectedVariant.salesUnit ? <span className="text-xs text-gray-400">/{selectedVariant.salesUnit}</span> : null}
+                        {selectedVariant.salesUnit ? <span className="text-xs text-[var(--brand-color-text-secondary)]">/{selectedVariant.salesUnit}</span> : null}
                       </>
                     )}
                   </div>
                   {selectedHasPrice && selectedDisplay.strikethroughPrice && selectedDisplay.strikethroughPrice > selectedPrice ? (
-                    <p className="text-xs text-gray-400">
+                    <p className="text-xs text-[var(--brand-color-text-secondary)]">
                       节省 {formatPrice(selectedDisplay.strikethroughPrice - selectedPrice)}
                     </p>
                   ) : null}
                 </div>
 
                 {selectedPromotionViews.length > 0 && (
-                  <section aria-label="促销活动" className="mb-5 rounded-xl border border-brand-200/60 bg-brand-50/60 p-4">
+                  <section aria-label="促销活动" className="mb-5 rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 tabular-nums">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-brand-800">促销活动</h3>
-                        <p className="mt-1 text-xs text-brand-700/75">加入购物车后，系统会实时核对活动条件</p>
+                        <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-info-text)]">促销活动</h3>
+                        <p className="mt-1 text-xs text-[var(--brand-color-text-secondary)]">加入购物车后，系统会实时核对活动条件</p>
                       </div>
-                      <Tag className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
+                      <Tag className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-color-info-text)]" />
                     </div>
                     <div className="mt-3 space-y-3">
                       {selectedPromotionViews.map(({ rule, view }) => {
@@ -681,12 +490,12 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                             : `再加入 ${thresholdQuantity} 件，满足活动条件后可选择付费加购商品`;
                         return (
                           <div key={rule.id}>
-                            <p className="text-sm font-medium text-brand-900">{rule.name}</p>
-                            <p className="mt-1 text-xs leading-5 text-brand-800/75">{rule.description}</p>
-                            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-brand-100" role="progressbar" aria-label={`${rule.name}活动进度`} aria-valuemin={0} aria-valuemax={thresholdQuantity} aria-valuenow={Math.min(currentQuantity, thresholdQuantity)}>
-                              <div className="h-full rounded-full bg-brand-500 transition-[width]" style={{ width: `${progress}%` }} />
+                            <p className="text-sm font-medium text-[var(--brand-color-text)]">{rule.name}</p>
+                            <p className="mt-1 text-xs leading-5 text-[var(--brand-color-text-secondary)]">{rule.description}</p>
+                            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--brand-color-bg-container)]" role="progressbar" aria-label={`${rule.name}活动进度`} aria-valuemin={0} aria-valuemax={thresholdQuantity} aria-valuenow={Math.min(currentQuantity, thresholdQuantity)}>
+                              <div className="h-full rounded-full bg-[var(--brand-color-primary)] motion-safe:transition-[width]" style={{ width: `${progress}%` }} />
                             </div>
-                            <div className="mt-1.5 flex items-center justify-between gap-3 text-xs text-brand-800/80">
+                            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--brand-color-text-secondary)]">
                               <span>{message}</span>
                               <span className="shrink-0 font-medium">付费加购价 {formatPrice(rule.addonPrice)}</span>
                             </div>
@@ -697,39 +506,85 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                   </section>
                 )}
 
-              {/* Add to cart */}
-              <button
-                onClick={handleToggleCart}
-                disabled={!selectedVariant.inStock || selectedVariant.hazardous}
-                className={`w-full py-3.5 rounded-xl font-semibold text-base flex items-center justify-center gap-2 transition-all ${
- inCart
- ? 'bg-green-100/80 backdrop-blur-sm text-green-700 hover:bg-green-200 border border-green-200/50'
- : selectedVariant.hazardous
- ? 'bg-gray-200/80 backdrop-blur-sm text-gray-400 cursor-not-allowed border border-gray-200/50'
- : selectedVariant.inStock
- ? 'bg-brand-500/90 backdrop-blur-sm text-white hover:bg-brand-600 shadow-md'
- : 'bg-gray-200/80 backdrop-blur-sm text-gray-400 cursor-not-allowed border border-gray-200/50'
- }`}
-              >
-                {inCart ? (
-                  <><Check className="w-5 h-5" /> {selectedHasPrice ? '已加入购物车' : '已加入询价清单'}</>
-                ) : selectedVariant.hazardous ? (
-                  <><AlertTriangle className="w-5 h-5" /> 危险化学品暂不可订购</>
-                ) : (
-                  <><ShoppingCart className="w-5 h-5" /> {!selectedHasPrice ? '加入询价清单' : selectedVariant.inStock ? '加入购物车' : '缺货'}</>
-                )}
-              </button>
-
-              {inCart && (
+                {/* Add to cart */}
                 <button
-                  onClick={() => router.push('/cart')}
-                  className="w-full mt-2 py-2.5 rounded-xl font-medium text-sm text-brand-600 border border-brand-200/50 hover:bg-brand-50/80 backdrop-blur-sm transition-colors"
+                  onClick={handleToggleCart}
+                  disabled={!selectedVariant.inStock || selectedVariant.hazardous}
+                  className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${uiSurfaces.focusRing} ${
+                    inCart
+                      ? 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
+                      : 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] enabled:hover:bg-[var(--brand-color-primary-hover)]'
+                  }`}
                 >
-                  查看购物车 →
+                  {inCart ? (
+                    <><Check className="w-5 h-5" /> {selectedHasPrice ? '已加入购物车' : '已加入询价清单'}</>
+                  ) : selectedVariant.hazardous ? (
+                    <><AlertTriangle className="w-5 h-5" /> 危险化学品暂不可订购</>
+                  ) : (
+                    <><ShoppingCart className="w-5 h-5" /> {!selectedHasPrice ? '加入询价清单' : selectedVariant.inStock ? '加入购物车' : '缺货'}</>
+                  )}
                 </button>
-              )}
 
+                {inCart && (
+                  <button
+                    onClick={() => router.push('/cart')}
+                    className={`mt-2 min-h-11 w-full rounded-xl border border-[var(--brand-color-border-secondary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-text-interactive)] transition-colors hover:bg-[var(--brand-color-bg-subtle)] ${uiSurfaces.focusRing}`}
+                  >
+                    查看购物车 →
+                  </button>
+                )}
+                {documentLinks.length > 0 && (
+                  <section aria-labelledby="technical-documents-heading" className={`mt-4 space-y-2 border-t pt-4 ${uiSurfaces.border}`}>
+                    <h2 id="technical-documents-heading" className={`text-sm font-medium ${uiSurfaces.titleText}`}>技术资料直达</h2>
+                    <ProductDocumentLinks links={documentLinks} variant="sidebar" />
+                  </section>
+                )}
+              </div>
             </div>
+          </aside>
+
+          <div className="min-w-0 space-y-4 md:col-start-1 md:row-start-2">
+            <ProductUsageSection group={categorized.usage} fallbackGroups={legacyUsageGroups} />
+            {categorized.specs && <ProductSpecsSection group={categorized.specs} id="sec-specs" />}
+            {categorized.extraSpecGroups.map((group, index) => (
+              <ProductSpecsSection key={group.name} group={group} id={!categorized.specs && index === 0 ? 'sec-specs' : undefined} />
+            ))}
+            {storageGroup && <ProductSpecsSection group={storageGroup} id="sec-storage" />}
+            {categorized.background && <ProductBackgroundSection key={product.id} group={categorized.background} />}
+
+            {product.pmids && product.pmids.length > 0 && (
+              <section className={`rounded-2xl p-5 ${uiSurfaces.panel}`}>
+                <h2 className={`mb-2 text-sm font-medium ${uiSurfaces.titleText}`}>引用文献</h2>
+                <div className="flex flex-wrap gap-2 tabular-nums">
+                  {product.pmids.map((pmid) => (
+                    <a
+                      key={pmid}
+                      href={`https://pubmed.ncbi.nlm.nih.gov/${pmid}/`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`inline-flex min-h-11 items-center rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-2.5 text-xs md:min-h-8 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                    >
+                      PMID: {pmid}
+                    </a>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {product.hazardous && (
+              <section className="rounded-2xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-5 text-[var(--brand-color-error-text)]">
+                <h2 className="mb-2 flex items-center gap-2 text-sm font-medium">
+                  <AlertTriangle aria-hidden="true" className="size-4" />
+                  危险化学品安全提示
+                </h2>
+                <ul className="list-disc space-y-1 pl-5 text-xs">
+                  <li>请在通风良好的环境下操作</li>
+                  <li>佩戴防护手套、护目镜和实验服</li>
+                  <li>远离火源和热源，避免阳光直射</li>
+                  <li>详情请参阅产品安全数据表</li>
+                </ul>
+              </section>
+            )}
           </div>
         </div>
 
@@ -757,7 +612,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                     <p className="text-sm font-medium text-gray-800 line-clamp-2 mb-2 group-hover:text-brand-600 transition-colors">
                       {p.name}
                     </p>
-                    <p className="text-sm font-bold text-gray-900">
+                    <p className="text-sm font-medium tabular-nums text-gray-900">
                       {(() => {
                         const display = p.displayPrice;
                         return display?.hasPrice ? formatPrice(display.salePrice) : '待报价';

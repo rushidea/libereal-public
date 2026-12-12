@@ -1,11 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, FileText } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, Copy, FileText } from 'lucide-react';
 import {
   groupProductAttributes,
+  isFullSpanAttributeField,
+  partitionAttributeFields,
   parseProductAttributeTable,
   splitProductAliases,
+  type ProductAttributeGroup,
   type ProductDocumentLink,
 } from '@/lib/product-detail-content';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -66,7 +69,7 @@ export function ProductAliases({ aliases }: { aliases?: string | null }) {
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
-            className={`inline-flex shrink-0 items-center gap-0.5 text-xs font-medium leading-6 md:hidden ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-0.5 text-xs font-medium leading-6 md:hidden ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
           >
             {expanded ? (
               <>
@@ -86,10 +89,20 @@ export function ProductAliases({ aliases }: { aliases?: string | null }) {
   );
 }
 
-function TechnicalValue({ value, unit, label }: { value: string; unit?: string | null; label: string }) {
+function TechnicalValue({
+  value,
+  unit,
+  label,
+  textClassName = valueClass,
+}: {
+  value: string;
+  unit?: string | null;
+  label: string;
+  textClassName?: string;
+}) {
   const table = parseProductAttributeTable(value);
   if (!table) {
-    return <p className={valueClass}>{unit ? `${value} ${unit}` : value}</p>;
+    return <p className={textClassName}>{unit ? `${value} ${unit}` : value}</p>;
   }
 
   return (
@@ -161,17 +174,196 @@ export function ProductTechnicalAttributes({ attributes }: { attributes?: readon
   );
 }
 
-export function ProductDocumentLinks({ links }: { links: readonly ProductDocumentLink[] }) {
+export function ProductDocumentLinks({
+  links,
+  variant = 'inline',
+}: {
+  links: readonly ProductDocumentLink[];
+  variant?: 'inline' | 'sidebar';
+}) {
+  const layout = variant === 'sidebar'
+    ? 'flex w-full border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)]'
+    : `inline-flex ${uiSurfaces.border} ${uiSurfaces.bgContainer}`;
   return links.map(({ id, href, label }) => (
     <a
       key={id}
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className={`inline-flex min-h-11 min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-3 py-2 text-xs tabular-nums ${uiSurfaces.border} ${uiSurfaces.bgContainer} ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+      className={`${layout} min-h-11 min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-3 py-2 text-xs tabular-nums ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
     >
       <FileText aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
     </a>
   ));
+}
+
+export function ProductCatalogNumber({ catalogNumber }: { catalogNumber: string }) {
+  const [feedback, setFeedback] = useState<{ message: string }>();
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timeout = setTimeout(() => setFeedback(undefined), 1500);
+    return () => clearTimeout(timeout);
+  }, [feedback]);
+
+  const copyCatalogNumber = async () => {
+    try {
+      await navigator.clipboard.writeText(catalogNumber);
+      setFeedback({ message: '已复制 ✓' });
+    } catch {
+      setFeedback({ message: '复制失败' });
+    }
+  };
+
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2">
+      <span>货号</span>
+      <code className={uiSurfaces.inlineCode}>{catalogNumber}</code>
+      <button
+        type="button"
+        onClick={copyCatalogNumber}
+        className={`inline-flex min-h-11 items-center gap-1 rounded px-1 text-xs font-medium md:min-h-7 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+      >
+        <Copy aria-hidden="true" className="size-3 shrink-0" />
+        <span aria-live="polite">{feedback?.message ?? '复制货号'}</span>
+      </button>
+    </span>
+  );
+}
+
+const sectionClass = `min-w-0 scroll-mt-28 rounded-2xl p-5 ${uiSurfaces.panel}`;
+const detailFieldClass = 'min-w-0 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2';
+const detailValueClass = `whitespace-pre-line text-[13px] leading-6 tabular-nums [overflow-wrap:anywhere] ${uiSurfaces.text}`;
+const fieldLabelClass = `text-[11px] font-medium [overflow-wrap:anywhere] ${uiSurfaces.textSecondary}`;
+
+function AttributeValues({
+  field,
+  groupName,
+  textClassName = detailValueClass,
+}: {
+  field: ProductAttributeGroup['fields'][number];
+  groupName: string;
+  textClassName?: string;
+}) {
+  return field.values.map(({ id, value, unit }) => (
+    <TechnicalValue key={id} value={value} unit={unit} label={field.label || groupName} textClassName={textClassName} />
+  ));
+}
+
+export function ProductUsageSection({
+  group,
+  fallbackGroups = [],
+}: {
+  group?: ProductAttributeGroup;
+  fallbackGroups?: readonly ProductAttributeGroup[];
+}) {
+  if (!group && !fallbackGroups.length) return null;
+  const { tableFields, textFields } = partitionAttributeFields(group?.fields ?? []);
+  const groups = group ? [{ name: group.name, fields: textFields }] : fallbackGroups;
+
+  return (
+    <section id="sec-usage" aria-labelledby="product-usage-heading" className={sectionClass}>
+      <h2 id="product-usage-heading" className={headingClass}>应用与推荐稀释比例</h2>
+      {group && <p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>先看适用实验与工作浓度</p>}
+      <div className="mt-3 space-y-2">
+        {tableFields.map((field) => (
+          <div key={field.label} className="space-y-1">
+            {field.label && <h3 className={fieldLabelClass}>{field.label}</h3>}
+            <AttributeValues field={field} groupName={group?.name ?? '应用与推荐稀释比例'} />
+          </div>
+        ))}
+        {groups.map(({ name, fields }) => (
+          fields.length > 0 && (
+            <div key={name} className="space-y-2">
+              {!group && <h3 className={headingClass}>{name}</h3>}
+              {fields.map((field) => (
+                <div key={field.label} className={detailFieldClass}>
+                  {field.label && <p className={fieldLabelClass}>{field.label}</p>}
+                  <div className="space-y-1"><AttributeValues field={field} groupName={name} /></div>
+                </div>
+              ))}
+            </div>
+          )
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function ProductSpecsSection({ group, id }: { group: ProductAttributeGroup; id?: string }) {
+  const headingId = useId();
+  return (
+    <section id={id} aria-labelledby={headingId} className={sectionClass}>
+      <h2 id={headingId} className={headingClass}>{group.name}</h2>
+      <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 tabular-nums">
+        {group.fields.map((field) => (
+          <div key={field.label} className={`${detailFieldClass} ${isFullSpanAttributeField(field) ? 'sm:col-span-2' : ''}`}>
+            <dt className={field.label ? fieldLabelClass : 'sr-only'}>{field.label || group.name}</dt>
+            <dd className="space-y-1"><AttributeValues field={field} groupName={group.name} /></dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+const BACKGROUND_LINE_HEIGHT = 24;
+const BACKGROUND_COLLAPSE_HEIGHT = 20 * BACKGROUND_LINE_HEIGHT;
+
+export function ProductBackgroundSection({ group }: { group: ProductAttributeGroup }) {
+  const contentId = useId();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+
+    const measure = () => setHeight(content.scrollHeight);
+    measure();
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [group]);
+
+  const canCollapse = height > BACKGROUND_COLLAPSE_HEIGHT + 2;
+  const collapsed = canCollapse && !expanded;
+
+  return (
+    <section id="sec-background" aria-labelledby="product-background-heading" className={sectionClass}>
+      <h2 id="product-background-heading" className={headingClass}>{group.name}</h2>
+      <div id={contentId} className={`relative mt-3 ${collapsed ? 'max-h-[480px] overflow-hidden' : ''}`}>
+        <div ref={contentRef} className={`space-y-3 text-[13px] leading-6 ${uiSurfaces.textSecondary}`}>
+          {group.fields.map((field) => (
+            <div key={field.label}>
+              {field.label && <h3 className={fieldLabelClass}>{field.label}</h3>}
+              <AttributeValues field={field} groupName={group.name} textClassName="whitespace-pre-line [overflow-wrap:anywhere]" />
+            </div>
+          ))}
+        </div>
+        {collapsed && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-b from-transparent to-[var(--brand-color-bg-container)]"
+          />
+        )}
+      </div>
+      {canCollapse && (
+        <button
+          type="button"
+          aria-controls={contentId}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((previous) => !previous)}
+          className={`mt-2 inline-flex min-h-11 items-center gap-1 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 text-xs font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+        >
+          {expanded ? '收起背景说明' : `展开完整背景说明（约 ${Math.ceil(height / BACKGROUND_LINE_HEIGHT)} 行）`}
+          {expanded ? <ChevronUp aria-hidden="true" className="size-3.5" /> : <ChevronDown aria-hidden="true" className="size-3.5" />}
+        </button>
+      )}
+    </section>
+  );
 }
