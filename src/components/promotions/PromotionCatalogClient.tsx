@@ -145,7 +145,7 @@ function PromotionCardView({ promotion }: { promotion: PromotionCatalogCard }) {
           alt={promotion.imageAlt}
           fill
           sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-          className="object-cover"
+          className="object-contain p-3 sm:p-4 drop-shadow-[0_10px_18px_rgba(15,23,42,0.14)] dark:drop-shadow-[0_12px_22px_rgba(0,0,0,0.45)]"
         />
       </Link>
       <div className="flex flex-1 flex-col p-4">

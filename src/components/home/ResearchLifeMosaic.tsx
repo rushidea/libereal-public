@@ -223,7 +223,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
                   alt={slide.alt}
                   fill
                   sizes={active ? '(min-width: 640px) 56vw, 88vw' : '(min-width: 640px) 20vw, 29vw'}
-                  className="object-cover"
+                  className={`object-contain drop-shadow-[0_10px_18px_rgba(15,23,42,0.14)] dark:drop-shadow-[0_12px_22px_rgba(0,0,0,0.45)] ${active ? 'p-3 pb-16 sm:p-5 sm:pb-24' : 'p-2 sm:p-3'}`}
                 />
                 {active && <PromotionCaption slide={slide} />}
               </button>
@@ -287,11 +287,14 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
 
 function PromotionCaption({ slide }: { slide: (typeof RESEARCH_LIFE_SLIDES)[number] }) {
   return (
-    <span data-research-promotion-caption className="absolute inset-x-0 bottom-0 px-4 pb-4 pt-12 text-left text-white sm:px-5 sm:pb-5 sm:pt-16">
-      <span className="block text-[15px] font-medium leading-[1.25] tracking-[-0.01em] sm:text-[17px]">
+    <span
+      data-research-promotion-caption
+      className={`absolute inset-x-0 bottom-0 border-t px-4 py-3 text-left backdrop-blur-sm sm:px-5 sm:py-3.5 ${uiSurfaces.border} bg-[var(--brand-color-bg-container)]/92`}
+    >
+      <span className={`block text-[15px] font-medium leading-[1.25] tracking-[-0.01em] sm:text-[17px] ${uiSurfaces.titleText}`}>
         {slide.title}
       </span>
-      <span className="mt-1.5 hidden text-[13px] leading-[1.55] text-white/85 sm:line-clamp-2">
+      <span className={`mt-1 hidden text-[13px] leading-[1.5] sm:line-clamp-2 ${uiSurfaces.textSecondary}`}>
         {slide.description}
       </span>
     </span>

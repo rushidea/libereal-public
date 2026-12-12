@@ -1181,15 +1181,6 @@ html.dark header[data-fixed-header="true"] [data-header-popup] :is(a, button):is
   );
 }
 
-[data-research-promotion-caption] {
-  background-image: linear-gradient(
-    to top,
-    rgb(2 6 23 / 90%) 0%,
-    rgb(2 6 23 / 62%) 58%,
-    transparent 100%
-  );
-}
-
 html.dark footer[data-site-footer] {
   color: var(--brand-color-footer-text);
 }
