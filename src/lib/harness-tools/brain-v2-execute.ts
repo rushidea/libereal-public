@@ -20,7 +20,7 @@ import { mergeQuoteConstraintMetadata, packageConstraintFromVariant, readExplici
 import { dayMilliseconds } from './brain-board-contract';
 import { redactBrainV2, brainV2Privacy } from './brain-v2-redaction';
 import { brainV2ContactVersion, brainV2InquiryPreview, brainV2OrderAcceptance, brainV2OrderBounds, brainV2PurchaseContext } from './brain-v2-read';
-import { BrainV2Error, brainV2Id, brainV2Parse, brainV2Version, type BrainV2Identity } from './brain-v2-route';
+import { BrainV2Error, brainV2BrandId, brainV2Id, brainV2Parse, brainV2Version, type BrainV2Identity } from './brain-v2-route';
 import { sha256Hex } from './auth';
 
 type Db = Prisma.TransactionClient;
@@ -45,7 +45,7 @@ const contactInput = z.strictObject({
   companyName: z.string().trim().min(1).max(160),
   contactName: z.string().trim().min(1).max(80),
   salutation: contactText(100), email: contactText(254), phone: contactText(80), qq: contactText(80),
-  notes: contactText(2_000), enabled: z.boolean(), brandIds: z.array(brainV2Id).max(50),
+  notes: contactText(2_000), enabled: z.boolean(), brandIds: z.array(brainV2BrandId).max(50),
   sourceReference: note.refine(reference => {
     try {
       const url = new URL(reference);

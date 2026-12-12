@@ -14,7 +14,7 @@ import { recordedSupplierOffers, supplierQuoteReviewView } from '@/lib/supplier-
 import { readMonitorFinanceSummary } from './business-finance';
 import { previewMerchantApprovalForHarness } from './business-order-pricing';
 import { previewInquiryQuoteForHarness } from './inquiry-tools-service';
-import { brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
+import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
 import { brainV2Privacy } from './brain-v2-redaction';
 
 type Db = Prisma.TransactionClient;
@@ -31,12 +31,12 @@ export const brainV2SearchQuery = z.strictObject({ ...brainV2Pagination, q: brai
 export const brainV2DetailQuery = z.strictObject(brainV2Pagination);
 export const brainV2CatalogQuery = z.strictObject({
   ...brainV2Pagination, ...optionalSearch, brand: brainV2QueryText.optional(),
-  brandId: brainV2Id.optional(), catalogNumber: brainV2QueryText.optional(), productId: brainV2Id.optional(),
+  brandId: brainV2BrandId.optional(), catalogNumber: brainV2QueryText.optional(), productId: brainV2Id.optional(),
   variantQ: brainV2QueryText.optional(), variantPage: brainV2PageNumber(1_000).optional(), variantLimit: brainV2PageNumber(100).optional(),
 }).refine(input => Boolean(input.productId) || input.variantQ === undefined
   && input.variantPage === undefined && input.variantLimit === undefined);
 export const brainV2SuppliersQuery = z.strictObject({
-  ...brainV2Pagination, ...optionalSearch, brandId: brainV2Id.optional(),
+  ...brainV2Pagination, ...optionalSearch, brandId: brainV2BrandId.optional(),
   brand: brainV2QueryText.optional(), company: brainV2QueryText.optional(),
 });
 

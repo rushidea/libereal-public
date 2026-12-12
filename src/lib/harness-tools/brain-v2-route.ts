@@ -12,6 +12,8 @@ export class BrainV2Error extends Error {
 }
 
 export const brainV2Id = z.string().refine(isMonitorId);
+export const brainV2BrandId = z.string().regex(/^(?:brand:[A-Za-z0-9._-]{1,120}|[A-Za-z0-9._-]{1,160})$/)
+  .refine(value => value !== '.' && value !== '..' && !value.includes('..'));
 export const brainV2Version = z.string().regex(/^[a-f0-9]{64}$/);
 export const brainV2PageNumber = (max: number) => z.string().max(6).regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().max(max));
 export const brainV2Pagination = {

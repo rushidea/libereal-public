@@ -240,4 +240,35 @@ describe('Harness Brain V2 read', () => {
     expect(loadHarnessToolsConfig()).toBeNull();
     expect((await search(v2Request('read/search?q=Synthetic'))).status).toBe(503);
   });
+
+  it('accepts seeded brand:<hex> IDs in catalog and suppliers queries while rejecting path traversal', async () => {
+    const colonBrandId = 'brand:416263616D';
+    await prisma.brand.create({ data: { id: colonBrandId, name: 'Synthetic Prefix Brand', isActive: true } });
+    await prisma.product.create({
+      data: {
+        id: 'synthetic-prefix-product',
+        name: 'Synthetic Prefixed Product',
+        brand: 'Synthetic Prefix Brand',
+        brandRecordId: colonBrandId,
+        catalogNumber: 'SYNTH-PREFIX-01',
+        category: '试剂',
+        spec: '100uL',
+        price: 100,
+        originalPrice: 100,
+      },
+    });
+    await prisma.businessLetterContact.update({
+      where: { id: f.contactId },
+      data: { brandIds: JSON.stringify([f.brandId, colonBrandId]) },
+    });
+
+    const cat = await read(await catalog(v2Request(`read/catalog?brandId=${colonBrandId}`)));
+    expect(cat.products.rows).toMatchObject([{ id: 'synthetic-prefix-product', brandRecord: { id: colonBrandId } }]);
+
+    const sup = await read(await suppliers(v2Request(`read/suppliers?brandId=${colonBrandId}`)));
+    expect(sup.contacts.rows[0].id).toBe(f.contactId);
+
+    expect((await catalog(v2Request('read/catalog?brandId=brand:../escape'))).status).toBe(400);
+    expect((await suppliers(v2Request('read/suppliers?brandId=brand:..'))).status).toBe(400);
+  });
 });
