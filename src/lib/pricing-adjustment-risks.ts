@@ -1,10 +1,15 @@
 import { Prisma } from '@prisma/client';
+import { promotionSkuKey } from '@/data/promotion-foundation';
 import type { Change } from './pricing-adjustment-contract';
 
-// SQLite datetime() and Prisma ISO timestamps use different separators.
-// Compare instants, not lexicographically ordered text.
-const active = Prisma.sql`p.status = 'active' AND julianday(p.startsAt) <= julianday('now')
-  AND julianday(p.endsAt) >= julianday('now')`;
+// SQLite can contain both Prisma timestamp formats and datetime() text.
+const active = Prisma.sql`p.status = 'active'
+  AND (CASE WHEN typeof(p.startsAt) IN ('integer', 'real')
+      THEN julianday(p.startsAt / 1000.0, 'unixepoch')
+      ELSE julianday(p.startsAt) END) <= julianday('now')
+  AND (CASE WHEN typeof(p.endsAt) IN ('integer', 'real')
+      THEN julianday(p.endsAt / 1000.0, 'unixepoch')
+      ELSE julianday(p.endsAt) END) >= julianday('now')`;
 
 export async function countActivePromotions(tx: Prisma.TransactionClient) {
   const [row] = await tx.$queryRaw<{ total: bigint }[]>`SELECT count(*) AS total FROM Promotion p WHERE ${active}`;
@@ -49,20 +54,17 @@ export async function loadActivePromotions(tx: Prisma.TransactionClient): Promis
     id: string; ruleDefinition: string | null; productId: string | null; variantId: string | null;
   }[]>`SELECT p.id, p.ruleDefinition, l.productId, l.variantId
     FROM Promotion p LEFT JOIN PromotionProduct l ON p.id = l.promotionId WHERE ${active}`;
-  const products = new Set<string>();
-  const variants = new Set<string>();
+  const bindings = new Set<string>();
   const scopes: Scope[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
-    if (row.variantId) variants.add(JSON.stringify([row.productId, row.variantId]));
-    else if (row.productId) products.add(row.productId);
+    if (row.productId) bindings.add(promotionSkuKey({ productId: row.productId, variantId: row.variantId }));
     if (!row.ruleDefinition || seen.has(row.id)) continue;
     seen.add(row.id);
     const matches = promotionScope(row.ruleDefinition);
     if (matches) scopes.push(matches);
   }
-  return change => products.has(change.productId)
-    || variants.has(JSON.stringify([change.productId, change.variantId]))
+  return change => bindings.has(promotionSkuKey(change))
     || scopes.some(matches => matches(change));
 }
 

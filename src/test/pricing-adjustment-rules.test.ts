@@ -95,6 +95,29 @@ describe('price adjustment rules', () => {
     expect(parsed.value.catalogNumbers).toEqual(['CAT-1']);
   });
 
+  it('rejects blank long target values in JSON and preserves row details for chunks', () => {
+    const parsed = parsePriceAdjustmentRequest({
+      scope: 'catalog',
+      mode: 'file',
+      catalogItems: [{ catalogNumber: 'CAT-1', targetField: 'price', value: '' }],
+    });
+    expect(parsed).toMatchObject({
+      ok: false,
+      rowErrors: [{ row: 1, column: 'value', code: 'MISSING_TARGET_VALUE' }],
+    });
+    const targetValueAlias = parsePriceAdjustmentRequest({
+      scope: 'catalog',
+      mode: 'file',
+      chunkIndex: 0,
+      chunkCount: 1,
+      catalogItems: [{ catalogNumber: 'CAT-1', targetField: 'price', targetValue: '  ' }],
+    });
+    expect(targetValueAlias).toMatchObject({
+      ok: false,
+      rowErrors: [{ row: 1, column: 'targetValue', code: 'MISSING_TARGET_VALUE' }],
+    });
+  });
+
   it('loads file-mode products by the imported catalog, not by spec text', () => {
     const parsed = parsePriceAdjustmentRequest({
       brand: 'CST',

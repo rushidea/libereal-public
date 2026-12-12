@@ -117,6 +117,7 @@ export async function recordProductPriceChanges(
   next: PriceSnapshot,
   actorId: string | null,
   variantId?: string | null,
+  adjustment?: { batchId: string; reason: string },
 ) {
   const kinds: Array<[keyof PriceSnapshot, string]> = [
     ['price', 'list'],
@@ -127,8 +128,9 @@ export async function recordProductPriceChanges(
   ];
   const changed = kinds.flatMap(([field, kind]) => {
     const amount = next[field];
-    return previous[field] !== amount && amount != null
-      ? [{ productId, variantId: variantId ?? null, kind, amount, source: 'admin', createdBy: actorId }]
+    return previous[field] !== amount
+      ? [{ productId, variantId: variantId ?? null, kind, amount, isActive: amount !== null,
+        source: 'admin', createdBy: actorId, ...adjustment }]
       : [];
   });
   if (changed.length) await tx.productPrice.createMany({ data: changed });

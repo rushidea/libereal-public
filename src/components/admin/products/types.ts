@@ -97,7 +97,7 @@ export type ProductDetail = CatalogProduct & {
   variants: CatalogVariant[];
   promotions: PromotionSummary[];
   inventoryAccounts: InventoryAccount[];
-  prices: Array<{ kind: string; variantId: string | null; amount: number; source: string | null; createdAt: string }>;
+  prices: Array<{ kind: string; variantId: string | null; amount: number | null; source: string | null; createdAt: string }>;
   priceBreaks?: Array<{
     id: string; label: string; salesUnit: string | null; baseQuantity: number; costAmount: number | null;
     source: string | null; sourceSheet: string | null;

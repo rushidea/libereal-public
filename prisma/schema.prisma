@@ -1220,7 +1220,9 @@ model ProductPrice {
   productId   String
   variantId   String?
   kind        String
-  amount      Float
+  amount      Float?    // NULL records a cleared price, distinct from zero
+  batchId     String?
+  reason      String?
   currency    String    @default("CNY")
   startsAt    DateTime?
   endsAt      DateTime?
@@ -1804,6 +1806,7 @@ model PricingAdjustmentItem {
   brand          String
   spec           String?
   status         String
+  manuallyResolved Boolean @default(false)
   changedFields  String
   beforePrices   String
   afterPrices    String

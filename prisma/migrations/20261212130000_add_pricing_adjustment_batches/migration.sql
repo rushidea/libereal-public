@@ -1,3 +1,29 @@
+-- Preserve existing history and foreign keys. A NULL amount represents a cleared price.
+CREATE TABLE "new_ProductPrice" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "productId" TEXT NOT NULL,
+    "variantId" TEXT,
+    "kind" TEXT NOT NULL,
+    "amount" REAL,
+    "batchId" TEXT,
+    "reason" TEXT,
+    "currency" TEXT NOT NULL DEFAULT 'CNY',
+    "startsAt" DATETIME,
+    "endsAt" DATETIME,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "source" TEXT,
+    "createdBy" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ProductPrice_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "ProductPrice_variantId_fkey" FOREIGN KEY ("variantId") REFERENCES "ProductVariant" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+INSERT INTO "new_ProductPrice" ("amount", "createdAt", "createdBy", "currency", "endsAt", "id", "isActive", "kind", "productId", "source", "startsAt", "variantId") SELECT "amount", "createdAt", "createdBy", "currency", "endsAt", "id", "isActive", "kind", "productId", "source", "startsAt", "variantId" FROM "ProductPrice";
+DROP TABLE "ProductPrice";
+ALTER TABLE "new_ProductPrice" RENAME TO "ProductPrice";
+CREATE INDEX "ProductPrice_productId_kind_createdAt_idx" ON "ProductPrice"("productId", "kind", "createdAt");
+CREATE INDEX "ProductPrice_variantId_idx" ON "ProductPrice"("variantId");
+CREATE INDEX "ProductPrice_isActive_startsAt_endsAt_idx" ON "ProductPrice"("isActive", "startsAt", "endsAt");
+
 -- CreateTable
 CREATE TABLE "PricingAdjustmentPlan" (
     "id" TEXT NOT NULL PRIMARY KEY,
@@ -59,6 +85,7 @@ CREATE TABLE "PricingAdjustmentItem" (
     "brand" TEXT NOT NULL,
     "spec" TEXT,
     "status" TEXT NOT NULL,
+    "manuallyResolved" BOOLEAN NOT NULL DEFAULT false,
     "changedFields" TEXT NOT NULL,
     "beforePrices" TEXT NOT NULL,
     "afterPrices" TEXT NOT NULL,

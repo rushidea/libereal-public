@@ -76,6 +76,7 @@ export async function savePlan(actor: PricingActor, request: PriceAdjustmentRequ
     unmatchedCount: unmatched.length,
     unmatchedCatalogs: unmatched.slice(0, 50).map(item => item.spec ? item.catalogNumber + ' / ' + item.spec : item.catalogNumber),
     riskSummary: countWarnings(changes), samples, ...metadata,
+    hasCostPriceChanges: changes.some(change => change.changedFields.includes('costPrice')),
     includesCost: request.priceField === 'costPrice' || request.catalogItems?.some(item => item.costPrice != null),
   };
   const totalRows = changes.length + other.length;
@@ -122,5 +123,12 @@ export async function readPlan(actor: PricingActor, planId: string, input: Input
     }
     return { ...item, id, rowIndex, status };
   });
-  return { ...summary, planId, mode: plan.mode, expiresAt: plan.expiresAt, page, pageSize, total, items };
+  // A plan can predate the summary flag. Never infer the full plan from one filtered page.
+  const hasCostPriceChanges = typeof summary.hasCostPriceChanges === 'boolean'
+    ? summary.hasCostPriceChanges
+    : !!await prisma.pricingAdjustmentPlanItem.findFirst({
+      where: { planId, changesCost: true }, select: { id: true },
+    });
+  return { ...summary, hasCostPriceChanges, pageHasCostPriceChanges: rows.some(row => row.changesCost),
+    planId, mode: plan.mode, expiresAt: plan.expiresAt, page, pageSize, total, items };
 }

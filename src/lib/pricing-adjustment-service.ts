@@ -195,16 +195,25 @@ export async function previewPriceAdjustment(actor: PricingActor, request: Price
     const catalogs = request.catalogNumbers ?? [];
     const missing = new Map(catalogs.map(token => [key(token), token]));
     const imported = new Map(request.catalogItems?.map(item => [key(item.catalogNumber), item]));
-    const matches = rulePredicate(request);
+    const listed = new Set(missing.keys());
+    const matches = rulePredicate({ ...request, catalogNumbers: [] });
     for await (const products of productPages(catalogs)) {
       for (const product of products) {
+        const parentKey = key(product.catalogNumber);
+        const parentListed = !listed.size || listed.has(parentKey);
         for (const record of [product, ...product.variants]) {
           const variantId = record === product ? null : record.id;
-          if (variantId && !request.includeVariants && !catalogs.length) continue;
           if (!matches({ ...product, ...record })) continue;
           const token = key(record.catalogNumber);
           missing.delete(token);
-          const item = imported.get(token);
+          // A listed parent controls its entire family. A standalone variant
+          // SKU remains directly addressable even when cascading is disabled.
+          if (parentListed) {
+            if (variantId && !request.includeVariants) continue;
+            // A spec filter can match a child but not the listed parent itself.
+            missing.delete(parentKey);
+          } else if (!variantId || !listed.has(token)) continue;
+          const item = imported.get(token) ?? (parentListed ? imported.get(parentKey) : undefined);
           if (item && nameConflict(item, product)) {
             other.push(unmatched(item, product.name));
             continue;

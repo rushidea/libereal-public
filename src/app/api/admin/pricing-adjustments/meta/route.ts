@@ -21,7 +21,8 @@ export async function GET(request: Request) {
     ]);
     return {
       brands: values(brands).filter(brand => brand.toLocaleLowerCase().includes(search)),
-      categories: values(categories), specs: values(specs), activePromotionCount, canEditCostPrice: actor.canEditCostPrice,
+      categories: values(categories), specs: values(specs), activePromotionCount,
+      canReadCostPrice: actor.canReadCostPrice, canEditCostPrice: actor.canEditCostPrice,
     };
   });
 }

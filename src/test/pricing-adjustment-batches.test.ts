@@ -301,6 +301,48 @@ describe('pricing adjustment batch route integration', () => {
     expect(db.prepare('SELECT price FROM Product WHERE id = ?').get('product_1')).toEqual({ price: 110 });
   });
 
+  it.each([
+    ['minimumSalePrice', 'minimum_sale'], ['originalPrice', 'original'], ['costPrice', 'cost'],
+  ])('records the actual NULL when rolling back a new variant %s', async (field, kind) => {
+    seedVariant();
+    const db = getTestDb();
+    db.exec("UPDATE ProductVariant SET minimumSalePrice=NULL, originalPrice=NULL, costPrice=NULL WHERE id='variant_1'");
+    const planned = await preview({ mode: 'file', catalogItems: [{ catalogNumber: 'CAT-1-100', [field]: 40 }] });
+    const applied = await apply({ planId: planned.payload.preview!.planId, reason: 'Set price', confirmRisks: true });
+    expect(applied.response.status).toBe(200);
+    const batchId = applied.payload.result!.batchId;
+    const context = { params: Promise.resolve({ id: batchId }) };
+    const undo = () => rollbackPricingBatch(jsonRequest('/rollback', { reason: 'Restore empty price' }), context);
+    expect((await undo()).status).toBe(200);
+    expect((await undo()).status).toBe(409);
+    expect(db.prepare("SELECT * FROM ProductVariant WHERE id='variant_1'").get()).toMatchObject({ [field]: null });
+    const identity = { productId: 'product_1', variantId: 'variant_1', kind, batchId, createdBy: 'admin_test_id' };
+    expect(db.prepare('SELECT productId, variantId, kind, batchId, createdBy, amount, reason, isActive FROM ProductPrice ORDER BY rowid').all())
+      .toEqual([
+        { ...identity, amount: 40, reason: 'Set price', isActive: 1 },
+        { ...identity, amount: null, reason: 'Restore empty price', isActive: 0 },
+      ]);
+  });
+
+  it('keeps manual and automatic matches distinct after the source plan expires', async () => {
+    const planned = await preview({ mode: 'file', catalogItems: [
+      { catalogNumber: 'CAT-1', name: 'Different', price: 105, manuallyResolved: true },
+      { catalogNumber: 'CAT-2', price: 55 },
+    ] });
+    const planId = planned.payload.preview!.planId;
+    const applied = await apply({ planId, reason: 'Reviewed matches', confirmRisks: true });
+    expect(applied.response.status).toBe(200);
+    const id = applied.payload.result!.batchId;
+    getTestDb().prepare('UPDATE PricingAdjustmentPlan SET expiresAt=? WHERE id=?').run(new Date(0).toISOString(), planId);
+    await preview({ mode: 'file', catalogItems: [{ catalogNumber: 'CAT-2', price: 56 }] });
+    expect(getTestDb().prepare('SELECT id FROM PricingAdjustmentPlan WHERE id=?').get(planId)).toBeUndefined();
+    const detail = await getPricingBatch(getRequest('/batches/' + id), { params: Promise.resolve({ id }) });
+    expect(detail.status).toBe(200);
+    expect((await detail.json()).items).toMatchObject([
+      { catalogNumber: 'CAT-1', manuallyResolved: true }, { catalogNumber: 'CAT-2', manuallyResolved: false },
+    ]);
+  });
+
   it('records variant ProductPrice history, advances the search index, and audits the batch', async () => {
     seedVariant();
     const planned = await preview({

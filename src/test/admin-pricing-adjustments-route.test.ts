@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
 
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/admin-permissions', async (importOriginal) => {
@@ -30,6 +30,9 @@ vi.mock('@/lib/pricing-adjustment-template', () => ({
 }));
 
 import { auth } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { PrismaClient } from '@prisma/client';
+import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 import { canReadProductCostPrice } from '@/lib/admin-permissions';
 import { requiresAdminMfaForPermission } from '@/lib/admin-mfa-settings';
 import { isMfaAdminRequired, isMfaPhase1Enabled } from '@/lib/security/mfa-config';
@@ -95,6 +98,13 @@ async function applyPricing(request: Request): Promise<Response> {
 
 function post(data: object) {
   return new Request('http://localhost/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+}
+
+function csvPreview(data: string) {
+  return previewPricingRoute(new Request('http://localhost/', {
+    method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=synthetic-file' },
+    body: `--synthetic-file\r\nContent-Disposition: form-data; name="file"; filename="test.csv"\r\nContent-Type: text/csv\r\n\r\n${data}\r\n--synthetic-file--\r\n`,
+  }));
 }
 
 function seedProduct(overrides: {
@@ -167,6 +177,89 @@ describe('admin pricing adjustment routes', () => {
       fileName: '商品集中调价导入模板.xlsx',
       buffer: Buffer.from('xlsx-bytes'),
     });
+  });
+
+  it.each(['unixepoch-ms', 'iso8601'] as const)('counts current Prisma promotions and rechecks exact SKUs before writing (%s)', async timestampFormat => {
+    const writer = new PrismaClient({
+      adapter: new PrismaBetterSqlite3({ url: 'file:' + process.env.DATABASE_PATH }, { timestampFormat }),
+    });
+    onTestFinished(() => writer.$disconnect());
+    const now = Date.now();
+    const create = (name: string, start: number, end: number) => writer.promotion.create({ data: {
+      name, type: 'fixed_price', value: 80, status: 'active',
+      startsAt: new Date(now + start), endsAt: new Date(now + end),
+      products: { create: { productId: 'product_1', variantId: null } },
+    } });
+    const meta = async () => (await pricingMeta(new Request('http://localhost/'))).json();
+    const plan = async () => (await (await previewPricingRoute(post({
+      mode: 'set', amount: 98, catalogNumbers: ['CAT-1'], includeVariants: true,
+    }))).json()).preview;
+    await create('Expired', -120000, -60000);
+    await create('Upcoming', 60000, 120000);
+    getTestDb().exec("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('v', 'product_1', 'CAT-1-V', 'Box', 100)");
+    expect((await meta()).activePromotionCount).toBe(0);
+    const before = await plan();
+    expect(before.riskSummary).not.toHaveProperty('ACTIVE_PROMOTION_CONFLICT');
+    await create('Current', -60000, 60000);
+    const storage = timestampFormat === 'unixepoch-ms' ? 'integer' : 'text';
+    expect(getTestDb().prepare('SELECT DISTINCT typeof(startsAt) AS start, typeof(endsAt) AS end FROM Promotion').all())
+      .toEqual([{ start: storage, end: storage }]);
+    expect((await meta()).activePromotionCount).toBe(1);
+    const stale = await applyPricingRoute(post({ planId: before.planId, reason: 'Recheck', confirmRisks: true }));
+    expect(stale.status).toBe(409);
+    expect((await stale.json()).code).toBe('STALE_PLAN');
+    expect(getTestDb().prepare('SELECT * FROM ProductPrice').all()).toEqual([]);
+    const current = await plan();
+    expect(current.riskSummary.ACTIVE_PROMOTION_CONFLICT).toBe(1);
+    expect(current.items).toMatchObject([
+      { variantId: null, warnings: ['ACTIVE_PROMOTION_CONFLICT'] }, { variantId: 'v', warnings: [] },
+    ]);
+    const apply = (confirmRisks: boolean) => applyPricingRoute(post({ planId: current.planId, reason: 'Reviewed', confirmRisks }));
+    expect((await (await apply(false)).json()).code).toBe('RISK_CONFIRMATION_REQUIRED');
+    expect((await apply(true)).status).toBe(200);
+  });
+
+  it.each([
+    [['CAT-1'], true, ['CAT-1', 'CAT-1-V']],
+    [['CAT-1'], false, ['CAT-1']],
+    [['CAT-1', 'CAT-1-V'], true, ['CAT-1', 'CAT-1-V']],
+    [['CAT-1', 'CAT-1-V'], false, ['CAT-1']],
+    [['CAT-1-V'], false, ['CAT-1-V']],
+    [['CAT-1-V'], true, ['CAT-1-V']],
+  ] as const)('applies the baseline catalog scope %j with includeVariants=%s', async (catalogNumbers, includeVariants, expected) => {
+    const db = getTestDb();
+    db.exec("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('v', 'product_1', 'CAT-1-V', 'Box', 100)");
+    const response = await previewPricingRoute(post({ mode: 'set', amount: 98, catalogNumbers, includeVariants }));
+    const { preview } = await response.json();
+    expect(preview.unmatchedCount).toBe(0);
+    expect(preview.items.map((item: { catalogNumber: string }) => item.catalogNumber)).toEqual(expected);
+    expect((await applyPricingRoute(post({ planId: preview.planId, reason: 'Catalog test' }))).status).toBe(200);
+    expect(db.prepare('SELECT catalogNumber FROM PricingAdjustmentItem ORDER BY rowIndex').pluck().all()).toEqual(expected);
+  });
+
+  it('intersects a parent catalog with the selected spec without reporting the parent as missing', async () => {
+    getTestDb().exec(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES
+      ('v', 'product_1', 'CAT-1-V', 'Box', 100), ('w', 'product_1', 'CAT-1-W', 'Unit', 100)`);
+    const response = await previewPricingRoute(post({
+      mode: 'set', amount: 98, catalogNumbers: ['CAT-1'], specs: ['Box'], includeVariants: true,
+    }));
+    expect((await response.json()).preview).toMatchObject({
+      unmatchedCount: 0, items: [{ variantId: 'v', catalogNumber: 'CAT-1-V' }],
+    });
+  });
+
+  it('reports cost changes for the entire plan even on pages without a cost change', async () => {
+    const plan = async (costPrice: number) => (await (await previewPricingRoute(post({
+      mode: 'file', pageSize: 1, catalogItems: [{ catalogNumber: 'CAT-1', price: 95 }, { catalogNumber: 'CAT-2', costPrice }],
+    }))).json()).preview;
+    const first = await plan(25);
+    expect(first).toMatchObject({ hasCostPriceChanges: true, pageHasCostPriceChanges: false });
+    getTestDb().prepare("UPDATE PricingAdjustmentPlan SET summaryJson=json_remove(summaryJson, '$.hasCostPriceChanges') WHERE id=?").run(first.planId);
+    const legacy = await readPlan(new Request('http://localhost/?pageSize=1'), { params: Promise.resolve({ id: first.planId }) });
+    expect((await legacy.json()).preview).toMatchObject({ hasCostPriceChanges: true, pageHasCostPriceChanges: false });
+    const second = await readPlan(new Request('http://localhost/?page=2&pageSize=1'), { params: Promise.resolve({ id: first.planId }) });
+    expect((await second.json()).preview).toMatchObject({ hasCostPriceChanges: true, pageHasCostPriceChanges: true });
+    expect(await plan(20)).toMatchObject({ hasCostPriceChanges: false, pageHasCostPriceChanges: false });
   });
 
   it('previews public price changes and skips inquiry items', async () => {
@@ -1162,14 +1255,49 @@ describe('admin pricing adjustment routes', () => {
     expect((await previewPricingRoute(oversized)).status).toBe(413);
   });
 
-  it('imports a CSV with metadata, then exports only unmatched SKUs with quoted, safe cells', async () => {
-    const boundary = 'synthetic-file';
-    const data = 'title\r\n品牌,货号,商品名,售价\r\nCST,CAT-1,,95\r\nCST,0001,"+name, example",5';
-    const upload = new Request('http://localhost/', {
-      method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=' + boundary },
-      body: `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="test.csv"\r\nContent-Type: text/csv\r\n\r\n${data}\r\n--${boundary}--\r\n`,
+  it.each([
+    ['货号,货号,售价', 'INVALID_HEADERS', 'B'],
+    ['货号,目标字段,目标值,规格2', 'MIXED_FORMAT', 'D'],
+    ['货号,售价,目标字段', 'INVALID_HEADERS', 'C'],
+    ['货号,目标字段,目标值,售价', 'MIXED_FORMAT', 'D'],
+    ['货号,目标字段,目标值,目标值2', 'MIXED_FORMAT', 'D'],
+  ])('rejects ambiguous CSV headers %s before creating a plan', async (header, code, physicalColumn) => {
+    const response = await csvPreview(`title\r\n${header}\r\nCAT-1,成本价,25,100`);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code, rowErrors: expect.arrayContaining([expect.objectContaining({ row: 2, physicalColumn })]),
     });
-    const response = await previewPricingRoute(upload);
+    expect(await prisma.pricingAdjustmentPlan.count()).toBe(0);
+  });
+
+  it('rejects a blank target value at the physical CSV cell and permits explicit zero', async () => {
+    const csv = 'title\r\n货号,目标字段,目标值\r\n\r\nCAT-1,成本价,';
+    const response = await csvPreview(csv + '  ');
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      rowErrors: [{ code: 'MISSING_TARGET_VALUE', row: 4, column: '目标值', physicalColumn: 'C' }],
+    });
+    expect((await (await csvPreview(csv + '0')).json()).preview.items[0].afterPrices.costPrice).toBe(0);
+  });
+
+  it.each([false, true])('requires JSON target values before saving a plan or chunk (chunk=%s)', async chunk => {
+    const route = chunk ? previewChunkRoute : previewPricingRoute;
+    const send = (value: unknown) => route(post({
+      mode: 'file', ...(chunk ? { chunkIndex: 0, chunkCount: 1 } : {}),
+      catalogItems: [{ catalogNumber: 'CAT-1', targetField: 'costPrice', value }],
+    }));
+    for (const blank of [undefined, null, '  ']) {
+      const response = await send(blank);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ rowErrors: [{ code: 'MISSING_TARGET_VALUE', row: 1, column: 'value' }] });
+    }
+    expect(await prisma.pricingAdjustmentPlan.count()).toBe(0);
+    expect((await (await send(0)).json()).preview.items[0].afterPrices.costPrice).toBe(0);
+  });
+
+  it('imports a CSV with metadata, then exports only unmatched SKUs with quoted, safe cells', async () => {
+    const data = 'title\r\n品牌,货号,商品名,售价\r\nCST,CAT-1,,95\r\nCST,0001,"+name, example",5';
+    const response = await csvPreview(data);
     expect(response.status).toBe(200);
     const { preview } = await response.json();
     expect(preview).toMatchObject({ detectedHeaderRow: 2, changeCount: 1, unmatchedCount: 1 });
@@ -1189,6 +1317,43 @@ describe('admin pricing adjustment routes', () => {
     authMock.mockResolvedValue({ user: { id: 'other', email: 'other@example.test', role: 'admin', sessionId: 'session-other' } });
     expect((await exportPlan(new Request('http://localhost/'), context)).status).toBe(404);
     expect((await applyPricingRoute(post({ planId: preview.planId }))).status).toBe(404);
+  });
+
+  it('re-previews an original worksheet with only the explicitly confirmed match changed', async () => {
+    seedProduct({ id: 'other_brand', catalogNumber: 'CAT-1', brand: 'Test Brand', price: 55 });
+    const data = '品牌,货号,商品名,售价\r\n,CAT-1,Different product,80\r\nCST,CAT-2,,65\r\nCST,0001,,5';
+    const decision = { source: { catalogNumber: 'CAT-1', name: 'Different product' }, brand: 'Test Brand', manuallyResolved: true };
+    function upload(csv: string, decisions: object[] = []) {
+      const boundary = 'synthetic-sheet-match';
+      const parts = [
+        'Content-Disposition: form-data; name="file"; filename="test.csv"\r\nContent-Type: text/csv\r\n\r\n' + csv,
+        'Content-Disposition: form-data; name="sheetName"\r\n\r\nCSV',
+        'Content-Disposition: form-data; name="manuallyResolved"\r\n\r\n' + JSON.stringify(decisions),
+      ];
+      return previewPricingRoute(new Request('http://localhost/', {
+        method: 'POST', headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+        body: parts.map(part => `--${boundary}\r\n${part}\r\n`).join('') + `--${boundary}--\r\n`,
+      }));
+    }
+
+    const unresolved = await upload(data);
+    expect((await unresolved.json()).preview).toMatchObject({ changedCount: 1, unmatchedCount: 1, reviewCount: 1 });
+    const staleDecision = await upload(data, [{ ...decision, source: { catalogNumber: 'MISSING' } }]);
+    expect(staleDecision.status).toBe(400);
+    const invalid = await upload(data.replace(',80', ',not-a-number'), [decision]);
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ rowErrors: [{ row: 2, column: '售价', code: 'INVALID_PRICE' }] });
+
+    const repreviewed = await upload(data, [decision]);
+    expect(repreviewed.status).toBe(200);
+    expect((await repreviewed.json()).preview).toMatchObject({
+      selectedSheet: 'CSV', changedCount: 2, unmatchedCount: 1, reviewCount: 0,
+      items: expect.arrayContaining([
+        expect.objectContaining({ productId: 'other_brand', manuallyResolved: true, afterPrices: { price: 80, originalPrice: 120, minimumSalePrice: null } }),
+        expect.objectContaining({ catalogNumber: 'CAT-2', manuallyResolved: false, status: 'changed' }),
+        expect.objectContaining({ catalogNumber: '0001', status: 'unmatched' }),
+      ]),
+    });
   });
 
   it('searches all brands and applies intersecting rule filters only to matching records', async () => {

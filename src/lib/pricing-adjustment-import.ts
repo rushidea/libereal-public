@@ -33,6 +33,8 @@ export type PricingAdjustmentRowError = {
   column: string;
   code: string;
   message: string;
+  /** One-based spreadsheet column, retained when the display label is ambiguous. */
+  physicalColumn?: string;
 };
 
 export type PricingAdjustmentSheetMetadata = {
@@ -77,8 +79,6 @@ const PROMOTION_FIELD_CODE = 'PROMOTIONAL_PRICE_NOT_ALLOWED';
 const PROMOTION_HEADER_ALIASES = [
   '促销价格', '促销价', 'promotionalprice', 'promoprice', 'promotion', '促销',
 ];
-
-const SPEC_HEADER = /^规格([2-9]|[1-9]\d+)$/;
 
 const PRICE_HEADER_ALIASES: Record<keyof Pick<ImportedAdjustmentRow, 'originalPrice' | 'price' | 'costPrice' | 'minimumSalePrice'>, string[]> = {
   originalPrice: ['目录价格', '目录价', '原价', '划线价', 'originalprice', 'listprice', 'original'],
@@ -296,7 +296,8 @@ function isPromotionHeader(header: string): boolean {
 const BRAND_HEADER_ALIASES = ['品牌', '厂家', '厂牌', 'brand', 'manufacturer'];
 const NAME_HEADER_ALIASES = ['商品名', '名称', '产品名称', '产品名', '品名', 'name', 'productname', 'product'];
 const CATALOG_HEADER_ALIASES = ['货号', '产品货号', 'catalognumber', 'catalogno', 'catno', 'sku', 'catalog'];
-const PRIMARY_SPEC_HEADER_ALIASES = ['规格', '主规格', '包装规格', '规格1', 'spec', 'specification'];
+const SPEC_HEADER_ALIASES = ['规格', '主规格', '包装规格', 'spec', 'specification', 'pack', 'package'];
+const PRIMARY_SPEC_HEADER_ALIASES = [...SPEC_HEADER_ALIASES, ...SPEC_HEADER_ALIASES.map(alias => alias + '1')];
 const TARGET_FIELD_HEADER_ALIASES = ['字段', '目标字段', '价格字段', 'targetfield', 'field', 'pricefield'];
 const TARGET_VALUE_HEADER_ALIASES = ['值', '目标值', '价格值', '目标价格', 'targetvalue', 'value', 'pricevalue'];
 
@@ -306,53 +307,87 @@ type SpecGroup = {
   fields: Partial<Record<keyof typeof PRICE_HEADER_ALIASES, number>>;
 };
 
+const identifierAliases = {
+  brand: BRAND_HEADER_ALIASES, name: NAME_HEADER_ALIASES, catalog: CATALOG_HEADER_ALIASES,
+  spec: PRIMARY_SPEC_HEADER_ALIASES, targetField: TARGET_FIELD_HEADER_ALIASES, targetValue: TARGET_VALUE_HEADER_ALIASES,
+};
+const identifierByName = new Map(Object.entries(identifierAliases)
+  .flatMap(([key, aliases]) => aliases.map(alias => [normalizeHeader(alias), key] as const)));
+
 function specIndexFromHeader(header: string): number | null {
-  const match = header.trim().match(SPEC_HEADER);
-  return match ? Number(match[1]) : null;
+  const match = normalizeHeader(header).match(/^(\D+)([2-9]|[1-9]\d+)$/);
+  return match && SPEC_HEADER_ALIASES.includes(match[1]) ? Number(match[2]) : null;
 }
 
-function isPrimarySpecHeader(header: string): boolean {
-  return PRIMARY_SPEC_HEADER_ALIASES.map(normalizeHeader).includes(normalizeHeader(header));
-}
-
-function buildSpecGroups(headers: unknown[]): SpecGroup[] | null {
-  const names = headers.map((header) => headerName(header));
-  const catalogIndex = headerIndex(names, CATALOG_HEADER_ALIASES);
-  if (catalogIndex < 0) return null;
-
-  const primarySpecColumn = names.findIndex(isPrimarySpecHeader);
-  const specStarts: Array<{ index: number; column: number }> = [];
-  names.forEach((name, column) => {
-    const specIndex = specIndexFromHeader(name);
-    if (specIndex != null) specStarts.push({ index: specIndex, column });
-  });
-
-  const groups: SpecGroup[] = [{ specIndex: 1, specColumn: primarySpecColumn >= 0 ? primarySpecColumn : null, fields: {} }];
-  const firstSpecColumn = specStarts[0]?.column ?? names.length;
-  for (let column = 0; column < firstSpecColumn; column += 1) {
-    if (column === primarySpecColumn) continue;
-    const field = matchPriceField(names[column] ?? '');
-    if (field) {
-      if (groups[0].fields[field] != null) return null;
-      groups[0].fields[field] = column;
+// Build the mapping and validate it in the same pass. A price field may repeat
+// across numbered spec groups, but only once within each group.
+function parseHeaders(names: string[], row: number) {
+  const groups: SpecGroup[] = [{ specIndex: 1, specColumn: null, fields: {} }];
+  const seen = new Map<string, number>();
+  const wideColumns: number[] = [];
+  const errors: PricingAdjustmentRowError[] = [];
+  function report(columns: number[], code: string, message: string) {
+    for (const index of columns) {
+      errors.push({ row, column: names[index] || columnName(index), physicalColumn: columnName(index), code, message });
     }
   }
-
-  for (let i = 0; i < specStarts.length; i += 1) {
-    const start = specStarts[i];
-    const end = specStarts[i + 1]?.column ?? names.length;
-    const group: SpecGroup = { specIndex: start.index, specColumn: start.column, fields: {} };
-    for (let column = start.column + 1; column < end; column += 1) {
-      const field = matchPriceField(names[column] ?? '');
-      if (field) {
-        if (group.fields[field] != null) return null;
-        group.fields[field] = column;
+  function register(key: string, column: number) {
+    const previous = seen.get(key);
+    if (previous === undefined) seen.set(key, column);
+    else report([previous, column], 'DUPLICATE_HEADER',
+      `第 ${row} 行 ${columnName(previous)} 列与 ${columnName(column)} 列重复指定了“${names[column]}”`);
+  }
+  names.forEach((name, column) => {
+    const normalized = normalizeHeader(name);
+    const identifier = identifierByName.get(normalized);
+    const specIndex = specIndexFromHeader(name);
+    const field = matchPriceField(name);
+    if (identifier) {
+      register(identifier, column);
+      if (identifier === 'spec') {
+        if (groups.length > 1) {
+          report([column], 'PRIMARY_SPEC_OUT_OF_ORDER', '主规格列必须位于所有编号规格列之前');
+        } else {
+          groups[0].specColumn = column;
+        }
+      }
+    } else if (specIndex !== null) {
+      register('spec:' + specIndex, column);
+      groups.push({ specIndex, specColumn: column, fields: {} });
+      wideColumns.push(column);
+    } else if (field) {
+      const group = groups[groups.length - 1];
+      register(group.specIndex + ':' + field, column);
+      group.fields[field] = column;
+      wideColumns.push(column);
+    } else {
+      const base = normalized.replace(/\d+$/, '');
+      if (base !== normalized && (matchPriceField(base) || identifierByName.get(base) === 'targetValue')) {
+        wideColumns.push(column);
+        report([column], 'ORPHAN_VALUE_HEADER', '请在编号规格列后使用不带编号的价格字段');
       }
     }
-    groups.push(group);
+  });
+  const targetFieldIndex = seen.get('targetField') ?? -1;
+  const targetValueIndex = seen.get('targetValue') ?? -1;
+  const longFormat = targetFieldIndex >= 0 && targetValueIndex >= 0;
+  if (!seen.has('catalog')) report([0], 'MISSING_CATALOG_HEADER', '请添加货号列');
+  if ((targetFieldIndex >= 0) !== (targetValueIndex >= 0)) {
+    report([Math.max(targetFieldIndex, targetValueIndex)], 'UNPAIRED_LONG_HEADER', '长表必须同时包含“目标字段”和“目标值”');
   }
-
-  return groups;
+  if (longFormat && wideColumns.length) {
+    report([targetFieldIndex, targetValueIndex, ...wideColumns], 'MIXED_FORMAT', '长表不能同时包含宽表价格列或编号规格列');
+  } else {
+    for (const group of groups.slice(1)) {
+      if (group.specColumn !== null && !Object.keys(group.fields).length) {
+        report([group.specColumn], 'ORPHAN_SPEC_HEADER', `规格${group.specIndex}缺少对应的价格列`);
+      }
+    }
+  }
+  return {
+    groups, longFormat, targetFieldIndex, targetValueIndex, errors,
+    brandIndex: seen.get('brand') ?? -1, nameIndex: seen.get('name') ?? -1, catalogIndex: seen.get('catalog') ?? -1,
+  };
 }
 
 type PriceCellResult = { value: number | null; error?: PricingAdjustmentRowError };
@@ -401,12 +436,16 @@ function detectHeaderRow(rows: unknown[][]): number | null {
   for (let index = 0; index < limit; index += 1) {
     const row = rows[index];
     if (!Array.isArray(row)) continue;
-    const names = row.map(headerName);
+    const names = Array.from(row, headerName);
     const catalog = headerIndex(names, CATALOG_HEADER_ALIASES);
     const field = headerIndex(names, TARGET_FIELD_HEADER_ALIASES);
     const value = headerIndex(names, TARGET_VALUE_HEADER_ALIASES);
     const price = names.some((name) => matchPriceField(name) != null || isPromotionHeader(name));
-    if (catalog >= 0 && (price || (field >= 0 && value >= 0))) return index;
+    const numberedSpec = names.some(name => specIndexFromHeader(name) != null);
+    // Find malformed long headers too.  Otherwise a sheet containing only one
+    // of 目标字段/目标值 would be reported as HEADER_NOT_FOUND and the operator
+    // would not get the physical header cell that needs correction.
+    if (catalog >= 0 && (price || field >= 0 || value >= 0 || numberedSpec)) return index;
   }
   return null;
 }
@@ -464,26 +503,18 @@ export function parsePricingAdjustmentImport(
     return { ok: false, error: '未识别到表头，请在前 10 行内放置包含“货号”的表头。', code: 'HEADER_NOT_FOUND', metadata: options.metadata };
   }
   const headers = sourceRows[detected] ?? [];
-  const names = headers.map(headerName);
-  const groups = buildSpecGroups(headers);
+  const names = Array.from(headers, headerName);
   const metadata = options.metadata
     ? { ...options.metadata, detectedHeaderRow: options.metadata.detectedHeaderRow || detected + 1 }
     : undefined;
   const rowErrors: PricingAdjustmentRowError[] = [];
   const headerRowNumber = detected + 1;
 
-  if (!groups) {
-    return { ok: false, error: '请检查货号列和同一规格的重复价格列。', code: 'INVALID_HEADERS', metadata };
-  }
-
-  const brandIndex = headerIndex(names, BRAND_HEADER_ALIASES);
-  const nameIndex = headerIndex(names, NAME_HEADER_ALIASES);
-  const catalogIndex = headerIndex(names, CATALOG_HEADER_ALIASES);
-  const targetFieldIndex = headerIndex(names, TARGET_FIELD_HEADER_ALIASES);
-  const targetValueIndex = headerIndex(names, TARGET_VALUE_HEADER_ALIASES);
-  const longFormat = targetFieldIndex >= 0 && targetValueIndex >= 0;
-  if (longFormat && groups.some(group => Object.keys(group.fields).length)) {
-    return { ok: false, error: '请分别导入长表和宽表，避免遗漏价格字段。', code: 'MIXED_FORMAT', metadata };
+  const { groups, longFormat, targetFieldIndex, targetValueIndex, brandIndex, nameIndex, catalogIndex, errors } =
+    parseHeaders(names, headerRowNumber);
+  if (errors.length) {
+    const code = errors.some(issue => issue.code === 'MIXED_FORMAT') ? 'MIXED_FORMAT' : 'INVALID_HEADERS';
+    return { ok: false, error: errors[0].message, code, rowErrors: errors, metadata };
   }
   const wide = !longFormat && (groups.length > 1 || Object.values(groups[0]?.fields ?? {}).filter((value) => value != null).length >= 2);
 
@@ -534,6 +565,10 @@ export function parsePricingAdjustmentImport(
       }
       if (!field || field === 'promotionalPrice') {
         if (!field) rowErrors.push({ row: excelRow, column: targetColumnName, code: 'INVALID_TARGET_FIELD', message: `${targetColumnName}必须是原价、售价、成本价或最低限价` });
+        continue;
+      }
+      if (!hasCellContent(row[targetValueIndex])) {
+        rowErrors.push({ row: excelRow, column: valueColumnName, physicalColumn: columnName(targetValueIndex), code: 'MISSING_TARGET_VALUE', message: `${valueColumnName}不能为空` });
         continue;
       }
       const parsed = parsePriceCell(row[targetValueIndex], excelRow, valueColumnName);

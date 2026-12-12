@@ -40,7 +40,8 @@ async function liveRecord(tx: Tx, target: Target) {
   });
 }
 
-async function writePrices(tx: Tx, target: Target, live: Prices, snapshot: Prices, actorId: string) {
+async function writePrices(tx: Tx, target: Target, live: Prices, snapshot: Prices, actorId: string,
+  adjustment: { batchId: string; reason: string }) {
   const patch = Object.fromEntries(target.changedFields.map(field => [field, snapshot[field]]));
   if (target.variantId) {
     await tx.productVariant.update({ where: { id: target.variantId }, data: patch });
@@ -48,7 +49,7 @@ async function writePrices(tx: Tx, target: Target, live: Prices, snapshot: Price
     await tx.product.update({ where: { id: target.productId }, data: patch });
   }
   const previous = { ...live, promotionalPrice: null };
-  await recordProductPriceChanges(tx, target.productId, previous, { ...previous, ...patch }, actorId, target.variantId);
+  await recordProductPriceChanges(tx, target.productId, previous, { ...previous, ...patch }, actorId, target.variantId, adjustment);
 }
 
 async function notifySearch() {
@@ -153,7 +154,7 @@ export async function applyPriceAdjustment(actor: PricingActor, input: Input) {
             live[field] !== change.beforePrices[field])) {
         throw new AdjustmentError('商品或价格已变更，请重新预览', 409, 'STALE_PLAN', { sku: change.catalogNumber });
       }
-      await writePrices(tx, change, live, change.afterPrices, actor.id);
+      await writePrices(tx, change, live, change.afterPrices, actor.id, { batchId: batch.id, reason: batch.reason });
       // An unrelated cost edit must survive a public-price change and its rollback.
       change.beforePrices.costPrice = live.costPrice;
       if (!change.changedFields.includes('costPrice')) change.afterPrices.costPrice = live.costPrice;
@@ -163,6 +164,7 @@ export async function applyPriceAdjustment(actor: PricingActor, input: Input) {
         batchId: batch.id, rowIndex: items[i].rowIndex, status: 'applied',
         productId: change.productId, variantId: change.variantId, catalogNumber: change.catalogNumber,
         productName: change.productName, spec: change.spec, brand: change.brand,
+        manuallyResolved: change.manuallyResolved,
         changedFields: JSON.stringify(change.changedFields), warnings: JSON.stringify(change.warnings),
         beforePrices: JSON.stringify(change.beforePrices), afterPrices: JSON.stringify(change.afterPrices),
       })),
@@ -218,7 +220,7 @@ export async function rollbackBatch(actor: PricingActor, id: string, input: Inpu
           continue;
         }
         if (onDrift === 'reject' && drifted.length) continue;
-        await writePrices(tx, target, live, target.beforePrices, actor.id);
+        await writePrices(tx, target, live, target.beforePrices, actor.id, { batchId: id, reason });
         restored.push(item.id);
       }
       if (restored.length) {

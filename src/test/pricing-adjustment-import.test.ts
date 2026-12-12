@@ -476,6 +476,100 @@ describe('pricing adjustment import', () => {
 });
 
 describe('strict pricing rows', () => {
+  it.each([
+    ['货号,货号,售价', ['A', 'B']],
+    ['catalog,货号,售价', ['A', 'B']],
+    ['品牌,货号,brand,售价', ['A', 'C']],
+    ['货号,售价,price', ['B', 'C']],
+    ['货号,规格2,售价,规格2,成本价', ['B', 'D']],
+    ['货号,Spec_2,售价,包装规格2,成本价', ['B', 'D']],
+    ['货号,目标字段,field,目标值', ['B', 'C']],
+    ['货号,目标字段,目标值,value', ['C', 'D']],
+  ] as const)('rejects duplicate semantic headers in %s at both physical columns', (header, columns) => {
+    const result = parsePricingAdjustmentImport([[], header.split(','), ['A', 'A', 10]]);
+    expect(result).toMatchObject({
+      ok: false, code: 'INVALID_HEADERS',
+      rowErrors: columns.map(physicalColumn => ({ row: 2, physicalColumn, code: 'DUPLICATE_HEADER' })),
+    });
+  });
+
+  it.each(['Spec2', 'Specification2', 'Spec_2', 'Pack2', 'Package2', '包装规格2', '主规格2'])(
+    'rejects %s combined with long-format columns', header => {
+      expect(parsePricingAdjustmentImport([
+        [], ['SKU', header, 'field', 'value'], ['A', 'Box', 'price', 90],
+      ])).toMatchObject({
+        ok: false, code: 'MIXED_FORMAT',
+        rowErrors: expect.arrayContaining([expect.objectContaining({
+          row: 2, physicalColumn: 'B', column: header, code: 'MIXED_FORMAT',
+        })]),
+      });
+    },
+  );
+
+  it('assigns prices to the correct primary and numbered spec aliases', () => {
+    expect(parsePricingAdjustmentImport([
+      ['SKU', '主规格', '成本价', 'Specification_12', '售价'],
+      ['A', 'Single', 10, 'Box', 90],
+    ])).toMatchObject({
+      ok: true, rows: [
+        { spec: 'Single', specIndex: 1, costPrice: 10, price: null },
+        { spec: 'Box', specIndex: 12, costPrice: null, price: 90 },
+      ],
+    });
+  });
+
+  it.each(['规格2', 'Spec2'])('rejects a primary spec after %s', header => {
+    expect(parsePricingAdjustmentImport([
+      [], ['货号', header, '售价', '主规格', '成本价'], ['A', 'Box', 90, 'Single', 10],
+    ])).toMatchObject({
+      ok: false, code: 'INVALID_HEADERS',
+      rowErrors: [{ row: 2, physicalColumn: 'D', column: '主规格' }],
+    });
+  });
+
+  it('keeps sparse columns aligned during detection and explicit header parsing', () => {
+    const header = ['货号'];
+    header[2] = '售价';
+    expect(parsePricingAdjustmentImport([header, ['A', null, 90]])).toMatchObject({
+      ok: true, rows: [{ catalogNumber: 'A', price: 90 }],
+    });
+    header.splice(2, 0, 'SKU');
+    expect(parsePricingAdjustmentImport([[], header], { headerRow: 2 })).toMatchObject({
+      ok: false, code: 'INVALID_HEADERS',
+      rowErrors: ['A', 'C'].map(physicalColumn => ({ row: 2, physicalColumn, code: 'DUPLICATE_HEADER' })),
+    });
+  });
+
+  it('rejects unpaired long headers and long/wide mixtures before reading rows', () => {
+    expect(parsePricingAdjustmentImport([
+      ['货号', '售价', '目标字段'],
+      ['A', 10, 'price'],
+    ])).toMatchObject({ ok: false, code: 'INVALID_HEADERS', rowErrors: [{ row: 1, code: 'UNPAIRED_LONG_HEADER' }] });
+    expect(parsePricingAdjustmentImport([
+      ['货号', '目标字段', '目标值', '规格2'],
+      ['A', 'price', 10, '100ul'],
+    ])).toMatchObject({ ok: false, code: 'MIXED_FORMAT', rowErrors: expect.arrayContaining([expect.objectContaining({ row: 1, physicalColumn: 'D', code: 'MIXED_FORMAT' })]) });
+    expect(parsePricingAdjustmentImport([
+      ['货号', '规格2'],
+      ['A', '100ul'],
+    ])).toMatchObject({ ok: false, code: 'INVALID_HEADERS', rowErrors: [{ row: 1, code: 'ORPHAN_SPEC_HEADER' }] });
+  });
+
+  it('rejects blank long target values while retaining blank wide cells', () => {
+    expect(parsePricingAdjustmentImport([
+      ['货号', '目标字段', '目标值'],
+      ['A', 'price', ''],
+    ])).toMatchObject({
+      ok: false,
+      code: 'MISSING_TARGET_VALUE',
+      rowErrors: [{ row: 2, column: '目标值', code: 'MISSING_TARGET_VALUE' }],
+    });
+    expect(parsePricingAdjustmentImport([
+      ['货号', '售价', '成本价'],
+      ['A', '', 10],
+    ])).toMatchObject({ ok: true, rows: [{ price: null, costPrice: 10 }] });
+  });
+
   it('keeps long and wide edits to different fields and distinguishes zero from blank', () => {
     const long = parsePricingAdjustmentImport([['title'], ['货号', '字段', '值'], ['0001', '原价', 123], ['0001', '售价', 0]]);
     expect(long).toMatchObject({ ok: true, rows: [{ rowNumber: 3, originalPrice: 123, price: null }, { price: 0 }] });

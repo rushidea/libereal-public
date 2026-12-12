@@ -525,6 +525,8 @@ export function getTestDb(): Database.Database {
       updatedAt DATETIME NOT NULL,
       UNIQUE(productId, key, value)
     );
+    -- Pre-adjustment history. The migration below rebuilds this table with
+    -- nullable amounts, batch references and reasons, and creates the item flags.
     CREATE TABLE IF NOT EXISTS ProductPrice (
       id TEXT PRIMARY KEY,
       productId TEXT NOT NULL,
@@ -538,6 +540,7 @@ export function getTestDb(): Database.Database {
       source TEXT,
       createdBy TEXT,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (productId) REFERENCES Product(id) ON DELETE CASCADE ON UPDATE CASCADE,
       FOREIGN KEY (variantId) REFERENCES ProductVariant(id) ON DELETE CASCADE ON UPDATE CASCADE
     );
     CREATE TABLE IF NOT EXISTS ProductPriceBreak (

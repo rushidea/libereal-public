@@ -578,6 +578,22 @@ describe('admin product catalog models', () => {
     expect(db.prepare('SELECT COUNT(*) AS count FROM ProductVariant WHERE id = ?').get(removed.id)).toEqual({ count: 0 });
   });
 
+  it('returns a cleared price in history once, distinct from zero and unchanged blanks', async () => {
+    for (const originalPrice of [0, null, null]) {
+      expect((await updateProduct(patchRequest({ originalPrice }))).status).toBe(200);
+    }
+    const response = await getProduct(new NextRequest('http://localhost/api/admin/products/product_1'), {
+      params: Promise.resolve({ id: 'product_1' }),
+    });
+    expect(response.status).toBe(200);
+    const { product } = await response.json();
+    expect(product.prices).toHaveLength(2);
+    expect(product.prices).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'original', amount: 0, isActive: true }),
+      expect.objectContaining({ kind: 'original', amount: null, isActive: false }),
+    ]));
+  });
+
   it('returns the aggregated product detail to administrators', async () => {
     await updateProduct(updateRequest({}));
     const response = await getProduct(new NextRequest('http://localhost/api/admin/products/product_1'), {

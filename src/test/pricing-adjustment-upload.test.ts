@@ -17,6 +17,80 @@ function validationRange(sheet: ExcelJS.Worksheet, reference: string): void {
 }
 
 describe('pricing adjustment upload parser', () => {
+  it.each([
+    ['货号,货号,售价', 'INVALID_HEADERS', 'B'],
+    ['货号,目标字段,目标值,规格2', 'MIXED_FORMAT', 'D'],
+    ['货号,售价,目标字段', 'INVALID_HEADERS', 'C'],
+    ['货号,目标值', 'INVALID_HEADERS', 'B'],
+  ])('reports the physical XLSX header cells in %s', async (header, code, physicalColumn) => {
+    const bytes = await workbookBytes(workbook => {
+      const sheet = workbook.addWorksheet('pricing');
+      sheet.getRow(4).values = header.split(',');
+      sheet.addRow(['A', 'price', 10, 'Box']);
+    });
+    const result = await parsePricingAdjustmentFile('test.xlsx', bytes);
+    expect(result).toMatchObject({
+      ok: false, code, metadata: { detectedHeaderRow: 4 },
+      rowErrors: expect.arrayContaining([expect.objectContaining({ row: 4, physicalColumn })]),
+    });
+  });
+
+  it.each([
+    {
+      name: 'long format mixed with a numbered spec',
+      headers: ['SKU', 'Spec2', 'field', 'value'],
+      code: 'MIXED_FORMAT',
+      errorCode: 'MIXED_FORMAT',
+      physicalColumns: ['B'],
+    },
+    {
+      name: 'primary spec after a numbered spec',
+      headers: ['货号', '规格2', '售价', '主规格', '成本价'],
+      code: 'INVALID_HEADERS',
+      errorCode: 'PRIMARY_SPEC_OUT_OF_ORDER',
+      physicalColumns: ['D'],
+    },
+    {
+      name: 'duplicate catalog aliases across a sparse row',
+      headers: ['货号', null, 'SKU', '售价'],
+      code: 'INVALID_HEADERS',
+      errorCode: 'DUPLICATE_HEADER',
+      physicalColumns: ['A', 'C'],
+    },
+  ])('reports the exact physical XLSX header row for $name', async ({ headers, code, errorCode, physicalColumns }) => {
+    const headerRow = 4;
+    const bytes = await workbookBytes(workbook => {
+      const sheet = workbook.addWorksheet('pricing');
+      sheet.getRow(headerRow).values = headers;
+    });
+
+    const result = await parsePricingAdjustmentFile('adjustments.xlsx', bytes);
+    expect(result).toMatchObject({
+      ok: false,
+      code,
+      metadata: { sheets: ['pricing'], selectedSheet: 'pricing', detectedHeaderRow: headerRow },
+      rowErrors: expect.arrayContaining(
+        physicalColumns.map(physicalColumn => expect.objectContaining({ row: headerRow, physicalColumn, code: errorCode })),
+      ),
+    });
+  });
+
+  it('keeps sparse XLSX columns aligned while parsing the physical body row', async () => {
+    const headerRow = 4;
+    const bytes = await workbookBytes(workbook => {
+      const sheet = workbook.addWorksheet('pricing');
+      sheet.getRow(headerRow).values = ['货号', null, '售价'];
+      sheet.getRow(headerRow + 1).values = ['A', null, 90];
+    });
+
+    const result = await parsePricingAdjustmentFile('adjustments.xlsx', bytes);
+    expect(result).toMatchObject({
+      ok: true,
+      metadata: { sheets: ['pricing'], selectedSheet: 'pricing', detectedHeaderRow: headerRow },
+      rows: [{ rowNumber: headerRow + 1, catalogNumber: 'A', price: 90 }],
+    });
+  });
+
   it('keeps CSV catalog numbers as text, including leading zeroes', async () => {
     const parsed = await parsePricingAdjustmentFile(
       'adjustments.csv',

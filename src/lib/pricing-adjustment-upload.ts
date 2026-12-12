@@ -353,7 +353,7 @@ function worksheetRows(sheet: {
   const rows: unknown[][] = [];
   for (let index = 1; index <= sheet.rowCount; index += 1) {
     const values = sheet.getRow(index).values;
-    rows.push(Array.isArray(values) ? values.slice(1) : []);
+    rows.push(Array.isArray(values) ? Array.from(values.slice(1), value => value ?? null) : []);
   }
   return rows;
 }

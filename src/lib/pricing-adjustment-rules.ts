@@ -129,14 +129,20 @@ function parseItems(rows: unknown, prices: boolean) {
     if (prices) {
       const target = text(row.targetField ?? row.field ?? row.priceField);
       if (target && !FILE_PRICE_FIELDS.includes(target as FilePriceField)) return invalid('价格字段无效');
+      if (target && 'value' in row && 'targetValue' in row) return invalid('同一行重复指定目标值');
       for (const field of FILE_PRICE_FIELDS) {
         if (target === field && row[field] != null) return invalid('同一行重复指定价格字段');
-        const raw = target === field ? row.value : row[field];
-        if (raw == null || (typeof raw === 'string' && !raw.trim())) continue;
+        const column = target === field ? ('targetValue' in row ? 'targetValue' : 'value') : field;
+        const raw = row[column];
+        if (raw == null || (typeof raw === 'string' && !raw.trim())) {
+          if (target !== field) continue;
+          const message = `第 ${index + 1} 行目标值不能为空`;
+          return { ...invalid(message), rowErrors: [{ row: index + 1, column, code: 'MISSING_TARGET_VALUE', message }] };
+        }
         const value = parseMoney(raw);
         if (value === null) {
           const message = `第 ${index + 1} 行 ${field} 价格无效`;
-          return { ...invalid(message), rowErrors: [{ row: index + 1, column: field, code: 'INVALID_PRICE', message }] };
+          return { ...invalid(message), rowErrors: [{ row: index + 1, column, code: 'INVALID_PRICE', message }] };
         }
         item[field] = value;
       }
