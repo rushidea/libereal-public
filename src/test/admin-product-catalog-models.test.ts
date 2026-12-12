@@ -4,6 +4,7 @@ vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/product-filter-cache', () => ({ invalidateProductFilters: vi.fn() }));
 
 import { auth } from '@/lib/auth';
+import { brandDescriptions } from '@/data/brands';
 import { parseExplicitStockQuantity, stockQuantityFromInput } from '@/lib/admin-product-stock';
 import { GET as listProducts, PATCH as batchProducts, POST as createProduct, PUT as updateProduct } from '@/app/api/admin/products/route';
 import { DELETE as deleteProduct, GET as getProduct, POST as restoreProduct } from '@/app/api/admin/products/[id]/route';
@@ -77,7 +78,7 @@ function updateRequest(body: Record<string, unknown>) {
       id: 'product_1',
       catalogNumber: 'CAT-1',
       name: 'AKT1 Antibody',
-      brand: 'CST',
+      brand: 'SynBio',
       category: '一抗',
       subcategory: 'WB抗体',
       target: 'AKT1',
@@ -238,7 +239,7 @@ describe('admin product catalog models', () => {
       promotions: [{ id: 'future' }, { id: 'live' }, { id: 'old', state: 'ended' }], inventoryAccounts: expect.arrayContaining([{ id: 'account-a', variantId: 'var-a', actualQuantity: 7, availableQuantity: 6, reservedQuantity: 1, inboundQuantity: 2, shippedQuantity: 0 }]),
     } });
     const meta = await (await getCatalogMeta()).json();
-    expect(meta.brands).toEqual(expect.arrayContaining(['品牌表品牌', '另一品牌', 'CST']));
+    expect(meta.brands).toEqual(expect.arrayContaining(['品牌表品牌', '另一品牌', ...Object.keys(brandDescriptions)]));
     expect(meta.brands).not.toContain('仅回收站品牌');
     expect(meta.categories).toEqual(expect.arrayContaining([expect.objectContaining({ name: '一抗', sub: expect.any(Array) })]));
   });
@@ -395,7 +396,7 @@ describe('admin product catalog models', () => {
           const db = getTestDb();
           seedUser(db, { id: 'buyer_cart', email: 'cart@test.com' });
           db.prepare(`INSERT INTO Cart (id, userId, items, createdAt, updatedAt) VALUES ('cart_ref', 'buyer_cart', ?, datetime('now'), datetime('now'))`)
-            .run(JSON.stringify([{ product: { id: 'product_1', variantId: removedId, catalogNumber: 'CAT-1-100', brand: 'CST' }, quantity: 1 }]));
+            .run(JSON.stringify([{ product: { id: 'product_1', variantId: removedId, catalogNumber: 'CAT-1-100', brand: 'SynBio' }, quantity: 1 }]));
         },
       },
       {
@@ -404,7 +405,7 @@ describe('admin product catalog models', () => {
           const db = getTestDb();
           seedUser(db, { id: 'buyer_legacy_cart', email: 'legacy-cart@test.com' });
           db.prepare(`INSERT INTO Cart (id, userId, items, createdAt, updatedAt) VALUES ('cart_legacy', 'buyer_legacy_cart', ?, datetime('now'), datetime('now'))`)
-            .run(JSON.stringify([{ product: { id: removedId, catalogNumber: 'CAT-1-100', brand: 'CST' }, quantity: 1 }]));
+            .run(JSON.stringify([{ product: { id: removedId, catalogNumber: 'CAT-1-100', brand: 'SynBio' }, quantity: 1 }]));
         },
       },
     ];
@@ -601,7 +602,7 @@ describe('admin product catalog models', () => {
     });
     const json = await response.json();
     expect(response.status).toBe(200);
-    expect(json.product.brandRecord.name).toBe('CST');
+    expect(json.product.brandRecord.name).toBe('SynBio');
     expect(json.product.attributes.length).toBeGreaterThan(0);
     expect(json.product.documents).toHaveLength(2);
     expect(json.product.prices).toHaveLength(3);

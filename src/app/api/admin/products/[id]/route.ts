@@ -4,7 +4,7 @@ import { canReadProductCostPrice } from '@/lib/admin-permissions';
 import { redactProductCostPrice } from '@/lib/product-cost-price';
 import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
 import { getAdminPermissions, requireAdmin } from '@/lib/session';
-import { CatalogError, catalogErrorResponse, catalogStepUp, parseCatalogInput, readCatalogBody, restoreProductInput } from '../catalog-input';
+import { CatalogError, catalogErrorResponse, catalogStepUp, consumeProductStepUp, parseCatalogInput, readCatalogBody, restoreProductInput } from '../catalog-input';
 import { changeProductTrashState, refreshCatalogViews } from '../catalog-mutations';
 import { formatCatalogFields, inventorySelect, promotionSelect, summarizeInventory, summarizePromotions } from '../catalog-query';
 
@@ -52,10 +52,13 @@ export async function GET(_request: Request, { params }: RouteContext) {
 async function updateTrash(request: Request, { params }: RouteContext, action: 'soft_delete' | 'restore') {
   try {
     const body = request.body ? await readCatalogBody(request) : {};
-    const admin = await requireAdmin('products.write', catalogStepUp(request, body));
+    const stepUp = catalogStepUp(request, body);
+    const admin = await requireAdmin('products.write', stepUp);
     if (admin instanceof NextResponse) return admin;
     const { id } = await params;
     const { catalogNumber } = action === 'restore' ? parseCatalogInput(restoreProductInput, body) : {};
+    const stepUpFailure = await consumeProductStepUp(admin, stepUp);
+    if (stepUpFailure) return stepUpFailure;
     const changed = await prisma.$transaction(async (tx) => {
       const product = await tx.product.findUnique({
         where: { id }, select: { id: true, deletedAt: true, isListed: true, catalogNumber: true, name: true, brand: true },

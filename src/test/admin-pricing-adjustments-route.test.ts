@@ -30,6 +30,8 @@ vi.mock('@/lib/pricing-adjustment-template', () => ({
 }));
 
 import { auth } from '@/lib/auth';
+import { parseCsvRows } from '@/lib/csv-parser';
+import { parseProductImportSheet } from '@/components/admin/products/product-import-sheet';
 import { prisma } from '@/lib/prisma';
 import { PrismaClient } from '@prisma/client';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
@@ -130,7 +132,7 @@ function seedProduct(overrides: {
   `).run(
     overrides.id,
     overrides.catalogNumber,
-    overrides.brand ?? 'CST',
+    overrides.brand ?? 'SynBio',
     overrides.price,
     overrides.pricingMode ?? 'fixed',
     overrides.costPrice ?? 40,
@@ -144,7 +146,7 @@ function request(path: string, body: Record<string, unknown>) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'category',
       category: '抗体',
       priceField: 'price',
@@ -398,14 +400,14 @@ describe('admin pricing adjustment routes', () => {
     const response = await matchPricing(new Request('http://localhost/api/admin/pricing-adjustments/match', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ brand: 'CST', catalogItems: [{ catalogNumber: 'CAT-1' }] }),
+      body: JSON.stringify({ brand: 'SynBio', catalogItems: [{ catalogNumber: 'CAT-1' }] }),
     }));
     expect(response.status).toBe(200);
     expect((await response.json()).matches[0]).toMatchObject({ catalogNumber: 'CAT-1', matched: true });
   });
 
   it('matches file catalogs without a brand and reviews duplicates across brands', async () => {
-    seedProduct({ id: 'product_abcam', catalogNumber: 'CAT-1', price: 80, brand: 'Abcam' });
+    seedProduct({ id: 'product_other', catalogNumber: 'CAT-1', price: 80, brand: 'MockLab' });
     const match = await matchPricing(new Request('http://localhost/api/admin/pricing-adjustments/match', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -421,7 +423,7 @@ describe('admin pricing adjustment routes', () => {
     const scoped = await matchPricing(new Request('http://localhost/api/admin/pricing-adjustments/match', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ catalogItems: [{ catalogNumber: 'CAT-1', brand: 'CST' }] }),
+      body: JSON.stringify({ catalogItems: [{ catalogNumber: 'CAT-1', brand: 'SynBio' }] }),
     }));
     expect(scoped.status).toBe(200);
     expect((await scoped.json()).matches[0]).toMatchObject({ catalogNumber: 'CAT-1', matched: true });
@@ -519,7 +521,7 @@ describe('admin pricing adjustment routes', () => {
     `).run();
 
     const payload = {
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       mode: 'file',
       includeVariants: false,
@@ -619,7 +621,7 @@ describe('admin pricing adjustment routes', () => {
     `).run();
 
     const payload = {
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       mode: 'file',
       includeVariants: false,
@@ -654,7 +656,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         catalogItems: [{ catalogNumber: 'CAT-1', spec: 'CAT-3' }],
       }),
     }));
@@ -664,7 +666,7 @@ describe('admin pricing adjustment routes', () => {
     ]);
 
     const payload = {
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       mode: 'file',
       includeVariants: false,
@@ -710,7 +712,7 @@ describe('admin pricing adjustment routes', () => {
       VALUES ('variant_same', 'product_1', 'CAT-1-100', '100ul', 50, 60, 20)
     `).run();
     const payload = {
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       mode: 'file',
       includeVariants: false,
@@ -748,7 +750,7 @@ describe('admin pricing adjustment routes', () => {
       VALUES ('variant_floor_merge', 'product_1', 'CAT-1-100', '100ul', 50, 60, 20, 40)
     `).run();
     const payload = {
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       mode: 'file',
       includeVariants: false,
@@ -785,7 +787,7 @@ describe('admin pricing adjustment routes', () => {
 
   it('lets file mode assign a public price to inquiry products without changing pricingMode', async () => {
     const payload = {
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       mode: 'file',
       includeVariants: false,
@@ -821,7 +823,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         catalogItems: [
           { catalogNumber: 'CAT-1' },
           { catalogNumber: 'CAT-1', spec: '100ul' },
@@ -844,7 +846,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         catalogItems: [
           { catalogNumber: 'CAT-1', name: '另一商品' },
           { catalogNumber: 'CAT-1', name: '测试抗体 一抗' },
@@ -862,7 +864,7 @@ describe('admin pricing adjustment routes', () => {
 
   it('skips writing file prices when the catalog number hits a different product name', async () => {
     const payload = {
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       mode: 'file',
       includeVariants: false,
@@ -899,7 +901,7 @@ describe('admin pricing adjustment routes', () => {
 
   it('skips percent catalog updates when imported names conflict', async () => {
     const payload = {
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       mode: 'percent',
       direction: 'increase',
@@ -939,7 +941,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         category: '抗体',
         subcategory: '一抗',
         drafts: [{
@@ -970,7 +972,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         items: [{
           catalogNumber: 'SEC-1',
           name: 'Goat Anti-Rabbit IgG H&L (HRP)',
@@ -985,7 +987,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         items: Array.from({ length: 3 }, (_, index) => ({ name: `商品 ${index + 1}`, catalogNumber: `ITEM-${index + 1}` })),
       }),
     }));
@@ -998,7 +1000,7 @@ describe('admin pricing adjustment routes', () => {
       VALUES ('variant_chunk', 'product_1', 'CAT-1-100', '100ul', 50, 60, 20, 40)
     `).run();
     const full = {
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       mode: 'file',
       includeVariants: false,
@@ -1067,7 +1069,7 @@ describe('admin pricing adjustment routes', () => {
 
   it('keeps percent catalog chunks on the same apply payload', async () => {
     const full = {
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       mode: 'percent',
       direction: 'increase',
@@ -1123,7 +1125,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         scope: 'catalog',
         mode: 'file',
         includeVariants: false,
@@ -1138,7 +1140,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         scope: 'catalog',
         mode: 'file',
         includeVariants: false,
@@ -1155,7 +1157,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         scope: 'catalog',
         mode: 'file',
         includeVariants: false,
@@ -1176,7 +1178,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         scope: 'catalog',
         mode: 'file',
         includeVariants: false,
@@ -1191,7 +1193,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         scope: 'catalog',
         mode: 'file',
         includeVariants: false,
@@ -1208,7 +1210,7 @@ describe('admin pricing adjustment routes', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        brand: 'CST',
+        brand: 'SynBio',
         scope: 'catalog',
         mode: 'file',
         includeVariants: false,
@@ -1232,7 +1234,7 @@ describe('admin pricing adjustment routes', () => {
     const response = await matchPricing(new Request('http://localhost/api/admin/pricing-adjustments/match', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ brand: 'CST', catalogItems: [{ catalogNumber: 'CAT-1' }] }),
+      body: JSON.stringify({ brand: 'SynBio', catalogItems: [{ catalogNumber: 'CAT-1' }] }),
     }));
     expect(response.status).toBe(401);
   });
@@ -1295,8 +1297,25 @@ describe('admin pricing adjustment routes', () => {
     expect((await (await send(0)).json()).preview.items[0].afterPrices.costPrice).toBe(0);
   });
 
+  it('round-trips unmatched export into product import with all four prices and the primary spec', async () => {
+    const response = await csvPreview('品牌,货号,商品名,主规格,原价,售价,成本价,最低限价\r\nSynBio,0007,"Sample, large",20 mL,80,65,30,45');
+    const { preview } = await response.json();
+    expect(preview.unmatchedCount).toBe(1);
+    const exported = await exportPlan(new Request('http://localhost/?filter=unmatched'), {
+      params: Promise.resolve({ id: preview.planId }),
+    });
+    expect(exported.status).toBe(200);
+    expect(parseProductImportSheet(parseCsvRows(await exported.text()))).toEqual({
+      issues: [],
+      drafts: [{
+        brand: 'SynBio', catalogNumber: '0007', name: 'Sample, large', spec: '20 mL',
+        originalPrice: 80, price: 65, costPrice: 30, minimumSalePrice: 45, variants: [],
+      }],
+    });
+  });
+
   it('imports a CSV with metadata, then exports only unmatched SKUs with quoted, safe cells', async () => {
-    const data = 'title\r\n品牌,货号,商品名,售价\r\nCST,CAT-1,,95\r\nCST,0001,"+name, example",5';
+    const data = 'title\r\n品牌,货号,商品名,售价\r\nSynBio,CAT-1,,95\r\nSynBio,0001,"+name, example",5';
     const response = await csvPreview(data);
     expect(response.status).toBe(200);
     const { preview } = await response.json();
@@ -1321,7 +1340,7 @@ describe('admin pricing adjustment routes', () => {
 
   it('re-previews an original worksheet with only the explicitly confirmed match changed', async () => {
     seedProduct({ id: 'other_brand', catalogNumber: 'CAT-1', brand: 'Test Brand', price: 55 });
-    const data = '品牌,货号,商品名,售价\r\n,CAT-1,Different product,80\r\nCST,CAT-2,,65\r\nCST,0001,,5';
+    const data = '品牌,货号,商品名,售价\r\n,CAT-1,Different product,80\r\nSynBio,CAT-2,,65\r\nSynBio,0001,,5';
     const decision = { source: { catalogNumber: 'CAT-1', name: 'Different product' }, brand: 'Test Brand', manuallyResolved: true };
     function upload(csv: string, decisions: object[] = []) {
       const boundary = 'synthetic-sheet-match';
@@ -1378,7 +1397,7 @@ describe('admin pricing adjustment routes', () => {
   });
 
   it('keeps confirmed matches across preview and apply, rejects conflicts and unsaved edits', async () => {
-    const item = { catalogNumber: ' cat-1 ', brand: ' cSt ', name: 'Different', manuallyResolved: true };
+    const item = { catalogNumber: ' cat-1 ', brand: ' sYnBiO ', name: 'Different', manuallyResolved: true };
     const match = await matchPricing(post({ catalogItems: [item] }));
     expect((await match.json()).matches[0]).toMatchObject({ matched: true, manuallyResolved: true });
     const base = { mode: 'file', reason: 'Manual match' };

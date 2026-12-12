@@ -7,7 +7,10 @@ import { invalidateProductFilters } from './product-filter-cache';
 import { recordProductPriceChanges } from './product-catalog-records';
 import { advanceSearchIndexVersion } from './product-search-index-version';
 import { redactProductCostPrice } from './product-cost-price';
-import type { PricingActor } from './admin-pricing-step-up';
+import {
+  batchAuthKey, batchBinding, PricingMfaRequired, type PricingActor, type PricingAuthorization,
+} from './admin-pricing-step-up';
+import { getEphemeralStore } from './ephemeral-store';
 import { FILE_PRICE_FIELDS, type FilePriceField } from './pricing-adjustment-rules';
 import {
   AdjustmentError, costDenied, countWarnings, integer, pagination,
@@ -113,27 +116,53 @@ function receipt(batch: PricingAdjustmentBatch, updatedCount: number) {
   };
 }
 
-export async function applyPriceAdjustment(actor: PricingActor, input: Input) {
+// Only a committed, still-applying batch can use this record. A store outage must
+// not turn committed prices into a failed receipt or suppress search updates.
+async function syncBatchAuthorization(id: string, binding?: string) {
+  const key = batchAuthKey(id);
+  try {
+    const store = getEphemeralStore();
+    if (binding) {
+      await store.set(key, binding, 15 * 60 * 1000);
+      // Another request may have finished or rolled back during a slow store write.
+      const current = await prisma.pricingAdjustmentBatch.findUnique({ where: { id }, select: { status: true } });
+      if (current?.status === 'applying') return;
+    }
+    await store.delete(key);
+  } catch {
+    console.error('[pricing-adjustment] batch authorization update failed');
+  }
+}
+
+export async function applyPriceAdjustment(actor: PricingActor, input: Input, authorization: PricingAuthorization) {
   const planId = input.planId;
   if (typeof planId !== 'string' || !planId.trim()) throw new AdjustmentError('请先生成调价预览');
   const selection = selectionOf(input);
   const chunkIndex = integer(input.chunkIndex, 0, 0, 1000000);
-  const result = await prisma.$transaction(async tx => {
+  const { result, batch } = await prisma.$transaction(async tx => {
     let batch = await tx.pricingAdjustmentBatch.findUnique({ where: { planId } });
+    const continuing = typeof authorization === 'object';
+    if (continuing && (!batch || batch.id !== input.batchId || batch.createdById !== actor.id ||
+        batch.status !== 'applying' || batchBinding(actor, batch) !== authorization.continuation)) {
+      throw new PricingMfaRequired();
+    }
     if (batch) {
       if (batch.createdById !== actor.id) throw new AdjustmentError('预览不存在', 404);
       if (batch.changesCost && !actor.canEditCostPrice) costDenied();
       if ((selection.specified && selection.hash !== batch.selectionHash) ||
           (input.chunkSize !== undefined && input.chunkSize !== batch.chunkSize) ||
           (input.reason !== undefined && reasonOf(input.reason) !== batch.reason) ||
-          !['applying', 'applied'].includes(batch.status)) throw new AdjustmentError('批次条件或状态已改变', 409);
+          !['applying', 'applied'].includes(batch.status)) {
+        if (continuing) throw new PricingMfaRequired();
+        throw new AdjustmentError('批次条件或状态已改变', 409);
+      }
     } else {
       if (input.batchId !== undefined || chunkIndex !== 0) throw new AdjustmentError('请从第一块开始执行', 409);
       batch = await beginBatch(tx, actor, planId, input, selection);
     }
     if (input.batchId !== undefined && input.batchId !== batch.id) throw new AdjustmentError('批次不匹配', 409);
     const offset = batch.chunkSize * chunkIndex;
-    if (offset < batch.appliedItems) return receipt(batch, 0);
+    if (offset < batch.appliedItems) return { result: receipt(batch, 0), batch };
     if (offset !== batch.appliedItems || batch.status !== 'applying') throw new AdjustmentError('分块顺序无效', 409);
     if (offset) await requirePlan(tx, planId, actor);
     const items = await tx.pricingAdjustmentPlanItem.findMany({
@@ -181,8 +210,11 @@ export async function applyPriceAdjustment(actor: PricingActor, input: Input) {
       resource: 'pricing', targetType: 'PricingAdjustmentBatch', targetId: batch.id,
       reason: batch.reason, after: { ...receipt(updated, items.length), chunkIndex, planId },
     }, tx);
-    return receipt(updated, items.length);
+    return { result: receipt(updated, items.length), batch: updated };
   }, { timeout: 60000 });
+  // Never extend the 15-minute window on a tokenless continuation.
+  if (batch.status === 'applied') await syncBatchAuthorization(batch.id);
+  else if (authorization === 'verified') await syncBatchAuthorization(batch.id, batchBinding(actor, batch));
   if (result.updatedCount) await notifySearch();
   return result;
 }
@@ -246,6 +278,7 @@ export async function rollbackBatch(actor: PricingActor, id: string, input: Inpu
     }, tx);
     return { batchId: id, status, rolledBackItems, updatedCount, drifted };
   }, { timeout: 120000 });
+  await syncBatchAuthorization(id);
   if (result.updatedCount) await notifySearch();
   return result;
 }

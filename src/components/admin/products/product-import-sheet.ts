@@ -4,13 +4,13 @@ import type { CatalogImportDraft, PricingMode } from './types';
 
 const fields = {
   catalogNumber: ['商品货号', '货号', 'catalogNumber', 'SKU'],
-  name: ['商品名称', '产品名称', 'name'],
+  name: ['商品名称', '产品名称', '商品名', 'name'],
   brand: ['品牌', 'brand'],
   subBrand: ['子品牌', 'subBrand'],
   category: ['一级分类', 'category'],
   subcategory: ['二级分类', 'subcategory'],
   type: ['三级分类', 'type'],
-  spec: ['商品规格', 'spec'],
+  spec: ['商品规格', '主规格', 'spec'],
   salesUnit: ['销售单位', 'salesUnit'],
   pricingMode: ['定价模式', 'pricingMode'],
   originalPrice: ['目录价', 'originalPrice'],

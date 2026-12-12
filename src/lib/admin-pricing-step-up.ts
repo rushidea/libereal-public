@@ -1,3 +1,6 @@
+import type { PricingAdjustmentBatch } from '@prisma/client';
+import { getEphemeralStore } from './ephemeral-store';
+import { getAdminMfaPolicy } from './security/admin-mfa-policy';
 import { NextResponse } from 'next/server';
 import { requiresAdminMfaForPermission } from '@/lib/admin-mfa-settings';
 import { canReadProductCostPrice } from '@/lib/admin-permissions';
@@ -22,20 +25,38 @@ export async function requirePricingAccess(write = false): Promise<PricingActor 
   return { ...admin, canReadCostPrice, canEditCostPrice: canWrite && canReadCostPrice };
 }
 
-// Called only after checking write permission, against the same authenticated session.
-export async function pricingStepUpFailure(admin: PricingActor, stepUpToken?: string) {
+export class PricingMfaRequired extends Error {}
+
+export type PricingAuthorization = 'not-required' | 'verified' | { continuation: string };
+
+export const batchAuthKey = (id: string) => 'pricing-batch-auth:' + id;
+
+export function batchBinding(actor: PricingActor, batch: PricingAdjustmentBatch) {
+  const { planId, selectionHash, chunkSize, reason, changesCost } = batch;
+  return JSON.stringify({ userId: actor.id, sessionId: actor.sessionId, planId, selectionHash, chunkSize, reason, changesCost });
+}
+
+// Only apply can provide a continuation key. Rollback always needs its own grant.
+export async function authorizePricingMutation(
+  admin: PricingActor, token: string, continuationId?: string,
+): Promise<PricingAuthorization> {
   const mustStepUp = isMfaAdminRequired()
     || isMfaPhase1Enabled()
     || await requiresAdminMfaForPermission('pricing.write');
-  if (!mustStepUp) return null;
+  if (!mustStepUp) return 'not-required';
+  if (!admin.sessionId) throw new PricingMfaRequired();
 
-  const token = stepUpToken?.trim() || '';
-  if (!token || !admin.sessionId || !(await consumeSecurityStepUpGrant(
-    token,
-    { userId: admin.id, sessionId: admin.sessionId, action: 'admin_sensitive' },
-  ))) {
-    return NextResponse.json({ error: 'Admin MFA required' }, { status: 403 });
+  if (token) {
+    // Atomic consumption also checks current authenticator enrollment.
+    if (await consumeSecurityStepUpGrant(token.trim(), {
+      userId: admin.id, sessionId: admin.sessionId, action: 'admin_sensitive',
+    })) return 'verified';
+  } else if (continuationId) {
+    const continuation = await getEphemeralStore().get(batchAuthKey(continuationId));
+    if (continuation && (await getAdminMfaPolicy(admin.id, admin.email, true)).satisfied) {
+      // The transaction must match this against the actual frozen batch before any write.
+      return { continuation };
+    }
   }
-
-  return null;
+  throw new PricingMfaRequired();
 }

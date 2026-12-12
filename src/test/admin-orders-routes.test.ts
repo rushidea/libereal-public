@@ -264,6 +264,51 @@ describe('PATCH /api/admin/orders/[id]', () => {
     expect(db.prepare('SELECT COUNT(*) AS count FROM AccountReceivable WHERE orderId = ?').get('o1')).toEqual({ count: 0 });
   });
 
+  it.each([
+    { status: 403, code: 'ACCOUNT_DEACTIVATED', error: '账户已停用，不能提交交易。' },
+    { status: 409, code: 'AMBIGUOUS_CUSTOMER_ACCOUNT', error: '存在多个同邮箱客户账号，请指定明确客户后重试。' },
+  ])('rejects an item-only pending edit without changing holds or credit for $code', async ({ status, code, error }) => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer', email: 'buyer@example.test' });
+    if (code === 'ACCOUNT_DEACTIVATED') {
+      db.exec("UPDATE User SET deactivatedAt = CURRENT_TIMESTAMP WHERE id = 'buyer'");
+    } else {
+      seedUser(db, { id: 'buyer_upper', email: 'Buyer@example.test' });
+    }
+    db.prepare('UPDATE "Order" SET customerId = ?, email = ? WHERE id = ?')
+      .run(status === 403 ? 'buyer' : null, 'BUYER@EXAMPLE.TEST', 'o1');
+    db.exec(`
+      INSERT INTO CreditAccount (id, userId, baseLimit, usedAmount, status, paymentTermDays, createdAt, updatedAt)
+        SELECT 'credit-' || id, id, 1000, 125, 'active', 30, datetime('now'), datetime('now')
+        FROM User WHERE id IN ('buyer', 'buyer_upper');
+      UPDATE Product SET stockQuantity = 0 WHERE id = 'p1';
+    `);
+    await prisma.$transaction(async tx => {
+      await receiveInventoryBatch(tx, { productId: 'p1', batchNumber: 'pending-edit', quantity: 4 });
+      await reserveOrderInventory(tx, 'o1');
+    });
+    const snapshot = () => ({
+      items: db.prepare('SELECT * FROM OrderItem WHERE orderId = ? ORDER BY position').all('o1'),
+      reservations: db.prepare('SELECT * FROM InventoryReservation WHERE orderId = ? ORDER BY id').all('o1'),
+      stock: db.prepare('SELECT * FROM InventoryAccount ORDER BY id').all(),
+      productStock: db.prepare('SELECT stockQuantity FROM Product WHERE id = ?').get('p1'),
+      credit: db.prepare('SELECT * FROM CreditAccount ORDER BY id').all(),
+    });
+    const before = snapshot();
+    expect(before.reservations).toHaveLength(1);
+    expect(before.stock).toContainEqual(expect.objectContaining({ availableQuantity: 2, reservedQuantity: 2 }));
+    expect(before.credit).toHaveLength(status === 403 ? 1 : 2);
+
+    const response = await generalPATCH(makePatch('o1', {
+      items: [{ productId: 'p1', catalogNumber: 'p1', name: '产品A', price: 100, quantity: 1 }],
+      confirmWarnings: true,
+    }), { params: Promise.resolve({ id: 'o1' }) });
+
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toEqual({ code, error });
+    expect(snapshot()).toEqual(before);
+  });
+
   it('updates status through an allowed transition', async () => {
     const res = await orderPATCH(makePatch('o1', { status: 'cancelled' }) as NextRequest, {
       params: Promise.resolve({ id: 'o1' }),

@@ -125,10 +125,16 @@ function PlanReview({
     setExecution(cursor);
 
     try {
-      let stepUpRetries = 0;
       while (cursor.chunkIndex !== null) {
         const body = { ...cursor.input, chunkIndex: cursor.chunkIndex, ...(cursor.batchId ? { batchId: cursor.batchId } : {}) };
-        const outcome = await runWithMfa(token => pricingJson<{ result: ApplyReceipt }>(`${PRICING_API}/apply`, pricingPost(body, token)));
+        const requestChunk = (token?: string) => pricingJson<{ result: ApplyReceipt }>(
+          `${PRICING_API}/apply`, pricingPost(body, token),
+        );
+        const direct = cursor.chunkIndex > 0 && cursor.batchId ? await requestChunk() : undefined;
+        // Reuse a continuation's 403 as the MFA wrapper's probe. Only replay with a new grant.
+        const outcome = direct && !isAdminMfaStepUpResponse(direct.status, direct.error)
+          ? { kind: 'response' as const, response: direct }
+          : await runWithMfa(async token => direct && !token ? direct : requestChunk(token));
         if (outcome.kind === 'cancelled') {
           setApplyError({ message: '已暂停调价。可继续执行当前分块。' });
           return;
@@ -139,11 +145,6 @@ function PlanReview({
           return;
         }
         const { ok, status, error, data } = outcome.response;
-        if (isAdminMfaStepUpResponse(status, error) && stepUpRetries === 0) {
-          // A grant can expire during verification. Repeat verification for this chunk.
-          stepUpRetries += 1;
-          continue;
-        }
         const receipt = data?.result;
         const next = receipt?.nextChunkIndex;
         const finished = receipt?.status === 'applied' && receipt.appliedItems === receipt.totalItems;
@@ -160,7 +161,6 @@ function PlanReview({
           chunkIndex: receipt.status === 'applied' ? null : receipt.nextChunkIndex,
         };
         setExecution(cursor);
-        stepUpRetries = 0;
       }
       onExecutionPending(false);
       show(`调价完成，已执行 ${cursor.appliedItems.toLocaleString('zh-CN')} 条。`, 'success');
@@ -198,7 +198,7 @@ function PlanReview({
         onSelect={(id) => setQuery(previous => ({ ...previous, filter: (id ?? 'all') as PlanFilter, page: 1, requested: true }))} />
       {preview.unmatchedCount > 0 && (
         <div className={`flex flex-wrap items-center justify-between gap-2 rounded-[var(--brand-border-radius)] p-3 text-sm ${uiSurfaces.statusInfo}`}>
-          <p>请先导出未匹配货号，到商品库批量建档后重新预览。</p>
+          <p>请先导出未匹配货号 CSV，直接到商品库批量导入建档；缺少商品名或品牌的行请先补齐，完成后重新预览。</p>
           <Link href="/admin/products" className={pricingButton}>前往商品库批量建档 <ArrowUpRight size={15} aria-hidden="true" /></Link>
         </div>
       )}

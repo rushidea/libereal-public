@@ -7,6 +7,13 @@ import { MAX_PRODUCT_IMPORT, type ProductImportResult, type ProductImportSuggest
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { CatalogBadge, CatalogField, CategoryFields, catalogAlert, catalogInput, formatMoney } from './catalog-controls';
 import { importTemplateHeaders, parseProductImportSheet } from './product-import-sheet';
+import {
+  assertProductImportWorksheetBounds,
+  inspectProductImportXlsx,
+  MAX_XLSX_COMPRESSED_BYTES,
+  MAX_XLSX_COLUMNS,
+  MAX_XLSX_ROWS,
+} from './product-import-xlsx-safety';
 import type { CatalogMeta, ProductPlacement } from './types';
 
 type ImportData = { suggestions?: ProductImportSuggestion[]; result?: ProductImportResult };
@@ -22,20 +29,37 @@ const emptyPlacement: ProductPlacement = { category: '', subcategory: '', type: 
 const classifyLabel = { automatic: '智能分类', fallback: '兜底分类', manual: '表格分类', unclassified: '待分类' };
 
 async function readImportFile(file: File) {
-  if (file.size > 5 * 1024 * 1024) throw new Error('请选择 5 MB 以内的文件。');
+  if (file.size > MAX_XLSX_COMPRESSED_BYTES) throw new Error('请选择 5 MB 以内的文件。');
   const extension = file.name.split('.').pop()?.toLowerCase();
   if (extension === 'csv') return parseProductImportSheet(parseCsvRows(await file.text()));
   if (extension !== 'xlsx') throw new Error('请选择 XLSX 或 CSV 文件。');
 
+  const bytes = await file.arrayBuffer();
+  try {
+    await inspectProductImportXlsx(bytes);
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'INVALID_FILE_FORMAT';
+    if (code === 'INVALID_FILE_SIZE') throw new Error('请选择 5 MB 以内的文件。');
+    if (code === 'INVALID_SYNC_RECORDS') throw new Error('表格展开后超过安全限制，或工作表行列范围无效。');
+    throw new Error('表格文件格式无效，请检查后重试。');
+  }
   const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(await file.arrayBuffer());
+  await workbook.xlsx.load(bytes, { ignoreNodes: ['dataValidations'] });
   const worksheet = workbook.worksheets[0];
   if (!worksheet) throw new Error('工作簿没有工作表。');
   const rows: unknown[][] = [];
-  worksheet.eachRow((row, number) => {
-    if (Array.isArray(row.values)) rows[number - 1] = row.values.slice(1);
-  });
+  try {
+    assertProductImportWorksheetBounds(worksheet);
+    worksheet.eachRow((row, number) => {
+      if (!Array.isArray(row.values)) return;
+      if (number < 1 || number > MAX_XLSX_ROWS || row.values.length - 1 > MAX_XLSX_COLUMNS) throw new Error('表格工作表行列范围无效。');
+      rows[number - 1] = row.values.slice(1);
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'INVALID_SYNC_RECORDS') throw new Error('表格工作表行列范围无效。');
+    throw error;
+  }
   return parseProductImportSheet(Array.from(rows, (row) => row ?? []));
 }
 

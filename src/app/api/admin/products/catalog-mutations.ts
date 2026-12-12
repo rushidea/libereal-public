@@ -153,7 +153,7 @@ function planVariants(previous: ProductVariant[], incoming?: UpdateProductInput[
 
 export async function updateCatalogProduct(
   tx: Tx, input: UpdateProductInput, stockQuantity: number | undefined, actor: Actor,
-  rights: { mayReadCost: boolean; mayWritePrices: boolean },
+  rights: { mayReadCost: boolean; mayWritePrices: boolean; dryRun?: boolean },
 ) {
   const { id, variants, removedVariantIds, inStock, reason, ...fields } = input;
   const previous = await tx.product.findUnique({ where: { id }, include: { variants: true } });
@@ -169,6 +169,7 @@ export async function updateCatalogProduct(
     || plan.created.some((variant) => hasFields(variant, variantPriceFields));
   const changesVariantMembership = plan.created.length > 0 || plan.removed.length > 0;
   if ((blindCostInput || changedPrices || changesVariantMembership) && !rights.mayWritePrices) return { requiresPricing: true } as const;
+  if (rights.dryRun) return { requiresPricing: false } as const;
 
   // Existing duplicate catalog numbers do not block an unrelated change such as deactivation.
   if (plan.created.length || plan.updates.some(({ data }) => data.catalogNumber !== undefined)) {

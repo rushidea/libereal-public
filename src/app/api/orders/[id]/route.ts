@@ -236,7 +236,10 @@ export async function PATCH(
 
     if (Object.keys(updateData).length > 0) {
       await prisma.$transaction(async (tx) => {
-        if (body.status === 'confirmed' && order.status !== 'confirmed') {
+        if (
+          (body.status === 'confirmed' && order.status !== 'confirmed')
+          || (replacementItems && body.status !== 'cancelled')
+        ) {
           await assertCustomerNotDeactivated(tx, order.customerId, order.email);
         }
         if (body.status === 'completed' && order.status !== 'completed') {

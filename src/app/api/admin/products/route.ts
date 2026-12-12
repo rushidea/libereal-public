@@ -7,7 +7,7 @@ import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
 import { getAdminPermissions, requireAdmin } from '@/lib/session';
 import {
   batchProductInput, CatalogError, catalogErrorResponse, catalogStepUp, createProductInput,
-  parseCatalogInput, readCatalogBody, updateProductInput,
+  consumeProductStepUp, parseCatalogInput, readCatalogBody, updateProductInput,
 } from './catalog-input';
 import { batchChangeProducts, createCatalogProduct, refreshCatalogViews, updateCatalogProduct } from './catalog-mutations';
 import { formatCatalogFields, listCatalogProducts } from './catalog-query';
@@ -34,6 +34,8 @@ export async function POST(request: Request) {
     // The daily selling price is required on creation.
     const pricingAdmin = await requireAdmin('pricing.write', stepUp);
     if (pricingAdmin instanceof NextResponse) return pricingAdmin;
+    const stepUpFailure = await consumeProductStepUp(admin, stepUp);
+    if (stepUpFailure) return stepUpFailure;
 
     const product = await prisma.$transaction(async (tx) => {
       const created = await createCatalogProduct(tx, input, admin, '后台新建商品');
@@ -66,16 +68,20 @@ export async function PUT(request: Request) {
       stockQuantity = quantity;
     }
     const includeCostPrice = canReadProductCostPrice(await getAdminPermissions(admin));
-    const update = (mayWritePrices: boolean) => prisma.$transaction((tx) =>
-      updateCatalogProduct(tx, input, stockQuantity, admin, { mayReadCost: includeCostPrice, mayWritePrices }),
+    const update = (mayWritePrices: boolean, dryRun = false) => prisma.$transaction((tx) =>
+      updateCatalogProduct(tx, input, stockQuantity, admin, { mayReadCost: includeCostPrice, mayWritePrices, dryRun }),
     );
-    let result = await update(false);
-    if (result.requiresPricing) {
+    // A supplied grant must survive the price-permission probe, but never a write.
+    let result = await update(false, Boolean(stepUp.token));
+    const requiresPricing = Boolean(result.requiresPricing);
+    if (requiresPricing) {
       const pricingAdmin = await requireAdmin('pricing.write', stepUp);
       if (pricingAdmin instanceof NextResponse) return pricingAdmin;
-      result = await update(true);
     }
-    if (result.requiresPricing) throw new Error('Product price permission unavailable');
+    const stepUpFailure = await consumeProductStepUp(admin, stepUp);
+    if (stepUpFailure) return stepUpFailure;
+    if (stepUp.token || requiresPricing) result = await update(requiresPricing);
+    if (!result.product) throw new CatalogError('商品价格权限要求已变更，请重试。', 409);
     if (result.changed) await refreshCatalogViews('admin-product-update');
 
     return NextResponse.json({
@@ -89,9 +95,12 @@ export async function PUT(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await readCatalogBody(request);
-    const admin = await requireAdmin('products.write', catalogStepUp(request, body));
+    const stepUp = catalogStepUp(request, body);
+    const admin = await requireAdmin('products.write', stepUp);
     if (admin instanceof NextResponse) return admin;
     const input = parseCatalogInput(batchProductInput, body);
+    const stepUpFailure = await consumeProductStepUp(admin, stepUp);
+    if (stepUpFailure) return stepUpFailure;
     const result = await prisma.$transaction((tx) => batchChangeProducts(tx, input, admin), { timeout: 15_000 });
     if (result.updatedCount) await refreshCatalogViews('admin-products-batch');
     return NextResponse.json({ success: true, ...result });

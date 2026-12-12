@@ -213,16 +213,16 @@ describe('ProductDetailClient add to cart', () => {
     expect(addItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'parent', variantId: 'package-id', catalogNumber: 'PACKAGE' }));
   });
 
-  it('keeps a CST size sibling’s own product ID', () => {
+  it('keeps a size sibling’s own product ID', () => {
     const product: Product = {
-      id: 'cst-small', brand: 'CST', catalogNumber: 'SYN-100T', name: '合成商品', spec: '10 mL', inStock: true,
+      id: 'size-small', brand: 'SynBio', catalogNumber: 'SYN-100T', name: '合成商品', spec: '10 mL', inStock: true,
       displayPrice: { salePrice: 100, showGuestDiscount: false, isPromo: false, hasPrice: true },
     };
     render(<ProductDetailClient product={product} related={[]}
-      variants={[{ ...product, id: 'cst-large', catalogNumber: 'SYN-100L', spec: '100 mL' }]} />);
+      variants={[{ ...product, id: 'size-large', catalogNumber: 'SYN-100L', spec: '100 mL' }]} />);
     fireEvent.click(screen.getByRole('button', { name: /100 mL/ }));
     fireEvent.click(screen.getByRole('button', { name: '加入购物车' }));
-    expect(addItem.mock.calls[0][0]).toMatchObject({ id: 'cst-large', catalogNumber: 'SYN-100L' });
+    expect(addItem.mock.calls[0][0]).toMatchObject({ id: 'size-large', catalogNumber: 'SYN-100L' });
     expect(addItem.mock.calls[0][0]).not.toHaveProperty('variantId');
   });
 

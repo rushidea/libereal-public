@@ -8,6 +8,7 @@ const testState = vi.hoisted(() => ({
 
 const presence = vi.hoisted(() => vi.fn(() => ({ hasTotp: true, hasPasskey: true })));
 vi.mock('@/lib/security/mfa-service', () => ({ getMfaAuthenticatorPresence: presence }));
+vi.mock('@/lib/mail', () => ({ sendMail: vi.fn(async () => ({ ok: true })) }));
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/admin-permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/admin-permissions')>();
@@ -35,6 +36,9 @@ vi.mock('@/lib/product-filter-cache', () => ({ invalidateProductFilters: vi.fn()
 vi.mock('@/lib/background-tasks', () => ({ enqueueBackgroundTask: vi.fn(async () => undefined) }));
 
 import { auth } from '@/lib/auth';
+import { issueAdminGrant } from './admin-step-up-fixture';
+import { getEphemeralStore } from '@/lib/ephemeral-store';
+import { mfaRateLimitKey } from '@/lib/security/mfa-rate-limit';
 import { canReadProductCostPrice } from '@/lib/admin-permissions';
 import { POST as previewPricing } from '@/app/api/admin/pricing-adjustments/preview/route';
 import { POST as applyPricing } from '@/app/api/admin/pricing-adjustments/apply/route';
@@ -464,6 +468,125 @@ describe('pricing adjustment batch route integration', () => {
     expect(replay.response.status).toBe(403);
     expect(replay.payload).toEqual({ error: 'Admin MFA required' });
     expect(getTestDb().prepare('SELECT price FROM Product WHERE id = ?').get('product_1')).toEqual({ price: 110 });
+  });
+
+  it('completes six chunks with one rate-limited authorization and rejects invalid continuations', async () => {
+    for (let i = 3; i <= 6; i++) seedProduct({ id: 'product_' + i, catalogNumber: 'CAT-' + i, price: 60 });
+    testState.mfaRequired = true;
+    const planned = await preview({
+      mode: 'set', amount: 115, brand: 'Mock', scope: 'category', category: '抗体', reason: 'Six chunks',
+    });
+    const { planId } = planned.payload.preview!;
+    const store = getEphemeralStore();
+    const userId = 'admin_test_id';
+    const stepUpToken = await issueAdminGrant();
+    const first = await apply({ planId, chunkIndex: 0, chunkSize: 1, confirmRisks: true, stepUpToken });
+    expect(first.payload.result).toMatchObject({ status: 'applying', appliedItems: 1, totalItems: 6 });
+    const { batchId } = first.payload.result!;
+    const key = 'pricing-batch-auth:' + batchId;
+    const expiry = () => getTestDb().prepare('SELECT expiresAt FROM TransientEntry WHERE key=?').pluck().get(key);
+    const initialExpiry = expiry();
+    const remainingMs = new Date(initialExpiry as string).getTime() - Date.now();
+    expect(remainingMs).toBeGreaterThan(14 * 60 * 1000);
+    expect(remainingMs).toBeLessThanOrEqual(15 * 60 * 1000);
+    expect(JSON.parse((await store.get(key))!)).toEqual({
+      userId, sessionId: 'session-1', planId, chunkSize: 1, reason: 'Six chunks',
+      selectionHash: expect.any(String), changesCost: false,
+    });
+    const next = { planId, batchId, chunkIndex: 1 };
+    const deny = async (override = {}) => {
+      const denied = await apply({ ...next, ...override });
+      expect(denied.response.status).toBe(403);
+      expect(denied.payload).toEqual({ error: 'Admin MFA required' });
+    };
+    authMock.mockResolvedValueOnce({ user: { id: userId, email: 'admin@test.com', role: 'admin', sessionId: 'session-other' } });
+    await deny();
+    await deny({ batchId: 'wrong-batch' });
+    await deny({ planId: 'wrong-plan' });
+    await deny({ chunkIndex: 0 });
+    await deny({ chunkIndex: -1 });
+    await deny({ chunkSize: 2 });
+    await deny({ reason: 'Changed reason' });
+    await deny({ selectedItemIds: [] });
+    await deny({ stepUpToken });
+    await deny({ stepUpToken: 123 });
+    presence.mockReturnValueOnce({ hasTotp: false, hasPasskey: false });
+    await deny();
+    for (let chunkIndex = 1; chunkIndex < 6; chunkIndex++) {
+      const result = await apply({ ...next, chunkIndex });
+      expect(result.response.status).toBe(200);
+      expect(result.payload.result).toMatchObject({
+        updatedCount: 1, appliedItems: chunkIndex + 1, status: chunkIndex === 5 ? 'applied' : 'applying',
+      });
+      if (chunkIndex < 5) expect(expiry()).toBe(initialExpiry);
+    }
+    expect(await store.get(mfaRateLimitKey('setup', userId))).toBe('1');
+    expect(await store.get(key)).toBeNull();
+    await deny({ chunkIndex: 5 });
+  });
+
+  it('rechecks cost and pricing access on a continuation', async () => {
+    testState.mfaRequired = true;
+    const planned = await preview({ mode: 'file', reason: 'Cost updates', catalogItems: [
+      { catalogNumber: 'CAT-1', costPrice: 45 }, { catalogNumber: 'CAT-2', costPrice: 25 },
+    ] });
+    const { planId } = planned.payload.preview!;
+    seedGrant('cost');
+    const first = await apply({ planId, chunkSize: 1, confirmRisks: true, stepUpToken: 'cost' });
+    const next = { planId, batchId: first.payload.result!.batchId, chunkIndex: 1 };
+    costPolicyMock.mockReturnValueOnce(false);
+    expect((await apply(next)).payload.code).toBe('COST_PRICE_FORBIDDEN');
+    getTestDb().exec("DELETE FROM AdminUserRole WHERE userId='admin_test_id'");
+    expect((await apply(next)).response.status).toBe(403);
+    expect(getTestDb().prepare('SELECT appliedItems FROM PricingAdjustmentBatch WHERE id=?').get(next.batchId))
+      .toEqual({ appliedItems: 1 });
+  });
+
+  it('keeps committed receipts and requires renewal if the continuation store fails', async () => {
+    testState.mfaRequired = true;
+    const planned = await preview({ mode: 'set', amount: 110, brand: 'Mock', category: '抗体', reason: 'Store failure' });
+    const { planId } = planned.payload.preview!;
+    const store = getEphemeralStore();
+    const save = vi.spyOn(store, 'set').mockRejectedValueOnce(new Error('Unavailable'));
+    const remove = vi.spyOn(store, 'delete').mockRejectedValueOnce(new Error('Unavailable'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      seedGrant('first');
+      const first = await apply({ planId, chunkSize: 1, confirmRisks: true, stepUpToken: 'first' });
+      expect(first.payload.result).toMatchObject({ status: 'applying', appliedItems: 1 });
+      const next = { planId, batchId: first.payload.result!.batchId, chunkIndex: 1 };
+      expect((await apply(next)).response.status).toBe(403);
+      seedGrant('new');
+      const last = await apply({ ...next, stepUpToken: 'new' });
+      expect(last.payload.result).toMatchObject({ status: 'applied', appliedItems: 2 });
+      expect(log).toHaveBeenCalledTimes(2);
+    } finally {
+      save.mockRestore();
+      remove.mockRestore();
+      log.mockRestore();
+    }
+  });
+
+  it('requires a fresh grant after expiry and revokes it when the unfinished batch is rolled back', async () => {
+    testState.permissionMfaRequired = true;
+    seedProduct({ id: 'third', catalogNumber: 'CAT-3', price: 60 });
+    const planned = await preview({ mode: 'set', amount: 110, brand: 'Mock', category: '抗体', reason: 'Renew' });
+    const { planId } = planned.payload.preview!;
+    seedGrant('initial');
+    const first = await apply({ planId, chunkSize: 1, confirmRisks: true, stepUpToken: 'initial' });
+    const { batchId } = first.payload.result!;
+    const key = 'pricing-batch-auth:' + batchId;
+    getTestDb().prepare('UPDATE TransientEntry SET expiresAt=? WHERE key=?').run(new Date(0).toISOString(), key);
+    const next = { batchId, planId, chunkIndex: 1 };
+    expect((await apply(next)).response.status).toBe(403);
+    seedGrant('renewed');
+    expect((await apply({ ...next, stepUpToken: 'renewed' })).payload.result).toMatchObject({ status: 'applying', appliedItems: 2 });
+    expect(await getEphemeralStore().get(key)).toBeTruthy();
+    seedGrant('undo');
+    const rollback = await rollbackPricingBatch(jsonRequest('/rollback', { reason: 'Undo', stepUpToken: 'undo' }),
+      { params: Promise.resolve({ id: batchId }) });
+    expect(rollback.status).toBe(200);
+    expect(await getEphemeralStore().get(key)).toBeNull();
   });
 
   it('rejects a valid grant when the authenticated session changes', async () => {

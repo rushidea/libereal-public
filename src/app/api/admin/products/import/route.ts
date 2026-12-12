@@ -8,7 +8,7 @@ import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
 import { loadProductClassifyIndex } from '@/lib/product-smart-classify-catalog';
 import { requireAdmin } from '@/lib/session';
 import {
-  CatalogError, catalogErrorResponse, catalogStepUp, importProductInput, isCatalogConflict, parseCatalogInput, readCatalogBody,
+  CatalogError, catalogErrorResponse, catalogStepUp, consumeProductStepUp, importProductInput, isCatalogConflict, parseCatalogInput, readCatalogBody,
 } from '../catalog-input';
 import { createCatalogProduct, refreshCatalogViews } from '../catalog-mutations';
 
@@ -41,6 +41,8 @@ export async function POST(request: Request) {
     const pricingAdmin = await requireAdmin('pricing.write', stepUp);
     if (pricingAdmin instanceof NextResponse) return pricingAdmin;
     const input = parseCatalogInput(importRequest, body);
+    const stepUpFailure = await consumeProductStepUp(admin, stepUp);
+    if (stepUpFailure) return stepUpFailure;
     const index = input.drafts.some((draft) => !draft.category) ? await loadProductClassifyIndex() : undefined;
 
     const suggestions = input.drafts.map((draft): ProductImportSuggestion => {

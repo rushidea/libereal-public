@@ -33,7 +33,7 @@ function seedProduct() {
   const db = getTestDb();
   db.prepare(`
     INSERT INTO Product (id, catalogNumber, name, brand, price, applications, reactivity, inStock, promotion, hazardous, createdAt, updatedAt)
-    VALUES ('prod_1', 'CAT-1', 'Server Priced Product', 'CST', 123, '[]', '[]', 1, 0, 0, datetime('now'), datetime('now'))
+    VALUES ('prod_1', 'CAT-1', 'Server Priced Product', 'SynBio', 123, '[]', '[]', 1, 0, 0, datetime('now'), datetime('now'))
   `).run();
 }
 
@@ -308,7 +308,7 @@ describe('POST /api/inquiry', () => {
     authMock.mockResolvedValue({ user: { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer', sessionId: 'catalog-session' } });
     db.prepare("UPDATE Product SET pricingMode = 'inquiry' WHERE id = 'prod_1'").run();
     beforeInquiryTransaction.mockImplementationOnce(() => db.prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('prod_1'));
-    const response = await inquiryPOST(makeReq(validBody({ items: [{ catalogNumber: 'CAT-1', brand: 'CST', name: '目录询价', price: 0, quantity: 1 }] }), '10.0.15.12'));
+    const response = await inquiryPOST(makeReq(validBody({ items: [{ catalogNumber: 'CAT-1', brand: 'SynBio', name: '目录询价', price: 0, quantity: 1 }] }), '10.0.15.12'));
     expect(beforeInquiryTransaction).toHaveBeenCalledOnce();
     expect(response.status).toBe(400);
     expect(db.prepare('SELECT COUNT(*) AS count FROM Inquiry').get()).toEqual({ count: 0 });
@@ -329,7 +329,7 @@ describe('POST /api/inquiry', () => {
     authMock.mockResolvedValue({ user: { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer', sessionId: 'catalog-session' } });
     db.prepare("UPDATE Product SET pricingMode = 'inquiry' WHERE id = 'prod_1'").run();
     db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('priced-pack', 'prod_1', 'CAT-1', '盒', 250)").run();
-    const body = validBody({ items: [{ productId: 'prod_1', variantId: 'priced-pack', catalogNumber: 'CAT-1', brand: 'CST', name: '规格询价', price: 0, quantity: 1 }] });
+    const body = validBody({ items: [{ productId: 'prod_1', variantId: 'priced-pack', catalogNumber: 'CAT-1', brand: 'SynBio', name: '规格询价', price: 0, quantity: 1 }] });
     expect((await inquiryPOST(makeReq(body, '10.0.15.14'))).status).toBe(200);
     const row = db.prepare('SELECT productId, unitPrice, metadata FROM InquiryItem').get() as { metadata: string };
     expect(row).toMatchObject({ productId: 'prod_1', unitPrice: null });

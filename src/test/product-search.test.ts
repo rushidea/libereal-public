@@ -70,11 +70,13 @@ describe('ProductSearchService', () => {
     expect(result.products[0].variants).toEqual([{ id: 'a', catalogNumber: 'ACTIVE-PACK', spec: '50 mL', price: 100 }]);
   });
 
-  it('excludes unlisted CST siblings from visible variant options', async () => {
-    insertProduct({ id: 'cst-t', catalogNumber: 'SYN-1T', name: 'Sample T', brand: 'CST', category: '抗体' });
-    insertProduct({ id: 'cst-s', catalogNumber: 'SYN-1S', name: 'Sample S', brand: 'CST', category: '抗体' });
-    insertProduct({ id: 'cst-l', catalogNumber: 'SYN-1L', name: 'Sample L', brand: 'CST', category: '抗体' });
-    getTestDb().prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('cst-s');
+  it('excludes unlisted size siblings from visible variant options', async () => {
+    // The search service only groups size suffixes for this configured brand.
+    const brand = 'CST';
+    for (const suffix of ['T', 'S', 'L']) {
+      insertProduct({ id: 'size-' + suffix, catalogNumber: 'SYN-1' + suffix, name: 'Sample ' + suffix, brand, category: '抗体' });
+    }
+    getTestDb().prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('size-S');
     const result = await ProductSearchService.search({ keyword: 'SYN-1T' });
     expect(result.products[0].variants?.map(({ catalogNumber }) => catalogNumber)).toEqual(['SYN-1L', 'SYN-1T']);
   });

@@ -27,8 +27,8 @@ describe('pricing adjustment import', () => {
   it('reads the wide template into primary and extra specs', () => {
     const parsed = parsePricingAdjustmentImport([
       WIDE_HEADERS,
-      ['CST', 'CAT-1', 120, 100, 40, 80, '100ul', 220, 180, 70, 150, '', '', '', '', '', ''],
-    ], { selectedBrand: 'CST' });
+      ['SynBio', 'CAT-1', 120, 100, 40, 80, '100ul', 220, 180, 70, 150, '', '', '', '', '', ''],
+    ], { selectedBrand: 'SynBio' });
 
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -36,7 +36,7 @@ describe('pricing adjustment import', () => {
     expect(parsed.rows).toHaveLength(2);
     expect(parsed.rows[0]).toMatchObject({
       catalogNumber: 'CAT-1',
-      name: 'CST',
+      name: 'SynBio',
       spec: '',
       specIndex: 1,
       originalPrice: 120,
@@ -62,8 +62,8 @@ describe('pricing adjustment import', () => {
   it('keeps the legacy three-column sheet working', () => {
     const parsed = parsePricingAdjustmentImport([
       ['品牌', '货号', '当前价格'],
-      ['CST', 'CAT-1', 88],
-    ], { selectedBrand: 'CST' });
+      ['SynBio', 'CAT-1', 88],
+    ], { selectedBrand: 'SynBio' });
 
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -81,8 +81,8 @@ describe('pricing adjustment import', () => {
   it('skips empty extra spec groups and flags priced groups without a spec', () => {
     const parsed = parsePricingAdjustmentImport([
       WIDE_HEADERS,
-      ['CST', 'CAT-1', 100, '', '', '', '', 200, '', '', '', ''],
-    ], { selectedBrand: 'CST' });
+      ['SynBio', 'CAT-1', 100, '', '', '', '', 200, '', '', '', ''],
+    ], { selectedBrand: 'SynBio' });
 
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -91,16 +91,16 @@ describe('pricing adjustment import', () => {
   });
 
   it('rejects a sheet without a catalog column', () => {
-    const parsed = parsePricingAdjustmentImport([['品牌', '名称'], ['CST', '抗体']]);
+    const parsed = parsePricingAdjustmentImport([['品牌', '名称'], ['SynBio', '抗体']]);
     expect(parsed.ok).toBe(false);
   });
 
   it('marks unmatched catalogs as missing after the match pass', () => {
     const parsed = parsePricingAdjustmentImport([
       ['品牌', '货号', '市场价格'],
-      ['CST', 'CAT-1', 88],
-      ['CST', 'MISSING', 99],
-    ], { selectedBrand: 'CST' });
+      ['SynBio', 'CAT-1', 88],
+      ['SynBio', 'MISSING', 99],
+    ], { selectedBrand: 'SynBio' });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.rows.every((row) => row.note === '待核对货号')).toBe(true);
@@ -137,7 +137,7 @@ describe('pricing adjustment import', () => {
   it('lets file-mode preview skip adjustment amount and use the table prices', () => {
     const rows = [{
       rowNumber: 2,
-      brand: 'CST',
+      brand: 'SynBio',
       name: '测试抗体',
       catalogNumber: 'CAT-1',
       spec: '',
@@ -152,7 +152,7 @@ describe('pricing adjustment import', () => {
     }];
 
     const skippedStepTwo = getPricingPreviewReadiness({
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       category: '',
       mode: 'file',
@@ -165,7 +165,7 @@ describe('pricing adjustment import', () => {
     expect(skippedStepTwo.effectiveReason).toBe('按导入表格更新价格');
 
     const formulaWithoutAmount = getPricingPreviewReadiness({
-      brand: 'CST',
+      brand: 'SynBio',
       scope: 'catalog',
       category: '',
       mode: 'percent',
@@ -217,7 +217,7 @@ describe('pricing adjustment import', () => {
     const byName = parsePricingAdjustmentImport([
       ['商品名', '货号', '市场价格'],
       ['Phospho-Akt Antibody', 'CAT-1', 88],
-    ], { selectedBrand: 'CST' });
+    ], { selectedBrand: 'SynBio' });
     expect(byName.ok).toBe(true);
     if (!byName.ok) return;
     expect(byName.rows[0]).toMatchObject({
@@ -229,12 +229,12 @@ describe('pricing adjustment import', () => {
 
     const legacyBrandColumn = parsePricingAdjustmentImport([
       ['品牌', '货号', '市场价格'],
-      ['Abcam', 'CAT-1', 88],
-    ], { selectedBrand: 'CST' });
+      ['MockLab', 'CAT-1', 88],
+    ], { selectedBrand: 'SynBio' });
     expect(legacyBrandColumn.ok).toBe(true);
     if (!legacyBrandColumn.ok) return;
     expect(legacyBrandColumn.rows[0]).toMatchObject({
-      brand: 'Abcam',
+      brand: 'MockLab',
       name: '',
       catalogNumber: 'CAT-1',
       status: 'ready',
@@ -245,12 +245,12 @@ describe('pricing adjustment import', () => {
   it('keeps a matching legacy brand column as brand, not as product name', () => {
     const parsed = parsePricingAdjustmentImport([
       ['品牌', '货号', '市场价格'],
-      ['CST', 'CAT-1', 88],
-    ], { selectedBrand: 'CST' });
+      ['SynBio', 'CAT-1', 88],
+    ], { selectedBrand: 'SynBio' });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.rows[0]).toMatchObject({
-      brand: 'CST',
+      brand: 'SynBio',
       name: '',
       catalogNumber: 'CAT-1',
       status: 'ready',
@@ -262,7 +262,7 @@ describe('pricing adjustment import', () => {
       ['商品名', '货号', '市场价格'],
       ['另一商品', 'CAT-1', 88],
       ['测试抗体', 'CAT-2', 99],
-    ], { selectedBrand: 'CST' });
+    ], { selectedBrand: 'SynBio' });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const matched = applyCatalogMatchResults(parsed.rows, [
@@ -296,7 +296,7 @@ describe('pricing adjustment import', () => {
       ['商品名', '货号', '市场价格'],
       ['另一商品', 'CAT-1', 88],
       ['第三商品', 'CAT-2', 99],
-    ], { selectedBrand: 'CST' });
+    ], { selectedBrand: 'SynBio' });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const matched = applyCatalogMatchResults(parsed.rows, [
@@ -305,10 +305,10 @@ describe('pricing adjustment import', () => {
         catalogNumber: 'CAT-2',
         spec: '',
         matched: false,
-        name: 'CST、Abcam',
-        productName: 'CST、Abcam',
+        name: 'SynBio、MockLab',
+        productName: 'SynBio、MockLab',
         ambiguous: true,
-        candidateBrands: ['CST', 'Abcam'],
+        candidateBrands: ['SynBio', 'MockLab'],
       },
     ]);
     const confirmed = applyImportedReviewDecision(matched, matched[0], { action: 'confirm' });
@@ -324,10 +324,10 @@ describe('pricing adjustment import', () => {
       note: '已跳过，不改价',
     });
 
-    const branded = applyImportedReviewDecision(matched, matched[1], { action: 'confirm', brand: 'Abcam' });
+    const branded = applyImportedReviewDecision(matched, matched[1], { action: 'confirm', brand: 'MockLab' });
     expect(branded[1]).toMatchObject({
       status: 'ready',
-      brand: 'Abcam',
+      brand: 'MockLab',
     });
 
     const allNameConflicts = confirmNameConflictReviewRows(matched);
@@ -340,7 +340,7 @@ describe('pricing adjustment import', () => {
       ['商品名', '货号', '市场价格'],
       ['Phospho-Akt Antibody', 'CAT-1', 88],
       ['测试抗体 一抗', 'CAT-2', 99],
-    ], { selectedBrand: 'CST' });
+    ], { selectedBrand: 'SynBio' });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const matched = applyCatalogMatchResults(parsed.rows, [
@@ -360,8 +360,8 @@ describe('pricing adjustment import', () => {
   it('matches by catalog when the imported name is empty', () => {
     const parsed = parsePricingAdjustmentImport([
       ['品牌', '货号', '市场价格'],
-      ['CST', 'CAT-1', 88],
-    ], { selectedBrand: 'CST' });
+      ['SynBio', 'CAT-1', 88],
+    ], { selectedBrand: 'SynBio' });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const matched = applyCatalogMatchResults(parsed.rows, [
@@ -379,8 +379,8 @@ describe('pricing adjustment import', () => {
     expect(assessImportedProductName('Phospho-Akt Antibody', 'Phospho-Akt (Rabbit mAb)').identity).toBe('align');
     expect(assessImportedProductName('Beta Catenin', 'Catenin Beta').identity).toBe('keyword');
     expect(assessImportedProductName('', '测试抗体').identity).toBe('skip');
-    expect(assessImportedProductName('Abcam p53', 'Abcam GAPDH', { brand: 'Abcam' }).identity).toBe('conflict');
-    expect(assessImportedProductName('CST 一抗', 'CST 二抗', { brand: 'CST' }).identity).toBe('conflict');
+    expect(assessImportedProductName('MockLab p53', 'MockLab GAPDH', { brand: 'MockLab' }).identity).toBe('conflict');
+    expect(assessImportedProductName('SynBio 一抗', 'SynBio 二抗', { brand: 'SynBio' }).identity).toBe('conflict');
     expect(assessImportedProductName('CD3抗体', 'CD4抗体').identity).toBe('conflict');
     expect(assessImportedProductName('p53', 'p51').identity).toBe('conflict');
     expect(assessImportedProductName('Mouse / Rat IgG Antibody', 'Mouse / Rat IgG').identity).toBe('align');
@@ -390,7 +390,7 @@ describe('pricing adjustment import', () => {
     const parsed = parsePricingAdjustmentImport([
       ['商品名', '货号', '市场价格'],
       ['Mouse / Rat IgG Antibody', 'CAT-1', 88],
-    ], { selectedBrand: 'CST' });
+    ], { selectedBrand: 'SynBio' });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const withProductName = applyCatalogMatchResults(parsed.rows, [
@@ -417,9 +417,9 @@ describe('pricing adjustment import', () => {
   it('skips catalog rematch after rows are already matched and none are missing', () => {
     const parsed = parsePricingAdjustmentImport([
       ['品牌', '货号', '市场价格'],
-      ['CST', 'CAT-1', 88],
-      ['CST', 'MISSING', 99],
-    ], { selectedBrand: 'CST' });
+      ['SynBio', 'CAT-1', 88],
+      ['SynBio', 'MISSING', 99],
+    ], { selectedBrand: 'SynBio' });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
 
@@ -444,7 +444,7 @@ describe('pricing adjustment import', () => {
   it('keeps names for server-side review and omits blank prices', () => {
     const row = {
       rowNumber: 2,
-      brand: 'CST',
+      brand: 'SynBio',
       name: '测试抗体',
       catalogNumber: 'CAT-1',
       spec: '',
@@ -457,17 +457,17 @@ describe('pricing adjustment import', () => {
       status: 'ready' as const,
       note: '已匹配：测试抗体',
     };
-    expect(toCatalogMatchItem(row)).toEqual({ catalogNumber: 'CAT-1', brand: 'CST' });
+    expect(toCatalogMatchItem(row)).toEqual({ catalogNumber: 'CAT-1', brand: 'SynBio' });
     expect(toCatalogMatchItem({ ...row, spec: '100ul' })).toEqual({
       catalogNumber: 'CAT-1',
       spec: '100ul',
-      brand: 'CST',
+      brand: 'SynBio',
     });
     expect(toCatalogMatchItem({ ...row, brand: '' })).toEqual({ catalogNumber: 'CAT-1' });
     expect(toCatalogPriceItem(row)).toEqual({
       name: '测试抗体',
       catalogNumber: 'CAT-1',
-      brand: 'CST',
+      brand: 'SynBio',
       originalPrice: 120,
       price: 100,
       costPrice: 40,

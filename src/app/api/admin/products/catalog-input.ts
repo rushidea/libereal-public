@@ -1,6 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import type { SessionUser } from '@/lib/session';
+import { consumeSecurityStepUpGrant } from '@/lib/security/security-step-up';
 import { VariantRemovalBlockedError } from '@/lib/variant-removal-guard';
 
 export class CatalogError extends Error {
@@ -40,6 +42,25 @@ export function catalogStepUp(request: Request, body: Record<string, unknown>) {
       || request.headers.get('stepUpToken')?.trim()
       || (typeof body.stepUpToken === 'string' ? body.stepUpToken.trim() : undefined),
   };
+}
+
+/**
+ * Consume a product mutation's one-time step-up grant after all permissions
+ * for that mutation have been checked.
+ */
+export async function consumeProductStepUp(
+  admin: Pick<SessionUser, 'id' | 'sessionId'>,
+  stepUp: ReturnType<typeof catalogStepUp>,
+): Promise<NextResponse | null> {
+  if (!stepUp.token) return null;
+  if (!admin.sessionId || !(await consumeSecurityStepUpGrant(stepUp.token, {
+    userId: admin.id,
+    sessionId: admin.sessionId,
+    action: 'admin_sensitive',
+  }))) {
+    return NextResponse.json({ error: '安全验证已失效，请重新验证' }, { status: 403 });
+  }
+  return null;
 }
 
 const text = z.string().trim();

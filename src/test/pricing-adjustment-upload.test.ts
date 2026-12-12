@@ -105,7 +105,7 @@ describe('pricing adjustment upload parser', () => {
   });
 
   it('preserves physical blank CSV rows for the ten-row header scan', async () => {
-    const csv = `${'\n'.repeat(9)}品牌,货号,市场价格\nCST,CSV-TOP10,10`;
+    const csv = `${'\n'.repeat(9)}品牌,货号,市场价格\nSynBio,CSV-TOP10,10`;
     const parsed = await parsePricingAdjustmentFile('adjustments.csv', Buffer.from(csv, 'utf8'), { selectedBrand: 'Mock' });
 
     expect(parsed.ok).toBe(true);
@@ -130,7 +130,7 @@ describe('pricing adjustment upload parser', () => {
   });
 
   it('validates the single CSV sheet selection', async () => {
-    const data = Buffer.from('品牌,货号,当前价格\nCST,CSV-1,1\n', 'utf8');
+    const data = Buffer.from('品牌,货号,当前价格\nSynBio,CSV-1,1\n', 'utf8');
     await expect(parsePricingAdjustmentFile('adjustments.csv', data, { sheetIndex: 1 })).resolves.toMatchObject({
       ok: false,
       code: 'SHEET_NOT_FOUND',

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { pricingStepUpFailure, requirePricingAccess, type PricingActor } from './admin-pricing-step-up';
+import { authorizePricingMutation, PricingMfaRequired, requirePricingAccess, type PricingActor, type PricingAuthorization } from './admin-pricing-step-up';
 import { AdjustmentError, type Input } from './pricing-adjustment-contract';
 
 export async function pricingRoute(
@@ -13,6 +13,9 @@ export async function pricingRoute(
     if (result instanceof Response) return result;
     return NextResponse.json(result, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
+    if (error instanceof PricingMfaRequired) {
+      return NextResponse.json({ error: 'Admin MFA required' }, { status: 403 });
+    }
     if (error instanceof AdjustmentError) {
       return NextResponse.json({ error: error.message, code: error.code, ...error.details }, { status: error.status });
     }
@@ -58,15 +61,23 @@ export async function jsonBody(request: Request, limit = 1024 * 1024): Promise<I
   throw new AdjustmentError('请求格式无效');
 }
 
-export function mutationRoute(request: Request, keys: string[], mutate: (actor: PricingActor, input: Input) => Promise<unknown>) {
+export function mutationRoute(
+  request: Request, keys: string[],
+  mutate: (actor: PricingActor, input: Input, authorization: PricingAuthorization) => Promise<unknown>,
+  options?: { allowBatchContinuation: true },
+) {
   return pricingRoute(async actor => {
     const body = await jsonBody(request);
     const token = request.headers.get('x-step-up-token') || (typeof body.stepUpToken === 'string' ? body.stepUpToken : '');
-    const failure = await pricingStepUpFailure(actor, token);
-    if (failure) return failure;
+    const index = typeof body.chunkIndex === 'string' && /^\d+$/.test(body.chunkIndex)
+      ? Number(body.chunkIndex) : body.chunkIndex;
+    const continuationId = options?.allowBatchContinuation && body.stepUpToken === undefined && typeof body.batchId === 'string'
+      && typeof index === 'number' && Number.isSafeInteger(index) && index > 0 && index <= 1_000_000
+      ? body.batchId : undefined;
+    const authorization = await authorizePricingMutation(actor, token, continuationId);
     if ('promotion' in body || 'promotionalPrice' in body) throw new AdjustmentError('促销请前往 /admin/promotions');
     const allowed = new Set([...keys, 'stepUpToken', 'reason']);
     if (Object.keys(body).some(key => !allowed.has(key))) throw new AdjustmentError('请先保存修改并重新预览');
-    return { result: await mutate(actor, body) };
+    return { result: await mutate(actor, body, authorization) };
   }, true);
 }

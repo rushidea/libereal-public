@@ -334,7 +334,7 @@ describe('admin pricing adjustment workbench', () => {
     });
     showPage();
     await uploadFile();
-    expect(await screen.findByText('请先导出未匹配货号，到商品库批量建档后重新预览。')).toBeVisible();
+    expect(await screen.findByText('请先导出未匹配货号 CSV，直接到商品库批量导入建档；缺少商品名或品牌的行请先补齐，完成后重新预览。')).toBeVisible();
     expect(screen.getByRole('link', { name: /前往商品库批量建档/ })).toHaveAttribute('href', '/admin/products');
     expect(screen.getByRole('link', { name: '导出未匹配货号 CSV' })).toHaveAttribute(
       'href', '/api/admin/pricing-adjustments/plans/plan-1/export?filter=unmatched',
@@ -642,11 +642,12 @@ describe('admin pricing adjustment workbench', () => {
     expect(screen.getByRole('button', { name: '确认执行调价' })).toBeDisabled();
   });
 
-  it('applies sequential chunks with exclusions, batch continuation, progress, MFA, and expired-grant retry', async () => {
+  it('applies six-plus sequential chunks with one initial MFA step-up and no per-chunk prompts', async () => {
+    const total = 601;
     const preview = makePreview({
-      total: 102,
-      matchedCount: 102,
-      changedCount: 102,
+      total: total + 1,
+      matchedCount: total + 1,
+      changedCount: total + 1,
       items: [makeChanged('item-1', 'CAT-1'), makeChanged('item-2', 'CAT-2'), makeChanged('item-3', 'CAT-3')],
     });
     const applyCalls: Array<{ body: Record<string, unknown>; init?: RequestInit }> = [];
@@ -656,10 +657,12 @@ describe('admin pricing adjustment workbench', () => {
       if (url.pathname === `${batchesPath}/batch-1`) return jsonResponse(makeBatchDetail());
       if (url.pathname === applyPath) {
         applyCalls.push({ body: bodyOf(init), init });
-        if (applyCalls.length === 2) return jsonResponse({ result: { batchId: 'batch-1', status: 'applying', appliedItems: 100, totalItems: 101, nextChunkIndex: 1 } });
-        if (applyCalls.length === 4) return jsonResponse({ error: '安全验证已失效，请重新验证' }, 403);
-        if (applyCalls.length < 6) return jsonResponse({ error: 'Admin MFA required' }, 403);
-        return jsonResponse({ result: { batchId: 'batch-1', status: 'applied', appliedItems: 101, totalItems: 101, nextChunkIndex: null } });
+        if (applyCalls.length === 1) return jsonResponse({ error: 'Admin MFA required' }, 403);
+        if (applyCalls.length === 2) return jsonResponse({ result: { batchId: 'batch-1', status: 'applying', appliedItems: 100, totalItems: total, nextChunkIndex: 1 } });
+        const chunkIndex = Number(applyCalls.at(-1)?.body.chunkIndex);
+        return chunkIndex < 6
+          ? jsonResponse({ result: { batchId: 'batch-1', status: 'applying', appliedItems: (chunkIndex + 1) * 100, totalItems: total, nextChunkIndex: chunkIndex + 1 } })
+          : jsonResponse({ result: { batchId: 'batch-1', status: 'applied', appliedItems: total, totalItems: total, nextChunkIndex: null } });
       }
       throw new Error(`Unexpected ${url}`);
     });
@@ -671,27 +674,57 @@ describe('admin pricing adjustment workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认执行调价' }));
     const firstMfa = await screen.findByRole('dialog', { name: '管理员身份确认' });
     fireEvent.click(within(firstMfa).getByRole('button', { name: '测试验证并继续' }));
-    const secondMfa = await screen.findByRole('dialog', { name: '管理员身份确认' });
-    expect(screen.getByText('已执行 100 / 101 条')).toBeVisible();
-    fireEvent.click(within(secondMfa).getByRole('button', { name: '测试验证并继续' }));
-    const thirdMfa = await screen.findByRole('dialog', { name: '管理员身份确认' });
-    fireEvent.click(within(thirdMfa).getByRole('button', { name: '测试验证并继续' }));
-    expect(await screen.findByText(/调价完成 · 已执行 101 \/ 101 条/)).toBeVisible();
-    expect(screen.getByRole('progressbar', { name: '调价执行进度' })).toHaveValue(101);
-    expect(applyCalls).toHaveLength(6);
+    expect(await screen.findByText(/调价完成 · 已执行 601 \/ 601 条/)).toBeVisible();
+    expect(screen.getByRole('progressbar', { name: '调价执行进度' })).toHaveValue(601);
+    expect(testState.mfaSerial).toBe(1);
+    expect(screen.queryByRole('dialog', { name: '管理员身份确认' })).not.toBeInTheDocument();
+    expect(applyCalls).toHaveLength(8);
+    expect(applyCalls.map(call => call.body.chunkIndex)).toEqual([0, 0, 1, 2, 3, 4, 5, 6]);
     expect(applyCalls[0].body).toMatchObject({ planId: 'plan-1', chunkSize: 100, reason: '分块调价', confirmRisks: false, excludedItemIds: ['item-2'], chunkIndex: 0 });
     expect(applyCalls[1].body).toMatchObject({ planId: 'plan-1', chunkSize: 100, reason: '分块调价', excludedItemIds: ['item-2'], chunkIndex: 0 });
     expect(applyCalls[1].body).not.toHaveProperty('batchId');
-    expect(applyCalls.slice(2).map(call => call.body)).toEqual(Array(4).fill({
-      ...applyCalls[1].body, batchId: 'batch-1', chunkIndex: 1,
-    }));
     expect(applyCalls[1].init?.headers).toEqual(expect.objectContaining({ 'x-step-up-token': 'test-grant-1' }));
-    expect(applyCalls[3].init?.headers).toEqual(expect.objectContaining({ 'x-step-up-token': 'test-grant-2' }));
-    expect(applyCalls[5].init?.headers).toEqual(expect.objectContaining({ 'x-step-up-token': 'test-grant-3' }));
+    expect(applyCalls.slice(2).every(({ init }) => !(init?.headers as Record<string, string> | undefined)?.['x-step-up-token'])).toBe(true);
+    expect(applyCalls.slice(2).every(({ body }) => body.batchId === 'batch-1')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '查看本批次' }));
     expect(screen.getByRole('tab', { name: '调价历史与回滚' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('dialog', { name: '调价批次 · batch-1' })).toBeVisible();
     expect(callsFor(fetchMock, `${batchesPath}/batch-1`)).toHaveLength(1);
+  });
+
+  it('renews MFA once for the same later chunk after a direct request gets a step-up response', async () => {
+    const preview = makePreview({ total: 101, matchedCount: 101, changedCount: 101 });
+    const applyCalls: Array<{ body: Record<string, unknown>; init?: RequestInit }> = [];
+    const fetchMock = installPricingFetch(async (url, init) => {
+      if (url.pathname === previewPath) return jsonResponse({ preview });
+      if (url.pathname === applyPath) {
+        applyCalls.push({ body: bodyOf(init), init });
+        if (applyCalls.length === 1) return jsonResponse({ error: 'Admin MFA required' }, 403);
+        if (applyCalls.length === 2) return jsonResponse({ result: { batchId: 'batch-1', status: 'applying', appliedItems: 100, totalItems: 101, nextChunkIndex: 1 } });
+        if (applyCalls.length === 3) return jsonResponse({ error: '安全验证已失效，请重新验证' }, 403);
+        return jsonResponse({ result: { batchId: 'batch-1', status: 'applied', appliedItems: 101, totalItems: 101, nextChunkIndex: null } });
+      }
+      throw new Error(`Unexpected ${url}`);
+    });
+    showPage();
+    await uploadFile();
+    await screen.findByRole('heading', { name: '调价预览' });
+    fireEvent.change(screen.getByRole('textbox', { name: '调价原因（必填）' }), { target: { value: '续期测试' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认执行调价' }));
+    const firstMfa = await screen.findByRole('dialog', { name: '管理员身份确认' });
+    fireEvent.click(within(firstMfa).getByRole('button', { name: '测试验证并继续' }));
+    const renewalMfa = await screen.findByRole('dialog', { name: '管理员身份确认' });
+    expect(screen.getByText('已执行 100 / 101 条')).toBeVisible();
+    fireEvent.click(within(renewalMfa).getByRole('button', { name: '测试验证并继续' }));
+    expect(await screen.findByText(/调价完成 · 已执行 101 \/ 101 条/)).toBeVisible();
+    expect(testState.mfaSerial).toBe(2);
+    expect(applyCalls).toHaveLength(4);
+    expect(applyCalls.map(call => call.body.chunkIndex)).toEqual([0, 0, 1, 1]);
+    expect(applyCalls[1].init?.headers).toEqual(expect.objectContaining({ 'x-step-up-token': 'test-grant-1' }));
+    expect(applyCalls[3].init?.headers).toEqual(expect.objectContaining({ 'x-step-up-token': 'test-grant-2' }));
+    expect((applyCalls[2].init?.headers as Record<string, string> | undefined)?.['x-step-up-token']).toBeUndefined();
+    expect(applyCalls.slice(2).every(({ body }) => body.batchId === 'batch-1')).toBe(true);
+    expect(callsFor(fetchMock, applyPath, 'POST')).toHaveLength(4);
   });
 
   it('preserves a partially executed rule plan and resumes the same chunk after a connection failure', async () => {
