@@ -269,7 +269,7 @@ export function ProductUsageSection({
       <div className="mt-3 space-y-2">
         {tableFields.map((field) => (
           <div key={field.label} className="space-y-1">
-            {field.label && <h3 className={fieldLabelClass}>{field.label}</h3>}
+            {tableFields.length > 1 && field.label && <h3 className={fieldLabelClass}>{field.label}</h3>}
             <AttributeValues field={field} groupName={group?.name ?? '应用与推荐稀释比例'} />
           </div>
         ))}

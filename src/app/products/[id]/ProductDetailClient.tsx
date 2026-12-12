@@ -349,11 +349,11 @@ export default function ProductDetailClient({ product, variants, related }: Prod
             </div>
 
             {quickSpecs.length > 0 && (
-              <dl className="relative z-10 mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 tabular-nums">
+              <dl className="relative z-10 mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 tabular-nums">
                 {quickSpecs.map(({ label, value }) => (
                   <div key={label} className="min-w-0 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2">
                     <dt className={`text-[11px] ${uiSurfaces.textSecondary}`}>{label}</dt>
-                    <dd className={`mt-0.5 text-[13px] font-medium [overflow-wrap:anywhere] ${uiSurfaces.text}`}>{value}</dd>
+                    <dd className={`mt-0.5 text-[13px] font-medium [overflow-wrap:break-word] ${uiSurfaces.text}`}>{value}</dd>
                   </div>
                 ))}
               </dl>
@@ -374,7 +374,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
             )}
           </section>
 
-          <aside aria-label="购买与技术资料" className="min-w-0 md:sticky md:top-24 md:col-start-2 md:row-start-1 md:row-span-2">
+          <aside aria-label="购买与参考文档" className="min-w-0 md:sticky md:top-24 md:col-start-2 md:row-start-1 md:row-span-2">
             <div className={`overflow-hidden rounded-2xl ${uiSurfaces.panelStrong}`}>
               {imageUrl && (
                 <figure className="relative hidden aspect-[16/9] max-h-[185px] w-full overflow-hidden border-b border-[var(--brand-color-border)]/70 bg-slate-50 md:block dark:bg-slate-800/40">
@@ -535,7 +535,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 )}
                 {documentLinks.length > 0 && (
                   <section aria-labelledby="technical-documents-heading" className={`mt-4 space-y-2 border-t pt-4 ${uiSurfaces.border}`}>
-                    <h2 id="technical-documents-heading" className={`text-sm font-medium ${uiSurfaces.titleText}`}>技术资料直达</h2>
+                    <h2 id="technical-documents-heading" className={`text-sm font-medium ${uiSurfaces.titleText}`}>参考文档</h2>
                     <ProductDocumentLinks links={documentLinks} variant="sidebar" />
                   </section>
                 )}

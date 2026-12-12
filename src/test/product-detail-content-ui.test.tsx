@@ -111,6 +111,7 @@ describe('layered product detail sections', () => {
     const note = screen.getByText('示例用途说明');
     expect(section).toHaveAttribute('id', 'sec-usage');
     expect(screen.getByText('先看适用实验与工作浓度')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: '推荐条件' })).not.toBeInTheDocument();
     expect(table.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(note.closest('.rounded-xl')).toBeInTheDocument();
     expect(screen.getAllByText('示例物种').some((cell) => cell.closest('.md\\:hidden'))).toBe(true);
