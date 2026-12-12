@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { resolveDbBrandName } from '@/data/brands';
+import { getDbBrandQueryValues } from '@/data/brands';
 import { getSubcategoryQueryValues } from '@/data/category-aliases';
 import { buildSubBrandWhere } from '@/lib/brand-sub-brands';
 import { prisma } from '@/lib/prisma';
@@ -7,9 +7,21 @@ import { PRODUCT_ADMIN_LIST_SELECT, PRODUCT_LIST_SELECT } from '@/lib/prisma-sel
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 import { createHash } from 'crypto';
 import { getEphemeralStore, isRedisEphemeralStoreConfigured } from '@/lib/ephemeral-store';
-import type { ProductSearchParams, ProductSearchResponse, ProductSearchSort } from '@/lib/product-search-contract';
+import { getSelectedFacetValues, normalizeSearchList, type ProductSearchParams, type ProductSearchResponse, type ProductSearchSort } from '@/lib/product-search-contract';
+import {
+  expandSpeciesQueryTokens,
+  normalizeAttributeFacetValue,
+  normalizePurityToken,
+  normalizeStorageTempBucket,
+  safeParseStringArray,
+  splitSpeciesValues,
+  STORAGE_TEMP_QUERY_VALUES,
+  type FacetFilterKey,
+  type StorageTempBucket,
+} from '@/lib/product-facet-profiles';
 import { mergeProductPackageOptions } from '@/lib/product-variants';
 export type { ProductSearchParams, ProductSearchPagination, ProductSearchSort } from '@/lib/product-search-contract';
+export { productSearchParamsFromUrl } from '@/lib/product-search-contract';
 
 export type ProductSearchVariant = {
   id?: string;
@@ -31,8 +43,10 @@ export type AdminProductSearchItem = Omit<Prisma.ProductGetPayload<{ select: typ
 
 export type ProductSearchResult<T> = ProductSearchResponse<T>;
 
+type SearchScope = 'storefront' | 'admin';
+
 type SearchOptions = {
-  scope?: 'storefront' | 'admin';
+  scope?: SearchScope;
   deduplicateVariants?: boolean;
   maxLimit?: number;
   extraWhere?: Prisma.ProductWhereInput;
@@ -41,30 +55,66 @@ type SearchOptions = {
 const VARIANT_BRANDS = new Set(['CST']);
 const SEARCH_CACHE_TTL_MS = 30_000;
 
-function normalizedList(values: readonly string[] | undefined): string[] {
-  return [...new Set((values || []).map((value) => value.trim()).filter(Boolean))];
+export const OTHER_COMPOUND_TYPE = '其它化合物';
+export const NAMED_COMPOUND_TYPES = ['抑制剂', '拮抗剂', '激动剂'];
+
+type VocabularyField = 'reactivity' | 'speciesReactivity' | 'storageTemp' | 'purity';
+type AttributeVocabulary = { normalizedValues: string[]; values: string[] };
+type FacetVocabulary = {
+  fields: Partial<Record<VocabularyField, string[]>>;
+  attributes: Map<string, AttributeVocabulary>;
+};
+
+function vocabularyCondition(field: VocabularyField, values: string[]): Prisma.ProductWhereInput {
+  return { [field]: { in: values } };
 }
 
-function safeStringArray(value: string): string[] {
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.map(String) : [];
-  } catch {
-    return [];
+// Prisma's standalone where builder can express literals and common forms. The
+// search and filter endpoints also prepare the exact token membership of stored
+// values, including arbitrary whitespace and valid JSON escapes.
+function fallbackSpeciesWhere(values: string[]): Prisma.ProductWhereInput {
+  const aliases = expandSpeciesQueryTokens(values);
+  const separators = [',', ', ', '，', ';', '; ', '；', '/', '／', '、'];
+  return {
+    OR: [
+      { speciesReactivity: { in: normalizeSearchList(aliases.flatMap((alias) => [alias, alias.toLowerCase(), alias.toUpperCase()])) } },
+      ...aliases.flatMap((alias): Prisma.ProductWhereInput[] => [
+        { reactivity: { startsWith: '[', endsWith: ']', contains: JSON.stringify(alias) } },
+        ...separators.flatMap((separator): Prisma.ProductWhereInput[] => [
+          { speciesReactivity: { startsWith: `${alias}${separator}` } },
+          { speciesReactivity: { endsWith: `${separator}${alias}` } },
+          { speciesReactivity: { contains: `${separator}${alias}${separator}` } },
+        ]),
+      ]),
+    ],
+  };
+}
+
+function productTypeWhere(value: string): Prisma.ProductWhereInput {
+  if (value === OTHER_COMPOUND_TYPE) {
+    return { AND: [
+      { NOT: { OR: NAMED_COMPOUND_TYPES.map((name) => ({ name: { contains: name } })) } },
+      { OR: [{ type: null }, { type: { notIn: NAMED_COMPOUND_TYPES } }] },
+    ] };
   }
+  return { OR: [{ type: value }, { name: { contains: value } }] };
 }
 
-export function buildProductSearchWhere(
+function createProductSearchWhere(
   params: ProductSearchParams,
-  scope: 'storefront' | 'admin' = 'storefront',
+  scope: SearchScope,
+  excludeKey?: FacetFilterKey,
+  vocabulary?: FacetVocabulary,
 ): Prisma.ProductWhereInput {
   const keyword = params.keyword?.trim();
-  const brands = normalizedList(params.brands).map(resolveDbBrandName);
-  const applications = normalizedList(params.applications);
-  const catalogNumbers = normalizedList(params.catalogNumbers);
-  const hosts = normalizedList(params.hosts);
-  const reactivities = normalizedList(params.reactivities);
-  const speciesReactivities = normalizedList(params.speciesReactivities);
+  const brands = normalizeSearchList(getSelectedFacetValues(params, 'brand').flatMap(getDbBrandQueryValues));
+  const applications = getSelectedFacetValues(params, 'application');
+  const catalogNumbers = normalizeSearchList(params.catalogNumbers);
+  const hosts = getSelectedFacetValues(params, 'host');
+  const species = getSelectedFacetValues(params, 'species');
+  const types = getSelectedFacetValues(params, 'type');
+  const storage = getSelectedFacetValues(params, 'storageTemp') as StorageTempBucket[];
+  const purities = getSelectedFacetValues(params, 'purity');
   const and: Prisma.ProductWhereInput[] = [];
   const where: Prisma.ProductWhereInput = { deletedAt: null };
 
@@ -81,35 +131,145 @@ export function buildProductSearchWhere(
       ],
     });
   }
-  if (brands.length === 1) where.brand = brands[0];
-  else if (brands.length > 1) where.brand = { in: brands };
-  if (params.category?.trim()) where.category = params.category.trim();
-  if (params.subcategory?.trim()) {
-    const values = getSubcategoryQueryValues(params.subcategory.trim());
-    where.subcategory = values.length === 1 ? values[0] : { in: values };
+  if (excludeKey !== 'brand' && brands.length) where.brand = brands.length === 1 ? brands[0] : { in: brands };
+  if (excludeKey !== 'category') {
+    if (params.category?.trim()) where.category = params.category.trim();
+    if (params.subcategory?.trim()) {
+      const subcategory = params.subcategory.trim();
+      const values = Object.hasOwn(Object.prototype, subcategory) ? [subcategory] : getSubcategoryQueryValues(subcategory);
+      where.subcategory = values.length === 1 ? values[0] : { in: values };
+    }
   }
-  if (params.subBrand?.trim()) and.push(buildSubBrandWhere(params.subBrand.trim()) as Prisma.ProductWhereInput);
+  const subBrand = params.subBrand?.trim();
+  if (excludeKey !== 'brand' && excludeKey !== 'subBrand' && subBrand) {
+    and.push(Object.hasOwn(Object.prototype, subBrand) ? { subBrand } : buildSubBrandWhere(subBrand) as Prisma.ProductWhereInput);
+  }
   if (params.target?.trim()) where.target = { contains: params.target.trim() };
   if (catalogNumbers.length === 1) where.catalogNumber = { contains: catalogNumbers[0] };
   else if (catalogNumbers.length > 1) where.catalogNumber = { in: catalogNumbers };
-  if (hosts.length === 1) where.host = hosts[0];
-  else if (hosts.length > 1) where.host = { in: hosts };
-  if (applications.length) and.push({ OR: applications.map((application) => ({ applications: { contains: application } })) });
-  if (reactivities.length) and.push({ OR: reactivities.map((reactivity) => ({ reactivity: { contains: reactivity } })) });
-  if (speciesReactivities.length === 1) where.speciesReactivity = speciesReactivities[0];
-  else if (speciesReactivities.length > 1) where.speciesReactivity = { in: speciesReactivities };
-  if (params.productType?.trim()) {
-    const productType = params.productType.trim();
-    if (productType === '其它化合物') {
-      and.push({ NOT: { OR: ['抑制剂', '拮抗剂', '激动剂'].flatMap((type) => [{ name: { contains: type } }, { type }]) } });
-    } else {
-      and.push({ OR: [{ type: productType }, { name: { contains: productType } }] });
-    }
+  if (excludeKey !== 'host' && hosts.length) where.host = hosts.length === 1 ? hosts[0] : { in: hosts };
+  if (excludeKey !== 'application' && applications.length) {
+    and.push({ OR: applications.map((application) => ({ applications: { contains: application } })) });
   }
-  if (params.promotion) where.promotion = true;
+  if (excludeKey !== 'species' && species.length) {
+    const reactivity = vocabulary?.fields.reactivity;
+    const legacySpecies = vocabulary?.fields.speciesReactivity;
+    and.push(reactivity && legacySpecies ? { OR: [
+      vocabularyCondition('reactivity', reactivity),
+      vocabularyCondition('speciesReactivity', legacySpecies),
+    ] } : fallbackSpeciesWhere(species));
+  }
+  if (excludeKey !== 'type' && types.length) and.push({ OR: types.map(productTypeWhere) });
+  if (excludeKey !== 'storageTemp' && storage.length) {
+    const terms = vocabulary?.fields.storageTemp;
+    and.push(terms ? vocabularyCondition('storageTemp', terms) : {
+      storageTemp: { in: normalizeSearchList(storage.flatMap((value) => STORAGE_TEMP_QUERY_VALUES[value])) },
+    });
+  }
+  if (excludeKey !== 'purity' && purities.length) {
+    const terms = vocabulary?.fields.purity;
+    and.push(terms ? vocabularyCondition('purity', terms) : { purity: { in: purities } });
+  }
+  if (excludeKey !== 'inStock' && params.inStockOnly) {
+    where.inStock = true;
+    where.stockQuantity = { not: 0 };
+  }
+  if (excludeKey !== 'promotion' && params.promotion) where.promotion = true;
+  for (const [key, values] of Object.entries(params.attributes ?? {})) {
+    if (excludeKey === `attr.${key}` || values.length === 0) continue;
+    const terms = vocabulary?.attributes.get(key);
+    const attributeValues = normalizeSearchList(values);
+    if (attributeValues.length === 0) continue;
+    and.push({ attributes: { some: {
+      key,
+      OR: [
+        { normalizedValue: { in: terms?.normalizedValues ?? attributeValues.map(normalizeAttributeFacetValue) } },
+        { value: { in: terms?.values ?? attributeValues } },
+      ],
+    } } });
+  }
   if (scope === 'storefront') Object.assign(where, STOREFRONT_HIDDEN_HAZARDOUS);
   if (and.length) where.AND = and;
   return where;
+}
+
+export function buildProductSearchWhere(
+  params: ProductSearchParams,
+  scope: SearchScope = 'storefront',
+  vocabulary?: FacetVocabulary,
+): Prisma.ProductWhereInput {
+  return createProductSearchWhere(params, scope, undefined, vocabulary);
+}
+
+export function buildProductSearchWhereExcluding(
+  params: ProductSearchParams,
+  excludeKey: FacetFilterKey,
+  scope: SearchScope = 'storefront',
+  vocabulary?: FacetVocabulary,
+): Prisma.ProductWhereInput {
+  return createProductSearchWhere(params, scope, excludeKey, vocabulary);
+}
+
+/** Resolve exact stored spellings once for all queries sharing these fixed constraints. */
+export async function prepareProductFacetVocabulary(
+  params: ProductSearchParams,
+  scope: SearchScope = 'storefront',
+  retainCategory = true,
+): Promise<FacetVocabulary> {
+  const species = new Set(getSelectedFacetValues(params, 'species').map((value) => value.toLowerCase()));
+  const storage = new Set(getSelectedFacetValues(params, 'storageTemp'));
+  const purities = new Set(getSelectedFacetValues(params, 'purity'));
+  const matchers: Array<[VocabularyField, (value: string) => boolean]> = [];
+  const matchesSpecies = (values: string[]) => values.some((value) => species.has(value.toLowerCase()));
+  if (species.size) {
+    matchers.push(
+      ['reactivity', (value) => matchesSpecies(splitSpeciesValues(safeParseStringArray(value)))],
+      ['speciesReactivity', (value) => matchesSpecies(splitSpeciesValues(value))],
+    );
+  }
+  if (storage.size) matchers.push(['storageTemp', (value) => storage.has(normalizeStorageTempBucket(value) ?? '')]);
+  if (purities.size) matchers.push(['purity', (value) => purities.has(normalizePurityToken(value) ?? '')]);
+  const attributes = new Map(Object.entries(params.attributes ?? {}).flatMap(([key, values]) => {
+    const selected = normalizeSearchList(values.map(normalizeAttributeFacetValue));
+    return selected.length ? [[key, new Set(selected)] as const] : [];
+  }));
+  const where = buildProductSearchWhere({
+    keyword: params.keyword,
+    target: params.target,
+    catalogNumbers: params.catalogNumbers,
+    category: retainCategory ? params.category : undefined,
+    subcategory: retainCategory ? params.subcategory : undefined,
+  }, scope);
+
+  const [rows, attributeRows] = await Promise.all([
+    matchers.length ? prisma.product.groupBy({ by: matchers.map(([field]) => field), where }) : [],
+    attributes.size ? prisma.productAttribute.groupBy({
+      by: ['key', 'value', 'normalizedValue'],
+      where: { key: { in: [...attributes.keys()] }, product: where },
+    }) : [],
+  ]);
+  const fields = Object.fromEntries(matchers.map(([field, matches]) => [
+    field,
+    [...new Set(rows.map((row) => row[field]))].filter((value): value is string => typeof value === 'string' && matches(value)),
+  ]));
+  const attributeTerms = new Map([...attributes.keys()].map((key) => [key, {
+    normalizedValues: new Set<string>(), values: new Set<string>(),
+  }]));
+  for (const row of attributeRows) {
+    const selected = attributes.get(row.key);
+    const terms = attributeTerms.get(row.key);
+    if (!selected || !terms) continue;
+    if (row.normalizedValue && selected.has(normalizeAttributeFacetValue(row.normalizedValue))) {
+      terms.normalizedValues.add(row.normalizedValue);
+    }
+    if (selected.has(normalizeAttributeFacetValue(row.value))) terms.values.add(row.value);
+  }
+  return {
+    fields,
+    attributes: new Map([...attributeTerms].map(([key, terms]) => [key, {
+      normalizedValues: [...terms.normalizedValues], values: [...terms.values],
+    }])),
+  };
 }
 
 function searchOrder(sort: ProductSearchSort | undefined): Prisma.ProductOrderByWithRelationInput {
@@ -175,8 +335,8 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
       const merged = mergeProductPackageOptions(row, packageList);
       return {
         ...row,
-        applications: safeStringArray(row.applications),
-        reactivity: safeStringArray(row.reactivity),
+        applications: safeParseStringArray(row.applications),
+        reactivity: safeParseStringArray(row.reactivity),
         ...(merged.length > 0 ? { variants: merged } : {}),
       };
     }
@@ -187,8 +347,8 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
       : [];
     return {
       ...row,
-      applications: safeStringArray(row.applications),
-      reactivity: safeStringArray(row.reactivity),
+      applications: safeParseStringArray(row.applications),
+      reactivity: safeParseStringArray(row.reactivity),
       ...(matching.length > 1
         ? { variants: matching.map(({ catalogNumber, spec, price }) => ({ catalogNumber, spec, price })) }
         : {}),
@@ -202,10 +362,10 @@ export class ProductSearchService {
   static async search(params: ProductSearchParams, options: SearchOptions = {}): Promise<ProductSearchResult<ProductSearchItem | AdminProductSearchItem>> {
     const scope = options.scope || 'storefront';
     const maxLimit = options.maxLimit || (scope === 'admin' ? 1000 : 100);
-    const page = Math.max(Math.floor(params.page || 1), 1);
-    const limit = Math.min(Math.max(Math.floor(params.limit || 12), 1), maxLimit);
+    const page = Math.max(Math.floor(params.page && Number.isFinite(params.page) ? params.page : 1), 1);
+    const limit = Math.min(Math.max(Math.floor(params.limit && Number.isFinite(params.limit) ? params.limit : 12), 1), maxLimit);
     const cacheKey = scope === 'storefront' && isRedisEphemeralStoreConfigured()
-      ? `product-search:${createHash('sha256').update(JSON.stringify({ ...params, page, limit })).digest('hex')}`
+      ? `product-search:v2:${createHash('sha256').update(JSON.stringify({ ...params, page, limit })).digest('hex')}`
       : null;
     if (cacheKey) {
       try {
@@ -215,7 +375,8 @@ export class ProductSearchService {
         console.error('[product search cache read]', error);
       }
     }
-    const baseWhere = buildProductSearchWhere(params, scope);
+    const vocabulary = await prepareProductFacetVocabulary(params, scope);
+    const baseWhere = buildProductSearchWhere(params, scope, vocabulary);
     const where: Prisma.ProductWhereInput = options.extraWhere ? { AND: [baseWhere, options.extraWhere] } : baseWhere;
     if (scope === 'admin') {
       const [rows, total] = await Promise.all([
@@ -223,7 +384,7 @@ export class ProductSearchService {
         prisma.product.count({ where }),
       ]);
       return {
-        products: rows.map((row) => ({ ...row, applications: safeStringArray(row.applications), reactivity: safeStringArray(row.reactivity) })),
+        products: rows.map((row) => ({ ...row, applications: safeParseStringArray(row.applications), reactivity: safeParseStringArray(row.reactivity) })),
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
       };
     }
@@ -233,7 +394,7 @@ export class ProductSearchService {
       prisma.product.count({ where }),
     ]);
     const products = options.deduplicateVariants === false
-      ? rows.map((row) => ({ ...row, applications: safeStringArray(row.applications), reactivity: safeStringArray(row.reactivity) }))
+      ? rows.map((row) => ({ ...row, applications: safeParseStringArray(row.applications), reactivity: safeParseStringArray(row.reactivity) }))
       : await attachVariants(rows);
 
     const result = { products, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
@@ -246,30 +407,4 @@ export class ProductSearchService {
     }
     return result;
   }
-}
-
-function splitParam(value: string | null): string[] {
-  return value ? value.split(',').map((item) => item.trim()).filter(Boolean) : [];
-}
-
-export function productSearchParamsFromUrl(searchParams: URLSearchParams): ProductSearchParams {
-  const sort = searchParams.get('sort');
-  return {
-    keyword: searchParams.get('search') || undefined,
-    brands: splitParam(searchParams.get('brand')),
-    category: searchParams.get('category') || undefined,
-    subcategory: searchParams.get('sub') || undefined,
-    subBrand: searchParams.get('subBrand') || undefined,
-    target: searchParams.get('target') || undefined,
-    applications: splitParam(searchParams.get('application')),
-    catalogNumbers: splitParam(searchParams.get('catalogNumber')),
-    hosts: splitParam(searchParams.get('host')),
-    reactivities: splitParam(searchParams.get('reactivity')),
-    speciesReactivities: splitParam(searchParams.get('species')),
-    productType: searchParams.get('type') || undefined,
-    promotion: searchParams.get('promotion') === 'true',
-    sort: sort === 'price-low' || sort === 'price-high' || sort === 'name' || sort === 'newest' ? sort : 'relevance',
-    page: Number(searchParams.get('page') || 1),
-    limit: Number(searchParams.get('limit') || 12),
-  };
 }

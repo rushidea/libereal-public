@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, useMemo, startTransition, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, startTransition } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Suspense } from 'react';
 import { useModalFocus } from '@/hooks/useModalFocus';
 import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
 
-import { ChevronDown, X, Package, Filter, SlidersHorizontal, GitCompare, LayoutGrid, List, ArrowRight } from 'lucide-react';
+import { X, Package, SlidersHorizontal, GitCompare, LayoutGrid, List, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
@@ -21,15 +21,56 @@ import ProductListGroup from '@/components/ProductListGroup';
 import { ProductGridSkeleton } from '@/components/Skeleton';
 import { groupProductsForListView } from '@/lib/product-list-groups';
 import { productCategories } from '@/data/categories';
-import { useTheme } from '@/components/ThemeProvider';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { Product } from '@/types/Product';
-import { buildProductSearchQuery } from '@/lib/product-search-contract';
+import ProductFacetSidebar, { ProductFacetProfileHint } from '@/components/catalog/ProductFacetSidebar';
+import { resolveDbBrandName } from '@/data/brands';
+import { uniqueCanonicalSubcategory } from '@/data/category-aliases';
+import { normalizeSubBrandName } from '@/lib/brand-sub-brands';
+import type { FilterData } from '@/lib/product-filter-cache';
+import {
+  AVAILABILITY_FACET_OPTIONS,
+  FACET_PROFILES,
+  formatSpeciesLabel,
+  getAllowedFilterKeysForProfile,
+  getFacetGroupDefinitions,
+  PRODUCT_ATTRIBUTE_FACET_REGISTRY,
+  resolveFacetProfile,
+  type FacetFilterKey,
+  type ProductAttributeFacetKey,
+} from '@/lib/product-facet-profiles';
+import {
+  buildProductSearchQuery,
+  getSelectedFacetValues,
+  productSearchParamsFromUrl,
+  serializeProductSearchList,
+  type ProductSearchParams,
+  type ProductSearchResponse,
+} from '@/lib/product-search-contract';
+
+const EMPTY_PRODUCTS: Product[] = [];
+
 
 type SortOption = 'relevance' | 'price-low' | 'price-high' | 'name';
 type ViewMode = 'list' | 'grid';
+type ChipKey = FacetFilterKey | 'sub' | 'target' | 'catalogNumber';
 const DEFAULT_PAGE_SIZE = 12;
 const VIEW_MODE_KEY = 'products-view-mode';
+const FILTER_KEYS = ['type', 'host', 'application', 'species', 'storageTemp', 'purity', 'brand', 'subBrand', 'inStock', 'promotion'] as const;
+const FACET_LABELS: Record<string, string> = {
+  category: '产品分类',
+  sub: '子分类',
+  type: '细分类型',
+  host: '宿主来源',
+  application: '实验应用',
+  species: '适用种属',
+  storageTemp: '储存温度',
+  purity: '纯度',
+  brand: '品牌',
+  subBrand: '子品牌',
+  target: '靶点',
+  catalogNumber: '货号',
+};
 
 function getAdaptivePageSize(width: number) {
   if (width < 640) return 8;
@@ -38,64 +79,94 @@ function getAdaptivePageSize(width: number) {
   return 20;
 }
 
-interface FilterOptions {
-  brands: string[];
-  categories: string[];
-  hosts: string[];
-  applications: string[];
-  reactivities: string[];
-  speciesReactivities: string[];
-  types: string[];
-  brandCounts: Record<string, number>;
-  brandSubBrands: Record<string, { name: string; count: number }[]>;
-  subCounts?: Record<string, number>;
+function setParam(params: URLSearchParams, key: string, value: string | undefined | null) {
+  if (value) params.set(key, value);
+  else params.delete(key);
 }
 
-function parseSetParam(value: string): Set<string> {
-  return new Set(value.split(',').map(s => s.trim()).filter(Boolean));
+function setListParam(params: URLSearchParams, key: string, values: readonly string[]) {
+  setParam(params, key, serializeProductSearchList(values));
 }
 
-function setToParam(set: Set<string>): string {
-  return [...set].join(',');
+function editCatalogUrl(edit: (params: URLSearchParams) => void, push = false) {
+  // Next synchronizes native history changes with useSearchParams. Reading the
+  // live URL keeps consecutive toggles ordered even before React rerenders.
+  const params = new URLSearchParams(window.location.search);
+  const filters = productSearchParamsFromUrl(params);
+  setParam(params, 'cat', filters.category);
+  setParam(params, 'q', filters.keyword);
+  setListParam(params, 'species', getSelectedFacetValues(filters, 'species'));
+  setListParam(params, 'type', getSelectedFacetValues(filters, 'type'));
+  for (const key of ['category', 'search', 'keyword', 'reactivity', 'productType', 'page']) params.delete(key);
+  edit(params);
+  const query = params.toString();
+  const url = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+  if (url === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
+  if (push) window.history.pushState(null, '', url);
+  else window.history.replaceState(null, '', url);
+}
+
+function navigateCategoryUrl(category: string | null, subcategory: string | undefined, push: boolean) {
+  const { profileKey } = resolveFacetProfile({ category: category ?? undefined, subcategory });
+  const profile = FACET_PROFILES[profileKey];
+  const allowed = getAllowedFilterKeysForProfile(profile);
+  editCatalogUrl((params) => {
+    const previousCategory = params.get('cat') ?? undefined;
+    const previousSubcategory = params.get('sub') ?? undefined;
+    const oldProfile = FACET_PROFILES[resolveFacetProfile({ category: previousCategory, subcategory: previousSubcategory }).profileKey];
+    const oldTypeLabel = oldProfile.dimensions.find(({ kind }) => kind === 'type')?.label;
+    const newTypeLabel = profile.dimensions.find(({ kind }) => kind === 'type')?.label;
+    setParam(params, 'cat', category);
+    setParam(params, 'sub', subcategory);
+    for (const key of new Set(params.keys())) {
+      if ((FILTER_KEYS.some((filter) => filter === key) || key.startsWith('attr.')) && !allowed.has(key as FacetFilterKey)) {
+        params.delete(key);
+      }
+    }
+    if (oldTypeLabel && oldTypeLabel !== newTypeLabel) params.delete('type');
+    else if (subcategory && previousSubcategory && previousSubcategory !== subcategory) {
+      const previousChildren = productCategories.find(({ name }) => name === previousCategory)
+        ?.sub.find(({ name }) => name === previousSubcategory)?.child ?? [];
+      const newChildren = productCategories.find(({ name }) => name === category)
+        ?.sub.find(({ name }) => name === subcategory)?.child ?? [];
+      const types = getSelectedFacetValues(productSearchParamsFromUrl(params), 'type');
+      setListParam(params, 'type', types.filter((value) => !previousChildren.includes(value) || newChildren.includes(value)));
+    }
+  }, push);
+}
+
+function selectedValues(params: ProductSearchParams, key: FacetFilterKey) {
+  const values = getSelectedFacetValues(params, key);
+  if (key === 'brand') return [...new Set(values.map(resolveDbBrandName))];
+  if (key === 'subBrand') return values.map(normalizeSubBrandName);
+  return values;
+}
+
+function sameFacetValue(key: FacetFilterKey, left: string, right: string) {
+  return key === 'species' ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
 
 function ProductsContent() {
-  const searchParams = useSearchParams();
+  const locationQuery = useSearchParams().toString();
   const router = useRouter();
-  const cat = searchParams.get('cat') ?? '';
-  const sub = searchParams.get('sub') ?? '';
-  const brand = searchParams.get('brand') ?? '';
-  const subBrand = searchParams.get('subBrand') ?? '';
-  const query = searchParams.get('q') ?? searchParams.get('keyword') ?? '';
-  const typeParam = searchParams.get('type') ?? '';
-  const hostParam = searchParams.get('host') ?? '';
-  const applicationParam = searchParams.get('application') ?? '';
-  const reactivityParam = searchParams.get('reactivity') ?? '';
-  const speciesParam = searchParams.get('species') ?? '';
-  const promotionParam = searchParams.get('promotion') ?? '';
-
-  const selectedHosts = useMemo(() => parseSetParam(hostParam), [hostParam]);
-  const selectedApplications = useMemo(() => parseSetParam(applicationParam), [applicationParam]);
-  const selectedReactivities = useMemo(() => parseSetParam(reactivityParam), [reactivityParam]);
-  const selectedSpecies = useMemo(() => parseSetParam(speciesParam), [speciesParam]);
-  const selectedTypes = useMemo(() => {
-    const s = new Set<string>();
-    if (typeParam) s.add(typeParam);
-    return s;
-  }, [typeParam]);
-  const selectedBrands = useMemo(() => parseSetParam(brand), [brand]);
+  const filters = useMemo(() => productSearchParamsFromUrl(new URLSearchParams(locationQuery)), [locationQuery]);
+  const { category: cat = '', subcategory: sub = '', keyword: query = '' } = filters;
+  const currentCat = productCategories.find((category) => category.name === cat);
+  const l1Index = currentCat ? productCategories.indexOf(currentCat) : null;
+  const l2Index = l1Index === null || l1Index < 0
+    ? -1
+    : productCategories[l1Index].sub.findIndex(({ name }) => name === sub);
 
   const { addItem, removeItem, isInCart: contextIsInCart } = useCart();
   const { compareList } = useCompare();
   const [sortBy, setSortBy] = useState<SortOption>('relevance');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
-  const skipViewModeWrite = useRef(true);
-  const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const pageSizeRef = useRef(DEFAULT_PAGE_SIZE);
   const [jumpValue, setJumpValue] = useState('');
   const [showQuickOrder, setShowQuickOrder] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [hoverL2Open, setHoverL2Open] = useState(Boolean(cat));
   const filterDialogRef = useRef<HTMLDivElement>(null);
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   useModalFocus(sidebarOpen, filterDialogRef, closeSidebar);
@@ -117,352 +188,209 @@ function ProductsContent() {
     };
   }, [closeSidebar, sidebarOpen]);
 
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [hoverL2Open, setHoverL2Open] = useState(false);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { theme, mounted, toggleTheme } = useTheme();
+  const filterQuery = buildProductSearchQuery({ ...filters, sort: undefined, page: undefined, limit: undefined }).toString();
+  const listingKey = `${filterQuery}|sort=${sortBy}|limit=${pageSize}`;
+  const [pagination, setPagination] = useState({ listingKey, page: 1 });
+  const page = pagination.listingKey === listingKey ? pagination.page : 1;
+  if (pagination.listingKey !== listingKey) {
+    setPagination({ listingKey, page: 1 });
+  }
+  const setPage = (next: number | ((current: number) => number)) =>
+    setPagination((current) => ({ listingKey, page: typeof next === 'function' ? next(current.page) : next }));
 
-  const [products, setProducts] = useState<Product[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [filterOptions, setFilterOptions] = useState<FilterOptions>({
-    brands: [],
-    categories: [],
-    hosts: [],
-    applications: [],
-    reactivities: [],
-    speciesReactivities: [],
-    types: [],
-    brandCounts: {},
-    brandSubBrands: {},
-  });
-
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-
-  const l1Index = useMemo(() =>
-    cat ? productCategories.findIndex((c) => c.name === cat) : null,
-    [cat]
-  );
-  const l2Index = useMemo(() => {
-    if (!cat || !sub || l1Index === null || l1Index < 0) return null;
-    const l1 = productCategories[l1Index];
-    return l1.sub.findIndex((s) => s.name === sub);
-  }, [cat, sub, l1Index]);
-
-  const updateParams = useCallback((updates: Record<string, string | null>) => {
-    const params = new URLSearchParams(searchParams.toString());
-    Object.entries(updates).forEach(([key, value]) => {
-      if (value === null || value === '') params.delete(key);
-      else params.set(key, value);
-    });
-    router.replace(`/products/catalog?${params.toString()}`);
-    setPage(1);
-  }, [router, searchParams]);
-
-  const fetchProducts = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = buildProductSearchQuery({
-        keyword: query,
-        category: cat,
-        subcategory: sub,
-        productType: typeParam,
-        hosts: [...selectedHosts],
-        applications: [...selectedApplications],
-        reactivities: [...selectedReactivities],
-        speciesReactivities: [...selectedSpecies],
-        promotion: promotionParam === 'true',
-        brands: [...selectedBrands],
-        subBrand,
-        sort: sortBy,
-        page,
-        limit: pageSize,
-      });
-
-      const res = await fetch(`/api/products?${params.toString()}`);
-      if (res.ok) {
-        const data = await res.json();
-        setProducts(data.products);
-        setTotal(data.pagination.total);
-      }
-    } catch (err) {
-      console.error('Failed to fetch products:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [query, cat, sub, typeParam, promotionParam, subBrand, sortBy, page, pageSize, selectedHosts, selectedApplications, selectedReactivities, selectedSpecies, selectedBrands]);
-
-  const fetchFilterOptions = useCallback(async () => {
-    try {
-      const params = new URLSearchParams();
-      if (cat) params.set('category', cat);
-      if (sub) params.set('sub', sub);
-      const qs = params.toString();
-      const res = await fetch(`/api/products/filters${qs ? `?${qs}` : ''}`);
-      if (res.ok) {
-        const data = await res.json();
-        setFilterOptions(data);
-      }
-    } catch (err) {
-      console.error('Failed to fetch filter options:', err);
-    }
-  }, [cat, sub]);
+  const productParams = new URLSearchParams(filterQuery);
+  productParams.set('sort', sortBy);
+  productParams.set('page', String(page));
+  productParams.set('limit', String(pageSize));
+  const productQuery = productParams.toString();
+  const [productResult, setProductResult] = useState<{ query: string; data: ProductSearchResponse<Product> }>();
+  const productData = productResult?.query === productQuery ? productResult.data : undefined;
+  const pageProducts = productData?.products ?? EMPTY_PRODUCTS;
+  const totalPages = productData?.pagination.totalPages ?? 0;
+  const loading = !productData;
+  const [facetResult, setFacetResult] = useState<{
+    category: string;
+    subcategory: string;
+    keyword: string;
+    data: FilterData;
+  }>();
 
   useEffect(() => {
-    fetchFilterOptions();
-  }, [fetchFilterOptions]);
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch(`/api/products?${productQuery}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data: ProductSearchResponse<Product> = await response.json();
+        if (!controller.signal.aborted) setProductResult({ query: productQuery, data });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        console.error('Failed to fetch products:', error);
+        setProductResult({ query: productQuery, data: { products: [], pagination: { page, limit: pageSize, total: 0, totalPages: 0 } } });
+      }
+    })();
+    return () => controller.abort();
+  }, [productQuery, page, pageSize]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch(`/api/products/filters${filterQuery ? `?${filterQuery}` : ''}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data: FilterData = await response.json();
+        if (!controller.signal.aborted) setFacetResult({ category: cat, subcategory: sub, keyword: query, data });
+      } catch (error) {
+        if (!controller.signal.aborted) console.error('Failed to fetch filter options:', error);
+      }
+    })();
+    return () => controller.abort();
+  }, [filterQuery, cat, sub, query]);
 
   useEffect(() => {
     const stored = localStorage.getItem(VIEW_MODE_KEY);
-    if (stored === 'grid' || stored === 'list') {
-      setViewMode(stored);
-    }
+    if (stored === 'grid' || stored === 'list') startTransition(() => setViewMode(stored));
   }, []);
 
-  useEffect(() => {
-    const updatePageSize = () => {
-      const next = getAdaptivePageSize(window.innerWidth);
-      if (pageSizeRef.current === next) return;
-      pageSizeRef.current = next;
-      setPage(1);
-      setPageSize(next);
-    };
+  const changeViewMode = (next: ViewMode) => {
+    setViewMode(next);
+    localStorage.setItem(VIEW_MODE_KEY, next);
+  };
 
+  useEffect(() => {
+    const updatePageSize = () => setPageSize(getAdaptivePageSize(window.innerWidth));
     updatePageSize();
     window.addEventListener('resize', updatePageSize);
     return () => window.removeEventListener('resize', updatePageSize);
   }, []);
 
   useEffect(() => {
-    if (skipViewModeWrite.current) {
-      skipViewModeWrite.current = false;
-      return;
-    }
-    localStorage.setItem(VIEW_MODE_KEY, viewMode);
-  }, [viewMode]);
-
-  useEffect(() => {
-    startTransition(() => {
-      fetchProducts();
-    });
-  }, [fetchProducts]);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (!document.getElementById('products-nav')?.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
+    const handler = (event: MouseEvent) => {
+      if (!document.getElementById('products-nav')?.contains(event.target as Node)) setMenuOpen(false);
     };
     document.addEventListener('click', handler);
     return () => document.removeEventListener('click', handler);
   }, []);
 
-  useEffect(() => {
-    startTransition(() => { setMenuOpen(false); });
-  }, [cat, sub, typeParam]);
-
-  // Auto-cleanup stale sub: if sub doesn't exist under currentCat (e.g. old subcategory name from
-  // a prior schema version), drop the sub so the page renders correctly with the latest taxonomy.
-  useEffect(() => {
-    if (!cat || !sub) return;
-    const subExists = productCategories
-      .find((c) => c.name === cat)
-      ?.sub.some((s) => s.name === sub);
-    if (!subExists) {
-      startTransition(() => {
-        const params = new URLSearchParams(searchParams.toString());
-        params.delete('sub');
-        params.delete('type');
-        router.replace(`/products/catalog?${params.toString()}`);
-      });
-    }
-  }, [cat, sub, router, searchParams]);
-
-  useEffect(() => {
-    if (l1Index !== null) {
-      setHoverL2Open(true);
-    }
-  }, [l1Index]);
-
-  useEffect(() => {
-    startTransition(() => { setPage(1); });
-  }, [cat, sub, brand, subBrand, sortBy, query, typeParam, hostParam, applicationParam, reactivityParam, promotionParam]);
-
-  const currentCat = useMemo(() => productCategories.find((c) => c.name === cat), [cat]);
-  const currentL2 = useMemo(() => currentCat?.sub.find((s) => s.name === sub), [currentCat, sub]);
-  const l3Options = currentL2?.child ?? [];
-
-  const handleL1Click = (idx: number) => {
-    const c = productCategories[idx];
+  const navigateCategory = (category: string | null, subcategory?: string, push = true) => {
     setMenuOpen(false);
-    router.push(`/products/catalog?cat=${encodeURIComponent(c.name)}`);
-  };
-  const handleL2Click = (l1: typeof productCategories[0], l2Idx: number) => {
-    const s = l1.sub[l2Idx];
-    setMenuOpen(false);
-    const params = new URLSearchParams();
-    params.set('cat', l1.name);
-    params.set('sub', s.name);
-    router.push(`/products/catalog?${params.toString()}`);
-  };
-  const handleL3Click = (child: string) => {
-    setMenuOpen(false);
-    updateParams({ type: child, cat, sub });
+    setHoverL2Open(Boolean(category));
+    navigateCategoryUrl(category, subcategory, push);
   };
 
-  const toggleFacet = (key: 'host' | 'application' | 'reactivity' | 'species' | 'brand' | 'type', value: string) => {
-    if (key === 'type') {
-      updateParams({ type: typeParam === value ? null : value });
-      return;
-    }
-    const map = {
-      host: selectedHosts,
-      application: selectedApplications,
-      reactivity: selectedReactivities,
-      species: selectedSpecies,
-      brand: selectedBrands,
-    };
-    const next = new Set(map[key]);
-    if (next.has(value)) next.delete(value);
-    else next.add(value);
+  useEffect(() => {
+    if (!cat || !sub || l2Index !== -1) return;
+    const alias = uniqueCanonicalSubcategory(sub);
+    navigateCategoryUrl(cat, currentCat?.sub.some(({ name }) => name === alias) ? alias ?? undefined : undefined, false);
+  }, [cat, sub, l2Index, currentCat]);
 
-    const updates: Record<string, string | null> = { [key]: setToParam(next) || null };
-    if (key === 'brand' && !next.has(value)) {
-      const subBrandsForBrand = filterOptions.brandSubBrands[value] ?? [];
-      if (subBrand && subBrandsForBrand.some(sb => sb.name === subBrand)) {
-        updates.subBrand = null;
+  const toggleFacet = (key: FacetFilterKey, value: string, remove = false) => {
+    editCatalogUrl((params) => {
+      if (key === 'inStock' || key === 'promotion') {
+        setParam(params, key, !remove && params.get(key) !== 'true' ? 'true' : null);
+        return;
       }
-    }
-    if (key === 'brand' && next.size !== 1) {
-      updates.subBrand = null;
-    }
-    updateParams(updates);
-  };
-
-  const selectSubBrand = (parentBrand: string, name: string) => {
-    if (subBrand === name && selectedBrands.has(parentBrand) && selectedBrands.size === 1) {
-      updateParams({ subBrand: null });
-      return;
-    }
-    updateParams({ brand: parentBrand, subBrand: name });
-  };
-
-  const clearAllFilters = () => {
-    updateParams({
-      host: null,
-      application: null,
-      reactivity: null,
-      species: null,
-      brand: null,
-      subBrand: null,
-      type: null,
-      promotion: null,
+      const current = selectedValues(productSearchParamsFromUrl(params), key);
+      const selected = current.some((entry) => sameFacetValue(key, entry, value));
+      const next = selected || remove ? current.filter((entry) => !sameFacetValue(key, entry, value)) : [...current, value];
+      setListParam(params, key, next);
+      if (key === 'brand') params.delete('subBrand');
     });
   };
 
-  const hasActiveFilters =
-    selectedHosts.size > 0 ||
-    selectedApplications.size > 0 ||
-    selectedReactivities.size > 0 ||
-    selectedSpecies.size > 0 ||
-    selectedBrands.size > 0 ||
-    !!subBrand ||
-    !!typeParam ||
-    promotionParam === 'true';
-
-  const activeChips = useMemo(() => {
-    const chips: { label: string; key: string; value: string }[] = [];
-    if (typeParam) chips.push({ label: typeParam, key: 'type', value: typeParam });
-    selectedHosts.forEach(v => chips.push({ label: v, key: 'host', value: v }));
-    selectedApplications.forEach(v => chips.push({ label: v, key: 'application', value: v }));
-    selectedReactivities.forEach(v => chips.push({ label: v, key: 'reactivity', value: v }));
-    selectedSpecies.forEach(v => chips.push({ label: v, key: 'species', value: v }));
-    selectedBrands.forEach(v => chips.push({ label: v, key: 'brand', value: v }));
-    if (subBrand) chips.push({ label: subBrand, key: 'subBrand', value: subBrand });
-    return chips;
-  }, [typeParam, selectedHosts, selectedApplications, selectedReactivities, selectedSpecies, selectedBrands, subBrand]);
-
-  const removeChip = (key: string, value: string) => {
-    if (key === 'type') {
-      updateParams({ type: null });
-      return;
-    }
-    if (key === 'cat') {
-      updateParams({ cat: null, sub: null, type: null });
-      return;
-    }
-    if (key === 'sub') {
-      updateParams({ sub: null, type: null });
-      return;
-    }
-    if (key === 'promotion') {
-      updateParams({ promotion: null });
-      return;
-    }
-    if (key === 'subBrand') {
-      updateParams({ subBrand: null });
-      return;
-    }
-    const map: Record<string, Set<string>> = {
-      host: selectedHosts,
-      application: selectedApplications,
-      reactivity: selectedReactivities,
-      species: selectedSpecies,
-      brand: selectedBrands,
-    };
-    const next = new Set(map[key]);
-    next.delete(value);
-    updateParams({ [key]: setToParam(next) || null });
+  const selectSubBrand = (brand: string, subBrand: string | null) => {
+    editCatalogUrl((params) => {
+      params.set('brand', brand);
+      setParam(params, 'subBrand', subBrand);
+    });
   };
 
-  const catalogTitle = query
-    ? `搜索 "${query}"`
-    : promotionParam === 'true'
-      ? '促销产品'
-      : '产品目录';
+  const clearAllFilters = () => {
+    editCatalogUrl((params) => {
+      for (const key of ['target', 'catalogNumber', ...FILTER_KEYS]) params.delete(key);
+      for (const key of new Set(params.keys())) {
+        if (key.startsWith('attr.')) params.delete(key);
+      }
+    });
+  };
 
-  const totalPages = Math.ceil(total / pageSize);
-  const pageProducts = products;
+  const filterOptions = facetResult?.category === cat && facetResult.subcategory === sub && facetResult.keyword === query
+    ? facetResult.data : undefined;
+  const resolvedContext = filterOptions?.resolvedContext ?? resolveFacetProfile({ category: cat, subcategory: sub });
+  const profile = FACET_PROFILES[resolvedContext.profileKey];
+  const filterLabels = new Map(getFacetGroupDefinitions(profile).map(({ key, label }) => [key, label]));
+  const labelFor = (key: ChipKey, value: string) => {
+    if (key === 'inStock' || key === 'promotion') return AVAILABILITY_FACET_OPTIONS[key];
+    const attribute = key.startsWith('attr.') ? key.slice('attr.'.length) : undefined;
+    const attributeLabel = attribute && Object.hasOwn(PRODUCT_ATTRIBUTE_FACET_REGISTRY, attribute)
+      ? PRODUCT_ATTRIBUTE_FACET_REGISTRY[attribute as ProductAttributeFacetKey] : attribute;
+    const facet = filterOptions?.facets.find((group) => group.key === key);
+    const option = facet?.options.find((item) => sameFacetValue(key as FacetFilterKey, item.value, value));
+    const label = facet?.label ?? filterLabels.get(key as FacetFilterKey) ?? attributeLabel ?? FACET_LABELS[key] ?? key;
+    return `${label}：${option?.label ?? (key === 'species' ? formatSpeciesLabel(value) : value)}`;
+  };
+  const chipValues: Array<[ChipKey, string[]]> = [
+    ['category', cat ? [cat] : []],
+    ['sub', sub ? [sub] : []],
+    ...FILTER_KEYS.map((key): [ChipKey, string[]] => [key, selectedValues(filters, key)]),
+    ...Object.keys(filters.attributes ?? {}).map((key): [ChipKey, string[]] => [`attr.${key}`, selectedValues(filters, `attr.${key}`)]),
+    ['target', filters.target ? [filters.target] : []],
+    ['catalogNumber', filters.catalogNumbers ?? []],
+  ];
+  const activeChips = chipValues.flatMap(([key, values]) => values.map((value) => ({ key, value, label: labelFor(key, value) })));
+  const hasActiveFilters = activeChips.length > 0;
+  const hasNarrowingFilters = activeChips.some(({ key }) => key !== 'category' && key !== 'sub');
 
-  const listGroups = useMemo(
-    () => groupProductsForListView(pageProducts, sub || cat || '产品列表'),
-    [pageProducts, sub, cat],
-  );
+  const removeChip = (key: ChipKey, value: string) => {
+    if (key === 'category') navigateCategory(null, undefined, false);
+    else if (key === 'sub') navigateCategory(cat, undefined, false);
+    else if (key === 'subBrand' || key === 'target') editCatalogUrl((params) => params.delete(key));
+    else if (key === 'catalogNumber') editCatalogUrl((params) => {
+      const current = productSearchParamsFromUrl(params).catalogNumbers ?? [];
+      setListParam(params, key, current.filter((item) => item !== value));
+    });
+    else toggleFacet(key, value, true);
+  };
 
+  const facets = filterOptions?.facets.map((facet) => ({
+    ...facet,
+    options: facet.options.map((option) => {
+      const key = facet.key === 'availability' ? option.value as 'inStock' | 'promotion' : facet.key;
+      return {
+        ...option,
+        selected: selectedValues(filters, key).some((value) => sameFacetValue(key, option.value, value)),
+        subOptions: option.subOptions?.map((item) => ({ ...item, selected: selectedValues(filters, 'subBrand').includes(item.value) })),
+      };
+    }),
+  })) ?? [];
+
+  const catalogTitle = query ? `搜索 "${query}"` : filters.promotion ? '促销产品' : '产品目录';
+  const listGroups = useMemo(() => groupProductsForListView(pageProducts, sub || cat || '产品列表'), [pageProducts, sub, cat]);
   const addToCart = (product: Product) => { addItem(product); };
   const isInCart = (id: string) => contextIsInCart(id);
 
-  const toggleCollapse = (key: string) =>
-    setCollapsed(prev => ({ ...prev, [key]: !prev[key] }));
-
-  const subCounts = filterOptions.subCounts ?? {};
-
   const renderSubPills = (className: string) => {
-    if (!currentCat || currentCat.sub.length === 0 || query) return null;
+    if (!currentCat?.sub.length || query) return null;
     return (
       <div className={`${className} min-w-0 max-w-full`}>
         <button
-          onClick={() => updateParams({ sub: null, type: null })}
-          className={!sub ? uiSurfaces.activePill : uiSurfaces.ghostPill}
+          type="button"
+          onClick={() => navigateCategory(currentCat.name, undefined, false)}
+          className={`min-h-[44px] ${!sub ? uiSurfaces.activePill : uiSurfaces.ghostPill}`}
         >
           全部
         </button>
-        {currentCat.sub.map((s) => {
-          const isEmpty = subCounts[s.name] === 0;
+        {currentCat.sub.map((item) => {
+          const isEmpty = filterOptions?.subCounts[item.name] === 0;
           return (
             <button
-              key={s.name}
-              onClick={() => updateParams({ sub: s.name, type: null })}
-              className={
-                sub === s.name
-                  ? uiSurfaces.activePill
-                  : isEmpty
-                    ? uiSurfaces.disabledPill
-                    : uiSurfaces.ghostPill
-              }
+              type="button"
+              key={item.name}
+              onClick={() => navigateCategory(currentCat.name, item.name, false)}
+              className={`min-h-[44px] ${sub === item.name ? uiSurfaces.activePill : isEmpty ? uiSurfaces.disabledPill : uiSurfaces.ghostPill}`}
               title={isEmpty ? '暂无产品' : undefined}
             >
-              {s.name}
+              {item.name}
             </button>
           );
         })}
@@ -470,155 +398,26 @@ function ProductsContent() {
     );
   };
 
-  const renderL3Pills = (className: string) => {
-    if (l3Options.length === 0 || query) return null;
-    if (cat === 'ELISA试剂盒' && filterOptions.types.length > 0) return null;
-    return (
-      <div className={`${className} min-w-0 max-w-full`}>
-        <button
-          onClick={() => updateParams({ type: null })}
-          className={!typeParam ? uiSurfaces.activePill : uiSurfaces.ghostPill}
-        >
-          全部类型
-        </button>
-        {l3Options.map((child) => (
-          <button
-            key={child}
-            onClick={() => updateParams({ type: child })}
-            className={typeParam === child ? uiSurfaces.activePill : uiSurfaces.ghostPill}
-          >
-            {child}
-          </button>
-        ))}
-      </div>
-    );
-  };
-
-  const facetSections: ReadonlyArray<{
-    key: 'host' | 'type' | 'applications' | 'reactivity' | 'species';
-    label: string;
-    options: string[];
-    selected: Set<string>;
-  }> = [
-    { key: 'host', label: '宿主', options: filterOptions.hosts, selected: selectedHosts },
-    cat === 'ELISA试剂盒' && filterOptions.types.length > 0
-      ? { key: 'type', label: '应用', options: filterOptions.types, selected: selectedTypes }
-      : { key: 'applications', label: '应用', options: filterOptions.applications, selected: selectedApplications },
-    { key: 'reactivity', label: '反应性', options: filterOptions.reactivities, selected: selectedReactivities },
-    { key: 'species', label: '种属', options: filterOptions.speciesReactivities, selected: selectedSpecies },
-  ];
-
-  const renderFilterSections = (mobile: boolean) => (
-    <>
-      {facetSections.map(({ key, label, options, selected }) => {
-        if (options.length === 0) return null;
-        const isOpen = !collapsed[key];
-        const facetKey = key === 'applications' ? 'application' : key;
-        return (
-          <div key={key} className={`border-b border-slate-100 dark:border-slate-300 ${mobile ? 'pb-3 mb-3' : 'pb-2 mb-2'} last:border-0 last:pb-0 last:mb-0`}>
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              onClick={() => toggleCollapse(key)}
-              className={`flex items-center justify-between w-full font-medium text-slate-600 hover:text-brand-600 dark:text-slate-700 dark:hover:text-brand-500 ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
-            >
-              <span>{label}{selected.size > 0 && ` (${selected.size})`}</span>
-              <ChevronDown size={mobile ? 14 : 12} className={`transition-transform ${isOpen ? '' : '-rotate-90'}`} />
-            </button>
-            {isOpen && (
-              <div className={`space-y-1 mt-1 pl-1 max-h-60 overflow-y-auto ${mobile ? 'space-y-2 mt-3' : ''}`}>
-                {options.map((opt) => (
-                  <label key={opt} className={`flex items-start gap-2 text-slate-500 cursor-pointer hover:text-slate-700 dark:text-slate-600 dark:hover:text-slate-700 ${mobile ? 'min-h-[44px] items-center gap-3 text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'}`}>
-                    <input
-                      type="checkbox"
-                      checked={selected.has(opt)}
-                      onChange={() => toggleFacet(facetKey, opt)}
-                      className={`rounded border-slate-300 bg-white text-brand-500 focus:ring-brand-400 dark:border-slate-400 dark:bg-slate-100 ${mobile ? 'w-5 h-5' : 'mt-0.5'}`}
-                    />
-                    <span className={mobile ? '' : 'truncate'}>{opt}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {filterOptions.brands.length > 0 && (
-        <div className={`border-b border-gray-100 ${mobile ? 'pb-3 mb-3' : 'pb-2 mb-2'} last:border-0`}>
-          <button
-            type="button"
-            aria-expanded={!collapsed.brand}
-            onClick={() => toggleCollapse('brand')}
-            className={`flex items-center justify-between w-full font-semibold text-gray-700 hover:text-brand-600 ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
-          >
-            <span>品牌{selectedBrands.size > 0 && ` (${selectedBrands.size})`}</span>
-            <ChevronDown size={mobile ? 14 : 12} className={`transition-transform ${!collapsed.brand ? '' : '-rotate-90'}`} />
-          </button>
-          {!collapsed.brand && (
-            <div className={`space-y-1 mt-1 pl-1 max-h-60 overflow-y-auto ${mobile ? 'space-y-2 mt-3' : ''}`}>
-              {filterOptions.brands.map((opt) => {
-                const subBrands = filterOptions.brandSubBrands[opt] ?? [];
-                const showSubBrands = selectedBrands.has(opt) && subBrands.length > 0;
-                return (
-                  <div key={opt}>
-                    <label className={`flex items-start gap-2 text-gray-600 cursor-pointer hover:text-brand-600 ${mobile ? 'min-h-[44px] items-center gap-3 text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'}`}>
-                      <input
-                        type="checkbox"
-                        checked={selectedBrands.has(opt)}
-                        onChange={() => toggleFacet('brand', opt)}
-                        className={`rounded border-gray-300 text-brand-500 focus:ring-brand-400 ${mobile ? 'w-5 h-5' : 'mt-0.5'}`}
-                      />
-                      <span className={mobile ? '' : 'truncate'}>
-                        {opt}
-                      </span>
-                    </label>
-                    {showSubBrands && (
-                      <div className={`ml-5 mt-1 space-y-1 border-l border-gray-200 pl-2 max-h-72 overflow-y-auto ${mobile ? 'space-y-2' : ''}`}>
-                        {subBrands.map((sb) => (
-                          <label
-                            key={sb.name}
-                            className={`flex items-start gap-2 text-gray-500 cursor-pointer hover:text-brand-600 ${mobile ? 'min-h-[44px] items-center gap-3 text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'}`}
-                          >
-                            <input
-                              type="radio"
-                              name={`subBrand-${mobile ? 'mobile' : 'desktop'}-${opt}`}
-                              checked={subBrand === sb.name && selectedBrands.has(opt)}
-                              onChange={() => selectSubBrand(opt, sb.name)}
-                              className={`border-gray-300 text-brand-500 focus:ring-brand-400 ${mobile ? 'w-4 h-4' : 'mt-0.5'}`}
-                            />
-                            <span className={mobile ? '' : 'truncate'}>
-                              {sb.name}
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-    </>
-  );
+  const sidebarProps = { facets, resolvedContext, onToggle: toggleFacet, onCategoryChange: navigateCategory, onSubBrandChange: selectSubBrand };
 
   return (
     <>
       <AdaptiveHeader
         showNav={false}
-        onSearch={(q) => updateParams({ q: q || null })}
+        onSearch={(q) => editCatalogUrl((params) => setParam(params, 'q', q))}
         showQuickOrder
         onQuickOrderToggle={() => setShowQuickOrder(true)}
         showProductNav
         productCategories={productCategories}
-        onL1Click={handleL1Click}
-        onL2Click={handleL2Click}
-        onL3Click={handleL3Click}
+        onL1Click={(index) => navigateCategory(productCategories[index].name)}
+        onL2Click={(category, index) => navigateCategory(category.name, category.sub[index].name)}
+        onL3Click={(value) => {
+          setMenuOpen(false);
+          editCatalogUrl((params) => setParam(params, 'type', value));
+        }}
         l1Index={l1Index}
-        l2Index={l2Index}
-        l3Type={typeParam}
+        l2Index={l2Index === -1 ? null : l2Index}
+        l3Type={selectedValues(filters, 'type').length === 1 ? selectedValues(filters, 'type')[0] : ''}
         menuOpen={menuOpen}
         onMenuOpenChange={setMenuOpen}
         hoverL2Open={hoverL2Open}
@@ -641,15 +440,17 @@ function ProductsContent() {
                 <button
                   key={`${chip.key}-${chip.value}`}
                   onClick={() => removeChip(chip.key, chip.value)}
-                  className="inline-flex items-center gap-1 rounded-full border border-white/70 bg-white/70 px-2.5 py-1 text-[11px] font-medium text-slate-600 shadow-sm shadow-slate-200/40 transition hover:bg-white hover:text-slate-800 dark:border-slate-300/70 dark:bg-slate-100/64 dark:text-slate-600 dark:hover:bg-slate-100/78"
+                  className={`inline-flex min-h-[44px] max-w-full items-center gap-1 rounded-brand px-2.5 text-[11px] lg:min-h-0 lg:py-1 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
                 >
-                  {chip.label}
-                  <X size={10} />
+                  <span className="min-w-0 break-words">{chip.label}</span>
+                  <X size={10} aria-hidden="true" className="shrink-0" />
                 </button>
               ))}
-              <button onClick={clearAllFilters} className="text-[11px] font-medium text-slate-500 underline underline-offset-2 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-700">
-                清除全部
-              </button>
+              {hasNarrowingFilters && (
+                <button type="button" onClick={clearAllFilters} className={`min-h-[44px] text-[11px] underline underline-offset-2 lg:min-h-0 ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}>
+                  清除全部
+                </button>
+              )}
             </div>
           )}
 
@@ -672,14 +473,13 @@ function ProductsContent() {
 
             <div className="hidden min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex">
               {renderSubPills('contents')}
-              {renderL3Pills('contents')}
             </div>
 
             <div className="flex items-center gap-2 ml-auto">
               <div className={`flex items-center gap-0.5 rounded-full p-0.5 ${uiSurfaces.panel}`}>
                 <button
                   type="button"
-                  onClick={() => setViewMode('list')}
+                  onClick={() => changeViewMode('list')}
                   aria-label="列表视图"
                   className={`rounded-full p-1.5 transition-colors ${
  viewMode === 'list' ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-100 dark:text-brand-700' : 'text-slate-400 hover:text-slate-600 dark:text-slate-500'
@@ -689,7 +489,7 @@ function ProductsContent() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setViewMode('grid')}
+                  onClick={() => changeViewMode('grid')}
                   aria-label="卡片视图"
                   className={`rounded-full p-1.5 transition-colors ${
  viewMode === 'grid' ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-100 dark:text-brand-700' : 'text-slate-400 hover:text-slate-600 dark:text-slate-500'
@@ -725,25 +525,11 @@ function ProductsContent() {
         </section>
 
         {renderSubPills('lg:hidden flex flex-wrap gap-1.5 mb-3')}
-        {renderL3Pills('lg:hidden flex flex-wrap gap-1.5 mb-3')}
 
         <div className="flex gap-7">
           <aside className="hidden lg:block w-52 flex-shrink-0">
             <div className={`sticky top-32 rounded-[1.15rem] p-3.5 ${uiSurfaces.panelStrong}`}>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-1.5">
-                  <Filter size={12} className="text-slate-500 dark:text-slate-500" />
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-700">筛选</span>
-                </div>
-                {hasActiveFilters && (
-                  <button onClick={clearAllFilters} className="text-[11px] text-slate-500 hover:text-slate-700 dark:text-slate-400">
-                    清除
-                  </button>
-                )}
-              </div>
-              <div className="space-y-1">
-                {renderFilterSections(false)}
-              </div>
+              <ProductFacetSidebar {...sidebarProps} onClear={hasNarrowingFilters ? clearAllFilters : undefined} />
             </div>
           </aside>
 
@@ -863,9 +649,12 @@ function ProductsContent() {
             className={`absolute inset-x-0 bottom-0 flex max-h-[min(76dvh,calc(100dvh-44px))] flex-col overflow-hidden rounded-t-[var(--brand-border-radius-lg)] ${uiSurfaces.modal}`}
           >
             <div className={`flex shrink-0 items-center justify-between border-b px-4 py-2 ${uiSurfaces.border}`}>
-              <h2 id="catalog-filter-title" className={`text-[length:var(--type-section-mobile)] font-medium ${uiSurfaces.titleText}`}>筛选</h2>
+              <div className="min-w-0">
+                <h2 id="catalog-filter-title" className={`text-[length:var(--type-section-mobile)] font-medium ${uiSurfaces.titleText}`}>筛选</h2>
+                <ProductFacetProfileHint context={resolvedContext} />
+              </div>
               <div className="flex items-center gap-2">
-                {hasActiveFilters && (
+                {hasNarrowingFilters && (
                   <button type="button" onClick={clearAllFilters} className={`min-h-[44px] px-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}>
                     清除全部
                   </button>
@@ -893,14 +682,14 @@ function ProductsContent() {
                       onClick={() => removeChip(chip.key, chip.value)}
                       className={`inline-flex min-h-[44px] items-center gap-1 rounded-brand px-2 text-[length:var(--type-meta)] ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
                     >
-                      <span className="max-w-[6rem] truncate">{chip.label.split('：')[1] || chip.label}</span>
+                      <span className="max-w-[12rem] truncate">{chip.label}</span>
                       <X size={12} aria-hidden="true" />
                     </button>
                   ))}
                 </div>
               )}
               <div className="space-y-1 p-4">
-                {renderFilterSections(true)}
+                <ProductFacetSidebar {...sidebarProps} mobile showHeading={false} />
               </div>
             </div>
             <div className={`shrink-0 border-t px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] ${uiSurfaces.border}`}>
