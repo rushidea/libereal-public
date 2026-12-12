@@ -28,6 +28,9 @@ describe('inquiry draft session storage', () => {
         unit: '支',
         maxLeadTime: '14',
         itemId: 'item-1',
+        productId: 'parent',
+        variantId: 'package',
+        spec: '1 mL',
       }],
     });
 
@@ -35,6 +38,7 @@ describe('inquiry draft session storage', () => {
       step: 'form',
       paymentMethod: 'alipay',
       notes: '需要 COA',
+      confirmedItems: [{ productId: 'parent', variantId: 'package', spec: '1 mL' }],
     });
     expect(sessionStorage.getItem(INQUIRY_DRAFT_STORAGE_KEY)).toContain('CAT-1');
   });

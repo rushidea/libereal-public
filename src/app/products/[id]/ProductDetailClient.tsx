@@ -21,7 +21,6 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getEffectiveProductPrice } from '@/lib/product-pricing';
 import { getVariantOptionCopy, mergeProductPackageOptions } from '@/lib/product-variants';
 import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
-import type { ProductVariant } from '@/types/Product';
 import { getCartPromotionQualificationViews } from '@/lib/cart-promotions/detect';
 import { isEligibleMainProduct } from '@/lib/cart-promotions/matching';
 import { PROMOTION_RULES } from '@/lib/cart-promotions/rules';
@@ -33,6 +32,7 @@ interface ProductDetailClientProps {
   product: Product;
   variants: Product[];
   related: Product[];
+  includesBasePackage?: boolean;
 }
 
 /**
@@ -42,8 +42,8 @@ function variantLabel(v: Product): string {
   return getVariantOptionCopy(v).title;
 }
 
-export default function ProductDetailClient({ product, variants, related }: ProductDetailClientProps) {
-  const { addItem, removeItem, isInCart, items } = useCart();
+export default function ProductDetailClient({ product, variants, related, includesBasePackage }: ProductDetailClientProps) {
+  const { addItem, addQuickOrderItem, removeItem, isInCart, items } = useCart();
   const router = useRouter();
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -60,50 +60,18 @@ export default function ProductDetailClient({ product, variants, related }: Prod
   const l2IndexNav = l2Index !== -1 ? l2Index : null;
 
   const packagingVariants = variants.filter((variant) => Boolean(variant.variantId));
-  const packageOptions = packagingVariants.map((variant) => ({
+  const showBasePackage = includesBasePackage ?? mergeProductPackageOptions(product, packagingVariants.map((variant) => ({
     id: variant.variantId,
     catalogNumber: variant.catalogNumber,
     spec: variant.spec || variantLabel(variant),
     price: getEffectiveProductPrice(variant),
-    salesUnit: variant.salesUnit,
-    stockQuantity: variant.stockQuantity,
-    leadTime: variant.leadTime,
-    inStock: variant.inStock,
-  }));
-  const mergedPackageOptions = mergeProductPackageOptions(product, packageOptions);
-  const usePackageOptions = mergedPackageOptions.length > 0;
-
-  const resolveProductOption = (option: ProductVariant): Product => {
-    if (option.id) {
-      const matched = packagingVariants.find((variant) => variant.variantId === option.id);
-      if (matched) {
-        return {
-          ...matched,
-          variantId: option.id,
-          catalogNumber: option.catalogNumber,
-          price: option.price,
-          spec: option.spec,
-        };
-      }
-    }
-    return {
-      ...product,
-      variantId: undefined,
-      catalogNumber: option.catalogNumber,
-      price: option.price,
-      spec: option.spec,
-    };
-  };
-
-  const allVariants = (
-    usePackageOptions
-      ? mergedPackageOptions.map(resolveProductOption)
-      : [product, ...variants]
-  ).filter((variant) => variant.catalogNumber);
+  }))).some((option) => !option.id);
+  const allVariants = (packagingVariants.length && !showBasePackage ? packagingVariants : [product, ...variants])
+    .filter((variant) => variant.catalogNumber);
   const hasVariants = allVariants.length > 1;
 
   const [selectedVariant, setSelectedVariant] = useState<Product>(() => {
-    if (!usePackageOptions) return product;
+    if (!packagingVariants.length || showBasePackage) return product;
     return (
       allVariants.find((item) =>
         (item.spec || '').trim() === (product.spec || '').trim()
@@ -121,7 +89,8 @@ export default function ProductDetailClient({ product, variants, related }: Prod
     product.displayPrice ??
     { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false };
   const selectedPrice = selectedDisplay.salePrice;
-  const selectedHasPrice = selectedDisplay.hasPrice;
+  const requiresInquiry = (selectedVariant.pricingMode ?? product.pricingMode) === 'inquiry';
+  const selectedHasPrice = !requiresInquiry && selectedDisplay.hasPrice;
   const inventory = getProductFulfillmentPresentation(selectedVariant);
 
   const selectedPromotionViews = useMemo(() => {
@@ -188,12 +157,22 @@ export default function ProductDetailClient({ product, variants, related }: Prod
   }, [hasVariants]);
 
   const handleToggleCart = () => {
+    const cartProduct = selectedVariant.variantId ? { ...selectedVariant, id: product.id } : selectedVariant;
+    if (requiresInquiry) {
+      addQuickOrderItem({
+        name: selectedVariant.name, brand: selectedVariant.brand, catalogNumber: selectedVariant.catalogNumber,
+        ...(cartProduct.variantId ? { productId: cartProduct.id, variantId: cartProduct.variantId, spec: cartProduct.spec } : {}),
+        quantity: 1, unit: selectedVariant.spec || selectedVariant.salesUnit || '件',
+      });
+      router.push('/inquiry');
+      return;
+    }
     if (inCart) {
       removeItem(selectedCartKey);
       return;
     }
     // 详情页已展示规格选择，直接加入当前选型，不再弹出规格对话框。
-    addItem(selectedVariant);
+    addItem(cartProduct);
   };
 
   const specs = [
@@ -569,6 +548,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                               <span className="mt-1">
                                 {(() => {
                                   // 非正式会员的变体无价格 → "登录查看"
+                                  if ((v.pricingMode ?? product.pricingMode) === 'inquiry') return '需询价';
                                   const display = v.displayPrice;
                                   return display ? (display.hasPrice ? formatPrice(display.salePrice) : '待报价') : '登录查看';
                                 })()}
@@ -585,7 +565,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 <div className="mb-5">
                   <div className="flex items-baseline gap-2 mb-1">
                     {!selectedHasPrice ? (
-                      <span className="text-2xl font-bold text-amber-600">待报价</span>
+                      <span className="text-2xl font-bold text-amber-600">{requiresInquiry ? '需询价' : '待报价'}</span>
                     ) : (
                       <>
                         <span className={`text-2xl font-bold ${selectedDisplay.showGuestDiscount || selectedVariant.promotion ? 'text-brand-600' : 'text-gray-900'}`}>
@@ -651,27 +631,29 @@ export default function ProductDetailClient({ product, variants, related }: Prod
               {/* Add to cart */}
               <button
                 onClick={handleToggleCart}
-                disabled={!selectedVariant.inStock || selectedVariant.hazardous}
+                disabled={Boolean(selectedVariant.hazardous || (!requiresInquiry && !selectedVariant.inStock))}
                 className={`w-full py-3.5 rounded-xl font-semibold text-base flex items-center justify-center gap-2 transition-all ${
- inCart
+ inCart && !requiresInquiry
  ? 'bg-green-100/80 backdrop-blur-sm text-green-700 hover:bg-green-200 border border-green-200/50'
  : selectedVariant.hazardous
  ? 'bg-gray-200/80 backdrop-blur-sm text-gray-400 cursor-not-allowed border border-gray-200/50'
- : selectedVariant.inStock
+ : selectedVariant.inStock || requiresInquiry
  ? 'bg-brand-500/90 backdrop-blur-sm text-white hover:bg-brand-600 shadow-md'
  : 'bg-gray-200/80 backdrop-blur-sm text-gray-400 cursor-not-allowed border border-gray-200/50'
  }`}
               >
-                {inCart ? (
-                  <><Check className="w-5 h-5" /> {selectedHasPrice ? '已加入购物车' : '已加入询价清单'}</>
-                ) : selectedVariant.hazardous ? (
+                {selectedVariant.hazardous ? (
                   <><AlertTriangle className="w-5 h-5" /> 危险化学品暂不可订购</>
+                ) : requiresInquiry ? (
+                  <><Package className="w-5 h-5" /> 提交询价</>
+                ) : inCart ? (
+                  <><Check className="w-5 h-5" /> {selectedHasPrice ? '已加入购物车' : '已加入询价清单'}</>
                 ) : (
                   <><ShoppingCart className="w-5 h-5" /> {!selectedHasPrice ? '加入询价清单' : selectedVariant.inStock ? '加入购物车' : '缺货'}</>
                 )}
               </button>
 
-              {inCart && (
+              {inCart && !requiresInquiry && (
                 <button
                   onClick={() => router.push('/cart')}
                   className="w-full mt-2 py-2.5 rounded-xl font-medium text-sm text-brand-600 border border-brand-200/50 hover:bg-brand-50/80 backdrop-blur-sm transition-colors"

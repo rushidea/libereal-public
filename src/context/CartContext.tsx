@@ -12,6 +12,9 @@ import { isPricedProduct } from '@/lib/product-pricing';
 export interface QuickOrderItem {
   isQuickOrder: true;
   quickId: string;
+  productId?: string;
+  variantId?: string;
+  spec?: string;
   name: string;
   brand: string;
   catalogNumber: string;

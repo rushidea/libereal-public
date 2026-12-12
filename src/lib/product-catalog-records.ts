@@ -12,10 +12,11 @@ export async function ensureProductTaxonomy(
   input: { brand: string; category: string | null; subcategory: string | null },
 ) {
   const brandId = canonicalId('brand', input.brand);
-  await tx.brand.upsert({
-    where: { id: brandId },
-    update: { name: input.brand },
+  const brand = await tx.brand.upsert({
+    where: { name: input.brand },
+    update: {},
     create: { id: brandId, name: input.brand },
+    select: { id: true },
   });
 
   let categoryId: string | null = null;
@@ -37,7 +38,7 @@ export async function ensureProductTaxonomy(
     });
   }
 
-  return { brandId, categoryId, subcategoryId };
+  return { brandId: brand.id, categoryId, subcategoryId };
 }
 
 type GeneratedProductRecords = {
@@ -102,7 +103,7 @@ export async function replaceGeneratedProductRecords(
 }
 
 type PriceSnapshot = {
-  price: number;
+  price: number | null;
   originalPrice: number | null;
   promotionalPrice: number | null;
   costPrice: number | null;
@@ -115,6 +116,7 @@ export async function recordProductPriceChanges(
   previous: PriceSnapshot,
   next: PriceSnapshot,
   actorId: string | null,
+  variantId?: string | null,
 ) {
   const kinds: Array<[keyof PriceSnapshot, string]> = [
     ['price', 'list'],
@@ -126,7 +128,7 @@ export async function recordProductPriceChanges(
   const changed = kinds.flatMap(([field, kind]) => {
     const amount = next[field];
     return previous[field] !== amount && amount != null
-      ? [{ productId, kind, amount, source: 'admin', createdBy: actorId }]
+      ? [{ productId, variantId: variantId ?? null, kind, amount, source: 'admin', createdBy: actorId }]
       : [];
   });
   if (changed.length) await tx.productPrice.createMany({ data: changed });

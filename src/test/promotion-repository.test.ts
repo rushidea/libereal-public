@@ -12,16 +12,26 @@ const input = {
 };
 beforeEach(() => {
   db = new Database(':memory:');
-  db.exec(`CREATE TABLE Product (id TEXT PRIMARY KEY, name TEXT, catalogNumber TEXT, hazardous INTEGER, deletedAt TEXT);
-    CREATE TABLE ProductVariant (id TEXT PRIMARY KEY, productId TEXT, catalogNumber TEXT, spec TEXT);
+  db.exec(`CREATE TABLE Product (id TEXT PRIMARY KEY, name TEXT, catalogNumber TEXT, hazardous INTEGER, deletedAt TEXT, isListed INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE ProductVariant (id TEXT PRIMARY KEY, productId TEXT, catalogNumber TEXT, spec TEXT, isActive INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE Promotion (id TEXT PRIMARY KEY,name TEXT,type TEXT,value REAL,status TEXT,startsAt INTEGER,endsAt INTEGER,priority INTEGER,exclusive INTEGER,createdBy TEXT,createdAt INTEGER,updatedAt INTEGER,ruleDefinition TEXT,ruleVersion INTEGER);
     CREATE TABLE PromotionProduct (id TEXT PRIMARY KEY,promotionId TEXT,productId TEXT,variantId TEXT,groupKey TEXT);
     CREATE TABLE AuditLog (id TEXT PRIMARY KEY,actorId TEXT,action TEXT,resource TEXT,targetType TEXT,targetId TEXT,beforeData TEXT,afterData TEXT,createdAt INTEGER);
-    INSERT INTO Product VALUES ('sample-main','凝胶','GEL',0,NULL),('sample-addon','膜','PVDF',0,NULL);
-    INSERT INTO ProductVariant VALUES ('roll','sample-addon','PVDF-ROLL','卷');`);
+    INSERT INTO Product (id, name, catalogNumber, hazardous, deletedAt) VALUES ('sample-main','凝胶','GEL',0,NULL),('sample-addon','膜','PVDF',0,NULL);
+    INSERT INTO ProductVariant (id, productId, catalogNumber, spec) VALUES ('roll','sample-addon','PVDF-ROLL','卷');`);
   repository = new PromotionRepository(db);
 });
 afterEach(() => db.close());
+it('filters stale bindings and stops finding campaigns via hidden identities', () => {
+  const promotion = repository.save({ ...input, status: 'active' }, 'admin');
+  const now = new Date('2026-09-05');
+  db.prepare('UPDATE ProductVariant SET isActive = 0 WHERE id = ?').run('roll');
+  expect(repository.activeForProducts(['sample-addon'], now)).toEqual([]);
+  expect(repository.activeForProducts(['sample-main'], now)[0]?.bindings).toEqual([input.products[0]]);
+  db.prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('sample-main');
+  expect(repository.activeForProducts(['sample-main', 'sample-addon'], now)).toEqual([]);
+  expect(repository.get(promotion.id).products).toHaveLength(2);
+});
 it('草稿保存、发布与版本变更均留下审计记录', () => {
   const draft = repository.save(input, 'admin');
   expect(draft.ruleVersion).toBe(1);

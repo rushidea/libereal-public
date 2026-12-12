@@ -4,6 +4,7 @@ import ProductDetailClient from '@/app/products/[id]/ProductDetailClient';
 import type { Product } from '@/types/Product';
 
 const addItem = vi.fn();
+const addQuickOrderItem = vi.fn();
 const removeItem = vi.fn();
 const isInCart = vi.fn(() => false);
 const cart = vi.hoisted(() => ({ items: [] as unknown[] }));
@@ -23,7 +24,7 @@ vi.mock('@/context/CartContext', async () => {
       addItem,
       removeItem,
       isInCart,
-      addQuickOrderItem: vi.fn(),
+      addQuickOrderItem,
       items: cart.items,
       totalItems: 0,
       updateQuantity: vi.fn(),
@@ -51,6 +52,7 @@ describe('ProductDetailClient add to cart', () => {
   afterEach(() => {
     cleanup();
     addItem.mockReset();
+    addQuickOrderItem.mockReset();
     removeItem.mockReset();
     isInCart.mockReset();
     isInCart.mockReturnValue(false);
@@ -167,6 +169,8 @@ describe('ProductDetailClient add to cart', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /加入购物车/ }));
     expect(addItem).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'p-parent',
+      variantId: 'v-variant',
       catalogNumber: 'SAMPLE-PRODUCT-2B',
       spec: '500 mL',
       price: 90,
@@ -195,5 +199,45 @@ describe('ProductDetailClient add to cart', () => {
     expect(screen.getByText('暂时缺货')).toBeInTheDocument();
     expect(screen.getByText('预计 2-3 周')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '缺货' })).toBeDisabled();
+  });
+
+  it('uses the sole package id without showing duplicate options', () => {
+    const product: Product = {
+      id: 'parent', brand: 'Sample', catalogNumber: 'PARENT', name: 'Sample', price: 40, spec: '50 mL', inStock: true,
+      displayPrice: { salePrice: 40, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+    render(<ProductDetailClient product={product} related={[]}
+      variants={[{ ...product, id: 'package-id', variantId: 'package-id', catalogNumber: 'PACKAGE' }]} />);
+    expect(screen.queryByText('选择规格')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '加入购物车' }));
+    expect(addItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'parent', variantId: 'package-id', catalogNumber: 'PACKAGE' }));
+  });
+
+  it('keeps a CST size sibling’s own product ID', () => {
+    const product: Product = {
+      id: 'cst-small', brand: 'CST', catalogNumber: 'SYN-100T', name: '合成商品', spec: '10 mL', inStock: true,
+      displayPrice: { salePrice: 100, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+    render(<ProductDetailClient product={product} related={[]}
+      variants={[{ ...product, id: 'cst-large', catalogNumber: 'SYN-100L', spec: '100 mL' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: /100 mL/ }));
+    fireEvent.click(screen.getByRole('button', { name: '加入购物车' }));
+    expect(addItem.mock.calls[0][0]).toMatchObject({ id: 'cst-large', catalogNumber: 'SYN-100L' });
+    expect(addItem.mock.calls[0][0]).not.toHaveProperty('variantId');
+  });
+
+  it('sends an inquiry-mode product directly to inquiry, even with a configured price and no stock', () => {
+    const product: Product = {
+      id: 'quote-id', catalogNumber: 'INQUIRY-1', brand: 'Sample', name: 'Sample inquiry item', spec: '50 mL',
+      pricingMode: 'inquiry', inStock: false, displayPrice: { salePrice: 987.65, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+    render(<ProductDetailClient product={product} variants={[]} related={[]} />);
+    expect(screen.getByText('需询价')).toBeInTheDocument();
+    expect(screen.queryByText(/987\.65/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '加入购物车' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '提交询价' }));
+    expect(addItem).not.toHaveBeenCalled();
+    expect(addQuickOrderItem).toHaveBeenCalledWith({ name: product.name, brand: product.brand, catalogNumber: product.catalogNumber, quantity: 1, unit: '50 mL' });
+    expect(router.push).toHaveBeenCalledWith('/inquiry');
   });
 });

@@ -118,6 +118,9 @@ export default function InquiryPage() {
           maxLeadTime: item.maxLeadTime,
           isQuickOrder: item.isQuickOrder,
           itemId: item.itemId,
+          productId: item.productId,
+          variantId: item.variantId,
+          spec: item.spec,
         })));
       }
       const contact = normalizeInquiryContact(draft.contact);
@@ -265,6 +268,9 @@ export default function InquiryPage() {
       } else {
         const qItem = item as QuickOrderItem;
         return {
+          productId: qItem.productId,
+          variantId: qItem.variantId,
+          spec: qItem.spec,
           name: qItem.name,
           brand: qItem.brand,
           catalogNumber: qItem.catalogNumber,

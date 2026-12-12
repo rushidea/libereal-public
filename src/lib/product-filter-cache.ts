@@ -189,7 +189,7 @@ async function buildFilterData(category?: string, sub?: string): Promise<FilterD
 function getCachedFilters(category?: string, sub?: string) {
   return unstable_cache(
     () => buildFilterData(category, sub),
-    ['product-filters-v8', category ?? '', sub ?? ''],
+    ['product-filters-v9', category ?? '', sub ?? ''],
     { revalidate: 3600, tags: ['product-filters'] }
   );
 }
@@ -202,5 +202,5 @@ export async function fetchProductFiltersCached(
 }
 
 export function invalidateProductFilters(): void {
-  revalidateTag('product-filters', 'max');
+  revalidateTag('product-filters', { expire: 0 });
 }

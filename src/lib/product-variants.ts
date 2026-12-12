@@ -23,7 +23,7 @@ type PackageVariantInput = {
  * 将商品本体与 ProductVariant 包装规格合并为前台可选规格。
  * 本体规格若与某包装重复则保留包装行（带 variantId，便于计价）；
  * 本体有独立规格/价格时（例如单瓶与整箱规格）一并保留。
- * 合并后不足 2 项时返回空数组，表示不需要规格选择。
+ * 只有一个包装时仍保留其记录，调用方可直接选用该规格。
  */
 export function mergeProductPackageOptions(
   product: Pick<Product, 'catalogNumber' | 'price'> & { spec?: string | null },
@@ -58,7 +58,7 @@ export function mergeProductPackageOptions(
       inStock: variant.inStock,
     });
   }
-  return options.length > 1 ? options : [];
+  return options;
 }
 
 const SIZE_SUFFIX_LABELS: Record<string, string> = {

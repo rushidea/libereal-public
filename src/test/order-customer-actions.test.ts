@@ -200,4 +200,17 @@ describe('customer order actions', () => {
     expect(response.status).toBe(200);
     expect(mocks.cartUpsert).toHaveBeenCalled();
   });
+
+  it('refuses to reorder a retired package identified on the old order', async () => {
+    mocks.orderFindUnique.mockResolvedValue({
+      id: 'order-1', status: 'closed', ownerScope: 'personal', customerId: 'user-1', email: 'buyer@example.com',
+      orderItems: [{ productId: 'product-1', catalogNumber: 'CAT-1', brand: '测试品牌', quantity: 2, name: '产品A', metadata: '{"variantId":"v-retired"}' }],
+    });
+    mocks.productVariantFindMany.mockResolvedValue([{ id: 'v-retired', productId: 'product-1', catalogNumber: 'CAT-1', isActive: false }]);
+    const response = await reorderPOST(new Request('https://libereal.cn/api/orders/order-1/reorder', { method: 'POST' }), {
+      params: Promise.resolve({ id: 'order-1' }),
+    });
+    expect(response.status).toBe(409);
+    expect(mocks.cartUpsert).not.toHaveBeenCalled();
+  });
 });

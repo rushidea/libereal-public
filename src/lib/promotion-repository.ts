@@ -17,6 +17,10 @@ export type ManagedPromotion = Omit<PromotionRow, 'startsAt' | 'endsAt' | 'ruleD
 
 export const foundationEnabled = () => process.env.PROMOTION_FOUNDATION_ENABLED === 'true';
 
+export const STOREFRONT_PRODUCT_SQL = 'p.isListed = 1 AND p.hazardous = 0 AND p.deletedAt IS NULL';
+export const STOREFRONT_PROMOTION_BINDING_SQL = `${STOREFRONT_PRODUCT_SQL}
+  AND (pp.variantId IS NULL OR (v.isActive = 1 AND v.productId = p.id))`;
+
 /** 写操作统一经同一 SQLite immediate 事务，发布前检查与写入不可分割。 */
 export class PromotionRepository {
   constructor(private db: Database.Database) {}
@@ -31,11 +35,12 @@ export class PromotionRepository {
     return this.map(row);
   }
 
-  private map(row: PromotionRow): ManagedPromotion {
+  private map(row: PromotionRow, storefront = false): ManagedPromotion {
     const bindings = this.db.prepare(`SELECT pp.productId, pp.variantId, pp.groupKey,
       p.name, p.catalogNumber, v.catalogNumber AS variantCatalog, v.spec AS variantSpec
       FROM PromotionProduct pp JOIN Product p ON p.id = pp.productId
-      LEFT JOIN ProductVariant v ON v.id = pp.variantId WHERE pp.promotionId = ?`).all(row.id) as Array<PromotionSkuBinding & { name: string; catalogNumber: string; variantCatalog: string; variantSpec: string }>;
+      LEFT JOIN ProductVariant v ON v.id = pp.variantId WHERE pp.promotionId = ?
+      ${storefront ? `AND ${STOREFRONT_PROMOTION_BINDING_SQL}` : ''}`).all(row.id) as Array<PromotionSkuBinding & { name: string; catalogNumber: string; variantCatalog: string; variantSpec: string }>;
     return { id: row.id, name: row.name, type: row.type, value: row.value, status: row.status,
       startsAt: new Date(row.startsAt).toISOString(), endsAt: new Date(row.endsAt).toISOString(),
       priority: row.priority, exclusive: row.exclusive, ruleVersion: row.ruleVersion,
@@ -50,9 +55,11 @@ export class PromotionRepository {
   activeForProducts(productIds: string[], now = new Date()): BoundPromotion[] {
     if (!productIds.length) return [];
     const ids = [...new Set(productIds)];
-    const rows = this.db.prepare(`SELECT DISTINCT p.* FROM Promotion p JOIN PromotionProduct pp ON pp.promotionId = p.id
-      WHERE p.status = 'active' AND p.ruleDefinition IS NOT NULL AND pp.productId IN (${ids.map(() => '?').join(',')})`).all(...ids) as PromotionRow[];
-    return rows.map((row) => this.map(row)).filter((row) => new Date(row.startsAt) <= now && new Date(row.endsAt) > now)
+    const rows = this.db.prepare(`SELECT DISTINCT promotion.* FROM Promotion promotion JOIN PromotionProduct pp ON pp.promotionId = promotion.id
+      JOIN Product p ON p.id = pp.productId LEFT JOIN ProductVariant v ON v.id = pp.variantId
+      WHERE promotion.status = 'active' AND promotion.ruleDefinition IS NOT NULL AND ${STOREFRONT_PROMOTION_BINDING_SQL}
+      AND pp.productId IN (${ids.map(() => '?').join(',')})`).all(...ids) as PromotionRow[];
+    return rows.map((row) => this.map(row, true)).filter((row) => new Date(row.startsAt) <= now && new Date(row.endsAt) > now)
       .map((row) => ({ id: row.id, name: row.name, status: row.status, startsAt: new Date(row.startsAt), endsAt: new Date(row.endsAt),
         version: row.ruleVersion, priority: row.priority, exclusive: Boolean(row.exclusive), definition: row.ruleDefinition!, bindings: row.products.map(({ productId, variantId, groupKey }) => ({ productId, variantId, groupKey })),
       }));

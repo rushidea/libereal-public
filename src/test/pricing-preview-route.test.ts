@@ -10,17 +10,13 @@ vi.mock('@/lib/cart-promotions/rules', () => ({ PROMOTION_RULES: [sampleRules.sa
 
 
 vi.mock('@/lib/session', () => ({ requireActiveSession: mocks.requireActiveSession }));
-vi.mock('@/lib/pricing', () => ({
-  AMBIGUOUS_PRODUCT_CATALOG_NUMBER: 'AMBIGUOUS_PRODUCT_CATALOG_NUMBER',
+vi.mock('@/lib/pricing', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/pricing')>(),
   verifyAndPriceItems: mocks.verifyAndPriceItems,
-  getVerifiedInventoryError: (item: { available?: boolean | null; stockQuantity?: number | null; quantity: number }) => {
-    if (item.available === false) return 'PRODUCT_OUT_OF_STOCK';
-    if (item.stockQuantity != null && item.stockQuantity >= 0 && item.stockQuantity < item.quantity) return 'INSUFFICIENT_STOCK';
-    return null;
-  },
 }));
 
 import { buildCheckoutRevision } from '@/lib/checkout-revision';
+import { CustomerUnavailableProductError } from '@/lib/pricing';
 import { POST } from '@/app/api/orders/pricing-preview/route';
 import { promotionLines, submittedPromotion, verifiedPromotion } from './cart-promotion-fixtures';
 
@@ -163,8 +159,17 @@ describe('POST /api/orders/pricing-preview', () => {
       }],
     });
     expect(mocks.verifyAndPriceItems).toHaveBeenCalledWith(items, {
-      userId: 'user-1', allowClientFallback: false, strictQuantity: true,
+      userId: 'user-1', allowClientFallback: false, strictQuantity: true, requireCatalogAvailability: true,
     });
+  });
+
+  it('rejects a stale cart line for a package that is no longer offered', async () => {
+    mocks.verifyAndPriceItems.mockRejectedValue(new CustomerUnavailableProductError('RETIRED-PACK', '合成商品'));
+    const response = await POST(new Request('http://localhost/api/orders/pricing-preview', {
+      method: 'POST', body: JSON.stringify({ items: [{ productId: 'product-1', quantity: 1 }] }),
+    }) as never);
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ catalogNumber: 'RETIRED-PACK' });
   });
 
   it('reports products that require inquiry', async () => {

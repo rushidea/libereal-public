@@ -4,18 +4,39 @@ import { TIERS } from '@/lib/discount';
 import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
 import { calculateOrderPoints } from '@/lib/points';
 import { assertVariantCheckoutStock, variantIdFromOrderLine } from '@/lib/inventory';
+import { assertCatalogLinesAvailable } from '@/lib/product-visibility';
+import { inquiryItemStoredBrand } from '@/lib/commerce-records';
 
 type GuardDb = Prisma.TransactionClient;
 
+function quoteMetadata(metadata: string | null | undefined): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(metadata ?? 'null');
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
+  } catch {
+    // Some older rows have invalid metadata. Preserve the resolved identity on the new order.
+  }
+  return {};
+}
+
 export async function assertQuoteAcceptanceStock(
   db: GuardDb,
-  lines: Array<{ productId: string | null; quantity: number; variantId?: string | null; metadata?: string | null }>,
+  lines: Array<{ productId: string | null; catalogNumber?: string | null; name?: string; quantity: number; variantId?: string | null; metadata?: string | null }>,
 ) {
+  const catalogLines = lines.map((line) => {
+    const { spec } = quoteMetadata(line.metadata);
+    return {
+      productId: line.productId, catalogNumber: line.catalogNumber, brand: inquiryItemStoredBrand(line.metadata),
+      name: line.name ?? line.productId ?? '所选商品', variantId: variantIdFromOrderLine(line),
+      spec: typeof spec === 'string' ? spec.trim() || null : null,
+    };
+  });
+  const variantIds = await assertCatalogLinesAvailable(db, catalogLines, { allowUnknownProducts: true, resolveLegacyVariants: true });
   const requested = new Map<string, number>();
   const variantLines: Array<{ productId: string; quantity: number; variantId: string; metadata?: string | null }> = [];
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     if (!line.productId) continue;
-    const variantId = variantIdFromOrderLine(line);
+    const variantId = variantIds[index];
     if (variantId) {
       variantLines.push({ productId: line.productId, quantity: line.quantity, variantId, metadata: line.metadata });
       continue;
@@ -33,6 +54,12 @@ export async function assertQuoteAcceptanceStock(
     if (available == null || available < 0) continue;
     if (available < quantity) throw new Error('INSUFFICIENT_STOCK');
   }
+  return lines.map((line, index) => {
+    const variantId = variantIds[index];
+    return variantId && variantId !== catalogLines[index].variantId
+      ? JSON.stringify({ ...quoteMetadata(line.metadata), variantId })
+      : line.metadata;
+  });
 }
 
 export async function assertQuoteAcceptanceCredit(

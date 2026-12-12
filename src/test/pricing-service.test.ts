@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, getVerifiedInventoryError, verifyAndPriceItems } from '@/lib/pricing';
+import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, CustomerUnavailableProductError, getVerifiedInventoryError, verifyAndPriceItems } from '@/lib/pricing';
 import { clearAllTables, closeTestDb, getTestDb, seedUser } from './db-helpers';
 
 function seedProduct() {
@@ -31,6 +31,19 @@ describe('pricing service', () => {
     clearAllTables(db);
     seedUser(db, { id: 'user_1', email: 'buyer@test.com', tier: 'standard' });
     seedProduct();
+  });
+
+  it('rejects stale storefront checkout lines for unlisted products and inactive packages', async () => {
+    const db = getTestDb();
+    const item = { productId: 'product_1', name: '合成商品', price: 1000, quantity: 1 };
+    db.prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('product_1');
+    await expect(verifyAndPriceItems([item], { requireCatalogAvailability: true })).rejects.toBeInstanceOf(CustomerUnavailableProductError);
+    expect((await verifyAndPriceItems([item])).verifiedItems[0]).toMatchObject({ delisted: true, unitPrice: 1000 });
+    db.prepare('UPDATE Product SET isListed = 1 WHERE id = ?').run('product_1');
+    db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, isActive) VALUES ('inactive', 'product_1', 'PACK-1', '箱', 1300, 0)`).run();
+    await expect(verifyAndPriceItems([{ ...item, variantId: 'inactive' }], { requireCatalogAvailability: true })).rejects.toBeInstanceOf(CustomerUnavailableProductError);
+    db.prepare('UPDATE ProductVariant SET isActive = 1 WHERE id = ?').run('inactive');
+    expect((await verifyAndPriceItems([{ ...item, variantId: 'inactive' }], { requireCatalogAvailability: true })).verifiedItems[0]).toMatchObject({ variantId: 'inactive' });
   });
 
   it('uses an active promotion and stores calculation evidence', async () => {

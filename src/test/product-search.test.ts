@@ -1,6 +1,19 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 import { ProductSearchService, buildProductSearchWhere, productSearchParamsFromUrl } from '@/lib/product-search';
+import { advanceSearchIndexVersion, getSearchIndexVersion } from '@/lib/product-search-index-version';
+
+const redis = vi.hoisted(() => ({ enabled: false, entries: new Map<string, string>(), beforeWrite: undefined as (() => Promise<void>) | undefined }));
+vi.mock('@/lib/ephemeral-store', () => ({
+  isRedisEphemeralStoreConfigured: () => redis.enabled,
+  getEphemeralStore: () => ({
+    get: (key: string) => Promise.resolve(redis.entries.get(key) ?? null),
+    set: async (key: string, value: string) => {
+      await redis.beforeWrite?.();
+      redis.entries.set(key, value);
+    },
+  }),
+}));
 
 function insertProduct(input: { id: string; catalogNumber: string; name: string; brand: string; category: string; target?: string; applications?: string[]; hazardous?: boolean }) {
   getTestDb().prepare(`
@@ -13,6 +26,9 @@ describe('ProductSearchService', () => {
   beforeAll(() => { getTestDb(); });
   afterAll(() => { closeTestDb(); });
   beforeEach(() => {
+    redis.enabled = false;
+    redis.entries.clear();
+    redis.beforeWrite = undefined;
     clearAllTables(getTestDb());
     insertProduct({ id: 'p1', catalogNumber: 'AB-100', name: '磷酸化 AKT 抗体', brand: 'Abcam', category: '抗体', target: 'AKT1', applications: ['WB', 'IHC'] });
     insertProduct({ id: 'p2', catalogNumber: 'CST-200', name: 'ERK Antibody', brand: 'CST', category: '抗体', target: 'MAPK1', applications: ['WB'] });
@@ -40,6 +56,68 @@ describe('ProductSearchService', () => {
     getTestDb().prepare(`UPDATE Product SET deletedAt = datetime('now') WHERE id = 'p1'`).run();
     expect((await ProductSearchService.search({ keyword: 'AKT1' })).pagination.total).toBe(0);
     expect((await ProductSearchService.search({ keyword: 'AKT1' }, { scope: 'admin' })).pagination.total).toBe(0);
+  });
+
+  it('hides unlisted products and inactive packages from storefront search only', async () => {
+    const db = getTestDb();
+    db.prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('p2');
+    db.prepare('UPDATE Product SET spec = ? WHERE id = ?').run('50 mL', 'p1');
+    db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, isActive) VALUES
+      ('a','p1','ACTIVE-PACK','50 mL',100,1), ('b','p1','HIDDEN-PACK','99 mL',999,0)`).run();
+    expect((await ProductSearchService.search({ keyword: 'ERK' })).products).toEqual([]);
+    expect((await ProductSearchService.search({ keyword: 'ERK' }, { scope: 'admin' })).pagination.total).toBe(1);
+    const result = await ProductSearchService.search({ keyword: 'AKT' });
+    expect(result.products[0].variants).toEqual([{ id: 'a', catalogNumber: 'ACTIVE-PACK', spec: '50 mL', price: 100 }]);
+  });
+
+  it('excludes unlisted CST siblings from visible variant options', async () => {
+    insertProduct({ id: 'cst-t', catalogNumber: 'SYN-1T', name: 'Sample T', brand: 'CST', category: '抗体' });
+    insertProduct({ id: 'cst-s', catalogNumber: 'SYN-1S', name: 'Sample S', brand: 'CST', category: '抗体' });
+    insertProduct({ id: 'cst-l', catalogNumber: 'SYN-1L', name: 'Sample L', brand: 'CST', category: '抗体' });
+    getTestDb().prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('cst-s');
+    const result = await ProductSearchService.search({ keyword: 'SYN-1T' });
+    expect(result.products[0].variants?.map(({ catalogNumber }) => catalogNumber)).toEqual(['SYN-1L', 'SYN-1T']);
+  });
+
+  it('uses a new Redis search key as soon as the index version changes', async () => {
+    redis.enabled = true;
+    expect((await ProductSearchService.search({ keyword: 'AKT' })).pagination.total).toBe(1);
+    getTestDb().prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('p1');
+    expect((await ProductSearchService.search({ keyword: 'AKT' })).pagination.total).toBe(1);
+    await advanceSearchIndexVersion();
+    expect((await ProductSearchService.search({ keyword: 'AKT' })).pagination.total).toBe(0);
+    expect(redis.entries.size).toBe(2);
+  });
+
+  it('keeps an older request that writes late from overwriting the new search cache', async () => {
+    redis.enabled = true;
+    let releaseOldWrite!: () => void;
+    let signalOldWrite!: () => void;
+    const pause = new Promise<void>((resolve) => { releaseOldWrite = resolve; });
+    const reached = new Promise<void>((resolve) => { signalOldWrite = resolve; });
+    redis.beforeWrite = async () => {
+      redis.beforeWrite = undefined;
+      signalOldWrite();
+      await pause;
+    };
+    const oldVersion = await getSearchIndexVersion();
+    const query = { keyword: 'AKT' };
+    const oldSearch = ProductSearchService.search(query);
+    try {
+      await reached;
+      getTestDb().prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('p1');
+      await advanceSearchIndexVersion();
+      const newVersion = await getSearchIndexVersion();
+      expect(newVersion).not.toBe(oldVersion);
+      expect((await ProductSearchService.search(query)).products).toEqual([]);
+      expect([...redis.entries.keys()]).toEqual([expect.stringContaining(`product-search:${newVersion}:`)]);
+    } finally {
+      releaseOldWrite();
+      await oldSearch;
+    }
+    expect((await oldSearch).pagination.total).toBe(1);
+    expect((await ProductSearchService.search(query)).products).toEqual([]);
+    expect([...redis.entries.keys()]).toContainEqual(expect.stringContaining(`product-search:${oldVersion}:`));
   });
 
   it('normalizes fixed URL parameters and bounds pagination', async () => {

@@ -2,9 +2,13 @@ import { prisma } from '@/lib/prisma';
 import { calculatePrice, type PriceAdjustment, type PromotionCandidate } from '@/lib/price-engine';
 import { lookupBrandDiscountRate } from '@/lib/discount-brand-catalog';
 import type { Prisma } from '@prisma/client';
+import { CustomerUnavailableProductError, isStorefrontProductVisible } from '@/lib/product-visibility';
+
+export { CustomerUnavailableProductError } from '@/lib/product-visibility';
 
 const pricingVariantSelect = {
   id: true,
+  isActive: true,
   catalogNumber: true,
   spec: true,
   price: true,
@@ -55,7 +59,7 @@ export interface VerifiedItem {
   category?: string | null;
   /** Product.subcategory，优惠券品类范围用。 */
   subcategory?: string | null;
-  /** Product.deletedAt 非空。优惠券不算入范围，计价本身不因下架改价。 */
+  /** 已下架或软删除的商品不参与优惠券范围。 */
   delisted?: boolean;
   available?: boolean | null;
   leadTime?: string | null;
@@ -88,18 +92,8 @@ export interface PricingContext {
   strictQuantity?: boolean;
   /** Inquiry submission may preserve unresolved lines without pricing them. */
   allowQuoteRequired?: boolean;
-}
-
-export class CustomerUnavailableProductError extends Error {
-  catalogNumber: string;
-  productName: string;
-
-  constructor(catalogNumber: string, productName: string) {
-    super(`Product ${catalogNumber} is unavailable to customers`);
-    this.name = 'CustomerUnavailableProductError';
-    this.catalogNumber = catalogNumber;
-    this.productName = productName;
-  }
+  /** New storefront purchases require an offered product and an active package. */
+  requireCatalogAvailability?: boolean;
 }
 
 const pricingProductSelect = {
@@ -116,6 +110,7 @@ const pricingProductSelect = {
   category: true,
   subcategory: true,
   deletedAt: true,
+  isListed: true,
   inStock: true,
   leadTime: true,
   stockQuantity: true,
@@ -229,7 +224,10 @@ export async function verifyAndPriceItems(
       const directProduct = item.variantId ? null : await findPricingProduct(item);
       const variant = item.variantId
         ? await prisma.productVariant.findUnique({ where: { id: item.variantId }, select: pricingVariantSelect }).catch(() => null)
-        : directProduct ? null : await prisma.productVariant.findFirst({ where: { catalogNumber: lookupKey }, select: pricingVariantSelect }).catch(() => null);
+        : directProduct ? null : await prisma.productVariant.findFirst({
+          where: { catalogNumber: lookupKey, ...(item.brand ? { product: { brand: item.brand } } : {}) },
+          select: pricingVariantSelect,
+        }).catch(() => null);
       if (item.variantId && !variant) throw new Error('PRODUCT_VARIANT_NOT_FOUND');
       const product = directProduct || await prisma.product.findFirst({
         where: variant
@@ -247,17 +245,26 @@ export async function verifyAndPriceItems(
       }
       if (product && item.brand && item.brand !== product.brand) throw new Error('PRODUCT_BRAND_MISMATCH');
       if (product) {
-        available = product.inStock;
+        matchedDelisted = product.deletedAt != null || !product.isListed;
+        if (context.requireCatalogAvailability && !isStorefrontProductVisible(product)) {
+          throw new CustomerUnavailableProductError(product.catalogNumber, product.name);
+        }
+        if (context.requireCatalogAvailability && variant?.isActive === false) {
+          throw new CustomerUnavailableProductError(variant.catalogNumber, product.name, true);
+        }
+        matchedProductId = product.id;
+        matchedCatalog = variant?.catalogNumber ?? product.catalogNumber;
+        matchedBrand = product.brand;
         leadTime = product.leadTime;
         // 规格已有库存账户时，可售量以该账户为准（-1 仍是不限库存）。没有规格账户才用商品 stockQuantity。
         // 货期/leadTime 只是快照，不作为期货或超卖开关。
         const variantAvailable = variant?.inventoryAccounts?.[0]?.availableQuantity;
+        available = variantAvailable == null ? product.inStock : variantAvailable !== 0;
         stockQuantity = variantAvailable ?? product.stockQuantity;
         matchedVariantId = variant?.id || null;
         matchedSpec = variant?.spec ?? item.spec ?? null;
         matchedCategory = product.category;
         matchedSubcategory = product.subcategory;
-        matchedDelisted = product.deletedAt != null;
       }
       const adjustmentKey = variant?.id || variant?.catalogNumber || product?.catalogNumber || item.catalogNumber || item.productId || undefined;
       manualAdjustment = adjustmentKey
@@ -328,9 +335,6 @@ export async function verifyAndPriceItems(
           minimumSalePrice: isPromoLine ? undefined : (variant?.minimumSalePrice ?? product.minimumSalePrice),
         });
         unitPrice = result.finalPrice;
-        matchedCatalog = variant?.catalogNumber || product.catalogNumber;
-        matchedProductId = product.id;
-        matchedBrand = product.brand;
         pricingSnapshot = JSON.stringify({
           calculatedAt: now.toISOString(), productId: product.id, variantId: variant?.id || null,
           catalogNumber: matchedCatalog, ...result,
@@ -368,7 +372,7 @@ export async function verifyAndPriceItems(
     if (!quoteRequired) verifiedSubtotal += lineTotal;
 
     verifiedItems.push({
-      productId: matchedProductId || item.productId || null,
+      productId: matchedProductId ?? (context.requireCatalogAvailability && context.allowQuoteRequired ? null : item.productId || null),
       catalogNumber: matchedCatalog || item.catalogNumber || item.productId || null,
       brand: matchedBrand || item.brand || null,
       name: item.name,

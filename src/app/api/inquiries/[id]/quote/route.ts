@@ -37,7 +37,7 @@ function metadataObject(metadata: string | null | undefined): Record<string, unk
 
 function metadataVariantId(metadata: string | null | undefined): string | null {
   const value = metadataObject(metadata)?.variantId;
-  return typeof value === 'string' && value.trim() ? value : null;
+  return typeof value === 'string' ? value.trim() || null : null;
 }
 
 // 发布报价。权限：管理员 inquiries.write。不要求 pricing.write，也不额外要求 MFA。
@@ -78,9 +78,17 @@ export async function POST(
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'items must be a non-empty array' }, { status: 400 });
     }
+    const inquiryItemsById = new Map(inquiry.inquiryItems.map((item) => [item.id, item]));
+    const selectedItems = (items as Array<Record<string, unknown>>).map((item, index) => {
+      const inquiryItemId = typeof item.inquiryItemId === 'string' ? item.inquiryItemId.trim() : '';
+      const source = inquiryItemId ? inquiryItemsById.get(inquiryItemId) : inquiry.inquiryItems[index];
+      return { item, source, inquiryItemId };
+    });
+    if (selectedItems.some(({ inquiryItemId, source }) => inquiryItemId && !source)) {
+      return NextResponse.json({ error: '报价行对应的询价商品不存在，请刷新后重试。' }, { status: 400 });
+    }
     // 权限仍是 inquiries.write。单价和数量先做规则核对：硬错误直接拒绝，软警告需 confirmWarnings 后才发布。
-    const quotedLines = (items as Array<Record<string, unknown>>).map((item, index) => {
-      const inquiryItem = inquiry.inquiryItems[index];
+    const quotedLines = selectedItems.map(({ item, source: inquiryItem }, index) => {
       return {
         index,
         name: typeof item.name === 'string' ? item.name : inquiryItem?.name,
@@ -95,34 +103,33 @@ export async function POST(
       const invalidLines = decideCommerceLineReview(preliminaryReview, false);
       if (!invalidLines.ok) return NextResponse.json(invalidLines.body, { status: invalidLines.status });
     }
-    const manualAdjustments = Object.fromEntries(items
-      .filter((item: Record<string, unknown>) => (typeof item.catalogNumber === 'string' || typeof item.productId === 'string') && Number.isFinite(Number(item.price ?? item.unitPrice)))
-      .map((item: Record<string, unknown>) => [String(item.catalogNumber ?? item.productId), {
-        type: 'fixed_price' as const,
-        value: Number(item.price ?? item.unitPrice),
-        reason: '管理员人工报价',
-      }]));
-    const priced = await verifyAndPriceItems(items.map((item: Record<string, unknown>, position: number) => ({
-      productId: typeof item.productId === 'string' ? item.productId : inquiry.inquiryItems[position]?.productId,
-      catalogNumber: typeof item.catalogNumber === 'string' ? item.catalogNumber : inquiry.inquiryItems[position]?.catalogNumber,
-      brand: typeof item.brand === 'string' && item.brand.trim()
-        ? item.brand.trim()
-        : metadataBrand(inquiry.inquiryItems[position]?.metadata),
-      name: String(item.name ?? inquiry.inquiryItems[position]?.name ?? 'Unknown'),
+    const pricingItems = selectedItems.map(({ item, source }, index) => ({
+      productId: typeof item.productId === 'string' ? item.productId : source?.productId,
+      variantId: (typeof item.variantId === 'string' ? item.variantId.trim() : '') || metadataVariantId(source?.metadata),
+      catalogNumber: quotedLines[index].catalogNumber,
+      brand: typeof item.brand === 'string' && item.brand.trim() ? item.brand.trim() : metadataBrand(source?.metadata),
+      name: quotedLines[index].name ?? 'Unknown',
       price: Number(item.price ?? item.unitPrice),
-      quantity: Number(quotedLines[position].quantity),
-    })), { customerEmail: inquiry.email, manualAdjustments, allowManualAdjustment: true });
+      quantity: Number(quotedLines[index].quantity),
+    }));
+    const manualAdjustments = Object.fromEntries(pricingItems.flatMap((item) => {
+      const key = item.variantId || item.catalogNumber || item.productId;
+      return key && Number.isFinite(item.price) ? [[key, {
+        type: 'fixed_price' as const,
+        value: item.price,
+        reason: '管理员人工报价',
+      }]] as const : [];
+    }));
+    const priced = await verifyAndPriceItems(pricingItems, { customerEmail: inquiry.email, manualAdjustments, allowManualAdjustment: true });
     const lineReview = await reviewCommerceLinesWithCatalog(priced.verifiedItems.map((pricedItem, index) => {
-      const item = items[index] as Record<string, unknown>;
-      const inquiryItem = inquiry.inquiryItems[index];
+      const { item } = selectedItems[index];
       return {
         index,
-        productId: pricedItem.productId ?? (typeof item.productId === 'string' ? item.productId : inquiryItem?.productId),
-        variantId: pricedItem.variantId
-          ?? (typeof item.variantId === 'string' ? item.variantId : metadataVariantId(inquiryItem?.metadata)),
-        name: String(item.name ?? inquiryItem?.name ?? pricedItem.name),
+        productId: pricedItem.productId,
+        variantId: pricedItem.variantId,
+        name: pricedItem.name,
         spec: pricedItem.spec ?? (typeof item.spec === 'string' ? item.spec : null),
-        catalogNumber: pricedItem.catalogNumber ?? (typeof item.catalogNumber === 'string' ? item.catalogNumber : inquiryItem?.catalogNumber),
+        catalogNumber: pricedItem.catalogNumber,
         unitPrice: pricedItem.unitPrice,
         quantity: pricedItem.quantity,
       };
@@ -130,36 +137,35 @@ export async function POST(
     const lineDecision = decideCommerceLineReview(lineReview, body.confirmWarnings);
     if (!lineDecision.ok) return NextResponse.json(lineDecision.body, { status: lineDecision.status });
     const variantIds = Array.from(new Set(priced.verifiedItems
-      .map((item, position) => item.variantId
-        || (typeof (items[position] as Record<string, unknown>).variantId === 'string'
-          ? (items[position] as Record<string, unknown>).variantId as string
-          : metadataVariantId(inquiry.inquiryItems[position]?.metadata)))
+      .map((item) => item.variantId)
       .filter((variantId): variantId is string => Boolean(variantId))));
     const variants = variantIds.length
       ? await prisma.productVariant.findMany({ where: { id: { in: variantIds } }, select: { id: true, packageType: true, baseQuantity: true } })
       : [];
     const variantsById = new Map(variants.map((variant) => [variant.id, variant]));
     const normalizedItems = priced.verifiedItems.map((pricedItem, position) => {
-      const item = items[position] as Record<string, unknown>;
-      const inquiryItem = inquiry.inquiryItems[position];
+      const { item, source: inquiryItem } = selectedItems[position];
       const requestConstraint = readExplicitQuantityConstraint(item);
       const inquiryConstraint = readExplicitQuantityConstraint(metadataObject(inquiryItem?.metadata));
-      const variantId = pricedItem.variantId
-        || (typeof item.variantId === 'string' ? item.variantId : metadataVariantId(inquiryItem?.metadata));
+      const variantId = pricedItem.variantId;
+      const metadata = {
+        ...metadataObject(inquiryItem?.metadata),
+        ...(variantId ? { variantId, ...(pricedItem.spec ? { spec: pricedItem.spec } : {}) } : {}),
+      };
       const variantConstraint = packageConstraintFromVariant(variantId ? variantsById.get(variantId) : null);
       return {
         inquiryItemId: inquiryItem?.id ?? null,
         position,
-        productId: pricedItem.productId ?? (typeof item.productId === 'string' ? item.productId : inquiryItem?.productId),
-        catalogNumber: pricedItem.catalogNumber ?? (typeof item.catalogNumber === 'string' ? item.catalogNumber : inquiryItem?.catalogNumber),
-        name: String(item.name ?? inquiryItem?.name ?? 'Unknown'),
+        productId: pricedItem.productId,
+        catalogNumber: pricedItem.catalogNumber,
+        name: pricedItem.name,
         unitPrice: pricedItem.unitPrice,
         quantity: pricedItem.quantity,
         lineTotal: pricedItem.lineTotal,
         leadTime: typeof item.actualLeadTime === 'string' ? item.actualLeadTime : typeof item.leadTime === 'string' ? item.leadTime : null,
         available: item.available !== false,
         notes: typeof item.notes === 'string' ? item.notes : null,
-        metadata: mergeQuoteConstraintMetadata(inquiryItem?.metadata, {
+        metadata: mergeQuoteConstraintMetadata(JSON.stringify(metadata), {
           minQuantity: requestConstraint.minQuantity ?? inquiryConstraint.minQuantity ?? variantConstraint.minQuantity,
           quantityStep: requestConstraint.quantityStep ?? inquiryConstraint.quantityStep ?? variantConstraint.quantityStep,
         }, pricedItem.quantity),

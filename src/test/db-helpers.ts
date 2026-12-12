@@ -445,6 +445,7 @@ export function getTestDb(): Database.Database {
       imageUrl TEXT,
       casNumber TEXT,
       hazardous INTEGER NOT NULL DEFAULT 0,
+      isListed INTEGER NOT NULL DEFAULT 1,
       leadTime TEXT,
       storageTemp TEXT,
       storageBuffer TEXT,
@@ -468,6 +469,7 @@ export function getTestDb(): Database.Database {
       UNIQUE(brand, catalogNumber)
     );
     CREATE INDEX IF NOT EXISTS Product_deletedAt_idx ON Product(deletedAt);
+    CREATE INDEX IF NOT EXISTS Product_isListed_deletedAt_idx ON Product(isListed, deletedAt);
     CREATE TABLE IF NOT EXISTS ProductVariant (
       id TEXT PRIMARY KEY,
       productId TEXT NOT NULL,
@@ -481,6 +483,7 @@ export function getTestDb(): Database.Database {
       packageType TEXT,
       salesUnit TEXT,
       baseQuantity INTEGER NOT NULL DEFAULT 1,
+      isActive INTEGER NOT NULL DEFAULT 1,
       source TEXT
     );
     CREATE TABLE IF NOT EXISTS Brand (
@@ -533,7 +536,8 @@ export function getTestDb(): Database.Database {
       isActive INTEGER NOT NULL DEFAULT 1,
       source TEXT,
       createdBy TEXT,
-      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (variantId) REFERENCES ProductVariant(id) ON DELETE CASCADE ON UPDATE CASCADE
     );
     CREATE TABLE IF NOT EXISTS ProductPriceBreak (
       id TEXT PRIMARY KEY,
@@ -551,7 +555,8 @@ export function getTestDb(): Database.Database {
       sourceSheet TEXT,
       sortOrder INTEGER NOT NULL DEFAULT 0,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updatedAt DATETIME NOT NULL
+      updatedAt DATETIME NOT NULL,
+      FOREIGN KEY (variantId) REFERENCES ProductVariant(id) ON DELETE CASCADE ON UPDATE CASCADE
     );
     CREATE TABLE IF NOT EXISTS Promotion (
       id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, value REAL NOT NULL,

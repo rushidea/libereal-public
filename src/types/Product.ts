@@ -27,6 +27,7 @@ export interface Product {
   brand: string;
   /** 会员成交价；方案③下仅服务端持有，前端只收 displayPrice */
   price?: number;
+  pricingMode?: 'fixed' | 'inquiry';
   category?: string;
   subcategory?: string;
   type?: string;

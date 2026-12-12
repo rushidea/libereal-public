@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   orderFindFirst: vi.fn(),
   orderFindUnique: vi.fn(),
   orderCreate: vi.fn(),
+  transactionProducts: vi.fn(),
+  transactionVariants: vi.fn(),
   notificationCreate: vi.fn(),
   notificationFindMany: vi.fn(),
   getRequiredLegalConsent: vi.fn(),
@@ -40,6 +42,8 @@ vi.mock('@/lib/prisma', () => ({
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({
       order: { create: mocks.orderCreate },
       notification: { create: mocks.notificationCreate },
+      product: { findMany: mocks.transactionProducts },
+      productVariant: { findMany: mocks.transactionVariants },
     }),
   },
 }));
@@ -108,6 +112,28 @@ describe('POST /api/orders', () => {
     expect(mocks.orderCreate).not.toHaveBeenCalled();
     expect(mocks.notificationCreate).not.toHaveBeenCalled();
     expect(mocks.applyOrderPointsDeduction).not.toHaveBeenCalled();
+  });
+
+  it.each(['unlisted', 'deleted', 'hazardous', 'inactive-package'])('rechecks %s after successful pricing and before writing the order', async (state) => {
+    const priced = await mocks.verifyAndPriceItems();
+    mocks.verifyAndPriceItems.mockClear();
+    if (state === 'inactive-package') {
+      priced.verifiedItems[0].variantId = 'stale-variant';
+      mocks.transactionVariants.mockResolvedValueOnce([{ id: 'stale-variant', productId: 'product-1', catalogNumber: 'STALE-PACK', isActive: false }]);
+    }
+    mocks.transactionProducts.mockResolvedValueOnce([{
+      id: 'product-1', name: '合成商品', catalogNumber: 'CAT-1', isListed: state !== 'unlisted',
+      deletedAt: state === 'deleted' ? new Date() : null, hazardous: state === 'hazardous',
+    }]);
+    const response = await POST(request(keyedRequest()) as never);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: expect.stringContaining(state === 'inactive-package' ? '规格' : '下架或不可用'),
+    });
+    expect(mocks.verifyAndPriceItems).toHaveBeenCalledOnce();
+    expect(mocks.transactionProducts).toHaveBeenCalledOnce();
+    expect(mocks.orderCreate).not.toHaveBeenCalled();
+    expect(mocks.notificationCreate).not.toHaveBeenCalled();
   });
   it.each(['owner', 'intent'])('rejects a keyed %s conflict without pricing or writes', async (kind) => {
     mocks.orderFindUnique.mockResolvedValue(kind === 'owner' ? { ...replayRecord(), customerId: 'other-actor' } : { ...replayRecord(), checkoutRequestFingerprint: 'different-intent' });
@@ -233,6 +259,12 @@ describe('POST /api/orders', () => {
     mocks.orderFindFirst.mockResolvedValue(null);
     mocks.orderFindUnique.mockResolvedValue(null);
     mocks.orderCreate.mockResolvedValue({ id: 'ORD-20260723-001' });
+    mocks.transactionProducts.mockImplementation(async (query) => query.where.id.in.map((id: string) => ({
+      id, name: '商品', catalogNumber: 'CAT-1', isListed: true, hazardous: false, deletedAt: null,
+    })));
+    mocks.transactionVariants.mockImplementation(async (query) => query.where.id.in.map((id: string) => ({
+      id, productId: id === 'variant-1' ? 'product-1' : 'sample-addon', catalogNumber: 'SKU', isActive: true,
+    })));
     mocks.notificationCreate.mockResolvedValue({});
     mocks.notificationFindMany.mockResolvedValue([]);
     mocks.sendAdminOperationalEmail.mockResolvedValue(undefined);

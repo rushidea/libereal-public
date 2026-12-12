@@ -3,6 +3,7 @@ import { withUniqueInquiryPublicId } from '@/data/inquiry-order-number';
 import { rateLimitAsyncWithWindow } from '@/lib/rateLimit';
 import { prisma } from '@/lib/prisma';
 import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, CustomerUnavailableProductError, verifyAndPriceItems, type PriceLookupItem } from '@/lib/pricing';
+import { assertCatalogLinesAvailable } from '@/lib/product-visibility';
 import { reportError } from '@/lib/errorReporting';
 import { requireActiveSession } from '@/lib/session';
 import { sendAdminOperationalEmail } from '@/lib/mail';
@@ -104,7 +105,9 @@ export async function POST(req: NextRequest) {
 
     const itemsArray = Array.isArray(items) ? items : [];
     // Server-side price verification: never trust client-submitted prices
-    const { verifiedItems, verifiedSubtotal, mismatchedCount } = await verifyAndPriceItems(itemsArray, { userId: sessionUserId, allowQuoteRequired: true });
+    const { verifiedItems, verifiedSubtotal, mismatchedCount } = await verifyAndPriceItems(itemsArray, {
+      userId: sessionUserId, allowQuoteRequired: true, requireCatalogAvailability: true,
+    });
     if (mismatchedCount > 0) {
       console.warn(`[inquiry POST] ${mismatchedCount} item(s) missing DB price; using client price`);
     }
@@ -113,6 +116,7 @@ export async function POST(req: NextRequest) {
       return {
         ...(original ?? {}),
         productId: item.productId,
+        variantId: item.variantId ?? null,
         catalogNumber: item.catalogNumber,
         name: item.name,
         price: item.quoteRequired ? null : item.unitPrice,
@@ -201,6 +205,7 @@ export async function POST(req: NextRequest) {
     let id = '';
     try {
       id = await withUniqueInquiryPublicId(prisma, async (tx, inquiryId) => {
+        await assertCatalogLinesAvailable(tx, verifiedItems);
         await tx.inquiry.create({
           data: {
             id: inquiryId,
@@ -273,12 +278,15 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof CustomerUnavailableProductError) {
       return NextResponse.json(
-        { error: `${err.productName} 已下架，无法提交询价`, catalogNumber: err.catalogNumber },
+        { error: `${err.customerMessage}，无法提交询价。`, catalogNumber: err.catalogNumber },
         { status: 400 },
       );
     }
     if (err instanceof Error && err.message === AMBIGUOUS_PRODUCT_CATALOG_NUMBER) {
       return NextResponse.json({ error: '部分商品需要确认品牌后再提交询价。' }, { status: 400 });
+    }
+    if (err instanceof Error && ['PRODUCT_VARIANT_NOT_FOUND', 'PRODUCT_VARIANT_MISMATCH', 'PRODUCT_CATALOG_MISMATCH', 'PRODUCT_BRAND_MISMATCH'].includes(err.message)) {
+      return NextResponse.json({ error: '部分商品或规格已变更，请重新选择后再提交询价。' }, { status: 400 });
     }
     reportError(err, { tags: { route: 'inquiry' } });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

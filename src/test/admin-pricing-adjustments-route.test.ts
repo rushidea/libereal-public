@@ -803,6 +803,11 @@ describe('admin pricing adjustment routes', () => {
       costPrice: number;
     };
     expect(variant).toEqual({ spec: '100ul', price: 160, costPrice: 70 });
+    const variantHistory = getTestDb().prepare(`
+      SELECT kind, amount FROM ProductPrice
+      WHERE variantId = (SELECT id FROM ProductVariant WHERE catalogNumber = 'NEW-1-100ul') ORDER BY kind
+    `).all();
+    expect(variantHistory).toEqual([{ kind: 'cost', amount: 70 }, { kind: 'list', amount: 160 }]);
 
     const again = await createMissingPricing(new Request('http://localhost/api/admin/pricing-adjustments/create-missing', {
       method: 'POST',

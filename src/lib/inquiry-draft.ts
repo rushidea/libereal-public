@@ -1,6 +1,9 @@
 export const INQUIRY_DRAFT_STORAGE_KEY = 'libereal-inquiry-draft';
 
 export type InquiryConfirmedItemDraft = {
+  productId?: string;
+  variantId?: string | null;
+  spec?: string | null;
   name: string;
   brand: string;
   catalogNumber: string;

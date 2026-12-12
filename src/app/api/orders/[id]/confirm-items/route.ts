@@ -26,6 +26,7 @@ import {
 import { acceptanceQuantityError, lineTotalForAcceptedQuantity, quoteLineFulfillment, requestedQuantityFromBody, validateAcceptedQuantity } from '@/lib/quote-acceptance';
 import { quoteIsExpired, quoteValidUntilPassed } from '@/lib/quote-expiry';
 import { settleExpiredQuotes } from '@/lib/quote-expiry-settle';
+import { CustomerUnavailableProductError } from '@/lib/product-visibility';
 
 class InquiryAcceptRejected extends Error {
   code: 'INQUIRY_DECLINED' | 'INQUIRY_CLOSED' | 'INQUIRY_ARCHIVED' | 'INQUIRY_NOT_ACCEPTABLE';
@@ -39,6 +40,7 @@ class InquiryAcceptRejected extends Error {
 
 interface OrderItem {
   productId?: string | null;
+  catalogNumber?: string | null;
   name: string;
   price: number;
   quantity: number;
@@ -186,6 +188,7 @@ export async function POST(
 
         orderItems.push({
           productId: item.productId || null,
+          catalogNumber: item.catalogNumber,
           name: item.name,
           price: item.unitPrice,
           quantity: qty,
@@ -247,6 +250,13 @@ export async function POST(
         if (!current || current.id !== quote.id || current.version !== quote.version || current.status !== 'sent') {
           throw new Error('QUOTE_CONFLICT');
         }
+        const currentItems = new Map(current.items.map((item) => [item.id, item]));
+        if (accepted.some(({ quoteItemId }, index) => {
+          const item = currentItems.get(quoteItemId);
+          const snapshot = orderItems[index];
+          return !item || (item.productId || null) !== snapshot.productId || item.catalogNumber !== snapshot.catalogNumber
+            || (item.metadata || null) !== snapshot.metadata;
+        })) throw new Error('QUOTE_CONFLICT');
         const currentInquiry = await tx.inquiry.findUnique({
           where: { id },
           select: { status: true, archivedAt: true },
@@ -258,8 +268,10 @@ export async function POST(
         if (settled?.pointsBreakdown && pointsUserId) {
           await assertCheckoutPointsAvailable(tx, pointsUserId, settled.amountsBeforePoints.total, settled.intent);
         }
-        await assertQuoteAcceptanceStock(tx, orderItems.map((item) => ({
+        const orderMetadata = await assertQuoteAcceptanceStock(tx, orderItems.map((item) => ({
           productId: item.productId ?? null,
+          catalogNumber: item.catalogNumber,
+          name: item.name,
           quantity: item.quantity,
           metadata: item.metadata ?? null,
         })));
@@ -308,7 +320,7 @@ export async function POST(
             },
           } : {}),
           orderItems: {
-            create: toOrderItemCreates(orderItems as unknown as Array<Record<string, unknown>>),
+            create: toOrderItemCreates(orderItems.map((item, index) => ({ ...item, metadata: orderMetadata[index] }))),
           },
           statusHistory: {
             create: {
@@ -375,6 +387,9 @@ export async function POST(
         allOrdered,
       });
     } catch (e) {
+      if (e instanceof CustomerUnavailableProductError) {
+        return NextResponse.json({ error: `${e.customerMessage}，无法确认报价。`, catalogNumber: e.catalogNumber }, { status: 400 });
+      }
       if (isVariantStockInsufficientError(e)) {
         return NextResponse.json({ error: VARIANT_STOCK_INSUFFICIENT_MESSAGE, code: VARIANT_STOCK_INSUFFICIENT }, { status: 400 });
       }

@@ -1037,6 +1037,7 @@ model Product {
   imageUrl        String?
   casNumber       String?
   hazardous       Boolean  @default(false)  // 危险化学品标记
+  isListed        Boolean  @default(true)
 
   leadTime        String?  // 货期/交货时间（如 "1-2 周" / "现货"）
   storageTemp     String?  // 储存温度（如 "-20°C" / "4°C" / "室温"）
@@ -1052,7 +1053,7 @@ model Product {
   sdsUrl          String?  // SDS 安全表下载链接
   pmids           String   @default("[]")  // JSON 引用文献 PMID 列表
   stockQuantity   Int      @default(-1)  // 库存数量，-1 = 无限
-  deletedAt       DateTime? // 后台软删除；非空则从目录和管理列表隐藏，订单与库存记录保留
+  deletedAt       DateTime? // 后台软删除；非空则仅在回收站可见，订单与库存记录保留
   brandRecordId   String?
   categoryRecordId String?
   subcategoryRecordId String?
@@ -1082,6 +1083,7 @@ model Product {
   @@index([casNumber])
   @@index([stockQuantity])
   @@index([deletedAt])
+  @@index([isListed, deletedAt])
   @@index([pricingMode])
   @@index([brandRecordId])
   @@index([categoryRecordId])
@@ -1136,6 +1138,7 @@ model ProductVariant {
   packageType     String?  // box | case | tier；普通规格为空
   salesUnit       String?
   baseQuantity    Int      @default(1)
+  isActive        Boolean  @default(true)
   source          String?
   product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   prices          ProductPrice[]

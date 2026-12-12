@@ -6,6 +6,8 @@ import { PRODUCT_LIST_SELECT } from '@/lib/prisma-selects';
 import { getProductDisplayPrice } from '@/lib/product-pricing';
 import { canReorderFromOrderStatus } from '@/lib/order-domain';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
+import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
+import { variantIdFromItemMetadata } from '@/lib/variant-removal-guard';
 
 type ProductRow = Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>;
 
@@ -35,7 +37,7 @@ function toCartProduct(
     applications: parseJsonArray(applications),
     reactivity: parseJsonArray(reactivity),
     ...(variant ? { variantId: variant.id } : {}),
-    displayPrice: getProductDisplayPrice({
+    displayPrice: product.pricingMode === 'inquiry' ? { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false } : getProductDisplayPrice({
       brand: product.brand,
       price: selectedPrice,
       originalPrice: selectedOriginalPrice,
@@ -62,7 +64,7 @@ export async function POST(
       email: true,
       orderItems: {
         orderBy: { position: 'asc' },
-        select: { productId: true, catalogNumber: true, brand: true, quantity: true, name: true },
+        select: { productId: true, catalogNumber: true, brand: true, quantity: true, name: true, metadata: true },
       },
     },
   });
@@ -77,6 +79,7 @@ export async function POST(
 
   const productIds = [...new Set(order.orderItems.map((item) => item.productId).filter((value): value is string => Boolean(value)))];
   const catalogNumbers = [...new Set(order.orderItems.map((item) => item.catalogNumber).filter((value): value is string => Boolean(value)))];
+  const variantIds = [...new Set(order.orderItems.flatMap((item) => variantIdFromItemMetadata(item.metadata) ?? []))];
   const productConditions: Prisma.ProductWhereInput[] = [
     ...(productIds.length ? [{ id: { in: productIds } }] : []),
     ...order.orderItems
@@ -84,14 +87,17 @@ export async function POST(
       .map((item) => ({ catalogNumber: item.catalogNumber, ...(item.brand ? { brand: item.brand } : {}) })),
   ];
   const products = productConditions.length
-    ? await prisma.product.findMany({ where: { deletedAt: null, OR: productConditions }, select: PRODUCT_LIST_SELECT })
+    ? await prisma.product.findMany({ where: { ...STOREFRONT_HIDDEN_HAZARDOUS, OR: productConditions }, select: PRODUCT_LIST_SELECT })
     : [];
   const productById = new Map(products.map((product) => [product.id, product]));
   const productByCatalog = new Map(products.map((product) => [`${product.brand}:${product.catalogNumber}`, product]));
-  const productVariantRows = products.length && catalogNumbers.length
+  const productVariantRows = products.length && (catalogNumbers.length || variantIds.length)
     ? await prisma.productVariant.findMany({
-        where: { productId: { in: products.map((product) => product.id) }, catalogNumber: { in: catalogNumbers } },
-        select: { id: true, productId: true, catalogNumber: true, spec: true, price: true, originalPrice: true, promotionalPrice: true },
+        where: {
+          productId: { in: products.map((product) => product.id) },
+          OR: [{ id: { in: variantIds } }, { catalogNumber: { in: catalogNumbers } }],
+        },
+        select: { id: true, productId: true, catalogNumber: true, spec: true, price: true, originalPrice: true, promotionalPrice: true, isActive: true },
       })
     : [];
 
@@ -111,9 +117,13 @@ export async function POST(
       unavailable.push(item.name);
       return null;
     }
-    const variant = item.catalogNumber
-      ? productVariantRows.find((candidate) => candidate.productId === product.id && candidate.catalogNumber === item.catalogNumber) ?? null
-      : null;
+    const variantId = variantIdFromItemMetadata(item.metadata);
+    const variant = productVariantRows.find((candidate) => candidate.productId === product.id
+      && (variantId ? candidate.id === variantId : candidate.catalogNumber === item.catalogNumber)) ?? null;
+    if ((variantId && !variant) || variant?.isActive === false) {
+      unavailable.push(item.name);
+      return null;
+    }
     return {
       product: toCartProduct(product, variant, isFormalMember),
       quantity: Math.min(Math.max(item.quantity, 1), 999),

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession, requireAdmin } from '@/lib/session';
 import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, CustomerUnavailableProductError, getVerifiedInventoryError, verifyAndPriceItems, type PriceLookupItem } from '@/lib/pricing';
+import { assertCatalogLinesAvailable } from '@/lib/product-visibility';
 import { reportError } from '@/lib/errorReporting';
 import type { Prisma } from '@prisma/client';
 import { sendAdminOperationalEmail } from '@/lib/mail';
@@ -223,7 +224,9 @@ export async function POST(req: NextRequest) {
     }
 
     // Server-side price verification: never trust client-submitted prices
-    const { verifiedItems, verifiedSubtotal, mismatchedCount } = await verifyAndPriceItems(items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true });
+    const { verifiedItems, verifiedSubtotal, mismatchedCount } = await verifyAndPriceItems(items, {
+      userId: session.user.id as string, allowClientFallback: false, strictQuantity: true, requireCatalogAvailability: true,
+    });
     const unavailableItem = verifiedItems.find((item) => getVerifiedInventoryError(item));
     if (unavailableItem) {
       const inventoryError = getVerifiedInventoryError(unavailableItem);
@@ -424,6 +427,7 @@ export async function POST(req: NextRequest) {
     let order: Awaited<ReturnType<typeof prisma.order.create>>;
     try {
       order = await withAllocatedOrderNumber(prisma, async (tx, orderId) => {
+          await assertCatalogLinesAvailable(tx, verifiedItems);
           // 事务内再次校验积分余额。积分在下单时扣减并作为订单占用，
           // 取消订单时按现有退款逻辑退回，避免支付宝到账后才扣减造成支付已成功但积分结算失败。
           if (pointsBreakdown) {
@@ -573,7 +577,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof CustomerUnavailableProductError) {
       return NextResponse.json(
-        { error: `${err.productName} 已下架，无法提交订单`, catalogNumber: err.catalogNumber },
+        { error: `${err.customerMessage}，无法提交订单。`, catalogNumber: err.catalogNumber },
         { status: 400 },
       );
     }

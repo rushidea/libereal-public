@@ -5,6 +5,7 @@ import { writeAuditLog } from '@/lib/audit';
 import { enqueueBackgroundTask } from '@/lib/background-tasks';
 import { invalidateProductFilters } from '@/lib/product-filter-cache';
 import { recordProductPriceChanges } from '@/lib/product-catalog-records';
+import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
 import { getEphemeralStore } from '@/lib/ephemeral-store';
 import {
   applyPublicPriceFloor,
@@ -18,7 +19,6 @@ import {
   type CatalogNameReviewItem,
   type CatalogPriceItem,
   type FilePriceField,
-  type PriceAdjustmentField,
   type PriceAdjustmentRequest,
   type PriceAdjustmentSample,
 } from '@/lib/pricing-adjustment-rules';
@@ -844,6 +844,7 @@ export async function applyPriceAdjustment(
 
   for (const group of chunk(planned.changes, APPLY_CHUNK)) {
     await prisma.$transaction(async (tx) => {
+      const countBeforeGroup = updatedCount;
       for (const change of group) {
         const fields = FILE_PRICE_FIELDS.filter((field) => change.patch[field] != null);
         if (fields.length === 0) continue;
@@ -897,6 +898,7 @@ export async function applyPriceAdjustment(
         }
         updatedCount += 1;
       }
+      if (updatedCount > countBeforeGroup) await advanceSearchIndexVersion(tx);
     });
   }
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
-import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, getVerifiedInventoryError, verifyAndPriceItems } from '@/lib/pricing';
+import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, CustomerUnavailableProductError, getVerifiedInventoryError, verifyAndPriceItems } from '@/lib/pricing';
 import { calculateCheckoutFeeAdjustments } from '@/lib/checkout-fees';
 import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
 import { calculateOrderAmounts } from '@/lib/order-domain';
@@ -47,7 +47,9 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const priced = await verifyAndPriceItems(body.items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true });
+    const priced = await verifyAndPriceItems(body.items, {
+      userId: session.user.id as string, allowClientFallback: false, strictQuantity: true, requireCatalogAvailability: true,
+    });
     const unavailableItem = priced.verifiedItems.find((item) => getVerifiedInventoryError(item));
     if (unavailableItem) {
       const inventoryError = getVerifiedInventoryError(unavailableItem);
@@ -203,6 +205,9 @@ export async function POST(req: NextRequest) {
       })),
     });
   } catch (error) {
+    if (error instanceof CustomerUnavailableProductError) {
+      return NextResponse.json({ error: `${error.productName} 或所选规格当前不可购买`, catalogNumber: error.catalogNumber }, { status: 400 });
+    }
     const message = error instanceof Error ? error.message : '';
     if (message === 'PRODUCT_REQUIRES_INQUIRY' || message === 'INVALID_FALLBACK_PRICE' || message === 'CLIENT_FALLBACK_FORBIDDEN' || message === 'INVALID_QUANTITY' || message === 'INVALID_ITEM_QUANTITY' || message === 'PRODUCT_VARIANT_NOT_FOUND' || message === 'PRODUCT_VARIANT_MISMATCH' || message === 'PRODUCT_CATALOG_MISMATCH' || message === 'PRODUCT_BRAND_MISMATCH' || message === AMBIGUOUS_PRODUCT_CATALOG_NUMBER) {
       return NextResponse.json({ error: '部分商品价格需要重新确认' }, { status: 400 });

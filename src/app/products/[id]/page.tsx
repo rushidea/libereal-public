@@ -21,8 +21,9 @@ import ProductDetailClient from './ProductDetailClient';
 import { Product } from '@/types/Product';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { productCategories } from '@/data/categories';
+import { mergeProductPackageOptions } from '@/lib/product-variants';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -60,6 +61,7 @@ const productDetailSelect = {
   imageUrl: true,
   casNumber: true,
   pricingMode: true,
+  isListed: true,
   hazardous: true,
   cloneNumber: true,
   purity: true,
@@ -88,11 +90,11 @@ async function findProductForDetail(id: string, brand?: string): Promise<{
     select: productDetailSelect,
   });
 
-  if (productById?.deletedAt) {
+  if (productById && (productById.deletedAt || !productById.isListed || productById.hazardous)) {
     return { product: null, choices: [] };
   }
 
-  if (productById && !productById.hazardous && (!brand || productById.brand === brand)) {
+  if (productById && (!brand || productById.brand === brand)) {
     return { product: productById, choices: [] };
   }
 
@@ -194,7 +196,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     : product.catalogNumber;
 
   const productVariants = await prisma.productVariant.findMany({
-    where: { productId: product.id },
+    where: { productId: product.id, isActive: true },
     orderBy: { catalogNumber: 'asc' },
     select: {
       id: true,
@@ -218,6 +220,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     catalogNumber: string;
     brand: string;
     price: number;
+    pricingMode: string;
     category: string | null;
     subcategory: string | null;
     type: string | null;
@@ -240,14 +243,16 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
 
   if (productVariants.length > 0) {
     variants = productVariants.map((v) => {
-      const stockQuantity = v.inventoryAccounts[0]?.availableQuantity ?? product.stockQuantity;
+      const variantQuantity = v.inventoryAccounts[0]?.availableQuantity;
+      const stockQuantity = variantQuantity ?? product.stockQuantity;
       return {
-      id: v.id,
+      id: product.id,
       variantId: v.id,
       name: product.name,
       catalogNumber: v.catalogNumber,
       brand: product.brand,
       price: v.price,
+      pricingMode: product.pricingMode,
       category: product.category,
       subcategory: product.subcategory,
       type: product.type,
@@ -257,7 +262,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
       applications: product.applications,
       reactivity: product.reactivity,
       description: product.description,
-      inStock: product.inStock && stockQuantity !== 0,
+      inStock: variantQuantity == null ? product.inStock && stockQuantity !== 0 : variantQuantity !== 0,
       originalPrice: v.originalPrice,
       promotionalPrice: v.promotionalPrice ?? product.promotionalPrice,
       promotion: product.promotion,
@@ -289,6 +294,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     catalogNumber: product.catalogNumber,
     brand: product.brand,
     price: product.price,
+    pricingMode: product.pricingMode === 'inquiry' ? 'inquiry' : 'fixed',
     category: product.category ?? undefined,
     subcategory: product.subcategory ?? undefined,
     type: product.type ?? undefined,
@@ -304,6 +310,12 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     speciesPredicted: product.speciesPredicted ?? undefined,
     storageTemp: product.storageTemp ?? undefined,
     storageBuffer: product.storageBuffer ?? undefined,
+    imageUrl: product.imageUrl ?? undefined,
+    leadTime: product.leadTime ?? undefined,
+    cloneNumber: product.cloneNumber ?? undefined,
+    purity: product.purity ?? undefined,
+    molecularWeight: product.molecularWeight ?? undefined,
+    concentration: product.concentration ?? undefined,
     cofaUrl: product.cofaUrl ?? undefined,
     sdsUrl: product.sdsUrl ?? undefined,
     pmids: JSON.parse(product.pmids),
@@ -324,6 +336,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     catalogNumber: p.catalogNumber,
     brand: p.brand,
     price: p.price,
+    pricingMode: p.pricingMode === 'inquiry' ? 'inquiry' : 'fixed',
     category: p.category ?? undefined,
     subcategory: p.subcategory ?? undefined,
     type: p.type ?? undefined,
@@ -344,7 +357,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     leadTime: p.leadTime ?? undefined,
   }));
 
-  const relatedVariants = parsedVariants.filter(v => v.id !== parsedProduct.id);
+  const relatedVariants = parsedVariants.filter((variant) => variant.variantId || variant.id !== parsedProduct.id);
 
   const relatedProducts = await prisma.product.findMany({
     where: {
@@ -361,6 +374,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     catalogNumber: p.catalogNumber,
     brand: p.brand,
     price: p.price,
+    pricingMode: p.pricingMode === 'inquiry' ? 'inquiry' : 'fixed',
     category: p.category ?? undefined,
     subcategory: p.subcategory ?? undefined,
     type: p.type ?? undefined,
@@ -375,6 +389,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     promotionalPrice: p.promotionalPrice ?? undefined,
     promotion: p.promotion,
     subBrand: p.subBrand ?? undefined,
+    imageUrl: p.imageUrl ?? undefined,
   }));
 
   // 方案③：服务端按请求者状态计算展示价，剥离 price/originalPrice/promotionalPrice 原始价。
@@ -384,6 +399,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   const displayVariants = attachVariantsDisplayPrice(relatedVariants, isFormalMember);
   const displayRelated = attachDisplayPrices(parsedRelated, isFormalMember);
   const guestDisplayPrice = getProductDisplayPrice(parsedProduct, { isFormalMember: false });
+  const includesBasePackage = mergeProductPackageOptions(product, productVariants).some((option) => !option.id);
   const canonicalPath = productCanonicalPath(product.catalogNumber, product.brand);
   const productImage = getProductImageUrl({
     imageUrl: product.imageUrl ?? undefined,
@@ -417,6 +433,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         product={displayProduct}
         variants={displayVariants as Product[]}
         related={displayRelated as Product[]}
+        includesBasePackage={includesBasePackage}
       />
     </>
   );

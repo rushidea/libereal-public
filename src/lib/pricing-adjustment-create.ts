@@ -7,6 +7,7 @@ import { normalizeCatalogNumber } from '@/lib/pricing-adjustment-rules';
 import type { MissingCatalogDraft } from '@/lib/pricing-adjustment-import';
 import { applyClassifyFallback, classifyProduct } from '@/data/product-smart-classify';
 import { loadProductClassifyIndex } from '@/lib/product-smart-classify-catalog';
+import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
 
 export const MAX_MISSING_CATALOG_CREATE = 2000;
 
@@ -188,7 +189,7 @@ export async function createMissingCatalogProducts(input: {
           promotionalPrice: created.promotionalPrice,
           costPrice: created.costPrice,
           minimumSalePrice: created.minimumSalePrice,
-        }, input.actor.id);
+        }, input.actor.id, created.id);
       }
 
       await writeAuditLog({
@@ -201,6 +202,7 @@ export async function createMissingCatalogProducts(input: {
         after: { catalogNumber, name, brand: input.brand, category: placement.category, subcategory: placement.subcategory || null },
         reason: '集中调价导入未找到的商品',
       }, tx);
+      await advanceSearchIndexVersion(tx);
     });
     createdCatalogs.push(catalogNumber);
   }
