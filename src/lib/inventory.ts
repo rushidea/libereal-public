@@ -44,7 +44,21 @@ type AccountState = {
 };
 
 function available(actual: number, reserved: number): number {
-  return actual < 0 ? -1 : actual - reserved;
+  return actual < 0 ? -1 : Math.max(0, actual - reserved);
+}
+
+type BatchDates = { id: string; expiryDate: Date | null; receivedAt: Date };
+
+function isExpired(batch: BatchDates, now: Date) {
+  return batch.expiryDate !== null && batch.expiryDate < now;
+}
+
+function compareBatches(a: BatchDates, b: BatchDates) {
+  if (!a.expiryDate && b.expiryDate) return 1;
+  if (a.expiryDate && !b.expiryDate) return -1;
+  return (a.expiryDate?.getTime() ?? 0) - (b.expiryDate?.getTime() ?? 0)
+    || a.receivedAt.getTime() - b.receivedAt.getTime()
+    || a.id.localeCompare(b.id);
 }
 
 async function accountFor(tx: Tx, productId: string, variantId: string | null = null) {
@@ -169,6 +183,7 @@ export async function reserveOrderInventory(
   const variantLinesOnly = options?.variantLinesOnly === true;
   const order = await tx.order.findUnique({ where: { id: orderId }, include: { orderItems: true } });
   if (!order) throw new Error('ORDER_NOT_FOUND');
+  const now = new Date();
   for (const item of order.orderItems) {
     if (!item.productId) continue;
     const variantId = variantIdFromItemMetadata(item.metadata);
@@ -191,10 +206,16 @@ export async function reserveOrderInventory(
     } });
     const batches = await tx.inventoryBatch.findMany({
       where: { inventoryAccountId: before.id },
-      orderBy: [{ expiryDate: 'asc' }, { receivedAt: 'asc' }],
     });
+    // 允许账户中有未分批的库存，但不能把过期批次的余量当作未分批库存。
+    const expiredFree = batches.reduce((sum, batch) => sum + (isExpired(batch, now)
+      ? Math.max(0, batch.quantity - batch.reservedQuantity) : 0), 0);
+    if (after.actualQuantity >= 0 && after.availableQuantity < expiredFree) {
+      if (variantLinesOnly) throw new VariantStockInsufficientError();
+      throw new Error('INSUFFICIENT_AVAILABLE_INVENTORY');
+    }
     let allocationRemaining = item.quantity;
-    for (const batch of batches) {
+    for (const batch of batches.filter((batch) => !isExpired(batch, now)).sort(compareBatches)) {
       if (allocationRemaining <= 0) break;
       const allocatable = Math.max(0, batch.quantity - batch.reservedQuantity);
       const allocated = Math.min(allocatable, allocationRemaining);
@@ -214,18 +235,12 @@ export async function reserveOrderInventory(
 
 async function releaseReservedQuantity(tx: Tx, before: AccountState, quantity: number): Promise<AccountState> {
   if (quantity === 0) return before;
-  const updated = before.availableQuantity < 0
-    ? await tx.inventoryAccount.updateMany({
-        where: { id: before.id, availableQuantity: { lt: 0 }, reservedQuantity: { gte: quantity } },
-        data: { reservedQuantity: { decrement: quantity } },
-      })
-    : await tx.inventoryAccount.updateMany({
-        where: { id: before.id, reservedQuantity: { gte: quantity } },
-        data: {
-          reservedQuantity: { decrement: quantity },
-          availableQuantity: { increment: quantity },
-        },
-      });
+  const nextReserved = before.reservedQuantity - quantity;
+  if (nextReserved < 0) throw new Error('INVENTORY_RELEASE_CONFLICT');
+  const updated = await tx.inventoryAccount.updateMany({
+    where: { id: before.id, actualQuantity: before.actualQuantity, reservedQuantity: before.reservedQuantity },
+    data: { reservedQuantity: nextReserved, availableQuantity: available(before.actualQuantity, nextReserved) },
+  });
   if (updated.count !== 1) throw new Error('INVENTORY_RELEASE_CONFLICT');
   return tx.inventoryAccount.findUniqueOrThrow({ where: { id: before.id } });
 }
@@ -272,6 +287,14 @@ export async function shipOrderInventory(tx: Tx, orderId: string, orderItemId: s
   if (quantity > remaining) throw new Error('INVENTORY_RESERVATION_EXCEEDED');
   const before = await tx.inventoryAccount.findUniqueOrThrow({ where: { id: reservation.inventoryAccountId } });
   if (before.actualQuantity >= 0 && before.actualQuantity < quantity) throw new Error('INSUFFICIENT_ACTUAL_INVENTORY');
+  const allocations = await tx.inventoryReservationBatch.findMany({
+    where: { reservationId: reservation.id }, include: { batch: true },
+  });
+  const now = new Date();
+  // 预占后过期的部分仍需留在预占中，不能绕过批次直接从账户扣减。
+  const expiredReserved = allocations.reduce((sum, allocation) => sum + (isExpired(allocation.batch, now)
+    ? allocation.quantity - allocation.fulfilledQuantity : 0), 0);
+  if (quantity > remaining - expiredReserved) throw new Error('INSUFFICIENT_ACTUAL_INVENTORY');
   const fulfilledQuantity = reservation.fulfilledQuantity + quantity;
   const claimed = await tx.inventoryReservation.updateMany({
     where: { id: reservation.id, status: 'active', fulfilledQuantity: reservation.fulfilledQuantity },
@@ -299,12 +322,9 @@ export async function shipOrderInventory(tx: Tx, orderId: string, orderItemId: s
       });
   if (updated.count !== 1) throw new Error('INSUFFICIENT_ACTUAL_INVENTORY');
   const after = await tx.inventoryAccount.findUniqueOrThrow({ where: { id: before.id } });
-  const allocations = await tx.inventoryReservationBatch.findMany({
-    where: { reservationId: reservation.id }, include: { batch: true },
-    orderBy: { batch: { expiryDate: 'asc' } },
-  });
   let batchRemaining = quantity;
-  for (const allocation of allocations) {
+  const eligible = allocations.filter(({ batch }) => !isExpired(batch, now));
+  for (const allocation of eligible.sort((a, b) => compareBatches(a.batch, b.batch))) {
     if (batchRemaining <= 0) break;
     const allocationRemaining = allocation.quantity - allocation.fulfilledQuantity;
     const consumed = Math.min(allocationRemaining, batchRemaining);

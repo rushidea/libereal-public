@@ -38,6 +38,19 @@ export function identityChangeRequiresCustomerWrite(current: string | null | und
   return normalized.identity !== currentValue;
 }
 
+// 显式审核结论优先。旧版快捷通过按钮只提交 isNewUser: false。
+export function customerApprovalChanges(
+  current: { approvalStatus?: string | null; isNewUser?: boolean | number | null },
+  body: Record<string, unknown>,
+) {
+  const status = body.approvalStatus ?? (body.isNewUser === false ? 'approved' : undefined);
+  const isNewUser = status === 'approved' || status === 'rejected' ? false : body.isNewUser;
+  return {
+    ...(typeof status === 'string' && status !== current.approvalStatus ? { approvalStatus: status } : {}),
+    ...(typeof isNewUser === 'boolean' && isNewUser !== Boolean(current.isNewUser) ? { isNewUser } : {}),
+  };
+}
+
 export function customerProfileFieldsChanged(
   current: {
     name?: string | null;
@@ -67,8 +80,7 @@ export function customerProfileFieldsChanged(
   if (providedTextChanged(current.department, body.institutionDepartment)) return true;
   if (providedBooleanChanged(current.isBlacklisted, body.isBlacklisted)) return true;
   if (providedBooleanChanged(current.isFrozen, body.isFrozen)) return true;
-  if (providedBooleanChanged(current.isNewUser, body.isNewUser)) return true;
-  if (typeof body.approvalStatus === 'string' && body.approvalStatus !== (current.approvalStatus ?? null)) return true;
+  if (Object.keys(customerApprovalChanges(current, body)).length > 0) return true;
   if (typeof body.password === 'string' && body.password.length > 0) return true;
   if (typeof body.email === 'string' && body.email.trim()) {
     const nextEmail = normalizeEmail(body.email.trim());

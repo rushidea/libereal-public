@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/prisma';
 import { assertVariantCheckoutStock, receiveInventoryBatch, releaseOrderInventory, reserveOrderInventory, shipOrderInventory } from '@/lib/inventory';
 import { assertQuoteAcceptanceStock } from '@/lib/quote-acceptance-guards';
@@ -44,6 +44,89 @@ describe('inventory service', () => {
       await shipOrderInventory(tx, 'o1', 'oi1', 1);
     });
     expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ actualQuantity: -1, availableQuantity: -1, reservedQuantity: 2, shippedQuantity: 1 });
+  });
+
+  it('clamps availability when the first receipt is smaller than existing reservations and recomputes it on release', async () => {
+    seed(-1);
+    getTestDb().exec("UPDATE OrderItem SET quantity = 5 WHERE id = 'oi1'");
+    await prisma.$transaction((tx) => reserveOrderInventory(tx, 'o1'));
+    const { account } = await prisma.$transaction((tx) => receiveInventoryBatch(tx, {
+      productId: 'p1', batchNumber: 'first', quantity: 3,
+    }));
+    expect(account).toMatchObject({ actualQuantity: 3, reservedQuantity: 5, availableQuantity: 0 });
+    expect(await prisma.product.findFirst()).toMatchObject({ stockQuantity: 0, inStock: false });
+    await prisma.$transaction((tx) => releaseOrderInventory(tx, 'o1'));
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ actualQuantity: 3, reservedQuantity: 0, availableQuantity: 3 });
+    expect(await prisma.product.findFirst()).toMatchObject({ stockQuantity: 3, inStock: true });
+  });
+
+  it('reserves and ships unexpired batches by expiry, then receipt time, with undated stock last', async () => {
+    seed(0);
+    const now = Date.now();
+    const day = 86_400_000;
+    const batches = [
+      { batchNumber: 'undated', expiryDate: null, quantity: 4 },
+      { batchNumber: 'expired', expiryDate: new Date(now - day), quantity: 4 },
+      { batchNumber: 'later', expiryDate: new Date(now + 2 * day), quantity: 1 },
+      { batchNumber: 'second', expiryDate: new Date(now + day), quantity: 1 },
+      { batchNumber: 'first', expiryDate: new Date(now + day), quantity: 1 },
+    ];
+    await prisma.$transaction(async (tx) => {
+      for (const [index, input] of batches.entries()) {
+        const { batch } = await receiveInventoryBatch(tx, { productId: 'p1', ...input });
+        await tx.inventoryBatch.update({ where: { id: batch.id }, data: { receivedAt: new Date(now - index * day) } });
+      }
+      await reserveOrderInventory(tx, 'o1');
+    });
+    const reserved = async () => (await prisma.inventoryBatch.findMany({
+      where: { reservedQuantity: { gt: 0 } }, orderBy: { batchNumber: 'asc' },
+    })).map((batch) => batch.batchNumber);
+    expect(await reserved()).toEqual(['first', 'later', 'second']);
+    await prisma.$transaction((tx) => shipOrderInventory(tx, 'o1', 'oi1', 1));
+    expect(await reserved()).toEqual(['later', 'second']);
+    await prisma.$transaction((tx) => shipOrderInventory(tx, 'o1', 'oi1', 1));
+    expect(await reserved()).toEqual(['later']);
+  });
+
+  it('ships dated stock before undated stock and blocks batches that expire after reservation', async () => {
+    seed(0);
+    await prisma.$transaction(async (tx) => {
+      await receiveInventoryBatch(tx, { productId: 'p1', batchNumber: 'undated', quantity: 1 });
+      await receiveInventoryBatch(tx, { productId: 'p1', batchNumber: 'dated', quantity: 2, expiryDate: new Date(Date.now() + 86_400_000) });
+      await reserveOrderInventory(tx, 'o1');
+      await shipOrderInventory(tx, 'o1', 'oi1', 1);
+    });
+    expect(await prisma.inventoryBatch.findFirst({ where: { batchNumber: 'dated' } })).toMatchObject({ quantity: 1, reservedQuantity: 1 });
+    await prisma.inventoryBatch.updateMany({ where: { batchNumber: 'dated' }, data: { expiryDate: new Date(0) } });
+    await prisma.$transaction((tx) => shipOrderInventory(tx, 'o1', 'oi1', 1));
+    await expect(prisma.$transaction((tx) => shipOrderInventory(tx, 'o1', 'oi1', 1))).rejects.toThrow('INSUFFICIENT_ACTUAL_INVENTORY');
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ reservedQuantity: 1, actualQuantity: 1, shippedQuantity: 2 });
+  });
+
+  it('accepts an expiry equal to the current instant in both reservation and shipment', async () => {
+    seed(0);
+    const cutoff = new Date('2030-01-01T00:00:00.000Z');
+    vi.useFakeTimers({ toFake: ['Date'], now: cutoff });
+    try {
+      await prisma.$transaction(async (tx) => {
+        await receiveInventoryBatch(tx, { productId: 'p1', batchNumber: 'boundary', quantity: 3, expiryDate: cutoff });
+        await reserveOrderInventory(tx, 'o1');
+        await shipOrderInventory(tx, 'o1', 'oi1', 3);
+      });
+      expect(await prisma.inventoryBatch.findFirst()).toMatchObject({ quantity: 0, reservedQuantity: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not count expired lots as unbatched inventory', async () => {
+    seed(0);
+    await prisma.$transaction((tx) => receiveInventoryBatch(tx, {
+      productId: 'p1', batchNumber: 'expired', quantity: 3, expiryDate: new Date(0),
+    }));
+    await expect(prisma.$transaction((tx) => reserveOrderInventory(tx, 'o1'))).rejects.toThrow('INSUFFICIENT_AVAILABLE_INVENTORY');
+    expect(await prisma.inventoryReservation.count()).toBe(0);
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ reservedQuantity: 0 });
   });
 
   it('records batch receipt and expiry date', async () => {

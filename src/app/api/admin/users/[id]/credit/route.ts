@@ -43,7 +43,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         ...(temporaryLimit !== undefined ? { temporaryLimit } : {}),
         ...(body.temporaryUntil !== undefined ? { temporaryUntil: body.temporaryUntil ? new Date(body.temporaryUntil) : null } : {}),
         ...(paymentTermDays !== undefined ? { paymentTermDays } : {}),
-        ...(body.status !== undefined ? {
+        ...(body.status !== undefined && body.status !== previous.status ? {
           status: body.status,
           statusSource: body.status === 'active' ? 'system' : 'manual',
           ...(body.status === 'active' ? { manuallyUnlockedAt: new Date() } : {}),

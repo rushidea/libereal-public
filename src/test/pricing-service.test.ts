@@ -122,6 +122,28 @@ describe('pricing service', () => {
     expect(packaged.verifiedItems[0].unitPrice).toBe(949.23);
   });
 
+  it('keeps the base promotional price out of package pricing while honoring variant prices and campaigns', async () => {
+    const db = getTestDb();
+    db.exec(`
+      UPDATE Product SET promotionalPrice = 800 WHERE id = 'product_1';
+      INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price)
+      VALUES ('case', 'product_1', 'CASE-1', '整箱', 5000);
+    `);
+    const base = { productId: 'product_1', name: '测试产品', price: 800 };
+    const packaged = { ...base, variantId: 'case', catalogNumber: 'CASE-1' };
+    const result = await verifyAndPriceItems([base, packaged]);
+    expect(result.verifiedItems.map((item) => item.unitPrice)).toEqual([800, 5000]);
+
+    db.exec("UPDATE ProductVariant SET promotionalPrice = 4500 WHERE id = 'case'");
+    expect((await verifyAndPriceItems([packaged])).verifiedSubtotal).toBe(4500);
+    db.exec(`
+      INSERT INTO Promotion (id, name, type, value, status, startsAt, endsAt, updatedAt)
+      VALUES ('promo', '活动', 'fixed_price', 4000, 'active', datetime('now', '-1 day'), datetime('now', '+1 day'), datetime('now'));
+      INSERT INTO PromotionProduct (id, promotionId, productId, variantId) VALUES ('link', 'promo', 'product_1', 'case');
+    `);
+    expect((await verifyAndPriceItems([packaged])).verifiedSubtotal).toBe(4000);
+  });
+
   it('rejects inquiry-only products even when the client submits a positive price', async () => {
     getTestDb().prepare("UPDATE Product SET price = -1, pricingMode = 'inquiry' WHERE id = 'product_1'").run();
 

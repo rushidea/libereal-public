@@ -64,6 +64,57 @@ describe('admin user status update', () => {
     expect(audit).toEqual({ action: 'customer.account_status_changed', resource: 'customers', targetId: 'u_status' });
   });
 
+  it.each([
+    ['approved', 1, { approvalStatus: 'approved' }],
+    ['approved', 1, { approvalStatus: 'rejected' }],
+    ['approved', 1, { isNewUser: false }],
+    ['rejected', 1, { approvalStatus: 'rejected' }],
+    ['rejected', 0, { isNewUser: false }],
+    ['approved', 0, { isNewUser: true }],
+  ] as const)('blocks read-only review changes from %s / %i via %j', async (approvalStatus, isNewUser, body) => {
+    const db = getTestDb();
+    db.prepare("UPDATE User SET approvalStatus = ?, isNewUser = ? WHERE id = 'u_status'").run(approvalStatus, isNewUser);
+    requireAdmin.mockImplementation(async (permission?: string) => !permission || permission === 'customers.read'
+      ? { id: 'admin_test_id', email: 'admin@test.com', role: 'admin' }
+      : NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
+
+    const res = await updateUser(makeReq({ userId: 'u_status', ...body }));
+    expect(res.status).toBe(403);
+    expect(requireAdmin).toHaveBeenCalledWith('customers.write');
+    expect(db.prepare("SELECT approvalStatus, isNewUser FROM User WHERE id = 'u_status'").get())
+      .toEqual({ approvalStatus, isNewUser });
+    expect(db.prepare('SELECT COUNT(*) FROM Notification').pluck().get()).toBe(0);
+  });
+
+  it.each([
+    { approvalStatus: 'approved' },
+    { approvalStatus: 'rejected' },
+    { approvalStatus: 'rejected', isNewUser: false },
+    { approvalStatus: 'approved', isNewUser: true },
+  ])('clears the new-user flag for an authorized decision %j', async (body) => {
+    const res = await updateUser(makeReq({ userId: 'u_status', ...body }));
+    expect(res.status).toBe(200);
+    expect(requireAdmin).toHaveBeenCalledWith('customers.write');
+    expect((await res.json()).user).toMatchObject({ approvalStatus: body.approvalStatus, isNewUser: false });
+    expect(getTestDb().prepare("SELECT COUNT(*) FROM Notification WHERE type = 'approval'").pluck().get()).toBe(0);
+  });
+
+  it('leaves an identical completed review untouched without requiring write permission or notifying again', async () => {
+    const db = getTestDb();
+    db.exec("UPDATE User SET isNewUser = 0, approvalStatus = 'approved' WHERE id = 'u_status'");
+    const res = await updateUser(makeReq({ userId: 'u_status', approvalStatus: 'approved', isNewUser: false }));
+    expect(res.status).toBe(200);
+    expect(requireAdmin).toHaveBeenCalledWith('customers.read');
+    expect(requireAdmin).not.toHaveBeenCalledWith('customers.write');
+    expect(db.prepare('SELECT COUNT(*) FROM Notification').pluck().get()).toBe(0);
+  });
+
+  it('rejects non-boolean review flags instead of treating falsey inputs as approval', async () => {
+    const res = await updateUser(makeReq({ userId: 'u_status', isNewUser: 0 }));
+    expect(res.status).toBe(400);
+    expect(getTestDb().prepare("SELECT isNewUser FROM User WHERE id = 'u_status'").pluck().get()).toBe(1);
+  });
+
   it('rejects status changes for administrator accounts', async () => {
     const res = await updateUser(makeReq({ userId: 'admin_test_id', isFrozen: true }));
     expect(res.status).toBe(403);

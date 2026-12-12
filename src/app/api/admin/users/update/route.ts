@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 import { requireAdminPointsMutation } from '@/lib/admin-points-step-up';
 import type { Prisma } from '@prisma/client';
-import { customerProfileFieldsChanged, tierChangeRequiresPricing } from '@/lib/customer-profile-permissions';
+import { customerApprovalChanges, customerProfileFieldsChanged, tierChangeRequiresPricing } from '@/lib/customer-profile-permissions';
 import { TIER_DISCOUNT_RATES } from '@/lib/discount';
 import { writeAuditLog } from '@/lib/audit';
 import { validatePointsTarget } from '@/lib/points';
@@ -141,13 +141,16 @@ export async function PUT(req: NextRequest) {
       }
     }
 
-    const hasStatusChange = approvalStatus !== undefined || isBlacklisted !== undefined || isFrozen !== undefined;
+    const hasStatusChange = approvalStatus !== undefined || isNewUser !== undefined || isBlacklisted !== undefined || isFrozen !== undefined;
     if ((hasStatusChange || role !== undefined) && targetUser.role === 'admin') {
       return NextResponse.json({ error: '管理员账户状态与角色请通过权限管理页面操作' }, { status: 403 });
     }
 
     if (approvalStatus !== undefined && !['pending', 'approved', 'rejected'].includes(approvalStatus)) {
       return NextResponse.json({ error: '无效的审核状态' }, { status: 400 });
+    }
+    if (isNewUser !== undefined && typeof isNewUser !== 'boolean') {
+      return NextResponse.json({ error: '无效的新用户标记' }, { status: 400 });
     }
     if (role !== undefined && role !== 'customer' && role !== 'admin') {
       return NextResponse.json({ error: '无效的角色' }, { status: 400 });
@@ -232,10 +235,8 @@ export async function PUT(req: NextRequest) {
       updateData.password = await bcrypt.hash(password, 12);
     }
 
-    if (approvalStatus !== undefined) {
-      updateData.approvalStatus = approvalStatus;
-      if (approvalStatus === 'approved') updateData.isNewUser = false;
-    }
+    const approvalChanges = customerApprovalChanges(targetUser, body);
+    Object.assign(updateData, approvalChanges);
     if (isBlacklisted !== undefined) updateData.isBlacklisted = Boolean(isBlacklisted);
     if (isFrozen !== undefined) updateData.isFrozen = Boolean(isFrozen);
 
@@ -286,11 +287,6 @@ export async function PUT(req: NextRequest) {
       updateData.points = pts;
     }
 
-    if (isNewUser !== undefined) {
-      updateData.isNewUser = !!isNewUser;
-      if (!isNewUser) updateData.approvalStatus = 'approved';
-    }
-
     const statusMessages: string[] = [];
     if (approvalStatus === 'approved' && targetUser.approvalStatus !== 'approved') {
       statusMessages.push('账号审核已通过，可以正常使用账户功能。');
@@ -312,7 +308,8 @@ export async function PUT(req: NextRequest) {
     }
 
     const notifyEmail = typeof updateData.email === 'string' ? updateData.email : targetUser.email;
-    const shouldNotifyApproval = isNewUser !== undefined && !isNewUser;
+    const shouldNotifyApproval = isNewUser === false && approvalStatus === undefined
+      && Object.keys(approvalChanges).length > 0;
 
     const transactionResult = await prisma.$transaction(async (tx) => {
       if (points !== undefined) {

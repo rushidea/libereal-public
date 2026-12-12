@@ -81,6 +81,22 @@ describe('credit adjustment MFA scenario switch', () => {
     expect(mocks.requireAdmin).not.toHaveBeenCalledWith('customers.write');
   });
 
+  it.each(['overdue_hold', 'active'])('preserves system status and unlock history when the form echoes %s', async (status) => {
+    mocks.requireAdmin.mockResolvedValue(admin);
+    mocks.isAdminMfaScenarioEnabled.mockResolvedValue(false);
+    const params = Promise.resolve({ id: 'user_1' });
+    await GET(new NextRequest('http://localhost/api/admin/users/user_1/credit'), { params });
+    const unlockedAt = '2025-01-02T03:04:05.000Z';
+    getTestDb().prepare("UPDATE CreditAccount SET status = ?, statusSource = 'system', manuallyUnlockedAt = ? WHERE userId = 'user_1'")
+      .run(status, unlockedAt);
+
+    const response = await PATCH(patchRequest({ status, temporaryLimit: 500, paymentTermDays: 45 }), { params });
+    expect(response.status).toBe(200);
+    expect((await response.json()).account).toMatchObject({
+      status, statusSource: 'system', manuallyUnlockedAt: unlockedAt, temporaryLimit: 500, paymentTermDays: 45,
+    });
+  });
+
   it('marks a restrictive status as manual and clears that flag when restored to active', async () => {
     mocks.requireAdmin.mockResolvedValue(admin);
     mocks.isAdminMfaScenarioEnabled.mockResolvedValue(false);

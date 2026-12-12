@@ -291,9 +291,8 @@ export async function verifyAndPriceItems(
             priority: link.promotion.priority,
             exclusive: link.promotion.exclusive,
           }));
-        // P0-1 统一前后台价格源：前台 getEffectiveProductPrice 用 promotionalPrice（>0 即生效），
-        // 服务端同样将其纳入促销候选（fixed_price），与会员/品牌折扣、Promotion 表促销统一「取最低成交价」。
-        if (product.promotionalPrice != null && product.promotionalPrice > 0) {
+        // 固定促销价只适用于自身包装，主商品单价不能参与整箱等独立规格的比价。
+        if (!variant && product.promotionalPrice != null && product.promotionalPrice > 0) {
           promotions.push({
             id: 'product-promotional-price',
             name: '商品促销价',
