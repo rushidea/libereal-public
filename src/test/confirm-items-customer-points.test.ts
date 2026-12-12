@@ -175,6 +175,38 @@ describe('POST /api/orders/[id]/confirm-items customer points', () => {
     expect(db.prepare('SELECT status FROM Quote WHERE id = ?').get(quoteId)).toEqual({ status: 'sent' });
   });
 
+  it('rejects an email-only quote acceptance when multiple active accounts share the normalized email', async () => {
+    const quoteId = await quotedId();
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_duplicate', email: 'Buyer@example.test', name: 'Duplicate Buyer' });
+    db.prepare("UPDATE User SET email = 'buyer@example.test' WHERE id = 'buyer_points'").run();
+    db.prepare("UPDATE Inquiry SET userId = NULL, email = 'BUYER@EXAMPLE.TEST' WHERE id = 'i1'").run();
+    asUser({ id: 'admin_test_id', email: 'admin@test.com', role: 'admin' });
+
+    const response = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        itemIndices: [0],
+        quantities: { 0: 2 },
+        quoteId,
+        quoteVersion: 1,
+        acceptanceAttemptId: 'ambiguous-email-acceptance',
+        paymentMethod: 'bank_transfer',
+      }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      code: 'AMBIGUOUS_CUSTOMER_ACCOUNT',
+      error: '存在多个同邮箱客户账号，请指定明确客户后重试。',
+    });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT status FROM Quote WHERE id = ?').get(quoteId)).toEqual({ status: 'sent' });
+    expect(db.prepare('SELECT orderedQty FROM QuoteItem WHERE quoteId = ?').get(quoteId)).toEqual({ orderedQty: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM QuoteConfirmation').get()).toEqual({ count: 0 });
+  });
+
   it('backfills a historical catalog identity and reserves its actual stock', async () => {
     const db = getTestDb();
     seedHistoricalCatalog(db, 1);

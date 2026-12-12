@@ -16,15 +16,13 @@ type Action = keyof typeof messages;
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   const token = mutationToken(req, body ?? {});
-  const admin = await checkPermission('customers.write', token);
-  if (admin instanceof NextResponse) return admin;
-  const parsed = parseAdminUserDeleteIds(body?.userIds ?? body?.ids);
-  if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
-  const { ids } = parsed;
-  if (typeof body.action !== 'string' || !Object.hasOwn(messages, body.action)) {
+  if (!body || typeof body.action !== 'string' || !Object.hasOwn(messages, body.action)) {
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
   }
   const action: Action = body.action;
+  const parsed = parseAdminUserDeleteIds(body?.userIds ?? body?.ids);
+  if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const { ids } = parsed;
   const templateId = body.sourceTemplateId ?? body.templateId;
   const reason = body.deactivatedReason ?? body.reason;
   if ((action === 'assign_template' && (typeof templateId !== 'string' || !templateId.trim())) ||
@@ -32,10 +30,11 @@ export async function POST(req: Request) {
       (reason != null && typeof reason !== 'string')) {
     return NextResponse.json({ error: '无效参数' }, { status: 400 });
   }
-  if (['assign_template', 'clear_template', 'setTier'].includes(action)) {
-    const pricing = await checkPermission('pricing.write', token);
-    if (pricing instanceof NextResponse) return pricing;
-  }
+  const permission = ['assign_template', 'clear_template', 'setTier'].includes(action)
+    ? 'pricing.write' as const
+    : 'customers.write' as const;
+  const admin = await checkPermission(permission, token);
+  if (admin instanceof NextResponse) return admin;
   const denied = await verifyMutation(admin, token, true);
   if (denied) return denied;
   return prisma.$transaction(async tx => {

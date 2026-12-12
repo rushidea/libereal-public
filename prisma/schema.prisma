@@ -50,6 +50,7 @@ model User {
   resetTokenExpiry DateTime?
   isBlacklisted Boolean @default(false)
   isFrozen     Boolean @default(false) // 冻结后可登录，但看不到折扣价且不可下单/询价
+  sessionVersion Int @default(0)
   deactivatedAt DateTime? // 停用后拒绝登录，保留历史业务记录
   deactivatedReason String?
   tierEvaluatedAt DateTime?
@@ -480,6 +481,7 @@ model WechatMiniLoginChallenge {
   status            String    @default("pending")
   providerAccountId String?
   userId            String?
+  sessionVersion    Int       @default(0)
   loginToken        String?   @unique
   /// SHA-256 of the httpOnly browser secret. The raw secret is never stored.
   browserSecretHash String?

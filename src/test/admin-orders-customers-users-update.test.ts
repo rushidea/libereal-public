@@ -269,6 +269,90 @@ describe('POST /api/admin/orders (admin create order)', () => {
     });
   });
 
+  it('resolves a customer and customerId when the stored email casing differs', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'cust_case', email: 'Buyer@Lab.Test', name: 'Test Buyer' });
+
+    const res = await ordersPOST(makeReq({
+      customerEmail: '  bUyEr@lAb.TeSt  ',
+      items: [{ name: 'Test Item', price: 10, quantity: 1 }],
+      paymentMethod: 'bank_transfer',
+    }) as NextRequest);
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(db.prepare('SELECT email, customerId FROM "Order" WHERE id = ?').get(json.orderId)).toEqual({
+      email: 'Buyer@Lab.Test',
+      customerId: 'cust_case',
+    });
+  });
+
+  it('blocks a deactivated customer when the stored email casing differs', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'cust_case', email: 'Buyer@Lab.Test', name: 'Test Buyer' });
+    db.prepare("UPDATE User SET deactivatedAt = CURRENT_TIMESTAMP WHERE id = 'cust_case'").run();
+
+    const res = await ordersPOST(makeReq({
+      customerEmail: 'bUyEr@lAb.TeSt',
+      items: [{ name: 'Test Item', price: 10, quantity: 1 }],
+      paymentMethod: 'bank_transfer',
+    }) as NextRequest);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'ACCOUNT_DEACTIVATED' });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 0 });
+  });
+
+  it('uses a supplied customer ID and rejects mismatches and ambiguous blocked email fallbacks', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'active', email: 'buyer@example.test' });
+    seedUser(db, { id: 'blocked', email: 'Buyer@example.test' });
+    db.exec("UPDATE User SET deactivatedAt=CURRENT_TIMESTAMP WHERE id='blocked'");
+    const submit = (customerId?: string, customerEmail = 'BUYER@EXAMPLE.TEST') => ordersPOST(makeReq({
+      customerId, customerEmail, items: [{ name: 'Item', price: 10, quantity: 1 }], paymentMethod: 'bank_transfer',
+    }));
+    expect((await submit()).status).toBe(403);
+    expect((await submit('blocked')).status).toBe(403);
+    expect((await submit('missing')).status).toBe(409);
+    expect((await submit('active', 'different@example.test')).status).toBe(409);
+    expect((await submit('active')).status).toBe(200);
+    expect(db.prepare('SELECT customerId FROM "Order"').all()).toEqual([{ customerId: 'active' }]);
+  });
+
+  it('rejects an ambiguous active email fallback before creating an order, while an explicit ID succeeds', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'active_1', email: 'buyer@example.test' });
+    seedUser(db, { id: 'active_2', email: 'Buyer@example.test' });
+    const submit = (customerId?: string) => ordersPOST(makeReq({
+      ...(customerId ? { customerId } : {}),
+      customerEmail: 'BUYER@EXAMPLE.TEST',
+      items: [{ name: 'Item', price: 10, quantity: 1 }],
+      paymentMethod: 'bank_transfer',
+    }));
+
+    const ambiguous = await submit();
+    expect(ambiguous.status).toBe(409);
+    await expect(ambiguous.json()).resolves.toEqual({
+      code: 'AMBIGUOUS_CUSTOMER_ACCOUNT',
+      error: '存在多个同邮箱客户账号，请指定明确客户后重试。',
+    });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT id, email, deactivatedAt FROM User WHERE id IN (?, ?) ORDER BY id').all('active_1', 'active_2'))
+      .toEqual([
+        { id: 'active_1', email: 'buyer@example.test', deactivatedAt: null },
+        { id: 'active_2', email: 'Buyer@example.test', deactivatedAt: null },
+      ]);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM CreditAccount').get()).toEqual({ count: 0 });
+
+    const explicit = await submit('active_1');
+    expect(explicit.status).toBe(200);
+    const json = await explicit.json();
+    expect(db.prepare('SELECT customerId, email FROM "Order" WHERE id = ?').get(json.orderId)).toEqual({
+      customerId: 'active_1',
+      email: 'buyer@example.test',
+    });
+  });
+
   it('rejects an address that belongs to another customer and does not create an order', async () => {
     const db = getTestDb();
     seedUser(db, { id: 'cust_1', email: 'buyer@lab.test', name: '李老师' });

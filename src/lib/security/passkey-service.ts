@@ -406,6 +406,24 @@ function recordPasskeyLoginFailure(
   }
 }
 
+function passkeyLoginVersion(db: Database.Database, userId: string): number {
+  const user = db.prepare('SELECT sessionVersion, deactivatedAt FROM User WHERE id = ?').get(userId) as {
+    sessionVersion: number;
+    deactivatedAt: string | null;
+  } | undefined;
+  if (!user || user.deactivatedAt != null) throw new Error('PASSKEY_LOGIN_DEACTIVATED');
+  return user.sessionVersion;
+}
+
+function verifiedPasskeyUser(db: Database.Database, userId: string, initialSessionVersion: number) {
+  const user = db.prepare('SELECT id, email, name, sessionVersion, deactivatedAt FROM User WHERE id = ?').get(userId) as {
+    id: string; email: string; name: string | null; sessionVersion: number; deactivatedAt: string | null;
+  } | undefined;
+  if (!user || user.deactivatedAt != null) throw new Error('PASSKEY_LOGIN_DEACTIVATED');
+  if (user.sessionVersion !== initialSessionVersion) throw new Error('PASSKEY_LOGIN_INVALID');
+  return user;
+}
+
 export async function verifyPasskeyLogin(input: {
   userId: string;
   provider: MfaChallengeProvider;
@@ -482,9 +500,7 @@ export async function verifyPasskeyLogin(input: {
     recordPasskeyLoginFailure(input.userId, input.provider, 'credential_not_found', input.ip, input.challengeToken);
     throw new Error('PASSKEY_CREDENTIAL_NOT_FOUND');
   }
-  if (readOnlyDatabase((db) => isUserDeactivated(db, row.user_id))) {
-    throw new Error('PASSKEY_LOGIN_DEACTIVATED');
-  }
+  const initialSessionVersion = readOnlyDatabase(db => passkeyLoginVersion(db, row.user_id));
 
   const config = getPasskeyConfig();
   let verified;
@@ -539,7 +555,7 @@ export async function verifyPasskeyLogin(input: {
       if (!challenge || challenge.userId !== input.userId || challenge.provider !== input.provider) {
         throw new Error('PASSKEY_LOGIN_INVALID');
       }
-      if (isUserDeactivated(db, input.userId)) throw new Error('PASSKEY_LOGIN_DEACTIVATED');
+      const user = verifiedPasskeyUser(db, input.userId, initialSessionVersion);
       if (challenge.attemptCount >= MFA_MAX_ATTEMPTS) throw new Error('PASSKEY_LOGIN_LOCKED');
       if (challenge.consumedAt || Date.parse(challenge.expiresAt) <= now.getTime()) throw new Error('PASSKEY_LOGIN_INVALID');
 
@@ -561,8 +577,6 @@ export async function verifyPasskeyLogin(input: {
         WHERE id = ? AND consumedAt IS NULL AND expiresAt > ? AND attemptCount < ?
       `).run(nowIso, input.challengeId, nowIso, MFA_MAX_ATTEMPTS);
       if (consumed.changes !== 1) throw new Error('PASSKEY_LOGIN_INVALID');
-      const user = db.prepare('SELECT id, email, name FROM User WHERE id = ?').get(input.userId) as { id: string; email: string; name: string | null } | undefined;
-      if (!user) throw new Error('USER_NOT_FOUND');
       recordSecurityEvent(db, {
         userId: user.id,
         eventType: 'PASSKEY_LOGIN_SUCCESS',
@@ -571,6 +585,7 @@ export async function verifyPasskeyLogin(input: {
       });
       return {
         userId: user.id,
+        sessionVersion: initialSessionVersion,
         email: user.email,
         name: user.name,
         challengeId: input.challengeId,
@@ -610,9 +625,7 @@ export async function verifyDiscoverablePasskeyLogin(input: {
     WHERE type = 'passkey' AND enabled = 1 AND credential_id = ?
   `).get(input.response.id) as PasskeyRow | undefined);
   if (!row) throw new Error('PASSKEY_CREDENTIAL_NOT_FOUND');
-  if (readOnlyDatabase((db) => isUserDeactivated(db, row.user_id))) {
-    throw new Error('PASSKEY_LOGIN_DEACTIVATED');
-  }
+  const initialSessionVersion = readOnlyDatabase(db => passkeyLoginVersion(db, row.user_id));
 
   const rateLimit = await enforceMfaRateLimits({
     store: input.rateLimitStore,
@@ -671,7 +684,7 @@ export async function verifyDiscoverablePasskeyLogin(input: {
         SELECT credential_data FROM user_authenticators
         WHERE id = ? AND user_id = ? AND type = 'passkey' AND enabled = 1
       `).get(row.id, row.user_id) as { credential_data: string } | undefined;
-      if (isUserDeactivated(db, row.user_id)) throw new Error('PASSKEY_LOGIN_DEACTIVATED');
+      const user = verifiedPasskeyUser(db, row.user_id, initialSessionVersion);
       if (!current) throw new Error('PASSKEY_CREDENTIAL_NOT_FOUND');
       const latest = parseCredentialData(current.credential_data);
       if (latest.counter > 0 && newCounter <= latest.counter) throw new Error('PASSKEY_COUNTER_REPLAY');
@@ -681,8 +694,6 @@ export async function verifyDiscoverablePasskeyLogin(input: {
         SET credential_data = ?, last_used_at = ?, updated_at = ?
         WHERE id = ? AND user_id = ? AND type = 'passkey' AND enabled = 1
       `).run(nextData, nowIso, nowIso, row.id, row.user_id);
-      const user = db.prepare('SELECT id, email, name FROM User WHERE id = ?').get(row.user_id) as { id: string; email: string; name: string | null } | undefined;
-      if (!user) throw new Error('USER_NOT_FOUND');
       recordSecurityEvent(db, {
         userId: user.id,
         eventType: 'PASSKEY_LOGIN_SUCCESS',
@@ -691,6 +702,7 @@ export async function verifyDiscoverablePasskeyLogin(input: {
       });
       return {
         userId: user.id,
+        sessionVersion: initialSessionVersion,
         email: user.email,
         name: user.name,
         challengeId: challenge.id,

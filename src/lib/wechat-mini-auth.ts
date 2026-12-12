@@ -382,7 +382,7 @@ export async function exchangeWechatMiniCode(code: string): Promise<WechatMiniSe
   return data;
 }
 
-export async function consumeWechatMiniLoginToken(loginToken: string): Promise<{ id: string; email: string; name: string | null } | null> {
+export async function consumeWechatMiniLoginToken(loginToken: string): Promise<{ id: string; email: string; name: string | null; sessionVersion: number } | null> {
   const token = loginToken.trim();
   if (!token) return null;
 
@@ -393,19 +393,22 @@ export async function consumeWechatMiniLoginToken(loginToken: string): Promise<{
       userId: { not: null },
       expiresAt: { gt: new Date() },
     },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, sessionVersion: true },
   });
 
   if (!challenge?.userId) return null;
 
   const user = await prisma.user.findUnique({
     where: { id: challenge.userId },
-    select: { id: true, email: true, name: true, deactivatedAt: true },
+    select: { id: true, email: true, name: true, sessionVersion: true, deactivatedAt: true },
   });
-  if (!user || user.deactivatedAt != null) return null;
+  if (!user || user.deactivatedAt != null || user.sessionVersion !== challenge.sessionVersion) return null;
 
-  await prisma.wechatMiniLoginChallenge.update({
-    where: { id: challenge.id },
+  const claimed = await prisma.wechatMiniLoginChallenge.updateMany({
+    where: {
+      id: challenge.id, userId: user.id, loginToken: token, status: WECHAT_MINI_CHALLENGE_STATUSES.linked,
+      sessionVersion: challenge.sessionVersion, expiresAt: { gt: new Date() },
+    },
     data: {
       status: WECHAT_MINI_CHALLENGE_STATUSES.consumed,
       loginToken: null,
@@ -413,7 +416,8 @@ export async function consumeWechatMiniLoginToken(loginToken: string): Promise<{
     },
   });
 
-  return { id: user.id, email: user.email, name: user.name };
+  if (!claimed.count) return null;
+  return { id: user.id, email: user.email, name: user.name, sessionVersion: challenge.sessionVersion };
 }
 
 export function normalizeMiniProgramSex(sex: unknown): number | undefined {

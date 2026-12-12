@@ -16,6 +16,8 @@ vi.mock('@/lib/session', async (importOriginal) => ({
   requireAdminStepUp: sessionMocks.requireAdminStepUp,
 }));
 
+import * as sessions from '@/lib/session';
+import * as organizations from '@/lib/organization-service';
 import { prisma } from '@/lib/prisma';
 import { receiveInventoryBatch, reserveOrderInventory } from '@/lib/inventory';
 import { PATCH as generalPATCH } from '@/app/api/orders/[id]/route';
@@ -213,6 +215,53 @@ describe('PATCH /api/admin/orders/[id]', () => {
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toEqual({ error: 'PAID_ORDER_REFUND_REQUIRED' });
     expect(getTestDb().prepare('SELECT status FROM "Order" WHERE id = ?').get('o1')).toEqual({ status: 'pending' });
+  });
+
+  it.each([
+    ['customer order route', generalPATCH],
+    ['admin order route', orderPATCH],
+  ] as const)('returns a clear 409 for an ambiguous active email on the %s and rolls back the update', async (_label, handler) => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_lower', email: 'buyer@example.test' });
+    seedUser(db, { id: 'buyer_upper', email: 'Buyer@example.test' });
+    db.prepare(`UPDATE "Order" SET email = 'BUYER@EXAMPLE.TEST', customerId = NULL, status = 'pending' WHERE id = 'o1'`).run();
+
+    const customerRoute = handler === generalPATCH;
+    if (customerRoute) {
+      seedUser(db, { id: 'reviewer', email: 'reviewer@example.test' });
+      db.exec(`UPDATE "Order" SET owner_scope='organization', organization_id='org' WHERE id='o1'`);
+    }
+    const snapshot = () => ({
+      order: db.prepare('SELECT status, customerId, total FROM "Order" WHERE id = ?').get('o1'),
+      items: db.prepare('SELECT id, quantity, unitPrice FROM OrderItem WHERE orderId = ?').all('o1'),
+      histories: db.prepare('SELECT COUNT(*) AS count FROM OrderStatusHistory WHERE orderId = ?').get('o1'),
+      events: db.prepare('SELECT COUNT(*) AS count FROM OrderEvent WHERE orderId = ?').get('o1'),
+    });
+    const before = snapshot();
+    const actor = customerRoute ? vi.spyOn(sessions, 'requireActiveSession').mockResolvedValueOnce({
+      id: 'reviewer', email: 'reviewer@example.test', role: 'customer',
+    }) : null;
+    const approval = customerRoute ? vi.spyOn(organizations, 'requireOrganizationPermission')
+      .mockResolvedValueOnce({ id: 'reviewer-membership' } as never) : null;
+    const path = customerRoute ? '/api/orders/o1' : '/api/admin/orders/o1';
+    let response: Response;
+    try {
+      response = await handler(new NextRequest('http://localhost:3000' + path, {
+        method: 'PATCH', body: JSON.stringify({ status: 'confirmed' }),
+      }), { params: Promise.resolve({ id: 'o1' }) });
+      if (approval) expect(approval).toHaveBeenCalledWith('reviewer', 'org', 'organization.orders.review');
+    } finally {
+      actor?.mockRestore();
+      approval?.mockRestore();
+    }
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      code: 'AMBIGUOUS_CUSTOMER_ACCOUNT',
+      error: '存在多个同邮箱客户账号，请指定明确客户后重试。',
+    });
+    expect(snapshot()).toEqual(before);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM InventoryReservation WHERE orderId = ?').get('o1')).toEqual({ count: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM AccountReceivable WHERE orderId = ?').get('o1')).toEqual({ count: 0 });
   });
 
   it('updates status through an allowed transition', async () => {

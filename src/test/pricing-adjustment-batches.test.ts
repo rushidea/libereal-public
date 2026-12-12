@@ -6,6 +6,8 @@ const testState = vi.hoisted(() => ({
   strictCostPolicy: false, mfaRequired: false, permissionMfaRequired: false, phase1Enabled: false,
 }));
 
+const presence = vi.hoisted(() => vi.fn(() => ({ hasTotp: true, hasPasskey: true })));
+vi.mock('@/lib/security/mfa-service', () => ({ getMfaAuthenticatorPresence: presence }));
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/admin-permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/admin-permissions')>();
@@ -423,6 +425,22 @@ describe('pricing adjustment batch route integration', () => {
     });
     expect(deniedCostPreview.response.status).toBe(403);
     expect(deniedCostPreview.payload).toMatchObject({ code: 'COST_PRICE_FORBIDDEN' });
+  });
+
+  it('rejects an unbound operator even when pricing alone requires a grant', async () => {
+    const planned = await preview({
+      brand: 'Mock', scope: 'catalog', mode: 'file', includeVariants: false,
+      reason: 'Binding test', catalogItems: [{ catalogNumber: 'CAT-1', price: 110 }],
+    });
+    expect(planned.response.status).toBe(200);
+    testState.phase1Enabled = true;
+    seedGrant('unbound');
+    presence.mockReturnValueOnce({ hasTotp: false, hasPasskey: false });
+    const denied = await apply({
+      planId: planned.payload.preview!.planId, confirmRisks: true, reason: 'Binding test', stepUpToken: 'unbound',
+    });
+    expect(denied.response.status).toBe(403);
+    expect(presence).toHaveBeenCalledWith('admin_test_id');
   });
 
   it('accepts a session-bound MFA grant from the header once and rejects body replay', async () => {

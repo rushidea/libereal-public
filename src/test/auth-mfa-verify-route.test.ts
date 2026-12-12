@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import Database from 'better-sqlite3';
+import { createSecuritySessionTables } from './db-helpers';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -25,7 +26,7 @@ vi.mock('next/headers', () => ({
 
 function createVerifySchema(db: Database.Database): void {
   db.exec(`
-    CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, deactivatedAt TEXT, updatedAt TEXT NOT NULL);
+    CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, sessionVersion INTEGER NOT NULL DEFAULT 0, deactivatedAt TEXT, updatedAt TEXT NOT NULL);
     CREATE TABLE MfaSetting (
       id TEXT PRIMARY KEY,
       userId TEXT NOT NULL UNIQUE,
@@ -76,6 +77,7 @@ describe('real Auth.js mfa-verify session gate', () => {
     const dbPath = `/tmp/libereal-auth-mfa-verify-${process.pid}-${randomUUID()}.db`;
     const db = new Database(dbPath);
     createVerifySchema(db);
+    createSecuritySessionTables(db);
     const key = randomBytes(32).toString('base64');
     process.env.DATABASE_PATH = dbPath;
     process.env.MFA_PHASE1_ENABLED = 'true';
@@ -139,6 +141,7 @@ describe('real Auth.js mfa-verify session gate', () => {
         SELECT eventType FROM SecurityEvent WHERE userId = 'user-1' AND eventType = 'MFA_SUCCESS'
       `).get();
       expect(successEvent).toBeTruthy();
+      expect(successEventDb.prepare("SELECT count(*) FROM user_sessions WHERE user_id='user-1' AND revoked_at IS NULL").pluck().get()).toBe(1);
       successEventDb.close();
 
       // A second attempt with the same (now consumed) challenge must not create a new session.

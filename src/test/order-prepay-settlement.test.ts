@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { clearAllTables, closeTestDb, getTestDb, seedAdmin, seedUser } from './db-helpers';
+import * as guards from '@/lib/quote-acceptance-guards';
 import { PREPAY_POINTS_RELEASE_REASON } from '@/lib/points-checkout-service';
 
 const authMock = vi.hoisted(() => vi.fn());
@@ -183,6 +184,43 @@ describe('POST /api/orders/[id]/prepay-settlement', () => {
     expect(db.prepare('SELECT delta, type FROM PointsLog WHERE userId = ?').all('buyer_points')).toEqual([
       { delta: -40, type: 'order_redeem' },
     ]);
+  });
+
+  it('rolls back released points if a legacy email-only credit check finds duplicate active accounts', async () => {
+    const db = getTestDb();
+    db.prepare('INSERT INTO CreditAccount (id, userId, baseLimit, updatedAt) VALUES (?, ?, ?, CURRENT_TIMESTAMP)')
+      .run('owner-credit', buyer.id, 1000);
+    const created = await acceptQuote(admin, { paymentMethod: 'bank_transfer' }, 'proxy-duplicate');
+    asUser(buyer);
+    seedUser(db, { id: 'other-buyer', email: 'Q@test.com', points: 10 });
+    // Explicit ownership is authoritative even when normalized emails collide.
+    expect((await settle(created.id, { personalPoints: 40 })).status).toBe(200);
+    const snapshot = () => ({
+      order: orderRow(),
+      balances: db.prepare('SELECT id, points FROM User ORDER BY id').all(),
+      logs: db.prepare('SELECT id, delta FROM PointsLog ORDER BY id').all(),
+      events: db.prepare('SELECT id FROM OrderEvent WHERE orderId = ? ORDER BY id').all(created.id),
+      receivables: db.prepare('SELECT * FROM AccountReceivable WHERE orderId = ?').all(created.id),
+    });
+    const before = snapshot();
+    expect(before.order).toMatchObject({ pointsPersonal: 40, pointsApplied: 1 });
+    // Settlement requires an owner ID. Inject only the missing credit lookup ID
+    // so the real resolver, transaction and HTTP error handling run together.
+    const check = guards.assertQuoteAcceptanceCredit;
+    const fallback = vi.spyOn(guards, 'assertQuoteAcceptanceCredit').mockImplementationOnce(async (tx, input) => {
+      expect(input.userId).toBe(buyer.id);
+      expect(await tx.user.findUnique({ where: { id: buyer.id }, select: { points: true } })).toEqual({ points: 40 });
+      return check(tx, { ...input, userId: null });
+    });
+    try {
+      const response = await settle(created.id, { personalPoints: 10 });
+      expect(fallback).toHaveBeenCalledOnce();
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'AMBIGUOUS_CUSTOMER_ACCOUNT' });
+      expect(snapshot()).toEqual(before);
+    } finally {
+      fallback.mockRestore();
+    }
   });
 
   it('releases the previous hold and deducts the new amount when points change', async () => {

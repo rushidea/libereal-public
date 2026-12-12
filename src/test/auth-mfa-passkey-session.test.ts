@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import Database from 'better-sqlite3';
+import { createSecuritySessionTables } from './db-helpers';
 import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -45,6 +46,7 @@ describe('real Auth.js Passkey MFA session gate', () => {
     const challengeId = randomUUID();
     const token = await issuePasskeyVerifiedToken({
       userId: 'user-1',
+      sessionVersion: 0,
       email: 'passkey@example.com',
       name: 'Passkey User',
       challengeId,
@@ -62,6 +64,7 @@ describe('real Auth.js Passkey MFA session gate', () => {
     const challengeId = randomUUID();
     const token = await issuePasskeyVerifiedToken({
       userId: 'user-1',
+      sessionVersion: 0,
       email: 'passkey@example.com',
       name: 'Passkey User',
       challengeId,
@@ -73,6 +76,7 @@ describe('real Auth.js Passkey MFA session gate', () => {
 
     const malformedToken = await issuePasskeyVerifiedToken({
       userId: 'user-1',
+      sessionVersion: 0,
       email: 'passkey@example.com',
       name: 'Passkey User',
       challengeId,
@@ -85,16 +89,17 @@ describe('real Auth.js Passkey MFA session gate', () => {
     expect(transientValues.has(malformedKey)).toBe(false);
   });
 
-  it('issues a session through mfa-verify with mfaMethod=passkey', async () => {
+  it.each([false, true])('registers a passkey session only for a current proof (revoked=%s)', async revoked => {
     vi.resetModules();
     const dbPath = `/tmp/libereal-auth-passkey-${process.pid}-${randomUUID()}.db`;
     const db = new Database(dbPath);
     db.exec(`
-      CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, role TEXT NOT NULL DEFAULT 'customer', deactivatedAt TEXT, avatar TEXT, displayAvatarUrl TEXT);
+      CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, role TEXT NOT NULL DEFAULT 'customer', sessionVersion INTEGER NOT NULL DEFAULT 0, deactivatedAt TEXT, avatar TEXT, displayAvatarUrl TEXT);
       CREATE TABLE TransientEntry (key TEXT PRIMARY KEY, value TEXT NOT NULL, expiresAt TEXT NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
       CREATE TABLE MfaSetting (id TEXT PRIMARY KEY, userId TEXT NOT NULL UNIQUE, enabled BOOLEAN NOT NULL DEFAULT 0);
       CREATE TABLE SecurityEvent (id TEXT PRIMARY KEY, userId TEXT, eventType TEXT NOT NULL, ip TEXT, userAgent TEXT, metadata TEXT, createdAt TEXT NOT NULL);
     `);
+    createSecuritySessionTables(db);
     db.prepare('INSERT INTO User (id, email, name) VALUES (?, ?, ?)').run('user-1', 'passkey@example.com', 'Passkey User');
     db.close();
 
@@ -115,12 +120,18 @@ describe('real Auth.js Passkey MFA session gate', () => {
       const challengeId = randomUUID();
       const passkeyToken = await issuePasskeyVerifiedToken({
         userId: 'user-1',
+        sessionVersion: 0,
         email: 'passkey@example.com',
         name: 'Passkey User',
         challengeId,
         challengeTokenHash: hashChallengeForStorage('cookie-token'),
         mfaVerifiedAt: Date.now(),
       });
+      if (revoked) {
+        const writer = new Database(dbPath);
+        writer.exec('UPDATE User SET sessionVersion = sessionVersion + 1');
+        writer.close();
+      }
       cookieJar.set(`libereal-mfa-challenge-${challengeId}`, 'cookie-token');
       const { handlers } = await import('@/lib/auth');
       const csrfResponse = await handlers.GET(new NextRequest('http://localhost:3000/api/auth/csrf'));
@@ -140,8 +151,14 @@ describe('real Auth.js Passkey MFA session gate', () => {
         }),
       }));
       expect(response.status).toBe(302);
-      expect(response.headers.get('set-cookie') ?? '').toMatch(/(?:authjs|next-auth)\.session-token=/i);
+      expect(/(?:authjs|next-auth)\.session-token=/i.test(response.headers.get('set-cookie') ?? '')).toBe(!revoked);
       expect(transientValues.size).toBe(0);
+      const sessionDb = new Database(dbPath, { readonly: true });
+      try {
+        expect(sessionDb.prepare("SELECT count(*) FROM user_sessions WHERE user_id='user-1' AND revoked_at IS NULL").pluck().get()).toBe(revoked ? 0 : 1);
+      } finally {
+        sessionDb.close();
+      }
     } finally {
       if (previous.databasePath === undefined) delete process.env.DATABASE_PATH;
       else process.env.DATABASE_PATH = previous.databasePath;

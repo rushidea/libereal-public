@@ -1,4 +1,4 @@
-import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
@@ -119,6 +119,7 @@ export async function POST(
 
     return NextResponse.json({ success: true });
   } catch (err) {
+    if (err instanceof AmbiguousCheckoutCustomerError) return err.response();
     if (err instanceof DeactivatedCustomerError) return err.response();
     console.error('[orders/[id]/quote POST] error:', err);
     const message = err instanceof Error ? err.message : '';

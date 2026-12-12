@@ -1,4 +1,4 @@
-import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession, requireAdmin } from '@/lib/session';
@@ -537,6 +537,7 @@ export async function POST(req: NextRequest) {
           return created;
       }, orderCreatedAt);
     } catch (error) {
+      if (error instanceof AmbiguousCheckoutCustomerError) return error.response();
       if (error instanceof DeactivatedCustomerError) return error.response();
       if (error instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(error.message)) {
         return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });

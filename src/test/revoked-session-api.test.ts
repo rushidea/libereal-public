@@ -62,7 +62,7 @@ function seedActiveSession() {
   `).run(USER_ID, SECRET_PHONE, SECRET_ADDRESS);
 }
 
-async function issueSessionCookie() {
+async function issueSessionCookie(sessionVersion?: number) {
   const jwt = await encode({
     secret: authEnv.secret,
     salt: SESSION_COOKIE,
@@ -72,6 +72,7 @@ async function issueSessionCookie() {
       email: USER_EMAIL,
       name: 'Revoked User',
       sessionId: SESSION_ID,
+      sessionVersion,
       authLevel: 'primary_verified',
     },
   });
@@ -146,6 +147,16 @@ describe('revoked server sessions on auth()-only APIs', () => {
     expect(redeem.status).toBe(200);
     expect(redeemBody.success).toBe(true);
     expect(redeemBody.newPoints).toBe(900);
+  });
+
+  it.each([undefined, 0])('rejects JWT version %s after revocation even with an active server row', async version => {
+    await issueSessionCookie(version);
+    expect((await profileGET(profileRequest())).status).toBe(200);
+    getTestDb().prepare('UPDATE User SET sessionVersion=sessionVersion+1 WHERE id=?').run(USER_ID);
+    expect((await profileGET(profileRequest())).status).toBe(401);
+    expect((await redeemPOST(redeemRequest())).status).toBe(401);
+    await issueSessionCookie(1);
+    expect((await profileGET(profileRequest())).status).toBe(200);
   });
 
   it('rejects redeem, profile, and address reads after that session is revoked', async () => {

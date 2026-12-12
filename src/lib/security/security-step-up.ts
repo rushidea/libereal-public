@@ -6,6 +6,7 @@ import { getEphemeralStore } from '@/lib/ephemeral-store';
 import { getMfaAuthenticatorPresence, createMfaStepUpChallenge, verifyMfaStepUpChallenge } from './mfa-service';
 import type { MfaStepUpVerification } from './mfa-service';
 import { enforceMfaRateLimits } from './mfa-rate-limit';
+import { getAdminMfaPolicy } from './admin-mfa-policy';
 import { isMfaPhase1Enabled } from './mfa-config';
 
 export const SECURITY_STEP_UP_METHODS = ['totp', 'sms', 'email'] as const;
@@ -35,6 +36,7 @@ type StepUpIntent = {
   sessionId: string;
   action: SecurityStepUpAction;
   method: SecurityStepUpMethod;
+  contactHash?: string;
   codeHash?: string;
   attempts?: number;
 };
@@ -61,6 +63,19 @@ function isMethod(value: unknown): value is SecurityStepUpMethod {
 
 export function isSecurityStepUpAction(value: unknown): value is SecurityStepUpAction {
   return typeof value === 'string' && (SECURITY_STEP_UP_ACTIONS as readonly string[]).includes(value);
+}
+
+async function verifiedContact(userId: string, method: 'sms' | 'email') {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, emailVerified: true, phone: true, phoneVerifiedAt: true },
+  });
+  if (!user) return null;
+  const [address, verifiedAt] = method === 'sms'
+    ? [user.phone, user.phoneVerifiedAt] : [user.email, user.emailVerified];
+  if (!address || !verifiedAt) return null;
+  const hash = createHmac('sha256', getSecret()).update(JSON.stringify([address, verifiedAt])).digest('hex');
+  return { address, hash };
 }
 
 export async function getSecurityStepUpAvailability(userId: string): Promise<{
@@ -144,8 +159,6 @@ export async function startSecurityStepUp(input: {
   ip?: string | null;
 }): Promise<{ challengeId: string; method: SecurityStepUpMethod; expiresAt: Date; challengeToken?: string }> {
   await enforceStartRateLimit(input.userId, input.action, input.method, input.ip);
-  const availability = await getSecurityStepUpAvailability(input.userId);
-  if (!availability.methods.includes(input.method)) throw new Error('SECURITY_STEP_UP_METHOD_UNAVAILABLE');
 
   const challengeId = randomUUID();
   const store = getEphemeralStore();
@@ -157,21 +170,22 @@ export async function startSecurityStepUp(input: {
   };
 
   if (input.method === 'totp') {
+    const availability = await getSecurityStepUpAvailability(input.userId);
+    if (!availability.methods.includes(input.method)) throw new Error('SECURITY_STEP_UP_METHOD_UNAVAILABLE');
     const challenge = await createMfaStepUpChallenge(input.userId, input.ip);
     await store.set(intentKey(challenge.id), JSON.stringify(intent), CODE_TTL_MS);
     return { challengeId: challenge.id, method: input.method, expiresAt: challenge.expiresAt, challengeToken: challenge.token };
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: input.userId },
-    select: { email: true, phone: true },
-  });
+  const contact = await verifiedContact(input.userId, input.method);
+  if (!contact) throw new Error('SECURITY_STEP_UP_METHOD_UNAVAILABLE');
+  intent.contactHash = contact.hash;
   const code = await sendVerificationCode({
     userId: input.userId,
     action: input.action,
     method: input.method,
-    email: user?.email,
-    phone: user?.phone,
+    email: input.method === 'email' ? contact.address : undefined,
+    phone: input.method === 'sms' ? contact.address : undefined,
   });
   intent.codeHash = hashCode(input.userId, input.action, input.method, code);
   intent.attempts = 0;
@@ -231,6 +245,11 @@ export async function completeSecurityStepUp(input: {
     const currentRaw = await store.get(key);
     if (!currentRaw) return { error: 'expired' };
     const current = JSON.parse(currentRaw) as StepUpIntent;
+    const contact = await verifiedContact(input.userId, input.method);
+    if (!contact || current.contactHash !== contact.hash) {
+      await store.compareAndDelete(key, currentRaw);
+      return { error: 'expired' };
+    }
     const expected = current.codeHash ?? '';
     const actual = hashCode(input.userId, input.action, input.method, input.code.trim());
     if (!sameHash(expected, actual)) {
@@ -279,6 +298,13 @@ export async function consumeSecurityStepUpGrant(token: string, input: { userId:
   try {
     const grant = JSON.parse(raw) as Partial<StepUpIntent>;
     if (grant.userId !== input.userId || grant.sessionId !== input.sessionId || grant.action !== input.action) return false;
+    // Some callers consume directly, without a permission-specific session check.
+    if (input.action === 'admin_sensitive' || input.action === 'admin_mfa_policy') {
+      const admin = await prisma.user.findUnique({
+        where: { id: input.userId }, select: { email: true, role: true },
+      });
+      if (admin?.role !== 'admin' || !(await getAdminMfaPolicy(input.userId, admin.email, true)).satisfied) return false;
+    }
     return store.compareAndDelete(key, raw);
   } catch {
     return false;

@@ -78,33 +78,46 @@ export async function POST(req: NextRequest) {
     if (linked) {
       const existingUser = await prisma.user.findUnique({
         where: { id: linked.userId },
-        select: { name: true, wechatNickname: true, displayAvatarUrl: true, sex: true, deactivatedAt: true },
+        select: { name: true, wechatNickname: true, displayAvatarUrl: true, sex: true, sessionVersion: true, deactivatedAt: true },
       });
       if (!existingUser || existingUser.deactivatedAt != null) {
         return NextResponse.json({ error: '账户不可用' }, { status: 403 });
       }
       const profileUpdate = wechatProfileUpdates(existingUser, { name: oauthName, image: oauthImage, sex: oauthSex });
-      await prisma.wechatMiniLoginChallenge.update({
-        where: { id: challenge.id },
-        data: {
-          status: WECHAT_MINI_CHALLENGE_STATUSES.linked,
-          providerAccountId,
-          userId: linked.userId,
-          loginToken: generateId('wmt'),
-          oauthName,
-          oauthImage,
-          oauthSex,
-          expiresAt: getWechatMiniLoginTokenExpiresAt(),
-        },
+      const confirmed = await prisma.$transaction(async tx => {
+        const active = await tx.user.findFirst({
+          where: { id: linked.userId, sessionVersion: existingUser.sessionVersion, deactivatedAt: null },
+          select: { id: true },
+        });
+        if (!active) return false;
+        const claimed = await tx.wechatMiniLoginChallenge.updateMany({
+          where: { id: challenge.id, status: WECHAT_MINI_CHALLENGE_STATUSES.pending, expiresAt: { gt: new Date() } },
+          data: {
+            status: WECHAT_MINI_CHALLENGE_STATUSES.linked,
+            providerAccountId,
+            userId: linked.userId,
+            sessionVersion: existingUser.sessionVersion,
+            loginToken: generateId('wmt'),
+            oauthName,
+            oauthImage,
+            oauthSex,
+            expiresAt: getWechatMiniLoginTokenExpiresAt(),
+          },
+        });
+        if (claimed.count !== 1) return false;
+        if (Object.keys(profileUpdate).length > 0) {
+          await tx.user.update({ where: { id: linked.userId }, data: profileUpdate });
+        }
+        return true;
       });
-      if (Object.keys(profileUpdate).length > 0) {
-        await prisma.user.update({ where: { id: linked.userId }, data: profileUpdate });
+      if (!confirmed) {
+        return NextResponse.json({ error: '登录请求已失效，请重新尝试' }, { status: 409 });
       }
       return NextResponse.json({ ok: true, status: WECHAT_MINI_CHALLENGE_STATUSES.linked });
     }
 
-    await prisma.wechatMiniLoginChallenge.update({
-      where: { id: challenge.id },
+    const unlinked = await prisma.wechatMiniLoginChallenge.updateMany({
+      where: { id: challenge.id, status: WECHAT_MINI_CHALLENGE_STATUSES.pending, expiresAt: { gt: new Date() } },
       data: {
         status: WECHAT_MINI_CHALLENGE_STATUSES.unlinked,
         providerAccountId,
@@ -113,6 +126,9 @@ export async function POST(req: NextRequest) {
         oauthSex,
       },
     });
+    if (unlinked.count !== 1) {
+      return NextResponse.json({ error: '登录请求已失效，请重新尝试' }, { status: 409 });
+    }
     return NextResponse.json({ ok: true, status: WECHAT_MINI_CHALLENGE_STATUSES.unlinked });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 
+const presence = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/security/mfa-service', () => ({ getMfaAuthenticatorPresence: presence }));
+
 const grants = vi.hoisted(() => ({ hasSecurityStepUpGrant: vi.fn(), consumeSecurityStepUpGrant: vi.fn() }));
 
 vi.mock('@/lib/auth', () => ({
@@ -55,6 +58,7 @@ describe('POST /api/admin/orders/[id]/shipments', () => {
     clearAllTables(getTestDb());
     seedAdmin(getTestDb());
     seedOrder();
+    presence.mockReset().mockReturnValue({ hasTotp: true, hasPasskey: true });
     grants.hasSecurityStepUpGrant.mockReset().mockResolvedValue(true);
     grants.consumeSecurityStepUpGrant.mockReset().mockResolvedValue(true);
     vi.mocked(requiresAdminMfaForPermission).mockResolvedValue(false);
@@ -123,6 +127,11 @@ describe('POST /api/admin/orders/[id]/shipments', () => {
     const send = () => shipmentPOST(channel === 'body'
       ? request(payload({ stepUpToken: 'grant' }))
       : request(payload(), { 'x-step-up-token': 'grant' }), { params: Promise.resolve({ id: 'shipment-order-1' }) });
+    presence.mockReturnValueOnce({ hasTotp: true, hasPasskey: false });
+    const unbound = await send();
+    expect(unbound.status).toBe(403);
+    expect(await unbound.json()).toMatchObject({ error: 'Admin authenticator policy required' });
+    expect(grants.consumeSecurityStepUpGrant).not.toHaveBeenCalled();
     grants.consumeSecurityStepUpGrant.mockResolvedValueOnce(false);
     expect((await send()).status).toBe(403);
     expect(await prisma.shipment.count()).toBe(0);

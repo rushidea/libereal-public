@@ -8,6 +8,7 @@ import { alignBrandDiscountsPayload } from './discount-brand-align';
 import { spend24mByUser, tierWindowStart } from './customer-credit';
 import { TIERS } from './discount';
 import { ADMIN_USER_DELETE_ERRORS } from '@/data/admin-user-delete';
+import { revokeSessionsForUsers } from './security/security-session-service';
 
 export function mutationToken(req: Request, body: { stepUpToken?: unknown }) {
   return (typeof body.stepUpToken === 'string' && body.stepUpToken.trim()) || req.headers.get('x-step-up-token')?.trim() || undefined;
@@ -41,8 +42,14 @@ export async function leaderBlock(tx: Tx, ids: string[]) {
   }, { status: 409 });
 }
 
+export function promotionBlocked(account: { isFrozen: boolean; isBlacklisted: boolean; deactivatedAt: Date | null }) {
+  if (account.isFrozen || account.isBlacklisted || account.deactivatedAt) {
+    return NextResponse.json({ error: '冻结、停用或受限账户不能设为管理员，管理员状态请通过权限管理页面操作' }, { status: 403 });
+  }
+}
+
 export async function revokeSessions(tx: Tx, ids: string[], now: Date) {
-  await tx.userSession.updateMany({ where: { userId: { in: ids }, revokedAt: null }, data: { revokedAt: now } });
+  return revokeSessionsForUsers(tx, ids, now);
 }
 
 export async function templateChanges(tx: Tx, id: string | null) {

@@ -1,4 +1,5 @@
-import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, checkoutCustomer, DeactivatedCustomerError } from '@/lib/checkout-account';
+import { normalizeEmail } from '@/lib/auth-helpers';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -199,6 +200,7 @@ export async function POST(req: NextRequest) {
       addressPhone,
       addressText,
       addressInstitution,
+      customerId,
       customerEmail,
       platformFee,
       transferFee,
@@ -207,8 +209,9 @@ export async function POST(req: NextRequest) {
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'items must be a non-empty array' }, { status: 400 });
     }
-    const normalizedCustomerEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
-    if (!normalizedCustomerEmail) {
+    const normalizedCustomerEmail = typeof customerEmail === 'string' ? normalizeEmail(customerEmail) : '';
+    const requestedId = typeof customerId === 'string' ? customerId.trim() : '';
+    if ((!normalizedCustomerEmail && !requestedId) || (customerId != null && !requestedId)) {
       return NextResponse.json({ error: '请选择客户' }, { status: 400 });
     }
     const normalizedPaymentMethod = normalizeOrderPaymentMethod(paymentMethod);
@@ -228,10 +231,11 @@ export async function POST(req: NextRequest) {
       return next;
     });
 
-    const customer = await prisma.user.findUnique({
-      where: { email: normalizedCustomerEmail },
-      select: { id: true, email: true },
-    });
+    const customer = await checkoutCustomer(prisma, requestedId || null, normalizedCustomerEmail);
+    if (customer?.deactivatedAt) throw new DeactivatedCustomerError();
+    if (requestedId && (!customer || (normalizedCustomerEmail && normalizeEmail(customer.email) !== normalizedCustomerEmail))) {
+      return NextResponse.json({ error: '客户资料已变更，请重新选择' }, { status: 409 });
+    }
     const resolvedAddress = await resolveAdminOrderAddress({
       addressId,
       addressName,
@@ -320,7 +324,11 @@ export async function POST(req: NextRequest) {
 
     const orderStatus = initialOrderStatus(normalizedPaymentMethod);
     const order = await withAllocatedOrderNumber(prisma, async (tx, orderId) => {
-      await assertCustomerNotDeactivated(tx, customer?.id ?? null, normalizedCustomerEmail);
+      // Recheck the original lookup after pricing. An email-only match can become ambiguous.
+      const current = await assertCustomerNotDeactivated(tx, requestedId || null, normalizedCustomerEmail);
+      if (current?.id !== customer?.id || current?.email !== customer?.email) {
+        throw new Error('ORDER_CUSTOMER_CHANGED');
+      }
       await assertVariantCheckoutStock(tx, orderItems.map((item) => ({
         productId: item.productId,
         quantity: item.quantity,
@@ -396,6 +404,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ order, orderId: order.id, warnings });
   } catch (err) {
+    if (err instanceof Error && err.message === 'ORDER_CUSTOMER_CHANGED') {
+      return NextResponse.json({ error: '客户资料已变更，请重新选择' }, { status: 409 });
+    }
+    if (err instanceof AmbiguousCheckoutCustomerError) return err.response();
     if (err instanceof DeactivatedCustomerError) return err.response();
     if (err instanceof Error && (err.message === 'INVALID_FALLBACK_PRICE' || err.message === 'INVALID_PRICE_ADJUSTMENT')) {
       return NextResponse.json({ error: '单价必须是有限、非负、最多两位小数的数字' }, { status: 400 });

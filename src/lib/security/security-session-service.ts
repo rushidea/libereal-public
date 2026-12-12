@@ -134,53 +134,67 @@ export async function registerSecuritySession(input: {
   userId: string;
   sessionId: string;
   expiresAt?: Date | null;
+  expectedSessionVersion?: number;
   metadata?: SecurityRequestMetadata;
-}): Promise<void> {
+}): Promise<boolean> {
   const metadata = input.metadata ?? await getSecurityRequestMetadata(input.userId);
-  const now = new Date();
-  const existingDevice = await prisma.userDevice.findFirst({
-    where: { userId: input.userId, fingerprint: metadata.fingerprint, revokedAt: null },
-    orderBy: { lastSeenAt: 'desc' },
-  });
-  const device = existingDevice
-    ? await prisma.userDevice.update({
-        where: { id: existingDevice.id },
-        data: {
-          browser: metadata.browser,
-          operatingSystem: metadata.operatingSystem,
-          ip: metadata.ip,
-          lastSeenAt: now,
-        },
-      })
-    : await prisma.userDevice.create({
-        data: {
-          userId: input.userId,
-          fingerprint: metadata.fingerprint,
-          browser: metadata.browser,
-          operatingSystem: metadata.operatingSystem,
-          ip: metadata.ip,
-          lastSeenAt: now,
-        },
+  return prisma.$transaction(async (tx) => {
+    if (typeof input.expectedSessionVersion === 'number') {
+      const account = await tx.user.findUnique({
+        where: { id: input.userId },
+        select: { deactivatedAt: true, sessionVersion: true },
       });
+      if (!account || account.deactivatedAt != null || account.sessionVersion !== input.expectedSessionVersion) {
+        return false;
+      }
+    }
 
-  await prisma.userSession.upsert({
-    where: { sessionId: input.sessionId },
-    create: {
-      userId: input.userId,
-      sessionId: input.sessionId,
-      deviceId: device.id,
-      ip: metadata.ip,
-      userAgent: metadata.userAgent,
-      lastSeenAt: now,
-      expiresAt: input.expiresAt ?? null,
-    },
-    update: {
-      deviceId: device.id,
-      ip: metadata.ip,
-      userAgent: metadata.userAgent,
-      lastSeenAt: now,
-      expiresAt: input.expiresAt ?? undefined,
-    },
+    const now = new Date();
+    const existingDevice = await tx.userDevice.findFirst({
+      where: { userId: input.userId, fingerprint: metadata.fingerprint, revokedAt: null },
+      orderBy: { lastSeenAt: 'desc' },
+    });
+    const device = existingDevice
+      ? await tx.userDevice.update({
+          where: { id: existingDevice.id },
+          data: {
+            browser: metadata.browser,
+            operatingSystem: metadata.operatingSystem,
+            ip: metadata.ip,
+            lastSeenAt: now,
+          },
+        })
+      : await tx.userDevice.create({
+          data: {
+            userId: input.userId,
+            fingerprint: metadata.fingerprint,
+            browser: metadata.browser,
+            operatingSystem: metadata.operatingSystem,
+            ip: metadata.ip,
+            lastSeenAt: now,
+          },
+        });
+
+    await tx.userSession.upsert({
+      where: { sessionId: input.sessionId },
+      create: {
+        userId: input.userId,
+        sessionId: input.sessionId,
+        deviceId: device.id,
+        ip: metadata.ip,
+        userAgent: metadata.userAgent,
+        lastSeenAt: now,
+        expiresAt: input.expiresAt ?? null,
+      },
+      update: {
+        deviceId: device.id,
+        ip: metadata.ip,
+        userAgent: metadata.userAgent,
+        lastSeenAt: now,
+        expiresAt: input.expiresAt ?? undefined,
+      },
+    });
+    return true;
   });
 }
 
@@ -356,17 +370,54 @@ export async function revokeOtherSecuritySessions(userId: string, currentSession
 }
 
 type SessionRevokeClient = {
+  user: {
+    updateMany: (args: Prisma.UserUpdateManyArgs) => Promise<{ count: number }>;
+  };
+  mfaChallenge: {
+    updateMany: (args: Prisma.MfaChallengeUpdateManyArgs) => Promise<{ count: number }>;
+  };
+  wechatMiniLoginChallenge: {
+    updateMany: (args: Prisma.WechatMiniLoginChallengeUpdateManyArgs) => Promise<{ count: number }>;
+  };
+  session: {
+    deleteMany: (args: Prisma.SessionDeleteManyArgs) => Promise<{ count: number }>;
+  };
   userSession: {
     updateMany: (args: Prisma.UserSessionUpdateManyArgs) => Promise<{ count: number }>;
   };
 };
 
-export async function revokeAllSecuritySessions(userId: string, db: SessionRevokeClient = prisma): Promise<number> {
+/**
+ * Invalidate every credential and login artifact that can authorize a user.
+ * Callers that already own a transaction should pass its transaction client.
+ */
+export async function revokeSessionsForUsers(db: SessionRevokeClient, userIds: string[], now: Date): Promise<number> {
+  if (!userIds.length) return 0;
+
+  await db.user.updateMany({
+    where: { id: { in: userIds } },
+    data: { sessionVersion: { increment: 1 } },
+  });
+  await db.mfaChallenge.updateMany({
+    where: { userId: { in: userIds }, purpose: 'login', consumedAt: null },
+    data: { consumedAt: now },
+  });
+  await db.wechatMiniLoginChallenge.updateMany({
+    where: { userId: { in: userIds }, status: 'linked', loginToken: { not: null } },
+    data: { status: 'expired', loginToken: null },
+  });
+  await db.session.deleteMany({ where: { userId: { in: userIds } } });
+
   const result = await db.userSession.updateMany({
-    where: { userId, revokedAt: null },
-    data: { revokedAt: new Date() },
+    where: { userId: { in: userIds }, revokedAt: null },
+    data: { revokedAt: now },
   });
   return result.count;
+}
+
+export async function revokeAllSecuritySessions(userId: string, db?: SessionRevokeClient): Promise<number> {
+  if (db) return revokeSessionsForUsers(db, [userId], new Date());
+  return prisma.$transaction((tx) => revokeSessionsForUsers(tx, [userId], new Date()));
 }
 
 export async function renameSecurityDevice(userId: string, deviceId: string, name: string): Promise<boolean> {

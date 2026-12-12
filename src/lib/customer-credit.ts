@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { checkoutCustomer } from '@/lib/checkout-account';
 import { calculateOrderPoints } from '@/lib/points';
 import { DEFAULT_TIER, TIERS } from '@/lib/discount';
 import { recalculateUserTier } from '@/lib/customer-tiering';
@@ -98,9 +99,8 @@ export async function reserveOrderCredit(tx: Tx, orderId: string, actorId?: stri
   if (!order) throw new Error('ORDER_NOT_FOUND');
   const existing = await tx.accountReceivable.findUnique({ where: { orderId } });
   if (existing) return existing;
-  const user = order.customerId
-    ? await tx.user.findUnique({ where: { id: order.customerId }, select: { id: true, tier: true } })
-    : await tx.user.findUnique({ where: { email: order.email }, select: { id: true, tier: true } });
+  const user = await checkoutCustomer(tx, order.customerId, order.email);
+  if (user?.deactivatedAt) throw new Error('CREDIT_ACCOUNT_SUSPENDED');
   if (!user) throw new Error('CREDIT_USER_NOT_FOUND');
   const account = await ensureCreditAccount(tx, user.id, user.tier);
   if (!['active', 'credit_limited'].includes(account.status)) throw new Error('CREDIT_ACCOUNT_SUSPENDED');

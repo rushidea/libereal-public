@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { checkoutCustomer } from '@/lib/checkout-account';
 import { creditLimitForAccount } from '@/lib/customer-credit';
 import { TIERS } from '@/lib/discount';
 import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
@@ -61,9 +62,7 @@ export async function assertQuoteAcceptanceCredit(
   input: { userId: string | null; email: string; paymentMethod: string | null; total: number },
 ) {
   if (!isPostDeliveryPaymentMethod(input.paymentMethod)) return;
-  const user = input.userId
-    ? await db.user.findUnique({ where: { id: input.userId }, select: { id: true, tier: true } })
-    : await db.user.findUnique({ where: { email: input.email }, select: { id: true, tier: true } });
+  const user = await checkoutCustomer(db, input.userId, input.email);
   if (!user) return;
   const account = await db.creditAccount.findUnique({ where: { userId: user.id } });
   if (account && !['active', 'credit_limited'].includes(account.status)) throw new Error('CREDIT_ACCOUNT_SUSPENDED');

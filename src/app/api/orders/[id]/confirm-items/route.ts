@@ -1,4 +1,4 @@
-import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession, requireAdmin } from '@/lib/session';
@@ -277,7 +277,7 @@ export async function POST(
       };
       const { orderId, allOrdered } = await withAllocatedInquiryOrderNumber(prisma, id, async (tx, orderId, inquiryOrderSeq) => {
         let allOrdered = false;
-        if (isAdmin || (inquiry.userId && inquiry.userId !== user.id)) await assertCustomerNotDeactivated(tx, inquiry.userId, inquiry.email);
+        if (isAdmin || inquiry.userId !== user.id) await assertCustomerNotDeactivated(tx, inquiry.userId, inquiry.email);
         const current = await tx.quote.findFirst({ where: { inquiryId: id }, orderBy: { version: 'desc' }, include: { items: true } });
         if (current && (current.status === 'expired' || quoteValidUntilPassed(current.validUntil))) {
           throw new Error('QUOTE_EXPIRED');
@@ -444,6 +444,7 @@ export async function POST(
         allOrdered,
       });
     } catch (e) {
+      if (e instanceof AmbiguousCheckoutCustomerError) return e.response();
       if (e instanceof DeactivatedCustomerError) return e.response();
       if (e instanceof CustomerUnavailableProductError) {
         return NextResponse.json({ error: `${e.customerMessage}，无法确认报价。`, catalogNumber: e.catalogNumber }, { status: 400 });

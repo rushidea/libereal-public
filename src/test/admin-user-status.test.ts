@@ -6,7 +6,10 @@ const { requireAdmin } = vi.hoisted(() => ({
   requireAdmin: vi.fn(),
 }));
 
-vi.mock('@/lib/session', () => ({ requireAdmin }));
+vi.mock('@/lib/session', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/session')>(),
+  requireAdmin,
+}));
 
 import { PUT as updateUser } from '@/app/api/admin/users/update/route';
 
@@ -200,7 +203,7 @@ describe('admin user status update', () => {
     expect((getTestDb().prepare('SELECT tier FROM User WHERE id = ?').get('u_status') as { tier: string }).tier).toBe('standard');
   });
 
-  it('requires both pricing.write and customers.write to change a customer tier', async () => {
+  it('requires pricing.write alone to change a customer tier', async () => {
     requireAdmin.mockImplementation(async (permission?: string) => {
       if (permission === 'pricing.write') {
         return NextResponse.json({ error: 'Forbidden', requiredPermission: 'pricing.write' }, { status: 403 });
@@ -211,7 +214,7 @@ describe('admin user status update', () => {
     const denied = await updateUser(makeReq({ userId: 'u_status', tier: 'tier-2' }));
     expect(denied.status).toBe(403);
     expect(requireAdmin).toHaveBeenCalledWith('pricing.write');
-    expect(requireAdmin).toHaveBeenCalledWith('customers.write');
+    expect(requireAdmin).not.toHaveBeenCalledWith('customers.write');
     expect((getTestDb().prepare('SELECT tier FROM User WHERE id = ?').get('u_status') as { tier: string }).tier).toBe('standard');
 
     requireAdmin.mockImplementation(async (permission?: string) => {
@@ -220,9 +223,10 @@ describe('admin user status update', () => {
       }
       return { id: 'finance_id', email: 'finance@test.com', role: 'admin' };
     });
-    const deniedCustomer = await updateUser(makeReq({ userId: 'u_status', tier: 'tier-2' }));
-    expect(deniedCustomer.status).toBe(403);
-    expect((getTestDb().prepare('SELECT tier FROM User WHERE id = ?').get('u_status') as { tier: string }).tier).toBe('standard');
+    const allowed = await updateUser(makeReq({ userId: 'u_status', tier: 'tier-2' }));
+    expect(allowed.status).toBe(200);
+    expect(requireAdmin).not.toHaveBeenCalledWith('customers.write');
+    expect((getTestDb().prepare('SELECT tier FROM User WHERE id = ?').get('u_status') as { tier: string }).tier).toBe('tier-2');
   });
 
   it('rejects a profile change without customers.write', async () => {

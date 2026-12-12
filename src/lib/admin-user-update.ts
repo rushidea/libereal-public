@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/session';
-import { checkPermission, leaderBlock, mutationToken, recordManualTier, revokeSessions, templateChanges, verifyMutation } from '@/lib/admin-user-mutations';
+import { getAdminPermissions, requireAdmin } from '@/lib/session';
+import { checkPermission, leaderBlock, mutationToken, promotionBlocked, recordManualTier, revokeSessions, templateChanges, verifyMutation } from '@/lib/admin-user-mutations';
 import type { Prisma } from '@prisma/client';
 import { customerApprovalChanges, customerProfileFieldsChanged, tierChangeRequiresPricing } from '@/lib/customer-profile-permissions';
 import { TIERS } from '@/lib/discount';
@@ -11,6 +11,7 @@ import { validatePointsTarget } from '@/lib/points';
 import { isAdminEmail, normalizeEmail } from '@/lib/auth-helpers';
 import { buildLegacyInstitution, buildLegacySchoolFields, type InstitutionProfileInput } from '@/data/institution-profile';
 import { validateNewPasswordLengthRange } from '@/lib/password-policy';
+import { normalizeChinaMobilePhone } from '@/lib/sms-verification';
 import { normalizeAdminIdentity } from '@/lib/identity-options';
 
 function isEmptyBrandDiscounts(value: unknown): boolean {
@@ -48,10 +49,13 @@ function parseBrandDiscountsPayload(brandDiscounts: unknown): { ok: true; value:
 export async function updateAdminUser(req: NextRequest, pathId?: string) {
   const body = await req.json().catch(() => null);
   const token = mutationToken(req, body ?? {});
-  const user = pathId ? await checkPermission('customers.write', token) : await requireAdmin();
+  // Resolve the active administrator before classifying the mutation. Pricing-only
+  // edits are intentionally allowed for scoped finance staff without customers.write.
+  const user = await requireAdmin();
   if (user instanceof NextResponse) return user;
-
   try {
+    const permissions = await getAdminPermissions(user);
+    const canReadCustomers = permissions.includes('customers.read');
     const userId = pathId ?? body?.userId;
     if (typeof userId !== 'string' || !userId || !body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'userId required' }, { status: 400 });
@@ -116,6 +120,15 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       return NextResponse.json({ error: '用户不存在' }, { status: 404 });
     }
 
+    const responseFields = (saved: NonNullable<typeof targetUser>) => canReadCustomers ? saved : {
+      id: saved.id,
+      tier: saved.tier,
+      sourceTemplateId: saved.sourceTemplateId,
+      tierBelowSince: saved.tierBelowSince,
+      tierEvaluatedAt: saved.tierEvaluatedAt,
+      updatedAt: saved.updatedAt,
+    };
+
     if ((tier !== undefined && typeof tier !== 'string') ||
         (approvalStatus !== undefined && !['pending', 'approved', 'rejected'].includes(approvalStatus)) ||
         [isNewUser, isFrozen, isBlacklisted, deactivated].some(v => v !== undefined && typeof v !== 'boolean') ||
@@ -128,17 +141,31 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
     const tierChanged = tierChangeRequiresPricing(targetUser.tier, tier);
     const pricingFieldsPresent = discountRate !== undefined || brandDiscounts !== undefined || tierChanged || sourceTemplateId !== undefined;
     const roleChanging = role !== undefined && role !== targetUser.role;
+    const approvalChanges = customerApprovalChanges(targetUser, body);
     const hasStatusChange = approvalStatus !== undefined || isNewUser !== undefined || isBlacklisted !== undefined ||
       isFrozen !== undefined || deactivated !== undefined;
+    const customerFieldsRequested = [
+      'name', 'email', 'password', 'role', 'institution', 'department', 'institutionType', 'institutionName',
+      'institutionUnit', 'institutionDepartment', 'institutionFacility', 'piLab', 'affiliatedLab', 'phone',
+      'identity', 'isNewUser', 'approvalStatus', 'isBlacklisted', 'isFrozen', 'deactivated', 'deactivatedReason',
+    ].some(field => Object.hasOwn(body, field));
     const sensitive = targetUser.role === 'admin' || role === 'admin' || isAdminEmail(targetUser.email);
-    // A legacy read-only save may echo unchanged fields. Never perform a write in that case.
-    if (!pathId && !customerProfileFieldsChanged(targetUser, body) && !roleChanging &&
-        !pricingFieldsPresent && points === undefined && deactivated === undefined && !sensitive) {
+    // A legacy or path-based read-only save may echo unchanged fields. Never perform a write in that case.
+    if (!sensitive && !roleChanging && deactivated === undefined && deactivatedReason === undefined &&
+        !pricingFieldsPresent && points === undefined && !customerProfileFieldsChanged(targetUser, body)) {
+      if (tier !== undefined && !TIERS.some(t => t.name === tier)) {
+        return NextResponse.json({ error: '无效的客户等级' }, { status: 400 });
+      }
+      if (!canReadCustomers && tier !== undefined && !customerFieldsRequested) {
+        const pricingAdmin = await checkPermission('pricing.write', token);
+        if (pricingAdmin instanceof NextResponse) return pricingAdmin;
+        return NextResponse.json({ success: true, user: responseFields(targetUser) });
+      }
       const reader = await requireAdmin('customers.read');
       if (reader instanceof NextResponse) return reader;
-      return NextResponse.json({ success: true, user: targetUser });
+      return NextResponse.json({ success: true, user: responseFields(targetUser) });
     }
-    if (!pathId) {
+    if (customerFieldsRequested || (!pricingFieldsPresent && points === undefined)) {
       const writer = await checkPermission('customers.write', token);
       if (writer instanceof NextResponse) return writer;
     }
@@ -155,9 +182,8 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       if (rolesAdmin instanceof NextResponse) return rolesAdmin;
       // The old form always echoes isFrozen:false when promoting an active customer.
       const changingAdminStatus = targetUser.role === 'admin' &&
-        (roleChanging || Object.keys(customerApprovalChanges(targetUser, body)).length > 0);
-      const restricted = targetUser.isBlacklisted || targetUser.isFrozen || targetUser.deactivatedAt;
-      if (changingAdminStatus || restricted || isFrozen === true || deactivated === true || isBlacklisted === true) {
+        (roleChanging || Object.keys(approvalChanges).length > 0);
+      if (changingAdminStatus || isFrozen === true || deactivated === true || isBlacklisted === true) {
         return NextResponse.json({ error: '冻结、停用或受限账户不能设为管理员，管理员状态请通过权限管理页面操作' }, { status: 403 });
       }
     }
@@ -205,7 +231,7 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       if (typeof institution === 'string') updateData.institution = institution.trim() || null;
       if (typeof department === 'string') updateData.department = department.trim() || null;
     }
-    if (typeof phone === 'string') updateData.phone = phone.trim() || null;
+    if (typeof phone === 'string') updateData.phone = normalizeChinaMobilePhone(phone) ?? (phone.trim() || null);
     if (identity !== undefined) {
       const normalizedIdentity = normalizeAdminIdentity(identity, targetUser.identity);
       if (!normalizedIdentity.ok) {
@@ -240,7 +266,6 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       updateData.password = await bcrypt.hash(password, 12);
     }
 
-    const approvalChanges = customerApprovalChanges(targetUser, body);
     Object.assign(updateData, approvalChanges);
     if (isBlacklisted !== undefined) updateData.isBlacklisted = Boolean(isBlacklisted);
     if (isFrozen !== undefined) updateData.isFrozen = Boolean(isFrozen);
@@ -318,7 +343,8 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
     const shouldNotifyApproval = isNewUser === false && approvalStatus === undefined
       && Object.keys(approvalChanges).length > 0;
 
-    const denied = await verifyMutation(user, token, sensitive);
+    // The workbench's single-user lifecycle actions use the same step-up policy as batch.
+    const denied = await verifyMutation(user, token, sensitive || deactivated !== undefined);
     if (denied) return denied;
     return await prisma.$transaction(async tx => {
       if (deactivated) {
@@ -341,15 +367,37 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
         else updateData.sourceTemplateId = null;
       }
       const current = await tx.user.findUnique({
-        where: { id: userId }, select: { updatedAt: true, points: true, role: true, tier: true },
+        where: { id: userId }, select: {
+          updatedAt: true, points: true, role: true, tier: true, email: true, phone: true,
+          isFrozen: true, isBlacklisted: true, deactivatedAt: true,
+        },
       });
-      if (!current || current.updatedAt.getTime() !== targetUser.updatedAt.getTime() ||
+      if (current && sensitive) {
+        const blocked = promotionBlocked(current);
+        if (blocked) return blocked;
+      }
+      if (!current || current.email !== targetUser.email || current.phone !== targetUser.phone ||
+          current.updatedAt.getTime() !== targetUser.updatedAt.getTime() ||
           current.points !== targetUser.points || current.role !== targetUser.role || current.tier !== targetUser.tier) {
         return NextResponse.json({ error: '资料已被其他操作修改，请刷新后重试' }, { status: 409 });
       }
+      const phoneChanged = updateData.phone !== undefined && updateData.phone !== current.phone;
+      const contactChanged = phoneChanged || updateData.email !== undefined;
+      if (phoneChanged) {
+        updateData.phoneVerifiedAt = null;
+      }
+      if (updateData.email !== undefined) updateData.emailVerified = null;
+      if (contactChanged) {
+        updateData.resetToken = null;
+        updateData.resetTokenExpiry = null;
+        // Invalidate unused codes in both the unified and legacy MFA stores.
+        const invalidate = { where: { userId, usedAt: null }, data: { usedAt: now } };
+        await tx.recoveryCode.updateMany(invalidate);
+        await tx.mfaRecoveryCode.updateMany(invalidate);
+      }
       const updatedUser = await tx.user.update({ where: { id: userId }, data: updateData, select });
       if (tierChanged) await recordManualTier(tx, [targetUser], tier, user.id, now);
-      if (deactivated || roleChanging || updateData.password || updateData.email) await revokeSessions(tx, [userId], now);
+      if (deactivated || roleChanging || updateData.password || contactChanged) await revokeSessions(tx, [userId], now);
 
       if (pointsDelta != null && pointsDelta !== 0 && nextPoints != null) {
         await tx.pointsLog.create({
@@ -395,7 +443,7 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
         targetType: 'User', targetId: userId, before: targetUser, after: updatedUser, reason: '客户管理页面修改',
       }, tx);
       return NextResponse.json({ success: true, user: {
-        ...updatedUser,
+        ...responseFields(updatedUser),
         ...(discountRate !== undefined ? { discountRate: updateData.discountRate } : {}),
         ...(brandDiscounts !== undefined ? { brandDiscounts: updateData.brandDiscounts } : {}),
       } });

@@ -3,8 +3,8 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { reportError } from '@/lib/errorReporting';
 import { TIERS, DEFAULT_TIER } from '@/lib/discount';
-import { requireAdmin } from '@/lib/session';
-import { listAdminUsers } from '@/lib/admin-user-query';
+import { getAdminPermissions, requireAdmin } from '@/lib/session';
+import { adminUserReadAccess, listAdminUsers } from '@/lib/admin-user-query';
 import { checkPermission, mutationToken, verifyMutation } from '@/lib/admin-user-mutations';
 import { POST as batch } from './batch/route';
 import { writeAuditLog } from '@/lib/audit';
@@ -159,7 +159,8 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   const admin = await requireAdmin('customers.read');
   if (admin instanceof NextResponse) return admin;
-  return NextResponse.json(await listAdminUsers(new URL(req.url).searchParams));
+  const access = adminUserReadAccess(await getAdminPermissions(admin));
+  return NextResponse.json(await listAdminUsers(new URL(req.url).searchParams, access));
 }
 
 // Legacy bulk callers share authorization, notifications and per-user audit with /batch.

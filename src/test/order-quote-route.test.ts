@@ -28,6 +28,8 @@ function seedCatalog(stockQuantity: number) {
 
 function seedOrder(input: {
   id?: string;
+  email?: string;
+  customerId?: string | null;
   status?: string;
   paymentMethod?: string | null;
   paidAt?: string | null;
@@ -41,8 +43,8 @@ function seedOrder(input: {
     INSERT INTO "Order" (
       id, email, customerId, subtotal, total, status, paymentMethod, shippingMethod,
       operationLogs, createdAt, updatedAt, paidAt, quoteSent
-    ) VALUES (?, 'buyer@test.com', 'buyer_1', ?, ?, ?, ?, 'logistics', '[]', datetime('now'), datetime('now'), ?, 0)
-  `).run(id, total, total, input.status ?? 'pending', input.paymentMethod ?? 'bank_transfer', input.paidAt ?? null);
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'logistics', '[]', datetime('now'), datetime('now'), ?, 0)
+  `).run(id, input.email ?? 'buyer@test.com', input.customerId === undefined ? 'buyer_1' : input.customerId, total, total, input.status ?? 'pending', input.paymentMethod ?? 'bank_transfer', input.paidAt ?? null);
   getTestDb().prepare(`
     INSERT INTO OrderItem (id, orderId, position, productId, name, unitPrice, quantity, shippedQty, status, createdAt, updatedAt)
     VALUES (?, ?, 0, 'p1', '产品A', 100, ?, 0, 'pending', datetime('now'), datetime('now'))
@@ -82,6 +84,65 @@ describe('POST /api/orders/[id]/quote', () => {
     getTestDb().exec("UPDATE User SET deactivatedAt=CURRENT_TIMESTAMP WHERE id='buyer_1'");
     expect((await postQuote()).status).toBe(403);
     expect(orderRow()).toEqual({ status: 'pending', quoteSent: 0 });
+  });
+
+  it('confirms an active historical order by case-insensitive email fallback', async () => {
+    getTestDb().prepare("UPDATE User SET email = 'Buyer@Example.COM' WHERE id = 'buyer_1'").run();
+    seedOrder({ email: 'bUyEr@eXaMpLe.cOm', customerId: null });
+
+    const response = await postQuote();
+
+    expect(response.status).toBe(200);
+    expect(orderRow()).toMatchObject({ status: 'confirmed', quoteSent: 1 });
+  });
+
+  it('blocks a deactivated historical order by case-insensitive email fallback', async () => {
+    getTestDb().prepare("UPDATE User SET email = 'Buyer@Example.COM', deactivatedAt = CURRENT_TIMESTAMP WHERE id = 'buyer_1'").run();
+    seedOrder({ email: 'bUyEr@eXaMpLe.cOm', customerId: null });
+
+    const response = await postQuote();
+
+    expect(response.status).toBe(403);
+    expect(orderRow()).toEqual({ status: 'pending', quoteSent: 0 });
+  });
+
+  it('rejects an email-only quote when multiple active accounts share the normalized email', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_2', email: 'Buyer@example.test', tier: 'standard' });
+    db.prepare("UPDATE User SET email = 'buyer@example.test' WHERE id = 'buyer_1'").run();
+    seedOrder({ email: 'BUYER@EXAMPLE.TEST', customerId: null, paymentMethod: 'bank_transfer' });
+
+    const response = await postQuote();
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      code: 'AMBIGUOUS_CUSTOMER_ACCOUNT',
+      error: '存在多个同邮箱客户账号，请指定明确客户后重试。',
+    });
+    expect(orderRow()).toEqual({ status: 'pending', quoteSent: 0 });
+    expect(await prisma.accountReceivable.count()).toBe(0);
+    expect(await prisma.inventoryReservation.count()).toBe(0);
+    expect(await prisma.orderStatusHistory.count()).toBe(0);
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'buyer_1' } }))
+      .toMatchObject({ usedAmount: 0 });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'buyer_2' } })).toBeNull();
+  });
+
+  it('uses the explicit customer ID for a quote when duplicate normalized emails exist', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_2', email: 'Buyer@example.test', tier: 'standard' });
+    db.prepare("UPDATE User SET email = 'buyer@example.test' WHERE id = 'buyer_1'").run();
+    seedOrder({ email: 'BUYER@EXAMPLE.TEST', customerId: 'buyer_1', paymentMethod: 'bank_transfer' });
+
+    const response = await postQuote();
+
+    expect(response.status).toBe(200);
+    expect(orderRow()).toEqual({ status: 'confirmed', quoteSent: 1 });
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'o1' } }))
+      .toMatchObject({ userId: 'buyer_1', amount: 200 });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'buyer_1' } }))
+      .toMatchObject({ usedAmount: 200 });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'buyer_2' } })).toBeNull();
   });
 
   it.each(TERMINAL_STATUSES)('rejects a %s order and leaves its status unchanged', async (status) => {

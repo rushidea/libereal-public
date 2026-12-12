@@ -129,6 +129,7 @@ export default function NewOrderPage() {
       const body = buildAdminProxyOrderBody({
         items: orderItems,
         paymentMethod,
+        customerId: selectedCustomer.id,
         customerEmail: selectedCustomer.email,
         subtotal,
         address: selectedAddress,

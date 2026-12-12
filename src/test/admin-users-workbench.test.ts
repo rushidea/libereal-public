@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 import { clearAllTables, closeTestDb, getTestDb, seedAdmin, seedUser } from './db-helpers';
+import { ADMIN_ROLE_DEFINITIONS } from '@/lib/admin-permissions';
 import { TIERS } from '@/lib/discount';
 import { GET as list, POST as create } from '@/app/api/admin/users/route';
 import { GET as meta } from '@/app/api/admin/users/meta/route';
@@ -11,7 +12,7 @@ import { POST as recalc } from '@/app/api/admin/users/[id]/recalculate-tier/rout
 import { PATCH as credit } from '@/app/api/admin/users/[id]/credit/route';
 
 const mocks = vi.hoisted(() => ({
-  requireAdmin: vi.fn(), requireAdminStepUp: vi.fn(), consume: vi.fn(),
+  requireAdmin: vi.fn(), getAdminPermissions: vi.fn(), requireAdminStepUp: vi.fn(), consume: vi.fn(),
 }));
 vi.mock('@/lib/session', () => mocks);
 vi.mock('@/lib/security/security-step-up', () => ({ consumeSecurityStepUpGrant: mocks.consume }));
@@ -24,7 +25,12 @@ const req = (data: object, token?: string) => new NextRequest(url, {
   method: 'POST', headers: token ? { 'x-step-up-token': token } : {}, body: JSON.stringify(data),
 });
 const deny = () => NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-const readOnly = () => mocks.requireAdmin.mockImplementation(async (key: string) => key === 'customers.read' ? admin : deny());
+const scoped = (permissions: string[]) => {
+  mocks.requireAdmin.mockImplementation(async (key?: string) => !key || permissions.includes(key) ? admin : deny());
+  mocks.getAdminPermissions.mockResolvedValue(permissions);
+};
+const readOnly = () => scoped(['customers.read']);
+const financeRead = () => scoped(['customers.read', 'finance.read']);
 
 describe('admin users workbench', () => {
   beforeEach(() => {
@@ -42,6 +48,7 @@ describe('admin users workbench', () => {
     `);
     vi.resetAllMocks();
     mocks.requireAdmin.mockResolvedValue(admin);
+    mocks.getAdminPermissions.mockResolvedValue(['customers.read', 'pricing.read', 'finance.read']);
     mocks.requireAdminStepUp.mockResolvedValue(admin);
     mocks.consume.mockResolvedValue(true);
   });
@@ -63,12 +70,12 @@ describe('admin users workbench', () => {
     expect(second.users).toHaveLength(10);
     expect(second.stats.total).toBe(508);
     const options = await (await meta()).json();
-    expect(options.tiers).toEqual(TIERS);
+    expect(options.tiers).toEqual(TIERS.map(({ level, name }) => ({ level, name })));
     expect(options.templates).toEqual([{ id: 't', name: 'Template A' }]);
   });
 
   it('combines membership, credit and lifecycle filters with global counts and safe detail', async () => {
-    readOnly();
+    financeRead();
     getTestDb().exec(`
       INSERT INTO organizations(id,name,status,owner_user_id) VALUES('o','Lab','active','v');
       INSERT INTO organization_members(id,organization_id,user_id,status) VALUES('m','o','u','active');
@@ -94,6 +101,71 @@ describe('admin users workbench', () => {
     expect(result.user).toMatchObject({ receivables: [{ id: 'ar' }], auditLogs: [{ action: 'edit' }], sourceTemplateName: 'Template A' });
     expect(JSON.stringify(result)).not.toMatch(/costPrice|formula|password|secret|brandDiscounts/);
     expect((await (await list(new Request(url + '?deactivated=active&creditStatus=normal'))).json()).total).toBe(2);
+  });
+
+  it('redacts finance and spend fields and ignores finance filters without finance.read', async () => {
+    readOnly();
+    const db = getTestDb();
+    db.exec(`
+      INSERT INTO CreditAccount(id,userId,baseLimit,usedAmount,status,statusSource,updatedAt)
+        VALUES('c','u',50,11,'paused','manual',CURRENT_TIMESTAMP);
+      INSERT INTO "Order"(id,email,customerId,subtotal,total,status,paidAt,updatedAt)
+        VALUES('order-finance','u@example.test','u',15,11,'completed',datetime('now','-1 day'),CURRENT_TIMESTAMP);
+      INSERT INTO AccountReceivable(id,orderId,userId,amount,status,dueAt,confirmedAt,updatedAt)
+        VALUES('ar-finance','order-finance','u',11,'open',datetime('now','-2 days'),CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
+      INSERT INTO UserTierHistory(id,userId,fromTier,toTier,rollingSpend,calculationFrom,calculationTo,reason)
+        VALUES('tier-history','u','standard','plus',800,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'monthly_upgrade');
+      INSERT INTO AuditLog(id,action,resource,targetType,targetId,afterData)
+        VALUES('credit-audit','edit','finance','CreditAccount','c','credit secret');
+    `);
+    const filtered = await (await list(new Request(url + '?creditStatus=normal&overdue=true'))).json();
+    expect(filtered.total).toBe(3);
+    expect(filtered.stats.overdueCredit).toBeNull();
+    expect(filtered.users.find(({ id }: { id: string }) => id === 'u')).toMatchObject({
+      sourceTemplateName: 'Template A', spend24m: null, overdueBalance: null, creditAccount: null,
+    });
+    const result = await (await detail(new NextRequest(url), context)).json();
+    expect(result.user).toMatchObject({ receivables: [], tierHistory: [{ rollingSpend: null }] });
+    expect(result.user.auditLogs).toEqual([]);
+  });
+
+  it.each(['orders.read', 'pricing.read'])('allows spend but no credit data with %s', async permission => {
+    scoped(['customers.read', permission]);
+    const result = await (await detail(new NextRequest(url), context)).json();
+    expect(result.user).toMatchObject({ spend24m: 0, creditAccount: null, overdueBalance: null, receivables: [] });
+  });
+
+  it('keeps spend redacted even when a customer manager recalculates a tier', async () => {
+    scoped(['customers.read', 'customers.write']);
+    const response = await recalc(req({}), context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ spend24m: null, newTier: expect.any(String) });
+  });
+
+  it('searches active organizations by name and filters retention before paginating', async () => {
+    readOnly();
+    getTestDb().exec(`
+      INSERT INTO organizations(id,name,status,owner_user_id) VALUES
+        ('member-org','Blue Lab','active','v'),
+        ('owned-org','Green Lab','active','u'),
+        ('pending-org','Pending Lab','active','v');
+      INSERT INTO organization_members(id,organization_id,user_id,status) VALUES
+        ('member','member-org','u','active'),
+        ('owner-member','owned-org','u','active'),
+        ('pending','pending-org','u','pending');
+      UPDATE User SET tierBelowSince=CURRENT_TIMESTAMP WHERE id='u';
+    `);
+    const matching = await (await list(new Request(url + '?q=lab&inRetention=true&pageSize=1'))).json();
+    expect(matching).toMatchObject({ total: 1, users: [{ id: 'u' }], stats: { total: 3, inRetention: 1 } });
+    const both = await (await list(new Request(url + '?q=Blue'))).json();
+    expect(both.users.map(({ id }: { id: string }) => id).sort()).toEqual(['u', 'v']);
+    const pending = await (await list(new Request(url + '?q=Pending'))).json();
+    expect(pending.users.map(({ id }: { id: string }) => id)).toEqual(['v']);
+    const { user } = await (await detail(new NextRequest(url), context)).json();
+    expect(user.organizations).toEqual([
+      { id: 'owned-org', name: 'Green Lab', status: 'active', isLeader: true },
+      { id: 'member-org', name: 'Blue Lab', status: 'active', isLeader: false },
+    ]);
   });
 
   it('rejects read-only approval and role escalation, then accepts a permitted promotion with echoed false', async () => {
@@ -140,6 +212,78 @@ describe('admin users workbench', () => {
     expect((await batch(req({ ...approve, action: 'reject', stepUpToken: 'grant' }))).status).toBe(403);
     expect((await credit(req({ overrideLimit: 20, stepUpToken: 'finance' }), context)).status).toBe(200);
     expect(mocks.requireAdmin).toHaveBeenCalledWith('finance.write', { token: 'finance', action: 'admin_sensitive' });
+  });
+
+  it('requires step-up for single-user deactivation and reactivation when admin MFA is enabled', async () => {
+    vi.stubEnv('MFA_ADMIN_REQUIRED', 'true');
+    mocks.requireAdminStepUp.mockImplementation(async () => NextResponse.json({ error: 'Admin MFA required' }, { status: 403 }));
+
+    for (const deactivated of [true, false]) {
+      const payload = { deactivated, deactivatedReason: 'Requested' };
+      const response = await edit(req(payload), context);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: 'Admin MFA required' });
+      const verified = await edit(req({ ...payload, stepUpToken: 'lifecycle-grant' }), context);
+      expect(verified.status).toBe(200);
+      expect(await verified.json()).toMatchObject({ user: { deactivatedAt: deactivated ? expect.any(String) : null } });
+    }
+    expect(mocks.consume).toHaveBeenCalledTimes(2);
+  });
+
+  it('allows finance staff pricing-only batch and patch changes without customers.write', async () => {
+    scoped(['customers.read', 'pricing.read', 'pricing.write', 'finance.read', 'finance.write']);
+    const db = getTestDb();
+    db.exec("UPDATE User SET sourceTemplateId=NULL WHERE id='u'");
+    expect((await batch(req({ action: 'assign_template', userIds: ['u'], templateId: 't' }, 'grant'))).status).toBe(200);
+    expect(mocks.requireAdmin).toHaveBeenCalledWith('pricing.write', { token: 'grant', action: 'admin_sensitive' });
+    expect(db.prepare("SELECT sourceTemplateId FROM User WHERE id='u'").pluck().get()).toBe('t');
+    expect((await batch(req({ action: 'setTier', userIds: ['u'], tier: TIERS[1].name }))).status).toBe(200);
+    expect((await edit(req({ sourceTemplateId: null }), context)).status).toBe(200);
+    expect((await edit(req({ sourceTemplateId: 't' }), context)).status).toBe(200);
+    expect((await edit(req({ tier: TIERS[0].name }), context)).status).toBe(200);
+    const repeated = await edit(req({ tier: TIERS[0].name }), context);
+    expect(repeated.status).toBe(200);
+    expect(mocks.requireAdmin).toHaveBeenLastCalledWith('customers.read');
+    expect(db.prepare("SELECT sourceTemplateId,tier FROM User WHERE id='u'").get())
+      .toEqual({ sourceTemplateId: 't', tier: TIERS[0].name });
+    expect((await edit(req({ discountRate: 0.8, brandDiscounts: '{}' }, 'pricing-grant'), context)).status).toBe(200);
+    expect(mocks.requireAdmin).toHaveBeenCalledWith('pricing.write', { token: 'pricing-grant', action: 'admin_sensitive' });
+    expect(mocks.consume).toHaveBeenCalledWith('pricing-grant', { userId: admin.id, sessionId: 's', action: 'admin_sensitive' });
+    expect((await edit(req({ tier: TIERS[1].name, isFrozen: true }), context)).status).toBe(403);
+    expect((await edit(req({ password: 'synthetic-password' }), context)).status).toBe(403);
+    expect((await edit(req({ sourceTemplateId: 't' }), { params: Promise.resolve({ id: admin.id }) })).status).toBe(403);
+    expect((await batch(req({ action: 'approve', userIds: ['u'] }))).status).toBe(403);
+    expect((await edit(req({ name: 'Finance staff must not edit profile' }), context)).status).toBe(403);
+  });
+
+  it('allows repeated product_admin tier patches and template updates without exposing customer PII', async () => {
+    const permissions = [...ADMIN_ROLE_DEFINITIONS.product_admin.permissions];
+    expect(permissions).toEqual(expect.arrayContaining(['pricing.read', 'pricing.write']));
+    expect(permissions).not.toContain('customers.read');
+    scoped(permissions);
+    const patch = (body: object) => edit(new NextRequest(url + '/u', {
+      method: 'PATCH', body: JSON.stringify(body),
+    }), context);
+    getTestDb().exec("UPDATE User SET sourceTemplateId = NULL WHERE id = 'u'");
+    const allowed = ['id', 'tier', 'sourceTemplateId', 'tierBelowSince', 'tierEvaluatedAt', 'updatedAt'].sort();
+    for (let i = 0; i < 2; i++) {
+      const tierResponse = await patch({ tier: TIERS[1].name });
+      expect(tierResponse.status).toBe(200);
+      const tierUser = (await tierResponse.json()).user;
+      expect(Object.keys(tierUser).sort()).toEqual(allowed);
+      expect(tierUser).toMatchObject({ id: 'u', tier: TIERS[1].name, sourceTemplateId: null });
+    }
+
+    expect((await patch({ tier: TIERS[1].name, name: 'Alex' })).status).toBe(403);
+
+    const templateResponse = await patch({ sourceTemplateId: 't' });
+    expect(templateResponse.status).toBe(200);
+    const templateUser = (await templateResponse.json()).user;
+    expect(Object.keys(templateUser).sort()).toEqual(allowed);
+    expect(templateUser).toMatchObject({ id: 'u', tier: TIERS[1].name, sourceTemplateId: 't' });
+
+    getTestDb().exec("UPDATE User SET tier = 'not-a-tier' WHERE id = 'u'");
+    expect((await patch({ tier: 'not-a-tier' })).status).toBe(400);
   });
 
   it('blocks an active leader atomically and revokes sessions without changing the freeze flag', async () => {

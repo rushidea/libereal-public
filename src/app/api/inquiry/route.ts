@@ -1,4 +1,4 @@
-import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
+import { AmbiguousCheckoutCustomerError, assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { withUniqueInquiryPublicId } from '@/data/inquiry-order-number';
 import { rateLimitAsyncWithWindow } from '@/lib/rateLimit';
@@ -245,7 +245,7 @@ export async function POST(req: NextRequest) {
         return inquiryId;
       });
     } catch (error) {
-      if (error instanceof DeactivatedCustomerError) return error.response();
+      if (error instanceof AmbiguousCheckoutCustomerError || error instanceof DeactivatedCustomerError) return error.response();
       if (isUniqueConstraintError(error) && checkoutAttemptId) {
         const winner = await prisma.inquiry.findUnique({ where: { checkoutAttemptId } });
         if (winner) {

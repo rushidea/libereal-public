@@ -7,6 +7,11 @@ import Database from 'better-sqlite3';
 
 let _db: Database.Database | null = null;
 
+export function createSecuritySessionTables(db: Database.Database) {
+  db.exec(readFileSync('prisma/migrations/20260807150000_add_security_center_sessions/migration.sql', 'utf8'));
+  db.exec(readFileSync('prisma/migrations/20260807170000_add_session_mfa_reauth/migration.sql', 'utf8'));
+}
+
 export function getTestDb(): Database.Database {
   if (_db) return _db;
   const dbPath = process.env.DATABASE_PATH!;
@@ -47,6 +52,7 @@ export function getTestDb(): Database.Database {
       isNewUser INTEGER NOT NULL DEFAULT 1,
       isBlacklisted INTEGER NOT NULL DEFAULT 0,
       isFrozen INTEGER NOT NULL DEFAULT 0,
+      sessionVersion INTEGER NOT NULL DEFAULT 0,
       deactivatedAt DATETIME,
       deactivatedReason TEXT,
       tierEvaluatedAt DATETIME,
@@ -386,6 +392,18 @@ export function getTestDb(): Database.Database {
     );
     CREATE INDEX IF NOT EXISTS user_devices_user_fingerprint_idx ON user_devices(user_id, fingerprint);
     CREATE INDEX IF NOT EXISTS user_devices_user_revoked_idx ON user_devices(user_id, revoked_at);
+    CREATE TABLE IF NOT EXISTS Session (
+      id TEXT PRIMARY KEY, sessionToken TEXT NOT NULL UNIQUE, userId TEXT NOT NULL, expires DATETIME NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, authenticator_id TEXT, code_hash TEXT NOT NULL,
+      pepper_version INTEGER NOT NULL DEFAULT 1, used_at DATETIME, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(user_id, code_hash)
+    );
+    CREATE TABLE IF NOT EXISTS MfaRecoveryCode (
+      id TEXT PRIMARY KEY, userId TEXT NOT NULL, codeHash TEXT NOT NULL, usedAt DATETIME,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(userId, codeHash)
+    );
     CREATE TABLE IF NOT EXISTS user_sessions (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -802,11 +820,17 @@ export function getTestDb(): Database.Database {
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS MfaChallenge (
+      id TEXT PRIMARY KEY, userId TEXT NOT NULL, challengeHash TEXT NOT NULL UNIQUE,
+      purpose TEXT NOT NULL, provider TEXT NOT NULL, expiresAt DATETIME NOT NULL,
+      attemptCount INTEGER NOT NULL DEFAULT 0, consumedAt DATETIME, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE IF NOT EXISTS WechatMiniLoginChallenge (
       id TEXT PRIMARY KEY,
       status TEXT NOT NULL DEFAULT 'pending',
       providerAccountId TEXT,
       userId TEXT,
+      sessionVersion INTEGER NOT NULL DEFAULT 0,
       loginToken TEXT UNIQUE,
       browserSecretHash TEXT,
       oauthName TEXT,
@@ -1004,6 +1028,7 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM PricingAdjustmentPlan;
     DELETE FROM CouponInstance;
     DELETE FROM Coupon;
+    DELETE FROM MfaChallenge;
     DELETE FROM WechatMiniLoginChallenge;
     DELETE FROM AuditLog;
     DELETE FROM BackgroundTask;
@@ -1059,6 +1084,9 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM Address;
     DELETE FROM NotificationReceipt;
     DELETE FROM Notification;
+    DELETE FROM Session;
+    DELETE FROM recovery_codes;
+    DELETE FROM MfaRecoveryCode;
     DELETE FROM user_sessions;
     DELETE FROM user_devices;
     DELETE FROM DiscountTemplate;

@@ -1,8 +1,21 @@
 -- AlterTable
+ALTER TABLE "User" ADD COLUMN "sessionVersion" INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE "User" ADD COLUMN "deactivatedAt" DATETIME;
 ALTER TABLE "User" ADD COLUMN "deactivatedReason" TEXT;
 ALTER TABLE "User" ADD COLUMN "tierBelowSince" DATETIME;
 ALTER TABLE "User" ADD COLUMN "tierEvaluatedAt" DATETIME;
+
+-- Historical accounts with the legacy first-order review flag must remain
+-- visible in the admin pending queue. Do not rewrite rejected accounts or
+-- administrator accounts, even if their legacy flag is still set.
+UPDATE "User"
+SET "approvalStatus" = 'pending'
+WHERE "role" <> 'admin'
+  AND "approvalStatus" = 'approved'
+  AND "isNewUser" = 1;
+
+-- AlterTable
+ALTER TABLE "WechatMiniLoginChallenge" ADD COLUMN "sessionVersion" INTEGER NOT NULL DEFAULT 0;
 
 -- AlterTable
 ALTER TABLE "UserTierHistory" ADD COLUMN "actorId" TEXT;
