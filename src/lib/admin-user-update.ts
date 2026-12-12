@@ -156,14 +156,16 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       if (tier !== undefined && !TIERS.some(t => t.name === tier)) {
         return NextResponse.json({ error: '无效的客户等级' }, { status: 400 });
       }
+      const reader = await requireAdmin('customers.read');
+      if (!(reader instanceof NextResponse)) {
+        return NextResponse.json({ success: true, user: responseFields(targetUser) });
+      }
       if (!canReadCustomers && tier !== undefined && !customerFieldsRequested) {
         const pricingAdmin = await checkPermission('pricing.write', token);
         if (pricingAdmin instanceof NextResponse) return pricingAdmin;
         return NextResponse.json({ success: true, user: responseFields(targetUser) });
       }
-      const reader = await requireAdmin('customers.read');
-      if (reader instanceof NextResponse) return reader;
-      return NextResponse.json({ success: true, user: responseFields(targetUser) });
+      return reader;
     }
     if (customerFieldsRequested || (!pricingFieldsPresent && points === undefined)) {
       const writer = await checkPermission('customers.write', token);
