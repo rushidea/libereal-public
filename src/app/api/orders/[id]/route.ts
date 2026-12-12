@@ -1,9 +1,10 @@
+import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession, requireAdmin } from '@/lib/session';
 import type { Prisma } from '@prisma/client';
 import { orderItemView, toOrderItemCreates } from '@/lib/commerce-records';
-import { releaseOrderReceivableOnCancellation, reserveOrderCredit, settleOrderReceivable } from '@/lib/customer-credit';
+import { recalculateUserTier, releaseOrderReceivableOnCancellation, reserveOrderCredit, settleOrderReceivable } from '@/lib/customer-credit';
 import { orderStatusRequiresFinanceWrite, receivableOccupiesCredit } from '@/lib/order-finance-access';
 import { assertOrderFullyShipped, assertOrderTransition, calculateOrderAmounts, isAutoCloseableOrderStatus, isInactiveOrderStatus, ORDER_STATUS_LABELS, requiresPaidAlipayRefund } from '@/lib/order-domain';
 import { restoreRedeemedOrderCoupons } from '@/lib/coupon-service';
@@ -102,6 +103,14 @@ export async function PATCH(
   if (isPlatformAdmin) {
     const reader = await requireAdmin('orders.read');
     if (reader instanceof NextResponse) return reader;
+  }
+  if (!isPlatformAdmin) {
+    const account = await prisma.user.findUnique({
+      where: { id: sessionUser.id },
+      select: { deactivatedAt: true },
+    });
+    if (!account) return NextResponse.json({ error: '用户不存在' }, { status: 404 });
+    if (account.deactivatedAt) return NextResponse.json({ error: '账户已停用，暂时无法操作订单。', code: 'ACCOUNT_DEACTIVATED' }, { status: 403 });
   }
 
   try {
@@ -227,6 +236,9 @@ export async function PATCH(
 
     if (Object.keys(updateData).length > 0) {
       await prisma.$transaction(async (tx) => {
+        if (body.status === 'confirmed' && order.status !== 'confirmed') {
+          await assertCustomerNotDeactivated(tx, order.customerId, order.email);
+        }
         if (body.status === 'completed' && order.status !== 'completed') {
           const orderItems = await tx.orderItem.findMany({
             where: { orderId: id },
@@ -338,7 +350,11 @@ export async function PATCH(
           }));
         }
         if (body.status === 'completed' && order.status !== 'completed') {
-          if (isPostDeliveryPaymentMethod(effectivePaymentMethod)) await settleOrderReceivable(tx, id, user.id);
+          if (isPostDeliveryPaymentMethod(effectivePaymentMethod)) {
+            await settleOrderReceivable(tx, id, user.id);
+          } else if (order.customerId && order.paidAt) {
+            await recalculateUserTier(tx, order.customerId, new Date(), { settlement: true, actorId: user.id });
+          }
         }
       });
     }
@@ -351,8 +367,12 @@ export async function PATCH(
           select: { userId: true },
         });
         if (inquiryRow?.userId) {
-          await prisma.user.update({
-            where: { id: inquiryRow.userId },
+          // Keep approval authority with customers.write. Legacy order
+          // confirmation may clear the old new-user marker only for an
+          // account that is already approved; it must not approve pending or
+          // rejected customers as a side effect of an order transition.
+          await prisma.user.updateMany({
+            where: { id: inquiryRow.userId, approvalStatus: 'approved' },
             data: { isNewUser: false },
           });
         }
@@ -378,6 +398,7 @@ export async function PATCH(
 
     return NextResponse.json({ success: true });
   } catch (err) {
+    if (err instanceof DeactivatedCustomerError) return err.response();
     console.error('[order PATCH] error:', err);
     const message = err instanceof Error ? err.message : '';
     if (message === POINTS_REFUND_FAILED) {

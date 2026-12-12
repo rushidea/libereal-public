@@ -31,6 +31,7 @@ function createAuthGateSchema(db: Database.Database): void {
       password TEXT,
       name TEXT,
       role TEXT NOT NULL DEFAULT 'customer',
+      deactivatedAt TEXT,
       updatedAt TEXT NOT NULL
     );
     CREATE TABLE MfaSetting (

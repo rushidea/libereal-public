@@ -1,3 +1,4 @@
+import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
@@ -56,6 +57,7 @@ export async function POST(
     }
 
     await prisma.$transaction(async (tx) => {
+      await assertCustomerNotDeactivated(tx, order.customerId, order.email);
       const claimed = await tx.order.updateMany({
         where: { id, status: order.status },
         data: {
@@ -117,6 +119,7 @@ export async function POST(
 
     return NextResponse.json({ success: true });
   } catch (err) {
+    if (err instanceof DeactivatedCustomerError) return err.response();
     console.error('[orders/[id]/quote POST] error:', err);
     const message = err instanceof Error ? err.message : '';
     if (message === 'INVALID_ORDER_TRANSITION' || message === 'INVALID_ORDER_STATUS') {

@@ -43,8 +43,8 @@ export function customerApprovalChanges(
   current: { approvalStatus?: string | null; isNewUser?: boolean | number | null },
   body: Record<string, unknown>,
 ) {
-  const status = body.approvalStatus ?? (body.isNewUser === false ? 'approved' : undefined);
-  const isNewUser = status === 'approved' || status === 'rejected' ? false : body.isNewUser;
+  const status = body.approvalStatus ?? (body.isNewUser === false ? 'approved' : body.isNewUser === true ? 'pending' : undefined);
+  const isNewUser = status === undefined ? undefined : status === 'pending';
   return {
     ...(typeof status === 'string' && status !== current.approvalStatus ? { approvalStatus: status } : {}),
     ...(typeof isNewUser === 'boolean' && isNewUser !== Boolean(current.isNewUser) ? { isNewUser } : {}),

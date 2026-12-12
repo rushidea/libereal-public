@@ -137,6 +137,44 @@ describe('POST /api/orders/[id]/confirm-items customer points', () => {
     expect(db.prepare('SELECT points FROM User WHERE id = ?').get('buyer_points')).toEqual({ points: 40 });
   });
 
+  it('rejects a frozen customer even when the session still looks active', async () => {
+    const quoteId = await quotedId();
+    const db = getTestDb();
+    db.prepare("UPDATE User SET isFrozen = 1 WHERE id = 'buyer_points'").run();
+    asUser({ id: 'buyer_points', email: 'q@test.com', role: 'customer' });
+
+    const response = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemIndices: [0], quoteId, quoteVersion: 1, acceptanceAttemptId: 'frozen-customer-accept' }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ code: 'ACCOUNT_FROZEN' });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT status FROM Quote WHERE id = ?').get(quoteId)).toEqual({ status: 'sent' });
+  });
+
+  it('rejects a deactivated customer before accepting a quote', async () => {
+    const quoteId = await quotedId();
+    const db = getTestDb();
+    beforeConfirmTransaction.mockImplementationOnce(() => db.prepare(
+      "UPDATE User SET deactivatedAt = datetime('now') WHERE id = 'buyer_points'",
+    ).run());
+    asUser({ id: 'buyer_points', email: 'q@test.com', role: 'customer' });
+
+    const response = await confirmQuotePOST(new NextRequest('http://localhost:3000/api/orders/i1/confirm-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemIndices: [0], quoteId, quoteVersion: 1, acceptanceAttemptId: 'deactivated-customer-accept' }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ code: 'ACCOUNT_DEACTIVATED' });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 0 });
+    expect(db.prepare('SELECT status FROM Quote WHERE id = ?').get(quoteId)).toEqual({ status: 'sent' });
+  });
+
   it('backfills a historical catalog identity and reserves its actual stock', async () => {
     const db = getTestDb();
     seedHistoricalCatalog(db, 1);

@@ -80,6 +80,17 @@ export async function POST(
   const ownsPersonalOrder = order.ownerScope === 'personal'
     && (order.customerId === user.id || await emailKeyedAccess(user.id, order.email));
   if (!ownsPersonalOrder) return NextResponse.json({ error: '无权再次下单' }, { status: 403 });
+
+  const current = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, deactivatedAt: true },
+  });
+  if (!current) return NextResponse.json({ error: '用户不存在' }, { status: 404 });
+  if (current.deactivatedAt) return NextResponse.json({ error: '账户已停用，暂时无法再次下单。', code: 'ACCOUNT_DEACTIVATED' }, { status: 403 });
+  if (current.isFrozen) return NextResponse.json({ error: '账户已冻结，暂时无法再次下单。', code: 'ACCOUNT_FROZEN' }, { status: 403 });
+  if (current.isBlacklisted || current.approvalStatus === 'rejected') {
+    return NextResponse.json({ error: '账户当前无法再次下单。', code: 'ACCOUNT_BLOCKED' }, { status: 403 });
+  }
   if (order.orderItems.length === 0) return NextResponse.json({ error: '订单中没有可再次下单的商品' }, { status: 409 });
 
   const productIds = [...new Set(order.orderItems.map((item) => item.productId).filter((value): value is string => Boolean(value)))];
@@ -106,13 +117,7 @@ export async function POST(
       })
     : [];
 
-  const isFormalMember = await (async () => {
-    const current = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true },
-    });
-    return Boolean(current && current.approvalStatus === 'approved' && !current.isNewUser && !current.isFrozen && !current.isBlacklisted);
-  })();
+  const isFormalMember = current.approvalStatus === 'approved' && !current.isNewUser && !current.isFrozen && !current.isBlacklisted;
 
   const unavailable: string[] = [];
   const cartItems = order.orderItems.map((item) => {

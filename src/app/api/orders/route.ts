@@ -1,3 +1,4 @@
+import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession, requireAdmin } from '@/lib/session';
@@ -175,13 +176,16 @@ export async function POST(req: NextRequest) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, approvalStatus: true, creditAccount: { select: { status: true } } },
+      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, creditAccount: { select: { status: true } } },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
     const forcedAckBlock = await assertNoPendingForcedAck(session.user.id as string, user.role);
     if (forcedAckBlock) return forcedAckBlock;
+    if (user.deactivatedAt) {
+      return NextResponse.json({ error: '账户已停用，暂时无法提交订单。' }, { status: 403 });
+    }
     if (user.isFrozen) {
       return NextResponse.json({ error: '账户已冻结，暂时无法提交订单或询价。' }, { status: 403 });
     }
@@ -427,6 +431,7 @@ export async function POST(req: NextRequest) {
     let order: Awaited<ReturnType<typeof prisma.order.create>>;
     try {
       order = await withAllocatedOrderNumber(prisma, async (tx, orderId) => {
+          await assertCustomerNotDeactivated(tx, session.user!.id as string);
           await assertCatalogLinesAvailable(tx, verifiedItems);
           // 事务内再次校验积分余额。积分在下单时扣减并作为订单占用，
           // 取消订单时按现有退款逻辑退回，避免支付宝到账后才扣减造成支付已成功但积分结算失败。
@@ -532,6 +537,7 @@ export async function POST(req: NextRequest) {
           return created;
       }, orderCreatedAt);
     } catch (error) {
+      if (error instanceof DeactivatedCustomerError) return error.response();
       if (error instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(error.message)) {
         return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
       }

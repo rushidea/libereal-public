@@ -111,6 +111,23 @@ describe('PATCH /api/admin/orders/[id]', () => {
     });
   }
 
+  it.each([['admin', orderPATCH], ['general', generalPATCH]] as const)(
+    'rechecks the tier on prepaid completion through the %s route even after monthly evaluation',
+    async (_label, handler) => {
+      const db = getTestDb();
+      seedUser(db, { id: 'buyer', email: 'u1@test.com', tier: 'standard' });
+      db.exec(`
+        UPDATE User SET tierBelowSince=CURRENT_TIMESTAMP,tierEvaluatedAt=CURRENT_TIMESTAMP WHERE id='buyer';
+        UPDATE "Order" SET customerId='buyer',status='shipped',paymentMethod='alipay',paidAt=CURRENT_TIMESTAMP WHERE id='o1';
+        UPDATE OrderItem SET shippedQty=quantity WHERE orderId='o1';
+      `);
+      const response = await handler(makePatch('o1', { status: 'completed' }), { params: Promise.resolve({ id: 'o1' }) });
+      expect(response.status).toBe(200);
+      expect(db.prepare("SELECT tierBelowSince FROM User WHERE id='buyer'").get()).toEqual({ tierBelowSince: null });
+      expect(db.prepare("SELECT rollingSpend FROM UserTierHistory WHERE userId='buyer'").get()).toEqual({ rollingSpend: 200 });
+    },
+  );
+
   async function seedSharedParentVariantReservation() {
     const db = getTestDb();
     db.exec(`

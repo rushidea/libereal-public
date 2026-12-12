@@ -78,11 +78,12 @@ export async function POST(req: NextRequest) {
     if (linked) {
       const existingUser = await prisma.user.findUnique({
         where: { id: linked.userId },
-        select: { name: true, wechatNickname: true, displayAvatarUrl: true, sex: true },
+        select: { name: true, wechatNickname: true, displayAvatarUrl: true, sex: true, deactivatedAt: true },
       });
-      const profileUpdate = existingUser
-        ? wechatProfileUpdates(existingUser, { name: oauthName, image: oauthImage, sex: oauthSex })
-        : {};
+      if (!existingUser || existingUser.deactivatedAt != null) {
+        return NextResponse.json({ error: '账户不可用' }, { status: 403 });
+      }
+      const profileUpdate = wechatProfileUpdates(existingUser, { name: oauthName, image: oauthImage, sex: oauthSex });
       await prisma.wechatMiniLoginChallenge.update({
         where: { id: challenge.id },
         data: {

@@ -20,6 +20,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (user instanceof NextResponse) return user;
 
   const { id } = await params;
+  const account = await prisma.user.findUnique({ where: { id: user.id }, select: { deactivatedAt: true } });
+  if (!account || account.deactivatedAt) return NextResponse.json({ error: '账户不可用', code: 'ACCOUNT_DEACTIVATED' }, { status: 403 });
   const attemptId = new URL(req.url).searchParams.get('attemptId');
   if (!attemptId) return NextResponse.json({ error: '付款请求不存在' }, { status: 400 });
 

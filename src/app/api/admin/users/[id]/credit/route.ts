@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { checkPermission, mutationToken, verifyMutation } from '@/lib/admin-user-mutations';
 import { requireAdmin, requireAdminStepUp } from '@/lib/session';
 import { isAdminMfaScenarioEnabled } from '@/lib/admin-mfa-settings';
 import { creditLimitForAccount, ensureCreditAccount } from '@/lib/customer-credit';
@@ -17,13 +18,19 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const admin = await requireAdmin('finance.write');
+  const body = await req.json().catch(() => null);
+  const token = mutationToken(req, body ?? {});
+  const admin = await checkPermission('finance.write', token);
   if (admin instanceof NextResponse) return admin;
   const creditScenarioEnabled = await isAdminMfaScenarioEnabled('credit.adjust');
-  const creditAdmin = creditScenarioEnabled ? await requireAdminStepUp(admin) : admin;
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      (body.temporaryUntil && !Number.isFinite(new Date(body.temporaryUntil).getTime())) ||
+      (body.reason != null && typeof body.reason !== 'string')) return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
+  const denied = await verifyMutation(admin, token);
+  if (denied) return denied;
+  const creditAdmin = creditScenarioEnabled && !token ? await requireAdminStepUp(admin) : admin;
   if (creditAdmin instanceof NextResponse) return creditAdmin;
   const { id } = await params;
-  const body = await req.json();
   const user = await prisma.user.findUnique({ where: { id }, select: { id: true, tier: true } });
   if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
   const overrideLimit = body.overrideLimit === undefined ? undefined : body.overrideLimit === null ? null : Number(body.overrideLimit);

@@ -1,7 +1,8 @@
 import type { Prisma } from '@prisma/client';
-import { prisma } from '@/lib/prisma';
 import { calculateOrderPoints } from '@/lib/points';
-import { getTierByRollingSpend, DEFAULT_TIER, TIERS } from '@/lib/discount';
+import { DEFAULT_TIER, TIERS } from '@/lib/discount';
+import { recalculateUserTier } from '@/lib/customer-tiering';
+export { recalculateUserTier, retentionProgress, runDailyTierReview, spend24mByUser, tierWindowStart } from '@/lib/customer-tiering';
 
 type Tx = Prisma.TransactionClient;
 
@@ -255,30 +256,8 @@ export async function settleOrderReceivable(tx: Tx, orderId: string, actorId?: s
     await tx.user.update({ where: { id: receivable.userId }, data: { points: { increment: earned } } });
     await tx.pointsLog.create({ data: { userId: receivable.userId, delta: earned, type: 'order_credit', relatedId: orderId, reason: '订单回款积分' } });
   }
-  await recalculateUserTier(tx, receivable.userId, paidAt);
+
+  // Payment can earn an upgrade between reviews. It cannot add a failed month.
+  await recalculateUserTier(tx, receivable.userId, paidAt, { settlement: true, actorId });
   return tx.accountReceivable.findUniqueOrThrow({ where: { id: receivable.id } });
-}
-
-export async function recalculateUserTier(tx: Tx, userId: string, now = new Date()) {
-  const from = new Date(now);
-  from.setMonth(from.getMonth() - 24);
-  const orders = await tx.order.findMany({ where: { customerId: userId, paidAt: { gte: from, lte: now }, status: 'completed' }, select: { total: true } });
-  const rollingSpend = orders.reduce((sum, order) => sum + order.total, 0);
-  const tier = getTierByRollingSpend(rollingSpend);
-  const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { tier: true } });
-  const account = await ensureCreditAccount(tx, userId, user.tier);
-  if (user.tier !== tier.name) {
-    await tx.user.update({ where: { id: userId }, data: { tier: tier.name } });
-    await tx.userTierHistory.create({ data: { userId, fromTier: user.tier, toTier: tier.name, rollingSpend, calculationFrom: from, calculationTo: now, reason: 'daily_rolling_spend' } });
-  }
-  if (account.overrideLimit == null && account.baseLimit !== tier.creditLimit) {
-    await tx.creditAccount.update({ where: { id: account.id }, data: { baseLimit: tier.creditLimit } });
-  }
-  return { tier: tier.name, rollingSpend };
-}
-
-export async function runDailyTierReview(now = new Date()) {
-  const users = await prisma.user.findMany({ where: { role: 'customer' }, select: { id: true } });
-  for (const user of users) await prisma.$transaction((tx) => recalculateUserTier(tx, user.id, now));
-  return users.length;
 }

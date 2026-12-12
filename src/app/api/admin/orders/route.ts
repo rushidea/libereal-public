@@ -1,3 +1,4 @@
+import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -319,6 +320,7 @@ export async function POST(req: NextRequest) {
 
     const orderStatus = initialOrderStatus(normalizedPaymentMethod);
     const order = await withAllocatedOrderNumber(prisma, async (tx, orderId) => {
+      await assertCustomerNotDeactivated(tx, customer?.id ?? null, normalizedCustomerEmail);
       await assertVariantCheckoutStock(tx, orderItems.map((item) => ({
         productId: item.productId,
         quantity: item.quantity,
@@ -394,6 +396,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ order, orderId: order.id, warnings });
   } catch (err) {
+    if (err instanceof DeactivatedCustomerError) return err.response();
     if (err instanceof Error && (err.message === 'INVALID_FALLBACK_PRICE' || err.message === 'INVALID_PRICE_ADJUSTMENT')) {
       return NextResponse.json({ error: '单价必须是有限、非负、最多两位小数的数字' }, { status: 400 });
     }

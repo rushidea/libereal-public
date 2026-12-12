@@ -1,3 +1,4 @@
+import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession, requireAdmin } from '@/lib/session';
@@ -34,6 +35,16 @@ class InquiryAcceptRejected extends Error {
   constructor(code: InquiryAcceptRejected['code'], message: string) {
     super(message);
     this.name = 'InquiryAcceptRejected';
+    this.code = code;
+  }
+}
+
+class CommerceAccountBlocked extends Error {
+  readonly code: 'ACCOUNT_DEACTIVATED' | 'ACCOUNT_FROZEN' | 'ACCOUNT_BLOCKED';
+
+  constructor(code: CommerceAccountBlocked['code'], message: string) {
+    super(message);
+    this.name = 'CommerceAccountBlocked';
     this.code = code;
   }
 }
@@ -93,12 +104,35 @@ export async function POST(
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { id: true, role: true, email: true, emailVerified: true },
+      select: {
+        id: true,
+        role: true,
+        email: true,
+        emailVerified: true,
+        isFrozen: true,
+        deactivatedAt: true,
+        isBlacklisted: true,
+        approvalStatus: true,
+        creditAccount: { select: { status: true } },
+      },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
     const isAdmin = user.role === 'admin';
+    // A stale or mocked session must not let a deactivated customer accept a
+    // quote. Administrators can still accept on behalf of a customer.
+    if (!isAdmin) {
+      if (user.deactivatedAt) {
+        return NextResponse.json({ error: '账户已停用，暂时无法接受报价或提交订单。', code: 'ACCOUNT_DEACTIVATED' }, { status: 403 });
+      }
+      if (user.isFrozen) {
+        return NextResponse.json({ error: '账户已冻结，暂时无法接受报价或提交订单。', code: 'ACCOUNT_FROZEN' }, { status: 403 });
+      }
+      if (user.isBlacklisted || user.approvalStatus === 'rejected' || user.creditAccount?.status === 'paused' || user.creditAccount?.status === 'overdue_hold') {
+        return NextResponse.json({ error: '账户当前无法接受报价或提交订单。', code: 'ACCOUNT_BLOCKED' }, { status: 403 });
+      }
+    }
     // 管理员代客接受报价不能代扣客户积分。未传或 0 仍可接受。不新增权限。
     // 代接受生成且尚未支付的订单，由客户本人在付款前调用 POST /api/orders/:orderId/prepay-settlement 选择积分和优惠券。管理员不能代选。
     // 已过期报价（status 为 expired，或 sent 且 validUntil 已到）不能接受，返回 QUOTE_EXPIRED，并把询价标为 quote_expired。不新增权限。
@@ -243,6 +277,7 @@ export async function POST(
       };
       const { orderId, allOrdered } = await withAllocatedInquiryOrderNumber(prisma, id, async (tx, orderId, inquiryOrderSeq) => {
         let allOrdered = false;
+        if (isAdmin || (inquiry.userId && inquiry.userId !== user.id)) await assertCustomerNotDeactivated(tx, inquiry.userId, inquiry.email);
         const current = await tx.quote.findFirst({ where: { inquiryId: id }, orderBy: { version: 'desc' }, include: { items: true } });
         if (current && (current.status === 'expired' || quoteValidUntilPassed(current.validUntil))) {
           throw new Error('QUOTE_EXPIRED');
@@ -261,6 +296,27 @@ export async function POST(
           where: { id },
           select: { status: true, archivedAt: true },
         });
+        if (!isAdmin) {
+          const currentUser = await tx.user.findUnique({
+            where: { id: user.id },
+            select: {
+              isFrozen: true,
+              deactivatedAt: true,
+              isBlacklisted: true,
+              approvalStatus: true,
+              creditAccount: { select: { status: true } },
+            },
+          });
+          if (!currentUser || currentUser.deactivatedAt) {
+            throw new CommerceAccountBlocked('ACCOUNT_DEACTIVATED', '账户已停用，暂时无法接受报价或提交订单。');
+          }
+          if (currentUser.isFrozen) {
+            throw new CommerceAccountBlocked('ACCOUNT_FROZEN', '账户已冻结，暂时无法接受报价或提交订单。');
+          }
+          if (currentUser.isBlacklisted || currentUser.approvalStatus === 'rejected' || currentUser.creditAccount?.status === 'paused' || currentUser.creditAccount?.status === 'overdue_hold') {
+            throw new CommerceAccountBlocked('ACCOUNT_BLOCKED', '账户当前无法接受报价或提交订单。');
+          }
+        }
         const blocked = currentInquiry
           ? inquiryQuoteAcceptBlock(currentInquiry)
           : { code: 'INQUIRY_NOT_ACCEPTABLE' as const, error: '当前询价不能确认报价' };
@@ -388,6 +444,7 @@ export async function POST(
         allOrdered,
       });
     } catch (e) {
+      if (e instanceof DeactivatedCustomerError) return e.response();
       if (e instanceof CustomerUnavailableProductError) {
         return NextResponse.json({ error: `${e.customerMessage}，无法确认报价。`, catalogNumber: e.catalogNumber }, { status: 400 });
       }
@@ -406,6 +463,9 @@ export async function POST(
       }
       if (e instanceof InquiryAcceptRejected) {
         return NextResponse.json({ error: e.message, code: e.code }, { status: 409 });
+      }
+      if (e instanceof CommerceAccountBlocked) {
+        return NextResponse.json({ error: e.message, code: e.code }, { status: 403 });
       }
       if (e instanceof Error && e.message === 'QUOTE_EXPIRED') {
         await settleExpiredQuotes(prisma, [id]);

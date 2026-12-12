@@ -1,9 +1,10 @@
+import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 import { orderItemView } from '@/lib/commerce-records';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
-import { releaseOrderReceivableOnCancellation, reserveOrderCredit, settleOrderReceivable } from '@/lib/customer-credit';
+import { recalculateUserTier, releaseOrderReceivableOnCancellation, reserveOrderCredit, settleOrderReceivable } from '@/lib/customer-credit';
 import { assertOrderFullyShipped, assertOrderTransition, isAutoCloseableOrderStatus, isInactiveOrderStatus, requiresPaidAlipayRefund } from '@/lib/order-domain';
 import { restoreRedeemedOrderCoupons } from '@/lib/coupon-service';
 import { compareBatches, eligible, releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
@@ -88,6 +89,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       where: { id },
       select: {
         id: true,
+        customerId: true, email: true,
         status: true,
         paymentMethod: true,
         paidAt: true,
@@ -128,6 +130,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (status === 'confirmed' && existing.status !== 'confirmed') {
+        await assertCustomerNotDeactivated(tx, existing.customerId, existing.email);
+      }
       if (status === 'completed' && existing.status !== 'completed') {
         const orderItems = await tx.orderItem.findMany({
           where: { orderId: id },
@@ -182,12 +187,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           reason: status === 'closed' ? '管理员关闭订单退回积分' : '管理员取消订单退回积分',
         }));
       }
-      if (status === 'completed' && existing.status !== 'completed' && isPostDeliveryPaymentMethod(existing.paymentMethod)) await settleOrderReceivable(tx, id, admin.id);
+      if (status === 'completed' && existing.status !== 'completed') {
+        if (isPostDeliveryPaymentMethod(existing.paymentMethod)) {
+          await settleOrderReceivable(tx, id, admin.id);
+        } else if (result.customerId && result.paidAt) {
+          await recalculateUserTier(tx, result.customerId, new Date(), { settlement: true, actorId: admin.id });
+        }
+      }
       if (status && status !== existing.status) await writeAuditLog({ actorId: admin.id, actorEmail: admin.email, action: 'order.status_changed', resource: 'orders', targetType: 'Order', targetId: id, before: { status: existing.status }, after: { status }, reason }, tx);
       return result;
     });
     return NextResponse.json({ order: updated });
   } catch (err) {
+    if (err instanceof DeactivatedCustomerError) return err.response();
     console.error('[admin/orders/[id] PATCH] error:', err);
     const message = err instanceof Error ? err.message : '';
     if (message === POINTS_REFUND_FAILED) {

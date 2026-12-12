@@ -1,3 +1,4 @@
+import { assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { withUniqueInquiryPublicId } from '@/data/inquiry-order-number';
 import { rateLimitAsyncWithWindow } from '@/lib/rateLimit';
@@ -74,8 +75,10 @@ export async function POST(req: NextRequest) {
 
     // Commerce restrictions are checked before an existing keyed request can replay.
     if (sessionUserId) {
-      const actor = await prisma.user.findUnique({ where: { id: sessionUserId }, select: { isFrozen: true, isBlacklisted: true, approvalStatus: true, creditAccount: { select: { status: true } } } });
-      if (actor?.isFrozen || actor?.isBlacklisted || actor?.approvalStatus === 'rejected' || actor?.creditAccount?.status === 'paused' || actor?.creditAccount?.status === 'overdue_hold') {
+      const actor = await prisma.user.findUnique({ where: { id: sessionUserId }, select: { isFrozen: true, isBlacklisted: true, deactivatedAt: true, approvalStatus: true, creditAccount: { select: { status: true } } } });
+      // Do not trust a stale/mocked session identity. The account must still
+      // exist and be usable at the point the inquiry is submitted.
+      if (!actor || actor.deactivatedAt || actor.isFrozen || actor.isBlacklisted || actor.approvalStatus === 'rejected' || actor.creditAccount?.status === 'paused' || actor.creditAccount?.status === 'overdue_hold') {
         return NextResponse.json({ error: '账户当前无法提交采购订单或询价。' }, { status: 403 });
       }
     }
@@ -143,10 +146,13 @@ export async function POST(req: NextRequest) {
     if (sessionUserId) {
       const user = await prisma.user.findUnique({
         where: { id: sessionUserId },
-        select: { isNewUser: true, phone: true, phoneVerifiedAt: true, approvalStatus: true, isBlacklisted: true, isFrozen: true, role: true, identity: true, advisorName: true, advisorPhone: true, creditAccount: { select: { status: true } } },
+        select: { isNewUser: true, phone: true, phoneVerifiedAt: true, approvalStatus: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, role: true, identity: true, advisorName: true, advisorPhone: true, creditAccount: { select: { status: true } } },
       });
       const forcedAckBlock = await assertNoPendingForcedAck(sessionUserId, user?.role);
       if (forcedAckBlock) return forcedAckBlock;
+      if (user?.deactivatedAt) {
+        return NextResponse.json({ error: '账户已停用，暂时无法提交订单或询价。' }, { status: 403 });
+      }
       if (user?.isFrozen) {
         return NextResponse.json({ error: '账户已冻结，暂时无法提交订单或询价。' }, { status: 403 });
       }
@@ -205,6 +211,7 @@ export async function POST(req: NextRequest) {
     let id = '';
     try {
       id = await withUniqueInquiryPublicId(prisma, async (tx, inquiryId) => {
+        await assertCustomerNotDeactivated(tx, sessionUserId);
         await assertCatalogLinesAvailable(tx, verifiedItems);
         await tx.inquiry.create({
           data: {
@@ -238,6 +245,7 @@ export async function POST(req: NextRequest) {
         return inquiryId;
       });
     } catch (error) {
+      if (error instanceof DeactivatedCustomerError) return error.response();
       if (isUniqueConstraintError(error) && checkoutAttemptId) {
         const winner = await prisma.inquiry.findUnique({ where: { checkoutAttemptId } });
         if (winner) {

@@ -77,6 +77,13 @@ describe('POST /api/orders/[id]/quote', () => {
     seedCatalog(10);
   });
 
+  it('blocks a quote for a deactivated customer before marking it sent', async () => {
+    seedOrder({});
+    getTestDb().exec("UPDATE User SET deactivatedAt=CURRENT_TIMESTAMP WHERE id='buyer_1'");
+    expect((await postQuote()).status).toBe(403);
+    expect(orderRow()).toEqual({ status: 'pending', quoteSent: 0 });
+  });
+
   it.each(TERMINAL_STATUSES)('rejects a %s order and leaves its status unchanged', async (status) => {
     seedOrder({ status, paymentMethod: 'bank_transfer' });
 

@@ -47,6 +47,10 @@ export function getTestDb(): Database.Database {
       isNewUser INTEGER NOT NULL DEFAULT 1,
       isBlacklisted INTEGER NOT NULL DEFAULT 0,
       isFrozen INTEGER NOT NULL DEFAULT 0,
+      deactivatedAt DATETIME,
+      deactivatedReason TEXT,
+      tierEvaluatedAt DATETIME,
+      tierBelowSince DATETIME,
       avatar TEXT,
       alipayAvatar TEXT,
       alipayNickname TEXT,
@@ -765,7 +769,7 @@ export function getTestDb(): Database.Database {
     );
     CREATE TABLE IF NOT EXISTS UserTierHistory (
       id TEXT PRIMARY KEY, userId TEXT NOT NULL, fromTier TEXT, toTier TEXT NOT NULL, rollingSpend REAL NOT NULL,
-      calculationFrom DATETIME NOT NULL, calculationTo DATETIME NOT NULL, reason TEXT NOT NULL,
+      actorId TEXT, calculationFrom DATETIME NOT NULL, calculationTo DATETIME NOT NULL, reason TEXT NOT NULL,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS SystemSettings (
@@ -784,6 +788,12 @@ export function getTestDb(): Database.Database {
       owner_user_id TEXT NOT NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS organization_members (
+      id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', pending_role_key TEXT, joined_at DATETIME,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (organization_id, user_id)
     );
     CREATE TABLE IF NOT EXISTS organization_creation_grants (
       id TEXT PRIMARY KEY,
@@ -1043,6 +1053,7 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM Brand;
     DELETE FROM "Order";
     DELETE FROM Inquiry;
+    DELETE FROM organization_members;
     DELETE FROM organizations;
     DELETE FROM Cart;
     DELETE FROM Address;

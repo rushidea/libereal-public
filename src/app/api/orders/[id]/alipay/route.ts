@@ -21,6 +21,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const user = await requireActiveSession();
   if (user instanceof NextResponse) return user;
   const { id } = await params;
+  const account = await prisma.user.findUnique({ where: { id: user.id }, select: { deactivatedAt: true } });
+  if (!account || account.deactivatedAt) return NextResponse.json({ error: '账户不可用', code: 'ACCOUNT_DEACTIVATED' }, { status: 403 });
   const client = getAlipaySdk();
   if (!client) return NextResponse.json({ error: '支付宝支付暂未配置' }, { status: 503 });
 

@@ -36,6 +36,7 @@ import { consumePasskeyVerifiedToken } from './security/passkey-session';
 import { recordSecurityEvent } from './security/security-events';
 import { isSecuritySessionActive, registerSecuritySession } from './security/security-session-service';
 import { createGoogleOAuthFetch } from './google-oauth-fetch';
+import { isUserDeactivated } from './user-status';
 
 const googleOAuthFetch = createGoogleOAuthFetch(process.env.GOOGLE_OAUTH_PROXY_URL?.trim());
 
@@ -456,6 +457,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           const challengeCookieToken = await readMfaChallengeCookie(challengeId);
           const passkeyLogin = await consumePasskeyVerifiedToken(passkeyToken, challengeId, challengeCookieToken ?? '');
           if (!passkeyLogin) throw new MfaVerifyError();
+          const statusDb = new Database(DB_PATH, { readonly: true });
+          const deactivated = isUserDeactivated(statusDb, passkeyLogin.userId);
+          statusDb.close();
+          if (deactivated) throw new MfaVerifyError();
           return {
             id: passkeyLogin.userId,
             email: passkeyLogin.email,
@@ -500,10 +505,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const email = normalizeEmail(credentials.email as string);
         const db = new Database(DB_PATH, { readonly: true });
         const user = db.prepare(
-          'SELECT id, email, password, name, role FROM User WHERE lower(email) = ?'
-        ).get(email) as { id: string; email: string; password: string | null; name: string | null; role: string | null } | undefined;
+          'SELECT id, email, password, name, role, deactivatedAt FROM User WHERE lower(email) = ?'
+        ).get(email) as { id: string; email: string; password: string | null; name: string | null; role: string | null; deactivatedAt: string | null } | undefined;
         db.close();
-        if (!user || !user.password) return null;
+        if (!user || user.deactivatedAt != null || !user.password) return null;
         const valid = await bcrypt.compare(credentials.password as string, user.password);
         if (!valid) {
           recordLoginFailure({ userId: user.id, reason: 'invalid_password' });
@@ -668,6 +673,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             : undefined;
 
           if (currentUser) {
+            if (isUserDeactivated(db, currentUser.id)) return '/login?error=AccountDeactivated';
             if (linked && linked.id !== currentUser.id) {
               return `/account/settings?${linkConflictParam('google')}`;
             }
@@ -688,6 +694,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
 
           if (linked) {
+            if (isUserDeactivated(db, linked.id)) return '/login?error=AccountDeactivated';
             ensureAdminRoleInDb(db, linked.id, googleEmail);
             user.email = linked.email;
             user.id = linked.id;
@@ -729,6 +736,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           : undefined;
 
         if (currentUser) {
+          if (isUserDeactivated(db, currentUser.id)) return '/login?error=AccountDeactivated';
           if (linked && linked.id !== currentUser.id) {
             return `/account/settings?${linkConflictParam('wechat')}`;
           }
@@ -744,6 +752,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
 
         if (linked) {
+          if (isUserDeactivated(db, linked.id)) return '/login?error=AccountDeactivated';
           user.email = linked.email;
           user.id = linked.id;
           return maybeMfaRedirect(linked.id, 'wechat', await resolveAuthReturnPath());
@@ -863,15 +872,18 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // Fetch real role and avatar from DB, fallback to email lookup
         try {
           const db = new Database(DB_PATH, { readonly: true });
-          let roleUser = db.prepare('SELECT role, avatar, displayAvatarUrl FROM User WHERE id = ?').get(token.id as string) as { role: string; avatar: string | null; displayAvatarUrl: string | null } | undefined;
+          let roleUser = db.prepare('SELECT id, role, avatar, displayAvatarUrl, deactivatedAt FROM User WHERE id = ?').get(token.id as string) as { id: string; role: string; avatar: string | null; displayAvatarUrl: string | null; deactivatedAt: string | null } | undefined;
 
           if (!roleUser && token.email) {
-             const normalizedEmail = normalizeEmail(token.email as string);
-             roleUser = db.prepare('SELECT role, avatar, displayAvatarUrl FROM User WHERE lower(email) = ?').get(normalizedEmail) as { role: string; avatar: string | null; displayAvatarUrl: string | null } | undefined;
-             if (roleUser) {
-                const idUser = db.prepare('SELECT id FROM User WHERE lower(email) = ?').get(normalizedEmail) as { id: string } | undefined;
-                if (idUser) session.user.id = idUser.id;
-             }
+            const normalizedEmail = normalizeEmail(token.email as string);
+            roleUser = db.prepare('SELECT id, role, avatar, displayAvatarUrl, deactivatedAt FROM User WHERE lower(email) = ?').get(normalizedEmail) as { id: string; role: string; avatar: string | null; displayAvatarUrl: string | null; deactivatedAt: string | null } | undefined;
+            if (roleUser) {
+              session.user.id = roleUser.id;
+            }
+          }
+          if (!roleUser || roleUser.deactivatedAt != null) {
+            db.close();
+            return unauthenticatedSession(session.expires);
           }
           if (roleUser?.displayAvatarUrl || roleUser?.avatar) {
             session.user.image = roleUser.displayAvatarUrl || roleUser.avatar;
@@ -887,7 +899,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             } catch {}
           }
         } catch {
-          (session.user).role = resolveSessionRole(undefined, token.email as string | undefined);
+          return unauthenticatedSession(session.expires);
         }
       }
       return session;

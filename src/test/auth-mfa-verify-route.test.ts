@@ -25,7 +25,7 @@ vi.mock('next/headers', () => ({
 
 function createVerifySchema(db: Database.Database): void {
   db.exec(`
-    CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, updatedAt TEXT NOT NULL);
+    CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, deactivatedAt TEXT, updatedAt TEXT NOT NULL);
     CREATE TABLE MfaSetting (
       id TEXT PRIMARY KEY,
       userId TEXT NOT NULL UNIQUE,

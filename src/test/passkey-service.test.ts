@@ -50,7 +50,7 @@ import { hashChallengeForStorage } from '@/lib/security/mfa-challenge-store';
 
 function createSchema(db: Database.Database): void {
   db.exec(`
-    CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT);
+    CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, deactivatedAt TEXT);
     CREATE TABLE TransientEntry (key TEXT PRIMARY KEY, value TEXT NOT NULL, expiresAt TEXT NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
     CREATE TABLE MfaChallenge (
       id TEXT PRIMARY KEY,
@@ -246,6 +246,18 @@ describe('Passkey security flow', () => {
     check.close();
 
     await expect(createPasskeyLoginChallenge({ email: 'missing@example.com' })).rejects.toThrow('PASSKEY_LOGIN_USER_NOT_FOUND');
+  });
+
+  it('does not create a login challenge for a deactivated account', async () => {
+    const db = new Database(dbPath);
+    db.prepare('INSERT INTO User (id, email, name, deactivatedAt) VALUES (?, ?, ?, ?)').run('user-1', 'user@example.com', 'User', new Date(0).toISOString());
+    db.prepare(`
+      INSERT INTO user_authenticators (id, user_id, type, name, credential_data, credential_id, created_at, updated_at)
+      VALUES ('passkey-1', 'user-1', 'passkey', 'Phone', ?, 'AQID', ?, ?)
+    `).run(JSON.stringify({ publicKey: 'BAUG', counter: 0 }), new Date().toISOString(), new Date().toISOString());
+    db.close();
+
+    await expect(createPasskeyLoginChallenge({ email: 'user@example.com' })).rejects.toThrow('PASSKEY_LOGIN_USER_NOT_FOUND');
   });
 
   it('uses a discoverable credential to identify the account without an email', async () => {

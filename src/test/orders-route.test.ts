@@ -40,6 +40,7 @@ vi.mock('@/lib/prisma', () => ({
     },
     notification: { create: mocks.notificationCreate, findMany: mocks.notificationFindMany },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({
+      user: { findUnique: mocks.userFindUnique },
       order: { create: mocks.orderCreate },
       notification: { create: mocks.notificationCreate },
       product: { findMany: mocks.transactionProducts },
@@ -304,6 +305,28 @@ describe('POST /api/orders', () => {
         content: '新订单 ORD-20260723-001，金额 ¥100',
       }),
     });
+  });
+
+  it('rejects deactivated accounts before pricing', async () => {
+    mocks.userFindUnique.mockResolvedValue({
+      email: 'buyer@example.com',
+      isBlacklisted: false,
+      deactivatedAt: new Date(),
+      approvalStatus: 'approved',
+      creditAccount: null,
+    });
+
+    const response = await POST(request({
+      paymentMethod: 'alipay',
+      acceptedLegalIds: ['checkout-terms'],
+      items: [{ productId: 'product-1', name: '测试产品', price: 100, quantity: 1 }],
+    }) as never);
+
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body.error).toContain('停用');
+    expect(mocks.verifyAndPriceItems).not.toHaveBeenCalled();
+    expect(mocks.orderCreate).not.toHaveBeenCalled();
   });
 
   it('rejects frozen accounts before pricing', async () => {

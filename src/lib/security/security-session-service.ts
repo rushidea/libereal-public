@@ -186,7 +186,7 @@ export async function registerSecuritySession(input: {
 
 export async function touchSecuritySession(userId: string, sessionId: string): Promise<boolean> {
   const current = await prisma.userSession.findFirst({
-    where: { userId, sessionId, revokedAt: null },
+    where: { userId, sessionId, revokedAt: null, user: { is: { deactivatedAt: null } } },
     select: { id: true, deviceId: true, lastSeenAt: true },
   });
   if (!current) return false;
@@ -209,6 +209,7 @@ export async function isSecuritySessionActive(userId: string, sessionId: string)
       userId,
       sessionId,
       revokedAt: null,
+      user: { is: { deactivatedAt: null } },
       OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
     },
     select: { id: true },
@@ -222,6 +223,7 @@ export async function markSecuritySessionMfaVerified(userId: string, sessionId: 
       userId,
       sessionId,
       revokedAt: null,
+      user: { is: { deactivatedAt: null } },
       OR: [{ expiresAt: null }, { expiresAt: { gt: verifiedAt } }],
     },
     data: { lastMfaAt: verifiedAt },
@@ -235,6 +237,7 @@ export async function hasRecentSecuritySessionMfa(userId: string, sessionId: str
       userId,
       sessionId,
       revokedAt: null,
+      user: { is: { deactivatedAt: null } },
       OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
     },
     select: { lastMfaAt: true },
@@ -245,12 +248,19 @@ export async function hasRecentSecuritySessionMfa(userId: string, sessionId: str
 export async function getSecuritySessionState(userId: string, sessionId: string): Promise<{ known: boolean; active: boolean }> {
   const row = await prisma.userSession.findFirst({
     where: { userId, sessionId },
-    select: { revokedAt: true, expiresAt: true },
+    select: { revokedAt: true, expiresAt: true, user: { select: { deactivatedAt: true } } },
   });
-  if (!row) return { known: false, active: false };
+  if (!row) {
+    // A deactivated user must not be re-admitted through the legacy-session
+    // registration path, even when this JWT has no matching server row.
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { deactivatedAt: true } });
+    return user?.deactivatedAt != null
+      ? { known: true, active: false }
+      : { known: false, active: false };
+  }
   return {
     known: true,
-    active: !row.revokedAt && (!row.expiresAt || row.expiresAt > new Date()),
+    active: row.user.deactivatedAt == null && !row.revokedAt && (!row.expiresAt || row.expiresAt > new Date()),
   };
 }
 
@@ -259,9 +269,10 @@ export type SecuritySessionState = 'missing' | 'active' | 'revoked' | 'expired';
 export async function getSecuritySessionStateDetailed(userId: string, sessionId: string): Promise<SecuritySessionState> {
   const row = await prisma.userSession.findFirst({
     where: { userId, sessionId },
-    select: { revokedAt: true, expiresAt: true },
+    select: { revokedAt: true, expiresAt: true, user: { select: { deactivatedAt: true } } },
   });
   if (!row) return 'missing';
+  if (row.user.deactivatedAt != null) return 'revoked';
   if (row.revokedAt) return 'revoked';
   if (row.expiresAt && row.expiresAt <= new Date()) return 'expired';
   return 'active';

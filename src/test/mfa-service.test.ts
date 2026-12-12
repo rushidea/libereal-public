@@ -20,7 +20,7 @@ import { totpCodeAt } from '@/lib/security/mfa-totp';
 
 function createMfaSchema(db: Database.Database): void {
   db.exec(`
-    CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT);
+    CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, deactivatedAt TEXT);
     CREATE TABLE MfaSetting (
       id TEXT PRIMARY KEY,
       userId TEXT NOT NULL UNIQUE,

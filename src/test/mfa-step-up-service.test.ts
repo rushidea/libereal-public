@@ -10,6 +10,8 @@ import { generateTotpSecret, totpCodeAt } from '@/lib/security/mfa-totp';
 
 function createSchema(db: Database.Database): void {
   db.exec(`
+    CREATE TABLE User (id TEXT PRIMARY KEY, deactivatedAt DATETIME);
+    INSERT INTO User(id) VALUES ('user-1');
     CREATE TABLE MfaSetting (
       id TEXT PRIMARY KEY,
       userId TEXT NOT NULL UNIQUE,

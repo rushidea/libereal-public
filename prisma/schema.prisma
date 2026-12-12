@@ -45,11 +45,15 @@ model User {
   alipayCity    String?
   alipayProvince String?
   isNewUser    Boolean  @default(true)  // 首单需人工审核
-  approvalStatus String  @default("approved")  // approved | rejected (新字段; 旧 user 通过 default 兼容)
+  approvalStatus String  @default("approved")  // pending | approved | rejected (新字段; 旧 user 通过 default 兼容)
   resetToken       String?
   resetTokenExpiry DateTime?
   isBlacklisted Boolean @default(false)
   isFrozen     Boolean @default(false) // 冻结后可登录，但看不到折扣价且不可下单/询价
+  deactivatedAt DateTime? // 停用后拒绝登录，保留历史业务记录
+  deactivatedReason String?
+  tierEvaluatedAt DateTime?
+  tierBelowSince DateTime?
   tier         String    @default("璞玉")
   wechatNickname String?  // 微信昵称（用户贡献时显示用）
   sex            Int?     // 微信 OAuth 性别：0=未知, 1=男, 2=女
@@ -97,6 +101,14 @@ model User {
   reviewedOrganizationApprovals OrganizationApprovalRequest[] @relation("OrganizationApprovalReviewer")
   organizationCreationGrant OrganizationCreationGrant? @relation("OrganizationCreationUser")
   grantedOrganizationCreationAccess OrganizationCreationGrant[] @relation("OrganizationCreationGrantor")
+
+  @@index([role, tierEvaluatedAt])
+  @@index([createdAt, id])
+  @@index([approvalStatus, createdAt])
+  @@index([tier, createdAt])
+  @@index([deactivatedAt])
+  @@index([sourceTemplateId])
+  @@index([tierBelowSince])
 }
 
 model Organization {
@@ -589,6 +601,7 @@ model Order {
   @@index([status])
   @@index([archivedAt])
   @@index([customerId])
+  @@index([customerId, status, paidAt])
   // 活跃订单列表：未归档按创建时间倒序，以及按状态筛选
   @@index([archivedAt, createdAt])
   @@index([archivedAt, status, createdAt])
@@ -792,6 +805,7 @@ model UserTierHistory {
   fromTier          String?
   toTier            String
   rollingSpend      Float
+  actorId           String?
   calculationFrom   DateTime
   calculationTo     DateTime
   reason            String

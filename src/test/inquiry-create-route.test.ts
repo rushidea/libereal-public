@@ -86,6 +86,17 @@ describe('POST /api/inquiry', () => {
     seedProduct();
   });
 
+  it('refuses an inquiry if the customer was deactivated after pricing', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'real_user', email: 'real@test.com' });
+    authMock.mockResolvedValue({ user: { id: 'real_user', email: 'real@test.com', role: 'customer', sessionId: 'test' } });
+    beforeInquiryTransaction.mockImplementationOnce(() => db.exec("UPDATE User SET deactivatedAt=CURRENT_TIMESTAMP"));
+    const res = await inquiryPOST(makeReq(validBody({}), '10.0.0.1'));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'ACCOUNT_DEACTIVATED' });
+    expect(db.prepare('SELECT count(*) FROM Inquiry').pluck().get()).toBe(0);
+  });
+
   it('binds the inquiry to the authenticated user, ignoring client-submitted userId', async () => {
     const db = getTestDb();
     seedUser(db, { id: 'real_user', email: 'real@test.com', role: 'customer' });

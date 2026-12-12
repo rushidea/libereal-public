@@ -129,6 +129,7 @@ async function handle(req: NextRequest) {
       });
       reminded++;
     }
+    // 逾期处理每天运行。等级按 UTC 自然月去重，reviewedUsers 只计本次实际评估人数。
     const reviewedUsers = await runDailyTierReview(now);
     return NextResponse.json({ reviewedUsers, receivables: receivables.length, reminded, limited, suspended });
   } finally {

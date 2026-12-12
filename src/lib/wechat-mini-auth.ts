@@ -400,9 +400,9 @@ export async function consumeWechatMiniLoginToken(loginToken: string): Promise<{
 
   const user = await prisma.user.findUnique({
     where: { id: challenge.userId },
-    select: { id: true, email: true, name: true },
+    select: { id: true, email: true, name: true, deactivatedAt: true },
   });
-  if (!user) return null;
+  if (!user || user.deactivatedAt != null) return null;
 
   await prisma.wechatMiniLoginChallenge.update({
     where: { id: challenge.id },
@@ -413,7 +413,7 @@ export async function consumeWechatMiniLoginToken(loginToken: string): Promise<{
     },
   });
 
-  return user;
+  return { id: user.id, email: user.email, name: user.name };
 }
 
 export function normalizeMiniProgramSex(sex: unknown): number | undefined {

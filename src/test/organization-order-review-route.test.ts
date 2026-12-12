@@ -31,8 +31,8 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     order: { findUnique: mocks.orderFindUnique },
     notification: { create: mocks.notificationCreate },
-    user: { update: mocks.userUpdate },
-    $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({ order: { update: mocks.orderUpdate } }),
+    user: { update: mocks.userUpdate, findUnique: vi.fn(async () => ({ deactivatedAt: null })) },
+    $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({ user: { findUnique: async () => ({ deactivatedAt: null }) }, order: { update: mocks.orderUpdate } }),
   },
 }));
 vi.mock('@/lib/order-domain', async (importOriginal) => ({

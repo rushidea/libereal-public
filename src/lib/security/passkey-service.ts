@@ -17,6 +17,7 @@ import { createMfaLoginChallenge, readMfaLoginChallengeContext } from './mfa-ser
 import { enforceMfaChallengeCreationRateLimits, enforceMfaRateLimits, type MfaRateLimitStore } from './mfa-rate-limit';
 import { issuePasskeyVerifiedToken, type PasskeyVerifiedLogin } from './passkey-session';
 import { recordSecurityEvent } from './security-events';
+import { isUserDeactivated } from '@/lib/user-status';
 
 const PASSKEY_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
@@ -183,6 +184,7 @@ export async function createPasskeyLoginChallenge(input: {
           WHERE user_id = User.id AND type = 'passkey' AND enabled = 1
         )
     `).get(email) as { id: string } | undefined;
+    if (row && isUserDeactivated(db, row.id)) return undefined;
     return row;
   });
   if (!user) throw new Error('PASSKEY_LOGIN_USER_NOT_FOUND');
@@ -351,6 +353,9 @@ export async function createPasskeyLoginOptions(input: {
   if (!challengeState || challengeState.userId !== input.userId || Date.parse(challengeState.expiresAt) <= Date.now()) {
     throw new Error('PASSKEY_LOGIN_EXPIRED');
   }
+  if (readOnlyDatabase((db) => isUserDeactivated(db, input.userId))) {
+    throw new Error('PASSKEY_LOGIN_DEACTIVATED');
+  }
   if (challengeState.consumedAt || challengeState.attemptCount >= MFA_MAX_ATTEMPTS) {
     throw new Error('PASSKEY_LOGIN_LOCKED');
   }
@@ -459,6 +464,10 @@ export async function verifyPasskeyLogin(input: {
     recordPasskeyLoginFailure(input.userId, input.provider, 'challenge_invalid', input.ip, input.challengeToken);
     throw new Error('PASSKEY_LOGIN_INVALID');
   }
+  if (readOnlyDatabase((db) => isUserDeactivated(db, input.userId))) {
+    recordPasskeyLoginFailure(input.userId, input.provider, 'deactivated', input.ip, input.challengeToken);
+    throw new Error('PASSKEY_LOGIN_DEACTIVATED');
+  }
   if (challengeState.attemptCount >= MFA_MAX_ATTEMPTS) throw new Error('PASSKEY_LOGIN_LOCKED');
   if (challengeState.consumedAt || Date.parse(challengeState.expiresAt) <= Date.now()) {
     recordPasskeyLoginFailure(input.userId, input.provider, 'challenge_expired', input.ip, input.challengeToken);
@@ -472,6 +481,9 @@ export async function verifyPasskeyLogin(input: {
   if (!row) {
     recordPasskeyLoginFailure(input.userId, input.provider, 'credential_not_found', input.ip, input.challengeToken);
     throw new Error('PASSKEY_CREDENTIAL_NOT_FOUND');
+  }
+  if (readOnlyDatabase((db) => isUserDeactivated(db, row.user_id))) {
+    throw new Error('PASSKEY_LOGIN_DEACTIVATED');
   }
 
   const config = getPasskeyConfig();
@@ -527,6 +539,7 @@ export async function verifyPasskeyLogin(input: {
       if (!challenge || challenge.userId !== input.userId || challenge.provider !== input.provider) {
         throw new Error('PASSKEY_LOGIN_INVALID');
       }
+      if (isUserDeactivated(db, input.userId)) throw new Error('PASSKEY_LOGIN_DEACTIVATED');
       if (challenge.attemptCount >= MFA_MAX_ATTEMPTS) throw new Error('PASSKEY_LOGIN_LOCKED');
       if (challenge.consumedAt || Date.parse(challenge.expiresAt) <= now.getTime()) throw new Error('PASSKEY_LOGIN_INVALID');
 
@@ -597,6 +610,9 @@ export async function verifyDiscoverablePasskeyLogin(input: {
     WHERE type = 'passkey' AND enabled = 1 AND credential_id = ?
   `).get(input.response.id) as PasskeyRow | undefined);
   if (!row) throw new Error('PASSKEY_CREDENTIAL_NOT_FOUND');
+  if (readOnlyDatabase((db) => isUserDeactivated(db, row.user_id))) {
+    throw new Error('PASSKEY_LOGIN_DEACTIVATED');
+  }
 
   const rateLimit = await enforceMfaRateLimits({
     store: input.rateLimitStore,
@@ -655,6 +671,7 @@ export async function verifyDiscoverablePasskeyLogin(input: {
         SELECT credential_data FROM user_authenticators
         WHERE id = ? AND user_id = ? AND type = 'passkey' AND enabled = 1
       `).get(row.id, row.user_id) as { credential_data: string } | undefined;
+      if (isUserDeactivated(db, row.user_id)) throw new Error('PASSKEY_LOGIN_DEACTIVATED');
       if (!current) throw new Error('PASSKEY_CREDENTIAL_NOT_FOUND');
       const latest = parseCredentialData(current.credential_data);
       if (latest.counter > 0 && newCounter <= latest.counter) throw new Error('PASSKEY_COUNTER_REPLAY');

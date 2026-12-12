@@ -176,4 +176,16 @@ describe('revoked server sessions on auth()-only APIs', () => {
     expect(profile.status).toBe(200);
     expect(await profile.json()).toEqual({ profile: null });
   });
+
+  it('preserves frozen access but rejects the same active session after deactivation', async () => {
+    getTestDb().prepare('UPDATE User SET isFrozen = 1 WHERE id = ?').run(USER_ID);
+    const frozenProfile = await profileGET(profileRequest());
+    expect(frozenProfile.status).toBe(200);
+    expect((await frozenProfile.json()).profile.phone).toBe(SECRET_PHONE);
+
+    getTestDb().prepare('UPDATE User SET deactivatedAt = ? WHERE id = ?').run(new Date(0).toISOString(), USER_ID);
+    const deactivatedProfile = await profileGET(profileRequest());
+    expect(deactivatedProfile.status).toBe(401);
+    expect(JSON.stringify(await deactivatedProfile.json())).not.toContain(SECRET_PHONE);
+  });
 });

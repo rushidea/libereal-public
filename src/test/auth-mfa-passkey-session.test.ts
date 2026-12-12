@@ -90,7 +90,7 @@ describe('real Auth.js Passkey MFA session gate', () => {
     const dbPath = `/tmp/libereal-auth-passkey-${process.pid}-${randomUUID()}.db`;
     const db = new Database(dbPath);
     db.exec(`
-      CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, role TEXT NOT NULL DEFAULT 'customer', avatar TEXT, displayAvatarUrl TEXT);
+      CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, role TEXT NOT NULL DEFAULT 'customer', deactivatedAt TEXT, avatar TEXT, displayAvatarUrl TEXT);
       CREATE TABLE TransientEntry (key TEXT PRIMARY KEY, value TEXT NOT NULL, expiresAt TEXT NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
       CREATE TABLE MfaSetting (id TEXT PRIMARY KEY, userId TEXT NOT NULL UNIQUE, enabled BOOLEAN NOT NULL DEFAULT 0);
       CREATE TABLE SecurityEvent (id TEXT PRIMARY KEY, userId TEXT, eventType TEXT NOT NULL, ip TEXT, userAgent TEXT, metadata TEXT, createdAt TEXT NOT NULL);

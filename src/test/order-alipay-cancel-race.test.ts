@@ -126,6 +126,7 @@ const db = vi.hoisted(() => {
     tx,
     orderUpdateMany,
     prisma: {
+      user: { findUnique: vi.fn(async () => ({ deactivatedAt: null })) },
       order: { findUnique: vi.fn(async () => ({ ...shared.order, adjustments: [], paymentAttempts: [], total: shared.order.total, pointsDiscount: 0 })) },
       paymentAttempt: { findUnique: vi.fn(async () => shared.attempt) },
       notification: { create: shared.notifyCreate },
