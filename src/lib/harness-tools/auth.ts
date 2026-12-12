@@ -279,7 +279,8 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       if (execute) fields.push('brainV2');
       if (Object.keys(client).some(key => !fields.includes(key)) || obj.environment !== 'staging'
         || !validBrainExpiry(client.expiresAt) || !nonemptyList(allowedRegions, isMonitorRegion)
-        || !nonemptyList(client.scopes, (scope): scope is BrainV2Scope => BRAIN_V2_SCOPES.some(v2Scope => scope === v2Scope))) return null;
+        || !nonemptyList(client.scopes, (scope): scope is BrainV2Scope | 'harness.brain.read' =>
+          scope === 'harness.brain.read' || BRAIN_V2_SCOPES.some(v2Scope => scope === v2Scope))) return null;
       if (execute) {
         if (allowedRegions.length !== 1) return null;
         const policy = parseBrainV2Policy(client.brainV2);

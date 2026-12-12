@@ -6,6 +6,7 @@ import { GET as inquiry } from '@/app/api/internal/harness/v2/read/inquiries/[id
 import { GET as order } from '@/app/api/internal/harness/v2/read/orders/[id]/route';
 import { POST as analytics } from '@/app/api/internal/harness/v2/read/analytics/route';
 import { dateKey, dayMilliseconds } from '@/lib/harness-tools/brain-board-contract';
+import { loadHarnessToolsConfig, sha256Hex } from '@/lib/harness-tools/auth';
 import { merchantOrderApprovalPreview, ORDER_APPROVAL_INCLUDE } from '@/lib/order-approval';
 import { acceptMerchantOrder } from '@/lib/merchant-order-acceptance';
 import { prisma } from '@/lib/prisma';
@@ -211,5 +212,32 @@ describe('Harness Brain V2 read', () => {
     for (const bad of [{ ...body, amount: 1 }, { ...body, startDate: '2026-02-30' }, { ...body, granularity: 'hour' }]) {
       expect((await analytics(v2Request('read/analytics', { body: bad }))).status).toBe(400);
     }
+  });
+
+  it('allows read-only legacy brain scope alongside Brain V2 while still rejecting V1 write scope mixing', async () => {
+    const readToken = 'synthetic-brain-v2-read-secret';
+    const baseClient = {
+      clientId: 'synthetic-brain-v2-read',
+      tokenSha256: sha256Hex(readToken),
+      allowedRegions: ['cn'],
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    };
+    vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG', JSON.stringify({
+      enabled: true,
+      environment: 'staging',
+      clients: [{ ...baseClient, scopes: ['harness.brain.v2.read', 'harness.brain.read'] }],
+    }));
+    const loaded = loadHarnessToolsConfig();
+    expect(loaded?.clients[0]?.scopes).toEqual(['harness.brain.v2.read', 'harness.brain.read']);
+    const data = await read(await search(v2Request('read/search?q=Synthetic')));
+    expect(data.inquiries.rows[0].id).toBe(f.inquiryId);
+
+    vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG', JSON.stringify({
+      enabled: true,
+      environment: 'staging',
+      clients: [{ ...baseClient, scopes: ['harness.brain.v2.read', 'harness.brain.write.l2'] }],
+    }));
+    expect(loadHarnessToolsConfig()).toBeNull();
+    expect((await search(v2Request('read/search?q=Synthetic'))).status).toBe(503);
   });
 });
