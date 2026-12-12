@@ -206,7 +206,72 @@ describe('product filter facets backed by SQLite', () => {
     product('a1', { applications: '["WB_A"]' });
     product('a2', { applications: '["WBXA"]' });
     const applications = await buildDynamicFilterData({ category: '一抗' });
-    expect(optionCounts(applications, 'application').WB_A).toBe(await total({ category: '一抗', applications: ['WB_A'] }));
+    expect(optionCounts(applications, 'application').WB_A).toBe(1);
+    expect(await total({ category: '一抗', applications: ['WB_A'] })).toBe(1);
+  });
+
+  it('deduplicates casing and synonym variants across applications, host, species, purity, and attributes with search parity', async () => {
+    product('r1', {
+      host: 'Polyclonal, Rabbit,IgG',
+      applications: '["Target/Specificity","Purification","Western Blotting","Sandwich ELISA","Dot blot"]',
+      reactivity: '["Mk"]',
+      purity: 'affinity purified by Protein A',
+    });
+    product('r2', {
+      host: 'mouse',
+      applications: '["WB","I-ELISA","Dot Blot","Cut&Tag"]',
+      reactivity: '["Monkey"]',
+      purity: 'Affinity purification Protein A',
+    });
+    product('r3', {
+      host: 'Mouse',
+      applications: '["Sandwich","sELISA","CUT&Tag","CHIP"]',
+      reactivity: '["D. melanogaster"]',
+      purity: '> 95% as analyzed by SDS-PAGE',
+    });
+    product('r4', {
+      host: 'Recombinant',
+      applications: '["ChIP","IF","Flow Cyt (Intra)","BL"]',
+      reactivity: '["All Species Expected"]',
+      purity: '> 95% as determined by Bis-Tris PAGE > 95% as determined by HPLC',
+    });
+    attribute('iso1', 'r1', 'isotype', 'N.T.', null);
+    attribute('iso2', 'r2', 'isotype', 'IgG1', 'IgG1');
+    attribute('iso3', 'r3', 'isotype', 'Antibody Reactive Against Recombinant Protein Produced in E. coli for Immunogen', null);
+    attribute('iso4', 'r4', 'isotype', 'IgG2a', 'IgG2a');
+
+    product('c1', { category: '化学试剂', purity: '>=98.0%' });
+    product('c2', { category: '化学试剂', purity: '≥98%' });
+    product('c3', { category: '化学试剂', purity: '分析纯' });
+    product('pr1', { category: '蛋白和细胞系', purity: 'affinity purified by Protein A' });
+    product('pr2', { category: '蛋白和细胞系', purity: 'Affinity purification Protein A' });
+    product('pr3', { category: '蛋白和细胞系', purity: '> 95% as analyzed by SDS-PAGE' });
+    product('pr4', { category: '蛋白和细胞系', purity: '> 95% as determined by Bis-Tris PAGE > 95% as determined by HPLC' });
+
+    const abData = await buildDynamicFilterData({ category: '一抗' });
+    expect(optionCounts(abData, 'application')).toEqual({
+      ELISA: 3, WB: 2, 'Dot Blot': 2, 'CUT&Tag': 2, ChIP: 2, IF: 1, 'Flow Cytometry': 1,
+    });
+    expect(optionCounts(abData, 'host')).toEqual({ Mouse: 2, Rabbit: 1 });
+    expect(optionCounts(abData, 'species')).toEqual({ Monkey: 2, Drosophila: 1, 通用: 1 });
+    expect(optionCounts(abData, 'attr.isotype')).toEqual({ igg1: 1, igg2a: 1 });
+
+    await expect(total({ category: '一抗', applications: ['ELISA'] })).resolves.toBe(3);
+    await expect(total({ category: '一抗', applications: ['IF'] })).resolves.toBe(1);
+    await expect(total({ category: '一抗', applications: ['CUT&Tag'] })).resolves.toBe(2);
+    await expect(total({ category: '一抗', applications: ['ChIP'] })).resolves.toBe(2);
+    await expect(total({ category: '一抗', hosts: ['Mouse'] })).resolves.toBe(2);
+    await expect(total({ category: '一抗', hosts: ['Rabbit'] })).resolves.toBe(1);
+    await expect(total({ category: '一抗', purities: ['>95%'] })).resolves.toBe(2);
+
+    const proteinData = await buildDynamicFilterData({ category: '蛋白和细胞系' });
+    expect(optionCounts(proteinData, 'purity')).toEqual({ 'Protein A Affinity': 2, '>95%': 2 });
+    await expect(total({ category: '蛋白和细胞系', purities: ['Protein A Affinity'] })).resolves.toBe(2);
+    await expect(total({ category: '蛋白和细胞系', purities: ['>95%'] })).resolves.toBe(2);
+
+    const chemData = await buildDynamicFilterData({ category: '化学试剂' });
+    expect(optionCounts(chemData, 'purity')).toEqual({ '≥98%': 2, 分析纯: 1 });
+    await expect(total({ category: '化学试剂', purities: ['≥98%'] })).resolves.toBe(2);
   });
 
   it('parses ordinary CSV and preserves literal commas, quotes, and attribute keys', async () => {

@@ -9,11 +9,15 @@ import { createHash } from 'crypto';
 import { getEphemeralStore, isRedisEphemeralStoreConfigured } from '@/lib/ephemeral-store';
 import { getSelectedFacetValues, normalizeSearchList, type ProductSearchParams, type ProductSearchResponse, type ProductSearchSort } from '@/lib/product-search-contract';
 import {
+  expandApplicationQueryTokens,
+  expandHostQueryTokens,
   expandSpeciesQueryTokens,
   normalizeAttributeFacetValue,
+  normalizeHostToken,
   normalizePurityToken,
   normalizeStorageTempBucket,
   safeParseStringArray,
+  splitApplicationValues,
   splitSpeciesValues,
   STORAGE_TEMP_QUERY_VALUES,
   type FacetFilterKey,
@@ -58,15 +62,32 @@ const SEARCH_CACHE_TTL_MS = 30_000;
 export const OTHER_COMPOUND_TYPE = '其它化合物';
 export const NAMED_COMPOUND_TYPES = ['抑制剂', '拮抗剂', '激动剂'];
 
-type VocabularyField = 'reactivity' | 'speciesReactivity' | 'storageTemp' | 'purity';
+type VocabularyField = 'host' | 'applications' | 'reactivity' | 'speciesReactivity' | 'storageTemp' | 'purity';
 type AttributeVocabulary = { normalizedValues: string[]; values: string[] };
 type FacetVocabulary = {
   fields: Partial<Record<VocabularyField, string[]>>;
   attributes: Map<string, AttributeVocabulary>;
 };
 
+const MAX_SQL_IN_VALUES = 500;
+
 function vocabularyCondition(field: VocabularyField, values: string[]): Prisma.ProductWhereInput {
-  return { [field]: { in: values } };
+  if (values.length <= MAX_SQL_IN_VALUES) return { [field]: { in: values } };
+  const or: Prisma.ProductWhereInput[] = [];
+  for (let index = 0; index < values.length; index += MAX_SQL_IN_VALUES) {
+    or.push({ [field]: { in: values.slice(index, index + MAX_SQL_IN_VALUES) } });
+  }
+  return { OR: or };
+}
+
+function fallbackApplicationsWhere(values: string[]): Prisma.ProductWhereInput {
+  const aliases = expandApplicationQueryTokens(values);
+  return {
+    OR: aliases.flatMap((alias): Prisma.ProductWhereInput[] => [
+      { applications: { startsWith: '[', endsWith: ']', contains: JSON.stringify(alias) } },
+      { applications: { startsWith: '[', endsWith: ']', contains: `"${alias}:` } },
+    ]),
+  };
 }
 
 // Prisma's standalone where builder can express literals and common forms. The
@@ -147,9 +168,13 @@ function createProductSearchWhere(
   if (params.target?.trim()) where.target = { contains: params.target.trim() };
   if (catalogNumbers.length === 1) where.catalogNumber = { contains: catalogNumbers[0] };
   else if (catalogNumbers.length > 1) where.catalogNumber = { in: catalogNumbers };
-  if (excludeKey !== 'host' && hosts.length) where.host = hosts.length === 1 ? hosts[0] : { in: hosts };
+  if (excludeKey !== 'host' && hosts.length) {
+    const terms = vocabulary?.fields.host;
+    and.push(terms ? vocabularyCondition('host', terms) : { host: { in: expandHostQueryTokens(hosts) } });
+  }
   if (excludeKey !== 'application' && applications.length) {
-    and.push({ OR: applications.map((application) => ({ applications: { contains: application } })) });
+    const terms = vocabulary?.fields.applications;
+    and.push(terms ? vocabularyCondition('applications', terms) : fallbackApplicationsWhere(applications));
   }
   if (excludeKey !== 'species' && species.length) {
     const reactivity = vocabulary?.fields.reactivity;
@@ -216,10 +241,19 @@ export async function prepareProductFacetVocabulary(
   scope: SearchScope = 'storefront',
   retainCategory = true,
 ): Promise<FacetVocabulary> {
+  const hosts = new Set(getSelectedFacetValues(params, 'host').map((value) => value.toLowerCase()));
+  const applications = new Set(getSelectedFacetValues(params, 'application').map((value) => value.toLowerCase()));
   const species = new Set(getSelectedFacetValues(params, 'species').map((value) => value.toLowerCase()));
   const storage = new Set(getSelectedFacetValues(params, 'storageTemp'));
   const purities = new Set(getSelectedFacetValues(params, 'purity'));
   const matchers: Array<[VocabularyField, (value: string) => boolean]> = [];
+  if (hosts.size) matchers.push(['host', (value) => hosts.has((normalizeHostToken(value) ?? '').toLowerCase())]);
+  if (applications.size) {
+    matchers.push([
+      'applications',
+      (value) => splitApplicationValues(safeParseStringArray(value)).some((token) => applications.has(token.toLowerCase())),
+    ]);
+  }
   const matchesSpecies = (values: string[]) => values.some((value) => species.has(value.toLowerCase()));
   if (species.size) {
     matchers.push(
@@ -241,17 +275,20 @@ export async function prepareProductFacetVocabulary(
     subcategory: retainCategory ? params.subcategory : undefined,
   }, scope);
 
-  const [rows, attributeRows] = await Promise.all([
-    matchers.length ? prisma.product.groupBy({ by: matchers.map(([field]) => field), where }) : [],
+  const [fieldEntries, attributeRows] = await Promise.all([
+    Promise.all(matchers.map(async ([field, matches]) => {
+      const rows = await prisma.product.groupBy({ by: [field], where });
+      return [
+        field,
+        [...new Set(rows.map((row) => row[field]))].filter((value): value is string => typeof value === 'string' && matches(value)),
+      ] as const;
+    })),
     attributes.size ? prisma.productAttribute.groupBy({
       by: ['key', 'value', 'normalizedValue'],
       where: { key: { in: [...attributes.keys()] }, product: where },
     }) : [],
   ]);
-  const fields = Object.fromEntries(matchers.map(([field, matches]) => [
-    field,
-    [...new Set(rows.map((row) => row[field]))].filter((value): value is string => typeof value === 'string' && matches(value)),
-  ]));
+  const fields = Object.fromEntries(fieldEntries);
   const attributeTerms = new Map([...attributes.keys()].map((key) => [key, {
     normalizedValues: new Set<string>(), values: new Set<string>(),
   }]));

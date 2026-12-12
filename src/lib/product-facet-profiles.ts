@@ -179,10 +179,16 @@ export function safeParseStringArray(input: string | null | undefined): string[]
 
 const speciesAliases = [
   ['Human', '人', '人类'], ['Mouse', '小鼠', 'Mice'], ['Rat', '大鼠', 'Rats'],
-  ['Rabbit', '兔', '兔子'], ['Pig', '猪', 'Swine'], ['Monkey', '猴', '猴子'],
+  ['Rabbit', '兔', '兔子'], ['Pig', '猪', 'Swine'], ['Monkey', '猴', '猴子', 'Mk'],
   ['Zebrafish', '斑马鱼'], ['Chicken', '鸡'], ['Bovine', '牛', 'Cow'],
   ['Goat', '羊', 'Sheep', '山羊', '绵羊'], ['Hamster', '仓鼠'],
-  ['Dog', '犬', 'Canine', '狗'], ['通用', '通用', 'Universal'],
+  ['Dog', '犬', 'Canine', '狗'], ['Guinea Pig', '豚鼠', 'Cavy'],
+  ['Cat', '猫', 'Feline'], ['Horse', '马', 'Equine'],
+  ['Yeast', '酵母', 'S. cerevisiae', 'Saccharomyces cerevisiae'],
+  ['Drosophila', '果蝇', 'D. melanogaster', 'Drosophila melanogaster'],
+  ['E. coli', '大肠杆菌', 'Escherichia coli'],
+  ['C. elegans', '秀丽隐杆线虫', 'Caenorhabditis elegans'],
+  ['通用', '通用', 'Universal', 'All Species Expected', 'All Species', 'Species independent'],
 ];
 const speciesByAlias = new Map(speciesAliases.flatMap((aliases) => [
   ...aliases.map((alias) => [alias.toLowerCase(), aliases] as const),
@@ -216,6 +222,124 @@ export function formatSpeciesLabel(value: string): string {
   return aliases && aliases[0] !== aliases[1] ? `${aliases[1]} (${aliases[0]})` : value;
 }
 
+const applicationAliases: ReadonlyArray<readonly [string, ...string[]]> = [
+  ['WB', 'Western Blot', 'Western Blotting', 'WesternBlot', 'Fluorescent Western', 'Western'],
+  ['Simple Western'],
+  [
+    'ELISA', 'Sandwich ELISA', 'Indirect ELISA', 'I-ELISA', 'sELISA', 'Sandwich',
+    'Competitive ELISA', 'In-Cell ELISA', 'Peptide ELISA', 'Peptide ELISA (DELFIA)',
+    'ELISA and/or ELISA-like Assays',
+  ],
+  ['IHC', 'Immunohistochemistry', 'IHC Leica Bond', 'IHC-DISCOVERY', 'IHC - Wmt', 'IHC (PFA fixed)', 'Immunohistochemistry (PFA fixed)'],
+  ['IHC-P', 'Immunohistochemistry (Paraffin)', 'IHC (Paraffin)'],
+  ['IHC-Fr', 'Immunohistochemistry (Frozen)', 'Immunohistochemistry (Free-floating)', 'IHC-FoFr'],
+  ['mIHC', 'Multiplex Immunohistochemistry', 'Multiplex IHC'],
+  ['IF', 'Immunofluorescence', 'Immunofluorescence (Frozen)', 'Fluorescence Microscopy'],
+  ['ICC/IF', 'Immunofluorescence (Immunocytochemistry)', 'Immunocytochemistry/Immunofluorescence'],
+  ['ICC', 'Immunocytochemistry'],
+  ['IP', 'Immunoprecipitation'],
+  [
+    'Flow Cytometry', 'Flow Cytometry (Fixed/Permeabilized)', 'Flow Cytometry (Intracellular)',
+    'Flow Cytometry (Live)', 'Flow Cyt (Intra)', 'Flow Cyt', 'FC', 'FACS',
+  ],
+  ['ChIP', 'CHIP', 'Chromatin IP', 'Chromatin Immunoprecipitation', 'ChIP/Chip'],
+  ['ChIP-seq', 'Chromatin IP-seq'],
+  ['CUT&RUN', 'ChIC/CUT&RUN-seq'],
+  ['CUT&Tag', 'Cut&Tag', 'CUT&Tag-seq'],
+  ['Dot Blot', 'Dot blot', 'Dot', 'DNA Dot Blot', 'RNA Dot Blot'],
+  ['Functional Studies', 'FuncS', 'Functional'],
+  ['Mass Spectrometry', 'Mass Spec'],
+  ['Peptide Array', 'PepArr'],
+  ['Single Cell Analysis', "Single Cell Analysis - InTraSeq 3'"],
+];
+const applicationByAlias = new Map(applicationAliases.flatMap((aliases) =>
+  aliases.map((alias) => [alias.toLowerCase(), aliases] as const),
+));
+const excludedApplicationTokens = new Set([
+  'target/specificity', 'purification', 'description', 'epitope specificity',
+  'background descriptions', 'shipping condition', 'shipping', 'post-translational modifications',
+  'packing specification', 'conjugation', 'detection principle', 'antibody specificity',
+  'specificity', 'species reactivity', 'host species', 'isotype', 'storage', 'immunogen',
+  'bl', 'id', 'im', 'ie', 'did', 'ia', 'agg', 'ap',
+]);
+
+/** Canonicalize application tags, dropping scraped metadata headings and placeholders. */
+export function normalizeApplicationToken(value: string): string | null {
+  const token = value.split(':')[0].replace(/[™®]/g, '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+  if (token.length < 2 || token.length > 80) return null;
+  const lower = token.toLowerCase();
+  if (
+    excludedApplicationTokens.has(lower)
+    || /折|^[\d.%]+$|^(?:discount\b|n\/a|na|none|null|unknown|untested|n\.?t\.?|not\s+tested|未知|未注明|不适用|无)$/iu.test(token)
+  ) {
+    return null;
+  }
+  const known = applicationByAlias.get(lower);
+  if (known) return known[0];
+  if (!/^non[-\s]?elisa/iu.test(lower) && /\belisa\b/iu.test(lower)) return 'ELISA';
+  if (token.length > 48 || !/\p{Letter}/u.test(token)) return null;
+  return token;
+}
+
+export function splitApplicationValues(value: string | readonly string[] | null | undefined): string[] {
+  const values = typeof value === 'string' ? [value] : value ?? [];
+  const deduped = new Map<string, string>();
+  for (const entry of values) {
+    const normalized = normalizeApplicationToken(entry);
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (!deduped.has(key)) deduped.set(key, normalized);
+  }
+  return [...deduped.values()];
+}
+
+export function expandApplicationQueryTokens(values: string | readonly string[]): string[] {
+  return [...new Set(splitApplicationValues(values).flatMap((token) => {
+    const aliases = applicationByAlias.get(token.toLowerCase());
+    return aliases ? [...aliases] : [token];
+  }))];
+}
+
+const hostAliases: ReadonlyArray<readonly [string, ...string[]]> = [
+  ['Rabbit', 'Rabblt', 'Polyclonal, Rabbit,IgG'],
+  ['Mouse', 'Monoclonal, Mouse'],
+  ['Rat', 'Rat Lewis'],
+  ['Goat'], ['Chicken'], ['Sheep'], ['Donkey'], ['Guinea Pig'],
+  ['Armenian Hamster'], ['Hamster'], ['Human'], ['Human/Mouse Chimeric'],
+  ['Llama'], ['Alpaca'], ['Horse'], ['Feline'],
+];
+const hostByAlias = new Map(hostAliases.flatMap((aliases) =>
+  aliases.map((alias) => [alias.toLowerCase(), aliases] as const),
+));
+const excludedHostTokens = new Set([
+  'recombinant', 'cho cells', 'cho cell', 'cho', 'hek293', 'hek 293', 'e. coli', 'ga',
+]);
+
+/** Canonicalize host species values, filtering expression-system and noise labels. */
+export function normalizeHostToken(value: string): string | null {
+  const token = value.normalize('NFKC').trim().replace(/\s+/g, ' ');
+  if (!token || token.length > 48) return null;
+  const lower = token.toLowerCase();
+  if (
+    excludedHostTokens.has(lower)
+    || /折|^[\d.%]+$|^(?:discount\b|n\/a|na|none|null|unknown|未知|未注明|不适用|无)$/iu.test(token)
+  ) {
+    return null;
+  }
+  const known = hostByAlias.get(lower);
+  if (known) return known[0];
+  return /^[A-Za-z][A-Za-z\s/-]*$/.test(token) ? token : null;
+}
+
+export function expandHostQueryTokens(values: readonly string[]): string[] {
+  return [...new Set(values.flatMap((entry) => {
+    const normalized = normalizeHostToken(entry);
+    if (!normalized) return [];
+    const aliases = hostByAlias.get(normalized.toLowerCase());
+    return aliases ? [...aliases, ...aliases.map((alias) => alias.toLowerCase())] : [normalized];
+  }))];
+}
+
 export const STORAGE_TEMP_QUERY_VALUES = {
   '-80°C': ['-80°C', '-80℃', '-80 °C', '-80 ℃', '-80C', '-80度'],
   '-20°C': ['-20°C', '-20℃', '-20 °C', '-20 ℃', '-20C', '-20度'],
@@ -233,11 +357,32 @@ export function normalizeStorageTempBucket(value: string): StorageTempBucket | n
   return null;
 }
 
+const purityAliases: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^(?:affinity\s+purifi(?:cation|ed)(?:\s+by)?\s+protein\s*a\s*[\/&]\s*g|protein\s*a\s*[\/&]\s*g(?:\s+affinity)?\s+purifi(?:ed|cation)|the\s+antibody\s+was\s+purified\s+by\s+protein\s*a\s*[\/&]\s*g\s+affinity\s+chromatography\.?)$/iu, 'Protein A/G Affinity'],
+  [/^(?:affinity\s+purifi(?:cation|ed)(?:\s+by)?\s+protein\s*a|protein\s*a(?:\s+affinity)?\s+purifi(?:ed|cation))$/iu, 'Protein A Affinity'],
+  [/^(?:affinity\s+purifi(?:cation|ed)(?:\s+by)?\s+protein\s*g|protein\s*g(?:\s+affinity)?\s+purifi(?:ed|cation))$/iu, 'Protein G Affinity'],
+  [/^(?:affinity[\s-]+purifi(?:ed|cation)|(?:immuno)?affinity[\s-]+chromatography|the\s+antibody\s+was\s+isolated\s+from\s+(?:antisera|ascitic|serum)\s+by\s+immunoaffinity\s+chromatography.*)$/iu, 'Affinity Purified'],
+];
+const PURITY_ASSAY_CLAUSE = String.raw`(?:\((?:SDS-PAGE|Bis-Tris\s+PAGE|HPLC|GC|LC-MS)[^)]*\)|(?:and\s+)?(?:as\s+(?:analyzed|determined)\s+)?by\s+(?:SDS-PAGE|Bis-Tris\s+PAGE|HPLC|GC|LC-MS)|(?:<=|>=|[<>≤≥~≈])?\s*\d+(?:\.\d+)?\s*%\s*as\s+(?:analyzed|determined)\s+by\s+(?:SDS-PAGE|Bis-Tris\s+PAGE|HPLC|GC|LC-MS)|and\s+(?:SDS-PAGE|Bis-Tris\s+PAGE|HPLC|GC|LC-MS)|[.,;])`;
+const PURITY_PERCENTAGE_PATTERN = new RegExp(
+  String.raw`^(<=|>=|[<>≤≥~≈])?\s*(\d+(?:\.\d+)?)\s*%(?:\s+${PURITY_ASSAY_CLAUSE}|\s*[.,;])*$`,
+  'iu',
+);
+
 export function normalizePurityToken(value: string): string | null {
   const token = value.normalize('NFKC').trim().replace(/\s+/g, ' ');
-  if (!token || token.length > 28 || /折|^discount\b|^(?:n\/a|na|none|null|unknown|未知|未注明|不适用|无)$/iu.test(token)) return null;
-  const percentage = token.match(/^(<=|>=|[<>≤≥~≈])?\s*(\d+(?:\.\d+)?)\s*%$/);
-  if (percentage && Number(percentage[2]) <= 100) return `${percentage[1] ?? ''}${percentage[2]}%`;
+  if (!token || /折|^discount\b|^(?:n\/a|na|none|null|unknown|未知|未注明|不适用|无)$/iu.test(token)) return null;
+  for (const [pattern, canonical] of purityAliases) {
+    if (pattern.test(token)) return canonical;
+  }
+  const percentage = token.match(PURITY_PERCENTAGE_PATTERN);
+  if (percentage) {
+    const amount = Number(percentage[2]);
+    if (amount > 100) return null;
+    const operator = percentage[1] === '>=' ? '≥' : percentage[1] === '<=' ? '≤' : (percentage[1] ?? '');
+    return `${operator}${amount}%`;
+  }
+  if (token.length > 28) return null;
   return /\p{Letter}/u.test(token) ? token : null;
 }
 

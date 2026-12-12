@@ -1,7 +1,9 @@
 import {
   normalizeAttributeFacetValue,
+  normalizeHostToken,
   normalizePurityToken,
   normalizeStorageTempBucket,
+  splitApplicationValues,
   splitSpeciesValues,
   type FacetFilterKey,
 } from '@/lib/product-facet-profiles';
@@ -90,8 +92,8 @@ export function getSelectedFacetValues(params: ProductSearchParams, key: FacetFi
   switch (key) {
     case 'category': return normalizeSearchList([params.category ?? '']);
     case 'type': return normalizeSearchList([...(params.productTypes ?? []), params.productType ?? '']);
-    case 'host': return normalizeSearchList(params.hosts);
-    case 'application': return normalizeSearchList(params.applications);
+    case 'host': return normalizeSearchList(params.hosts?.map((value) => normalizeHostToken(value) ?? ''));
+    case 'application': return normalizeSearchList(splitApplicationValues(params.applications));
     case 'species': return splitSpeciesValues([...(params.speciesReactivities ?? []), ...(params.reactivities ?? [])]);
     case 'storageTemp': return normalizeSearchList(params.storageTemps?.map((value) => normalizeStorageTempBucket(value) ?? ''));
     case 'purity': return normalizeSearchList(params.purities?.map((value) => normalizePurityToken(value) ?? ''));
@@ -111,9 +113,9 @@ export function buildProductSearchQuery(params: ProductSearchParams): URLSearchP
   if (params.subcategory?.trim()) query.set('sub', params.subcategory.trim());
   if (params.subBrand?.trim()) query.set('subBrand', params.subBrand.trim());
   if (params.target?.trim()) query.set('target', params.target.trim());
-  setList(query, 'application', params.applications);
+  setList(query, 'application', getSelectedFacetValues(params, 'application'));
   setList(query, 'catalogNumber', params.catalogNumbers);
-  setList(query, 'host', params.hosts);
+  setList(query, 'host', getSelectedFacetValues(params, 'host'));
   setList(query, 'species', getSelectedFacetValues(params, 'species'));
   setList(query, 'type', getSelectedFacetValues(params, 'type'));
   setList(query, 'storageTemp', getSelectedFacetValues(params, 'storageTemp'));
@@ -152,9 +154,9 @@ export function productSearchParamsFromUrl(searchParams: URLSearchParams): Produ
     subcategory: readValue(searchParams, 'sub'),
     subBrand: readValue(searchParams, 'subBrand'),
     target: readValue(searchParams, 'target'),
-    applications: readList(searchParams, 'application'),
+    applications: splitApplicationValues(readList(searchParams, 'application')),
     catalogNumbers: readList(searchParams, 'catalogNumber'),
-    hosts: readList(searchParams, 'host'),
+    hosts: normalizeSearchList(readList(searchParams, 'host').map((value) => normalizeHostToken(value) ?? '')),
     speciesReactivities: splitSpeciesValues(readList(searchParams, 'species', 'reactivity')),
     productTypes,
     productType: productTypes.length === 1 ? productTypes[0] : undefined,

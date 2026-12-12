@@ -5,11 +5,14 @@ import {
   expandSpeciesQueryTokens,
   formatSpeciesLabel,
   getAllowedFilterKeysForProfile,
+  normalizeApplicationToken,
+  normalizeHostToken,
   normalizePurityToken,
   normalizeSpeciesToken,
   normalizeStorageTempBucket,
   resolveFacetProfile,
   safeParseStringArray,
+  splitApplicationValues,
   splitSpeciesValues,
 } from '@/lib/product-facet-profiles';
 
@@ -78,14 +81,60 @@ describe('product facet profiles', () => {
     expect(expandSpeciesQueryTokens(['猪', 'Human', '犬'])).toEqual(expect.arrayContaining(['Swine', '人', 'Canine']));
     expect(normalizeSpeciesToken('human (rat)')).not.toBe('Human');
     expect(normalizeSpeciesToken('20%')).toBeNull();
+    expect(splitSpeciesValues(['Mk', 'Guinea pig', 'S. cerevisiae', 'D. melanogaster', 'Escherichia coli', 'All Species Expected', 'Species independent']))
+      .toEqual(['Monkey', 'Guinea Pig', 'Yeast', 'Drosophila', 'E. coli', '通用']);
+    expect(formatSpeciesLabel('Monkey')).toBe('猴 (Monkey)');
     expect(formatSpeciesLabel('Human')).toBe('人 (Human)');
   });
 
   it('normalizes storage and keeps useful purity values', () => {
     expect(['–80 ℃', ' -20 °C ', '2 ℃–8 ℃', '4℃', 'RT', ' 常温 ', '干燥处', '6折'].map(normalizeStorageTempBucket))
       .toEqual(['-80°C', '-20°C', '2-8°C', '2-8°C', '室温', '室温', null, null]);
-    expect([' ≥ 98％ ', '>95%', 'HPLC', '分析纯', ' 123 ', '6折', '未知', 'X'.repeat(29), ''].map(normalizePurityToken))
-      .toEqual(['≥98%', '>95%', 'HPLC', '分析纯', null, null, null, null, null]);
+    expect([
+      ' ≥ 98％ ', '>=98.0%', '≥98.0%', '<=0.03%', '>95%',
+      '> 95% as analyzed by SDS-PAGE',
+      '> 95% as analyzed by SDS-PAGE > 95% as analyzed by HPLC',
+      '> 95% as determined by Bis-Tris PAGE > 95% as determined by HPLC',
+      'Affinity purification Protein A', 'affinity purified by Protein A',
+      'Affinity-chromatography', 'Affinity Chromatography',
+      'Affinity purification Protein A/G', 'The antibody was purified by Protein A/G affinity chromatography.',
+      'HPLC', '分析纯', ' 123 ', '6折', '未知', 'X'.repeat(29), '',
+    ].map(normalizePurityToken)).toEqual([
+      '≥98%', '≥98%', '≥98%', '≤0.03%', '>95%',
+      '>95%', '>95%', '>95%',
+      'Protein A Affinity', 'Protein A Affinity',
+      'Affinity Purified', 'Affinity Purified',
+      'Protein A/G Affinity', 'Protein A/G Affinity',
+      'HPLC', '分析纯', null, null, null, null, null,
+    ]);
+  });
+
+  it('canonicalizes experimental applications and hosts while stripping scraped noise', () => {
+    expect(splitApplicationValues([
+      'Target/Specificity', 'Purification', 'Description', 'Epitope Specificity',
+      'Background Descriptions', 'Shipping Condition', 'Shipping',
+      'Post-translational modifications', 'Packing Specification', 'Conjugation',
+      'Detection Principle', 'Antibody Specificity', 'BL', 'ID', 'IM', 'Ie', 'DID', 'IA', 'Agg', 'AP',
+      'Western Blotting', 'Western Blot', 'WB:1:1000', 'Dot blot', 'Dot Blot',
+      'Cut&Tag', 'CUT&Tag', 'CHIP', 'ChIP', 'Simple Western™',
+      'Sandwich', 'Sandwich ELISA', 'I-ELISA', 'Indirect ELISA', 'sELISA',
+      'Competitive ELISA', 'In-Cell ELISA', 'Peptide ELISA (DELFIA)', 'ELISA and/or ELISA-like Assays',
+      'Flow Cyt (Intra)', 'FC', 'ChIC/CUT&RUN-seq', 'Immunofluorescence (Immunocytochemistry)',
+      "Single Cell Analysis - InTraSeq™ 3'", 'ELISPOT',
+    ])).toEqual([
+      'WB', 'Dot Blot', 'CUT&Tag', 'ChIP', 'Simple Western', 'ELISA',
+      'Flow Cytometry', 'CUT&RUN', 'ICC/IF', 'Single Cell Analysis', 'ELISPOT',
+    ]);
+    expect(normalizeApplicationToken('Purification')).toBeNull();
+    expect(normalizeApplicationToken('50%')).toBeNull();
+
+    expect([
+      'mouse', 'Monoclonal, Mouse', 'rabbit', 'Rabblt', 'Polyclonal, Rabbit,IgG',
+      'Rat Lewis', 'Armenian hamster', 'Recombinant', 'Ga', 'CHO Cells',
+    ].map(normalizeHostToken)).toEqual([
+      'Mouse', 'Mouse', 'Rabbit', 'Rabbit', 'Rabbit',
+      'Rat', 'Armenian Hamster', null, null, null,
+    ]);
   });
 
   it('ignores malformed or non-string list storage', () => {

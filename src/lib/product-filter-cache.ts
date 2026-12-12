@@ -17,11 +17,14 @@ import {
   FACET_PROFILES,
   formatSpeciesLabel,
   getFacetGroupDefinitions,
+  normalizeApplicationToken,
   normalizeAttributeFacetValue,
+  normalizeHostToken,
   normalizePurityToken,
   normalizeStorageTempBucket,
   resolveFacetProfile,
   safeParseStringArray,
+  splitApplicationValues,
   splitSpeciesValues,
   type FacetFilterKey,
   type FacetGroup,
@@ -39,13 +42,11 @@ import { buildProductSearchQuery, getSelectedFacetValues, type ProductSearchPara
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 
 export function isValidHostSpecies(host: string): boolean {
-  const value = host.trim();
-  return /^[A-Za-z][A-Za-z\s/-]*$/.test(value);
+  return normalizeHostToken(host) !== null;
 }
 
 export function isValidApplication(application: string): boolean {
-  const value = application.trim();
-  return value.length >= 2 && !/折|^[\d.%]+$/.test(value);
+  return normalizeApplicationToken(application) !== null;
 }
 
 export function isValidReactivity(reactivity: string): boolean {
@@ -72,7 +73,7 @@ export interface FilterData extends LegacyFilterData {
 }
 
 function applicationValues(raw: string): string[] {
-  return safeParseStringArray(raw).map((value) => value.split(':')[0].trim()).filter(isValidApplication);
+  return splitApplicationValues(safeParseStringArray(raw));
 }
 
 async function buildLegacyFilterData(category?: string, subcategory?: string): Promise<LegacyFilterData> {
@@ -112,7 +113,7 @@ async function buildLegacyFilterData(category?: string, subcategory?: string): P
   return {
     brands: asSortedValues([...brandCounts.keys()]),
     categories: asSortedValues(categories.map((row) => row.category)),
-    hosts: asSortedValues(hosts.map((row) => row.host)).filter(isValidHostSpecies),
+    hosts: asSortedValues(hosts.map((row) => (row.host ? normalizeHostToken(row.host) : null))),
     applications: asSortedValues(productLists.flatMap((row) => applicationValues(row.applications))),
     reactivities: asSortedValues(productLists.flatMap((row) =>
       safeParseStringArray(row.reactivity).flatMap((value) => value.split(',').map((token) => token.trim())),
@@ -173,7 +174,7 @@ function facetLabel(key: FacetFilterKey, value: string): string {
 }
 
 function optionKey(key: FacetFilterKey, value: string): string {
-  return key === 'species' ? value.toLowerCase() : value;
+  return key === 'species' || key === 'application' || key === 'host' || key === 'purity' ? value.toLowerCase() : value;
 }
 
 function finishOptions(counts: Counts, key: FacetFilterKey, selected: string[]): FacetOption[] {
@@ -227,23 +228,20 @@ function getTaxonomyTypes(context: ResolvedFacetContext): string[] {
   return context.category === 'ELISA试剂盒' ? subcategories.flatMap(({ child }) => child ?? []) : [];
 }
 
-function countTextOptions(key: 'type' | 'application', rows: ScalarRows, selected: string[], context: ResolvedFacetContext): Counts {
+function countTextOptions(rows: ScalarRows, selected: string[], context: ResolvedFacetContext): Counts {
   const candidates = new Set([
     ...selected,
-    ...(key === 'type'
-      ? [...getTaxonomyTypes(context), ...rows.flatMap(({ type }) => type?.trim() ? [type.trim()] : [])]
-      : rows.flatMap(({ applications }) => applicationValues(applications))),
+    ...getTaxonomyTypes(context),
+    ...rows.flatMap(({ type }) => type?.trim() ? [type.trim()] : []),
   ]);
   const counts: Counts = new Map();
   const matchers = [...candidates].map((value) => ({ value, matches: sqliteContainsMatcher(value) }));
   for (const row of rows) {
-    const raw = sqliteFold(key === 'application' ? row.applications : row.name);
+    const raw = sqliteFold(row.name);
     for (const { value, matches: contains } of matchers) {
-      const matches = key === 'application'
-        ? contains(raw)
-        : value === OTHER_COMPOUND_TYPE
-          ? !NAMED_COMPOUND_TYPES.some((type) => row.type === type || raw.includes(type))
-          : row.type === value || contains(raw);
+      const matches = value === OTHER_COMPOUND_TYPE
+        ? !NAMED_COMPOUND_TYPES.some((type) => row.type === type || raw.includes(type))
+        : row.type === value || contains(raw);
       if (matches) countOption(counts, value, row._count._all);
     }
   }
@@ -251,19 +249,21 @@ function countTextOptions(key: 'type' | 'application', rows: ScalarRows, selecte
 }
 
 function countScalarOptions(key: ScalarFacetKey, rows: ScalarRows, selected: string[], context: ResolvedFacetContext): FacetOption[] {
-  if (key === 'type' || key === 'application') return finishOptions(countTextOptions(key, rows, selected, context), key, selected);
+  if (key === 'type') return finishOptions(countTextOptions(rows, selected, context), key, selected);
 
   const counts: Counts = new Map();
   for (const row of rows) {
-    if (key === 'species') {
-      const values = splitSpeciesValues([...safeParseStringArray(row.reactivity), row.speciesReactivity ?? '']);
-      const species = new Map(values.map((value) => [optionKey(key, value), value]));
-      for (const [normalized, value] of species) countOption(counts, value, row._count._all, facetLabel(key, value), normalized);
+    if (key === 'species' || key === 'application') {
+      const values = key === 'species'
+        ? splitSpeciesValues([...safeParseStringArray(row.reactivity), row.speciesReactivity ?? ''])
+        : applicationValues(row.applications);
+      const tokens = new Map(values.map((value) => [optionKey(key, value), value]));
+      for (const [normalized, value] of tokens) countOption(counts, value, row._count._all, facetLabel(key, value), normalized);
       continue;
     }
     let value: string | null;
     switch (key) {
-      case 'host': value = row.host && isValidHostSpecies(row.host) ? row.host : null; break;
+      case 'host': value = row.host ? normalizeHostToken(row.host) : null; break;
       case 'storageTemp': value = row.storageTemp ? normalizeStorageTempBucket(row.storageTemp) : null; break;
       case 'purity': value = row.purity ? normalizePurityToken(row.purity) : null; break;
       case 'inStock': value = row.inStock && row.stockQuantity !== 0 ? key : null; break;
@@ -272,10 +272,14 @@ function countScalarOptions(key: ScalarFacetKey, rows: ScalarRows, selected: str
       case 'subBrand': value = row.subBrand ? normalizeSubBrandName(row.subBrand) : null; break;
       default: value = row[key]; break;
     }
-    if (value) countOption(counts, value, row._count._all, facetLabel(key, value));
+    if (value) countOption(counts, value, row._count._all, facetLabel(key, value), optionKey(key, value));
   }
   return finishOptions(counts, key, selected);
 }
+
+const isValidAttributeOptionLabel = (label: string) =>
+  label.length <= 48
+  && !/^(?:n\.?t\.?|n\/a|na|none|null|unknown|not\s+tested|untested|未知|未注明|不适用|无)$/iu.test(label);
 
 async function getAttributeOptions(keys: string[], where: Prisma.ProductWhereInput, params: ProductSearchParams) {
   const options = new Map<string, FacetOption[]>();
@@ -296,6 +300,7 @@ async function getAttributeOptions(keys: string[], where: Prisma.ProductWhereInp
     const normalizedLabel = row.normalizedValue?.trim();
     const rawLabel = row.value.trim();
     const displayLabel = normalizedLabel || rawLabel;
+    if (!displayLabel || !isValidAttributeOptionLabel(displayLabel)) continue;
     const value = normalizeAttributeFacetValue(displayLabel);
     if (!value) continue;
     const fromNormalized = Boolean(normalizedLabel);
@@ -423,7 +428,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   return { resolvedContext, facets };
 }
 
-const CACHE_VERSION = 'product-filters-v9';
+const CACHE_VERSION = 'product-filters-v10';
 const FILTER_TTL_MS = 30_000;
 
 async function cachedLegacyFilters(category?: string, subcategory?: string) {
