@@ -2,6 +2,7 @@
 // 关键：route handler 内部 `new Database(process.env.DATABASE_PATH)` 也要指向同一文件
 // vitest `env` 在 worker 启动时设 DATABASE_PATH；这个 module 只需读它
 
+import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 
 let _db: Database.Database | null = null;
@@ -859,6 +860,9 @@ export function getTestDb(): Database.Database {
     CREATE INDEX IF NOT EXISTS "Product_brand_catalog_lower_idx" ON "Product"("brand", LOWER("catalogNumber")) WHERE "deletedAt" IS NULL;
     CREATE INDEX IF NOT EXISTS "ProductVariant_catalog_lower_idx" ON "ProductVariant"(LOWER("catalogNumber"));
   `);
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='PricingAdjustmentPlan'").get()) {
+    _db.exec(readFileSync('prisma/migrations/20261212130000_add_pricing_adjustment_batches/migration.sql', 'utf8'));
+  }
   ensureColumn(_db, 'Coupon', 'scopeType', `scopeType TEXT NOT NULL DEFAULT 'all'`);
   ensureColumn(_db, 'Coupon', 'scopeTargets', `scopeTargets TEXT NOT NULL DEFAULT '[]'`);
   ensureColumn(_db, 'Order', 'pointsRefundedCash', 'pointsRefundedCash REAL NOT NULL DEFAULT 0');
@@ -981,6 +985,10 @@ export function seedAdmin(db: Database.Database, id = 'admin_test_id', email = '
 export function clearAllTables(db: Database.Database) {
   // 清表顺序：先子表后父表（外键依赖）
   db.exec(`
+    DELETE FROM PricingAdjustmentItem;
+    DELETE FROM PricingAdjustmentBatch;
+    DELETE FROM PricingAdjustmentPlanItem;
+    DELETE FROM PricingAdjustmentPlan;
     DELETE FROM CouponInstance;
     DELETE FROM Coupon;
     DELETE FROM WechatMiniLoginChallenge;

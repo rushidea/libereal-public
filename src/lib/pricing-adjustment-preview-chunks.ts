@@ -17,14 +17,15 @@ export function splitPreviewUpload<TItem>(
   const count = Math.max(items.length, numbers.length);
   if (count === 0 || maxItems < 1 || maxBytes < 1) return [];
 
+  const encoder = new TextEncoder();
   const slices: Array<PreviewUploadSlice<TItem>> = [];
   let start = 0;
   while (start < count) {
     let end = start;
     let bytes = 2;
     while (end < count && end - start < maxItems) {
-      const itemBytes = end < items.length ? JSON.stringify(items[end]).length : 0;
-      const numberBytes = end < numbers.length ? JSON.stringify(numbers[end]).length : 0;
+      const itemBytes = end < items.length ? encoder.encode(JSON.stringify(items[end])).length : 0;
+      const numberBytes = end < numbers.length ? encoder.encode(JSON.stringify(numbers[end])).length : 0;
       const nextBytes = itemBytes + numberBytes + 1;
       if (end > start && bytes + nextBytes > maxBytes) break;
       bytes += nextBytes;

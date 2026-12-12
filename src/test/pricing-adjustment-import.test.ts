@@ -16,18 +16,18 @@ import {
 } from '@/lib/pricing-adjustment-import';
 
 const WIDE_HEADERS = [
-  '商品名', '货号', '目录价格', '市场价格', '促销价格', '进货价', '最低成交价',
-  '规格2', '目录价格', '市场价格', '促销价格', '进货价', '最低成交价',
-  '规格3', '目录价格', '市场价格', '促销价格', '进货价', '最低成交价',
-  '规格4', '目录价格', '市场价格', '促销价格', '进货价', '最低成交价',
-  '规格5', '目录价格', '市场价格', '促销价格', '进货价', '最低成交价',
+  '商品名', '货号', '目录价格', '市场价格', '进货价', '最低成交价',
+  '规格2', '目录价格', '市场价格', '进货价', '最低成交价',
+  '规格3', '目录价格', '市场价格', '进货价', '最低成交价',
+  '规格4', '目录价格', '市场价格', '进货价', '最低成交价',
+  '规格5', '目录价格', '市场价格', '进货价', '最低成交价',
 ];
 
 describe('pricing adjustment import', () => {
   it('reads the wide template into primary and extra specs', () => {
     const parsed = parsePricingAdjustmentImport([
       WIDE_HEADERS,
-      ['CST', 'CAT-1', 120, 100, 90, 40, 80, '100ul', 220, 180, '', 70, 150, '', '', '', '', '', ''],
+      ['CST', 'CAT-1', 120, 100, 40, 80, '100ul', 220, 180, 70, 150, '', '', '', '', '', ''],
     ], { selectedBrand: 'CST' });
 
     expect(parsed.ok).toBe(true);
@@ -41,7 +41,7 @@ describe('pricing adjustment import', () => {
       specIndex: 1,
       originalPrice: 120,
       price: 100,
-      promotionalPrice: 90,
+      promotionalPrice: null,
       costPrice: 40,
       minimumSalePrice: 80,
       status: 'ready',
@@ -81,7 +81,7 @@ describe('pricing adjustment import', () => {
   it('skips empty extra spec groups and flags priced groups without a spec', () => {
     const parsed = parsePricingAdjustmentImport([
       WIDE_HEADERS,
-      ['CST', 'CAT-1', 100, '', '', '', '', '', 200, '', '', '', ''],
+      ['CST', 'CAT-1', 100, '', '', '', '', 200, '', '', '', ''],
     ], { selectedBrand: 'CST' });
 
     expect(parsed.ok).toBe(true);
@@ -234,7 +234,8 @@ describe('pricing adjustment import', () => {
     expect(legacyBrandColumn.ok).toBe(true);
     if (!legacyBrandColumn.ok) return;
     expect(legacyBrandColumn.rows[0]).toMatchObject({
-      name: 'Abcam',
+      brand: 'Abcam',
+      name: '',
       catalogNumber: 'CAT-1',
       status: 'ready',
     });
@@ -440,7 +441,7 @@ describe('pricing adjustment import', () => {
     expect(recovered.every((row) => row.note.startsWith('已匹配'))).toBe(true);
   });
 
-  it('omits names, empty spec and null prices from match and preview payloads', () => {
+  it('keeps names for server-side review and omits blank prices', () => {
     const row = {
       rowNumber: 2,
       brand: 'CST',
@@ -464,6 +465,7 @@ describe('pricing adjustment import', () => {
     });
     expect(toCatalogMatchItem({ ...row, brand: '' })).toEqual({ catalogNumber: 'CAT-1' });
     expect(toCatalogPriceItem(row)).toEqual({
+      name: '测试抗体',
       catalogNumber: 'CAT-1',
       brand: 'CST',
       originalPrice: 120,
@@ -471,4 +473,49 @@ describe('pricing adjustment import', () => {
       costPrice: 40,
     });
   });
+});
+
+describe('strict pricing rows', () => {
+  it('keeps long and wide edits to different fields and distinguishes zero from blank', () => {
+    const long = parsePricingAdjustmentImport([['title'], ['货号', '字段', '值'], ['0001', '原价', 123], ['0001', '售价', 0]]);
+    expect(long).toMatchObject({ ok: true, rows: [{ rowNumber: 3, originalPrice: 123, price: null }, { price: 0 }] });
+    const wide = parsePricingAdjustmentImport([['售价', '货号', '成本价'], [12, 'A', ''], ['', 'A', 4]]);
+    expect(wide).toMatchObject({ ok: true, rows: [{ status: 'ready', price: 12 }, { status: 'ready', costPrice: 4 }] });
+  });
+
+  it('returns physical row and column errors for all invalid values', () => {
+    for (const value of ['text', -1, NaN, '=A1+1', '1,2', '￥', true, { formula: 'A1+1', result: 5 }]) {
+      const result = parsePricingAdjustmentImport([[], ['货号', '售价'], ['0001', value]]);
+      expect(result).toMatchObject({ ok: false, rowErrors: [{ row: 3, column: '售价', code: expect.any(String), message: expect.any(String) }] });
+    }
+    for (const header of ['促销价格', 'promotion', 'promotionalPrice']) {
+      expect(parsePricingAdjustmentImport([['货号', header], ['A', 0]])).toMatchObject({ ok: false, error: expect.stringContaining('/admin/promotions') });
+    }
+  });
+
+  it('keeps manually confirmed identities across rematching', () => {
+    const result = parsePricingAdjustmentImport([['货号', '售价', '商品名'], ['A', 10, 'Different']]);
+    if (!result.ok) throw new Error(result.error);
+    const conflict = [{ catalogNumber: 'A', spec: '', matched: false, name: 'Other', nameConflict: true }];
+    const rows = confirmNameConflictReviewRows(applyCatalogMatchResults(result.rows, conflict));
+    const [confirmed] = applyCatalogMatchResults(rows, conflict);
+    expect(confirmed).toMatchObject({ status: 'ready', manuallyResolved: true });
+    expect(toCatalogPriceItem(confirmed).manuallyResolved).toBe(true);
+    expect(toCatalogMatchItem(confirmed).manuallyResolved).toBe(true);
+  });
+});
+
+it('issues a text-catalog template with only editable fields', async () => {
+  const { buildPricingAdjustmentTemplate } = await import('@/lib/pricing-adjustment-template');
+  const { default: ExcelJS } = await import('exceljs');
+  for (const canEdit of [true, false]) {
+    const template = await buildPricingAdjustmentTemplate(canEdit);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(Uint8Array.from(template.buffer).buffer);
+    const sheet = workbook.worksheets[0];
+    expect((sheet.getRow(1).values as string[]).slice(1)).toEqual([
+      '品牌', '商品名', '货号', '主规格', '原价', '售价', ...(canEdit ? ['成本价'] : []), '最低限价',
+    ]);
+    expect(sheet.getColumn(3).numFmt).toBe('@');
+  }
 });

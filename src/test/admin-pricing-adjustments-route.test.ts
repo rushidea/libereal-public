@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
+vi.mock('@/lib/admin-permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/admin-permissions')>();
+  return {
+    ...actual,
+    canReadProductCostPrice: vi.fn(() => true),
+  };
+});
 vi.mock('@/lib/product-filter-cache', () => ({ invalidateProductFilters: vi.fn() }));
 vi.mock('@/lib/background-tasks', () => ({ enqueueBackgroundTask: vi.fn() }));
 vi.mock('@/lib/admin-mfa-settings', () => ({
@@ -23,24 +30,72 @@ vi.mock('@/lib/pricing-adjustment-template', () => ({
 }));
 
 import { auth } from '@/lib/auth';
+import { canReadProductCostPrice } from '@/lib/admin-permissions';
 import { requiresAdminMfaForPermission } from '@/lib/admin-mfa-settings';
 import { isMfaAdminRequired, isMfaPhase1Enabled } from '@/lib/security/mfa-config';
 import { readPricingAdjustmentTemplate } from '@/lib/pricing-adjustment-template';
-import { POST as previewPricing } from '@/app/api/admin/pricing-adjustments/preview/route';
-import { POST as previewChunk } from '@/app/api/admin/pricing-adjustments/preview/chunk/route';
-import { POST as applyPricing } from '@/app/api/admin/pricing-adjustments/apply/route';
+import { POST as previewPricingRoute } from '@/app/api/admin/pricing-adjustments/preview/route';
+import { POST as previewChunkRoute } from '@/app/api/admin/pricing-adjustments/preview/chunk/route';
+import { POST as applyPricingRoute } from '@/app/api/admin/pricing-adjustments/apply/route';
 import { POST as matchPricing } from '@/app/api/admin/pricing-adjustments/match/route';
 import { POST as createMissingPricing } from '@/app/api/admin/pricing-adjustments/create-missing/route';
 import { POST as classifyPreviewPricing } from '@/app/api/admin/pricing-adjustments/classify-preview/route';
 import { GET as downloadPricingTemplate } from '@/app/api/admin/pricing-adjustments/template/route';
-import { MAX_CLASSIFY_PREVIEW } from '@/lib/product-smart-classify-catalog';
+import { GET as exportPlan } from '@/app/api/admin/pricing-adjustments/plans/[id]/export/route';
+import { GET as readPlan } from '@/app/api/admin/pricing-adjustments/plans/[id]/route';
+import { GET as pricingMeta } from '@/app/api/admin/pricing-adjustments/meta/route';
 import { clearAllTables, closeTestDb, getTestDb, seedAdmin } from './db-helpers';
 
 const authMock = auth as unknown as Mock;
+const costPriceReadMock = canReadProductCostPrice as unknown as Mock;
 const mfaRequiredMock = requiresAdminMfaForPermission as unknown as Mock;
 const adminMfaRequiredMock = isMfaAdminRequired as unknown as Mock;
 const phase1EnabledMock = isMfaPhase1Enabled as unknown as Mock;
 const readTemplateMock = readPricingAdjustmentTemplate as unknown as Mock;
+
+let lastPreviewPlanId: string | null = null;
+
+async function capturePreviewPlan(response: Response): Promise<Response> {
+  try {
+    const body = await response.clone().json() as { preview?: { planId?: unknown } };
+    if (typeof body.preview?.planId === 'string') lastPreviewPlanId = body.preview.planId;
+  } catch {
+    // Non-JSON error responses are asserted by the individual test.
+  }
+  return response;
+}
+
+/**
+ * Legacy tests intentionally keep their original adjustment payloads. The
+ * route contract now requires the immutable plan id and explicit risk
+ * confirmation at apply time, so this adapter models what the UI sends after
+ * receiving a preview. New contract tests call applyPricingRoute directly.
+ */
+async function previewPricing(request: Request): Promise<Response> {
+  return capturePreviewPlan(await previewPricingRoute(request));
+}
+
+async function previewChunk(request: Request): Promise<Response> {
+  return capturePreviewPlan(await previewChunkRoute(request));
+}
+
+async function applyPricing(request: Request): Promise<Response> {
+  const body = await request.clone().json().catch(() => null) as Record<string, unknown> | null;
+  if (body && !Array.isArray(body) && !body.planId && lastPreviewPlanId) {
+    const headers = new Headers(request.headers);
+    headers.set('content-type', 'application/json');
+    return applyPricingRoute(new Request(request.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ planId: lastPreviewPlanId, stepUpToken: body.stepUpToken, confirmRisks: true }),
+    }));
+  }
+  return applyPricingRoute(request);
+}
+
+function post(data: object) {
+  return new Request('http://localhost/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+}
 
 function seedProduct(overrides: {
   id: string;
@@ -103,6 +158,8 @@ describe('admin pricing adjustment routes', () => {
     seedProduct({ id: 'product_1', catalogNumber: 'CAT-1', price: 100, costPrice: 40, minimumSalePrice: 90 });
     seedProduct({ id: 'product_2', catalogNumber: 'CAT-2', price: 50, pricingMode: 'inquiry', costPrice: 20 });
     authMock.mockResolvedValue({ user: { id: 'admin_test_id', email: 'admin@test.com', role: 'admin', sessionId: 'session-1' } });
+    costPriceReadMock.mockReturnValue(true);
+    lastPreviewPlanId = null;
     mfaRequiredMock.mockResolvedValue(false);
     adminMfaRequiredMock.mockReturnValue(false);
     phase1EnabledMock.mockReturnValue(false);
@@ -122,7 +179,54 @@ describe('admin pricing adjustment routes', () => {
     expect(JSON.stringify(body)).not.toContain('costPrice');
   });
 
-  it('applies public prices, keeps cost price unchanged, and floors to minimum sale price', async () => {
+  it('requires explicit risk confirmation instead of silently flooring below the minimum sale price', async () => {
+    const preview = await previewPricing(request('/api/admin/pricing-adjustments/preview', {
+      mode: 'percent',
+      direction: 'decrease',
+      amount: 20,
+    }));
+    expect(preview.status).toBe(200);
+    const previewBody = await preview.json();
+    expect(previewBody.preview.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        warnings: expect.arrayContaining([expect.any(String)]),
+      }),
+    ]));
+
+    const response = await applyPricingRoute(new Request('http://localhost/api/admin/pricing-adjustments/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        planId: previewBody.preview.planId,
+        confirmRisks: false,
+      }),
+    }));
+    expect(response.status).toBe(409);
+
+    const confirmed = await applyPricingRoute(new Request('http://localhost/api/admin/pricing-adjustments/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        planId: previewBody.preview.planId,
+        reason: '确认低于最低成交价的风险',
+        confirmRisks: true,
+      }),
+    }));
+    expect(confirmed.status).toBe(200);
+    const body = await confirmed.json();
+    expect(body.result.updatedCount).toBe(1);
+
+    const row = getTestDb().prepare('SELECT price, costPrice, minimumSalePrice FROM Product WHERE id = ?').get('product_1') as {
+      price: number;
+      costPrice: number;
+      minimumSalePrice: number;
+    };
+    expect(row.price).toBe(80);
+    expect(row.costPrice).toBe(40);
+    expect(row.minimumSalePrice).toBe(90);
+  });
+
+  it('keeps the legacy apply adapter on the immutable plan and does not floor the result', async () => {
     await previewPricing(request('/api/admin/pricing-adjustments/preview', {
       mode: 'percent',
       direction: 'decrease',
@@ -136,14 +240,13 @@ describe('admin pricing adjustment routes', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.result.updatedCount).toBe(1);
-    expect(body.result.flooredCount).toBe(1);
 
     const row = getTestDb().prepare('SELECT price, costPrice, minimumSalePrice FROM Product WHERE id = ?').get('product_1') as {
       price: number;
       costPrice: number;
       minimumSalePrice: number;
     };
-    expect(row.price).toBe(90);
+    expect(row.price).toBe(80);
     expect(row.costPrice).toBe(40);
     expect(row.minimumSalePrice).toBe(90);
   });
@@ -244,7 +347,7 @@ describe('admin pricing adjustment routes', () => {
     expect((await preview.json()).preview.changeCount).toBe(1);
   });
 
-  it('lets set mode assign a public price to inquiry products', async () => {
+  it('lets set mode assign a public price to inquiry products without changing pricingMode', async () => {
     const preview = await previewPricing(request('/api/admin/pricing-adjustments/preview', {
       mode: 'set',
       amount: 88,
@@ -264,7 +367,7 @@ describe('admin pricing adjustment routes', () => {
       pricingMode: string;
     };
     expect(row.price).toBe(88);
-    expect(row.pricingMode).toBe('fixed');
+    expect(row.pricingMode).toBe('inquiry');
   });
 
   it('skips inquiry product variants during preview', async () => {
@@ -316,7 +419,7 @@ describe('admin pricing adjustment routes', () => {
     expect(row.price).toBe(110);
   });
 
-  it('writes catalog, market, promo, cost and floor prices from imported rows, including specs', async () => {
+  it('writes the supported catalog price fields from imported rows, keeps promo control out of this route, and includes specs', async () => {
     getTestDb().prepare(`
       INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, originalPrice, promotionalPrice, costPrice, minimumSalePrice)
       VALUES ('variant_1', 'product_1', 'CAT-1-100', '100ul', 50, 60, NULL, 20, 40)
@@ -333,7 +436,6 @@ describe('admin pricing adjustment routes', () => {
           catalogNumber: 'CAT-1',
           originalPrice: 130,
           price: 70,
-          promotionalPrice: 65,
           costPrice: 45,
           minimumSalePrice: 90,
         },
@@ -354,10 +456,12 @@ describe('admin pricing adjustment routes', () => {
     expect(preview.status).toBe(200);
     const previewBody = await preview.json();
     expect(previewBody.preview.changeCount).toBe(2);
-    expect(previewBody.preview.flooredCount).toBe(1);
+    expect(previewBody.preview.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ warnings: expect.any(Array) }),
+    ]));
     expect(previewBody.preview.samples.some((sample: { fieldLabel?: string }) => sample.fieldLabel === '目录价')).toBe(true);
     expect(previewBody.preview.samples.some((sample: { fieldLabel?: string }) => sample.fieldLabel === '进货价')).toBe(true);
-    expect(JSON.stringify(previewBody)).not.toContain('costPrice');
+    expect(previewBody.preview.items[0].afterPrices.costPrice).toBe(45);
 
     const apply = await applyPricing(new Request('http://localhost/api/admin/pricing-adjustments/apply', {
       method: 'POST',
@@ -375,9 +479,9 @@ describe('admin pricing adjustment routes', () => {
       minimumSalePrice: number;
       pricingMode: string;
     };
-    expect(product.price).toBe(90);
+    expect(product.price).toBe(70);
     expect(product.originalPrice).toBe(130);
-    expect(product.promotionalPrice).toBe(90);
+    expect(product.promotionalPrice).toBeNull();
     expect(product.costPrice).toBe(45);
     expect(product.minimumSalePrice).toBe(90);
 
@@ -409,7 +513,7 @@ describe('admin pricing adjustment routes', () => {
 
   it('rejects apply when preview has not been generated', async () => {
     const response = await applyPricing(request('/api/admin/pricing-adjustments/apply', {}));
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(400);
     const body = await response.json();
     expect(body.error).toContain('预览');
   });
@@ -491,32 +595,18 @@ describe('admin pricing adjustment routes', () => {
     expect(row.price).toBe(200);
   });
 
-  it('keeps promotional price at zero instead of flooring it to the minimum sale price', async () => {
-    const payload = {
-      brand: 'CST',
-      scope: 'catalog',
-      mode: 'file',
-      includeVariants: false,
-      reason: '按表格调价',
-      catalogItems: [{ catalogNumber: 'CAT-1', promotionalPrice: 0 }],
-    };
-    await previewPricing(new Request('http://localhost/api/admin/pricing-adjustments/preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+  it('does not write promotional prices through the bulk pricing route', async () => {
+    const preview = await previewPricingRoute(request('/preview', {
+      scope: 'catalog', mode: 'file', catalogItems: [{ catalogNumber: 'CAT-1', promotionalPrice: 0 }],
     }));
-    const apply = await applyPricing(new Request('http://localhost/api/admin/pricing-adjustments/apply', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }));
-    expect(apply.status).toBe(200);
+    expect(preview.status).toBe(400);
+    expect((await preview.json()).error).toContain('/admin/promotions');
     const row = getTestDb().prepare('SELECT promotionalPrice, promotion, price FROM Product WHERE id = ?').get('product_1') as {
       promotionalPrice: number | null;
       promotion: number;
       price: number;
     };
-    expect(row.promotionalPrice).toBe(0);
+    expect(row.promotionalPrice).toBeNull();
     expect(row.promotion).toBe(0);
     expect(row.price).toBe(100);
   });
@@ -559,7 +649,7 @@ describe('admin pricing adjustment routes', () => {
     expect(variant.costPrice).toBe(33);
   });
 
-  it('re-floors a merged selling price against the combined minimum sale price', async () => {
+  it('warns on a merged selling price below the minimum instead of re-flooring it', async () => {
     getTestDb().prepare(`
       INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, originalPrice, costPrice, minimumSalePrice)
       VALUES ('variant_floor_merge', 'product_1', 'CAT-1-100', '100ul', 50, 60, 20, 40)
@@ -581,7 +671,10 @@ describe('admin pricing adjustment routes', () => {
       body: JSON.stringify(payload),
     }));
     expect(preview.status).toBe(200);
-    expect((await preview.json()).preview.flooredCount).toBe(1);
+    const previewBody = await preview.json();
+    expect(previewBody.preview.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ warnings: expect.arrayContaining([expect.any(String)]) }),
+    ]));
 
     const apply = await applyPricing(new Request('http://localhost/api/admin/pricing-adjustments/apply', {
       method: 'POST',
@@ -593,11 +686,11 @@ describe('admin pricing adjustment routes', () => {
       price: number;
       minimumSalePrice: number;
     };
-    expect(variant.price).toBe(90);
+    expect(variant.price).toBe(88);
     expect(variant.minimumSalePrice).toBe(90);
   });
 
-  it('lets file mode assign a public price to inquiry products', async () => {
+  it('lets file mode assign a public price to inquiry products without changing pricingMode', async () => {
     const payload = {
       brand: 'CST',
       scope: 'catalog',
@@ -622,7 +715,7 @@ describe('admin pricing adjustment routes', () => {
       pricingMode: string;
     };
     expect(row.price).toBe(88);
-    expect(row.pricingMode).toBe('fixed');
+    expect(row.pricingMode).toBe('inquiry');
   });
 
   it('matches imported catalogs without requiring an adjustment amount', async () => {
@@ -705,7 +798,8 @@ describe('admin pricing adjustment routes', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }));
-    expect(apply.status).toBe(200);
+    expect(apply.status).toBe(409);
+    expect((await apply.json()).code).toBe('NO_CHANGES');
     const product = getTestDb().prepare('SELECT price FROM Product WHERE id = ?').get('product_1') as { price: number };
     expect(product.price).toBe(100);
   });
@@ -741,12 +835,13 @@ describe('admin pricing adjustment routes', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }));
-    expect(apply.status).toBe(200);
+    expect(apply.status).toBe(409);
+    expect((await apply.json()).code).toBe('NO_CHANGES');
     const product = getTestDb().prepare('SELECT price FROM Product WHERE id = ?').get('product_1') as { price: number };
     expect(product.price).toBe(100);
   });
 
-  it('creates catalog products that were missing during import', async () => {
+  it('returns Gone for the retired create-missing endpoint without writing products', async () => {
     const response = await createMissingPricing(new Request('http://localhost/api/admin/pricing-adjustments/create-missing', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -772,125 +867,36 @@ describe('admin pricing adjustment routes', () => {
         }],
       }),
     }));
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.result).toMatchObject({ createdCount: 1, skippedCount: 0, createdCatalogs: ['NEW-1'] });
-    expect(JSON.stringify(body)).not.toContain('costPrice');
-
-    const product = getTestDb().prepare('SELECT name, price, originalPrice, promotionalPrice, costPrice, minimumSalePrice, pricingMode, category FROM Product WHERE catalogNumber = ?').get('NEW-1') as {
-      name: string;
-      price: number;
-      originalPrice: number;
-      promotionalPrice: number;
-      costPrice: number;
-      minimumSalePrice: number;
-      pricingMode: string;
-      category: string;
-    };
-    expect(product).toMatchObject({
-      name: '新抗体',
-      price: 88,
-      originalPrice: 120,
-      promotionalPrice: 80,
-      costPrice: 40,
-      minimumSalePrice: 70,
-      pricingMode: 'fixed',
-      category: '抗体',
-    });
-    const variant = getTestDb().prepare('SELECT spec, price, costPrice FROM ProductVariant WHERE catalogNumber = ?').get('NEW-1-100ul') as {
-      spec: string;
-      price: number;
-      costPrice: number;
-    };
-    expect(variant).toEqual({ spec: '100ul', price: 160, costPrice: 70 });
-    const variantHistory = getTestDb().prepare(`
-      SELECT kind, amount FROM ProductPrice
-      WHERE variantId = (SELECT id FROM ProductVariant WHERE catalogNumber = 'NEW-1-100ul') ORDER BY kind
-    `).all();
-    expect(variantHistory).toEqual([{ kind: 'cost', amount: 70 }, { kind: 'list', amount: 160 }]);
-
-    const again = await createMissingPricing(new Request('http://localhost/api/admin/pricing-adjustments/create-missing', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        brand: 'CST',
-        category: '抗体',
-        drafts: [{ catalogNumber: 'NEW-1', name: '新抗体', price: 99 }],
-      }),
-    }));
-    expect((await again.json()).result).toMatchObject({ createdCount: 0, skippedCount: 1 });
+    expect(response.status).toBe(410);
+    expect((await response.json()).code).toBe('GONE');
+    expect(getTestDb().prepare('SELECT count(*) AS count FROM Product WHERE catalogNumber = ?').get('NEW-1')).toEqual({ count: 0 });
   });
 
-  it('auto-classifies missing catalog products onto the current category tree', async () => {
-    const response = await createMissingPricing(new Request('http://localhost/api/admin/pricing-adjustments/create-missing', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        brand: 'CST',
-        autoClassify: true,
-        drafts: [{
-          catalogNumber: 'SEC-1',
-          name: 'Goat Anti-Rabbit IgG H&L (HRP)',
-          price: 88,
-        }],
-      }),
-    }));
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.result).toMatchObject({ createdCount: 1, classifiedCount: 1, createdCatalogs: ['SEC-1'] });
-    const product = getTestDb().prepare('SELECT category, subcategory FROM Product WHERE catalogNumber = ?').get('SEC-1') as {
-      category: string;
-      subcategory: string;
-    };
-    expect(product).toEqual({ category: '二抗', subcategory: 'HRP偶联二抗' });
-  });
-
-  it('classifies missing catalog drafts with the same catalog index as create-missing', async () => {
-    const missingBrand = await classifyPreviewPricing(new Request('http://localhost/api/admin/pricing-adjustments/classify-preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        items: [{ name: 'Goat Anti-Rabbit IgG H&L (HRP)', catalogNumber: 'SEC-1' }],
-      }),
-    }));
-    expect(missingBrand.status).toBe(200);
-
-    const tooMany = await classifyPreviewPricing(new Request('http://localhost/api/admin/pricing-adjustments/classify-preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        brand: 'CST',
-        items: Array.from({ length: MAX_CLASSIFY_PREVIEW + 1 }, (_, index) => ({
-          name: `商品 ${index + 1}`,
-          catalogNumber: `ITEM-${index + 1}`,
-        })),
-      }),
-    }));
-    expect(tooMany.status).toBe(400);
-    expect((await tooMany.json()).error).toContain('200');
-
+  it('returns Gone for the retired classify-preview endpoint', async () => {
     const response = await classifyPreviewPricing(new Request('http://localhost/api/admin/pricing-adjustments/classify-preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         brand: 'CST',
         items: [{
-          name: 'Goat Anti-Rabbit IgG H&L (HRP)',
           catalogNumber: 'SEC-1',
-          spec: '',
+          name: 'Goat Anti-Rabbit IgG H&L (HRP)',
         }],
       }),
     }));
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      suggestions: [{
-        catalogNumber: 'SEC-1',
-        spec: '',
-        ok: true,
-        category: '二抗',
-        subcategory: 'HRP偶联二抗',
-      }],
-    });
+    expect(response.status).toBe(410);
+  });
+
+  it('returns Gone for classify-preview even for formerly valid and oversized inputs', async () => {
+    const response = await classifyPreviewPricing(new Request('http://localhost/api/admin/pricing-adjustments/classify-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        brand: 'CST',
+        items: Array.from({ length: 3 }, (_, index) => ({ name: `商品 ${index + 1}`, catalogNumber: `ITEM-${index + 1}` })),
+      }),
+    }));
+    expect(response.status).toBe(410);
   });
 
   it('previews a large file sheet in chunks and still applies the assembled plan', async () => {
@@ -915,7 +921,6 @@ describe('admin pricing adjustment routes', () => {
       body: JSON.stringify(full),
     }));
     const singlePreview = (await single.json()).preview;
-    getTestDb().prepare(`DELETE FROM TransientEntry WHERE key LIKE 'price-adjustment-plan:%'`).run();
 
     const first = await previewChunk(new Request('http://localhost/api/admin/pricing-adjustments/preview/chunk', {
       method: 'POST',
@@ -930,15 +935,11 @@ describe('admin pricing adjustment routes', () => {
     expect(first.status).toBe(200);
     const firstBody = await first.json();
     expect(firstBody.complete).toBe(false);
-    expect(firstBody.chunkPreview.changeCount).toBe(1);
+    expect(firstBody.chunkPreview).toBeNull();
     expect(firstBody.preview).toBeNull();
 
-    const earlyApply = await applyPricing(new Request('http://localhost/api/admin/pricing-adjustments/apply', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(full),
-    }));
-    expect(earlyApply.status).toBe(409);
+    const earlyApply = await applyPricingRoute(post({ planId: firstBody.batchId }));
+    expect(earlyApply.status).toBe(404);
 
     const second = await previewChunk(new Request('http://localhost/api/admin/pricing-adjustments/preview/chunk', {
       method: 'POST',
@@ -955,7 +956,7 @@ describe('admin pricing adjustment routes', () => {
     const secondBody = await second.json();
     expect(secondBody.complete).toBe(true);
     expect(secondBody.receivedCount).toBe(2);
-    expect(secondBody.preview).toEqual(singlePreview);
+    expect(secondBody.preview).toMatchObject({ changeCount: singlePreview.changeCount, samples: singlePreview.samples, riskSummary: singlePreview.riskSummary });
 
     const apply = await applyPricing(new Request('http://localhost/api/admin/pricing-adjustments/apply', {
       method: 'POST',
@@ -968,7 +969,7 @@ describe('admin pricing adjustment routes', () => {
       price: number;
       minimumSalePrice: number;
     };
-    expect(variant).toEqual({ price: 90, minimumSalePrice: 90 });
+    expect(variant).toEqual({ price: 88, minimumSalePrice: 90 });
   });
 
   it('keeps percent catalog chunks on the same apply payload', async () => {
@@ -1012,7 +1013,7 @@ describe('admin pricing adjustment routes', () => {
       }),
     }));
     expect(second.status).toBe(200);
-    expect((await second.json()).preview).toEqual(singlePreview);
+    expect((await second.json()).preview).toMatchObject({ changeCount: singlePreview.changeCount, samples: singlePreview.samples, riskSummary: singlePreview.riskSummary });
 
     const apply = await applyPricing(new Request('http://localhost/api/admin/pricing-adjustments/apply', {
       method: 'POST',
@@ -1125,12 +1126,11 @@ describe('admin pricing adjustment routes', () => {
     expect(response.status).toBe(200);
     expect((await response.json()).preview.changeCount).toBe(1);
     const names = getTestDb().prepare(`
-      SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE '%catalog_lower%'
+      SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE '%adjustment_key%'
     `).all() as Array<{ name: string }>;
     expect(names.map((row) => row.name).sort()).toEqual([
-      'ProductVariant_catalog_lower_idx',
-      'Product_brand_catalog_lower_idx',
-      'Product_catalog_lower_idx',
+      'ProductVariant_adjustment_key_idx',
+      'Product_adjustment_key_idx',
     ]);
   });
 
@@ -1143,4 +1143,125 @@ describe('admin pricing adjustment routes', () => {
     }));
     expect(response.status).toBe(401);
   });
+
+  it('authenticates before reading streamed JSON or multipart bodies and enforces actual bytes', async () => {
+    const admin = await authMock();
+    authMock.mockResolvedValue(null);
+    for (const handler of [previewPricingRoute, previewChunkRoute, matchPricing, applyPricingRoute]) {
+      const body = post({ ignored: true });
+      expect((await handler(body)).status).toBe(401);
+      expect(body.bodyUsed).toBe(false);
+    }
+    const file = post({});
+    file.headers.set('Content-Type', 'multipart/form-data; boundary=example');
+    expect((await previewPricingRoute(file)).status).toBe(401);
+    expect(file.bodyUsed).toBe(false);
+    authMock.mockResolvedValue(admin);
+    const oversized = post({ data: 'x'.repeat(5 * 1024 * 1024) });
+    oversized.headers.set('Content-Length', '1');
+    expect((await previewPricingRoute(oversized)).status).toBe(413);
+  });
+
+  it('imports a CSV with metadata, then exports only unmatched SKUs with quoted, safe cells', async () => {
+    const boundary = 'synthetic-file';
+    const data = 'title\r\n品牌,货号,商品名,售价\r\nCST,CAT-1,,95\r\nCST,0001,"+name, example",5';
+    const upload = new Request('http://localhost/', {
+      method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=' + boundary },
+      body: `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="test.csv"\r\nContent-Type: text/csv\r\n\r\n${data}\r\n--${boundary}--\r\n`,
+    });
+    const response = await previewPricingRoute(upload);
+    expect(response.status).toBe(200);
+    const { preview } = await response.json();
+    expect(preview).toMatchObject({ detectedHeaderRow: 2, changeCount: 1, unmatchedCount: 1 });
+    expect(preview.sheets).toContain(preview.selectedSheet);
+    const context = { params: Promise.resolve({ id: preview.planId }) };
+    const exported = await exportPlan(new Request('http://localhost/?filter=unmatched'), context);
+    expect(exported.headers.get('content-type')).toContain('text/csv');
+    const text = await exported.text();
+    expect(text).toContain('"0001"');
+    expect(text).toContain(`"'+name, example"`);
+    expect(text).not.toContain('CAT-1');
+    const page = await readPlan(new Request('http://localhost/?page=2&pageSize=1'), context);
+    expect((await page.json()).preview.items).toMatchObject([{ status: 'unmatched', catalogNumber: '0001' }]);
+    const chunk = await previewChunkRoute(post({ planId: preview.planId, chunkSize: 1, chunkIndex: 0 }));
+    expect((await chunk.json()).preview.items).toMatchObject([{ status: 'changed', catalogNumber: 'CAT-1' }]);
+    seedAdmin(getTestDb(), 'other', 'other@example.test');
+    authMock.mockResolvedValue({ user: { id: 'other', email: 'other@example.test', role: 'admin', sessionId: 'session-other' } });
+    expect((await exportPlan(new Request('http://localhost/'), context)).status).toBe(404);
+    expect((await applyPricingRoute(post({ planId: preview.planId }))).status).toBe(404);
+  });
+
+  it('searches all brands and applies intersecting rule filters only to matching records', async () => {
+    const db = getTestDb();
+    db.exec("UPDATE Product SET brand=' Mock ', spec='Unit' WHERE id='product_1'");
+    const insert = db.prepare('INSERT INTO Brand(id,name,updatedAt) VALUES(?,?,CURRENT_TIMESTAMP)');
+    for (let i = 0; i <= 250; i++) insert.run('brand_' + i, 'Mock' + i);
+    const response = await pricingMeta(new Request('http://localhost/?search=mOCK'));
+    const body = await response.json();
+    expect(body.brands).toHaveLength(252);
+    expect(body.categories).toContain('抗体');
+    expect(body.specs).toContain('Unit');
+    expect(body.canEditCostPrice).toBe(true);
+    const rule = { mode: 'set', amount: 96, reason: 'Rule test' };
+    expect((await previewPricingRoute(post(rule))).status).toBe(400);
+    const scoped = await previewPricingRoute(post({ ...rule, brands: ['mock'], specs: ['unit'] }));
+    expect((await scoped.json()).preview.items).toMatchObject([{ productId: 'product_1' }]);
+    const none = await previewPricingRoute(post({ ...rule, brands: ['MOCK'], specs: ['other'] }));
+    expect((await none.json()).preview.changeCount).toBe(0);
+    const all = await previewPricingRoute(post({ ...rule, confirmSiteWide: true }));
+    expect((await all.json()).preview.changeCount).toBe(2);
+  });
+
+  it('keeps confirmed matches across preview and apply, rejects conflicts and unsaved edits', async () => {
+    const item = { catalogNumber: ' cat-1 ', brand: ' cSt ', name: 'Different', manuallyResolved: true };
+    const match = await matchPricing(post({ catalogItems: [item] }));
+    expect((await match.json()).matches[0]).toMatchObject({ matched: true, manuallyResolved: true });
+    const base = { mode: 'file', reason: 'Manual match' };
+    const edits = [{ ...item, price: 95 }, { ...item, originalPrice: 140 }];
+    const conflict = await previewPricingRoute(post({ ...base, catalogItems: [...edits, { ...item, price: 100 }] }));
+    expect(conflict.status).toBe(400);
+    const response = await previewPricingRoute(post({ ...base, catalogItems: edits }));
+    const { preview } = await response.json();
+    expect(preview.items).toMatchObject([{ manuallyResolved: true, afterPrices: { price: 95, originalPrice: 140 } }]);
+    const planId = preview.planId;
+    expect((await applyPricingRoute(post({ planId, catalogItems: [{ ...item, price: 99 }] }))).status).toBe(400);
+    expect((await applyPricingRoute(post({ planId }))).status).toBe(200);
+    expect(getTestDb().prepare("SELECT price,originalPrice FROM Product WHERE id='product_1'").get()).toEqual({ price: 95, originalPrice: 140 });
+  });
+
+  it('expires plans and clears their draft rows on the next preview', async () => {
+    const input = { mode: 'file', reason: 'Expiry check', catalogItems: [{ catalogNumber: 'CAT-1', price: 99 }] };
+    const { preview } = await (await previewPricingRoute(post(input))).json();
+    getTestDb().prepare('UPDATE PricingAdjustmentPlan SET expiresAt=? WHERE id=?').run(new Date(0).toISOString(), preview.planId);
+    expect((await applyPricingRoute(post({ planId: preview.planId }))).status).toBe(409);
+    expect((await previewPricingRoute(post(input))).status).toBe(200);
+    expect(getTestDb().prepare('SELECT id FROM PricingAdjustmentPlanItem WHERE planId=?').all(preview.planId)).toEqual([]);
+  });
+
+  it('pages a server plan larger than 8 MiB and applies a single selected item by id', async () => {
+    const db = getTestDb();
+    const insert = db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, price, updatedAt)
+      VALUES (?, ?, ?, 'Synthetic-large', 100, CURRENT_TIMESTAMP)
+    `);
+    const label = 'Product '.repeat(256);
+    db.transaction(() => {
+      for (let i = 0; i < 3600; i++) insert.run('large-' + i, 'SKU-' + i, label);
+    })();
+    const res = await previewPricingRoute(post({
+      mode: 'set', brand: 'synthetic-large', priceField: 'price', amount: 101, pageSize: 2, reason: 'Size test',
+    }));
+    expect(res.status).toBe(200);
+    const { preview } = await res.json();
+    expect(preview.total).toBe(3600);
+    expect(preview.items).toHaveLength(2);
+    expect(JSON.stringify(preview).length).toBeLessThan(100_000);
+    const bytes = db.prepare('SELECT sum(length(CAST(payloadJson AS BLOB))) FROM PricingAdjustmentPlanItem WHERE planId=?')
+      .pluck().get(preview.planId);
+    expect(bytes).toBeGreaterThan(8 * 1024 * 1024);
+    const selected = preview.items[1];
+    const apply = await applyPricingRoute(post({ planId: preview.planId, selectedItemIds: [selected.id] }));
+    expect((await apply.json()).result).toMatchObject({ updatedCount: 1, status: 'applied' });
+    expect(db.prepare("SELECT id FROM Product WHERE brand='Synthetic-large' AND price=101").all()).toEqual([{ id: selected.productId }]);
+  }, 20000);
 });

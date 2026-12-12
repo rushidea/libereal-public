@@ -1731,3 +1731,89 @@ model LegalDocument {
   @@index([published])
   @@index([sortOrder])
 }
+
+// Temporary, owner-bound previews. Only the normalized rows survive parsing.
+// Expiration cascades to rows, never to the independent audit history below.
+model PricingAdjustmentPlan {
+  id          String   @id @default(cuid())
+  mode        String
+  scopeJson   String
+  summaryJson String
+  totalRows   Int
+  createdById String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  items       PricingAdjustmentPlanItem[]
+
+  @@index([expiresAt])
+  @@index([createdById, createdAt])
+}
+
+model PricingAdjustmentPlanItem {
+  id          String   @id @default(cuid())
+  planId      String
+  rowIndex    Int
+  status      String
+  payloadJson String
+  hasWarnings Boolean  @default(false)
+  changesCost Boolean  @default(false)
+  selected    Boolean  @default(false)
+  plan        PricingAdjustmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, rowIndex])
+  @@index([planId, status, rowIndex])
+  @@index([planId, selected, rowIndex])
+}
+
+model PricingAdjustmentBatch {
+  id               String    @id @default(cuid())
+  planId           String    @unique
+  mode             String
+  status           String
+  scopeSummary     String
+  reason           String
+  totalItems       Int
+  appliedItems     Int       @default(0)
+  rolledBackItems  Int       @default(0)
+  chunkSize        Int
+  selectionHash    String
+  riskSummary      String
+  changesCost      Boolean
+  createdById      String
+  createdByEmail   String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  rolledBackAt     DateTime?
+  rolledBackById   String?
+  rolledBackReason String?
+  items            PricingAdjustmentItem[]
+
+  @@index([createdAt, id])
+  @@index([mode, status, createdAt])
+}
+
+// Historical identifiers and labels remain available after a catalog deletion.
+model PricingAdjustmentItem {
+  id             String    @id @default(cuid())
+  batchId        String
+  rowIndex       Int
+  productId      String
+  variantId      String?
+  catalogNumber  String
+  productName    String
+  brand          String
+  spec           String?
+  status         String
+  changedFields  String
+  beforePrices   String
+  afterPrices    String
+  warnings       String
+  rolledBackAt   DateTime?
+  rolledBackById String?
+  createdAt      DateTime  @default(now())
+  batch          PricingAdjustmentBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  @@unique([batchId, rowIndex])
+  @@index([batchId, status])
+  @@index([productId, variantId])
+}
