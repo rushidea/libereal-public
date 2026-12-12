@@ -685,6 +685,9 @@ export function getTestDb(): Database.Database {
       createdBy TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL
     );
     CREATE TABLE IF NOT EXISTS ShipmentItem (
+      "batchId" TEXT,
+      "batchNumber" TEXT,
+      "batchAllocations" TEXT NOT NULL DEFAULT '[]',
       id TEXT PRIMARY KEY, shipmentId TEXT NOT NULL, orderItemId TEXT NOT NULL, quantity INTEGER NOT NULL,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(shipmentId, orderItemId)
     );
@@ -693,19 +696,31 @@ export function getTestDb(): Database.Database {
       message TEXT, metadata TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS InventoryAccount (
+      "stockMode" TEXT NOT NULL DEFAULT 'supplier_sync',
+      "supplierStatus" TEXT NOT NULL DEFAULT 'in_stock',
+      "supplierQuantity" INTEGER,
+      "supplierLeadTime" TEXT,
+      "supplierSyncedAt" DATETIME,
+      "supplierSyncSource" TEXT,
+      "supplierStatusLocked" BOOLEAN NOT NULL DEFAULT false,
       id TEXT PRIMARY KEY, productId TEXT NOT NULL, variantId TEXT,
-      actualQuantity INTEGER NOT NULL DEFAULT -1, availableQuantity INTEGER NOT NULL DEFAULT -1,
+      actualQuantity INTEGER NOT NULL DEFAULT 0, availableQuantity INTEGER NOT NULL DEFAULT 0,
       reservedQuantity INTEGER NOT NULL DEFAULT 0, shippedQuantity INTEGER NOT NULL DEFAULT 0,
       inboundQuantity INTEGER NOT NULL DEFAULT 0, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL, UNIQUE(productId, variantId)
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS "InventoryAccount_productId_null_variant_key" ON "InventoryAccount"("productId") WHERE "variantId" IS NULL;
     CREATE TABLE IF NOT EXISTS InventoryBatch (
+      "status" TEXT NOT NULL DEFAULT 'active',
+      "receiptType" TEXT NOT NULL DEFAULT 'purchase',
+      "supplierRef" TEXT,
       id TEXT PRIMARY KEY, inventoryAccountId TEXT NOT NULL, batchNumber TEXT NOT NULL,
       quantity INTEGER NOT NULL, reservedQuantity INTEGER NOT NULL DEFAULT 0, expiryDate DATETIME,
       receivedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL, UNIQUE(inventoryAccountId, batchNumber)
     );
     CREATE TABLE IF NOT EXISTS InventoryReservation (
+      "supplierBackorderQty" INTEGER NOT NULL DEFAULT 0,
       id TEXT PRIMARY KEY, inventoryAccountId TEXT NOT NULL, orderId TEXT NOT NULL, orderItemId TEXT UNIQUE NOT NULL,
       quantity INTEGER NOT NULL, fulfilledQuantity INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL

@@ -98,6 +98,7 @@ export default function VariantSelectModal({
               <button
                 key={key}
                 type="button"
+                disabled={mode === 'cart' && (variant.inStock ?? product.inStock) === false}
                 onClick={() => setSelectedKey(key)}
                 className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
                   active
@@ -107,7 +108,7 @@ export default function VariantSelectModal({
               >
                 <div className="min-w-0">
                   <p className={`break-words text-sm font-semibold ${uiSurfaces.titleText}`}>{title}</p>
-                  <p className={`mt-0.5 font-mono text-xs ${uiSurfaces.mutedText}`}>{variant.catalogNumber}</p>
+                  <p className={`mt-0.5 font-mono text-xs ${uiSurfaces.mutedText}`}>{variant.catalogNumber}{(variant.inStock ?? product.inStock) === false ? ' · 暂时缺货' : ''}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span className="text-right text-sm font-semibold tabular-nums text-brand-700">

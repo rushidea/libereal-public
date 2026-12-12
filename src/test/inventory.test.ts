@@ -37,27 +37,27 @@ describe('inventory service', () => {
     expect(await prisma.inventoryReservation.findUnique({ where: { orderItemId: 'oi1' } })).toMatchObject({ fulfilledQuantity: 2, status: 'active' });
   });
 
-  it('keeps unknown actual and available inventory at minus one', async () => {
+  it('tracks supplier-direct shipments without negative own stock', async () => {
     seed(-1);
     await prisma.$transaction(async (tx) => {
       await reserveOrderInventory(tx, 'o1');
       await shipOrderInventory(tx, 'o1', 'oi1', 1);
     });
-    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ actualQuantity: -1, availableQuantity: -1, reservedQuantity: 2, shippedQuantity: 1 });
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ stockMode: 'supplier_sync', actualQuantity: 0, availableQuantity: 0, reservedQuantity: 0, shippedQuantity: 1 });
   });
 
-  it('clamps availability when the first receipt is smaller than existing reservations and recomputes it on release', async () => {
+  it('keeps incoming stock separate from existing supplier commitments', async () => {
     seed(-1);
     getTestDb().exec("UPDATE OrderItem SET quantity = 5 WHERE id = 'oi1'");
     await prisma.$transaction((tx) => reserveOrderInventory(tx, 'o1'));
     const { account } = await prisma.$transaction((tx) => receiveInventoryBatch(tx, {
       productId: 'p1', batchNumber: 'first', quantity: 3,
     }));
-    expect(account).toMatchObject({ actualQuantity: 3, reservedQuantity: 5, availableQuantity: 0 });
-    expect(await prisma.product.findFirst()).toMatchObject({ stockQuantity: 0, inStock: false });
+    expect(account).toMatchObject({ actualQuantity: 3, reservedQuantity: 0, availableQuantity: 3 });
+    expect(await prisma.product.findFirst()).toMatchObject({ stockQuantity: 0, inStock: true });
     await prisma.$transaction((tx) => releaseOrderInventory(tx, 'o1'));
     expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ actualQuantity: 3, reservedQuantity: 0, availableQuantity: 3 });
-    expect(await prisma.product.findFirst()).toMatchObject({ stockQuantity: 3, inStock: true });
+    expect(await prisma.product.findFirst()).toMatchObject({ stockQuantity: 0, inStock: true });
   });
 
   it('reserves and ships unexpired batches by expiry, then receipt time, with undated stock last', async () => {
@@ -73,7 +73,7 @@ describe('inventory service', () => {
     ];
     await prisma.$transaction(async (tx) => {
       for (const [index, input] of batches.entries()) {
-        const { batch } = await receiveInventoryBatch(tx, { productId: 'p1', ...input });
+        const { batch } = await receiveInventoryBatch(tx, { productId: 'p1', allowQuarantinedExpired: true, ...input });
         await tx.inventoryBatch.update({ where: { id: batch.id }, data: { receivedAt: new Date(now - index * day) } });
       }
       await reserveOrderInventory(tx, 'o1');
@@ -100,7 +100,7 @@ describe('inventory service', () => {
     await prisma.inventoryBatch.updateMany({ where: { batchNumber: 'dated' }, data: { expiryDate: new Date(0) } });
     await prisma.$transaction((tx) => shipOrderInventory(tx, 'o1', 'oi1', 1));
     await expect(prisma.$transaction((tx) => shipOrderInventory(tx, 'o1', 'oi1', 1))).rejects.toThrow('INSUFFICIENT_ACTUAL_INVENTORY');
-    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ reservedQuantity: 1, actualQuantity: 1, shippedQuantity: 2 });
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ reservedQuantity: 1, actualQuantity: 0, shippedQuantity: 2 });
   });
 
   it('accepts an expiry equal to the current instant in both reservation and shipment', async () => {
@@ -122,7 +122,7 @@ describe('inventory service', () => {
   it('does not count expired lots as unbatched inventory', async () => {
     seed(0);
     await prisma.$transaction((tx) => receiveInventoryBatch(tx, {
-      productId: 'p1', batchNumber: 'expired', quantity: 3, expiryDate: new Date(0),
+      productId: 'p1', batchNumber: 'expired', quantity: 3, expiryDate: new Date(0), allowQuarantinedExpired: true,
     }));
     await expect(prisma.$transaction((tx) => reserveOrderInventory(tx, 'o1'))).rejects.toThrow('INSUFFICIENT_AVAILABLE_INVENTORY');
     expect(await prisma.inventoryReservation.count()).toBe(0);
@@ -139,7 +139,7 @@ describe('inventory service', () => {
   });
 
   it('allocates reservations to batches and releases the remaining batch reservation', async () => {
-    seed(-1);
+    seed(0);
     await prisma.$transaction(async (tx) => {
       await receiveInventoryBatch(tx, { productId: 'p1', batchNumber: 'LOT-1', quantity: 5 });
       await reserveOrderInventory(tx, 'o1');
@@ -180,7 +180,7 @@ describe('inventory service', () => {
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
     const rejected = results.find((result) => result.status === 'rejected') as PromiseRejectedResult;
-    expect(rejected.reason).toMatchObject({ message: 'INSUFFICIENT_AVAILABLE_INVENTORY' });
+    expect(rejected.reason).toMatchObject({ message: 'VARIANT_INSUFFICIENT_STOCK' });
     expect(await prisma.inventoryReservation.count()).toBe(1);
     expect(await prisma.inventoryAccount.findFirst({ where: { variantId: 'v1' } })).toMatchObject({
       actualQuantity: 1, availableQuantity: 0, reservedQuantity: 1,
@@ -252,7 +252,7 @@ describe('inventory service', () => {
     seed(8);
     const db = getTestDb();
     db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('v1', 'p1', 'CAT-1-V', '100 µL', 100)`).run();
-    db.prepare(`INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('acc-variant', 'p1', 'v1', 2, 2, 0, 0, 0, datetime('now'), datetime('now'))`).run();
+    db.prepare(`INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('own_only', 'acc-variant', 'p1', 'v1', 2, 2, 0, 0, 0, datetime('now'), datetime('now'))`).run();
     await prisma.$transaction((tx) => reserveOrderInventory(tx, 'o1', 'admin'));
     expect(await prisma.inventoryAccount.findFirst({ where: { variantId: 'v1' } })).toMatchObject({
       actualQuantity: 2, availableQuantity: 2, reservedQuantity: 0,
@@ -267,8 +267,8 @@ function seedVariant(input: { available: number; quantity: number; secondOrder?:
   const db = getTestDb();
   db.prepare(`INSERT INTO Product (id, catalogNumber, name, brand, price, stockQuantity, applications, reactivity, createdAt, updatedAt) VALUES ('p1', 'CAT-1', '产品', 'CST', 100, -1, '[]', '[]', datetime('now'), datetime('now'))`).run();
   db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('v1', 'p1', 'CAT-1-V', '100 µL', 100)`).run();
-  db.prepare(`INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('acc-product', 'p1', NULL, 20, 20, 0, 0, 0, datetime('now'), datetime('now'))`).run();
-  db.prepare(`INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('acc-variant', 'p1', 'v1', ?, ?, 0, 0, 0, datetime('now'), datetime('now'))`).run(input.available, input.available);
+  db.prepare(`INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('own_only', 'acc-product', 'p1', NULL, 20, 20, 0, 0, 0, datetime('now'), datetime('now'))`).run();
+  db.prepare(`INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('own_only', 'acc-variant', 'p1', 'v1', ?, ?, 0, 0, 0, datetime('now'), datetime('now'))`).run(input.available, input.available);
   db.prepare(`INSERT INTO "Order" (id, email, subtotal, total, status, createdAt, updatedAt) VALUES ('o1', 'buyer@test.com', 100, 100, 'pending', datetime('now'), datetime('now'))`).run();
   db.prepare(`INSERT INTO OrderItem (id, orderId, position, productId, name, unitPrice, quantity, shippedQty, status, metadata, createdAt, updatedAt) VALUES ('oi1', 'o1', 0, 'p1', '产品', 100, ?, 0, 'pending', ?, datetime('now'), datetime('now'))`).run(input.quantity, JSON.stringify({ variantId: 'v1' }));
   if (!input.secondOrder) return;

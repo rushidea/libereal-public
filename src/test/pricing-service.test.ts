@@ -173,8 +173,7 @@ describe('pricing service', () => {
       VALUES ('variant_stock', 'product_1', 'CAT-1-V', '100 µL', 100, 100)
     `).run();
     db.prepare(`
-      INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt)
-      VALUES ('acc_variant', 'product_1', 'variant_stock', 1, 1, 0, 0, 0, datetime('now'), datetime('now'))
+      INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('own_only', 'acc_variant', 'product_1', 'variant_stock', 1, 1, 0, 0, 0, datetime('now'), datetime('now'))
     `).run();
 
     const result = await verifyAndPriceItems([{

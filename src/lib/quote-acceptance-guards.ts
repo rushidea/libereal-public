@@ -32,28 +32,9 @@ export async function assertQuoteAcceptanceStock(
     };
   });
   const variantIds = await assertCatalogLinesAvailable(db, catalogLines, { allowUnknownProducts: true, resolveLegacyVariants: true });
-  const requested = new Map<string, number>();
-  const variantLines: Array<{ productId: string; quantity: number; variantId: string; metadata?: string | null }> = [];
-  for (const [index, line] of lines.entries()) {
-    if (!line.productId) continue;
-    const variantId = variantIds[index];
-    if (variantId) {
-      variantLines.push({ productId: line.productId, quantity: line.quantity, variantId, metadata: line.metadata });
-      continue;
-    }
-    requested.set(line.productId, (requested.get(line.productId) ?? 0) + line.quantity);
-  }
-  // 有规格的行在事务内按规格账户校验，不足抛出 VARIANT_INSUFFICIENT_STOCK（下单接口返回 400）。
-  await assertVariantCheckoutStock(db, variantLines);
-  for (const [productId, quantity] of requested) {
-    // 没有规格的行保持商品级库存账户（variantId 为空），数量用本次接受数量。
-    const account = await db.inventoryAccount.findFirst({ where: { productId, variantId: null } });
-    const available = account
-      ? account.availableQuantity
-      : (await db.product.findUnique({ where: { id: productId }, select: { stockQuantity: true } }))?.stockQuantity;
-    if (available == null || available < 0) continue;
-    if (available < quantity) throw new Error('INSUFFICIENT_STOCK');
-  }
+  await assertVariantCheckoutStock(db, lines.map((line, index) => ({
+    productId: line.productId, variantId: variantIds[index], quantity: line.quantity,
+  })));
   return lines.map((line, index) => {
     const variantId = variantIds[index];
     return variantId && variantId !== catalogLines[index].variantId

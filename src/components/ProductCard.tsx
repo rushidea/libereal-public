@@ -16,7 +16,7 @@ import {
   getProductImageUrl,
 } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
+import { cardFulfillment, variantFulfillment } from '@/lib/product-fulfillment';
 import VariantSelectModal from '@/components/VariantSelectModal';
 
 interface ProductCardProps {
@@ -42,6 +42,7 @@ function SpecPill({ label, value }: { label: string; value: string }) {
 function toCartProduct(product: Product, variant: ProductVariant): Product {
   return {
     ...product,
+    ...variantFulfillment(product, variant),
     variantId: variant.id,
     catalogNumber: variant.catalogNumber,
     price: variant.price,
@@ -81,16 +82,10 @@ export default function ProductCard({
   const displayCatalogNumber = singleVariant?.catalogNumber ?? product.catalogNumber;
   const displaySpec = singleVariant?.spec ?? (hasMultipleVariants ? undefined : product.spec);
   const displayOriginalPrice = priceDisplay?.strikethroughPrice;
-  const fulfillmentProduct = singleVariant
-    ? {
-        ...product,
-        inStock: singleVariant.inStock ?? product.inStock,
-        stockQuantity: singleVariant.stockQuantity ?? product.stockQuantity,
-        leadTime: singleVariant.leadTime ?? product.leadTime,
-        salesUnit: singleVariant.salesUnit ?? product.salesUnit,
-      }
-    : product;
-  const fulfillment = getProductFulfillmentPresentation(fulfillmentProduct);
+  const fulfillment = cardFulfillment(product);
+  const soldOut = hasMultipleVariants
+    ? variants.every(v => (v.inStock ?? product.inStock) === false)
+    : fulfillment.tone === 'error';
 
   const needsQuote = !hasDisplayPrice && !product.hazardous;
   const inQuickOrder = needsQuote && isInCart;
@@ -307,13 +302,13 @@ export default function ProductCard({
                 }
                 handleAddToCart();
               }}
-              disabled={!product.inStock || product.hazardous}
+              disabled={(!needsQuote && !isInCart && soldOut) || product.hazardous}
               className={`ml-auto flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] px-3 py-1.5 text-xs font-semibold transition-all hover:-translate-y-px active:translate-y-0 ${
                 isInCart || inQuickOrder
                   ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-hover)]'
                 : needsQuote
                     ? 'bg-amber-500 text-white hover:bg-amber-600'
-                    : product.inStock
+                    : !soldOut
                       ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-hover)]'
                       : 'cursor-not-allowed bg-[var(--brand-color-bg-disabled)] text-[var(--brand-color-text-placeholder)]'
               }`}

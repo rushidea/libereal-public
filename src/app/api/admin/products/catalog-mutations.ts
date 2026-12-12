@@ -1,7 +1,7 @@
 import type { Prisma, Product, ProductVariant } from '@prisma/client';
 import { writeAuditLog, type AuditEntry } from '@/lib/audit';
 import { enqueueBackgroundTask } from '@/lib/background-tasks';
-import { setActualInventory } from '@/lib/inventory';
+import { editSupplierInventory, setActualInventory } from '@/lib/inventory';
 import { ensureProductTaxonomy, recordProductPriceChanges, replaceGeneratedProductRecords } from '@/lib/product-catalog-records';
 import { invalidateProductFilters } from '@/lib/product-filter-cache';
 import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
@@ -222,8 +222,21 @@ export async function updateCatalogProduct(
 
   if (stockChanged) {
     try {
-      await setActualInventory(tx, { productId: id, actualQuantity: stockQuantity, reason: '商品管理人工调整库存', actorId: actor.id });
+      if (stockQuantity < 0) {
+        // Older editors send a negative value for supplier availability. Keep
+        // counted stock intact and never persist that sentinel in the ledger.
+        await editSupplierInventory(tx, id, null, {
+          stockMode: 'supplier_sync', supplierStatus: inStock === false ? 'out_of_stock' : 'in_stock',
+          supplierQuantity: null, supplierStatusLocked: true,
+        }, actor.id);
+      } else {
+        const account = await setActualInventory(tx, { productId: id, actualQuantity: stockQuantity, reason: '商品管理人工调整库存', actorId: actor.id });
+        if (account.stockMode === 'supplier_sync') await editSupplierInventory(tx, id, null, { stockMode: 'own_only' }, actor.id);
+      }
     } catch (error) {
+      if (error instanceof Error && error.message === 'BATCH_ADJUSTMENT_REQUIRED') {
+        throw new CatalogError('库存已按批次管理，请在库存管理中逐批调整。', 409);
+      }
       if (error instanceof Error && error.message === 'INVENTORY_BELOW_RESERVED') {
         throw new CatalogError('库存数量不能低于已预留数量。', 409);
       }

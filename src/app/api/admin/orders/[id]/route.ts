@@ -6,7 +6,7 @@ import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { releaseOrderReceivableOnCancellation, reserveOrderCredit, settleOrderReceivable } from '@/lib/customer-credit';
 import { assertOrderTransition, isAutoCloseableOrderStatus, isInactiveOrderStatus, requiresPaidAlipayRefund } from '@/lib/order-domain';
 import { restoreRedeemedOrderCoupons } from '@/lib/coupon-service';
-import { releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
+import { compareBatches, eligible, releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
 import { orderStatusRequiresFinanceWrite, receivableOccupiesCredit } from '@/lib/order-finance-access';
 import { requireAdmin } from '@/lib/session';
 import { writeAuditLog } from '@/lib/audit';
@@ -22,7 +22,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const order = await prisma.order.findUnique({
       where: { id },
       include: {
-        orderItems: { orderBy: { position: 'asc' } },
+        orderItems: { orderBy: { position: 'asc' }, include: {
+          inventoryReservation: { include: { batchAllocations: { include: { batch: true } } } },
+        } },
         statusHistory: { orderBy: { createdAt: 'asc' } },
         addressSnapshot: true,
         adjustments: { orderBy: { createdAt: 'asc' } },
@@ -35,10 +37,22 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
     const { orderItems, paymentAttempts, ...rest } = order;
+    const now = new Date();
     return NextResponse.json({
       order: {
         ...rest,
-        items: orderItems.map(orderItemView),
+        items: orderItems.map(item => {
+          const r = item.inventoryReservation;
+          if (r?.status !== 'active') return orderItemView(item);
+          return {
+            ...orderItemView(item), inventoryAccountId: r.inventoryAccountId, supplierBackorderQty: r.supplierBackorderQty,
+            suggestedBatchAllocations: r.batchAllocations
+              .filter(a => a.quantity > a.fulfilledQuantity && eligible(a.batch, now))
+              .sort((a, b) => compareBatches(a.batch, b.batch))
+              .map(a => ({ batchId: a.batchId, batchNumber: a.batch.batchNumber, expiryDate: a.batch.expiryDate,
+                quantity: a.quantity - a.fulfilledQuantity })),
+          };
+        }),
         payment: getAlipayPaymentSummary(rest, paymentAttempts[0]),
       },
     });
@@ -158,7 +172,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (message === POINTS_REFUND_FAILED) {
       return NextResponse.json({ error: POINTS_REFUND_FAILED }, { status: 409 });
     }
-    if (['CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT'].includes(message)) {
+    if (['CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT'].includes(message)) {
       return NextResponse.json({ error: message }, { status: 409 });
     }
     if (message === 'INVALID_ORDER_STATUS') return NextResponse.json({ error: message }, { status: 400 });

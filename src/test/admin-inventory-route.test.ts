@@ -91,8 +91,8 @@ describe('admin inventory route', () => {
       body: JSON.stringify({ productId: 'p1', actualQuantity: 1, reason: '盘点' }),
     }));
     expect(rejected.status).toBe(409);
-    expect(await rejected.json()).toEqual({ error: 'INVENTORY_BELOW_RESERVED' });
-    expect(mocks.requireAdmin).toHaveBeenCalledWith('inventory.write');
+    expect(await rejected.json()).toMatchObject({ code: 'INVENTORY_BELOW_RESERVED' });
+    expect(mocks.requireAdmin).toHaveBeenCalledWith('inventory.write', { token: undefined, action: 'admin_sensitive' });
     expect(await prisma.inventoryAccount.findUnique({ where: { id: 'acc-1' } })).toMatchObject({ actualQuantity: 10 });
 
     const received = await POST(new NextRequest('http://localhost/api/admin/inventory', {
@@ -102,7 +102,7 @@ describe('admin inventory route', () => {
     expect(received.status).toBe(201);
     const detail = await GET(new NextRequest('http://localhost/api/admin/inventory?accountId=acc-1'));
     const body = await detail.json();
-    expect(body.account.batches).toMatchObject([{ batchNumber: 'LOT-NEW', quantity: 4 }]);
+    expect(body.account.batches).toMatchObject([{ batchNumber: 'LOT-NEW', quantity: 4 }, { quantity: 10, reservedQuantity: 5 }]);
     expect(body.account.actualQuantity).toBe(14);
   });
 });

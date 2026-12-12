@@ -230,7 +230,7 @@ export async function POST(req: NextRequest) {
     const unavailableItem = verifiedItems.find((item) => getVerifiedInventoryError(item));
     if (unavailableItem) {
       const inventoryError = getVerifiedInventoryError(unavailableItem);
-      if (unavailableItem.variantId && inventoryError === 'INSUFFICIENT_STOCK') {
+      if (unavailableItem.variantId) {
         return NextResponse.json({
           error: VARIANT_STOCK_INSUFFICIENT_MESSAGE,
           code: VARIANT_STOCK_INSUFFICIENT,
@@ -511,7 +511,7 @@ export async function POST(req: NextRequest) {
             },
           });
 
-          await reserveOrderInventory(tx, created.id, session.user!.id as string, '下单预占规格库存', { variantLinesOnly: true });
+          await reserveOrderInventory(tx, created.id, session.user!.id as string, '下单预占库存', { catalogLinesOnly: true });
 
           if (pointsBreakdown) {
             const applied = await applyOrderPointsDeduction(tx, created.id);
@@ -532,6 +532,9 @@ export async function POST(req: NextRequest) {
           return created;
       }, orderCreatedAt);
     } catch (error) {
+      if (error instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(error.message)) {
+        return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
+      }
       if (isVariantStockInsufficientError(error)) {
         return NextResponse.json({ error: VARIANT_STOCK_INSUFFICIENT_MESSAGE, code: VARIANT_STOCK_INSUFFICIENT }, { status: 400 });
       }

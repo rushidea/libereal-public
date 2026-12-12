@@ -536,7 +536,7 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
     expect(quote.status).toBe(200);
     db.prepare('UPDATE QuoteItem SET metadata = ?').run(JSON.stringify({ spec: '10 mL' }));
     const stock = state === 'insufficient' ? 1 : 3;
-    db.prepare("INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, updatedAt) VALUES ('pack-stock', 'p1', 'pack', ?, ?, datetime('now'))").run(stock, stock);
+    db.prepare("INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, updatedAt) VALUES ('own_only', 'pack-stock', 'p1', 'pack', ?, ?, datetime('now'))").run(stock, stock);
     if (state === 'inactive') db.prepare("UPDATE ProductVariant SET isActive = 0 WHERE id = 'pack'").run();
     if (state === 'ambiguous') db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('other-pack', 'p1', 'SYNTH-10ML', '10 mL', 200)").run();
     const response = await confirmQuotePOST(new NextRequest('http://localhost/api/orders/i1/confirm-items', {
@@ -579,7 +579,7 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
     db.prepare("UPDATE ProductVariant SET catalogNumber = 'SYNTH', isActive = ? WHERE id = 'pack'").run(Number(active));
     if (extraSpec) db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('other-pack', 'p1', 'SYNTH', ?, 200)").run(extraSpec);
     if (noVariants) db.prepare("DELETE FROM ProductVariant WHERE id = 'pack'").run();
-    else db.prepare("INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, updatedAt) VALUES ('pack-stock', 'p1', 'pack', ?, ?, datetime('now'))").run(stock, stock);
+    else db.prepare("INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, updatedAt) VALUES ('own_only', 'pack-stock', 'p1', 'pack', ?, ?, datetime('now'))").run(stock, stock);
     const confirm = () => confirmQuotePOST(new NextRequest('http://localhost/api/orders/i1/confirm-items', {
       method: 'POST', body: JSON.stringify({ itemIndices: [0], quantities: { 0: 2 } }),
     }), { params: Promise.resolve({ id: 'i1' }) });

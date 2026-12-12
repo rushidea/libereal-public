@@ -1,6 +1,8 @@
 import type { ReactElement } from 'react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import ProductDetailPage, { generateMetadata } from '@/app/products/[id]/page';
+import { ProductSearchService } from '@/lib/product-search';
+import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
 import { verifyAndPriceItems } from '@/lib/pricing';
 import type { Product } from '@/types/Product';
 import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
@@ -46,6 +48,23 @@ describe('storefront product detail visibility', () => {
       expect(wire).not.toContain(`"${field}"`);
     }
     expect(wire).not.toContain('CAT-INQUIRY-99');
+  });
+
+  it('uses the same supplier-only package on the search card and detail page without exposing private lot data', async () => {
+    getTestDb().exec(`
+      UPDATE Product SET inStock=0, stockQuantity=0 WHERE id='inquiry';
+      INSERT INTO InventoryAccount(id,productId,variantId,supplierLeadTime,supplierSyncSource,updatedAt)
+        VALUES ('sku','inquiry','active','3天','internal-feed',CURRENT_TIMESTAMP);
+    `);
+    const page = await ProductDetailPage(detailProps('inquiry')) as ReactElement<{ children: ReactElement<{ variants?: Product[] }>[] }>;
+    const selected = page.props.children.at(-1)?.props.variants?.[0];
+    const [row] = (await ProductSearchService.search({ keyword: 'CAT-INQUIRY' })).products;
+    const card = row.variants?.[0];
+    const expected = { inStock: true, stockMode: 'supplier_sync', stockQuantity: 0, supplierLeadTime: '3天' };
+    expect(card).toMatchObject(expected);
+    expect(selected).toMatchObject(expected);
+    expect(getProductFulfillmentPresentation(selected!)).toMatchObject({ label: '厂家有货', detail: '预计 3天' });
+    expect(JSON.stringify([card, selected])).not.toContain('internal-feed');
   });
 
   it('prices the exact parent and package IDs emitted for the detail cart and checkout', async () => {

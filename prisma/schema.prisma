@@ -692,6 +692,9 @@ model Shipment {
 
 model ShipmentItem {
   id          String    @id @default(cuid())
+  batchId              String?
+  batchNumber          String?
+  batchAllocations     String     @default("[]")
   shipmentId  String
   orderItemId String
   quantity    Int
@@ -1290,10 +1293,17 @@ model PromotionProduct {
 
 model InventoryAccount {
   id               String   @id @default(cuid())
+  stockMode            String     @default("supplier_sync")
+  supplierStatus       String     @default("in_stock")
+  supplierQuantity     Int?
+  supplierLeadTime     String?
+  supplierSyncedAt     DateTime?
+  supplierSyncSource   String?
+  supplierStatusLocked Boolean    @default(false)
   productId        String
   variantId        String?
-  actualQuantity   Int      @default(-1)
-  availableQuantity Int     @default(-1)
+  actualQuantity   Int      @default(0)
+  availableQuantity Int     @default(0)
   reservedQuantity Int      @default(0)
   shippedQuantity  Int      @default(0)
   inboundQuantity  Int      @default(0)
@@ -1312,6 +1322,9 @@ model InventoryAccount {
 
 model InventoryBatch {
   id               String   @id @default(cuid())
+  status               String     @default("active")
+  receiptType          String     @default("purchase")
+  supplierRef          String?
   inventoryAccountId String
   batchNumber      String
   quantity         Int
@@ -1343,6 +1356,7 @@ model InventoryReservationBatch {
 
 model InventoryReservation {
   id               String   @id @default(cuid())
+  supplierBackorderQty Int        @default(0)
   inventoryAccountId String
   orderId          String
   orderItemId      String   @unique

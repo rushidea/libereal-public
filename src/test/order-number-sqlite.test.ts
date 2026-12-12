@@ -14,8 +14,8 @@ function seedProductAccount() {
   const db = getTestDb();
   db.prepare(`INSERT INTO Product (id, catalogNumber, name, brand, price, stockQuantity, applications, reactivity, createdAt, updatedAt)
     VALUES ('p1', 'CAT-1', '产品', 'CST', 100, 5, '[]', '[]', datetime('now'), datetime('now'))`).run();
-  db.prepare(`INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt)
-    VALUES ('acc-product', 'p1', NULL, 5, 5, 0, 0, 0, datetime('now'), datetime('now'))`).run();
+  db.prepare(`INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt)
+    VALUES ('own_only', 'acc-product', 'p1', NULL, 5, 5, 0, 0, 0, datetime('now'), datetime('now'))`).run();
 }
 
 describe('order number on Prisma 7 SQLite', () => {

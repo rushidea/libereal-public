@@ -1,3 +1,4 @@
+import { productPool, storefrontStock, variantPool, type Pool } from '@/lib/inventory/fulfillment-decision';
 import type { Prisma } from '@prisma/client';
 import { resolveDbBrandName } from '@/data/brands';
 import { getSubcategoryQueryValues } from '@/data/category-aliases';
@@ -12,7 +13,7 @@ import { mergeProductPackageOptions } from '@/lib/product-variants';
 import { getSearchIndexVersion } from '@/lib/product-search-index-version';
 export type { ProductSearchParams, ProductSearchPagination, ProductSearchSort } from '@/lib/product-search-contract';
 
-export type ProductSearchVariant = {
+export type ProductSearchVariant = Partial<Pool> & {
   id?: string;
   catalogNumber: string;
   spec: string | null;
@@ -21,9 +22,10 @@ export type ProductSearchVariant = {
   salesUnit?: string | null;
   inStock?: boolean;
   stockQuantity?: number;
+  leadTime?: string | null;
 };
 
-export type ProductSearchItem = Omit<Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>, 'applications' | 'reactivity'> & {
+export type ProductSearchItem = Partial<Pool> & Omit<Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>, 'applications' | 'reactivity'> & {
   applications: string[];
   reactivity: string[];
   variants?: ProductSearchVariant[];
@@ -149,7 +151,7 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
             catalogNumber: { in: bases.flatMap((base) => [`${base}T`, `${base}S`, `${base}L`]) },
             ...STOREFRONT_HIDDEN_HAZARDOUS,
           },
-          select: { brand: true, catalogNumber: true, spec: true, price: true, pricingMode: true },
+          select: { brand: true, catalogNumber: true, spec: true, price: true, pricingMode: true, inStock: true, stockQuantity: true, leadTime: true, inventoryAccounts: productPool },
           orderBy: { catalogNumber: 'asc' },
         })
       : Promise.resolve([]),
@@ -158,7 +160,7 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
           where: { productId: { in: deduplicated.map((row) => row.id) }, isActive: true },
           select: {
             id: true, productId: true, catalogNumber: true, spec: true, price: true, salesUnit: true,
-            inventoryAccounts: { select: { availableQuantity: true }, take: 1 },
+            inventoryAccounts: variantPool,
           },
           orderBy: [{ price: 'asc' }, { catalogNumber: 'asc' }],
         })
@@ -168,14 +170,14 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
   const packageByProductId = new Map<string, ProductSearchVariant[]>();
   for (const variant of packageVariants) {
     const list = packageByProductId.get(variant.productId) ?? [];
-    const quantity = variant.inventoryAccounts[0]?.availableQuantity;
+    const account = variant.inventoryAccounts?.[0];
     list.push({
       id: variant.id,
       catalogNumber: variant.catalogNumber,
       spec: variant.spec,
       price: variant.price,
       salesUnit: variant.salesUnit,
-      ...(quantity == null ? {} : { stockQuantity: quantity, inStock: quantity !== 0 }),
+      ...(account ? storefrontStock(account) : {}),
     });
     packageByProductId.set(variant.productId, list);
   }
@@ -201,7 +203,10 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
       applications: safeStringArray(row.applications),
       reactivity: safeStringArray(row.reactivity),
       ...(matching.length > 1
-        ? { variants: matching.map(({ catalogNumber, spec, price, pricingMode }) => ({ catalogNumber, spec, price, pricingMode })) }
+        ? { variants: matching.map(({ inventoryAccounts, catalogNumber, spec, price, pricingMode, inStock, stockQuantity, leadTime }) => ({
+          catalogNumber, spec, price, pricingMode, inStock, stockQuantity, leadTime,
+          ...(inventoryAccounts?.[0] ? storefrontStock(inventoryAccounts[0]) : {}),
+        })) }
         : {}),
     };
   });
@@ -242,10 +247,13 @@ export class ProductSearchService {
       };
     }
 
-    const [rows, total] = await Promise.all([
-      prisma.product.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: searchOrder(params.sort), select: PRODUCT_LIST_SELECT }),
+    const [rawRows, total] = await Promise.all([
+      prisma.product.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: searchOrder(params.sort), select: { ...PRODUCT_LIST_SELECT, inventoryAccounts: productPool } }),
       prisma.product.count({ where }),
     ]);
+    const rows = rawRows.map(({ inventoryAccounts, ...row }) => ({
+      ...row, ...(inventoryAccounts?.[0] ? storefrontStock(inventoryAccounts[0]) : {}),
+    }));
     const products = options.deduplicateVariants === false
       ? rows.map((row) => ({ ...row, applications: safeStringArray(row.applications), reactivity: safeStringArray(row.reactivity) }))
       : await attachVariants(rows);

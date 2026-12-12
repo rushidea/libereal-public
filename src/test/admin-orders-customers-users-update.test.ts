@@ -379,8 +379,7 @@ describe('POST /api/admin/orders (admin create order)', () => {
     `).run();
     db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('variant_1', 'p_var', 'CAT-V-100', '100 µL', 100)`).run();
     db.prepare(`
-      INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt)
-      VALUES ('acc_var', 'p_var', 'variant_1', 1, 1, 0, 0, 0, datetime('now'), datetime('now'))
+      INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('own_only', 'acc_var', 'p_var', 'variant_1', 1, 1, 0, 0, 0, datetime('now'), datetime('now'))
     `).run();
 
     const res = await ordersPOST(makeReq({
@@ -406,12 +405,10 @@ describe('POST /api/admin/orders (admin create order)', () => {
     `).run();
     db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('variant_1', 'p_var', 'CAT-V-100', '100 µL', 100)`).run();
     db.prepare(`
-      INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt)
-      VALUES ('acc_var', 'p_var', 'variant_1', 2, 2, 0, 0, 0, datetime('now'), datetime('now'))
+      INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('own_only', 'acc_var', 'p_var', 'variant_1', 2, 2, 0, 0, 0, datetime('now'), datetime('now'))
     `).run();
     db.prepare(`
-      INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt)
-      VALUES ('acc_product', 'p_var', NULL, 9, 9, 0, 0, 0, datetime('now'), datetime('now'))
+      INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('own_only', 'acc_product', 'p_var', NULL, 9, 9, 0, 0, 0, datetime('now'), datetime('now'))
     `).run();
 
     const res = await ordersPOST(makeReq({
@@ -431,7 +428,7 @@ describe('POST /api/admin/orders (admin create order)', () => {
     expect(db.prepare('SELECT stockQuantity FROM Product WHERE id = ?').get('p_var')).toEqual({ stockQuantity: -1 });
   });
 
-  it('still creates an order for a product without variants when product stock is zero', async () => {
+  it('rejects an own-only order without variants when product stock is zero', async () => {
     const db = getTestDb();
     db.prepare(`
       INSERT INTO Product (id, catalogNumber, name, brand, price, stockQuantity, applications, reactivity, createdAt, updatedAt)
@@ -442,7 +439,8 @@ describe('POST /api/admin/orders (admin create order)', () => {
       items: [{ productId: 'p_plain', catalogNumber: 'CAT-PLAIN', name: '无规格试剂', price: 80, quantity: 1 }],
       paymentMethod: 'bank_transfer',
     }) as NextRequest);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'INSUFFICIENT_STOCK' });
     expect(db.prepare('SELECT COUNT(*) AS count FROM InventoryReservation').get()).toEqual({ count: 0 });
   });
 });

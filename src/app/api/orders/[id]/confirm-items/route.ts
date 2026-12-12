@@ -346,7 +346,7 @@ export async function POST(
             }),
           } },
         } });
-        await reserveOrderInventory(tx, created.id, session.user.id as string, '询价转订单预占规格库存', { variantLinesOnly: true });
+        await reserveOrderInventory(tx, created.id, session.user.id as string, '询价转订单预占库存', { catalogLinesOnly: true });
         if (settled?.pointsBreakdown) {
           const applied = await applyOrderPointsDeduction(tx, created.id);
           if (!applied.ok) throw new Error(`POINTS_APPLY:${applied.error}`);
@@ -397,7 +397,7 @@ export async function POST(
         const message = e.message.replace(/^POINTS_(PRECHECK|APPLY):/, '');
         return NextResponse.json({ error: message }, { status: 400 });
       }
-      if (e instanceof Error && e.message === 'INSUFFICIENT_STOCK') {
+      if (e instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(e.message)) {
         return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
       }
       if (e instanceof Error && (e.message === 'CREDIT_LIMIT_EXCEEDED' || e.message === 'CREDIT_ACCOUNT_SUSPENDED')) {

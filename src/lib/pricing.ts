@@ -1,3 +1,4 @@
+import { decideFulfillment, effectivePool, productPool, variantPool } from './inventory/fulfillment-decision';
 import { prisma } from '@/lib/prisma';
 import { calculatePrice, type PriceAdjustment, type PromotionCandidate } from '@/lib/price-engine';
 import { lookupBrandDiscountRate } from '@/lib/discount-brand-catalog';
@@ -15,7 +16,7 @@ const pricingVariantSelect = {
   promotionalPrice: true,
   minimumSalePrice: true,
   productId: true,
-  inventoryAccounts: { select: { availableQuantity: true }, take: 1 },
+  inventoryAccounts: variantPool,
 } satisfies Prisma.ProductVariantSelect;
 
 export const AMBIGUOUS_PRODUCT_CATALOG_NUMBER = 'AMBIGUOUS_PRODUCT_CATALOG_NUMBER';
@@ -114,6 +115,7 @@ const pricingProductSelect = {
   inStock: true,
   leadTime: true,
   stockQuantity: true,
+  inventoryAccounts: productPool,
   promotionLinks: { include: { promotion: true } },
 } satisfies Prisma.ProductSelect;
 
@@ -256,11 +258,16 @@ export async function verifyAndPriceItems(
         matchedCatalog = variant?.catalogNumber ?? product.catalogNumber;
         matchedBrand = product.brand;
         leadTime = product.leadTime;
-        // 规格已有库存账户时，可售量以该账户为准（-1 仍是不限库存）。没有规格账户才用商品 stockQuantity。
-        // 货期/leadTime 只是快照，不作为期货或超卖开关。
-        const variantAvailable = variant?.inventoryAccounts?.[0]?.availableQuantity;
-        available = variantAvailable == null ? product.inStock : variantAvailable !== 0;
-        stockQuantity = variantAvailable ?? product.stockQuantity;
+        const account = variant?.inventoryAccounts?.[0] ?? product.inventoryAccounts?.[0];
+        if (account) {
+          const decision = decideFulfillment(effectivePool(account));
+          available = decision.inStock;
+          stockQuantity = decision.capacity;
+          if (!decision.own) leadTime = account.supplierLeadTime ?? leadTime;
+        } else {
+          available = product.inStock;
+          stockQuantity = product.stockQuantity < 0 ? null : product.stockQuantity;
+        }
         matchedVariantId = variant?.id || null;
         matchedSpec = variant?.spec ?? item.spec ?? null;
         matchedCategory = product.category;

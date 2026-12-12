@@ -619,7 +619,7 @@ describe('admin product catalog models', () => {
     expect((getTestDb().prepare('SELECT name FROM Product WHERE id = ?').get('product_1') as { name: string }).name).toBe('只改名称');
   });
 
-  it('rejects non-integer stock and only stores unlimited when -1 is explicit', async () => {
+  it('maps an explicit legacy unlimited input to supplier mode and keeps the physical balance', async () => {
     seedStoredDetails();
     const invalid = await updateProduct(patchRequest({ stockQuantity: 1.5 }));
     expect(invalid.status).toBe(400);
@@ -631,7 +631,10 @@ describe('admin product catalog models', () => {
 
     const unlimited = await updateProduct(patchRequest({ stockQuantity: -1 }));
     expect(unlimited.status).toBe(200);
-    expect(productRow()).toMatchObject({ stockQuantity: -1, inStock: 1 });
+    expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 1 });
+    expect(getTestDb().prepare('SELECT * FROM InventoryAccount WHERE productId = ?').get('product_1')).toMatchObject({
+      stockMode: 'supplier_sync', actualQuantity: 8, supplierQuantity: null, supplierStatus: 'in_stock',
+    });
   });
 
   it('persists 缺货 without clearing a counted or unlimited quantity', async () => {
@@ -642,11 +645,11 @@ describe('admin product catalog models', () => {
 
     const unlimited = await updateProduct(patchRequest({ stockQuantity: -1, inStock: false }));
     expect(unlimited.status).toBe(200);
-    expect(productRow()).toMatchObject({ stockQuantity: -1, inStock: 0 });
+    expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 0 });
 
     const conflict = await updateProduct(patchRequest({ stockQuantity: 0, inStock: true }));
     expect(conflict.status).toBe(400);
-    expect(productRow()).toMatchObject({ stockQuantity: -1, inStock: 0 });
+    expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 0 });
   });
 
   it('does not clear detail fields that were not sent', async () => {

@@ -18,7 +18,7 @@ const TERMINAL_ATTEMPT_STATUSES = [
 ];
 
 function isInsufficientInventoryError(error: unknown): boolean {
-  return error instanceof Error && error.message === 'INSUFFICIENT_AVAILABLE_INVENTORY';
+  return error instanceof Error && ['INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK'].includes(error.message);
 }
 
 function isTerminalAttemptStatus(status: string | null | undefined): boolean {

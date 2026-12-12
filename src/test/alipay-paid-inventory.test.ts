@@ -140,9 +140,10 @@ describe('Alipay payment inventory reservation', () => {
     expect(response.status).toBe(200);
     expect(await prisma.order.findUnique({ where: { id: 'order-open' }, select: { status: true } })).toEqual({ status: 'pending' });
     expect(await prisma.inventoryAccount.findFirst()).toMatchObject({
-      actualQuantity: -1,
-      availableQuantity: -1,
-      reservedQuantity: 2,
+      stockMode: 'supplier_sync', actualQuantity: 0, availableQuantity: 0, reservedQuantity: 0,
+    });
+    expect(await prisma.inventoryReservation.findFirst()).toMatchObject({
+      supplierBackorderQty: 2,
     });
   });
 });

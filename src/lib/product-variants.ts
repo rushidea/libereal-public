@@ -1,3 +1,4 @@
+import type { Pool } from './inventory/fulfillment-decision';
 import type { Product, ProductVariant } from '@/types/Product';
 
 function normalizeSpec(spec: string | null | undefined): string {
@@ -8,7 +9,7 @@ function optionKey(spec: string | null | undefined, price: number): string {
   return `${normalizeSpec(spec)}|${price}`;
 }
 
-type PackageVariantInput = {
+type PackageVariantInput = Partial<Pool> & {
   id?: string;
   catalogNumber: string;
   spec?: string | null;
@@ -28,7 +29,7 @@ type PackageVariantInput = {
 export function mergeProductPackageOptions(
   product: Pick<Product, 'catalogNumber' | 'price'> & { spec?: string | null },
   packageVariants: readonly PackageVariantInput[],
-): ProductVariant[] {
+): (ProductVariant & {price: number})[] {
   if (packageVariants.length === 0) return [];
 
   const covered = new Set(
@@ -36,7 +37,7 @@ export function mergeProductPackageOptions(
   );
   const basePrice = product.price ?? 0;
   const baseSpec = product.spec?.trim() || '';
-  const options: ProductVariant[] = [];
+  const options: (ProductVariant & {price: number})[] = [];
 
   if (baseSpec && basePrice > 0 && !covered.has(optionKey(baseSpec, basePrice))) {
     options.push({
@@ -48,6 +49,10 @@ export function mergeProductPackageOptions(
 
   for (const variant of packageVariants) {
     options.push({
+      ...(variant.stockMode ? {
+        stockMode: variant.stockMode, availableQuantity: variant.availableQuantity, supplierStatus: variant.supplierStatus,
+        supplierQuantity: variant.supplierQuantity, supplierLeadTime: variant.supplierLeadTime,
+      } : {}),
       id: variant.id,
       catalogNumber: variant.catalogNumber,
       spec: variant.spec?.trim() || '标准规格',

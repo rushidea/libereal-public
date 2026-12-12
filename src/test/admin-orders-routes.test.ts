@@ -269,8 +269,8 @@ describe('PATCH /api/admin/orders/archive', () => {
     db.prepare(`UPDATE Product SET stockQuantity = 10, inStock = 1 WHERE id = 'p1'`).run();
     db.prepare(`
       INSERT INTO InventoryAccount (
-        id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
-      ) VALUES ('ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
+        stockMode, id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
+      ) VALUES ('own_only', 'ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
     `).run();
     db.prepare(`
       INSERT INTO InventoryReservation (
@@ -318,8 +318,8 @@ describe('PATCH /api/admin/orders/archive', () => {
     db.prepare(`UPDATE Product SET stockQuantity = 8 WHERE id = 'p1'`).run();
     db.prepare(`
       INSERT INTO InventoryAccount (
-        id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
-      ) VALUES ('ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
+        stockMode, id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
+      ) VALUES ('own_only', 'ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
     `).run();
     db.prepare(`
       INSERT INTO InventoryReservation (
@@ -346,8 +346,8 @@ describe('PATCH /api/admin/orders/archive', () => {
     db.prepare(`UPDATE "Order" SET status = 'shipped' WHERE id = 'o2'`).run();
     db.prepare(`
       INSERT INTO InventoryAccount (
-        id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
-      ) VALUES ('ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
+        stockMode, id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
+      ) VALUES ('own_only', 'ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
     `).run();
     db.prepare(`
       INSERT INTO InventoryReservation (

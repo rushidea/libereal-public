@@ -388,7 +388,7 @@ export async function POST(req: NextRequest) {
         },
         metadata: warningMetadata.length ? { warnings: warningMetadata } : undefined,
       }, tx);
-      await reserveOrderInventory(tx, created.id, admin.id, '后台下单预占规格库存', { variantLinesOnly: true });
+      await reserveOrderInventory(tx, created.id, admin.id, '后台下单预占库存', { catalogLinesOnly: true });
       return created;
     });
 
@@ -405,6 +405,9 @@ export async function POST(req: NextRequest) {
         { error: `${err.productName} 已下架，无法创建订单`, catalogNumber: err.catalogNumber },
         { status: 400 },
       );
+    }
+    if (err instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(err.message)) {
+      return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
     }
     if (isVariantStockInsufficientError(err)) {
       return NextResponse.json({ error: VARIANT_STOCK_INSUFFICIENT_MESSAGE, code: VARIANT_STOCK_INSUFFICIENT }, { status: 400 });

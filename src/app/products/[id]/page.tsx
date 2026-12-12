@@ -1,3 +1,4 @@
+import { productPool, storefrontStock, variantPool, type Pool } from '@/lib/inventory/fulfillment-decision';
 import type { Metadata } from 'next';
 import type { Prisma } from '@prisma/client';
 import Link from 'next/link';
@@ -56,6 +57,7 @@ const productDetailSelect = {
   speciesPredicted: true,
   inStock: true,
   stockQuantity: true,
+  inventoryAccounts: productPool,
   deletedAt: true,
   leadTime: true,
   imageUrl: true,
@@ -206,14 +208,13 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
       originalPrice: true,
       promotionalPrice: true,
       salesUnit: true,
-      inventoryAccounts: {
-        select: { availableQuantity: true },
-        take: 1,
-      },
+      inventoryAccounts: variantPool,
     },
   });
 
-  let variants: Array<{
+  const baseAccount = product.inventoryAccounts?.[0];
+  const baseStock = baseAccount ? storefrontStock(baseAccount) : { stockQuantity: product.stockQuantity, inStock: product.inStock };
+  let variants: Array<Partial<Pool> & {
     id: string;
     variantId?: string;
     name: string;
@@ -243,35 +244,33 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
 
   if (productVariants.length > 0) {
     variants = productVariants.map((v) => {
-      const variantQuantity = v.inventoryAccounts[0]?.availableQuantity;
-      const stockQuantity = variantQuantity ?? product.stockQuantity;
+      const account = v.inventoryAccounts?.[0];
       return {
-      id: product.id,
-      variantId: v.id,
-      name: product.name,
-      catalogNumber: v.catalogNumber,
-      brand: product.brand,
-      price: v.price,
-      pricingMode: product.pricingMode,
-      category: product.category,
-      subcategory: product.subcategory,
-      type: product.type,
-      spec: v.spec || product.spec,
-      target: product.target,
-      host: product.host,
-      applications: product.applications,
-      reactivity: product.reactivity,
-      description: product.description,
-      inStock: variantQuantity == null ? product.inStock && stockQuantity !== 0 : variantQuantity !== 0,
-      originalPrice: v.originalPrice,
-      promotionalPrice: v.promotionalPrice ?? product.promotionalPrice,
-      promotion: product.promotion,
-      subBrand: product.subBrand,
-      hazardous: product.hazardous,
-      salesUnit: v.salesUnit ?? product.salesUnit,
-      stockQuantity,
-      leadTime: product.leadTime,
-    };
+        id: product.id,
+        variantId: v.id,
+        name: product.name,
+        catalogNumber: v.catalogNumber,
+        brand: product.brand,
+        price: v.price,
+        pricingMode: product.pricingMode,
+        category: product.category,
+        subcategory: product.subcategory,
+        type: product.type,
+        spec: v.spec || product.spec,
+        target: product.target,
+        host: product.host,
+        applications: product.applications,
+        reactivity: product.reactivity,
+        description: product.description,
+        ...(account ? storefrontStock(account) : baseStock),
+        originalPrice: v.originalPrice,
+        promotionalPrice: v.promotionalPrice ?? product.promotionalPrice,
+        promotion: product.promotion,
+        subBrand: product.subBrand,
+        hazardous: product.hazardous,
+        salesUnit: v.salesUnit ?? product.salesUnit,
+        leadTime: product.leadTime,
+      };
     });
   } else if (usesCatalogPrefixVariantFallback(product.brand)) {
     // 2) CST only: startsWith base SKU, then keep T/S/L size siblings
@@ -281,11 +280,12 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         brand: product.brand,
         ...STOREFRONT_HIDDEN_HAZARDOUS,
       },
+      include: { inventoryAccounts: productPool },
       orderBy: { catalogNumber: 'asc' },
     });
     variants = rows.filter((row) =>
       isCstCatalogSizeSibling(product.catalogNumber, row.catalogNumber),
-    );
+    ).map(row => ({ ...row, ...(row.inventoryAccounts?.[0] ? storefrontStock(row.inventoryAccounts[0]) : {}) }));
   }
 
   const parsedProduct: Product = {
@@ -319,14 +319,13 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     cofaUrl: product.cofaUrl ?? undefined,
     sdsUrl: product.sdsUrl ?? undefined,
     pmids: JSON.parse(product.pmids),
-    inStock: product.inStock,
     originalPrice: product.originalPrice ?? undefined,
     promotionalPrice: product.promotionalPrice ?? undefined,
     promotion: product.promotion,
     subBrand: product.subBrand ?? undefined,
     hazardous: !!product.hazardous,
     salesUnit: product.salesUnit ?? undefined,
-    stockQuantity: product.stockQuantity,
+    ...baseStock,
   };
 
   const parsedVariants: Product[] = variants.map(p => ({
@@ -354,6 +353,8 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     hazardous: !!p.hazardous,
     salesUnit: p.salesUnit ?? undefined,
     stockQuantity: p.stockQuantity,
+    stockMode: p.stockMode, availableQuantity: p.availableQuantity, supplierStatus: p.supplierStatus,
+    supplierQuantity: p.supplierQuantity, supplierLeadTime: p.supplierLeadTime,
     leadTime: p.leadTime ?? undefined,
   }));
 
@@ -365,6 +366,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
       catalogNumber: { not: product.catalogNumber },
       ...STOREFRONT_HIDDEN_HAZARDOUS,
     },
+    include: { inventoryAccounts: productPool },
     take: 4,
   });
 
@@ -385,6 +387,8 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     reactivity: JSON.parse(p.reactivity),
     description: p.description ?? undefined,
     inStock: p.inStock,
+    stockQuantity: p.stockQuantity, leadTime: p.leadTime ?? undefined,
+    ...(p.inventoryAccounts?.[0] ? storefrontStock(p.inventoryAccounts[0]) : {}),
     originalPrice: p.originalPrice ?? undefined,
     promotionalPrice: p.promotionalPrice ?? undefined,
     promotion: p.promotion,
@@ -417,9 +421,9 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
           description: product.description,
           imageUrl: productImage,
           canonicalPath,
+          inStock: baseStock.inStock,
           pricingMode: product.pricingMode,
           guestDisplayPrice,
-          inStock: product.inStock,
         })}
       />
       <JsonLd
