@@ -629,6 +629,11 @@ export default function AdaptiveHeader({
                     onMouseLeave={closeL2Menu}
                   >
                     <Link href={`/products?cat=${encodeURIComponent(productCategories[l1Index].name)}`}
+                      onClick={(event) => {
+                        if (!onL1Click || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        onL1Click(l1Index);
+                      }}
                       className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
                       {productCategories[l1Index].name}
                       {productCategories[l1Index].sub.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL2Open ? 'rotate-180' : ''}`} />}
@@ -666,6 +671,11 @@ export default function AdaptiveHeader({
                       onMouseLeave={closeL3Menu}
                     >
                       <Link href={`/products?cat=${encodeURIComponent(l1Name)}&sub=${encodeURIComponent(l2Item.name)}`}
+                        onClick={(event) => {
+                          if (!onL2Click || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                          event.preventDefault();
+                          onL2Click(productCategories[l1Index ?? 0], l2Index);
+                        }}
                         className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
                         {l2Item.name}
                         {l2Item.child && l2Item.child.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL3Open ? 'rotate-180' : ''}`} />}

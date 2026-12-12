@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { fetchProductFiltersCached } from '@/lib/product-filter-cache';
+import { fetchDynamicProductFilters } from '@/lib/product-filter-cache';
+import { productSearchParamsFromUrl } from '@/lib/product-search-contract';
 
 export async function GET(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url);
-    const category = searchParams.get('category') || undefined;
-    const sub = searchParams.get('sub') || undefined;
-    const data = await fetchProductFiltersCached(category, sub);
+    const params = productSearchParamsFromUrl(new URL(req.url).searchParams);
+    const data = await fetchDynamicProductFilters(params);
     return NextResponse.json(data);
   } catch (err) {
     console.error('[products/filters GET] error:', err);
