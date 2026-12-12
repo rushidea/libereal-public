@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   requireActiveSession: vi.fn(),
   requireAdmin: vi.fn(),
   orderFindUnique: vi.fn(),
+  transactionOrderItemFindMany: vi.fn(),
   transactionOrderUpdateMany: vi.fn(),
   transactionOrderUpdate: vi.fn(),
   notificationCreate: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock('@/lib/prisma', () => ({
     cart: { findUnique: mocks.cartFindUnique, upsert: mocks.cartUpsert },
     $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({
       order: { update: mocks.transactionOrderUpdate, updateMany: mocks.transactionOrderUpdateMany },
+      orderItem: { findMany: mocks.transactionOrderItemFindMany },
     }),
   },
 }));
@@ -97,6 +99,7 @@ describe('customer order actions', () => {
     mocks.requireActiveSession.mockResolvedValue({ id: 'user-1', email: 'buyer@example.com', role: 'customer' });
     mocks.requireAdmin.mockResolvedValue({ id: 'user-1', email: 'buyer@example.com', role: 'customer' });
     mocks.orderFindUnique.mockResolvedValue(customerOrder());
+    mocks.transactionOrderItemFindMany.mockResolvedValue([{ id: 'order-item-1', quantity: 1, shippedQty: 1 }]);
     mocks.transactionOrderUpdate.mockResolvedValue({});
     mocks.transactionOrderUpdateMany.mockResolvedValue({ count: 1 });
     mocks.notificationCreate.mockResolvedValue({});
@@ -185,6 +188,28 @@ describe('customer order actions', () => {
       where: { userId: 'user-1' },
       update: { items: expect.stringContaining('product-1') },
     }));
+  });
+
+  it.each([true, false])('uses the current package pool or falls back to the parent on reorder (package pool: %s)', async independent => {
+    const pool = { stockMode: 'own_only', availableQuantity: 7, reservedQuantity: 0, batches: [],
+      supplierStatus: 'out_of_stock', supplierQuantity: 0 };
+    mocks.orderFindUnique.mockResolvedValue(customerOrder({ status: 'cancelled', orderItems: [
+      { productId: 'p', metadata: JSON.stringify({ variantId: 'v' }), name: '产品', quantity: 1 },
+    ] }));
+    mocks.productFindMany.mockResolvedValue([{ id: 'p', price: 10, stockQuantity: -1, inStock: true,
+      inventoryAccounts: [pool], applications: '[]', reactivity: '[]' }]);
+    mocks.productVariantFindMany.mockResolvedValue([{ id: 'v', productId: 'p', catalogNumber: 'v1', isActive: true,
+      price: 10, inventoryAccounts: independent ? [{ ...pool, availableQuantity: 0 }] : [] }]);
+    const response = await reorderPOST(new Request('https://libereal.cn/api/orders/order-1/reorder', { method: 'POST' }), {
+      params: Promise.resolve({ id: 'order-1' }),
+    });
+    expect(response.status).toBe(200);
+    const [line] = JSON.parse(mocks.cartUpsert.mock.calls[0][0].create.items);
+    expect(line.product).toMatchObject({ variantId: 'v', stockQuantity: independent ? 0 : 7,
+      inStock: !independent, stockMode: 'own_only', supplierStatus: 'out_of_stock' });
+    expect(line.product).not.toHaveProperty('inventoryAccounts');
+    expect(mocks.productFindMany.mock.calls[0][0].select.inventoryAccounts.where).toEqual({ variantId: null });
+    expect(mocks.productVariantFindMany.mock.calls[0][0].select.inventoryAccounts).toBeDefined();
   });
 
   it('allows reordering a closed personal order', async () => {

@@ -26,14 +26,22 @@ export function batchTotals(account: { reservedQuantity: number; batches: Lot[] 
 
 export const poolSelect = {
   stockMode: true, availableQuantity: true, supplierStatus: true, supplierQuantity: true,
-  supplierLeadTime: true, reservedQuantity: true,
+  supplierLeadTime: true, reservedQuantity: true, actualQuantity: true,
   batches: { select: { status: true, expiryDate: true, quantity: true, reservedQuantity: true } },
 } as const;
 export const productPool = { where: { variantId: null }, select: poolSelect, take: 1 };
 export const variantPool = { select: poolSelect, take: 1 };
 
-export function effectivePool<T extends Pool & { reservedQuantity: number; batches: Lot[] }>(account: T, now = new Date()) {
-  return account.batches?.length ? { ...account, ...batchTotals(account, now) } : account;
+export function effectivePool<T extends Pool & { actualQuantity?: number; reservedQuantity: number; batches: Lot[] }>(account: T, now = new Date()) {
+  if (!account.batches?.length) return account;
+  // Read-only equivalent of opening the mixed legacy balance. Count all lots
+  // here so an expired or quarantined unit cannot reappear as unbatched stock.
+  const recorded = account.batches.reduce((total, batch) => total + batch.quantity, 0);
+  const residual = Math.max(0, (account.actualQuantity ?? recorded) - recorded);
+  const batches = residual
+    ? [...account.batches, { status: 'active', expiryDate: null, quantity: residual, reservedQuantity: 0 }]
+    : account.batches;
+  return { ...account, ...batchTotals({ reservedQuantity: account.reservedQuantity, batches }, now) };
 }
 
 export function decideFulfillment(pool: Pool) {
@@ -51,11 +59,30 @@ export function splitQuantity(pool: Pool, quantity: number) {
   return { reserved, supplierBackorderQty: quantity - reserved };
 }
 
-export function initialStock(stockQuantity: number) {
+export function initialStock(stockQuantity: number, inStock = true) {
   const quantity = Math.max(0, stockQuantity);
   return {
-    stockMode: stockQuantity < 0 ? 'supplier_sync' : 'own_only', supplierStatus: 'in_stock',
-    actualQuantity: quantity, availableQuantity: quantity, supplierQuantity: null,
+    stockMode: stockQuantity < 0 ? 'supplier_sync' : 'own_only', supplierStatus: inStock ? 'in_stock' : 'out_of_stock',
+    actualQuantity: quantity, availableQuantity: quantity, supplierQuantity: inStock ? null : 0,
+  };
+}
+
+type SupplierDefaults = Pick<Pool, 'stockMode' | 'supplierStatus' | 'supplierQuantity' | 'supplierLeadTime'> & {
+  supplierStatusLocked: boolean; supplierSyncedAt: Date | null; supplierSyncSource: string | null;
+};
+
+// A package has no own balance until its first receipt. An unknown supplier
+// ceiling on a legacy product must not turn into an unlimited package order.
+export function initialVariantStock(stockQuantity: number, inStock: boolean, parent?: SupplierDefaults | null) {
+  const fallback = initialStock(stockQuantity, inStock);
+  const stockMode = parent?.stockMode ?? fallback.stockMode;
+  const supplierStatus = parent?.supplierStatus ?? (inStock ? 'inquiry' : 'out_of_stock');
+  const disabled = stockMode === 'own_only' || supplierStatus === 'out_of_stock' || supplierStatus === 'inquiry';
+  return {
+    actualQuantity: 0, availableQuantity: 0, stockMode, supplierStatus,
+    supplierQuantity: parent?.supplierQuantity ?? (disabled || !parent ? 0 : null),
+    supplierLeadTime: parent?.supplierLeadTime ?? null, supplierStatusLocked: parent?.supplierStatusLocked ?? false,
+    supplierSyncedAt: parent?.supplierSyncedAt ?? null, supplierSyncSource: parent?.supplierSyncSource ?? null,
   };
 }
 

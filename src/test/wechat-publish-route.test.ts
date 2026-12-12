@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { File } from 'node:buffer';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

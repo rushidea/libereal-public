@@ -6,6 +6,9 @@ import { ToastProvider } from '@/context/ToastContext';
 vi.mock('next/link', () => ({
   default: ({ children, ...props }: React.ComponentProps<'a'>) => <a {...props}>{children}</a>,
 }));
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 
 const inventory = {
   actualQuantity: 7, availableQuantity: 5, reservedQuantity: 2, inboundQuantity: 10, shippedQuantity: 0,
@@ -62,6 +65,19 @@ describe('admin products page', () => {
     cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('uses the inventory link’s catalog number in its initial product query', async () => {
+    const fetchMock = mockCatalog();
+    window.history.replaceState(null, '', '/admin/products?search=CAT-1-50');
+    showPage();
+
+    expect(screen.getByRole('searchbox', { name: '搜索商品' })).toHaveValue('CAT-1-50');
+    await screen.findByText('合成商品');
+    const requests = fetchMock.mock.calls.filter(([url]) => url.startsWith('/api/admin/products?'));
+    expect(requests).toHaveLength(1);
+    expect(new URL(requests[0][0], window.location.origin).searchParams.get('search')).toBe('CAT-1-50');
   });
 
   it('blocks saving when the product detail request fails', async () => {

@@ -5,7 +5,7 @@ import { consumeSecurityStepUpGrant } from '@/lib/security/security-step-up';
 import { writeAuditLog } from '@/lib/audit';
 import { adjustInventoryBatch, editSupplierInventory, receiveInventoryBatch, setActualInventory, setInboundInventory,
   syncSupplierInventory, type Adjustment, type Receipt, type SupplierRecord } from '@/lib/inventory';
-import { maxUploadBytes, parseSupplierFile } from '@/lib/inventory/supplier-file';
+import { maxUploadBytes, parseSupplierFile, SupplierFileError } from '@/lib/inventory/supplier-file';
 import { accountDetail, ownInventory, supplierInventory, transactions } from './queries';
 
 const messages: Record<string, string> = {
@@ -15,15 +15,25 @@ const messages: Record<string, string> = {
   INVALID_EXPIRY_DATE: '有效期无效', BATCH_NOT_FOUND: '批次不存在', INVENTORY_VARIANT_NOT_FOUND: '规格与商品不匹配',
   INVENTORY_PRODUCT_NOT_FOUND: '商品不存在', INVALID_SYNC_RECORD: '请检查品牌、货号和厂家货态',
   INVALID_SUPPLIER_STATUS: '厂家货态无效', INVALID_STOCK_MODE: '库存模式无效', DUPLICATE_SYNC_RECORD: '同一品牌和货号重复',
+  EXPECTED_UPDATED_AT_REQUIRED: '库存版本无效，请刷新后重试', INVENTORY_CONFLICT: '库存已被其他管理员修改，请刷新后重试',
+  INVALID_FILE_SIZE: '上传文件过大', INVALID_FILE_FORMAT: '文件格式无效', INVALID_FILE_HEADERS: '文件表头无效',
+  INVALID_SYNC_RECORDS: '文件记录无效',
 };
 function failure(error: unknown) {
-  const code = error instanceof SyntaxError ? 'INVALID_REQUEST' : error instanceof Error ? error.message : '';
+  const code = error instanceof SupplierFileError ? error.code
+    : error instanceof SyntaxError ? 'INVALID_REQUEST' : error instanceof Error ? error.message : '';
   if (!/^(INVALID_[A-Z_]+|[A-Z_]+_NOT_FOUND)$/.test(code) && !Object.hasOwn(messages, code)) {
     return NextResponse.json({ error: '库存操作失败' }, { status: 500 });
   }
   const status = code.endsWith('_NOT_FOUND') ? 404
-    : ['INVENTORY_BELOW_RESERVED', 'BATCH_ADJUSTMENT_REQUIRED', 'BATCH_EXPIRY_MISMATCH'].includes(code) ? 409 : 400;
-  return NextResponse.json({ code, error: messages[code] || '库存请求参数无效' }, { status });
+    : ['INVENTORY_BELOW_RESERVED', 'BATCH_ADJUSTMENT_REQUIRED', 'BATCH_EXPIRY_MISMATCH', 'INVENTORY_CONFLICT'].includes(code) ? 409 : 400;
+  const rowErrors = error instanceof SupplierFileError ? error.rowErrors : undefined;
+  const first = rowErrors?.[0];
+  const issue = first?.code === 'FORMULA_CELL' ? '含有公式，请粘贴为数值后重新导入'
+    : first?.code === 'ERROR_CELL' ? '含有错误值' : '数量无效';
+  const message = error instanceof SupplierFileError && first?.code === 'NUMERIC_CATALOG_NUMBER' ? error.message
+    : first ? `第 ${first.row} 行 ${first.column} ${issue}` : messages[code] || '库存请求参数无效';
+  return NextResponse.json({ code, error: message, ...(rowErrors ? { rowErrors } : {}) }, { status });
 }
 
 export async function read(req: NextRequest, view: 'own' | 'supplier' | 'transactions') {
@@ -51,15 +61,71 @@ function parseDate(value: unknown) {
   return date;
 }
 
+function parseExpectedUpdatedAt(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== 'string') throw new Error('EXPECTED_UPDATED_AT_REQUIRED');
+  const iso = value.trim();
+  if (!iso) throw new Error('EXPECTED_UPDATED_AT_REQUIRED');
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) {
+    throw new Error('EXPECTED_UPDATED_AT_REQUIRED');
+  }
+  return date.toISOString();
+}
+
 type Operation = 'receipt' | 'adjust' | 'batch' | 'supplier' | 'sync';
+
+const maxRequestBytes = maxUploadBytes + 65536;
+
+async function readRequestBody(req: NextRequest): Promise<Uint8Array> {
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  let body = new Uint8Array(8192);
+  let size = 0;
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      size += next.value.byteLength;
+      if (size > maxRequestBytes) throw new Error('INVALID_FILE_SIZE');
+      if (size > body.length) {
+        const larger = new Uint8Array(Math.min(maxRequestBytes, Math.max(body.length * 2, size)));
+        larger.set(body);
+        body = larger;
+      }
+      body.set(next.value, size - next.value.byteLength);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  return body.subarray(0, size);
+}
+
+async function parseBody(req: NextRequest, multipart: boolean) {
+  const bytes = await readRequestBody(req);
+  if (!multipart) return { body: JSON.parse(new TextDecoder().decode(bytes)), form: null };
+  const replay = new Request(req.url, { method: req.method, headers: req.headers, body: Buffer.from(bytes) });
+  const form = await replay.formData();
+  return { body: Object.fromEntries(form), form };
+}
+
 export async function write(req: NextRequest, operation: Operation) {
   try {
+    // Establish the session and permission before consuming any request body.
+    // The second check below applies MFA/step-up once a body token is available.
+    const preliminary = await requireAdmin('inventory.write', { skipStepUp: true });
+    if (preliminary instanceof NextResponse) return preliminary;
     const multipart = req.headers.get('content-type')?.includes('multipart/form-data');
-    if (Number(req.headers.get('content-length')) > maxUploadBytes + 65536) throw new Error('INVALID_FILE_SIZE');
-    const form = multipart ? await req.formData() : null;
-    const body = form ? Object.fromEntries(form) : await req.json();
+    const contentLength = Number(req.headers.get('content-length'));
+    if (Number.isFinite(contentLength) && contentLength > maxRequestBytes) throw new Error('INVALID_FILE_SIZE');
+    const parsed = await parseBody(req, Boolean(multipart));
+    const body = parsed.body;
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('INVALID_REQUEST');
-    const token = typeof body.stepUpToken === 'string' ? body.stepUpToken.trim() : req.headers.get('x-step-up-token') || undefined;
+    const form = parsed.form;
+    const token = typeof body.stepUpToken === 'string' ? body.stepUpToken.trim() : req.headers.get('x-step-up-token')?.trim() || undefined;
     const admin = await requireAdmin('inventory.write', { token, action: 'admin_sensitive' });
     if (admin instanceof NextResponse) return admin;
     if (token && (!admin.sessionId || !await consumeSecurityStepUpGrant(token, { userId: admin.id, sessionId: admin.sessionId, action: 'admin_sensitive' }))) {
@@ -94,7 +160,19 @@ export async function write(req: NextRequest, operation: Operation) {
       }
       const productId = required(body.productId);
       const variantId = body.variantId == null ? null : required(body.variantId);
-      if (operation === 'supplier') return { account: await editSupplierInventory(tx, productId, variantId, body, actorId) };
+      if (operation === 'supplier') {
+        if (!Object.hasOwn(body, 'expectedUpdatedAt')) throw new Error('EXPECTED_UPDATED_AT_REQUIRED');
+        const expectedUpdatedAt = parseExpectedUpdatedAt(body.expectedUpdatedAt);
+        const supplierPatch = {
+          ...(Object.hasOwn(body, 'stockMode') ? { stockMode: body.stockMode } : {}),
+          ...(Object.hasOwn(body, 'supplierStatus') ? { supplierStatus: body.supplierStatus } : {}),
+          ...(Object.hasOwn(body, 'supplierQuantity') ? { supplierQuantity: body.supplierQuantity } : {}),
+          ...(Object.hasOwn(body, 'supplierLeadTime') ? { supplierLeadTime: body.supplierLeadTime } : {}),
+          ...(Object.hasOwn(body, 'supplierStatusLocked') ? { supplierStatusLocked: body.supplierStatusLocked } : {}),
+          expectedUpdatedAt,
+        };
+        return { account: await editSupplierInventory(tx, productId, variantId, supplierPatch, actorId, reason) };
+      }
       const change = { productId, variantId, actorId, reason };
       const before = await tx.inventoryAccount.findFirst({ where: { productId, variantId } });
       if (operation === 'receipt') {

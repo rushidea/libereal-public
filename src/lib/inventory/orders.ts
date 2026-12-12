@@ -1,4 +1,4 @@
-import { accountFor, checkQuantity, compareBatches, recomputeAccountFromBatches, record, syncProductMirror, type Tx } from './own-stock';
+import { accountFor, allocateFreeBatches, changeBatchLock, checkQuantity, compareBatches, reconcileLegacyAccount, recomputeAccountFromBatches, record, syncProductMirror, type Tx } from './own-stock';
 import { effectivePool, eligible, initialStock, splitQuantity, type Pool } from './fulfillment-decision';
 import { variantIdFromItemMetadata } from '@/lib/variant-removal-guard';
 
@@ -52,9 +52,9 @@ export async function assertVariantCheckoutStock(tx: Tx, lines: VariantStockLine
       current.variant ||= !!variantId;
       continue;
     }
-    const product = account ? null : await tx.product.findUnique({ where: { id: line.productId }, select: { stockQuantity: true } });
+    const product = account ? null : await tx.product.findUnique({ where: { id: line.productId }, select: { stockQuantity: true, inStock: true } });
     if (!account && !product) continue;
-    grouped.set(key, { pool: account ? effectivePool(account) : initialStock(product!.stockQuantity),
+    grouped.set(key, { pool: account ? effectivePool(account) : initialStock(product!.stockQuantity, product!.inStock),
       quantity: line.quantity, variant: !!variantId });
   }
   for (const { pool, quantity, variant } of grouped.values()) {
@@ -65,59 +65,171 @@ export async function assertVariantCheckoutStock(tx: Tx, lines: VariantStockLine
   }
 }
 
+// Recheck existing own holds before a payment or confirmation can rely on them.
+// Only this order's unfulfilled units may move. The caller checks combined
+// supplier demand for all lines before the transaction can commit.
+async function revalidateOwnHolds(tx: Tx, orderId: string, accountId: string, now: Date) {
+  const account = await reconcileLegacyAccount(tx, accountId, now);
+  const insufficient = () => new Error('INSUFFICIENT_AVAILABLE_INVENTORY');
+  const reservations = await tx.inventoryReservation.findMany({
+    where: { inventoryAccountId: accountId, orderId, status: 'active' },
+    include: { batchAllocations: true }, orderBy: { id: 'asc' },
+  });
+  if (!account.batches.length) {
+    const totals = await tx.inventoryReservation.aggregate({
+      where: { inventoryAccountId: accountId, status: 'active' },
+      _sum: { quantity: true, fulfilledQuantity: true, supplierBackorderQty: true },
+    });
+    const { quantity, fulfilledQuantity, supplierBackorderQty } = totals._sum;
+    const held = (quantity ?? 0) - (fulfilledQuantity ?? 0) - (supplierBackorderQty ?? 0);
+    if (reservations.some(r => r.batchAllocations.length) || held !== account.reservedQuantity || held > account.actualQuantity) {
+      throw insufficient();
+    }
+    return;
+  }
+  const lots = account.batches.filter(b => eligible(b, now)).sort(compareBatches);
+  let moved = 0;
+  for (const r of reservations) {
+    let displaced = 0;
+    for (const a of r.batchAllocations) {
+      const b = account.batches.find(batch => batch.id === a.batchId);
+      if (!b) throw insufficient();
+      const held = a.quantity - a.fulfilledQuantity;
+      const release = eligible(b, now) ? Math.min(held, Math.max(0, b.reservedQuantity - b.quantity)) : held;
+      if (!release) continue;
+      await changeBatchLock(tx, b, -release);
+      const where = { id: a.id };
+      if (release === a.quantity) await tx.inventoryReservationBatch.delete({ where });
+      else await tx.inventoryReservationBatch.update({ where, data: { quantity: { decrement: release } } });
+      displaced += release;
+    }
+    if (!displaced) continue;
+    moved += displaced;
+    const uncovered = await allocateFreeBatches(tx, r.id, lots, displaced);
+    if (uncovered) {
+      if (account.stockMode === 'own_only') throw insufficient();
+      await tx.inventoryReservation.update({
+        where: { id: r.id }, data: { supplierBackorderQty: { increment: uncovered } },
+      });
+      await tx.inventoryAccount.update({
+        where: { id: accountId }, data: { reservedQuantity: { decrement: uncovered } },
+      });
+    }
+  }
+  if (moved) {
+    const after = await recomputeAccountFromBatches(tx, accountId, now, true);
+    await record(tx, account, after, { type: 'reallocate', quantity: moved, orderId, reason: '重新分配失效批次预占' });
+    await syncProductMirror(tx, after);
+  }
+}
+
+// New manual orders may carry a retired reference. Only a genuine catalog
+// miss can be exempted; a matching unlinked SKU requires explicit resolution.
+async function hasCatalogMatch(tx: Tx, catalogNumber: string, brand: string | null) {
+  const sku = catalogNumber.trim().toLowerCase();
+  const maker = brand?.trim().toLowerCase() ?? '';
+  const matches = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT p.id FROM Product p
+    WHERE p.deletedAt IS NULL AND lower(trim(p.catalogNumber)) = ${sku}
+      AND (${maker} = '' OR lower(trim(p.brand)) = ${maker})
+    UNION ALL
+    SELECT p.id FROM ProductVariant v JOIN Product p ON p.id = v.productId
+    WHERE p.deletedAt IS NULL AND v.isActive = 1 AND lower(trim(v.catalogNumber)) = ${sku}
+      AND (${maker} = '' OR lower(trim(p.brand)) = ${maker})
+    LIMIT 1`;
+  return matches.length > 0;
+}
+
 export async function reserveOrderInventory(
   tx: Tx, orderId: string, actorId?: string | null, reason = '订单确认预占库存', options?: { variantLinesOnly?: boolean; catalogLinesOnly?: boolean },
 ) {
-  const order = await tx.order.findUnique({ where: { id: orderId }, include: { orderItems: true } });
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    include: { orderItems: { orderBy: { position: 'asc' }, include: {
+      inventoryReservation: true,
+    } } },
+  });
   if (!order) throw new Error('ORDER_NOT_FOUND');
   const now = new Date();
+  // Own holds already reduce availableQuantity. Supplier holds are order-local
+  // and must be counted even when a retry only needs to reserve the last line.
+  const supplierDemand = new Map<string, number>();
+  const activeAccounts = new Set<string>();
   for (const item of order.orderItems) {
-    if (!item.productId) continue;
+    const held = item.inventoryReservation;
+    if (held?.status !== 'active') continue;
+    if (held.orderId !== orderId || held.quantity - held.fulfilledQuantity < held.supplierBackorderQty) {
+      throw new Error('INSUFFICIENT_AVAILABLE_INVENTORY');
+    }
+    if (held.quantity - held.fulfilledQuantity > held.supplierBackorderQty) activeAccounts.add(held.inventoryAccountId);
+  }
+  for (const id of activeAccounts) await revalidateOwnHolds(tx, orderId, id, now);
+  const supplierHolds = await tx.inventoryReservation.findMany({
+    where: { orderId, status: 'active', supplierBackorderQty: { gt: 0 } },
+    include: { account: { select: { stockMode: true, supplierStatus: true, supplierQuantity: true } } },
+  });
+  for (const held of supplierHolds) {
+    const key = held.inventoryAccountId;
+    const used = (supplierDemand.get(key) ?? 0) + held.supplierBackorderQty;
+    if (!splitQuantity({ ...held.account, availableQuantity: 0 }, used)) {
+      const item = order.orderItems.find(i => i.id === held.orderItemId);
+      if (item && variantIdFromOrderLine(item)) throw new VariantStockInsufficientError();
+      throw new Error('INSUFFICIENT_AVAILABLE_INVENTORY');
+    }
+    supplierDemand.set(key, used);
+  }
+  for (const item of order.orderItems) {
+    if (item.inventoryExempt || item.inventoryReservation) continue;
+    // A migrated line can already be partly shipped without a historical hold.
+    const quantity = item.quantity - item.shippedQty;
+    if (quantity === 0) continue;
     const variantId = variantIdFromOrderLine(item);
     if (options?.variantLinesOnly && !variantId) continue;
-    if (await tx.inventoryReservation.findUnique({ where: { orderItemId: item.id } })) continue;
-    checkQuantity(item.quantity, 1);
+    // Persist the server's decision, never a flag from client-supplied metadata.
+    if (!item.productId || !item.productId.trim() || (options?.catalogLinesOnly && !await tx.product.findFirst({
+      where: { id: item.productId, deletedAt: null }, select: { id: true },
+    }))) {
+      if (variantId || (item.catalogNumber?.trim() && await hasCatalogMatch(tx, item.catalogNumber, item.brand))) {
+        throw new Error('INVENTORY_CATALOG_UNRESOLVED');
+      }
+      await tx.orderItem.update({ where: { id: item.id }, data: { inventoryExempt: true } });
+      continue;
+    }
+    checkQuantity(quantity, 1);
     const variant = variantId && await findAccount(tx, item.productId, variantId);
-    // Manually quoted lines can reference a legacy ID with no catalog record.
-    if (options?.catalogLinesOnly && !variant && !await tx.product.findUnique({
-      where: { id: item.productId }, select: { id: true },
-    })) continue;
     const account = variant || await accountFor(tx, item.productId);
     const before = await recomputeAccountFromBatches(tx, account.id, now);
     const insufficient = () => variantId ? new VariantStockInsufficientError() : new Error('INSUFFICIENT_AVAILABLE_INVENTORY');
-    const split = splitQuantity(before, item.quantity);
+    const used = supplierDemand.get(before.id) ?? 0;
+    const split = splitQuantity({
+      ...before, supplierQuantity: before.supplierQuantity === null ? null : Math.max(0, before.supplierQuantity - used),
+    }, quantity);
     if (!split) throw insufficient();
     const { reserved, supplierBackorderQty } = split;
+    supplierDemand.set(before.id, used + supplierBackorderQty);
     const claimed = await tx.inventoryAccount.updateMany({
       where: { id: before.id, availableQuantity: { gte: reserved } },
       data: { reservedQuantity: { increment: reserved }, availableQuantity: { decrement: reserved } },
     });
     if (claimed.count !== 1) throw insufficient();
     const reservation = await tx.inventoryReservation.create({ data: {
-      inventoryAccountId: before.id, orderId, orderItemId: item.id, quantity: item.quantity, supplierBackorderQty,
+      inventoryAccountId: before.id, orderId, orderItemId: item.id, quantity, supplierBackorderQty,
     } });
     const batches = await tx.inventoryBatch.findMany({ where: { inventoryAccountId: before.id } });
-    let left = reserved;
-    for (const batch of batches.filter(b => eligible(b, now)).sort(compareBatches)) {
-      if (!left) break;
-      const quantity = Math.min(left, batch.quantity - batch.reservedQuantity);
-      if (quantity <= 0) continue;
-      const locked = await tx.inventoryBatch.updateMany({
-        where: { id: batch.id, status: 'active', quantity: batch.quantity, reservedQuantity: batch.reservedQuantity },
-        data: { reservedQuantity: { increment: quantity } },
-      });
-      if (!locked.count) throw insufficient();
-      await tx.inventoryReservationBatch.create({ data: { reservationId: reservation.id, batchId: batch.id, quantity } });
-      left -= quantity;
-    }
-    if (batches.length && left) throw insufficient();
+    const lots = batches.filter(b => eligible(b, now)).sort(compareBatches);
+    if (batches.length && await allocateFreeBatches(tx, reservation.id, lots, reserved)) throw insufficient();
     const after = await tx.inventoryAccount.findUniqueOrThrow({ where: { id: before.id } });
-    await record(tx, before, after, { type: 'reserve', quantity: item.quantity, reason, actorId, orderId, reservationId: reservation.id });
+    await record(tx, before, after, { type: 'reserve', quantity, reason, actorId, orderId, reservationId: reservation.id });
     await syncProductMirror(tx, after);
   }
 }
 
 export async function releaseOrderInventory(tx: Tx, orderId: string, actorId?: string | null, reason = '订单取消释放库存') {
+  const accounts = await tx.inventoryReservation.findMany({
+    where: { orderId, status: 'active' }, select: { inventoryAccountId: true }, distinct: ['inventoryAccountId'],
+  });
+  // Opening an unbatched balance also creates allocations. Read holds afterwards.
+  for (const { inventoryAccountId } of accounts) await reconcileLegacyAccount(tx, inventoryAccountId);
   const reservations = await tx.inventoryReservation.findMany({
     where: { orderId, status: 'active' }, include: { batchAllocations: true },
   });
@@ -144,7 +256,7 @@ export async function releaseOrderInventory(tx: Tx, orderId: string, actorId?: s
       data: { reservedQuantity: { decrement: own }, availableQuantity: { increment: own } },
     });
     if (!updated.count) throw new Error('INVENTORY_RELEASE_CONFLICT');
-    const after = await recomputeAccountFromBatches(tx, before.id);
+    const after = await recomputeAccountFromBatches(tx, before.id, new Date(), true);
     await record(tx, before, after, { type: 'release', quantity: remaining, reason, actorId, orderId, reservationId: r.id });
     await syncProductMirror(tx, after);
   }
@@ -161,11 +273,16 @@ export async function shipOrderInventory(
   if (!item || item.orderId !== orderId) throw new Error('ORDER_ITEM_NOT_FOUND');
   const explicit = choice.batchId !== undefined || choice.batchAllocations !== undefined;
   const invalid = () => new Error('INVALID_BATCH_ALLOCATIONS');
-  if (!item.productId) {
+  const existing = await tx.inventoryReservation.findUnique({ where: { orderItemId } });
+  if (!existing && (item.inventoryExempt || !item.productId?.trim())) {
+    if (!item.inventoryExempt && (item.catalogNumber?.trim() || variantIdFromOrderLine(item))) {
+      throw new Error('INVENTORY_CATALOG_UNRESOLVED');
+    }
     if (explicit) throw invalid();
     return [];
   }
-  if (!await tx.inventoryReservation.findUnique({ where: { orderItemId } })) await reserveOrderInventory(tx, orderId, actorId);
+  if (existing) await reconcileLegacyAccount(tx, existing.inventoryAccountId);
+  else await reserveOrderInventory(tx, orderId, actorId);
   const r = await tx.inventoryReservation.findUnique({ where: { orderItemId }, include: { batchAllocations: true } });
   if (!r || r.orderId !== orderId || r.status !== 'active') throw new Error('INVENTORY_RESERVATION_NOT_ACTIVE');
   const remaining = r.quantity - r.fulfilledQuantity;
@@ -249,7 +366,7 @@ export async function shipOrderInventory(
       ...(!batches.length ? { actualQuantity: { decrement: own } } : {}) },
   });
   if (!updated.count) throw insufficient();
-  const after = await recomputeAccountFromBatches(tx, before.id, now);
+  const after = await recomputeAccountFromBatches(tx, before.id, now, true);
   await record(tx, before, after, { type: 'ship', quantity: -quantity, reason: '订单发货扣减库存',
     actorId, orderId, reservationId: r.id, batchId: trace.length === 1 ? trace[0].batchId : null });
   await syncProductMirror(tx, after);

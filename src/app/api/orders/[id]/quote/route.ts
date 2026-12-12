@@ -5,6 +5,8 @@ import { enqueueBackgroundTask } from '@/lib/background-tasks';
 import { reserveOrderCredit } from '@/lib/customer-credit';
 import { reserveOrderInventory } from '@/lib/inventory';
 import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { resolveQuoteLines } from '@/lib/quote-acceptance-guards';
+import { CustomerUnavailableProductError } from '@/lib/product-visibility';
 import {
   assertOrderTransition,
   canEnterOrderQuoteFlow,
@@ -64,6 +66,16 @@ export async function POST(
       });
       if (claimed.count !== 1) throw new Error('INVALID_ORDER_TRANSITION');
 
+      // An unpaid quote must also retain its catalog identity for the later payment callback.
+      const items = await tx.orderItem.findMany({ where: { orderId: id } });
+      const identities = await resolveQuoteLines(tx, items);
+      for (const [index, item] of items.entries()) {
+        const { productId, metadata, inventoryExempt } = identities[index];
+        if (productId !== item.productId || metadata !== item.metadata || inventoryExempt !== item.inventoryExempt) {
+          await tx.orderItem.update({ where: { id: item.id }, data: { productId, metadata, inventoryExempt } });
+        }
+      }
+
       if (shouldConfirm) {
         await tx.orderStatusHistory.create({
           data: {
@@ -75,9 +87,9 @@ export async function POST(
           },
         });
         // 与 PATCH /api/orders/:id、PATCH /api/admin/orders/:id 确认路径相同：
-        // 先交货后付款扣授信，再按商品级库存账户预占。#160 规格库存尚未合入。
+        // 先交货后付款扣授信，再按规格或共享库存账户预占。
         if (isPostDeliveryPaymentMethod(order.paymentMethod)) await reserveOrderCredit(tx, id, user.id);
-        await reserveOrderInventory(tx, id, user.id);
+        await reserveOrderInventory(tx, id, user.id, '报价确认预占库存', { catalogLinesOnly: true });
       }
       await enqueueBackgroundTask('email.send', {
         kind: 'quote',
@@ -112,6 +124,9 @@ export async function POST(
     }
     if (CONFIRMATION_CONFLICTS.includes(message)) {
       return NextResponse.json({ error: message }, { status: 409 });
+    }
+    if (err instanceof CustomerUnavailableProductError) {
+      return NextResponse.json({ error: '报价商品不可用或规格不明确，无法确认报价。' }, { status: 409 });
     }
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

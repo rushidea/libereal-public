@@ -19,28 +19,41 @@ function quoteMetadata(metadata: string | null | undefined): Record<string, unkn
   return {};
 }
 
-export async function assertQuoteAcceptanceStock(
-  db: GuardDb,
-  lines: Array<{ productId: string | null; catalogNumber?: string | null; name?: string; quantity: number; variantId?: string | null; metadata?: string | null }>,
+type QuoteLine = {
+  productId: string | null; catalogNumber?: string | null; brand?: string | null;
+  name?: string; spec?: string | null; quantity: number; variantId?: string | null; metadata?: string | null;
+};
+
+export async function resolveQuoteLines(
+  db: GuardDb, lines: QuoteLine[], { persistSpec = false } = {},
 ) {
   const catalogLines = lines.map((line) => {
     const { spec } = quoteMetadata(line.metadata);
     return {
-      productId: line.productId, catalogNumber: line.catalogNumber, brand: inquiryItemStoredBrand(line.metadata),
+      productId: line.productId?.trim() || null, catalogNumber: line.catalogNumber?.trim(),
+      brand: line.brand?.trim() || inquiryItemStoredBrand(line.metadata),
       name: line.name ?? line.productId ?? '所选商品', variantId: variantIdFromOrderLine(line),
-      spec: typeof spec === 'string' ? spec.trim() || null : null,
+      spec: line.spec || (typeof spec === 'string' ? spec.trim() || null : null),
     };
   });
-  const variantIds = await assertCatalogLinesAvailable(db, catalogLines, { allowUnknownProducts: true, resolveLegacyVariants: true });
-  await assertVariantCheckoutStock(db, lines.map((line, index) => ({
-    productId: line.productId, variantId: variantIds[index], quantity: line.quantity,
-  })));
-  return lines.map((line, index) => {
-    const variantId = variantIds[index];
-    return variantId && variantId !== catalogLines[index].variantId
-      ? JSON.stringify({ ...quoteMetadata(line.metadata), variantId })
-      : line.metadata;
+  const resolved = await assertCatalogLinesAvailable(db, catalogLines, { allowUnknownProducts: true, resolveLegacyVariants: true });
+  return resolved.map(({ spec, ...identity }, index) => {
+    const metadata = lines[index].metadata;
+    const savedSpec = persistSpec ? spec || catalogLines[index].spec : null;
+    if (!identity.variantId && !savedSpec) return { ...identity, metadata };
+    const canonical = quoteMetadata(metadata);
+    if (identity.variantId) canonical.variantId = identity.variantId;
+    if (savedSpec) canonical.spec = savedSpec;
+    return { ...identity, metadata: JSON.stringify(canonical) };
   });
+}
+
+export async function assertQuoteAcceptanceStock(db: GuardDb, lines: QuoteLine[]) {
+  const resolved = await resolveQuoteLines(db, lines);
+  await assertVariantCheckoutStock(db, resolved.flatMap((identity, index) =>
+    identity.inventoryExempt ? [] : [{ ...identity, quantity: lines[index].quantity }],
+  ));
+  return resolved;
 }
 
 export async function assertQuoteAcceptanceCredit(

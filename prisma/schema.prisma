@@ -667,6 +667,8 @@ model OrderAdjustment {
 }
 
 model Shipment {
+  idempotencyKey String?
+  idempotencyFingerprint String?
   id             String   @id @default(cuid())
   orderId        String
   method         String   @default("logistics")
@@ -684,6 +686,8 @@ model Shipment {
   updatedAt      DateTime @updatedAt
   order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   items          ShipmentItem[]
+
+  @@unique([orderId, idempotencyKey])
 
   @@index([orderId, createdAt])
   @@index([trackingNumber])
@@ -897,6 +901,7 @@ model QuoteConfirmation {
 }
 
 model OrderItem {
+  inventoryExempt Boolean @default(false) // Server-classified manual or historical line
   id            String   @id @default(cuid())
   orderId       String
   position      Int

@@ -16,6 +16,8 @@ describe('adminErrorMessage', () => {
     ['INVALID_INVENTORY_QUANTITY', '实际库存必须是整数，且不能小于 -1。'],
     ['INVALID_INBOUND_QUANTITY', '采购在途必须是不小于 0 的整数。'],
     ['INVENTORY_BELOW_RESERVED', '实际库存不能低于已预占数量。'],
+    ['INVENTORY_CONFLICT', '库存已更新，请刷新并核对最新数据后重试。'],
+    ['EXPECTED_UPDATED_AT_REQUIRED', '库存版本无效，请刷新列表后重试。'],
     ['INVALID_EXPIRY_DATE', '有效期不正确，请重新选择。'],
     ['INVALID_BATCH_RECEIPT', '请填写批次号，入库数量须为正整数。'],
     ['INSUFFICIENT_AVAILABLE_INVENTORY', '可用库存不足，请减少数量或补充库存后再试。'],

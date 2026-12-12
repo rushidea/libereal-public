@@ -636,6 +636,7 @@ export function getTestDb(): Database.Database {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS OrderItem (
+      inventoryExempt INTEGER NOT NULL DEFAULT 0,
       id TEXT PRIMARY KEY,
       orderId TEXT NOT NULL,
       position INTEGER NOT NULL,
@@ -679,10 +680,12 @@ export function getTestDb(): Database.Database {
       amount REAL NOT NULL, reason TEXT, createdBy TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS Shipment (
+      idempotencyKey TEXT, idempotencyFingerprint TEXT,
       id TEXT PRIMARY KEY, orderId TEXT NOT NULL, method TEXT NOT NULL DEFAULT 'logistics',
       status TEXT NOT NULL DEFAULT 'pending', carrier TEXT, trackingNumber TEXT, pickupPoint TEXT,
       contactName TEXT, contactPhone TEXT, note TEXT, shippedAt DATETIME, deliveredAt DATETIME,
-      createdBy TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL
+      createdBy TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL,
+      UNIQUE(orderId, idempotencyKey)
     );
     CREATE TABLE IF NOT EXISTS ShipmentItem (
       "batchId" TEXT,
@@ -721,7 +724,7 @@ export function getTestDb(): Database.Database {
     );
     CREATE TABLE IF NOT EXISTS InventoryReservation (
       "supplierBackorderQty" INTEGER NOT NULL DEFAULT 0,
-      id TEXT PRIMARY KEY, inventoryAccountId TEXT NOT NULL, orderId TEXT NOT NULL, orderItemId TEXT UNIQUE NOT NULL,
+      id TEXT PRIMARY KEY, inventoryAccountId TEXT NOT NULL, orderId TEXT NOT NULL, orderItemId TEXT UNIQUE NOT NULL REFERENCES OrderItem(id) ON DELETE CASCADE,
       quantity INTEGER NOT NULL, fulfilledQuantity INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL
     );
@@ -734,7 +737,7 @@ export function getTestDb(): Database.Database {
       shippedAfter INTEGER NOT NULL, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS InventoryReservationBatch (
-      id TEXT PRIMARY KEY, reservationId TEXT NOT NULL, batchId TEXT NOT NULL,
+      id TEXT PRIMARY KEY, reservationId TEXT NOT NULL REFERENCES InventoryReservation(id) ON DELETE CASCADE, batchId TEXT NOT NULL,
       quantity INTEGER NOT NULL, fulfilledQuantity INTEGER NOT NULL DEFAULT 0,
       UNIQUE(reservationId, batchId)
     );
@@ -993,6 +996,7 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM VerificationToken;
     DELETE FROM PointsRedemption;
     DELETE FROM GroupPointsLog;
+    DELETE FROM ResearchGroupMember;
     DELETE FROM ResearchGroup;
     DELETE FROM PointsLog;
     DELETE FROM ShipmentItem;

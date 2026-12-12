@@ -1,5 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const navigation = vi.hoisted(() => ({ search: '' }));
 
@@ -12,6 +14,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(navigation.search),
 }));
 
+import ArchivedOrdersPage from '@/app/admin/orders/archived/page';
 import AdminOrdersPage from '@/app/admin/orders/page';
 
 const listOrder = {
@@ -118,5 +121,62 @@ describe('admin active orders page', () => {
       expect(fetchMock.mock.calls.map(([url]) => String(url)).some((url) => url.includes('receivable=open'))).toBe(true);
     });
     expect(screen.getByText(/80\.50/)).toBeInTheDocument();
+  });
+
+  it('filters the first request by the order ID in an inventory ledger link', async () => {
+    navigation.search = 'search=o1';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => Response.json(listResponse(String(input))));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AdminOrdersPage />);
+
+    expect(await screen.findByPlaceholderText('搜索订单...')).toHaveValue('o1');
+    expect((await screen.findAllByText('o1')).length).toBeGreaterThan(0);
+    const listCalls = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api/admin/orders?'));
+    expect(listCalls).toHaveLength(1);
+    expect(new URL(listCalls[0], window.location.origin).searchParams.get('q')).toBe('o1');
+  });
+
+  it.each(['confirmed', 'partially_shipped', 'shipped'])('restricts manual actions when the order is %s', async status => {
+    const order = { ...listOrder, status, items: [{ id: 'li', name: '产品A', price: 10, quantity: 2 }],
+      shipments: [], events: [] };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      return Response.json(url.includes('/api/admin/orders/o1') ? { order } : { ...listResponse(url), orders: [order] });
+    }));
+    render(<AdminOrdersPage />);
+    fireEvent.click((await screen.findAllByText('o1'))[0]);
+    await screen.findAllByText('产品A');
+    for (const heading of await screen.findAllByText('状态更新')) {
+      const actions = within(heading.parentElement!);
+      for (const label of ['已发货', '部分发货']) {
+        const button = actions.queryByRole('button', { name: label });
+        if (button) expect(button).toBeDisabled();
+      }
+      if (status === 'shipped') expect(actions.getByRole('button', { name: '已完成' })).toBeEnabled();
+      else expect(actions.queryByRole('button', { name: '已完成' })).toBeNull();
+    }
+  });
+
+  it('requires the archive restore dialog to be accepted before sending the request', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => Response.json(listResponse(String(input))));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<ArchivedOrdersPage />);
+    fireEvent.click(await screen.findByTitle('还原订单'));
+    const dialog = within(await screen.findByRole('dialog', { name: '还原订单' }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(dialog.getByRole('button', { name: '确认还原' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/admin/orders/archive', expect.objectContaining({ method: 'PATCH' })));
+  });
+
+  it('keeps the orders workbench free of native browser dialogs', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/app/admin/orders/page.tsx'), 'utf8');
+    for (const folder of ['src/app/admin/orders', 'src/app/admin/inventory', 'src/components/admin/orders', 'src/components/admin/inventory']) {
+      for (const file of readdirSync(folder, { recursive: true, encoding: 'utf8' })) {
+        if (/\.[jt]sx?$/.test(file)) expect(readFileSync(resolve(folder, file), 'utf8'), file).not.toMatch(/\b(?:confirm|alert|prompt)\s*\(/);
+      }
+    }
+    expect(source).toContain('AdminConfirmDialog');
+    expect(source).toContain('adminErrorMessage');
   });
 });

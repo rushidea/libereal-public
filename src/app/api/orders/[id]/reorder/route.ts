@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
+import { productPool, storefrontStock, variantPool } from '@/lib/inventory/fulfillment-decision';
 import { PRODUCT_LIST_SELECT } from '@/lib/prisma-selects';
 import { getProductDisplayPrice } from '@/lib/product-pricing';
 import { canReorderFromOrderStatus } from '@/lib/order-domain';
@@ -9,7 +10,8 @@ import { emailKeyedAccess } from '@/lib/verified-email-access';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 import { variantIdFromItemMetadata } from '@/lib/variant-removal-guard';
 
-type ProductRow = Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>;
+const reorderSelect = { ...PRODUCT_LIST_SELECT, inventoryAccounts: productPool };
+type ProductRow = Prisma.ProductGetPayload<{ select: typeof reorderSelect }>;
 
 function parseJsonArray(value: string): string[] {
   try {
@@ -22,16 +24,19 @@ function parseJsonArray(value: string): string[] {
 
 function toCartProduct(
   product: ProductRow,
-  variant: { id: string; catalogNumber: string; spec: string; price: number; originalPrice: number | null; promotionalPrice: number | null } | null,
+  variant: { id: string; catalogNumber: string; spec: string; price: number; originalPrice: number | null; promotionalPrice: number | null;
+    inventoryAccounts: ProductRow['inventoryAccounts'] } | null,
   isFormalMember: boolean,
 ) {
-  const { price, originalPrice, promotionalPrice, applications, reactivity, ...rest } = product;
+  const { price, originalPrice, promotionalPrice, applications, reactivity, inventoryAccounts, ...rest } = product;
+  const account = variant?.inventoryAccounts?.[0] ?? inventoryAccounts?.[0];
   const selectedPrice = variant?.price ?? price;
   const selectedOriginalPrice = variant?.originalPrice ?? originalPrice;
   const selectedPromotionalPrice = variant?.promotionalPrice ?? promotionalPrice;
 
   return {
     ...rest,
+    ...(account ? storefrontStock(account) : {}),
     catalogNumber: variant?.catalogNumber ?? product.catalogNumber,
     spec: variant?.spec ?? product.spec,
     applications: parseJsonArray(applications),
@@ -87,7 +92,7 @@ export async function POST(
       .map((item) => ({ catalogNumber: item.catalogNumber, ...(item.brand ? { brand: item.brand } : {}) })),
   ];
   const products = productConditions.length
-    ? await prisma.product.findMany({ where: { ...STOREFRONT_HIDDEN_HAZARDOUS, OR: productConditions }, select: PRODUCT_LIST_SELECT })
+    ? await prisma.product.findMany({ where: { ...STOREFRONT_HIDDEN_HAZARDOUS, OR: productConditions }, select: reorderSelect })
     : [];
   const productById = new Map(products.map((product) => [product.id, product]));
   const productByCatalog = new Map(products.map((product) => [`${product.brand}:${product.catalogNumber}`, product]));
@@ -97,7 +102,7 @@ export async function POST(
           productId: { in: products.map((product) => product.id) },
           OR: [{ id: { in: variantIds } }, { catalogNumber: { in: catalogNumbers } }],
         },
-        select: { id: true, productId: true, catalogNumber: true, spec: true, price: true, originalPrice: true, promotionalPrice: true, isActive: true },
+        select: { id: true, productId: true, catalogNumber: true, spec: true, price: true, originalPrice: true, promotionalPrice: true, isActive: true, inventoryAccounts: variantPool },
       })
     : [];
 

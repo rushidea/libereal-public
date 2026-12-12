@@ -10,6 +10,9 @@ import { DELETE as deleteProduct, GET as getProduct, POST as restoreProduct } fr
 import { GET as getCatalogMeta } from '@/app/api/admin/products/meta/route';
 import { POST as importProducts } from '@/app/api/admin/products/import/route';
 import { ProductSearchService } from '@/lib/product-search';
+import { prisma } from '@/lib/prisma';
+import { assertVariantCheckoutStock, decideFulfillment } from '@/lib/inventory';
+import { verifyAndPriceItems } from '@/lib/pricing';
 import { getSearchIndexVersion } from '@/lib/product-search-index-version';
 import { NextRequest } from 'next/server';
 import { clearAllTables, closeTestDb, getTestDb, seedAdmin, seedUser } from './db-helpers';
@@ -637,19 +640,79 @@ describe('admin product catalog models', () => {
     });
   });
 
-  it('persists 缺货 without clearing a counted or unlimited quantity', async () => {
+  it('rejects 缺货 while incoming or existing own stock is positive', async () => {
     seedStoredDetails();
     const counted = await updateProduct(patchRequest({ stockQuantity: 6, inStock: false }));
-    expect(counted.status).toBe(200);
-    expect(productRow()).toMatchObject({ stockQuantity: 6, inStock: 0 });
+    expect(counted.status).toBe(409);
+    expect(await counted.json()).toEqual({ error: '当前商品仍有自有可用现货，请先在商品管理中下架或前往库存管理调整/隔离对应批次。' });
+    expect(productRow()).toMatchObject({ stockQuantity: 8, inStock: 1 });
 
-    const unlimited = await updateProduct(patchRequest({ stockQuantity: -1, inStock: false }));
-    expect(unlimited.status).toBe(200);
-    expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 0 });
+    const existing = await updateProduct(patchRequest({ inStock: false }));
+    expect(existing.status).toBe(409);
+    expect(await existing.json()).toEqual({ error: '当前商品仍有自有可用现货，请先在商品管理中下架或前往库存管理调整/隔离对应批次。' });
+    expect(productRow()).toMatchObject({ stockQuantity: 8, inStock: 1 });
 
-    const conflict = await updateProduct(patchRequest({ stockQuantity: 0, inStock: true }));
-    expect(conflict.status).toBe(400);
+    expect(getTestDb().prepare('SELECT COUNT(*) AS count FROM InventoryAccount WHERE productId = ?').get('product_1')).toEqual({ count: 0 });
+  });
+
+  it('keeps zero-stock supplier status consistent across mirror, decision, search, pricing and checkout', async () => {
+    const db = getTestDb();
+    seedStoredDetails();
+
+    const zeroed = await updateProduct(patchRequest({ stockQuantity: 0 }));
+    expect(zeroed.status).toBe(200);
     expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 0 });
+    expect(db.prepare('SELECT stockMode, availableQuantity FROM InventoryAccount WHERE productId = ? AND variantId IS NULL').get('product_1'))
+      .toMatchObject({ stockMode: 'own_only', availableQuantity: 0 });
+
+    const ownOnly = await updateProduct(patchRequest({ inStock: true }));
+    expect(ownOnly.status).toBe(409);
+    expect(await ownOnly.json()).toEqual({ error: '自有库存模式可用数为 0 时无法直接设为有货，请录入库存或切换厂家供货模式。' });
+
+    const supplier = await updateProduct(patchRequest({ stockQuantity: -1, inStock: true }));
+    expect(supplier.status).toBe(200);
+    expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 1 });
+    expect(db.prepare('SELECT stockMode, supplierStatus, supplierQuantity, supplierStatusLocked FROM InventoryAccount WHERE productId = ? AND variantId IS NULL').get('product_1'))
+      .toMatchObject({ stockMode: 'supplier_sync', supplierStatus: 'in_stock', supplierQuantity: null, supplierStatusLocked: 1 });
+
+    const account = db.prepare('SELECT stockMode, availableQuantity, supplierStatus, supplierQuantity FROM InventoryAccount WHERE productId = ? AND variantId IS NULL').get('product_1') as {
+      stockMode: string; availableQuantity: number; supplierStatus: string; supplierQuantity: number | null;
+    };
+    expect(decideFulfillment(account)).toEqual({ own: 0, capacity: null, inStock: true });
+    const search = await ProductSearchService.search({ keyword: 'CAT-1' }, { deduplicateVariants: false });
+    expect(search.products[0]).toMatchObject({ id: 'product_1', inStock: true, stockQuantity: 0 });
+    const priced = await verifyAndPriceItems([{ productId: 'product_1', name: '原产品', price: 100, quantity: 1 }], {
+      allowClientFallback: false, strictQuantity: true,
+    });
+    expect(priced.verifiedItems[0]).toMatchObject({ available: true, stockQuantity: null });
+    await expect(prisma.$transaction(tx => assertVariantCheckoutStock(tx, [{ productId: 'product_1', quantity: 1 }]))).resolves.toBeUndefined();
+
+    const out = await updateProduct(patchRequest({ inStock: false }));
+    expect(out.status).toBe(200);
+    expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 0 });
+    expect(db.prepare('SELECT stockMode, supplierStatus, supplierQuantity, supplierStatusLocked FROM InventoryAccount WHERE productId = ? AND variantId IS NULL').get('product_1'))
+      .toMatchObject({ stockMode: 'supplier_sync', supplierStatus: 'out_of_stock', supplierQuantity: 0, supplierStatusLocked: 1 });
+    const pricedOut = await verifyAndPriceItems([{ productId: 'product_1', name: '原产品', price: 100, quantity: 1 }], {
+      allowClientFallback: false, strictQuantity: true,
+    });
+    expect(pricedOut.verifiedItems[0]).toMatchObject({ available: false, stockQuantity: 0 });
+    await expect(prisma.$transaction(tx => assertVariantCheckoutStock(tx, [{ productId: 'product_1', quantity: 1 }]))).rejects.toThrow('INSUFFICIENT_STOCK');
+  });
+
+  it('preserves hybrid mode and only changes the supplier ceiling on an actual toggle', async () => {
+    seedStoredDetails();
+    await updateProduct(patchRequest({ stockQuantity: 0 }));
+    await updateProduct(patchRequest({ stockQuantity: -1, inStock: false }));
+    const account = () => prisma.inventoryAccount.findFirstOrThrow({ where: { productId: 'product_1', variantId: null } });
+    expect(await account()).toMatchObject({ stockMode: 'supplier_sync', supplierQuantity: 0, supplierStatus: 'out_of_stock' });
+    await prisma.inventoryAccount.update({ where: { id: (await account()).id }, data: { stockMode: 'hybrid' } });
+    expect((await updateProduct(patchRequest({ inStock: true }))).status).toBe(200);
+    expect(await account()).toMatchObject({ stockMode: 'hybrid', supplierQuantity: null, supplierStatus: 'in_stock' });
+    expect(productRow().inStock).toBe(1);
+    expect((await updateProduct(patchRequest({ inStock: false }))).status).toBe(200);
+    expect(decideFulfillment(await account())).toEqual({ own: 0, capacity: 0, inStock: false });
+    expect(productRow().inStock).toBe(0);
+    expect((await ProductSearchService.search({ keyword: 'CAT-1' })).products[0]).toMatchObject({ inStock: false });
   });
 
   it('does not clear detail fields that were not sent', async () => {

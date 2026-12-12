@@ -118,7 +118,7 @@ describe('Alipay payment notify route', () => {
         tradeNo: '202607190001',
       }),
     });
-    expect(mocks.reserveOrderInventory).toHaveBeenCalledWith(expect.anything(), 'order-1', null, '支付宝收款预占库存');
+    expect(mocks.reserveOrderInventory).toHaveBeenCalledWith(expect.anything(), 'order-1', null, '支付宝收款预占库存', { catalogLinesOnly: true });
     expect(mocks.reserveOrderInventory.mock.invocationCallOrder[0]).toBeLessThan(mocks.orderUpdateMany.mock.invocationCallOrder[0]);
     expect(mocks.orderUpdateMany).toHaveBeenCalledWith({
       where: { id: 'order-1', total: 0.1 * 3, paidAt: null, status: { in: ['unpaid', 'pending'] } },
@@ -267,12 +267,13 @@ describe('Alipay payment notify route', () => {
     const response = await POST(notifyRequest());
 
     expect(response.status).toBe(200);
-    expect(mocks.reserveOrderInventory).toHaveBeenCalledWith(expect.anything(), 'order-1', null, '支付宝收款预占库存');
+    expect(mocks.reserveOrderInventory).toHaveBeenCalledWith(expect.anything(), 'order-1', null, '支付宝收款预占库存', { catalogLinesOnly: true });
     expect(mocks.releaseOrderInventory).not.toHaveBeenCalled();
   });
 
-  it('does not mark an order paid when stock cannot be reserved', async () => {
-    mocks.reserveOrderInventory.mockRejectedValue(new Error('INSUFFICIENT_AVAILABLE_INVENTORY'));
+  it.each(['INSUFFICIENT_AVAILABLE_INVENTORY', 'INVENTORY_PRODUCT_NOT_FOUND', 'INVENTORY_NEGATIVE_BATCH_RESIDUAL'])(
+    'records a paid shortfall when reservation fails with %s', async code => {
+    mocks.reserveOrderInventory.mockRejectedValue(new Error(code));
     mocks.orderFindUnique.mockResolvedValue({ status: 'unpaid', paidAt: null });
 
     const response = await POST(notifyRequest());

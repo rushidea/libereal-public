@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { orderItemView } from '@/lib/commerce-records';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { releaseOrderReceivableOnCancellation, reserveOrderCredit, settleOrderReceivable } from '@/lib/customer-credit';
-import { assertOrderTransition, isAutoCloseableOrderStatus, isInactiveOrderStatus, requiresPaidAlipayRefund } from '@/lib/order-domain';
+import { assertOrderFullyShipped, assertOrderTransition, isAutoCloseableOrderStatus, isInactiveOrderStatus, requiresPaidAlipayRefund } from '@/lib/order-domain';
 import { restoreRedeemedOrderCoupons } from '@/lib/coupon-service';
 import { compareBatches, eligible, releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
 import { orderStatusRequiresFinanceWrite, receivableOccupiesCredit } from '@/lib/order-finance-access';
@@ -22,13 +22,27 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const order = await prisma.order.findUnique({
       where: { id },
       include: {
-        orderItems: { orderBy: { position: 'asc' }, include: {
+        orderItems: { orderBy: { position: 'asc' }, select: {
+          id: true,
+          productId: true,
+          catalogNumber: true,
+          name: true,
+          brand: true,
+          unitPrice: true,
+          clientPrice: true,
+          quantity: true,
+          quotedQuantity: true,
+          shippedQty: true,
+          leadTime: true,
+          status: true,
+          metadata: true,
+          pricingSnapshot: true,
           inventoryReservation: { include: { batchAllocations: { include: { batch: true } } } },
         } },
         statusHistory: { orderBy: { createdAt: 'asc' } },
         addressSnapshot: true,
         adjustments: { orderBy: { createdAt: 'asc' } },
-        shipments: { orderBy: { createdAt: 'desc' }, include: { items: true } },
+        shipments: { orderBy: { createdAt: 'desc' }, omit: { idempotencyKey: true, idempotencyFingerprint: true }, include: { items: true } },
         events: { orderBy: { createdAt: 'asc' } },
         paymentAttempts: { where: { provider: 'alipay' }, orderBy: { createdAt: 'desc' }, take: 1 },
       },
@@ -114,6 +128,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (status === 'completed' && existing.status !== 'completed') {
+        const orderItems = await tx.orderItem.findMany({
+          where: { orderId: id },
+          select: { id: true, quantity: true, shippedQty: true },
+        });
+        assertOrderFullyShipped(orderItems);
+      }
       if (status === 'cancelled') {
         // Claim cancellation before any history or resource releases. The payment
         // callback competes on the same row, so a stale unpaid snapshot cannot win.
@@ -172,7 +193,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (message === POINTS_REFUND_FAILED) {
       return NextResponse.json({ error: POINTS_REFUND_FAILED }, { status: 409 });
     }
-    if (['CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT'].includes(message)) {
+    if (['CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INVENTORY_CATALOG_UNRESOLVED', 'INVENTORY_PRODUCT_NOT_FOUND', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT', 'SHIPMENT_REQUIRED'].includes(message)) {
       return NextResponse.json({ error: message }, { status: 409 });
     }
     if (message === 'INVALID_ORDER_STATUS') return NextResponse.json({ error: message }, { status: 400 });

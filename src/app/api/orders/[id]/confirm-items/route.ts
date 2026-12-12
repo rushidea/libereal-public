@@ -268,7 +268,7 @@ export async function POST(
         if (settled?.pointsBreakdown && pointsUserId) {
           await assertCheckoutPointsAvailable(tx, pointsUserId, settled.amountsBeforePoints.total, settled.intent);
         }
-        const orderMetadata = await assertQuoteAcceptanceStock(tx, orderItems.map((item) => ({
+        const identities = await assertQuoteAcceptanceStock(tx, orderItems.map((item) => ({
           productId: item.productId ?? null,
           catalogNumber: item.catalogNumber,
           name: item.name,
@@ -320,7 +320,8 @@ export async function POST(
             },
           } : {}),
           orderItems: {
-            create: toOrderItemCreates(orderItems.map((item, index) => ({ ...item, metadata: orderMetadata[index] }))),
+            create: toOrderItemCreates(orderItems.map((item, index) => ({ ...item, ...identities[index] })))
+              .map((item, index) => ({ ...item, inventoryExempt: identities[index].inventoryExempt })),
           },
           statusHistory: {
             create: {

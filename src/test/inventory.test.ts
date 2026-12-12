@@ -27,6 +27,41 @@ describe('inventory service', () => {
     expect(await prisma.inventoryTransaction.count()).toBe(2);
   });
 
+  it.each([false, true])('shares a supplier ceiling across lines (first line already held: %s)', async (retry) => {
+    seed(2);
+    await prisma.inventoryAccount.create({ data: {
+      productId: 'p1', actualQuantity: 2, availableQuantity: 2,
+      stockMode: 'hybrid', supplierStatus: 'limited', supplierQuantity: 2,
+    } });
+    const reserve = () => prisma.$transaction(tx => reserveOrderInventory(tx, 'o1'));
+    if (retry) await reserve();
+    await prisma.orderItem.create({ data: {
+      orderId: 'o1', position: 1, productId: 'p1', name: '产品', unitPrice: 100, quantity: 2,
+    } });
+    await expect(reserve()).rejects.toThrow('INSUFFICIENT_AVAILABLE_INVENTORY');
+    expect(await prisma.inventoryReservation.count()).toBe(retry ? 1 : 0);
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ reservedQuantity: retry ? 2 : 0 });
+    await prisma.orderItem.updateMany({ where: { position: 1 }, data: { quantity: 1 } });
+    await reserve();
+    expect(await prisma.inventoryReservation.aggregate({ _sum: { supplierBackorderQty: true } }))
+      .toMatchObject({ _sum: { supplierBackorderQty: 2 } });
+    await prisma.inventoryAccount.updateMany({ data: { supplierQuantity: 1 } });
+    await expect(reserve()).rejects.toThrow('INSUFFICIENT_AVAILABLE_INVENTORY');
+  });
+
+  it('keeps a historical manual line exempt across confirmation and shipment, even after catalog restoration', async () => {
+    seed(0);
+    await prisma.product.update({ where: { id: 'p1' }, data: { deletedAt: new Date() } });
+    await prisma.$transaction(tx => reserveOrderInventory(tx, 'o1', null, '报价', { catalogLinesOnly: true }));
+    expect(await prisma.orderItem.findFirst()).toMatchObject({ productId: 'p1', inventoryExempt: true });
+    await prisma.product.update({ where: { id: 'p1' }, data: { deletedAt: null } });
+    await prisma.$transaction(tx => reserveOrderInventory(tx, 'o1'));
+    expect(await prisma.$transaction(tx => shipOrderInventory(tx, 'o1', 'oi1', 3))).toEqual([]);
+    await expect(prisma.$transaction(tx => shipOrderInventory(tx, 'o1', 'oi1', 1, null, { batchId: 'fake' })))
+      .rejects.toThrow('INVALID_BATCH_ALLOCATIONS');
+    expect(await prisma.inventoryReservation.count()).toBe(0);
+  });
+
   it('moves reserved inventory to shipped inventory', async () => {
     seed(10);
     await prisma.$transaction(async (tx) => {

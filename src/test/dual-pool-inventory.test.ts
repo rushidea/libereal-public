@@ -7,7 +7,7 @@ import { Workbook } from 'exceljs';
 import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { adjustInventoryBatch, editSupplierInventory, receiveInventoryBatch, releaseOrderInventory, reserveOrderInventory,
+import { adjustInventoryBatch, assertVariantCheckoutStock, editSupplierInventory, receiveInventoryBatch, releaseOrderInventory, reserveOrderInventory,
   setActualInventory, setInboundInventory, shipOrderInventory, syncSupplierInventory } from '@/lib/inventory';
 import { parseSupplierFile } from '@/lib/inventory/supplier-file';
 import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
@@ -144,7 +144,9 @@ describe('dual pool inventory', () => {
     await prisma.$transaction(tx => editSupplierInventory(tx, productId, 'v', { supplierStatusLocked: true, supplierStatus: 'inquiry' }, 'admin'));
     const records = [record, { ...record, catalogNumber: 'V01' }, { ...record, catalogNumber: 'unknown' }];
     const preview = await syncPOST(request('', { records, source: 'demo', dryRun: true }));
-    expect(await preview.json()).toMatchObject({ updatedCount: 0, lockedSkippedCount: 1, unmatchedCount: 1 });
+    expect(await preview.json()).toMatchObject({ updatedCount: 0, lockedSkippedCount: 1, unmatchedCount: 1,
+      rows: [{ status: 'preview', operation: 'create', before: null }, { status: 'locked' }, { status: 'unmatched' }],
+    });
     expect(await prisma.inventoryAccount.count()).toBe(1);
     const result = await syncSupplierInventory(prisma, records, { source: 'demo', actorId: 'admin', syncedAt: new Date(1000) });
     expect(result).toMatchObject({ updatedCount: 1, lockedSkippedCount: 1, unmatchedCount: 1 });
@@ -152,7 +154,97 @@ describe('dual pool inventory', () => {
     expect(await prisma.inventoryAccount.findFirst({ where: { variantId: null } })).toMatchObject({
       supplierSyncSource: 'demo', supplierQuantity: 4, supplierSyncedAt: new Date(1000), supplierLeadTime: '3天',
     });
+    const nextPreview = await syncSupplierInventory(prisma, [{ ...record, supplierQuantity: 6 }], { source: 'demo', dryRun: true });
+    expect(nextPreview.rows).toMatchObject([{ operation: 'update', before: { supplierQuantity: 4 }, changes: { supplierQuantity: 6 } }]);
+    expect(await prisma.inventoryAccount.findFirst({ where: { variantId: null } })).toMatchObject({ supplierQuantity: 4 });
     expect(await prisma.product.findFirst()).toMatchObject({ isListed: false, hazardous: true, inStock: true });
+  });
+
+  it('inherits a locked shared pool for previews and never creates an independent variant', async () => {
+    await receive('shared', 5);
+    await prisma.$transaction(tx => editSupplierInventory(tx, productId, null,
+      { stockMode: 'supplier_sync', supplierStatus: 'limited', supplierQuantity: 5, supplierStatusLocked: true }, 'admin'));
+    const variantRecord = { ...record, catalogNumber: 'V01' };
+    const preview = await syncSupplierInventory(prisma, [variantRecord], { source: 'locked', dryRun: true });
+    expect(preview).toMatchObject({ matchedCount: 1, updatedCount: 0, lockedSkippedCount: 1,
+      rows: [{ variantId: 'v', status: 'locked' }] });
+    expect(await prisma.inventoryAccount.count({ where: { variantId: 'v' } })).toBe(0);
+    expect(await prisma.inventoryAccount.findFirst({ where: { variantId: null } })).toMatchObject({ actualQuantity: 5, supplierQuantity: 5 });
+
+    const applied = await syncSupplierInventory(prisma, [variantRecord], { source: 'locked', actorId: 'admin' });
+    expect(applied).toMatchObject({ matchedCount: 1, updatedCount: 0, lockedSkippedCount: 1,
+      rows: [{ variantId: 'v', status: 'locked' }] });
+    expect(await prisma.inventoryAccount.count({ where: { variantId: 'v' } })).toBe(0);
+    expect(await prisma.inventoryAccount.findFirst({ where: { variantId: null } })).toMatchObject({ actualQuantity: 5, supplierQuantity: 5 });
+    await expect(prisma.$transaction(tx => assertVariantCheckoutStock(tx, [{ productId, variantId: 'v', quantity: 5 }]))).resolves.toBeUndefined();
+    await expect(prisma.$transaction(tx => assertVariantCheckoutStock(tx, [{ productId, variantId: 'v', quantity: 6 }]))).rejects.toThrow('VARIANT_INSUFFICIENT_STOCK');
+  });
+
+  it('snapshots shared limits before previewing or applying either supplier row order', async () => {
+    const parent = { ...record, supplierQuantity: 9 };
+    const variant = { brand: record.brand, catalogNumber: 'V01', supplierStatus: 'limited' };
+    const run = async (rows: (typeof variant)[]) => {
+      await mode('hybrid', 5, 'limited');
+      const options = { source: 'snapshot', syncedAt: new Date(1000) };
+      const preview = await syncSupplierInventory(prisma, rows, { ...options, dryRun: true });
+      expect(preview.rows).toMatchObject([
+        { variantId: null, changes: { supplierQuantity: 9 } },
+        { variantId: 'v', operation: 'create', changes: { supplierQuantity: 5, supplierLeadTime: null } },
+      ]);
+      expect(await prisma.inventoryAccount.count()).toBe(1);
+      const applied = await syncSupplierInventory(prisma, rows, options);
+      const accounts = await prisma.inventoryAccount.findMany({
+        orderBy: { variantId: 'asc' },
+        select: { variantId: true, stockMode: true, supplierQuantity: true, supplierLeadTime: true,
+          availableQuantity: true, supplierSyncedAt: true, supplierStatus: true },
+      });
+      expect(accounts).toMatchObject([
+        { variantId: null, supplierQuantity: 9, supplierLeadTime: '3天' },
+        { variantId: 'v', stockMode: 'hybrid', supplierQuantity: 5, supplierLeadTime: null, availableQuantity: 0 },
+      ]);
+      return { preview, applied, accounts };
+    };
+    const forward = await run([parent, variant]);
+    await prisma.inventoryAccount.deleteMany({ where: { productId } });
+    expect(await run([variant, parent])).toEqual(forward);
+  });
+
+  it.each([1, { formula: '1+0', result: 1 }])('rejects formatted numeric XLSX identifiers before matching 1 or 0001 (%j)', async value => {
+    getTestDb().exec(`INSERT INTO Product (id,catalogNumber,name,brand,price,stockQuantity,category,updatedAt)
+      VALUES ('other','1','另一个商品','Mock',100,0,'test',CURRENT_TIMESTAMP)`);
+    const book = new Workbook();
+    const sheet = book.addWorksheet('feed');
+    sheet.addRows([Object.keys(record), Object.values(record)]);
+    sheet.getCell('B2').value = value;
+    sheet.getCell('B2').numFmt = '0000';
+    const form = new FormData();
+    form.set('source', 'form');
+    form.set('dryRun', 'false');
+    form.set('file', new Blob([await book.xlsx.writeBuffer()]), 'feed.xlsx');
+    const response = await syncPOST(new NextRequest('http://localhost/api/admin/inventory/supplier/sync', {
+      method: 'POST', body: form,
+    }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: expect.stringMatching(/第 2 行 catalogNumber.*文本/),
+      rowErrors: [{ row: 2, column: 'catalogNumber', code: 'NUMERIC_CATALOG_NUMBER' }],
+    });
+    expect(await prisma.inventoryAccount.count()).toBe(0);
+  });
+
+  it('updates an uninitialized variant when the shared pool is not locked', async () => {
+    await receive('shared', 5);
+    const variantRecord = { ...record, catalogNumber: 'V01' };
+    const preview = await syncSupplierInventory(prisma, [variantRecord], { source: 'open', dryRun: true });
+    expect(preview).toMatchObject({ matchedCount: 1, updatedCount: 0, lockedSkippedCount: 0,
+      rows: [{ variantId: 'v', status: 'preview', operation: 'create' }] });
+    const applied = await syncSupplierInventory(prisma, [variantRecord], { source: 'open', actorId: 'admin' });
+    expect(applied).toMatchObject({ matchedCount: 1, updatedCount: 1, lockedSkippedCount: 0,
+      rows: [{ variantId: 'v', status: 'updated' }] });
+    expect(await prisma.inventoryAccount.findFirst({ where: { variantId: 'v' } })).toMatchObject({
+      actualQuantity: 0, availableQuantity: 0, supplierQuantity: 4, supplierStatusLocked: false,
+    });
+    expect(await prisma.inventoryAccount.findFirst({ where: { variantId: null } })).toMatchObject({ actualQuantity: 5 });
   });
 
   it('parses CSV/XLSX without losing catalog zeros and runs the CLI dry-run and actual import', async () => {
@@ -199,24 +291,29 @@ describe('dual pool inventory', () => {
     expect(created.status).toBe(201);
     expect(mocks.admin).toHaveBeenCalledWith('inventory.write', { token: 'grant', action: 'admin_sensitive' });
     const { batch, account } = await created.json();
+    await prisma.productVariant.update({ where: { id: 'v' }, data: { salesUnit: '盒' } });
     await receive('base', 8);
     const list = await (await GET(request('?pageSize=1'))).json();
     expect(list).toMatchObject({ total: 2, alertCounts: { low_stock: 1, expiring_soon: 1, expired: 0 } });
     expect(list.accounts).toHaveLength(1);
     for (const search of ['LOT-V', 'v01']) {
       const filtered = await (await GET(request('?alert=expiring_soon&search=' + search))).json();
-      expect(filtered).toMatchObject({ total: 1, accounts: [{ variant: { spec: '盒' }, id: account.id }] });
+      expect(filtered).toMatchObject({ total: 1, accounts: [{
+        variant: { spec: '盒', salesUnit: '盒' }, id: account.id,
+        alerts: { expiring_soon: true, expired: false, low_stock: true, quarantined: false },
+      }] });
     }
     const change = (fields: object) => PATCH(request('', { batchId: batch.id, ...fields }));
     expect((await change({ action: 'quarantine', quarantined: true })).status).toBe(200);
     expect(await prisma.inventoryAccount.findUnique({ where: { id: account.id } })).toMatchObject({ actualQuantity: 0 });
+    expect(await (await GET(request('?search=LOT-V'))).json()).toMatchObject({ accounts: [{ alerts: { quarantined: true } }] });
     await change({ action: 'quarantine', quarantined: false });
     await change({ action: 'loss', quantity: 1 });
     const history = await (await historyGET(request('?accountId=' + account.id + '&type=loss'))).json();
     expect(history).toMatchObject({ total: 1, transactions: [{ batchNumber: 'LOT-V', actorId: 'admin', actualBefore: 3, actualAfter: 2 }] });
     expect(await prisma.auditLog.count({ where: { targetId: batch.id } })).toBe(4);
     await change({ action: 'expiry', expiryDate: new Date(0) });
-    expect(await (await GET(request('?alert=expired'))).json()).toMatchObject({ total: 1, accounts: [{ availableQuantity: 0 }] });
+    expect(await (await GET(request('?alert=expired'))).json()).toMatchObject({ total: 1, accounts: [{ availableQuantity: 0, alerts: { expired: true } }] });
     await prisma.product.update({ where: { id: productId }, data: { deletedAt: new Date() } });
     expect(await (await GET(request())).json()).toMatchObject({ total: 0 });
   });
@@ -242,14 +339,73 @@ describe('dual pool inventory', () => {
     expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ supplierSyncSource: 'form', supplierQuantity: 4 });
   });
 
+  it('shows inherited limits in the supplier editor before the first package write', async () => {
+    await mode('supplier_sync', 3, 'limited');
+    const result = await (await supplierGET(request('?stockMode=supplier_sync&supplierStatus=limited'))).json();
+    expect(result.total).toBe(2);
+    expect(result.accounts[1]).toMatchObject({ variantId: 'v', id: null, updatedAt: null, supplierStatus: 'limited', supplierQuantity: 3 });
+  });
+
   it('pages all catalog entries even without accounts and filters by lock, category and mode', async () => {
     const list = async (query: string) => (await supplierGET(request(query))).json();
+    await prisma.productVariant.create({ data: { id: 'inactive', productId, catalogNumber: 'OFF', spec: '盒', price: 100, isActive: false } });
     expect(await list('?page=2&pageSize=1')).toMatchObject({ total: 2, accounts: [{ variantId: 'v', id: null }] });
-    expect((await supplierPATCH(request('', { productId, variantId: 'v', stockMode: 'hybrid', supplierStatusLocked: true }))).status).toBe(200);
+    expect((await supplierPATCH(request('', { productId, variantId: 'v', stockMode: 'hybrid', supplierStatusLocked: true,
+      reason: '核对厂家快照', expectedUpdatedAt: null }))).status).toBe(200);
+    expect(await prisma.auditLog.findFirst({ where: { action: 'inventory.supplier.edit' } })).toMatchObject({ reason: '核对厂家快照' });
     expect(await list('?brand=Mock&category=test&stockMode=hybrid&locked=true')).toMatchObject({ total: 1, accounts: [{ variantId: 'v' }] });
     const sync = await syncPOST(request('', { source: 'api', records: [record, { ...record, catalogNumber: 'V01' }] }));
     expect(await sync.json()).toMatchObject({ updatedCount: 1, lockedSkippedCount: 1 });
     expect(await prisma.auditLog.count({ where: { actorId: 'admin' } })).toBe(3);
+  });
+
+  it('rejects a stale supplier edit without clobbering a concurrent update', async () => {
+    await mode('supplier_sync', 9, 'limited');
+    const list = await (await supplierGET(request())).json();
+    const expectedUpdatedAt = list.accounts[0].updatedAt;
+    expect(expectedUpdatedAt).toBe((await prisma.inventoryAccount.findFirstOrThrow()).updatedAt.toISOString());
+    await syncSupplierInventory(prisma, [{ ...record, supplierQuantity: 0 }], { source: 'feed' });
+
+    const response = await supplierPATCH(request('', {
+      productId, variantId: null, supplierLeadTime: '6 天', reason: '过期快照', expectedUpdatedAt,
+    }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'INVENTORY_CONFLICT' });
+    const current = await prisma.inventoryAccount.findFirstOrThrow();
+    expect(current).toMatchObject({ supplierQuantity: 0, supplierLeadTime: '3天' });
+    const equivalentOffsetTimestamp = new Date(current.updatedAt.getTime() + 8 * 60 * 60 * 1000).toISOString().replace('Z', '+08:00');
+    const retry = await supplierPATCH(request('', {
+      productId, variantId: null, supplierLeadTime: '6 天', reason: '核对后重试', expectedUpdatedAt: equivalentOffsetTimestamp,
+    }));
+    expect(retry.status).toBe(200);
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ supplierQuantity: 0, supplierLeadTime: '6 天' });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', '  '],
+    ['invalid', 'not-a-date'],
+    ['non-string', 123],
+  ])('rejects an external supplier edit with a %s expectedUpdatedAt', async (_label, expectedUpdatedAt) => {
+    const body = { productId, variantId: null, supplierLeadTime: '6 天',
+      ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }) };
+    const response = await supplierPATCH(request('', body));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: 'EXPECTED_UPDATED_AT_REQUIRED' });
+    expect(await prisma.inventoryAccount.count()).toBe(0);
+  });
+
+  it('rejects a missing-to-created supplier edit when another writer initializes the account', async () => {
+    const list = await (await supplierGET(request('?page=1&pageSize=2'))).json();
+    expect(list.accounts.find((account: { variantId: string | null }) => account.variantId === 'v')).toMatchObject({ id: null, updatedAt: null });
+    await prisma.$transaction(tx => editSupplierInventory(tx, productId, 'v', { supplierQuantity: 2 }, 'admin'));
+
+    const response = await supplierPATCH(request('', {
+      productId, variantId: 'v', supplierStatus: 'limited', expectedUpdatedAt: null,
+    }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'INVENTORY_CONFLICT' });
+    expect(await prisma.inventoryAccount.findFirst({ where: { productId, variantId: 'v' } })).toMatchObject({ supplierQuantity: 2 });
   });
 
   it('suggests FEFO lots, rejects invalid substitutions and persists the actual multi-lot trace', async () => {
@@ -277,7 +433,7 @@ describe('dual pool inventory', () => {
 it('migrates legacy balances and open orders without breaking FKs or allowing duplicate product accounts', () => {
   const db = new Database(':memory:');
   try {
-    db.exec('CREATE TABLE Product(id TEXT PRIMARY KEY, stockQuantity INTEGER); CREATE TABLE ProductVariant(id TEXT PRIMARY KEY); CREATE TABLE ShipmentItem(id TEXT PRIMARY KEY); CREATE TABLE "Order"(id TEXT PRIMARY KEY); CREATE TABLE OrderItem(id TEXT PRIMARY KEY);');
+    db.exec('CREATE TABLE Product(id TEXT PRIMARY KEY, stockQuantity INTEGER, inStock BOOLEAN DEFAULT 1); CREATE TABLE ProductVariant(id TEXT PRIMARY KEY); CREATE TABLE ShipmentItem(id TEXT PRIMARY KEY); CREATE TABLE "Order"(id TEXT PRIMARY KEY); CREATE TABLE OrderItem(id TEXT PRIMARY KEY);');
     const migration = (folder: string) => readFileSync(join('prisma/migrations', folder, 'migration.sql'), 'utf8');
     db.exec(migration('20260713060000_add_inventory_batches'));
     db.exec(`

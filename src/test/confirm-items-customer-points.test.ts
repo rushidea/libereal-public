@@ -47,6 +47,18 @@ function seedInquiry(db: ReturnType<typeof getTestDb>) {
   db.prepare('UPDATE Inquiry SET userId = ? WHERE id = ?').run('buyer_points', 'i1');
 }
 
+function seedHistoricalCatalog(db: ReturnType<typeof getTestDb>, stockQuantity: number) {
+  db.prepare(`
+    INSERT INTO Product (id, catalogNumber, name, brand, price, stockQuantity, updatedAt)
+    VALUES ('p1', 'CAT1', '合成商品', '示例', 150, ?, datetime('now'))
+  `).run(stockQuantity);
+}
+
+function rewriteQuoteAsHistoricalCatalogLine(quoteId: string, metadata: Record<string, unknown>) {
+  getTestDb().prepare('UPDATE QuoteItem SET productId = NULL, catalogNumber = ?, metadata = ? WHERE quoteId = ?')
+    .run('CAT1', JSON.stringify(metadata), quoteId);
+}
+
 describe('POST /api/orders/[id]/confirm-items customer points', () => {
   beforeAll(() => { getTestDb(); });
   afterAll(() => { closeTestDb(); });
@@ -111,6 +123,9 @@ describe('POST /api/orders/[id]/confirm-items customer points', () => {
     expect(db.prepare('SELECT points FROM User WHERE id = ?').get('buyer_points')).toEqual({ points: 0 });
     expect(db.prepare('SELECT COUNT(*) AS count FROM PointsLog WHERE userId = ? AND type = ?').get('buyer_points', 'order_redeem')).toEqual({ count: 1 });
 
+    expect(await prisma.orderItem.findFirst({ where: { orderId: order.id } })).toMatchObject({
+      productId: 'p1', inventoryExempt: true,
+    });
     const refunded = await prisma.$transaction((tx) => refundOrderPointsProportionally(tx, {
       orderId: order.id,
       refundYuan: 300,
@@ -120,6 +135,75 @@ describe('POST /api/orders/[id]/confirm-items customer points', () => {
     }));
     expect(refunded).toEqual({ ok: true, personal: 40, group: 0 });
     expect(db.prepare('SELECT points FROM User WHERE id = ?').get('buyer_points')).toEqual({ points: 40 });
+  });
+
+  it('backfills a historical catalog identity and reserves its actual stock', async () => {
+    const db = getTestDb();
+    seedHistoricalCatalog(db, 1);
+    const quoteId = await quotedId();
+    rewriteQuoteAsHistoricalCatalogLine(quoteId, { brand: '示例' });
+    asUser({ id: 'buyer_points', email: 'q@test.com', role: 'customer' });
+
+    const response = await confirmQuotePOST(new NextRequest('http://localhost/api/orders/i1/confirm-items', {
+      method: 'POST', body: JSON.stringify({
+        itemIndices: [0], quantities: { 0: 1 }, quoteId, quoteVersion: 1,
+        acceptanceAttemptId: 'historical-catalog-success',
+        acceptedLegalIds: ['site-sales-terms', 'customer-purchase'], paymentMethod: 'alipay',
+      }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+
+    expect(response.status).toBe(200);
+    const order = await prisma.order.findFirst({ include: { orderItems: true } });
+    expect(order?.orderItems[0]).toMatchObject({
+      productId: 'p1', catalogNumber: 'CAT1', inventoryExempt: false,
+    });
+    expect(await prisma.inventoryReservation.count()).toBe(1);
+    expect(await prisma.inventoryReservation.findFirst()).toMatchObject({ quantity: 1, status: 'active' });
+    expect(await prisma.inventoryAccount.findFirst({ where: { productId: 'p1', variantId: null } }))
+      .toMatchObject({ reservedQuantity: 1, availableQuantity: 0 });
+  });
+
+  it('does not let an out-of-stock historical catalog line bypass acceptance checks', async () => {
+    const db = getTestDb();
+    seedHistoricalCatalog(db, 0);
+    const quoteId = await quotedId();
+    rewriteQuoteAsHistoricalCatalogLine(quoteId, { brand: '示例' });
+    asUser({ id: 'buyer_points', email: 'q@test.com', role: 'customer' });
+
+    const response = await confirmQuotePOST(new NextRequest('http://localhost/api/orders/i1/confirm-items', {
+      method: 'POST', body: JSON.stringify({
+        itemIndices: [0], quantities: { 0: 1 }, quoteId, quoteVersion: 1,
+        acceptanceAttemptId: 'historical-catalog-empty',
+        acceptedLegalIds: ['site-sales-terms', 'customer-purchase'], paymentMethod: 'alipay',
+      }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ code: 'INSUFFICIENT_STOCK' });
+    expect(await prisma.order.count()).toBe(0);
+    expect(await prisma.inventoryReservation.count()).toBe(0);
+    expect(db.prepare('SELECT orderedQty FROM QuoteItem WHERE quoteId = ?').get(quoteId)).toEqual({ orderedQty: 0 });
+  });
+
+  it('keeps a genuinely unlinked historical line exempt when its brand does not match', async () => {
+    const db = getTestDb();
+    seedHistoricalCatalog(db, 0);
+    const quoteId = await quotedId();
+    rewriteQuoteAsHistoricalCatalogLine(quoteId, { brand: '其他品牌' });
+    asUser({ id: 'buyer_points', email: 'q@test.com', role: 'customer' });
+
+    const response = await confirmQuotePOST(new NextRequest('http://localhost/api/orders/i1/confirm-items', {
+      method: 'POST', body: JSON.stringify({
+        itemIndices: [0], quantities: { 0: 1 }, quoteId, quoteVersion: 1,
+        acceptanceAttemptId: 'historical-manual-line',
+        acceptedLegalIds: ['site-sales-terms', 'customer-purchase'], paymentMethod: 'alipay',
+      }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+
+    expect(response.status).toBe(200);
+    const order = await prisma.order.findFirst({ include: { orderItems: true } });
+    expect(order?.orderItems[0]).toMatchObject({ productId: null, inventoryExempt: true });
+    expect(await prisma.inventoryReservation.count()).toBe(0);
   });
 
   it.each(['unlisted', 'deleted', 'hazardous', 'inactive-package', 'legacy-catalog'])('rejects a quote when its catalog line becomes %s before the write transaction', async (state) => {

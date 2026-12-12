@@ -1,7 +1,7 @@
 import type { Prisma, Product, ProductVariant } from '@prisma/client';
 import { writeAuditLog, type AuditEntry } from '@/lib/audit';
 import { enqueueBackgroundTask } from '@/lib/background-tasks';
-import { editSupplierInventory, setActualInventory } from '@/lib/inventory';
+import { editSupplierInventory, effectivePool, initialStock, poolSelect, setActualInventory } from '@/lib/inventory';
 import { ensureProductTaxonomy, recordProductPriceChanges, replaceGeneratedProductRecords } from '@/lib/product-catalog-records';
 import { invalidateProductFilters } from '@/lib/product-filter-cache';
 import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
@@ -19,7 +19,8 @@ type PriceField = typeof productPriceFields[number];
 const emptyPrices = { price: null, originalPrice: null, promotionalPrice: null, costPrice: null, minimumSalePrice: null };
 const generatedFields = ['target', 'host', 'cloneNumber', 'purity', 'concentration', 'applications', 'reactivity', 'cofaUrl', 'sdsUrl'] as const;
 
-export const stockStatusError = '库存数量为 0 时不能标为有货。请把数量改为大于 0，或改为 -1（不限库存）。';
+const ownStockAvailableError = '当前商品仍有自有可用现货，请先在商品管理中下架或前往库存管理调整/隔离对应批次。';
+const ownOnlyEmptyError = '自有库存模式可用数为 0 时无法直接设为有货，请录入库存或切换厂家供货模式。';
 
 function serializeCatalogLists<T extends {
   applications?: string[]; reactivity?: string[]; pmids?: string[]; filterTags?: string[];
@@ -79,6 +80,14 @@ async function syncGeneratedFields(tx: Tx, product: Product) {
 function assertUniqueVariantCatalogs(variants: Array<{ catalogNumber: string }>) {
   const catalogs = new Set(variants.map(({ catalogNumber }) => catalogNumber.toLowerCase()));
   if (catalogs.size !== variants.length) throw new CatalogError('同一商品下的规格货号不能重复。', 409);
+}
+
+function supplierStatusPatch(inStock: boolean) {
+  return {
+    supplierStatus: inStock ? 'in_stock' : 'out_of_stock',
+    supplierQuantity: inStock ? null : 0,
+    supplierStatusLocked: true,
+  };
 }
 
 export async function createCatalogProduct(tx: Tx, input: CreateProductInput, actor: Actor, reason: string) {
@@ -181,10 +190,20 @@ export async function updateCatalogProduct(
 
   const variantsChanged = changesVariantMembership
     || plan.updates.some(({ data }) => Object.keys(data).length > 0);
-  const quantity = stockQuantity ?? previous.stockQuantity;
-  if (inStock && quantity === 0) throw new CatalogError(stockStatusError);
-  const stockChanged = stockQuantity !== undefined && stockQuantity !== previous.stockQuantity;
+  const stockChanged = stockQuantity !== undefined && (stockQuantity < 0 || stockQuantity !== previous.stockQuantity);
   const statusChanged = inStock !== undefined && inStock !== previous.inStock;
+  if (inStock !== undefined) {
+    const account = await tx.inventoryAccount.findFirst({ where: { productId: id, variantId: null }, select: poolSelect });
+    const pool = account ? effectivePool(account) : initialStock(previous.stockQuantity, previous.inStock);
+    // A status edit must never hide physical stock, even on a supplier-only account.
+    if (!inStock && ((stockQuantity ?? 0) > 0 || pool.availableQuantity > 0)) {
+      throw new CatalogError(ownStockAvailableError, 409);
+    }
+    const counting = stockChanged && stockQuantity >= 0;
+    const ownOnly = counting ? pool.stockMode !== 'hybrid' : !stockChanged && pool.stockMode === 'own_only';
+    const available = counting ? stockQuantity - (account?.reservedQuantity ?? 0) : pool.availableQuantity;
+    if (inStock && ownOnly && available <= 0) throw new CatalogError(ownOnlyEmptyError, 409);
+  }
   const changed = Object.keys(patch).length > 0 || variantsChanged || stockChanged || statusChanged;
 
   if (!changed) return { product: previous, changed } as const;
@@ -225,13 +244,13 @@ export async function updateCatalogProduct(
       if (stockQuantity < 0) {
         // Older editors send a negative value for supplier availability. Keep
         // counted stock intact and never persist that sentinel in the ledger.
-        await editSupplierInventory(tx, id, null, {
-          stockMode: 'supplier_sync', supplierStatus: inStock === false ? 'out_of_stock' : 'in_stock',
-          supplierQuantity: null, supplierStatusLocked: true,
-        }, actor.id);
+        await editSupplierInventory(tx, id, null, { stockMode: 'supplier_sync', ...supplierStatusPatch(inStock !== false) }, actor.id);
       } else {
         const account = await setActualInventory(tx, { productId: id, actualQuantity: stockQuantity, reason: '商品管理人工调整库存', actorId: actor.id });
         if (account.stockMode === 'supplier_sync') await editSupplierInventory(tx, id, null, { stockMode: 'own_only' }, actor.id);
+        if (account.stockMode === 'hybrid' && statusChanged && !account.availableQuantity) {
+          await editSupplierInventory(tx, id, null, supplierStatusPatch(inStock), actor.id);
+        }
       }
     } catch (error) {
       if (error instanceof Error && error.message === 'BATCH_ADJUSTMENT_REQUIRED') {
@@ -242,9 +261,9 @@ export async function updateCatalogProduct(
       }
       throw error;
     }
-  }
-  if (inStock !== undefined && (stockChanged || statusChanged)) {
-    await tx.product.update({ where: { id }, data: { inStock } });
+  } else if (statusChanged) {
+    // Keep the existing mode. Only the inventory service writes the derived mirror.
+    await editSupplierInventory(tx, id, null, supplierStatusPatch(inStock), actor.id);
   }
 
   const saved = await tx.product.findUniqueOrThrow({ where: { id }, include: { variants: { orderBy: { catalogNumber: 'asc' } } } });

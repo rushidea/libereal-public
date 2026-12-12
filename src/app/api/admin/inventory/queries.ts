@@ -1,10 +1,11 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { compareBatches, effectivePool, eligible, initialStock } from '@/lib/inventory';
+import { compareBatches, effectivePool, eligible, initialStock, initialVariantStock } from '@/lib/inventory';
 
-const product = { select: { id: true, catalogNumber: true, name: true, brand: true, category: true } };
-const variant = { select: { id: true, catalogNumber: true, spec: true } };
+const product = { select: { id: true, catalogNumber: true, name: true, brand: true, category: true, spec: true, salesUnit: true } };
+const variant = { select: { id: true, catalogNumber: true, spec: true, salesUnit: true } };
 const ninetyDays = 90 * 86400000;
+const lowStock = Prisma.sql`free <= 5`;
 function paging(params: URLSearchParams) {
   const number = (key: string, fallback: number) => {
     const value = Number(params.get(key));
@@ -50,7 +51,7 @@ export async function ownInventory(params: URLSearchParams) {
   const alert = params.get('alert') || 'all';
   const alerts = {
     all: Prisma.sql`1`, expired: Prisma.sql`expired`, expiring_soon: Prisma.sql`soon`,
-    low_stock: Prisma.sql`free <= 5`, reserved: Prisma.sql`reservedQuantity > 0`, inbound: Prisma.sql`inboundQuantity > 0`,
+    low_stock: lowStock, reserved: Prisma.sql`reservedQuantity > 0`, inbound: Prisma.sql`inboundQuantity > 0`,
   };
   if (!Object.hasOwn(alerts, alert)) throw new Error('INVALID_ALERT');
   const filter = alerts[alert as keyof typeof alerts];
@@ -61,9 +62,10 @@ export async function ownInventory(params: URLSearchParams) {
     SELECT a.id, a.updatedAt, a.inboundQuantity, a.reservedQuantity,
       MAX(CASE WHEN b.quantity>0 AND b.expires<${now.getTime()} THEN 1 ELSE 0 END) AS expired,
       MAX(CASE WHEN b.quantity>0 AND b.expires BETWEEN ${now.getTime()} AND ${now.getTime()+ninetyDays} THEN 1 ELSE 0 END) AS soon,
+      MAX(CASE WHEN b.quantity>0 AND b.status='quarantined' THEN 1 ELSE 0 END) AS quarantined,
       CASE WHEN COUNT(b.id)=0 THEN a.availableQuantity ELSE MAX(0,
         SUM(CASE WHEN b.status='active' AND (b.expiryDate IS NULL OR b.expires>=${now.getTime()})
-          THEN b.quantity ELSE b.reservedQuantity END) - a.reservedQuantity) END AS free
+          THEN b.quantity ELSE b.reservedQuantity END) + MAX(0, a.actualQuantity - SUM(b.quantity)) - a.reservedQuantity) END AS free
     FROM InventoryAccount a JOIN Product p ON p.id=a.productId
     LEFT JOIN ProductVariant v ON v.id=a.variantId LEFT JOIN lots b ON b.inventoryAccountId=a.id
     WHERE p.deletedAt IS NULL ${search ? Prisma.sql`AND (instr(lower(p.name),${search}) OR instr(lower(p.brand),${search})
@@ -74,15 +76,20 @@ export async function ownInventory(params: URLSearchParams) {
   return prisma.$transaction(async tx => {
     const [counts] = await tx.$queryRaw<Array<Record<string, bigint>>>`${query} SELECT COUNT(*) AS "all",
       COUNT(*) FILTER (WHERE expired) AS expired, COUNT(*) FILTER (WHERE soon) AS expiring_soon,
-      COUNT(*) FILTER (WHERE free<=5) AS low_stock, COUNT(*) FILTER (WHERE reservedQuantity>0) AS reserved,
+      COUNT(*) FILTER (WHERE ${lowStock}) AS low_stock, COUNT(*) FILTER (WHERE reservedQuantity>0) AS reserved,
       COUNT(*) FILTER (WHERE inboundQuantity>0) AS inbound FROM totals`;
     const alertCounts = Object.fromEntries(Object.entries(counts).map(([key, value]) => [key, Number(value)]));
-    const ids = await tx.$queryRaw<{id:string}[]>`${query} SELECT id FROM totals WHERE ${filter} ORDER BY updatedAt DESC, id LIMIT ${pageSize} OFFSET ${skip}`;
-    const rows = await tx.inventoryAccount.findMany({ where: { id: { in: ids.map(row => row.id) } },
+    const entries = await tx.$queryRaw<Array<{ id: string; expired: bigint; soon: bigint; low: bigint; quarantined: bigint }>>`
+      ${query} SELECT id, expired, soon, (${lowStock}) AS low, quarantined FROM totals WHERE ${filter}
+      ORDER BY updatedAt DESC, id LIMIT ${pageSize} OFFSET ${skip}`;
+    const rows = await tx.inventoryAccount.findMany({ where: { id: { in: entries.map(row => row.id) } },
       include: { product, variant, batches: { select: { status: true, expiryDate: true, quantity: true, reservedQuantity: true } } } });
-    const accounts = ids.map(({ id }) => {
+    const accounts = entries.map(({ id, expired, soon, low, quarantined }) => {
       const { batches, ...account } = effectivePool(rows.find(row => row.id === id)!, now);
-      return { ...account, batchCount: batches.length };
+      return {
+        ...account, batchCount: batches.length,
+        alerts: { expired: Boolean(expired), expiring_soon: Boolean(soon), low_stock: Boolean(low), quarantined: Boolean(quarantined) },
+      };
     });
     return { page, pageSize, total: alertCounts[alert], alertCounts, accounts };
   });
@@ -99,30 +106,37 @@ export async function supplierInventory(params: URLSearchParams) {
   if (locked && !['true', 'false', '1', '0'].includes(locked)) throw new Error('INVALID_LOCK');
   const sku = Prisma.sql`WITH sku AS (
     SELECT id AS productId, NULL AS variantId, catalogNumber FROM Product
-    UNION ALL SELECT productId, id, catalogNumber FROM ProductVariant
+    UNION ALL SELECT productId, id, catalogNumber FROM ProductVariant WHERE isActive = 1
   )`;
   const query = Prisma.sql`FROM sku s JOIN Product p ON p.id=s.productId
     LEFT JOIN InventoryAccount a ON a.productId=s.productId AND a.variantId IS s.variantId
+    LEFT JOIN InventoryAccount parent ON parent.productId=s.productId AND parent.variantId IS NULL
     WHERE p.deletedAt IS NULL
     ${brand ? Prisma.sql`AND p.brand=${brand}` : Prisma.empty}
     ${category ? Prisma.sql`AND p.category=${category}` : Prisma.empty}
-    ${status ? Prisma.sql`AND COALESCE(a.supplierStatus,'in_stock')=${status}` : Prisma.empty}
-    ${mode ? Prisma.sql`AND COALESCE(a.stockMode,CASE WHEN p.stockQuantity<0 THEN 'supplier_sync' ELSE 'own_only' END)=${mode}` : Prisma.empty}
-    ${locked ? Prisma.sql`AND COALESCE(a.supplierStatusLocked,0)=${Number(locked === 'true' || locked === '1')}` : Prisma.empty}
+    ${status ? Prisma.sql`AND COALESCE(a.supplierStatus,parent.supplierStatus,CASE WHEN NOT p.inStock THEN 'out_of_stock' WHEN s.variantId IS NOT NULL THEN 'inquiry' ELSE 'in_stock' END)=${status}` : Prisma.empty}
+    ${mode ? Prisma.sql`AND COALESCE(a.stockMode,parent.stockMode,CASE WHEN p.stockQuantity<0 THEN 'supplier_sync' ELSE 'own_only' END)=${mode}` : Prisma.empty}
+    ${locked ? Prisma.sql`AND COALESCE(a.supplierStatusLocked,parent.supplierStatusLocked,0)=${Number(locked === 'true' || locked === '1')}` : Prisma.empty}
     ${search ? Prisma.sql`AND (instr(lower(p.name),${search}) OR instr(lower(p.catalogNumber),${search}) OR instr(lower(s.catalogNumber),${search}))` : Prisma.empty}`;
   return prisma.$transaction(async tx => {
     const [count] = await tx.$queryRaw<{total:bigint}[]>`${sku} SELECT COUNT(*) AS total ${query}`;
-    const rows = await tx.$queryRaw<Array<{productId:string; variantId:string|null; stockQuantity:number}>>`
-      ${sku} SELECT s.productId,s.variantId,p.stockQuantity ${query} ORDER BY p.brand,p.id,s.variantId LIMIT ${pageSize} OFFSET ${skip}`;
+    const rows = await tx.$queryRaw<Array<{productId:string; variantId:string|null; stockQuantity:number; inStock:boolean}>>`
+      ${sku} SELECT s.productId,s.variantId,p.stockQuantity,p.inStock ${query} ORDER BY p.brand,p.id,s.variantId LIMIT ${pageSize} OFFSET ${skip}`;
     const products = await tx.product.findMany({ where: { id: { in: rows.map(r => r.productId) } }, select: product.select });
     const variants = await tx.productVariant.findMany({ where: { id: { in: rows.flatMap(r => r.variantId ? [r.variantId] : []) } }, select: variant.select });
-    const accounts = await tx.inventoryAccount.findMany({ where: { OR: rows.map(({ productId, variantId }) => ({ productId, variantId })) } });
-    return { page, pageSize, total: Number(count.total), accounts: rows.map(({ productId, variantId, stockQuantity }) => ({
-      ...(accounts.find(a => a.productId === productId && a.variantId === variantId) ?? {
-        id: null, productId, variantId, ...initialStock(stockQuantity), supplierLeadTime: null,
-        supplierStatusLocked: false, supplierSyncedAt: null, supplierSyncSource: null,
-      }),
-      product: products.find(p => p.id === productId), variant: variants.find(v => v.id === variantId) ?? null,
-    })) };
+    const accounts = await tx.inventoryAccount.findMany({ where: { OR: rows.flatMap(({ productId, variantId }) => [{ productId, variantId }, { productId, variantId: null }]) } });
+    return { page, pageSize, total: Number(count.total), accounts: rows.map(({ productId, variantId, stockQuantity, inStock }) => {
+      const existing = accounts.find(a => a.productId === productId && a.variantId === variantId);
+      const fallback = {
+        id: null, productId, variantId,
+        ...(variantId ? initialVariantStock(stockQuantity, inStock, accounts.find(a => a.productId === productId && !a.variantId))
+          : { ...initialStock(stockQuantity, inStock), supplierLeadTime: null, supplierStatusLocked: false, supplierSyncedAt: null, supplierSyncSource: null }),
+      };
+      return {
+        ...(existing ?? fallback),
+        updatedAt: existing?.updatedAt ? new Date(existing.updatedAt).toISOString() : null,
+        product: products.find(p => p.id === productId), variant: variants.find(v => v.id === variantId) ?? null,
+      };
+    }) };
   });
 }

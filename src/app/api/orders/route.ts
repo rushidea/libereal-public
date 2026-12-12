@@ -80,7 +80,7 @@ export async function GET(_req: NextRequest) {
         orderItems: { orderBy: { position: 'asc' } },
         addressSnapshot: true,
         adjustments: { orderBy: { createdAt: 'asc' } },
-        shipments: { orderBy: { createdAt: 'desc' }, include: { items: true } },
+        shipments: { orderBy: { createdAt: 'desc' }, omit: { idempotencyKey: true, idempotencyFingerprint: true }, include: { items: true } },
         paymentAttempts: { where: { provider: 'alipay' }, orderBy: { createdAt: 'desc' }, take: 1 },
       },
     });

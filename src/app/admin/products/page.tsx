@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
 import { ProductsTable } from '@/components/admin/products/ProductsTable';
 import { ProductEditorDrawer } from '@/components/admin/products/ProductEditorDrawer';
 import { ProductImportModal } from '@/components/admin/products/ProductImportModal';
@@ -40,9 +41,22 @@ type ListRequest = { key: string; data?: ProductList; error?: string };
 type Editor = { mode: 'create' } | { mode: 'detail'; row: ProductRow };
 
 export default function AdminProductsPage() {
+  return (
+    <Suspense fallback={<p role="status" className={uiSurfaces.textSecondary}>正在加载商品</p>}>
+      <ProductsFromUrl />
+    </Suspense>
+  );
+}
+
+function ProductsFromUrl() {
+  const search = useSearchParams()?.get('search') ?? '';
+  return <ProductsWorkbench key={search} initialSearch={search} />;
+}
+
+function ProductsWorkbench({ initialSearch }: { initialSearch: string }) {
   const { show } = useToast();
   const { runWithMfa, mfaDialog, mfaPending } = useAdminMfaAction();
-  const [query, setQuery] = useState({ filters: emptyFilters, page: 1, pageSize: 30 });
+  const [query, setQuery] = useState({ filters: { ...emptyFilters, search: initialSearch }, page: 1, pageSize: 30 });
   const { filters, page, pageSize } = query;
   const [resetKey, setResetKey] = useState(0);
   const [revision, setRevision] = useState(0);
