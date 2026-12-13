@@ -151,6 +151,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
       view: cartViews.find((view) => view.ruleId === rule.id),
     }));
   }, [items, selectedVariant]);
+  const showPromoBadge = selectedDisplay.isPromo || selectedPromotionViews.length > 0;
 
   const formatPrice = (price: number) =>
     new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(price);
@@ -255,18 +256,19 @@ export default function ProductDetailClient({ product, variants, related }: Prod
   [product.attributes, product.description]);
   const legacyUsageGroups = !categorized.usage && !categorized.specs ? buildProductLegacyUsageGroups(product) : [];
   const storageGroup = buildProductStorageGroup(product, categorized.storage, quickSpecs);
-  const sectionLinks = [
-    { href: '#sec-usage', label: '应用与稀释比', present: Boolean(categorized.usage) || legacyUsageGroups.length > 0 },
-    { href: '#sec-specs', label: '产品规格', present: Boolean(categorized.specs) || categorized.extraSpecGroups.length > 0 },
-    { href: '#sec-storage', label: '储存与运输', present: Boolean(storageGroup) },
-    { href: '#sec-background', label: '靶点背景', present: Boolean(categorized.background) },
-  ].filter(({ present }) => present);
-
   const documentLinks = getProductDocumentLinks(product.documents);
   const cofa = product.cofaUrl && getSafeProductDocumentUrl(product.cofaUrl);
   const sds = product.sdsUrl && getSafeProductDocumentUrl(product.sdsUrl);
   if (cofa) documentLinks.push({ id: 'coa', label: 'CoA 分析证书', href: cofa });
   if (sds) documentLinks.push({ id: 'sds', label: 'SDS 安全数据表', href: sds });
+
+  const sectionLinks = [
+    { href: '#sec-usage', label: '应用与稀释比', present: Boolean(categorized.usage) || legacyUsageGroups.length > 0 },
+    { href: '#sec-specs', label: '产品规格', present: Boolean(categorized.specs) || categorized.extraSpecGroups.length > 0 },
+    { href: '#sec-storage', label: '储存与运输', present: Boolean(storageGroup) },
+    { href: '#sec-background', label: '靶点背景', present: Boolean(categorized.background) },
+    { href: '#sec-docs', label: '参考文档', present: documentLinks.length > 0 },
+  ].filter(({ present }) => present);
 
   return (
     <>
@@ -308,13 +310,13 @@ export default function ProductDetailClient({ product, variants, related }: Prod
               </div>
             )}
 
-            <div className="relative z-10 mb-2.5 flex flex-wrap items-center gap-2 tabular-nums">
+            <div className="relative z-10 mb-2.5 flex flex-wrap items-center gap-2 tabular-nums md:hidden">
               <span className={inventoryBadge[inventory.tone]}>
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
                 {inventory.label}
               </span>
               {inventory.detail && (
-                <span className={`rounded-full bg-[var(--brand-color-bg-container)]/90 px-2 py-1 text-xs md:bg-transparent md:px-0 ${uiSurfaces.textSecondary}`}>
+                <span className={`rounded-full bg-[var(--brand-color-bg-container)]/90 px-2 py-1 text-xs ${uiSurfaces.textSecondary}`}>
                   {inventory.detail}
                 </span>
               )}
@@ -324,7 +326,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                   危险化学品 · 暂不可订购
                 </span>
               )}
-              {selectedDisplay.isPromo && <span className={uiSurfaces.badgeInfo}>促销中</span>}
+              {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
               {imageUrl && (
                 <span className={`ml-auto rounded-full border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)]/90 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm md:hidden ${uiSurfaces.textSecondary}`}>
                   {imageCaption}
@@ -374,8 +376,29 @@ export default function ProductDetailClient({ product, variants, related }: Prod
             )}
           </section>
 
-          <aside aria-label="购买与参考文档" className="min-w-0 md:sticky md:top-24 md:col-start-2 md:row-start-1 md:row-span-2">
+          <aside aria-label="规格与购买" className="min-w-0 md:sticky md:top-24 md:col-start-2 md:row-start-1 md:row-span-2">
             <div className={`overflow-hidden rounded-2xl ${uiSurfaces.panelStrong}`}>
+              <div
+                data-product-status-bar
+                className="hidden flex-wrap items-center gap-2 border-b border-[var(--brand-color-border)]/70 px-4 py-3 tabular-nums md:flex"
+              >
+                <span className={inventoryBadge[inventory.tone]}>
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                  {inventory.label}
+                </span>
+                {inventory.detail && (
+                  <span className={`rounded-full bg-[var(--brand-color-bg-subtle)] px-2 py-1 text-xs ${uiSurfaces.textSecondary}`}>
+                    {inventory.detail}
+                  </span>
+                )}
+                {product.hazardous && (
+                  <span className={uiSurfaces.badgeError}>
+                    <AlertTriangle aria-hidden="true" className="size-3" />
+                    危险化学品 · 暂不可订购
+                  </span>
+                )}
+                {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
+              </div>
               {imageUrl && (
                 <figure className="relative hidden aspect-[16/9] max-h-[185px] w-full overflow-hidden border-b border-[var(--brand-color-border)]/70 bg-slate-50 md:block dark:bg-slate-800/40">
                   <Image
@@ -440,7 +463,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 )}
 
                 {/* Price */}
-                <div className="mb-5 tabular-nums">
+                <div className="mb-4 tabular-nums">
                   <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
                     {!selectedHasPrice ? (
                       <span className="text-2xl font-medium text-[var(--brand-color-warning-text)]">待报价</span>
@@ -466,7 +489,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 </div>
 
                 {selectedPromotionViews.length > 0 && (
-                  <section aria-label="促销活动" className="mb-5 rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 tabular-nums">
+                  <section aria-label="促销活动" className="mb-4 rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 tabular-nums">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-info-text)]">促销活动</h3>
@@ -506,6 +529,26 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                   </section>
                 )}
 
+                {selectedDisplay.isPromo && selectedPromotionViews.length === 0 && (
+                  <section
+                    aria-label="当前活动"
+                    className="mb-4 rounded-xl border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] p-3.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>限时活动价</h3>
+                      <Link
+                        href="/promotions"
+                        className={`shrink-0 text-xs font-medium hover:underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                      >
+                        查看活动专区 <span aria-hidden="true">→</span>
+                      </Link>
+                    </div>
+                    <p className={`mt-1 text-xs leading-5 ${uiSurfaces.textSecondary}`}>
+                      当前展示价已含单品促销优惠，加入购物车直接按此价结算。
+                    </p>
+                  </section>
+                )}
+
                 {/* Add to cart */}
                 <button
                   onClick={handleToggleCart}
@@ -532,12 +575,6 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                   >
                     查看购物车 →
                   </button>
-                )}
-                {documentLinks.length > 0 && (
-                  <section aria-labelledby="technical-documents-heading" className={`mt-4 space-y-2 border-t pt-4 ${uiSurfaces.border}`}>
-                    <h2 id="technical-documents-heading" className={`text-sm font-medium ${uiSurfaces.titleText}`}>参考文档</h2>
-                    <ProductDocumentLinks links={documentLinks} variant="sidebar" />
-                  </section>
                 )}
               </div>
             </div>
@@ -583,6 +620,15 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                   <li>远离火源和热源，避免阳光直射</li>
                   <li>详情请参阅产品安全数据表</li>
                 </ul>
+              </section>
+            )}
+
+            {documentLinks.length > 0 && (
+              <section id="sec-docs" aria-labelledby="technical-documents-heading" className={`scroll-mt-28 rounded-2xl p-5 ${uiSurfaces.panel}`}>
+                <h2 id="technical-documents-heading" className={`mb-3 text-base font-medium leading-snug ${uiSurfaces.titleText}`}>参考文档</h2>
+                <div className="flex flex-wrap gap-2">
+                  <ProductDocumentLinks links={documentLinks} variant="inline" />
+                </div>
               </section>
             )}
           </div>
