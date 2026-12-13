@@ -1,8 +1,10 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 
 type Theme = 'light' | 'dark' | 'system';
+
+export const THEME_LIGHT_TRANSITION_MS = 3400;
 
 interface ThemeContextType {
   theme: Theme;
@@ -23,15 +25,23 @@ export function useTheme() {
 }
 
 function getSystemTheme(): 'light' | 'dark' {
-  if (typeof window === 'undefined') return 'light';
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light';
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
-function applyBackground(theme: Theme) {
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function resolveEffectiveIsDark(theme: Theme): boolean {
+  const effectiveTheme = theme === 'system' ? getSystemTheme() : theme;
+  return effectiveTheme === 'dark';
+}
+
+function applyDocumentThemeClasses(isDark: boolean) {
   if (typeof document === 'undefined') return;
   const html = document.documentElement;
-  const effectiveTheme = theme === 'system' ? getSystemTheme() : theme;
-  const isDark = effectiveTheme === 'dark';
   document.body.style.removeProperty('background-color');
   html.classList.toggle('dark', isDark);
   html.classList.toggle('light', !isDark);
@@ -52,26 +62,76 @@ function resolveStoredTheme(stored: string | null): Theme {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>('system');
   const [mounted, setMounted] = useState(false);
+  const effectiveIsDarkRef = useRef<boolean | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    const stored = localStorage.getItem('theme');
-    const initial = resolveStoredTheme(stored);
-    if (!stored) {
-      localStorage.setItem('theme', 'system');
+  const clearTransitionState = useCallback(() => {
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setThemeState(initial);
-    applyBackground(initial);
-    setMounted(true);
+    if (typeof document !== 'undefined') {
+      delete document.documentElement.dataset.themeTransition;
+    }
   }, []);
 
+  const syncBackground = useCallback((nextTheme: Theme, options?: { animate?: boolean }) => {
+    if (typeof document === 'undefined') return;
+    const html = document.documentElement;
+    const isDark = resolveEffectiveIsDark(nextTheme);
+    const previousIsDark = effectiveIsDarkRef.current;
+    const shouldAnimate =
+      Boolean(options?.animate) &&
+      previousIsDark !== null &&
+      previousIsDark !== isDark &&
+      !prefersReducedMotion();
+
+    if (shouldAnimate) {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+      html.dataset.themeTransition = isDark ? 'to-dark' : 'to-light';
+      transitionTimerRef.current = window.setTimeout(() => {
+        delete document.documentElement.dataset.themeTransition;
+        transitionTimerRef.current = null;
+      }, THEME_LIGHT_TRANSITION_MS);
+    } else if (prefersReducedMotion()) {
+      clearTransitionState();
+    }
+
+    effectiveIsDarkRef.current = isDark;
+    applyDocumentThemeClasses(isDark);
+  }, [clearTransitionState]);
+
   useEffect(() => {
-    if (theme !== 'system') return;
+    let initial: Theme = 'system';
+    try {
+      const stored = typeof localStorage !== 'undefined' ? localStorage.getItem('theme') : null;
+      initial = resolveStoredTheme(stored);
+      if (!stored && typeof localStorage !== 'undefined') {
+        localStorage.setItem('theme', 'system');
+      }
+    } catch {
+      // localStorage may be unavailable or blocked
+    }
+    setThemeState(initial);
+    syncBackground(initial, { animate: false });
+    setMounted(true);
+  }, [syncBackground]);
+
+  useEffect(() => {
+    return () => {
+      clearTransitionState();
+    };
+  }, [clearTransitionState]);
+
+  useEffect(() => {
+    if (theme !== 'system' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => applyBackground('system');
+    const onChange = () => syncBackground('system', { animate: true });
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
-  }, [theme]);
+  }, [theme, syncBackground]);
 
   const toggleTheme = useCallback(() => {
     try {
@@ -80,21 +140,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       const nextTheme = currentTheme === 'light' ? 'dark' : currentTheme === 'dark' ? 'system' : 'light';
       setThemeState(nextTheme);
       localStorage.setItem('theme', nextTheme);
-      applyBackground(nextTheme);
+      syncBackground(nextTheme, { animate: true });
     } catch (e) {
       console.error('toggleTheme error:', e);
     }
-  }, []);
+  }, [syncBackground]);
 
   const setTheme = useCallback((newTheme: Theme) => {
     try {
       setThemeState(newTheme);
       localStorage.setItem('theme', newTheme);
-      applyBackground(newTheme);
+      syncBackground(newTheme, { animate: true });
     } catch (e) {
       console.error('setTheme error:', e);
     }
-  }, []);
+  }, [syncBackground]);
 
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme, setTheme, mounted }}>

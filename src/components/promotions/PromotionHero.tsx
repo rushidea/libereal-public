@@ -90,7 +90,7 @@ export default function PromotionHero({
 
   if (variant === 'brand') {
     return (
-      <section data-promotion-hero-brand className={`border-b ${toneClasses.border} ${toneClasses.panel}`}>
+      <section data-promotion-hero-brand data-light-tier="hero" className={`border-b ${toneClasses.border} ${toneClasses.panel} ${uiSurfaces.lightHero}`}>
         <div className="mx-auto grid max-w-7xl gap-6 px-4 pb-8 pt-6 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:pb-10">
           <div>
             {logo ? (
@@ -123,7 +123,7 @@ export default function PromotionHero({
           </div>
           <div className="relative mx-auto w-full max-w-[380px] lg:justify-self-end">
             <div className="absolute inset-8 rounded-full bg-sky-200/70 blur-3xl dark:bg-slate-400/35" />
-            <Image src={image} alt={imageAlt} width={460} height={460} className="relative w-full rounded-full shadow-xl" priority />
+            <Image src={image} alt={imageAlt} width={460} height={460} className={`relative w-full rounded-full shadow-xl ${uiSurfaces.lightMediaHero}`} priority />
             {badge ? (
               <div className="absolute bottom-4 left-4 rounded-lg border border-white/70 bg-white/90 px-4 py-3 shadow-lg backdrop-blur dark:border-slate-300 dark:bg-slate-200/90 sm:bottom-8 sm:left-8">
                 <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>{badge.label}</p>
@@ -136,10 +136,10 @@ export default function PromotionHero({
   }
 
   return (
-    <section className={`relative mb-6 overflow-hidden rounded-lg border shadow-sm lg:mb-10 ${toneClasses.border} ${toneClasses.panel}`}>
+    <section data-light-tier="hero" className={`relative mb-6 overflow-hidden rounded-lg border shadow-sm lg:mb-10 ${toneClasses.border} ${toneClasses.panel} ${uiSurfaces.lightHero}`}>
       <div className="relative z-10 grid lg:min-h-[360px] lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="relative order-1 h-[220px] min-h-0 overflow-hidden sm:h-[300px] lg:order-2 lg:h-auto">
-          <Image src={image} alt={imageAlt} fill priority className="object-cover object-center lg:object-right" sizes="(max-width: 1024px) 100vw, 67vw" />
+          <Image src={image} alt={imageAlt} fill priority className={`object-cover object-center lg:object-right ${uiSurfaces.lightMediaHero}`} sizes="(max-width: 1024px) 100vw, 67vw" />
           <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 hidden w-[38%] bg-[linear-gradient(90deg,rgba(255,255,255,0.88)_0%,rgba(255,255,255,0.32)_48%,rgba(255,255,255,0)_100%)] lg:block dark:bg-[linear-gradient(90deg,rgba(15,23,42,0.82)_0%,rgba(15,23,42,0.25)_48%,rgba(15,23,42,0)_100%)]" />
           {imageDisclaimer ? (
             <p className="absolute bottom-3 right-3 max-w-[calc(100%_-_1.5rem)] rounded-md bg-black/45 px-2.5 py-1.5 text-right text-[11px] leading-4 text-white shadow-sm backdrop-blur-md sm:bottom-4 sm:right-4">

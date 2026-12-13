@@ -242,14 +242,15 @@ function SceneCard({ scene }: { scene: SceneDefinition }) {
   return (
     <Link
       href={`/scenes/${scene.slug}`}
-      className="group relative min-h-[12rem] overflow-hidden rounded-2xl border border-slate-200 shadow-sm shadow-slate-200/50 transition-all hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-xl hover:shadow-slate-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-300/70 dark:shadow-slate-500/10 dark:hover:border-slate-400/70 dark:hover:shadow-slate-500/20"
+      data-light-tier="card"
+      className={`group relative min-h-[12rem] overflow-hidden rounded-2xl border border-slate-200 shadow-sm shadow-slate-200/50 transition-all hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-xl hover:shadow-slate-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-300/70 dark:shadow-slate-500/10 dark:hover:border-slate-400/70 dark:hover:shadow-slate-500/20 ${uiSurfaces.lightCard}`}
     >
       <div className="absolute inset-0 bg-slate-100 dark:bg-slate-200">
         <Image
           src={imageSrc}
           alt={`${scene.title} 场景图`}
           fill
-          className="object-cover transition-transform duration-700 group-hover:scale-105"
+          className={`object-cover ${uiSurfaces.lightMedia} group-hover:scale-105`}
           sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
         />
       </div>
@@ -276,13 +277,14 @@ function FeaturedSceneCard({ scene }: { scene: SceneDefinition }) {
   return (
     <Link
       href={`/scenes/${scene.slug}`}
-      className="group relative min-h-[18rem] overflow-hidden rounded-3xl border border-white/70 bg-white/70 shadow-sm shadow-slate-200/60 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-slate-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-300/60 dark:bg-slate-100/56"
+      data-light-tier="card"
+      className={`group relative min-h-[18rem] overflow-hidden rounded-3xl border border-white/70 bg-white/70 shadow-sm shadow-slate-200/60 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-slate-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-300/60 dark:bg-slate-100/56 ${uiSurfaces.lightCard}`}
     >
       <Image
         src={imageSrc}
         alt={`${scene.title} 应用场景`}
         fill
-        className="object-cover transition-transform duration-700 group-hover:scale-105"
+        className={`object-cover ${uiSurfaces.lightMedia} group-hover:scale-105`}
         sizes="(min-width: 1024px) 50vw, 100vw"
       />
       <div

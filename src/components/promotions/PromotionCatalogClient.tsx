@@ -139,14 +139,14 @@ function PromotionCardView({ promotion }: { promotion: PromotionCatalogCard }) {
     : 'bg-[var(--brand-color-success-text)]';
 
   return (
-    <article className={`flex flex-col overflow-hidden rounded-xl border motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 ${uiSurfaces.border} ${uiSurfaces.bgContainer}`}>
+    <article data-light-tier="card" className={`group flex flex-col overflow-hidden rounded-xl border motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 ${uiSurfaces.border} ${uiSurfaces.bgContainer} ${uiSurfaces.lightCard}`}>
       <Link href={promotion.path} aria-label={promotion.title} className={`relative block aspect-video overflow-hidden bg-[var(--brand-color-bg-subtle)] focus-visible:ring-inset ${uiSurfaces.focusRing}`}>
         <Image
           src={promotion.image}
           alt={promotion.imageAlt}
           fill
           sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-          className={promotion.darkImage ? 'object-cover dark:hidden' : 'object-cover'}
+          className={promotion.darkImage ? `object-cover ${uiSurfaces.lightDualDay}` : `object-cover ${uiSurfaces.lightMedia}`}
         />
         {promotion.darkImage ? (
           <Image
@@ -154,7 +154,7 @@ function PromotionCardView({ promotion }: { promotion: PromotionCatalogCard }) {
             alt={promotion.imageAlt}
             fill
             sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-            className="hidden object-cover dark:block"
+            className={`object-cover ${uiSurfaces.lightDualNight}`}
           />
         ) : null}
       </Link>
@@ -247,7 +247,7 @@ export default function PromotionCatalogClient({
       </h1>
       {featuredHub && <PromotionHubFlagship hub={featuredHub} categoryCards={categoryCards} />}
 
-      <section aria-labelledby="promotion-catalog-filters" className={`mb-8 rounded-xl p-4 sm:p-5 ${uiSurfaces.panel}`}>
+      <section aria-labelledby="promotion-catalog-filters" data-light-tier="promo" className={`mb-8 rounded-xl p-4 sm:p-5 ${uiSurfaces.panel}`}>
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <h2 id="promotion-catalog-filters" className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
             品牌活动筛选

@@ -163,7 +163,8 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
   return (
     <section
       ref={sectionRef}
-      className={`overflow-hidden rounded-xl ${uiSurfaces.panel}`}
+      data-light-tier="hero"
+      className={`overflow-hidden rounded-xl ${uiSurfaces.panel} ${uiSurfaces.lightHero}`}
       aria-label="中央大图与四周小图科研生活轮播"
       onFocusCapture={() => setFocusPaused(true)}
       onBlurCapture={(event) => {
@@ -213,7 +214,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
                 key={slide.title}
                 type="button"
                 onClick={() => setActiveIndex(index)}
-                className={`absolute left-[var(--slot-mobile-left)] top-[var(--slot-mobile-top)] aspect-[3/2] w-[var(--slot-mobile-width)] -translate-x-1/2 -translate-y-1/2 rotate-[var(--slot-mobile-rotate)] overflow-hidden rounded-lg border-[3px] bg-[var(--brand-color-bg-subtle)] shadow-md motion-safe:transition-[left,top,width,rotate] motion-safe:duration-500 motion-safe:ease-[var(--brand-motion-ease-out)] sm:left-[var(--slot-desktop-left)] sm:top-[var(--slot-desktop-top)] sm:w-[var(--slot-desktop-width)] sm:rotate-[var(--slot-desktop-rotate)] sm:border-4 ${uiSurfaces.border} ${uiSurfaces.focusRing} ${active ? 'cursor-default' : 'cursor-pointer hover:brightness-105'}`}
+                className={`group absolute left-[var(--slot-mobile-left)] top-[var(--slot-mobile-top)] aspect-[3/2] w-[var(--slot-mobile-width)] -translate-x-1/2 -translate-y-1/2 rotate-[var(--slot-mobile-rotate)] overflow-hidden rounded-lg border-[3px] bg-[var(--brand-color-bg-subtle)] shadow-md motion-safe:transition-[left,top,width,rotate] motion-safe:duration-500 motion-safe:ease-[var(--brand-motion-ease-out)] sm:left-[var(--slot-desktop-left)] sm:top-[var(--slot-desktop-top)] sm:w-[var(--slot-desktop-width)] sm:rotate-[var(--slot-desktop-rotate)] sm:border-4 ${uiSurfaces.border} ${uiSurfaces.focusRing} ${active ? 'cursor-default' : 'cursor-pointer'}`}
                 style={getSlotStyle(position)}
                 aria-label={active ? slide.title : `将${slide.title}移到中央`}
                 aria-current={active ? 'true' : undefined}
@@ -223,7 +224,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
                   alt={slide.alt}
                   fill
                   sizes={active ? '(min-width: 640px) 56vw, 88vw' : '(min-width: 640px) 20vw, 29vw'}
-                  className="object-cover"
+                  className={`object-cover ${active ? uiSurfaces.lightMediaHero : uiSurfaces.lightMedia}`}
                 />
                 {active && <PromotionCaption slide={slide} />}
               </button>

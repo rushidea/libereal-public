@@ -115,12 +115,13 @@ function ColumnShell({
 }) {
   return (
     <div
-      className={`group/card h-full rounded-2xl p-1.5 motion-safe:transition-[transform,box-shadow] motion-safe:duration-300 motion-safe:ease-[var(--brand-motion-ease-out)] motion-safe:hover:-translate-y-0.5 sm:p-2 ${uiSurfaces.panelStrong} ${className ?? ''}`}
+      data-light-tier="card"
+      className={`group/card h-full rounded-2xl p-1.5 motion-safe:transition-[transform,box-shadow] motion-safe:duration-300 motion-safe:ease-[var(--brand-motion-ease-out)] motion-safe:hover:-translate-y-0.5 sm:p-2 ${uiSurfaces.panelStrong} ${uiSurfaces.lightCard} ${className ?? ''}`}
       data-nosnippet={preventSnippet ? '' : undefined}
     >
       <div className={`dv-card-bottom-cta h-full overflow-hidden rounded-[10px] sm:rounded-[8px] ${uiSurfaces.panel}`}>
         <div
-          className="relative h-[5.75rem] overflow-hidden bg-cover bg-center sm:h-[6.25rem]"
+          className={`relative h-[5.75rem] overflow-hidden bg-cover bg-center sm:h-[6.25rem] ${uiSurfaces.lightMedia}`}
           style={{
             backgroundImage: `url("${imageSrc}")`,
           }}

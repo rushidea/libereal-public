@@ -38,14 +38,14 @@ export default async function DiscoveriesPage({
     <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader showNav />
       <main className="mx-auto max-w-6xl px-4 pb-14 sm:px-6">
-        <header className="relative mb-7 h-40 overflow-hidden rounded-lg sm:h-52">
+        <header data-light-tier="hero" className={`relative mb-7 h-40 overflow-hidden rounded-lg sm:h-52 ${uiSurfaces.lightHero}`}>
           <Image
             src="/images/home/resource-methods.webp"
             alt="查阅科研资料"
             fill
             priority
             sizes="(max-width: 768px) 100vw, 1152px"
-            className="object-cover object-center"
+            className={`object-cover object-center ${uiSurfaces.lightMediaHero}`}
           />
           <div className="absolute inset-0 bg-gradient-to-r from-slate-950/72 via-slate-900/28 to-transparent" />
           <div className="absolute inset-x-0 bottom-0 p-5 sm:p-7">
