@@ -310,9 +310,15 @@ export default function AdaptiveHeader({
     if (!el) return;
 
     const syncHeight = () => {
+      if (headerHidden) {
+        // Keep --site-header-height steady so the spacer never jumps scrollY; only zero visible height.
+        document.documentElement.style.setProperty('--site-header-visible-height', '0px');
+        return;
+      }
       const height = Math.ceil(el.getBoundingClientRect().height);
       if (height > 0) {
         document.documentElement.style.setProperty('--site-header-height', `${height}px`);
+        document.documentElement.style.setProperty('--site-header-visible-height', `${height}px`);
       }
     };
 
@@ -324,7 +330,7 @@ export default function AdaptiveHeader({
       observer.disconnect();
       window.removeEventListener('resize', syncHeight);
     };
-  }, [showNav, showProductNav, menuOpen, isMobileWidth]);
+  }, [showNav, showProductNav, menuOpen, isMobileWidth, headerHidden]);
 
   return (
     <>

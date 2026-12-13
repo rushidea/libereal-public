@@ -363,6 +363,10 @@ describe('ProductDetailClient add to cart', () => {
     expect(mobileOverviewBar!).toHaveClass('md:hidden');
 
     const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    expect(aside.className).toContain('md:top-[calc(var(--site-header-visible-height,0px)+0.5rem)]');
+    const sidebarScroll = aside.querySelector('[data-product-sidebar-scroll]');
+    expect(sidebarScroll).not.toBeNull();
+    expect(sidebarScroll!).toHaveClass('md:overflow-y-auto', 'md:overscroll-contain');
     const desktopStatusBar = aside.querySelector('[data-product-status-bar]');
     const desktopFigure = aside.querySelector('figure');
     expect(desktopStatusBar).toBeInTheDocument();

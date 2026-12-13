@@ -1214,6 +1214,7 @@ html.dark footer[data-site-footer] :is(a, button):active {
 :root {
   /* Fallback before AdaptiveHeader measures; mobile logo row = 3.5rem */
   --site-header-height: 3.5rem;
+  --site-header-visible-height: var(--site-header-height);
   /* Extra gap between fixed header and page content */
   --site-header-gap: 1rem;
   --site-header-z: 200;
@@ -1225,6 +1226,7 @@ html.dark footer[data-site-footer] :is(a, button):active {
   :root {
     /* Fallback for logo + site-nav / product-nav row */
     --site-header-height: 6.25rem;
+    --site-header-visible-height: var(--site-header-height);
     --site-header-gap: 1.25rem;
   }
 }

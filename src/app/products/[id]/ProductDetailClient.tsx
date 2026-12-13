@@ -376,11 +376,17 @@ export default function ProductDetailClient({ product, variants, related }: Prod
             )}
           </section>
 
-          <aside aria-label="规格与购买" className="min-w-0 md:sticky md:top-24 md:col-start-2 md:row-start-1 md:row-span-2">
-            <div className={`overflow-hidden rounded-2xl ${uiSurfaces.panelStrong}`}>
+          <aside
+            aria-label="规格与购买"
+            className="min-w-0 md:sticky md:top-[calc(var(--site-header-visible-height,0px)+0.5rem)] lg:top-[calc(var(--site-header-visible-height,6.25rem)+0.75rem)] md:col-start-2 md:row-start-1 md:row-span-2 motion-safe:md:transition-[top] motion-safe:md:duration-150"
+          >
+            <div
+              data-product-sidebar-scroll
+              className={`overflow-hidden rounded-2xl md:max-h-[calc(100dvh-var(--site-header-visible-height,0px)-1rem)] lg:max-h-[calc(100dvh-var(--site-header-visible-height,6.25rem)-1.5rem)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain motion-safe:md:transition-[max-height] motion-safe:md:duration-150 ${uiSurfaces.panelStrong}`}
+            >
               <div
                 data-product-status-bar
-                className="hidden flex-wrap items-center gap-2 border-b border-[var(--brand-color-border)]/70 px-4 py-3 tabular-nums md:flex"
+                className="hidden flex-wrap items-center gap-2 border-b border-[var(--brand-color-border)]/70 px-4 py-3 tabular-nums md:flex [@media(max-height:540px)]:py-2"
               >
                 <span className={inventoryBadge[inventory.tone]}>
                   <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
@@ -400,7 +406,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
               </div>
               {imageUrl && (
-                <figure className="relative hidden aspect-[16/9] max-h-[185px] w-full overflow-hidden border-b border-[var(--brand-color-border)]/70 bg-slate-50 md:block dark:bg-slate-800/40">
+                <figure className="relative hidden aspect-[16/9] max-h-[185px] w-full overflow-hidden border-b border-[var(--brand-color-border)]/70 bg-slate-50 md:block dark:bg-slate-800/40 [@media(max-height:540px)]:max-h-[96px]">
                   <Image
                     src={imageUrl}
                     alt=""
@@ -412,7 +418,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                   <figcaption className="absolute inset-x-3 bottom-2 text-[11px] font-medium text-white">{imageCaption}</figcaption>
                 </figure>
               )}
-              <div className="p-5">
+              <div className="p-5 md:pb-16 lg:pb-5 [@media(max-height:540px)]:p-3.5 [@media(max-height:540px)]:pb-14 lg:[@media(max-height:540px)]:pb-3.5">
                 {hasVariants && (
                   <div
                     data-product-variant-panel
