@@ -319,6 +319,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     storageBuffer: product.storageBuffer ?? undefined,
     cofaUrl: product.cofaUrl ?? undefined,
     sdsUrl: product.sdsUrl ?? undefined,
+    casNumber: product.casNumber ?? undefined,
     pmids: JSON.parse(product.pmids),
     attributes: product.attributes,
     documents: product.documents?.filter(({ url }) => getSafeProductDocumentUrl(url) !== null),

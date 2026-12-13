@@ -76,6 +76,7 @@ export interface Product {
   promotion?: boolean;
   subBrand?: string;
   imageUrl?: string;
+  casNumber?: string;
   hazardous?: boolean;
   variants?: ProductVariant[];
   /** 服务端预计算的展示价（salePrice/strikethroughPrice/showGuestDiscount/hasPrice） */

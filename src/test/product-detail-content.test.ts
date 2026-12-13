@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  buildProductLegacyUsageGroups,
   buildProductQuickSpecs,
   buildProductStorageGroup,
   categorizeProductAttributes,
+  formatProductAttributeValue,
+  getProductDetailCopy,
   getProductDocumentLinks,
   isFullSpanAttributeField,
   partitionAttributeFields,
@@ -268,5 +271,120 @@ describe('product summary and legacy fallback data', () => {
     const fallback = buildProductStorageGroup(product, undefined, [{ label: '储存温度', value: '2–8°C' }]);
     expect(fallback?.fields[0]).toMatchObject({ label: '储存温度', values: [{ value: product.storageTemp }] });
     expect(fallback?.fields.map(({ label }) => label)).toContain('储存缓冲液');
+  });
+
+  it('uses category-aware copy and releases deduplicated flat attributes without duplicate units for physical items', () => {
+    const pipettor: Product = {
+      ...exampleProduct,
+      category: '合成材料',
+      subcategory: '吸头与移液',
+      type: '示例移液设备',
+      spec: '0.1-2.5 μL',
+      productUsage: '通用仪器 / 样品移液',
+      attributes: [
+        { id: 'r1', key: 'range', label: '量程范围', value: '0.1-2.5 μL', unit: 'μL' },
+        { id: 's1', key: '系列', label: '所属系列', value: 'Series-S' },
+        { id: 's2', key: 'series', label: '所属系列', value: 'Series-S' },
+        { id: 'm1', key: '最大量程', label: '最大量程', value: '2.5μl' },
+        { id: 'm2', key: 'maxVolume', label: '最大量程', value: '2.5 μL', unit: 'μL' },
+        { id: 'w1', key: 'netWeight', label: '净重', value: '0.18 kg', unit: 'kg' },
+        { id: 'n1', key: 'pkgArea', label: '面积', value: 'NA' },
+        { id: 'b1', key: 'erpCode', label: '厂商物料号', value: 'ERP-001' },
+        { id: 'b2', key: 'hsCode', label: 'HS 编码', value: '99990000' },
+        { id: 'b3', key: 'official_url', label: '官方产品页', value: 'https://example.invalid/item' },
+        { id: 'b4', key: 'promo_category', label: '促销主分类', value: '合成材料' },
+      ],
+    };
+
+    const copy = getProductDetailCopy(pipettor);
+    expect(copy).toMatchObject({
+      profile: 'physical',
+      usageHeading: '适用场景',
+      usageSubtitle: undefined,
+      usageNavLabel: '适用场景',
+      legacyUsageGroupName: '',
+      legacyUsageFieldLabel: '适用范围',
+      specsHeading: '产品规格与参数',
+    });
+
+    expect(formatProductAttributeValue('0.1-2.5 μL', 'μL')).toBe('0.1-2.5 μL');
+    expect(formatProductAttributeValue('0.18 kg', 'kg')).toBe('0.18 kg');
+    expect(formatProductAttributeValue('2', 'cm')).toBe('2 cm');
+
+    expect(buildProductQuickSpecs(pipettor, pipettor)).toEqual([
+      { label: '规格', value: '0.1-2.5 μL' },
+      { label: '类型', value: '示例移液设备' },
+    ]);
+
+    const categorized = categorizeProductAttributes(pipettor.attributes, undefined, pipettor);
+    expect(categorized.specs?.name).toBe('产品规格与参数');
+    expect(categorized.specs?.fields.map(({ label }) => label)).toEqual(['量程范围', '所属系列', '最大量程', '净重']);
+    const maxVol = categorized.specs?.fields.find(({ label }) => label === '最大量程');
+    expect(maxVol?.values).toHaveLength(1);
+    expect(formatProductAttributeValue(maxVol!.values[0].value, maxVol!.values[0].unit)).toBe('2.5 μL');
+
+    const legacyUsage = buildProductLegacyUsageGroups(pipettor);
+    expect(legacyUsage).toEqual([
+      { name: '', fields: [{ label: '适用范围', values: [{ id: '适用范围', value: '通用仪器 / 样品移液', unit: undefined }] }] },
+    ]);
+  });
+
+  it('surfaces CAS number, translates flat English attributes, and keeps antibody flat attributes hidden', () => {
+    const reagent: Product = {
+      ...exampleProduct,
+      category: '化学试剂',
+      casNumber: '1234-56-7',
+      spec: '100 g',
+      attributes: [
+        { id: 'g1', key: 'grade', label: '试剂级别', value: '分析纯' },
+        { id: 'c1', key: 'official_url', label: '官方产品页', value: 'https://example.invalid/chem' },
+      ],
+    };
+    expect(buildProductQuickSpecs(reagent, reagent)).toEqual([
+      { label: '规格', value: '100 g' },
+      { label: 'CAS 号', value: '1234-56-7' },
+    ]);
+    expect(categorizeProductAttributes(reagent.attributes, undefined, reagent).specs?.fields.map(({ label }) => label)).toEqual([
+      '试剂级别',
+    ]);
+
+    const protein: Product = {
+      ...exampleProduct,
+      category: '蛋白和细胞系',
+      productUsage: '细胞培养活性测定',
+      attributes: [
+        { id: 'p1', key: 'endotoxin_level', label: 'Endotoxin Level', value: '< 0.1 EU/μg' },
+        { id: 'p2', key: 'storage_stability', label: 'Storage & Stability', value: '-20°C' },
+        { id: 'p3', key: 'target_background', label: 'Target Background', value: '示例蛋白背景说明' },
+        { id: 'p4', key: 'gene_id', label: 'Gene ID', value: '10001' },
+      ],
+    };
+    const proteinCopy = getProductDetailCopy(protein);
+    expect(proteinCopy).toMatchObject({
+      profile: 'general',
+      usageHeading: '适用范围与实验应用',
+      usageNavLabel: '适用应用',
+      legacyUsageGroupName: '',
+      backgroundHeading: '产品背景与补充信息',
+      backgroundNavLabel: '背景说明',
+    });
+    const proteinCat = categorizeProductAttributes(protein.attributes, undefined, protein);
+    expect(proteinCat.specs?.fields.map(({ label }) => label)).toEqual(['内毒素水平']);
+    expect(proteinCat.storage?.fields.map(({ label }) => label)).toEqual(['储存与稳定性']);
+    expect(proteinCat.background).toMatchObject({
+      name: '产品背景与补充信息',
+      fields: [{ label: '', values: [{ value: '示例蛋白背景说明' }] }],
+    });
+
+    const antibody: Product = {
+      ...exampleProduct,
+      category: '一抗',
+      attributes: [
+        { id: 'ab1', key: 'dilution', label: 'Dilution', value: 'WB 1:1000' },
+        { id: 'ab2', key: '验证标签', label: '验证标签', value: '示例标签' },
+      ],
+    };
+    expect(getProductDetailCopy(antibody).profile).toBe('antibody');
+    expect(categorizeProductAttributes(antibody.attributes, undefined, antibody).specs).toBeUndefined();
   });
 });

@@ -2,6 +2,119 @@ import type { Product, ProductAttributeItem, ProductDocumentItem } from '@/types
 
 type ProductTechnicalValue = Pick<ProductAttributeItem, 'id' | 'value' | 'unit'>;
 
+export function formatProductAttributeValue(value: string, unit?: string | null): string {
+  const trimmedValue = value.trim();
+  const trimmedUnit = unit?.trim();
+  if (!trimmedValue) return '';
+  if (!trimmedUnit) return trimmedValue;
+
+  const compactUnitComparable = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/µ/g, 'μ')
+      .replace(/u(?=[lgm](?:$|\b))/g, 'μ')
+      .replace(/\s+/g, '');
+
+  if (compactUnitComparable(trimmedValue).endsWith(compactUnitComparable(trimmedUnit))) {
+    return trimmedValue;
+  }
+  return `${trimmedValue} ${trimmedUnit}`;
+}
+
+function compactAttributeComparable(value: string, unit?: string | null): string {
+  return formatProductAttributeValue(value, unit)
+    .toLowerCase()
+    .replace(/µ/g, 'μ')
+    .replace(/u(?=[lgm](?:$|\b))/g, 'μ')
+    .replace(/\s+/g, '');
+}
+
+const PHYSICAL_PRODUCT_CATEGORIES = new Set(['材料合成', '合成材料', '仪器设备']);
+const PHYSICAL_PRODUCT_SUBCATEGORY_RE = /耗材|仪器|设备|器皿|移液|容器|手套|冻存|离心管|微孔板|比色皿|载玻片/;
+
+export type ProductDetailProfile = 'antibody' | 'physical' | 'general';
+
+export type ProductDetailCopy = {
+  profile: ProductDetailProfile;
+  usageHeading: string;
+  usageSubtitle?: string;
+  usageNavLabel: string;
+  legacyUsageGroupName: string;
+  legacyUsageFieldLabel: string;
+  specsHeading: string;
+  storageHeading: string;
+  backgroundHeading: string;
+  backgroundNavLabel: string;
+};
+
+type ProductProfileSubject = Pick<
+  Product,
+  'category' | 'subcategory' | 'type' | 'host' | 'target' | 'applications' | 'reactivity'
+>;
+
+export function isAntibodyProduct(product: ProductProfileSubject): boolean {
+  const category = product.category?.trim();
+  if (category) return /^(?:一抗|二抗|抗体|antibod(?:y|ies)|(?:primary|secondary) antibodies)$/i.test(category);
+  return /抗体|单抗|多抗|\bantibod(?:y|ies)\b/i.test(product.type || product.subcategory || '') ||
+    Boolean(product.host && (product.target || product.applications?.length || product.reactivity?.length));
+}
+
+export function getProductDetailProfile(product?: ProductProfileSubject): ProductDetailProfile {
+  if (!product) return 'antibody';
+  if (isAntibodyProduct(product)) return 'antibody';
+  if (
+    PHYSICAL_PRODUCT_CATEGORIES.has(product.category?.trim() ?? '') ||
+    PHYSICAL_PRODUCT_SUBCATEGORY_RE.test(product.subcategory ?? '')
+  ) {
+    return 'physical';
+  }
+  return 'general';
+}
+
+export function getProductDetailCopy(product?: ProductProfileSubject): ProductDetailCopy {
+  const profile = getProductDetailProfile(product);
+  if (profile === 'physical') {
+    return {
+      profile,
+      usageHeading: '适用场景',
+      usageSubtitle: undefined,
+      usageNavLabel: '适用场景',
+      legacyUsageGroupName: '',
+      legacyUsageFieldLabel: '适用范围',
+      specsHeading: '产品规格与参数',
+      storageHeading: '储存与运输',
+      backgroundHeading: '产品补充信息',
+      backgroundNavLabel: '补充信息',
+    };
+  }
+  if (profile === 'general') {
+    return {
+      profile,
+      usageHeading: '适用范围与实验应用',
+      usageSubtitle: '先看适用实验与检测体系',
+      usageNavLabel: '适用应用',
+      legacyUsageGroupName: '',
+      legacyUsageFieldLabel: '推荐用途',
+      specsHeading: '产品规格与参数',
+      storageHeading: '储存与运输',
+      backgroundHeading: '产品背景与补充信息',
+      backgroundNavLabel: '背景说明',
+    };
+  }
+  return {
+    profile: 'antibody',
+    usageHeading: '应用与推荐稀释比例',
+    usageSubtitle: '先看适用实验与工作浓度',
+    usageNavLabel: '应用与稀释比',
+    legacyUsageGroupName: '抗体资料',
+    legacyUsageFieldLabel: '推荐用途',
+    specsHeading: '产品规格与特性',
+    storageHeading: '储存与运输',
+    backgroundHeading: '靶点背景与补充信息',
+    backgroundNavLabel: '靶点背景',
+  };
+}
+
 export function splitProductAliases(aliases?: string | null): string[] {
   return [...new Set((aliases ?? '').split(/[,，;；]+/).map((alias) => alias.trim()).filter(Boolean))];
 }
@@ -129,12 +242,67 @@ const sectionByGroup = new Map<string, DetailSection>([
   ['background', 'background'],
 ]);
 
-const sectionNames: Record<DetailSection, string> = {
-  usage: '应用与推荐稀释比例',
-  specs: '产品规格与特性',
-  storage: '储存与运输',
-  background: '靶点背景与补充信息',
-};
+const flatBlockedTokens = new Set([
+  'official_url', '官方产品页', 'officialpage', '官方页面', 'officialname', '官网英文名称',
+  'promo_category', '促销主分类', 'promo_subcategory', '促销专区分类',
+  'erpcode', '厂商物料号', 'hscode', 'hs 编码', 'sourcecategory', '产品类别',
+  '验证标签', '可选变体', '引用文献数', 'name', '中文名称',
+  'other_names', 'other names', 'alternative_names', 'alternative names', 'synonyms',
+  'gene_id', 'gene id', 'primary_accession', 'primary accession', 'other_accession', 'other accession',
+  'precautions', 'limitation', 'explanation',
+  'clonality', '克隆性', 'host', '宿主', 'isotype', '亚型', 'reactivity', 'host_isotype', 'target_isotype',
+  'dilution', 'immunogen', 'predicted', 'alias_symbol', 'peptide_id',
+]);
+
+const flatLabelMap = new Map<string, string>([
+  ['purity', '纯度'],
+  ['endotoxin level', '内毒素水平'],
+  ['formulation', '缓冲液/剂型'],
+  ['buffer', '缓冲液'],
+  ['physical state', '物理状态'],
+  ['reconstitution', '复溶说明'],
+  ['reconstitution & storage', '复溶与储存'],
+  ['storage & stability', '储存与稳定性'],
+  ['storage conditions', '储存条件'],
+  ['storage', '储存条件'],
+  ['expression system', '表达系统'],
+  ['biological activity', '生物活性'],
+  ['species', '种属来源'],
+  ['sequence', '氨基酸序列'],
+  ['target background', '背景说明'],
+  ['background descriptions', '背景说明'],
+  ['function', '功能说明'],
+  ['important note', '重要提示'],
+  ['shipping', '运输条件'],
+  ['theoretical molecular weight', '理论分子量'],
+  ['calculated mw', '计算分子量'],
+  ['subcellular location', '亚细胞定位'],
+  ['cellular location', '亚细胞定位'],
+  ['purification', '纯化方法'],
+  ['source', '来源'],
+  ['appearance', '外观'],
+  ['concentration (mg/ml)', '浓度 (mg/mL)'],
+  ['application notes', '应用说明'],
+  ['detection method', '检测方法'],
+  ['detection range', '检测范围'],
+  ['sample types', '样本类型'],
+  ['cas number', 'CAS 号'],
+  ['packing specification', '包装规格'],
+  ['measuring unit', '计量单位'],
+  ['intended use', '预期用途'],
+  ['main components', '主要成分'],
+  ['usage method', '使用方法'],
+  ['detection principle', '检测原理'],
+  ['sample requirements', '样本要求'],
+  ['description', '产品说明'],
+]);
+
+const flatStorageLabels = new Set(['储存条件', '储存与稳定性', '复溶与储存']);
+const flatBackgroundLabels = new Set(['背景说明', '功能说明']);
+
+function attributeFormatScore(text: string): number {
+  return (/\s/.test(text) ? 2 : 0) + (/μ[LMg]|℃|°C/.test(text) ? 1 : 0);
+}
 
 function normalizeLabel(label: string) {
   return label.trim().toLowerCase();
@@ -148,17 +316,88 @@ function mergeAttributeField(fields: ProductAttributeField[], field: ProductAttr
   }
 
   for (const entry of field.values) {
-    if (!existing.values.some(({ value, unit }) => value === entry.value && unit === entry.unit)) {
+    const entryCompact = compactAttributeComparable(entry.value, entry.unit);
+    const matchIndex = existing.values.findIndex(
+      ({ value, unit }) => compactAttributeComparable(value, unit) === entryCompact,
+    );
+    if (matchIndex === -1) {
       existing.values.push(entry);
+    } else {
+      const existingFormatted = formatProductAttributeValue(
+        existing.values[matchIndex].value,
+        existing.values[matchIndex].unit,
+      );
+      const incomingFormatted = formatProductAttributeValue(entry.value, entry.unit);
+      if (attributeFormatScore(incomingFormatted) > attributeFormatScore(existingFormatted)) {
+        existing.values[matchIndex] = entry;
+      }
     }
+  }
+}
+
+function collectFlatAttributes(
+  attributes: readonly ProductAttributeItem[] | undefined,
+  description: string | undefined,
+  copy: ProductDetailCopy,
+  categorized: CategorizedProductAttributes,
+) {
+  if (!attributes?.length) return;
+  const trimmedDescription = description?.trim();
+
+  for (const attribute of attributes) {
+    if (attribute.label.includes('::')) continue;
+    const rawLabel = attribute.label.trim();
+    const rawKey = attribute.key.trim();
+    const rawValue = attribute.value.trim();
+    if (!rawLabel || !rawValue) continue;
+    if (/^https?:\/\//i.test(rawValue) || /^(?:na|n\/a|null)$/i.test(rawValue)) continue;
+
+    const normLabel = normalizeLabel(rawLabel);
+    const normKey = normalizeLabel(rawKey);
+    if (flatBlockedTokens.has(normLabel) || (normKey && flatBlockedTokens.has(normKey))) continue;
+
+    const label = flatLabelMap.get(normLabel) ?? rawLabel;
+    if (normLabel === 'description' && trimmedDescription && rawValue === trimmedDescription) continue;
+
+    const entry: ProductTechnicalValue = {
+      id: attribute.id,
+      value: rawValue,
+      unit: attribute.unit?.trim() || undefined,
+    };
+
+    if (flatStorageLabels.has(label)) {
+      const dest = categorized.storage ?? { name: copy.storageHeading, fields: [] };
+      mergeAttributeField(dest.fields, { label, values: [entry] });
+      categorized.storage = dest;
+      continue;
+    }
+
+    if (flatBackgroundLabels.has(label)) {
+      const dest = categorized.background ?? { name: copy.backgroundHeading, fields: [] };
+      mergeAttributeField(dest.fields, { label, values: [entry] });
+      categorized.background = dest;
+      continue;
+    }
+
+    const dest = categorized.specs ?? { name: copy.specsHeading, fields: [] };
+    mergeAttributeField(dest.fields, { label, values: [entry] });
+    categorized.specs = dest;
   }
 }
 
 export function categorizeProductAttributes(
   attributes?: readonly ProductAttributeItem[],
   description?: string,
+  product?: ProductProfileSubject,
 ): CategorizedProductAttributes {
   const categorized: CategorizedProductAttributes = { extraSpecGroups: [] };
+  const copy = getProductDetailCopy(product);
+  const resolvedSectionNames: Record<DetailSection, string> = {
+    usage: copy.usageHeading,
+    specs: copy.specsHeading,
+    storage: copy.storageHeading,
+    background: copy.backgroundHeading,
+  };
 
   for (const group of groupProductAttributes(attributes)) {
     const groupName = normalizeLabel(group.name);
@@ -168,7 +407,7 @@ export function categorizeProductAttributes(
       continue;
     }
 
-    const destination = categorized[section] ?? { name: sectionNames[section], fields: [] };
+    const destination = categorized[section] ?? { name: resolvedSectionNames[section], fields: [] };
     if (section === 'storage' && groupName === '性能和储存信息') destination.name = '性能与储存运输';
 
     for (const field of group.fields) {
@@ -185,11 +424,25 @@ export function categorizeProductAttributes(
     if (destination.fields.length) categorized[section] = destination;
   }
 
+  if (product && copy.profile !== 'antibody') {
+    collectFlatAttributes(attributes, description, copy, categorized);
+  }
+
+  if (
+    categorized.background &&
+    categorized.background.fields.length === 1 &&
+    categorized.background.fields[0].label === '背景说明'
+  ) {
+    categorized.background.fields[0] = { ...categorized.background.fields[0], label: '' };
+  }
+
   return categorized;
 }
 
 const fullSpanLabels = new Set([
   '免疫原', '存储溶液', '储存溶液', '储存信息', '操作说明', '纯化说明', '储存条件', '储存缓冲液',
+  '使用方法', '检测原理', '样本要求', '复溶说明', '复溶与储存', '储存与稳定性', '氨基酸序列',
+  '缓冲液/剂型', '背景说明', '功能说明', '重要提示', '生物活性', '预期用途', '主要成分', '产品说明',
   'specificity / sensitivity', 'source / purification', 'storage', 'storage & formulation',
   'description', 'western blot buffer', 'applications key', 'cross-reactivity key', 'species reactivity',
 ]);
@@ -199,7 +452,7 @@ function isTableField(field: ProductAttributeField) {
 }
 
 export function isFullSpanAttributeField(field: ProductAttributeField): boolean {
-  const text = field.values.map(({ value, unit }) => unit ? value + ' ' + unit : value).join(' ');
+  const text = field.values.map(({ value, unit }) => formatProductAttributeValue(value, unit)).join(' ');
   return fullSpanLabels.has(normalizeLabel(field.label)) || /[\r\n]/.test(text) || text.length > 64 || isTableField(field);
 }
 
@@ -246,12 +499,15 @@ export function summarizeStorageTemp(value?: string | null): string | undefined 
 export type ProductQuickSpec = { label: string; value: string };
 
 function readAttributeValue(attributes: readonly ProductAttributeItem[], ...labels: string[]) {
-  const preferred = attributes.find(({ label, value }) => {
+  const preferred = attributes.find(({ key, label, value }) => {
     const separator = label.indexOf('::');
     const fieldLabel = separator === -1 ? label : label.slice(separator + 2);
-    return labels.includes(normalizeLabel(fieldLabel)) && value.trim();
+    return (
+      (labels.includes(normalizeLabel(fieldLabel)) || (key && labels.includes(normalizeLabel(key)))) &&
+      value.trim()
+    );
   });
-  return preferred && [preferred.value.trim(), preferred.unit?.trim()].filter(Boolean).join(' ');
+  return preferred && formatProductAttributeValue(preferred.value, preferred.unit);
 }
 
 function summarizeEntries(entries?: readonly string[]) {
@@ -280,31 +536,18 @@ function readValidatedValues(attributes: readonly ProductAttributeItem[]) {
   return { species, applications };
 }
 
-function isAntibody(product: Product) {
-  const category = product.category?.trim();
-  if (category) return /^(?:一抗|二抗|抗体|antibod(?:y|ies)|(?:primary|secondary) antibodies)$/i.test(category);
-  return /抗体|单抗|多抗|\bantibod(?:y|ies)\b/i.test(product.type || product.subcategory || '') ||
-    Boolean(product.host && (product.target || product.applications?.length || product.reactivity?.length));
-}
-
 export function buildProductQuickSpecs(product: Product, selectedVariant: Product): ProductQuickSpec[] {
   const attributes = product.attributes ?? [];
+  const profile = getProductDetailProfile(product);
   const specification = selectedVariant.spec || product.spec;
   const type = selectedVariant.type || product.type;
+  const leadTime = selectedVariant.leadTime || product.leadTime;
   const molecularWeight = product.molecularWeight != null
     ? product.molecularWeight + ' kDa'
     : readAttributeValue(attributes, '分子量', 'molecular weight');
-  const supplemental: Array<[string, string | undefined]> = [
-    ['规格', specification],
-    ['类型', type],
-    ['分子量', molecularWeight],
-    ['纯度', product.purity || readAttributeValue(attributes, '纯度', 'purity')],
-    ['浓度', product.concentration || readAttributeValue(attributes, '浓度', 'concentration')],
-    ['货期', selectedVariant.leadTime || product.leadTime],
-  ];
 
-  let fields = supplemental;
-  if (isAntibody(product)) {
+  let fields: Array<[string, string | undefined]>;
+  if (profile === 'antibody') {
     const validated = readValidatedValues(attributes);
     const target = selectedVariant.target || product.target || readAttributeValue(attributes, '靶点', 'target');
     const host = selectedVariant.host || product.host || readAttributeValue(attributes, '宿主', 'host', 'host species');
@@ -317,6 +560,14 @@ export function buildProductQuickSpecs(product: Product, selectedVariant: Produc
       attributes, '储存温度', '储存条件', '储存信息', 'storage', 'storage temperature', 'storage & formulation',
     ));
     const hostAndType = [...new Set([host?.trim(), type?.trim()].filter(Boolean))].join(' / ');
+    const supplemental: Array<[string, string | undefined]> = [
+      ['规格', specification],
+      ['类型', type],
+      ['分子量', molecularWeight],
+      ['纯度', product.purity || readAttributeValue(attributes, '纯度', 'purity')],
+      ['浓度', product.concentration || readAttributeValue(attributes, '浓度', 'concentration')],
+      ['货期', leadTime],
+    ];
 
     fields = [
       ['靶点', target],
@@ -327,6 +578,32 @@ export function buildProductQuickSpecs(product: Product, selectedVariant: Produc
       ['储存温度', storage],
       ...supplemental.filter(([label]) =>
         (label !== '类型' || !hostAndType) && (label !== '分子量' || Boolean(clone))),
+    ];
+  } else if (profile === 'physical') {
+    const specKey = specification ? compactAttributeComparable(specification) : '';
+    const range = readAttributeValue(attributes, '量程范围', 'range');
+    const volume = readAttributeValue(attributes, '容积/规格', 'volume');
+    const equipmentType = readAttributeValue(attributes, '设备类型', 'equipmenttype');
+    fields = [
+      ['规格', specification],
+      ['类型', type],
+      ['量程范围', range && compactAttributeComparable(range) !== specKey ? range : undefined],
+      ['材质', readAttributeValue(attributes, '材质', 'material')],
+      ['容积/规格', volume && compactAttributeComparable(volume) !== specKey ? volume : undefined],
+      ['洁净/无菌级别', readAttributeValue(attributes, '洁净/无菌级别', 'sterility')],
+      ['设备类型', equipmentType && normalizeLabel(equipmentType) !== normalizeLabel(type ?? '') ? equipmentType : undefined],
+      ['温区/通量', readAttributeValue(attributes, '温区/通量', 'temprange')],
+      ['货期', leadTime],
+    ];
+  } else {
+    fields = [
+      ['规格', specification],
+      ['类型', type],
+      ['CAS 号', product.casNumber || readAttributeValue(attributes, 'cas 号', 'cas number', 'cas_number')],
+      ['分子量', molecularWeight],
+      ['纯度', product.purity || readAttributeValue(attributes, '纯度', 'purity')],
+      ['浓度', product.concentration || readAttributeValue(attributes, '浓度', 'concentration')],
+      ['货期', leadTime],
     ];
   }
 
@@ -342,18 +619,29 @@ function legacyField(label: string, value?: string | number, unit?: string): Pro
 }
 
 export function buildProductLegacyUsageGroups(product: Product): ProductAttributeGroup[] {
+  const copy = getProductDetailCopy(product);
+  const apps = product.applications?.filter(Boolean).join('、');
+  if (copy.profile === 'physical') {
+    return [
+      { name: copy.legacyUsageGroupName, fields: legacyField(copy.legacyUsageFieldLabel, product.productUsage) },
+      { name: '适用应用', fields: legacyField('', apps) },
+    ].filter(({ fields }) => fields.length > 0);
+  }
+  const speciesLabel = copy.profile === 'antibody' ? '已验证物种' : '适用物种';
   return [
     {
-      name: '抗体资料',
+      name: copy.legacyUsageGroupName,
       fields: [
-        ...legacyField('特异性', product.specificity),
-        ...legacyField('推荐用途', product.productUsage),
-        ...legacyField('已验证物种', product.speciesReactivity),
-        ...legacyField('预测反应物种', product.speciesPredicted),
+        ...(copy.profile === 'antibody' ? legacyField('特异性', product.specificity) : []),
+        ...legacyField(copy.legacyUsageFieldLabel, product.productUsage),
+        ...legacyField(speciesLabel, product.speciesReactivity),
+        ...(copy.profile === 'antibody' ? legacyField('预测反应物种', product.speciesPredicted) : []),
       ],
     },
-    { name: '应用', fields: legacyField('', product.applications?.filter(Boolean).join('、')) },
-    { name: '反应性', fields: legacyField('', product.reactivity?.filter(Boolean).join('、')) },
+    { name: copy.profile === 'antibody' ? '应用' : '适用实验', fields: legacyField('', apps) },
+    ...(copy.profile === 'antibody'
+      ? [{ name: '反应性', fields: legacyField('', product.reactivity?.filter(Boolean).join('、')) }]
+      : []),
   ].filter(({ fields }) => fields.length > 0);
 }
 

@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ProductAliases, ProductBackgroundSection, ProductSpecsSection, ProductTechnicalAttributes, ProductUsageSection,
 } from '@/components/ProductDetailContent';
-import { categorizeProductAttributes } from '@/lib/product-detail-content';
-import type { ProductAttributeItem } from '@/types/Product';
+import { categorizeProductAttributes, getProductDetailCopy, buildProductLegacyUsageGroups } from '@/lib/product-detail-content';
+import type { Product, ProductAttributeItem } from '@/types/Product';
 
 afterEach(() => {
   cleanup();
@@ -133,6 +133,47 @@ describe('layered product detail sections', () => {
     expect(screen.getByText('尺寸').parentElement).not.toHaveClass('sm:col-span-2');
     expect(screen.getByText('操作说明').parentElement).toHaveClass('sm:col-span-2');
     expect(screen.getByText('2 cm')).toBeInTheDocument();
+  });
+
+  it('renders physical equipment usage without antibody headings or dilution subtitles', () => {
+    const pipettor: Product = {
+      id: 'phys-1',
+      name: '合成手动移液器',
+      catalogNumber: 'SYN-PIPE-01',
+      brand: '示例品牌',
+      category: '合成材料',
+      subcategory: '移液器',
+      productUsage: '通用仪器 / 样品移液',
+      inStock: true,
+    };
+    const copy = getProductDetailCopy(pipettor);
+    const fallbackGroups = buildProductLegacyUsageGroups(pipettor);
+    render(
+      <ProductUsageSection
+        fallbackGroups={fallbackGroups}
+        heading={copy.usageHeading}
+        subtitle={copy.usageSubtitle ?? null}
+      />,
+    );
+
+    expect(screen.getByRole('region', { name: '适用场景' })).toBeInTheDocument();
+    expect(screen.getByText('适用范围')).toBeInTheDocument();
+    expect(screen.getByText('通用仪器 / 样品移液')).toBeInTheDocument();
+    expect(screen.queryByText('抗体资料')).toBeNull();
+    expect(screen.queryByText('应用与推荐稀释比例')).toBeNull();
+    expect(screen.queryByText('先看适用实验与工作浓度')).toBeNull();
+  });
+
+  it('deduplicates units inside TechnicalValue rendering', () => {
+    const { specs } = categorizeProductAttributes(
+      [{ id: 'r1', key: 'range', label: '量程范围', value: '0.1-2.5 μL', unit: 'μL' }],
+      undefined,
+      { category: '合成材料' },
+    );
+    if (!specs) throw new Error('缺少示例规格');
+    render(<ProductSpecsSection group={specs} id="sec-specs" />);
+    expect(screen.getByText('0.1-2.5 μL')).toBeInTheDocument();
+    expect(screen.queryByText('0.1-2.5 μL μL')).toBeNull();
   });
 });
 

@@ -26,6 +26,7 @@ import {
   buildProductQuickSpecs,
   buildProductStorageGroup,
   categorizeProductAttributes,
+  getProductDetailCopy,
   getProductDocumentLinks,
   getSafeProductDocumentUrl,
 } from '@/lib/product-detail-content';
@@ -251,10 +252,13 @@ export default function ProductDetailClient({ product, variants, related }: Prod
   const imageCaption = `${product.subcategory || product.category || '产品'} · 品类示意`;
   const brandLabel = [...new Set([product.subBrand, selectedVariant.brand].filter(Boolean))].join(' · ');
   const quickSpecs = buildProductQuickSpecs(product, selectedVariant);
+  const detailCopy = getProductDetailCopy(product);
   const categorized = useMemo(() =>
-    categorizeProductAttributes(product.attributes, product.description),
-  [product.attributes, product.description]);
-  const legacyUsageGroups = !categorized.usage && !categorized.specs ? buildProductLegacyUsageGroups(product) : [];
+    categorizeProductAttributes(product.attributes, product.description, product),
+  [product]);
+  const legacyUsageGroups = detailCopy.profile === 'antibody'
+    ? (!categorized.usage && !categorized.specs ? buildProductLegacyUsageGroups(product) : [])
+    : (!categorized.usage ? buildProductLegacyUsageGroups(product) : []);
   const storageGroup = buildProductStorageGroup(product, categorized.storage, quickSpecs);
   const documentLinks = getProductDocumentLinks(product.documents);
   const cofa = product.cofaUrl && getSafeProductDocumentUrl(product.cofaUrl);
@@ -262,13 +266,25 @@ export default function ProductDetailClient({ product, variants, related }: Prod
   if (cofa) documentLinks.push({ id: 'coa', label: 'CoA 分析证书', href: cofa });
   if (sds) documentLinks.push({ id: 'sds', label: 'SDS 安全数据表', href: sds });
 
-  const sectionLinks = [
-    { href: '#sec-usage', label: '应用与稀释比', present: Boolean(categorized.usage) || legacyUsageGroups.length > 0 },
-    { href: '#sec-specs', label: '产品规格', present: Boolean(categorized.specs) || categorized.extraSpecGroups.length > 0 },
-    { href: '#sec-storage', label: '储存与运输', present: Boolean(storageGroup) },
-    { href: '#sec-background', label: '靶点背景', present: Boolean(categorized.background) },
-    { href: '#sec-docs', label: '参考文档', present: documentLinks.length > 0 },
-  ].filter(({ present }) => present);
+  const hasSpecs = Boolean(categorized.specs) || categorized.extraSpecGroups.length > 0;
+  const hasUsage = Boolean(categorized.usage) || legacyUsageGroups.length > 0;
+  const sectionLinks = (
+    detailCopy.profile === 'physical'
+      ? [
+          { href: '#sec-specs', label: '产品规格', present: hasSpecs },
+          { href: '#sec-usage', label: detailCopy.usageNavLabel, present: hasUsage },
+          { href: '#sec-storage', label: '储存与运输', present: Boolean(storageGroup) },
+          { href: '#sec-background', label: detailCopy.backgroundNavLabel, present: Boolean(categorized.background) },
+          { href: '#sec-docs', label: '参考文档', present: documentLinks.length > 0 },
+        ]
+      : [
+          { href: '#sec-usage', label: detailCopy.usageNavLabel, present: hasUsage },
+          { href: '#sec-specs', label: '产品规格', present: hasSpecs },
+          { href: '#sec-storage', label: '储存与运输', present: Boolean(storageGroup) },
+          { href: '#sec-background', label: detailCopy.backgroundNavLabel, present: Boolean(categorized.background) },
+          { href: '#sec-docs', label: '参考文档', present: documentLinks.length > 0 },
+        ]
+  ).filter(({ present }) => present);
 
   return (
     <>
@@ -587,11 +603,33 @@ export default function ProductDetailClient({ product, variants, related }: Prod
           </aside>
 
           <div className="min-w-0 space-y-4 md:col-start-1 md:row-start-2">
-            <ProductUsageSection group={categorized.usage} fallbackGroups={legacyUsageGroups} />
-            {categorized.specs && <ProductSpecsSection group={categorized.specs} id="sec-specs" />}
-            {categorized.extraSpecGroups.map((group, index) => (
-              <ProductSpecsSection key={group.name} group={group} id={!categorized.specs && index === 0 ? 'sec-specs' : undefined} />
-            ))}
+            {detailCopy.profile === 'physical' ? (
+              <>
+                {categorized.specs && <ProductSpecsSection group={categorized.specs} id="sec-specs" />}
+                {categorized.extraSpecGroups.map((group, index) => (
+                  <ProductSpecsSection key={group.name} group={group} id={!categorized.specs && index === 0 ? 'sec-specs' : undefined} />
+                ))}
+                <ProductUsageSection
+                  group={categorized.usage}
+                  fallbackGroups={legacyUsageGroups}
+                  heading={detailCopy.usageHeading}
+                  subtitle={detailCopy.usageSubtitle ?? null}
+                />
+              </>
+            ) : (
+              <>
+                <ProductUsageSection
+                  group={categorized.usage}
+                  fallbackGroups={legacyUsageGroups}
+                  heading={detailCopy.usageHeading}
+                  subtitle={detailCopy.usageSubtitle ?? null}
+                />
+                {categorized.specs && <ProductSpecsSection group={categorized.specs} id="sec-specs" />}
+                {categorized.extraSpecGroups.map((group, index) => (
+                  <ProductSpecsSection key={group.name} group={group} id={!categorized.specs && index === 0 ? 'sec-specs' : undefined} />
+                ))}
+              </>
+            )}
             {storageGroup && <ProductSpecsSection group={storageGroup} id="sec-storage" />}
             {categorized.background && <ProductBackgroundSection key={product.id} group={categorized.background} />}
 

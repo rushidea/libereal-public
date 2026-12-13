@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Copy, FileText } from 'lucide-react';
 import {
+  formatProductAttributeValue,
   groupProductAttributes,
   isFullSpanAttributeField,
   partitionAttributeFields,
@@ -102,7 +103,7 @@ function TechnicalValue({
 }) {
   const table = parseProductAttributeTable(value);
   if (!table) {
-    return <p className={textClassName}>{unit ? `${value} ${unit}` : value}</p>;
+    return <p className={textClassName}>{formatProductAttributeValue(value, unit)}</p>;
   }
 
   return (
@@ -254,33 +255,43 @@ function AttributeValues({
 export function ProductUsageSection({
   group,
   fallbackGroups = [],
+  heading,
+  subtitle,
 }: {
   group?: ProductAttributeGroup;
   fallbackGroups?: readonly ProductAttributeGroup[];
+  heading?: string;
+  subtitle?: string | null;
 }) {
   if (!group && !fallbackGroups.length) return null;
   const { tableFields, textFields } = partitionAttributeFields(group?.fields ?? []);
   const groups = group ? [{ name: group.name, fields: textFields }] : fallbackGroups;
+  const sectionHeading = heading || group?.name || '应用与推荐稀释比例';
+  const sectionSubtitle = subtitle === null
+    ? undefined
+    : subtitle !== undefined
+      ? (group ? subtitle : undefined)
+      : (group ? '先看适用实验与工作浓度' : undefined);
 
   return (
     <section id="sec-usage" aria-labelledby="product-usage-heading" className={sectionClass}>
-      <h2 id="product-usage-heading" className={headingClass}>应用与推荐稀释比例</h2>
-      {group && <p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>先看适用实验与工作浓度</p>}
+      <h2 id="product-usage-heading" className={headingClass}>{sectionHeading}</h2>
+      {sectionSubtitle && <p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>{sectionSubtitle}</p>}
       <div className="mt-3 space-y-2">
         {tableFields.map((field) => (
           <div key={field.label} className="space-y-1">
             {tableFields.length > 1 && field.label && <h3 className={fieldLabelClass}>{field.label}</h3>}
-            <AttributeValues field={field} groupName={group?.name ?? '应用与推荐稀释比例'} />
+            <AttributeValues field={field} groupName={group?.name ?? sectionHeading} />
           </div>
         ))}
         {groups.map(({ name, fields }) => (
           fields.length > 0 && (
-            <div key={name} className="space-y-2">
-              {!group && <h3 className={headingClass}>{name}</h3>}
+            <div key={name || 'usage-group'} className="space-y-2">
+              {!group && name && <h3 className={headingClass}>{name}</h3>}
               {fields.map((field) => (
-                <div key={field.label} className={detailFieldClass}>
+                <div key={field.label || field.values[0]?.id} className={detailFieldClass}>
                   {field.label && <p className={fieldLabelClass}>{field.label}</p>}
-                  <div className="space-y-1"><AttributeValues field={field} groupName={name} /></div>
+                  <div className="space-y-1"><AttributeValues field={field} groupName={name || sectionHeading} /></div>
                 </div>
               ))}
             </div>
