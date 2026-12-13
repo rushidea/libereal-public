@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { closeOrderRepricing } from '@/lib/order-catalog-repricing';
 import { writeAuditLog } from '@/lib/audit';
+import { restoreRedeemedOrderCoupons } from '@/lib/coupon-service';
 import { releaseOrderReceivableOnCancellation } from '@/lib/customer-credit';
 import { releaseOrderInventory } from '@/lib/inventory';
 import { canTransitionOrder, isInactiveOrderStatus, isOrderStatus, requiresPaidAlipayRefund } from '@/lib/order-domain';
@@ -151,6 +152,7 @@ async function withdrawOne(
     throw err;
   }
   await releaseOrderInventory(tx, order.id, actor.id, '管理员移除订单释放库存');
+  await restoreRedeemedOrderCoupons(tx, order.id);
 
   const originalPaidYuan = Math.round((order.total + order.pointsDiscount) * 100) / 100;
   const refunded = await refundOrderPointsProportionally(tx, {

@@ -1,49 +1,89 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  Search, Package, Archive, Check, Clock, XCircle, MessageSquare,
-} from 'lucide-react';
-import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
-import { AdminBatchToolbar, AdminSelectionCheckbox, useAdminBatchAction } from '@/components/admin/AdminBatchToolbar';
-import { uiSurfaces } from '@/lib/ui-surfaces';
+import { Archive, Check, Clock, MessageSquare, RotateCcw, XCircle } from 'lucide-react';
+import { AdminSelectionCheckbox, useAdminBatchAction } from '@/components/admin/AdminBatchToolbar';
 import { AdminInquiryTimelineWorkspace } from '@/components/admin/AdminInquiryTimelineWorkspace';
+import {
+  AdminConfirmDialog,
+  AdminFilterBar,
+  AdminPageHeader,
+  AdminPagination,
+  AdminStatCards,
+  AdminStickyBatchBar,
+  adminErrorMessage,
+  type AdminStatCard,
+} from '@/components/admin/workbench';
+import { workbenchControl, workbenchSelected } from '@/components/admin/workbench/workbench-styles';
+import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
+import { useToast } from '@/context/ToastContext';
 import type { AdminInquiryRecord } from '@/lib/admin-inquiry-timeline';
 import { effectiveInquiryStatus } from '@/lib/quote-expiry';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+
+type InquiriesTab = 'active' | 'archived';
+
+const TAB_ITEMS: readonly { id: InquiriesTab; label: string }[] = [
+  { id: 'active', label: '活跃询价' },
+  { id: 'archived', label: '已归档' },
+];
 
 const GRID_COLUMNS_CLASS =
-  'xl:grid xl:grid-cols-[44px_minmax(0,1.55fr)_minmax(0,1.35fr)_minmax(0,1fr)_5.25rem_6.5rem_4.25rem_44px] xl:items-center xl:gap-2.5';
+  'xl:grid xl:grid-cols-[44px_minmax(0,1.55fr)_minmax(0,1.35fr)_minmax(0,1fr)_5.25rem_6.5rem_4.75rem_auto] xl:items-center xl:gap-2.5';
 
-export default function AdminInquiriesPage() {
-  return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-          <MessageSquare className="w-6 h-6 text-brand-600" /> 活跃询价
-        </h1>
-        <p className="text-sm text-gray-500 mt-1">查看和处理所有进行中的询价单（待处理/已报价/已过期/已接受）</p>
-      </div>
-      <InquiriesPanel />
-    </div>
-  );
+const STATUS_META: Record<string, { label: string; color: string; tone?: AdminStatCard['tone'] }> = {
+  pending_quote: { label: '待报价', color: 'bg-yellow-100 text-yellow-700', tone: 'warning' },
+  quote_sent: { label: '已发报价', color: 'bg-blue-100 text-blue-700', tone: 'info' },
+  quote_expired: { label: '已过期', color: 'bg-amber-100 text-amber-800', tone: 'warning' },
+  declined: { label: '已放弃', color: 'bg-gray-100 text-gray-600' },
+  closed: { label: '已关闭', color: 'bg-green-100 text-green-700', tone: 'success' },
+};
+
+type InquiryConfirmState = {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  action: () => Promise<void>;
+};
+
+function readInitialTabFromUrl(): InquiriesTab {
+  if (typeof window === 'undefined') return 'active';
+  return new URLSearchParams(window.location.search).get('tab') === 'archived' ? 'archived' : 'active';
 }
 
-function InquiriesPanel() {
+export default function AdminInquiriesPage() {
+  return <InquiriesWorkbench />;
+}
+
+function InquiriesWorkbench() {
   const router = useRouter();
+  const { show } = useToast();
+
+  const [tab, setTab] = useState<InquiriesTab>(readInitialTabFromUrl);
   const [inquiries, setInquiries] = useState<AdminInquiryRecord[]>([]);
+  const [archivedInquiries, setArchivedInquiries] = useState<AdminInquiryRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [archiveError, setArchiveError] = useState('');
+  const [actionError, setActionError] = useState('');
   const { pending: batchPending, run: runBatch } = useAdminBatchAction();
+
   const [search, setSearch] = useState('');
+  const [resetKey, setResetKey] = useState(0);
+  const [statusFilter, setStatusFilter] = useState('');
   const [inquiryDateFrom, setInquiryDateFrom] = useState('');
   const [inquiryDateTo, setInquiryDateTo] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
   const [selectedInquiry, setSelectedInquiry] = useState<AdminInquiryRecord | null>(null);
   const [selectedInquiries, setSelectedInquiries] = useState<Set<string>>(new Set());
+  const [confirmState, setConfirmState] = useState<InquiryConfirmState | null>(null);
+
   const initialQueryAppliedRef = useRef(false);
   const listRequest = useRef<AbortController | null>(null);
+  const archivedTab = tab === 'archived';
 
   const fetchData = useCallback(async (options?: { silent?: boolean }) => {
     listRequest.current?.abort();
@@ -53,7 +93,19 @@ function InquiriesPanel() {
     if (!options?.silent) setLoading(true);
     setRefreshing(true);
     setLoadError('');
+
     try {
+      if (archivedTab) {
+        const res = await fetch('/api/admin/inquiries/archived', { cache: 'no-store', signal });
+        if (!res.ok) throw new Error('Could not load archived inquiries');
+        const data = (await res.json()) as { inquiries?: AdminInquiryRecord[] };
+        if (signal.aborted) return;
+        const rows = Array.isArray(data.inquiries) ? data.inquiries : [];
+        setArchivedInquiries(rows);
+        setSelectedInquiry((current) => (current ? (rows.find((row) => row.id === current.id) ?? null) : null));
+        return;
+      }
+
       const res = await fetch('/api/inquiries', { cache: 'no-store', signal });
       if (!res.ok) throw new Error('Could not load inquiries');
       const data = await res.json();
@@ -64,70 +116,131 @@ function InquiriesPanel() {
       let initialTargetId: string | null = null;
       if (!initialQueryAppliedRef.current) {
         initialQueryAppliedRef.current = true;
-        initialTargetId = new URLSearchParams(window.location.search).get('inquiryId');
+        initialTargetId = typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('inquiryId')
+          : null;
       }
       setSelectedInquiry((current) => {
         const targetId = current?.id ?? initialTargetId;
         return targetId ? (rows.find((row) => row.id === targetId) ?? null) : null;
       });
     } catch {
-      if (!signal.aborted) setLoadError('询价单加载失败，请重试。');
+      if (!signal.aborted) setLoadError(archivedTab ? '已归档询价加载失败，请重试。' : '询价单加载失败，请重试。');
     } finally {
       if (!signal.aborted) {
         setLoading(false);
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [archivedTab]);
 
   useEffect(() => {
     void fetchData();
     return () => listRequest.current?.abort();
   }, [fetchData]);
 
-  async function archiveInquiries(inquiryIds: string[]) {
-    if (!inquiryIds.length || !confirm(`确定要归档 ${inquiryIds.length} 个询价单吗？`)) return;
-    setArchiveError('');
+  function switchTab(nextTab: InquiriesTab) {
+    setTab(nextTab);
+    setPage(1);
+    setSelectedInquiry(null);
+    setSelectedInquiries(new Set());
+    setStatusFilter('');
+    setActionError('');
+    router.push(nextTab === 'archived' ? '/admin/inquiries?tab=archived' : '/admin/inquiries');
+  }
+
+  async function executeArchiveAction(inquiryIds: string[], action: 'archive' | 'unarchive') {
+    setActionError('');
     try {
       const res = await fetch('/api/admin/inquiries/archive', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ inquiryIds, action: 'archive' }),
+        body: JSON.stringify({ inquiryIds, action }),
       });
-      if (res.ok) {
-        setSelectedInquiries((current) => {
-          const next = new Set(current);
-          for (const id of inquiryIds) next.delete(id);
-          return next;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({})) as { error?: string };
+        const message = adminErrorMessage(err.error, {
+          status: res.status,
+          fallback: action === 'archive' ? '归档失败，请稍后重试。' : '还原失败，请稍后重试。',
         });
-        await fetchData();
-        setSelectedInquiry(null);
-      } else {
-        setArchiveError('归档失败，请稍后重试。');
+        setActionError(message);
+        show(message, 'error');
+        return;
       }
+      setSelectedInquiries((current) => {
+        const next = new Set(current);
+        for (const id of inquiryIds) next.delete(id);
+        return next;
+      });
+      await fetchData();
+      setSelectedInquiry(null);
+      show(action === 'archive' ? '询价单已归档' : '询价单已还原至活跃列表', 'success');
     } catch {
-      setArchiveError('归档失败，请稍后重试。');
+      const fallback = action === 'archive' ? '归档失败，请稍后重试。' : '还原失败，请稍后重试。';
+      setActionError(fallback);
+      show(fallback, 'error');
     }
   }
 
-  const filteredInquiries = inquiries.filter((i) => {
-    const matchSearch = !search
-      || i.name.includes(search)
-      || i.email.includes(search)
-      || (i.institution && i.institution.includes(search))
-      || i.id.includes(search);
-    const inquiryDate = new Date(i.createdAt);
-    const matchDateFrom = !inquiryDateFrom || inquiryDate >= new Date(inquiryDateFrom);
-    const matchDateTo = !inquiryDateTo || inquiryDate <= new Date(inquiryDateTo + 'T23:59:59');
-    return matchSearch && matchDateFrom && matchDateTo;
+  function requestArchive(inquiryIds: string[]) {
+    if (!inquiryIds.length) return;
+    setConfirmState({
+      title: '确认归档询价单',
+      description: `确定要归档 ${inquiryIds.length} 个询价单吗？归档后可随时在「已归档」标签页还原。`,
+      confirmLabel: '确认归档',
+      action: () => runBatch(() => executeArchiveAction(inquiryIds, 'archive')),
+    });
+  }
+
+  function requestUnarchive(inquiryIds: string[]) {
+    if (!inquiryIds.length) return;
+    setConfirmState({
+      title: '确认还原询价单',
+      description: `确定要还原 ${inquiryIds.length} 个已归档询价单吗？`,
+      confirmLabel: '确认还原',
+      action: () => runBatch(() => executeArchiveAction(inquiryIds, 'unarchive')),
+    });
+  }
+
+  const sourceList = archivedTab ? archivedInquiries : inquiries;
+  const statusCounts = sourceList.reduce<Record<string, number>>((acc, item) => {
+    const shown = effectiveInquiryStatus(item.status, item.activeQuote);
+    acc[shown] = (acc[shown] ?? 0) + 1;
+    return acc;
+  }, {});
+
+  const filteredInquiries = sourceList.filter((i) => {
+    const needle = search.trim().toLowerCase();
+    const matchSearch = !needle
+      || i.name.toLowerCase().includes(needle)
+      || i.email.toLowerCase().includes(needle)
+      || (i.institution && i.institution.toLowerCase().includes(needle))
+      || i.id.toLowerCase().includes(needle);
+    if (!matchSearch) return false;
+    if (!archivedTab && statusFilter) {
+      const shown = effectiveInquiryStatus(i.status, i.activeQuote);
+      if (shown !== statusFilter) return false;
+    }
+    if (!archivedTab && (inquiryDateFrom || inquiryDateTo)) {
+      const inquiryDate = new Date(i.createdAt);
+      if (inquiryDateFrom && inquiryDate < new Date(inquiryDateFrom)) return false;
+      if (inquiryDateTo && inquiryDate > new Date(`${inquiryDateTo}T23:59:59`)) return false;
+    }
+    return true;
   });
-  const visibleSelectedIds = filteredInquiries.map((i) => i.id).filter((id) => selectedInquiries.has(id));
-  const allSelected = filteredInquiries.length > 0 && visibleSelectedIds.length === filteredInquiries.length;
+
+  const totalPages = Math.max(1, Math.ceil(filteredInquiries.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedInquiries = filteredInquiries.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  const visibleSelectedIds = paginatedInquiries.map((i) => i.id).filter((id) => selectedInquiries.has(id));
+  const allSelected = paginatedInquiries.length > 0 && visibleSelectedIds.length === paginatedInquiries.length;
   const selectionDisabled = refreshing || batchPending || Boolean(loadError);
+
   const selectVisible = (checked: boolean) => {
     setSelectedInquiries((current) => {
       const next = new Set(current);
-      filteredInquiries.forEach(({ id }) => {
+      paginatedInquiries.forEach(({ id }) => {
         if (checked) next.add(id);
         else next.delete(id);
       });
@@ -135,96 +248,139 @@ function InquiriesPanel() {
     });
   };
 
+  const statCards: AdminStatCard[] = Object.entries(STATUS_META).map(([key, meta]) => ({
+    id: key,
+    label: meta.label,
+    value: statusCounts[key] ?? 0,
+    active: statusFilter === key,
+    tone: meta.tone,
+  }));
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <div className="animate-spin w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full" />
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--brand-color-primary)] border-t-transparent" />
       </div>
     );
   }
 
   return (
-    <div className="space-y-4 min-w-0">
-      <div className="flex items-center gap-2 flex-wrap">
-        <div className="relative w-full sm:w-auto">
-          <Search className="w-4 h-4 text-gray-600 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="搜索询价单..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9 pr-4 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 w-full sm:w-64 text-gray-900"
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-gray-500">从</span>
-          <input
-            type="date"
-            value={inquiryDateFrom}
-            onChange={(e) => setInquiryDateFrom(e.target.value)}
-            className="px-2 py-2 border border-gray-200 rounded-lg text-sm text-gray-900"
-          />
-          <span className="text-sm text-gray-500">至</span>
-          <input
-            type="date"
-            value={inquiryDateTo}
-            onChange={(e) => setInquiryDateTo(e.target.value)}
-            className="px-2 py-2 border border-gray-200 rounded-lg text-sm text-gray-900"
-          />
-          {(inquiryDateFrom || inquiryDateTo) && (
+    <div className="space-y-5 pb-14 min-w-0">
+      <AdminPageHeader
+        title={<span className="inline-flex items-center gap-2"><MessageSquare className="h-6 w-6 text-[var(--brand-color-primary)]" />询价管理</span>}
+        description="统一跟进活跃询价与已归档记录，支持行内报价提交、价格预警确认与时间线协同。"
+      />
+
+      <div role="tablist" aria-label="询价视图切换" className={`flex flex-wrap gap-2 rounded-[var(--brand-border-radius-lg)] p-2 ${uiSurfaces.toolbar}`}>
+        {TAB_ITEMS.map((item) => {
+          const active = tab === item.id;
+          return (
             <button
+              key={item.id}
               type="button"
-              onClick={() => { setInquiryDateFrom(''); setInquiryDateTo(''); }}
-              className="px-2 py-1.5 text-xs text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded"
+              role="tab"
+              aria-selected={active}
+              onClick={() => switchTab(item.id)}
+              className={`rounded-[var(--brand-border-radius)] px-4 text-sm font-medium ${uiSurfaces.ghostPill} ${workbenchControl} ${active ? workbenchSelected : ''}`}
             >
-              清除
+              {item.label}
             </button>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => router.push('/admin/inquiries/archived')}
-          className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-medium flex items-center gap-1.5"
-        >
-          <Package className="w-4 h-4" /> 已归档
-        </button>
+          );
+        })}
       </div>
+
+      {!archivedTab && (
+        <AdminStatCards
+          label="询价状态筛选"
+          cards={statCards}
+          onSelect={(nextStatus) => {
+            setStatusFilter(nextStatus ?? '');
+            setPage(1);
+          }}
+        />
+      )}
+
+      <AdminFilterBar
+        value={search}
+        resetKey={resetKey}
+        placeholder={archivedTab ? '搜索已归档询价单（单号、客户、机构）...' : '搜索询价单...'}
+        searchLabel="搜索询价单"
+        onSearch={(text) => {
+          setSearch(text);
+          setPage(1);
+        }}
+        onReset={() => {
+          setSearch('');
+          setStatusFilter('');
+          setInquiryDateFrom('');
+          setInquiryDateTo('');
+          setPage(1);
+          setResetKey((k) => k + 1);
+        }}
+      >
+        {!archivedTab && (
+          <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
+            <span>从</span>
+            <input
+              type="date"
+              aria-label="询价开始日期"
+              value={inquiryDateFrom}
+              onChange={(e) => { setInquiryDateFrom(e.target.value); setPage(1); }}
+              className={`px-2 py-1.5 text-sm ${uiSurfaces.input} ${workbenchControl}`}
+            />
+            <span>至</span>
+            <input
+              type="date"
+              aria-label="询价结束日期"
+              value={inquiryDateTo}
+              onChange={(e) => { setInquiryDateTo(e.target.value); setPage(1); }}
+              className={`px-2 py-1.5 text-sm ${uiSurfaces.input} ${workbenchControl}`}
+            />
+          </div>
+        )}
+      </AdminFilterBar>
 
       {loadError && (
         <div className="flex flex-wrap items-center gap-3" role="alert">
           <p className={uiSurfaces.statusError}>{loadError}</p>
-          <button type="button" onClick={() => void fetchData()} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.button}`}>重试</button>
+          <button type="button" onClick={() => void fetchData()} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.button}`}>
+            重试
+          </button>
         </div>
       )}
-      {archiveError && <p role="alert" className={uiSurfaces.statusError}>{archiveError}</p>}
-      <AdminBatchToolbar count={loadError ? 0 : visibleSelectedIds.length} scope="当前筛选结果" pending={selectionDisabled} onClear={() => selectVisible(false)}>
-        <button type="button" disabled={selectionDisabled} onClick={() => void runBatch(() => archiveInquiries(visibleSelectedIds))} className={`min-h-[44px] gap-2 text-[length:var(--type-button)] ${uiSurfaces.button} disabled:opacity-60`}>
-          <Archive className="h-4 w-4" aria-hidden="true" /> 批量归档 ({visibleSelectedIds.length})
-        </button>
-      </AdminBatchToolbar>
+      {actionError && <p role="alert" className={uiSurfaces.statusError}>{actionError}</p>}
 
-      <div className="bg-white/70 backdrop-blur-md rounded-2xl border border-white/70 overflow-hidden min-w-0">
-        <div className={`bg-gray-50/80 border-b border-gray-200 px-4 py-3 text-sm font-semibold text-gray-700 flex items-center gap-3 min-w-0 ${GRID_COLUMNS_CLASS}`}>
+      <div className={`overflow-hidden rounded-[var(--brand-border-radius-lg)] min-w-0 ${uiSurfaces.panel}`}>
+        <div className={`flex items-center gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3 text-sm font-semibold text-[var(--text-title)] min-w-0 ${GRID_COLUMNS_CLASS}`}>
           <div className="min-w-0">
-            <AdminSelectionCheckbox label="全选当前筛选结果" checked={allSelected} mixed={visibleSelectedIds.length > 0 && !allSelected} disabled={selectionDisabled || !filteredInquiries.length} onChange={selectVisible} />
-            <span aria-hidden="true" className="text-[length:var(--type-meta)] text-gray-600 xl:hidden">全选当前筛选结果</span>
+            <AdminSelectionCheckbox
+              label="全选当前筛选结果"
+              checked={allSelected}
+              mixed={visibleSelectedIds.length > 0 && !allSelected}
+              disabled={selectionDisabled || !paginatedInquiries.length}
+              onChange={selectVisible}
+            />
+            <span aria-hidden="true" className="text-[length:var(--type-meta)] text-[var(--text-secondary)] xl:hidden">全选本页</span>
           </div>
           <span className="hidden xl:block min-w-0">编号</span>
           <span className="hidden xl:block min-w-0">客户</span>
           <span className="hidden xl:block min-w-0">机构</span>
           <span className="hidden xl:block min-w-0">金额</span>
           <span className="hidden xl:block min-w-0">状态</span>
-          <span className="hidden xl:block min-w-0">时间</span>
+          <span className="hidden xl:block min-w-0">{archivedTab ? '归档时间' : '提交时间'}</span>
           <span className="hidden xl:block min-w-0">操作</span>
         </div>
 
         <div>
-          {filteredInquiries.length === 0 ? (
-            <div className="px-4 py-12 text-center text-sm text-gray-600">暂无询价单</div>
-          ) : filteredInquiries.map((inquiry) => (
+          {paginatedInquiries.length === 0 ? (
+            <div className="px-4 py-12 text-center text-sm text-[var(--text-secondary)]">
+              {archivedTab ? '暂无已归档询价单' : '暂无询价单'}
+            </div>
+          ) : paginatedInquiries.map((inquiry) => (
             <InquiryRow
               key={inquiry.id}
               inquiry={inquiry}
+              archivedTab={archivedTab}
               isExpanded={selectedInquiry?.id === inquiry.id}
               onToggleExpand={() => setSelectedInquiry(selectedInquiry?.id === inquiry.id ? null : inquiry)}
               isSelected={selectedInquiries.has(inquiry.id)}
@@ -238,17 +394,69 @@ function InquiriesPanel() {
                 });
               }}
               fetchData={fetchData}
-              onArchive={() => runBatch(() => archiveInquiries([inquiry.id]))}
+              onArchive={() => requestArchive([inquiry.id])}
+              onUnarchive={() => requestUnarchive([inquiry.id])}
             />
           ))}
         </div>
       </div>
+
+      <AdminPagination
+        page={currentPage}
+        pageSize={pageSize}
+        total={filteredInquiries.length}
+        pageSizeOptions={[20, 50, 100]}
+        onPageChange={setPage}
+        onPageSizeChange={(nextSize, nextPage) => {
+          setPageSize(nextSize);
+          setPage(nextPage);
+        }}
+        disabled={refreshing}
+      />
+
+      <AdminStickyBatchBar
+        selectedCount={loadError ? 0 : visibleSelectedIds.length}
+        allSelected={allSelected}
+        onSelectAll={() => selectVisible(true)}
+        onClearSelection={() => selectVisible(false)}
+        actions={archivedTab ? [
+          {
+            id: 'unarchive',
+            label: `批量还原 (${visibleSelectedIds.length})`,
+            disabled: selectionDisabled,
+            onClick: () => requestUnarchive(visibleSelectedIds),
+          },
+        ] : [
+          {
+            id: 'archive',
+            label: `批量归档 (${visibleSelectedIds.length})`,
+            disabled: selectionDisabled,
+            onClick: () => requestArchive(visibleSelectedIds),
+          },
+        ]}
+      />
+
+      <AdminConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title ?? ''}
+        description={confirmState?.description}
+        confirmLabel={confirmState?.confirmLabel}
+        loading={batchPending}
+        onCancel={() => { if (!batchPending) setConfirmState(null); }}
+        onConfirm={async () => {
+          const current = confirmState;
+          if (!current) return;
+          setConfirmState(null);
+          await current.action();
+        }}
+      />
     </div>
   );
 }
 
 function InquiryRow({
   inquiry,
+  archivedTab,
   isExpanded,
   onToggleExpand,
   isSelected,
@@ -256,22 +464,26 @@ function InquiryRow({
   onToggleSelect,
   fetchData,
   onArchive,
+  onUnarchive,
 }: {
   inquiry: AdminInquiryRecord;
+  archivedTab: boolean;
   isExpanded: boolean;
   onToggleExpand: () => void;
   isSelected: boolean;
   selectionDisabled: boolean;
   onToggleSelect: (checked: boolean) => void;
   fetchData: (options?: { silent?: boolean }) => Promise<void>;
-  onArchive: () => Promise<void>;
+  onArchive: () => void;
+  onUnarchive: () => void;
 }) {
   const shownStatus = effectiveInquiryStatus(inquiry.status, inquiry.activeQuote);
   const pendingFeedbackCount = inquiry.feedbackSummary?.pendingCount ?? 0;
-  const createdAtDate = new Date(inquiry.createdAt);
-  const createdAtLabel = Number.isNaN(createdAtDate.getTime())
-    ? '—'
-    : createdAtDate.toLocaleDateString('zh-CN');
+  const rawDate = archivedTab && inquiry.archivedAt ? inquiry.archivedAt : inquiry.createdAt;
+  const parsedDate = rawDate ? new Date(rawDate) : null;
+  const dateLabel = parsedDate && !Number.isNaN(parsedDate.getTime())
+    ? parsedDate.toLocaleDateString('zh-CN')
+    : '—';
 
   return (
     <div className="min-w-0">
@@ -290,26 +502,35 @@ function InquiryRow({
             onToggleExpand();
           }
         }}
-        className={`border-b border-gray-100 px-4 py-3 cursor-pointer text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${isExpanded ? 'bg-brand-50/50' : 'hover:bg-gray-50/50'}`}
+        className={`cursor-pointer border-b border-[var(--border-subtle)] px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+          isExpanded ? 'bg-[var(--surface-active)]/50' : 'hover:bg-[var(--surface-hover)]'
+        }`}
       >
         <div className={`grid grid-cols-[auto_1fr_auto] items-start gap-x-3 gap-y-1.5 min-w-0 ${GRID_COLUMNS_CLASS}`}>
           <div className="col-start-1 row-start-1 min-w-0" onClick={(e) => e.stopPropagation()}>
-            <AdminSelectionCheckbox label={`选择询价单 ${inquiry.id}`} checked={isSelected} disabled={selectionDisabled} onChange={onToggleSelect} />
+            <AdminSelectionCheckbox
+              label={`选择询价单 ${inquiry.id}`}
+              checked={isSelected}
+              disabled={selectionDisabled}
+              onChange={onToggleSelect}
+            />
           </div>
 
           <div className="col-start-2 row-start-1 min-w-0 xl:col-start-2 xl:row-start-1">
-            <InquiryIdDisplay id={inquiry.id} size="compact" className="text-gray-700" />
+            <InquiryIdDisplay id={inquiry.id} size="compact" className="text-[var(--text-title)]" />
           </div>
 
           <div className="col-start-2 col-span-2 row-start-2 min-w-0 xl:col-span-1 xl:col-start-3 xl:row-start-1">
-            <div className="font-medium text-gray-900 break-words break-all">{inquiry.name}（{inquiry.email}）</div>
+            <div className="break-words break-all font-medium text-[var(--text-title)]">
+              {inquiry.name}（{inquiry.email}）
+            </div>
           </div>
 
-          <div className="col-start-2 col-span-2 row-start-3 min-w-0 text-gray-700 break-words xl:col-span-1 xl:col-start-4 xl:row-start-1">
+          <div className="col-start-2 col-span-2 row-start-3 min-w-0 break-words text-[var(--text-secondary)] xl:col-span-1 xl:col-start-4 xl:row-start-1">
             {inquiry.institution}
           </div>
 
-          <div className="col-start-2 row-start-4 min-w-0 font-semibold tabular-nums text-gray-900 xl:col-start-5 xl:row-start-1">
+          <div className="col-start-2 row-start-4 min-w-0 font-semibold tabular-nums text-[var(--text-title)] xl:col-start-5 xl:row-start-1">
             {inquiry.hasUnresolvedPricing
               ? '待报价确认'
               : `¥${inquiry.subtotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`}
@@ -317,22 +538,13 @@ function InquiryRow({
 
           <div className="col-start-2 col-span-2 row-start-5 min-w-0 xl:col-span-1 xl:col-start-6 xl:row-start-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${
-                shownStatus === 'closed' ? 'bg-gray-100 text-gray-600' :
-                shownStatus === 'pending_quote' ? 'bg-yellow-100 text-yellow-700' :
-                shownStatus === 'quote_expired' ? 'bg-amber-100 text-amber-800' :
-                shownStatus === 'quote_sent' ? 'bg-blue-100 text-blue-700' :
-                shownStatus === 'declined' ? 'bg-gray-100 text-gray-600' :
-                'bg-green-100 text-green-700'
+              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+                STATUS_META[shownStatus]?.color ?? 'bg-green-100 text-green-700'
               }`}>
-                {shownStatus === 'closed' || shownStatus === 'declined' ? <XCircle className="w-3 h-3" /> :
-                 shownStatus === 'pending_quote' || shownStatus === 'quote_expired' ? <Clock className="w-3 h-3" /> :
-                 <Check className="w-3 h-3" />}
-                {shownStatus === 'closed' ? '已关闭' :
-                 shownStatus === 'declined' ? '已放弃' :
-                 shownStatus === 'pending_quote' ? '待报价' :
-                 shownStatus === 'quote_expired' ? '已过期' :
-                 shownStatus === 'quote_sent' ? '已发报价' : shownStatus}
+                {shownStatus === 'closed' || shownStatus === 'declined' ? <XCircle className="h-3 w-3" /> :
+                 shownStatus === 'pending_quote' || shownStatus === 'quote_expired' ? <Clock className="h-3 w-3" /> :
+                 <Check className="h-3 w-3" />}
+                {STATUS_META[shownStatus]?.label ?? shownStatus}
               </span>
               {pendingFeedbackCount > 0 && (
                 <span
@@ -345,37 +557,84 @@ function InquiryRow({
             </div>
           </div>
 
-          <div className="col-start-3 row-start-4 min-w-0 justify-self-end text-gray-600 text-xs xl:col-start-7 xl:row-start-1 xl:justify-self-start">
-            {createdAtLabel}
+          <div className="col-start-3 row-start-4 min-w-0 justify-self-end text-xs text-[var(--text-secondary)] xl:col-start-7 xl:row-start-1 xl:justify-self-start">
+            {dateLabel}
           </div>
 
           <div
             className="col-start-3 row-start-1 min-w-0 justify-self-end xl:col-start-8 xl:row-start-1 xl:justify-self-start"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-2">
+            {archivedTab ? (
               <button
                 type="button"
-                onClick={() => { void onArchive(); }}
+                onClick={onUnarchive}
+                disabled={selectionDisabled}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs ${uiSurfaces.button} ${workbenchControl}`}
+                title="还原此询价单"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                还原
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onArchive}
                 disabled={selectionDisabled}
                 className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-purple-600 hover:bg-purple-50 hover:text-purple-700 disabled:opacity-60"
                 title="归档"
                 aria-label="归档"
               >
-                <Archive className="w-3.5 h-3.5" />
+                <Archive className="h-3.5 w-3.5" />
               </button>
-            </div>
+            )}
           </div>
         </div>
       </div>
 
       {isExpanded && (
-        <div className="bg-brand-50/70 p-3 sm:p-4 border-b border-brand-200 min-w-0">
-          <AdminInquiryTimelineWorkspace
-            key={inquiry.id}
-            inquiry={inquiry}
-            fetchData={fetchData}
-          />
+        <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-active)]/25 p-3 sm:p-4 min-w-0">
+          {archivedTab ? (
+            <div className="space-y-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-medium text-[var(--text-title)]">
+                  已归档询价明细（共 {inquiry.items.length} 项，小计 ¥{inquiry.subtotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}）
+                </span>
+                <button
+                  type="button"
+                  onClick={onUnarchive}
+                  disabled={selectionDisabled}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs ${uiSurfaces.buttonPrimary} ${workbenchControl}`}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  还原此询价单
+                </button>
+              </div>
+              {inquiry.notes && (
+                <p className="rounded bg-[var(--surface-panel-muted)] p-2.5 text-xs text-[var(--text-secondary)]">
+                  备注：{inquiry.notes}
+                </p>
+              )}
+              <ul className="divide-y divide-[var(--border-subtle)] text-xs">
+                {inquiry.items.map((item, idx) => (
+                  <li key={item.id ?? idx} className="flex flex-wrap justify-between gap-2 py-2">
+                    <span className="font-medium text-[var(--text-title)]">
+                      {item.name} {[item.brand, item.catalogNumber].filter(Boolean).join(' · ')}
+                    </span>
+                    <span className="tabular-nums text-[var(--text-secondary)]">
+                      ¥{(item.price ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 })} × {item.quantity ?? 1}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <AdminInquiryTimelineWorkspace
+              key={inquiry.id}
+              inquiry={inquiry}
+              fetchData={fetchData}
+            />
+          )}
         </div>
       )}
     </div>

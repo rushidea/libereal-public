@@ -702,6 +702,8 @@ describe('B2 Direction 2 over-credit manual review & credit entry flow', () => {
       );
       expect(shipRes.status).toBe(201);
 
+      db.prepare(`UPDATE "Order" SET status = 'completed' WHERE id = ?`).run(secondOrder.id);
+      db.prepare(`UPDATE AccountReceivable SET status = 'paid', paidAt = CURRENT_TIMESTAMP WHERE orderId = ?`).run(secondOrder.id);
       await issueToken('tok-archive-1');
       const archiveRes = await adminOrdersArchivePATCH(
         new NextRequest('http://localhost:3000/api/admin/orders/archive', {

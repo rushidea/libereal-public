@@ -15,6 +15,8 @@ import {
   MessageSquare,
   Package,
 } from 'lucide-react';
+import { AdminConfirmDialog, adminErrorMessage } from '@/components/admin/workbench';
+import { useToast } from '@/context/ToastContext';
 import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { QuoteDeclineDetails } from '@/components/account/DeclineQuoteDialog';
 import {
@@ -112,9 +114,20 @@ export function AdminInquiryTimelineWorkspace({
   inquiry,
   fetchData,
 }: AdminInquiryTimelineWorkspaceProps) {
+  const { show } = useToast();
   const paymentSelectId = useId();
   const addressInputId = useId();
   const notesInputId = useId();
+
+  const [quoteError, setQuoteError] = useState('');
+  const [quoteNotice, setQuoteNotice] = useState('');
+  const [quoteSubmitting, setQuoteSubmitting] = useState(false);
+  const [quoteConfirm, setQuoteConfirm] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
 
   // Auxiliary fetches per inquiry expansion
   const [feedbacks, setFeedbacks] = useState<AdminFeedbackView[]>([]);
@@ -429,6 +442,99 @@ export function AdminInquiryTimelineWorkspace({
       setMetaError('网络异常，保存失败');
     } finally {
       setSavingMeta(false);
+    }
+  }
+
+  async function sendCatalogDraftQuote(draftId: string, draftHash: string | undefined, confirmWarnings: boolean) {
+    setQuoteSubmitting(true);
+    setQuoteError('');
+    setQuoteNotice('');
+    try {
+      const response = await fetch(`/api/inquiries/${inquiry.id}/quote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          catalogQuoteId: draftId,
+          catalogQuoteHash: draftHash,
+          confirmWarnings,
+        }),
+      });
+      const data = await response.json().catch(() => ({})) as { error?: string; warnings?: unknown };
+      const warnings = commerceLineWarningList(data);
+      if (response.status === 409 && warnings?.length) {
+        setQuoteConfirm({
+          title: '价格/数量预警确认',
+          description: commerceLineWarningPrompt(warnings, '发送当前这版报价'),
+          confirmLabel: '确认继续发送',
+          action: () => sendCatalogDraftQuote(draftId, draftHash, true),
+        });
+        return;
+      }
+      if (!response.ok) {
+        const message = adminErrorMessage(data.error, { status: response.status, fallback: '发送失败' });
+        setQuoteError(message);
+        show(message, 'error');
+        return;
+      }
+      await fetchData();
+      setQuoteNotice('重算报价已提交发送');
+      show('重算报价已提交发送', 'success');
+    } catch {
+      setQuoteError('发送失败，请稍后重试。');
+      show('发送失败，请稍后重试。', 'error');
+    } finally {
+      setQuoteSubmitting(false);
+    }
+  }
+
+  async function submitRegularQuote(confirmWarnings = false) {
+    setQuoteSubmitting(true);
+    setQuoteError('');
+    setQuoteNotice('');
+    const alreadyRecorded = inquiry.hasUnresolvedPricing !== true
+      && Boolean(inquiry.operationLogs)
+      && inquiry.operationLogs !== '[]'
+      && inquiry.operationLogs !== '';
+    const wasAwaitingQuote = (ADMIN_INQUIRY_TODO_STATUSES as readonly string[]).includes(inquiry.status)
+      && inquiry.activeQuote?.status !== 'sent'
+      && inquiry.activeQuote?.status !== 'accepted'
+      && !alreadyRecorded;
+    try {
+      const quoteRes = await fetch(`/api/inquiries/${inquiry.id}/quote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: inquiryItems,
+          ...(confirmWarnings ? { confirmWarnings: true } : {}),
+        }),
+      });
+      const data = await quoteRes.json().catch(() => ({})) as { error?: string; warnings?: unknown };
+      const warnings = commerceLineWarningList(data);
+      if (quoteRes.status === 409 && warnings?.length) {
+        setQuoteConfirm({
+          title: '价格/数量预警确认',
+          description: commerceLineWarningPrompt(warnings, '提交当前报价单'),
+          confirmLabel: '确认提交报价',
+          action: () => submitRegularQuote(true),
+        });
+        return;
+      }
+      if (!quoteRes.ok) {
+        const message = adminErrorMessage(data.error, { status: quoteRes.status, fallback: '提交失败，请稍后重试' });
+        setQuoteError(message);
+        show(message, 'error');
+        return;
+      }
+      setItemEdits(null);
+      notifyAdminInquiryTodoChanged(wasAwaitingQuote ? -1 : undefined);
+      await fetchData();
+      setQuoteNotice('报价已提交');
+      show('报价已提交', 'success');
+    } catch {
+      setQuoteError('提交失败，请稍后重试。');
+      show('提交失败，请稍后重试。', 'error');
+    } finally {
+      setQuoteSubmitting(false);
     }
   }
 
@@ -939,9 +1045,12 @@ export function AdminInquiryTimelineWorkspace({
                     });
                     const data = await response.json().catch(() => ({}));
                     if (!response.ok || data.result?.status !== 'draft') {
-                      alert(data.error || '未取得新版草稿，请核对后重试');
+                      const message = adminErrorMessage(data.error, { status: response.status, fallback: '未取得新版草稿，请核对后重试' });
+                      setQuoteError(message);
+                      show(message, 'error');
                       return;
                     }
+                    setQuoteError('');
                     await fetchData();
                   }}
                 >
@@ -974,35 +1083,19 @@ export function AdminInquiryTimelineWorkspace({
                   </p>
                 </div>
               ))}
+              {quoteError && <p role="alert" className="rounded bg-red-50 px-2.5 py-1.5 text-xs text-red-700">{quoteError}</p>}
+              {quoteNotice && <p role="status" className="rounded bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-700">{quoteNotice}</p>}
               <button
                 type="button"
-                disabled={pendingOrderReview}
+                disabled={pendingOrderReview || quoteSubmitting}
                 className="w-full rounded bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-                onClick={async () => {
-                  if (!confirm(`确认将当前显示的第 ${catalogDraft.version} 版重算报价发送给客户？`)) return;
-                  const send = (confirmWarnings = false) => fetch(`/api/inquiries/${inquiry.id}/quote`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      catalogQuoteId: catalogDraft.id,
-                      catalogQuoteHash: catalogDraft.contentHash,
-                      confirmWarnings,
-                    }),
+                onClick={() => {
+                  setQuoteConfirm({
+                    title: '确认发送重算报价',
+                    description: `确认将当前显示的第 ${catalogDraft.version} 版重算报价发送给客户？`,
+                    confirmLabel: '确认发送',
+                    action: () => sendCatalogDraftQuote(catalogDraft.id, catalogDraft.contentHash, false),
                   });
-                  let response = await send();
-                  let data = await response.json().catch(() => ({}));
-                  const warnings = commerceLineWarningList(data);
-                  if (response.status === 409 && warnings?.length) {
-                    if (!confirm(commerceLineWarningPrompt(warnings, '发送当前这版报价'))) return;
-                    response = await send(true);
-                    data = await response.json().catch(() => ({}));
-                  }
-                  if (!response.ok) {
-                    alert(data.error || '发送失败');
-                    return;
-                  }
-                  await fetchData();
-                  alert('重算报价已提交发送');
                 }}
               >
                 {pendingOrderReview ? '请先完成原订单价格复核' : '确认并发送这版重算报价'}
@@ -1051,8 +1144,13 @@ export function AdminInquiryTimelineWorkspace({
                             step="0.01"
                             value={item.price ?? ''}
                             onChange={(e) => {
+                              const raw = e.target.value;
+                              const parsed = parseFloat(raw);
                               const updated = [...inquiryItems];
-                              updated[i] = { ...updated[i], price: parseFloat(e.target.value) || 0 };
+                              updated[i] = {
+                                ...updated[i],
+                                price: raw === '' ? null : (Number.isFinite(parsed) && parsed >= 0 ? parsed : 0),
+                              };
                               setInquiryItems(updated);
                             }}
                             className="text-sm px-2 py-1 border border-gray-200 rounded w-full min-w-0 text-gray-900"
@@ -1118,36 +1216,22 @@ export function AdminInquiryTimelineWorkspace({
                 </span>
               </div>
 
+              {quoteError && <p role="alert" className="rounded bg-red-50 px-2.5 py-1.5 text-xs text-red-700">{quoteError}</p>}
+              {quoteNotice && <p role="status" className="rounded bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-700">{quoteNotice}</p>}
               <button
                 type="button"
-                onClick={async () => {
-                  if (!confirm('确定提交报价单给客户吗？')) return;
-                  const alreadyRecorded = inquiry.hasUnresolvedPricing !== true
-                    && Boolean(inquiry.operationLogs)
-                    && inquiry.operationLogs !== '[]'
-                    && inquiry.operationLogs !== '';
-                  const wasAwaitingQuote = (ADMIN_INQUIRY_TODO_STATUSES as readonly string[]).includes(inquiry.status)
-                    && inquiry.activeQuote?.status !== 'sent'
-                    && inquiry.activeQuote?.status !== 'accepted'
-                    && !alreadyRecorded;
-                  const quoteRes = await fetch(`/api/inquiries/${inquiry.id}/quote`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ items: inquiryItems }),
+                disabled={quoteSubmitting}
+                onClick={() => {
+                  setQuoteConfirm({
+                    title: '确认提交报价单',
+                    description: '确定将当前填写的报价单提交并发送给客户吗？',
+                    confirmLabel: '确认提交',
+                    action: () => submitRegularQuote(false),
                   });
-                  if (!quoteRes.ok) {
-                    const err = await quoteRes.json().catch(() => ({}));
-                    alert('提交失败：' + (err.error || '未知错误'));
-                    return;
-                  }
-                  setItemEdits(null);
-                  notifyAdminInquiryTodoChanged(wasAwaitingQuote ? -1 : undefined);
-                  await fetchData();
-                  alert('报价已提交');
                 }}
-                className="w-full py-2.5 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700"
+                className="w-full py-2.5 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 disabled:opacity-50"
               >
-                提交报价
+                {quoteSubmitting ? '提交中…' : '提交报价'}
               </button>
             </section>
           )}
@@ -1162,6 +1246,20 @@ export function AdminInquiryTimelineWorkspace({
           />
         </aside>
       </div>
+      <AdminConfirmDialog
+        open={Boolean(quoteConfirm)}
+        title={quoteConfirm?.title ?? ''}
+        description={quoteConfirm?.description}
+        confirmLabel={quoteConfirm?.confirmLabel}
+        loading={quoteSubmitting}
+        onCancel={() => { if (!quoteSubmitting) setQuoteConfirm(null); }}
+        onConfirm={async () => {
+          const current = quoteConfirm;
+          if (!current) return;
+          setQuoteConfirm(null);
+          await current.action();
+        }}
+      />
     </div>
   );
 }

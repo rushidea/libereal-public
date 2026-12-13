@@ -497,19 +497,26 @@ describe('PATCH /api/admin/orders/archive', () => {
     });
   }
 
-  it('archives multiple orders (sets archivedAt)', async () => {
+  it('archives multiple orders (sets archivedAt) when completed or inactive without open receivable', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE "Order" SET status = 'completed' WHERE id = 'o1'`).run();
+    db.prepare(`UPDATE "Order" SET status = 'cancelled' WHERE id = 'o2'`).run();
+
     const res = await archivePATCH(makeReq({ orderIds: ['o1', 'o2'], action: 'archive' }) as NextRequest);
     const json = await res.json();
     expect(res.status).toBe(200);
     expect(json.count).toBe(2);
 
-    const db = getTestDb();
     const orders = db.prepare('SELECT id, archivedAt FROM "Order" ORDER BY id').all() as Array<{ id: string; archivedAt: string | null }>;
     expect(orders[0].archivedAt).not.toBeNull();
     expect(orders[1].archivedAt).not.toBeNull();
+    expect(db.prepare("SELECT targetId, action FROM AuditLog WHERE action = 'order.archived' ORDER BY targetId").all()).toEqual([
+      { targetId: 'o1', action: 'order.archived' },
+      { targetId: 'o2', action: 'order.archived' },
+    ]);
   });
 
-  it('unarchives orders (sets archivedAt to NULL)', async () => {
+  it('unarchives orders (sets archivedAt to NULL) and writes audit log', async () => {
     const db = getTestDb();
     db.prepare('UPDATE "Order" SET archivedAt = datetime(\'now\') WHERE id IN (?, ?)').run('o1', 'o2');
 
@@ -518,6 +525,69 @@ describe('PATCH /api/admin/orders/archive', () => {
 
     const o1 = db.prepare('SELECT archivedAt FROM "Order" WHERE id = ?').get('o1') as { archivedAt: string | null };
     expect(o1.archivedAt).toBeNull();
+    expect(db.prepare("SELECT targetId, action FROM AuditLog WHERE action = 'order.unarchived'").all()).toEqual([
+      { targetId: 'o1', action: 'order.unarchived' },
+    ]);
+  });
+
+  it('blocks archiving non-finished orders or orders with open/overdue receivables', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE "Order" SET status = 'completed' WHERE id = 'o2'`).run();
+
+    // o1 is still pending
+    const pendingRes = await archivePATCH(makeReq({ orderIds: ['o2', 'o1'], action: 'archive' }) as NextRequest);
+    expect(pendingRes.status).toBe(409);
+    await expect(pendingRes.json()).resolves.toEqual({ error: 'ORDER_ARCHIVE_BLOCKED', orderId: 'o1' });
+    expect(db.prepare('SELECT archivedAt FROM "Order" WHERE id = ?').get('o2')).toEqual({ archivedAt: null });
+
+    for (const status of ['confirmed', 'partially_shipped', 'shipped']) {
+      db.prepare(`UPDATE "Order" SET status = ? WHERE id = 'o1'`).run(status);
+      const res = await archivePATCH(makeReq({ orderIds: ['o1'], action: 'archive' }) as NextRequest);
+      expect(res.status).toBe(409);
+      await expect(res.json()).resolves.toEqual({ error: 'ORDER_ARCHIVE_BLOCKED', orderId: 'o1' });
+    }
+
+    seedUser(db, { id: 'buyer_arc', email: 'buyer-arc@test.com' });
+    db.prepare(`UPDATE "Order" SET status = 'completed', customerId = 'buyer_arc', paymentMethod = 'bank_transfer' WHERE id = 'o1'`).run();
+    db.prepare(`
+      INSERT INTO AccountReceivable (
+        id, orderId, userId, amount, status, confirmedAt, paymentTermDaysSnapshot, createdAt, updatedAt
+      ) VALUES ('ar_arc', 'o1', 'buyer_arc', 200, 'open', datetime('now'), 30, datetime('now'), datetime('now'))
+    `).run();
+
+    const receivableRes = await archivePATCH(makeReq({ orderIds: ['o1'], action: 'archive' }) as NextRequest);
+    expect(receivableRes.status).toBe(409);
+    await expect(receivableRes.json()).resolves.toEqual({ error: 'ORDER_ARCHIVE_BLOCKED', orderId: 'o1' });
+  });
+
+  it('requires finance.write permission when withdrawing a postpaid order with an open receivable', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_fin', email: 'buyer-fin@test.com' });
+    db.prepare(`
+      UPDATE "Order"
+      SET email = 'buyer-fin@test.com', customerId = 'buyer_fin', status = 'confirmed', paymentMethod = 'bank_transfer', total = 200
+      WHERE id = 'o1'
+    `).run();
+    db.prepare(`
+      INSERT INTO CreditAccount (id, userId, baseLimit, usedAmount, status, paymentTermDays, createdAt, updatedAt)
+      VALUES ('ca_fin', 'buyer_fin', 20000, 200, 'active', 30, datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO AccountReceivable (
+        id, orderId, userId, amount, status, confirmedAt, paymentTermDaysSnapshot, createdAt, updatedAt
+      ) VALUES ('ar_fin', 'o1', 'buyer_fin', 200, 'open', datetime('now'), 30, datetime('now'), datetime('now'))
+    `).run();
+    db.prepare("UPDATE AdminRole SET key = 'test_order_no_finance' WHERE key = 'super_admin'").run();
+    db.prepare("DELETE FROM AdminRolePermission WHERE permissionId = 'perm_finance_write'").run();
+
+    const res = await archivePATCH(makeReq({ orderIds: ['o1'], action: 'delete' }) as NextRequest);
+    expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({ requiredPermission: 'finance.write' });
+    expect(db.prepare('SELECT status, archivedAt FROM "Order" WHERE id = ?').get('o1')).toEqual({
+      status: 'confirmed',
+      archivedAt: null,
+    });
+    expect(db.prepare('SELECT status FROM AccountReceivable WHERE id = ?').get('ar_fin')).toEqual({ status: 'open' });
   });
 
   it('cancels and archives an order instead of deleting it', async () => {

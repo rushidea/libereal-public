@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  LayoutDashboard, Archive, Receipt, MessageSquare,
+  LayoutDashboard, Receipt, MessageSquare,
   Users, Coins, Tag, Home, ClipboardList, Zap, Package, BookOpen, MoreHorizontal, Scale,
   Warehouse, BadgePercent, ShieldCheck, ListTodo, Megaphone, Newspaper, Building2,
   SlidersHorizontal, Ticket,
@@ -50,14 +50,12 @@ const NAV_SECTIONS: NavSection[] = [
       { href: '/admin/finance', label: '票款与对账', icon: Receipt, permission: 'finance.read' },
       { href: '/admin/after-sales', label: '订单售后', icon: Ticket, permission: 'orders.read', alternativePermission: 'purchases.read' },
       { href: '/admin/orders/new', label: '代客下单', icon: Receipt, permission: 'orders.write' },
-      { href: '/admin/orders/archived', label: '归档订单', icon: Archive, permission: 'orders.read' },
     ],
   },
   {
     title: '询价管理',
     items: [
       { href: '/admin/inquiries', label: '询价管理', icon: MessageSquare, permission: 'inquiries.read' },
-      { href: '/admin/inquiries/archived', label: '归档询价', icon: Archive, permission: 'inquiries.read' },
     ],
   },
   {

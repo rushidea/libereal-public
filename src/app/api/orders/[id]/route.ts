@@ -152,6 +152,7 @@ export async function PATCH(
       include: {
         adjustments: true,
         paymentAttempts: { where: { provider: 'alipay' }, select: { id: true }, take: 1 },
+        receivable: { select: { id: true, status: true } },
       },
     });
     if (!order) {
@@ -216,7 +217,11 @@ export async function PATCH(
       if (currentPaymentMethod !== null && normalizedPaymentMethod === null) {
         return NextResponse.json({ error: 'PAYMENT_METHOD_REQUIRED' }, { status: 400 });
       }
-      if (normalizedPaymentMethod !== currentPaymentMethod && (order.paidAt || order.paymentAttempts.length > 0)) {
+      const hasOpenReceivable = Boolean(order.receivable && receivableOccupiesCredit(order.receivable.status));
+      if (
+        normalizedPaymentMethod !== currentPaymentMethod
+        && (!isAutoCloseableOrderStatus(order.status) || order.paidAt || order.paymentAttempts.length > 0 || hasOpenReceivable)
+      ) {
         return NextResponse.json({ error: 'PAYMENT_METHOD_LOCKED' }, { status: 409 });
       }
       updateData.paymentMethod = normalizedPaymentMethod;

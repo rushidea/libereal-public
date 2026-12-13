@@ -94,6 +94,7 @@ export function toInquiryItemCreates(items: ItemRecord[]): Prisma.InquiryItemCre
     const unitPrice = number(item.price) ?? number(item.unitPrice);
     const quantity = positiveInteger(item.quantity);
     const knownKeys = new Set([
+      'id', 'inquiryItemId',
       'productId', 'catalogNumber', 'name', 'product', 'price', 'unitPrice', 'clientPrice',
       'quantity', 'lineTotal', 'leadTime', 'actualLeadTime', 'available', 'ordered',
       'pricingSource', 'pricingSnapshot',
@@ -158,6 +159,7 @@ export function toOrderItemCreates(items: ItemRecord[]): Prisma.OrderItemCreateW
 }
 
 type InquiryItemView = {
+  id?: string;
   productId: string | null;
   catalogNumber: string | null;
   name: string;
@@ -212,6 +214,7 @@ export function inquiryItemView(item: InquiryItemView, options?: { productBrand?
     } catch { /* malformed metadata is ignored */ }
   }
   return {
+    ...(item.id ? { id: item.id } : {}),
     productId: item.productId,
     catalogNumber: item.catalogNumber,
     name: item.name,

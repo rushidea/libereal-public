@@ -4,10 +4,12 @@ export const ADMIN_PROXY_ORDER_PATH = '/api/admin/orders';
 
 export type AdminProxyOrderItem = {
   productId: string;
+  variantId?: string | null;
   name: string;
   brand: string;
   catalogNumber: string;
   spec: string | null;
+  unit?: string | null;
   price: number;
   quantity: number;
   shippedQty: 0;

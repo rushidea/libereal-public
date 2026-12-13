@@ -14,6 +14,7 @@ import {
   VARIANT_STOCK_INSUFFICIENT,
   VARIANT_STOCK_INSUFFICIENT_MESSAGE,
 } from '@/lib/inventory';
+import { authorizeAdminOrderMutation, consumeAdminOrderStepUp, extractStepUpToken } from '@/lib/admin-order-step-up';
 import { requireAdmin } from '@/lib/session';
 import { writeAuditLog } from '@/lib/audit';
 import { adminOrderResolvedLineError, parseAdminOrderCreateCharges } from '@/lib/admin-order-create';
@@ -258,7 +259,18 @@ export async function GET(req: NextRequest) {
 
 /** 后台下单，代客下单走同一接口。权限：管理员 orders.write（已配置 MFA 时包含 step-up）。费用和单价须为有限、非负、最多两位小数，数量须为正整数；目录价偏差和超量只在响应的 warnings 里提示，不拦截。不代扣客户积分。规格库存不足返回 400，不新增权限。没有规格的商品保持现有逻辑，这里不额外做商品级库存校验。 */
 export async function POST(req: NextRequest) {
-  const admin = await requireAdmin('orders.write');
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await req.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ error: '请求体格式无效' }, { status: 400 });
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: '请求体格式无效' }, { status: 400 });
+  }
+  const stepUpToken = extractStepUpToken(body);
+  const admin = await authorizeAdminOrderMutation('orders.write', stepUpToken);
   if (admin instanceof NextResponse) return admin;
 
   try {
@@ -274,7 +286,7 @@ export async function POST(req: NextRequest) {
       customerEmail,
       platformFee,
       transferFee,
-    } = await req.json();
+    } = body;
 
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'items must be a non-empty array' }, { status: 400 });
@@ -367,10 +379,21 @@ export async function POST(req: NextRequest) {
     const adjustmentTotal = adjustments.reduce((sum, item) => sum + item.amount, 0);
     const total = verifiedSubtotal + adjustmentTotal;
 
-    const orderItems = verifiedItems.map((vi) => ({
+    const verifiedProductIds = [...new Set(
+      verifiedItems.map((vi) => vi.productId).filter((id): id is string => Boolean(id)),
+    )];
+    const catalogBrands = verifiedProductIds.length > 0
+      ? new Map(
+        (await prisma.product.findMany({
+          where: { id: { in: verifiedProductIds } },
+          select: { id: true, brand: true },
+        })).map((product) => [product.id, product.brand.trim() || null]),
+      )
+      : new Map<string, string | null>();
+    const orderItems = verifiedItems.map((vi, index) => ({
       productId: vi.productId || null,
       name: vi.name,
-      brand: null, // not in pricing util
+      brand: (vi.productId ? catalogBrands.get(vi.productId) : null) ?? (pricedItems[index]?.brand?.trim() || null),
       catalogNumber: vi.catalogNumber || null,
       price: vi.unitPrice,
       clientPrice: vi.clientPrice,
@@ -393,6 +416,9 @@ export async function POST(req: NextRequest) {
     }));
 
     const orderStatus = initialOrderStatus(normalizedPaymentMethod);
+    const stepUpFailure = await consumeAdminOrderStepUp(admin, stepUpToken);
+    if (stepUpFailure) return stepUpFailure;
+
     const order = await withAllocatedOrderNumber(prisma, async (tx, orderId) => {
       await assertBrandDiscountPricesCurrent(tx, verifiedItems, {
         customerEmail: customer?.email ?? normalizedCustomerEmail, manualAdjustments, allowManualAdjustment: true, allowHazardousProducts: true,

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const navigation = vi.hoisted(() => ({ search: '' }));
+const navigation = vi.hoisted(() => ({ search: '', redirect: vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`); }) }));
 
 vi.mock('next-auth/react', () => ({
   useSession: () => ({ data: null }),
@@ -12,9 +12,10 @@ vi.mock('next-auth/react', () => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(navigation.search),
+  redirect: navigation.redirect,
 }));
 
-import ArchivedOrdersPage from '@/app/admin/orders/archived/page';
+import ArchivedOrdersRedirectPage from '@/app/admin/orders/archived/page';
 import AdminOrdersPage from '@/app/admin/orders/page';
 
 const listOrder = {
@@ -79,17 +80,17 @@ describe('admin active orders page', () => {
     const selectAll = within(region).getByRole('checkbox', { name: '全选本页订单' });
     fireEvent.click(within(region).getByRole('checkbox', { name: '选择订单 o1' }));
     expect(selectAll).toBePartiallyChecked();
-    expect(screen.getByRole('group', { name: '批量操作' })).toHaveTextContent('本页已选择 1 项');
+    expect(screen.getByRole('region', { name: '批量操作' })).toHaveTextContent('已选 1 条');
 
-    fireEvent.click(screen.getByRole('button', { name: '2' }));
-    expect(screen.queryByRole('group', { name: '批量操作' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(screen.queryByRole('region', { name: '批量操作' })).toBeNull();
     expect(selectAll).toBeDisabled();
     await act(async () => finishPage(Response.json(pageTwoData)));
     await waitFor(() => expect(selectAll).toBeEnabled());
     expect(selectAll).not.toBeChecked();
 
     fireEvent.click(selectAll);
-    const toolbar = screen.getByRole('group', { name: '批量操作' });
+    const toolbar = screen.getByRole('region', { name: '批量操作' });
     const archiveButton = within(toolbar).getByRole('button', { name: '批量归档' });
     fireEvent.click(archiveButton);
     const confirmDialog = await screen.findByRole('dialog', { name: '确认归档订单' });
@@ -100,7 +101,7 @@ describe('admin active orders page', () => {
     expect(calls).toHaveLength(1);
     expect(JSON.parse(String(calls[0]?.[1]?.body))).toEqual({ orderIds: ['page-two'], action: 'archive' });
     await act(async () => finishArchive(Response.json({ success: true })));
-    expect(screen.queryByRole('group', { name: '批量操作' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '批量操作' })).toBeNull();
   });
 
   it('loads a page from the server, then sends search, status, paging, and detail requests', async () => {
@@ -139,7 +140,7 @@ describe('admin active orders page', () => {
       expect(fetchMock.mock.calls.map(([url]) => String(url)).some((url) => url.includes('q=%E6%B8%85%E5%8D%8E'))).toBe(true);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     await waitFor(() => {
       expect(fetchMock.mock.calls.map(([url]) => String(url)).some((url) => url.includes('page=2'))).toBe(true);
     });
@@ -202,25 +203,38 @@ describe('admin active orders page', () => {
     }
   });
 
-  it('requires the archive restore dialog to be accepted before sending the request', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => Response.json(listResponse(String(input))));
+  it('requires the archive restore dialog to be accepted before sending the request and redirects legacy archived path', async () => {
+    expect(() => ArchivedOrdersRedirectPage()).toThrow('REDIRECT:/admin/orders?tab=archived');
+
+    navigation.search = 'tab=archived';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/admin/orders/archived') {
+        return Response.json({ orders: [{ ...listOrder, archivedAt: '2026-03-04T00:00:00.000Z' }] });
+      }
+      return Response.json(listResponse(url));
+    });
     vi.stubGlobal('fetch', fetchMock);
-    render(<ArchivedOrdersPage />);
-    fireEvent.click(await screen.findByTitle('还原订单'));
+    render(<AdminOrdersPage />);
+    const restoreButtons = await screen.findAllByTitle('还原订单');
+    fireEvent.click(restoreButtons[0]);
     const dialog = within(await screen.findByRole('dialog', { name: '还原订单' }));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/admin/orders/archive')).toBe(false);
     fireEvent.click(dialog.getByRole('button', { name: '确认还原' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/admin/orders/archive', expect.objectContaining({ method: 'PATCH' })));
   });
 
-  it('keeps the orders workbench free of native browser dialogs', () => {
+  it('keeps the orders and inquiries workbenches free of native browser dialogs', () => {
     const source = readFileSync(resolve(process.cwd(), 'src/app/admin/orders/page.tsx'), 'utf8');
-    for (const folder of ['src/app/admin/orders', 'src/app/admin/inventory', 'src/components/admin/orders', 'src/components/admin/inventory']) {
+    const typesSource = readFileSync(resolve(process.cwd(), 'src/components/admin/orders/order-types.ts'), 'utf8');
+    for (const folder of ['src/app/admin/orders', 'src/app/admin/inquiries', 'src/app/admin/inventory', 'src/components/admin/orders', 'src/components/admin/inventory']) {
       for (const file of readdirSync(folder, { recursive: true, encoding: 'utf8' })) {
         if (/\.[jt]sx?$/.test(file)) expect(readFileSync(resolve(folder, file), 'utf8'), file).not.toMatch(/\b(?:confirm|alert|prompt)\s*\(/);
       }
     }
+    expect(readFileSync(resolve(process.cwd(), 'src/components/admin/AdminInquiryTimelineWorkspace.tsx'), 'utf8')).not.toMatch(/\b(?:confirm|alert|prompt)\s*\(/);
+    expect(readFileSync(resolve(process.cwd(), 'src/components/admin/ProductSearchOverlayForOrder.tsx'), 'utf8')).not.toMatch(/\b(?:confirm|alert|prompt)\s*\(/);
     expect(source).toContain('AdminConfirmDialog');
-    expect(source).toContain('adminErrorMessage');
+    expect(typesSource).toContain('adminErrorMessage');
   });
 });

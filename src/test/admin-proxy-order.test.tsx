@@ -166,4 +166,79 @@ describe('代客下单页', () => {
     expect(await screen.findByText('没有代客下单权限，请联系管理员开通后再试')).toBeInTheDocument();
     expect(navigation.push).not.toHaveBeenCalled();
   });
+
+  it('支持在页内搜索目录与选择规格直接加入代客下单，且价格无 NaN', async () => {
+    cart.items = [];
+    vi.mocked(fetch).mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('/api/admin/customers')) {
+        return new Response(JSON.stringify({ customers: [customer] }), { status: 200 });
+      }
+      if (target.includes('/api/admin/orders/catalog')) {
+        return new Response(JSON.stringify({
+          products: [{
+            id: 'prod_ab',
+            name: '抗兔二抗',
+            brand: 'Abcam',
+            catalogNumber: 'AB-100',
+            spec: '100 ul',
+            salesUnit: '支',
+            price: 1200,
+            originalPrice: 1500,
+            promotionalPrice: null,
+            inStock: true,
+            variants: [{
+              id: 'var_500',
+              catalogNumber: 'AB-100-500',
+              spec: '500 ul',
+              price: 4800,
+              originalPrice: 5500,
+              promotionalPrice: 4200,
+              packageType: 'box',
+              salesUnit: '盒',
+              baseQuantity: 5,
+            }],
+          }],
+        }), { status: 200 });
+      }
+      if (target === '/api/admin/orders' && init?.method === 'POST') {
+        return new Response(JSON.stringify({ orderId: 'ORD-20261214-001' }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+    });
+
+    render(<NewOrderPage />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/admin/customers'));
+
+    fireEvent.click(screen.getByRole('button', { name: /从商品库添加/ }));
+    fireEvent.change(screen.getByLabelText('搜索订单商品目录'), { target: { value: 'AB-100' } });
+    const variantBtn = await screen.findByRole('button', { name: /500 ul · AB-100-500/ });
+    fireEvent.click(variantBtn);
+    fireEvent.click(screen.getByRole('button', { name: '添加' }));
+
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+    expect(await screen.findByText('抗兔二抗')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /请选择客户/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /李老师/ }));
+    fireEvent.click(screen.getByRole('button', { name: /13800001111/ }));
+    fireEvent.click(screen.getByRole('button', { name: /对公转账/ }));
+    fireEvent.click(screen.getByRole('button', { name: /确认下单/ }));
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/admin/orders', expect.objectContaining({ method: 'POST' })));
+    const postCall = vi.mocked(fetch).mock.calls.find(([url]) => String(url) === '/api/admin/orders');
+    const body = JSON.parse(String((postCall?.[1] as RequestInit).body));
+    expect(body.items).toEqual([
+      expect.objectContaining({
+        productId: 'prod_ab',
+        variantId: 'var_500',
+        catalogNumber: 'AB-100-500',
+        spec: '500 ul',
+        unit: '盒',
+        price: 4200,
+        quantity: 1,
+      }),
+    ]);
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/admin/orders'));
+  });
 });
