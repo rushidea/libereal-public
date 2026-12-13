@@ -16,6 +16,7 @@ export type PromotionCatalogCard = {
   title: string;
   description: string;
   image: string;
+  darkImage?: string;
   imageAlt: string;
   tone: string;
   action: string;
@@ -145,8 +146,17 @@ function PromotionCardView({ promotion }: { promotion: PromotionCatalogCard }) {
           alt={promotion.imageAlt}
           fill
           sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-          className="object-cover"
+          className={promotion.darkImage ? 'object-cover dark:hidden' : 'object-cover'}
         />
+        {promotion.darkImage ? (
+          <Image
+            src={promotion.darkImage}
+            alt={promotion.imageAlt}
+            fill
+            sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+            className="hidden object-cover dark:block"
+          />
+        ) : null}
       </Link>
       <div className="flex flex-1 flex-col p-4">
         <div className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
