@@ -1,3 +1,4 @@
+import { canonicalizeCategoryName } from '@/data/category-aliases';
 import {
   normalizeAttributeFacetValue,
   normalizeHostToken,
@@ -90,7 +91,7 @@ export function getSelectedFacetValues(params: ProductSearchParams, key: FacetFi
     return normalizeSearchList(values.map(normalizeAttributeFacetValue));
   }
   switch (key) {
-    case 'category': return normalizeSearchList([params.category ?? '']);
+    case 'category': return normalizeSearchList([canonicalizeCategoryName(params.category ?? '')]);
     case 'type': return normalizeSearchList([...(params.productTypes ?? []), params.productType ?? '']);
     case 'host': return normalizeSearchList(params.hosts?.map((value) => normalizeHostToken(value) ?? ''));
     case 'application': return normalizeSearchList(splitApplicationValues(params.applications));
@@ -147,10 +148,12 @@ export function productSearchParamsFromUrl(searchParams: URLSearchParams): Produ
     return values.length ? [[key.slice('attr.'.length), values] as const] : [];
   });
   const productTypes = readList(searchParams, 'type', 'productType');
+  const rawCategory = readValue(searchParams, 'category', 'cat');
+  const category = rawCategory ? canonicalizeCategoryName(rawCategory) : undefined;
   return {
     keyword: readValue(searchParams, 'search', 'q', 'keyword'),
     brands: readList(searchParams, 'brand'),
-    category: readValue(searchParams, 'category', 'cat'),
+    category,
     subcategory: readValue(searchParams, 'sub'),
     subBrand: readValue(searchParams, 'subBrand'),
     target: readValue(searchParams, 'target'),

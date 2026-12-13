@@ -54,7 +54,7 @@ describe('ProductFacetSidebar', () => {
     const props = handlers();
     const category: FacetGroup = {
       key: 'category', kind: 'category', label: '产品分类', mode: 'single', defaultVisibleCount: 8,
-      options: [option('材料合成', 4), option('ELISA试剂盒', 7)],
+      options: [option('合成材料', 4), option('ELISA试剂盒', 7)],
     };
     const brand: FacetGroup = {
       key: 'brand', kind: 'brand', label: '品牌', mode: 'multi', defaultVisibleCount: 10,
@@ -64,8 +64,8 @@ describe('ProductFacetSidebar', () => {
       ],
     };
     const { rerender } = render(<ProductFacetSidebar facets={[category, brand]} {...props} />);
-    fireEvent.click(screen.getByRole('radio', { name: /材料合成/ }));
-    expect(props.onCategoryChange).toHaveBeenCalledWith('材料合成');
+    fireEvent.click(screen.getByRole('radio', { name: /合成材料/ }));
+    expect(props.onCategoryChange).toHaveBeenCalledWith('合成材料');
     const subBrand = screen.getByRole('group', { name: '子品牌' });
     fireEvent.click(within(subBrand).getByRole('radio', { name: /Series 2/ }));
     fireEvent.click(within(subBrand).getByRole('radio', { name: /全部子品牌/ }));

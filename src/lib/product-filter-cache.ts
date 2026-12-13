@@ -3,7 +3,11 @@ import type { Prisma } from '@prisma/client';
 import { unstable_cache, revalidateTag } from 'next/cache';
 import { getBrandInfo, resolveDbBrandName } from '@/data/brands';
 import { productCategories } from '@/data/categories';
-import { aggregateAliasedSubcategoryCounts } from '@/data/category-aliases';
+import {
+  aggregateAliasedSubcategoryCounts,
+  canonicalizeCategoryName,
+  getCategoryQueryValues,
+} from '@/data/category-aliases';
 import {
   buildSubBrandWhere,
   FISHER_BIOREAGENTS_SUB_BRAND,
@@ -91,7 +95,14 @@ async function buildLegacyFilterData(category?: string, subcategory?: string): P
     category ? prisma.product.groupBy({
       by: ['subcategory'],
       _count: { _all: true },
-      where: { ...STOREFRONT_HIDDEN_HAZARDOUS, category, subcategory: { not: null } },
+      where: {
+        ...STOREFRONT_HIDDEN_HAZARDOUS,
+        category: (() => {
+          const values = getCategoryQueryValues(category);
+          return values.length === 1 ? values[0] : { in: values };
+        })(),
+        subcategory: { not: null },
+      },
     }) : [],
     prisma.product.groupBy({ by: ['speciesReactivity'], where }),
     prisma.product.groupBy({ by: ['type'], where }),
@@ -117,7 +128,7 @@ async function buildLegacyFilterData(category?: string, subcategory?: string): P
     [...new Set(values.filter((value): value is string => Boolean(value)))].sort();
   return {
     brands: asSortedValues([...brandCounts.keys()]),
-    categories: asSortedValues(categories.map((row) => row.category)),
+    categories: asSortedValues(categories.map((row) => (row.category ? canonicalizeCategoryName(row.category) : null))),
     hosts: asSortedValues(hosts.map((row) => (row.host ? normalizeHostToken(row.host) : null))),
     applications: asSortedValues(productLists.flatMap((row) => applicationValues(row.applications))),
     reactivities: asSortedValues(productLists.flatMap((row) =>
@@ -311,6 +322,7 @@ function countScalarOptions(key: ScalarFacetKey, rows: ScalarRows, selected: str
     }
     let value: string | null;
     switch (key) {
+      case 'category': value = row.category ? canonicalizeCategoryName(row.category) : null; break;
       case 'host': value = row.host ? normalizeHostToken(row.host) : null; break;
       case 'storageTemp': value = row.storageTemp ? normalizeStorageTempBucket(row.storageTemp) : null; break;
       case 'inStock': value = row.inStock && row.stockQuantity !== 0 ? key : null; break;
@@ -475,7 +487,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   return { resolvedContext, facets };
 }
 
-const CACHE_VERSION = 'product-filters-v11';
+const CACHE_VERSION = 'product-filters-v12';
 const FILTER_TTL_MS = 30_000;
 
 async function cachedLegacyFilters(category?: string, subcategory?: string) {

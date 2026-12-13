@@ -90,18 +90,21 @@ describe('product filter facets backed by SQLite', () => {
     product('antibody-1', { name: 'Fixture antibody', host: 'Rabbit' });
     product('antibody-2', { name: 'Fixture antibody', host: 'Mouse' });
     product('antibody-3', { name: 'Fixture antibody', host: 'Rabbit' });
-    product('antibody-other', { name: 'Fixture antibody', category: '材料合成' });
-    product('consumable-1', { name: 'Fixture consumable', category: '材料合成' });
+    product('antibody-other', { name: 'Fixture antibody', category: '合成材料' });
+    product('consumable-1', { name: 'Fixture consumable', category: '合成材料' });
     product('consumable-2', { name: 'Fixture consumable', category: '材料合成' });
-    product('consumable-3', { name: 'Fixture consumable', category: '材料合成' });
+    product('consumable-3', { name: 'Fixture consumable', category: '合成材料' });
     product('consumable-other', { name: 'Fixture consumable', category: 'ELISA试剂盒' });
     expect((await buildDynamicFilterData({ keyword: 'antibody' })).resolvedContext)
       .toMatchObject({ mode: 'inferred', profileKey: '一抗' });
     expect((await buildDynamicFilterData({ keyword: 'consumable' })).resolvedContext)
-      .toMatchObject({ mode: 'inferred', profileKey: '材料合成' });
+      .toMatchObject({ mode: 'inferred', profileKey: '合成材料' });
     const mixed = await fetchProductFiltersCached();
     expect(mixed.resolvedContext.mode).toBe('mixed');
-    expect(optionCounts(mixed, 'category')).toEqual({ 材料合成: 4, 一抗: 3, ELISA试剂盒: 1 });
+    expect(optionCounts(mixed, 'category')).toEqual({ 合成材料: 4, 一抗: 3, ELISA试剂盒: 1 });
+    expect(productSearchParamsFromUrl(new URLSearchParams({ cat: '材料合成' })).category).toBe('合成材料');
+    expect(await total({ category: '材料合成' })).toBe(4);
+    expect(await total({ category: '合成材料' })).toBe(4);
   });
 
   it('uses sibling host options with OR within a group and retains the other dimensions', async () => {
@@ -129,19 +132,19 @@ describe('product filter facets backed by SQLite', () => {
     product('p1', { host: 'Rabbit' });
     product('p2', { host: 'Rabbit' });
     product('p3', { host: 'Mouse' });
-    product('p4', { host: 'Mouse', category: '材料合成' });
+    product('p4', { host: 'Mouse', category: '合成材料' });
     expect((await fetchProductFiltersCached()).resolvedContext.profileKey).toBe('一抗');
     const filtered = await buildDynamicFilterData({ hosts: ['Mouse'] });
     expect(filtered.resolvedContext.mode).toBe('mixed');
     expect(options(filtered, 'host')).toEqual([{ value: 'Mouse', label: 'Mouse', count: 2, selected: true }]);
-    const explicit = await buildDynamicFilterData({ category: '材料合成', hosts: ['Mouse'] });
+    const explicit = await buildDynamicFilterData({ category: '合成材料', hosts: ['Mouse'] });
     expect(options(explicit, 'host')).toEqual([]);
   });
 
   it('counts distinct products per registered attribute and keeps search parity for legacy and normalized values', async () => {
-    product('p1', { category: '材料合成' });
-    product('p2', { category: '材料合成' });
-    product('p3', { category: '材料合成' });
+    product('p1', { category: '合成材料' });
+    product('p2', { category: '合成材料' });
+    product('p3', { category: '合成材料' });
     attribute('a1', 'p1', 'material', 'Polypropylene', 'polypropylene');
     attribute('a2', 'p1', 'material', 'PP', 'polypropylene');
     attribute('a3', 'p2', 'material', 'Polystyrene', 'polystyrene');
@@ -150,11 +153,11 @@ describe('product filter facets backed by SQLite', () => {
     attribute('a6', 'p1', 'volume', '1,000 µL', '1,000 µl');
     attribute('a7', 'p2', 'volume', '100 µL', '100 µl');
     attribute('a8', 'p3', 'foreign', 'Hidden attribute', null);
-    const data = await buildDynamicFilterData({ category: '材料合成' });
+    const data = await buildDynamicFilterData({ category: '合成材料' });
     expect(optionCounts(data, 'attr.material')).toEqual({ polypropylene: 3, polystyrene: 1, 'special additive': 1 });
     expect(data.facets.some(({ key }) => key === 'attr.foreign')).toBe(false);
 
-    const filter = { category: '材料合成', attributes: { material: ['polypropylene'], volume: ['1,000 µl'] } };
+    const filter = { category: '合成材料', attributes: { material: ['polypropylene'], volume: ['1,000 µl'] } };
     const parsed = productSearchParamsFromUrl(buildProductSearchQuery(filter));
     expect(parsed.attributes).toEqual(filter.attributes);
     await expect(total(parsed)).resolves.toBe(1);
@@ -331,13 +334,13 @@ describe('product filter facets backed by SQLite', () => {
     product('b1', { brand: 'Fixture A', subBrand: 'invariant', subcategory: 'WB抗体', host: 'Rabbit', applications: '["WB"]', type: 'T1' });
     product('b2', { brand: 'Fixture A', subBrand: 'Invariant', subcategory: 'WB抗体', host: 'Mouse', reactivity: '["Mouse"]' });
     product('b3', { brand: 'Fixture A', subBrand: 'Sibling', subcategory: '流式抗体', host: 'Goat', speciesReactivity: '人' });
-    product('b4', { brand: 'Fixture B', subBrand: 'Other', category: '材料合成', applications: 'broken' });
+    product('b4', { brand: 'Fixture B', subBrand: 'Other', category: '合成材料', applications: 'broken' });
     product('hidden', { brand: 'Hidden', category: '排除', hazardous: 1, host: 'Rabbit', applications: '["HiddenApp"]', speciesReactivity: 'Rat' });
     product('deleted', { brand: 'Deleted', category: '已下架', deletedAt: '2026-01-01', reactivity: '["Rat"]' });
 
     const scoped = await fetchProductFiltersCached('一抗', 'WB抗体');
     expect(scoped).toMatchObject({
-      brands: ['Fixture A'], categories: ['一抗', '材料合成'], hosts: ['Mouse', 'Rabbit'], applications: ['WB'],
+      brands: ['Fixture A'], categories: ['一抗', '合成材料'], hosts: ['Mouse', 'Rabbit'], applications: ['WB'],
       reactivities: ['Mouse'], speciesReactivities: [], types: ['T1'], brandCounts: { 'Fixture A': 2 },
       brandSubBrands: { 'Fixture A': [{ name: 'Invariant', count: 1 }, { name: 'invariant', count: 1 }] },
       subCounts: { WB抗体: 2, 流式抗体: 1 },
@@ -350,6 +353,10 @@ describe('product filter facets backed by SQLite', () => {
     ]);
     await expect(total({ brands: ['Fixture A'], subBrand: 'Invariant' })).resolves.toBe(2);
     expect((await fetchProductFiltersCached()).subCounts).toEqual({});
+
+    product('chem_probe', { brand: 'DOJINDO', category: '化学试剂', subcategory: '分子探针' });
+    expect((await fetchProductFiltersCached('化学试剂')).subCounts).toMatchObject({ 分子探针: 1 });
+    await expect(total({ category: '化学试剂', subcategory: '分子探针' })).resolves.toBe(1);
   });
 
   it('counts canonical and persisted brand aliases together in dynamic options', async () => {

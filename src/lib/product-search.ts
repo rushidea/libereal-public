@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { getDbBrandQueryValues } from '@/data/brands';
-import { getSubcategoryQueryValues } from '@/data/category-aliases';
+import { getCategoryQueryValues, getSubcategoryQueryValues } from '@/data/category-aliases';
 import { buildSubBrandWhere } from '@/lib/brand-sub-brands';
 import { prisma } from '@/lib/prisma';
 import { PRODUCT_ADMIN_LIST_SELECT, PRODUCT_LIST_SELECT } from '@/lib/prisma-selects';
@@ -154,7 +154,10 @@ function createProductSearchWhere(
   }
   if (excludeKey !== 'brand' && brands.length) where.brand = brands.length === 1 ? brands[0] : { in: brands };
   if (excludeKey !== 'category') {
-    if (params.category?.trim()) where.category = params.category.trim();
+    if (params.category?.trim()) {
+      const values = getCategoryQueryValues(params.category);
+      where.category = values.length === 1 ? values[0] : { in: values };
+    }
     if (params.subcategory?.trim()) {
       const subcategory = params.subcategory.trim();
       const values = Object.hasOwn(Object.prototype, subcategory) ? [subcategory] : getSubcategoryQueryValues(subcategory);

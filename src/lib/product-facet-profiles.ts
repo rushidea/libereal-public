@@ -1,4 +1,5 @@
 import { productCategories } from '@/data/categories';
+import { canonicalizeCategoryName } from '@/data/category-aliases';
 
 export type FacetKind = 'category' | 'type' | 'host' | 'application' | 'species'
   | 'storageTemp' | 'purity' | 'brand' | 'availability' | 'attribute';
@@ -96,7 +97,7 @@ export const FACET_PROFILES = {
   分子生物学: { label: '分子生物学', dimensions: [type, application, storage, brand, availability], attributeKeys: ['grade'] },
   化学试剂: { label: '化学试剂', dimensions: [dimension('purity', '纯度与级别'), storage, brand, availability], attributeKeys: ['grade'] },
   细胞生物学: { label: '细胞生物学', dimensions: [type, storage, brand, availability], attributeKeys: ['sterility'] },
-  材料合成: { label: '材料合成', dimensions: [dimension('type', '耗材细分'), brand, availability], attributeKeys: ['material', 'volume', 'sterility'] },
+  合成材料: { label: '合成材料', dimensions: [dimension('type', '耗材细分'), brand, availability], attributeKeys: ['material', 'volume', 'sterility'] },
   仪器设备: { label: '仪器设备', dimensions: [dimension('type', '设备细分'), brand, availability], attributeKeys: ['equipmentType', 'tempRange'] },
   抗体偶联试剂盒: { label: '抗体偶联试剂盒', dimensions: [dimension('type', '标记/类型'), application, storage, brand, availability], attributeKeys: ['conjugate'] },
   新产品: { label: '新产品', dimensions: mixed, attributeKeys: [] },
@@ -117,7 +118,8 @@ export function resolveFacetProfile({
   subcategory?: string;
   categoryDistribution?: readonly CategoryCount[];
 } = {}): ResolvedFacetContext {
-  const cat = explicitCategory || (subcategory
+  const normalizedCategory = explicitCategory ? canonicalizeCategoryName(explicitCategory) : '';
+  const cat = normalizedCategory || (subcategory
     ? productCategories.find((item) => item.sub.some((sub) => sub.name === subcategory))?.name
     : undefined);
   const context = (
@@ -138,8 +140,14 @@ export function resolveFacetProfile({
     return context('explicit', cat && knownProfile(cat) ? cat : 'default-mixed', cat);
   }
 
-  const total = categoryDistribution.reduce((sum, entry) => sum + entry.count, 0);
-  const dominant = categoryDistribution.find((entry) => entry.count >= total * 0.75)?.category;
+  const mergedCounts = new Map<string, number>();
+  let total = 0;
+  for (const entry of categoryDistribution) {
+    total += entry.count;
+    const key = entry.category ? canonicalizeCategoryName(entry.category) : '';
+    if (key) mergedCounts.set(key, (mergedCounts.get(key) ?? 0) + entry.count);
+  }
+  const dominant = [...mergedCounts.entries()].find(([, count]) => count >= total * 0.75)?.[0];
   if (total > 0 && dominant && knownProfile(dominant)) {
     return context('inferred', dominant, dominant);
   }

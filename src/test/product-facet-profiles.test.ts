@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { productCategories } from '@/data/categories';
+import { canonicalizeCategoryName, getCategoryQueryValues } from '@/data/category-aliases';
 import {
   FACET_PROFILES,
   expandSpeciesQueryTokens,
@@ -33,7 +34,7 @@ describe('product facet profiles', () => {
     ['分子生物学', 'type application storageTemp brand availability', ['grade']],
     ['化学试剂', 'purity storageTemp brand availability', ['grade']],
     ['细胞生物学', 'type storageTemp brand availability', ['sterility']],
-    ['材料合成', 'type brand availability', ['material', 'volume', 'sterility']],
+    ['合成材料', 'type brand availability', ['material', 'volume', 'sterility']],
     ['仪器设备', 'type brand availability', ['equipmentType', 'tempRange']],
     ['抗体偶联试剂盒', 'type application storageTemp brand availability', ['conjugate']],
     ['新产品', 'category brand availability', []],
@@ -45,6 +46,13 @@ describe('product facet profiles', () => {
 
   it('uses the catalog taxonomy and gives the explicit L2 override priority', () => {
     for (const { name } of productCategories) expect(FACET_PROFILES).toHaveProperty(name);
+    expect(productCategories.find(({ name }) => name === '化学试剂')?.sub.map(({ name }) => name))
+      .toEqual(['常规化学试剂', '标准品', '实验用药品', '分子探针']);
+    expect(canonicalizeCategoryName('材料合成')).toBe('合成材料');
+    expect(getCategoryQueryValues('材料合成')).toEqual(['合成材料', '材料合成']);
+    expect(resolveFacetProfile({ category: '材料合成' })).toMatchObject({
+      mode: 'explicit', profileKey: '合成材料', profileLabel: '合成材料', category: '合成材料',
+    });
     expect(resolveFacetProfile({ category: '分子生物学', subcategory: '小分子化合物' })).toMatchObject({
       mode: 'explicit', profileKey: '分子生物学::小分子化合物', profileLabel: '小分子化合物',
     });
@@ -56,7 +64,7 @@ describe('product facet profiles', () => {
   it('infers at three quarters and accounts for uncategorized results', () => {
     expect(resolveFacetProfile({ categoryDistribution: [
       { category: '材料合成', count: 3 }, { category: null, count: 1 },
-    ] })).toMatchObject({ mode: 'inferred', profileKey: '材料合成' });
+    ] })).toMatchObject({ mode: 'inferred', profileKey: '合成材料' });
     expect(resolveFacetProfile({ categoryDistribution: [
       { category: '一抗', count: 7 }, { category: 'ELISA试剂盒', count: 3 },
     ] })).toMatchObject({ mode: 'mixed', profileKey: 'default-mixed' });
@@ -67,7 +75,7 @@ describe('product facet profiles', () => {
   });
 
   it('allows the profile URL keys including independent availability and configured attributes', () => {
-    expect([...getAllowedFilterKeysForProfile(FACET_PROFILES.材料合成)]).toEqual([
+    expect([...getAllowedFilterKeysForProfile(FACET_PROFILES.合成材料)]).toEqual([
       'type', 'brand', 'subBrand', 'inStock', 'promotion', 'attr.material', 'attr.volume', 'attr.sterility',
     ]);
     expect(getAllowedFilterKeysForProfile(FACET_PROFILES['分子生物学::小分子化合物'])).not.toContain('application');
