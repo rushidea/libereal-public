@@ -1,4 +1,6 @@
 import { receivableCashAmounts, receivableView } from '@/lib/receivable-balance';
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, checkoutCustomer, DeactivatedCustomerError } from '@/lib/checkout-account';
+import { normalizeEmail } from '@/lib/auth-helpers';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -268,6 +270,7 @@ export async function POST(req: NextRequest) {
       addressPhone,
       addressText,
       addressInstitution,
+      customerId,
       customerEmail,
       platformFee,
       transferFee,
@@ -276,8 +279,9 @@ export async function POST(req: NextRequest) {
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'items must be a non-empty array' }, { status: 400 });
     }
-    const normalizedCustomerEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
-    if (!normalizedCustomerEmail) {
+    const normalizedCustomerEmail = typeof customerEmail === 'string' ? normalizeEmail(customerEmail) : '';
+    const requestedId = typeof customerId === 'string' ? customerId.trim() : '';
+    if ((!normalizedCustomerEmail && !requestedId) || (customerId != null && !requestedId)) {
       return NextResponse.json({ error: '请选择客户' }, { status: 400 });
     }
     const normalizedPaymentMethod = normalizeOrderPaymentMethod(paymentMethod);
@@ -297,10 +301,11 @@ export async function POST(req: NextRequest) {
       return next;
     });
 
-    const customer = await prisma.user.findUnique({
-      where: { email: normalizedCustomerEmail },
-      select: { id: true, email: true },
-    });
+    const customer = await checkoutCustomer(prisma, requestedId || null, normalizedCustomerEmail);
+    if (customer?.deactivatedAt) throw new DeactivatedCustomerError();
+    if (requestedId && (!customer || (normalizedCustomerEmail && normalizeEmail(customer.email) !== normalizedCustomerEmail))) {
+      return NextResponse.json({ error: '客户资料已变更，请重新选择' }, { status: 409 });
+    }
     const resolvedAddress = await resolveAdminOrderAddress({
       addressId,
       addressName,
@@ -392,6 +397,11 @@ export async function POST(req: NextRequest) {
       await assertBrandDiscountPricesCurrent(tx, verifiedItems, {
         customerEmail: customer?.email ?? normalizedCustomerEmail, manualAdjustments, allowManualAdjustment: true, allowHazardousProducts: true,
       });
+      // Recheck the original lookup after pricing. An email-only match can become ambiguous.
+      const current = await assertCustomerNotDeactivated(tx, requestedId || null, normalizedCustomerEmail);
+      if (current?.id !== customer?.id || current?.email !== customer?.email) {
+        throw new Error('ORDER_CUSTOMER_CHANGED');
+      }
       await assertVariantCheckoutStock(tx, orderItems.map((item) => ({
         productId: item.productId,
         quantity: item.quantity,
@@ -461,7 +471,7 @@ export async function POST(req: NextRequest) {
         },
         metadata: warningMetadata.length ? { warnings: warningMetadata } : undefined,
       }, tx);
-      await reserveOrderInventory(tx, created.id, admin.id, '后台下单预占规格库存', { variantLinesOnly: true });
+      await reserveOrderInventory(tx, created.id, admin.id, '后台下单预占库存', { catalogLinesOnly: true });
       return created;
     });
 
@@ -469,6 +479,11 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const discountError = discountPricingFailure(err);
     if (discountError) return NextResponse.json({ error: discountError }, { status: 409 });
+    if (err instanceof Error && err.message === 'ORDER_CUSTOMER_CHANGED') {
+      return NextResponse.json({ error: '客户资料已变更，请重新选择' }, { status: 409 });
+    }
+    if (err instanceof AmbiguousCheckoutCustomerError) return err.response();
+    if (err instanceof DeactivatedCustomerError) return err.response();
     if (err instanceof Error && (err.message === 'INVALID_FALLBACK_PRICE' || err.message === 'INVALID_PRICE_ADJUSTMENT')) {
       return NextResponse.json({ error: '单价必须是有限、非负、最多两位小数的数字' }, { status: 400 });
     }
@@ -480,6 +495,9 @@ export async function POST(req: NextRequest) {
         { error: `${err.productName} 已下架，无法创建订单`, catalogNumber: err.catalogNumber },
         { status: 400 },
       );
+    }
+    if (err instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(err.message)) {
+      return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
     }
     if (isVariantStockInsufficientError(err)) {
       return NextResponse.json({ error: VARIANT_STOCK_INSUFFICIENT_MESSAGE, code: VARIANT_STOCK_INSUFFICIENT }, { status: 400 });

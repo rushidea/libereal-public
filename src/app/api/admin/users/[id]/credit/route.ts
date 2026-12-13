@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { mutationToken } from '@/lib/admin-user-mutations';
 import { requireAdmin, requireAdminStepUp } from '@/lib/session';
 import { isAdminMfaScenarioEnabled } from '@/lib/admin-mfa-settings';
 import {
@@ -31,9 +32,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return NextResponse.json({ error: '请求格式无效' }, { status: 400 });
   }
-  const stepUpToken = typeof body.stepUpToken === 'string' && body.stepUpToken.trim()
-    ? body.stepUpToken.trim()
-    : undefined;
+  const stepUpToken = mutationToken(req, body);
   const admin = stepUpToken
     ? await requireAdmin('finance.write', { token: stepUpToken, action: 'admin_sensitive' })
     : await requireAdmin('finance.write');
@@ -122,7 +121,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           ...(temporaryLimit !== undefined ? { temporaryLimit } : {}),
           ...(parsedTemporaryUntil || nextTemporaryLimit === 0 ? { temporaryUntil: nextTemporaryUntil } : {}),
           ...(paymentTermDays !== undefined ? { paymentTermDays } : {}),
-          ...(nextStatus !== undefined ? {
+          ...(nextStatus !== undefined && nextStatus !== previous.status ? {
             status: nextStatus,
             statusSource: nextStatus === 'active' ? 'system' : 'manual',
             ...(nextStatus === 'active' ? { manuallyUnlockedAt: new Date() } : {}),

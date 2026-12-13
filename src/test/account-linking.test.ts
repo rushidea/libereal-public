@@ -1,4 +1,9 @@
-import { describe, it, expect } from 'vitest';
+// @vitest-environment node
+import { afterAll, beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
+import Database from 'better-sqlite3';
+import * as ids from '@/lib/id';
+import { encode } from 'next-auth/jwt';
+import { clearAllTables, closeTestDb, getTestDb, seedUser } from './db-helpers';
 import {
   isPlaceholderOAuthEmail,
   isBcryptHash,
@@ -8,6 +13,8 @@ import {
   wechatProfileUpdates,
 } from '@/lib/auth-helpers';
 import {
+  createAccountLinkIntent,
+  setAccountLinkIntentCookie,
   createPendingOAuthLink,
   linkSuccessParam,
   linkConflictParam,
@@ -101,5 +108,114 @@ describe('account linking helpers', () => {
       avatar: 'https://thirdwx.qlogo.cn/a/0',
       name: 'Alice',
     });
+  });
+});
+
+const state = vi.hoisted(() => {
+  process.env.AUTH_SECRET = 'account-linking-test-secret';
+  return { cookies: new Map<string, string>(), config: vi.fn() };
+});
+
+vi.mock('next/headers', () => ({
+  cookies: async () => ({
+    get: (name: string) => ({ value: state.cookies.get(name) }),
+    set: (name: string, value: string) => state.cookies.set(name, value),
+    delete: (name: string) => state.cookies.delete(name),
+  }),
+  headers: async () => new Headers(),
+}));
+
+vi.mock('next-auth', async importOriginal => ({
+  ...await importOriginal<typeof import('next-auth')>(),
+  default: (config: unknown) => { state.config(config); return {}; },
+}));
+
+type Login = {
+  user: { id: string; email: string; sessionVersion?: number };
+  account: { provider: 'google' | 'wechat'; providerAccountId: string };
+  profile: { email_verified: boolean };
+};
+
+describe.each(['google', 'wechat'] as const)('%s OAuth session versions', provider => {
+  let callbacks: {
+    signIn(input: Login): Promise<boolean | string>;
+    jwt(input: Login & { token: object }): Promise<{ id?: string; sessionVersion?: number; sessionId?: string }>;
+  };
+  const id = 'oauth-user';
+  const sessionId = 'oauth-session';
+
+  beforeAll(async () => {
+    await import('@/lib/auth');
+    callbacks = state.config.mock.calls[0][0].callbacks;
+  });
+  afterAll(closeTestDb);
+  beforeEach(() => {
+    state.cookies.clear();
+    const db = getTestDb();
+    clearAllTables(db);
+    seedUser(db, { id, email: 'user@example.test' });
+    db.prepare('UPDATE User SET sessionVersion = 2 WHERE id = ?').run(id);
+    db.prepare('INSERT INTO user_sessions(id,user_id,session_id) VALUES (?,?,?)').run('row', id, sessionId);
+  });
+
+  function login(): Login {
+    return {
+      user: { id: 'subject', email: 'provider@example.test' },
+      account: { provider, providerAccountId: 'subject' },
+      profile: { email_verified: true },
+    };
+  }
+
+  async function startLink(sessionVersion?: number) {
+    const salt = 'authjs.session-token';
+    state.cookies.set(salt, await encode({
+      secret: process.env.AUTH_SECRET!, salt, token: { id, sessionId, sessionVersion },
+    }));
+    await setAccountLinkIntentCookie(createAccountLinkIntent(id, provider, sessionId));
+  }
+
+  it.each([undefined, 1])('refuses linking from version %s despite an active server session', async version => {
+    await startLink(version);
+    expect(await callbacks.signIn(login())).toBe(false);
+    expect(getTestDb().prepare('SELECT id FROM Account').all()).toHaveLength(0);
+    expect(getTestDb().prepare('SELECT googleEmail FROM User').pluck().get()).toBeNull();
+  });
+
+  it('holds the write lock between the final version check and the account insert', async () => {
+    await startLink(2);
+    const other = new Database(process.env.DATABASE_PATH!, { timeout: 0 });
+    const generateId = ids.generateId;
+    const insert = vi.spyOn(ids, 'generateId').mockImplementationOnce(prefix => {
+      expect(prefix).toBe('acc');
+      expect(() => other.prepare('UPDATE User SET sessionVersion = sessionVersion + 1 WHERE id = ?').run(id))
+        .toThrow(/database is locked/);
+      return generateId(prefix);
+    });
+    try {
+      expect(await callbacks.signIn(login())).toBe(true);
+      expect(insert).toHaveBeenCalledWith('acc');
+      expect(other.prepare('SELECT userId FROM Account').pluck().get()).toBe(id);
+    } finally {
+      insert.mockRestore();
+      other.close();
+    }
+  });
+
+  it.each(['existing', 'new'])('keeps the authorized version for a %s link across revocation', async mode => {
+    const db = getTestDb();
+    if (mode === 'existing') {
+      db.prepare("INSERT INTO Account(id,userId,type,provider,providerAccountId) VALUES ('account',?,'oauth',?,'subject')")
+        .run(id, provider);
+    } else {
+      await startLink(2);
+    }
+    const input = login();
+    expect(await callbacks.signIn(input)).toBe(true);
+    expect(input.user).toMatchObject({ id, sessionVersion: 2 });
+    db.prepare('UPDATE User SET sessionVersion = sessionVersion + 1 WHERE id = ?').run(id);
+    const token = await callbacks.jwt({ ...input, token: {} });
+    expect(token).toMatchObject({ id, sessionVersion: 2 });
+    expect(token.sessionId).toBeUndefined();
+    expect(db.prepare('SELECT session_id FROM user_sessions').pluck().all()).toEqual([sessionId]);
   });
 });

@@ -20,6 +20,7 @@ import { adminPermissionErrorMessage } from '@/data/admin-permission-message';
 import { formatOrderPaymentMethod, isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
 import { orderStatusRequiresFinanceWrite } from '@/lib/order-finance-access';
 import AlipayPaymentStatusView from '@/components/payment/AlipayPaymentStatus';
+import ShipmentPanel, { type ShipmentHistory, type ShipmentSuggestedBatch } from '@/components/admin/orders/ShipmentPanel';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import { canTransitionOrder, displayedOrderStatus, isOrderStatus } from '@/lib/order-domain';
 import type { MerchantOrderApprovalPreview } from '@/lib/order-approval';
@@ -31,6 +32,8 @@ import {
   type OrderCreditReviewBadge,
   type OrderCreditReviewSummary,
 } from '@/lib/credit-summary';
+import { AdminConfirmDialog, adminErrorMessage } from '@/components/admin/workbench';
+import { useToast } from '@/context/ToastContext';
 
 interface Order {
   id: string;
@@ -56,7 +59,7 @@ interface Order {
   acceptedAt?: string | null;
   approvalPreview?: MerchantOrderApprovalPreview | null;
   events?: Array<{ id: string; type: string; actorEmail?: string; message?: string; createdAt: string }>;
-  shipments?: Array<{ id: string; method: string; carrier?: string; trackingNumber?: string; shippedAt?: string }>;
+  shipments?: ShipmentHistory[];
   userDepartment?: string;
   pointsPersonal?: number;
   pointsGroup?: number;
@@ -80,6 +83,9 @@ interface OrderItem {
   spec?: string;
   quantity?: number;
   shippedQty?: number;
+  inventoryAccountId?: string;
+  supplierBackorderQty?: number;
+  suggestedBatchAllocations?: ShipmentSuggestedBatch[];
   price?: number;
   leadTime?: string;
   customerLeadTime?: string | null;
@@ -97,12 +103,13 @@ interface OrderItem {
 }
 
 type BeginAdminMfaStepUp = (action: (grantToken: string) => Promise<void>) => Promise<void>;
+type CommerceWarnings = NonNullable<ReturnType<typeof commerceLineWarningList>>;
 
 async function patchOrderItems(
   orderId: string,
   items: OrderItem[],
   options: { confirmed?: boolean; stepUpToken?: string } = {},
-): Promise<{ ok: boolean; cancelled?: boolean; mfaRequired?: boolean; message?: string }> {
+): Promise<{ ok: boolean; cancelled?: boolean; mfaRequired?: boolean; message?: string; warnings?: CommerceWarnings }> {
   const { confirmed = false, stepUpToken } = options;
   const response = await fetch(`/api/orders/${orderId}`, {
     method: 'PATCH',
@@ -116,8 +123,7 @@ async function patchOrderItems(
   const data = await response.json().catch(() => ({})) as { error?: string; requiredPermission?: string };
   const warnings = commerceLineWarningList(data);
   if (warnings && !confirmed) {
-    if (!window.confirm(commerceLineWarningPrompt(warnings, '保存订单商品'))) return { ok: false, cancelled: true };
-    return patchOrderItems(orderId, items, { confirmed: true, stepUpToken });
+    return { ok: false, cancelled: true, warnings };
   }
   if (!response.ok) {
     if (!stepUpToken && isAdminMfaStepUpResponse(response.status, data.error)) {
@@ -145,6 +151,14 @@ function hasUnsavedOrderItems(savedItems: OrderItem[] | undefined, draftItems: O
       || Boolean(draft.confirmed) !== Boolean(saved.confirmed);
   });
 }
+
+type ConfirmationRequest = {
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  tone?: 'default' | 'danger';
+  action: () => void | Promise<void>;
+};
 
 const ORDER_STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ComponentType<{ className?: string }> }> = {
   unpaid: { label: '未付款', color: 'bg-orange-100 text-orange-700', icon: Clock },
@@ -200,7 +214,7 @@ function orderActionErrorMessage(data: { error?: string; requiredPermission?: st
     'Admin authenticator policy required': '请先完成验证器身份策略校验后再执行订单确认。',
     'Admin MFA state unavailable': '暂时无法确认身份验证状态，请稍后重试。',
   };
-  return messages[data.error || ''] || data.error || '操作失败';
+  return messages[data.error || ''] || adminErrorMessage(data.error, { fallback: '操作失败' });
 }
 
 function chineseOrFallback(error: unknown, fallback: string): string {
@@ -299,9 +313,10 @@ export default function AdminOrdersPage() {
 function OrdersPanel() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { show } = useToast();
   // ?view=receivable：工作台/侧边栏「待收款」入口进入的视图
   const receivableView = searchParams.get('view') === 'receivable';
-  const initialOrderSearch = searchParams.get('orderId') ?? '';
+  const initialOrderSearch = searchParams.get('orderId') ?? searchParams.get('search') ?? '';
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [total, setTotal] = useState(0);
@@ -310,7 +325,7 @@ function OrdersPanel() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState(initialOrderSearch);
-  const [debouncedSearch, setDebouncedSearch] = useState(initialOrderSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialOrderSearch.trim());
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = ADMIN_ORDER_LIST_PAGE_SIZE;
@@ -328,6 +343,8 @@ function OrdersPanel() {
   const [listError, setListError] = useState('');
   const [permissions, setPermissions] = useState<string[] | null>(null);
   const { begin: beginMfaStepUp, dialog: mfaDialog } = useAdminMfaStepUp();
+  const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null);
+  const [confirmationLoading, setConfirmationLoading] = useState(false);
   const selectedIdRef = useRef<string | null>(null);
   const listRequestRef = useRef(0);
   const detailRequestRef = useRef(0);
@@ -365,7 +382,7 @@ function OrdersPanel() {
       if (seq !== detailRequestRef.current) return;
       if (!res.ok) {
         setDetailError(chineseOrFallback(data.error, '订单详情加载失败，请重试'));
-        return;
+        return false;
       }
       if (selectedIdRef.current !== orderId && !summary) return;
       const loadedItems = Array.isArray(data.order?.items) ? data.order.items : [];
@@ -374,9 +391,11 @@ function OrdersPanel() {
         return withOrderDetail(current, data.order ?? {});
       });
       setOrderItems(loadedItems);
+      return true;
     } catch (e) {
       console.error(e);
       if (seq === detailRequestRef.current) setDetailError('订单详情加载失败，请重试');
+      return false;
     }
   }, []);
 
@@ -405,7 +424,7 @@ function OrdersPanel() {
       if (seq !== listRequestRef.current) return;
       if (!res.ok) {
         setLoadError(chineseOrFallback(data.error, '订单加载失败，请重试'));
-        return;
+        return false;
       }
       setLoadError('');
       setOrders(Array.isArray(data.orders) ? data.orders : []);
@@ -414,10 +433,11 @@ function OrdersPanel() {
       setStatusCounts(data.statusCounts && typeof data.statusCounts === 'object' ? data.statusCounts : {});
       setReceivableSummary(data.receivableSummary ?? null);
       const openId = selectedIdRef.current;
-      if (openId) await loadOrderDetail(openId);
+      return openId ? await loadOrderDetail(openId) : true;
     } catch (e) {
       console.error(e);
       if (seq === listRequestRef.current) setLoadError('订单加载失败，请重试');
+      return false;
     } finally {
       if (seq === listRequestRef.current) {
         setInitialLoading(false);
@@ -466,6 +486,10 @@ function OrdersPanel() {
     setPage(1);
   }, [receivableView]);
 
+  function requestConfirmation(request: ConfirmationRequest) {
+    setConfirmation(request);
+  }
+
   async function updateOrderStatus(
     orderId: string,
     newStatus: string,
@@ -508,7 +532,9 @@ function OrdersPanel() {
           await beginMfaStepUp((grantToken) => runBatch(() => submitArchiveOrders(orderIds, grantToken)));
           return;
         }
-        setListError(orderActionErrorMessage(data));
+        const message = orderActionErrorMessage(data);
+        setListError(message);
+        show(message, 'error');
         return;
       }
       await latestOrderRefresh.current();
@@ -517,12 +543,18 @@ function OrdersPanel() {
     } catch (e) {
       console.error(e);
       setListError('归档失败，请稍后重试。');
+      show('归档失败，请稍后重试。', 'error');
     }
   }
 
   async function archiveOrders(orderIds: string[]) {
-    if (selectionDisabled || !orderIds.length || !confirm(`确定要归档 ${orderIds.length} 个订单吗？`)) return;
-    await runBatch(() => submitArchiveOrders(orderIds));
+    if (selectionDisabled || !orderIds.length) return;
+    requestConfirmation({
+      title: '确认归档订单',
+      description: `确定要归档 ${orderIds.length} 个订单吗？`,
+      confirmLabel: '确认归档',
+      action: () => runBatch(() => submitArchiveOrders(orderIds)),
+    });
   }
 
   async function submitDeleteOrders(orderIds: string[], stepUpToken?: string) {
@@ -539,7 +571,9 @@ function OrdersPanel() {
           await beginMfaStepUp((grantToken) => runBatch(() => submitDeleteOrders(orderIds, grantToken)));
           return;
         }
-        setListError(withdrawOrderErrorMessage(data.error, data.orderId));
+        const message = withdrawOrderErrorMessage(data.error, data.orderId);
+        setListError(message);
+        show(message, 'error');
         return;
       }
       await latestOrderRefresh.current();
@@ -548,23 +582,44 @@ function OrdersPanel() {
     } catch (e) {
       console.error(e);
       setListError('取消并归档失败，请稍后重试。');
+      show('取消并归档失败，请稍后重试。', 'error');
     }
   }
 
   async function deleteOrders(orderIds: string[]) {
-    if (selectionDisabled || !orderIds.length || !confirm(`确定取消并归档 ${orderIds.length} 个订单吗？未发货的订单会取消，并释放预占库存、授信和已扣积分。已发货、已完成或已付款的订单不会移除。`)) return;
-    await runBatch(() => submitDeleteOrders(orderIds));
+    if (selectionDisabled || !orderIds.length) return;
+    requestConfirmation({
+      title: '确认取消并归档订单',
+      description: `确定取消并归档 ${orderIds.length} 个订单吗？未发货的订单会取消，并释放预占库存、授信和已扣积分。已发货、已完成或已付款的订单不会移除。`,
+      confirmLabel: '取消并归档',
+      tone: 'danger',
+      action: () => runBatch(() => submitDeleteOrders(orderIds)),
+    });
   }
 
-  async function submitAddProductToOrder(orderId: string, updatedItems: OrderItem[], newSubtotal: number, stepUpToken?: string) {
+  async function submitAddProductToOrder(
+    orderId: string,
+    updatedItems: OrderItem[],
+    newSubtotal: number,
+    options: { confirmed?: boolean; stepUpToken?: string } = {},
+  ) {
     try {
-      const result = await patchOrderItems(orderId, updatedItems, { stepUpToken });
+      const result = await patchOrderItems(orderId, updatedItems, options);
       if (!result.ok) {
-        if (result.mfaRequired && !stepUpToken) {
-          await beginMfaStepUp((grantToken) => submitAddProductToOrder(orderId, updatedItems, newSubtotal, grantToken));
+        if (result.warnings) {
+          requestConfirmation({
+            title: '确认保存订单商品',
+            description: commerceLineWarningPrompt(result.warnings, '保存订单商品'),
+            confirmLabel: '确认保存',
+            action: () => { void submitAddProductToOrder(orderId, updatedItems, newSubtotal, { confirmed: true, stepUpToken: options.stepUpToken }); },
+          });
           return;
         }
-        if (!result.cancelled) alert(result.message || '保存失败');
+        if (result.mfaRequired && !options.stepUpToken) {
+          await beginMfaStepUp((grantToken) => submitAddProductToOrder(orderId, updatedItems, newSubtotal, { confirmed: options.confirmed, stepUpToken: grantToken }));
+          return;
+        }
+        if (!result.cancelled) show(adminErrorMessage(result.message, { fallback: '保存失败，请重试。' }), 'error');
         return;
       }
       setOrderItems(updatedItems);
@@ -572,7 +627,10 @@ function OrdersPanel() {
       setAddProductSearch('');
       setAddingToOrder(false);
       fetchData();
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error(e);
+      show('保存失败，请稍后重试。', 'error');
+    }
   }
 
   async function handleAddProductToOrder(product: { id?: string; name: string; brand: string; catalogNumber: string; spec?: string; price?: number; promotionalPrice?: number }) {
@@ -733,6 +791,7 @@ function OrdersPanel() {
             fetchData={fetchData}
             permissions={permissions}
             beginMfaStepUp={beginMfaStepUp}
+            requestConfirmation={requestConfirmation}
           />
         ))}
         {paginatedOrders.length === 0 && (
@@ -793,6 +852,7 @@ function OrdersPanel() {
                   fetchData={fetchData}
                   permissions={permissions}
                   beginMfaStepUp={beginMfaStepUp}
+                  requestConfirmation={requestConfirmation}
                 />
               ))}
               {paginatedOrders.length === 0 && (
@@ -826,6 +886,25 @@ function OrdersPanel() {
         </div>
       )}
       {mfaDialog}
+      <AdminConfirmDialog
+        open={Boolean(confirmation)}
+        title={confirmation?.title ?? ''}
+        description={confirmation?.description}
+        confirmLabel={confirmation?.confirmLabel}
+        tone={confirmation?.tone}
+        loading={confirmationLoading}
+        onCancel={() => { if (!confirmationLoading) setConfirmation(null); }}
+        onConfirm={async () => {
+          const request = confirmation;
+          if (!request) return;
+          // Clear before running the action so an action that discovers a
+          // second warning can open a fresh confirmation dialog.
+          setConfirmation(null);
+          setConfirmationLoading(false);
+          try { await request.action(); }
+          catch { show('操作失败，请稍后重试。', 'error'); }
+        }}
+      />
     </div>
   );
 }
@@ -834,7 +913,7 @@ function OrdersRow({
   order, selectedOrder, openOrder, detailError, retryDetail, selected, selectionDisabled, onSelect,
   orderItems, setOrderItems, addingToOrder, setAddingToOrder, addProductSearch, setAddProductSearch,
   updateOrderStatus, archiveOrders, deleteOrders, handleAddProductToOrder,
-  formatPrice, fetchData, permissions, beginMfaStepUp,
+  formatPrice, fetchData, permissions, beginMfaStepUp, requestConfirmation,
 }: {
   order: Order;
   selectedOrder: Order | null;
@@ -855,9 +934,10 @@ function OrdersRow({
   deleteOrders: (ids: string[]) => Promise<void>;
   handleAddProductToOrder: (p: { name: string; brand: string; catalogNumber: string; price?: number; promotionalPrice?: number }) => Promise<void>;
   formatPrice: (p: number) => string;
-  fetchData: () => Promise<void>;
+  fetchData: () => Promise<boolean | void>;
   permissions: string[] | null;
   beginMfaStepUp: BeginAdminMfaStepUp;
+  requestConfirmation: (request: ConfirmationRequest) => void;
 }) {
   const isExpanded = selectedOrder?.id === order.id;
 
@@ -935,6 +1015,7 @@ function OrdersRow({
                 fetchData={fetchData}
                 permissions={permissions}
                 beginMfaStepUp={beginMfaStepUp}
+                requestConfirmation={requestConfirmation}
               />
             </div>
           </td>
@@ -948,7 +1029,7 @@ function MobileOrderCard({
   order, selectedOrder, openOrder, detailError, retryDetail, selected, selectionDisabled, onSelect,
   orderItems, setOrderItems, addingToOrder, setAddingToOrder, addProductSearch, setAddProductSearch,
   updateOrderStatus, archiveOrders, deleteOrders, handleAddProductToOrder,
-  formatPrice, fetchData, permissions, beginMfaStepUp,
+  formatPrice, fetchData, permissions, beginMfaStepUp, requestConfirmation,
 }: {
   order: Order;
   selectedOrder: Order | null;
@@ -969,9 +1050,10 @@ function MobileOrderCard({
   deleteOrders: (ids: string[]) => Promise<void>;
   handleAddProductToOrder: (p: { name: string; brand: string; catalogNumber: string; price?: number; promotionalPrice?: number }) => Promise<void>;
   formatPrice: (p: number) => string;
-  fetchData: () => Promise<void>;
+  fetchData: () => Promise<boolean | void>;
   permissions: string[] | null;
   beginMfaStepUp: BeginAdminMfaStepUp;
+  requestConfirmation: (request: ConfirmationRequest) => void;
 }) {
   const isExpanded = selectedOrder?.id === order.id;
   const status = ORDER_STATUS_CONFIG[displayedOrderStatus(order)];
@@ -1051,6 +1133,7 @@ function MobileOrderCard({
             fetchData={fetchData}
             permissions={permissions}
             beginMfaStepUp={beginMfaStepUp}
+            requestConfirmation={requestConfirmation}
           />
         </div>
       )}
@@ -1061,7 +1144,7 @@ function MobileOrderCard({
 function OrderDetailSlot({
   selectedOrder, detailError, retryDetail, orderItems, setOrderItems, addingToOrder, setAddingToOrder,
   addProductSearch, setAddProductSearch, updateOrderStatus, handleAddProductToOrder,
-  formatPrice, fetchData, permissions, beginMfaStepUp,
+  formatPrice, fetchData, permissions, beginMfaStepUp, requestConfirmation,
 }: {
   selectedOrder: Order | null;
   detailError: string;
@@ -1075,9 +1158,10 @@ function OrderDetailSlot({
   updateOrderStatus: (id: string, s: string, onError?: (msg: string) => void, stepUpToken?: string) => Promise<string | null>;
   handleAddProductToOrder: (p: { name: string; brand: string; catalogNumber: string; price?: number; promotionalPrice?: number }) => Promise<void>;
   formatPrice: (p: number) => string;
-  fetchData: () => Promise<void>;
+  fetchData: () => Promise<boolean | void>;
   permissions: string[] | null;
   beginMfaStepUp: BeginAdminMfaStepUp;
+  requestConfirmation: (request: ConfirmationRequest) => void;
 }) {
   if (!selectedOrder) return null;
   if (detailError) {
@@ -1106,6 +1190,7 @@ function OrderDetailSlot({
       fetchData={fetchData}
       permissions={permissions}
       beginMfaStepUp={beginMfaStepUp}
+      requestConfirmation={requestConfirmation}
     />
   );
 }
@@ -1118,7 +1203,7 @@ type OrderApprovalIntent = {
 function OrderDetailPanel({
   order, orderItems, setOrderItems, addingToOrder, setAddingToOrder,
   addProductSearch, setAddProductSearch, updateOrderStatus, handleAddProductToOrder,
-  formatPrice, fetchData, permissions, beginMfaStepUp,
+  formatPrice, fetchData, permissions, beginMfaStepUp, requestConfirmation,
 }: {
   order: Order;
   orderItems: OrderItem[];
@@ -1130,11 +1215,13 @@ function OrderDetailPanel({
   updateOrderStatus: (id: string, s: string, onError?: (msg: string) => void, stepUpToken?: string) => Promise<string | null>;
   handleAddProductToOrder: (p: { catalogNumber: string; name: string; price?: number; brand: string }) => Promise<void>;
   formatPrice: (p: number) => string;
-  fetchData: () => Promise<void>;
+  fetchData: () => Promise<boolean | void>;
   permissions: string[] | null;
   beginMfaStepUp: BeginAdminMfaStepUp;
+  requestConfirmation: (request: ConfirmationRequest) => void;
 }) {
   const canWriteOrders = !permissions || permissions.includes('orders.write');
+  const { show } = useToast();
   const canWriteFinance = !permissions || permissions.includes('finance.write');
   const [actionError, setActionError] = useState('');
   const [approval, setApproval] = useState<OrderApprovalIntent | null>(null);
@@ -1158,24 +1245,42 @@ function OrderDetailPanel({
     && ['confirmed', 'partially_shipped', 'shipped', 'completed'].includes(order.status);
   const displayedStatus = displayedOrderStatus(order);
 
-  async function persistItems(items: OrderItem[], stepUpToken?: string) {
+  async function persistItems(items: OrderItem[], options: { confirmed?: boolean; stepUpToken?: string } = {}) {
     setApproval(null);
     setPendingEdits((value) => value + 1);
     try {
-      const result = await patchOrderItems(order.id, items, { stepUpToken });
+      const result = await patchOrderItems(order.id, items, options);
       if (!result.ok) {
-        if (result.mfaRequired && !stepUpToken) {
+        if (result.warnings) {
+          requestConfirmation({
+            title: '确认保存订单商品',
+            description: commerceLineWarningPrompt(result.warnings, '保存订单商品'),
+            confirmLabel: '确认保存',
+            action: () => { void persistItems(items, { confirmed: true, stepUpToken: options.stepUpToken }); },
+          });
+          return false;
+        }
+        if (result.mfaRequired && !options.stepUpToken) {
           await beginMfaStepUp(async (grantToken) => {
             setActionError('');
-            await persistItems(items, grantToken);
+            await persistItems(items, { confirmed: options.confirmed, stepUpToken: grantToken });
           });
-          return;
+          return false;
         }
-        if (!result.cancelled) setActionError(result.message || '保存失败');
+        if (!result.cancelled) {
+          const message = adminErrorMessage(result.message, { fallback: '保存失败，请重试。' });
+          setActionError(message);
+          show(message, 'error');
+        }
+        await fetchData();
+        return false;
       }
       await fetchData();
+      return true;
     } catch {
       setActionError('保存商品失败，请重试。');
+      show('保存失败，请稍后重试。', 'error');
+      return false;
     } finally {
       setPendingEdits((value) => value - 1);
     }
@@ -1461,7 +1566,7 @@ function OrderDetailPanel({
         <h3 className="font-medium">目录调价后的订单复核</h3>
         <p className="text-sm">本订单尚未由 Libereal 接受，价格复核仍在处理中。客户回复由询价工作人员登记。</p>
         {permissions?.includes('finance.write')
-          ? <CatalogRepricingFinance key={order.pendingCatalogRepricing.proposalHash} {...order.pendingCatalogRepricing} onRecorded={fetchData} />
+          ? <CatalogRepricingFinance key={order.pendingCatalogRepricing.proposalHash} {...order.pendingCatalogRepricing} onRecorded={async () => { await fetchData(); }} />
           : <p className="text-sm">需要财务核对的订单，由财务人员在此接续。</p>}
       </section>}
       {((order.pointsPersonal || 0) > 0 || (order.pointsGroup || 0) > 0) && (
@@ -1505,11 +1610,14 @@ function OrderDetailPanel({
         <p className="text-xs text-gray-600 mb-2">状态更新</p>
         <div className="flex flex-wrap gap-2 min-w-0">
           {Object.keys(ORDER_STATUS_CONFIG).filter((s) => (
-            order.status === s
-            || (isOrderStatus(order.status) && isOrderStatus(s) && canTransitionOrder(order.status, s)
-              && canApplyOrderStatus(permissions, order, s)
-              && (s !== 'confirmed' || order.approvalPreview?.action === 'accept_order')
-              && !(s === 'closed' && normalizeOrderPaymentMethod(order.paymentMethod) === 'alipay' && order.paidAt))
+            s !== 'partially_shipped'
+            && s !== 'shipped'
+            && (order.status === s
+              || (isOrderStatus(order.status) && isOrderStatus(s) && canTransitionOrder(order.status, s)
+                && canApplyOrderStatus(permissions, order, s)
+                && (s !== 'confirmed' || order.approvalPreview?.action === 'accept_order')
+                && (s !== 'completed' || order.status === 'shipped')
+                && !(s === 'closed' && normalizeOrderPaymentMethod(order.paymentMethod) === 'alipay' && order.paidAt)))
           )).map(s => (
             <button key={s} type="button" disabled={order.status === s} onClick={async () => {
               if (s === 'confirmed') {
@@ -1647,9 +1755,9 @@ function OrderDetailPanel({
           })()}
         </div>
       </div>
-      <ShipmentPanel order={order} orderItems={orderItems} fetchData={fetchData} canWriteOrders={canWriteOrders} beginMfaStepUp={beginMfaStepUp} />
+      <ShipmentPanel order={order} orderItems={orderItems} fetchData={fetchData} canWriteOrders={canWriteOrders} />
       {['confirmed','partially_shipped','shipped','completed','cancelled','closed'].includes(order.status) &&
-        <FulfillmentPanel key={order.id} orderId={order.id} canWrite={permissions?.includes('orders.write') === true} stepUp={beginMfaStepUp} onUpdated={fetchData}/>}
+        <FulfillmentPanel key={order.id} orderId={order.id} canWrite={permissions?.includes('orders.write') === true} stepUp={beginMfaStepUp} onUpdated={async () => { await fetchData(); }}/>}
 
       {permissions?.includes('orders.read') && (
         <Link href={`/admin/after-sales?orderId=${encodeURIComponent(order.id)}`} className="inline-flex text-sm font-medium text-brand-700 underline">查看本单售后</Link>
@@ -1687,6 +1795,7 @@ function OrderDetailPanel({
               {order.quoteSentAt && <p className="text-xs">发送时间 {new Date(order.quoteSentAt).toLocaleString('zh-CN')}</p>}
             </div>
           </div>
+
         ) : null}
         {acceptanceNeedsVerification && (
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">平台接单记录待核实</p>
@@ -1763,91 +1872,6 @@ function MerchantOrderApproval({ intent, formatPrice, stale, submitting, disable
     </section>
   );
 }
-
-function ShipmentPanel({ order, orderItems, fetchData, canWriteOrders, beginMfaStepUp }: { order: Order; orderItems: OrderItem[]; fetchData: () => Promise<void>; canWriteOrders: boolean; beginMfaStepUp: BeginAdminMfaStepUp }) {
-  const [carrier, setCarrier] = useState('');
-  const [trackingNumber, setTrackingNumber] = useState('');
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [submitting, setSubmitting] = useState(false);
-  const [shipmentError, setShipmentError] = useState('');
-  const canShip = canWriteOrders && ['confirmed', 'partially_shipped'].includes(order.status);
-
-  const submit = async (stepUpToken?: string) => {
-    const items = orderItems
-      .filter((item): item is OrderItem & { id: string } => Boolean(item.id))
-      .map((item) => ({ orderItemId: item.id, quantity: quantities[item.id] || 0 }))
-      .filter((item) => item.quantity > 0);
-    if (!carrier.trim() || !trackingNumber.trim() || items.length === 0) return;
-    setShipmentError('');
-    setSubmitting(true);
-    try {
-      const response = await fetch(`/api/admin/orders/${order.id}/shipments`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          method: 'logistics',
-          carrier: carrier.trim(),
-          trackingNumber: trackingNumber.trim(),
-          items,
-          ...(stepUpToken ? { stepUpToken } : {}),
-        }),
-      });
-      const data = await response.json().catch(() => ({})) as { error?: string; requiredPermission?: string };
-      if (response.ok) {
-        setCarrier('');
-        setTrackingNumber('');
-        setQuantities({});
-        await fetchData();
-      } else if (!stepUpToken && isAdminMfaStepUpResponse(response.status, data.error)) {
-        await beginMfaStepUp((grantToken) => submit(grantToken));
-      } else {
-        setShipmentError(orderActionErrorMessage(data));
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div className="pt-4 border-t border-gray-200 space-y-3">
-      <p className="text-xs text-gray-600 font-medium">发货记录</p>
-      {shipmentError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{shipmentError}</p>}
-      {order.shipments?.length ? order.shipments.map((shipment) => (
-        <div key={shipment.id} className="text-sm text-gray-700 rounded-lg bg-gray-50 px-3 py-2">
-          {shipment.carrier || '物流'} · {shipment.trackingNumber || '-'}
-          {shipment.shippedAt && <span className="ml-2 text-xs text-gray-500">{new Date(shipment.shippedAt).toLocaleString('zh-CN')}</span>}
-        </div>
-      )) : <p className="text-sm text-gray-500">暂未发货</p>}
-
-      {canShip && (
-        <div className="rounded-lg border border-gray-200 p-3 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input value={carrier} onChange={(event) => setCarrier(event.target.value)} placeholder="物流公司" className="px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-900" />
-            <input value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} placeholder="运单号" className="px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-900" />
-          </div>
-          <div className="space-y-2">
-            {orderItems.filter((item) => item.id && (item.shippedQty || 0) < (item.quantity || 1)).map((item) => {
-              const remaining = (item.quantity || 1) - (item.shippedQty || 0);
-              return (
-                <label key={item.id} className="grid grid-cols-[1fr_88px] gap-3 items-center text-sm">
-                  <span className="text-gray-700 truncate">{item.name || '未知产品'} <span className="text-gray-500">剩余 {remaining}</span></span>
-                  <input type="number" min="0" max={remaining} value={quantities[item.id!] || 0}
-                    onChange={(event) => setQuantities((current) => ({ ...current, [item.id!]: Math.min(remaining, Math.max(0, Number(event.target.value) || 0)) }))}
-                    className="px-2 py-1.5 border border-gray-200 rounded text-sm text-gray-900" />
-                </label>
-              );
-            })}
-          </div>
-          <button onClick={() => void submit()} disabled={submitting || !carrier.trim() || !trackingNumber.trim()}
-            className="w-full py-2 rounded-lg bg-brand-600 text-white text-sm font-medium disabled:opacity-50">
-            {submitting ? '提交中' : '创建发货单'}
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function OrderEvents({ events }: { events?: Array<{ id: string; type: string; actorEmail?: string; message?: string; createdAt: string }> }) {
   if (!events?.length) return null;
   return (

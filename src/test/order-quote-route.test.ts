@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { releaseOrderInventory } from '@/lib/inventory';
+import { releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
 import { releaseOrderReceivableOnCancellation } from '@/lib/customer-credit';
 import { clearAllTables, closeTestDb, getTestDb, seedAdmin, seedUser } from './db-helpers';
 
@@ -52,6 +52,8 @@ function seedCatalog(stockQuantity: number) {
 
 function seedOrder(input: {
   id?: string;
+  email?: string;
+  customerId?: string | null;
   status?: string;
   paymentMethod?: string | null;
   paidAt?: string | null;
@@ -65,8 +67,8 @@ function seedOrder(input: {
     INSERT INTO "Order" (
       id, email, customerId, subtotal, total, status, paymentMethod, shippingMethod,
       operationLogs, createdAt, updatedAt, paidAt, quoteSent
-    ) VALUES (?, 'buyer@test.com', 'buyer_1', ?, ?, ?, ?, 'logistics', '[]', datetime('now'), datetime('now'), ?, 0)
-  `).run(id, total, total, input.status ?? 'pending', input.paymentMethod ?? 'bank_transfer', input.paidAt ?? null);
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'logistics', '[]', datetime('now'), datetime('now'), ?, 0)
+  `).run(id, input.email ?? 'buyer@test.com', input.customerId === undefined ? 'buyer_1' : input.customerId, total, total, input.status ?? 'pending', input.paymentMethod ?? 'bank_transfer', input.paidAt ?? null);
   getTestDb().prepare(`
     INSERT INTO OrderItem (id, orderId, position, productId, name, unitPrice, quantity, shippedQty, status, createdAt, updatedAt)
     VALUES (?, ?, 0, 'p1', '产品A', 100, ?, 0, 'pending', datetime('now'), datetime('now'))
@@ -79,6 +81,11 @@ async function postQuote(id = 'o1', body?: object) {
 
 function orderRow(id = 'o1') {
   return getTestDb().prepare('SELECT status, quoteSent FROM "Order" WHERE id = ?').get(id) as { status: string; quoteSent: number };
+}
+
+function rewriteOrderItemAsHistoricalCatalogLine(catalogNumber: string, metadata?: Record<string, unknown>) {
+  getTestDb().prepare('UPDATE OrderItem SET productId = NULL, catalogNumber = ?, metadata = ? WHERE orderId = ?')
+    .run(catalogNumber, metadata ? JSON.stringify(metadata) : null, 'o1');
 }
 
 describe('POST /api/orders/[id]/quote', () => {
@@ -94,6 +101,72 @@ describe('POST /api/orders/[id]/quote', () => {
       VALUES ('credit-buyer', 'buyer_1', 100000, 0, 'active', datetime('now'))
     `).run();
     seedCatalog(10);
+  });
+
+  it('blocks a quote for a deactivated customer before marking it sent', async () => {
+    seedOrder({});
+    getTestDb().exec("UPDATE User SET deactivatedAt=CURRENT_TIMESTAMP WHERE id='buyer_1'");
+    expect((await postQuote()).status).toBe(403);
+    expect(orderRow()).toEqual({ status: 'pending', quoteSent: 0 });
+  });
+
+  it('confirms an active historical order by case-insensitive email fallback', async () => {
+    getTestDb().prepare("UPDATE User SET email = 'Buyer@Example.COM' WHERE id = 'buyer_1'").run();
+    seedOrder({ email: 'bUyEr@eXaMpLe.cOm', customerId: null });
+
+    const response = await postQuote('o1', { approvalVersion: (await displayedApproval()).version });
+
+    expect(response.status).toBe(200);
+    expect(orderRow()).toMatchObject({ status: 'confirmed', quoteSent: 1 });
+  });
+
+  it('blocks a deactivated historical order by case-insensitive email fallback', async () => {
+    getTestDb().prepare("UPDATE User SET email = 'Buyer@Example.COM', deactivatedAt = CURRENT_TIMESTAMP WHERE id = 'buyer_1'").run();
+    seedOrder({ email: 'bUyEr@eXaMpLe.cOm', customerId: null });
+
+    const response = await postQuote('o1', { approvalVersion: (await displayedApproval()).version });
+
+    expect(response.status).toBe(403);
+    expect(orderRow()).toEqual({ status: 'pending', quoteSent: 0 });
+  });
+
+  it('rejects an email-only quote when multiple active accounts share the normalized email', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_2', email: 'Buyer@example.test', tier: 'standard' });
+    db.prepare("UPDATE User SET email = 'buyer@example.test' WHERE id = 'buyer_1'").run();
+    seedOrder({ email: 'BUYER@EXAMPLE.TEST', customerId: null, paymentMethod: 'bank_transfer' });
+
+    const response = await postQuote();
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      code: 'AMBIGUOUS_CUSTOMER_ACCOUNT',
+      error: '存在多个同邮箱客户账号，请指定明确客户后重试。',
+    });
+    expect(orderRow()).toEqual({ status: 'pending', quoteSent: 0 });
+    expect(await prisma.accountReceivable.count()).toBe(0);
+    expect(await prisma.inventoryReservation.count()).toBe(0);
+    expect(await prisma.orderStatusHistory.count()).toBe(0);
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'buyer_1' } }))
+      .toMatchObject({ usedAmount: 0 });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'buyer_2' } })).toBeNull();
+  });
+
+  it('uses the explicit customer ID for a quote when duplicate normalized emails exist', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_2', email: 'Buyer@example.test', tier: 'standard' });
+    db.prepare("UPDATE User SET email = 'buyer@example.test' WHERE id = 'buyer_1'").run();
+    seedOrder({ email: 'BUYER@EXAMPLE.TEST', customerId: 'buyer_1', paymentMethod: 'bank_transfer' });
+
+    const response = await postQuote('o1', { approvalVersion: (await displayedApproval()).version });
+
+    expect(response.status).toBe(200);
+    expect(orderRow()).toEqual({ status: 'confirmed', quoteSent: 1 });
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'o1' } }))
+      .toMatchObject({ userId: 'buyer_1', amount: 200 });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'buyer_1' } }))
+      .toMatchObject({ usedAmount: 200 });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'buyer_2' } })).toBeNull();
   });
 
   it.each(TERMINAL_STATUSES)('rejects a %s order and leaves its status unchanged', async (status) => {
@@ -138,6 +211,67 @@ describe('POST /api/orders/[id]/quote', () => {
     expect(await prisma.creditAccount.findUnique({ where: { userId: 'buyer_1' } })).toMatchObject({ usedAmount: 0 });
     expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'o1' } })).toMatchObject({ status: 'cancelled' });
     expect(await prisma.orderStatusHistory.count({ where: { toStatus: 'confirmed' } })).toBe(1);
+  });
+
+  it('keeps a historical manual reference when confirming a quote', async () => {
+    seedOrder({ status: 'pending' });
+    getTestDb().exec("UPDATE OrderItem SET productId = 'retired-manual-reference'");
+    expect((await postQuote('o1', { approvalVersion: (await displayedApproval()).version })).status).toBe(200);
+    expect(await prisma.orderItem.findFirst()).toMatchObject({ inventoryExempt: true, productId: 'retired-manual-reference' });
+    expect(await prisma.inventoryReservation.count()).toBe(0);
+  });
+
+  it('backfills a historical product identity before reserving inventory', async () => {
+    seedOrder({ status: 'pending', paymentMethod: 'bank_transfer', quantity: 2, total: 200 });
+    rewriteOrderItemAsHistoricalCatalogLine('p1', { brand: '测试品牌' });
+
+    const response = await postQuote('o1', { approvalVersion: (await displayedApproval()).version });
+
+    expect(response.status).toBe(200);
+    expect(await prisma.orderItem.findFirst()).toMatchObject({
+      productId: 'p1', inventoryExempt: false, catalogNumber: 'p1',
+    });
+    expect(await prisma.inventoryReservation.count()).toBe(1);
+    expect(await prisma.inventoryReservation.findFirst()).toMatchObject({ quantity: 2, status: 'active' });
+  });
+
+  it('backfills a variant-only historical catalog number and reserves its stock', async () => {
+    const db = getTestDb();
+    db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('v1', 'p1', 'PACK-1', '盒', 100)").run();
+    seedOrder({ status: 'pending', paymentMethod: 'bank_transfer', quantity: 2, total: 200 });
+    rewriteOrderItemAsHistoricalCatalogLine('PACK-1', { brand: '测试品牌', spec: '盒' });
+    db.exec('UPDATE OrderItem SET inventoryExempt = 1');
+
+    const response = await postQuote('o1', { approvalVersion: (await displayedApproval()).version });
+
+    expect(response.status).toBe(200);
+    const item = await prisma.orderItem.findFirst();
+    expect(item).toMatchObject({ productId: 'p1', inventoryExempt: false, catalogNumber: 'PACK-1' });
+    expect(JSON.parse(item?.metadata ?? '{}')).toMatchObject({ variantId: 'v1' });
+    expect(await prisma.inventoryReservation.count()).toBe(1);
+  });
+
+  it('rejects a mismatched historical package specification instead of exempting it', async () => {
+    getTestDb().exec("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('v1', 'p1', 'PACK-1', '盒', 100)");
+    seedOrder({ status: 'pending' });
+    rewriteOrderItemAsHistoricalCatalogLine('PACK-1', { brand: '测试品牌', spec: '瓶' });
+    expect((await postQuote()).status).toBe(409);
+    expect(orderRow()).toEqual({ status: 'pending', quoteSent: 0 });
+    expect(await prisma.inventoryReservation.count()).toBe(0);
+  });
+
+  it('does not let an out-of-stock historical catalog line bypass the quote confirmation check', async () => {
+    getTestDb().prepare("UPDATE Product SET stockQuantity = 1 WHERE id = 'p1'").run();
+    seedOrder({ status: 'pending', paymentMethod: 'bank_transfer', quantity: 2, total: 200 });
+    rewriteOrderItemAsHistoricalCatalogLine('p1', { brand: '测试品牌' });
+
+    const response = await postQuote('o1', { approvalVersion: (await displayedApproval()).version });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ error: 'INSUFFICIENT_AVAILABLE_INVENTORY' });
+    expect(orderRow()).toEqual({ status: 'pending', quoteSent: 0 });
+    expect(await prisma.orderItem.findFirst()).toMatchObject({ productId: null, inventoryExempt: false });
+    expect(await prisma.inventoryReservation.count()).toBe(0);
   });
 
   it('confirms a pending post-delivery order and reserves product inventory and credit', async () => {
@@ -188,6 +322,17 @@ describe('POST /api/orders/[id]/quote', () => {
     expect(await prisma.inventoryReservation.count()).toBe(0);
     expect(await prisma.accountReceivable.count()).toBe(0);
     expect(await prisma.orderStatusHistory.count()).toBe(0);
+  });
+
+  it('links an unpaid historical quote before the payment callback checks stock', async () => {
+    seedOrder({ status: 'unpaid', paymentMethod: 'alipay', quantity: 2 });
+    rewriteOrderItemAsHistoricalCatalogLine('p1', { brand: '测试品牌' });
+    getTestDb().exec('UPDATE Product SET stockQuantity = 0; UPDATE OrderItem SET inventoryExempt = 1');
+    expect((await postQuote()).status).toBe(200);
+    expect(await prisma.orderItem.findFirst()).toMatchObject({ productId: 'p1', inventoryExempt: false });
+    expect(await prisma.inventoryReservation.count()).toBe(0);
+    await expect(prisma.$transaction(tx => reserveOrderInventory(tx, 'o1', null, '收款', { catalogLinesOnly: true })))
+      .rejects.toThrow('INSUFFICIENT_AVAILABLE_INVENTORY');
   });
 
   it('rejects confirming an unpaid but already paid Alipay order', async () => {

@@ -42,6 +42,7 @@ export async function GET(req: NextRequest) {
 
     const catalogCandidates = await prisma.product.findMany({
       where: {
+        ...STOREFRONT_HIDDEN_HAZARDOUS,
         ...HOT_PRODUCT_EXCLUSIONS,
       },
       select: PRODUCT_LIST_SELECT,

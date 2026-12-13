@@ -382,6 +382,8 @@ describe('Admin orders MFA step-up flow', () => {
 
     // Archive withdraw button
     fireEvent.click(screen.getAllByRole('button', { name: '取消并归档' })[0]);
+    const withdrawConfirm = await screen.findByRole('dialog', { name: '确认取消并归档订单' });
+    fireEvent.click(within(withdrawConfirm).getByRole('button', { name: '取消并归档' }));
     await completeStagingStepUpDialog();
     await waitFor(() => {
       const delRetry = fetchMock.mock.calls.find(([url, init]) =>
@@ -395,6 +397,8 @@ describe('Admin orders MFA step-up flow', () => {
     cleanup();
     render(<ArchivedOrdersPage />);
     fireEvent.click(await screen.findByRole('button', { name: '还原' }));
+    const restoreConfirm = await screen.findByRole('dialog', { name: '还原订单' });
+    fireEvent.click(within(restoreConfirm).getByRole('button', { name: '确认还原' }));
     await completeStagingStepUpDialog();
     await waitFor(() => {
       const unarchiveRetry = fetchMock.mock.calls.find(([url, init]) =>

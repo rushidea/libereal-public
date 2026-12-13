@@ -1,8 +1,10 @@
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { customerShipmentFields } from '@/lib/fulfillment-legacy';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession, requireAdmin } from '@/lib/session';
 import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, getVerifiedInventoryError, revalidateReferencePriceEvidence, verifyAndPriceItems, type PriceLookupItem, type VerifiedItem } from '@/lib/pricing';
+import { assertCatalogLinesAvailable } from '@/lib/product-visibility';
 import { reportError } from '@/lib/errorReporting';
 import type { Prisma } from '@prisma/client';
 import { sendAdminOperationalEmail } from '@/lib/mail';
@@ -334,13 +336,16 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, approvalStatus: true, creditAccount: { select: { status: true } } },
+      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, creditAccount: { select: { status: true } } },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
     const forcedAckBlock = await assertNoPendingForcedAck(session.user.id as string, user.role);
     if (forcedAckBlock) return forcedAckBlock;
+    if (user.deactivatedAt) {
+      return NextResponse.json({ error: '账户已停用，暂时无法提交订单。' }, { status: 403 });
+    }
     if (user.isFrozen) {
       return NextResponse.json({ error: '账户已冻结，暂时无法提交订单或询价。' }, { status: 403 });
     }
@@ -387,13 +392,13 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     const priced = dependencies.ready
       ? await unifiedOrderItems(dependencies.client, dependencies.createSnapshot, dependencies.resolveIdentities,
         items, session.user.id as string, promotionPreference?.excludedPromotionIds)
-      : await verifyAndPriceItems(items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true });
+      : await verifyAndPriceItems(items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true, requireCatalogAvailability: true });
     const { verifiedItems, verifiedSubtotal, mismatchedCount } = priced;
     const sourceIndices = (verifiedItems as Array<VerifiedItem & { sourceIndex?: number }>).map((item, index) => item.sourceIndex ?? index);
     const unavailableItem = verifiedItems.find((item) => getVerifiedInventoryError(item));
     if (unavailableItem) {
       const inventoryError = getVerifiedInventoryError(unavailableItem);
-      if (unavailableItem.variantId && inventoryError === 'INSUFFICIENT_STOCK') {
+      if (unavailableItem.variantId) {
         return NextResponse.json({
           error: VARIANT_STOCK_INSUFFICIENT_MESSAGE,
           code: VARIANT_STOCK_INSUFFICIENT,
@@ -639,6 +644,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     let order: Awaited<ReturnType<typeof prisma.order.create>>;
     try {
       order = await withAllocatedOrderNumber(prisma, async (tx, orderId) => {
+          await assertCustomerNotDeactivated(tx, session.user!.id as string);
+          await assertCatalogLinesAvailable(tx, verifiedItems);
           // 事务内再次校验积分余额。积分在下单时扣减并作为订单占用，
           // 取消订单时按现有退款逻辑退回，避免支付宝到账后才扣减造成支付已成功但积分结算失败。
           if (pointsBreakdown) {
@@ -664,7 +671,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
             ? unifiedOrderItems(tx, dependencies.createSnapshot, dependencies.resolveIdentities,
               items, session.user.id as string, promotionPreference?.excludedPromotionIds)
             : verifyAndPriceItems(items, { db: tx, userId: session.user.id as string,
-              allowClientFallback: false, strictQuantity: true });
+              allowClientFallback: false, strictQuantity: true, requireCatalogAvailability: true });
           const rechecked = await recheckPromise.catch((error: unknown) => {
             if (error instanceof Error && ['REFERENCE_PRICE_PROMOTION_INVALID', 'CLIENT_FALLBACK_FORBIDDEN',
               'PRODUCT_VARIANT_NOT_FOUND', 'PRODUCT_VARIANT_MISMATCH', 'PRODUCT_REQUIRES_INQUIRY',
@@ -789,7 +796,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
             },
           });
 
-          await reserveOrderInventory(tx, created.id, session.user!.id as string, '下单预占规格库存', { variantLinesOnly: true });
+          await reserveOrderInventory(tx, created.id, session.user!.id as string, '下单预占库存', { catalogLinesOnly: true });
 
           if (pointsBreakdown) {
             const applied = await applyOrderPointsDeduction(tx, created.id);
@@ -810,6 +817,11 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
           return created;
       }, orderCreatedAt);
     } catch (error) {
+      if (error instanceof AmbiguousCheckoutCustomerError) return error.response();
+      if (error instanceof DeactivatedCustomerError) return error.response();
+      if (error instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(error.message)) {
+        return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
+      }
       if (isVariantStockInsufficientError(error)) {
         return NextResponse.json({ error: VARIANT_STOCK_INSUFFICIENT_MESSAGE, code: VARIANT_STOCK_INSUFFICIENT }, { status: 400 });
       }
@@ -865,7 +877,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     if (discountError) return NextResponse.json({ error: discountError }, { status: 409 });
     if (err instanceof CustomerUnavailableProductError) {
       return NextResponse.json(
-        { error: `${err.productName} 已下架，无法提交订单`, catalogNumber: err.catalogNumber },
+        { error: `${err.customerMessage}，无法提交订单。`, catalogNumber: err.catalogNumber },
         { status: 400 },
       );
     }

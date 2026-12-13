@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  assertVariantsCanBeRemoved,
   findBlockedVariantRemovals,
   formatVariantRemovalBlockedMessage,
   variantIdFromItemMetadata,
   variantIdsReferencedByCart,
   type VariantRemovalEvidence,
 } from '@/lib/variant-removal-guard';
+import { prisma } from '@/lib/prisma';
+import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 
 const removed = [
   { id: 'variant-100', catalogNumber: 'CAT-1-100', spec: '100 µL' },
@@ -136,3 +139,33 @@ function evidence(overrides: Partial<VariantRemovalEvidence> = {}): VariantRemov
     ...overrides,
   };
 }
+
+describe('variant price records in SQLite', () => {
+  beforeAll(() => { getTestDb(); });
+  afterAll(() => { closeTestDb(); });
+  beforeEach(() => {
+    const db = getTestDb();
+    clearAllTables(db);
+    db.prepare("INSERT INTO Product (id, catalogNumber, name, brand, price, updatedAt) VALUES ('catalog', 'SYN', '合成商品', '示例', 20, datetime('now'))").run();
+    db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('variant-100', 'catalog', 'CAT-1-100', '100 µL', 40)").run();
+  });
+
+  it.each(['ProductPrice', 'ProductPriceBreak'] as const)('blocks physical deletion with %s and allows deactivation', async (table) => {
+    const db = getTestDb();
+    if (table === 'ProductPrice') {
+      db.prepare("INSERT INTO ProductPrice (id, productId, variantId, kind, amount, isActive) VALUES ('history', 'catalog', 'variant-100', 'list', 40, 0)").run();
+    } else {
+      db.prepare("INSERT INTO ProductPriceBreak (id, productId, variantId, kind, label, updatedAt) VALUES ('history', 'catalog', 'variant-100', 'tier', '阶梯', datetime('now'))").run();
+    }
+    expect(db.pragma(`foreign_key_list(${table})`)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: 'variantId', table: 'ProductVariant', on_delete: 'CASCADE' }),
+    ]));
+    await expect(prisma.$transaction(async (tx) => {
+      await assertVariantsCanBeRemoved(tx, [removed[0]]);
+      await tx.productVariant.delete({ where: { id: 'variant-100' } });
+    })).rejects.toThrow(/不能删除.*停用规格/);
+    await prisma.productVariant.update({ where: { id: 'variant-100' }, data: { isActive: false } });
+    expect(db.prepare('SELECT isActive FROM ProductVariant WHERE id = ?').get('variant-100')).toEqual({ isActive: 0 });
+    expect(db.prepare(`SELECT variantId FROM ${table} WHERE id = ?`).get('history')).toEqual({ variantId: 'variant-100' });
+  });
+});

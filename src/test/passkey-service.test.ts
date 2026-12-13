@@ -51,7 +51,7 @@ import { testDatabasePath } from './test-database-path';
 
 function createSchema(db: Database.Database): void {
   db.exec(`
-    CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT);
+    CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT, deactivatedAt TEXT, sessionVersion INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE TransientEntry (key TEXT PRIMARY KEY, value TEXT NOT NULL, expiresAt TEXT NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
     CREATE TABLE MfaChallenge (
       id TEXT PRIMARY KEY,
@@ -249,6 +249,18 @@ describe('Passkey security flow', () => {
     await expect(createPasskeyLoginChallenge({ email: 'missing@example.com' })).rejects.toThrow('PASSKEY_LOGIN_USER_NOT_FOUND');
   });
 
+  it('does not create a login challenge for a deactivated account', async () => {
+    const db = new Database(dbPath);
+    db.prepare('INSERT INTO User (id, email, name, deactivatedAt) VALUES (?, ?, ?, ?)').run('user-1', 'user@example.com', 'User', new Date(0).toISOString());
+    db.prepare(`
+      INSERT INTO user_authenticators (id, user_id, type, name, credential_data, credential_id, created_at, updated_at)
+      VALUES ('passkey-1', 'user-1', 'passkey', 'Phone', ?, 'AQID', ?, ?)
+    `).run(JSON.stringify({ publicKey: 'BAUG', counter: 0 }), new Date().toISOString(), new Date().toISOString());
+    db.close();
+
+    await expect(createPasskeyLoginChallenge({ email: 'user@example.com' })).rejects.toThrow('PASSKEY_LOGIN_USER_NOT_FOUND');
+  });
+
   it('uses a discoverable credential to identify the account without an email', async () => {
     const db = new Database(dbPath);
     db.prepare('INSERT INTO User (id, email, name) VALUES (?, ?, ?)').run('user-1', 'user@example.com', 'User');
@@ -284,6 +296,79 @@ describe('Passkey security flow', () => {
       },
     }));
     expect(await consumePasskeyVerifiedToken(result.passkeyToken, result.challengeId, result.challengeToken, ephemeralStore.store)).toMatchObject({ userId: 'user-1' });
+  });
+
+  it('rejects a non-discoverable login revoked while the assertion is verifying', async () => {
+    const db = new Database(dbPath);
+    db.prepare('INSERT INTO User (id, email, name) VALUES (?, ?, ?)').run('user-1', 'user@example.com', 'User');
+    db.prepare(`
+      INSERT INTO user_authenticators (id, user_id, type, name, credential_data, credential_id, created_at, updated_at)
+      VALUES ('passkey-1', 'user-1', 'passkey', 'Phone', ?, 'AQID', ?, ?)
+    `).run(JSON.stringify({ publicKey: 'BAUG', counter: 0, transports: ['internal'] }), new Date().toISOString(), new Date().toISOString());
+    const loginChallenge = insertLoginChallenge(db, 'user-1', 'credentials');
+    db.close();
+
+    await createPasskeyLoginOptions({
+      userId: 'user-1',
+      challengeId: loginChallenge.id,
+      challengeToken: loginChallenge.token,
+      store: ephemeralStore.store,
+    });
+    webauthnMocks.verifyAuthenticationResponse.mockImplementation(async () => {
+      const revocationDb = new Database(dbPath);
+      revocationDb.prepare('UPDATE User SET sessionVersion = sessionVersion + 1 WHERE id = ?').run('user-1');
+      revocationDb.close();
+      return {
+        verified: true,
+        authenticationInfo: { credentialID: Uint8Array.from([1, 2, 3]), newCounter: 0, userVerified: true },
+      };
+    });
+
+    await expect(verifyPasskeyLogin({
+      userId: 'user-1',
+      provider: 'credentials',
+      challengeId: loginChallenge.id,
+      challengeToken: loginChallenge.token,
+      response: { id: 'AQID' } as never,
+      store: ephemeralStore.store,
+      rateLimitStore: ephemeralStore.store,
+    })).rejects.toThrow('PASSKEY_LOGIN_INVALID');
+
+    const check = new Database(dbPath, { readonly: true });
+    expect((check.prepare("SELECT COUNT(*) AS count FROM SecurityEvent WHERE eventType = 'PASSKEY_LOGIN_SUCCESS'").get() as { count: number }).count).toBe(0);
+    check.close();
+  });
+
+  it('rejects a discoverable login revoked while the assertion is verifying', async () => {
+    const db = new Database(dbPath);
+    db.prepare('INSERT INTO User (id, email, name) VALUES (?, ?, ?)').run('user-1', 'user@example.com', 'User');
+    db.prepare(`
+      INSERT INTO user_authenticators (id, user_id, type, name, credential_data, credential_id, created_at, updated_at)
+      VALUES ('passkey-1', 'user-1', 'passkey', 'Phone', ?, 'AQID', ?, ?)
+    `).run(JSON.stringify({ publicKey: 'BAUG', counter: 0, transports: ['internal'] }), new Date().toISOString(), new Date().toISOString());
+    db.close();
+
+    const started = await createDiscoverablePasskeyLoginOptions({ store: ephemeralStore.store, rateLimitStore: ephemeralStore.store });
+    webauthnMocks.verifyAuthenticationResponse.mockImplementation(async () => {
+      const revocationDb = new Database(dbPath);
+      revocationDb.prepare('UPDATE User SET sessionVersion = sessionVersion + 1 WHERE id = ?').run('user-1');
+      revocationDb.close();
+      return {
+        verified: true,
+        authenticationInfo: { credentialID: Uint8Array.from([1, 2, 3]), newCounter: 0, userVerified: true },
+      };
+    });
+
+    await expect(verifyDiscoverablePasskeyLogin({
+      challengeId: started.challengeId,
+      response: { id: 'AQID' } as never,
+      store: ephemeralStore.store,
+      rateLimitStore: ephemeralStore.store,
+    })).rejects.toThrow('PASSKEY_LOGIN_INVALID');
+
+    const check = new Database(dbPath, { readonly: true });
+    expect((check.prepare("SELECT COUNT(*) AS count FROM SecurityEvent WHERE eventType = 'PASSKEY_LOGIN_SUCCESS'").get() as { count: number }).count).toBe(0);
+    check.close();
   });
 
   it('renames an enabled passkey and preserves its management history', async () => {

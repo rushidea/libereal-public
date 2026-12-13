@@ -24,6 +24,7 @@ export const PRODUCT_LIST_SELECT = {
   hazardous: true,
   spec: true,
   price: true,
+  pricingMode: true,
   promotionalPrice: true,
   promotion: true,
   originalPrice: true,
@@ -38,6 +39,10 @@ export const PRODUCT_LIST_SELECT = {
 /** Select for product admin list (adds timestamps for audit + admin-only fields). */
 export const PRODUCT_ADMIN_LIST_SELECT = {
   ...PRODUCT_LIST_SELECT,
+  isListed: true,
+  type: true,
+  salesUnit: true,
+  deletedAt: true,
   createdAt: true,
   updatedAt: true,
   costPrice: true, // 进货价。商品接口按定价或财务权限再裁剪

@@ -49,13 +49,13 @@ function createSyntheticPrisma() {
   db.exec(`
     CREATE TABLE Product (
       id TEXT PRIMARY KEY, catalogNumber TEXT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, price REAL NOT NULL,
-      pricingMode TEXT NOT NULL DEFAULT 'fixed', originalPrice REAL, category TEXT, subcategory TEXT, spec TEXT, salesUnit TEXT, imageUrl TEXT, inStock BOOLEAN NOT NULL DEFAULT 1,
+      pricingMode TEXT NOT NULL DEFAULT 'fixed', originalPrice REAL, category TEXT, subcategory TEXT, spec TEXT, salesUnit TEXT, imageUrl TEXT, inStock BOOLEAN NOT NULL DEFAULT 1, isListed BOOLEAN NOT NULL DEFAULT 1,
       promotionalPrice REAL, promotion BOOLEAN NOT NULL DEFAULT 0, costPrice REAL, minimumSalePrice REAL, subBrand TEXT, leadTime TEXT,
       hazardous BOOLEAN NOT NULL DEFAULT 0, stockQuantity INTEGER NOT NULL DEFAULT -1, deletedAt DATETIME, brandRecordId TEXT
     );
     CREATE TABLE Brand (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, defaultDiscountRate REAL, supplierQuoteRequiredAbove REAL);
     CREATE TABLE ProductVariant (
-      id TEXT PRIMARY KEY, productId TEXT NOT NULL, catalogNumber TEXT NOT NULL, spec TEXT NOT NULL, price REAL NOT NULL,
+      id TEXT PRIMARY KEY, productId TEXT NOT NULL, catalogNumber TEXT NOT NULL, spec TEXT NOT NULL, price REAL NOT NULL, isActive BOOLEAN NOT NULL DEFAULT 1,
       originalPrice REAL, promotionalPrice REAL, costPrice REAL, minimumSalePrice REAL,
       FOREIGN KEY (productId) REFERENCES Product(id) ON DELETE CASCADE
     );

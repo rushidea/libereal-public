@@ -41,6 +41,7 @@ const customer = {
 describe('代客下单请求', () => {
   it('提交客户邮箱、地址快照和第三方费用，不带 forCustomerId', () => {
     const body = buildAdminProxyOrderBody({
+      customerId: customer.id,
       customerEmail: 'buyer@lab.test',
       paymentMethod: 'rjmart',
       subtotal: 200,
@@ -69,6 +70,7 @@ describe('代客下单请求', () => {
     expect(body.addressId).toBe('addr_1');
     expect(body.addressName).toBe('李老师');
     expect(body.addressPhone).toBe('13800001111');
+    expect(body.customerId).toBe(customer.id);
     expect(body.addressText).toBe('北京市海淀区学院路1号');
     expect(body.addressInstitution).toBe('清华大学');
     expect(body.platformFee).toBe(4);
@@ -136,6 +138,7 @@ describe('代客下单页', () => {
     const body = JSON.parse(String((orderCall?.[1] as RequestInit).body));
     expect(body.customerEmail).toBe('buyer@lab.test');
     expect(body.addressId).toBe('addr_1');
+    expect(body.customerId).toBe(customer.id);
     expect(body.addressText).toBe('北京市海淀区学院路1号');
     expect(body.platformFee).toBe(4);
     expect(body.transferFee).toBe(20);

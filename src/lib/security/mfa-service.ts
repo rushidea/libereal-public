@@ -32,6 +32,7 @@ import {
   enforceMfaRateLimits,
   type MfaRateLimitStore,
 } from './mfa-rate-limit';
+import { isUserDeactivated } from '@/lib/user-status';
 
 export interface MfaLoginChallenge {
   id: string;
@@ -183,6 +184,7 @@ export async function createMfaLoginChallenge(
   if (!rateLimit.allowed) throw new Error('MFA_CHALLENGE_RATE_LIMITED');
 
   return withDatabase((db) => {
+    if (isUserDeactivated(db, userId)) throw new Error('MFA_USER_DEACTIVATED');
     const challenge = createMfaChallenge(db, {
       userId,
       purpose: 'login',
@@ -460,6 +462,7 @@ function getMfaChallengeContext(db: Database.Database, challengeId: string, toke
     FROM MfaChallenge
     WHERE id = ? AND challengeHash = ? AND purpose = ? AND provider = ?
   `).get(challengeId, hashChallengeForStorage(token), purpose, provider) as { userId: string; provider: MfaChallengeProvider } | undefined;
+  if (row && isUserDeactivated(db, row.userId)) return null;
   return row?.provider === provider ? row : null;
 }
 
@@ -762,7 +765,7 @@ function readVerifiedUser(
   mfaVerifiedAt: number,
 ): { ok: true; login: VerifiedMfaLogin } | { ok: false; reason: string; clearCookie: boolean } {
   const user = db.prepare('SELECT id, email, name FROM User WHERE id = ?').get(userId) as UserRow | undefined;
-  if (!user) return { ok: false, reason: 'USER_NOT_FOUND', clearCookie: true };
+  if (!user || isUserDeactivated(db, userId)) return { ok: false, reason: 'USER_NOT_FOUND', clearCookie: true };
   return {
     ok: true,
     login: {

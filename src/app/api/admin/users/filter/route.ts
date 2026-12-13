@@ -59,8 +59,7 @@ export async function GET(req: NextRequest) {
           institutionType: true, institutionName: true, institutionUnit: true, institutionFacility: true,
           school: true, college: true, major: true, building: true, piLab: true, affiliatedLab: true,
           tier: true, points: true,
-          isNewUser: true, createdAt: true, discountRate: true,
-          brandDiscounts: true, sourceTemplateId: true,
+          isNewUser: true, createdAt: true, sourceTemplateId: true,
         },
       }),
       prisma.user.findMany({

@@ -1,3 +1,4 @@
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { requirePhysicalStatus } from '@/lib/fulfillment-legacy';
 import { prepareOrderPurchases } from '@/lib/purchase-orders';
@@ -8,13 +9,14 @@ import { orderItemView } from '@/lib/commerce-records';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import {
   evaluatePostDeliveryCredit,
+  recalculateUserTier,
   releaseOrderReceivableOnCancellation,
   reserveOrderCredit,
 } from '@/lib/customer-credit';
 import type { OrderCreditReviewSummary } from '@/lib/credit-summary';
 import { assertOrderTransition, isAutoCloseableOrderStatus, isInactiveOrderStatus, requiresPaidAlipayRefund } from '@/lib/order-domain';
 import { restoreRedeemedOrderCoupons } from '@/lib/coupon-service';
-import { releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
+import { compareBatches, eligible, releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
 import { orderStatusRequiresFinanceWrite, receivableOccupiesCredit } from '@/lib/order-finance-access';
 import { alipayCancellationPending, recordOrderChangeDuringAlipayReview } from '@/lib/order-payment-review';
 import { alipayReceiptWhere } from '@/lib/payment-concurrency';
@@ -36,7 +38,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       include: {
         ...ORDER_APPROVAL_INCLUDE,
         statusHistory: { orderBy: { createdAt: 'asc' } },
-        shipments: { orderBy: { createdAt: 'desc' }, include: { items: true } },
+        shipments: { orderBy: { createdAt: 'desc' }, omit: { idempotencyKey: true, idempotencyFingerprint: true }, include: { items: true } },
         events: { orderBy: { createdAt: 'asc' } },
       },
     });
@@ -44,6 +46,12 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
     const { orderItems, paymentAttempts, ...rest } = order;
+    const now = new Date();
+    const activeReservations = await prisma.inventoryReservation.findMany({
+      where: { orderId: order.id, status: 'active' },
+      include: { batchAllocations: { include: { batch: true } } },
+    });
+    const reservationsByItemId = new Map(activeReservations.map((reservation) => [reservation.orderItemId, reservation]));
     const pendingPricing = order.inquiryId && isAutoCloseableOrderStatus(order.status)
       ? await pendingOrderRepricing(prisma, order.id) : null;
     const creditEval = order.status === 'pending' && isPostDeliveryPaymentMethod(order.paymentMethod)
@@ -77,7 +85,24 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         ...rest,
         inquiry: undefined,
         receivable: undefined,
-        items: orderItems.map(orderItemView),
+        items: orderItems.map((item) => {
+          const r = reservationsByItemId.get(item.id);
+          if (!r) return orderItemView(item);
+          return {
+            ...orderItemView(item),
+            inventoryAccountId: r.inventoryAccountId,
+            supplierBackorderQty: r.supplierBackorderQty,
+            suggestedBatchAllocations: r.batchAllocations
+              .filter((a) => (a.quantity - a.fulfilledQuantity - a.releasedQuantity) > 0 && eligible(a.batch, now))
+              .sort((a, b) => compareBatches(a.batch, b.batch))
+              .map((a) => ({
+                batchId: a.batchId,
+                batchNumber: a.batch.batchNumber,
+                expiryDate: a.batch.expiryDate,
+                quantity: a.quantity - a.fulfilledQuantity - a.releasedQuantity,
+              })),
+          };
+        }),
         payment: getAlipayPaymentSummary(rest, getLatestAlipayAttempt(paymentAttempts)),
         approvalPreview: await merchantOrderApprovalPreview(prisma, order, creditEval),
         acceptedAt: acceptanceHistory?.createdAt ?? null,
@@ -108,6 +133,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       where: { id },
       select: {
         id: true,
+        customerId: true, email: true,
         status: true,
         paymentMethod: true,
         paidAt: true,
@@ -160,6 +186,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const updated = await prisma.$transaction(async (tx) => {
       if ((status === 'cancelled' || status === 'closed')
         && await recordOrderChangeDuringAlipayReview(tx, id, admin, status, reason)) return null;
+      if (status === 'confirmed' && existing.status !== 'confirmed') {
+        await assertCustomerNotDeactivated(tx, existing.customerId, existing.email);
+      }
       await requirePhysicalStatus(tx, id, existing.status, status);
       if (accepting) await assertOrderPricingResolved(tx, id);
       const acceptance = accepting ? await verifyMerchantOrderAcceptance(tx, id, body.approvalVersion) : null;
@@ -197,7 +226,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       } });
       if (acceptance) {
         if (isPostDeliveryPaymentMethod(acceptance.order.paymentMethod)) await reserveOrderCredit(tx, id, admin.id);
-        await reserveOrderInventory(tx, id, admin.id);
+        await reserveOrderInventory(tx, id, admin.id, '订单确认预占库存', { catalogLinesOnly: true });
         await prepareOrderPurchases(tx, id, admin);
       }
       if (isInactiveOrderStatus(status) && !isInactiveOrderStatus(existing.status)) {
@@ -214,12 +243,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           reason: status === 'closed' ? '管理员关闭订单退回积分' : '管理员取消订单退回积分',
         }));
       }
+      if (status === 'completed' && existing.status !== 'completed' && result.customerId && result.paidAt) {
+        await recalculateUserTier(tx, result.customerId, new Date(), { settlement: true, actorId: admin.id });
+      }
       if (status && status !== existing.status) await writeAuditLog({ actorId: admin.id, actorEmail: admin.email, action: 'order.status_changed', resource: 'orders', targetType: 'Order', targetId: id, before: { status: existing.status }, after: { status }, reason }, tx);
       return result;
     }, { isolationLevel: 'Serializable' });
     if (!updated) return NextResponse.json(alipayCancellationPending, { status: 409 });
     return NextResponse.json({ order: updated });
   } catch (err) {
+    if (err instanceof AmbiguousCheckoutCustomerError) return err.response();
+    if (err instanceof DeactivatedCustomerError) return err.response();
     console.error('[admin/orders/[id] PATCH] error:', err);
     const message = err instanceof Error ? err.message : '';
     const approvalConflict = accepting && orderApprovalConflict(err);
@@ -232,7 +266,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (message === POINTS_REFUND_FAILED) {
       return NextResponse.json({ error: POINTS_REFUND_FAILED }, { status: 409 });
     }
-    if (['QUOTE_REPRICE_REQUIRED', 'CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'CREDIT_USER_NOT_FOUND', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT'].includes(message)) {
+    if (['QUOTE_REPRICE_REQUIRED', 'CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'CREDIT_USER_NOT_FOUND', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INVENTORY_CATALOG_UNRESOLVED', 'INVENTORY_PRODUCT_NOT_FOUND', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT', 'SHIPMENT_REQUIRED'].includes(message)) {
       return NextResponse.json({ error: message }, { status: 409 });
     }
     if (message === 'INVALID_ORDER_STATUS') return NextResponse.json({ error: message }, { status: 400 });

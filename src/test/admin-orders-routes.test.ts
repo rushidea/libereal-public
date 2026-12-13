@@ -16,6 +16,11 @@ vi.mock('@/lib/session', async (importOriginal) => ({
   requireAdminStepUp: sessionMocks.requireAdminStepUp,
 }));
 
+import * as sessions from '@/lib/session';
+import * as organizations from '@/lib/organization-service';
+import { prisma } from '@/lib/prisma';
+import { receiveInventoryBatch, reserveOrderInventory } from '@/lib/inventory';
+import { PATCH as generalPATCH } from '@/app/api/orders/[id]/route';
 import { GET as orderGET, PATCH as orderPATCH } from '@/app/api/admin/orders/[id]/route';
 import { POST as shipmentPOST } from '@/app/api/admin/orders/[id]/shipments/route';
 import { POST as adjustmentPOST } from '@/app/api/admin/orders/[id]/adjustments/route';
@@ -67,6 +72,8 @@ describe('GET /api/admin/orders/[id]', () => {
   });
 
   it('returns order by id', async () => {
+    getTestDb().prepare('UPDATE OrderItem SET catalogNumber = ?, metadata = ? WHERE orderId = ?')
+      .run('CAT-A', JSON.stringify({ spec: '10 mL' }), 'o1');
     const res = await orderGET(new NextRequest('http://localhost:3000/api/admin/orders/o1') as NextRequest, {
       params: Promise.resolve({ id: 'o1' }),
     });
@@ -75,7 +82,7 @@ describe('GET /api/admin/orders/[id]', () => {
     expect(json.order.id).toBe('o1');
     expect(json.order.email).toBe('u1@test.com');
     expect(json.order.items).toEqual([
-      expect.objectContaining({ productId: 'p1', name: '产品A', price: 100, quantity: 2 }),
+      expect.objectContaining({ productId: 'p1', name: '产品A', catalogNumber: 'CAT-A', spec: '10 mL', price: 100, quantity: 2 }),
     ]);
     expect(json.order.payment).toBeNull();
     expect(json.order).not.toHaveProperty('paymentAttempts');
@@ -105,6 +112,104 @@ describe('PATCH /api/admin/orders/[id]', () => {
     });
   }
 
+  it.each([['admin', orderPATCH], ['general', generalPATCH]] as const)(
+    'rechecks the tier on prepaid completion through the %s route even after monthly evaluation',
+    async (_label, handler) => {
+      const db = getTestDb();
+      seedUser(db, { id: 'buyer', email: 'u1@test.com', tier: 'standard' });
+      db.exec(`
+        UPDATE User SET tierBelowSince=CURRENT_TIMESTAMP,tierEvaluatedAt=CURRENT_TIMESTAMP WHERE id='buyer';
+        UPDATE "Order" SET customerId='buyer',status='shipped',paymentMethod='alipay',paidAt=CURRENT_TIMESTAMP WHERE id='o1';
+        UPDATE OrderItem SET shippedQty=quantity WHERE orderId='o1';
+        INSERT INTO Shipment (id, orderId, method, status, shippedAt, deliveredAt, createdAt, updatedAt)
+          VALUES ('ship_o1', 'o1', 'logistics', 'delivered', datetime('now'), datetime('now'), datetime('now'), datetime('now'));
+        INSERT INTO ShipmentItem (id, shipmentId, orderItemId, quantity, createdAt)
+          VALUES ('ship_o1_item', 'ship_o1', 'o1_item_0', 2, datetime('now'));
+      `);
+      const response = await handler(makePatch('o1', { status: 'completed' }), { params: Promise.resolve({ id: 'o1' }) });
+      expect(response.status).toBe(200);
+      expect(db.prepare("SELECT tierBelowSince FROM User WHERE id='buyer'").get()).toEqual({ tierBelowSince: null });
+      expect(db.prepare("SELECT rollingSpend FROM UserTierHistory WHERE userId='buyer'").get()).toEqual({ rollingSpend: 200 });
+    },
+  );
+
+  async function seedSharedParentVariantReservation() {
+    const db = getTestDb();
+    db.exec(`
+      UPDATE Product
+      SET catalogNumber = 'SHARED-CAT', spec = 'Parent 1 L', stockQuantity = 4, inStock = 1
+      WHERE id = 'p1';
+      INSERT INTO ProductVariant(id, productId, catalogNumber, spec, price)
+        VALUES ('shared-pack', 'p1', 'SHARED-CAT', 'Variant 50 µL', 100);
+      INSERT INTO InventoryAccount (
+        id, stockMode, supplierStatus, productId, variantId,
+        actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity,
+        createdAt, updatedAt
+      ) VALUES
+        ('shared-parent-account', 'own_only', 'in_stock', 'p1', NULL, 4, 4, 0, 0, 0, datetime('now'), datetime('now')),
+        ('shared-variant-account', 'own_only', 'in_stock', 'p1', 'shared-pack', 4, 4, 0, 0, 0, datetime('now'), datetime('now'));
+    `);
+    await prisma.$transaction(tx => reserveOrderInventory(tx, 'o1'));
+  }
+
+  it.each([
+    { label: 'parent', inputSpec: ' parent 1 l ', expectedSpec: 'Parent 1 L', accountId: 'shared-parent-account', variantId: null },
+    { label: 'variant', inputSpec: ' variant 50 µl ', expectedSpec: 'Variant 50 µL', accountId: 'shared-variant-account', variantId: 'shared-pack' },
+  ])('replaces a pending line by top-level spec and reserves the $label pool canonically', async ({ inputSpec, expectedSpec, accountId, variantId }) => {
+    await seedSharedParentVariantReservation();
+
+    const response = await generalPATCH(makePatch('o1', {
+      items: [{
+        productId: 'p1', catalogNumber: ' SHARED-CAT ', name: '产品A', price: 100,
+        quantity: 2, spec: inputSpec,
+      }],
+      confirmWarnings: true,
+    }), { params: Promise.resolve({ id: 'o1' }) });
+
+    expect(response.status).toBe(200);
+    const item = await prisma.orderItem.findFirstOrThrow({ include: { inventoryReservation: true } });
+    expect(item).toMatchObject({ productId: 'p1', quantity: 2, inventoryExempt: false });
+    expect(JSON.parse(item.metadata ?? '{}')).toEqual({
+      ...(variantId ? { variantId } : {}),
+      spec: expectedSpec,
+    });
+    expect(item.inventoryReservation).toMatchObject({
+      inventoryAccountId: accountId, quantity: 2, status: 'active',
+    });
+    expect(await prisma.inventoryReservation.count()).toBe(1);
+
+    expect(await prisma.inventoryAccount.findUnique({ where: { id: 'shared-parent-account' } }))
+      .toMatchObject({ reservedQuantity: variantId ? 0 : 2, availableQuantity: variantId ? 4 : 2 });
+    expect(await prisma.inventoryAccount.findUnique({ where: { id: 'shared-variant-account' } }))
+      .toMatchObject({ reservedQuantity: variantId ? 2 : 0, availableQuantity: variantId ? 2 : 4 });
+  });
+
+  it('rejects a mismatched shared catalog specification without releasing the old reservation', async () => {
+    await seedSharedParentVariantReservation();
+
+    const response = await generalPATCH(makePatch('o1', {
+      items: [{
+        productId: 'p1', catalogNumber: ' shared-cat ', name: '产品A', price: 100,
+        quantity: 2, spec: ' unknown package ',
+      }],
+      confirmWarnings: true,
+    }), { params: Promise.resolve({ id: 'o1' }) });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ code: 'CATALOG_LINE_UNAVAILABLE' });
+    expect(await prisma.orderItem.findMany()).toMatchObject([
+      { id: 'o1_item_0', productId: 'p1', quantity: 2, metadata: null },
+    ]);
+    expect(await prisma.inventoryReservation.findMany()).toMatchObject([
+      { orderItemId: 'o1_item_0', inventoryAccountId: 'shared-parent-account', quantity: 2, status: 'active' },
+    ]);
+    expect(await prisma.inventoryReservation.count()).toBe(1);
+    expect(await prisma.inventoryAccount.findUnique({ where: { id: 'shared-parent-account' } }))
+      .toMatchObject({ reservedQuantity: 2, availableQuantity: 2 });
+    expect(await prisma.inventoryAccount.findUnique({ where: { id: 'shared-variant-account' } }))
+      .toMatchObject({ reservedQuantity: 0, availableQuantity: 4 });
+  });
+
   it('rejects closing a paid Alipay order without refund', async () => {
     getTestDb().prepare(`UPDATE "Order" SET status = 'pending', paymentMethod = 'alipay', paidAt = datetime('now') WHERE id = 'o1'`).run();
     const res = await orderPATCH(makePatch('o1', { status: 'closed' }) as NextRequest, {
@@ -113,6 +218,103 @@ describe('PATCH /api/admin/orders/[id]', () => {
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toEqual({ error: 'PAID_ORDER_REFUND_REQUIRED' });
     expect(getTestDb().prepare('SELECT status FROM "Order" WHERE id = ?').get('o1')).toEqual({ status: 'pending' });
+  });
+
+  it.each([
+    ['customer order route', generalPATCH],
+    ['admin order route', orderPATCH],
+  ] as const)('returns a clear 409 for an ambiguous active email on the %s and rolls back the update', async (_label, handler) => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer_lower', email: 'buyer@example.test' });
+    seedUser(db, { id: 'buyer_upper', email: 'Buyer@example.test' });
+    db.prepare(`UPDATE "Order" SET email = 'BUYER@EXAMPLE.TEST', customerId = NULL, status = 'pending', paymentMethod = 'bank_transfer' WHERE id = 'o1'`).run();
+
+    const customerRoute = handler === generalPATCH;
+    if (customerRoute) {
+      seedUser(db, { id: 'reviewer', email: 'reviewer@example.test' });
+      db.exec(`UPDATE "Order" SET owner_scope='organization', organization_id='org' WHERE id='o1'`);
+    }
+    const snapshot = () => ({
+      order: db.prepare('SELECT status, customerId, total FROM "Order" WHERE id = ?').get('o1'),
+      items: db.prepare('SELECT id, quantity, unitPrice FROM OrderItem WHERE orderId = ?').all('o1'),
+      histories: db.prepare('SELECT COUNT(*) AS count FROM OrderStatusHistory WHERE orderId = ?').get('o1'),
+      events: db.prepare('SELECT COUNT(*) AS count FROM OrderEvent WHERE orderId = ?').get('o1'),
+    });
+    const before = snapshot();
+    const actor = customerRoute ? vi.spyOn(sessions, 'requireActiveSession').mockResolvedValueOnce({
+      id: 'reviewer', email: 'reviewer@example.test', role: 'customer',
+    }) : null;
+    const approval = customerRoute ? vi.spyOn(organizations, 'requireOrganizationPermission')
+      .mockResolvedValueOnce({ id: 'reviewer-membership' } as never) : null;
+    const path = customerRoute ? '/api/orders/o1' : '/api/admin/orders/o1';
+    let response: Response;
+    try {
+      response = await handler(new NextRequest('http://localhost:3000' + path, {
+        method: 'PATCH', body: JSON.stringify({ status: 'confirmed' }),
+      }), { params: Promise.resolve({ id: 'o1' }) });
+      if (approval) expect(approval).toHaveBeenCalledWith('reviewer', 'org', 'organization.orders.review');
+    } finally {
+      actor?.mockRestore();
+      approval?.mockRestore();
+    }
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual(customerRoute
+      ? {
+        code: 'ORG_ORDER_REVIEW_PREVIEW_REQUIRED',
+        error: '请在组织采购页面查看订单明细后提交组织审核。',
+      }
+      : {
+        code: 'AMBIGUOUS_CUSTOMER_ACCOUNT',
+        error: '存在多个同邮箱客户账号，请指定明确客户后重试。',
+      });
+    expect(snapshot()).toEqual(before);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM InventoryReservation WHERE orderId = ?').get('o1')).toEqual({ count: 0 });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM AccountReceivable WHERE orderId = ?').get('o1')).toEqual({ count: 0 });
+  });
+
+  it.each([
+    { status: 403, code: 'ACCOUNT_DEACTIVATED', error: '账户已停用，不能提交交易。' },
+    { status: 409, code: 'AMBIGUOUS_CUSTOMER_ACCOUNT', error: '存在多个同邮箱客户账号，请指定明确客户后重试。' },
+  ])('rejects an item-only pending edit without changing holds or credit for $code', async ({ status, code, error }) => {
+    const db = getTestDb();
+    seedUser(db, { id: 'buyer', email: 'buyer@example.test' });
+    if (code === 'ACCOUNT_DEACTIVATED') {
+      db.exec("UPDATE User SET deactivatedAt = CURRENT_TIMESTAMP WHERE id = 'buyer'");
+    } else {
+      seedUser(db, { id: 'buyer_upper', email: 'Buyer@example.test' });
+    }
+    db.prepare('UPDATE "Order" SET customerId = ?, email = ? WHERE id = ?')
+      .run(status === 403 ? 'buyer' : null, 'BUYER@EXAMPLE.TEST', 'o1');
+    db.exec(`
+      INSERT INTO CreditAccount (id, userId, baseLimit, usedAmount, status, paymentTermDays, createdAt, updatedAt)
+        SELECT 'credit-' || id, id, 1000, 125, 'active', 30, datetime('now'), datetime('now')
+        FROM User WHERE id IN ('buyer', 'buyer_upper');
+      UPDATE Product SET stockQuantity = 0 WHERE id = 'p1';
+    `);
+    await prisma.$transaction(async tx => {
+      await receiveInventoryBatch(tx, { productId: 'p1', batchNumber: 'pending-edit', quantity: 4 });
+      await reserveOrderInventory(tx, 'o1');
+    });
+    const snapshot = () => ({
+      items: db.prepare('SELECT * FROM OrderItem WHERE orderId = ? ORDER BY position').all('o1'),
+      reservations: db.prepare('SELECT * FROM InventoryReservation WHERE orderId = ? ORDER BY id').all('o1'),
+      stock: db.prepare('SELECT * FROM InventoryAccount ORDER BY id').all(),
+      productStock: db.prepare('SELECT stockQuantity FROM Product WHERE id = ?').get('p1'),
+      credit: db.prepare('SELECT * FROM CreditAccount ORDER BY id').all(),
+    });
+    const before = snapshot();
+    expect(before.reservations).toHaveLength(1);
+    expect(before.stock).toContainEqual(expect.objectContaining({ availableQuantity: 2, reservedQuantity: 2 }));
+    expect(before.credit).toHaveLength(status === 403 ? 1 : 2);
+
+    const response = await generalPATCH(makePatch('o1', {
+      items: [{ productId: 'p1', catalogNumber: 'p1', name: '产品A', price: 100, quantity: 1 }],
+      confirmWarnings: true,
+    }), { params: Promise.resolve({ id: 'o1' }) });
+
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toEqual({ code, error });
+    expect(snapshot()).toEqual(before);
   });
 
   it('updates status through an allowed transition', async () => {
@@ -136,6 +338,89 @@ describe('PATCH /api/admin/orders/[id]', () => {
       params: Promise.resolve({ id: 'o1' }),
     });
     expect(res.status).toBe(409);
+  });
+
+  it.each([
+    ['confirmed', 'partially_shipped'], ['confirmed', 'shipped'], ['confirmed', 'completed'],
+    ['partially_shipped', 'shipped'], ['partially_shipped', 'completed'],
+  ])('rejects %s -> %s on both generic routes without moving stock', async (from, status) => {
+    getTestDb().prepare('UPDATE "Order" SET status = ? WHERE id = ?').run(from, 'o1');
+    for (const handler of [orderPATCH, generalPATCH]) {
+      const response = await handler(makePatch('o1', { status }), { params: Promise.resolve({ id: 'o1' }) });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: 'INVALID_ORDER_TRANSITION' });
+    }
+    expect(await prisma.order.findFirst()).toMatchObject({ status: from });
+    expect(await prisma.shipment.count()).toBe(0);
+  });
+
+  it('releases the original batch before replacing pending lines and rolls back a failed edit', async () => {
+    getTestDb().exec("UPDATE Product SET stockQuantity = 0 WHERE id = 'p1'");
+    await prisma.$transaction(async tx => {
+      await receiveInventoryBatch(tx, { productId: 'p1', batchNumber: 'edit', quantity: 4 });
+      await reserveOrderInventory(tx, 'o1');
+    });
+    const edit = (quantity: number) => generalPATCH(makePatch('o1', {
+      items: [{ productId: 'p1', catalogNumber: 'p1', name: '产品A', price: 100, quantity, shippedQty: 1 }],
+      confirmWarnings: true,
+    }), { params: Promise.resolve({ id: 'o1' }) });
+    expect((await edit(4)).status).toBe(200);
+    const replacement = await prisma.orderItem.findFirstOrThrow();
+    expect(replacement.id).not.toBe('o1_item_0');
+    expect(replacement).toMatchObject({ quantity: 4, shippedQty: 0 });
+    expect((await edit(5)).status).toBe(409);
+    expect(await prisma.orderItem.findMany()).toEqual([replacement]);
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ reservedQuantity: 4, availableQuantity: 0 });
+    expect(await prisma.inventoryBatch.findFirst()).toMatchObject({ reservedQuantity: 4 });
+    expect(await prisma.inventoryReservation.findMany()).toMatchObject([
+      { orderItemId: replacement.id, quantity: 4, status: 'active' },
+    ]);
+    expect(await prisma.inventoryReservationBatch.count()).toBe(1);
+    expect(await prisma.inventoryTransaction.count({ where: { type: 'release' } })).toBe(1);
+  });
+
+  it('rolls back released holds when a blank-product replacement resolves to zero stock', async () => {
+    const db = getTestDb();
+    db.exec("UPDATE Product SET stockQuantity = 0 WHERE id = 'p1'; INSERT INTO Product (id, catalogNumber, name, brand, price, stockQuantity, applications, reactivity, createdAt, updatedAt) VALUES ('p-zero', 'ZERO', '零库存', '测试品牌', 100, 0, '[]', '[]', datetime('now'), datetime('now'))");
+    await prisma.$transaction(async tx => {
+      await receiveInventoryBatch(tx, { productId: 'p1', batchNumber: 'edit', quantity: 2 });
+      await reserveOrderInventory(tx, 'o1');
+    });
+    const response = await generalPATCH(makePatch('o1', {
+      items: [
+        { productId: 'p1', catalogNumber: 'p1', name: '产品A', price: 100, quantity: 1 },
+        { productId: '', catalogNumber: ' zero ', brand: ' 测试品牌 ', name: '零库存', price: 100, quantity: 1 },
+      ],
+      confirmWarnings: true,
+    }), { params: Promise.resolve({ id: 'o1' }) });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: 'INSUFFICIENT_AVAILABLE_INVENTORY' });
+    expect(await prisma.orderItem.findMany({ orderBy: { position: 'asc' } })).toMatchObject([
+      { productId: 'p1', quantity: 2 },
+    ]);
+    expect(await prisma.inventoryReservation.findMany()).toMatchObject([
+      { orderItemId: 'o1_item_0', quantity: 2, status: 'active' },
+    ]);
+    expect(await prisma.inventoryAccount.findFirst({ where: { productId: 'p1', variantId: null } }))
+      .toMatchObject({ reservedQuantity: 2, availableQuantity: 0 });
+  });
+
+  it('rejects ambiguous replacement lines and persists an explicit variant without a product ID', async () => {
+    getTestDb().exec(`
+      INSERT INTO ProductVariant(id,productId,catalogNumber,spec,price)
+        VALUES ('pack-a','p1','PACK','A',100), ('pack-b','p1','PACK','B',100);
+    `);
+    const edit = (variantId?: string) => generalPATCH(makePatch('o1', {
+      items: [{ catalogNumber: 'PACK', name: '产品A', price: 100, quantity: 1, variantId, inventoryExempt: true }],
+      confirmWarnings: true,
+    }), { params: Promise.resolve({ id: 'o1' }) });
+    expect((await edit()).status).toBe(409);
+    expect(await prisma.orderItem.findFirst()).toMatchObject({ id: 'o1_item_0', quantity: 2 });
+    expect((await edit('pack-a')).status).toBe(200);
+    const saved = await prisma.orderItem.findFirstOrThrow({ include: { inventoryReservation: true } });
+    expect(saved).toMatchObject({ productId: 'p1', inventoryExempt: false, inventoryReservation: { quantity: 1 } });
+    expect(JSON.parse(saved.metadata!)).toMatchObject({ variantId: 'pack-a' });
   });
 
   it('creates a shipment and updates shipped quantities', async () => {
@@ -266,8 +551,8 @@ describe('PATCH /api/admin/orders/archive', () => {
     db.prepare(`UPDATE Product SET stockQuantity = 10, inStock = 1 WHERE id = 'p1'`).run();
     db.prepare(`
       INSERT INTO InventoryAccount (
-        id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
-      ) VALUES ('ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
+        stockMode, id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
+      ) VALUES ('own_only', 'ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
     `).run();
     db.prepare(`
       INSERT INTO InventoryReservation (
@@ -319,8 +604,8 @@ describe('PATCH /api/admin/orders/archive', () => {
     db.prepare(`UPDATE Product SET stockQuantity = 8 WHERE id = 'p1'`).run();
     db.prepare(`
       INSERT INTO InventoryAccount (
-        id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
-      ) VALUES ('ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
+        stockMode, id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
+      ) VALUES ('own_only', 'ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
     `).run();
     db.prepare(`
       INSERT INTO InventoryReservation (
@@ -347,8 +632,8 @@ describe('PATCH /api/admin/orders/archive', () => {
     db.prepare(`UPDATE "Order" SET status = 'shipped' WHERE id = 'o2'`).run();
     db.prepare(`
       INSERT INTO InventoryAccount (
-        id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
-      ) VALUES ('ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
+        stockMode, id, productId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt
+      ) VALUES ('own_only', 'ia1', 'p1', 10, 8, 2, 0, 0, datetime('now'), datetime('now'))
     `).run();
     db.prepare(`
       INSERT INTO InventoryReservation (

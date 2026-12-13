@@ -60,3 +60,7 @@ describe('pricing adjustment preview chunks', () => {
     expect(JSON.stringify(body)).not.toContain('"catalogNumber":"A"');
   });
 });
+
+it('uses UTF-8 byte counts for multibyte catalog numbers', () => {
+  expect(splitPreviewUpload({ catalogNumbers: ['货号甲', '货号乙'] }, { maxBytes: 20 })).toHaveLength(2);
+});

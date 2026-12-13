@@ -33,8 +33,10 @@ function allowExcept(denied: string | null) {
   sessionMocks.requireActiveSession.mockResolvedValue(finance);
 }
 
-function seedOrder(input: { id: string; status: string; paymentMethod: string; total?: number }) {
+function seedOrder(input: { id: string; status: string; paymentMethod: string; total?: number; quantity?: number; shippedQty?: number }) {
   const total = input.total ?? 1000;
+  const quantity = input.quantity ?? 1;
+  const shippedQty = input.shippedQty ?? 0;
   const db = getTestDb();
   db.prepare(`INSERT OR IGNORE INTO Product (id, catalogNumber, name, brand, price, stockQuantity, applications, reactivity, createdAt, updatedAt) VALUES ('p1', 'p1', '产品A', '测试品牌', 100, -1, '[]', '[]', datetime('now'), datetime('now'))`).run();
   db.prepare(`
@@ -43,8 +45,8 @@ function seedOrder(input: { id: string; status: string; paymentMethod: string; t
   `).run(input.id, total, total, input.status, input.paymentMethod);
   db.prepare(`
     INSERT INTO OrderItem (id, orderId, position, productId, name, unitPrice, quantity, shippedQty, status, createdAt, updatedAt)
-    VALUES (?, ?, 0, 'p1', '产品A', ?, 1, 0, 'pending', datetime('now'), datetime('now'))
-  `).run(`${input.id}_item`, input.id, total);
+    VALUES (?, ?, 0, 'p1', '产品A', ?, ?, ?, 'pending', datetime('now'), datetime('now'))
+  `).run(`${input.id}_item`, input.id, total, quantity, shippedQty);
 }
 
 async function seedOpenReceivable(orderId: string, amount = 1000) {
@@ -178,6 +180,27 @@ describe('order completion and financial permissions', () => {
     expect(await prisma.pointsLog.count({ where: { userId } })).toBe(0);
   });
 
+  it.each([
+    { quantity: 1, shippedQty: 0 },
+    { quantity: 2, shippedQty: 1 },
+    { quantity: 1, shippedQty: 2 },
+    { quantity: 0, shippedQty: 0 },
+  ])('rejects admin completion for stale or partial shipment and does not settle credit (%#)', async ({ quantity, shippedQty }) => {
+    seedOrder({ id: 'o_stale_admin', status: 'shipped', paymentMethod: 'bank_transfer', quantity, shippedQty });
+    if (!quantity) await prisma.orderItem.deleteMany({ where: { orderId: 'o_stale_admin' } });
+    await seedOpenReceivable('o_stale_admin');
+
+    const response = await adminOrderPATCH(patch('http://localhost/api/admin/orders/o_stale_admin', { status: 'completed' }), {
+      params: Promise.resolve({ id: 'o_stale_admin' }),
+    });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ error: 'SHIPMENT_REQUIRED' });
+    expect(getTestDb().prepare('SELECT status FROM "Order" WHERE id = ?').get('o_stale_admin')).toEqual({ status: 'shipped' });
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'o_stale_admin' } })).toMatchObject({ status: 'open' });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 1000, status: 'active' });
+  });
+
   it('uses orders.write to confirm or ship, and finance.write to cancel an open receivable', async () => {
     await prisma.creditAccount.create({
       data: { userId: 'user_1', baseLimit: 5000, usedAmount: 0, status: 'active' },
@@ -254,5 +277,26 @@ describe('order completion and financial permissions', () => {
     expect(refund.status).toBe(403);
     expect(sessionMocks.requireAdmin).toHaveBeenCalledWith('finance.write');
     expect(sessionMocks.requireAdmin).not.toHaveBeenCalledWith('orders.write');
+  });
+
+  it.each([
+    { quantity: 1, shippedQty: 0 },
+    { quantity: 2, shippedQty: 1 },
+    { quantity: 1, shippedQty: 2 },
+    { quantity: 0, shippedQty: 0 },
+  ])('rejects customer completion for stale or partial shipment and does not settle credit (%#)', async ({ quantity, shippedQty }) => {
+    seedOrder({ id: 'o_stale_customer', status: 'shipped', paymentMethod: 'casmart', quantity, shippedQty });
+    if (!quantity) await prisma.orderItem.deleteMany({ where: { orderId: 'o_stale_customer' } });
+    await seedOpenReceivable('o_stale_customer');
+
+    const response = await customerOrderPATCH(patch('http://localhost/api/orders/o_stale_customer', { status: 'completed' }), {
+      params: Promise.resolve({ id: 'o_stale_customer' }),
+    });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ error: 'SHIPMENT_REQUIRED' });
+    expect(getTestDb().prepare('SELECT status FROM "Order" WHERE id = ?').get('o_stale_customer')).toEqual({ status: 'shipped' });
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'o_stale_customer' } })).toMatchObject({ status: 'open' });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 1000, status: 'active' });
   });
 });

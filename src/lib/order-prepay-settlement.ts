@@ -265,6 +265,14 @@ async function assertActorCanSettle(actor: PrepaySettlementActor, order: { custo
   }
 }
 
+async function assertCommerceAccountUsable(db: Db, actor: PrepaySettlementActor) {
+  // Administrators are rejected by assertActorCanSettle; keep this guard
+  // customer-only so a stale customer session cannot alter a proxy order.
+  if (actor.role === 'admin') return;
+  const user = await db.user.findUnique({ where: { id: actor.id }, select: { deactivatedAt: true } });
+  if (!user || user.deactivatedAt) throw new PrepaySettlementError('账户已停用，暂时无法调整订单付款信息', 403, 'ACCOUNT_DEACTIVATED');
+}
+
 function assertOrderCanSettle(order: SettlementOrder, proxyAccepted: boolean) {
   if (order.paidAt || order.paymentAttempts.some(attempt => attempt.status === 'paid'
     || attempt.provider === 'alipay' && isAlipayReconciliationStatus(attempt.status))) {
@@ -605,6 +613,7 @@ async function idempotentEvent(db: Db, orderId: string, key: string) {
 }
 
 async function prepare(db: Db, actor: PrepaySettlementActor, orderId: string, input: PrepaySettlementInput) {
+  await assertCommerceAccountUsable(db, actor);
   const order = await loadSettlementOrder(db, orderId);
   if (!order) throw new PrepaySettlementError('订单不存在', 404, 'ORDER_NOT_FOUND');
   await assertActorCanSettle(actor, order);
@@ -680,6 +689,7 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
 
     const order = await loadSettlementOrder(tx, orderId);
     if (!order) throw new PrepaySettlementError('订单不存在', 404, 'ORDER_NOT_FOUND');
+    await assertCommerceAccountUsable(tx, actor);
     if (order.customerId !== actor.id) {
       throw new PrepaySettlementError('只能由订单所属客户调整积分和优惠券', 403, 'ORDER_OWNER_REQUIRED');
     }

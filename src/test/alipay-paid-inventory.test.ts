@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/prisma';
-import { reserveOrderInventory } from '@/lib/inventory';
+import { adjustInventoryBatch, receiveInventoryBatch, releaseOrderInventory, reserveOrderInventory, shipOrderInventory } from '@/lib/inventory';
 import { closeStalePendingOrders, reconcileStockHeldAlipayPayments } from '@/lib/order-auto-close';
 import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 
@@ -64,6 +64,106 @@ describe('Alipay payment inventory reservation', () => {
   beforeAll(() => { getTestDb(); });
   afterAll(() => { closeTestDb(); });
   beforeEach(() => { clearAllTables(getTestDb()); });
+
+  it.each(['missing', 'deleted'])('accepts payment for a %s legacy reference without creating stock', async kind => {
+    seedOrder('legacy', 'LP-LEGACY', 1, 0);
+    if (kind === 'missing') getTestDb().exec('DELETE FROM Product');
+    else getTestDb().exec('UPDATE Product SET deletedAt = CURRENT_TIMESTAMP');
+    const response = await POST(notify('LP-LEGACY'));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('success');
+    expect(await prisma.paymentAttempt.findFirst()).toMatchObject({ status: 'paid' });
+    expect(await prisma.orderItem.findFirst()).toMatchObject({ inventoryExempt: true });
+    expect(await prisma.inventoryReservation.count()).toBe(0);
+  });
+
+  it.each([null, 'retired'])('routes a paid, ambiguous catalog line (%s) to reconciliation', async productId => {
+    seedOrder('ambiguous', 'LP-AMBIGUOUS', 1, 5);
+    getTestDb().exec(`INSERT INTO Product (id, catalogNumber, name, brand, price, stockQuantity, updatedAt)
+      VALUES ('other', 'CAT-1', '另一品牌', 'Other', 100, 5, CURRENT_TIMESTAMP)`);
+    await prisma.orderItem.updateMany({ data: { productId, catalogNumber: 'CAT-1', inventoryExempt: false } });
+    const response = await POST(notify('LP-AMBIGUOUS'));
+    expect(response.status).toBe(200);
+    expect(await prisma.paymentAttempt.findFirst()).toMatchObject({ status: 'paid_stock_shortfall_reconciliation_required' });
+    expect(await prisma.order.findFirst()).toMatchObject({ status: 'unpaid', paidAt: null });
+    expect(await prisma.orderItem.findFirst()).toMatchObject({ inventoryExempt: false });
+    expect(await prisma.inventoryReservation.count()).toBe(0);
+  });
+
+  async function reserveLot() {
+    seedOrder('held', 'LP-HELD', 1, 0);
+    return prisma.$transaction(async tx => {
+      const { batch } = await receiveInventoryBatch(tx, { productId: 'p1', batchNumber: 'original', quantity: 1 });
+      await reserveOrderInventory(tx, 'held');
+      return batch;
+    });
+  }
+
+  it.each(['quarantine', 'expiry'] as const)('reconciles payment after %s without losing the old lock', async action => {
+    const batch = await reserveLot();
+    await prisma.$transaction(tx => adjustInventoryBatch(tx, {
+      batchId: batch.id, action, quarantined: true, expiryDate: new Date(0),
+    }));
+    for (let i = 0; i < 2; i++) {
+      const response = await POST(notify('LP-HELD'));
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe('success');
+    }
+    expect(await prisma.paymentAttempt.findFirst()).toMatchObject({ status: 'paid_stock_shortfall_reconciliation_required' });
+    expect(await prisma.order.findFirst()).toMatchObject({ paidAt: null, status: 'unpaid' });
+    expect(await prisma.inventoryBatch.findFirst()).toMatchObject({ reservedQuantity: 1 });
+    expect(await prisma.inventoryReservationBatch.findFirst()).toMatchObject({ batchId: batch.id, quantity: 1 });
+    expect(await prisma.auditLog.count({ where: { action: 'payment.alipay_stock_shortfall_reconciliation_required' } })).toBe(1);
+  });
+
+  it.each(['quarantine', 'expiry', 'short'] as const)('reallocates a %s lot once to the earliest eligible replacement', async action => {
+    const original = await reserveLot();
+    await prisma.$transaction(async tx => {
+      for (const days of [3, 1]) {
+        await receiveInventoryBatch(tx, {
+          productId: 'p1', batchNumber: 'alt-' + days, quantity: 1, expiryDate: new Date(Date.now() + days * 86400000),
+        });
+      }
+      if (action === 'short') {
+        await tx.inventoryBatch.update({ where: { id: original.id }, data: { quantity: 0 } });
+      } else {
+        await adjustInventoryBatch(tx, { batchId: original.id, action, quarantined: true, expiryDate: new Date(0) });
+      }
+    });
+    expect((await POST(notify('LP-HELD'))).status).toBe(200);
+    expect((await POST(notify('LP-HELD'))).status).toBe(200);
+    expect(await prisma.paymentAttempt.findFirst()).toMatchObject({ status: 'paid' });
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ actualQuantity: 2, reservedQuantity: 1, availableQuantity: 1 });
+    expect(await prisma.inventoryBatch.findUnique({ where: { id: original.id } })).toMatchObject({ reservedQuantity: 0 });
+    expect(await prisma.inventoryReservationBatch.findMany({ include: { batch: true } })).toMatchObject([
+      { quantity: 1, batch: { batchNumber: 'alt-1', reservedQuantity: 1 } },
+    ]);
+    expect(await prisma.$transaction(tx => shipOrderInventory(tx, 'held', 'held-item', 1))).toMatchObject([{ batchNumber: 'alt-1' }]);
+    expect(await prisma.inventoryTransaction.count({ where: { type: 'reallocate' } })).toBe(1);
+  });
+
+  it('does not resurrect a missing unit when a short payment hold is cancelled', async () => {
+    const original = await reserveLot();
+    await prisma.inventoryBatch.update({ where: { id: original.id }, data: { quantity: 0 } });
+    expect((await POST(notify('LP-HELD'))).status).toBe(200);
+    expect(await prisma.paymentAttempt.findFirst()).toMatchObject({ status: 'paid_stock_shortfall_reconciliation_required' });
+    await prisma.$transaction(tx => releaseOrderInventory(tx, 'held'));
+    expect(await prisma.inventoryBatch.count()).toBe(1);
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ actualQuantity: 0, reservedQuantity: 0, availableQuantity: 0 });
+  });
+
+  it.each([0, 1])('respects a hybrid supplier ceiling of %i on replacement', async supplierQuantity => {
+    const original = await reserveLot();
+    await prisma.$transaction(tx => adjustInventoryBatch(tx, { batchId: original.id, action: 'quarantine', quarantined: true }));
+    await prisma.inventoryAccount.updateMany({ data: { stockMode: 'hybrid', supplierStatus: 'limited', supplierQuantity } });
+    expect((await POST(notify('LP-HELD'))).status).toBe(200);
+    expect(await prisma.paymentAttempt.findFirst()).toMatchObject({
+      status: supplierQuantity ? 'paid' : 'paid_stock_shortfall_reconciliation_required',
+    });
+    expect(await prisma.inventoryReservation.findFirst()).toMatchObject({ supplierBackorderQty: supplierQuantity });
+    expect(await prisma.inventoryBatch.findFirst()).toMatchObject({ reservedQuantity: 1 - supplierQuantity });
+    expect(await prisma.inventoryAccount.findFirst()).toMatchObject({ reservedQuantity: 1 - supplierQuantity });
+  });
 
   it('reserves the paid quantity once and leaves a later payment unpaid when stock is short', async () => {
     seedOrder('order-a', 'LP-A', 1, 1);
@@ -177,9 +277,10 @@ describe('Alipay payment inventory reservation', () => {
     expect(response.status).toBe(200);
     expect(await prisma.order.findUnique({ where: { id: 'order-open' }, select: { status: true } })).toEqual({ status: 'pending' });
     expect(await prisma.inventoryAccount.findFirst()).toMatchObject({
-      actualQuantity: -1,
-      availableQuantity: -1,
-      reservedQuantity: 2,
+      stockMode: 'supplier_sync', actualQuantity: 0, availableQuantity: 0, reservedQuantity: 0,
+    });
+    expect(await prisma.inventoryReservation.findFirst()).toMatchObject({
+      supplierBackorderQty: 2,
     });
   });
 });

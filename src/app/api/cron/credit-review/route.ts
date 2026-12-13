@@ -118,6 +118,7 @@ async function handle(req: NextRequest) {
       if (result.newRestriction === 'credit_limited') limited++;
       if (result.newRestriction === 'overdue_hold') suspended++;
     }
+    // 逾期处理每天运行。等级按 UTC 自然月去重，reviewedUsers 只计本次实际评估人数。
     const reviewedUsers = await runDailyTierReview(now);
     return NextResponse.json({ reviewedUsers, receivables, reminded, limited, suspended });
   } finally {

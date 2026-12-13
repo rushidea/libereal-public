@@ -1,12 +1,15 @@
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import type { CreditTransaction, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { checkoutCustomer } from '@/lib/checkout-account';
 import { calculateOrderPoints } from '@/lib/points';
-import { getTierByRollingSpend, DEFAULT_TIER, TIERS } from '@/lib/discount';
+import { DEFAULT_TIER, TIERS } from '@/lib/discount';
 import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
 import { formatCreditDateForInput, type CustomerCreditSummary } from '@/lib/credit-summary';
 import { INACTIVE_ORDER_STATUSES } from '@/lib/order-domain';
 import { collectibleReceivableCents, receivableOrderBalance } from '@/lib/receivable-balance';
+import { recalculateUserTier } from '@/lib/customer-tiering';
+export { recalculateUserTier, retentionProgress, runDailyTierReview, spend24mByUser, tierWindowStart } from '@/lib/customer-tiering';
 
 type Tx = Prisma.TransactionClient;
 type CreditReader = Tx | typeof prisma;
@@ -221,9 +224,8 @@ export async function reserveOrderCredit(tx: Tx, orderId: string, actorId?: stri
   if (!order) throw new Error('ORDER_NOT_FOUND');
   const existing = await tx.accountReceivable.findUnique({ where: { orderId } });
   if (existing) return existing;
-  const user = order.customerId
-    ? await tx.user.findUnique({ where: { id: order.customerId }, select: { id: true, tier: true } })
-    : await tx.user.findUnique({ where: { email: order.email }, select: { id: true, tier: true } });
+  const user = await checkoutCustomer(tx, order.customerId, order.email);
+  if (user?.deactivatedAt) throw new Error('CREDIT_ACCOUNT_SUSPENDED');
   if (!user) throw new Error('CREDIT_USER_NOT_FOUND');
   const account = await ensureCreditAccount(tx, user.id, user.tier);
   if (!['active', 'credit_limited'].includes(account.status)) throw new Error('CREDIT_ACCOUNT_SUSPENDED');
@@ -418,7 +420,7 @@ export async function settleOrderReceivable(tx: Tx, orderId: string, actorId?: s
   if (usedAmount < 0) throw new Error('CREDIT_USED_INVALID');
   await tx.creditAccount.update({ where: { id: account.id }, data: { usedAmount } });
   await tx.creditTransaction.create({ data: { userId: receivable.userId, orderId, type: 'release', amount: -receivable.amount, balanceAfter: usedAmount, actorId } });
-  return finishCustomerReceivable(tx, receivable, paidAt);
+  return finishCustomerReceivable(tx, receivable, paidAt, actorId);
 }
 
 export async function refreshCreditRestrictions(tx: Tx, userId: string, now: Date) {
@@ -440,7 +442,7 @@ export async function refreshCreditRestrictions(tx: Tx, userId: string, now: Dat
   }
 }
 
-export async function finishCustomerReceivable(tx: Tx, receivable: { id: string; orderId: string; userId: string; amount: number }, paidAt: Date) {
+export async function finishCustomerReceivable(tx: Tx, receivable: { id: string; orderId: string; userId: string; amount: number }, paidAt: Date, actorId?: string | null) {
   const { orderId } = receivable;
   const bookedAt = new Date();
   await tx.accountReceivable.update({ where: { id: receivable.id }, data: { status: 'paid', paidAt } });
@@ -452,30 +454,8 @@ export async function finishCustomerReceivable(tx: Tx, receivable: { id: string;
     await tx.user.update({ where: { id: receivable.userId }, data: { points: { increment: earned } } });
     await tx.pointsLog.create({ data: { userId: receivable.userId, delta: earned, type: 'order_credit', relatedId: orderId, reason: '订单回款积分' } });
   }
-  await recalculateUserTier(tx, receivable.userId, bookedAt);
+
+  // Payment can earn an upgrade between reviews. It cannot add a failed month.
+  await recalculateUserTier(tx, receivable.userId, bookedAt, { settlement: true, actorId });
   return tx.accountReceivable.findUniqueOrThrow({ where: { id: receivable.id } });
-}
-
-export async function recalculateUserTier(tx: Tx, userId: string, now = new Date()) {
-  const from = new Date(now);
-  from.setMonth(from.getMonth() - 24);
-  const orders = await tx.order.findMany({ where: { customerId: userId, paidAt: { gte: from, lte: now }, status: 'completed' }, select: { total: true } });
-  const rollingSpend = orders.reduce((sum, order) => sum + order.total, 0);
-  const tier = getTierByRollingSpend(rollingSpend);
-  const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { tier: true } });
-  const account = await ensureCreditAccount(tx, userId, user.tier);
-  if (user.tier !== tier.name) {
-    await tx.user.update({ where: { id: userId }, data: { tier: tier.name } });
-    await tx.userTierHistory.create({ data: { userId, fromTier: user.tier, toTier: tier.name, rollingSpend, calculationFrom: from, calculationTo: now, reason: 'daily_rolling_spend' } });
-  }
-  if (account.overrideLimit == null && account.baseLimit !== tier.creditLimit) {
-    await tx.creditAccount.update({ where: { id: account.id }, data: { baseLimit: tier.creditLimit } });
-  }
-  return { tier: tier.name, rollingSpend };
-}
-
-export async function runDailyTierReview(now = new Date()) {
-  const users = await prisma.user.findMany({ where: { role: 'customer' }, select: { id: true } });
-  for (const user of users) await prisma.$transaction((tx) => recalculateUserTier(tx, user.id, now));
-  return users.length;
 }

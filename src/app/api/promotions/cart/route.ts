@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { foundationEnabled, promotionError, withPromotionRepository } from '@/lib/promotion-repository';
+import { foundationEnabled, promotionError, STOREFRONT_PRODUCT_SQL, withPromotionRepository } from '@/lib/promotion-repository';
 import { getEphemeralStore } from '@/lib/ephemeral-store';
 import { auth } from '@/lib/auth';
 import { requireActiveSession } from '@/lib/session';
@@ -196,7 +196,7 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
       });
       return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
     }
-    const data = withPromotionRepository((repository, db) => {
+    const data = withPromotionRepository((repository, db) => db.transaction(() => {
       const resolved = items.map((raw: unknown, index: number) => {
         if (!raw || typeof raw !== 'object') throw new Error('INVALID_PROMOTION_PRODUCT');
         const item = raw as Record<string, unknown>;
@@ -204,23 +204,25 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
         const catalog = typeof item.catalogNumber === 'string' ? item.catalogNumber : '';
         const brand = typeof item.brand === 'string' ? item.brand : '';
         const variantId = typeof item.variantId === 'string' ? item.variantId : null;
-        type Product = { id: string; catalogNumber: string };
+        const unresolved = { id: String(index), productId: '', variantId: null };
         if (variantId) {
-          const variant = db.prepare(`SELECT v.id, v.productId, p.catalogNumber, p.deletedAt AS deletedAt FROM ProductVariant v JOIN Product p ON p.id=v.productId
-            WHERE v.id=? AND p.hazardous=0`).get(variantId) as { id: string; productId: string; catalogNumber: string; deletedAt: string | null } | undefined;
-          if (!variant || (productId && productId !== variant.productId && productId !== variant.catalogNumber)) throw new Error('INVALID_PROMOTION_VARIANT');
-          if (variant.deletedAt) return { id: String(index), productId: '', variantId: null };
+          const variant = db.prepare(`SELECT v.id, v.productId, p.catalogNumber FROM ProductVariant v JOIN Product p ON p.id=v.productId
+            WHERE v.id=? AND v.isActive=1 AND ${STOREFRONT_PRODUCT_SQL}`).get(variantId) as { id: string; productId: string; catalogNumber: string } | undefined;
+          if (!variant) {
+            if (!db.prepare('SELECT 1 FROM ProductVariant WHERE id = ?').get(variantId)) throw new Error('INVALID_PROMOTION_VARIANT');
+            return unresolved;
+          }
+          if (productId && productId !== variant.productId && productId !== variant.catalogNumber) throw new Error('INVALID_PROMOTION_VARIANT');
           return { id: String(index), productId: variant.productId, variantId: variant.id };
         }
-        let product = db.prepare('SELECT id,catalogNumber FROM Product WHERE id=? AND hazardous=0 AND deletedAt IS NULL').get(productId) as Product | undefined;
-        if (!product) {
-          const matches = db.prepare('SELECT id,catalogNumber FROM Product WHERE catalogNumber=? AND brand=? AND hazardous=0 AND deletedAt IS NULL LIMIT 2').all(catalog || productId, brand) as Product[];
-          if (matches.length === 1) product = matches[0];
-        }
-        return { id: String(index), productId: product?.id ?? '', variantId: null };
+        const matches = db.prepare(`SELECT p.id FROM Product p WHERE ${STOREFRONT_PRODUCT_SQL}
+          AND (p.id = @productId OR (p.catalogNumber = @catalog AND p.brand = @brand
+            AND NOT EXISTS (SELECT 1 FROM Product known WHERE known.id = @productId))) LIMIT 2`)
+          .all({ productId, catalog: catalog || productId, brand }) as Array<{ id: string }>;
+        return matches.length === 1 ? { id: String(index), productId: matches[0].id, variantId: null } : unresolved;
       });
       return { resolved, campaigns: repository.activeForProducts(resolved.map((item) => item.productId).filter(Boolean)) };
-    });
+    })());
     // The legacy browser renderer does not preserve marked-row exclusion when
     // applying returned campaigns. Block exact catalog bindings for every row.
     const catalogApplies = data.resolved.some((item) => data.campaigns.some((campaign) => campaign.definition.priceBasis === 'catalog'

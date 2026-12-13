@@ -187,7 +187,14 @@ async function updateTerms(overrides: object = {}) {
 
 beforeAll(() => {
   const db = getTestDb();
-  db.exec(readFileSync('prisma/migrations/20260806090000_add_mfa_security_tables/migration.sql', 'utf8'));
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='MfaSetting'").get()) {
+    db.exec(
+      readFileSync('prisma/migrations/20260806090000_add_mfa_security_tables/migration.sql', 'utf8')
+        .replaceAll('CREATE TABLE "', 'CREATE TABLE IF NOT EXISTS "')
+        .replaceAll('CREATE UNIQUE INDEX "', 'CREATE UNIQUE INDEX IF NOT EXISTS "')
+        .replaceAll('CREATE INDEX "', 'CREATE INDEX IF NOT EXISTS "'),
+    );
+  }
 });
 afterAll(() => { closeTestDb(); });
 
@@ -1432,7 +1439,7 @@ describe('admin purchase endpoint', () => {
       await prisma.accountReceivable.update({ where: { orderId: other },
         data: { status: 'overdue', dueAt: new Date(recordedToday - 100 * 86400000) } });
       await prisma.creditAccount.update({ where: { userId: buyer }, data: { status: 'overdue_hold', statusSource: 'system' } });
-      await prisma.user.update({ where: { id: buyer }, data: { tier: 'synthetic-previous-tier' } });
+      await prisma.user.update({ where: { id: buyer }, data: { tier: 'standard', tierBelowSince: new Date(recordedToday - 40 * 86400000) } });
       await prisma.order.create({ data: { id: 'office-recent-settled-order', customerId: buyer, email: email(buyer),
         subtotal: 1500, total: 1500, status: 'completed', paidAt: new Date(recordedToday - 14 * 86400000) } });
 

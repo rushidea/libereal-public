@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     return NextResponse.json(await createPasskeyLoginOptions({ userId: context.userId, challengeId, challengeToken: token }));
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    if (message === 'PASSKEY_NOT_REGISTERED') return NextResponse.json({ error: '该账户尚未添加通行密钥' }, { status: 404 });
+    if (message === 'PASSKEY_NOT_REGISTERED' || message === 'PASSKEY_LOGIN_DEACTIVATED') return NextResponse.json({ error: '该账户尚未添加通行密钥' }, { status: 404 });
     if (message === 'PASSKEY_LOGIN_LOCKED') return NextResponse.json({ error: '验证请求已暂时锁定，请稍后再试' }, { status: 429 });
     if (message === 'PASSKEY_LOGIN_EXPIRED') return NextResponse.json({ error: '验证请求已过期，请重新开始' }, { status: 410 });
     console.error('[passkey.login.options] failed:', message || 'unknown');

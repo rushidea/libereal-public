@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { AdminConfirmDialog, adminErrorMessage } from '@/components/admin/workbench';
+import { useToast } from '@/context/ToastContext';
 
 import {
   Package, Search, Eye, RotateCcw
@@ -53,6 +55,9 @@ const ORDER_STATUS_CONFIG: Record<string, { label: string; color: string }> = {
 
 export default function ArchivedOrdersPage() {
 
+  const { show } = useToast();
+  const [restoreIds, setRestoreIds] = useState<string[]>([]);
+  const [restoring, setRestoring] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [loading, setLoading] = useState(true);
@@ -89,7 +94,9 @@ export default function ArchivedOrdersPage() {
     }
   }, [selectedOrder]);
 
-  async function submitUnarchive(orderIds: string[], stepUpToken?: string) {
+  async function submitRestoreOrders(orderIds: string[], stepUpToken?: string) {
+    if (restoring || !orderIds.length) return;
+    setRestoring(true);
     setActionError('');
     try {
       const res = await fetch('/api/admin/orders/archive', {
@@ -100,23 +107,26 @@ export default function ArchivedOrdersPage() {
       const data = await res.json().catch(() => ({})) as { error?: string; requiredPermission?: string };
       if (!res.ok) {
         if (!stepUpToken && isAdminMfaStepUpResponse(res.status, data.error)) {
-          await beginMfaStepUp((grantToken) => submitUnarchive(orderIds, grantToken));
+          await beginMfaStepUp((grantToken) => submitRestoreOrders(orderIds, grantToken));
           return;
         }
-        setActionError(adminPermissionErrorMessage(data.error, data.requiredPermission));
+        const msg = data.requiredPermission
+          ? adminPermissionErrorMessage(data.error, data.requiredPermission)
+          : adminErrorMessage(data.error, { status: res.status, fallback: '还原订单失败，请重试。' });
+        setActionError(msg);
+        show(msg, 'error');
         return;
       }
-      fetchArchivedOrders();
+      setRestoreIds([]);
       setSelectedOrder(null);
-    } catch (e) {
-      console.error(e);
+      show('订单已还原。', 'success');
+      await fetchArchivedOrders();
+    } catch {
       setActionError('还原失败，请稍后重试。');
+      show('还原订单失败，请重试。', 'error');
+    } finally {
+      setRestoring(false);
     }
-  }
-
-  async function handleUnarchive(orderIds: string[]) {
-    if (!confirm(`确定要还原 ${orderIds.length} 个订单吗？`)) return;
-    await submitUnarchive(orderIds);
   }
 
   const filteredOrders = orders.filter(o =>
@@ -132,6 +142,15 @@ export default function ArchivedOrdersPage() {
 
   return (
     <div className="space-y-4">
+      <AdminConfirmDialog
+        open={restoreIds.length > 0}
+        title="还原订单"
+        description={`确定要还原 ${restoreIds.length} 个订单吗？`}
+        confirmLabel="确认还原"
+        loading={restoring}
+        onCancel={() => setRestoreIds([])}
+        onConfirm={() => { void submitRestoreOrders(restoreIds); }}
+      />
           <div className="flex items-center gap-2">
             <div className="relative">
               <Search className="w-4 h-4 text-gray-600 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -186,7 +205,7 @@ export default function ArchivedOrdersPage() {
                         <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                           <div className="flex items-center gap-2">
                             <button
-                              onClick={() => handleUnarchive([order.id])}
+                              onClick={() => setRestoreIds([order.id])}
                               className="text-blue-600 hover:text-blue-700 font-medium text-xs flex items-center gap-1"
                               title="还原订单"
                             >
@@ -260,7 +279,7 @@ export default function ArchivedOrdersPage() {
                               </div>
                               <div className="flex gap-2 pt-4 border-t border-gray-200">
                                 <button
-                                  onClick={() => handleUnarchive([selectedOrder.id])}
+                                  onClick={() => setRestoreIds([selectedOrder.id])}
                                   className="flex-1 py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
                                 >
                                   <RotateCcw className="w-4 h-4" /> 还原此订单
