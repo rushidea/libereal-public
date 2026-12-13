@@ -81,7 +81,7 @@ export function OrdersTable({
                 </div>
                 <div className="shrink-0 text-right">
                   <p className={`text-sm font-semibold tabular-nums ${uiSurfaces.titleText}`}>{formatCurrency(order.total)}</p>
-                  <span className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${status?.color || 'bg-gray-100 text-gray-700'}`}>
+                  <span className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${status?.color || 'border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] text-[var(--brand-color-text-secondary)]'}`}>
                     {StatusIcon && <StatusIcon className="h-3 w-3" />}
                     {status?.label || order.status}
                   </span>
@@ -235,21 +235,25 @@ export function OrdersTable({
                     </td>
                     <td className="px-3 py-3 align-top">
                       <div className="flex flex-col items-start gap-1.5">
-                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${statusCfg?.color || 'bg-gray-100 text-gray-700'}`}>
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${statusCfg?.color || 'border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] text-[var(--brand-color-text-secondary)]'}`}>
                           {StatusIcon && <StatusIcon className="h-3 w-3" />}
                           {statusCfg?.label || order.status}
                         </span>
                         {order.status === 'pending' && order.creditReview?.needsReview && (
-                          <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                            order.creditReview.suspended ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'
+                          <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium ${
+                            order.creditReview.suspended
+                              ? 'border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] text-[var(--brand-color-error-text)]'
+                              : 'border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]'
                           }`}>
                             <ShieldAlert className="h-3 w-3" />
                             {order.creditReview.suspended ? '授信暂停待审' : '超授信待审'}
                           </span>
                         )}
                         {order.receivable && (order.receivable.status === 'open' || order.receivable.status === 'overdue') && (
-                          <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                            order.receivable.status === 'overdue' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'
+                          <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${
+                            order.receivable.status === 'overdue'
+                              ? 'border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] text-[var(--brand-color-error-text)]'
+                              : 'border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]'
                           }`}>
                             {order.receivable.status === 'overdue' ? '账期逾期' : '待回款'}
                           </span>
@@ -281,7 +285,7 @@ export function OrdersTable({
                               onClick={() => onArchiveOrders([order.id])}
                               title="归档"
                               aria-label="归档"
-                              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-purple-600 hover:bg-purple-50 hover:text-purple-700 disabled:opacity-50"
+                              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-purple-600 hover:bg-purple-50 hover:text-purple-700 dark:text-purple-300 dark:hover:bg-purple-950/60 dark:hover:text-purple-200 disabled:opacity-50"
                             >
                               <Archive className="h-4 w-4" aria-hidden="true" />
                             </button>
@@ -291,7 +295,7 @@ export function OrdersTable({
                               onClick={() => onDeleteOrders([order.id])}
                               title="取消并归档"
                               aria-label="取消并归档"
-                              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-red-600 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-[var(--brand-color-error-text)] hover:bg-[var(--brand-color-error-bg)] disabled:opacity-50"
                             >
                               <Ban className="h-4 w-4" aria-hidden="true" />
                             </button>

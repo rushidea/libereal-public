@@ -519,7 +519,7 @@ export function OrderDetailDrawer({
       footer={footerContent}
     >
       {detailError ? (
-        <div className="rounded-lg bg-red-50 px-3 py-4 text-sm text-red-700">
+        <div className="rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3 py-3 text-sm text-[var(--brand-color-error-text)]">
           {detailError}
           <button type="button" onClick={onRetryDetail} className="ml-3 font-medium underline">重试</button>
         </div>
@@ -662,9 +662,9 @@ export function OrderDetailDrawer({
               className={`space-y-3 rounded-lg border p-4 ${
                 detailCreditReview.needsReview
                   ? detailCreditReview.suspended
-                    ? 'border-red-200 bg-red-50/80'
-                    : 'border-amber-200 bg-amber-50'
-                  : 'border-emerald-200 bg-emerald-50/80'
+                    ? 'border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)]'
+                    : 'border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)]'
+                  : 'border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)]'
               }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -672,28 +672,30 @@ export function OrderDetailDrawer({
                   <div className="flex flex-wrap items-center gap-2">
                     <ShieldAlert className={`h-4 w-4 shrink-0 ${
                       detailCreditReview.needsReview
-                        ? detailCreditReview.suspended ? 'text-red-700' : 'text-amber-700'
-                        : 'text-emerald-700'
+                        ? detailCreditReview.suspended
+                          ? 'text-[var(--brand-color-error-text)]'
+                          : 'text-[var(--brand-color-warning-text)]'
+                        : 'text-[var(--brand-color-success-text)]'
                     }`} />
-                    <h3 className="text-sm font-semibold text-gray-900">
+                    <h3 className="text-sm font-semibold text-[var(--brand-color-text)]">
                       {detailCreditReview.needsReview
                         ? detailCreditReview.suspended
                           ? '授信账户不可用，暂不能按账期接单'
                           : '超授信待人工审批'
                         : '授信额度核对已达标，可人工确认接单'}
                     </h3>
-                    <span className="rounded border border-gray-200 bg-white/90 px-2 py-0.5 text-xs text-gray-700">
+                    <span className="rounded border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] px-2 py-0.5 text-xs text-[var(--brand-color-text-secondary)]">
                       授信状态：{CREDIT_STATUS_LABELS[detailCreditReview.summary.status] || detailCreditReview.summary.status}
                     </span>
                   </div>
-                  <p className="text-xs leading-5 text-gray-700">
+                  <p className="text-xs leading-5 text-[var(--brand-color-text-secondary)]">
                     客户提交不等于 Libereal 接受订单；只有在额度核对通过并点击「已确认」或「确认订单」后，系统才会占用授信、生成应收并锁价。
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
                     href={`/admin/users?q=${encodeURIComponent(order.email)}&creditUserId=${encodeURIComponent(detailCreditReview.userId)}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs ${uiSurfaces.button}`}
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     去用户管理查看
@@ -702,7 +704,7 @@ export function OrderDetailDrawer({
                     <button
                       type="button"
                       onClick={() => setCreditEditorOpen((open) => !open)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700"
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs ${uiSurfaces.buttonPrimary}`}
                     >
                       {creditEditorOpen ? '收起调额面板' : '调整永久 / 临时额度'}
                     </button>
@@ -710,39 +712,39 @@ export function OrderDetailDrawer({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 rounded-lg border border-white/80 bg-white/80 p-2.5 text-xs sm:grid-cols-3 lg:grid-cols-6">
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)] p-2.5 text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
                 <div>
-                  <div className="text-gray-500">客户等级 / 默认</div>
-                  <div className="mt-0.5 font-semibold text-gray-900">
+                  <div className="text-[var(--brand-color-text-secondary)]">客户等级 / 默认</div>
+                  <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">
                     {detailCreditReview.tier || '—'} · {formatCurrency(detailCreditReview.summary.tierDefaultLimit)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-gray-500">当前生效总额度</div>
-                  <div className="mt-0.5 font-semibold text-gray-900">{formatCurrency(detailCreditReview.summary.effectiveLimit)}</div>
+                  <div className="text-[var(--brand-color-text-secondary)]">当前生效总额度</div>
+                  <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.summary.effectiveLimit)}</div>
                 </div>
                 <div>
-                  <div className="text-gray-500">已用额度</div>
-                  <div className="mt-0.5 font-semibold text-gray-800">{formatCurrency(detailCreditReview.summary.usedAmount)}</div>
+                  <div className="text-[var(--brand-color-text-secondary)]">已用额度</div>
+                  <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.summary.usedAmount)}</div>
                 </div>
                 <div>
-                  <div className="text-gray-500">当前可用额度</div>
-                  <div className="mt-0.5 font-semibold text-gray-900">{formatCurrency(detailCreditReview.summary.availableAmount)}</div>
+                  <div className="text-[var(--brand-color-text-secondary)]">当前可用额度</div>
+                  <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.summary.availableAmount)}</div>
                 </div>
                 <div>
-                  <div className="text-gray-500">本单金额</div>
-                  <div className="mt-0.5 font-semibold text-gray-900">{formatCurrency(detailCreditReview.orderTotal)}</div>
+                  <div className="text-[var(--brand-color-text-secondary)]">本单金额</div>
+                  <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(detailCreditReview.orderTotal)}</div>
                 </div>
                 <div>
-                  <div className="text-gray-500">{detailCreditReview.shortfall > 0 ? '授信缺口' : '审核结果'}</div>
-                  <div className={`mt-0.5 font-semibold ${detailCreditReview.shortfall > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                  <div className="text-[var(--brand-color-text-secondary)]">{detailCreditReview.shortfall > 0 ? '授信缺口' : '审核结果'}</div>
+                  <div className={`mt-0.5 font-semibold ${detailCreditReview.shortfall > 0 ? 'text-[var(--brand-color-warning-text)]' : 'text-[var(--brand-color-success-text)]'}`}>
                     {detailCreditReview.shortfall > 0 ? `超额 ${formatCurrency(detailCreditReview.shortfall)}` : '额度充足'}
                   </div>
                 </div>
               </div>
 
               {!canWriteFinance && (
-                <p className="text-xs text-amber-800">
+                <p className="text-xs text-[var(--brand-color-warning-text)]">
                   调整客户永久/临时授信额度需要财务权限（finance.write），也可在征得客户同意后将上方付款方式改选为支付宝。
                 </p>
               )}
@@ -768,12 +770,12 @@ export function OrderDetailDrawer({
           )}
 
           {order.pendingCatalogRepricing && (
-            <section className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+            <section className="space-y-2 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-[var(--brand-color-text)]">
               <h3 className="font-medium">目录调价后的订单复核</h3>
-              <p className="text-sm">本订单尚未由 Libereal 接受，价格复核仍在处理中。客户回复由询价工作人员登记。</p>
+              <p className="text-sm text-[var(--brand-color-text-secondary)]">本订单尚未由 Libereal 接受，价格复核仍在处理中。客户回复由询价工作人员登记。</p>
               {canWriteFinance
                 ? <CatalogRepricingFinance key={order.pendingCatalogRepricing.proposalHash} {...order.pendingCatalogRepricing} onRecorded={async () => { await fetchData(); }} />
-                : <p className="text-sm">需要财务核对的订单，由财务人员在此接续。</p>}
+                : <p className="text-sm text-[var(--brand-color-text-secondary)]">需要财务核对的订单，由财务人员在此接续。</p>}
             </section>
           )}
 
@@ -843,7 +845,7 @@ export function OrderDetailDrawer({
                       setActionError(await updateOrderStatus(order.id, s, setActionError) || '');
                     }}
                     className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                      order.status === s ? ORDER_STATUS_CONFIG[s].color : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                      order.status === s ? ORDER_STATUS_CONFIG[s].color : 'border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text)] hover:bg-[var(--brand-color-bg-hover)]'
                     }`}
                   >
                     {s === 'confirmed' && order.status !== s ? '核对接单明细' : ORDER_STATUS_CONFIG[s].label}
@@ -859,7 +861,7 @@ export function OrderDetailDrawer({
               <div className="flex items-center gap-2">
                 <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>订单商品明细</h3>
                 {unsavedItems && (
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                  <span className={uiSurfaces.badgeWarning}>
                     有未保存修改
                   </span>
                 )}
@@ -938,7 +940,7 @@ export function OrderDetailDrawer({
                           onClick={() => setOrderItems(orderItems.filter((_, idx) => idx !== i))}
                           title={shippedQty > 0 ? '已发货商品行不能删除' : orderItems.length <= 1 ? '至少保留一项商品' : '移除此商品行'}
                           aria-label={`移除商品 ${name}`}
-                          className="inline-flex min-h-8 min-w-8 items-center justify-center rounded text-gray-500 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                          className="inline-flex min-h-8 min-w-8 items-center justify-center rounded text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-error-bg)] hover:text-[var(--brand-color-error-text)] disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
@@ -1044,7 +1046,7 @@ export function OrderDetailDrawer({
                         onClick={() => void deleteAdjustment(adj.id)}
                         title="删除调整项"
                         aria-label={`删除调整 ${adj.label}`}
-                        className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                        className="text-xs text-[var(--brand-color-error-text)] hover:underline disabled:opacity-50"
                       >
                         删除
                       </button>
@@ -1061,7 +1063,7 @@ export function OrderDetailDrawer({
                 </div>
               )}
               {pointsDiscount > 0 && (
-                <div className="flex justify-between text-emerald-700">
+                <div className="flex justify-between text-[var(--brand-color-success-text)]">
                   <dt>积分抵扣</dt>
                   <dd>-{formatCurrency(pointsDiscount)}</dd>
                 </div>
@@ -1177,14 +1179,14 @@ export function OrderDetailDrawer({
           {/* Acceptance / Approval CTA & Preview */}
           {!archivedTab && (
             <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-              {actionError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{actionError}</p>}
+              {actionError && <p className="rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3 py-2 text-sm text-[var(--brand-color-error-text)]" role="alert">{actionError}</p>}
               {(order.acceptedAt || acceptanceNeedsVerification) && (
                 <p className="text-sm text-[var(--text-title)]">
                   当前订单状态 {ORDER_STATUS_CONFIG[displayedStatus]?.label ?? displayedStatus}
                 </p>
               )}
               {order.acceptedAt ? (
-                <div className="flex items-center gap-2 rounded-lg bg-green-50 p-3 text-green-700">
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] p-3 text-[var(--brand-color-success-text)]">
                   <Check className="h-5 w-5" />
                   <div>
                     <p className="text-sm font-medium">Libereal 已接单</p>
@@ -1192,7 +1194,7 @@ export function OrderDetailDrawer({
                   </div>
                 </div>
               ) : order.quoteSent ? (
-                <div className="flex items-center gap-2 rounded-lg bg-blue-50 p-3 text-blue-700">
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 text-[var(--brand-color-info-text)]">
                   <Clock className="h-5 w-5" />
                   <div>
                     <p className="text-sm font-medium">报价已发送</p>
@@ -1203,7 +1205,7 @@ export function OrderDetailDrawer({
                 </div>
               ) : null}
               {acceptanceNeedsVerification && (
-                <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">平台接单记录待核实</p>
+                <p className="rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-sm text-[var(--brand-color-warning-text)]">平台接单记录待核实</p>
               )}
               {canWriteOrders && order.approvalPreview && (order.approvalPreview.action === 'accept_order' || !order.quoteSent) && (
                 <button
@@ -1233,13 +1235,13 @@ export function OrderDetailDrawer({
               <p className="text-xs font-medium text-[var(--text-secondary)]">操作日志</p>
               <div className="space-y-2">
                 {order.events.map((event) => (
-                  <div key={event.id} className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs">
-                    <div className="mb-1 flex flex-col justify-between gap-1 text-blue-700 sm:flex-row">
+                  <div key={event.id} className="rounded-lg border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 text-xs">
+                    <div className="mb-1 flex flex-col justify-between gap-1 text-[var(--brand-color-info-text)] sm:flex-row">
                       <span className="break-all font-medium">{event.actorEmail || event.type}</span>
                       <span className="whitespace-nowrap">{new Date(event.createdAt).toLocaleString('zh-CN')}</span>
                     </div>
                     {event.message && (
-                      <div className="break-words text-gray-700">
+                      <div className="break-words text-[var(--brand-color-text)]">
                         {event.type === 'organization_order_approved' ? '客户单位已通过当时版本的内部审核。' : event.message}
                       </div>
                     )}
@@ -1313,7 +1315,7 @@ function MerchantOrderApproval({
       {snapshot.adjustments.map((row) => <p key={row.id}>{row.label} {formatCurrency(row.amount)}</p>)}
       {snapshot.pointsDiscount > 0 && <p>积分抵扣 {formatCurrency(snapshot.pointsDiscount)}</p>}
       <p className="font-semibold">订单合计 {formatCurrency(snapshot.total)}</p>
-      {stale && <p role="alert" className="text-amber-800">订单明细已更新，请关闭后重新核对。</p>}
+      {stale && <p role="alert" className="text-[var(--brand-color-warning-text)]">订单明细已更新，请关闭后重新核对。</p>}
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={stale || submitting || disabled} onClick={onConfirm}
           className={`rounded-lg px-3 py-2 text-white disabled:opacity-50 ${uiSurfaces.buttonPrimary}`}>

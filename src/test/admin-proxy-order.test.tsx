@@ -241,4 +241,24 @@ describe('代客下单页', () => {
     ]);
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/admin/orders'));
   });
+
+  it('客户下拉打开时将客户区块层级置顶于配送地址之上并使用弹窗不透明底色', async () => {
+    render(<NewOrderPage />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/admin/customers'));
+
+    const customerHeading = screen.getByRole('heading', { name: '1. 选择客户' });
+    const customerSection = customerHeading.closest('section');
+    const addressSection = screen.getByRole('heading', { name: '2. 配送地址' }).closest('section');
+
+    expect(customerSection?.className).toContain('z-10');
+    expect(addressSection?.className).toContain('z-0');
+
+    fireEvent.click(screen.getByRole('button', { name: /请选择客户/ }));
+
+    expect(customerSection?.className).toContain('z-30');
+    const searchInput = await screen.findByPlaceholderText('搜索客户姓名、机构、邮箱或手机号...');
+    const dropdownPanel = searchInput.closest('.customer-dropdown');
+    expect(dropdownPanel?.className).toContain('z-50');
+    expect(dropdownPanel?.className).toContain('bg-[var(--brand-color-bg-modal)]');
+  });
 });

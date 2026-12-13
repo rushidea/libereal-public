@@ -115,14 +115,14 @@ export type OrderConfirmationRequest = {
 };
 
 export const ORDER_STATUS_CONFIG: Record<string, { label: string; color: string; icon: ComponentType<{ className?: string }> }> = {
-  unpaid: { label: '未付款', color: 'bg-orange-100 text-orange-700', icon: Clock },
-  pending: { label: '待确认', color: 'bg-yellow-100 text-yellow-700', icon: Clock },
-  confirmed: { label: '已确认', color: 'bg-blue-100 text-blue-700', icon: Check },
-  partially_shipped: { label: '部分发货', color: 'bg-purple-100 text-purple-700', icon: Package },
-  shipped: { label: '已发货', color: 'bg-purple-100 text-purple-700', icon: Package },
-  completed: { label: '已完成', color: 'bg-green-100 text-green-700', icon: Check },
-  cancelled: { label: '已取消', color: 'bg-red-100 text-red-700', icon: Archive },
-  closed: { label: '关闭', color: 'bg-gray-100 text-gray-600', icon: Archive },
+  unpaid: { label: '未付款', color: 'border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]', icon: Clock },
+  pending: { label: '待确认', color: 'border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]', icon: Clock },
+  confirmed: { label: '已确认', color: 'border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]', icon: Check },
+  partially_shipped: { label: '部分发货', color: 'border border-purple-200 bg-purple-100 text-purple-700 dark:border-purple-700/60 dark:bg-purple-950/60 dark:text-purple-200', icon: Package },
+  shipped: { label: '已发货', color: 'border border-purple-200 bg-purple-100 text-purple-700 dark:border-purple-700/60 dark:bg-purple-950/60 dark:text-purple-200', icon: Package },
+  completed: { label: '已完成', color: 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]', icon: Check },
+  cancelled: { label: '已取消', color: 'border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] text-[var(--brand-color-error-text)]', icon: Archive },
+  closed: { label: '关闭', color: 'border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] text-[var(--brand-color-text-secondary)]', icon: Archive },
 };
 
 export function formatCurrency(price: number): string {

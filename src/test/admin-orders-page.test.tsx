@@ -237,4 +237,62 @@ describe('admin active orders page', () => {
     expect(source).toContain('AdminConfirmDialog');
     expect(typesSource).toContain('adminErrorMessage');
   });
+
+  it('uses semantic dark-mode-safe tokens on credit review alerts in the order detail drawer', async () => {
+    const creditOrder = {
+      ...listOrder,
+      id: 'ORD-20261209-001',
+      status: 'pending',
+      total: 1881.5,
+      items: [{ id: 'li-1', name: '抗兔二抗', price: 1881.5, quantity: 1 }],
+      events: [],
+      shipments: [],
+      creditReview: {
+        userId: 'cust_credit_1',
+        tier: '璞玉',
+        orderTotal: 1881.5,
+        paymentMethod: 'rjmart',
+        flaggedAtSubmission: true,
+        needsReview: true,
+        suspended: false,
+        exceedsLimit: true,
+        shortfall: 10111.5,
+        summary: {
+          tierDefaultLimit: 5000,
+          baseLimit: 5000,
+          overrideLimit: null,
+          permanentLimit: 5000,
+          temporaryLimit: 0,
+          temporaryUntil: null,
+          activeTemporaryLimit: 0,
+          effectiveLimit: 5000,
+          usedAmount: 13230,
+          availableAmount: -8230,
+          status: 'active',
+          paymentTermDays: 30,
+          hasAccount: true,
+        },
+      },
+    };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/admin/orders/ORD-20261209-001')) {
+        return Response.json({ order: creditOrder });
+      }
+      return Response.json({ ...listResponse(url), orders: [creditOrder] });
+    }));
+
+    render(<AdminOrdersPage />);
+    fireEvent.click((await screen.findAllByText('ORD-20261209-001'))[0]);
+
+    const creditSection = await screen.findByRole('region', { name: '订单授信人工审批' });
+    expect(creditSection.className).toContain('bg-[var(--brand-color-warning-bg)]');
+    expect(creditSection.className).toContain('border-[var(--brand-color-warning-border)]');
+    expect(creditSection.className).not.toContain('bg-amber-50');
+
+    const heading = within(creditSection).getByRole('heading', { name: '超授信待人工审批' });
+    expect(heading.className).toContain('text-[var(--brand-color-text)]');
+    expect(creditSection.innerHTML).not.toContain('bg-white/80');
+    expect(creditSection.innerHTML).not.toContain('bg-amber-50');
+  });
 });

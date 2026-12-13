@@ -503,12 +503,12 @@ function OrdersWorkbench() {
       </AdminFilterBar>
 
       {loadError && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-sm text-[var(--brand-color-error-text)]">
           <span>{loadError}</span>
           <button type="button" onClick={() => void fetchData()} className="font-medium underline">重试</button>
         </div>
       )}
-      {listError && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{listError}</p>}
+      {listError && <p role="alert" className="rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-sm text-[var(--brand-color-error-text)]">{listError}</p>}
 
       <OrdersTable
         orders={paginatedOrders}

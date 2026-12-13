@@ -456,7 +456,7 @@ export function ShipmentPanel({ order, orderItems, fetchData, canWriteOrders }: 
         {order.shipments?.length ? <span className="text-xs text-gray-500">共 {order.shipments.length} 单</span> : null}
       </div>
       {order.shipments?.length ? order.shipments.map((shipment) => (
-        <div key={shipment.id} className="text-sm text-gray-700 rounded-lg bg-gray-50 px-3 py-2 space-y-1">
+        <div key={shipment.id} className="text-sm text-[var(--brand-color-text)] rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2 space-y-1">
           <div>
             {shipmentMethodLabel(shipment.method)} · {shipment.carrier || '物流'} · {shipment.trackingNumber || '-'}
             {shipment.shippedAt && <span className="ml-2 text-xs text-gray-500">{new Date(shipment.shippedAt).toLocaleString('zh-CN')}</span>}
@@ -531,7 +531,7 @@ export function ShipmentPanel({ order, orderItems, fetchData, canWriteOrders }: 
               const invalidAllocation = allocated > draft.quantity || (!automaticWithoutLots && allocated < ownRequired);
               const directQuantity = Math.max(0, draft.quantity - Math.max(allocated, ownRequired));
               return (
-                <div key={item.id} className="rounded-lg border border-gray-100 bg-gray-50/70 p-3 space-y-2">
+                <div key={item.id} className="rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3 space-y-2">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-gray-800 break-words">{item.name || '未知产品'}</p>

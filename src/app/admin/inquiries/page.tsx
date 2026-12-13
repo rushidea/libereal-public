@@ -33,11 +33,11 @@ const GRID_COLUMNS_CLASS =
   'xl:grid xl:grid-cols-[44px_minmax(0,1.55fr)_minmax(0,1.35fr)_minmax(0,1fr)_5.25rem_6.5rem_4.75rem_auto] xl:items-center xl:gap-2.5';
 
 const STATUS_META: Record<string, { label: string; color: string; tone?: AdminStatCard['tone'] }> = {
-  pending_quote: { label: '待报价', color: 'bg-yellow-100 text-yellow-700', tone: 'warning' },
-  quote_sent: { label: '已发报价', color: 'bg-blue-100 text-blue-700', tone: 'info' },
-  quote_expired: { label: '已过期', color: 'bg-amber-100 text-amber-800', tone: 'warning' },
-  declined: { label: '已放弃', color: 'bg-gray-100 text-gray-600' },
-  closed: { label: '已关闭', color: 'bg-green-100 text-green-700', tone: 'success' },
+  pending_quote: { label: '待报价', color: 'border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]', tone: 'warning' },
+  quote_sent: { label: '已发报价', color: 'border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]', tone: 'info' },
+  quote_expired: { label: '已过期', color: 'border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]', tone: 'warning' },
+  declined: { label: '已放弃', color: 'border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] text-[var(--brand-color-text-secondary)]' },
+  closed: { label: '已关闭', color: 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]', tone: 'success' },
 };
 
 type InquiryConfirmState = {
@@ -539,7 +539,7 @@ function InquiryRow({
           <div className="col-start-2 col-span-2 row-start-5 min-w-0 xl:col-span-1 xl:col-start-6 xl:row-start-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
-                STATUS_META[shownStatus]?.color ?? 'bg-green-100 text-green-700'
+                STATUS_META[shownStatus]?.color ?? 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
               }`}>
                 {shownStatus === 'closed' || shownStatus === 'declined' ? <XCircle className="h-3 w-3" /> :
                  shownStatus === 'pending_quote' || shownStatus === 'quote_expired' ? <Clock className="h-3 w-3" /> :
@@ -549,7 +549,7 @@ function InquiryRow({
               {pendingFeedbackCount > 0 && (
                 <span
                   data-testid={`pending-feedback-badge-${inquiry.id}`}
-                  className="inline-flex items-center rounded-full bg-orange-100 px-2 py-0.5 text-xs font-medium text-orange-800"
+                  className="inline-flex items-center rounded-full border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-2 py-0.5 text-xs font-medium text-[var(--brand-color-warning-text)]"
                 >
                   待处理反馈 {pendingFeedbackCount}
                 </span>

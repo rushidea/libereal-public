@@ -350,7 +350,7 @@ export default function NewOrderPage() {
       />
 
       {/* 1. Customer */}
-      <section className={`space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
+      <section className={`relative space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel} ${showCustomerDropdown ? 'z-30' : 'z-10'}`}>
         <div className="flex items-center gap-2">
           <Users className="h-5 w-5 text-[var(--brand-color-primary)]" />
           <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>1. 选择客户</h2>
@@ -375,7 +375,7 @@ export default function NewOrderPage() {
           </button>
 
           {showCustomerDropdown && (
-            <div className="customer-dropdown absolute left-0 right-0 top-full z-40 mt-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] shadow-xl">
+            <div className="customer-dropdown absolute left-0 right-0 top-full z-50 mt-1 rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-modal)] shadow-xl">
               <div className="border-b border-[var(--border-subtle)] p-2">
                 <input
                   type="text"
@@ -415,7 +415,7 @@ export default function NewOrderPage() {
       </section>
 
       {/* 2. Address */}
-      <section className={`space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
+      <section className={`relative z-0 space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
         <div className="flex items-center gap-2">
           <MapPin className="h-5 w-5 text-[var(--brand-color-primary)]" />
           <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>2. 配送地址</h2>
@@ -456,7 +456,7 @@ export default function NewOrderPage() {
       </section>
 
       {/* 3. Payment Method */}
-      <section className={`space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
+      <section className={`relative z-0 space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
         <div className="flex items-center gap-2">
           <CreditCard className="h-5 w-5 text-[var(--brand-color-primary)]" />
           <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>3. 付款方式</h2>
@@ -488,7 +488,7 @@ export default function NewOrderPage() {
       </section>
 
       {/* 4. Products & Confirmation */}
-      <section className={`space-y-4 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
+      <section className={`relative z-0 space-y-4 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Package className="h-5 w-5 text-[var(--brand-color-primary)]" />
@@ -580,7 +580,7 @@ export default function NewOrderPage() {
                   type="button"
                   aria-label={`删除 ${item.name}`}
                   onClick={() => setDraftLines((prev) => prev.filter((_, i) => i !== idx))}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded text-gray-500 hover:bg-red-50 hover:text-red-600"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-error-bg)] hover:text-[var(--brand-color-error-text)]"
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -599,11 +599,11 @@ export default function NewOrderPage() {
               <>
                 <div className="flex justify-between">
                   <dt className="text-[var(--text-secondary)]">服务费（2%）</dt>
-                  <dd className="text-amber-700">+{formatPrice(platformFee)}</dd>
+                  <dd className="text-[var(--brand-color-warning-text)]">+{formatPrice(platformFee)}</dd>
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-[var(--text-secondary)]">验收费</dt>
-                  <dd className="text-amber-700">+{formatPrice(transferFee)}</dd>
+                  <dd className="text-[var(--brand-color-warning-text)]">+{formatPrice(transferFee)}</dd>
                 </div>
               </>
             )}
@@ -614,9 +614,9 @@ export default function NewOrderPage() {
           </dl>
         )}
 
-        {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        {error && <p role="alert" className="rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3 py-2 text-sm text-[var(--brand-color-error-text)]">{error}</p>}
         {warnings.length > 0 && (
-          <ul className="space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <ul className="space-y-1 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-3 py-2 text-xs text-[var(--brand-color-warning-text)]">
             {warnings.map((msg, idx) => <li key={idx}>• {msg}</li>)}
           </ul>
         )}
