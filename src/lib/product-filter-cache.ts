@@ -487,7 +487,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   return { resolvedContext, facets };
 }
 
-const CACHE_VERSION = 'product-filters-v12';
+const CACHE_VERSION = 'product-filters-v13';
 const FILTER_TTL_MS = 30_000;
 
 async function cachedLegacyFilters(category?: string, subcategory?: string) {

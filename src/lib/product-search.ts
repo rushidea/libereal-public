@@ -12,6 +12,7 @@ import {
   expandApplicationQueryTokens,
   expandHostQueryTokens,
   expandSpeciesQueryTokens,
+  isPercentagePurityFilter,
   matchesPurityFilter,
   normalizeAttributeFacetValue,
   normalizeHostToken,
@@ -65,19 +66,85 @@ export const NAMED_COMPOUND_TYPES = ['抑制剂', '拮抗剂', '激动剂'];
 type VocabularyField = 'host' | 'applications' | 'reactivity' | 'speciesReactivity' | 'storageTemp' | 'purity';
 type AttributeVocabulary = { normalizedValues: string[]; values: string[] };
 type FacetVocabulary = {
-  fields: Partial<Record<VocabularyField, string[]>>;
+  fields: Partial<Record<VocabularyField, Prisma.ProductWhereInput>>;
   attributes: Map<string, AttributeVocabulary>;
 };
 
-const MAX_SQL_IN_VALUES = 500;
+const MAX_EXACT_VOCAB_PARAMS = 150;
+const NULLABLE_VOCABULARY_FIELDS = new Set<VocabularyField>([
+  'host',
+  'speciesReactivity',
+  'storageTemp',
+  'purity',
+]);
 
-function vocabularyCondition(field: VocabularyField, values: string[]): Prisma.ProductWhereInput {
-  if (values.length <= MAX_SQL_IN_VALUES) return { [field]: { in: values } };
-  const or: Prisma.ProductWhereInput[] = [];
-  for (let index = 0; index < values.length; index += MAX_SQL_IN_VALUES) {
-    or.push({ [field]: { in: values.slice(index, index + MAX_SQL_IN_VALUES) } });
+/** Mirror SQLite LIKE case-folding (ASCII letters only) for broad-token matching. */
+function sqliteAsciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (char) => char.toLowerCase());
+}
+
+/**
+ * Compile an exact vocabulary filter using the fewest SQL bind parameters,
+ * picking among direct `in`, complement `notIn`, or broad `contains` + delta.
+ */
+function buildCompactVocabularyWhere(
+  field: VocabularyField,
+  allValues: string[],
+  matched: string[],
+  broadTokens: readonly string[] = [],
+): Prisma.ProductWhereInput {
+  if (matched.length === 0) return { id: { in: [] } };
+  if (matched.length === allValues.length) {
+    return NULLABLE_VOCABULARY_FIELDS.has(field) ? { [field]: { not: null } } : {};
   }
-  return { OR: or };
+
+  const matchedSet = new Set(matched);
+  const unmatched = allValues.filter((value) => !matchedSet.has(value));
+  const complementWhere: Prisma.ProductWhereInput = NULLABLE_VOCABULARY_FIELDS.has(field)
+    ? { AND: [{ [field]: { not: null } }, { [field]: { notIn: unmatched } }] }
+    : { [field]: { notIn: unmatched } };
+  const candidates: Array<{ cost: number; where: Prisma.ProductWhereInput }> = [
+    { cost: matched.length, where: { [field]: { in: matched } } },
+    { cost: unmatched.length, where: complementWhere },
+  ];
+
+  const foldedMatched = matched.map(sqliteAsciiLower);
+  const activeBroadTokens = [...new Set(broadTokens.filter((token) => Boolean(token) && !token.includes('%') && !token.includes('_')))]
+    .map((token) => ({ raw: token, folded: sqliteAsciiLower(token) }))
+    .filter(({ folded }) => foldedMatched.some((value) => value.includes(folded)));
+
+  let broadFallback: Prisma.ProductWhereInput | undefined;
+  if (activeBroadTokens.length > 0) {
+    const matchesBroad = (value: string) => {
+      const folded = sqliteAsciiLower(value);
+      return activeBroadTokens.some(({ folded: token }) => folded.includes(token));
+    };
+    const falsePositives = unmatched.filter(matchesBroad);
+    const falseNegatives = matched.filter((value) => !matchesBroad(value));
+    const broadOr: Prisma.ProductWhereInput = activeBroadTokens.length === 1
+      ? { [field]: { contains: activeBroadTokens[0].raw } }
+      : { OR: activeBroadTokens.map(({ raw }) => ({ [field]: { contains: raw } })) };
+    broadFallback = broadOr;
+
+    const filteredBroad: Prisma.ProductWhereInput = falsePositives.length > 0
+      ? { AND: [broadOr, { [field]: { notIn: falsePositives } }] }
+      : broadOr;
+    const exactBroad: Prisma.ProductWhereInput = falseNegatives.length > 0
+      ? { OR: [filteredBroad, { [field]: { in: falseNegatives } }] }
+      : filteredBroad;
+
+    candidates.push({
+      cost: activeBroadTokens.length + falsePositives.length + falseNegatives.length,
+      where: exactBroad,
+    });
+  }
+
+  candidates.sort((left, right) => left.cost - right.cost);
+  const best = candidates[0];
+  if (best.cost > MAX_EXACT_VOCAB_PARAMS && broadFallback && activeBroadTokens.length <= MAX_EXACT_VOCAB_PARAMS) {
+    return broadFallback;
+  }
+  return best.where;
 }
 
 function fallbackApplicationsWhere(values: string[]): Prisma.ProductWhereInput {
@@ -172,31 +239,24 @@ function createProductSearchWhere(
   if (catalogNumbers.length === 1) where.catalogNumber = { contains: catalogNumbers[0] };
   else if (catalogNumbers.length > 1) where.catalogNumber = { in: catalogNumbers };
   if (excludeKey !== 'host' && hosts.length) {
-    const terms = vocabulary?.fields.host;
-    and.push(terms ? vocabularyCondition('host', terms) : { host: { in: expandHostQueryTokens(hosts) } });
+    and.push(vocabulary?.fields.host ?? { host: { in: expandHostQueryTokens(hosts) } });
   }
   if (excludeKey !== 'application' && applications.length) {
-    const terms = vocabulary?.fields.applications;
-    and.push(terms ? vocabularyCondition('applications', terms) : fallbackApplicationsWhere(applications));
+    and.push(vocabulary?.fields.applications ?? fallbackApplicationsWhere(applications));
   }
   if (excludeKey !== 'species' && species.length) {
     const reactivity = vocabulary?.fields.reactivity;
     const legacySpecies = vocabulary?.fields.speciesReactivity;
-    and.push(reactivity && legacySpecies ? { OR: [
-      vocabularyCondition('reactivity', reactivity),
-      vocabularyCondition('speciesReactivity', legacySpecies),
-    ] } : fallbackSpeciesWhere(species));
+    and.push(reactivity && legacySpecies ? { OR: [reactivity, legacySpecies] } : fallbackSpeciesWhere(species));
   }
   if (excludeKey !== 'type' && types.length) and.push({ OR: types.map(productTypeWhere) });
   if (excludeKey !== 'storageTemp' && storage.length) {
-    const terms = vocabulary?.fields.storageTemp;
-    and.push(terms ? vocabularyCondition('storageTemp', terms) : {
+    and.push(vocabulary?.fields.storageTemp ?? {
       storageTemp: { in: normalizeSearchList(storage.flatMap((value) => STORAGE_TEMP_QUERY_VALUES[value])) },
     });
   }
   if (excludeKey !== 'purity' && purities.length) {
-    const terms = vocabulary?.fields.purity;
-    and.push(terms ? vocabularyCondition('purity', terms) : { purity: { in: purities } });
+    and.push(vocabulary?.fields.purity ?? { purity: { in: purities } });
   }
   if (excludeKey !== 'inStock' && params.inStockOnly) {
     where.inStock = true;
@@ -243,29 +303,49 @@ export async function prepareProductFacetVocabulary(
   params: ProductSearchParams,
   scope: SearchScope = 'storefront',
   retainCategory = true,
+  retainBrand = false,
 ): Promise<FacetVocabulary> {
-  const hosts = new Set(getSelectedFacetValues(params, 'host').map((value) => value.toLowerCase()));
-  const applications = new Set(getSelectedFacetValues(params, 'application').map((value) => value.toLowerCase()));
-  const species = new Set(getSelectedFacetValues(params, 'species').map((value) => value.toLowerCase()));
+  const rawHosts = getSelectedFacetValues(params, 'host');
+  const rawApplications = getSelectedFacetValues(params, 'application');
+  const rawSpecies = getSelectedFacetValues(params, 'species');
+  const hosts = new Set(rawHosts.map((value) => value.toLowerCase()));
+  const applications = new Set(rawApplications.map((value) => value.toLowerCase()));
+  const species = new Set(rawSpecies.map((value) => value.toLowerCase()));
   const storage = new Set(getSelectedFacetValues(params, 'storageTemp'));
   const purities = getSelectedFacetValues(params, 'purity');
-  const matchers: Array<[VocabularyField, (value: string) => boolean]> = [];
-  if (hosts.size) matchers.push(['host', (value) => hosts.has((normalizeHostToken(value) ?? '').toLowerCase())]);
+  const matchers: Array<[VocabularyField, (value: string) => boolean, string[]]> = [];
+  if (hosts.size) matchers.push(['host', (value) => hosts.has((normalizeHostToken(value) ?? '').toLowerCase()), []]);
   if (applications.size) {
+    const expandedApps = expandApplicationQueryTokens(rawApplications);
+    const broadAppTokens = new Set<string>();
+    for (const alias of expandedApps) {
+      broadAppTokens.add(JSON.stringify(alias));
+      broadAppTokens.add(`"${alias}:`);
+      broadAppTokens.add(`"${alias} `);
+      broadAppTokens.add(`"${alias}(`);
+    }
+    if (applications.has('elisa')) broadAppTokens.add('elisa');
     matchers.push([
       'applications',
       (value) => splitApplicationValues(safeParseStringArray(value)).some((token) => applications.has(token.toLowerCase())),
+      [...broadAppTokens],
     ]);
   }
   const matchesSpecies = (values: string[]) => values.some((value) => species.has(value.toLowerCase()));
   if (species.size) {
+    const expandedSpecies = expandSpeciesQueryTokens(rawSpecies);
     matchers.push(
-      ['reactivity', (value) => matchesSpecies(splitSpeciesValues(safeParseStringArray(value)))],
-      ['speciesReactivity', (value) => matchesSpecies(splitSpeciesValues(value))],
+      ['reactivity', (value) => matchesSpecies(splitSpeciesValues(safeParseStringArray(value))), expandedSpecies.map((token) => JSON.stringify(token))],
+      ['speciesReactivity', (value) => matchesSpecies(splitSpeciesValues(value)), expandedSpecies],
     );
   }
-  if (storage.size) matchers.push(['storageTemp', (value) => storage.has(normalizeStorageTempBucket(value) ?? '')]);
-  if (purities.length) matchers.push(['purity', (value) => purities.some((filter) => matchesPurityFilter(value, filter))]);
+  if (storage.size) matchers.push(['storageTemp', (value) => storage.has(normalizeStorageTempBucket(value) ?? ''), []]);
+  if (purities.length) {
+    const broadPurityTokens = purities.some(isPercentagePurityFilter)
+      ? ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
+      : purities;
+    matchers.push(['purity', (value) => purities.some((filter) => matchesPurityFilter(value, filter)), broadPurityTokens]);
+  }
   const attributes = new Map(Object.entries(params.attributes ?? {}).flatMap(([key, values]) => {
     const selected = normalizeSearchList(values.map(normalizeAttributeFacetValue));
     return selected.length ? [[key, new Set(selected)] as const] : [];
@@ -274,16 +354,20 @@ export async function prepareProductFacetVocabulary(
     keyword: params.keyword,
     target: params.target,
     catalogNumbers: params.catalogNumbers,
+    brands: retainBrand ? getSelectedFacetValues(params, 'brand') : undefined,
+    subBrand: retainBrand ? params.subBrand : undefined,
     category: retainCategory ? params.category : undefined,
     subcategory: retainCategory ? params.subcategory : undefined,
   }, scope);
 
   const [fieldEntries, attributeRows] = await Promise.all([
-    Promise.all(matchers.map(async ([field, matches]) => {
+    Promise.all(matchers.map(async ([field, matches, broadTokens]) => {
       const rows = await prisma.product.groupBy({ by: [field], where });
+      const allValues = [...new Set(rows.map((row) => row[field]))].filter((value): value is string => typeof value === 'string');
+      const matched = allValues.filter(matches);
       return [
         field,
-        [...new Set(rows.map((row) => row[field]))].filter((value): value is string => typeof value === 'string' && matches(value)),
+        buildCompactVocabularyWhere(field, allValues, matched, broadTokens),
       ] as const;
     })),
     attributes.size ? prisma.productAttribute.groupBy({
@@ -415,7 +499,7 @@ export class ProductSearchService {
         console.error('[product search cache read]', error);
       }
     }
-    const vocabulary = await prepareProductFacetVocabulary(params, scope);
+    const vocabulary = await prepareProductFacetVocabulary(params, scope, true, true);
     const baseWhere = buildProductSearchWhere(params, scope, vocabulary);
     const where: Prisma.ProductWhereInput = options.extraWhere ? { AND: [baseWhere, options.extraWhere] } : baseWhere;
     if (scope === 'admin') {

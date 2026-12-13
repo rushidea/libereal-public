@@ -367,4 +367,49 @@ describe('product filter facets backed by SQLite', () => {
     await expect(total({ brands: ['CST'] })).resolves.toBe(2);
     expect(data.brandCounts).toEqual({ CST: 1, 'Cell Signaling Technology': 1 });
   });
+
+  it('handles >1100 distinct application and species combinations without SQLite P2029 overflow', async () => {
+    const stmt = getTestDb().prepare(`
+      INSERT INTO Product (id, name, catalogNumber, category, brand, host,
+        applications, reactivity, speciesReactivity, inStock, stockQuantity,
+        promotion, hazardous, deletedAt, price, updatedAt)
+      VALUES (?, ?, ?, '一抗', ?, 'Rabbit', ?, ?, ?, 1, -1, 0, 0, NULL, 10, CURRENT_TIMESTAMP)
+    `);
+    const insertMany = getTestDb().transaction(() => {
+      for (let i = 0; i < 1120; i += 1) {
+        const appVariant = i % 3 === 0 ? 'WB' : i % 3 === 1 ? 'Western Blot' : `WB: 1:${100 + i}`;
+        const extraApp = `CustomApp${i}`;
+        const apps = JSON.stringify([appVariant, 'IHC', extraApp]);
+        const react = i % 2 === 0 ? JSON.stringify(['Human', `SpeciesTag${i}`]) : JSON.stringify([`OtherOnly${i}`]);
+        const sr = i % 2 === 0 ? `Mouse, Tag${i}` : `人, SpeciesTag${i}`;
+        stmt.run(`wb-${i}`, `Abcam WB ${i}`, `AB-WB-${i}`, 'Abcam', apps, react, sr);
+      }
+      for (let i = 0; i < 100; i += 1) {
+        stmt.run(`chip-${i}`, `Abcam ChIP ${i}`, `AB-CHIP-${i}`, 'Abcam', JSON.stringify(['ChIP', `ChipExtra${i}`]), JSON.stringify(['Non-human primate']), `Non-human primate, NHP${i}`);
+      }
+      for (let i = 0; i < 40; i += 1) {
+        stmt.run(`ip-${i}`, `Abcam IP ${i}`, `AB-IP-${i}`, 'Abcam', JSON.stringify(['IP', `IpExtra${i}`]), JSON.stringify(['Mouse']), `Rat, MouseTag${i}`);
+      }
+      for (let i = 0; i < 60; i += 1) {
+        stmt.run(`other-wb-${i}`, `Other WB ${i}`, `OTH-WB-${i}`, 'OtherBrand', JSON.stringify(['WB', `OtherExtra${i}`]), JSON.stringify(['Mouse']), `Mouse, Ext${i}`);
+      }
+    });
+    insertMany();
+
+    const wbQuery = productSearchParamsFromUrl(new URLSearchParams({ brand: 'Abcam', application: 'Western Blot,WB' }));
+    const [wbSearch, wbFilters, wbFilterRes, ipTotal, humanTotal] = await Promise.all([
+      ProductSearchService.search(wbQuery, { deduplicateVariants: false }),
+      buildDynamicFilterData(wbQuery),
+      GET(new NextRequest('http://localhost/api/products/filters?brand=Abcam&application=Western+Blot,WB')),
+      total({ brands: ['Abcam'], applications: ['IP'] }),
+      total({ brands: ['Abcam'], speciesReactivities: ['Human'] }),
+    ]);
+
+    expect(wbSearch.pagination.total).toBe(1120);
+    expect(wbFilterRes.status).toBe(200);
+    expect(optionCounts(wbFilters, 'application')).toMatchObject({ WB: 1120, IHC: 1120 });
+    expect(optionCounts(wbFilters, 'brand')).toMatchObject({ Abcam: 1120, OtherBrand: 60 });
+    expect(ipTotal).toBe(40);
+    expect(humanTotal).toBe(1120);
+  });
 });
