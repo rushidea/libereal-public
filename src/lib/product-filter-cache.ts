@@ -15,13 +15,18 @@ import { prisma } from '@/lib/prisma';
 import {
   AVAILABILITY_FACET_OPTIONS,
   FACET_PROFILES,
+  formatPurityLabel,
   formatSpeciesLabel,
   getFacetGroupDefinitions,
+  isPercentagePurityFilter,
+  matchesPurityPercentage,
   normalizeApplicationToken,
   normalizeAttributeFacetValue,
   normalizeHostToken,
   normalizePurityToken,
   normalizeStorageTempBucket,
+  parsePurityPercentage,
+  PURITY_THRESHOLD_OPTIONS,
   resolveFacetProfile,
   safeParseStringArray,
   splitApplicationValues,
@@ -169,6 +174,7 @@ function countOption(counts: Counts, value: string, count: number, label = value
 
 function facetLabel(key: FacetFilterKey, value: string): string {
   if (key === 'species') return formatSpeciesLabel(value);
+  if (key === 'purity') return formatPurityLabel(value);
   if (key === 'inStock' || key === 'promotion') return AVAILABILITY_FACET_OPTIONS[key];
   return value;
 }
@@ -248,8 +254,50 @@ function countTextOptions(rows: ScalarRows, selected: string[], context: Resolve
   return counts;
 }
 
+function countPurityOptions(rows: ScalarRows, selected: string[]): FacetOption[] {
+  const customSelected = selected.filter(
+    (value) => isPercentagePurityFilter(value) && !PURITY_THRESHOLD_OPTIONS.some((preset) => preset === value),
+  );
+  const percentageCandidates = [...new Set<string>([...PURITY_THRESHOLD_OPTIONS, ...customSelected])];
+  const presetCounts = new Map<string, number>();
+  const textCounts: Counts = new Map();
+
+  for (const row of rows) {
+    if (!row.purity) continue;
+    const percent = parsePurityPercentage(row.purity);
+    if (percent !== null) {
+      for (const candidate of percentageCandidates) {
+        if (matchesPurityPercentage(percent, candidate)) {
+          presetCounts.set(candidate, (presetCounts.get(candidate) ?? 0) + row._count._all);
+        }
+      }
+      continue;
+    }
+    const text = normalizePurityToken(row.purity);
+    if (text) countOption(textCounts, text, row._count._all, facetLabel('purity', text), optionKey('purity', text));
+  }
+
+  const active = new Set(selected.map((value) => optionKey('purity', value)));
+  const thresholdOptions: FacetOption[] = PURITY_THRESHOLD_OPTIONS.flatMap((value) => {
+    const count = presetCounts.get(value) ?? 0;
+    const isSelected = active.has(optionKey('purity', value));
+    return count > 0 || isSelected
+      ? [{ value, label: facetLabel('purity', value), count, selected: isSelected }]
+      : [];
+  });
+  const customPercentOptions: FacetOption[] = customSelected.map((value) => ({
+    value,
+    label: facetLabel('purity', value),
+    count: presetCounts.get(value) ?? 0,
+    selected: true,
+  }));
+  const textOptions = finishOptions(textCounts, 'purity', selected.filter((value) => !isPercentagePurityFilter(value)));
+  return [...thresholdOptions, ...customPercentOptions, ...textOptions];
+}
+
 function countScalarOptions(key: ScalarFacetKey, rows: ScalarRows, selected: string[], context: ResolvedFacetContext): FacetOption[] {
   if (key === 'type') return finishOptions(countTextOptions(rows, selected, context), key, selected);
+  if (key === 'purity') return countPurityOptions(rows, selected);
 
   const counts: Counts = new Map();
   for (const row of rows) {
@@ -265,7 +313,6 @@ function countScalarOptions(key: ScalarFacetKey, rows: ScalarRows, selected: str
     switch (key) {
       case 'host': value = row.host ? normalizeHostToken(row.host) : null; break;
       case 'storageTemp': value = row.storageTemp ? normalizeStorageTempBucket(row.storageTemp) : null; break;
-      case 'purity': value = row.purity ? normalizePurityToken(row.purity) : null; break;
       case 'inStock': value = row.inStock && row.stockQuantity !== 0 ? key : null; break;
       case 'promotion': value = row.promotion ? key : null; break;
       case 'brand': value = resolveDbBrandName(row.brand); break;
@@ -428,7 +475,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   return { resolvedContext, facets };
 }
 
-const CACHE_VERSION = 'product-filters-v10';
+const CACHE_VERSION = 'product-filters-v11';
 const FILTER_TTL_MS = 30_000;
 
 async function cachedLegacyFilters(category?: string, subcategory?: string) {

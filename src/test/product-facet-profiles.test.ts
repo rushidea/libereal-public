@@ -3,13 +3,17 @@ import { productCategories } from '@/data/categories';
 import {
   FACET_PROFILES,
   expandSpeciesQueryTokens,
+  formatPurityLabel,
   formatSpeciesLabel,
   getAllowedFilterKeysForProfile,
+  matchesPurityFilter,
   normalizeApplicationToken,
   normalizeHostToken,
+  normalizePurityFilterToken,
   normalizePurityToken,
   normalizeSpeciesToken,
   normalizeStorageTempBucket,
+  parsePurityPercentage,
   resolveFacetProfile,
   safeParseStringArray,
   splitApplicationValues,
@@ -100,13 +104,28 @@ describe('product facet profiles', () => {
       'Affinity purification Protein A/G', 'The antibody was purified by Protein A/G affinity chromatography.',
       'HPLC', '分析纯', ' 123 ', '6折', '未知', 'X'.repeat(29), '',
     ].map(normalizePurityToken)).toEqual([
-      '≥98%', '≥98%', '≥98%', '≤0.03%', '>95%',
+      '≥98%', '≥98%', '≥98%', null, '>95%',
       '>95%', '>95%', '>95%',
       'Protein A Affinity', 'Protein A Affinity',
       'Affinity Purified', 'Affinity Purified',
       'Protein A/G Affinity', 'Protein A/G Affinity',
       'HPLC', '分析纯', null, null, null, null, null,
     ]);
+
+    expect(['>=98.0%', '≥99.5%', '≤0.03%', '> 95% as analyzed by SDS-PAGE', 'Affinity purification Protein A'].map(parsePurityPercentage))
+      .toEqual([98, 99.5, null, 95, null]);
+    expect(['>=95%', '99%+', '90% 以下', '85-90%', '99%-95%', '≤90%', 'Protein A Affinity', '6折'].map(normalizePurityFilterToken))
+      .toEqual(['≥95%', '≥99%', '<90%', '85%-90%', '95%-99%', '≤90%', 'Protein A Affinity', null]);
+    expect(['≥99%', '<90%', '85%-90%', '≤90%'].map(formatPurityLabel))
+      .toEqual(['≥99%', '90% 以下', '85%–90%', '≤90%']);
+    expect(matchesPurityFilter('≥99.5%', '≥95%')).toBe(true);
+    expect(matchesPurityFilter('≥98%', '≥99%')).toBe(false);
+    expect(matchesPurityFilter('≥85%', '<90%')).toBe(true);
+    expect(matchesPurityFilter('≥90%', '<90%')).toBe(false);
+    expect(matchesPurityFilter('≥88%', '85%-90%')).toBe(true);
+    expect(matchesPurityFilter('≤0.03%', '<90%')).toBe(false);
+    expect(matchesPurityFilter('≤0.03%', '≤90%')).toBe(false);
+    expect(matchesPurityFilter('affinity purified by Protein A', 'Protein A Affinity')).toBe(true);
   });
 
   it('canonicalizes experimental applications and hosts while stripping scraped noise', () => {

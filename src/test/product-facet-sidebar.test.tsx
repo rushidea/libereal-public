@@ -88,4 +88,39 @@ describe('ProductFacetSidebar', () => {
     expect(screen.getByRole('searchbox').classList.contains('min-h-[44px]')).toBe(true);
     expect(screen.getByRole('button', { name: /展开更多/ }).classList.contains('min-h-[44px]')).toBe(true);
   });
+
+  it('submits custom purity bounds and ranges and validates invalid values', () => {
+    const props = { ...handlers(), onApplyPurityRange: vi.fn() };
+    const purityGroup: FacetGroup = {
+      key: 'purity',
+      kind: 'purity',
+      label: '纯度与级别',
+      mode: 'multi',
+      defaultVisibleCount: 8,
+      options: [option('≥99%', 10), option('≥95%', 20)],
+    };
+    const { rerender } = render(<ProductFacetSidebar facets={[purityGroup]} {...props} />);
+    const group = screen.getByRole('group', { name: /纯度与级别/ });
+    const minInput = within(group).getByRole('spinbutton', { name: '最低纯度' });
+    const maxInput = within(group).getByRole('spinbutton', { name: '最高纯度' });
+    const submit = within(group).getByRole('button', { name: '确定' });
+
+    fireEvent.change(minInput, { target: { value: '85' } });
+    fireEvent.change(maxInput, { target: { value: '90' } });
+    fireEvent.click(submit);
+    expect(props.onApplyPurityRange).toHaveBeenCalledWith('85%-90%');
+
+    fireEvent.change(minInput, { target: { value: '96' } });
+    fireEvent.change(maxInput, { target: { value: '' } });
+    fireEvent.click(submit);
+    expect(props.onApplyPurityRange).toHaveBeenCalledWith('≥96%');
+
+    fireEvent.change(minInput, { target: { value: '120' } });
+    fireEvent.click(submit);
+    expect(within(group).getByRole('status').textContent).toBe('请输入 0–100 之间的纯度');
+    expect(props.onApplyPurityRange).toHaveBeenCalledTimes(2);
+
+    rerender(<ProductFacetSidebar mobile facets={[purityGroup]} {...props} />);
+    expect(within(screen.getByRole('group', { name: /纯度与级别/ })).getByRole('button', { name: '确定' }).classList.contains('min-h-[44px]')).toBe(true);
+  });
 });

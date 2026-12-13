@@ -369,6 +369,94 @@ const PURITY_PERCENTAGE_PATTERN = new RegExp(
   'iu',
 );
 
+export const PURITY_THRESHOLD_OPTIONS = ['≥99%', '≥98%', '≥95%', '≥90%', '<90%'] as const;
+
+/** Extract main-component purity percentage (0 < p <= 100), rejecting upper-bound impurity specs like ≤0.03%. */
+export function parsePurityPercentage(value: string): number | null {
+  const token = value.normalize('NFKC').trim().replace(/\s+/g, ' ');
+  if (!token || /折|^discount\b/iu.test(token)) return null;
+  const match = token.match(PURITY_PERCENTAGE_PATTERN);
+  if (!match) return null;
+  const operator = match[1];
+  if (operator === '<' || operator === '<=' || operator === '≤') return null;
+  const amount = Number(match[2]);
+  return Number.isFinite(amount) && amount > 0 && amount <= 100 ? amount : null;
+}
+
+export function isPercentagePurityFilter(value: string): boolean {
+  return /^(?:(?:≥|≤|<)\d+(?:\.\d+)?%|\d+(?:\.\d+)?%-\d+(?:\.\d+)?%)$/.test(value);
+}
+
+/** Normalize preset thresholds, single-sided limits, custom ranges, or purification labels for filtering. */
+export function normalizePurityFilterToken(value: string): string | null {
+  const token = value.normalize('NFKC').trim().replace(/\s+/g, ' ');
+  if (!token || /折|^discount\b|^(?:n\/a|na|none|null|unknown|未知|未注明|不适用|无)$/iu.test(token)) return null;
+
+  const range = token.match(/^(\d+(?:\.\d+)?)\s*%?\s*[-–—~至]\s*(\d+(?:\.\d+)?)\s*%?$/);
+  if (range) {
+    const a = Number(range[1]);
+    const b = Number(range[2]);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+    const low = Math.min(a, b);
+    const high = Math.max(a, b);
+    return low >= 0 && high > 0 && high <= 100 ? `${low}%-${high}%` : null;
+  }
+
+  const below = token.match(/^(?:<\s*(\d+(?:\.\d+)?)\s*%?|(\d+(?:\.\d+)?)\s*%?\s*以下)$/iu);
+  if (below) {
+    const amount = Number(below[1] ?? below[2]);
+    return Number.isFinite(amount) && amount > 0 && amount <= 100 ? `<${amount}%` : null;
+  }
+
+  const maxBound = token.match(/^(?:<=|≤)\s*(\d+(?:\.\d+)?)\s*%?$/);
+  if (maxBound) {
+    const amount = Number(maxBound[1]);
+    return Number.isFinite(amount) && amount > 0 && amount <= 100 ? `≤${amount}%` : null;
+  }
+
+  const minBound = token.match(/^(?:(?:>=|[>≥])\s*(\d+(?:\.\d+)?)\s*%?|(\d+(?:\.\d+)?)\s*(?:%?\s*\+|%?\s*以上))$/iu);
+  if (minBound) {
+    const amount = Number(minBound[1] ?? minBound[2]);
+    return Number.isFinite(amount) && amount > 0 && amount <= 100 ? `≥${amount}%` : null;
+  }
+
+  const parsed = parsePurityPercentage(token);
+  if (parsed !== null) return `≥${parsed}%`;
+
+  return normalizePurityToken(token);
+}
+
+export function formatPurityLabel(value: string): string {
+  if (value === '<90%') return '90% 以下';
+  const below = value.match(/^<(\d+(?:\.\d+)?)%$/);
+  if (below) return `${below[1]}% 以下`;
+  const range = value.match(/^(\d+(?:\.\d+)?)%-(\d+(?:\.\d+)?)%$/);
+  if (range) return `${range[1]}%–${range[2]}%`;
+  return value;
+}
+
+export function matchesPurityPercentage(percent: number, normalizedFilter: string): boolean {
+  const threshold = normalizedFilter.match(/^≥(\d+(?:\.\d+)?)%$/);
+  if (threshold) return percent >= Number(threshold[1]);
+  const below = normalizedFilter.match(/^<(\d+(?:\.\d+)?)%$/);
+  if (below) return percent < Number(below[1]);
+  const maxOnly = normalizedFilter.match(/^≤(\d+(?:\.\d+)?)%$/);
+  if (maxOnly) return percent <= Number(maxOnly[1]);
+  const range = normalizedFilter.match(/^(\d+(?:\.\d+)?)%-(\d+(?:\.\d+)?)%$/);
+  if (range) return percent >= Number(range[1]) && percent <= Number(range[2]);
+  return false;
+}
+
+export function matchesPurityFilter(rawProductPurity: string, filterToken: string): boolean {
+  const filter = normalizePurityFilterToken(filterToken);
+  if (!filter) return false;
+  const percent = parsePurityPercentage(rawProductPurity);
+  if (isPercentagePurityFilter(filter)) {
+    return percent !== null && matchesPurityPercentage(percent, filter);
+  }
+  return percent === null && normalizePurityToken(rawProductPurity)?.toLowerCase() === filter.toLowerCase();
+}
+
 export function normalizePurityToken(value: string): string | null {
   const token = value.normalize('NFKC').trim().replace(/\s+/g, ' ');
   if (!token || /折|^discount\b|^(?:n\/a|na|none|null|unknown|未知|未注明|不适用|无)$/iu.test(token)) return null;
@@ -377,9 +465,9 @@ export function normalizePurityToken(value: string): string | null {
   }
   const percentage = token.match(PURITY_PERCENTAGE_PATTERN);
   if (percentage) {
-    const amount = Number(percentage[2]);
-    if (amount > 100) return null;
-    const operator = percentage[1] === '>=' ? '≥' : percentage[1] === '<=' ? '≤' : (percentage[1] ?? '');
+    const amount = parsePurityPercentage(token);
+    if (amount === null) return null;
+    const operator = percentage[1] === '>=' ? '≥' : (percentage[1] ?? '');
     return `${operator}${amount}%`;
   }
   if (token.length > 28) return null;

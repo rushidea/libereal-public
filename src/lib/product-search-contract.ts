@@ -1,7 +1,7 @@
 import {
   normalizeAttributeFacetValue,
   normalizeHostToken,
-  normalizePurityToken,
+  normalizePurityFilterToken,
   normalizeStorageTempBucket,
   splitApplicationValues,
   splitSpeciesValues,
@@ -96,7 +96,7 @@ export function getSelectedFacetValues(params: ProductSearchParams, key: FacetFi
     case 'application': return normalizeSearchList(splitApplicationValues(params.applications));
     case 'species': return splitSpeciesValues([...(params.speciesReactivities ?? []), ...(params.reactivities ?? [])]);
     case 'storageTemp': return normalizeSearchList(params.storageTemps?.map((value) => normalizeStorageTempBucket(value) ?? ''));
-    case 'purity': return normalizeSearchList(params.purities?.map((value) => normalizePurityToken(value) ?? ''));
+    case 'purity': return normalizeSearchList(params.purities?.map((value) => normalizePurityFilterToken(value) ?? ''));
     case 'brand': return normalizeSearchList(params.brands);
     case 'subBrand': return normalizeSearchList([params.subBrand ?? '']);
     case 'inStock': return params.inStockOnly ? ['inStock'] : [];

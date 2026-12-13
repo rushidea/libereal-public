@@ -241,8 +241,10 @@ describe('product filter facets backed by SQLite', () => {
     attribute('iso4', 'r4', 'isotype', 'IgG2a', 'IgG2a');
 
     product('c1', { category: '化学试剂', purity: '>=98.0%' });
-    product('c2', { category: '化学试剂', purity: '≥98%' });
-    product('c3', { category: '化学试剂', purity: '分析纯' });
+    product('c2', { category: '化学试剂', purity: '≥99.5%' });
+    product('c3', { category: '化学试剂', purity: '≥85%' });
+    product('c4', { category: '化学试剂', purity: '≤0.03%' });
+    product('c5', { category: '化学试剂', purity: '分析纯' });
     product('pr1', { category: '蛋白和细胞系', purity: 'affinity purified by Protein A' });
     product('pr2', { category: '蛋白和细胞系', purity: 'Affinity purification Protein A' });
     product('pr3', { category: '蛋白和细胞系', purity: '> 95% as analyzed by SDS-PAGE' });
@@ -265,13 +267,32 @@ describe('product filter facets backed by SQLite', () => {
     await expect(total({ category: '一抗', purities: ['>95%'] })).resolves.toBe(2);
 
     const proteinData = await buildDynamicFilterData({ category: '蛋白和细胞系' });
-    expect(optionCounts(proteinData, 'purity')).toEqual({ 'Protein A Affinity': 2, '>95%': 2 });
+    expect(optionCounts(proteinData, 'purity')).toEqual({
+      '≥95%': 2, '≥90%': 2, 'Protein A Affinity': 2,
+    });
     await expect(total({ category: '蛋白和细胞系', purities: ['Protein A Affinity'] })).resolves.toBe(2);
-    await expect(total({ category: '蛋白和细胞系', purities: ['>95%'] })).resolves.toBe(2);
+    await expect(total({ category: '蛋白和细胞系', purities: ['≥95%'] })).resolves.toBe(2);
 
     const chemData = await buildDynamicFilterData({ category: '化学试剂' });
-    expect(optionCounts(chemData, 'purity')).toEqual({ '≥98%': 2, 分析纯: 1 });
+    expect(options(chemData, 'purity').map(({ value, label, count }) => [value, label, count])).toEqual([
+      ['≥99%', '≥99%', 1],
+      ['≥98%', '≥98%', 2],
+      ['≥95%', '≥95%', 2],
+      ['≥90%', '≥90%', 2],
+      ['<90%', '90% 以下', 1],
+      ['分析纯', '分析纯', 1],
+    ]);
+    await expect(total({ category: '化学试剂', purities: ['≥99%'] })).resolves.toBe(1);
     await expect(total({ category: '化学试剂', purities: ['≥98%'] })).resolves.toBe(2);
+    await expect(total({ category: '化学试剂', purities: ['<90%'] })).resolves.toBe(1);
+    await expect(total({ category: '化学试剂', purities: ['85%-90%'] })).resolves.toBe(1);
+    await expect(total({ category: '化学试剂', purities: ['95%-99%'] })).resolves.toBe(1);
+    await expect(total({ category: '化学试剂', purities: ['≤90%'] })).resolves.toBe(1);
+
+    const customRangeData = await buildDynamicFilterData({ category: '化学试剂', purities: ['85%-90%'] });
+    expect(options(customRangeData, 'purity')).toContainEqual({
+      value: '85%-90%', label: '85%–90%', count: 1, selected: true,
+    });
   });
 
   it('parses ordinary CSV and preserves literal commas, quotes, and attribute keys', async () => {
@@ -298,7 +319,7 @@ describe('product filter facets backed by SQLite', () => {
     product('p3', { category, storageTemp: '4 ℃', purity: '分析纯', inStock: 0 });
     const data = await buildDynamicFilterData({ category });
     expect(optionCounts(data, 'storageTemp')).toEqual({ '-20°C': 2, '2-8°C': 1 });
-    expect(optionCounts(data, 'purity')).toEqual({ '≥98%': 2, 分析纯: 1 });
+    expect(optionCounts(data, 'purity')).toEqual({ '≥98%': 2, '≥95%': 2, '≥90%': 2, 分析纯: 1 });
     expect(optionCounts(data, 'availability')).toEqual({ inStock: 1, promotion: 2 });
     await expect(total({ category, storageTemps: ['-20°C'], purities: ['≥98%'] })).resolves.toBe(2);
     await expect(total({ category, inStockOnly: true, promotion: true })).resolves.toBe(1);

@@ -31,9 +31,11 @@ import type { FilterData } from '@/lib/product-filter-cache';
 import {
   AVAILABILITY_FACET_OPTIONS,
   FACET_PROFILES,
+  formatPurityLabel,
   formatSpeciesLabel,
   getAllowedFilterKeysForProfile,
   getFacetGroupDefinitions,
+  isPercentagePurityFilter,
   PRODUCT_ATTRIBUTE_FACET_REGISTRY,
   resolveFacetProfile,
   type FacetFilterKey,
@@ -143,7 +145,9 @@ function selectedValues(params: ProductSearchParams, key: FacetFilterKey) {
 }
 
 function sameFacetValue(key: FacetFilterKey, left: string, right: string) {
-  return key === 'species' ? left.toLowerCase() === right.toLowerCase() : left === right;
+  return key === 'species' || key === 'application' || key === 'host' || key === 'purity'
+    ? left.toLowerCase() === right.toLowerCase()
+    : left === right;
 }
 
 function ProductsContent() {
@@ -292,9 +296,20 @@ function ProductsContent() {
       }
       const current = selectedValues(productSearchParamsFromUrl(params), key);
       const selected = current.some((entry) => sameFacetValue(key, entry, value));
-      const next = selected || remove ? current.filter((entry) => !sameFacetValue(key, entry, value)) : [...current, value];
+      const base = key === 'purity' && isPercentagePurityFilter(value) && !selected && !remove
+        ? current.filter((entry) => !isPercentagePurityFilter(entry))
+        : current;
+      const next = selected || remove ? base.filter((entry) => !sameFacetValue(key, entry, value)) : [...base, value];
       setListParam(params, key, next);
       if (key === 'brand') params.delete('subBrand');
+    });
+  };
+
+  const applyPurityRange = (value: string) => {
+    editCatalogUrl((params) => {
+      const current = selectedValues(productSearchParamsFromUrl(params), 'purity')
+        .filter((entry) => !isPercentagePurityFilter(entry));
+      setListParam(params, 'purity', [...current, value]);
     });
   };
 
@@ -327,7 +342,8 @@ function ProductsContent() {
     const facet = filterOptions?.facets.find((group) => group.key === key);
     const option = facet?.options.find((item) => sameFacetValue(key as FacetFilterKey, item.value, value));
     const label = facet?.label ?? filterLabels.get(key as FacetFilterKey) ?? attributeLabel ?? FACET_LABELS[key] ?? key;
-    return `${label}：${option?.label ?? (key === 'species' ? formatSpeciesLabel(value) : value)}`;
+    const valueLabel = option?.label ?? (key === 'species' ? formatSpeciesLabel(value) : key === 'purity' ? formatPurityLabel(value) : value);
+    return `${label}：${valueLabel}`;
   };
   const chipValues: Array<[ChipKey, string[]]> = [
     ['category', cat ? [cat] : []],
@@ -398,7 +414,7 @@ function ProductsContent() {
     );
   };
 
-  const sidebarProps = { facets, resolvedContext, onToggle: toggleFacet, onCategoryChange: navigateCategory, onSubBrandChange: selectSubBrand };
+  const sidebarProps = { facets, resolvedContext, onToggle: toggleFacet, onApplyPurityRange: applyPurityRange, onCategoryChange: navigateCategory, onSubBrandChange: selectSubBrand };
 
   return (
     <>

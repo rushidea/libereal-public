@@ -12,9 +12,9 @@ import {
   expandApplicationQueryTokens,
   expandHostQueryTokens,
   expandSpeciesQueryTokens,
+  matchesPurityFilter,
   normalizeAttributeFacetValue,
   normalizeHostToken,
-  normalizePurityToken,
   normalizeStorageTempBucket,
   safeParseStringArray,
   splitApplicationValues,
@@ -245,7 +245,7 @@ export async function prepareProductFacetVocabulary(
   const applications = new Set(getSelectedFacetValues(params, 'application').map((value) => value.toLowerCase()));
   const species = new Set(getSelectedFacetValues(params, 'species').map((value) => value.toLowerCase()));
   const storage = new Set(getSelectedFacetValues(params, 'storageTemp'));
-  const purities = new Set(getSelectedFacetValues(params, 'purity'));
+  const purities = getSelectedFacetValues(params, 'purity');
   const matchers: Array<[VocabularyField, (value: string) => boolean]> = [];
   if (hosts.size) matchers.push(['host', (value) => hosts.has((normalizeHostToken(value) ?? '').toLowerCase())]);
   if (applications.size) {
@@ -262,7 +262,7 @@ export async function prepareProductFacetVocabulary(
     );
   }
   if (storage.size) matchers.push(['storageTemp', (value) => storage.has(normalizeStorageTempBucket(value) ?? '')]);
-  if (purities.size) matchers.push(['purity', (value) => purities.has(normalizePurityToken(value) ?? '')]);
+  if (purities.length) matchers.push(['purity', (value) => purities.some((filter) => matchesPurityFilter(value, filter))]);
   const attributes = new Map(Object.entries(params.attributes ?? {}).flatMap(([key, values]) => {
     const selected = normalizeSearchList(values.map(normalizeAttributeFacetValue));
     return selected.length ? [[key, new Set(selected)] as const] : [];

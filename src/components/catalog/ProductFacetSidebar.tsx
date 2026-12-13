@@ -1,8 +1,15 @@
 'use client';
 
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import type { FacetFilterKey, FacetGroup, FacetOption, ResolvedFacetContext } from '@/lib/product-facet-profiles';
+import {
+  isPercentagePurityFilter,
+  normalizePurityFilterToken,
+  type FacetFilterKey,
+  type FacetGroup,
+  type FacetOption,
+  type ResolvedFacetContext,
+} from '@/lib/product-facet-profiles';
 
 interface ProductFacetSidebarProps {
   facets: readonly FacetGroup[];
@@ -10,6 +17,7 @@ interface ProductFacetSidebarProps {
   mobile?: boolean;
   showHeading?: boolean;
   onToggle: (key: FacetFilterKey, value: string) => void;
+  onApplyPurityRange?: (value: string) => void;
   onCategoryChange: (category: string) => void;
   onSubBrandChange: (brand: string, subBrand: string | null) => void;
   onClear?: () => void;
@@ -97,19 +105,108 @@ function OptionRow({ option, name, radio, mobile, onChange }: OptionRowProps) {
   );
 }
 
+function PurityRangeForm({
+  mobile,
+  onApply,
+}: {
+  mobile: boolean;
+  onApply: (value: string) => void;
+}) {
+  const [minValue, setMinValue] = useState('');
+  const [maxValue, setMaxValue] = useState('');
+  const [error, setError] = useState('');
+  const inputHeight = mobile ? 'min-h-[44px]' : 'h-7';
+  const inputClass = `min-w-0 flex-1 px-1.5 text-[length:var(--type-meta)] tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${inputHeight} ${uiSurfaces.inputCompact} ${uiSurfaces.focusRing}`;
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const minText = minValue.trim();
+    const maxText = maxValue.trim();
+    if (!minText && !maxText) {
+      setError('');
+      return;
+    }
+    const minNum = minText ? Number(minText) : null;
+    const maxNum = maxText ? Number(maxText) : null;
+    const invalidMin = minNum !== null && (!Number.isFinite(minNum) || minNum < 0 || minNum > 100);
+    const invalidMax = maxNum !== null && (!Number.isFinite(maxNum) || maxNum <= 0 || maxNum > 100);
+    if (invalidMin || invalidMax || (minNum !== null && maxNum === null && minNum <= 0)) {
+      setError('请输入 0–100 之间的纯度');
+      return;
+    }
+    let token: string | null = null;
+    if (minNum !== null && maxNum !== null) {
+      token = normalizePurityFilterToken(`${Math.min(minNum, maxNum)}%-${Math.max(minNum, maxNum)}%`);
+    } else if (minNum !== null) {
+      token = normalizePurityFilterToken(`≥${minNum}%`);
+    } else if (maxNum !== null) {
+      token = normalizePurityFilterToken(`≤${maxNum}%`);
+    }
+    if (!token) {
+      setError('请输入 0–100 之间的纯度');
+      return;
+    }
+    setError('');
+    onApply(token);
+  };
+
+  return (
+    <form noValidate onSubmit={handleSubmit} className={`mt-2 border-t pt-2 ${uiSurfaces.border}`}>
+      <span className={`block text-[11px] ${uiSurfaces.mutedText}`}>自定义纯度区间 (%)</span>
+      <div className="mt-1 flex items-center gap-1">
+        <input
+          type="number"
+          inputMode="decimal"
+          aria-label="最低纯度"
+          placeholder="最低"
+          value={minValue}
+          onChange={(event) => {
+            setMinValue(event.target.value);
+            if (error) setError('');
+          }}
+          className={inputClass}
+        />
+        <span aria-hidden="true" className={`shrink-0 text-[11px] ${uiSurfaces.mutedText}`}>–</span>
+        <input
+          type="number"
+          inputMode="decimal"
+          aria-label="最高纯度"
+          placeholder="最高"
+          value={maxValue}
+          onChange={(event) => {
+            setMaxValue(event.target.value);
+            if (error) setError('');
+          }}
+          className={inputClass}
+        />
+        <span aria-hidden="true" className={`shrink-0 text-[11px] ${uiSurfaces.mutedText}`}>%</span>
+        <button
+          type="submit"
+          className={`shrink-0 px-2 font-medium ${mobile ? 'min-h-[44px] px-3 text-[length:var(--type-meta)]' : 'h-7 text-[11px]'} ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+        >
+          确定
+        </button>
+      </div>
+      {error && <p role="status" className="mt-1 text-[11px] text-red-600 dark:text-red-400">{error}</p>}
+    </form>
+  );
+}
+
 function SidebarGroup({
   facet,
   mobile,
   onToggle,
+  onApplyPurityRange,
   onCategoryChange,
   onSubBrandChange,
-}: Pick<ProductFacetSidebarProps, 'onToggle' | 'onCategoryChange' | 'onSubBrandChange'> & {
+}: Pick<ProductFacetSidebarProps, 'onToggle' | 'onApplyPurityRange' | 'onCategoryChange' | 'onSubBrandChange'> & {
   facet: FacetGroup;
   mobile: boolean;
 }) {
   const name = useId();
   const selectedCount = facet.options.filter((option) => option.selected).length;
   const singleBrand = facet.kind === 'brand' && selectedCount === 1;
+  const showPurityRange = facet.key === 'purity' && facet.options.some((option) => isPercentagePurityFilter(option.value));
   return (
     <fieldset className={`min-w-0 border-0 text-left`}>
       <legend className={`pb-1 font-medium ${mobile ? 'text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'} ${uiSurfaces.titleText}`}>
@@ -161,6 +258,12 @@ function SidebarGroup({
           </div>
         )}
       />
+      {showPurityRange && (
+        <PurityRangeForm
+          mobile={mobile}
+          onApply={(value) => (onApplyPurityRange ? onApplyPurityRange(value) : onToggle('purity', value))}
+        />
+      )}
     </fieldset>
   );
 }
@@ -171,6 +274,7 @@ export default function ProductFacetSidebar({
   mobile = false,
   showHeading = true,
   onToggle,
+  onApplyPurityRange,
   onCategoryChange,
   onSubBrandChange,
   onClear,
@@ -197,6 +301,7 @@ export default function ProductFacetSidebar({
               facet={facet}
               mobile={mobile}
               onToggle={onToggle}
+              onApplyPurityRange={onApplyPurityRange}
               onCategoryChange={onCategoryChange}
               onSubBrandChange={onSubBrandChange}
             />
