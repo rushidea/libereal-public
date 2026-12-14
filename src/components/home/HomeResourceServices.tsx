@@ -1,6 +1,16 @@
 'use client';
 
-import { createElement, useMemo, useState, type ReactNode } from 'react';
+import {
+  createElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FocusEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import type { LucideIcon } from 'lucide-react';
@@ -12,6 +22,8 @@ import {
   Dna,
   ExternalLink,
   FlaskConical,
+  Pause,
+  Play,
   Sparkles,
   Wrench,
 } from 'lucide-react';
@@ -22,9 +34,13 @@ import { protocolSummaries, type ProtocolSummary } from '@/data/protocols-summar
 import { scenes, type SceneResource } from '@/data/scenes';
 import { getToolFaviconSrc } from '@/lib/tool-favicon';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import styles from './HomeResourceServices.module.css';
 
 const PROTOCOL_PAGE_SIZE = 4;
 const TOOL_PAGE_SIZE = 4;
+const PROTOCOL_AUTO_ADVANCE_MS = 6500;
+const TOOL_AUTO_ADVANCE_MS = 8200;
+const TOUCH_HOLD_MS = 10000;
 
 const interactiveText = `${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.textInteractiveActive}`;
 
@@ -109,6 +125,168 @@ function getPublicTools(): PublicToolItem[] {
   return tools;
 }
 
+function subscribeReducedMotion(onChange: () => void) {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+  const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  mq.addEventListener('change', onChange);
+  return () => mq.removeEventListener('change', onChange);
+}
+
+function getReducedMotionSnapshot() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function subscribeDocumentVisibility(onChange: () => void) {
+  if (typeof document === 'undefined') {
+    return () => {};
+  }
+  document.addEventListener('visibilitychange', onChange);
+  return () => document.removeEventListener('visibilitychange', onChange);
+}
+
+function getDocumentVisibleSnapshot() {
+  if (typeof document === 'undefined') {
+    return true;
+  }
+  return document.visibilityState !== 'hidden';
+}
+
+function useAutoAdvancePage({
+  totalPages,
+  intervalMs,
+  reducedMotion,
+  documentVisible,
+}: {
+  totalPages: number;
+  intervalMs: number;
+  reducedMotion: boolean;
+  documentVisible: boolean;
+}) {
+  const [page, setPage] = useState(0);
+  const [cycleKey, setCycleKey] = useState(0);
+  const [isUserPaused, setIsUserPaused] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [isTouchHolding, setIsTouchHolding] = useState(false);
+  const [isInViewport, setIsInViewport] = useState(true);
+
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const remainingMsRef = useRef(intervalMs);
+  const startedAtRef = useRef<number | null>(null);
+  const touchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsInViewport(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.2 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (touchTimerRef.current !== null) {
+        window.clearTimeout(touchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const isAutoPlayEnabled = totalPages > 1 && !reducedMotion && !isUserPaused;
+  const isActivelyRunning =
+    isAutoPlayEnabled && documentVisible && isInViewport && !isHovered && !isFocused && !isTouchHolding;
+
+  useEffect(() => {
+    if (!isActivelyRunning) {
+      return;
+    }
+    startedAtRef.current = Date.now();
+    const waitMs = Math.max(50, remainingMsRef.current);
+    const id = window.setTimeout(() => {
+      startedAtRef.current = null;
+      remainingMsRef.current = intervalMs;
+      setPage((prev) => (prev + 1) % totalPages);
+      setCycleKey((k) => k + 1);
+    }, waitMs);
+
+    return () => {
+      window.clearTimeout(id);
+      if (startedAtRef.current !== null) {
+        const elapsed = Date.now() - startedAtRef.current;
+        remainingMsRef.current = Math.max(50, remainingMsRef.current - elapsed);
+        startedAtRef.current = null;
+      }
+    };
+  }, [isActivelyRunning, totalPages, intervalMs, cycleKey]);
+
+  const setManualPage = (nextPage: number) => {
+    startedAtRef.current = null;
+    remainingMsRef.current = intervalMs;
+    setPage(((nextPage % totalPages) + totalPages) % totalPages);
+    setCycleKey((k) => k + 1);
+  };
+
+  const toggleUserPaused = () => {
+    if (isUserPaused) {
+      startedAtRef.current = null;
+      remainingMsRef.current = intervalMs;
+      setCycleKey((k) => k + 1);
+      setIsUserPaused(false);
+    } else {
+      setIsUserPaused(true);
+    }
+  };
+
+  const handleMouseEnter = () => setIsHovered(true);
+  const handleMouseLeave = () => setIsHovered(false);
+  const handleFocusCapture = () => setIsFocused(true);
+  const handleBlurCapture = (event: FocusEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setIsFocused(false);
+    }
+  };
+  const handleTouchStart = () => {
+    setIsTouchHolding(true);
+    if (touchTimerRef.current !== null) {
+      window.clearTimeout(touchTimerRef.current);
+    }
+    touchTimerRef.current = window.setTimeout(() => {
+      touchTimerRef.current = null;
+      setIsTouchHolding(false);
+    }, TOUCH_HOLD_MS);
+  };
+
+  return {
+    cardRef,
+    page,
+    cycleKey,
+    isUserPaused,
+    isAutoPlayEnabled,
+    isActivelyRunning,
+    setManualPage,
+    toggleUserPaused,
+    handleMouseEnter,
+    handleMouseLeave,
+    handleFocusCapture,
+    handleBlurCapture,
+    handleTouchStart,
+  };
+}
+
 function paginateItems<T>(items: T[], pageIndex: number, pageSize: number): {
   items: T[];
   page: number;
@@ -172,12 +350,22 @@ function CompactPager({
   onChange,
   prevLabel,
   nextLabel,
+  isPaused = false,
+  onTogglePause,
+  pauseLabel,
+  resumeLabel,
+  showPauseToggle = false,
 }: {
   page: number;
   totalPages: number;
   onChange: (nextPage: number) => void;
   prevLabel: string;
   nextLabel: string;
+  isPaused?: boolean;
+  onTogglePause?: () => void;
+  pauseLabel?: string;
+  resumeLabel?: string;
+  showPauseToggle?: boolean;
 }) {
   const buttonClass = `inline-flex h-11 w-11 items-center justify-center rounded-md border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-container)] transition-colors hover:bg-[var(--brand-color-bg-hover)] motion-safe:active:scale-[0.97] sm:h-8 sm:w-8 ${interactiveText} ${uiSurfaces.focusRing}`;
 
@@ -205,11 +393,24 @@ function CompactPager({
       >
         <ChevronRight size={14} aria-hidden="true" />
       </button>
+      {showPauseToggle && onTogglePause ? (
+        <button
+          type="button"
+          aria-label={isPaused ? resumeLabel : pauseLabel}
+          aria-pressed={isPaused}
+          title={isPaused ? '继续自动切换' : '暂停自动切换'}
+          onClick={onTogglePause}
+          className={buttonClass}
+        >
+          {isPaused ? <Play size={12} aria-hidden="true" /> : <Pause size={12} aria-hidden="true" />}
+        </button>
+      ) : null}
     </div>
   );
 }
 
 function PaginatedResourceCard({
+  cardRef,
   title,
   countLabel,
   subtitle,
@@ -222,8 +423,24 @@ function PaginatedResourceCard({
   viewAllHref,
   viewAllLabel,
   preventSnippet = false,
+  intervalMs,
+  progressCycleKey,
+  showProgress,
+  isActivelyRunning,
+  isUserPaused,
+  showPauseToggle,
+  onTogglePause,
+  pauseLabel,
+  resumeLabel,
+  progressTestId,
+  onMouseEnter,
+  onMouseLeave,
+  onFocusCapture,
+  onBlurCapture,
+  onTouchStart,
   children,
 }: {
+  cardRef: RefObject<HTMLDivElement | null>;
   title: string;
   countLabel: string;
   subtitle: string;
@@ -236,10 +453,31 @@ function PaginatedResourceCard({
   viewAllHref: string;
   viewAllLabel: string;
   preventSnippet?: boolean;
+  intervalMs: number;
+  progressCycleKey: number;
+  showProgress: boolean;
+  isActivelyRunning: boolean;
+  isUserPaused: boolean;
+  showPauseToggle: boolean;
+  onTogglePause: () => void;
+  pauseLabel: string;
+  resumeLabel: string;
+  progressTestId: string;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+  onFocusCapture: () => void;
+  onBlurCapture: (event: FocusEvent<HTMLDivElement>) => void;
+  onTouchStart: () => void;
   children: ReactNode;
 }) {
   return (
     <div
+      ref={cardRef}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onFocusCapture={onFocusCapture}
+      onBlurCapture={onBlurCapture}
+      onTouchStart={onTouchStart}
       className={`flex h-full flex-col overflow-hidden rounded-xl ${uiSurfaces.panel}`}
       data-nosnippet={preventSnippet ? '' : undefined}
     >
@@ -265,14 +503,37 @@ function PaginatedResourceCard({
           {subtitle}
         </p>
       </div>
-      <div className="flex-1 divide-y divide-[var(--brand-color-hairline)]">{children}</div>
-      <div className="mt-auto flex items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-4 py-2.5 sm:px-5">
+      <div className="min-h-[16rem] flex-1">
+        <div key={page} className={`divide-y divide-[var(--brand-color-hairline)] ${styles.pageEnter}`}>
+          {children}
+        </div>
+      </div>
+      <div className="relative mt-auto flex items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-4 py-2.5 sm:px-5">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] overflow-hidden">
+          {showProgress ? (
+            <div
+              key={progressCycleKey}
+              data-testid={progressTestId}
+              data-running={isActivelyRunning ? 'true' : 'false'}
+              className={`h-full w-full bg-[var(--brand-color-primary)]/55 dark:bg-[var(--brand-color-primary)]/70 ${styles.progressBar}`}
+              style={{
+                animationDuration: `${intervalMs}ms`,
+                animationPlayState: isActivelyRunning ? 'running' : 'paused',
+              }}
+            />
+          ) : null}
+        </div>
         <CompactPager
           page={page}
           totalPages={totalPages}
           onChange={onPageChange}
           prevLabel={prevLabel}
           nextLabel={nextLabel}
+          isPaused={isUserPaused}
+          onTogglePause={onTogglePause}
+          pauseLabel={pauseLabel}
+          resumeLabel={resumeLabel}
+          showPauseToggle={showPauseToggle}
         />
         <Link
           href={viewAllHref}
@@ -421,12 +682,36 @@ function SupportStripCard({ item }: { item: SupportItem }) {
 }
 
 export default function HomeResourceServices() {
-  const [protocolPage, setProtocolPage] = useState(0);
-  const [toolPage, setToolPage] = useState(0);
-
   const tools = useMemo(() => getPublicTools(), []);
-  const protocolSlice = paginateItems(protocolSummaries, protocolPage, PROTOCOL_PAGE_SIZE);
-  const toolSlice = paginateItems(tools, toolPage, TOOL_PAGE_SIZE);
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    () => false,
+  );
+  const documentVisible = useSyncExternalStore(
+    subscribeDocumentVisibility,
+    getDocumentVisibleSnapshot,
+    () => true,
+  );
+
+  const protocolTotalPages = Math.max(1, Math.ceil(protocolSummaries.length / PROTOCOL_PAGE_SIZE));
+  const toolTotalPages = Math.max(1, Math.ceil(tools.length / TOOL_PAGE_SIZE));
+
+  const protocolTimer = useAutoAdvancePage({
+    totalPages: protocolTotalPages,
+    intervalMs: PROTOCOL_AUTO_ADVANCE_MS,
+    reducedMotion,
+    documentVisible,
+  });
+  const toolTimer = useAutoAdvancePage({
+    totalPages: toolTotalPages,
+    intervalMs: TOOL_AUTO_ADVANCE_MS,
+    reducedMotion,
+    documentVisible,
+  });
+
+  const protocolSlice = paginateItems(protocolSummaries, protocolTimer.page, PROTOCOL_PAGE_SIZE);
+  const toolSlice = paginateItems(tools, toolTimer.page, TOOL_PAGE_SIZE);
 
   return (
     <section className="px-4 py-12 sm:py-16">
@@ -442,17 +727,33 @@ export default function HomeResourceServices() {
         <Reveal className="space-y-5" stagger={80}>
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             <PaginatedResourceCard
+              cardRef={protocolTimer.cardRef}
               title="实验方法"
               countLabel={`${protocolSummaries.length} 篇指南`}
               subtitle="从基础入手，熟悉标准实验流程，助您轻松科研起步。"
               banner={BANNER_IMAGES.methods}
               page={protocolSlice.page}
               totalPages={protocolSlice.totalPages}
-              onPageChange={setProtocolPage}
+              onPageChange={protocolTimer.setManualPage}
               prevLabel="上一组实验方法"
               nextLabel="下一组实验方法"
               viewAllHref="/support?tab=protocols"
               viewAllLabel="浏览全部方案"
+              intervalMs={PROTOCOL_AUTO_ADVANCE_MS}
+              progressCycleKey={protocolTimer.cycleKey}
+              showProgress={protocolTimer.isAutoPlayEnabled}
+              isActivelyRunning={protocolTimer.isActivelyRunning}
+              isUserPaused={protocolTimer.isUserPaused}
+              showPauseToggle={protocolTotalPages > 1 && !reducedMotion}
+              onTogglePause={protocolTimer.toggleUserPaused}
+              pauseLabel="暂停自动切换实验方法"
+              resumeLabel="继续自动切换实验方法"
+              progressTestId="protocols-auto-progress"
+              onMouseEnter={protocolTimer.handleMouseEnter}
+              onMouseLeave={protocolTimer.handleMouseLeave}
+              onFocusCapture={protocolTimer.handleFocusCapture}
+              onBlurCapture={protocolTimer.handleBlurCapture}
+              onTouchStart={protocolTimer.handleTouchStart}
             >
               {protocolSlice.items.map((protocol) => (
                 <ProtocolRow key={protocol.id} protocol={protocol} />
@@ -460,18 +761,34 @@ export default function HomeResourceServices() {
             </PaginatedResourceCard>
 
             <PaginatedResourceCard
+              cardRef={toolTimer.cardRef}
               title="公共分析工具"
               countLabel={`${tools.length} 个开源/免费工具`}
               subtitle="精选开源和免费科研分析工具，减少商业软件开支。"
               banner={BANNER_IMAGES.tools}
               page={toolSlice.page}
               totalPages={toolSlice.totalPages}
-              onPageChange={setToolPage}
+              onPageChange={toolTimer.setManualPage}
               prevLabel="上一组公共工具"
               nextLabel="下一组公共工具"
               viewAllHref="/scenes#public-tools"
               viewAllLabel="查看全部工具"
               preventSnippet
+              intervalMs={TOOL_AUTO_ADVANCE_MS}
+              progressCycleKey={toolTimer.cycleKey}
+              showProgress={toolTimer.isAutoPlayEnabled}
+              isActivelyRunning={toolTimer.isActivelyRunning}
+              isUserPaused={toolTimer.isUserPaused}
+              showPauseToggle={toolTotalPages > 1 && !reducedMotion}
+              onTogglePause={toolTimer.toggleUserPaused}
+              pauseLabel="暂停自动切换公共工具"
+              resumeLabel="继续自动切换公共工具"
+              progressTestId="tools-auto-progress"
+              onMouseEnter={toolTimer.handleMouseEnter}
+              onMouseLeave={toolTimer.handleMouseLeave}
+              onFocusCapture={toolTimer.handleFocusCapture}
+              onBlurCapture={toolTimer.handleBlurCapture}
+              onTouchStart={toolTimer.handleTouchStart}
             >
               {toolSlice.items.map((tool) => (
                 <PublicToolRow key={`${tool.label}-${tool.href}`} tool={tool} />
