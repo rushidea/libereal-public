@@ -132,6 +132,22 @@ describe('GET /api/admin/users/filter', () => {
     expect(json.total).toBe(1);
     expect(json.users[0].id).toBe('u1');
   });
+
+  it('returns discountRate, brandDiscounts, facets.tiers and supports customersOnly=1', async () => {
+    const db = getTestDb();
+    db.prepare('UPDATE User SET discountRate = 0.85, brandDiscounts = ? WHERE id = ?').run('{"Abcam":0.7}', 'u2');
+
+    const res = await filterGET(makeReq({ customersOnly: '1' }) as NextRequest);
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    // Excludes admin account when customersOnly=1
+    expect(json.total).toBe(4);
+    expect(json.users.every((u: { role: string }) => u.role === 'customer')).toBe(true);
+    expect(json.facets.tiers).toEqual(expect.arrayContaining(['standard', 'tier-3', 'tier-4']));
+    const u2 = json.users.find((u: { id: string }) => u.id === 'u2');
+    expect(u2.discountRate).toBe(0.85);
+    expect(u2.brandDiscounts).toBe('{"Abcam":0.7}');
+  });
 });
 
 describe('POST /api/admin/users/batch', () => {

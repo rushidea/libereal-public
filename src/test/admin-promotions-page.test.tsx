@@ -293,3 +293,40 @@ it('retries the failed search page instead of skipping it', async () => {
   await screen.findByText(/ABC25 · Sample 25/);
   expect(offsets).toEqual(['0', '25', '25']);
 });
+
+it('requires confirmation before ending an activity and disables writes in read-only mode', async () => {
+  const patches: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const activity = {
+    id: 'act-end', name: 'Endable Activity', status: 'active',
+    startsAt: '2030-01-01T00:00:00.000Z', endsAt: '2030-02-01T00:00:00.000Z',
+    priority: 1, ruleVersion: 2, ruleDefinition: null, products: [],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes('/api/admin/access')) return Response.json({ permissions: ['pricing.read', 'pricing.write'] });
+    if (init?.method === 'PATCH') {
+      patches.push({ url, body: JSON.parse(init.body as string) });
+      return Response.json({ promotion: { ...activity, status: 'ended' } });
+    }
+    return Response.json({ promotions: [activity], actorId: 'admin' });
+  }));
+
+  render(<PromotionsPage />);
+  await screen.findByText('Endable Activity');
+  fireEvent.click(screen.getByRole('button', { name: '结束活动' }));
+  await screen.findByText('确认结束促销活动？');
+  expect(patches).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: '确认结束' }));
+  await waitFor(() => expect(patches).toHaveLength(1));
+  expect(patches[0].body).toMatchObject({ status: 'ended', expectedVersion: 2 });
+
+  cleanup();
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('/api/admin/access')) return Response.json({ permissions: ['pricing.read'] });
+    return Response.json({ promotions: [activity], actorId: 'admin' });
+  }));
+  render(<PromotionsPage />);
+  await screen.findByText('Endable Activity');
+  expect(screen.getByText(/定价只读权限/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '结束活动' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled();
+});

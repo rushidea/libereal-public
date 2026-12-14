@@ -28,7 +28,7 @@ const modes = [
   { id: 'rule', name: '规则批量调价', Icon: SlidersHorizontal },
 ] as const;
 
-function BrandDiscountTab() {
+function BrandDiscountTab({ canWrite }: { canWrite: boolean }) {
   const [selectedBrand, setSelectedBrand] = useState('');
   const [revision, setRevision] = useState(0);
   const meta = usePricingQuery<PricingMeta>(`${PRICING_API}/meta?search=`, '品牌列表加载失败，请重试。', revision);
@@ -60,7 +60,7 @@ function BrandDiscountTab() {
           </p>
         )}
       </div>
-      <BrandDefaultDiscountForm key={selectedBrand} brand={selectedBrand} />
+      <BrandDefaultDiscountForm key={selectedBrand} brand={selectedBrand} canWrite={canWrite} />
     </div>
   );
 }
@@ -195,7 +195,7 @@ function PricingWorkbench() {
           onOpenBatch={id => openView('batches', id)} />}
       </section>
       <section role="tabpanel" id={`${tabId}-brand-panel`} aria-labelledby={`${tabId}-brand-tab`} hidden={view.tab !== 'brand'}>
-        {view.tab === 'brand' && <BrandDiscountTab />}
+        {view.tab === 'brand' && <BrandDiscountTab canWrite={canWrite} />}
       </section>
       <section role="tabpanel" id={`${tabId}-batches-panel`} aria-labelledby={`${tabId}-batches-tab`} hidden={view.tab !== 'batches'}>
         {view.tab === 'batches' && <BatchesHistoryTab batchId={view.batchId} canWrite={canWrite} canReadCostPrice={canReadCostPrice}

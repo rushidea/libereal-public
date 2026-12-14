@@ -1,11 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getAdminPermissions } from '@/lib/admin-user-permissions';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 import type { Prisma } from '@prisma/client';
 
+const ALLOWED_FILTER_PERMISSIONS = ['customers.read', 'pricing.write', 'points.read', 'points.write'] as const;
+
 export async function GET(req: NextRequest) {
-  const user = await requireAdmin('customers.read');
+  const user = await requireAdmin(undefined, { skipStepUp: true });
   if (user instanceof NextResponse) return user;
+  const permissions = await getAdminPermissions(user);
+  if (!ALLOWED_FILTER_PERMISSIONS.some((permission) => permissions.includes(permission))) {
+    return NextResponse.json({ error: 'Forbidden', requiredPermission: 'customers.read' }, { status: 403 });
+  }
 
   try {
     const sp = req.nextUrl.searchParams;
@@ -16,10 +23,14 @@ export async function GET(req: NextRequest) {
     const department = sp.get('department') || '';
     const pointsMin = sp.get('pointsMin');
     const pointsMax = sp.get('pointsMax');
-    const limit = Math.min(parseInt(sp.get('limit') || '100'), 500);
-    const offset = Math.max(parseInt(sp.get('offset') || '0'), 0);
+    const customersOnly = sp.get('customersOnly') === '1';
+    const rawLimit = Number.parseInt(sp.get('limit') || '100', 10);
+    const rawOffset = Number.parseInt(sp.get('offset') || '0', 10);
+    const limit = Math.max(1, Math.min(Number.isFinite(rawLimit) ? rawLimit : 100, 500));
+    const offset = Math.max(Number.isFinite(rawOffset) ? rawOffset : 0, 0);
 
     const filters: Prisma.UserWhereInput[] = [];
+    if (customersOnly) filters.push({ role: 'customer' });
     if (tiers.length > 0) filters.push({ tier: { in: tiers } });
     if (institution) {
       filters.push({ OR: [
@@ -46,7 +57,7 @@ export async function GET(req: NextRequest) {
     }
     const where: Prisma.UserWhereInput = filters.length > 0 ? { AND: filters } : {};
 
-    const [total, users, distinctInstitutions, distinctDepartments] = await Promise.all([
+    const [total, users, distinctInstitutions, distinctDepartments, distinctTiers] = await Promise.all([
       prisma.user.count({ where }),
       prisma.user.findMany({
         where,
@@ -59,6 +70,7 @@ export async function GET(req: NextRequest) {
           institutionType: true, institutionName: true, institutionUnit: true, institutionFacility: true,
           school: true, college: true, major: true, building: true, piLab: true, affiliatedLab: true,
           tier: true, points: true,
+          discountRate: true, brandDiscounts: true,
           isNewUser: true, createdAt: true, sourceTemplateId: true,
         },
       }),
@@ -83,6 +95,12 @@ export async function GET(req: NextRequest) {
         select: { department: true, institutionUnit: true, institutionFacility: true, major: true, piLab: true, affiliatedLab: true },
         orderBy: { department: 'asc' },
       }),
+      prisma.user.findMany({
+        where: { tier: { not: '' } },
+        distinct: ['tier'],
+        select: { tier: true },
+        orderBy: { tier: 'asc' },
+      }),
     ]);
 
     return NextResponse.json({
@@ -91,6 +109,7 @@ export async function GET(req: NextRequest) {
       facets: {
         institutions: Array.from(new Set(distinctInstitutions.flatMap((r) => [r.institutionName, r.school, r.institution].filter(Boolean) as string[]))),
         departments: Array.from(new Set(distinctDepartments.flatMap((r) => [r.institutionUnit, r.department, r.major, r.institutionFacility, r.piLab, r.affiliatedLab].filter(Boolean) as string[]))),
+        tiers: Array.from(new Set(distinctTiers.map((r) => r.tier).filter(Boolean))),
       },
     });
   } catch (err) {
