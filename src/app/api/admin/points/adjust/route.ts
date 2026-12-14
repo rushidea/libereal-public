@@ -5,7 +5,8 @@ import { validatePointsDelta, validatePointsTarget } from '@/lib/points';
 import { writeAuditLog } from '@/lib/audit';
 
 interface AdjustRequest {
-  userId: string;
+  userId?: string;
+  email?: string;
   delta?: number;
   reason?: string;
   setTo?: number;
@@ -18,8 +19,9 @@ export async function POST(req: NextRequest) {
     const user = await requireAdminPointsMutation(typeof body.stepUpToken === 'string' ? body.stepUpToken.trim() : undefined);
     if (user instanceof NextResponse) return user;
     const { userId, delta, reason, setTo } = body;
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
 
-    if (!userId) {
+    if (!userId && !email) {
       return NextResponse.json({ error: 'userId required' }, { status: 400 });
     }
 
@@ -44,7 +46,7 @@ export async function POST(req: NextRequest) {
 
     const result = await prisma.$transaction(async (tx) => {
       const target = await tx.user.findUnique({
-        where: { id: userId },
+        where: userId ? { id: userId } : { email },
         select: { id: true, points: true, email: true },
       });
       if (!target) return { status: 404 as const, error: '用户不存在' };
@@ -63,7 +65,7 @@ export async function POST(req: NextRequest) {
 
       // 以旧余额作为条件，避免并发请求互相覆盖积分。
       const updated = await tx.user.updateMany({
-        where: { id: userId, points: target.points },
+        where: { id: target.id, points: target.points },
         data: { points: newPoints },
       });
       if (updated.count !== 1) {
@@ -73,14 +75,14 @@ export async function POST(req: NextRequest) {
       const actualDelta = newPoints - target.points;
       await tx.pointsLog.create({
         data: {
-          userId,
+          userId: target.id,
           delta: actualDelta,
           type: 'admin_adjust',
           reason: reasonText,
           adminEmail,
         },
       });
-      await writeAuditLog({ actorId: user.id, actorEmail: user.email, action: 'points.adjusted', resource: 'points', targetType: 'User', targetId: userId, before: { points: target.points }, after: { points: newPoints }, reason: reasonText }, tx);
+      await writeAuditLog({ actorId: user.id, actorEmail: user.email, action: 'points.adjusted', resource: 'points', targetType: 'User', targetId: target.id, before: { points: target.points }, after: { points: newPoints }, reason: reasonText }, tx);
 
       return { status: 200 as const, oldPoints: target.points, newPoints, delta: actualDelta, userEmail: target.email };
     });
