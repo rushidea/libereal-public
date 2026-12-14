@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { getAdminPermissions, requireAdmin } from '@/lib/session';
 import { writeAuditLog } from '@/lib/audit';
 import {
-  getOrganizationCreationSetting,
   listOrganizationCreationAccess,
   ensurePendingOrganizationApprovalNotifications,
   listOrganizationsPendingApproval,

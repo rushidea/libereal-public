@@ -1,22 +1,31 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAdminMfaStepUp, isAdminMfaStepUpResponse } from '@/components/admin/AdminMfaStepUpDialog';
+import { AdminPageHeader, AdminStatCards, type AdminStatCard } from '@/components/admin/workbench';
+import { isOrderStatus, ORDER_STATUS_LABELS } from '@/lib/order-domain';
 import type { previewPurchaseAction, previewPurchaseShipment } from '@/lib/purchase-orders';
 import type { previewPurchaseStartAction } from '@/lib/purchase-start';
-import PurchaseLineForm, { button, field, primary, type Workspace } from './PurchaseLineForm';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+import PurchaseLineForm, {
+  button, field, primary, workbenchCard, workbenchErrorBox, workbenchSubtleBox, workbenchSuccessBox, workbenchWarningBox, type Workspace,
+} from './PurchaseLineForm';
 import PurchaseActions from './PurchaseActions';
 import PurchaseStartReview from './PurchaseStartReview';
 import PurchaseFulfillmentReview from './PurchaseFulfillmentReview';
 
 type Result = { permissions?:string[]; workspace?:Workspace; preview?:Awaited<ReturnType<typeof previewPurchaseAction | typeof previewPurchaseStartAction | typeof previewPurchaseShipment>>; error?:string;
   orders?:{id:string;status:string;prepared:number;purchases:number}[] };
+type StatFilter = 'all' | 'unprepared' | 'ready' | 'ordered';
 
 export type PurchaseRequest = (body: Record<string, unknown>) => Promise<Result | undefined>;
+const orderStatusLabel = (status: string) => isOrderStatus(status) ? ORDER_STATUS_LABELS[status] : status;
 
 export default function PurchaseManager({initialOrder}:{initialOrder:string}) {
   const [query,setQuery]=useState('');
   const [list,setList]=useState<NonNullable<Result['orders']>>([]);
+  const [statFilter,setStatFilter]=useState<StatFilter>('all');
   const [workspace,setWorkspace]=useState<Workspace|null>(null);
   const [permissions,setPermissions]=useState<string[]>([]);
   const [busy,setBusy]=useState(false);
@@ -66,40 +75,74 @@ export default function PurchaseManager({initialOrder}:{initialOrder:string}) {
     finally {if(selected.current===target)setBusy(false);}
   }
 
+  const statCards: AdminStatCard[] = [
+    { id: 'all', label: '可查看订单', value: list.length, active: statFilter === 'all' },
+    { id: 'unprepared', label: '待准备采购', value: list.filter(row => row.prepared === 0).length, active: statFilter === 'unprepared', tone: 'warning' },
+    { id: 'ready', label: '待建采购单', value: list.filter(row => row.prepared > 0 && row.purchases === 0).length, active: statFilter === 'ready', tone: 'info' },
+    { id: 'ordered', label: '已有采购单', value: list.filter(row => row.purchases > 0).length, active: statFilter === 'ordered', tone: 'success' },
+  ];
+  const filteredList = list.filter(row => {
+    if (statFilter === 'unprepared') return row.prepared === 0;
+    if (statFilter === 'ready') return row.prepared > 0 && row.purchases === 0;
+    if (statFilter === 'ordered') return row.purchases > 0;
+    return true;
+  });
+
   return <div className="space-y-5">{dialog}
-    <h1 className="text-2xl font-bold">供应商采购</h1>
-    {error&&<p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    <form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void load('',query);}}>
-      <input aria-label="客户订单号或采购单号" placeholder="客户订单号或采购单号" value={query} className={field} onChange={e=>setQuery(e.target.value)}/>
+    <AdminPageHeader
+      title="供应商采购"
+      description="按客户订单核对采购准备、独立审批、实际订购、供应商付款及发货归属。"
+      secondaryActions={workspace ? <>
+        <button type="button" className={button} disabled={busy} onClick={() => { setStatFilter('all'); void load('', query); }}>返回采购列表</button>
+        <Link className={button} href={'/admin/orders?orderId=' + encodeURIComponent(workspace.orderId)}>查看原订单</Link>
+        <Link className={button} href={'/admin/finance?orderId=' + encodeURIComponent(workspace.orderId)}>本单票款</Link>
+        <button type="button" className={button} disabled={busy} onClick={() => void load(workspace.orderId)}>刷新原单</button>
+      </> : undefined}
+    />
+    {error&&<p role="alert" className={workbenchErrorBox}>{error}</p>}
+    <form className={`flex flex-wrap items-center gap-2 rounded-[var(--brand-border-radius-lg)] p-3 ${uiSurfaces.toolbar}`} onSubmit={e=>{e.preventDefault();void load('',query);}}>
+      <input aria-label="客户订单号或采购单号" placeholder="客户订单号或采购单号" value={query} className={`${field} flex-1 sm:max-w-sm`} onChange={e=>setQuery(e.target.value)}/>
       <button className={button} disabled={busy}>查找</button>
     </form>
-    {busy&&<p role="status" className="text-sm text-slate-600">正在读取或核对采购记录…</p>}
-    {!workspace&&loaded&&<section>
-      {list.length===0?<p className="text-sm">未找到可以查看的采购记录。</p>:
-        <div className="dv-admin-scroll" role="region" aria-label="采购表格，可横向滚动" tabIndex={0}><table className="w-full min-w-[440px] text-left text-[length:var(--type-body)] tabular-nums"><thead><tr><th scope="col" className="dv-sticky-col p-2">客户订单</th><th scope="col">已准备商品行</th><th scope="col">采购单数</th></tr></thead>
-          <tbody>{list.map(row=><tr key={row.id} className="border-t"><th scope="row" className="dv-sticky-col px-2 text-left"><button type="button" className="min-h-[44px] w-[clamp(5.5rem,30vw,10rem)] break-all rounded-brand text-left text-[length:var(--type-button)] font-medium underline focus-visible:outline-2 focus-visible:outline-[var(--brand-color-focus-ring-readable)]" onClick={()=>void load(row.id)}>{row.id}</button></th><td>{row.prepared}</td><td>{row.purchases}</td></tr>)}</tbody></table></div>}
+    {busy&&<p role="status" className={`text-sm ${uiSurfaces.textSecondary}`}>正在读取或核对采购记录…</p>}
+    {!workspace&&loaded&&<section className="space-y-4">
+      <AdminStatCards cards={statCards} label="采购订单状态统计" onSelect={next => setStatFilter((next as StatFilter | null) ?? 'all')}/>
+      {filteredList.length===0?<p className={`text-sm ${uiSurfaces.textSecondary}`}>未找到可以查看的采购记录。</p>:
+        <div className={`overflow-hidden rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
+          <div className="dv-admin-scroll" role="region" aria-label="采购表格，可横向滚动" tabIndex={0}><table className="w-full min-w-[540px] text-left text-[length:var(--type-body)] tabular-nums"><thead className={`bg-[var(--brand-color-bg-subtle)] text-xs ${uiSurfaces.textSecondary}`}><tr><th scope="col" className="dv-sticky-col px-3 py-2.5">客户订单</th><th scope="col" className="px-3 py-2.5">订单状态</th><th scope="col" className="px-3 py-2.5">已准备商品行</th><th scope="col" className="px-3 py-2.5">采购单数</th></tr></thead>
+            <tbody>{filteredList.map(row=><tr key={row.id} className="border-t border-[var(--brand-color-hairline)] hover:bg-[var(--surface-hover)]"><th scope="row" className="dv-sticky-col px-3 py-2 text-left"><button type="button" className={`min-h-[44px] w-[clamp(5.5rem,30vw,12rem)] break-all rounded-brand text-left text-[length:var(--type-button)] font-medium underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`} onClick={()=>void load(row.id)}>{row.id}</button></th><td className="px-3 py-2"><span className={uiSurfaces.badge}>{orderStatusLabel(row.status)}</span></td><td className="px-3 py-2">{row.prepared}</td><td className="px-3 py-2">{row.purchases}</td></tr>)}</tbody></table></div>
+        </div>}
     </section>}
-    {workspace&&<><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">客户订单 {workspace.orderId}</h2>
-      <button className={button} disabled={busy} onClick={()=>void load(workspace.orderId)}>刷新原单</button></div>
-      <p className="text-sm">{workspace.eligibility.eligible?'已核实平台接单及本单采购启动依据':workspace.eligibility.reason}</p>
-      {workspace.continuation && <p className="text-sm text-gray-700" role="status">采购准备接续 · {{
-        order_ready:'已排队', awaiting_human:workspace.continuation.reason || '等待经办人核对',
-        succeeded:'已核对本单待采购商品行', failed:'运行失败，请核对原单后重新办理',
-      }[workspace.continuation.status] || workspace.continuation.status}</p>}
+    {workspace&&<>
+      <section className={`space-y-3 ${workbenchCard}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className={`text-lg font-semibold ${uiSurfaces.titleText}`}>客户订单 {workspace.orderId}</h2>
+            <span className={uiSurfaces.badgeInfo}>{orderStatusLabel(workspace.orderStatus)}</span>
+          </div>
+        </div>
+        <p className={workspace.eligibility.eligible ? workbenchSuccessBox : workbenchWarningBox}>
+          {workspace.eligibility.eligible?'已核实平台接单及本单采购启动依据':workspace.eligibility.reason}
+        </p>
+        {workspace.continuation && <p className={workbenchSubtleBox} role="status">采购准备接续 · {{
+          order_ready:'已排队', awaiting_human:workspace.continuation.reason || '等待经办人核对',
+          succeeded:'已核对本单待采购商品行', failed:'运行失败，请核对原单后重新办理',
+        }[workspace.continuation.status] || workspace.continuation.status}</p>}
+      </section>
       {workspace.startReview && <PurchaseStartReview key={'start-'+workspace.startReview.version} review={workspace.startReview}
         permissions={permissions} busy={busy} request={request} onError={setError}/>}
       <PurchaseFulfillmentReview key={'fulfillment-'+workspace.fulfillment.version} orderId={workspace.orderId} review={workspace.fulfillment}
         canApprove={permissions.includes('purchases.approve')} busy={busy} request={request} onError={setError}/>
       {(workspace.canPrepare||workspace.continuation?.status==='failed')&&permissions.includes('purchases.write')&&
         <button className={primary} disabled={busy} onClick={()=>void request({action:'prepare',orderId:workspace.orderId})}>从原订单准备采购</button>}
-      {workspace.lines.length>0&&<section className="space-y-3"><h2 className="text-lg font-semibold">采购准备</h2>
+      {workspace.lines.length>0&&<section className="space-y-3"><h2 className={`text-lg font-semibold ${uiSurfaces.titleText}`}>采购准备</h2>
         {workspace.lines.map(line=>{
           const po=workspace.orders.find(o=>o.id===line.purchaseOrderId);
           const editable=line.availableQuantity>0&&workspace.eligibility.eligible&&permissions.includes('purchases.write')&&(!po||(po.status==='draft'&&!po.orderedBefore&&!po.paidCents));
           return <PurchaseLineForm key={`${line.orderItemId}-${line.revision}`} line={line} enabled={editable} busy={busy}
             save={async (line, terms, checkedEvidence) => { await request({ action: 'save_line', orderId: workspace.orderId, orderItemId: line.orderItemId, revision: line.revision, terms, checkedEvidence }); }}/>;
         })}</section>}
-      {workspace.orders.length>0&&<section className="space-y-3"><h2 className="text-lg font-semibold">采购单</h2>
+      {workspace.orders.length>0&&<section className="space-y-3"><h2 className={`text-lg font-semibold ${uiSurfaces.titleText}`}>采购单</h2>
         {workspace.orders.map(po=><PurchaseActions key={po.version} orderId={workspace.orderId} orderStatus={workspace.orderStatus} cancellation={workspace.cancellation}
           po={po} orders={workspace.orders} fulfillment={workspace.fulfillment} permissions={permissions} busy={busy} request={request} onError={setError}/>)}</section>}
     </>}
