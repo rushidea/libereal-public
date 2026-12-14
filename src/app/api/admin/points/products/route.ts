@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
+import { readAdminPointsMutation } from '@/lib/admin-points-step-up';
 
-const VALID_CATEGORIES = ['tool', 'digital', 'physical'];
+import { parseProductInteger, VALID_CATEGORIES } from './product-fields';
 
 export async function GET(req: NextRequest) {
   const user = await requireAdmin('points.read');
@@ -25,24 +26,23 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const user = await requireAdmin('points.write');
-  if (user instanceof NextResponse) return user;
-
   try {
-    const body = await req.json();
+    const mutation = await readAdminPointsMutation(req);
+    if (mutation instanceof NextResponse) return mutation;
+    const { body } = mutation;
     const { name, description, category, imageUrl, pointsCost, stock, metadata } = body;
 
     if (!name || typeof name !== 'string' || name.trim() === '') {
       return NextResponse.json({ error: '商品名称必填' }, { status: 400 });
     }
-    if (!VALID_CATEGORIES.includes(category)) {
+    if (typeof category !== 'string' || !VALID_CATEGORIES.includes(category)) {
       return NextResponse.json({ error: `无效的分类：${category}` }, { status: 400 });
     }
-    const cost = parseInt(pointsCost);
+    const cost = parseProductInteger(pointsCost);
     if (isNaN(cost) || cost <= 0) {
       return NextResponse.json({ error: '积分价格必须为正整数' }, { status: 400 });
     }
-    const stockVal = stock === undefined || stock === null ? -1 : parseInt(stock);
+    const stockVal = stock === undefined || stock === null ? -1 : parseProductInteger(stock);
     if (isNaN(stockVal) || stockVal < -1) {
       return NextResponse.json({ error: '库存必须 >= -1（-1 表示无限）' }, { status: 400 });
     }
@@ -50,9 +50,9 @@ export async function POST(req: NextRequest) {
     const product = await prisma.pointsProduct.create({
       data: {
         name: name.trim(),
-        description: description || null,
+        description: typeof description === 'string' ? description || null : null,
         category,
-        imageUrl: imageUrl || null,
+        imageUrl: typeof imageUrl === 'string' ? imageUrl || null : null,
         pointsCost: cost,
         stock: stockVal,
         isActive: true,

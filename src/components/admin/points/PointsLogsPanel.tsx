@@ -1,0 +1,87 @@
+'use client';
+
+import { useState } from 'react';
+import { AdminConfirmDialog, AdminFilterBar, AdminPagination } from '@/components/admin/workbench';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+import { PointsTable } from './PointsTable';
+import { useAdminPointsPermissions } from './useAdminPointsPermissions';
+import { usePointsList, usePointsMutation } from './points-workbench-requests';
+import { logBadge, pointsButton, workbenchErrorBox, workbenchSuccessBox } from './points-styles';
+import type { PointsLog } from './types';
+
+const types = [
+  { value: '', label: '全部类型' },
+  { value: 'earn', label: '系统获取' },
+  { value: 'redeem', label: '礼遇兑换' },
+  { value: 'admin_adjust', label: '管理员调整' },
+  { value: 'refund', label: '退还' },
+  { value: 'group', label: '课题组' },
+];
+
+export function PointsLogsPanel() {
+  const { canRead, canWrite } = useAdminPointsPermissions();
+  const list = usePointsList<{ logs?: PointsLog[]; total?: number }>(
+    canRead ? '/api/admin/points/logs' : null, 'type', '积分日志读取失败，请重试。',
+  );
+  const { mutate, error, setError, saving, mfaDialog } = usePointsMutation();
+  const [pending, setPending] = useState<PointsLog | null>(null);
+  const [notice, setNotice] = useState('');
+  const logs = list.data?.logs ?? [];
+
+  async function undo(log: PointsLog) {
+    setPending(null);
+    setNotice('');
+    const result = await mutate<{ oldPoints: number; newPoints: number; userEmail?: string }>(
+      '/api/admin/points/undo', 'POST', { logId: log.id }, '撤销失败，请重试。',
+    );
+    if (!result) return;
+    setNotice(`撤销成功，${result.userEmail || '用户'}的积分从 ${result.oldPoints} 变为 ${result.newPoints}。`);
+    list.reload();
+  }
+
+  return (
+    <div className="space-y-4">
+      <AdminFilterBar value={list.q} onSearch={list.search} onReset={list.reset}
+        placeholder="用户邮箱、姓名、用户 ID 或原因"
+        groups={[{ id: 'type', label: '流水类型', value: list.filter, options: types, onChange: list.filterBy }]} />
+      {(error || list.error) && <p role="alert" className={workbenchErrorBox}>{error || list.error}</p>}
+      {notice && <p role="status" className={workbenchSuccessBox}>{notice}</p>}
+      <PointsTable label="积分流水" columns={['时间', '账户', '类型', '变动', '原因 / 关联记录', '管理员', '操作']}
+        loading={list.loading} empty={!logs.length}>
+        {logs.map((log) => {
+          const badge = logBadge(log.type);
+          return (
+            <tr key={log.id}>
+              <td className="whitespace-nowrap">{new Date(log.createdAt).toLocaleString('zh-CN')}</td>
+              <td className="min-w-36 break-all">
+                {log.groupName && <p>{log.groupName}</p>}
+                {log.userName && <p>{log.userName}</p>}
+                <p className={uiSurfaces.textSecondary}>{log.userEmail || log.userId || '—'}</p>
+              </td>
+              <td><span className={badge.className}>{badge.label}</span></td>
+              <td className={log.delta > 0 ? 'text-[var(--brand-color-success-text)]' : uiSurfaces.titleText}>
+                {log.delta > 0 ? '+' : ''}{log.delta.toLocaleString('zh-CN')}
+              </td>
+              <td className="min-w-40">
+                <p>{log.reason || '—'}</p>
+                {log.relatedId && <p className={`break-all text-xs ${uiSurfaces.textSecondary}`}>{log.relatedId}</p>}
+              </td>
+              <td className="break-all">{log.adminEmail || '—'}</td>
+              <td className="whitespace-nowrap">
+                {log.isUndone ? '已撤销' : canWrite && log.type === 'admin_adjust'
+                  ? <button type="button" className={pointsButton} disabled={saving}
+                      onClick={() => { setError(''); setPending(log); }}>撤销</button>
+                  : '—'}
+              </td>
+            </tr>
+          );
+        })}
+      </PointsTable>
+      <AdminPagination {...list.pagination} />
+      <AdminConfirmDialog open={pending !== null} title="撤销积分调整" tone="danger" confirmLabel="确认撤销"
+        description="系统将写入一条反向流水并变更用户余额。这次撤销无法再撤销。"
+        onCancel={() => setPending(null)} onConfirm={() => { if (pending && canWrite) void undo(pending); }} />
+      {mfaDialog}
+    </div>
+  );
+}
