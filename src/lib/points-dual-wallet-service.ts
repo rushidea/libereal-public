@@ -22,6 +22,7 @@ export interface DualWalletBalance {
   group: {
     id: string;
     name: string;
+    status: string;
     cashWalletCents: number;
     rebatePoints: number;
     role: string;
@@ -92,8 +93,9 @@ export async function getDualWalletBalance(tx: Tx, userId: string): Promise<Dual
     ? {
         id: grp.id,
         name: grp.name,
-        cashWalletCents: grp.cashWalletCents,
-        rebatePoints: grp.rebatePoints,
+        status: grp.status,
+        cashWalletCents: grp.cashWalletCents ?? 0,
+        rebatePoints: grp.rebatePoints ?? 0,
         role: membership!.role,
         usable: grp.status === 'active',
       }
@@ -101,9 +103,9 @@ export async function getDualWalletBalance(tx: Tx, userId: string): Promise<Dual
 
   return {
     personal: {
-      cashWalletCents: user.cashWalletCents,
-      rebatePoints: user.rebatePoints,
-      pendingRebatePoints: user.pendingRebatePoints,
+      cashWalletCents: user.cashWalletCents ?? 0,
+      rebatePoints: user.rebatePoints ?? 0,
+      pendingRebatePoints: user.pendingRebatePoints ?? 0,
     },
     group,
   };
@@ -122,6 +124,7 @@ export async function topupCashWallet(
     amountCents: number;
     relatedId?: string | null;
     reason?: string;
+    skipGroupStatusCheck?: boolean;
   },
 ): Promise<{ ok: true; balanceCents: number } | { ok: false; error: string }> {
   if (!Number.isSafeInteger(args.amountCents) || args.amountCents <= 0) {
@@ -149,12 +152,14 @@ export async function topupCashWallet(
   }
 
   if (!args.groupId) return { ok: false, error: '课题组充值需指定课题组' };
-  const grp = await tx.researchGroup.findUnique({
-    where: { id: args.groupId },
-    select: { id: true, status: true },
-  });
-  if (!grp || grp.status !== 'active') {
-    return { ok: false, error: '课题组不存在或未激活' };
+  if (!args.skipGroupStatusCheck) {
+    const grp = await tx.researchGroup.findUnique({
+      where: { id: args.groupId },
+      select: { id: true, status: true },
+    });
+    if (!grp || grp.status !== 'active') {
+      return { ok: false, error: '课题组不存在或未激活' };
+    }
   }
   const updated = await tx.researchGroup.update({
     where: { id: args.groupId },
@@ -794,5 +799,101 @@ export async function reverseOrderLineDualWalletOnReturn(
     refundGroupRebatePoints: rebateSplit.group,
     refundPersonalCashWalletCents: cashSplit.personal,
     refundGroupCashWalletCents: cashSplit.group,
+  };
+}
+
+/**
+ * Default year-end expiration timestamp in Asia/Shanghai (23:59:59 CST = 15:59:59 UTC on Dec 31 of next year).
+ */
+export function defaultRebateExpiryAt(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear() + 1, 11, 31, 15, 59, 59));
+}
+
+/**
+ * Reverses all remaining unreturned dual-wallet order items on order cancellation/close.
+ * Returns `{ ok: true, handled: false }` untouched when the order uses legacy points.
+ */
+export async function reverseAllOrderDualWalletLinesOnCancel(
+  tx: Tx,
+  args: {
+    orderId: string;
+    actorUserId?: string | null;
+    reason?: string;
+  },
+): Promise<
+  | { ok: true; handled: false }
+  | {
+      ok: true;
+      handled: true;
+      linesReversed: number;
+      refundPersonalRebatePoints: number;
+      refundGroupRebatePoints: number;
+      refundPersonalCashWalletCents: number;
+      refundGroupCashWalletCents: number;
+      clawbackEarnedRebatePoints: number;
+      netExternalCashRefundCents: number;
+      clawbackShortfallCashOffsetCents: number;
+    }
+  | { ok: false; error: string }
+> {
+  const order = await tx.order.findUnique({
+    where: { id: args.orderId },
+    select: {
+      id: true,
+      rebatePointsPolicyVersion: true,
+      orderItems: {
+        orderBy: { position: 'asc' },
+        select: { id: true, quantity: true, returnedQuantity: true },
+      },
+    },
+  });
+  if (!order || !order.rebatePointsPolicyVersion) {
+    return { ok: true, handled: false };
+  }
+
+  let linesReversed = 0;
+  let refundPersonalRebatePoints = 0;
+  let refundGroupRebatePoints = 0;
+  let refundPersonalCashWalletCents = 0;
+  let refundGroupCashWalletCents = 0;
+  let clawbackEarnedRebatePoints = 0;
+  let netExternalCashRefundCents = 0;
+  let clawbackShortfallCashOffsetCents = 0;
+
+  for (const item of order.orderItems) {
+    const remaining = item.quantity - item.returnedQuantity;
+    if (remaining <= 0) continue;
+
+    const rev = await reverseOrderLineDualWalletOnReturn(tx, {
+      orderId: order.id,
+      orderItemId: item.id,
+      returnQuantity: remaining,
+      actorUserId: args.actorUserId,
+      reason: args.reason,
+    });
+    if (!rev.ok) {
+      return { ok: false, error: rev.error };
+    }
+    linesReversed += 1;
+    refundPersonalRebatePoints += rev.refundPersonalRebatePoints;
+    refundGroupRebatePoints += rev.refundGroupRebatePoints;
+    refundPersonalCashWalletCents += rev.refundPersonalCashWalletCents;
+    refundGroupCashWalletCents += rev.refundGroupCashWalletCents;
+    clawbackEarnedRebatePoints += rev.reversal.clawbackEarnedRebatePoints;
+    netExternalCashRefundCents += rev.reversal.netExternalCashRefundCents;
+    clawbackShortfallCashOffsetCents += rev.reversal.clawbackShortfallCashOffsetCents;
+  }
+
+  return {
+    ok: true,
+    handled: true,
+    linesReversed,
+    refundPersonalRebatePoints,
+    refundGroupRebatePoints,
+    refundPersonalCashWalletCents,
+    refundGroupCashWalletCents,
+    clawbackEarnedRebatePoints,
+    netExternalCashRefundCents,
+    clawbackShortfallCashOffsetCents,
   };
 }

@@ -4,6 +4,8 @@ const mocks = vi.hoisted(() => ({
   checkNotifySign: vi.fn(),
   topupFindUnique: vi.fn(),
   topupUpdateMany: vi.fn(),
+  userUpdate: vi.fn(),
+  pointsLogCreate: vi.fn(),
   groupUpdate: vi.fn(),
   groupLogCreate: vi.fn(),
   transaction: vi.fn(),
@@ -50,22 +52,66 @@ describe('Alipay points top-up notify idempotency', () => {
     mocks.checkNotifySign.mockReturnValue(true);
     mocks.topupFindUnique.mockResolvedValue({ id: 'topup-1', amount: 10, status: 'pending', targetType: 'group', groupId: 'group-1', points: 10, userId: 'user-1' });
     mocks.topupUpdateMany.mockResolvedValue({ count: 1 });
-    mocks.groupUpdate.mockResolvedValue({});
+    mocks.userUpdate.mockResolvedValue({ cashWalletCents: 1000 });
+    mocks.pointsLogCreate.mockResolvedValue({});
+    mocks.groupUpdate.mockResolvedValue({ cashWalletCents: 1000 });
     mocks.groupLogCreate.mockResolvedValue({});
     mocks.transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback({
       pointsTopup: { updateMany: mocks.topupUpdateMany },
+      user: { update: mocks.userUpdate },
+      pointsLog: { create: mocks.pointsLogCreate },
       researchGroup: { update: mocks.groupUpdate },
       groupPointsLog: { create: mocks.groupLogCreate },
     }));
   });
 
-  it('credits the group only after atomically claiming the top-up', async () => {
+  it('credits the group cash wallet only after atomically claiming the top-up', async () => {
     const response = await POST(request());
 
     expect(response.status).toBe(200);
     expect(mocks.topupUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'topup-1', status: { not: 'paid' } } }));
-    expect(mocks.groupUpdate).toHaveBeenCalledTimes(1);
-    expect(mocks.groupLogCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.groupUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'group-1' },
+      data: { cashWalletCents: { increment: 1000 } },
+    }));
+    expect(mocks.groupLogCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        groupId: 'group-1',
+        delta: 1000,
+        walletType: 'cash_wallet',
+        expiresAt: null,
+        relatedId: 'topup-1',
+      }),
+    }));
+  });
+
+  it('credits the personal cash wallet with walletType=cash_wallet and expiresAt=null', async () => {
+    mocks.topupFindUnique.mockResolvedValue({
+      id: 'topup-personal-1',
+      amount: 10,
+      status: 'pending',
+      targetType: 'personal',
+      groupId: null,
+      points: 10,
+      userId: 'user-1',
+    });
+
+    const response = await POST(request());
+
+    expect(response.status).toBe(200);
+    expect(mocks.userUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'user-1' },
+      data: { cashWalletCents: { increment: 1000 } },
+    }));
+    expect(mocks.pointsLogCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        userId: 'user-1',
+        delta: 1000,
+        walletType: 'cash_wallet',
+        expiresAt: null,
+        relatedId: 'topup-personal-1',
+      }),
+    }));
   });
 
   it('skips credit when another notification has claimed the top-up', async () => {

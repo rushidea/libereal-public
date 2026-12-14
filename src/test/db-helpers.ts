@@ -227,6 +227,20 @@ export function getTestDb(): Database.Database {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS GroupPointsLog_wallet_type_expires_at_idx ON GroupPointsLog(wallet_type, expires_at);
+    CREATE TABLE IF NOT EXISTS PointsTopup (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      targetType TEXT NOT NULL,
+      groupId TEXT,
+      points INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      outTradeNo TEXT UNIQUE,
+      tradeNo TEXT,
+      paidAt DATETIME,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS PointsProduct (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -1079,6 +1093,7 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM Account;
     DELETE FROM VerificationToken;
     DELETE FROM PointsRedemption;
+    DELETE FROM PointsTopup;
     DELETE FROM GroupPointsLog;
     DELETE FROM ResearchGroupMember;
     DELETE FROM ResearchGroup;
