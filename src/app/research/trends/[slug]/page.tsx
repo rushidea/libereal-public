@@ -5,12 +5,14 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
 import ResearchDeepDiveToc, { type DeepDiveTocItem } from '@/components/research/ResearchDeepDiveToc';
+import ResearchTopicMiniReview from '@/components/research/ResearchTopicMiniReview';
 import type { B01Reference } from '@/data/knowledge/research-trends-b01';
 import type { B02Reference } from '@/data/knowledge/research-trends-b02';
 import type { B03Reference } from '@/data/knowledge/research-trends-b03';
 import type { B04Reference } from '@/data/knowledge/research-trends-b04';
 import type { B05Reference } from '@/data/knowledge/research-trends-b05';
 import type { B06Reference } from '@/data/knowledge/research-trends-b06';
+import { b07TopicEvidenceById } from '@/data/knowledge/research-trends-b07-evidence';
 import type { B07Reference } from '@/data/knowledge/research-trends-b07';
 import type { B08Reference } from '@/data/knowledge/research-trends-b08';
 import type { B09Reference } from '@/data/knowledge/research-trends-b09';
@@ -22,6 +24,7 @@ import {
 import type { ResearchDeepDiveSharedFinding } from '@/data/knowledge/research-deep-dive-public';
 import { researchTrendTopicBySlug, researchTrendTopics } from '@/data/research-trends-navigation';
 import { scenes, type SceneResource } from '@/data/scenes';
+import { getRelatedResearchTopics, isMiniReviewPilotTopic } from '@/lib/research-trends-mini-review';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export const dynamicParams = false;
@@ -76,7 +79,7 @@ function BodyContent({ text }: { text: string }) {
         <div key={`table-${index}`} className="mt-5 overflow-x-auto rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)]">
           <table className="min-w-full text-left text-sm leading-7">
             <thead className="bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text)]">
-              <tr>{header?.map((cell) => <th key={cell} className="border-b border-[var(--brand-color-border)] px-4 py-3 font-semibold">{cell}</th>)}</tr>
+              <tr>{header?.map((cell) => <th key={cell} className="border-b border-[var(--brand-color-border)] px-4 py-3 font-medium">{cell}</th>)}</tr>
             </thead>
             <tbody>{body.map((row, rowIndex) => <tr key={`${rowIndex}-${row[0]}`} className="border-b last:border-b-0 border-[var(--brand-color-border)] text-[var(--brand-color-text-secondary)]">{row.map((cell) => <td key={cell} className="px-4 py-3 align-top">{cell}</td>)}</tr>)}</tbody>
           </table>
@@ -110,7 +113,7 @@ function SourceLinks({
           target="_blank"
           rel="noreferrer"
           title={reference.title}
-          className="font-mono text-[11px] font-semibold text-[var(--brand-color-text-interactive)] underline decoration-[var(--brand-color-border)] underline-offset-2"
+          className="font-mono text-[11px] font-medium text-[var(--brand-color-text-interactive)] underline decoration-[var(--brand-color-border)] underline-offset-2"
         >
           [{referenceNumber.get(reference.source_id)}]
         </a>
@@ -121,7 +124,7 @@ function SourceLinks({
 
 function SectionMarker({ number, label }: { number: string; label: string }) {
   return (
-    <p className="flex items-center gap-2.5 text-base font-semibold leading-6 text-[var(--brand-color-text)] sm:text-lg">
+    <p className="flex items-center gap-2.5 text-base font-medium leading-6 text-[var(--brand-color-text)] sm:text-lg">
       <span className="font-mono text-sm font-medium text-[var(--brand-color-text-interactive)]">{number}</span>
       <span className="text-[var(--brand-color-text-quaternary)]" aria-hidden="true">·</span>
       <span>{label}</span>
@@ -132,6 +135,7 @@ function SectionMarker({ number, label }: { number: string; label: string }) {
 const publicToolLabelsByTopic: Readonly<Record<string, readonly string[]>> = {
   H001: ['RCSB Protein Data Bank', 'AlphaFold Protein Structure Database', 'ColabFold'],
   H002: ['ChEMBL', 'PubChem', 'DeepChem', 'AutoDock Vina', 'RDKit'],
+  H003: ['CellProfiler'],
   H014: ['Electron Microscopy Data Bank', 'EMPIAR', 'RELION'],
   H015: ['ProteinMPNN', 'RFdiffusion'],
   H040: ['CellProfiler', 'Scanpy', 'CHOPCHOP'],
@@ -213,7 +217,7 @@ function SharedFindingsList({
     <div className="mt-9 divide-y divide-[var(--brand-color-border)] border-y border-[var(--brand-color-border)]">
       {findings.map((finding) => (
         <article key={finding.finding_id} className="py-6 sm:py-7">
-          <h3 className="text-base font-semibold leading-7 text-[var(--brand-color-text)]">{finding.title}</h3>
+          <h3 className="text-base font-medium leading-7 text-[var(--brand-color-text)]">{finding.title}</h3>
           <p className="mt-4 text-base leading-8 text-[var(--brand-color-text-secondary)]">{finding.shared_result}</p>
           <p className="mt-4 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{finding.research_use}</p>
           <p className="mt-4 border-l-2 border-[var(--brand-color-warning)] pl-5 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{finding.boundary}</p>
@@ -238,26 +242,26 @@ function ResearchTopicSkeletonPage({ topic }: { topic: ResearchTrendTopicRoute }
       <AdaptiveHeader showNav />
       <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-10 sm:px-6 sm:pt-16">
         <header className="border-b border-[var(--brand-color-border)] pb-10 sm:pb-14">
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
             <span className={uiSurfaces.badge}>专题建设中</span>
             <span className="font-mono uppercase tracking-[0.12em] text-[var(--brand-color-text-quaternary)]">{topic.id} · 2020–2026</span>
           </div>
-          <p className="mt-6 text-sm font-semibold text-[var(--brand-color-text-interactive)]">
+          <p className="mt-6 text-sm font-medium text-[var(--brand-color-text-interactive)]">
             {topic.groupLabel} <span className="px-1.5 text-[var(--brand-color-text-quaternary)]">/</span> {topic.sectionLabel}
           </p>
-          <h1 className="mt-4 max-w-4xl font-serif text-3xl leading-[1.2] tracking-[-0.03em] text-[var(--brand-color-text)] sm:text-4xl">
+          <h1 className="mt-4 max-w-4xl libereal-heading-balance text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium text-[var(--brand-color-text)]">
             {topic.label}
           </h1>
           <p className="mt-6 max-w-3xl text-base leading-8 text-[var(--brand-color-text-secondary)]">
             该专题已纳入 Libereal 生命科学与医学研究热点知识体系。研究简报、证据地图和代表性文献完成审核后，将在此发布完整内容。
           </p>
           <div className="mt-7 flex flex-wrap gap-x-6 gap-y-3 text-sm">
-            <Link href="/research/trends" className="font-semibold text-[var(--brand-color-text-interactive)] underline decoration-[var(--brand-color-border)] underline-offset-4">返回研究热点</Link>
+            <Link href="/research/trends" className="font-medium text-[var(--brand-color-text-interactive)] underline decoration-[var(--brand-color-border)] underline-offset-4">返回研究热点</Link>
           </div>
         </header>
 
         <section className="py-10 sm:py-14">
-          <p className="text-sm font-semibold text-[var(--brand-color-text)]">同一方向的专题</p>
+          <p className="text-sm font-medium text-[var(--brand-color-text)]">同一方向的专题</p>
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             {relatedTopics.map((item) => (
               <Link
@@ -266,7 +270,7 @@ function ResearchTopicSkeletonPage({ topic }: { topic: ResearchTrendTopicRoute }
                 className={`rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] px-4 py-4 transition-colors hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}
               >
                 <span className="font-mono text-[11px] text-[var(--brand-color-text-quaternary)]">{item.id}</span>
-                <span className="mt-1 block text-sm font-semibold leading-6 text-[var(--brand-color-text)]">{item.label}</span>
+                <span className="mt-1 block text-sm font-medium leading-6 text-[var(--brand-color-text)]">{item.label}</span>
               </Link>
             ))}
           </div>
@@ -288,18 +292,33 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
   }
   const { topic } = result;
   const heroArtwork = topicHeroArtwork[topic.topic_id];
+  const relatedPublicTools = getRelatedPublicTools(topic.topic_id);
+  if (isMiniReviewPilotTopic(topic.topic_id)) {
+    const navTopic = researchTrendTopicBySlug.get(slug);
+    if (!navTopic) notFound();
+    return (
+      <ResearchTopicMiniReview
+        topic={topic}
+        batchId={result.batchId}
+        batchTitle={result.batchTitle}
+        navTopic={navTopic}
+        structuredEvidence={b07TopicEvidenceById[topic.topic_id]}
+        heroArtwork={heroArtwork}
+        relatedPublicTools={relatedPublicTools}
+        relatedTopics={getRelatedResearchTopics(topic.topic_id)}
+      />
+    );
+  }
+
   const isH014Sample = topic.topic_id === 'H014';
   const hasChronologicalTimeline = 'timeline' in topic && Array.isArray(topic.timeline) && topic.timeline.length > 0;
   const contentSections = topic.sections.filter((section) => !['概述', '研究进展', '研究技术', '研究工具和方法', '应用与疾病关联', '参考文献', '科研参考范围'].includes(section.title));
-  const progressSection = topic.sections.find((section) => section.title === '研究进展');
-  const applicationSection = topic.sections.find((section) => section.title === '应用与疾病关联');
   const timeline = hasChronologicalTimeline && 'timeline' in topic ? topic.timeline ?? [] : [];
   const h014ProgressSections = isH014Sample ? contentSections.slice(0, 4) : [];
   const h014ApplicationSections = isH014Sample ? contentSections.slice(4) : [];
   const scopeSection = topic.sections.find((section) => section.title === '科研参考范围');
   const referenceById = new Map(topic.references.map((reference) => [reference.source_id, reference]));
   const referenceNumber = new Map(topic.references.map((reference, index) => [reference.source_id, index + 1]));
-  const relatedPublicTools = getRelatedPublicTools(topic.topic_id);
   const sharedFindings = 'shared_findings' in topic && Array.isArray(topic.shared_findings)
     ? [...topic.shared_findings].sort((left, right) => left.display_order - right.display_order)
     : [];
@@ -346,21 +365,21 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
               <span className="truncate text-[var(--brand-color-text-secondary)]" aria-current="page">{topic.topic_id}</span>
             </nav>
           ) : null}
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
             <span className={uiSurfaces.badgeSuccess}>公开测试版</span>
             <span className="font-mono uppercase tracking-[0.12em] text-[var(--brand-color-text-quaternary)]">{topic.topic_id} · 2020–2026</span>
           </div>
-          <h1 className="mt-6 max-w-4xl font-serif text-3xl leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)] sm:text-4xl">{topic.title}</h1>
+          <h1 className="mt-6 max-w-4xl libereal-heading-balance text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium text-[var(--brand-color-text)]">{topic.title}</h1>
           <div className="mt-6 max-w-4xl"><BodyContent text={topic.overview} /></div>
           {!isH014Sample ? (
             <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
-              <Link href="/research/trends" className="font-semibold text-[var(--brand-color-text-interactive)] underline decoration-[var(--brand-color-border)] underline-offset-4">返回研究热点</Link>
+              <Link href="/research/trends" className="font-medium text-[var(--brand-color-text-interactive)] underline decoration-[var(--brand-color-border)] underline-offset-4">返回研究热点</Link>
               <span className="text-xs text-[var(--brand-color-text-quaternary)]">{result.batchId} · {result.batchTitle}</span>
             </div>
           ) : null}
           </div>
           {heroArtwork ? (
-            <picture aria-hidden="true" className={`research-topic-hero-art pointer-events-none relative z-0 mt-8 block h-48 w-full shrink-0 select-none sm:absolute sm:inset-0 sm:mt-0 sm:h-auto sm:w-auto ${isH014Sample ? 'research-topic-hero-art--integrated research-topic-hero-art--overview-background' : 'sm:left-[52%] sm:w-[48%]'}`}>
+            <picture className={`research-topic-hero-art pointer-events-none relative z-0 mt-8 block h-48 w-full shrink-0 select-none sm:absolute sm:inset-0 sm:mt-0 sm:h-auto sm:w-auto ${isH014Sample ? 'research-topic-hero-art--integrated research-topic-hero-art--overview-background' : 'sm:left-[52%] sm:w-[48%]'}`}>
               <source srcSet={heroArtwork.avif} type="image/avif" />
               <source srcSet={heroArtwork.webp} type="image/webp" />
               <img
@@ -377,7 +396,7 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
             <ol className="grid grid-cols-5">
               {tocItems.map((item) => (
                 <li key={item.id}>
-                  <a href={`#${item.id}`} className="group flex items-center justify-center gap-3 border-b-2 border-transparent px-4 py-6 text-sm font-semibold text-[var(--brand-color-text-secondary)] transition-colors hover:border-[var(--brand-color-primary)] hover:text-[var(--brand-color-text)]">
+                  <a href={`#${item.id}`} className="group flex items-center justify-center gap-3 border-b-2 border-transparent px-4 py-6 text-sm font-medium text-[var(--brand-color-text-secondary)] transition-colors hover:border-[var(--brand-color-primary)] hover:text-[var(--brand-color-text)]">
                     <span className="font-mono text-[10px] font-medium text-[var(--brand-color-text-quaternary)] group-hover:text-[var(--brand-color-text-interactive)]">{item.number}</span>
                     <span>{item.label}</span>
                   </a>
@@ -394,7 +413,7 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
               <section id="research-progress" className="scroll-mt-32 border-b border-[var(--brand-color-border)] py-12 sm:py-16">
                 <div className="max-w-3xl">
                   <SectionMarker number="02" label="研究进展" />
-                  <h2 className="mt-4 font-serif text-2xl leading-tight tracking-[-0.02em] text-[var(--brand-color-text)] sm:text-3xl">从离体颗粒走向原位观察与动态研究</h2>
+                  <h2 className="mt-4 libereal-heading-balance text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium text-[var(--brand-color-text)]">从离体颗粒走向原位观察与动态研究</h2>
                   <p className="mt-5 text-base leading-8 text-[var(--brand-color-text-secondary)]">以下内容分别说明单颗粒重建、原位断层成像、时间分辨研究和制样条件能够回答什么，以及解释结果时需要保留哪些限制。</p>
                 </div>
                 <div className="mt-9 divide-y divide-[var(--brand-color-border)] border-y border-[var(--brand-color-border)]">
@@ -403,7 +422,7 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
                       <summary className="flex cursor-pointer list-none items-start justify-between gap-6 py-6 marker:hidden sm:py-7">
                         <div className="grid gap-3 sm:grid-cols-[3rem_1fr] sm:items-start sm:gap-5">
                           <span className="font-mono text-xs text-[var(--brand-color-text-interactive)]">{String(index + 1).padStart(2, '0')}</span>
-                          <h3 className="text-base font-semibold leading-7 text-[var(--brand-color-text)]">{section.title}</h3>
+                          <h3 className="text-base font-medium leading-7 text-[var(--brand-color-text)]">{section.title}</h3>
                         </div>
                         <span className="shrink-0 text-xl leading-7 text-[var(--brand-color-text-quaternary)]" aria-hidden="true"><span className="group-open:hidden">+</span><span className="hidden group-open:inline">−</span></span>
                       </summary>
@@ -422,14 +441,14 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
                   <div className="mt-7 divide-y divide-[var(--brand-color-border)] border-y border-[var(--brand-color-border)]">
                     {timeline.map((item) => (
                       <article key={item.display_order} className="grid gap-3 py-6 sm:grid-cols-[5rem_1fr] sm:gap-6 sm:py-7">
-                        <p className="font-mono text-sm font-semibold text-[var(--brand-color-text-interactive)]">{item.year}</p>
+                        <p className="font-mono text-sm font-medium text-[var(--brand-color-text-interactive)]">{item.year}</p>
                         <div><BodyContent text={item.discovery} /><div className="mt-4"><SourceLinks sourceIds={item.source_ids} referenceById={referenceById} referenceNumber={referenceNumber} /></div></div>
                       </article>
                     ))}
                   </div>
                   {sharedFindings.length > 0 ? (
                     <div className="mt-12">
-                      <h3 className="font-serif text-2xl leading-tight tracking-[-0.02em] text-[var(--brand-color-text)]">多项研究共同支持的认识</h3>
+                      <h3 className="libereal-heading-balance text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium text-[var(--brand-color-text)]">多项研究共同支持的认识</h3>
                       <SharedFindingsList findings={sharedFindings} referenceById={referenceById} referenceNumber={referenceNumber} />
                     </div>
                   ) : null}
@@ -452,7 +471,7 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
                   <section id="shared-findings" className="scroll-mt-32 border-b border-[var(--brand-color-border)] py-12 sm:py-16">
                     <div className="max-w-3xl">
                       <SectionMarker number={String(contentSections.length + 1).padStart(2, '0')} label="共同认识" />
-                      <h2 className="mt-4 font-serif text-2xl leading-tight tracking-[-0.02em] text-[var(--brand-color-text)]">多项研究共同支持什么</h2>
+                      <h2 className="mt-4 libereal-heading-balance text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium text-[var(--brand-color-text)]">多项研究共同支持什么</h2>
                       <SharedFindingsList findings={sharedFindings} referenceById={referenceById} referenceNumber={referenceNumber} />
                     </div>
                   </section>
@@ -463,7 +482,7 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
             <section id="research-methods" className="scroll-mt-32 border-b border-[var(--brand-color-border)] py-12 sm:py-16">
               <div className="max-w-3xl">
                 <SectionMarker number={methodsNumber} label={isH014Sample || hasChronologicalTimeline ? '研究工具和方法' : '研究技术'} />
-                <h2 className="mt-4 font-serif text-2xl leading-tight tracking-[-0.02em] text-[var(--brand-color-text)]">各类技术分别测量什么</h2>
+                <h2 className="mt-4 libereal-heading-balance text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium text-[var(--brand-color-text)]">各类技术分别测量什么</h2>
                 <p className="mt-5 text-base leading-8 text-[var(--brand-color-text-secondary)]">展开技术卡，可查看测量原理、适用问题、样本设计和结果解释范围。</p>
               </div>
               <div className="mt-9 divide-y divide-[var(--brand-color-border)] border-y border-[var(--brand-color-border)]">
@@ -473,8 +492,8 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
                       <div className="grid gap-3 sm:grid-cols-[3rem_14rem_1fr] sm:items-start sm:gap-5">
                         <span className="font-mono text-xs text-[var(--brand-color-text-interactive)]">{String(method.display_order).padStart(2, '0')}</span>
                         <div>
-                          <p className="text-xs font-semibold text-[var(--brand-color-text-interactive)]">{method.category}</p>
-                          <h3 className="mt-2 text-base font-semibold leading-6 text-[var(--brand-color-text)]">{method.title}</h3>
+                          <p className="text-xs font-medium text-[var(--brand-color-text-interactive)]">{method.category}</p>
+                          <h3 className="mt-2 text-base font-medium leading-6 text-[var(--brand-color-text)]">{method.title}</h3>
                         </div>
                         <div className="flex items-start justify-between gap-5">
                           <p className="text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.answers}</p>
@@ -486,13 +505,13 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
                       <span aria-hidden="true" />
                       <div><p className="mb-2 text-xs text-[var(--brand-color-text-quaternary)]">代表性研究</p><SourceLinks sourceIds={method.source_ids} referenceById={referenceById} referenceNumber={referenceNumber} /></div>
                       <dl className="space-y-5">
-                        <div><dt className="text-sm font-semibold text-[var(--brand-color-text)]">测量原理</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.principle}</dd></div>
-                        <div className="border-t border-[var(--brand-color-border)] pt-5"><dt className="text-sm font-semibold text-[var(--brand-color-text)]">适合回答的问题</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.answers}</dd></div>
-                        <div className="border-t border-[var(--brand-color-border)] pt-5"><dt className="text-sm font-semibold text-[var(--brand-color-text)]">样本与实验设计</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.sample_design}</dd></div>
-                        {method.workflow ? <div className="border-t border-[var(--brand-color-border)] pt-5"><dt className="text-sm font-semibold text-[var(--brand-color-text)]">实验与分析流程</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.workflow}</dd></div> : null}
-                        {method.quality_control ? <div className="border-t border-[var(--brand-color-border)] pt-5"><dt className="text-sm font-semibold text-[var(--brand-color-text)]">质控与独立确认</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.quality_control}</dd></div> : null}
-                        {method.result_interpretation ? <div className="border-t border-[var(--brand-color-border)] pt-5"><dt className="text-sm font-semibold text-[var(--brand-color-text)]">结果能解释到哪一步</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.result_interpretation}</dd></div> : null}
-                        <div className="border-l-2 border-[var(--brand-color-warning)] pl-5"><dt className="text-sm font-semibold text-[var(--brand-color-text)]">解释结果时需要注意</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.limitations}</dd></div>
+                        <div><dt className="text-sm font-medium text-[var(--brand-color-text)]">测量原理</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.principle}</dd></div>
+                        <div className="border-t border-[var(--brand-color-border)] pt-5"><dt className="text-sm font-medium text-[var(--brand-color-text)]">适合回答的问题</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.answers}</dd></div>
+                        <div className="border-t border-[var(--brand-color-border)] pt-5"><dt className="text-sm font-medium text-[var(--brand-color-text)]">样本与实验设计</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.sample_design}</dd></div>
+                        {method.workflow ? <div className="border-t border-[var(--brand-color-border)] pt-5"><dt className="text-sm font-medium text-[var(--brand-color-text)]">实验与分析流程</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.workflow}</dd></div> : null}
+                        {method.quality_control ? <div className="border-t border-[var(--brand-color-border)] pt-5"><dt className="text-sm font-medium text-[var(--brand-color-text)]">质控与独立确认</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.quality_control}</dd></div> : null}
+                        {method.result_interpretation ? <div className="border-t border-[var(--brand-color-border)] pt-5"><dt className="text-sm font-medium text-[var(--brand-color-text)]">结果能解释到哪一步</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.result_interpretation}</dd></div> : null}
+                        <div className="border-l-2 border-[var(--brand-color-warning)] pl-5"><dt className="text-sm font-medium text-[var(--brand-color-text)]">解释结果时需要注意</dt><dd className="mt-2 text-sm leading-7 text-[var(--brand-color-text-secondary)]">{method.limitations}</dd></div>
                       </dl>
                     </div>
                   </details>
@@ -501,14 +520,14 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
               {isH014Sample && relatedPublicTools.length > 0 ? (
                 <div className="mt-12 border-t border-[var(--brand-color-border)] pt-9">
                   <div className="max-w-3xl">
-                    <p className="text-sm font-semibold text-[var(--brand-color-text)]">相关公共数据与分析工具</p>
+                    <p className="text-sm font-medium text-[var(--brand-color-text)]">相关公共数据与分析工具</p>
                     <p className="mt-3 text-sm leading-7 text-[var(--brand-color-text-secondary)]">用于检索公开电镜数据、复用原始图像或开展重建分析；不能替代样本制备、直接测量和独立验证。</p>
                   </div>
                   <ul className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {relatedPublicTools.map((tool) => (
                       <li key={`${tool.label}-${tool.href}`}>
                         <a href={tool.href} target="_blank" rel="noreferrer" className={`block h-full rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] p-5 transition-colors hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
-                          <span className="text-sm font-semibold text-[var(--brand-color-text)]">{tool.label} <span className="text-[var(--brand-color-text-quaternary)]" aria-hidden="true">↗</span></span>
+                          <span className="text-sm font-medium text-[var(--brand-color-text)]">{tool.label} <span className="text-[var(--brand-color-text-quaternary)]" aria-hidden="true">↗</span></span>
                           <span className="mt-2 block text-sm leading-7 text-[var(--brand-color-text-secondary)]">{tool.description}</span>
                         </a>
                       </li>
@@ -522,13 +541,13 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
               <section id="applications" className="scroll-mt-32 border-b border-[var(--brand-color-border)] py-12 sm:py-16">
                 <div className="max-w-3xl">
                   <SectionMarker number="04" label="应用与疾病关联" />
-                  <h2 className="mt-4 font-serif text-2xl leading-tight tracking-[-0.02em] text-[var(--brand-color-text)] sm:text-3xl">结构结果如何进入机制与疾病研究</h2>
+                  <h2 className="mt-4 libereal-heading-balance text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium text-[var(--brand-color-text)]">结构结果如何进入机制与疾病研究</h2>
                   <p className="mt-5 text-base leading-8 text-[var(--brand-color-text-secondary)]">结构图像可以为机制研究提供线索，但是否与疾病过程有关，仍需结合计量、突变、结合、功能读出或患者样本等独立证据。本页只说明这一步所需的证据条件，不从结构图像直接推导疾病机制或治疗结论。</p>
                 </div>
                 <div className="mt-9 max-w-3xl space-y-8">
                   {h014ApplicationSections.map((section) => (
                     <article key={section.section_id} className="border-l-2 border-[var(--brand-color-primary)] pl-5 sm:pl-7">
-                      <h3 className="text-base font-semibold leading-7 text-[var(--brand-color-text)]">{section.title}</h3>
+                      <h3 className="text-base font-medium leading-7 text-[var(--brand-color-text)]">{section.title}</h3>
                       <div className="mt-4"><BodyContent text={section.body} /></div>
                       <div className="mt-5"><SourceLinks sourceIds={section.source_ids} referenceById={referenceById} referenceNumber={referenceNumber} /></div>
                     </article>
@@ -542,7 +561,7 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
                   <div className="mt-7 divide-y divide-[var(--brand-color-border)] border-y border-[var(--brand-color-border)]">
                     {timeline.map((item) => (
                       <article key={item.display_order} className="grid gap-3 py-6 sm:grid-cols-[5rem_1fr] sm:gap-6 sm:py-7">
-                        <p className="font-mono text-sm font-semibold text-[var(--brand-color-text-interactive)]">{item.year}</p>
+                        <p className="font-mono text-sm font-medium text-[var(--brand-color-text-interactive)]">{item.year}</p>
                         <div><BodyContent text={item.application} /><div className="mt-4"><SourceLinks sourceIds={item.source_ids} referenceById={referenceById} referenceNumber={referenceNumber} /></div></div>
                       </article>
                     ))}
@@ -555,14 +574,14 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
               <section id="public-tools" className="scroll-mt-32 border-b border-[var(--brand-color-border)] py-12 sm:py-16">
                 <div className="max-w-3xl">
                   <SectionMarker number={publicToolsNumber} label="相关公共工具" />
-                  <h2 className="mt-4 font-serif text-2xl leading-tight tracking-[-0.02em] text-[var(--brand-color-text)]">用于查找资料与提出研究假设</h2>
+                  <h2 className="mt-4 libereal-heading-balance text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium text-[var(--brand-color-text)]">用于查找资料与提出研究假设</h2>
                   <p className="mt-5 text-base leading-8 text-[var(--brand-color-text-secondary)]">这些公共资源可用于查找数据、整理候选或处理研究资料。它们不替代本页所列的实验验证，也不构成产品、实验方案或临床建议。</p>
                 </div>
                 <ul className="mt-8 grid gap-3 sm:grid-cols-2">
                   {relatedPublicTools.map((tool) => (
                     <li key={`${tool.label}-${tool.href}`}>
                       <a href={tool.href} target="_blank" rel="noreferrer" className={`block h-full rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] p-5 transition-colors hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
-                        <span className="text-sm font-semibold text-[var(--brand-color-text)]">{tool.label} <span className="text-[var(--brand-color-text-quaternary)]" aria-hidden="true">↗</span></span>
+                        <span className="text-sm font-medium text-[var(--brand-color-text)]">{tool.label} <span className="text-[var(--brand-color-text-quaternary)]" aria-hidden="true">↗</span></span>
                         <span className="mt-2 block text-sm leading-7 text-[var(--brand-color-text-secondary)]">{tool.description}</span>
                       </a>
                     </li>
@@ -574,18 +593,18 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
             <section id="references" className="scroll-mt-32 py-12 sm:py-16">
               <div className="max-w-3xl">
                 <SectionMarker number={referencesNumber} label="参考文献" />
-                <h2 className="mt-4 font-serif text-2xl leading-tight tracking-[-0.02em] text-[var(--brand-color-text)]">代表性论文与综述</h2>
+                <h2 className="mt-4 libereal-heading-balance text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium text-[var(--brand-color-text)]">代表性论文与综述</h2>
                 <p className="mt-5 text-sm leading-7 text-[var(--brand-color-text-secondary)]">本页各项表述所依据的公开研究资料。展开后可查看论文信息、研究对象和适用范围。</p>
               </div>
               <details className="group mt-9 border-y border-[var(--brand-color-border)]">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-5 marker:hidden"><span className="text-sm font-semibold text-[var(--brand-color-text)]">展开查看 {topic.references.length} 篇参考文献</span><span className="text-xl text-[var(--brand-color-text-quaternary)]" aria-hidden="true"><span className="group-open:hidden">+</span><span className="hidden group-open:inline">−</span></span></summary>
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-5 marker:hidden"><span className="text-sm font-medium text-[var(--brand-color-text)]">展开查看 {topic.references.length} 篇参考文献</span><span className="text-xl text-[var(--brand-color-text-quaternary)]" aria-hidden="true"><span className="group-open:hidden">+</span><span className="hidden group-open:inline">−</span></span></summary>
                 <ol className="divide-y divide-[var(--brand-color-border)] border-t border-[var(--brand-color-border)]">
                   {topic.references.map((reference, index) => (
                     <li key={reference.source_id} className="py-6">
                       <div className="grid gap-3 sm:grid-cols-[3rem_1fr]">
                         <span className="font-mono text-xs text-[var(--brand-color-text-quaternary)]">[{index + 1}]</span>
                         <div>
-                          <p className="text-sm font-semibold leading-6 text-[var(--brand-color-text)]">{reference.title}</p>
+                          <p className="text-sm font-medium leading-6 text-[var(--brand-color-text)]">{reference.title}</p>
                           <p className="mt-1 text-sm leading-6 text-[var(--brand-color-text-secondary)]">{reference.authors} · {reference.journal} · {reference.published_date}</p>
                           <p className="mt-2 text-xs leading-6 text-[var(--brand-color-text-quaternary)]">{reference.study_context}；{reference.study_design}</p>
                           <a href={reference.url} target="_blank" rel="noreferrer" className="mt-2 inline-block font-mono text-xs text-[var(--brand-color-text-interactive)] underline decoration-[var(--brand-color-border)] underline-offset-4">{reference.doi ? `DOI ${reference.doi}` : reference.pmid ? `PMID ${reference.pmid}` : '查看原文'}</a>
