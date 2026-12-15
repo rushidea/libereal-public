@@ -3,7 +3,6 @@ import { prisma } from '@/lib/prisma';
 import { getAdminPermissions, requireAdmin } from '@/lib/session';
 import { BRAIN_REVIEW_TASK_PREFIX, BRAIN_REVIEW_TASK_TYPE, permittedBrainReviewTypes, projectBrainReviewTask } from '@/lib/harness-tools/brain-review';
 import { canRetryGeneralTask, retryBackgroundTask } from '@/lib/background-tasks';
-import { projectAiOpsTask } from '@/lib/ai-ops/tasks';
 import { writeAuditLog } from '@/lib/audit';
 import { deliveryDomainPermission, deliveryReviewable, deliveryVersion, isDeliveryTask, recordDeliveryReview,
   taskDeliveryScope } from '@/lib/task-delivery-review';
@@ -27,11 +26,14 @@ export async function GET(req: NextRequest) {
   const limit = Math.min(100, Math.max(10, Number(searchParams.get('limit')) || 30));
   if (status && !STATUSES.has(status)) return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
 
-  const reviewTypes = permittedBrainReviewTypes(await getAdminPermissions(admin));
+  const adminPermissions = await getAdminPermissions(admin);
+  const canManageTasks = adminPermissions.includes('tasks.manage');
+  const canWriteInquiries = adminPermissions.includes('inquiries.write');
+  const reviewTypes = permittedBrainReviewTypes(adminPermissions);
   const visibleTask = { AND: [
     { OR: [
       { type: SUPPLIER_MAIL_HEADER_TASK },
-      { type: { not: { startsWith: 'aiops.control.' }, notIn: ['inquiry.supplier_mail_header_cursor'] } },
+      { type: { not: { startsWith: 'aiops.' }, notIn: ['inquiry.supplier_mail_header_cursor'] } },
     ] },
     { OR: [
       { type: { not: { startsWith: BRAIN_REVIEW_TASK_PREFIX } } },
@@ -78,10 +80,10 @@ export async function GET(req: NextRequest) {
         return { ...task, type: isHeader ? SUPPLIER_MAIL_HEADER_VIEW : task.type, payload: null, result: null,
           lastError: null, mailEmailId: isPositiveMailId(emailId) ? emailId : null,
           mailConflict: isHeader && supplierMailReceiptConflict(task),
-          mailReviewVersion: isHeader && task.status === 'awaiting_human' ? supplierMailReceiptVersion(task) : null,
+          mailReviewVersion: canManageTasks && canWriteInquiries && isHeader && task.status === 'awaiting_human'
+            ? supplierMailReceiptVersion(task) : null,
           inquiryId: supplierMailReceiptLink(task)?.inquiryId ?? null };
       }
-      if (task.type.startsWith('aiops.')) return projectAiOpsTask(task);
       if (task.type === 'inquiry.supplier_written_quote') {
         const scope = jsonObject(task.payload).scope as { inquiryId?: string } | undefined;
         return { ...task, payload: null, result: null,lastError:null,lockedBy:null,inquiryId: typeof scope?.inquiryId === 'string' ? scope.inquiryId : null };
@@ -96,7 +98,7 @@ export async function GET(req: NextRequest) {
           deliveryVersion: reviewable && deliveryScope ? deliveryVersion(task,deliveryScope) : null,
           deliveryScope, deliveryOutcome: maySee ? jsonObject(task.result).outcome ?? null : null };
       }
-      return { ...task, lockedBy: null, canRetry: task.status === 'failed' && canRetryGeneralTask(task.type) };
+      return { ...task, lockedBy: null, canRetry: canManageTasks && task.status === 'failed' && canRetryGeneralTask(task.type) };
     })),
     total,
     page,

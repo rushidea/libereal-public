@@ -58,33 +58,40 @@ export async function readSiteAnalytics(sections: ReturnType<typeof analyticsSec
 
   // 近 7 天 + 近 30 天营业额序列（净额口径）：新增订单总额 − 取消或关闭订单总额
   // 以 OrderStatusHistory(toStatus in cancelled/closed) 为准，不受归档或编辑刷新 updatedAt 影响
-  const [revenueWeekRows, cancelledWeekHistories, revenueMonthRows, revenueMonthOrderCounts, cancelledMonthHistories] = await Promise.all([
-    db.order.groupBy({
-      by: ['createdAt'],
-      _sum: { total: true },
-      where: { createdAt: { gte: weekAgo }, archivedAt: null },
-    }),
-    db.orderStatusHistory.findMany({
-      where: { toStatus: { in: [...INACTIVE_ORDER_STATUSES] }, createdAt: { gte: weekAgo } },
-      select: { orderId: true, createdAt: true },
-    }),
-    db.order.groupBy({
-      by: ['createdAt'],
-      _sum: { total: true },
-      where: { createdAt: { gte: monthAgo }, archivedAt: null },
-    }),
-    db.order.groupBy({
-      by: ['createdAt'],
-      _count: { _all: true },
-      where: { createdAt: { gte: monthAgo }, archivedAt: null },
-    }),
-    db.orderStatusHistory.findMany({
-      where: { toStatus: { in: [...INACTIVE_ORDER_STATUSES] }, createdAt: { gte: monthAgo } },
-      select: { orderId: true, createdAt: true },
-    }),
-  ]);
+  const [revenueWeekRows, cancelledWeekHistories, revenueMonthRows, revenueMonthOrderCounts, cancelledMonthHistories, orderStatusRows] = hasOrders
+    ? await Promise.all([
+        db.order.groupBy({
+          by: ['createdAt'],
+          _sum: { total: true },
+          where: { createdAt: { gte: weekAgo }, archivedAt: null },
+        }),
+        db.orderStatusHistory.findMany({
+          where: { toStatus: { in: [...INACTIVE_ORDER_STATUSES] }, createdAt: { gte: weekAgo } },
+          select: { orderId: true, createdAt: true },
+        }),
+        db.order.groupBy({
+          by: ['createdAt'],
+          _sum: { total: true },
+          where: { createdAt: { gte: monthAgo }, archivedAt: null },
+        }),
+        db.order.groupBy({
+          by: ['createdAt'],
+          _count: { _all: true },
+          where: { createdAt: { gte: monthAgo }, archivedAt: null },
+        }),
+        db.orderStatusHistory.findMany({
+          where: { toStatus: { in: [...INACTIVE_ORDER_STATUSES] }, createdAt: { gte: monthAgo } },
+          select: { orderId: true, createdAt: true },
+        }),
+        db.order.groupBy({
+          by: ['status'],
+          _count: { _all: true },
+          where: { archivedAt: null },
+        }),
+      ])
+    : [[], [], [], [], [], []];
   const cancelledWeekOrderIds = [...new Set(cancelledWeekHistories.map((h) => h.orderId))];
-  const cancelledWeekRows = cancelledWeekOrderIds.length
+  const cancelledWeekRows = hasOrders && cancelledWeekOrderIds.length
     ? await db.order.findMany({
         // 取消侧与新增侧口径一致：仅未归档订单计入扣减（归档订单不参与当日/近7天净额）
         where: { id: { in: cancelledWeekOrderIds }, archivedAt: null },
@@ -104,7 +111,7 @@ export async function readSiteAnalytics(sections: ReturnType<typeof analyticsSec
 
   // 近 30 天取消（同样按订单去重，避免同单重复扣减）
   const cancelledMonthOrderIds = [...new Set(cancelledMonthHistories.map((h) => h.orderId))];
-  const cancelledMonthRows = cancelledMonthOrderIds.length
+  const cancelledMonthRows = hasOrders && cancelledMonthOrderIds.length
     ? await db.order.findMany({
         // 与新增侧口径一致：仅未归档订单计入扣减
         where: { id: { in: cancelledMonthOrderIds }, archivedAt: null },
@@ -120,13 +127,6 @@ export async function readSiteAnalytics(sections: ReturnType<typeof analyticsSec
     const key = shanghaiDateKey(new Date(h.createdAt));
     cancelledMonthByDay[key] = (cancelledMonthByDay[key] ?? 0) + (cancelledMonthTotalById.get(h.orderId) ?? 0);
   }
-
-  // 订单状态分布（含全部未归档订单，环形图展示占比）
-  const orderStatusRows = await db.order.groupBy({
-    by: ['status'],
-    _count: { _all: true },
-    where: { archivedAt: null },
-  });
 
   // 最近动态：审计日志 + 订单事件合并取最近 10 条（仅 audit.read 权限可见，无权限不查询不返回）
   const [auditRows, orderEventRows] = hasAudit
@@ -160,32 +160,38 @@ export async function readSiteAnalytics(sections: ReturnType<typeof analyticsSec
     funnelOrdered,
     funnelCompleted,
   ] = await Promise.all([
-    db.order.count({ where: { status: 'pending', archivedAt: null } }),
-    db.order.count({
-      where: { status: 'pending', archivedAt: null, createdAt: { lt: slaThreshold } },
-    }),
+    hasOrders ? db.order.count({ where: { status: 'pending', archivedAt: null } }) : 0,
+    hasOrders
+      ? db.order.count({
+          where: { status: 'pending', archivedAt: null, createdAt: { lt: slaThreshold } },
+        })
+      : 0,
     // 只统计仍待报价的询价。已发报价，或员工已在「提交报价」里记过完整报价的，不再计入。
-    countAdminInquiryTodos(undefined, db),
-    countAdminInquiryTodos(slaThreshold, db),
-    db.user.count({ where: { isNewUser: true } }),
-    db.userCreatedRecipe.count({ where: { status: 'pending' } }),
-    db.organization.count({ where: { status: 'pending' } }),
-    db.order.aggregate({
-      _sum: { total: true },
-      where: { createdAt: { gte: startOfToday }, archivedAt: null },
-    }),
-    db.user.count({ where: { role: 'customer', createdAt: { gte: startOfMonth } } }),
+    hasInquiries ? countAdminInquiryTodos(undefined, db) : 0,
+    hasInquiries ? countAdminInquiryTodos(slaThreshold, db) : 0,
+    hasCustomers ? db.user.count({ where: { isNewUser: true } }) : 0,
+    hasContent ? db.userCreatedRecipe.count({ where: { status: 'pending' } }) : 0,
+    hasOrganizations ? db.organization.count({ where: { status: 'pending' } }) : 0,
+    hasOrders
+      ? db.order.aggregate({
+          _sum: { total: true },
+          where: { createdAt: { gte: startOfToday }, archivedAt: null },
+        })
+      : { _sum: { total: 0 } },
+    hasCustomers ? db.user.count({ where: { role: 'customer', createdAt: { gte: startOfMonth } } }) : 0,
     // 支付方式分布：近 90 天订单（未归档）—— 取原始值，JS 内 normalize 归并
-    db.order.findMany({
-      where: { createdAt: { gte: ninetyDaysAgo }, archivedAt: null },
-      select: { paymentMethod: true, total: true },
-    }),
+    hasFinance
+      ? db.order.findMany({
+          where: { createdAt: { gte: ninetyDaysAgo }, archivedAt: null },
+          select: { paymentMethod: true, total: true },
+        })
+      : [],
     // 询价漏斗：近 30 天询价总数、已报价数
-    db.inquiry.count({ where: { createdAt: { gte: monthAgo }, archivedAt: null } }),
-    db.inquiry.count({ where: { createdAt: { gte: monthAgo }, archivedAt: null, status: { in: ['quote_sent', 'closed', '已报价', '已完成'] } } }),
+    hasInquiries ? db.inquiry.count({ where: { createdAt: { gte: monthAgo }, archivedAt: null } }) : 0,
+    hasInquiries ? db.inquiry.count({ where: { createdAt: { gte: monthAgo }, archivedAt: null, status: { in: ['quote_sent', 'closed', '已报价', '已完成'] } } }) : 0,
     // 近 30 天询价关联订单数（已下单）+ 成交订单数
-    db.order.count({ where: { inquiryId: { not: null }, createdAt: { gte: monthAgo }, archivedAt: null, status: { notIn: [...INACTIVE_ORDER_STATUSES] } } }),
-    db.order.count({ where: { inquiryId: { not: null }, createdAt: { gte: monthAgo }, archivedAt: null, status: { in: ['completed', 'shipped', 'partially_shipped', 'confirmed'] } } }),
+    hasInquiries ? db.order.count({ where: { inquiryId: { not: null }, createdAt: { gte: monthAgo }, archivedAt: null, status: { notIn: [...INACTIVE_ORDER_STATUSES] } } }) : 0,
+    hasInquiries ? db.order.count({ where: { inquiryId: { not: null }, createdAt: { gte: monthAgo }, archivedAt: null, status: { in: ['completed', 'shipped', 'partially_shipped', 'confirmed'] } } }) : 0,
   ]);
 
   // 今日营业额 = 今日新增订单总额 − 今日取消订单总额（含昨天创建今天取消的），最小为 0
@@ -288,10 +294,12 @@ export async function readSiteAnalytics(sections: ReturnType<typeof analyticsSec
     { key: 'overdue-61-90', label: '逾期 61-90 天', test: (r: { dueAt: Date | null }) => overdueDaysOf(r.dueAt, now) >= 61 && overdueDaysOf(r.dueAt, now) <= 90 },
     { key: 'overdue-90+', label: '逾期 90 天以上', test: (r: { dueAt: Date | null }) => overdueDaysOf(r.dueAt, now) > 90 },
   ];
-  const openReceivables = await db.accountReceivable.findMany({
-    where: { status: { in: ['open', 'overdue'] }, order: { archivedAt: null } },
-    select: { order: { select: receivableOrderBalance }, id: true, userId: true, amount: true, status: true, dueAt: true },
-  });
+  const openReceivables = hasFinance
+    ? await db.accountReceivable.findMany({
+        where: { status: { in: ['open', 'overdue'] }, order: { archivedAt: null } },
+        select: { order: { select: receivableOrderBalance }, id: true, userId: true, amount: true, status: true, dueAt: true },
+      })
+    : [];
   const outstanding = openReceivables.map(row => ({ dueAt: row.dueAt, cents: collectibleReceivableCents(row, row.order) })).filter(row => row.cents > 0);
   const receivableOverdueCount = outstanding.filter(row => row.dueAt && row.dueAt < now).length;
   const receivableAging = agingBuckets.map((bucket) => {

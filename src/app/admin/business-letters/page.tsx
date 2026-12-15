@@ -1,4 +1,5 @@
 import BusinessLettersManager from '@/components/admin/BusinessLettersManager';
+import { AdminPageHeader } from '@/components/admin/workbench';
 
 export default async function BusinessLettersPage({ searchParams }: {
   searchParams: Promise<{ reviewId?: string | string[]; reference?: string | string[] }>;
@@ -6,9 +7,13 @@ export default async function BusinessLettersPage({ searchParams }: {
   const params = await searchParams;
   const reviewId = typeof params.reviewId === 'string' ? params.reviewId : '';
   const reference = typeof params.reference === 'string' ? params.reference : '';
-  return <div className="space-y-5">
-    <header><h1 className="text-2xl font-bold">商务信函</h1>
-      <p className="mt-2 text-sm text-gray-500">维护常用信函，填写业务内容，预览后确认发送。人工与自动流程使用同一套模板。</p></header>
-    <BusinessLettersManager key={`${reviewId}:${reference}`} initialReviewId={reviewId} initialReference={reference} />
-  </div>;
+  return (
+    <div className="space-y-5">
+      <AdminPageHeader
+        title="商务信函"
+        description="维护常用信函模板与通讯录，填写业务内容，预览后确认发送。人工与自动流程使用同一套模板。"
+      />
+      <BusinessLettersManager key={`${reviewId}:${reference}`} initialReviewId={reviewId} initialReference={reference} />
+    </div>
+  );
 }

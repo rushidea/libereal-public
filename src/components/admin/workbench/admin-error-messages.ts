@@ -50,6 +50,13 @@ const errorMessages = new Map<string, string>([
   ['Invalid temporaryLimit', '临时信用额度有误，请检查后再试。'],
   ['Invalid paymentTermDays', '账期天数有误，请检查后再试。'],
   ['Invalid status', '状态选项无效，请重新选择。'],
+  ['Invalid view', '请求视图无效，请刷新页面后再试。'],
+  ['Task not found', '找不到该后台任务，可能已被处理。'],
+  ['Only failed tasks can be retried', '仅失败状态的任务支持重试。'],
+  ['AI tasks cannot be retried automatically', 'AI 任务暂不支持自动重试，请确认结果后再重新提交。'],
+  ['Document not found', '找不到对应文书记录。'],
+  ['Only pending recipes can be moderated', '仅待审核状态的实验分享可执行通过或拒绝。'],
+  ['Only approved recipes can be revoked', '仅已通过审核的实验分享可执行撤回。'],
 ]);
 
 const statusMessages = new Map<number, string>([

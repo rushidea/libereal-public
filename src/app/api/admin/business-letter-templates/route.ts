@@ -21,11 +21,21 @@ export async function POST(req: NextRequest) {
   try {
     const raw = await req.text();
     if (raw.length > 20000) throw new LetterError('模板内容过长');
-    const body = JSON.parse(raw);
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      throw new LetterError('模板格式不正确', 400);
+    }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new LetterError('模板格式不正确');
-    if (body.action === 'preview') return NextResponse.json({ message: previewLetterTemplate(body) });
-    return NextResponse.json({ template: await saveLetterTemplate(body, actor) });
+    const payload = body as Record<string, unknown>;
+    if (payload.action === 'preview') return NextResponse.json({ message: previewLetterTemplate(payload) });
+    return NextResponse.json({ template: await saveLetterTemplate(payload, actor) });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof LetterError ? error.message : '模板保存失败，请刷新后重试' }, { status: error instanceof LetterError ? error.status : 400 });
+    if (error instanceof LetterError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    console.error('[admin/business-letter-templates POST] unexpected error:', error);
+    return NextResponse.json({ error: '模板保存失败，请刷新后重试' }, { status: 500 });
   }
 }

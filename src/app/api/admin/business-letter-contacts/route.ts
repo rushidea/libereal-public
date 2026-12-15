@@ -22,12 +22,22 @@ export async function POST(req: NextRequest) {
   try {
     const raw = await req.text();
     if (raw.length > 16000) throw new LetterError('联系人资料过长');
-    const body = JSON.parse(raw);
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      throw new LetterError('联系人资料格式不正确', 400);
+    }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new LetterError('联系人资料格式不正确');
-    if (body.action === 'preview') return NextResponse.json({ preview: await previewLetterContact(body) });
-    if (body.action === 'save') return NextResponse.json({ contact: await saveLetterContact(body, actor) });
+    const payload = body as Record<string, unknown>;
+    if (payload.action === 'preview') return NextResponse.json({ preview: await previewLetterContact(payload) });
+    if (payload.action === 'save') return NextResponse.json({ contact: await saveLetterContact(payload, actor) });
     throw new LetterError('不支持的通讯录操作');
   } catch (error) {
-    return NextResponse.json({ error: error instanceof LetterError ? error.message : '保存未完成，请刷新后核对' }, { status: error instanceof LetterError ? error.status : 409 });
+    if (error instanceof LetterError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    console.error('[admin/business-letter-contacts POST] unexpected error:', error);
+    return NextResponse.json({ error: '保存未完成，请刷新后核对' }, { status: 409 });
   }
 }
