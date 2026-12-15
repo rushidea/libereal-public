@@ -29,11 +29,7 @@ vi.mock('@/components/checkout/CheckoutPaymentFields', () => ({
 vi.mock('@/components/account/InquiryFeedbackSection', () => ({
   default: ({ onSubmitted }: { onSubmitted: () => void }) => <button type="button" onClick={onSubmitted}>刷新询价</button>,
 }));
-vi.mock('@/components/legal/LegalConsentModal', () => ({
-  default: ({ open, onConfirm }: { open: boolean; onConfirm: (ids: string[]) => void }) => open
-    ? <button type="button" onClick={() => onConfirm(['terms'])}>同意并提交</button>
-    : null,
-}));
+
 
 const order = {
   id: 'order-test',
@@ -152,6 +148,7 @@ describe('member record load states', () => {
         return Promise.resolve(Response.json({ inquiries: [current] }));
       }
       if (url.endsWith('/confirm-items') && !init?.method) return pendingRelated;
+      if (url === '/api/legal/documents?context=checkout') return Promise.resolve(Response.json({ documents: [] }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -161,11 +158,11 @@ describe('member record load states', () => {
     fireEvent.click(screen.getByRole('button', { name: /确认提交订单/ }));
     fireEvent.click(screen.getByRole('button', { name: '选择付款方式' }));
     fireEvent.click(screen.getByRole('button', { name: '确认提交' }));
-    expect(screen.getByRole('button', { name: '同意并提交' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '同意并提交订单' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '刷新询价' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('报价已更新，请重新确认');
-    expect(screen.queryByRole('button', { name: '同意并提交' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '同意并提交订单' })).toBeNull();
     await act(async () => completeRelated(Response.json({ orders: [] })));
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
