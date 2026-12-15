@@ -6,7 +6,7 @@ Never import legacy Git history, old branches/tags, private business configurati
 
 Public CI must run independently on GitHub-hosted runners without private repository checkout or commercial secrets. Use the Owner-approved Node 26.13.0 version pinned in .node-version and .github/workflows/ci.yml.
 
-Feature changes enter integration branches through pull requests. If staging-main is used, require the catalog/search/filter/promotion validation gate before merging. Production deployment is a separate private operation with an explicit human decision gate.
+Feature changes enter main through pull requests and require the catalog/search/filter/promotion validation gate before merging. Keep experimental or unready work on short-lived feature branches rather than a long-lived staging-main branch. Production deployment is a separate private operation with an explicit human decision gate.
 
 ## UI & Design Standards
 
