@@ -607,7 +607,7 @@ export default function InquiryPage() {
                       <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{item.brand} · {item.catalogNumber}{item.unit && ` · ${item.unit}`}</p>
                     </div>
                     <div className="text-right flex-shrink-0 tabular-nums">
-                      <p className="text-[length:var(--type-body)] font-medium text-amber-600">待报价</p>
+                      <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text-secondary)]">待报价</p>
                       <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">× {item.quantity}</p>
                       {item.maxLeadTime && <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{item.maxLeadTime}天</p>}
                     </div>

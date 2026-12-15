@@ -98,7 +98,7 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
                         <p className="truncate text-[length:var(--type-card-title-compact)] font-medium text-[var(--brand-color-text)]">{i.name}</p>
                         <p className="mt-0.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">{i.brand} · {i.catalogNumber}</p>
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
-                          <span className="text-[length:var(--type-card-title-compact)] font-medium text-[var(--brand-color-warning-text)]">待报价</span>
+                          <span className="text-[length:var(--type-card-title-compact)] font-medium text-[var(--brand-color-text-secondary)]">待报价</span>
                           <div className="flex items-center gap-1">
                             <button type="button" aria-label="减少数量" onClick={() => decrementWithUndo(i)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Minus size={14} /></button>
                             <span className="w-8 text-center tabular-nums text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text)]">{i.quantity}</span>

@@ -117,7 +117,7 @@ function ActivityAddonOptions({ rule, remainingQuota, hasSelection }: { rule: Ad
               <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
                 <div className="text-right">
                   <p className="text-[length:var(--type-body)] font-medium tabular-nums text-[var(--brand-color-primary)]">{formatPrice(rule.addonPrice)}</p>
-                  <p className={`text-[length:var(--type-meta)] tabular-nums line-through ${uiSurfaces.textQuaternary}`}>原价 {formatPrice(getEffectiveProductPrice(product))}</p>
+                  <p className={`text-[length:var(--type-meta)] tabular-nums line-through ${uiSurfaces.textSecondary}`}>原价 {formatPrice(getEffectiveProductPrice(product))}</p>
                 </div>
                 <button
                   type="button"

@@ -171,7 +171,7 @@ export default function ProductCard({
             <span>暂不可订购</span>
           </div>
         ) : priceDisplay?.isPromo ? (
-          <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] bg-amber-500/92 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium text-white">
+          <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] bg-amber-800 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium text-white">
             <Flame className="h-3 w-3" />
             <span>促销</span>
           </div>
@@ -202,7 +202,7 @@ export default function ProductCard({
         {showFulfillment ? (
           <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--type-card-meta)]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
             <StatusDot label={fulfillment.label} tone={fulfillment.tone} />
-            {fulfillment.detail ? <span className={uiSurfaces.textQuaternary}>· {fulfillment.detail}</span> : null}
+            {fulfillment.detail ? <span className={uiSurfaces.textSecondary}>· {fulfillment.detail}</span> : null}
           </p>
         ) : null}
 
@@ -216,7 +216,7 @@ export default function ProductCard({
             <div className="mb-2.5 flex items-baseline gap-1.5">
               {promotionAction ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>原价</span> : null}
               {!hasDisplayPrice ? (
-                <span className="text-[length:var(--type-card-body)] font-medium tabular-nums text-amber-600 dark:text-amber-500">待报价</span>
+                <span className="text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text-secondary)]">待报价</span>
             ) : hasMultipleVariants ? (
               <>
                 <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? 'text-[var(--brand-color-primary)]' : uiSurfaces.titleText}`}>
@@ -230,7 +230,7 @@ export default function ProductCard({
                   ¥{displayPrice.toLocaleString()}
                 </span>
                 {displayOriginalPrice && displayOriginalPrice > displayPrice ? (
-                  <span className={`text-[length:var(--type-card-meta)] tabular-nums line-through ${uiSurfaces.textQuaternary}`}>
+                  <span className={`text-[length:var(--type-card-meta)] tabular-nums line-through ${uiSurfaces.textSecondary}`}>
                     ¥{displayOriginalPrice.toLocaleString()}
                   </span>
                 ) : null}
@@ -334,7 +334,7 @@ export default function ProductCard({
                 isInCart || inQuickOrder
                   ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-hover)]'
                 : needsQuote
-                    ? 'bg-amber-500 text-white hover:bg-amber-600'
+                    ? 'bg-amber-800 text-white hover:bg-amber-900'
                     : product.inStock
                       ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-hover)]'
                       : 'cursor-not-allowed bg-[var(--brand-color-bg-disabled)] text-[var(--brand-color-text-placeholder)]'

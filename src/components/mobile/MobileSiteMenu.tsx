@@ -78,7 +78,7 @@ function MobileNavigationLink({
               href={link.href}
               onClick={onClose}
               aria-label={`前往${link.label}`}
-              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
+              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
             >
               <ChevronRight className="h-4 w-4" />
             </Link>
@@ -88,7 +88,7 @@ function MobileNavigationLink({
               onClick={() => onToggle(link.id)}
               aria-expanded={expanded}
               aria-label={toggleLabel}
-              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
+              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
             >
               <ChevronRight className={`h-4 w-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
             </button>
@@ -189,7 +189,7 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
                   href={item.href}
                   onClick={closeMenu}
                   aria-label={`前往${item.label}`}
-                  className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
+                  className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
                 >
                   <ChevronRight className="h-4 w-4" />
                 </Link>
@@ -217,7 +217,7 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
             )}
             {activeGroup && (
               <section aria-labelledby={`mobile-${activeGroup.id}`}>
-                <h3 id={`mobile-${activeGroup.id}`} className={`mb-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textQuaternary}`}>
+                <h3 id={`mobile-${activeGroup.id}`} className={`mb-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
                   {activeGroup.label}
                 </h3>
                 <ul>

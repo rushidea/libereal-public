@@ -304,7 +304,7 @@ export default function CartPage() {
                       <button onClick={() => removeWithUndo(item)} className={`absolute left-0 top-0 bottom-0 w-20 bg-red-500 text-white flex items-center justify-center transition-transform ${swipedId === getCartItemKey(item) ? 'translate-x-0' : '-translate-x-full'}`}>
                         <Trash2 className="w-5 h-5" />
                       </button>
-                      <span className="absolute right-3 top-3 rounded-full bg-amber-50 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-amber-600">待报价</span>
+                      <span className="absolute right-3 top-3 rounded-full bg-amber-50 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-amber-900">待报价</span>
                       <div className={`flex-1 min-w-0 transition-transform ${swipedId === getCartItemKey(item) ? '-translate-x-20' : 'translate-x-0'}`}>
                         <div className="flex items-start gap-3 mb-2">
                           <div className="bg-amber-50 rounded p-2 flex-shrink-0">
@@ -318,7 +318,7 @@ export default function CartPage() {
                           </div>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span className="text-amber-600 font-medium">待报价</span>
+                          <span className="font-medium text-[var(--brand-color-text-secondary)]">待报价</span>
                           <div className="flex items-center gap-2">
                             <div className="flex items-center border border-gray-200 rounded-lg">
                               <button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => decrementWithUndo(item)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Minus className="w-4 h-4" /></button>
@@ -344,7 +344,7 @@ export default function CartPage() {
                       <button onClick={() => removeWithUndo(item)} className={`absolute left-0 top-0 bottom-0 w-20 bg-red-500 text-white flex items-center justify-center transition-transform ${swipedId === item.quickId ? 'translate-x-0' : '-translate-x-full'}`}>
                         <Trash2 className="w-5 h-5" />
                       </button>
-                      <span className="absolute right-3 top-3 rounded-full bg-amber-50 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-amber-600">快速询价</span>
+                      <span className="absolute right-3 top-3 rounded-full bg-amber-50 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-amber-900">快速询价</span>
                       <div className={`flex-1 min-w-0 transition-transform ${swipedId === item.quickId ? '-translate-x-20' : 'translate-x-0'}`}>
                         <div className="flex items-start gap-3 mb-2">
                           <div className="bg-amber-50 rounded p-2 flex-shrink-0">
@@ -356,7 +356,7 @@ export default function CartPage() {
                           </div>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span className="font-medium tabular-nums text-[var(--brand-color-warning-text)]">{item.quantity} × {item.unit}</span>
+                          <span className="font-medium tabular-nums text-[var(--brand-color-text-secondary)]">{item.quantity} × {item.unit}</span>
                           <div className="flex items-center gap-2">
                             <div className="flex items-center border border-gray-200 rounded-lg">
                               <button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => decrementWithUndo(item)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Minus className="w-4 h-4" /></button>

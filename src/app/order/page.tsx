@@ -699,7 +699,7 @@ export default function OrderCheckoutPage() {
         <div className={`mb-6 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
           <h2 className="mb-4 flex items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
             <Package className="w-5 h-5 text-brand-600" />
-            已选产品 {spotItems.length > 0 && inquiryItems.length > 0 && <span className="text-[length:var(--type-meta)] text-amber-600 font-normal">（部分产品需询价）</span>}
+            已选产品 {spotItems.length > 0 && inquiryItems.length > 0 && <span className="text-[length:var(--type-meta)] font-normal text-[var(--brand-color-text-secondary)]">（部分产品需询价）</span>}
           </h2>
           <div className="space-y-3">
             {spotItems.map((item, index) => {
@@ -1403,7 +1403,7 @@ export default function OrderCheckoutPage() {
                     <p className="mt-0.5 text-[length:var(--type-body)] text-gray-700 dark:text-slate-700">{item.brand} · {item.catalogNumber}</p>
                     <p className="mt-0.5 text-[length:var(--type-body)] text-gray-700 dark:text-slate-700">数量: {item.quantity}</p>
                   </div>
-                  <span className="shrink-0 text-[length:var(--type-body)] font-medium text-amber-800">
+                  <span className="shrink-0 text-[length:var(--type-body)] font-medium text-[var(--brand-color-text-secondary)]">
                     {item.price === null ? '待报价' : item.price === 0 ? '¥0' : `¥${item.price}`}
                   </span>
                 </div>
