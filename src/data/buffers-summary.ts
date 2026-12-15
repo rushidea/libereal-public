@@ -18,6 +18,7 @@ export type BufferSummary = {
   iconColor: string;
   bgColor: string;
   description: string;
+  concentrationMultipliers?: number[];
 };
 
 const iconMap: Record<string, React.ElementType> = {
@@ -48,6 +49,7 @@ function toSummary(buffer: BufferDetail): BufferSummary {
     iconColor: buffer.iconColor,
     bgColor: buffer.bgColor,
     description: buffer.description,
+    concentrationMultipliers: buffer.concentrationMultipliers,
   };
 }
 
@@ -61,15 +63,17 @@ const categoryIcons: Record<string, React.ElementType> = {
   分子生物学: Dna,
   蛋白研究: Brain,
   细胞成像: Microscope,
+  细胞分离: Droplets,
 };
 
 const categoryOrder = [
   '细胞培养',
-  '免疫检测',
   '蛋白检测',
   '分子生物学',
-  '蛋白研究',
   '细胞成像',
+  '蛋白研究',
+  '免疫检测',
+  '细胞分离',
 ] as const;
 
 export const bufferCategories = [

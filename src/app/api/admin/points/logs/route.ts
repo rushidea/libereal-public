@@ -11,11 +11,25 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const userId = searchParams.get('userId');
     const type = searchParams.get('type');
+    const walletTypeParam = searchParams.get('walletType');
     const limit = Math.min(parseInt(searchParams.get('limit') || '100'), 500);
+
+    if (
+      walletTypeParam &&
+      walletTypeParam !== 'all' &&
+      walletTypeParam !== 'rebate_points' &&
+      walletTypeParam !== 'cash_wallet' &&
+      walletTypeParam !== 'legacy'
+    ) {
+      return NextResponse.json({ error: 'walletType 参数无效' }, { status: 400 });
+    }
 
     const where: Prisma.PointsLogWhereInput = {};
     if (userId) where.userId = userId;
     if (type) where.type = type;
+    if (walletTypeParam && walletTypeParam !== 'all') {
+      where.walletType = walletTypeParam;
+    }
 
     const logs = await prisma.pointsLog.findMany({
       where,
@@ -45,6 +59,8 @@ export async function GET(req: NextRequest) {
       userId: l.userId,
       delta: l.delta,
       type: l.type,
+      walletType: l.walletType,
+      expiresAt: l.expiresAt,
       reason: l.reason,
       relatedId: l.relatedId,
       undoOfId: l.undoOfId,

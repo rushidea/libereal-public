@@ -24,7 +24,16 @@ export async function GET(req: NextRequest) {
       },
       orderBy: { points: 'desc' },
       take: limit,
-      select: { id: true, name: true, email: true, points: true, tier: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        points: true,
+        rebatePoints: true,
+        pendingRebatePoints: true,
+        cashWalletCents: true,
+        tier: true,
+      },
     });
 
     return NextResponse.json({ users });
