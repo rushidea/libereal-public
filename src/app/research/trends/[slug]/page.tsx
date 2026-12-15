@@ -290,6 +290,7 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
   const heroArtwork = topicHeroArtwork[topic.topic_id];
   const isH014Sample = topic.topic_id === 'H014';
   const hasChronologicalTimeline = 'timeline' in topic && Array.isArray(topic.timeline) && topic.timeline.length > 0;
+  const hasOverviewAnchor = isH014Sample || hasChronologicalTimeline;
   const contentSections = topic.sections.filter((section) => !['概述', '研究进展', '研究技术', '研究工具和方法', '应用与疾病关联', '参考文献', '科研参考范围'].includes(section.title));
   const timeline = hasChronologicalTimeline && 'timeline' in topic ? topic.timeline ?? [] : [];
   const h014ProgressSections = isH014Sample ? contentSections.slice(0, 4) : [];
@@ -309,7 +310,7 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
   const referencesNumber = isH014Sample || hasChronologicalTimeline
     ? '05'
     : String(contentSections.length + (relatedPublicTools.length > 0 ? 3 : 2) + (showStandaloneSharedFindings ? 1 : 0)).padStart(2, '0');
-  const tocItems: DeepDiveTocItem[] = isH014Sample || hasChronologicalTimeline
+  const tocItems: DeepDiveTocItem[] = hasOverviewAnchor
     ? [
         { id: 'overview', number: '01', label: '概述' },
         { id: 'research-progress', number: '02', label: '研究进展' },
@@ -330,8 +331,8 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
   return (
     <div className={`${uiSurfaces.page} ${heroArtwork ? 'research-topic-illustrated' : ''} min-h-screen pb-16 lg:pb-0`}>
       <AdaptiveHeader showNav />
-      <main id={isH014Sample ? 'page-top' : undefined} tabIndex={isH014Sample ? -1 : undefined} className="mx-auto w-full max-w-7xl px-4 pb-20 pt-8 [overflow-wrap:anywhere] sm:px-6 sm:pt-12">
-        <header id={isH014Sample ? 'overview' : 'page-top'} tabIndex={-1} className="relative isolate flex min-h-[23rem] flex-col overflow-hidden border-b border-[var(--brand-color-border)] pb-10 sm:min-h-[25rem] sm:pb-14">
+      <main id={hasOverviewAnchor ? 'page-top' : undefined} tabIndex={hasOverviewAnchor ? -1 : undefined} className="mx-auto w-full max-w-7xl px-4 pb-20 pt-8 [overflow-wrap:anywhere] sm:px-6 sm:pt-12">
+        <header id={hasOverviewAnchor ? 'overview' : 'page-top'} tabIndex={-1} className="relative isolate flex min-h-[23rem] flex-col overflow-hidden border-b border-[var(--brand-color-border)] pb-10 sm:min-h-[25rem] sm:pb-14">
           <div className="relative z-10 sm:max-w-[48%]">
           {isH014Sample ? (
             <nav aria-label="面包屑导航" className="mb-5 flex flex-wrap items-center gap-x-2 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
