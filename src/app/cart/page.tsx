@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useCart, getCartItemKey, type ProductCartItem } from '@/context/CartContext';
 import Link from 'next/link';
 import { ShoppingCart, Plus, Minus, Trash2, Package, CheckCircle, Zap, History, Save, X, Clock, Loader2 } from 'lucide-react';
@@ -23,6 +23,8 @@ import { usePromotionPreview, type CartPromotionPreview } from '@/components/pro
 import CartPromotionPanel from '@/components/promotions/CartPromotionPanel';
 import { groupCartPricedItems } from '@/lib/cart-promotions/cart-grouping';
 import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
+
+type ClearCartIntent = Pick<ReturnType<typeof useCart>, 'items' | 'promotionViewerKey' | 'promotionQuoteGeneration'>;
 
 type DisplayRow = {
   priced: boolean;
@@ -71,8 +73,26 @@ export default function CartPage() {
   const cart = useCart();
   const { items, updateQuantity, clearCart, totalItems, saveCartHistory, getCartHistory, restoreFromHistory, forceSync,
     promotionPreference, setPromotionPreference, promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = cart;
-  const removeWithUndo = useCartItemRemoval(cart);
-  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const { removeWithUndo, decrementWithUndo } = useCartItemRemoval(cart);
+  const [clearIntent, setClearIntent] = useState<ClearCartIntent | null>(null);
+  const committedClearIntent = useRef<ClearCartIntent | null>(null);
+  const identityUsable = promotionIdentityReady && !promotionIdentityError;
+  const activeClearIntent = clearIntent && identityUsable && items.length > 0
+    && clearIntent.items === items
+    && clearIntent.promotionViewerKey === promotionViewerKey
+    && clearIntent.promotionQuoteGeneration === promotionQuoteGeneration
+    ? clearIntent : null;
+  if (clearIntent && !activeClearIntent) setClearIntent(null);
+
+  useLayoutEffect(() => {
+    committedClearIntent.current = activeClearIntent;
+    return () => { committedClearIntent.current = null; };
+  }, [activeClearIntent]);
+
+  const dismissClearIntent = () => {
+    committedClearIntent.current = null;
+    setClearIntent(null);
+  };
   const router = useRouter();
   const { data: session } = useSession();
   const [touchState, setTouchState] = useState<{ id: string; startX: number } | null>(null);  const [swipedId, setSwipedId] = useState<string | null>(null);
@@ -84,7 +104,6 @@ export default function CartPage() {
 
   const promotion = usePromotionPreview(productItems, promotionViewerKey, { promotionPreference,
     viewerReady: promotionIdentityReady, identityError: promotionIdentityError, quoteGeneration: promotionQuoteGeneration });
-  const identityUsable = promotionIdentityReady && !promotionIdentityError;
   const cacheScope = JSON.stringify([promotionViewerKey, identityUsable, productItems.length > 0]);
   const [displayCache, setDisplayCache] = useState<{ scope: string; quote: DisplayQuote | null }>({ scope: cacheScope, quote: null });
   let currentCache = displayCache;
@@ -223,7 +242,7 @@ export default function CartPage() {
             {pricedItems.length > 0 && <div className="min-w-0 space-y-3">
               <h2 className="flex items-center gap-2 font-medium text-gray-800"><Zap className="h-4 w-4 text-brand-500" />直接购买</h2>
               {pricedGroups.some((group) => group.id !== null) && <nav aria-label="当前生效活动" className="flex flex-wrap gap-2">
-                {pricedGroups.map((group, groupIndex) => group.id !== null && <a key={group.id} href={`#cart-promotion-group-${groupIndex}`} className={`max-w-full break-words rounded-full border px-3 py-1 tabular-nums text-[length:var(--type-meta)] ${pricingUnavailable ? 'opacity-50' : ''} ${uiSurfaces.border}`}>
+                {pricedGroups.map((group, groupIndex) => group.id !== null && <a key={group.id} href={`#cart-promotion-group-${groupIndex}`} className={`inline-flex min-h-[44px] max-w-full items-center break-words rounded-full border px-3 py-1 tabular-nums text-[length:var(--type-meta)] lg:min-h-0 ${pricingUnavailable ? 'opacity-50' : ''} ${uiSurfaces.border}`}>
                   {group.name} · {group.savedCents >= 0 ? `省 ${formatPrice(group.savedCents / 100)}` : `增加 ${formatPrice(-group.savedCents / 100)}`}
                 </a>)}
               </nav>}
@@ -254,7 +273,7 @@ export default function CartPage() {
                       {row.labels.map((label) => <p key={label} className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{label}</p>)}
                     </div>
                     <div className={`tabular-nums ${pricingUnavailable ? 'opacity-50' : ''}`}><span className="font-medium text-brand-600">{serverBands && serverBands.length > 1 ? '多档价格' : <>{lineDiscount > 0 ? (item.addon ? '加购价 ' : '活动价 ') : item.addon ? '原价 ' : ''}{formatPrice(salePrice)}</>}</span></div>
-                    <div className={`flex items-center rounded-lg border ${uiSurfaces.border}`}><button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => updateQuantity(getCartItemKey(item), item.quantity - optionStep(item))} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.focusRing}`}><Minus className="h-3.5 w-3.5" /></button><span className="min-w-8 text-center tabular-nums">{item.quantity}</span><button aria-label="增加数量" disabled={pricingUnavailable || !canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + optionStep(item), Boolean(promotion.serverLineTotals && selectedQualification(item)?.canChooseAddon))} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center disabled:opacity-40 ${uiSurfaces.focusRing}`}><Plus className="h-3.5 w-3.5" /></button></div>
+                    <div className={`flex items-center rounded-lg border ${uiSurfaces.border}`}><button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => decrementWithUndo(item, optionStep(item))} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.focusRing}`}><Minus className="h-3.5 w-3.5" /></button><span className="min-w-8 text-center tabular-nums">{item.quantity}</span><button aria-label="增加数量" disabled={pricingUnavailable || !canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + optionStep(item), Boolean(promotion.serverLineTotals && selectedQualification(item)?.canChooseAddon))} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center disabled:opacity-40 ${uiSurfaces.focusRing}`}><Plus className="h-3.5 w-3.5" /></button></div>
                     <span className={`font-medium tabular-nums text-brand-600 ${pricingUnavailable ? 'opacity-50' : ''}`}>{formatPrice(lineTotal ?? 0)}</span>
                     <button aria-label={`移除 ${item.product.name}`} onClick={() => removeWithUndo(item)} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`}><Trash2 className="h-4 w-4" /></button>
                   </div>;
@@ -302,7 +321,7 @@ export default function CartPage() {
                           <span className="text-amber-600 font-medium">待报价</span>
                           <div className="flex items-center gap-2">
                             <div className="flex items-center border border-gray-200 rounded-lg">
-                              <button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => updateQuantity(getCartItemKey(item), item.quantity - 1)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Minus className="w-4 h-4" /></button>
+                              <button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => decrementWithUndo(item)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Minus className="w-4 h-4" /></button>
                               <span className="px-3 py-1.5 text-[length:var(--type-body)] min-w-10 text-center font-medium tabular-nums">{item.quantity}</span>
                               <button aria-label="增加数量" disabled={pricingUnavailable || !canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + 1)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Plus className="w-4 h-4" /></button>
                             </div>
@@ -340,7 +359,7 @@ export default function CartPage() {
                           <span className="font-medium tabular-nums text-[var(--brand-color-warning-text)]">{item.quantity} × {item.unit}</span>
                           <div className="flex items-center gap-2">
                             <div className="flex items-center border border-gray-200 rounded-lg">
-                              <button disabled={pricingUnavailable} onClick={() => updateQuantity(item.quickId, item.quantity - 1)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Minus className="w-4 h-4" /></button>
+                              <button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => decrementWithUndo(item)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Minus className="w-4 h-4" /></button>
                               <span className="px-3 py-1.5 text-[length:var(--type-body)] min-w-10 text-center font-medium tabular-nums">{item.quantity}</span>
                               <button disabled={pricingUnavailable} onClick={() => updateQuantity(item.quickId, item.quantity + 1)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Plus className="w-4 h-4" /></button>
                             </div>
@@ -436,7 +455,8 @@ export default function CartPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowClearConfirm(true)}
+                  disabled={!identityUsable}
+                  onClick={() => setClearIntent({ items, promotionViewerKey, promotionQuoteGeneration })}
                   className={`w-full gap-2 ${uiSurfaces.buttonDanger} ${uiSurfaces.focusRing}`}
                 >
                   <Trash2 className="w-4 h-4" /> 清空购物车
@@ -448,14 +468,15 @@ export default function CartPage() {
       </main>
 
       <ConfirmDialog
-        open={showClearConfirm}
+        open={Boolean(activeClearIntent)}
         title="清空购物车？"
         description="购物车内的所有条目都将移除。此操作不可恢复。"
         variant="destructive"
         confirmLabel="清空购物车"
-        onCancel={() => setShowClearConfirm(false)}
+        onCancel={dismissClearIntent}
         onConfirm={() => {
-          setShowClearConfirm(false);
+          if (!activeClearIntent || committedClearIntent.current !== activeClearIntent) return;
+          dismissClearIntent();
           clearCart();
         }}
       />
