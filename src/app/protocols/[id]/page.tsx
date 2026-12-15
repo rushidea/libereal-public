@@ -1,137 +1,349 @@
 'use client';
 
-import { useParams, useSearchParams } from 'next/navigation';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle, AlertTriangle, Heart } from 'lucide-react';
-import SiteFooter from '@/components/SiteFooter';
+import { useParams, useSearchParams } from 'next/navigation';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Copy,
+  Package,
+  Printer,
+  Sparkles,
+} from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
+import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { getProtocolById } from '@/data/protocols-detail';
+import { getProtocolById, type Protocol } from '@/data/protocols-detail';
+import { parseProtocolSteps } from '@/lib/protocol-steps';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
-const difficultyColors: Record<string, string> = {
-  '基础': 'bg-green-100 text-green-700',
-  '中级': 'bg-amber-100 text-amber-700',
-  '高级': 'bg-red-100 text-red-700',
+const DIFFICULTY_DOT_CLASS: Record<Protocol['difficulty'], string> = {
+  基础: 'bg-[var(--brand-color-success)]',
+  中级: 'bg-[var(--brand-color-warning)]',
+  高级: 'bg-[var(--brand-color-error)]',
 };
 
 export default function ProtocolDetailPage() {
   const params = useParams();
   const searchParams = useSearchParams();
   const id = params.id as string;
-  
-  const protocol = getProtocolById(id);
-  
-  const backParams = searchParams.toString();
 
-  if (!protocol) {
+  const protocol = getProtocolById(id);
+  const backParams = searchParams.toString();
+  const backHref = `/protocols${backParams ? `?${backParams}` : ''}`;
+
+  const [checkedSteps, setCheckedSteps] = useState<number[]>([]);
+  const [copied, setCopied] = useState(false);
+
+  const parsed = useMemo(
+    () => (protocol ? parseProtocolSteps(protocol.steps) : null),
+    [protocol],
+  );
+
+  if (!protocol || !parsed) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-xl font-semibold text-gray-700 mb-2">方案未找到</h2>
-          <Link href="/protocols" className="text-brand-600 hover:underline">返回方案库</Link>
+      <>
+        <AdaptiveHeader showNav={true} />
+        <div className={`flex min-h-[70vh] items-center justify-center px-4 ${uiSurfaces.servicePage}`}>
+          <div className={`w-full max-w-md rounded-[var(--brand-border-radius-lg)] p-8 text-center ${uiSurfaces.panel}`}>
+            <h1 className={`mb-2 text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>
+              实验方案未找到
+            </h1>
+            <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+              请检查链接地址，或返回方案库重新查找。
+            </p>
+            <Link href="/protocols" className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}>
+              返回实验方案库
+            </Link>
+          </div>
         </div>
-      </div>
+        <MobileBottomNav />
+        <SiteFooter />
+      </>
     );
   }
 
   const Icon = protocol.icon;
+  const dotClass = DIFFICULTY_DOT_CLASS[protocol.difficulty];
+
+  const toggleStep = (index: number) => {
+    setCheckedSteps((prev) =>
+      prev.includes(index) ? prev.filter((item) => item !== index) : [...prev, index],
+    );
+  };
+
+  const handleCopySteps = async () => {
+    const lines = [protocol.title, ''];
+    for (const section of parsed.sections) {
+      if (section.title) lines.push(`【${section.title}】`);
+      for (const item of section.items) {
+        lines.push(`${item.index}. ${item.text}`);
+      }
+      lines.push('');
+    }
+    try {
+      await navigator.clipboard?.writeText(lines.join('\n'));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
+  };
 
   return (
-    <div className="min-h-screen libereal-service-page pb-16 lg:pb-0">
+    <>
       <AdaptiveHeader showNav={true} />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
-        <Link
-          href={`/protocols${backParams ? `?${backParams}` : ''}`}
-          className="inline-flex items-center gap-2 px-4 py-2 mb-6 rounded-lg bg-white/50 backdrop-blur-sm hover:bg-white/70 border border-gray-200/50 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4 text-gray-600" />
-          <span className="text-sm font-medium text-gray-600">返回方案库</span>
-        </Link>
+      <div className={`min-h-screen overflow-x-clip pb-20 lg:pb-8 ${uiSurfaces.servicePage}`}>
+        <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
+          <Breadcrumb
+            items={[
+              { label: '首页', href: '/' },
+              { label: '实验方案库', href: backHref },
+              { label: protocol.title },
+            ]}
+          />
 
-        <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-          <div className="flex items-start gap-4">
-            <div className={`p-4 rounded-xl ${protocol.bgColor}`}>
-              <Icon className={`w-8 h-8 ${protocol.iconColor}`} />
-            </div>
-            <div className="flex-1">
-              <h1 className="text-2xl font-bold text-gray-900">{protocol.title}</h1>
-              <div className="flex items-center gap-3 mt-2">
-                <span className={`px-2.5 py-1 rounded-full text-sm font-medium ${difficultyColors[protocol.difficulty]}`}>
-                  {protocol.difficulty}
-                </span>
-                <span className="text-sm text-gray-500">{protocol.category}</span>
-                <span className="text-sm text-gray-400">·</span>
-                <span className="text-sm text-gray-400">{protocol.duration}</span>
+          <div className="mb-4">
+            <Link
+              href={backHref}
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-button)] font-medium ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>返回方案库</span>
+            </Link>
+          </div>
+
+          <section className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
+            <div className="flex items-start gap-4">
+              <div className="libereal-icon-tile mt-0.5 h-12 w-12 shrink-0">
+                <Icon className="h-6 w-6" aria-hidden="true" />
               </div>
-              <p className="text-gray-600 mt-3 leading-relaxed">{protocol.description}</p>
+              <div className="min-w-0 flex-1">
+                <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
+                  {protocol.title}
+                </h1>
+                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+                  <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
+                    <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
+                    <span>{protocol.difficulty}</span>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{protocol.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>预计耗时 {protocol.duration}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>共 {parsed.totalSteps} 个操作步骤</span>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-          <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-            <span className="w-8 h-8 rounded-full bg-brand-100 text-brand-600 text-sm font-bold flex items-center justify-center">1</span>
-            实验步骤
-          </h2>
-          <ol className="space-y-3">
-            {protocol.steps.map((step, idx) => (
-              <li key={idx} className="flex gap-3">
-                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-brand-50 text-brand-600 text-xs font-bold flex items-center justify-center">
-                  {idx + 1}
-                </span>
-                <span className="text-gray-600 leading-relaxed pt-0.5">{step}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
+            <p className={`mt-4 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+              {protocol.description}
+            </p>
 
-        {protocol.tips && protocol.tips.length > 0 && (
-          <div className="bg-amber-50/50 backdrop-blur-md border border-amber-200/50 rounded-2xl p-6 mb-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-amber-500" />
-              注意事项
-            </h2>
-            <ul className="space-y-2">
-              {protocol.tips.map((tip, idx) => (
-                <li key={idx} className="flex gap-2 text-sm text-gray-600">
-                  <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0 mt-0.5" />
-                  <span>{tip}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {protocol.relatedProducts && protocol.relatedProducts.length > 0 && (
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <Heart className="w-5 h-5 text-rose-500" />
-              相关产品
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {protocol.relatedProducts.map((product, idx) => (
-                <Link
-                  key={idx}
-                  href={`/products?search=${product.code}`}
-                  className="flex items-center gap-3 p-3 bg-gray-50/50 rounded-xl border border-gray-100/50 hover:border-brand-200/50 hover:bg-white/50 transition-all"
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopySteps}
+                  className={`${copied ? uiSurfaces.buttonSecondary : uiSurfaces.button} ${uiSurfaces.focusRing}`}
                 >
-                  <div className="w-10 h-10 bg-white rounded-lg flex items-center justify-center shadow-sm">
-                    <span className="text-xs font-mono text-gray-400">{product.code}</span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-800 truncate">{product.name}</p>
-                    <p className="text-xs text-gray-400">{product.cat}</p>
-                  </div>
-                </Link>
+                  {copied ? (
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>{copied ? '已复制完整步骤' : '复制步骤'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className={`${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+                >
+                  <Printer className="h-4 w-4" aria-hidden="true" />
+                  <span>打印方案</span>
+                </button>
+              </div>
+
+              <div className={`flex items-center gap-3 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+                <span>
+                  实验台进度：{checkedSteps.length} / {parsed.totalSteps}
+                </span>
+                {checkedSteps.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setCheckedSteps([])}
+                    className={`min-h-[44px] px-1 underline sm:min-h-[36px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                  >
+                    清空勾选
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </section>
+
+          {/* Steps Section */}
+          <section
+            aria-labelledby="protocol-steps-heading"
+            className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}
+          >
+            <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--brand-color-hairline)] pb-3">
+              <h2
+                id="protocol-steps-heading"
+                className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}
+              >
+                实验步骤
+              </h2>
+              <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+                点击序号可勾记当前操作进度
+              </span>
+            </div>
+
+            <div className="space-y-6">
+              {parsed.sections.map((section, sIdx) => (
+                <div key={sIdx}>
+                  {section.title ? (
+                    <div className="mb-3 flex flex-wrap items-center gap-2.5">
+                      <span className="rounded bg-[var(--brand-color-primary-bg)] px-2 py-0.5 text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                        阶段 {sIdx + 1}
+                      </span>
+                      <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                        {section.title}
+                      </h3>
+                    </div>
+                  ) : null}
+
+                  <ol className="space-y-3">
+                    {section.items.map((step) => {
+                      const isDone = checkedSteps.includes(step.index);
+                      return (
+                        <li key={step.index} className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3">
+                          <button
+                            type="button"
+                            onClick={() => toggleStep(step.index)}
+                            aria-pressed={isDone}
+                            title={`标记第 ${step.index} 步完成`}
+                            className={`-ml-2 -mt-2 inline-flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-95 ${uiSurfaces.focusRing}`}
+                          >
+                            <span
+                              className={`inline-flex h-7 w-7 items-center justify-center rounded-full border text-[length:var(--type-meta)] font-medium tabular-nums transition-colors ${
+                                isDone
+                                  ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                                  : 'border-[var(--brand-color-border)] bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]'
+                              }`}
+                            >
+                              {isDone ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : step.index}
+                            </span>
+                          </button>
+                          <span
+                            className={`pt-0.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${
+                              isDone ? `line-through ${uiSurfaces.textQuaternary}` : uiSurfaces.text
+                            }`}
+                          >
+                            {step.text}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
               ))}
             </div>
-          </div>
-        )}
-      </main>
+          </section>
+
+          {/* Tips Section */}
+          {protocol.tips && protocol.tips.length > 0 ? (
+            <section
+              aria-labelledby="protocol-tips-heading"
+              className="mb-5 rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-warning-border)] border-l-[3px] border-l-[var(--brand-color-warning)] bg-[var(--brand-color-warning-bg)] p-5 sm:p-6"
+            >
+              <h2
+                id="protocol-tips-heading"
+                className={`mb-4 flex items-center gap-2 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}
+              >
+                <AlertTriangle className="h-5 w-5 text-[var(--brand-color-warning-text)]" aria-hidden="true" />
+                <span>注意事项与关键质控</span>
+              </h2>
+              <ul className="space-y-2.5">
+                {protocol.tips.map((tip, idx) => (
+                  <li
+                    key={idx}
+                    className={`grid grid-cols-[18px_minmax(0,1fr)] items-start gap-x-2.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
+                  >
+                    <CheckCircle2 className="mt-1 h-4 w-4 text-[var(--brand-color-success-text)]" aria-hidden="true" />
+                    <span>{tip}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {/* Community Tips Section */}
+          {protocol.communityTips && protocol.communityTips.length > 0 ? (
+            <section
+              aria-labelledby="protocol-community-tips-heading"
+              className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}
+            >
+              <h2
+                id="protocol-community-tips-heading"
+                className={`mb-4 flex items-center gap-2 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}
+              >
+                <Sparkles className="h-5 w-5 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
+                <span>社区实战小窍门</span>
+              </h2>
+              <ul className="space-y-2.5">
+                {protocol.communityTips.map((tip, idx) => (
+                  <li
+                    key={idx}
+                    className={`grid grid-cols-[18px_minmax(0,1fr)] items-start gap-x-2.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
+                  >
+                    <span className="mt-2.5 h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
+                    <span>{tip}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {/* Related Products */}
+          {protocol.relatedProducts && protocol.relatedProducts.length > 0 ? (
+            <section className={`rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}>
+              <h2 className={`mb-4 text-[length:var(--type-section-mobile)] font-medium sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
+                相关实验试剂与耗材
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {protocol.relatedProducts.map((product, idx) => (
+                  <Link
+                    key={idx}
+                    href={`/products?search=${encodeURIComponent(product.code)}`}
+                    className={`flex min-h-[44px] items-center gap-3 rounded-[var(--brand-border-radius)] p-3 transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+                  >
+                    <div className="libereal-icon-tile h-10 w-10 shrink-0">
+                      <Package className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                        {product.name}
+                      </p>
+                      <p className={`truncate text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+                        {product.cat} · {product.code}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </main>
+      </div>
 
       <MobileBottomNav />
       <SiteFooter />
-    </div>
+    </>
   );
 }
