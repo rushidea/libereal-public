@@ -93,7 +93,7 @@ export default async function ProductSeoCategoryPage({ params }: CategoryPagePro
                 <Link key={brand} href={brandPageHref(brand)} className={`rounded-xl px-4 py-2 text-[length:var(--type-body)] text-gray-700 hover:border-brand-300 ${uiSurfaces.textInteractiveHover} ${uiSurfaces.panel}`}>{brand} 品牌目录</Link>
               ))}
               {category.inquiryBrands?.map((brand) => (
-                <Link key={brand} href={brandPageHref(brand)} className="rounded-xl border border-sky-100 bg-sky-50/70 px-4 py-2 text-[length:var(--type-body)] text-sky-800 hover:border-sky-300">{brand} 品牌与询价</Link>
+                <Link key={brand} href={brandPageHref(brand)} className={`rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-2 text-[length:var(--type-body)] hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}>{brand} 品牌与询价</Link>
               ))}
             </div>
           </section>

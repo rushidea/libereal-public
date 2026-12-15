@@ -438,7 +438,7 @@ export default function InquiryPage() {
             询价确认邮件已发送至 {form.email}
           </p>
           <div className="flex gap-3">
-            <Link href="/products" className="bg-brand-500 hover:bg-brand-600 text-white px-6 py-3 rounded-lg font-medium transition-colors">继续浏览</Link>
+            <Link href="/products" className="rounded-lg bg-[var(--brand-color-primary)] px-6 py-3 font-medium text-[var(--brand-color-primary-text)] transition-shadow hover:shadow-lg">继续浏览</Link>
             <Link href="/" className="border border-gray-300 hover:border-gray-400 text-gray-600 px-6 py-3 rounded-lg font-medium transition-colors">返回首页</Link>
           </div>
         </div>
@@ -559,7 +559,7 @@ export default function InquiryPage() {
 
           <button
             onClick={handleConfirmItems}
-            className={`${uiSurfaces.primaryButton} w-full py-4 text-[length:var(--type-card-title)]`}
+            className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! w-full py-4 text-[length:var(--type-card-title)]`}
           >
             下一步：填写询价信息
             <ChevronRight className="w-5 h-5" />
@@ -780,7 +780,7 @@ export default function InquiryPage() {
                     event.preventDefault();
                     setShowAuthGate(true);
                   }}
-                  className={`w-full ${uiSurfaces.buttonPrimary}`}
+                  className={`w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}
                 >
                   <span className="inline-flex items-center justify-center gap-2">
                     <Send aria-hidden="true" className="h-4 w-4" /> 提交询价请求

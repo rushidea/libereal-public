@@ -144,7 +144,7 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
             <Link
               href="/cart"
               onClick={() => setOpen(false)}
-              className={`${uiSurfaces.buttonPrimary} w-full text-center text-[length:var(--type-card-title-compact)]`}
+              className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! w-full text-center text-[length:var(--type-card-title-compact)]`}
             >
               查看购物车
             </Link>

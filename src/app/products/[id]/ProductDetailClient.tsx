@@ -643,11 +643,11 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 disabled={!selectedVariant.inStock || selectedVariant.hazardous}
                 className={`w-full py-3.5 rounded-xl font-medium text-[length:var(--type-card-title)] flex items-center justify-center gap-2 transition-all ${
  inCart
- ? 'bg-green-100/80 backdrop-blur-sm text-green-700 hover:bg-green-200 border border-green-200/50'
+ ? `border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`
  : selectedVariant.hazardous
  ? 'bg-gray-200/80 backdrop-blur-sm text-[var(--brand-color-text-secondary)] cursor-not-allowed border border-gray-200/50'
  : selectedVariant.inStock
- ? 'bg-brand-500/90 backdrop-blur-sm text-white hover:bg-brand-600 shadow-md'
+ ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] shadow-md hover:shadow-lg'
  : 'bg-gray-200/80 backdrop-blur-sm text-[var(--brand-color-text-secondary)] cursor-not-allowed border border-gray-200/50'
  }`}
               >

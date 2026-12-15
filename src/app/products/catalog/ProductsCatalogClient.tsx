@@ -436,6 +436,7 @@ function ProductsContent() {
     setCollapsed(prev => ({ ...prev, [key]: !prev[key] }));
 
   const subCounts = filterOptions.subCounts ?? {};
+  const selectedFilterPill = `${uiSurfaces.activePill} hover:bg-[var(--brand-color-primary-active)]!`;
 
   const renderSubPills = (className: string) => {
     if (!currentCat || currentCat.sub.length === 0 || query) return null;
@@ -443,7 +444,7 @@ function ProductsContent() {
       <div className={`${className} min-w-0 max-w-full`}>
         <button
           onClick={() => updateParams({ sub: null, type: null })}
-          className={!sub ? uiSurfaces.activePill : uiSurfaces.ghostPill}
+          className={!sub ? selectedFilterPill : uiSurfaces.ghostPill}
         >
           全部
         </button>
@@ -455,7 +456,7 @@ function ProductsContent() {
               onClick={() => updateParams({ sub: s.name, type: null })}
               className={
                 sub === s.name
-                  ? uiSurfaces.activePill
+                  ? selectedFilterPill
                   : isEmpty
                     ? uiSurfaces.disabledPill
                     : uiSurfaces.ghostPill
@@ -477,7 +478,7 @@ function ProductsContent() {
       <div className={`${className} min-w-0 max-w-full`}>
         <button
           onClick={() => updateParams({ type: null })}
-          className={!typeParam ? uiSurfaces.activePill : uiSurfaces.ghostPill}
+          className={!typeParam ? selectedFilterPill : uiSurfaces.ghostPill}
         >
           全部类型
         </button>
@@ -485,7 +486,7 @@ function ProductsContent() {
           <button
             key={child}
             onClick={() => updateParams({ type: child })}
-            className={typeParam === child ? uiSurfaces.activePill : uiSurfaces.ghostPill}
+            className={typeParam === child ? selectedFilterPill : uiSurfaces.ghostPill}
           >
             {child}
           </button>
@@ -698,7 +699,7 @@ function ProductsContent() {
                 对比 ({compareList.length})
               </button>
             ) : null}
-            <div className="hidden sm:flex items-center gap-1.5 text-slate-500 dark:text-slate-400 text-[length:var(--type-meta)]">
+            <div className={`hidden items-center gap-1.5 text-[length:var(--type-meta)] sm:flex ${uiSurfaces.textSecondary}`}>
               <span>排序</span>
               <select
                 value={sortBy}
@@ -893,7 +894,7 @@ function ProductsContent() {
             </div>
             <div className={`shrink-0 border-t px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] ${uiSurfaces.border}`}>
               <button type="button" onClick={closeSidebar}
-                className={`min-h-[44px] w-full text-[length:var(--type-button)] ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}>
+                className={`min-h-[44px] w-full text-[length:var(--type-button)] ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
                 查看产品
               </button>
             </div>

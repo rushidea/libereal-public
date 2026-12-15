@@ -436,13 +436,17 @@ describe('购物车合成加购交互', () => {
     expect(screen.getByText('正在重新计算优惠…')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: '减少数量' })).toBeDisabled();
     expect(within(row).getByRole('button', { name: '增加数量' })).toBeDisabled();
-    expect(within(row).getAllByText('¥10.00').every((price) => price.classList.contains('opacity-50') || price.parentElement?.classList.contains('opacity-50'))).toBe(true);
+    for (const price of within(row).getAllByText('¥10.00')) {
+      expect(price).toHaveClass('text-[var(--brand-color-text-secondary)]');
+      expect(price.closest('.opacity-50')).toBeNull();
+    }
     expect(within(order).getByText('计算中…')).toBeInTheDocument();
     expect(within(order).getByRole('button', { name: '核价中…' })).toBeDisabled();
     expect(within(order).getByRole('button', { name: '提交询价' })).toBeDisabled();
     expect(screen.getByText('Quick Warm')).toBeInTheDocument();
     await act(async () => pending.shift()!(quote([2, 1], [1000, 2000])));
     expect(within(order).getByText('¥40.00')).toBeInTheDocument();
+    expect(within(row).getByText('¥10.00')).toHaveClass('text-[var(--brand-color-text-interactive)]');
     expect(within(order).getByRole('button', { name: '立即下单' })).toBeEnabled();
     fireEvent.click(within(row).getByRole('button', { name: '移除 Warm One' }));
     expect(screen.queryByText('Warm One')).not.toBeInTheDocument();

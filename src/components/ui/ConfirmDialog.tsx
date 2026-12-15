@@ -37,7 +37,10 @@ function OpenConfirmDialog({
   const called = useRef(false);
   const [confirmed, setConfirmed] = useState(false);
   const destructive = variant === 'destructive';
-  const confirmClass = `${destructive ? uiSurfaces.buttonDanger : uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing} min-h-[44px] min-w-[44px] px-4 text-[length:var(--type-button)]`;
+  const toneClass = destructive
+    ? `${uiSurfaces.buttonDanger} dark:text-red-200! hover:bg-[var(--brand-color-error-bg)]!`
+    : `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`;
+  const confirmClass = `${toneClass} ${uiSurfaces.focusRing} min-h-[44px] min-w-[44px] px-4 text-[length:var(--type-button)]`;
   const confirm = () => {
     if (called.current) return;
     called.current = true;

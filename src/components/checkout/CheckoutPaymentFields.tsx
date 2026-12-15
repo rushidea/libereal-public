@@ -200,8 +200,8 @@ export function CheckoutPaymentFields({
           ))}
         </div>
         {isPlatformPayment && (
-          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-400/70 dark:bg-amber-100/75">
-            <p className="text-[length:var(--type-body)] text-amber-700 dark:text-amber-900">
+          <div className="mt-3 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
+            <p className={`text-[length:var(--type-body)] ${uiSurfaces.text}`}>
               如有支付服务费，将在确认订单前显示。
             </p>
           </div>

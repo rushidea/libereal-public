@@ -48,7 +48,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
             <div className="flex flex-wrap gap-2">
               <Link
                 href="/products/catalog"
-                className={`${uiSurfaces.primaryButton} ${uiSurfaces.focusRing} min-h-[44px]`}
+                className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing} min-h-[44px]`}
               >
                 <Search size={15} />
                 进入产品目录

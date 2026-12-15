@@ -60,7 +60,7 @@ export default function ComparePage() {
           </h1>
           <button
             onClick={clearCompare}
-            className={`min-h-[44px] gap-1 ${uiSurfaces.buttonDanger} ${uiSurfaces.focusRing}`}
+            className={`min-h-[44px] gap-1 ${uiSurfaces.buttonDanger} dark:text-red-200! hover:bg-[var(--brand-color-error-bg)]! ${uiSurfaces.focusRing}`}
           >
             <Trash2 className="w-4 h-4" /> 清空对比
           </button>

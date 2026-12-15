@@ -187,7 +187,7 @@ export default function ProductCard({
       <div className="flex min-w-0 flex-1 flex-col px-2 pb-3.5 pt-3 sm:px-2.5">
         <Link
           href={`/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`}
-          className={`line-clamp-2 text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] transition-colors hover:text-[var(--brand-color-primary-hover)] ${uiSurfaces.titleText}`}
+          className={`line-clamp-2 text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] transition-colors ${uiSurfaces.textInteractiveHover} ${uiSurfaces.titleText}`}
         >
           {product.name}
         </Link>
@@ -219,14 +219,14 @@ export default function ProductCard({
                 <span className="text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text-secondary)]">待报价</span>
             ) : hasMultipleVariants ? (
               <>
-                <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? 'text-[var(--brand-color-primary)]' : uiSurfaces.titleText}`}>
+                <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
                   ¥{displayPrice.toLocaleString()}
                 </span>
                 <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>起</span>
               </>
             ) : (
               <>
-                <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? 'text-[var(--brand-color-primary)]' : uiSurfaces.titleText}`}>
+                <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
                   ¥{displayPrice.toLocaleString()}
                 </span>
                 {displayOriginalPrice && displayOriginalPrice > displayPrice ? (
@@ -332,11 +332,11 @@ export default function ProductCard({
               disabled={!product.inStock || product.hazardous}
               className={`flex h-[44px] min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-[var(--brand-border-radius-pill)] px-2 text-[length:var(--type-card-button)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:h-[36px] ${promotionAction ? 'shrink-0' : 'flex-1'} ${uiSurfaces.focusRing} ${
                 isInCart || inQuickOrder
-                  ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-hover)]'
+                  ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-active)]'
                 : needsQuote
                     ? 'bg-amber-800 text-white hover:bg-amber-900'
                     : product.inStock
-                      ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-hover)]'
+                      ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-active)]'
                       : 'cursor-not-allowed bg-[var(--brand-color-bg-disabled)] text-[var(--brand-color-text-placeholder)]'
               }`}
               aria-label={isInCart ? '已加入购物车' : product.hazardous ? '不可订购' : needsQuote ? '加入询价清单' : '加入购物车'}

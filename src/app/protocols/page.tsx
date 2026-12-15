@@ -583,7 +583,7 @@ function ProtocolsContent() {
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+                  className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}
                 >
                   查看全部方案
                 </button>
@@ -613,7 +613,7 @@ function ProtocolsContent() {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+                className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}
               >
                 查看全部缓冲液
               </button>

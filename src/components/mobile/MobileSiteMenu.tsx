@@ -207,7 +207,7 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
                       type="button"
                       onClick={() => { setActiveGroupId(group.id); setExpandedLinkIds(new Set()); }}
                       aria-pressed={activeGroup?.id === group.id}
-                      className={`shrink-0 min-h-[44px] border-b-2 px-1 py-2 text-[length:var(--type-button)] ${activeGroup?.id === group.id ? 'border-[var(--brand-color-primary)] font-medium text-[var(--brand-color-primary)]' : `border-transparent ${uiSurfaces.textSecondary}`} ${uiSurfaces.focusRing}`}
+                      className={`shrink-0 min-h-[44px] border-b-2 px-1 py-2 text-[length:var(--type-button)] ${activeGroup?.id === group.id ? `border-[var(--brand-color-primary)] font-medium ${uiSurfaces.textInteractive}` : `border-transparent ${uiSurfaces.textSecondary}`} ${uiSurfaces.focusRing}`}
                     >
                       {group.label}
                     </button>

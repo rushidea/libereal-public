@@ -164,7 +164,7 @@ export default function ProductListRow({
             type="button"
             onClick={handleCart}
             disabled={product.hazardous}
-            className={`min-h-[44px] shrink-0 text-[length:var(--type-card-button)] ${inCart ? uiSurfaces.buttonSecondary : uiSurfaces.buttonPrimary}`}
+            className={`min-h-[44px] shrink-0 text-[length:var(--type-card-button)] ${inCart ? uiSurfaces.buttonSecondary : `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}`}
           >
             {inCart ? <><Check size={14} strokeWidth={2.5} />已加入</> : <>{hasPrice ? '订购' : '询价'}<ArrowRight size={14} className="opacity-70" /></>}
           </button>}

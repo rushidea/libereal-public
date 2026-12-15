@@ -139,7 +139,7 @@ export default function VariantSelectModal({
               if (!selected) return;
               onConfirm(selected);
             }}
-            className={`flex flex-[1.4] items-center justify-center gap-1.5 min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.primaryButton} ${uiSurfaces.focusRing} disabled:cursor-not-allowed disabled:opacity-45`}
+            className={`flex flex-[1.4] items-center justify-center gap-1.5 min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing} disabled:cursor-not-allowed disabled:opacity-45`}
           >
             <ShoppingCart size={16} />
             {confirmLabel}

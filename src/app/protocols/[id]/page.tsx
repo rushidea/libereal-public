@@ -56,7 +56,7 @@ export default function ProtocolDetailPage() {
             <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
               请检查链接地址，或返回方案库重新查找。
             </p>
-            <Link href="/protocols" className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}>
+            <Link href="/protocols" className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
               返回实验方案库
             </Link>
           </div>

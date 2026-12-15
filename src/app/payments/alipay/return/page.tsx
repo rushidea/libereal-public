@@ -85,7 +85,7 @@ function AlipayReturnContent() {
                 <span className="inline-flex items-center gap-2"><RefreshCw aria-hidden="true" className="h-4 w-4" /> 刷新状态</span>
               </LoadingButton>
             )}
-            <Link href={orderId ? `/account/orders/${encodeURIComponent(orderId)}` : '/account/orders'} className={`min-h-[44px] px-5 ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}>
+            <Link href={orderId ? `/account/orders/${encodeURIComponent(orderId)}` : '/account/orders'} className={`min-h-[44px] px-5 ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
               查看订单
             </Link>
           </div>

@@ -400,7 +400,7 @@ export default function CartPage() {
                       }
                     }}
                     disabled={checkoutDisabled}
-                    className={`${uiSurfaces.primaryButton} w-full min-h-[44px] py-3 text-[length:var(--type-button)] disabled:opacity-50`}
+                    className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! w-full min-h-[44px] py-3 text-[length:var(--type-button)] disabled:opacity-50`}
                   >
                     {promotion.loading ? <><Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />核价中…</> : <><Zap className="w-4 h-4" />立即下单</>}
                   </button>
@@ -457,7 +457,7 @@ export default function CartPage() {
                   type="button"
                   disabled={!identityUsable}
                   onClick={() => setClearIntent({ items, promotionViewerKey, promotionQuoteGeneration })}
-                  className={`w-full gap-2 ${uiSurfaces.buttonDanger} ${uiSurfaces.focusRing}`}
+                  className={`w-full gap-2 ${uiSurfaces.buttonDanger} dark:text-red-200! hover:bg-[var(--brand-color-error-bg)]! ${uiSurfaces.focusRing}`}
                 >
                   <Trash2 className="w-4 h-4" /> 清空购物车
                 </button>

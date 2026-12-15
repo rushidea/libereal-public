@@ -46,7 +46,7 @@ export default function BufferDetailPage() {
             <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
               请检查链接地址，或返回缓冲液列表重新查找。
             </p>
-            <Link href="/protocols?tab=buffers" className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}>
+            <Link href="/protocols?tab=buffers" className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
               返回缓冲液列表
             </Link>
           </div>

@@ -431,13 +431,13 @@ export default function OrderCheckoutPage() {
       return {
         label: '暂时缺货',
         detail: leadTime ? `预计 ${leadTime}` : '需确认交期',
-        className: 'text-amber-700 dark:text-amber-800',
+        className: 'text-amber-800 dark:text-amber-200',
       };
     }
     return {
       label: leadTime === '现货' || !leadTime ? '现货' : '可订购',
       detail: leadTime && leadTime !== '现货' ? `货期 ${leadTime}` : '',
-      className: 'text-emerald-700 dark:text-emerald-800',
+      className: uiSurfaces.textInteractive,
     };
   };
 
@@ -864,7 +864,7 @@ export default function OrderCheckoutPage() {
                 {dualWalletEarnedPoints > 0 && (
                   <div className="flex justify-between items-center text-[length:var(--type-body)] tabular-nums">
                     <span className="text-gray-700 dark:text-slate-800">预计实付获返积分</span>
-                    <span className="font-medium text-emerald-700 dark:text-emerald-800">+{dualWalletEarnedPoints} 积分</span>
+                    <span className={`font-medium ${uiSurfaces.textInteractive}`}>+{dualWalletEarnedPoints} 积分</span>
                   </div>
                 )}
               </>
@@ -930,7 +930,7 @@ export default function OrderCheckoutPage() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="break-words text-[length:var(--type-body)] font-medium text-gray-900 dark:text-slate-900">{row.product.name}</p>
-                        {row.isAddon && <span className="rounded bg-amber-50 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-amber-800 dark:bg-amber-100/75 dark:text-amber-900">优惠加购</span>}
+                        {row.isAddon && <span className={`rounded bg-[var(--brand-color-warning-bg)] px-2 py-0.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.text}`}>优惠加购</span>}
                       </div>
                       <p className="mt-0.5 text-[length:var(--type-meta)] text-gray-600 dark:text-slate-700">
                         {row.product.brand} · {row.product.catalogNumber}{row.product.spec ? ` · ${row.product.spec}` : ''} · 数量 {row.quantity}
@@ -955,7 +955,7 @@ export default function OrderCheckoutPage() {
               <p className="text-[length:var(--type-body)] text-gray-600 dark:text-slate-700">本单没有需要单独复核的促销价格。</p>
             )}
             {inquiryItems.length > 0 && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-[length:var(--type-body)] text-amber-800 dark:border-amber-300/70 dark:bg-amber-100/75 dark:text-amber-900">
+              <div className={`rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
                 <p className="font-medium">{inquiryItems.length} 项产品需询价</p>
                 <p className="mt-1 text-[length:var(--type-meta)]">询价产品不计入现货订单金额，确认后将同时保留询价清单。</p>
               </div>
@@ -1362,8 +1362,8 @@ export default function OrderCheckoutPage() {
             ))}
           </div>
           {isPlatformPayment && (
-            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-400/70 dark:bg-amber-100/75">
-              <p className="text-[length:var(--type-body)] text-amber-700 dark:text-amber-900">
+            <div className="mt-3 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
+              <p className={`text-[length:var(--type-body)] ${uiSurfaces.text}`}>
                 如有支付服务费，将在确认订单前显示。
               </p>
             </div>
@@ -1375,7 +1375,7 @@ export default function OrderCheckoutPage() {
           loading={submitting}
           loadingLabel="正在提交订单"
           disabled={!pricingConfirmed || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
-          className={`w-full ${uiSurfaces.buttonPrimary}`}
+          className={`w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}
         >
           <span className="inline-flex items-center justify-center gap-2">
             <CheckCircle aria-hidden="true" className="h-5 w-5" /> 确认下单
@@ -1426,7 +1426,7 @@ export default function OrderCheckoutPage() {
             <button
               type="button"
               onClick={handleConfirmWithInquiry}
-              className="min-h-[44px] flex-1 px-4 py-3 bg-brand-500 text-white rounded-xl font-medium hover:bg-brand-600 transition-colors"
+              className="min-h-[44px] flex-1 px-4 py-3 rounded-xl bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] font-medium hover:shadow-lg transition-shadow"
             >
               确认下单
             </button>

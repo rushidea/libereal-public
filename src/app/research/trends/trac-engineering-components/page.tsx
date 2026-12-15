@@ -127,7 +127,7 @@ export default async function TracEngineeringComponentsPage() {
                     </p>
                     <Link
                       href={getProductDetailHref(product.catalogNumber, product.brand)}
-                      className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing} mt-7 inline-flex min-h-[44px] w-fit items-center px-4`}
+                      className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing} mt-7 inline-flex min-h-[44px] w-fit items-center px-4`}
                     >
                       查看商品详情
                     </Link>

@@ -31,7 +31,7 @@ export default function InquiryAuthGate({ variant, onClose, onNavigateAuth }: In
       <Link
         href={loginHref}
         onClick={onNavigateAuth}
-        className={`${uiSurfaces.primaryButton} min-h-[44px] w-full sm:w-auto justify-center px-5 py-2.5 text-[length:var(--type-body)]`}
+        className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! min-h-[44px] w-full sm:w-auto justify-center px-5 py-2.5 text-[length:var(--type-body)]`}
       >
         登录
       </Link>

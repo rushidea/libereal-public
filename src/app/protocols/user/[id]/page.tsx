@@ -71,7 +71,7 @@ export default function UserProtocolDetailPage() {
             <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
               该用户分享的实验方案可能已被作者取消公开或删除。
             </p>
-            <Link href="/protocols?tab=community" className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}>
+            <Link href="/protocols?tab=community" className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
               返回用户贡献
             </Link>
           </div>

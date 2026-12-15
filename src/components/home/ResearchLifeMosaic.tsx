@@ -282,7 +282,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
           {activeSlide.href ? (
             <Link
               href={activeSlide.href}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--brand-border-radius)] bg-[var(--brand-color-primary)] px-4 py-2 text-[length:var(--type-button)] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--brand-border-radius)] bg-[var(--brand-color-primary)] px-4 py-2 text-[length:var(--type-button)] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-active)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]"
             >
               {activeSlide.ctaLabel}
               <ArrowUpRight className="h-4 w-4" />
