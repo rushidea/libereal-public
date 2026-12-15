@@ -46,7 +46,7 @@ export function PointsLogsPanel() {
   return (
     <div className="space-y-4">
       <AdminFilterBar value={list.q} onSearch={list.search} onReset={list.reset}
-        placeholder="用户邮箱、姓名、用户 ID 或原因"
+        placeholder="用户邮箱、姓名、课题组名、用户 ID 或原因"
         groups={[{
           id: 'walletType', label: '积分账户', value: list.walletType, onChange: list.filterWallet,
           options: Object.entries(WALLET_TYPE_LABELS).map(([key, label]) => ({ value: key === 'all' ? '' : key, label })),
@@ -57,17 +57,22 @@ export function PointsLogsPanel() {
         loading={list.loading} empty={!logs.length}>
         {logs.map((log) => {
           const badge = logBadge(log.type);
+          const rowKey = log.type.startsWith('group_') ? `group:${log.id}` : `user:${log.id}`;
           return (
-            <tr key={log.id}>
+            <tr key={rowKey}>
               <td className="whitespace-nowrap">{new Date(log.createdAt).toLocaleString('zh-CN')}</td>
               <td className="min-w-36 break-all">
                 {log.groupName && <p>{log.groupName}</p>}
                 {log.userName && <p>{log.userName}</p>}
                 <p className={uiSurfaces.textSecondary}>{log.userEmail || log.userId || '—'}</p>
               </td>
-              <td>{WALLET_TYPE_LABELS[log.walletType ?? 'legacy']}
-                {log.expiresAt && <p>{new Date(log.expiresAt).toLocaleDateString('zh-CN')} 到期</p>}
-                <span className={badge.className}>{badge.label}</span></td>
+              <td>
+                <div className="space-y-1">
+                  <p>{WALLET_TYPE_LABELS[log.walletType ?? 'legacy']}</p>
+                  {log.expiresAt && <p>{new Date(log.expiresAt).toLocaleDateString('zh-CN')} 到期</p>}
+                  <span className={badge.className}>{badge.label}</span>
+                </div>
+              </td>
               <td className={log.delta > 0 ? 'text-[var(--brand-color-success-text)]' : uiSurfaces.titleText}>
                 {formatWalletDelta(log.delta, log.walletType)}
               </td>

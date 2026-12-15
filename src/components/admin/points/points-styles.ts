@@ -41,8 +41,11 @@ const logLabels: Record<string, string> = {
 };
 const logTones: Record<string, Tone> = {
   earn: 'success', order_credit: 'success', topup_alipay: 'success',
+  order_rebate_pending: 'info', order_rebate_settled: 'success', order_rebate_clawback: 'warning', order_rebate_expire: 'default',
   redeem: 'info', redemption: 'info', order_redeem: 'info',
-  admin_adjust: 'warning', admin_undo: 'warning', admin_inject: 'info',
+  order_cash_wallet_pay: 'info', order_cash_wallet_redeem: 'info', order_cash_wallet_refund: 'success',
+  admin_adjust: 'warning', admin_undo: 'warning', admin_inject: 'info', admin_inject_reverse: 'warning',
+  topup_cash_wallet: 'info', cash_topup_alipay: 'info',
   refund: 'success', redemption_refund: 'success', order_redeem_refund: 'success',
 };
 

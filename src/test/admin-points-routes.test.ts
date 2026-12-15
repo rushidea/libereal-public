@@ -102,6 +102,51 @@ describe('admin points read routes', () => {
     });
   });
 
+  it('merges personal and research group logs for all types, walletType=cash_wallet, pagination, and group name search', async () => {
+    getTestDb().exec(`
+      INSERT INTO ResearchGroup (id, name, updatedAt) VALUES ('g1', '黄茂pi课题组', datetime('now'));
+      INSERT INTO PointsLog (id, userId, delta, type, wallet_type, reason, createdAt) VALUES
+        ('u-green', 'user-1', 100, 'admin_adjust', 'rebate_points', '个人绿分', '2026-12-15 23:34:53'),
+        ('u-blue', 'user-1', 500, 'admin_inject', 'cash_wallet', '个人蓝分', '2026-12-15 23:40:00');
+      INSERT INTO GroupPointsLog (id, groupId, delta, type, wallet_type, reason, actorUserId, createdAt) VALUES
+        ('g-legacy', 'g1', 100, 'admin_inject', 'legacy', '历史课题组注入', NULL, '2026-08-15 13:10:11'),
+        ('g-blue', 'g1', 1000, 'admin_inject', 'cash_wallet', '课题组测试注入', 'user-1', '2026-12-15 23:59:30'),
+        ('g-blue-rev', 'g1', -200, 'admin_inject_reverse', 'cash_wallet', '课题组冲红', 'user-1', '2026-12-16 00:01:00');
+    `);
+
+    const page1 = await (await logs(request('logs?page=1&pageSize=2'))).json();
+    expect(page1).toMatchObject({ total: 5, page: 1, pageSize: 2 });
+    expect(page1.logs.map((l: { id: string; type: string }) => [l.id, l.type])).toEqual([
+      ['g-blue-rev', 'group_admin_inject_reverse'],
+      ['g-blue', 'group_admin_inject'],
+    ]);
+
+    const page2 = await (await logs(request('logs?page=2&pageSize=2'))).json();
+    expect(page2).toMatchObject({ total: 5, page: 2, pageSize: 2 });
+    expect(page2.logs.map((l: { id: string; type: string }) => [l.id, l.type])).toEqual([
+      ['u-blue', 'admin_inject'],
+      ['u-green', 'admin_adjust'],
+    ]);
+
+    const page3 = await (await logs(request('logs?page=3&pageSize=2'))).json();
+    expect(page3).toMatchObject({ total: 5, page: 3, pageSize: 2 });
+    expect(page3.logs.map((l: { id: string; type: string }) => [l.id, l.type])).toEqual([
+      ['g-legacy', 'group_admin_inject'],
+    ]);
+
+    const cashAll = await (await logs(request('logs?walletType=cash_wallet'))).json();
+    expect(cashAll.total).toBe(3);
+    expect(cashAll.logs.map((l: { id: string }) => l.id)).toEqual(['g-blue-rev', 'g-blue', 'u-blue']);
+
+    const byGroupName = await (await logs(request('logs?q=黄茂pi'))).json();
+    expect(byGroupName.total).toBe(3);
+    expect(byGroupName.logs.every((l: { groupName?: string }) => l.groupName === '黄茂pi课题组')).toBe(true);
+
+    const groupOnly = await (await logs(request('logs?type=group'))).json();
+    expect(groupOnly.total).toBe(3);
+    expect(groupOnly.logs.map((l: { id: string }) => l.id)).toEqual(['g-blue-rev', 'g-blue', 'g-legacy']);
+  });
+
   it('paginates searched redemptions and counts all statuses within the search', async () => {
     seedProduct();
     seedRedemption('r1', 'pending');

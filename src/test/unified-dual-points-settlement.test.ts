@@ -289,11 +289,15 @@ describe('Unified Green/Blue Points & 30-day Settlement Gate', () => {
     expect(grpRev.status).toBe(200);
     expect((await prisma.researchGroup.findUniqueOrThrow({ where: { id: 'grp-blue' } })).cashWalletCents).toBe(400);
 
-    // Logs filter type=inject finds both admin_inject and admin_inject_reverse
+    // Logs filter type=inject finds personal inject/reverse plus group reverse
     const logsRes = await logsGET(req('http://localhost/api/admin/points/logs?type=inject&walletType=cash_wallet'));
     const logsJson = await logsRes.json();
-    expect(logsJson.total).toBe(2);
-    expect(logsJson.logs.map((l: { type: string }) => l.type).sort()).toEqual(['admin_inject', 'admin_inject_reverse']);
+    expect(logsJson.total).toBe(3);
+    expect(logsJson.logs.map((l: { type: string }) => l.type).sort()).toEqual([
+      'admin_inject',
+      'admin_inject_reverse',
+      'group_admin_inject_reverse',
+    ]);
 
     const audit = await prisma.auditLog.findFirst({ where: { action: 'points.injection_reversed', targetId: 'buyer-1' } });
     expect(audit).not.toBeNull();
