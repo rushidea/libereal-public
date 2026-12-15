@@ -11,8 +11,8 @@ const exec = promisify(execFile);
 const SHA = /^[a-f0-9]{40}$/;
 const GIT = '/usr/bin/git';
 const GH_CANDIDATES = ['/usr/bin/gh', '/usr/local/bin/gh', '/opt/homebrew/bin/gh'];
-const MVP_CI_WORKFLOW_SHA256 = 'b0167918a77e84f02d8b8ef444be82be53dafffbca930209d88b92e4fdcf7915';
-const CI_WORKFLOW_SHA256 = ['0a1b93e7af550858728594fc5645c5dd5728647ac62744d04826f7e2fa78bb30', '233e88f4b2fc77295d390f68e73a67ec7dafcd1193400a1dc9e319a9f4d597da', MVP_CI_WORKFLOW_SHA256];
+const MVP_CI_WORKFLOW_SHA256 = '66df28a08fbc12782001f19e6ede8cbce136ea29c224372ff01276dfbf3dd65e';
+const CI_WORKFLOW_SHA256 = ['0a1b93e7af550858728594fc5645c5dd5728647ac62744d04826f7e2fa78bb30', '233e88f4b2fc77295d390f68e73a67ec7dafcd1193400a1dc9e319a9f4d597da', 'b0167918a77e84f02d8b8ef444be82be53dafffbca930209d88b92e4fdcf7915', MVP_CI_WORKFLOW_SHA256];
 const REQUIRED_CI_JOBS = ['security-audit', 'lint-and-type', 'unit-tests', 'catalog-search-promotion-validation', 'e2e-tests', 'build'];
 export function assessRequiredCiJobs(jobs: Array<{ name?: string; status?: string; conclusion?: string | null }>): 'passed' | 'failed' | 'pending' {
   const required = REQUIRED_CI_JOBS.map((name) => jobs.filter((job) => job.name === name));
@@ -74,7 +74,7 @@ async function pinnedTools(policy: EngineeringPolicy) {
   return path.join(root, CLI);
 }
 async function host(policy: EngineeringPolicy) {
-  if (!['main', 'staging-main', 'codex/aiops-mvp-v1', 'codex/aiops-v1-current-staging'].includes(policy.baseBranch)) throw new Error('engineering_ci_base_unsupported');
+  if (!['main', 'codex/aiops-mvp-v1', 'codex/aiops-v1-current-staging'].includes(policy.baseBranch)) throw new Error('engineering_ci_base_unsupported');
   await executable([GIT]);
   await executable([process.execPath]);
   const gh = await executable(GH_CANDIDATES);
