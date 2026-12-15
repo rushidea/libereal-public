@@ -1,12 +1,17 @@
 'use client';
 
-import { useEffect, useState, useMemo, useRef, Suspense } from 'react';
+import { StepIndicator } from '@/components/ui/StepIndicator';
+import OtpCodeInput from '@/components/security/OtpCodeInput';
+import { PasswordInput } from '@/components/security/SecurityStepUpDialog';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+import { AccountRecordLoading } from '@/components/account/AccountRecordState';
+import { LoadingButton } from '@/components/ui/LoadingButton';
+import { useEffect, useState, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { signIn, useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
-
-import { Mail, Lock, User, BookOpen, AlertCircle, Check, X, Eye, EyeOff, Phone, MessageSquare, Plus, Minus, FlaskConical, GraduationCap, School, Building } from 'lucide-react';
+import { Mail, Lock, User, BookOpen, AlertCircle, Check, X, Phone, MessageSquare, Plus, Minus, FlaskConical, GraduationCap, School, Building } from 'lucide-react';
 import TurnstileWidget from '@/components/TurnstileWidget';
 import { isGoogleLoginEnabled } from '@/lib/auth-helpers';
 import LegalConsentChecklist from '@/components/legal/LegalConsentChecklist';
@@ -25,7 +30,8 @@ function RegisterForm() {
   const oauth = searchParams.get('oauth');
   const oauthEmail = searchParams.get('email') ?? '';
   const returnPath = sanitizeAuthCallbackUrl(searchParams.get('callbackUrl'), '');
-  const arrivedLoggedOut = useRef(false);
+  const [arrivedLoggedOut, setArrivedLoggedOut] = useState(sessionStatus === 'unauthenticated');
+  if (sessionStatus === 'unauthenticated' && !arrivedLoggedOut) setArrivedLoggedOut(true);
 
   const notice = useMemo(() => {
     if (wechat === 'unlinked') {
@@ -59,8 +65,6 @@ function RegisterForm() {
   const [linkingProvider, setLinkingProvider] = useState<'google' | 'wechat' | null>(null);
   const [error, setError] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [acceptedLegalIds, setAcceptedLegalIds] = useState<string[]>([]);
   const [requiredLegalIds, setRequiredLegalIds] = useState<string[]>([]);
   const [smsSending, setSmsSending] = useState(false);
@@ -69,11 +73,7 @@ function RegisterForm() {
   const [emailCountdown, setEmailCountdown] = useState(0);
 
   useEffect(() => {
-    if (sessionStatus === 'unauthenticated') arrivedLoggedOut.current = true;
-  }, [sessionStatus]);
-
-  useEffect(() => {
-    if (sessionStatus !== 'authenticated' || arrivedLoggedOut.current) return;
+    if (sessionStatus !== 'authenticated' || arrivedLoggedOut) return;
     if (returnPath) {
       router.replace(returnPath);
       return;
@@ -81,7 +81,7 @@ function RegisterForm() {
     if (wechat === 'unlinked') {
       router.replace('/account');
     }
-  }, [returnPath, router, sessionStatus, wechat]);
+  }, [arrivedLoggedOut, returnPath, router, sessionStatus, wechat]);
 
   const passwordChecks = useMemo(() => ({
     length: form.password.length >= PASSWORD_MIN_LENGTH,
@@ -291,10 +291,10 @@ function RegisterForm() {
     }
   };
 
-  const inputClass = 'w-full border border-white/50 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-gray-800 bg-white/60 backdrop-blur-sm focus:bg-white/80 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none transition-all';
+  const inputClass = `w-full min-h-[44px] rounded-brand pl-10 pr-3.5 text-[length:var(--type-body)] ${uiSurfaces.input}`;
 
-  if (sessionStatus === 'authenticated' && !arrivedLoggedOut.current && (returnPath || wechat === 'unlinked')) {
-    return <div className="min-h-screen libereal-service-page" />;
+  if (sessionStatus === 'authenticated' && !arrivedLoggedOut && (returnPath || wechat === 'unlinked')) {
+    return <AccountRecordLoading shape="detail" message="正在进入账户…" />;
   }
 
   return (
@@ -302,20 +302,21 @@ function RegisterForm() {
       <AdaptiveHeader />
       <main className="flex flex-1 items-center justify-center px-4 pb-12">
         <div className="w-full max-w-md">
-          <div className="bg-white/60 backdrop-blur-md rounded-3xl shadow-xl border border-white/50 p-8">
+          <div className="libereal-panel rounded-brand-lg p-5 sm:p-8">
+            <StepIndicator steps={['创建账户', '注册完成']} currentStep={0} label="注册进度" className="mb-5" />
             <div className="text-center mb-8">
-              <h1 className="text-2xl font-bold text-gray-900 mb-1">创建账户</h1>
-              <p className="text-gray-500 text-sm">注册后即可享受更便捷的询价体验</p>
+              <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-1 libereal-heading-balance">创建账户</h1>
+              <p className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)]">注册后即可享受更便捷的询价体验</p>
             </div>
 
             {error && (
-              <div className="mb-5 flex items-center gap-2 bg-red-100/70 backdrop-blur-sm border border-red-200/50 text-red-600 rounded-xl px-4 py-3 text-sm">
+              <div role="alert" className="mb-5 flex items-center gap-2 bg-[var(--brand-color-error-bg)] backdrop-blur-sm border border-[var(--brand-color-error-border)] text-[var(--brand-color-error-text)] dark:text-red-200 rounded-xl px-4 py-3 text-[length:var(--type-body)]">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
                 <span>{error}</span>
               </div>
             )}
             {notice && (
-              <div className="mb-5 flex items-center gap-2 bg-amber-100/70 backdrop-blur-sm border border-amber-200/50 text-amber-700 rounded-xl px-4 py-3 text-sm">
+              <div className="mb-5 flex items-center gap-2 bg-[var(--brand-color-warning-bg)] backdrop-blur-sm border border-[var(--brand-color-warning-border)] text-[var(--brand-color-text)] rounded-xl px-4 py-3 text-[length:var(--type-body)]">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
                 <span>{notice}</span>
               </div>
@@ -327,7 +328,7 @@ function RegisterForm() {
                 type="button"
                 onClick={() => handleOAuthRegister('google')}
                 disabled={!!linkingProvider}
-                className="w-full flex items-center justify-center gap-3 border border-white/50 hover:border-gray-300 hover:bg-white/80 backdrop-blur-sm rounded-xl px-4 py-3 text-sm font-medium text-gray-700 transition-colors shadow-sm disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-3 border border-[var(--surface-border)] hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] backdrop-blur-sm rounded-xl px-4 py-3 font-medium text-[var(--brand-color-text)] transition-colors shadow-sm disabled:opacity-50 min-h-[44px] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]"
               >
                 <svg className="w-5 h-5" viewBox="0 0 24 24">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -342,7 +343,7 @@ function RegisterForm() {
                 type="button"
                 onClick={() => handleOAuthRegister('wechat')}
                 disabled={!!linkingProvider}
-                className="w-full flex items-center justify-center gap-3 border border-white/50 hover:border-green-300 hover:bg-white/80 backdrop-blur-sm rounded-xl px-4 py-3 text-sm font-medium text-gray-700 transition-colors shadow-sm disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-3 border border-[var(--surface-border)] hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] backdrop-blur-sm rounded-xl px-4 py-3 font-medium text-[var(--brand-color-text)] transition-colors shadow-sm disabled:opacity-50 min-h-[44px] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]"
               >
                 <Image src="/images/wechat-logo.svg" alt="" width={28} height={28} className="h-5 w-5" />
                 {linkingProvider === 'wechat' ? '正在跳转...' : '使用微信注册'}
@@ -351,25 +352,25 @@ function RegisterForm() {
 
             <div className="relative mb-6">
               <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-200" />
+                <div className="w-full border-t border-[var(--surface-border)]" />
               </div>
-              <div className="relative flex justify-center text-xs">
-                <span className="px-2 bg-transparent text-gray-400">或使用邮箱注册</span>
+              <div className="relative flex justify-center text-[length:var(--type-meta)]">
+                <span className="px-2 bg-transparent text-[var(--brand-color-text-secondary)]">或使用邮箱注册</span>
               </div>
             </div>
 
-            <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-800">
-              <p className="font-medium text-sm mb-1">⚠️ 注册资料提交后不可更改</p>
+            <div className="mb-5 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-[length:var(--type-meta)] text-[var(--brand-color-text)]">
+              <p className="font-medium text-[length:var(--type-body)] mb-1">⚠️ 注册资料提交后不可更改</p>
               <p>手机号一年内只能修改一次，学校/学院/学系/楼号/PI实验室信息注册后锁定。<br />请按真实信息逐一填写下方字段，提交后不可更改。</p>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  <span className="flex items-center gap-1.5"><User className="w-3.5 h-3.5" /> 姓名 <span className="text-red-400">*</span></span>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                  <span className="flex items-center gap-1.5"><User className="w-3.5 h-3.5" /> 姓名 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                 </label>
                 <div className="relative">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                   <input
                     type="text"
                     required
@@ -382,11 +383,11 @@ function RegisterForm() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  <span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> 邮箱 <span className="text-red-400">*</span></span>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                  <span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> 邮箱 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                 </label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                   <input
                     type="email"
                     required
@@ -400,40 +401,23 @@ function RegisterForm() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  <span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 邮箱验证码 <span className="text-red-400">*</span></span>
+                <label htmlFor="register-email-code" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                  <span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 邮箱验证码 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                 </label>
                 <div className="flex gap-2">
                   <div className="relative min-w-0 flex-1">
-                    <MessageSquare className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <input
-                      type="text"
-                      required
-                      inputMode="numeric"
-                      maxLength={6}
-                      placeholder="6 位验证码"
-                      value={form.emailCode}
-                      onChange={(e) => setForm(form => ({...form, emailCode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-                      className={inputClass}
-                    />
+                    <OtpCodeInput id="register-email-code" value={form.emailCode} onChange={(code) => setForm(form => ({ ...form, emailCode: code }))} required maxLength={6} pattern={null} className="min-w-0 flex-1 tabular-nums" />
                   </div>
-                  <button
-                    type="button"
-                    onClick={sendEmailCode}
-                    disabled={emailSending || emailCountdown > 0 || !emailValid}
-                    className="h-[42px] flex-shrink-0 rounded-xl border border-brand-200 bg-white/70 px-3 text-sm font-medium text-brand-700 shadow-sm transition hover:border-brand-300 hover:bg-white disabled:cursor-not-allowed disabled:border-gray-200 disabled:text-gray-400"
-                  >
-                    {emailSending ? '发送中' : emailCountdown > 0 ? `${emailCountdown}s` : '获取验证码'}
-                  </button>
+                  <LoadingButton onClick={sendEmailCode} loading={emailSending} loadingLabel="正在发送验证码" disabled={emailCountdown > 0 || !emailValid} className={`shrink-0 tabular-nums ${uiSurfaces.buttonSecondary}`}>{emailCountdown > 0 ? `${emailCountdown}s` : '获取验证码'}</LoadingButton>
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  <span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> 手机号 <span className="text-red-400">*</span></span>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                  <span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> 手机号 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                 </label>
                 <div className="relative">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                   <input
                     type="tel"
                     required
@@ -447,45 +431,28 @@ function RegisterForm() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  <span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 短信验证码 <span className="text-red-400">*</span></span>
+                <label htmlFor="register-sms-code" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                  <span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 短信验证码 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                 </label>
                 <div className="flex gap-2">
                   <div className="relative min-w-0 flex-1">
-                    <MessageSquare className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <input
-                      type="text"
-                      required
-                      inputMode="numeric"
-                      maxLength={6}
-                      placeholder="6 位验证码"
-                      value={form.smsCode}
-                      onChange={(e) => setForm(form => ({...form, smsCode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-                      className={inputClass}
-                    />
+                    <OtpCodeInput id="register-sms-code" value={form.smsCode} onChange={(code) => setForm(form => ({ ...form, smsCode: code }))} required maxLength={6} pattern={null} className="min-w-0 flex-1 tabular-nums" />
                   </div>
-                  <button
-                    type="button"
-                    onClick={sendSmsCode}
-                    disabled={smsSending || smsCountdown > 0 || !phoneValid}
-                    className="h-[42px] flex-shrink-0 rounded-xl border border-brand-200 bg-white/70 px-3 text-sm font-medium text-brand-700 shadow-sm transition hover:border-brand-300 hover:bg-white disabled:cursor-not-allowed disabled:border-gray-200 disabled:text-gray-400"
-                  >
-                    {smsSending ? '发送中' : smsCountdown > 0 ? `${smsCountdown}s` : '获取验证码'}
-                  </button>
+                  <LoadingButton onClick={sendSmsCode} loading={smsSending} loadingLabel="正在发送验证码" disabled={smsCountdown > 0 || !phoneValid} className={`shrink-0 tabular-nums ${uiSurfaces.buttonSecondary}`}>{smsCountdown > 0 ? `${smsCountdown}s` : '获取验证码'}</LoadingButton>
                 </div>
               </div>
 
               {/* === 注册资料结构字段（锁定） === */}
-              <div className="rounded-xl border border-amber-100 bg-amber-50/70 px-4 py-3 mb-3">
-                <p className="text-xs text-amber-700">
+              <div className="rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 mb-3">
+                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)]">
                   <span className="font-medium">以下信息注册后不可更改</span>，请按所在机构的组织关系填写。
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    <span className="flex items-center gap-1.5"><School className="w-3.5 h-3.5" /> 机构类型 <span className="text-red-400">*</span></span>
+                  <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                    <span className="flex items-center gap-1.5"><School className="w-3.5 h-3.5" /> 机构类型 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                   </label>
                   <input
                     type="text"
@@ -503,8 +470,8 @@ function RegisterForm() {
                   </datalist>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    <span className="flex items-center gap-1.5"><School className="w-3.5 h-3.5" /> {institutionLabels.name} <span className="text-red-400">*</span></span>
+                  <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                    <span className="flex items-center gap-1.5"><School className="w-3.5 h-3.5" /> {institutionLabels.name} <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                   </label>
                   <input
                     type="text"
@@ -516,8 +483,8 @@ function RegisterForm() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    <span className="flex items-center gap-1.5"><GraduationCap className="w-3.5 h-3.5" /> {institutionLabels.unit} <span className="text-red-400">*</span></span>
+                  <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                    <span className="flex items-center gap-1.5"><GraduationCap className="w-3.5 h-3.5" /> {institutionLabels.unit} <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                   </label>
                   <input
                     type="text"
@@ -529,8 +496,8 @@ function RegisterForm() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    <span className="flex items-center gap-1.5"><BookOpen className="w-3.5 h-3.5" /> {institutionLabels.department} <span className="text-red-400">*</span></span>
+                  <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                    <span className="flex items-center gap-1.5"><BookOpen className="w-3.5 h-3.5" /> {institutionLabels.department} <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                   </label>
                   <input
                     type="text"
@@ -543,8 +510,8 @@ function RegisterForm() {
                 </div>
               </div>
               <div className="mt-3">
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  <span className="flex items-center gap-1.5"><Building className="w-3.5 h-3.5" /> {institutionLabels.facility} <span className="text-red-400">*</span></span>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                  <span className="flex items-center gap-1.5"><Building className="w-3.5 h-3.5" /> {institutionLabels.facility} <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                 </label>
                 <input
                   type="text"
@@ -556,8 +523,8 @@ function RegisterForm() {
                 />
               </div>
               <div className="mt-3">
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  <span className="flex items-center gap-1.5"><FlaskConical className="w-3.5 h-3.5" /> PI / 导师实验室 <span className="text-red-400">*</span></span>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                  <span className="flex items-center gap-1.5"><FlaskConical className="w-3.5 h-3.5" /> PI / 导师实验室 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                 </label>
                 <input
                   type="text"
@@ -566,24 +533,24 @@ function RegisterForm() {
                   onChange={(e) => setForm(form => ({...form, piLab: e.target.value }))}
                   className={inputClass}
                 />
-                <p className="mt-1 text-xs text-gray-400">请填写您的导师姓名及其实验室名称，注册后不可修改</p>
+                <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">请填写您的导师姓名及其实验室名称，注册后不可修改</p>
               </div>
 
               <div className="mt-2">
                 <button
                   type="button"
                   onClick={() => setForm(form => ({...form, showAffiliatedLab: !form.showAffiliatedLab}))}
-                  className="flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:text-brand-700 transition-colors"
+                  className="flex items-center gap-1.5 font-medium text-[var(--brand-color-text-interactive)] hover:text-[var(--brand-color-text-interactive-hover)] transition-colors min-h-[44px] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]"
                 >
                   {form.showAffiliatedLab ? <Minus className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
                   <span>{form.showAffiliatedLab ? '收起依托实验室信息' : '添加依托实验室信息（选填）'}</span>
                 </button>
                 {form.showAffiliatedLab && (
-                  <div className="mt-3 rounded-xl border border-dashed border-gray-200 bg-gray-50/50 p-4">
-                    <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                  <div className="mt-3 rounded-xl border border-dashed border-[var(--surface-border)] bg-gray-50/50 p-4">
+                    <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
                       <span className="flex items-center gap-1.5"><FlaskConical className="w-3.5 h-3.5" /> 依托实验室（选填）</span>
                     </label>
-                    <p className="text-xs text-gray-400 mb-2">如果您所在的实验室与导师 PI 实验室不同，请填写您实际所在的实验室名称</p>
+                    <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-2">如果您所在的实验室与导师 PI 实验室不同，请填写您实际所在的实验室名称</p>
                     <input
                       type="text"
                       placeholder="实际所在实验室名称"
@@ -596,49 +563,35 @@ function RegisterForm() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  <span className="flex items-center gap-1.5"><Lock className="w-3.5 h-3.5" /> 密码 <span className="text-red-400">*</span></span>
+                <label htmlFor="register-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                  <span className="flex items-center gap-1.5"><Lock className="w-3.5 h-3.5" /> 密码 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                 </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
+                <PasswordInput id="register-password" label="密码" autoComplete="new-password" required
                     placeholder="至少 8 个字符，包含大小写、数字和符号"
                     value={form.password}
-                    onChange={(e) => setForm(form => ({...form, password: e.target.value }))}
-                    className={inputClass}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(v => !v)}
-                    className="absolute right-10 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 px-2"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
+                    onChange={(e) => setForm(form => ({...form, password: e.target.value }))} />
                 {form.password.length > 0 && (
                   <div className="mt-2">
                     <div className="flex items-center gap-1.5 mb-2">
                       <div className="flex-1 h-1.5 bg-gray-200 rounded-full overflow-hidden">
                         <div className={`h-full transition-all ${passwordStrength.color}`} style={{ width: `${(Object.values(passwordChecks).filter(Boolean).length / 5) * 100}%` }} />
                       </div>
-                      <span className="text-xs font-medium text-gray-500">{passwordStrength.text}</span>
+                      <span className="text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)]">{passwordStrength.text}</span>
                     </div>
-                    <div className="grid grid-cols-2 gap-1 text-xs">
-                      <div className={`flex items-center gap-1 ${passwordChecks.length ? 'text-green-600' : 'text-gray-400'}`}>
+                    <div className="grid grid-cols-2 gap-1 tabular-nums text-[length:var(--type-meta)]">
+                      <div className={`flex items-center gap-1 ${passwordChecks.length ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-text-secondary)]'}`}>
                         {passwordChecks.length ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} {PASSWORD_MIN_LENGTH}位以上
                       </div>
-                      <div className={`flex items-center gap-1 ${passwordChecks.uppercase ? 'text-green-600' : 'text-gray-400'}`}>
+                      <div className={`flex items-center gap-1 ${passwordChecks.uppercase ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-text-secondary)]'}`}>
                         {passwordChecks.uppercase ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} 大写字母
                       </div>
-                      <div className={`flex items-center gap-1 ${passwordChecks.lowercase ? 'text-green-600' : 'text-gray-400'}`}>
+                      <div className={`flex items-center gap-1 ${passwordChecks.lowercase ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-text-secondary)]'}`}>
                         {passwordChecks.lowercase ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} 小写字母
                       </div>
-                      <div className={`flex items-center gap-1 ${passwordChecks.digit ? 'text-green-600' : 'text-gray-400'}`}>
+                      <div className={`flex items-center gap-1 ${passwordChecks.digit ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-text-secondary)]'}`}>
                         {passwordChecks.digit ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} 数字
                       </div>
-                      <div className={`flex items-center gap-1 ${passwordChecks.special ? 'text-green-600' : 'text-gray-400'}`}>
+                      <div className={`flex items-center gap-1 ${passwordChecks.special ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-text-secondary)]'}`}>
                         {passwordChecks.special ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} 符号 (!@#$%^&*...)
                       </div>
                     </div>
@@ -647,29 +600,15 @@ function RegisterForm() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  <span className="flex items-center gap-1.5"><Lock className="w-3.5 h-3.5" /> 确认密码 <span className="text-red-400">*</span></span>
+                <label htmlFor="register-confirm-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">
+                  <span className="flex items-center gap-1.5"><Lock className="w-3.5 h-3.5" /> 确认密码 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span>
                 </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  <input
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    required
+                <PasswordInput id="register-confirm-password" label="确认密码" autoComplete="new-password" required
                     placeholder="再次输入密码"
                     value={form.confirmPassword}
-                    onChange={(e) => setForm(form => ({...form, confirmPassword: e.target.value }))}
-                    className={inputClass}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword(v => !v)}
-                    className="absolute right-10 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 px-2"
-                  >
-                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
+                    onChange={(e) => setForm(form => ({...form, confirmPassword: e.target.value }))} />
                 {form.confirmPassword.length > 0 && (
-                  <p className={`mt-1.5 text-xs flex items-center gap-1 ${doPasswordsMatch ? 'text-green-600' : 'text-red-500'}`}>
+                  <p className={`mt-1.5 text-[length:var(--type-meta)] flex items-center gap-1 ${doPasswordsMatch ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-error-text)] dark:text-red-200'}`}>
                     {doPasswordsMatch ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
                     {doPasswordsMatch ? '密码一致' : '密码不一致'}
                   </p>
@@ -691,27 +630,16 @@ function RegisterForm() {
                 className="mt-4"
               />
 
-              <button
-                type="submit"
-                disabled={loading || !canSubmit}
-                className="w-full bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 disabled:cursor-not-allowed text-white py-3 rounded-lg font-semibold transition-colors flex items-center justify-center gap-2 mt-2"
-              >
-                {loading ? (
-                  <>
-                    <span className="animate-spin inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
-                    注册中...
-                  </>
-                ) : '创建账户'}
-              </button>
+              <LoadingButton type="submit" loading={loading} loadingLabel="正在创建账户" disabled={!canSubmit} className={`w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>创建账户</LoadingButton>
               {!canSubmit && form.password.length > 0 && !isPasswordValid && (
-                <p className="text-xs text-gray-400 text-center mt-1">请确保密码满足所有要求</p>
+                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] text-center mt-1">请确保密码满足所有要求</p>
               )}
             </form>
 
             <div className="mt-5 text-center">
-              <p className="text-sm text-gray-400">
+              <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
                 已有账户？{' '}
-                <Link href={returnPath ? `/login?callbackUrl=${encodeURIComponent(returnPath)}` : '/login'} className="text-brand-600 hover:text-brand-700 font-medium">
+                <Link href={returnPath ? `/login?callbackUrl=${encodeURIComponent(returnPath)}` : '/login'} className="text-[var(--brand-color-text-interactive)] hover:text-[var(--brand-color-text-interactive-hover)] font-medium min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] inline-flex items-center text-[length:var(--type-button)]">
                   立即登录
                 </Link>
               </p>
@@ -719,7 +647,7 @@ function RegisterForm() {
           </div>
 
           <div className="mt-4 text-center">
-            <Link href="/" className="text-sm text-gray-400 hover:text-brand-600">
+            <Link href="/" className="text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)] min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] inline-flex items-center text-[length:var(--type-button)]">
               ← 返回首页
             </Link>
           </div>
@@ -732,7 +660,7 @@ function RegisterForm() {
 
 export default function RegisterClient() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-gray-50" />}>
+    <Suspense fallback={<AccountRecordLoading shape="detail" message="正在加载表单…" />}>
       <RegisterForm />
     </Suspense>
   );

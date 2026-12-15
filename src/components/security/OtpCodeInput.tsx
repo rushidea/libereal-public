@@ -12,6 +12,11 @@ type OtpCodeInputProps = {
   autoFocus?: boolean;
   readOnly?: boolean;
   className?: string;
+  required?: boolean;
+  maxLength?: number;
+  /** Use null when incomplete codes must reach the existing submit handler. */
+  pattern?: string | null;
+  autoComplete?: string | null;
 };
 
 export default function OtpCodeInput({
@@ -23,6 +28,10 @@ export default function OtpCodeInput({
   autoFocus,
   readOnly,
   className = '',
+  required,
+  maxLength,
+  pattern = '[0-9]{6}',
+  autoComplete = 'one-time-code',
 }: OtpCodeInputProps) {
   const [selection, setSelection] = useState({ start: value.length, end: value.length });
   const digits = splitOtpDigits(value);
@@ -59,12 +68,14 @@ export default function OtpCodeInput({
         type="text"
         className="dv-otp-control"
         inputMode="numeric"
-        autoComplete="one-time-code"
+        autoComplete={autoComplete ?? undefined}
         autoFocus={autoFocus}
         readOnly={readOnly}
         aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
-        pattern="[0-9]{6}"
+        required={required}
+        maxLength={maxLength}
+        pattern={pattern ?? undefined}
         value={value}
         onChange={(event) => {
           const { value: rawValue, selectionStart } = event.currentTarget;
