@@ -143,5 +143,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 export function useToast(): ToastContextType {
-  return useContext(ToastContext) ?? noProvider;
+  return useOptionalToast() ?? noProvider;
+}
+
+export function useOptionalToast(): ToastContextType | null {
+  return useContext(ToastContext);
 }

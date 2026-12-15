@@ -1,10 +1,10 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog, EmptyState, formatDate, Modal, RelativeTime } from '@/components/ui';
-import { ToastProvider, useToast } from '@/context/ToastContext';
+import { ToastProvider, useOptionalToast, useToast } from '@/context/ToastContext';
 
 afterEach(() => {
   cleanup();
@@ -309,6 +309,17 @@ describe('Wave A toast and display facilities', () => {
     fireEvent.click(screen.getByRole('button', { name: '新增撤销' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(undo).not.toHaveBeenCalled();
+  });
+
+  it('offers the optional toast context only when a provider is present', () => {
+    const bare = renderHook(useOptionalToast);
+    expect(bare.result.current).toBeNull();
+    bare.unmount();
+
+    const provided = renderHook(useOptionalToast, { wrapper: ToastProvider });
+    expect(provided.result.current).not.toBeNull();
+    act(() => provided.result.current?.show('可选提示'));
+    expect(screen.getByRole('status')).toHaveTextContent('可选提示');
   });
 
   it('renders only provided empty state content and actions', () => {
