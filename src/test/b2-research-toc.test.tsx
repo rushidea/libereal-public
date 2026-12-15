@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import ResearchTopicPage from '@/app/research/trends/[slug]/page';
 import ResearchDeepDiveToc, { type DeepDiveTocItem } from '@/components/research/ResearchDeepDiveToc';
+
+vi.mock('@/components/AdaptiveHeader', () => ({ default: () => null }));
+vi.mock('@/components/SiteFooter', () => ({ default: () => null }));
+vi.mock('@/components/mobile/MobileBottomNav', () => ({ default: () => null }));
 
 const sections = [
   { id: 'synthetic-intro', number: '01', label: '示例说明' },
@@ -8,6 +13,27 @@ const sections = [
 ] satisfies readonly DeepDiveTocItem[];
 
 describe('research article directory', () => {
+  it.each([
+    'ai-phenotyping-experimental-decision-support',
+    'cryo-em-in-situ-structural-dynamics',
+  ])('gives the overview and page top unique focus targets on %s', async (slug) => {
+    const { container } = render(await ResearchTopicPage({ params: Promise.resolve({ slug }) }));
+    const desktopNav = screen.getByRole('navigation', { name: '本页目录' });
+    const overviewLink = within(desktopNav).getByRole('link', { name: '概述' });
+    const topLink = within(desktopNav).getByRole('link', { name: '返回页首' });
+
+    expect(overviewLink).toHaveAttribute('href', '#overview');
+    expect(topLink).toHaveAttribute('href', '#page-top');
+    expect(container.querySelectorAll('#overview')).toHaveLength(1);
+    expect(container.querySelectorAll('#page-top')).toHaveLength(1);
+    expect(container.querySelector('#page-top #overview')).toBeInstanceOf(HTMLElement);
+
+    fireEvent.click(overviewLink);
+    expect(container.querySelector('#overview')).toHaveFocus();
+    fireEvent.click(topLink);
+    expect(container.querySelector('#page-top')).toHaveFocus();
+  });
+
   it('closes the mobile disclosure and moves keyboard focus to the selected section and back to the page top', () => {
     render(
       <>
