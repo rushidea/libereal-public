@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { writeAuditLog } from '@/lib/audit';
 import { getAdminPermissions } from '@/lib/admin-user-permissions';
@@ -85,8 +85,274 @@ export async function getLetterDraft(id: string, db: Db = prisma): Promise<Lette
   return rows[0];
 }
 
+export type LetterListView =
+  | 'all'
+  | 'needs_review'
+  | 'worker_pending'
+  | 'manual_pending'
+  | 'accepted'
+  | 'superseded'
+  | 'cancelled';
+
+export type LetterListRange = 'all' | '7d' | '30d' | '90d';
+
+export type LetterSummary = {
+  id: string;
+  templateId: string;
+  templateRevision: number;
+  businessReference: string;
+  status: string;
+  origin: string;
+  createdBy: string;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  recipientEmail: string;
+  contactCompany: string | null;
+  contactName: string | null;
+  subject: string;
+  linkedInquiryId: string | null;
+  linkedReviewId: string | null;
+  linkedBrand: string | null;
+  linkedCatalogNumber: string | null;
+  providerMessageId: string | null;
+  resultError: string | null;
+  isSuperseded: boolean;
+};
+
+export type LetterListCounts = {
+  all: number;
+  needsReview: number;
+  workerPending: number;
+  manualPending: number;
+  accepted: number;
+  superseded: number;
+  cancelled: number;
+};
+
+export type LetterListFilters = {
+  view?: LetterListView;
+  status?: string;
+  origin?: 'all' | 'worker' | 'manual';
+  q?: string;
+  inquiryId?: string;
+  range?: LetterListRange;
+  includeSuperseded?: boolean;
+  page?: number;
+  pageSize?: number;
+};
+
+const VALID_LETTER_LIST_STATUSES = new Set([
+  'draft',
+  'approved',
+  'sending',
+  'accepted',
+  'rejected',
+  'unknown',
+  'cancelled',
+]);
+
+const RANGE_DAYS: Record<Exclude<LetterListRange, 'all'>, number> = {
+  '7d': 7,
+  '30d': 30,
+  '90d': 90,
+};
+
+function validJsonCol(col: 'd.snapshot' | 'd.result' | 'n.snapshot') {
+  return col === 'd.snapshot'
+    ? Prisma.sql`CASE WHEN json_valid(d.snapshot) THEN d.snapshot END`
+    : col === 'n.snapshot'
+      ? Prisma.sql`CASE WHEN json_valid(n.snapshot) THEN n.snapshot END`
+      : Prisma.sql`CASE WHEN json_valid(d.result) THEN d.result END`;
+}
+
+function recipientEmailExpr(alias: 'd' | 'n') {
+  const jsonCol = alias === 'd' ? validJsonCol('d.snapshot') : validJsonCol('n.snapshot');
+  return Prisma.sql`COALESCE(LOWER(json_extract(${jsonCol}, '$.message.to[0]')), '')`;
+}
+
+function supersededExpr() {
+  const dEmail = recipientEmailExpr('d');
+  const nEmail = recipientEmailExpr('n');
+  return Prisma.sql`(
+    d.status = 'draft' AND EXISTS (
+      SELECT 1 FROM BusinessLetterDraft n
+      WHERE n.id <> d.id
+        AND n.businessReference = d.businessReference
+        AND ${nEmail} = ${dEmail}
+        AND (
+          n.status IN ('sending', 'accepted', 'rejected', 'unknown')
+          OR (n.status IN ('draft', 'approved') AND (n.createdAt > d.createdAt OR (n.createdAt = d.createdAt AND n.id > d.id)))
+        )
+    )
+  )`;
+}
+
 export async function listLetterDrafts() {
   return prisma.$queryRaw<LetterDraft[]>`SELECT * FROM BusinessLetterDraft ORDER BY createdAt DESC LIMIT 50`;
+}
+
+export async function listLetterSummaries(filters: LetterListFilters = {}, db: Db = prisma): Promise<{
+  letters: LetterSummary[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+  counts: LetterListCounts;
+}> {
+  const view = filters.view ?? 'all';
+  const status = filters.status && VALID_LETTER_LIST_STATUSES.has(filters.status) ? filters.status : '';
+  const origin = filters.origin ?? 'all';
+  const query = typeof filters.q === 'string' ? filters.q.trim().slice(0, 160) : '';
+  const inquiryId = typeof filters.inquiryId === 'string' ? filters.inquiryId.trim().slice(0, 160) : '';
+  const range = filters.range ?? 'all';
+  const includeSuperseded = Boolean(filters.includeSuperseded);
+  const page = Math.max(1, Math.trunc(filters.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.trunc(filters.pageSize ?? 20)));
+
+  const dSnap = validJsonCol('d.snapshot');
+  const dRes = validJsonCol('d.result');
+  const isSupersededSql = supersededExpr();
+  const notSupersededSql = Prisma.sql`NOT ${isSupersededSql}`;
+
+  const conditions: Prisma.Sql[] = [];
+
+  if (view === 'needs_review') {
+    conditions.push(Prisma.sql`d.status IN ('sending', 'rejected', 'unknown')`);
+  } else if (view === 'worker_pending') {
+    conditions.push(Prisma.sql`d.origin = 'worker' AND d.status IN ('draft', 'approved')`);
+    if (!includeSuperseded) conditions.push(notSupersededSql);
+  } else if (view === 'manual_pending') {
+    conditions.push(Prisma.sql`d.origin = 'manual' AND d.status IN ('draft', 'approved')`);
+    if (!includeSuperseded) conditions.push(notSupersededSql);
+  } else if (view === 'accepted') {
+    conditions.push(Prisma.sql`d.status = 'accepted'`);
+  } else if (view === 'superseded') {
+    conditions.push(isSupersededSql);
+  } else if (view === 'cancelled') {
+    conditions.push(Prisma.sql`d.status = 'cancelled'`);
+  } else if (!includeSuperseded && status !== 'cancelled') {
+    conditions.push(Prisma.sql`d.status <> 'cancelled'`);
+    conditions.push(notSupersededSql);
+  }
+
+  if (status) {
+    conditions.push(Prisma.sql`d.status = ${status}`);
+  }
+  if (origin === 'worker' || origin === 'manual') {
+    conditions.push(Prisma.sql`d.origin = ${origin}`);
+  }
+  if (range !== 'all') {
+    const cutoffIso = new Date(Date.now() - RANGE_DAYS[range] * 86_400_000).toISOString();
+    conditions.push(Prisma.sql`d.createdAt >= ${cutoffIso}`);
+  }
+  if (inquiryId) {
+    conditions.push(
+      Prisma.sql`(json_extract(${dSnap}, '$.source.scope.inquiryId') = ${inquiryId} OR d.businessReference = ${inquiryId})`,
+    );
+  }
+  if (query) {
+    const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
+    conditions.push(Prisma.sql`(
+      d.businessReference LIKE ${pattern} ESCAPE '\\'
+      OR COALESCE(json_extract(${dSnap}, '$.message.to[0]'), '') LIKE ${pattern} ESCAPE '\\'
+      OR COALESCE(json_extract(${dSnap}, '$.message.subject'), '') LIKE ${pattern} ESCAPE '\\'
+      OR COALESCE(json_extract(${dSnap}, '$.contact.companyName'), '') LIKE ${pattern} ESCAPE '\\'
+      OR COALESCE(json_extract(${dSnap}, '$.contact.contactName'), '') LIKE ${pattern} ESCAPE '\\'
+      OR COALESCE(json_extract(${dSnap}, '$.source.scope.inquiryId'), '') LIKE ${pattern} ESCAPE '\\'
+      OR COALESCE(json_extract(${dSnap}, '$.source.scope.brand'), '') LIKE ${pattern} ESCAPE '\\'
+      OR COALESCE(json_extract(${dSnap}, '$.source.scope.catalogNumber'), '') LIKE ${pattern} ESCAPE '\\'
+      OR COALESCE(json_extract(${dRes}, '$.providerMessageId'), '') LIKE ${pattern} ESCAPE '\\'
+    )`);
+  }
+
+  const whereSql = conditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty;
+  const offset = (page - 1) * pageSize;
+
+  type RawSummaryRow = Omit<LetterSummary, 'isSuperseded'> & { isSuperseded: number | bigint };
+  type RawCountRow = { total: number | bigint };
+  type RawBucketRow = {
+    allCount: number | bigint | null;
+    needsReviewCount: number | bigint | null;
+    workerPendingCount: number | bigint | null;
+    manualPendingCount: number | bigint | null;
+    acceptedCount: number | bigint | null;
+    supersededCount: number | bigint | null;
+    cancelledCount: number | bigint | null;
+  };
+
+  const [rows, totalRows, bucketRows] = await Promise.all([
+    db.$queryRaw<RawSummaryRow[]>`
+      SELECT
+        d.id,
+        d.templateId,
+        d.templateRevision,
+        d.businessReference,
+        d.status,
+        d.origin,
+        d.createdBy,
+        d.approvedBy,
+        d.approvedAt,
+        d.createdAt,
+        d.updatedAt,
+        COALESCE(json_extract(${dSnap}, '$.message.to[0]'), '') AS recipientEmail,
+        json_extract(${dSnap}, '$.contact.companyName') AS contactCompany,
+        json_extract(${dSnap}, '$.contact.contactName') AS contactName,
+        COALESCE(json_extract(${dSnap}, '$.message.subject'), '') AS subject,
+        json_extract(${dSnap}, '$.source.scope.inquiryId') AS linkedInquiryId,
+        json_extract(${dSnap}, '$.source.reviewId') AS linkedReviewId,
+        json_extract(${dSnap}, '$.source.scope.brand') AS linkedBrand,
+        json_extract(${dSnap}, '$.source.scope.catalogNumber') AS linkedCatalogNumber,
+        json_extract(${dRes}, '$.providerMessageId') AS providerMessageId,
+        json_extract(${dRes}, '$.error') AS resultError,
+        CASE WHEN ${isSupersededSql} THEN 1 ELSE 0 END AS isSuperseded
+      FROM BusinessLetterDraft d
+      ${whereSql}
+      ORDER BY d.createdAt DESC, d.id DESC
+      LIMIT ${pageSize} OFFSET ${offset}
+    `,
+    db.$queryRaw<RawCountRow[]>`
+      SELECT COUNT(*) AS total
+      FROM BusinessLetterDraft d
+      ${whereSql}
+    `,
+    db.$queryRaw<RawBucketRow[]>`
+      SELECT
+        COALESCE(SUM(CASE WHEN d.status <> 'cancelled' AND ${notSupersededSql} THEN 1 ELSE 0 END), 0) AS allCount,
+        COALESCE(SUM(CASE WHEN d.status IN ('sending', 'rejected', 'unknown') THEN 1 ELSE 0 END), 0) AS needsReviewCount,
+        COALESCE(SUM(CASE WHEN d.origin = 'worker' AND d.status IN ('draft', 'approved') AND ${notSupersededSql} THEN 1 ELSE 0 END), 0) AS workerPendingCount,
+        COALESCE(SUM(CASE WHEN d.origin = 'manual' AND d.status IN ('draft', 'approved') AND ${notSupersededSql} THEN 1 ELSE 0 END), 0) AS manualPendingCount,
+        COALESCE(SUM(CASE WHEN d.status = 'accepted' THEN 1 ELSE 0 END), 0) AS acceptedCount,
+        COALESCE(SUM(CASE WHEN ${isSupersededSql} THEN 1 ELSE 0 END), 0) AS supersededCount,
+        COALESCE(SUM(CASE WHEN d.status = 'cancelled' THEN 1 ELSE 0 END), 0) AS cancelledCount
+      FROM BusinessLetterDraft d
+    `,
+  ]);
+
+  const total = Number(totalRows[0]?.total ?? 0);
+  const buckets = bucketRows[0];
+
+  return {
+    letters: rows.map((row) => ({
+      ...row,
+      templateRevision: Number(row.templateRevision),
+      isSuperseded: Boolean(row.isSuperseded),
+    })),
+    total,
+    page,
+    pageSize,
+    pageCount: Math.max(1, Math.ceil(total / pageSize)),
+    counts: {
+      all: Number(buckets?.allCount ?? 0),
+      needsReview: Number(buckets?.needsReviewCount ?? 0),
+      workerPending: Number(buckets?.workerPendingCount ?? 0),
+      manualPending: Number(buckets?.manualPendingCount ?? 0),
+      accepted: Number(buckets?.acceptedCount ?? 0),
+      superseded: Number(buckets?.supersededCount ?? 0),
+      cancelled: Number(buckets?.cancelledCount ?? 0),
+    },
+  };
 }
 
 /** Manual and worker preparation share this exact path. Preparation never approves or sends. */
@@ -186,5 +452,32 @@ export async function dispatchApprovedBusinessLetter(id: string) {
     await writeAuditLog({ actorId: claim.draft.approvedBy, action: 'business_letter.delivery_result', resource: 'inquiries',
       targetType: 'BusinessLetterDraft', targetId: id, after: { approvalHash: claim.draft.approvalHash, status, result } }, db);
     return getLetterDraft(id, db);
+  });
+}
+
+export async function cancelBusinessLetterDraft(id: string, actor: Actor, reason?: string) {
+  const cleanId = boundedText(id, '信函编号', 100);
+  const cleanReason = reason ? boundedText(reason, '作废原因', 500, false) : '';
+  return prisma.$transaction(async db => {
+    await requireCurrentSender(db, actor.id);
+    const draft = await getLetterDraft(cleanId, db);
+    if (draft.status !== 'draft') {
+      throw new LetterError('仅未确认的草稿可作废，已确认或已尝试发送的记录不支持作废', 409);
+    }
+    const now = new Date().toISOString();
+    const updated = await db.$executeRaw`UPDATE BusinessLetterDraft SET status='cancelled', updatedAt=${now} WHERE id=${cleanId} AND status='draft'`;
+    if (updated !== 1) throw new LetterError('信函状态已变化，请刷新后核对', 409);
+    await writeAuditLog({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      action: 'business_letter.draft_cancelled',
+      resource: 'inquiries',
+      targetType: 'BusinessLetterDraft',
+      targetId: cleanId,
+      before: { status: draft.status, businessReference: draft.businessReference },
+      after: { status: 'cancelled' },
+      reason: cleanReason || undefined,
+    }, db);
+    return getLetterDraft(cleanId, db);
   });
 }

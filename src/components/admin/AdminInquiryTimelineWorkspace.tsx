@@ -1331,13 +1331,21 @@ function TimelineEventBody({
             {entry.requestedAt ? ` · 准备时间：${formatDateTimeSafe(entry.requestedAt)}` : ''}
           </p>
           {entry.reviewId && entry.status === 'awaiting_human' && (
-            <Link
-              className="inline-flex items-center gap-1 text-brand-600 underline"
-              href={`/admin/business-letters?reviewId=${encodeURIComponent(entry.reviewId)}&reference=${encodeURIComponent(inquiryId)}`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              选用模板准备询价函
-            </Link>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                className="inline-flex items-center gap-1 text-brand-600 underline"
+                href={`/admin/business-letters?reviewId=${encodeURIComponent(entry.reviewId)}&reference=${encodeURIComponent(inquiryId)}`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                选用模板准备询价函
+              </Link>
+              <Link
+                className="inline-flex items-center gap-1 text-brand-600 underline"
+                href={`/admin/business-letters?tab=records&inquiryId=${encodeURIComponent(inquiryId)}`}
+              >
+                查看往来信函
+              </Link>
+            </div>
           )}
         </div>
       );

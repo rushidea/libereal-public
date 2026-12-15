@@ -30,4 +30,5 @@ export const LETTER_STARTERS: Omit<LetterTemplate, 'id' | 'revision'>[] = [
 export const LETTER_STATUS_LABELS: Record<string, string> = {
   draft: '待确认', approved: '已确认，待发送', sending: '发送中，勿重复提交',
   accepted: '邮件服务商已接收', rejected: '邮件服务商拒绝，需核对', unknown: '发送结果未知，需核对',
+  cancelled: '已作废草稿',
 };
