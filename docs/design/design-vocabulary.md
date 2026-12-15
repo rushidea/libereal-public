@@ -39,9 +39,9 @@
 | 4 | **Proximity**（亲密性分组） | Baseline | 表单 label 与输入框贴近、字段组间拉大间距。 |
 | 5 | **Whitespace**（留白节奏） | Baseline | 首页各板块、详情区以留白代替堆砌边框盒子。 |
 | 6 | **Divider vs. Space**（留白优于分割线） | Active | 已提供 `.dv-hairline`（[design-vocabulary-reserve.css](../../src/app/design-vocabulary-reserve.css)）；浮层内优先用间距分段、仅在边界处用淡线。 |
-| 7 | **Key-Value Alignment**（键值对齐） | Deferred | 预留 `.dv-kv-list` / `.dv-kv-row`。**何时启用**：详情规格元数据或订单信息区改造成双列对齐键值列表时启用。 |
+| 7 | **Key-Value Alignment**（键值对齐） | Active | 商品详情参数、订单摘要与会员订单详情使用 `KeyValueList`。 |
 | 8 | **Bottom-Aligned CTA**（卡片底对齐） | Baseline | `ProductCard` 与 `ProductHighlights` 已采用 `mt-auto` 将价格与操作按钮固定在卡片底部同一水平线；另预留 `.dv-card-bottom-cta`。 |
-| 9 | **Hanging Indent**（列表悬挂对齐） | Deferred | 预留 `.dv-hanging-list`。**何时启用**：说明列表、条款清单或技术参数条目需要固定左侧符号槽位并齐平折行时启用。 |
+| 9 | **Hanging Indent**（列表悬挂对齐） | Active | 隐私与销售条款使用 `HangingList` 保持符号槽及折行对齐。 |
 | 10 | **Proportional Inputs**（按内容配框宽） | Deferred | 预留 `.dv-input-compact-row` / `.dv-input-short`。**何时启用**：地址邮编、区号或短编号字段需要按预期位数配宽并排展示时启用。 |
 
 ### 2. 字体与文本排版（Typography & Text Formatting，11–22）
@@ -58,7 +58,7 @@
 | 18 | **Shortcut Hint**（快捷键提示键帽） | Deferred | 已提供 `.libereal-kbd`（`globals.css` / `uiSurfaces.kbd`）。**何时启用**：上线命令面板（`⌘K`）或后台键盘快捷菜单时启用（普通搜索框不强制塞 `/` 键帽）。 |
 | 19 | **Middle Truncation**（中间省略截断） | Active | 新增 `middleTruncate(value, head, tail)`（[design-vocabulary.ts](../../src/lib/design-vocabulary.ts)）并接入 `Breadcrumb`，长商品名/编号优先保头保尾。 |
 | 20 | **Inline Code**（行内代码） | Active | 新增 `.libereal-inline-code`（`globals.css`）与 `uiSurfaces.inlineCode`，并在 `dev/mail-preview/page.tsx` 替换零散内联样式，路径与命令以浅灰等宽胶囊突出。 |
-| 21 | **Relative Time**（相对时间） | Baseline | 通知列表已使用「刚刚 / 分钟前」相对时间展示，并在 `design-vocabulary.ts` 统一提供 `formatRelativeTime()`。 |
+| 21 | **Relative Time**（相对时间） | Baseline | 通知和社区列表使用相对时间，`RelativeTime` 保留精确的本地时刻。 |
 | 22 | **Digit Grouping**（长数字分段） | Deferred | 新增 `groupDigits(value, groupSize)` 与 `.dv-digit-group`。**何时启用**：对公银行账号、发票税号或长串流水号展示需要按 4 位分段核对时启用。 |
 
 ### 3. 色彩、对比度与状态（Color, Contrast & State，23–30）
@@ -88,8 +88,8 @@
 | 38 | **Badge Counter**（`99+` 自适应计数角标） | Active | 新增 `formatBadgeCount(count, cap)` 并在 `CartPopover`、`MobileCartButton`、`AdaptiveHeader` 统一采用 `min-w` 自适应胶囊角标，彻底避免 3 位数撑破与 `0` 占位。 |
 | 39 | **Layered Shadow**（多层柔和阴影） | Active | 在 `globals.css` 将 `--shadow-panel` / `--shadow-panel-strong` / `--shadow-toolbar` 升级为多层柔光 + `1px` 细轮廓阴影。 |
 | 40 | **Scrim**（弹窗暗幕遮罩） | Active | 优化 `.libereal-modal-backdrop` 暗幕透明度与微模糊，使焦点锁定更干净。 |
-| 41 | **Edge Fade**（滚动边缘渐隐） | Deferred | 预留 `.dv-edge-fade-x` / `.dv-edge-fade-y`。**何时启用**：横向筛选标签条或宽数据表边缘出现硬裁剪时启用。 |
-| 42 | **Tag Overflow**（标签折叠 `+N`） | Deferred | 新增 `partitionTags(items, limit)` 与 `.dv-tag-overflow-row` / `.dv-tag-overflow-more`。**何时启用**：列表行内多标签需要锁定单行并把超出部分收进 `+N` 胶囊时启用。 |
+| 41 | **Edge Fade**（滚动边缘渐隐） | Active | 手机站点菜单及研究分类横向滚动边缘接入 `EdgeFade`。 |
+| 42 | **Tag Overflow**（标签折叠 `+N`） | Deferred | 商品卡已用共享原语排列最多两枚标签。接入可能超过可见上限的列表后启用折叠。 |
 | 43 | **Sticky Header**（吸顶顶栏滚动分界） | Active | `AdaptiveHeader` 新增滚动监听 `data-scrolled="true"`，页面向下滚动后自动呈现细分隔底边与柔和下投影。 |
 | 44 | **Floating Bar**（底部悬浮批量操作条） | Deferred | 预留 `.dv-floating-bar`。**何时启用**：后台列表多选批量改价/导出或商品对比浮条改版时启用。 |
 | 45 | **Aspect Ratio**（画幅比例） | Baseline | `ProductCard`（`aspect-[4/3] object-cover`）与 `updates/page.tsx`（`aspect-[2/1] object-cover`）已统一锁定画幅比例；另预留 `.dv-aspect-4-3` / `.dv-aspect-16-9`。 |
@@ -112,45 +112,45 @@
 | 57 | **Shared Element**（共享元素过渡） | Deferred | 设计规格记录于本文档。**何时启用**：商品卡片点击大图无缝放大进入详情页（引入 View Transitions）时启用。 |
 | 58 | **Origin-Aware Motion**（触发源方向弹出动画） | Active | 新增 `.libereal-popover-enter`（从触发源边角微缩展开），应用于购物车弹窗、通知面板、用户菜单与搜索建议列表。 |
 | 59 | **Hover Reveal**（悬停显隐行操作） | Deferred | 预留 `.dv-hover-reveal-row` / `.dv-hover-reveal-actions`（触摸屏自动常显）。**何时启用**：后台紧凑表格行折叠次要操作时启用。 |
-| 60 | **Exit Motion**（退场动效） | Deferred | 预留 `.dv-exit-item`（尊重 `prefers-reduced-motion`）。**何时启用**：购物车条目、通知卡片或收藏项增加滑出退场过渡动画时启用。 |
-| 61 | **Scroll Snap**（滚动吸附） | Deferred | 预留 `.dv-scroll-snap-x` / `.dv-scroll-snap-item`。**何时启用**：移动端横向商品推荐或场景卡片滑动轨需要居中磁吸时启用。 |
-| 62 | **Number Ticker**（数字滚动） | Deferred | 预留 `.dv-number-ticker`。**何时启用**：看板 KPI 统计、购物车总价或积分变动需要数位滚动过渡时启用。 |
+| 60 | **Exit Motion**（退场动效） | Active | 购物车预览关闭时先退场再卸载，减少动态模式即时关闭。 |
+| 61 | **Scroll Snap**（滚动吸附） | Active | 研究热点横向分类使用滚动吸附轨。 |
+| 62 | **Number Ticker**（数字滚动） | Active | 购物车同步更新商品计数。减少动态模式直接更新数值。 |
 | 63 | **Hold to Confirm**（长按确认） | Deferred | 预留 `.dv-hold-confirm`。**何时启用**：批量清空或不可逆高危操作需要长按填充进度防误触时启用。 |
 
 ### 6. UI 组件与交互模式（UI Components & Patterns，64–89）
 
 | # | 词汇 | 状态 | Libereal 落点 / 按需启用时机 |
 |---:|---|---|---|
-| 64 | **Loading Button**（锁宽加载按钮） | Deferred | 预留 `.dv-loading-btn`（Grid 叠层占位防宽度跳动）。**何时启用**：改造登录/结账/询价提交按钮时启用。 |
+| 64 | **Loading Button**（锁宽加载按钮） | Active | 订单、询价与账户安全的提交按钮在加载期间保持尺寸，防止重复触发。 |
 | 65 | **Button Hierarchy**（按钮主次层级） | Baseline | `buttonPrimary` → `buttonSecondary` → `buttonGhost` 主次明确。 |
 | 66 | **Touch Target**（最小可点热区） | Baseline | 控件最小高度 `44px`（`--brand-control-height`），移动端弹窗按钮均为 `44×44px`。 |
-| 67 | **Empty State**（引导型空状态） | Active | 升级 `CartPopover`、`MobileCartButton` 与通知下拉为空状态：图标衬底 + 一句话说明 + 直接操作入口。 |
+| 67 | **Empty State**（引导型空状态） | Active | 购物车、通知与会员记录的空状态提供简短说明和适用的操作入口。 |
 | 68 | **Inline Validation**（行内即时校验） | Baseline | `.libereal-input-error` 与表单字段内嵌报错已就绪。 |
-| 69 | **Skeleton**（结构匹配骨架屏） | Baseline | `.libereal-skeleton` + `ProductHighlights` 结构骨架已就绪。 |
+| 69 | **Skeleton**（结构匹配骨架屏） | Baseline | `.libereal-skeleton` 结构骨架用于品牌与研究专题加载，会员记录复用列表、详情及表格骨架。 |
 | 70 | **Popover vs. Tooltip**（浮层与轻提示分工） | Baseline | 可交互控件（购物车、用户菜单）统一走保持打开的 Popover。 |
 | 71 | **Modal vs. Drawer**（弹窗与抽屉分工） | Baseline | 移动端选用底部抽屉 `BottomPopup`，核心确认/规格选择使用居中 Modal。 |
-| 72 | **Tabs vs. Segmented**（页签与分段控件区分） | Deferred | 预留 `.dv-segmented`。**何时启用**：产品视图切换或后台图表时间维度切换时启用。 |
+| 72 | **Tabs vs. Segmented**（页签与分段控件区分） | Active | 商品目录视图与工具分类使用 `SegmentedControl`，页面导航继续使用链接。 |
 | 73 | **Switch vs. Checkbox**（开关与复选框区分） | Baseline | 即时生效配置使用开关，跟随保存表单的选项使用复选框。 |
 | 74 | **Command Palette**（全局命令面板） | Deferred | 规格已定义。**何时启用**：桌面端上线 `⌘K / Ctrl+K` 全站直达工具、品牌与订单的命令面板时启用。 |
-| 75 | **Bento Grid**（便当格权重布局） | Deferred | 预留 `.dv-bento-grid`。**何时启用**：首页促销或品牌馆改版需要按重要度分配不等大栅格时启用。 |
+| 75 | **Bento Grid**（便当格权重布局） | Active | 首页应用场景以大卡与配套小卡区分版面权重。 |
 | 76 | **Progressive Disclosure**（渐进式信息展开） | Baseline | 产品详情长技术参数与高级筛选折叠展示。 |
 | 77 | **Combobox**（可搜索下拉框） | Baseline | `HeaderSearchField` 已实现 `role="combobox"` + 键盘上下选中。 |
-| 78 | **Input Affix**（输入框固定前后缀） | Deferred | 预留 `.dv-input-affix-group` / `.dv-input-affix-slot`。**何时启用**：调价/询价金额（`¥`）与浓度单位输入框定型升级时启用。 |
+| 78 | **Input Affix**（输入框固定前后缀） | Active | 结算抵扣与会员充值字段使用 `InputAffix` 保留单位槽位。 |
 | 79 | **Split Button**（主操作+下拉分段按钮） | Deferred | 预留 `.dv-split-button`。**何时启用**：后台订单批量导出或快捷操作衍生变体时启用。 |
 | 80 | **Breadcrumb**（语义面包屑导航） | Active | 升级 `Breadcrumb.tsx` 为 `<nav aria-label="面包屑导航"><ol>` 结构，移动端不再隐藏，支持高对比度、图标分隔与长标题中间省略。 |
-| 81 | **Step Indicator**（步骤条） | Deferred | 预留 `.dv-step-indicator` / `.dv-step-rail` / `.dv-step-node`（done/current/upcoming 三态）。**何时启用**：分步结账、账户安全向导或批量导入流程展示步骤状态条时启用。 |
+| 81 | **Step Indicator**（步骤条） | Active | 下单、询价、注册及找回密码以真实流程状态标记当前步骤。 |
 | 82 | **Selection Card**（选项卡片） | Baseline | `VariantSelectModal` 已采用整卡可点热区 + 浅强调底选中态与清晰描边；另预留 `.dv-selection-card`。 |
-| 83 | **OTP Input**（分格验证码） | Deferred | 新增 `splitOtpDigits(value, length)` 与 `.dv-otp-group` / `.dv-otp-cluster` / `.dv-otp-cell`（3+3 分格）。**何时启用**：短信/邮箱六位动态验证码或 MFA 一次性码输入升级为分格输入时启用。 |
+| 83 | **OTP Input**（分格验证码） | Active | 会员双因素认证、邮箱或短信验证码使用具备原生输入语义的分格显示。 |
 | 84 | **Inline Edit**（就地编辑） | Baseline | `account/security` 通行密钥名称支持原位轻聚焦编辑；另预留 `.dv-inline-edit`。 |
-| 85 | **Secret Field**（密钥脱敏框） | Deferred | 新增 `maskSecret(value, head, tail)` 与 `.dv-secret-field`。**何时启用**：API Key、Webhook 密钥或恢复码展示框需要内嵌显隐与复制按钮时启用。 |
+| 85 | **Secret Field**（密钥脱敏框） | Active | 仅对页面原已获授权的恢复码及密钥提供遮罩、显隐与复制。 |
 | 86 | **Range Slider**（区间滑块） | Deferred | 预留 `.dv-range-slider`。**何时启用**：价格区间、波长/分子量范围筛选需要双柄区间滑块时启用。 |
 | 87 | **Dropzone**（文件投放区） | Baseline | `admin/pricing-adjustments` 已实现拖拽投放上传；另预留 `.dv-dropzone`。 |
 | 88 | **Split Pane**（分栏拖拽条） | Deferred | 预留 `.dv-split-pane-handle`。**何时启用**：后台双栏对比编辑器或光谱/文献分栏视图需要可拖拽分割条时启用。 |
-| 89 | **Character Counter**（字数限制提示） | Deferred | 新增 `getCharLimitState(value, max)` 与 `.dv-char-counter`。**何时启用**：评论、询价备注或公告编辑框需要实时余量提示与超限尾字高亮时启用。 |
+| 89 | **Character Counter**（字数限制提示） | Active | 询价、会员反馈及订单售后的限长字段提供实时字数提示。 |
 
-### 7. AI 界面专项模式（AI UI Patterns，90–105 — 全量暂存，按需启用）
+### 7. AI 界面专项模式（AI UI Patterns，90–105）
 
-> 注：网站当前生产前台故意保持零 AI Ops / 零 AI 聊天外壳；以下 16 项均以 `.dv-*` 样式原语保存在 [design-vocabulary-reserve.css](../../src/app/design-vocabulary-reserve.css) 中，待后续开放实验助手、AI 文献问答或后台 Agent 审阅工作台时直接取用。
+> AI 对话与工作台相关模式仍按需保留。限时撤销提示已独立用于购物车与收藏。其余原语保存在 [设计词汇样式](../../src/app/design-vocabulary-reserve.css) 中。
 
 | # | 词汇 | 状态 | 预留类名 / 何时启用 |
 |---:|---|---|---|
@@ -160,7 +160,7 @@
 | 93 | **Citation Pill**（文内编号引用徽章） | Deferred | `.dv-citation-pill` —— 文献/产品答案需标注编号出处卡片时启用 |
 | 94 | **Slash Command**（斜杠指令快捷菜单） | Deferred | 编辑/对话中输入 `/` 呼出总结、翻译、比对动作菜单时启用 |
 | 95 | **Diff View**（AI 行内差异对比） | Deferred | `.dv-diff-add` / `.dv-diff-del` —— 后台文案改写与调价建议对比确认时启用 |
-| 96 | **Undo Toast**（限时撤销提示条） | Deferred | `.dv-undo-toast` —— 非破坏性移除操作改用即刻生效+5秒撤销时启用 |
+| 96 | **Undo Toast**（限时撤销提示条） | Active | 购物车与心愿单移除使用限时撤销提示。该通用动作与 AI 对话独立。 |
 | 97 | **Suggested Prompts**（空态引导推荐问题） | Deferred | `.dv-suggested-chip` —— AI 助理初始空白屏展示一键示例提问时启用 |
 | 98 | **Tool Call Steps**（Agent 工具调用步骤条） | Deferred | `.dv-tool-step` —— 后台 AI Ops 控制台在客户端展示 Agent 执行步骤状态时启用 |
 | 99 | **Context Chips**（上下文引用标签条） | Deferred | `.dv-context-chip` —— 将已选货号、COA、实验体系转为可移除标签时启用 |
