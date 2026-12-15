@@ -62,7 +62,13 @@ type NoticeType = 'error' | 'info' | 'success';
 export function useAccountNotice() {
   const showToast = useOptionalToast()?.show;
   const [value, setValue] = useState<{ text: string; type: NoticeType } | null>(null);
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const showNotice = useCallback((text: string, type: NoticeType = 'error') => {
+    if (!active.current) return;
     setValue({ text, type });
     showToast?.(text, type);
   }, [showToast]);

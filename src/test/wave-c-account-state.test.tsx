@@ -1,5 +1,7 @@
 import { act, render, renderHook, screen } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '@/context/ToastContext';
 import { AccountRecordLoading, useAccountConfirmation, useAccountNotice } from '@/components/account/AccountRecordState';
 
 describe('member records and confirmations', () => {
@@ -47,6 +49,19 @@ describe('member records and confirmations', () => {
     await act(async () => complete());
     act(() => result.current.requestConfirmation({ title: '删除记录', perform }));
     expect(result.current.confirmationProps).not.toBeNull();
+  });
+
+  it('does not deliver a detached panel notice to the shared toast region', () => {
+    let showDetached!: (text: string) => void;
+    function Reporter() {
+      const { showNotice } = useAccountNotice();
+      useLayoutEffect(() => { showDetached = showNotice; }, [showNotice]);
+      return null;
+    }
+    const { rerender } = render(<ToastProvider><Reporter /></ToastProvider>);
+    rerender(<ToastProvider>{null}</ToastProvider>);
+    act(() => showDetached('上一个合成账号的提示'));
+    expect(screen.queryByText('上一个合成账号的提示')).not.toBeInTheDocument();
   });
 
   it('keeps a live message in the page without a toast provider', () => {
