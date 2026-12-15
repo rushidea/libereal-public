@@ -1,6 +1,6 @@
 'use client';
 
-import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createElement, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -18,7 +18,7 @@ import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import Reveal from '@/components/home/Reveal';
 import { protocolSummaries, type ProtocolSummary } from '@/data/protocols-summary';
 import { getIcon } from '@/data/home-resources';
-import { scenes, type SceneResource } from '@/data/scenes';
+import { getUniquePublicTools, TOOL_LAYOUT_GROUPS, type PublicToolItem, type ToolGroupId } from '@/lib/public-tools';
 import { getToolFaviconSrc } from '@/lib/tool-favicon';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -77,8 +77,153 @@ const TOOL_ROWS_VISIBLE = 3;
 const TOOL_COLUMNS_VISIBLE = 2;
 const WIDE_MOBILE_MEDIA_QUERY = '(min-width: 740px) and (max-width: 1023px)';
 const TOOL_LIST_VIEWPORT_HEIGHT = `calc(${TOOL_ROWS_VISIBLE} * ${TOOL_ROW_HEIGHT} + ${TOOL_ROWS_VISIBLE - 1} * 0.5rem)`;
+const MAX_PAGINATION_DOTS = 6;
 /** Space below list so page controls clear the last row edge */
-const LIST_INDICATOR_SPACING = 'mt-8';
+const LIST_INDICATOR_SPACING = 'mt-6';
+
+type CompactCategoryTab = {
+  id: string;
+  label: string;
+};
+
+function usePrefersReducedMotion() {
+  return useSyncExternalStore(
+    (notify) => {
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        return () => {};
+      }
+      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      mq.addEventListener?.('change', notify);
+      return () => mq.removeEventListener?.('change', notify);
+    },
+    () =>
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        : false,
+    () => false,
+  );
+}
+
+function useWideMobileViewport() {
+  return useSyncExternalStore(
+    (notify) => {
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        return () => {};
+      }
+      const mq = window.matchMedia(WIDE_MOBILE_MEDIA_QUERY);
+      mq.addEventListener?.('change', notify);
+      return () => mq.removeEventListener?.('change', notify);
+    },
+    () =>
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia(WIDE_MOBILE_MEDIA_QUERY).matches
+        : false,
+    () => false,
+  );
+}
+
+function CompactCategoryStrip({
+  tabs,
+  activeId,
+  ariaLabel,
+  onSelect,
+}: {
+  tabs: readonly CompactCategoryTab[];
+  activeId: string;
+  ariaLabel: string;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className="-mx-0.5 mb-3 flex items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {tabs.map((tab) => {
+        const active = tab.id === activeId;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onSelect(tab.id)}
+            className={`inline-flex min-h-[44px] flex-shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 text-[11px] font-medium transition sm:min-h-[30px] ${uiSurfaces.focusRing} ${
+              active
+                ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] shadow-sm'
+                : `border-[var(--surface-border)] bg-[var(--surface-input)]/75 ${t.muted} hover:border-[var(--brand-color-primary)]/40 hover:text-[var(--brand-color-text)]`
+            }`}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function CompactCarouselPagination({
+  totalPages,
+  activePage,
+  accentDotClass,
+  prevLabel,
+  nextLabel,
+  jumpLabel,
+  onPrev,
+  onNext,
+  onSelect,
+}: {
+  totalPages: number;
+  activePage: number;
+  accentDotClass: string;
+  prevLabel: string;
+  nextLabel: string;
+  jumpLabel: (index: number) => string;
+  onPrev: () => void;
+  onNext: () => void;
+  onSelect: (index: number) => void;
+}) {
+  return (
+    <div className={`${LIST_INDICATOR_SPACING} flex items-center justify-center gap-2`}>
+      <button
+        type="button"
+        aria-label={prevLabel}
+        onClick={onPrev}
+        className={`flex h-7 w-7 items-center justify-center rounded-full border border-[var(--surface-border)] bg-[var(--surface-input)] shadow-sm transition ${interactiveText} ${uiSurfaces.focusRing}`}
+      >
+        <ChevronLeft size={14} />
+      </button>
+      {totalPages <= MAX_PAGINATION_DOTS ? (
+        Array.from({ length: totalPages }, (_, i) => (
+          <button
+            key={i}
+            type="button"
+            aria-label={jumpLabel(i)}
+            aria-current={i === activePage ? 'true' : undefined}
+            onClick={() => onSelect(i)}
+            className={`h-2 rounded-full transition-all ${uiSurfaces.focusRing} ${
+              i === activePage
+                ? `w-4 ${accentDotClass}`
+                : 'w-2 bg-[var(--brand-color-border-secondary)] hover:bg-[var(--brand-color-neutral-border)] active:bg-[var(--brand-color-neutral)]'
+            }`}
+          />
+        ))
+      ) : (
+        <span className={`min-w-[3.25rem] text-center text-[11px] font-normal tabular-nums ${t.muted}`}>
+          {activePage + 1} / {totalPages}
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label={nextLabel}
+        onClick={onNext}
+        className={`flex h-7 w-7 items-center justify-center rounded-full border border-[var(--surface-border)] bg-[var(--surface-input)] shadow-sm transition ${interactiveText} ${uiSurfaces.focusRing}`}
+      >
+        <ChevronRight size={14} />
+      </button>
+    </div>
+  );
+}
 const SUPPORT_ADVANCE_MS = 4500;
 const PROTOCOL_ADVANCE_MS = 5600;
 const TOOL_ADVANCE_MS = 5200;
@@ -192,25 +337,43 @@ function chunkProtocols(items: ProtocolSummary[]) {
   return pages;
 }
 
+const PROTOCOL_HOME_GROUPS = [
+  { id: 'molecular', label: '分子与基因', categories: ['分子生物学'] },
+  { id: 'protein-immune', label: '蛋白与免疫', categories: ['蛋白检测', '免疫检测', '蛋白研究', '放射免疫'] },
+  { id: 'cell-imaging', label: '细胞与成像', categories: ['细胞培养', '细胞成像', '细胞结构与功能'] },
+  { id: 'single-cell-flow', label: '单细胞与分选', categories: ['细胞分析', '单细胞分析', '磁珠分选', '细胞分离'] },
+] as const;
+
+type ProtocolGroupFilter = 'all' | (typeof PROTOCOL_HOME_GROUPS)[number]['id'];
+
 function ProtocolLibraryList() {
-  const pages = chunkProtocols(protocolSummaries);
-  const totalPages = pages.length;
+  const [selectedGroup, setSelectedGroup] = useState<ProtocolGroupFilter>('all');
   const [currentPage, setCurrentPage] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+
+  const categoryTabs = useMemo<CompactCategoryTab[]>(() => {
+    const activeGroups = PROTOCOL_HOME_GROUPS.filter((group) =>
+      protocolSummaries.some((p) => (group.categories as readonly string[]).includes(p.category)),
+    );
+    return [{ id: 'all', label: '全部' }, ...activeGroups.map((group) => ({ id: group.id, label: group.label }))];
+  }, []);
+
+  const filteredProtocols = useMemo(() => {
+    if (selectedGroup === 'all') return protocolSummaries;
+    const matched = PROTOCOL_HOME_GROUPS.find((group) => group.id === selectedGroup);
+    if (!matched) return protocolSummaries;
+    return protocolSummaries.filter((p) => (matched.categories as readonly string[]).includes(p.category));
+  }, [selectedGroup]);
+
+  const pages = chunkProtocols(filteredProtocols);
+  const totalPages = pages.length;
+  const activePage = totalPages > 0 ? currentPage % totalPages : 0;
 
   const touchStartXRef = useRef<number | null>(null);
   const touchStartTimeRef = useRef<number>(0);
   const resumeTimerRef = useRef<number | null>(null);
 
-  const reducedMotion = useSyncExternalStore(
-    (notify) => {
-      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      mq.addEventListener('change', notify);
-      return () => mq.removeEventListener('change', notify);
-    },
-    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-    () => false,
-  );
+  const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     if (reducedMotion || isPaused || totalPages <= 1) return;
@@ -241,8 +404,15 @@ function ProtocolLibraryList() {
   }, []);
 
   const goToPage = useCallback((page: number) => {
-    setCurrentPage((page + totalPages) % totalPages);
+    if (totalPages <= 0) return;
+    setCurrentPage(((page % totalPages) + totalPages) % totalPages);
   }, [totalPages]);
+
+  const handleSelectGroup = (id: string) => {
+    setSelectedGroup(id as ProtocolGroupFilter);
+    setCurrentPage(0);
+    scheduleResume(TOUCH_RESUME_DELAY_MS);
+  };
 
   const handleBlurCapture = (event: React.FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget;
@@ -265,7 +435,7 @@ function ProtocolLibraryList() {
     const deltaX = startX - endX;
     const elapsed = Date.now() - touchStartTimeRef.current;
     if (Math.abs(deltaX) >= SWIPE_MIN_DELTA_PX && elapsed <= SWIPE_MAX_DURATION_MS) {
-      goToPage(currentPage + (deltaX > 0 ? 1 : -1));
+      goToPage(activePage + (deltaX > 0 ? 1 : -1));
     }
   };
 
@@ -279,65 +449,52 @@ function ProtocolLibraryList() {
   };
 
   const pageIndicator = (
-    <div className={`${LIST_INDICATOR_SPACING} flex items-center justify-center gap-2`}>
-      <button
-        type="button"
-        aria-label="上一组实验方法"
-        onClick={() => {
-          goToPage(currentPage - 1);
-          scheduleResume(HOVER_RESUME_DELAY_MS);
-        }}
-        className={`flex h-7 w-7 items-center justify-center rounded-full border border-[var(--surface-border)] bg-[var(--surface-input)] shadow-sm transition ${interactiveText} ${uiSurfaces.focusRing}`}
-      >
-        <ChevronLeft size={14} />
-      </button>
-      {pages.map((_, i) => (
-        <button
-          key={i}
-          type="button"
-          aria-label={`跳到第 ${i + 1} 组实验方法`}
-          aria-current={i === currentPage ? 'true' : undefined}
-          onClick={() => {
-            goToPage(i);
-            scheduleResume(HOVER_RESUME_DELAY_MS);
-          }}
-          className={`h-2 rounded-full transition-all ${uiSurfaces.focusRing} ${
-            i === currentPage
-              ? 'w-4 bg-brand-500'
-              : 'w-2 bg-[var(--brand-color-border-secondary)] hover:bg-[var(--brand-color-neutral-border)] active:bg-[var(--brand-color-neutral)]'
-          }`}
-        />
-      ))}
-      <button
-        type="button"
-        aria-label="下一组实验方法"
-        onClick={() => {
-          goToPage(currentPage + 1);
-          scheduleResume(HOVER_RESUME_DELAY_MS);
-        }}
-        className={`flex h-7 w-7 items-center justify-center rounded-full border border-[var(--surface-border)] bg-[var(--surface-input)] shadow-sm transition ${interactiveText} ${uiSurfaces.focusRing}`}
-      >
-        <ChevronRight size={14} />
-      </button>
-    </div>
+    <CompactCarouselPagination
+      totalPages={totalPages}
+      activePage={activePage}
+      accentDotClass="bg-brand-500"
+      prevLabel="上一组实验方法"
+      nextLabel="下一组实验方法"
+      jumpLabel={(i) => `跳到第 ${i + 1} 组实验方法`}
+      onPrev={() => {
+        goToPage(activePage - 1);
+        scheduleResume(HOVER_RESUME_DELAY_MS);
+      }}
+      onNext={() => {
+        goToPage(activePage + 1);
+        scheduleResume(HOVER_RESUME_DELAY_MS);
+      }}
+      onSelect={(i) => {
+        goToPage(i);
+        scheduleResume(HOVER_RESUME_DELAY_MS);
+      }}
+    />
   );
 
   if (reducedMotion) {
     return (
-      <div
-        className="-mr-1 overflow-x-auto overscroll-contain pr-1 [scrollbar-width:thin]"
-        aria-label="实验方法列表"
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-        onFocusCapture={() => setIsPaused(true)}
-        onBlurCapture={handleBlurCapture}
-      >
-        <div className="flex gap-2 pb-1" style={{ width: 'max-content' }}>
-          {protocolSummaries.map((protocol) => (
-            <div key={protocol.id} className="w-[18rem] flex-shrink-0">
-              <ProtocolListItem protocol={protocol} />
-            </div>
-          ))}
+      <div>
+        <CompactCategoryStrip
+          tabs={categoryTabs}
+          activeId={selectedGroup}
+          ariaLabel="首页实验方法分类"
+          onSelect={handleSelectGroup}
+        />
+        <div
+          className="-mr-1 overflow-x-auto overscroll-contain pr-1 [scrollbar-width:thin]"
+          aria-label="实验方法列表"
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+          onFocusCapture={() => setIsPaused(true)}
+          onBlurCapture={handleBlurCapture}
+        >
+          <div className="flex gap-2 pb-1" style={{ width: 'max-content' }}>
+            {filteredProtocols.map((protocol) => (
+              <div key={protocol.id} className="w-[18rem] flex-shrink-0">
+                <ProtocolListItem protocol={protocol} />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -354,18 +511,24 @@ function ProtocolLibraryList() {
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
+      <CompactCategoryStrip
+        tabs={categoryTabs}
+        activeId={selectedGroup}
+        ariaLabel="首页实验方法分类"
+        onSelect={handleSelectGroup}
+      />
       <div className="-mr-1 overflow-hidden pr-1" style={{ height: PROTOCOL_LIST_VIEWPORT_HEIGHT }}>
         <div
           className="flex h-full will-change-transform"
           style={{
             width: `${totalPages * 100}%`,
-            transform: `translateX(-${(100 / totalPages) * currentPage}%)`,
+            transform: `translateX(-${(100 / totalPages) * activePage}%)`,
             transition: `transform ${PROTOCOL_TRANSITION_MS}ms ease-in-out`,
           }}
         >
           {pages.map((pageItems, pageIndex) => (
             <div
-              key={pageIndex}
+              key={`${selectedGroup}-${pageIndex}`}
               className="flex h-full flex-shrink-0 flex-col gap-2"
               style={{ width: `${100 / totalPages}%` }}
             >
@@ -381,41 +544,14 @@ function ProtocolLibraryList() {
   );
 }
 
-type PublicToolItem = SceneResource & {
-  category: string;
-  sceneTitle: string;
-};
+type ToolGroupFilter = 'all' | ToolGroupId;
 
 function isExternalHref(href: string) {
   return href.startsWith('http://') || href.startsWith('https://');
 }
 
-function getToolIconSrc(tool: SceneResource) {
-  return getToolFaviconSrc(tool.href, tool.iconUrl);
-}
-
-function getPublicTools(): PublicToolItem[] {
-  const seen = new Set<string>();
-  const tools: PublicToolItem[] = [];
-
-  scenes.forEach((scene) => {
-    (scene.analysisSoftware ?? []).forEach((tool) => {
-      const key = `${tool.label}-${tool.href}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      tools.push({
-        ...tool,
-        category: tool.category ?? '公共资源',
-        sceneTitle: tool.contextLabel ?? scene.title,
-      });
-    });
-  });
-
-  return tools;
-}
-
 function PublicToolIcon({ tool }: { tool: PublicToolItem }) {
-  const iconSrc = getToolIconSrc(tool);
+  const iconSrc = getToolFaviconSrc(tool.href, tool.iconUrl);
   if (!iconSrc) {
     return <Wrench className="h-5 w-5 text-blue-600" />;
   }
@@ -423,7 +559,7 @@ function PublicToolIcon({ tool }: { tool: PublicToolItem }) {
   return (
     <span
       aria-hidden
-      className="block h-6 w-6 rounded-md bg-contain bg-center bg-no-repeat"
+      className="block h-5 w-5 bg-contain bg-center bg-no-repeat"
       style={{ backgroundImage: `url("${iconSrc}")` }}
     />
   );
@@ -431,15 +567,19 @@ function PublicToolIcon({ tool }: { tool: PublicToolItem }) {
 
 function PublicToolListItem({ tool }: { tool: PublicToolItem }) {
   const external = isExternalHref(tool.href);
+  const metaParts = [tool.category];
+  if (tool.licenseLabel) metaParts.push(tool.licenseLabel);
+  if (tool.accessNote) metaParts.push(tool.accessNote);
+
   const content = (
     <>
-      <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-inset ring-black/5 shadow-sm motion-safe:transition-transform motion-safe:group-hover:scale-[1.02] dark:bg-blue-100/70 dark:ring-white/10">
+      <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white/95 text-blue-600 ring-1 ring-inset ring-black/5 shadow-sm motion-safe:transition-transform motion-safe:group-hover:scale-[1.02] dark:bg-white/92 dark:ring-white/15">
         <PublicToolIcon tool={tool} />
       </div>
       <div className="min-w-0 flex-1">
         <h4 className={`truncate text-[13px] font-medium leading-[1.35] ${t.title}`}>{tool.label}</h4>
-        <p className={`truncate text-[11px] font-normal leading-snug ${t.muted}`}>{tool.category} · {tool.sceneTitle}</p>
-        <p className={`truncate text-[11px] font-normal leading-snug dark:text-slate-600 text-slate-500`} title={tool.description}>
+        <p className={`truncate text-[11px] font-normal leading-snug ${t.muted}`}>{metaParts.join(' · ')}</p>
+        <p className={`truncate text-[11px] font-normal leading-snug text-slate-500 dark:text-slate-600`} title={tool.description}>
           {tool.description}
         </p>
       </div>
@@ -484,20 +624,28 @@ function chunkTools(items: PublicToolItem[], itemsPerPage: number) {
   return pages;
 }
 
-function PublicToolLibraryList() {
-  const tools = getPublicTools();
-  const wideMobile = useSyncExternalStore(
-    (notify) => {
-      const mq = window.matchMedia(WIDE_MOBILE_MEDIA_QUERY);
-      mq.addEventListener('change', notify);
-      return () => mq.removeEventListener('change', notify);
-    },
-    () => window.matchMedia(WIDE_MOBILE_MEDIA_QUERY).matches,
-    () => false,
-  );
+function PublicToolLibraryList({ tools }: { tools: PublicToolItem[] }) {
+  const wideMobile = useWideMobileViewport();
+  const [selectedGroup, setSelectedGroup] = useState<ToolGroupFilter>('all');
   const [currentPage, setCurrentPage] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
-  const pages = chunkTools(tools, wideMobile ? TOOL_ROWS_VISIBLE * TOOL_COLUMNS_VISIBLE : TOOL_ROWS_VISIBLE);
+
+  const categoryTabs = useMemo<CompactCategoryTab[]>(() => {
+    const activeGroups = TOOL_LAYOUT_GROUPS.filter((group) =>
+      tools.some((tool) => tool.groupId === group.id),
+    );
+    return [
+      { id: 'all', label: '全部' },
+      ...activeGroups.map((group) => ({ id: group.id, label: group.shortLabel })),
+    ];
+  }, [tools]);
+
+  const filteredTools = useMemo(() => {
+    if (selectedGroup === 'all') return tools;
+    return tools.filter((tool) => tool.groupId === selectedGroup);
+  }, [tools, selectedGroup]);
+
+  const pages = chunkTools(filteredTools, wideMobile ? TOOL_ROWS_VISIBLE * TOOL_COLUMNS_VISIBLE : TOOL_ROWS_VISIBLE);
   const totalPages = pages.length;
   const activePage = totalPages > 0 ? currentPage % totalPages : 0;
 
@@ -505,15 +653,7 @@ function PublicToolLibraryList() {
   const touchStartTimeRef = useRef<number>(0);
   const resumeTimerRef = useRef<number | null>(null);
 
-  const reducedMotion = useSyncExternalStore(
-    (notify) => {
-      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      mq.addEventListener('change', notify);
-      return () => mq.removeEventListener('change', notify);
-    },
-    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-    () => false,
-  );
+  const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     if (reducedMotion || isPaused || totalPages <= 1) return;
@@ -544,8 +684,15 @@ function PublicToolLibraryList() {
   }, []);
 
   const goToPage = useCallback((page: number) => {
-    setCurrentPage((page + totalPages) % totalPages);
+    if (totalPages <= 0) return;
+    setCurrentPage(((page % totalPages) + totalPages) % totalPages);
   }, [totalPages]);
+
+  const handleSelectGroup = (id: string) => {
+    setSelectedGroup(id as ToolGroupFilter);
+    setCurrentPage(0);
+    scheduleResume(TOUCH_RESUME_DELAY_MS);
+  };
 
   const handleBlurCapture = (event: React.FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget;
@@ -568,7 +715,7 @@ function PublicToolLibraryList() {
     const deltaX = startX - endX;
     const elapsed = Date.now() - touchStartTimeRef.current;
     if (Math.abs(deltaX) >= SWIPE_MIN_DELTA_PX && elapsed <= SWIPE_MAX_DURATION_MS) {
-      goToPage(currentPage + (deltaX > 0 ? 1 : -1));
+      goToPage(activePage + (deltaX > 0 ? 1 : -1));
     }
   };
 
@@ -584,65 +731,52 @@ function PublicToolLibraryList() {
   if (tools.length === 0) return null;
 
   const pageIndicator = (
-    <div className={`${LIST_INDICATOR_SPACING} flex items-center justify-center gap-2`}>
-      <button
-        type="button"
-        aria-label="上一组公共工具"
-        onClick={() => {
-          goToPage(currentPage - 1);
-          scheduleResume(HOVER_RESUME_DELAY_MS);
-        }}
-        className={`flex h-7 w-7 items-center justify-center rounded-full border border-[var(--surface-border)] bg-[var(--surface-input)] shadow-sm transition ${interactiveText} ${uiSurfaces.focusRing}`}
-      >
-        <ChevronLeft size={14} />
-      </button>
-      {pages.map((_, i) => (
-        <button
-          key={i}
-          type="button"
-          aria-label={`跳到第 ${i + 1} 组公共工具`}
-          aria-current={i === activePage ? 'true' : undefined}
-          onClick={() => {
-            goToPage(i);
-            scheduleResume(HOVER_RESUME_DELAY_MS);
-          }}
-          className={`h-2 rounded-full transition-all ${uiSurfaces.focusRing} ${
-            i === activePage
-              ? 'w-4 bg-blue-500'
-              : 'w-2 bg-[var(--brand-color-border-secondary)] hover:bg-[var(--brand-color-neutral-border)] active:bg-[var(--brand-color-neutral)]'
-          }`}
-        />
-      ))}
-      <button
-        type="button"
-        aria-label="下一组公共工具"
-        onClick={() => {
-          goToPage(currentPage + 1);
-          scheduleResume(HOVER_RESUME_DELAY_MS);
-        }}
-        className={`flex h-7 w-7 items-center justify-center rounded-full border border-[var(--surface-border)] bg-[var(--surface-input)] shadow-sm transition ${interactiveText} ${uiSurfaces.focusRing}`}
-      >
-        <ChevronRight size={14} />
-      </button>
-    </div>
+    <CompactCarouselPagination
+      totalPages={totalPages}
+      activePage={activePage}
+      accentDotClass="bg-blue-500"
+      prevLabel="上一组公共工具"
+      nextLabel="下一组公共工具"
+      jumpLabel={(i) => `跳到第 ${i + 1} 组公共工具`}
+      onPrev={() => {
+        goToPage(activePage - 1);
+        scheduleResume(HOVER_RESUME_DELAY_MS);
+      }}
+      onNext={() => {
+        goToPage(activePage + 1);
+        scheduleResume(HOVER_RESUME_DELAY_MS);
+      }}
+      onSelect={(i) => {
+        goToPage(i);
+        scheduleResume(HOVER_RESUME_DELAY_MS);
+      }}
+    />
   );
 
   if (reducedMotion) {
     return (
-      <div
-        className="-mr-1 overflow-x-auto overscroll-contain pr-1 [scrollbar-width:thin]"
-        aria-label="公共工具列表"
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-        onFocusCapture={() => setIsPaused(true)}
-        onBlurCapture={handleBlurCapture}
-      >
-        <div className="flex gap-2 pb-1" style={{ width: 'max-content' }}>
-          {tools.map((tool) => (
-            <div key={`${tool.label}-${tool.href}`} className="w-[18rem] flex-shrink-0">
-              <PublicToolListItem tool={tool} />
-            </div>
-          ))}
+      <div>
+        <CompactCategoryStrip
+          tabs={categoryTabs}
+          activeId={selectedGroup}
+          ariaLabel="首页公共分析工具分类"
+          onSelect={handleSelectGroup}
+        />
+        <div
+          className="-mr-1 overflow-x-auto overscroll-contain pr-1 [scrollbar-width:thin]"
+          aria-label="公共工具列表"
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+          onFocusCapture={() => setIsPaused(true)}
+          onBlurCapture={handleBlurCapture}
+        >
+          <div className="flex gap-2 pb-1" style={{ width: 'max-content' }}>
+            {filteredTools.map((tool) => (
+              <div key={`${tool.label}-${tool.href}`} className="w-[18rem] flex-shrink-0">
+                <PublicToolListItem tool={tool} />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -659,6 +793,12 @@ function PublicToolLibraryList() {
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
+      <CompactCategoryStrip
+        tabs={categoryTabs}
+        activeId={selectedGroup}
+        ariaLabel="首页公共分析工具分类"
+        onSelect={handleSelectGroup}
+      />
       <div className="-mr-1 overflow-hidden pr-1" style={{ height: TOOL_LIST_VIEWPORT_HEIGHT }}>
         <div
           className="flex h-full will-change-transform"
@@ -670,7 +810,7 @@ function PublicToolLibraryList() {
         >
           {pages.map((pageItems, pageIndex) => (
             <div
-              key={pageIndex}
+              key={`${selectedGroup}-${pageIndex}`}
               className="flex h-full flex-shrink-0 flex-col gap-2 min-[740px]:grid min-[740px]:grid-cols-2 lg:flex lg:flex-col"
               style={{ width: `${100 / totalPages}%` }}
             >
@@ -731,15 +871,7 @@ function SupportList() {
 
   // 同步订阅 prefers-reduced-motion：避免 effect 里 setState 触发 lint，
   // 也避免 SSR/CSR hydration mismatch（SSR snapshot 固定 false）。
-  const reducedMotion = useSyncExternalStore(
-    (notify) => {
-      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      mq.addEventListener('change', notify);
-      return () => mq.removeEventListener('change', notify);
-    },
-    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-    () => false,
-  );
+  const reducedMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     if (reducedMotion || isPaused || totalPages <= 1) return;
@@ -894,6 +1026,8 @@ function SupportList() {
 }
 
 export default function HomeResourceServices() {
+  const publicTools = useMemo(() => getUniquePublicTools(), []);
+
   return (
     <section className="px-4 py-12 sm:py-16">
       <div className="mx-auto max-w-6xl">
@@ -907,6 +1041,7 @@ export default function HomeResourceServices() {
           <ColumnShell
             title="实验方法"
             subtitle="从基础入手，熟悉流程，助您轻松科研起步。"
+            count={`${protocolSummaries.length} 项`}
             imageSrc="/images/home/resource-methods.webp"
             viewAllHref="/support?tab=protocols"
             viewAllLabel="浏览全部方案"
@@ -918,6 +1053,7 @@ export default function HomeResourceServices() {
           <ColumnShell
             title="公共分析工具"
             subtitle="开源和免费的公共分析工具助您减少商业分析开支。"
+            count={`${publicTools.length} 项`}
             imageSrc="/images/home/resource-tools.webp"
             className="min-[740px]:order-3 min-[740px]:col-span-2 lg:order-none lg:col-span-1"
             preventSnippet
@@ -925,7 +1061,7 @@ export default function HomeResourceServices() {
             viewAllLabel="查看全部工具"
             accentLinkClass={interactiveText}
           >
-            <PublicToolLibraryList />
+            <PublicToolLibraryList tools={publicTools} />
           </ColumnShell>
 
           <ColumnShell
