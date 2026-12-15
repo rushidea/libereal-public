@@ -16,6 +16,8 @@ type Group = {
   id: string;
   name: string;
   points: number;
+  cashWalletCents?: number;
+  rebatePoints?: number;
   status: string;
   locked: boolean;
   memberCount: number;
@@ -346,8 +348,9 @@ export default function ResearchGroupsManager() {
                         <Users className="w-4 h-4 text-brand-600 flex-shrink-0" />
                         <div className="min-w-0">
                           <p className="font-medium text-gray-900 truncate">{g.name}</p>
-                          <p className="text-xs text-gray-500">
-                            {g.memberCount} 人 · {formatPoints(g.points)} 分 · {statusLabel(g)}
+                          <p className="text-xs text-gray-500 tabular-nums">
+                            {g.memberCount} 人 · {formatPoints(g.cashWalletCents ?? 0)} Blue Point
+                            {g.points > 0 ? ` · 历史 ${formatPoints(g.points)} 分` : ''} · {statusLabel(g)}
                           </p>
                         </div>
                       </div>

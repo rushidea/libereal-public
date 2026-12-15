@@ -23,12 +23,7 @@ export const metadata: Metadata = {
 
 export default function ResearchTrendsPage() {
   const corpusMetrics = getResearchTrendsCorpusMetrics();
-  const metrics = [
-    { label: '研究领域', value: corpusMetrics.groupCount },
-    { label: '专题方向', value: corpusMetrics.topicCount },
-    { label: '去重文献', value: corpusMetrics.uniqueReferenceCount },
-    { label: '资料更新', value: researchTrendsSnapshot.asOfDate.replaceAll('-', '.') },
-  ];
+  const formattedDate = researchTrendsSnapshot.asOfDate.replaceAll('-', '.');
 
   return (
     <div className={`min-h-screen pb-16 tabular-nums lg:pb-0 ${uiSurfaces.bgLayout} ${uiSurfaces.text}`}>
@@ -47,13 +42,11 @@ export default function ResearchTrendsPage() {
               ← 返回发现
             </Link>
           </div>
-          <dl className={`grid grid-cols-2 gap-x-4 gap-y-3 p-4 ${miniReviewStyles.card}`}>
-            {metrics.map(({ label, value }) => (
-              <div key={label} className="min-w-0">
-                <dt className={`font-medium ${miniReviewStyles.meta}`}>{label}</dt>
-                <dd className={`mt-1 tabular-nums ${miniReviewStyles.cardTitle}`}>{value}</dd>
-              </div>
-            ))}
+          <dl className={`p-4 ${miniReviewStyles.card}`}>
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className={`font-medium ${miniReviewStyles.meta}`}>资料更新</dt>
+              <dd className={`font-mono tabular-nums ${miniReviewStyles.cardTitle}`}>{formattedDate}</dd>
+            </div>
           </dl>
         </header>
 

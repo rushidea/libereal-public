@@ -1,4 +1,5 @@
 import type { ProductDisplayPrice } from '@/lib/product-pricing';
+import type { StorefrontPointsBadgeView } from '@/lib/storefront-points-badge';
 
 export interface ProductVariant {
   /** ProductVariant 表主键；有值时加购需写入 cart.variantId 以便计价。 */
@@ -17,6 +18,8 @@ export interface ProductVariant {
   leadTime?: string;
   /** 规格级可售状态。 */
   inStock?: boolean;
+  /** 脱敏积分价值标签（仅含前台展示标签与比例，不含成本/毛利）。 */
+  pointsBadge?: StorefrontPointsBadgeView | null;
 }
 
 export interface Product {
@@ -50,6 +53,8 @@ export interface Product {
   variants?: ProductVariant[];
   /** 服务端预计算的展示价（salePrice/strikethroughPrice/showGuestDiscount/hasPrice） */
   displayPrice?: ProductDisplayPrice;
+  /** 脱敏积分价值标签（仅含前台展示标签与比例，不含成本/毛利）。 */
+  pointsBadge?: StorefrontPointsBadgeView | null;
 
   /** 货期/交货时间（如 "1-2 周" / "现货" / "4-6 周"）*/
   leadTime?: string;

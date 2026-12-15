@@ -115,11 +115,7 @@ export default function ResearchTrendsExplorer({
         </div>
       ) : null}
 
-      <p className={`mt-4 text-[length:var(--type-meta)] font-normal tabular-nums ${uiSurfaces.textSecondary}`} aria-live="polite">
-        显示 {visibleHotspots.length} 个专题
-      </p>
-
-      <div id="research-trend-results" className="mt-4">
+      <div id="research-trend-results" className="mt-5">
         {visibleHotspots.length > 0 ? (
           <div className="grid gap-4 md:grid-cols-2">
             {visibleHotspots.map((hotspot) => {

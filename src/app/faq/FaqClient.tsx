@@ -34,7 +34,7 @@ export default function FaqClient({ categories }: { categories: ExperimentFaqCat
         <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
           <div className="text-center mb-10">
             <h1 className="text-2xl font-bold text-gray-900 mb-2">常见实验问题与解决方案</h1>
-            <p className="text-sm text-gray-500 mt-0.5">覆盖细胞培养、Western Blot、ELISA、流式、IHC、免疫沉淀六大实验板块</p>
+            <p className="text-sm text-gray-500 mt-0.5">覆盖细胞培养、Western Blot、ELISA、流式、IHC、免疫沉淀等常用实验场景</p>
           </div>
 
           <div className="space-y-4">
@@ -48,7 +48,6 @@ export default function FaqClient({ categories }: { categories: ExperimentFaqCat
                       <Icon className={`w-5 h-5 ${presentation.iconColor}`} />
                     </div>
                     <h2 className="flex-1 text-lg font-semibold text-gray-900">{name}</h2>
-                    <span className="text-xs text-gray-400">{faqs.length} 个问题</span>
                   </div>
 
                   <div>

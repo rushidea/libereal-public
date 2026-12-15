@@ -159,10 +159,12 @@ describe('unified promotion hub v3', () => {
       expect(calls.some((q) => q.get('q') === '血清' && q.get('view') === 'promos')).toBe(true);
     });
 
-    fireEvent.click(await screen.findByRole('button', { name: '化学试剂（2）' }));
+    expect(screen.queryByText(/化学试剂（/)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '化学试剂' }));
     await waitFor(() => expect(window.location.search).toContain('subcategory='));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'SYN-BOX' } });
     fireEvent.click(await screen.findByRole('button', { name: '该货号享 15 项可选' }));
+    expect(screen.queryByText(/\d+\s*款商品/)).not.toBeInTheDocument();
     expect(await screen.findByText('合成活动 14')).toBeInTheDocument();
     expect(screen.getAllByText('该货号作权益')).toHaveLength(14);
     expect(screen.getByText('该货号作主品')).toBeInTheDocument();

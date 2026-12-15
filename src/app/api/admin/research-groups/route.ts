@@ -29,6 +29,8 @@ export async function GET() {
       id: g.id,
       name: g.name,
       points: g.points,
+      cashWalletCents: g.cashWalletCents,
+      rebatePoints: g.rebatePoints,
       status: g.status,
       locked: g.locked,
       lockedAt: g.lockedAt,

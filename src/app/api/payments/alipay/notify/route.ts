@@ -10,6 +10,7 @@ import type { Prisma } from '@prisma/client';
 import { releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
 import { settlePaymentPoints } from '@/lib/payment-concurrency';
 import { POINTS_SETTLEMENT_BUSY_ERROR } from '@/lib/points-checkout-service';
+import { topupCashWallet } from '@/lib/points-dual-wallet-service';
 import { AUTO_CLOSEABLE_ORDER_STATUSES, isInactiveOrderStatus } from '@/lib/order-domain';
 
 const SUCCESS_STATUSES = new Set(['TRADE_SUCCESS', 'TRADE_FINISHED']);
@@ -60,35 +61,17 @@ async function handlePointsTopupNotify(data: Record<string, string>) {
       data: { status: 'paid', tradeNo: data.trade_no || null, paidAt: new Date() },
     });
     if (claimed.count !== 1) return false;
-    if (topup.targetType === 'group' && topup.groupId) {
-      await tx.researchGroup.update({
-        where: { id: topup.groupId },
-        data: { points: { increment: topup.points } },
-      });
-      await tx.groupPointsLog.create({
-        data: {
-          groupId: topup.groupId,
-          delta: topup.points,
-          type: 'topup_alipay',
-          reason: '支付宝充值课题组积分',
-          relatedId: topup.id,
-          actorUserId: topup.userId,
-        },
-      });
-    } else {
-      await tx.user.update({
-        where: { id: topup.userId },
-        data: { points: { increment: topup.points } },
-      });
-      await tx.pointsLog.create({
-        data: {
-          userId: topup.userId,
-          delta: topup.points,
-          type: 'topup_alipay',
-          reason: '支付宝充值个人积分',
-          relatedId: topup.id,
-        },
-      });
+    const credited = await topupCashWallet(tx, {
+      userId: topup.userId,
+      targetType: topup.targetType === 'group' && topup.groupId ? 'group' : 'personal',
+      groupId: topup.groupId,
+      amountCents: topupAmountCents,
+      relatedId: topup.id,
+      reason: topup.targetType === 'group' && topup.groupId ? '支付宝充值课题组现金钱包' : '支付宝充值个人现金钱包',
+      skipGroupStatusCheck: true,
+    });
+    if (!credited.ok) {
+      throw new Error(`CASH_WALLET_TOPUP_FAILED:${credited.error}`);
     }
     return true;
   });
