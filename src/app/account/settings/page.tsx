@@ -3,6 +3,7 @@
 import Image from 'next/image';
 
 import { useState, useEffect, type ChangeEvent } from 'react';
+import { useToast } from '@/context/ToastContext';
 import { signIn } from 'next-auth/react';
 import { signInWithWeChat } from '@/lib/wechat-sign-in';
 import { User, Mail, Phone, Shield, CheckCircle, Lock, Eye, EyeOff, AlertCircle, KeyRound, MessageSquare } from 'lucide-react';
@@ -85,6 +86,7 @@ const emptyProfile: ProfileState = {
 };
 
 export default function AccountSettingsPage() {
+  const toast = useToast();
   const [profile, setProfile] = useState<ProfileState>(emptyProfile);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -195,6 +197,7 @@ export default function AccountSettingsPage() {
   }, [currentEmailCountdown]);
 
   const phoneChanged = profile.tel.trim() !== originalPhone;
+  const showPhoneVerification = phoneChanged || Boolean(originalPhone && !profile.phoneVerified);
   const currentAvatar = profile.displayAvatarUrl || profile.avatar;
   const canChangePhoneByDate =
     !profile.phoneLastChangedAt ||
@@ -210,12 +213,12 @@ export default function AccountSettingsPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        alert(data.error || '验证码发送失败');
+        toast.show(data.error || '验证码发送失败', 'error');
         return;
       }
       setPhoneSmsCountdown(60);
     } catch {
-      alert('验证码发送失败');
+      toast.show('验证码发送失败', 'error');
     } finally {
       setPhoneSmsSending(false);
     }
@@ -231,7 +234,7 @@ export default function AccountSettingsPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        alert(data.error || '绑定失败');
+        toast.show(data.error || '绑定失败', 'error');
         return;
       }
       if (provider === 'wechat') {
@@ -240,7 +243,7 @@ export default function AccountSettingsPage() {
         await signIn(provider, { callbackUrl: data.callbackUrl });
       }
     } catch {
-      alert('绑定启动失败，请重试');
+      toast.show('绑定启动失败，请重试', 'error');
     } finally {
       setLinkingProvider(null);
     }
@@ -255,14 +258,14 @@ export default function AccountSettingsPage() {
           body: JSON.stringify({
             name: profile.name,
             phone: profile.tel,
-            smsCode: phoneChanged ? phoneSmsCode : undefined,
+            smsCode: showPhoneVerification && phoneSmsCode ? phoneSmsCode : undefined,
             wechatNickname: profile.wechatNickname,
             displayAvatarUrl: profile.displayAvatarUrl,
           }),
       });
       if (!res.ok) {
         const data = await res.json();
-        alert(data.error || '保存失败');
+        toast.show(data.error || '保存失败', 'error');
       } else if (identityEditable && identityChoice) {
         const identityRes = await fetch('/api/profile/identity', {
           method: 'PUT',
@@ -272,7 +275,7 @@ export default function AccountSettingsPage() {
         if (!identityRes.ok) {
           const data = await identityRes.json().catch(() => ({}));
           const reason = (data as { error?: string }).error || '身份保存失败';
-          alert(`其他资料已经保存，但身份没有保存：${reason}`);
+          toast.show(`其他资料已经保存，但身份没有保存：${reason}`, 'error');
           loadProfile();
         } else {
           setOriginalPhone(profile.tel.trim());
@@ -298,11 +301,11 @@ export default function AccountSettingsPage() {
     event.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      alert('请选择图片文件');
+      toast.show('请选择图片文件', 'error');
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
-      alert('头像图片不能超过 2 MB');
+      toast.show('头像图片不能超过 2 MB', 'error');
       return;
     }
 
@@ -312,7 +315,7 @@ export default function AccountSettingsPage() {
         setProfile(current => ({ ...current, displayAvatarUrl: reader.result as string }));
       }
     };
-    reader.onerror = () => alert('头像读取失败，请重新选择');
+    reader.onerror = () => toast.show('头像读取失败，请重新选择', 'error');
     reader.readAsDataURL(file);
   };
 
@@ -607,16 +610,19 @@ export default function AccountSettingsPage() {
                   <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
                   <input
                     value={profile.tel}
-                    onChange={e => setProfile(profile => ({...profile, tel: e.target.value }))}
+                    onChange={e => {
+                      setPhoneSmsCode('');
+                      setProfile(profile => ({ ...profile, tel: e.target.value }));
+                    }}
                     className="w-full pl-10 pr-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
                   />
                 </div>
                 <p className="mt-1.5 text-xs text-gray-500">
                   {profile.phoneVerified ? '手机号已验证。' : '手机号尚未验证。'}手机号一年内只能更改一次。
                 </p>
-                {phoneChanged && (
+                {showPhoneVerification && (
                   <div className="mt-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3">
-                    {!canChangePhoneByDate ? (
+                    {phoneChanged && !canChangePhoneByDate ? (
                       <p className="text-xs text-amber-700">当前账号一年内已更改过手机号，暂不能再次更改。</p>
                     ) : (
                       <div className="flex gap-2">
@@ -627,12 +633,13 @@ export default function AccountSettingsPage() {
                             onChange={e => setPhoneSmsCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                             inputMode="numeric"
                             maxLength={6}
-                            placeholder="新手机号验证码"
+                            placeholder={phoneChanged ? '新手机号验证码' : '当前手机号验证码'}
                             className="w-full pl-10 pr-3 py-2 border border-amber-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-brand-400"
                           />
                         </div>
                         <button
                           type="button"
+                          aria-label="获取手机号验证码"
                           onClick={handleSendPhoneSms}
                           disabled={phoneSmsSending || phoneSmsCountdown > 0}
                           className="flex-shrink-0 rounded-lg border border-amber-200 bg-white px-3 text-sm font-medium text-amber-700 disabled:text-gray-400"

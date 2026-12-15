@@ -1,7 +1,9 @@
 import type { ProductDisplayPrice } from '@/lib/product-pricing';
 import type { StorefrontPointsBadgeView } from '@/lib/storefront-points-badge';
 
-export interface ProductVariant {
+import type { Pool } from '@/lib/inventory/fulfillment-decision';
+
+export interface ProductVariant extends Partial<Pool> {
   /** ProductVariant 表主键；有值时加购需写入 cart.variantId 以便计价。 */
   id?: string;
   catalogNumber: string;
@@ -12,7 +14,7 @@ export interface ProductVariant {
   displayPrice?: ProductDisplayPrice;
   /** 当前规格对应的销售单位 / 包装单位。 */
   salesUnit?: string;
-  /** 规格级库存，-1 = 无限或未设定。 */
+  /** 规格级自有可售库存。 */
   stockQuantity?: number;
   /** 规格级货期；未单独维护时由商品本体提供。 */
   leadTime?: string;
@@ -22,7 +24,7 @@ export interface ProductVariant {
   pointsBadge?: StorefrontPointsBadgeView | null;
 }
 
-export interface Product {
+export interface Product extends Partial<Pool> {
   id: string;
   variantId?: string;
   name: string;
@@ -30,6 +32,7 @@ export interface Product {
   brand: string;
   /** 会员成交价；方案③下仅服务端持有，前端只收 displayPrice */
   price?: number;
+  pricingMode?: 'fixed' | 'inquiry';
   category?: string;
   subcategory?: string;
   type?: string;
@@ -76,6 +79,6 @@ export interface Product {
   cofaUrl?: string;
   sdsUrl?: string;
   pmids?: string[];
-  /** 是否有库存（精确数字，-1 = 无限）*/
+  /** 自有可售数量。旧商品可能尚未开户。*/
   stockQuantity?: number;
 }

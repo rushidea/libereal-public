@@ -198,7 +198,14 @@ function previewField(scope: ReturnType<typeof within>, label: string, value: st
 async function verifyWithDialog(operations: OperationRequest[]) {
   const preview = within(await screen.findByRole('region', { name: '物流操作预览' }));
   fireEvent.click(preview.getByRole('button', { name: '确认并验证身份' }));
-  const dialog = within(await screen.findByRole('dialog'));
+  const mfaDialogEl = await waitFor(() => {
+    const match = screen
+      .getAllByRole('dialog')
+      .find((el) => el.getAttribute('aria-labelledby') === 'security-step-up-title');
+    expect(match).toBeDefined();
+    return match!;
+  });
+  const dialog = within(mfaDialogEl);
   const start = await dialog.findByRole('button', { name: '开始验证' });
   expect(operations.map(operation => operation.stage)).toEqual(['preview']);
   fireEvent.click(start);

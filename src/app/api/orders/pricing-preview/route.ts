@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
-import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, discountPricingFailure, getVerifiedInventoryError, verifyAndPriceItems } from '@/lib/pricing';
+import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, getVerifiedInventoryError, verifyAndPriceItems } from '@/lib/pricing';
 import { calculateCheckoutFeeAdjustments } from '@/lib/checkout-fees';
 import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
 import { calculateOrderAmounts } from '@/lib/order-domain';
@@ -241,7 +241,7 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
     const priced = dependencies.ready
       ? await unifiedVerifiedItems(dependencies.client, dependencies.createSnapshot, dependencies.resolveIdentities,
         body.items as PriceLookupItem[], session.user.id as string, promotionPreference?.excludedPromotionIds)
-      : await verifyAndPriceItems(body.items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true });
+      : await verifyAndPriceItems(body.items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true, requireCatalogAvailability: true });
     const unavailableItem = priced.verifiedItems.find((item) => getVerifiedInventoryError(item));
     if (unavailableItem) {
       const inventoryError = getVerifiedInventoryError(unavailableItem);
@@ -475,6 +475,9 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
   } catch (error) {
     const discountError = discountPricingFailure(error);
     if (discountError) return NextResponse.json({ error: discountError }, { status: 409 });
+    if (error instanceof CustomerUnavailableProductError) {
+      return NextResponse.json({ error: `${error.productName} 或所选规格当前不可购买`, catalogNumber: error.catalogNumber }, { status: 400 });
+    }
     const message = error instanceof Error ? error.message : '';
     if (message === INVALID_PROMOTION_PREFERENCE) return NextResponse.json({ error: '优惠方案格式无效', code: message }, { status: 400 });
     if (message === PROMOTION_PREFERENCE_UNAVAILABLE) return NextResponse.json({ error: '所选优惠方案已不可用，请刷新后重新选择', code: message }, { status: 409 });

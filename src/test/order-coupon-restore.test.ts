@@ -16,6 +16,7 @@ vi.mock('@/lib/admin-mfa-settings', () => ({
 }));
 
 import { PATCH as adminOrderPATCH } from '@/app/api/admin/orders/[id]/route';
+import { PATCH as archivePATCH } from '@/app/api/admin/orders/archive/route';
 
 async function seedCoupon(code: string, orderId: string | null) {
   const coupon = await prisma.coupon.create({
@@ -133,5 +134,31 @@ describe('order coupon restore', () => {
     const direct = await prisma.$transaction((tx) => restoreRedeemedOrderCoupons(tx, 'order-stale'));
     expect(direct).toBe(0);
     expect((await prisma.coupon.findFirst({ where: { instances: { some: { code: 'STALE-ME' } } } }))?.usedCount).toBe(0);
+  });
+
+  it('restores the coupon when an admin withdraws (delete) the order and archives it', async () => {
+    insertOrder('order-withdraw', 'pending', null);
+    await seedCoupon('WITHDRAW-ME', 'order-withdraw');
+
+    const response = await archivePATCH(
+      new NextRequest('http://localhost:3000/api/admin/orders/archive', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ orderIds: ['order-withdraw'], action: 'delete' }),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await prisma.order.findUnique({ where: { id: 'order-withdraw' }, select: { status: true, archivedAt: true } })).toMatchObject({
+      status: 'cancelled',
+      archivedAt: expect.any(Date),
+    });
+    expect(await prisma.couponInstance.findUnique({ where: { code: 'WITHDRAW-ME' }, include: { coupon: true } })).toMatchObject({
+      status: 'active',
+      redeemedOrderId: null,
+      coupon: { usedCount: 0 },
+    });
+    const repeat = await prisma.$transaction((tx) => restoreRedeemedOrderCoupons(tx, 'order-withdraw'));
+    expect(repeat).toBe(0);
   });
 });

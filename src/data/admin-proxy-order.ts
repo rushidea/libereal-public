@@ -4,10 +4,12 @@ export const ADMIN_PROXY_ORDER_PATH = '/api/admin/orders';
 
 export type AdminProxyOrderItem = {
   productId: string;
+  variantId?: string | null;
   name: string;
   brand: string;
   catalogNumber: string;
   spec: string | null;
+  unit?: string | null;
   price: number;
   quantity: number;
   shippedQty: 0;
@@ -26,6 +28,7 @@ export type AdminProxyOrderAddress = {
 export type AdminProxyOrderBody = {
   items: AdminProxyOrderItem[];
   paymentMethod: string;
+  customerId?: string;
   customerEmail: string;
   platformFee: number;
   transferFee: number;
@@ -56,6 +59,7 @@ export function proxyOrderServiceFees(paymentMethod: string, subtotal: number) {
 export function buildAdminProxyOrderBody(input: {
   items: AdminProxyOrderItem[];
   paymentMethod: string;
+  customerId?: string;
   customerEmail: string;
   subtotal: number;
   address?: AdminProxyOrderAddress | null;
@@ -64,6 +68,7 @@ export function buildAdminProxyOrderBody(input: {
   const body: AdminProxyOrderBody = {
     items: input.items,
     paymentMethod: input.paymentMethod,
+    customerId: input.customerId,
     customerEmail: input.customerEmail,
     platformFee: fees.platformFee,
     transferFee: fees.transferFee,

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { userSearch } from '@/lib/admin-user-query';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 
@@ -11,17 +12,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ users: [] });
   }
 
-  const limit = Math.min(parseInt(req.nextUrl.searchParams.get('limit') || '10'), 50);
+  const limit = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get('limit') || '10') || 10, 1), 50);
 
   try {
     const users = await prisma.user.findMany({
-      where: {
-        OR: [
-          { email: { contains: q } },
-          { name: { contains: q } },
-          { id: { contains: q } },
-        ],
-      },
+      where: userSearch(q),
       orderBy: { points: 'desc' },
       take: limit,
       select: {

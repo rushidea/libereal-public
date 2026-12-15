@@ -12,6 +12,7 @@ export async function POST(req: NextRequest) {
   let body: {
     targetType?: string;
     userId?: string;
+    email?: string;
     groupId?: string;
     points?: number;
     walletType?: string;
@@ -163,17 +164,19 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.targetType === 'personal') {
-      if (!body.userId) {
+      const { userId } = body;
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      if (!userId && !email) {
         return NextResponse.json({ error: '缺少 userId' }, { status: 400 });
       }
       const result = await prisma.$transaction(async (tx) => {
-        const target = await tx.user.findUnique({ where: { id: body.userId! }, select: { id: true, points: true } });
+        const target = await tx.user.findUnique({ where: userId ? { id: userId } : { email }, select: { id: true, points: true } });
         if (!target) return { status: 404 as const, error: '用户不存在' };
         const targetPoints = target.points + points;
         const targetCheck = validatePointsTarget(targetPoints);
         if (!targetCheck.valid) return { status: 400 as const, error: targetCheck.error };
         const injected = await injectPersonalPoints(tx, {
-          userId: body.userId!,
+          userId: target.id,
           points,
           adminEmail,
           reason: body.reason,

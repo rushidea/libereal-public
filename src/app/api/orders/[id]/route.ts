@@ -1,3 +1,4 @@
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prepareOrderPurchases } from '@/lib/purchase-orders';
 import { purchaseObject } from '@/lib/purchase-activity';
@@ -8,7 +9,7 @@ import { authorizeAdminOrderMutation, consumeAdminOrderStepUp, extractStepUpToke
 import type { Prisma } from '@prisma/client';
 import { orderItemView, toOrderItemCreates } from '@/lib/commerce-records';
 import { customerShipmentFields, requirePhysicalStatus } from '@/lib/fulfillment-legacy';
-import { releaseOrderReceivableOnCancellation, reserveOrderCredit } from '@/lib/customer-credit';
+import { recalculateUserTier, releaseOrderReceivableOnCancellation, reserveOrderCredit } from '@/lib/customer-credit';
 import { orderStatusRequiresFinanceWrite, receivableOccupiesCredit } from '@/lib/order-finance-access';
 import { alipayCancellationPending, recordOrderChangeDuringAlipayReview } from '@/lib/order-payment-review';
 import { alipayReceiptWhere } from '@/lib/payment-concurrency';
@@ -16,6 +17,8 @@ import { assertOrderTransition, calculateOrderAmounts, isAutoCloseableOrderStatu
 import { restoreRedeemedOrderCoupons } from '@/lib/coupon-service';
 import { releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
 import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { resolveQuoteLines } from '@/lib/quote-acceptance-guards';
+import { CustomerUnavailableProductError } from '@/lib/product-visibility';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { refundOrderPointsProportionally, requirePointsRefund, POINTS_REFUND_FAILED } from '@/lib/points-checkout-service';
 import {
@@ -28,7 +31,7 @@ import { customerCanReadOrder } from '@/lib/customer-order-access';
 import { requireOrganizationPermission } from '@/lib/organization-service';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
 import { writeAuditLog } from '@/lib/audit';
-import { commerceLineRefFromRecord, reviewCommerceLinesWithCatalog } from '@/lib/commerce-line-catalog';
+import { commerceLineRefFromRecord, readVariantId, reviewCommerceLinesWithCatalog } from '@/lib/commerce-line-catalog';
 import { decideCommerceLineReview, type CommerceLineFinding } from '@/lib/commerce-line-review';
 import { ownerPrepaySettlementViews } from '@/lib/order-prepay-settlement';
 import { customerOrderStatusMetadata, getLatestAlipayAttempt, merchantOrderApprovalPreview, ORDER_APPROVAL_INCLUDE, orderApprovalConflict, verifyMerchantOrderAcceptance } from '@/lib/order-approval';
@@ -136,6 +139,14 @@ export async function PATCH(
     const reader = await requireAdmin('orders.read');
     if (reader instanceof NextResponse) return reader;
   }
+  if (!isPlatformAdmin) {
+    const account = await prisma.user.findUnique({
+      where: { id: sessionUser.id },
+      select: { deactivatedAt: true },
+    });
+    if (!account) return NextResponse.json({ error: '用户不存在' }, { status: 404 });
+    if (account.deactivatedAt) return NextResponse.json({ error: '账户已停用，暂时无法操作订单。', code: 'ACCOUNT_DEACTIVATED' }, { status: 403 });
+  }
 
   let accepting = false;
   try {
@@ -147,6 +158,7 @@ export async function PATCH(
       include: {
         adjustments: true,
         paymentAttempts: { where: { provider: 'alipay' }, select: { id: true }, take: 1 },
+        receivable: { select: { id: true, status: true } },
       },
     });
     if (!order) {
@@ -199,6 +211,7 @@ export async function PATCH(
     }
 
     const updateData: Prisma.OrderUpdateInput = {};
+    let replacementItems: ReturnType<typeof toOrderItemCreates> | undefined;
     let effectivePaymentMethod = order.paymentMethod;
 
     if (body.paymentMethod !== undefined) {
@@ -210,7 +223,11 @@ export async function PATCH(
       if (currentPaymentMethod !== null && normalizedPaymentMethod === null) {
         return NextResponse.json({ error: 'PAYMENT_METHOD_REQUIRED' }, { status: 400 });
       }
-      if (normalizedPaymentMethod !== currentPaymentMethod && (order.paidAt || order.paymentAttempts.length > 0)) {
+      const hasOpenReceivable = Boolean(order.receivable && receivableOccupiesCredit(order.receivable.status));
+      if (
+        normalizedPaymentMethod !== currentPaymentMethod
+        && (!isAutoCloseableOrderStatus(order.status) || order.paidAt || order.paymentAttempts.length > 0 || hasOpenReceivable)
+      ) {
         return NextResponse.json({ error: 'PAYMENT_METHOD_LOCKED' }, { status: 409 });
       }
       updateData.paymentMethod = normalizedPaymentMethod;
@@ -263,13 +280,10 @@ export async function PATCH(
         const rawPrice = item.price !== undefined ? item.price : item.unitPrice;
         const price = typeof rawPrice === 'number' ? rawPrice : Number(rawPrice);
         const quantity = typeof item.quantity === 'number' ? item.quantity : Number(item.quantity);
-        return { ...item, price, quantity };
+        return { ...item, price, quantity, shippedQty: 0 };
       });
       prospectiveItems = toOrderItemCreates(pricedItems);
-      updateData.orderItems = {
-        deleteMany: {},
-        create: prospectiveItems,
-      };
+      replacementItems = prospectiveItems;
       try {
         const amounts = calculateOrderAmounts(
           pricedItems.map((item) => ({ unitPrice: item.price, quantity: item.quantity })),
@@ -293,6 +307,12 @@ export async function PATCH(
       const result = await prisma.$transaction(async (tx) => {
         if ((body.status === 'cancelled' || body.status === 'closed')
           && await recordOrderChangeDuringAlipayReview(tx, id, user, body.status, body.reason)) return { blocked: true } as const;
+        if (
+          (body.status === 'confirmed' && order.status !== 'confirmed')
+          || (replacementItems && !isInactiveOrderStatus(body.status))
+        ) {
+          await assertCustomerNotDeactivated(tx, order.customerId, order.email);
+        }
         if (accepting || body.items !== undefined) await assertOrderPricingResolved(tx, id, prospectiveItems);
         if (accepting && (body.items !== undefined || body.paymentMethod !== undefined)) {
           throw new Error('ORDER_APPROVAL_SAVE_CHANGES_FIRST');
@@ -306,6 +326,36 @@ export async function PATCH(
             data: { status: body.status, autoCloseAt: null },
           });
           if (inactive.count !== 1) throw new Error('ORDER_CANCELLATION_CONFLICT');
+        }
+        if (replacementItems) {
+          // Cancellation already claimed the order above. Otherwise recheck
+          // editability under the write lock before deletion cascades to holds.
+          if (!isInactiveOrderStatus(body.status)) {
+            const claimed = await tx.order.updateMany({
+              where: {
+                id, status: order.status,
+                ...(normalizedEffectivePaymentMethod === 'alipay'
+                  ? { paidAt: null, paymentAttempts: { none: { provider: 'alipay' } } } : {}),
+              },
+              data: { updatedAt: new Date() },
+            });
+            if (!claimed.count) throw new Error('ORDER_ITEMS_LOCKED');
+          }
+          // Resolve while holding the order lock and persist only server-derived
+          // identities. A failed lookup or reservation rolls back the entire edit.
+          const identities = await resolveQuoteLines(tx, replacementItems.map((item, index) => ({
+            ...item, productId: item.productId ?? null, quantity: item.quantity ?? 1,
+            variantId: readVariantId(body.items[index]),
+            spec: typeof body.items[index].spec === 'string' ? body.items[index].spec.trim() : null,
+          })), { persistSpec: true });
+          updateData.orderItems = {
+            deleteMany: {},
+            create: replacementItems.map((item, index) => {
+              const { productId, metadata, inventoryExempt } = identities[index];
+              return { ...item, productId, metadata, inventoryExempt };
+            }),
+          };
+          await releaseOrderInventory(tx, id, user.id, '修改订单前释放原库存');
         }
         const eventCreates = [
           ...(body.status && body.status !== order.status ? [{
@@ -323,7 +373,7 @@ export async function PATCH(
               : null,
           }] : []),
         ];
-        await tx.order.update({ where: { id, ...(acceptance ? { status: 'pending', archivedAt: null } : {}) }, data: {
+        const updated = await tx.order.update({ where: { id, ...(acceptance ? { status: 'pending', archivedAt: null } : {}) }, data: {
           ...updateData,
           ...(body.status && body.status !== order.status ? {
             statusHistory: {
@@ -353,7 +403,7 @@ export async function PATCH(
         }
         if (acceptance) {
           if (isPostDeliveryPaymentMethod(acceptance.order.paymentMethod)) await reserveOrderCredit(tx, id, user.id);
-          await reserveOrderInventory(tx, id, user.id);
+          await reserveOrderInventory(tx, id, user.id, '订单确认预占库存', { catalogLinesOnly: true });
           await prepareOrderPurchases(tx, id, user);
           if (order.rebatePointsPolicyVersion && order.customerId && (order.rebatePointsEarned ?? 0) > 0) {
             await creditOrderPendingRebatePoints(tx, { orderId: id, userId: order.customerId });
@@ -365,6 +415,8 @@ export async function PATCH(
               linkUrl: '/account/orders', metadata: JSON.stringify({ orderId: id, status: 'confirmed' }),
             },
           });
+        } else if (body.items !== undefined && !isInactiveOrderStatus(body.status)) {
+          await reserveOrderInventory(tx, id, user.id, '修改订单后预占库存', { catalogLinesOnly: true });
         }
         if (body.status === 'completed' && order.status !== 'completed') {
           if (order.rebatePointsPolicyVersion && order.customerId && (order.rebatePointsEarned ?? 0) > 0) {
@@ -378,7 +430,7 @@ export async function PATCH(
         if (isInactiveOrderStatus(body.status) && !isInactiveOrderStatus(order.status)) {
           await closeOrderRepricing(tx, id, { id: user.id, email: user.email });
           if (isPostDeliveryPaymentMethod(effectivePaymentMethod)) await releaseOrderReceivableOnCancellation(tx, id, user.id);
-          await releaseOrderInventory(tx, id, user.id);
+          if (body.items === undefined) await releaseOrderInventory(tx, id, user.id);
           await restoreRedeemedOrderCoupons(tx, id);
           const cancelReason = body.status === 'closed' ? '订单关闭退回积分' : '订单取消退回积分';
           const dualRev = await reverseAllOrderDualWalletLinesOnCancel(tx, {
@@ -400,6 +452,9 @@ export async function PATCH(
             }));
           }
         }
+        if (body.status === 'completed' && order.status !== 'completed' && updated.customerId && updated.paidAt) {
+          await recalculateUserTier(tx, updated.customerId, new Date(), { settlement: true, actorId: user.id });
+        }
         return { blocked: false, confirmedInquiryId: acceptance?.order.inquiryId ?? null } as const;
       }, { isolationLevel: 'Serializable' });
       if (result.blocked) return NextResponse.json(alipayCancellationPending, { status: 409 });
@@ -414,8 +469,12 @@ export async function PATCH(
           select: { userId: true },
         });
         if (inquiryRow?.userId) {
-          await prisma.user.update({
-            where: { id: inquiryRow.userId },
+          // Keep approval authority with customers.write. Legacy order
+          // confirmation may clear the old new-user marker only for an
+          // account that is already approved; it must not approve pending or
+          // rejected customers as a side effect of an order transition.
+          await prisma.user.updateMany({
+            where: { id: inquiryRow.userId, approvalStatus: 'approved' },
             data: { isNewUser: false },
           });
         }
@@ -441,6 +500,8 @@ export async function PATCH(
 
     return NextResponse.json({ success: true });
   } catch (err) {
+    if (err instanceof AmbiguousCheckoutCustomerError) return err.response();
+    if (err instanceof DeactivatedCustomerError) return err.response();
     console.error('[order PATCH] error:', err);
     const message = err instanceof Error ? err.message : '';
     const approvalConflict = accepting && orderApprovalConflict(err);
@@ -454,7 +515,10 @@ export async function PATCH(
     if (message === POINTS_REFUND_FAILED) {
       return NextResponse.json({ error: POINTS_REFUND_FAILED }, { status: 409 });
     }
-    if (['CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'CREDIT_USER_NOT_FOUND', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT'].includes(message)) {
+    if (err instanceof CustomerUnavailableProductError) {
+      return NextResponse.json({ error: err.customerMessage, code: 'CATALOG_LINE_UNAVAILABLE' }, { status: 409 });
+    }
+    if (['CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'CREDIT_USER_NOT_FOUND', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INVENTORY_CATALOG_UNRESOLVED', 'INVENTORY_PRODUCT_NOT_FOUND', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT', 'ORDER_ITEMS_LOCKED', 'SHIPMENT_REQUIRED'].includes(message)) {
       return NextResponse.json({ error: message }, { status: 409 });
     }
     if (['INVALID_ORDER_STATUS', 'INVALID_ORDER_AMOUNT'].includes(message)) return NextResponse.json({ error: message }, { status: 400 });

@@ -3,8 +3,9 @@ import { NextRequest } from 'next/server';
 import { auth } from '@/lib/auth';
 import { canReadProductCostPrice } from '@/lib/admin-permissions';
 import { redactProductCostPrice } from '@/lib/product-cost-price';
-import { GET as listProducts, PUT as updateProduct } from '@/app/api/admin/products/route';
+import { GET as listProducts, POST as createProduct, PUT as updateProduct } from '@/app/api/admin/products/route';
 import { GET as getProduct } from '@/app/api/admin/products/[id]/route';
+import { POST as importProducts } from '@/app/api/admin/products/import/route';
 import { clearAllTables, closeTestDb, getTestDb, seedUser } from './db-helpers';
 
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
@@ -155,7 +156,7 @@ describe('admin product cost price visibility', () => {
       body: JSON.stringify({
         id: 'cost_product',
         name: '只改名称',
-        variants: [{ id: 'variant_cost', catalogNumber: 'CAT-COST-50', spec: '50 µL', price: 110 }],
+        variants: [{ id: 'variant_cost', catalogNumber: 'CAT-COST-50', spec: '改名 50 µL', price: 100 }],
       }),
     }));
     const body = await response.json();
@@ -170,10 +171,75 @@ describe('admin product cost price visibility', () => {
       name: '只改名称',
       costPrice: 321.75,
     });
-    expect(db.prepare('SELECT price, costPrice FROM ProductVariant WHERE id = ?').get('variant_cost')).toEqual({
-      price: 110,
+    expect(db.prepare('SELECT spec, price, costPrice FROM ProductVariant WHERE id = ?').get('variant_cost')).toEqual({
+      spec: '改名 50 µL',
+      price: 100,
       costPrice: 77.25,
     });
+  });
+
+  it.each([
+    { price: 101 },
+    { originalPrice: null },
+    { minimumSalePrice: null },
+    { pricingMode: 'inquiry' },
+    { variants: [{ id: 'variant_cost', price: 110 }] },
+    { variants: [{ id: 'variant_cost', costPrice: null }] },
+    { variants: [{ id: 'variant_cost', costPrice: 77.25 }] },
+    { variants: [{ catalogNumber: 'CAT-COST-20', spec: '20 µL', originalPrice: 5 }] },
+  ])('rejects unauthorized pricing updates without writing ordinary fields (%j)', async (fields) => {
+    seedScopedAdmin(['admin.access', 'products.read', 'products.write']);
+    const response = await updateProduct(new NextRequest('http://localhost/api/admin/products', {
+      method: 'PUT',
+      body: JSON.stringify({ id: 'cost_product', name: '不应保存', ...fields }),
+    }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ requiredPermission: 'pricing.write' });
+    expect(getTestDb().prepare('SELECT name, price, costPrice FROM Product WHERE id = ?').get('cost_product')).toEqual({
+      name: '进货价样品', price: 100, costPrice: 321.75,
+    });
+  });
+
+  it('permits a pricing reader to echo truly unchanged prices without permission to write prices', async () => {
+    seedScopedAdmin(['admin.access', 'products.read', 'products.write', 'pricing.read']);
+    const response = await updateProduct(new NextRequest('http://localhost/api/admin/products', {
+      method: 'PUT', body: JSON.stringify({
+        id: 'cost_product', price: 100, costPrice: 321.75, pricingMode: 'fixed', isListed: false,
+        variants: [{ id: 'variant_cost', price: 100, costPrice: 77.25, isActive: false }], removedVariantIds: [],
+      }),
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ product: { isListed: false, variants: [{ isActive: false, costPrice: 77.25 }] } });
+  });
+
+  it.each([
+    { variants: [{ catalogNumber: 'CAT-COST-50', spec: '改名 50 µL' }] },
+    { variants: [{ catalogNumber: 'CAT-COST-50', spec: '50 µL' }], removedVariantIds: [] },
+    { variants: [{ catalogNumber: 'CAT-COST-X', spec: '新包装' }], removedVariantIds: [] },
+    { variants: [] },
+    { removedVariantIds: ['variant_cost'] },
+  ])('blocks a product-only editor from adding, removing or replacing packages (%j)', async (fields) => {
+    seedScopedAdmin(['admin.access', 'products.read', 'products.write']);
+    const db = getTestDb();
+    db.prepare('UPDATE ProductVariant SET price = 500 WHERE id = ?').run('variant_cost');
+    const response = await updateProduct(new NextRequest('http://localhost/api/admin/products', {
+      method: 'PUT', body: JSON.stringify({ id: 'cost_product', ...fields }),
+    }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ requiredPermission: 'pricing.write' });
+    expect(db.prepare('SELECT id, catalogNumber, spec, price, costPrice FROM ProductVariant WHERE productId = ?').all('cost_product')).toEqual([
+      { id: 'variant_cost', catalogNumber: 'CAT-COST-50', spec: '50 µL', price: 500, costPrice: 77.25 },
+    ]);
+  });
+
+  it('requires pricing write permission for product creation and both import actions', async () => {
+    seedScopedAdmin(['admin.access', 'products.read', 'products.write']);
+    const draft = { brand: '品牌', catalogNumber: 'NEW-COST', name: '建档', price: 0 };
+    const post = (data: unknown) => new NextRequest('http://localhost/api/admin/products', { method: 'POST', body: JSON.stringify(data) });
+    expect((await createProduct(post(draft))).status).toBe(403);
+    for (const action of ['preview-classify', 'import']) {
+      expect((await importProducts(post({ action, drafts: [draft] }))).status).toBe(403);
+    }
   });
 
   it('rejects a direct purchase-cost write from a role without pricing permission', async () => {

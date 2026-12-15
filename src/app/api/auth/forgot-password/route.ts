@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
         if (!admitted) return NextResponse.json({ message: EMAIL_RESET_MESSAGE });
 
         const user = await prisma.user.findUnique({ where: { email } });
-        if (!user) return NextResponse.json({ message: EMAIL_RESET_MESSAGE });
+        if (!user?.emailVerified) return NextResponse.json({ message: EMAIL_RESET_MESSAGE });
 
         const now = Date.now();
         const existingExpiry = user.resetTokenExpiry?.getTime() ?? 0;
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
           // installed concurrently by phone recovery or another reset request.
           const changed = await prisma.user.updateMany({
             where: {
-              id: user.id,
+              id: user.id, email, emailVerified: { not: null }, phone: user.phone,
               resetToken: user.resetToken,
               resetTokenExpiry: user.resetTokenExpiry,
             },
@@ -77,24 +77,27 @@ export async function POST(req: NextRequest) {
 
       const users = await prisma.user.findMany({
         where: { phone, phoneVerifiedAt: { not: null } },
-        select: { id: true },
+        select: { id: true, email: true, phoneVerifiedAt: true, emailVerified: true },
         take: 2,
       });
       if (users.length !== 1) {
         return NextResponse.json({ error: '短信验证码错误或已过期' }, { status: 400 });
       }
 
-      const smsVerified = await verifySmsCode(phone, String(smsCode), 'reset-password');
+      const smsVerified = await verifySmsCode(phone, String(smsCode), 'reset-password', users[0]);
       if (!smsVerified) {
         return NextResponse.json({ error: '短信验证码错误或已过期' }, { status: 400 });
       }
 
       const resetToken = createResetToken();
-      await prisma.user.update({
-        where: { id: users[0].id },
+      const changed = await prisma.user.updateMany({
+        where: { id: users[0].id, phone, phoneVerifiedAt: { not: null }, email: users[0].email },
         data: { resetToken, resetTokenExpiry: new Date(Date.now() + PHONE_RESET_EXPIRY_MS) },
       });
 
+      if (changed.count !== 1) {
+        return NextResponse.json({ error: '短信验证码错误或已过期' }, { status: 400 });
+      }
       return NextResponse.json({
         message: '手机号验证成功，请设置新密码',
         resetToken,

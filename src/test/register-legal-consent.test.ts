@@ -28,6 +28,10 @@ vi.mock('@/lib/legal-documents', () => ({
   }),
 }));
 
+vi.mock('@/lib/email-verification', () => ({ consumeRegistrationEmailCode: async () => true }));
+vi.mock('@/lib/sms-verification', () => ({ normalizeChinaMobilePhone: (value: string) => value, verifySmsCode: async () => true }));
+vi.mock('next/headers', () => ({ cookies: async () => ({ set: vi.fn() }) }));
+
 import { POST } from '@/app/api/auth/register/route';
 
 describe('register route legal consent', () => {
@@ -37,6 +41,21 @@ describe('register route legal consent', () => {
     vi.unstubAllEnvs();
     vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', '1x0000000000000000000000000000000AA');
     vi.stubEnv('TURNSTILE_SECRET_KEY', '1x0000000000000000000000000000000AA');
+  });
+
+  it('initializes self-registration as pending and new together', async () => {
+    const response = await POST(new NextRequest('http://localhost/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Example', email: 'new@example.test', emailCode: '123456', phone: '13800000000',
+        smsCode: '123456', password: 'Password1!', school: 'Example', college: 'Faculty',
+        major: 'Department', building: 'A', piLab: 'Lab', turnstileToken: 'test-token',
+        acceptedLegalIds: ['site-privacy', 'site-terms'],
+      }),
+    }));
+    expect(response.status).toBe(201);
+    expect(getTestDb().prepare("SELECT approvalStatus,isNewUser FROM User WHERE email='new@example.test'").get())
+      .toEqual({ approvalStatus: 'pending', isNewUser: 1 });
   });
 
   it('rejects registration without required legal acceptance', async () => {

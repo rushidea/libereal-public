@@ -15,6 +15,9 @@ import { parsePromotionPreference } from '@/lib/cart-promotions/promotion-prefer
 export interface QuickOrderItem {
   isQuickOrder: true;
   quickId: string;
+  productId?: string;
+  variantId?: string;
+  spec?: string;
   name: string;
   brand: string;
   catalogNumber: string;

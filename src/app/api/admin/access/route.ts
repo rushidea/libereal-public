@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
+import type { Prisma } from '@prisma/client';
+import { promotionBlocked, revokeSessions } from '@/lib/admin-user-mutations';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin, getAdminPermissions } from '@/lib/session';
 import { writeAuditLog } from '@/lib/audit';
@@ -14,9 +16,9 @@ function isUniqueConstraintError(error: unknown): error is { code: 'P2002' } {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
 }
 
-async function canManageSuperAdmin(admin: { id: string; email: string }): Promise<boolean> {
+async function canManageSuperAdmin(admin: { id: string; email: string }, db: Prisma.TransactionClient = prisma): Promise<boolean> {
   if (isAdminEmail(admin.email)) return true;
-  const assignment = await prisma.adminUserRole.findFirst({
+  const assignment = await db.adminUserRole.findFirst({
     where: { userId: admin.id, role: { key: 'super_admin' } },
     select: { userId: true },
   });
@@ -195,27 +197,35 @@ export async function POST(req: NextRequest) {
     : [];
   if (!userId) return NextResponse.json({ error: 'userId required' }, { status: 400 });
 
-  const [target, validRoles, previous] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, role: true } }),
-    prisma.adminRole.findMany({ where: { id: { in: roleIds } }, select: { id: true, key: true, name: true } }),
-    prisma.adminUserRole.findMany({ where: { userId }, select: { roleId: true, role: { select: { key: true, name: true } } } }),
-  ]);
-  if (!target) return NextResponse.json({ error: '用户不存在' }, { status: 404 });
-  if (validRoles.length !== roleIds.length) return NextResponse.json({ error: '包含无效管理角色' }, { status: 400 });
-  const changesSuperAdmin = validRoles.some((role) => role.key === 'super_admin') || previous.some((role) => role.role.key === 'super_admin');
-  if (changesSuperAdmin && !(await canManageSuperAdmin(admin))) {
-    return NextResponse.json({ error: '仅系统管理员或超级管理员可授予或撤销超级管理员角色' }, { status: 403 });
-  }
-  if (isAdminEmail(target.email) && !validRoles.some((role) => role.key === 'super_admin')) {
-    return NextResponse.json({ error: '系统管理员邮箱必须保留超级管理员角色' }, { status: 400 });
-  }
+  return prisma.$transaction(async (tx) => {
+    const [target, validRoles, previous] = await Promise.all([
+      tx.user.findUnique({ where: { id: userId }, select: { id: true, email: true, role: true, isFrozen: true, isBlacklisted: true, deactivatedAt: true } }),
+      tx.adminRole.findMany({ where: { id: { in: roleIds } }, select: { id: true, key: true, name: true } }),
+      tx.adminUserRole.findMany({ where: { userId }, select: { roleId: true, role: { select: { key: true, name: true } } } }),
+    ]);
+    if (!target) return NextResponse.json({ error: '用户不存在' }, { status: 404 });
+    if (validRoles.length !== roleIds.length) return NextResponse.json({ error: '包含无效管理角色' }, { status: 400 });
+    if (roleIds.length) {
+      const blocked = promotionBlocked(target);
+      if (blocked) return blocked;
+    }
+    const changesSuperAdmin = validRoles.some((role) => role.key === 'super_admin') || previous.some((role) => role.role.key === 'super_admin');
+    if (changesSuperAdmin && !(await canManageSuperAdmin(admin, tx))) {
+      return NextResponse.json({ error: '仅系统管理员或超级管理员可授予或撤销超级管理员角色' }, { status: 403 });
+    }
+    if (isAdminEmail(target.email) && !validRoles.some((role) => role.key === 'super_admin')) {
+      return NextResponse.json({ error: '系统管理员邮箱必须保留超级管理员角色' }, { status: 400 });
+    }
 
-  await prisma.$transaction(async (tx) => {
     await tx.adminUserRole.deleteMany({ where: { userId } });
     if (roleIds.length) {
       await tx.adminUserRole.createMany({ data: roleIds.map((roleId) => ({ userId, roleId, assignedBy: admin.id })) });
     }
-    await tx.user.update({ where: { id: userId }, data: { role: roleIds.length ? 'admin' : 'customer' } });
+    const nextRole = roleIds.length ? 'admin' : 'customer';
+    await tx.user.update({ where: { id: userId }, data: { role: nextRole } });
+    if (target.role !== nextRole || previous.length !== roleIds.length || previous.some(item => !roleIds.includes(item.roleId))) {
+      await revokeSessions(tx, [userId], new Date());
+    }
     await writeAuditLog({
       actorId: admin.id,
       actorEmail: admin.email,
@@ -227,7 +237,6 @@ export async function POST(req: NextRequest) {
       after: { role: roleIds.length ? 'admin' : 'customer', roles: validRoles },
       reason: typeof body.reason === 'string' ? body.reason : null,
     }, tx);
+    return NextResponse.json({ success: true, roles: validRoles });
   });
-
-  return NextResponse.json({ success: true, roles: validRoles });
 }

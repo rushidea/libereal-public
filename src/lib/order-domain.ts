@@ -33,8 +33,8 @@ export const ALIPAY_PAYABLE_ORDER_STATUSES: readonly OrderStatus[] = ['unpaid', 
 const STATUS_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
   unpaid: ['cancelled', 'closed'],
   pending: ['confirmed', 'cancelled', 'closed'],
-  confirmed: ['partially_shipped', 'shipped', 'completed', 'cancelled'],
-  partially_shipped: ['shipped', 'completed'],
+  confirmed: ['cancelled'],
+  partially_shipped: [],
   shipped: ['completed'],
   completed: [],
   cancelled: [],
@@ -117,6 +117,20 @@ export function orderQuoteStatusRejectionMessage(status: string): string {
 export function assertOrderTransition(from: string, to: unknown): asserts to is OrderStatus {
   if (!isOrderStatus(from) || !isOrderStatus(to)) throw new Error('INVALID_ORDER_STATUS');
   if (!canTransitionOrder(from, to)) throw new Error('INVALID_ORDER_TRANSITION');
+}
+
+export function assertOrderFullyShipped(
+  orderItems: ReadonlyArray<{ id: string; quantity: number; shippedQty: number }>,
+): void {
+  if (orderItems.length === 0 || orderItems.some((item) => item.shippedQty !== item.quantity)) {
+    throw new Error('SHIPMENT_REQUIRED');
+  }
+}
+
+// Only the shipment transaction may apply a status derived from shipped quantities.
+export function assertShipmentTransition(from: string, to: unknown): asserts to is OrderStatus {
+  if ((from !== 'confirmed' && from !== 'partially_shipped') ||
+      (to !== 'partially_shipped' && to !== 'shipped')) throw new Error('INVALID_ORDER_TRANSITION');
 }
 
 function money(value: number): number {

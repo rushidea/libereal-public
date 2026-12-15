@@ -104,10 +104,11 @@ export async function assertOrderPricingResolved(tx: Prisma.TransactionClient, o
       const product = line.productId ? await tx.product.findUnique({ where: { id: line.productId },
         select: { id: true, catalogNumber: true } }) : null;
       let productId = product?.id ?? null;
-      if (product && line.catalogNumber && product.catalogNumber !== line.catalogNumber) {
+      const normalizedCatalogNumber = line.catalogNumber?.trim().toLowerCase();
+      if (product && normalizedCatalogNumber && product.catalogNumber.trim().toLowerCase() !== normalizedCatalogNumber) {
         const variant = variantId ? await tx.productVariant.findUnique({ where: { id: variantId },
           select: { productId: true, catalogNumber: true } }) : null;
-        if (!variant || variant.productId !== product.id || variant.catalogNumber !== line.catalogNumber) throw new Error('QUOTE_REPRICE_REQUIRED');
+        if (!variant || variant.productId !== product.id || variant.catalogNumber.trim().toLowerCase() !== normalizedCatalogNumber) throw new Error('QUOTE_REPRICE_REQUIRED');
       }
       if (!productId && line.catalogNumber) {
         const matches = await tx.product.findMany({ where: { catalogNumber: line.catalogNumber,

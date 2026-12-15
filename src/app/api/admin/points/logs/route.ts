@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 import type { Prisma } from '@prisma/client';
+import { pointsPagination } from '../pagination';
+
+const logFamilies: Record<string, string[]> = {
+  earn: ['earn', 'order_credit', 'topup_alipay'],
+  redeem: ['redeem', 'redemption', 'order_redeem'],
+  refund: ['refund', 'redemption_refund', 'order_redeem_refund'],
+};
 
 export async function GET(req: NextRequest) {
   const user = await requireAdmin('points.read');
@@ -12,7 +19,9 @@ export async function GET(req: NextRequest) {
     const userId = searchParams.get('userId');
     const type = searchParams.get('type');
     const walletTypeParam = searchParams.get('walletType');
-    const limit = Math.min(parseInt(searchParams.get('limit') || '100'), 500);
+    const q = searchParams.get('q')?.trim();
+    const { page, pageSize, skip } = pointsPagination(searchParams);
+    const orderBy = [{ createdAt: 'desc' }, { id: 'desc' }] satisfies Prisma.PointsLogOrderByWithRelationInput[];
 
     if (
       walletTypeParam &&
@@ -24,19 +33,58 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'walletType 参数无效' }, { status: 400 });
     }
 
+    if (type === 'group') {
+      const where: Prisma.GroupPointsLogWhereInput = {
+        ...(userId ? { actorUserId: userId } : {}),
+        ...(walletTypeParam && walletTypeParam !== 'all' ? { walletType: walletTypeParam } : {}),
+        ...(q ? { OR: [
+          { actorUserId: { contains: q } },
+          { actor: { email: { contains: q } } },
+          { actor: { name: { contains: q } } },
+          { reason: { contains: q } },
+          { group: { name: { contains: q } } },
+        ] } : {}),
+      };
+      const [entries, total] = await Promise.all([
+        prisma.groupPointsLog.findMany({
+          where, orderBy, skip, take: pageSize,
+          include: { actor: { select: { name: true, email: true } }, group: { select: { name: true } } },
+        }),
+        prisma.groupPointsLog.count({ where }),
+      ]);
+      const logs = entries.map(({ actor, group, actorUserId, ...log }) => ({
+        ...log,
+        type: log.type.startsWith('group_') ? log.type : `group_${log.type}`,
+        groupName: group.name,
+        userId: actorUserId ?? '',
+        userName: actor?.name ?? null,
+        userEmail: actor?.email ?? '',
+        undoOfId: null,
+        isUndone: false,
+      }));
+      return NextResponse.json({ logs, total, page, pageSize });
+    }
+
     const where: Prisma.PointsLogWhereInput = {};
     if (userId) where.userId = userId;
-    if (type) where.type = type;
     if (walletTypeParam && walletTypeParam !== 'all') {
       where.walletType = walletTypeParam;
     }
+    if (type) where.type = Object.hasOwn(logFamilies, type) ? { in: logFamilies[type] } : type;
+    if (q) where.OR = [
+      { userId: { contains: q } },
+      { reason: { contains: q } },
+      { user: { email: { contains: q } } },
+      { user: { name: { contains: q } } },
+    ];
 
-    const logs = await prisma.pointsLog.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-      include: { user: { select: { name: true, email: true } } },
-    });
+    const [logs, total] = await Promise.all([
+      prisma.pointsLog.findMany({
+        where, orderBy, skip, take: pageSize,
+        include: { user: { select: { name: true, email: true } } },
+      }),
+      prisma.pointsLog.count({ where }),
+    ]);
 
     const adjustmentIds = logs.filter((log) => log.type === 'admin_adjust').map((log) => log.id);
     const undoneLogs = adjustmentIds.length === 0
@@ -71,7 +119,7 @@ export async function GET(req: NextRequest) {
       userEmail: l.user?.email ?? '',
     }));
 
-    return NextResponse.json({ logs: flat });
+    return NextResponse.json({ logs: flat, total, page, pageSize });
   } catch (err) {
     console.error('[admin/points/logs]', err);
     return NextResponse.json({ error: '服务器错误' }, { status: 500 });

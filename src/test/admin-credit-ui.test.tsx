@@ -12,7 +12,8 @@ import {
 import { adminPermissionErrorMessage } from '@/data/admin-permission-message';
 import type { MerchantOrderApprovalPreview } from '@/lib/order-approval';
 import CustomerCreditEditor from '@/components/admin/CustomerCreditEditor';
-import UserRow from '@/components/admin/UserRow';
+import { UserDetailDrawer } from '@/components/admin/users/UserDetailDrawer';
+import type { UserDetail, UserListRow, UsersMeta } from '@/components/admin/users/types';
 import AdminUsersPage from '@/app/admin/users/page';
 import AdminOrdersPage from '@/app/admin/orders/page';
 import AccountOrdersPage from '@/app/account/orders/page';
@@ -280,148 +281,212 @@ describe('credit summary helpers and admin credit UI', () => {
     expect(secondPayload.temporaryUntil).toBeNull();
   });
 
-  it('renders UserRow real tier default credit, switches between credit/full editors, and syncs updates', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => makeJsonResponse({})));
-
-    const user = {
+  it('renders UserDetailDrawer credit tab from real tier default credit and syncs updated limits', async () => {
+    const baseUserRow: UserListRow = {
       id: 'usr_row_1',
-      email: 'credit-customer@example.invalid',
       name: '张工',
-      phone: '13800138000',
-      company: '光谷科研',
+      email: 'credit-customer@example.invalid',
       role: 'customer',
-      tier: '璞玉',
+      phone: '13800138000',
+      identity: null,
+      institution: '光谷科研',
+      department: null,
+      institutionType: null,
+      institutionName: '光谷科研',
+      institutionUnit: null,
+      institutionFacility: null,
+      school: null,
+      college: null,
+      major: null,
+      building: null,
+      piLab: null,
+      affiliatedLab: null,
+      approvalStatus: 'approved',
+      isNewUser: false,
       isFrozen: false,
-      frozenReason: null,
-      notes: null,
-      discountOverride: null,
+      isBlacklisted: false,
+      deactivatedAt: null,
+      deactivatedReason: null,
+      tier: '璞玉',
+      tierBelowSince: null,
+      tierEvaluatedAt: null,
       points: 0,
-      balance: 0,
+      sourceTemplateId: null,
       createdAt: '2026-11-01T00:00:00.000Z',
-      lastLoginAt: null,
-      creditSummary: baseSummary,
+      updatedAt: '2026-11-01T00:00:00.000Z',
+      deactivated: false,
+      pointsBalance: 0,
+      spend24m: 0,
+      retentionMonthsElapsed: 0,
+      retentionMonthsRemaining: 0,
+      sourceTemplateName: null,
+      organization: { id: 'org-1', name: '光谷实验室', status: 'active' },
+      isOrganizationLeader: false,
+      group: null,
+      lastLoginAt: '2026-12-10T10:30:00.000Z',
+      overdueBalance: 0,
+      creditAccount: {
+        id: 'credit_row_1',
+        baseLimit: 5000,
+        overrideLimit: null,
+        temporaryLimit: 0,
+        temporaryUntil: null,
+        usedAmount: 0,
+        status: 'active',
+        statusSource: 'system',
+        paymentTermDays: 30,
+        manuallyUnlockedAt: null,
+        limit: 5000,
+        effectiveLimit: 5000,
+        used: 0,
+        availableAmount: 5000,
+        overdueBalance: 0,
+      },
     };
+    const initialDetail: UserDetail = {
+      ...baseUserRow,
+      organizations: [],
+      tierHistory: [],
+      receivables: [],
+      auditLogs: [],
+    };
+    let currentDetail: UserDetail = initialDetail;
+    const meta: UsersMeta = {
+      tiers: [{ level: 1, name: '璞玉', min: 0, discountRate: 1, creditLimit: 5000 }],
+      templates: [],
+      organizations: [],
+      groups: [],
+    };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/api/admin/users/usr_row_1')) {
+        return makeJsonResponse({ user: currentDetail });
+      }
+      return makeJsonResponse({});
+    }));
 
     const { rerender } = render(
-      <table>
-        <tbody>
-          <UserRow
-            user={user}
-            onUpdate={vi.fn()}
-            showEditButton
-            canWriteCustomers
-            canWriteTier
-            canWriteCredit
-          />
-        </tbody>
-      </table>,
+      <UserDetailDrawer
+        userId="usr_row_1"
+        initialTab="credit"
+        meta={meta}
+        permissions={['customers.write', 'pricing.write', 'finance.read', 'finance.write']}
+        actorId="admin_1"
+        revision={0}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />,
     );
 
-    expect(screen.getByText('¥5,000')).toBeInTheDocument();
-    expect(screen.queryByText('¥0')).not.toBeInTheDocument();
+    const creditPanel = await screen.findByTestId('user-detail-credit-tab');
+    expect(within(creditPanel).getAllByText('¥5,000.00').length).toBeGreaterThan(0);
+    expect(within(creditPanel).getByRole('button', { name: '保存授信调整' })).toBeInTheDocument();
 
-    // Open credit editor from explicit 授信 button
-    fireEvent.click(screen.getByTitle('调整授信额度'));
-    expect(screen.getByText(/授信额度与账期调整/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: '基本信息与审批' }));
+    expect(screen.getByRole('button', { name: '保存基本资料' })).toBeInTheDocument();
 
-    // Switch to full editor and confirm colSpan=7 row layout
-    fireEvent.click(screen.getByRole('button', { name: '编辑完整用户资料' }));
-    expect(screen.getByRole('button', { name: '保存' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '保存' }).closest('td')).toHaveAttribute('colspan', '7');
-
-    // Reopen credit mode and check compact card mode + summary sync (+临 badge)
-    fireEvent.click(screen.getByTitle('调整授信额度'));
-    const updatedUser = {
-      ...user,
-      creditSummary: {
-        ...baseSummary,
+    fireEvent.click(screen.getByRole('tab', { name: '账期授信与冻结' }));
+    currentDetail = {
+      ...initialDetail,
+      creditAccount: {
+        ...initialDetail.creditAccount!,
         overrideLimit: 18000,
-        permanentLimit: 18000,
         temporaryLimit: 2000,
         temporaryUntil: '2026-12-30T15:59:59.999Z',
-        activeTemporaryLimit: 2000,
+        limit: 20000,
         effectiveLimit: 20000,
         availableAmount: 20000,
-        hasAccount: true,
       },
     };
 
     rerender(
-      <table>
-        <tbody>
-          <UserRow
-            user={updatedUser}
-            onUpdate={vi.fn()}
-            showEditButton
-            canWriteCustomers
-            canWriteTier
-            canWriteCredit
-          />
-        </tbody>
-      </table>,
-    );
-
-    await waitFor(() => {
-      expect((screen.getByLabelText('永久额度（覆盖等级默认）') as HTMLInputElement).value).toBe('18000');
-    });
-    expect(screen.getByText('+临')).toBeInTheDocument();
-
-    cleanup();
-
-    render(
-      <UserRow
-        user={updatedUser}
-        layout="compact"
-        onUpdate={vi.fn()}
-        showEditButton
-        canWriteCustomers
-        canWriteTier
-        canWriteCredit
+      <UserDetailDrawer
+        userId="usr_row_1"
+        initialTab="credit"
+        meta={meta}
+        permissions={['customers.write', 'pricing.write', 'finance.read', 'finance.write']}
+        actorId="admin_1"
+        revision={1}
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
       />,
     );
 
-    expect(screen.getByText('+临')).toBeInTheDocument();
-    expect(screen.getByTitle('调整授信额度')).toBeInTheDocument();
-    fireEvent.click(screen.getByTitle('调整授信额度'));
-    expect(screen.getByText(/授信额度与账期调整/)).toBeInTheDocument();
-
-    cleanup();
-
-    render(
-      <table>
-        <tbody>
-          <UserRow
-            user={{ ...user, role: 'admin', tier: '璞玉' }}
-            onUpdate={vi.fn()}
-            showEditButton={false}
-          />
-        </tbody>
-      </table>,
-    );
-    expect(screen.getByText('管理员')).toBeInTheDocument();
-    expect(screen.queryByText('璞玉')).toBeNull();
+    await waitFor(() => {
+      expect((screen.getByLabelText('永久覆盖额度（留空清除）') as HTMLInputElement).value).toBe('18000');
+    });
+    expect(screen.getAllByText('¥20,000.00').length).toBeGreaterThan(0);
   });
 
-  it('removes desktop table horizontal clipping on /admin/users and auto-opens credit editor from query params', async () => {
+  it('uses Wave 1 users workbench table and auto-opens credit tab from query params', async () => {
     window.history.replaceState({}, '', '/admin/users?q=credit-customer@example.invalid&creditUserId=usr_target');
 
-    const targetUser = {
+    const targetRow: UserListRow = {
       id: 'usr_target',
-      email: 'credit-customer@example.invalid',
       name: '靶向客户',
-      phone: null,
-      company: '测试单位',
+      email: 'credit-customer@example.invalid',
       role: 'customer',
-      tier: '璞玉',
+      phone: null,
+      identity: null,
+      institution: '测试单位',
+      department: null,
+      institutionType: null,
+      institutionName: '测试单位',
+      institutionUnit: null,
+      institutionFacility: null,
+      school: null,
+      college: null,
+      major: null,
+      building: null,
+      piLab: null,
+      affiliatedLab: null,
+      approvalStatus: 'approved',
+      isNewUser: false,
       isFrozen: false,
-      frozenReason: null,
-      notes: null,
-      discountOverride: null,
+      isBlacklisted: false,
+      deactivatedAt: null,
+      deactivatedReason: null,
+      tier: '璞玉',
+      tierBelowSince: null,
+      tierEvaluatedAt: null,
       points: 0,
-      balance: 0,
+      sourceTemplateId: null,
       createdAt: '2026-11-01T00:00:00.000Z',
-      lastLoginAt: null,
-      creditSummary: baseSummary,
+      updatedAt: '2026-11-01T00:00:00.000Z',
+      deactivated: false,
+      pointsBalance: 0,
+      spend24m: 0,
+      retentionMonthsElapsed: 0,
+      retentionMonthsRemaining: 0,
+      sourceTemplateName: null,
+      organization: { id: 'org-1', name: '光谷实验室', status: 'active' },
+      isOrganizationLeader: false,
+      group: null,
+      lastLoginAt: '2026-12-10T10:30:00.000Z',
+      overdueBalance: 0,
+      creditAccount: {
+        id: 'credit_target',
+        baseLimit: 5000,
+        overrideLimit: null,
+        temporaryLimit: 0,
+        temporaryUntil: null,
+        usedAmount: 0,
+        status: 'active',
+        statusSource: 'system',
+        paymentTermDays: 30,
+        manuallyUnlockedAt: null,
+        limit: 5000,
+        effectiveLimit: 5000,
+        used: 0,
+        availableAmount: 5000,
+        overdueBalance: 0,
+      },
+    };
+    const updatedCreditAccount = {
+      ...targetRow.creditAccount!,
+      overrideLimit: 16000,
+      limit: 16000,
+      effectiveLimit: 16000,
+      availableAmount: 16000,
     };
 
     let savedOverride = false;
@@ -431,7 +496,15 @@ describe('credit summary helpers and admin credit UI', () => {
         const url = String(input);
         if (url.startsWith('/api/admin/access')) {
           return makeJsonResponse({
-            permissions: ['customers.write', 'pricing.write', 'finance.write'],
+            permissions: ['customers.read', 'customers.write', 'pricing.read', 'pricing.write', 'finance.read', 'finance.write'],
+          });
+        }
+        if (url === '/api/admin/users/meta') {
+          return makeJsonResponse({
+            tiers: [{ level: 1, name: '璞玉', min: 0, discountRate: 1, creditLimit: 5000 }],
+            templates: [],
+            organizations: [],
+            groups: [],
           });
         }
         if (url === '/api/admin/users/usr_target/credit' && init?.method === 'PATCH') {
@@ -447,31 +520,26 @@ describe('credit summary helpers and admin credit UI', () => {
             },
           });
         }
-        if (url.startsWith('/api/users')) {
+        if (url === '/api/admin/users/usr_target') {
           return makeJsonResponse({
-            users: [
-              savedOverride
-                ? {
-                    ...targetUser,
-                    creditSummary: {
-                      ...baseSummary,
-                      overrideLimit: 16000,
-                      permanentLimit: 16000,
-                      effectiveLimit: 16000,
-                      availableAmount: 16000,
-                      hasAccount: true,
-                    },
-                  }
-                : targetUser,
-            ],
-            total: 1,
-            page: 1,
-            limit: 20,
-            totalPages: 1,
+            user: {
+              ...targetRow,
+              creditAccount: savedOverride ? updatedCreditAccount : targetRow.creditAccount,
+              organizations: [],
+              tierHistory: [],
+              receivables: [],
+              auditLogs: [],
+            },
           });
         }
-        if (url.startsWith('/api/admin/discount-templates')) {
-          return makeJsonResponse([]);
+        if (url.startsWith('/api/admin/users')) {
+          return makeJsonResponse({
+            users: [savedOverride ? { ...targetRow, creditAccount: updatedCreditAccount } : targetRow],
+            total: 1,
+            page: 1,
+            pageSize: 25,
+            stats: { total: 1, pendingApproval: 0, frozen: 0, deactivated: 0, overdueCredit: 0, inRetention: 0 },
+          });
         }
         return makeJsonResponse({});
       }),
@@ -479,32 +547,28 @@ describe('credit summary helpers and admin credit UI', () => {
 
     const { container } = render(<AdminUsersPage />);
 
-    await waitFor(() => {
-      expect(screen.getAllByText(/授信额度与账期调整/).length).toBeGreaterThan(0);
-    });
+    const creditTab = await screen.findByTestId('user-detail-credit-tab');
+    expect(within(creditTab).getByText('授信账户')).toBeInTheDocument();
 
     const table = container.querySelector('table');
     expect(table).not.toBeNull();
     expect(table?.className).not.toContain('min-w-[1240px]');
-    expect(container.querySelectorAll('thead th')).toHaveLength(7);
-    for (const heading of ['用户 / 邮箱', '机构 / 电话', '状态 / 等级', '授信额度', '登录 / 注册', '操作']) {
-      expect(screen.getByText(heading)).toBeInTheDocument();
+    for (const heading of ['用户', '账号状态', '等级与24月消费', '账期授信', '组织与模板', '积分与活跃']) {
+      expect(within(table!).getByRole('columnheader', { name: heading })).toBeInTheDocument();
     }
-    const saveCreditBtn = screen.getByRole('button', { name: '保存授信' });
-    expect(saveCreditBtn.closest('td')).toHaveAttribute('colspan', '7');
 
-    // Wait for /api/admin/access permissions so finance.write inputs/save button become enabled
+    const saveCreditBtn = within(creditTab).getByRole('button', { name: '保存授信调整' });
     await waitFor(() => {
       expect(saveCreditBtn).toBeEnabled();
     });
 
-    fireEvent.change(screen.getByLabelText('永久额度（覆盖等级默认）'), { target: { value: '16000' } });
+    fireEvent.change(within(creditTab).getByLabelText('永久覆盖额度（留空清除）'), { target: { value: '16000' } });
     fireEvent.click(saveCreditBtn);
 
-    // After save + silent refresh, feedback renders, editor closes cleanly and stays closed, and table cell shows ¥16,000
-    expect(await screen.findByText('授信已更新')).toBeInTheDocument();
-    expect(screen.queryByText(/授信额度与账期调整/)).toBeNull();
-    expect(await screen.findByText('¥16,000')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(savedOverride).toBe(true);
+    });
+    expect((await screen.findAllByText('¥16,000.00')).length).toBeGreaterThan(0);
   });
 
   it('shows 超授信待审 and the Chinese credit error after reviewing either acceptance preview', async () => {

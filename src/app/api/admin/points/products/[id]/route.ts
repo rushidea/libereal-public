@@ -1,20 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/session';
+import { extractAdminStepUpToken, readAdminPointsMutation, requireAdminPointsMutation } from '@/lib/admin-points-step-up';
 import type { Prisma } from '@prisma/client';
 
-const VALID_CATEGORIES = ['tool', 'digital', 'physical'];
+import { parseProductInteger, VALID_CATEGORIES } from '../product-fields';
 
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const user = await requireAdmin('points.write');
-  if (user instanceof NextResponse) return user;
-
   try {
-    const body = await req.json();
+    const mutation = await readAdminPointsMutation(req);
+    if (mutation instanceof NextResponse) return mutation;
+    const { body } = mutation;
     const { name, description, category, imageUrl, pointsCost, stock, isActive, metadata } = body;
 
     const existing = await prisma.pointsProduct.findUnique({ where: { id }, select: { id: true } });
@@ -30,23 +29,23 @@ export async function PATCH(
       }
       updateData.name = name.trim();
     }
-    if (description !== undefined) updateData.description = description || null;
+    if (description !== undefined) updateData.description = typeof description === 'string' ? description || null : null;
     if (category !== undefined) {
-      if (!VALID_CATEGORIES.includes(category)) {
+      if (typeof category !== 'string' || !VALID_CATEGORIES.includes(category)) {
         return NextResponse.json({ error: `无效的分类：${category}` }, { status: 400 });
       }
       updateData.category = category;
     }
-    if (imageUrl !== undefined) updateData.imageUrl = imageUrl || null;
+    if (imageUrl !== undefined) updateData.imageUrl = typeof imageUrl === 'string' ? imageUrl || null : null;
     if (pointsCost !== undefined) {
-      const cost = parseInt(pointsCost);
+      const cost = parseProductInteger(pointsCost);
       if (isNaN(cost) || cost <= 0) {
         return NextResponse.json({ error: '积分价格必须为正整数' }, { status: 400 });
       }
       updateData.pointsCost = cost;
     }
     if (stock !== undefined) {
-      const stockVal = parseInt(stock);
+      const stockVal = parseProductInteger(stock);
       if (isNaN(stockVal) || stockVal < -1) {
         return NextResponse.json({ error: '库存必须 >= -1' }, { status: 400 });
       }
@@ -70,11 +69,11 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const user = await requireAdmin('points.write');
+  const user = await requireAdminPointsMutation(extractAdminStepUpToken(req));
   if (user instanceof NextResponse) return user;
 
   try {
@@ -87,7 +86,7 @@ export async function DELETE(
     }
 
     const pendingCount = await prisma.pointsRedemption.count({
-      where: { productId: id, status: { in: ['pending', 'shipped'] } },
+      where: { productId: id, status: { in: ['pending', 'processing', 'shipped'] } },
     });
     if (pendingCount > 0) {
       return NextResponse.json({ error: '该商品有未完成的兑换记录，无法删除（可改为下架）' }, { status: 400 });
@@ -96,6 +95,9 @@ export async function DELETE(
     await prisma.pointsProduct.delete({ where: { id } });
     return NextResponse.json({ success: true });
   } catch (err) {
+    if (typeof err === 'object' && err !== null && 'code' in err && err.code === 'P2003') {
+      return NextResponse.json({ error: '该礼遇有关联兑换记录，无法删除（可改为下架）' }, { status: 409 });
+    }
     console.error('[admin/points/products DELETE]', err);
     return NextResponse.json({ error: '服务器错误' }, { status: 500 });
   }

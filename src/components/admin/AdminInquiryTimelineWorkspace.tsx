@@ -15,6 +15,8 @@ import {
   MessageSquare,
   Package,
 } from 'lucide-react';
+import { AdminConfirmDialog, adminErrorMessage } from '@/components/admin/workbench';
+import { useToast } from '@/context/ToastContext';
 import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { QuoteDeclineDetails } from '@/components/account/DeclineQuoteDialog';
 import {
@@ -44,6 +46,7 @@ import { commerceLineWarningList, commerceLineWarningPrompt } from '@/lib/commer
 import type { AdminFeedbackView } from '@/lib/inquiry-feedback';
 import { QUOTE_STATUS_LABELS } from '@/lib/quote-records';
 import { effectiveInquiryStatus } from '@/lib/quote-expiry';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export interface AdminInquiryTimelineWorkspaceProps {
   inquiry: AdminInquiryRecord;
@@ -69,33 +72,33 @@ const TONE_DOT_CLASSES: Record<TimelineEventTone, string> = {
 };
 
 const TONE_BADGE_CLASSES: Record<TimelineEventTone, string> = {
-  neutral: 'bg-gray-100 text-gray-700',
-  info: 'bg-blue-50 text-blue-700',
-  success: 'bg-emerald-100 text-emerald-700',
-  warning: 'bg-amber-100 text-amber-800',
-  danger: 'bg-rose-100 text-rose-700',
+  neutral: 'border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] text-[var(--brand-color-text-secondary)]',
+  info: 'border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]',
+  success: 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]',
+  warning: 'border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]',
+  danger: 'border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] text-[var(--brand-color-error-text)]',
 };
 
 const STEP_STATUS_STYLES: Record<ProgressStepStatus, { card: string; badge: string }> = {
   completed: {
-    card: 'border-emerald-200 bg-emerald-50/70 text-emerald-950',
-    badge: 'bg-emerald-600 text-white',
+    card: 'border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-text)]',
+    badge: 'bg-[var(--brand-color-success)] text-[var(--brand-color-text-on-primary)]',
   },
   current: {
-    card: 'border-blue-300 bg-blue-50/80 text-blue-950',
-    badge: 'bg-blue-600 text-white',
+    card: 'border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-text)]',
+    badge: 'bg-[var(--brand-color-info)] text-[var(--brand-color-text-on-primary)]',
   },
   attention: {
-    card: 'border-amber-300 bg-amber-50/90 text-amber-950',
-    badge: 'bg-amber-500 text-white',
+    card: 'border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-text)]',
+    badge: 'bg-[var(--brand-color-warning)] text-slate-950',
   },
   skipped: {
-    card: 'border-gray-200 bg-gray-50 text-gray-600',
-    badge: 'bg-gray-300 text-gray-700',
+    card: 'border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] text-[var(--brand-color-text-secondary)]',
+    badge: 'bg-[var(--brand-color-bg-elevated)] text-[var(--brand-color-text-secondary)] border border-[var(--brand-color-border)]',
   },
   pending: {
-    card: 'border-gray-200 bg-white text-gray-600',
-    badge: 'bg-gray-200 text-gray-600',
+    card: 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-secondary)]',
+    badge: 'bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-secondary)] border border-[var(--brand-color-border-secondary)]',
   },
 };
 
@@ -112,9 +115,20 @@ export function AdminInquiryTimelineWorkspace({
   inquiry,
   fetchData,
 }: AdminInquiryTimelineWorkspaceProps) {
+  const { show } = useToast();
   const paymentSelectId = useId();
   const addressInputId = useId();
   const notesInputId = useId();
+
+  const [quoteError, setQuoteError] = useState('');
+  const [quoteNotice, setQuoteNotice] = useState('');
+  const [quoteSubmitting, setQuoteSubmitting] = useState(false);
+  const [quoteConfirm, setQuoteConfirm] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    action: () => Promise<void>;
+  } | null>(null);
 
   // Auxiliary fetches per inquiry expansion
   const [feedbacks, setFeedbacks] = useState<AdminFeedbackView[]>([]);
@@ -432,6 +446,99 @@ export function AdminInquiryTimelineWorkspace({
     }
   }
 
+  async function sendCatalogDraftQuote(draftId: string, draftHash: string | undefined, confirmWarnings: boolean) {
+    setQuoteSubmitting(true);
+    setQuoteError('');
+    setQuoteNotice('');
+    try {
+      const response = await fetch(`/api/inquiries/${inquiry.id}/quote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          catalogQuoteId: draftId,
+          catalogQuoteHash: draftHash,
+          confirmWarnings,
+        }),
+      });
+      const data = await response.json().catch(() => ({})) as { error?: string; warnings?: unknown };
+      const warnings = commerceLineWarningList(data);
+      if (response.status === 409 && warnings?.length) {
+        setQuoteConfirm({
+          title: '价格/数量预警确认',
+          description: commerceLineWarningPrompt(warnings, '发送当前这版报价'),
+          confirmLabel: '确认继续发送',
+          action: () => sendCatalogDraftQuote(draftId, draftHash, true),
+        });
+        return;
+      }
+      if (!response.ok) {
+        const message = adminErrorMessage(data.error, { status: response.status, fallback: '发送失败' });
+        setQuoteError(message);
+        show(message, 'error');
+        return;
+      }
+      await fetchData();
+      setQuoteNotice('重算报价已提交发送');
+      show('重算报价已提交发送', 'success');
+    } catch {
+      setQuoteError('发送失败，请稍后重试。');
+      show('发送失败，请稍后重试。', 'error');
+    } finally {
+      setQuoteSubmitting(false);
+    }
+  }
+
+  async function submitRegularQuote(confirmWarnings = false) {
+    setQuoteSubmitting(true);
+    setQuoteError('');
+    setQuoteNotice('');
+    const alreadyRecorded = inquiry.hasUnresolvedPricing !== true
+      && Boolean(inquiry.operationLogs)
+      && inquiry.operationLogs !== '[]'
+      && inquiry.operationLogs !== '';
+    const wasAwaitingQuote = (ADMIN_INQUIRY_TODO_STATUSES as readonly string[]).includes(inquiry.status)
+      && inquiry.activeQuote?.status !== 'sent'
+      && inquiry.activeQuote?.status !== 'accepted'
+      && !alreadyRecorded;
+    try {
+      const quoteRes = await fetch(`/api/inquiries/${inquiry.id}/quote`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: inquiryItems,
+          ...(confirmWarnings ? { confirmWarnings: true } : {}),
+        }),
+      });
+      const data = await quoteRes.json().catch(() => ({})) as { error?: string; warnings?: unknown };
+      const warnings = commerceLineWarningList(data);
+      if (quoteRes.status === 409 && warnings?.length) {
+        setQuoteConfirm({
+          title: '价格/数量预警确认',
+          description: commerceLineWarningPrompt(warnings, '提交当前报价单'),
+          confirmLabel: '确认提交报价',
+          action: () => submitRegularQuote(true),
+        });
+        return;
+      }
+      if (!quoteRes.ok) {
+        const message = adminErrorMessage(data.error, { status: quoteRes.status, fallback: '提交失败，请稍后重试' });
+        setQuoteError(message);
+        show(message, 'error');
+        return;
+      }
+      setItemEdits(null);
+      notifyAdminInquiryTodoChanged(wasAwaitingQuote ? -1 : undefined);
+      await fetchData();
+      setQuoteNotice('报价已提交');
+      show('报价已提交', 'success');
+    } catch {
+      setQuoteError('提交失败，请稍后重试。');
+      show('提交失败，请稍后重试。', 'error');
+    } finally {
+      setQuoteSubmitting(false);
+    }
+  }
+
   const categoryTabs: { key: 'all' | TimelineCategory; label: string }[] = [
     { key: 'all', label: '全部' },
     { key: 'inquiry', label: TIMELINE_CATEGORY_LABELS.inquiry },
@@ -441,31 +548,31 @@ export function AdminInquiryTimelineWorkspace({
   ];
 
   return (
-    <div className="min-w-0 bg-white rounded-xl border border-brand-300 shadow-sm p-3 sm:p-5 space-y-4">
+    <div className={`min-w-0 rounded-xl p-3 sm:p-5 space-y-4 ${uiSurfaces.panelStrong}`}>
       {/* 1. 顶部档案头 */}
-      <div className="min-w-0 border-b border-gray-200 pb-4 space-y-3">
+      <div className="min-w-0 border-b border-[var(--brand-color-border-secondary)] pb-4 space-y-3">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div className="space-y-1.5 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <InquiryIdDisplay id={inquiry.id} className="text-gray-900" />
-              <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+              <InquiryIdDisplay id={inquiry.id} className="text-[var(--brand-color-text)]" />
+              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                 shownStatus === 'closed' || shownStatus === 'declined'
-                  ? 'bg-gray-100 text-gray-700'
+                  ? 'border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] text-[var(--brand-color-text-secondary)]'
                   : shownStatus === 'quote_expired'
-                    ? 'bg-amber-100 text-amber-800'
+                    ? 'border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]'
                     : shownStatus === 'quote_sent'
-                      ? 'bg-blue-100 text-blue-700'
-                      : 'bg-yellow-100 text-yellow-800'
+                      ? 'border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]'
+                      : 'border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]'
               }`}>
                 {INQUIRY_STATUS_LABELS[shownStatus] ?? shownStatus}
               </span>
               {pendingFeedbackCount > 0 && (
-                <span className="inline-flex items-center rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-medium text-orange-800">
+                <span className="inline-flex items-center rounded-full border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--brand-color-warning-text)]">
                   待处理反馈 {pendingFeedbackCount}
                 </span>
               )}
             </div>
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-[var(--brand-color-text-secondary)]">
               提交时间：{formatDateTimeSafe(inquiry.createdAt)}
             </p>
           </div>
@@ -478,7 +585,7 @@ export function AdminInquiryTimelineWorkspace({
               setMetaNotice('');
               setMetaError('');
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs ${uiSurfaces.button}`}
           >
             <Edit3 className="w-3.5 h-3.5" />
             编辑资料 / 付款方式 / 地址 / 备注
@@ -523,11 +630,11 @@ export function AdminInquiryTimelineWorkspace({
         </div>
 
         {metaDrawerOpen && (
-          <div className="min-w-0 rounded-lg border border-gray-200 bg-gray-50/80 p-3 space-y-3">
+          <div className="min-w-0 rounded-lg border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-3 space-y-3">
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
               {inquiry.paymentMethod !== undefined && (
                 <div className="min-w-0">
-                  <label htmlFor={paymentSelectId} className="text-xs text-gray-600 mb-1 block">
+                  <label htmlFor={paymentSelectId} className="text-xs text-[var(--brand-color-text-secondary)] mb-1 block">
                     付款方式
                   </label>
                   <select
@@ -535,7 +642,7 @@ export function AdminInquiryTimelineWorkspace({
                     disabled={savingMeta}
                     value={currentPaymentMethod}
                     onChange={(e) => { void handlePaymentMethodChange(e.target.value); }}
-                    className="text-sm px-2.5 py-1.5 border border-gray-200 bg-white rounded w-full min-w-0 text-gray-900"
+                    className={`text-sm px-2.5 py-1.5 w-full min-w-0 ${uiSurfaces.inputCompact}`}
                   >
                     <option value="">未选择</option>
                     <option value="对公转账">对公转账</option>
@@ -546,7 +653,7 @@ export function AdminInquiryTimelineWorkspace({
                 </div>
               )}
               <div className={inquiry.paymentMethod !== undefined ? 'min-w-0' : 'min-w-0 sm:col-span-2'}>
-                <label htmlFor={addressInputId} className="text-xs text-gray-600 mb-1 block">
+                <label htmlFor={addressInputId} className="text-xs text-[var(--brand-color-text-secondary)] mb-1 block">
                   通讯地址
                 </label>
                 <input
@@ -559,11 +666,11 @@ export function AdminInquiryTimelineWorkspace({
                     address: e.target.value,
                     notes: currentTextDrafts.notes,
                   })}
-                  className="text-sm px-2.5 py-1.5 border border-gray-200 bg-white rounded w-full min-w-0 text-gray-900"
+                  className={`text-sm px-2.5 py-1.5 w-full min-w-0 ${uiSurfaces.inputCompact}`}
                 />
               </div>
               <div className="min-w-0 sm:col-span-2">
-                <label htmlFor={notesInputId} className="text-xs text-gray-600 mb-1 block">
+                <label htmlFor={notesInputId} className="text-xs text-[var(--brand-color-text-secondary)] mb-1 block">
                   备注
                 </label>
                 <textarea
@@ -576,7 +683,7 @@ export function AdminInquiryTimelineWorkspace({
                     address: currentTextDrafts.address,
                     notes: e.target.value,
                   })}
-                  className="text-sm px-2.5 py-1.5 border border-gray-200 bg-white rounded w-full min-w-0 text-gray-900"
+                  className={`text-sm px-2.5 py-1.5 w-full min-w-0 ${uiSurfaces.inputCompact}`}
                 />
               </div>
             </div>
@@ -603,15 +710,15 @@ export function AdminInquiryTimelineWorkspace({
         <div
           className={`xl:hidden flex min-w-0 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
             actionAlert.level === 'warning'
-              ? 'border-amber-200 bg-amber-50 text-amber-950'
-              : 'border-blue-200 bg-blue-50 text-blue-950'
+              ? 'border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]'
+              : 'border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]'
           }`}
         >
           <span className="min-w-0 font-medium truncate">{actionAlert.title}</span>
           <button
             type="button"
             onClick={handleAlertJump}
-            className="shrink-0 rounded bg-white px-2.5 py-1 font-medium shadow-xs border border-current/20"
+            className={`shrink-0 px-2.5 py-1 text-xs ${uiSurfaces.button}`}
           >
             {actionAlert.actionLabel}
           </button>
@@ -651,15 +758,15 @@ export function AdminInquiryTimelineWorkspace({
       </div>
 
       {/* 4. 移动端分段切换 */}
-      <div className="xl:hidden grid grid-cols-2 gap-2 rounded-lg bg-gray-100 p-1">
+      <div className="xl:hidden grid grid-cols-2 gap-2 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-1">
         <button
           type="button"
           aria-pressed={mobileTab === 'timeline'}
           onClick={() => setMobileTab('timeline')}
           className={`rounded-md px-3 py-2 text-xs font-medium transition ${
             mobileTab === 'timeline'
-              ? 'bg-white text-gray-900 shadow-xs'
-              : 'text-gray-600 hover:text-gray-900'
+              ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text)] shadow-xs'
+              : 'text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text)]'
           }`}
         >
           时间线 ({timelineEvents.length})
@@ -670,8 +777,8 @@ export function AdminInquiryTimelineWorkspace({
           onClick={() => setMobileTab('action')}
           className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition ${
             mobileTab === 'action'
-              ? 'bg-white text-gray-900 shadow-xs'
-              : 'text-gray-600 hover:text-gray-900'
+              ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text)] shadow-xs'
+              : 'text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text)]'
           }`}
         >
           <span>报价与操作</span>
@@ -691,22 +798,22 @@ export function AdminInquiryTimelineWorkspace({
             ? 'block min-w-0 space-y-3 xl:col-span-7'
             : 'hidden min-w-0 xl:block space-y-3 xl:col-span-7'}
         >
-          <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3 space-y-2.5">
+          <div className="rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <MessageSquare className="w-4 h-4 text-brand-600" />
-                <h3 className="text-sm font-semibold text-gray-900">
+                <MessageSquare className={`w-4 h-4 ${uiSurfaces.textInteractive}`} />
+                <h3 className="text-sm font-semibold text-[var(--brand-color-text)]">
                   询价全流程时间线（{visibleEvents.length} 条）
                 </h3>
               </div>
-              <div className="inline-flex items-center rounded-md border border-gray-200 bg-white p-0.5 text-xs">
-                <ArrowDownUp className="w-3.5 h-3.5 text-gray-400 mx-1.5" />
+              <div className="inline-flex items-center rounded-md border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-0.5 text-xs">
+                <ArrowDownUp className="w-3.5 h-3.5 text-[var(--brand-color-text-secondary)] mx-1.5" />
                 <button
                   type="button"
                   aria-pressed={sortOrder === 'desc'}
                   onClick={() => setSortOrder('desc')}
                   className={`rounded px-2 py-1 font-medium ${
-                    sortOrder === 'desc' ? 'bg-brand-600 text-white' : 'text-gray-600 hover:bg-gray-100'
+                    sortOrder === 'desc' ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-text-on-primary)]' : 'text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]'
                   }`}
                 >
                   最新在前
@@ -716,7 +823,7 @@ export function AdminInquiryTimelineWorkspace({
                   aria-pressed={sortOrder === 'asc'}
                   onClick={() => setSortOrder('asc')}
                   className={`rounded px-2 py-1 font-medium ${
-                    sortOrder === 'asc' ? 'bg-brand-600 text-white' : 'text-gray-600 hover:bg-gray-100'
+                    sortOrder === 'asc' ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-text-on-primary)]' : 'text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]'
                   }`}
                 >
                   从早到晚
@@ -726,7 +833,7 @@ export function AdminInquiryTimelineWorkspace({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                <Filter className="w-3.5 h-3.5 text-gray-400" />
+                <Filter className="w-3.5 h-3.5 text-[var(--brand-color-text-secondary)]" />
                 {categoryTabs.map((tab) => {
                   const active = categoryFilter === tab.key;
                   return (
@@ -743,8 +850,8 @@ export function AdminInquiryTimelineWorkspace({
                       }}
                       className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
                         active
-                          ? 'bg-brand-600 text-white'
-                          : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-100'
+                          ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-text-on-primary)]'
+                          : 'border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]'
                       }`}
                     >
                       {tab.label}
@@ -763,8 +870,8 @@ export function AdminInquiryTimelineWorkspace({
                   }}
                   className={`rounded border px-2 py-1 ${
                     viewPreset === 'smart' && Object.keys(expandOverrides).length === 0
-                      ? 'border-brand-400 bg-brand-50 text-brand-700 font-medium'
-                      : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100'
+                      ? 'border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)] font-medium'
+                      : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]'
                   }`}
                 >
                   仅看重点
@@ -778,8 +885,8 @@ export function AdminInquiryTimelineWorkspace({
                   }}
                   className={`rounded border px-2 py-1 ${
                     viewPreset === 'all_open' && Object.keys(expandOverrides).length === 0
-                      ? 'border-brand-400 bg-brand-50 text-brand-700 font-medium'
-                      : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100'
+                      ? 'border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)] font-medium'
+                      : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]'
                   }`}
                 >
                   全部展开
@@ -793,8 +900,8 @@ export function AdminInquiryTimelineWorkspace({
                   }}
                   className={`rounded border px-2 py-1 ${
                     viewPreset === 'all_closed' && Object.keys(expandOverrides).length === 0
-                      ? 'border-brand-400 bg-brand-50 text-brand-700 font-medium'
-                      : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100'
+                      ? 'border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)] font-medium'
+                      : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]'
                   }`}
                 >
                   全部折叠
@@ -804,22 +911,22 @@ export function AdminInquiryTimelineWorkspace({
           </div>
 
           {(feedbackLoading || supplierLoading) && (
-            <p className="text-xs text-gray-500" role="status">正在同步供应商核价与客户反馈…</p>
+            <p className="text-xs text-[var(--brand-color-text-secondary)]" role="status">正在同步供应商核价与客户反馈…</p>
           )}
           {feedbackError && (
-            <p className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700" role="alert">
+            <p className="rounded border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3 py-2 text-xs text-[var(--brand-color-error-text)]" role="alert">
               {feedbackError}
             </p>
           )}
 
           {visibleEvents.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-gray-200 p-6 text-center text-xs text-gray-500">
+            <div className="rounded-lg border border-dashed border-[var(--brand-color-border)] p-6 text-center text-xs text-[var(--brand-color-text-secondary)]">
               当前筛选条件下暂无时间线事件。
             </div>
           ) : (
             <div
               data-testid="timeline-event-list"
-              className="relative ml-2 min-w-0 border-l-2 border-gray-200 pl-4 sm:pl-5 space-y-3"
+              className="relative ml-2 min-w-0 border-l-2 border-[var(--brand-color-border-secondary)] pl-4 sm:pl-5 space-y-3"
             >
               {visibleEvents.map((event) => {
                 const expanded = isEventExpanded(event);
@@ -828,40 +935,40 @@ export function AdminInquiryTimelineWorkspace({
                     key={event.id}
                     data-testid={`timeline-event-${event.id}`}
                     data-event-type={event.type}
-                    className="relative min-w-0 rounded-lg border border-gray-200 bg-white shadow-2xs"
+                    className="relative min-w-0 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)] shadow-2xs"
                   >
                     <span
                       aria-hidden="true"
-                      className={`absolute -left-[23px] sm:-left-[27px] top-4 h-3 w-3 rounded-full ring-2 ring-white ${TONE_DOT_CLASSES[event.tone]}`}
+                      className={`absolute -left-[23px] sm:-left-[27px] top-4 h-3 w-3 rounded-full ring-2 ring-[var(--brand-color-bg-container)] ${TONE_DOT_CLASSES[event.tone]}`}
                     />
                     <button
                       type="button"
                       aria-expanded={expanded}
                       onClick={() => toggleEventExpanded(event)}
-                      className="flex w-full min-w-0 items-start justify-between gap-2 p-3 text-left hover:bg-gray-50/70 rounded-lg"
+                      className="flex w-full min-w-0 items-start justify-between gap-2 p-3 text-left hover:bg-[var(--brand-color-bg-hover)] rounded-lg"
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                          <span className="text-gray-400 tabular-nums">
+                          <span className="text-[var(--brand-color-text-quaternary)] tabular-nums">
                             {formatDateTimeSafe(event.timestamp)}
                           </span>
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">
+                          <span className="rounded border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--brand-color-text-secondary)]">
                             {TIMELINE_CATEGORY_LABELS[event.category]}
                           </span>
                           <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${TONE_BADGE_CLASSES[event.tone]}`}>
                             {event.statusLabel}
                           </span>
                         </div>
-                        <p className="text-sm font-semibold text-gray-900 break-words break-all">{event.title}</p>
-                        <p className="text-xs text-gray-600 line-clamp-2 break-all">{event.summary}</p>
+                        <p className="text-sm font-semibold text-[var(--brand-color-text)] break-words break-all">{event.title}</p>
+                        <p className="text-xs text-[var(--brand-color-text-secondary)] line-clamp-2 break-all">{event.summary}</p>
                       </div>
-                      <span className="mt-1 shrink-0 text-gray-400">
+                      <span className="mt-1 shrink-0 text-[var(--brand-color-text-quaternary)]">
                         {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                       </span>
                     </button>
 
                     {expanded && (
-                      <div className="min-w-0 border-t border-gray-100 px-3 pb-3 pt-2.5">
+                      <div className="min-w-0 border-t border-[var(--brand-color-border-secondary)] px-3 pb-3 pt-2.5">
                         <TimelineEventBody
                           event={event}
                           inquiryId={inquiry.id}
@@ -888,17 +995,17 @@ export function AdminInquiryTimelineWorkspace({
             <div
               className={`min-w-0 rounded-lg border p-3 text-xs space-y-1.5 ${
                 actionAlert.level === 'warning'
-                  ? 'border-amber-200 bg-amber-50 text-amber-950'
-                  : 'border-blue-200 bg-blue-50 text-blue-950'
+                  ? 'border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]'
+                  : 'border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]'
               }`}
             >
-              <p className="font-semibold text-sm break-words">{actionAlert.title}</p>
-              <p className="opacity-90 leading-relaxed break-words">{actionAlert.description}</p>
+              <p className="font-semibold text-sm text-[var(--brand-color-text)] break-words">{actionAlert.title}</p>
+              <p className="text-[var(--brand-color-text-secondary)] leading-relaxed break-words">{actionAlert.description}</p>
               {actionAlert.target === 'timeline' && (
                 <button
                   type="button"
                   onClick={handleAlertJump}
-                  className="mt-1 inline-flex items-center rounded border border-current/25 bg-white px-2.5 py-1 font-medium hover:bg-gray-50"
+                  className={`mt-1 inline-flex items-center px-2.5 py-1 text-xs ${uiSurfaces.button}`}
                 >
                   {actionAlert.actionLabel}
                 </button>
@@ -919,14 +1026,14 @@ export function AdminInquiryTimelineWorkspace({
           />
 
           {catalogDraft && (
-            <div className="min-w-0 space-y-3 rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-sm">
+            <div className="min-w-0 space-y-3 rounded-lg border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                <span className="min-w-0 text-xs text-gray-700">
+                <span className="min-w-0 text-xs text-[var(--brand-color-text-secondary)]">
                   目录价、折扣或客户条件变化后，可在本询价重新核算并查看新版草稿。
                 </span>
                 <button
                   type="button"
-                  className="rounded border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-50"
+                  className={`px-3 py-1.5 text-xs ${uiSurfaces.button}`}
                   onClick={async () => {
                     const response = await fetch(`/api/inquiries/${inquiry.id}/quote`, {
                       method: 'POST',
@@ -939,9 +1046,12 @@ export function AdminInquiryTimelineWorkspace({
                     });
                     const data = await response.json().catch(() => ({}));
                     if (!response.ok || data.result?.status !== 'draft') {
-                      alert(data.error || '未取得新版草稿，请核对后重试');
+                      const message = adminErrorMessage(data.error, { status: response.status, fallback: '未取得新版草稿，请核对后重试' });
+                      setQuoteError(message);
+                      show(message, 'error');
                       return;
                     }
+                    setQuoteError('');
                     await fetchData();
                   }}
                 >
@@ -960,49 +1070,33 @@ export function AdminInquiryTimelineWorkspace({
           )}
 
           {catalogDraft && remaining.length > 0 && (
-            <section className="min-w-0 space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-4">
-              <h3 className="font-semibold text-gray-900">
+            <section className="min-w-0 space-y-2 rounded-lg border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-4">
+              <h3 className="font-semibold text-[var(--brand-color-text)]">
                 重新核算后的待报价明细 · 第 {catalogDraft.version} 版
               </h3>
               {remaining.map((line, index) => (
-                <div key={index} className="min-w-0 rounded border border-blue-100 bg-white p-2.5 text-xs space-y-1">
-                  <p className="font-medium text-gray-900 break-words">
+                <div key={index} className="min-w-0 rounded border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)] p-2.5 text-xs space-y-1">
+                  <p className="font-medium text-[var(--brand-color-text)] break-words">
                     {line.name} × {line.quantity} · 单价 ¥{Number(line.price).toFixed(2)} · 金额 ¥{(Number(line.price) * Number(line.quantity)).toFixed(2)}
                   </p>
-                  <p className="text-gray-600 break-words">
+                  <p className="text-[var(--brand-color-text-secondary)] break-words">
                     货期：{line.leadTime || '未记录'}；供货条件：{line.notes || '未记录'}
                   </p>
                 </div>
               ))}
+              {quoteError && <p role="alert" className="rounded border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-2.5 py-1.5 text-xs text-[var(--brand-color-error-text)]">{quoteError}</p>}
+              {quoteNotice && <p role="status" className="rounded border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-2.5 py-1.5 text-xs text-[var(--brand-color-success-text)]">{quoteNotice}</p>}
               <button
                 type="button"
-                disabled={pendingOrderReview}
-                className="w-full rounded bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-                onClick={async () => {
-                  if (!confirm(`确认将当前显示的第 ${catalogDraft.version} 版重算报价发送给客户？`)) return;
-                  const send = (confirmWarnings = false) => fetch(`/api/inquiries/${inquiry.id}/quote`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      catalogQuoteId: catalogDraft.id,
-                      catalogQuoteHash: catalogDraft.contentHash,
-                      confirmWarnings,
-                    }),
+                disabled={pendingOrderReview || quoteSubmitting}
+                className={`w-full px-3 py-2 text-sm disabled:opacity-50 ${uiSurfaces.buttonPrimary}`}
+                onClick={() => {
+                  setQuoteConfirm({
+                    title: '确认发送重算报价',
+                    description: `确认将当前显示的第 ${catalogDraft.version} 版重算报价发送给客户？`,
+                    confirmLabel: '确认发送',
+                    action: () => sendCatalogDraftQuote(catalogDraft.id, catalogDraft.contentHash, false),
                   });
-                  let response = await send();
-                  let data = await response.json().catch(() => ({}));
-                  const warnings = commerceLineWarningList(data);
-                  if (response.status === 409 && warnings?.length) {
-                    if (!confirm(commerceLineWarningPrompt(warnings, '发送当前这版报价'))) return;
-                    response = await send(true);
-                    data = await response.json().catch(() => ({}));
-                  }
-                  if (!response.ok) {
-                    alert(data.error || '发送失败');
-                    return;
-                  }
-                  await fetchData();
-                  alert('重算报价已提交发送');
                 }}
               >
                 {pendingOrderReview ? '请先完成原订单价格复核' : '确认并发送这版重算报价'}
@@ -1011,17 +1105,17 @@ export function AdminInquiryTimelineWorkspace({
           )}
 
           {!catalogDraft && (
-            <section className="min-w-0 rounded-lg border border-gray-200 bg-gray-50/50 p-3 space-y-3">
+            <section className="min-w-0 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3 space-y-3">
               <div>
-                <h3 className="text-sm font-semibold text-gray-900">报价明细编辑与发送</h3>
-                <p className="text-xs text-gray-600 mt-0.5">
+                <h3 className="text-sm font-semibold text-[var(--brand-color-text)]">报价明细编辑与发送</h3>
+                <p className="text-xs text-[var(--brand-color-text-secondary)] mt-0.5">
                   询价产品（可直接编辑价格{canEditQuantity ? '、数量' : ''}和货期）
                 </p>
               </div>
 
-              <div className="min-w-0 rounded-lg border border-gray-200 bg-white overflow-hidden">
+              <div className="min-w-0 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)] overflow-hidden">
                 {inquiryItems.length === 0 ? (
-                  <p className="p-3 text-xs text-gray-500">当前无产品明细。</p>
+                  <p className="p-3 text-xs text-[var(--brand-color-text-secondary)]">当前无产品明细。</p>
                 ) : inquiryItems.map((item, i) => {
                   const name = item.name || item.product?.name || '未知产品';
                   const brand = item.brand || item.product?.brand || '';
@@ -1032,36 +1126,41 @@ export function AdminInquiryTimelineWorkspace({
                   const leadTimeInputId = `quote-item-lead-${inquiry.id}-${i}`;
 
                   return (
-                    <div key={item.id ?? i} className="min-w-0 px-3 py-3 border-b border-gray-100 last:border-0 space-y-2">
+                    <div key={item.id ?? i} className="min-w-0 px-3 py-3 border-b border-[var(--brand-color-border-secondary)] last:border-0 space-y-2">
                       <div className="flex min-w-0 items-start gap-2.5">
-                        <div className="w-7 h-7 rounded flex items-center justify-center shrink-0 bg-blue-50 text-blue-600">
+                        <div className="w-7 h-7 rounded flex items-center justify-center shrink-0 border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]">
                           <Package className="w-3.5 h-3.5" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-gray-900 break-all">{name}</p>
-                          <p className="text-xs text-gray-600 break-all">{[brand, catalogNumber].filter(Boolean).join(' · ') || '—'}</p>
+                          <p className="text-sm font-medium text-[var(--brand-color-text)] break-all">{name}</p>
+                          <p className="text-xs text-[var(--brand-color-text-secondary)] break-all">{[brand, catalogNumber].filter(Boolean).join(' · ') || '—'}</p>
                         </div>
                       </div>
                       <div className="grid min-w-0 grid-cols-3 gap-2">
                         <div className="min-w-0">
-                          <label htmlFor={priceInputId} className="text-xs text-gray-600 mb-1 block">单价</label>
+                          <label htmlFor={priceInputId} className="text-xs text-[var(--brand-color-text-secondary)] mb-1 block">单价</label>
                           <input
                             id={priceInputId}
                             type="number"
                             step="0.01"
                             value={item.price ?? ''}
                             onChange={(e) => {
+                              const raw = e.target.value;
+                              const parsed = parseFloat(raw);
                               const updated = [...inquiryItems];
-                              updated[i] = { ...updated[i], price: parseFloat(e.target.value) || 0 };
+                              updated[i] = {
+                                ...updated[i],
+                                price: raw === '' ? null : (Number.isFinite(parsed) && parsed >= 0 ? parsed : 0),
+                              };
                               setInquiryItems(updated);
                             }}
-                            className="text-sm px-2 py-1 border border-gray-200 rounded w-full min-w-0 text-gray-900"
+                            className={`text-sm px-2 py-1 w-full min-w-0 ${uiSurfaces.inputCompact}`}
                           />
                         </div>
                         <div className="min-w-0">
                           {canEditQuantity ? (
                             <>
-                              <label htmlFor={qtyInputId} className="text-xs text-gray-600 mb-1 block">数量</label>
+                              <label htmlFor={qtyInputId} className="text-xs text-[var(--brand-color-text-secondary)] mb-1 block">数量</label>
                               <input
                                 id={qtyInputId}
                                 type="number"
@@ -1074,24 +1173,24 @@ export function AdminInquiryTimelineWorkspace({
                                   updated[i] = { ...updated[i], quantity: Number.isInteger(parsed) && parsed > 0 ? parsed : 1 };
                                   setInquiryItems(updated);
                                 }}
-                                className="text-sm px-2 py-1 border border-gray-200 rounded w-full min-w-0 text-gray-900"
+                                className={`text-sm px-2 py-1 w-full min-w-0 ${uiSurfaces.inputCompact}`}
                               />
                             </>
                           ) : (
                             <>
-                              <span className="text-xs text-gray-600 mb-1 block">数量</span>
-                              <p className="text-sm px-2 py-1 text-gray-700">{qty}</p>
+                              <span className="text-xs text-[var(--brand-color-text-secondary)] mb-1 block">数量</span>
+                              <p className="text-sm px-2 py-1 text-[var(--brand-color-text)]">{qty}</p>
                             </>
                           )}
                         </div>
                         <div className="min-w-0">
-                          <span className="text-xs text-gray-600 mb-1 block">客户期望</span>
-                          <p className="text-sm px-2 py-1 text-gray-700 break-all">
+                          <span className="text-xs text-[var(--brand-color-text-secondary)] mb-1 block">客户期望</span>
+                          <p className="text-sm px-2 py-1 text-[var(--brand-color-text)] break-all">
                             {item.customerLeadTime || '不限'}
                           </p>
                         </div>
                         <div className="min-w-0 col-span-3">
-                          <label htmlFor={leadTimeInputId} className="text-xs text-gray-600 mb-1 block">实际货期</label>
+                          <label htmlFor={leadTimeInputId} className="text-xs text-[var(--brand-color-text-secondary)] mb-1 block">实际货期</label>
                           <input
                             id={leadTimeInputId}
                             type="text"
@@ -1102,7 +1201,7 @@ export function AdminInquiryTimelineWorkspace({
                               setInquiryItems(updated);
                             }}
                             placeholder="如：28天"
-                            className="text-sm px-2 py-1 border border-gray-200 rounded w-full min-w-0 text-gray-900"
+                            className={`text-sm px-2 py-1 w-full min-w-0 ${uiSurfaces.inputCompact}`}
                           />
                         </div>
                       </div>
@@ -1111,43 +1210,29 @@ export function AdminInquiryTimelineWorkspace({
                 })}
               </div>
 
-              <div className="flex justify-between items-center pt-2 border-t border-gray-200">
-                <span className="text-sm text-gray-700 font-medium">询价总计</span>
-                <span className="text-lg font-bold text-brand-600">
+              <div className="flex justify-between items-center pt-2 border-t border-[var(--brand-color-border-secondary)]">
+                <span className="text-sm text-[var(--brand-color-text-secondary)] font-medium">询价总计</span>
+                <span className={`text-lg font-bold ${uiSurfaces.textInteractive}`}>
                   ¥{inquiryTotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}
                 </span>
               </div>
 
+              {quoteError && <p role="alert" className="rounded border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-2.5 py-1.5 text-xs text-[var(--brand-color-error-text)]">{quoteError}</p>}
+              {quoteNotice && <p role="status" className="rounded border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-2.5 py-1.5 text-xs text-[var(--brand-color-success-text)]">{quoteNotice}</p>}
               <button
                 type="button"
-                onClick={async () => {
-                  if (!confirm('确定提交报价单给客户吗？')) return;
-                  const alreadyRecorded = inquiry.hasUnresolvedPricing !== true
-                    && Boolean(inquiry.operationLogs)
-                    && inquiry.operationLogs !== '[]'
-                    && inquiry.operationLogs !== '';
-                  const wasAwaitingQuote = (ADMIN_INQUIRY_TODO_STATUSES as readonly string[]).includes(inquiry.status)
-                    && inquiry.activeQuote?.status !== 'sent'
-                    && inquiry.activeQuote?.status !== 'accepted'
-                    && !alreadyRecorded;
-                  const quoteRes = await fetch(`/api/inquiries/${inquiry.id}/quote`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ items: inquiryItems }),
+                disabled={quoteSubmitting}
+                onClick={() => {
+                  setQuoteConfirm({
+                    title: '确认提交报价单',
+                    description: '确定将当前填写的报价单提交并发送给客户吗？',
+                    confirmLabel: '确认提交',
+                    action: () => submitRegularQuote(false),
                   });
-                  if (!quoteRes.ok) {
-                    const err = await quoteRes.json().catch(() => ({}));
-                    alert('提交失败：' + (err.error || '未知错误'));
-                    return;
-                  }
-                  setItemEdits(null);
-                  notifyAdminInquiryTodoChanged(wasAwaitingQuote ? -1 : undefined);
-                  await fetchData();
-                  alert('报价已提交');
                 }}
-                className="w-full py-2.5 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700"
+                className="w-full py-2.5 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 disabled:opacity-50"
               >
-                提交报价
+                {quoteSubmitting ? '提交中…' : '提交报价'}
               </button>
             </section>
           )}
@@ -1162,6 +1247,20 @@ export function AdminInquiryTimelineWorkspace({
           />
         </aside>
       </div>
+      <AdminConfirmDialog
+        open={Boolean(quoteConfirm)}
+        title={quoteConfirm?.title ?? ''}
+        description={quoteConfirm?.description}
+        confirmLabel={quoteConfirm?.confirmLabel}
+        loading={quoteSubmitting}
+        onCancel={() => { if (!quoteSubmitting) setQuoteConfirm(null); }}
+        onConfirm={async () => {
+          const current = quoteConfirm;
+          if (!current) return;
+          setQuoteConfirm(null);
+          await current.action();
+        }}
+      />
     </div>
   );
 }
@@ -1191,13 +1290,13 @@ function TimelineEventBody({
                 const brand = item.brand || item.product?.brand || '';
                 const catalog = item.catalogNumber || item.product?.catalogNumber || '';
                 return (
-                  <div key={item.id ?? idx} className="min-w-0 rounded border border-gray-100 bg-gray-50/80 p-2.5 space-y-1">
-                    <p className="font-medium text-gray-900 break-all">{name}</p>
-                    <p className="text-gray-600 break-all">
+                  <div key={item.id ?? idx} className="min-w-0 rounded border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-2.5 space-y-1">
+                    <p className="font-medium text-[var(--brand-color-text)] break-all">{name}</p>
+                    <p className="text-[var(--brand-color-text-secondary)] break-all">
                       {[brand, catalog].filter(Boolean).join(' · ') || '未指定品牌/货号'}
                       {item.spec ? ` · ${item.spec}` : ''}
                     </p>
-                    <p className="text-gray-700 break-words">
+                    <p className="text-[var(--brand-color-text-secondary)] break-words">
                       数量：{item.quantity ?? 1}{item.unit ? ` ${item.unit}` : ''} · 期望货期：<span className="break-all">{item.customerLeadTime || '不限'}</span>
                     </p>
                   </div>
@@ -1206,8 +1305,8 @@ function TimelineEventBody({
             </div>
           )}
           {inquiry.notes && (
-            <div className="min-w-0 rounded border border-gray-100 bg-gray-50 px-2.5 py-2 text-gray-700 whitespace-pre-wrap break-words">
-              <span className="font-medium text-gray-800">初始备注：</span>
+            <div className="min-w-0 rounded border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-2 text-[var(--brand-color-text)] whitespace-pre-wrap break-words">
+              <span className="font-medium text-[var(--brand-color-text)]">初始备注：</span>
               {inquiry.notes}
             </div>
           )}
@@ -1261,7 +1360,7 @@ function TimelineEventBody({
             <span className="font-medium text-gray-800">对客户供货条件：</span>
             {reply.customerConditions}
           </p>
-          <p className="rounded bg-amber-50/70 px-2 py-1 text-amber-950 break-all">
+          <p className="rounded border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-2 py-1 text-[var(--brand-color-warning-text)] break-all">
             <span className="font-medium">内部供货与付款条件：</span>
             {reply.conditions}
           </p>
@@ -1274,23 +1373,23 @@ function TimelineEventBody({
       const statusText = QUOTE_STATUS_LABELS[effectiveStatus] ?? effectiveStatus;
       return (
         <div className="min-w-0 space-y-2.5 text-xs">
-          <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4 rounded bg-gray-50 p-2 text-gray-700">
+          <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4 rounded border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-2 text-[var(--brand-color-text)]">
             <div className="min-w-0">
-              <span className="text-gray-500 block">状态</span>
-              <span className="font-medium text-gray-900">{statusText}</span>
+              <span className="text-[var(--brand-color-text-secondary)] block">状态</span>
+              <span className="font-medium text-[var(--brand-color-text)]">{statusText}</span>
             </div>
             <div className="min-w-0">
-              <span className="text-gray-500 block">总额</span>
-              <span className="font-medium text-gray-900">
+              <span className="text-[var(--brand-color-text-secondary)] block">总额</span>
+              <span className="font-medium text-[var(--brand-color-text)]">
                 ¥{quote.subtotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}
               </span>
             </div>
             <div className="min-w-0">
-              <span className="text-gray-500 block">发出时间</span>
+              <span className="text-[var(--brand-color-text-secondary)] block">发出时间</span>
               <span>{formatDateTimeSafe(quote.sentAt)}</span>
             </div>
             <div className="min-w-0">
-              <span className="text-gray-500 block">有效期</span>
+              <span className="text-[var(--brand-color-text-secondary)] block">有效期</span>
               <span>{formatDateTimeSafe(quote.validUntil)}</span>
             </div>
           </div>
@@ -1304,20 +1403,20 @@ function TimelineEventBody({
                 return (
                   <div
                     key={line.id ?? idx}
-                    className="min-w-0 rounded border border-gray-100 bg-gray-50/60 p-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between"
+                    className="min-w-0 rounded border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="font-medium text-gray-900 break-all">
+                      <p className="font-medium text-[var(--brand-color-text)] break-all">
                         {line.name || '未知产品'}
-                        {line.catalogNumber ? <span className="text-gray-500 font-normal"> · {line.catalogNumber}</span> : null}
+                        {line.catalogNumber ? <span className="text-[var(--brand-color-text-secondary)] font-normal"> · {line.catalogNumber}</span> : null}
                       </p>
-                      <p className="text-gray-600 break-all">
+                      <p className="text-[var(--brand-color-text-secondary)] break-all">
                         货期：{line.leadTime || '未记录'}
                         {line.notes ? ` · 条件：${line.notes}` : ''}
                         {(line.orderedQty ?? 0) > 0 ? ` · 已下单 ${line.orderedQty}/${qty}` : ''}
                       </p>
                     </div>
-                    <div className="shrink-0 text-gray-800 sm:text-right">
+                    <div className="shrink-0 text-[var(--brand-color-text)] sm:text-right">
                       <p>¥{price.toFixed(2)} × {qty}</p>
                       <p className="font-semibold">¥{Number(lineTotal).toFixed(2)}</p>
                     </div>
@@ -1328,15 +1427,15 @@ function TimelineEventBody({
           )}
 
           {operationLog && (
-            <div className="min-w-0 rounded border border-blue-100 bg-blue-50/70 p-2.5 space-y-1">
-              <div className="flex flex-wrap justify-between gap-2 text-blue-800">
+            <div className="min-w-0 rounded border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-2.5 space-y-1">
+              <div className="flex flex-wrap justify-between gap-2 text-[var(--brand-color-info-text)]">
                 <span className="font-medium break-all">
                   报价操作记录：{operationLog.adminEmail || operationLog.adminId || '管理员'}
                 </span>
                 <span>{formatDateTimeSafe(operationLog.time)}</span>
               </div>
               {operationLog.items?.map((it, idx) => (
-                <div key={idx} className="text-gray-700 break-all">
+                <div key={idx} className="text-[var(--brand-color-text)] break-all">
                   · {it.name} | 单价: {it.price != null ? `¥${it.price}` : '未定价'} | 数量: {it.quantity} | 货期: {it.leadTime || '-'}
                 </div>
               ))}
@@ -1349,13 +1448,13 @@ function TimelineEventBody({
     case 'quote_operation_log': {
       const { log } = event;
       return (
-        <div className="min-w-0 rounded border border-blue-100 bg-blue-50/70 p-2.5 text-xs space-y-1">
-          <div className="flex flex-wrap justify-between gap-2 text-blue-800">
+        <div className="min-w-0 rounded border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-2.5 text-xs space-y-1">
+          <div className="flex flex-wrap justify-between gap-2 text-[var(--brand-color-info-text)]">
             <span className="font-medium break-all">{log.adminEmail || log.adminId || '管理员'}</span>
             <span>{formatDateTimeSafe(log.time)}</span>
           </div>
           {log.items?.map((it, idx) => (
-            <div key={idx} className="text-gray-700 break-all">
+            <div key={idx} className="text-[var(--brand-color-text)] break-all">
               · {it.name} | 单价: {it.price != null ? `¥${it.price}` : '未定价'} | 数量: {it.quantity} | 货期: {it.leadTime || '-'}
             </div>
           ))}

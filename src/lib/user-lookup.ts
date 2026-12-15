@@ -6,6 +6,7 @@ type UserRow = {
   email: string;
   password: string | null;
   googleEmail: string | null;
+  deactivatedAt: Date | null;
 };
 
 export async function findUserByEmailCaseInsensitive(
@@ -13,7 +14,7 @@ export async function findUserByEmailCaseInsensitive(
 ): Promise<UserRow | null> {
   const normalized = normalizeEmail(email);
   const users = await prisma.$queryRaw<UserRow[]>`
-    SELECT id, email, password, googleEmail
+    SELECT id, email, password, googleEmail, deactivatedAt
     FROM User
     WHERE lower(email) = ${normalized}
     LIMIT 1
@@ -26,7 +27,7 @@ export async function findUserByOAuthEmailCaseInsensitive(
 ): Promise<UserRow | null> {
   const normalized = normalizeEmail(email);
   const users = await prisma.$queryRaw<UserRow[]>`
-    SELECT id, email, password, googleEmail
+    SELECT id, email, password, googleEmail, deactivatedAt
     FROM User
     WHERE lower(email) = ${normalized} OR lower(googleEmail) = ${normalized}
     LIMIT 1

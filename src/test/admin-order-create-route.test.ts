@@ -178,4 +178,23 @@ describe('POST /api/admin/orders fee and price validation', () => {
     });
     expect(db.prepare('SELECT points FROM User WHERE id = ?').get('cust_points')).toEqual({ points: 80 });
   });
+
+  it('persists product brand from catalog and falls back to item brand for custom lines', async () => {
+    seedAntibody(100);
+    const res = await ordersPOST(makeReq({
+      customerEmail: 'cust@test.com',
+      paymentMethod: 'bank_transfer',
+      items: [
+        { productId: 'prod_ab', catalogNumber: 'AB-1', name: '抗体A', price: 100, quantity: 1 },
+        { name: '手工商品', brand: ' 自填品牌 ', price: 50, quantity: 1 },
+      ],
+    }));
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    const rows = getTestDb().prepare('SELECT name, brand FROM OrderItem WHERE orderId = ? ORDER BY position').all(json.orderId);
+    expect(rows).toEqual([
+      { name: '抗体A', brand: 'CST' },
+      { name: '手工商品', brand: '自填品牌' },
+    ]);
+  });
 });

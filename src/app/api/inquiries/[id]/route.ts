@@ -121,16 +121,14 @@ export async function PATCH(
       if (!Array.isArray(itemsArray)) {
         return NextResponse.json({ error: 'items must be an array' }, { status: 400 });
       }
-      updateData.inquiryItems = {
-        deleteMany: {},
-        create: toInquiryItemCreates(itemsArray as Array<Record<string, unknown>>),
-      };
+      const rawItems = itemsArray as Array<Record<string, unknown>>;
+      const creates = toInquiryItemCreates(rawItems);
 
       const logEntry: LogEntry = {
         adminId: user.id,
         adminEmail: user.email,
         time: new Date().toISOString(),
-        items: (itemsArray as Array<Record<string, unknown>>).map((i) => ({
+        items: rawItems.map((i) => ({
           name: (i.name as string) || ((i.product as Record<string, unknown>)?.name as string) || '',
           price: (i.price as number) ?? 0,
           quantity: (i.quantity as number) ?? 1,
@@ -140,9 +138,87 @@ export async function PATCH(
       const existingLogs: LogEntry[] = inquiry.operationLogs ? JSON.parse(inquiry.operationLogs) : [];
       existingLogs.push(logEntry);
       updateData.operationLogs = JSON.stringify(existingLogs);
-    }
 
-    if (Object.keys(updateData).length > 0) {
+      await prisma.$transaction(async (tx) => {
+        const existingItems = await tx.inquiryItem.findMany({
+          where: { inquiryId: id },
+          orderBy: [{ position: 'asc' }, { id: 'asc' }],
+          select: { id: true, position: true },
+        });
+        const claimedIds = new Set<string>();
+        const matchedIds: Array<string | null> = creates.map(() => null);
+        const existingById = new Map(existingItems.map((item) => [item.id, item]));
+        const existingByPos = new Map(existingItems.map((item) => [item.position, item]));
+
+        rawItems.forEach((raw, idx) => {
+          const rawId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : null;
+          if (rawId && existingById.has(rawId) && !claimedIds.has(rawId)) {
+            matchedIds[idx] = rawId;
+            claimedIds.add(rawId);
+          }
+        });
+        rawItems.forEach((raw, idx) => {
+          if (matchedIds[idx]) return;
+          const rawId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : null;
+          if (rawId && !existingById.has(rawId)) return;
+          const byPos = existingByPos.get(idx);
+          if (byPos && !claimedIds.has(byPos.id)) {
+            matchedIds[idx] = byPos.id;
+            claimedIds.add(byPos.id);
+          }
+        });
+
+        const toDeleteIds = existingItems.filter((item) => !claimedIds.has(item.id)).map((item) => item.id);
+        if (toDeleteIds.length > 0) {
+          await tx.quoteItem.updateMany({ where: { inquiryItemId: { in: toDeleteIds } }, data: { inquiryItemId: null } });
+          await tx.inquiryItem.deleteMany({ where: { id: { in: toDeleteIds } } });
+        }
+
+        const keptEntries = matchedIds
+          .map((matchedId, idx) => ({ matchedId, idx }))
+          .filter((entry): entry is { matchedId: string; idx: number } => entry.matchedId !== null);
+        for (let offset = 0; offset < keptEntries.length; offset += 1) {
+          await tx.inquiryItem.update({
+            where: { id: keptEntries[offset].matchedId },
+            data: { position: -(offset + 1) },
+          });
+        }
+
+        for (let idx = 0; idx < creates.length; idx += 1) {
+          const payload = creates[idx];
+          const matchedId = matchedIds[idx];
+          if (matchedId) {
+            await tx.inquiryItem.update({
+              where: { id: matchedId },
+              data: {
+                position: payload.position,
+                productId: payload.productId ?? null,
+                catalogNumber: payload.catalogNumber ?? null,
+                name: payload.name,
+                unitPrice: payload.unitPrice ?? null,
+                clientPrice: payload.clientPrice ?? null,
+                quantity: payload.quantity ?? 1,
+                lineTotal: payload.lineTotal ?? null,
+                leadTime: payload.leadTime ?? null,
+                available: payload.available ?? null,
+                ordered: payload.ordered ?? false,
+                pricingSource: payload.pricingSource ?? null,
+                metadata: payload.metadata ?? null,
+              },
+            });
+          } else {
+            await tx.inquiryItem.create({
+              data: {
+                ...payload,
+                inquiryId: id,
+              },
+            });
+          }
+        }
+
+        await tx.inquiry.update({ where: { id }, data: updateData });
+      });
+    } else if (Object.keys(updateData).length > 0) {
       await prisma.inquiry.update({ where: { id }, data: updateData });
     }
 

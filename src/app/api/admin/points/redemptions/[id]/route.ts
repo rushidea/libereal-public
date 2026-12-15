@@ -1,24 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/session';
+import { readAdminPointsMutation } from '@/lib/admin-points-step-up';
 import type { Prisma } from '@prisma/client';
 
-const VALID_STATUSES = ['pending', 'shipped', 'completed', 'cancelled'];
+const VALID_STATUSES = ['pending', 'processing', 'shipped', 'completed', 'cancelled'];
 
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const user = await requireAdmin('points.write');
-  if (user instanceof NextResponse) return user;
-
   try {
-    const body = await req.json();
+    const mutation = await readAdminPointsMutation(req);
+    if (mutation instanceof NextResponse) return mutation;
+    const { body } = mutation;
     const { status, trackingNumber, adminNote } = body;
 
-    if (status !== undefined && !VALID_STATUSES.includes(status)) {
+    if (status !== undefined && (typeof status !== 'string' || !VALID_STATUSES.includes(status))) {
       return NextResponse.json({ error: `无效的状态，必须是 ${VALID_STATUSES.join(', ')}` }, { status: 400 });
+    }
+
+    if ((trackingNumber != null && typeof trackingNumber !== 'string') ||
+        (adminNote != null && typeof adminNote !== 'string')) {
+      return NextResponse.json({ error: '物流单号和备注须为文本' }, { status: 400 });
     }
 
     const updateData: Prisma.PointsRedemptionUpdateInput = {};

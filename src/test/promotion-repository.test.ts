@@ -13,18 +13,28 @@ const input = {
 };
 beforeEach(() => {
   db = new Database(':memory:');
-  db.exec(`CREATE TABLE Product (id TEXT PRIMARY KEY, name TEXT, catalogNumber TEXT, hazardous INTEGER, deletedAt TEXT, originalPrice REAL);
-    CREATE TABLE ProductVariant (id TEXT PRIMARY KEY, productId TEXT, catalogNumber TEXT, spec TEXT, originalPrice REAL);
+  db.exec(`CREATE TABLE Product (id TEXT PRIMARY KEY, name TEXT, catalogNumber TEXT, hazardous INTEGER, deletedAt TEXT, originalPrice REAL, isListed INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE ProductVariant (id TEXT PRIMARY KEY, productId TEXT, catalogNumber TEXT, spec TEXT, originalPrice REAL, isActive INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE Promotion (id TEXT PRIMARY KEY,name TEXT,type TEXT,value REAL,status TEXT,startsAt INTEGER,endsAt INTEGER,priority INTEGER,exclusive INTEGER,createdBy TEXT,createdAt INTEGER,updatedAt INTEGER,ruleDefinition TEXT,ruleVersion INTEGER);
     CREATE TABLE PromotionProduct (id TEXT PRIMARY KEY,promotionId TEXT,productId TEXT,variantId TEXT,groupKey TEXT);
     CREATE TABLE AuditLog (id TEXT PRIMARY KEY,actorId TEXT,action TEXT,resource TEXT,targetType TEXT,targetId TEXT,beforeData TEXT,afterData TEXT,createdAt INTEGER);
-    INSERT INTO Product VALUES ('sample-main','凝胶','GEL',0,NULL,100),('sample-addon','膜','PVDF',0,NULL,100);
-    INSERT INTO ProductVariant VALUES ('roll','sample-addon','PVDF-ROLL','卷',200);`);
+    INSERT INTO Product (id, name, catalogNumber, hazardous, deletedAt, originalPrice) VALUES ('sample-main','凝胶','GEL',0,NULL,100),('sample-addon','膜','PVDF',0,NULL,100);
+    INSERT INTO ProductVariant (id, productId, catalogNumber, spec, originalPrice) VALUES ('roll','sample-addon','PVDF-ROLL','卷',200);`);
   db.exec(readFileSync('prisma/migrations/20261030100000_add_promotion_create_receipt/migration.sql', 'utf8'));
   db.exec(readFileSync('prisma/migrations/20261030110000_add_promotion_catalog_selection/migration.sql', 'utf8'));
   repository = new PromotionRepository(db);
 });
 afterEach(() => db.close());
+it('filters stale bindings and stops finding campaigns via hidden identities', () => {
+  const promotion = repository.save({ ...input, status: 'active' }, 'admin');
+  const now = new Date('2026-09-05');
+  db.prepare('UPDATE ProductVariant SET isActive = 0 WHERE id = ?').run('roll');
+  expect(repository.activeForProducts(['sample-addon'], now)).toEqual([]);
+  expect(repository.activeForProducts(['sample-main'], now)[0]?.bindings).toEqual([input.products[0]]);
+  db.prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('sample-main');
+  expect(repository.activeForProducts(['sample-main', 'sample-addon'], now)).toEqual([]);
+  expect(repository.get(promotion.id).products).toHaveLength(2);
+});
 it('草稿保存、发布与版本变更均留下审计记录', () => {
   const draft = repository.save(input, 'admin');
   expect(draft.ruleVersion).toBe(1);
@@ -125,7 +135,7 @@ it('目录价草稿保留全部规格意图，发布时重新解析但未接通�
     { productId: 'sample-addon', allVariants: true, groupKey: 'addon' }];
   const draft = repository.save({ ...input, ruleDefinition: catalogDefinition, catalogSelections: selections }, 'admin');
   expect(draft.catalogSelections).toEqual(selections);
-  db.prepare('INSERT INTO ProductVariant VALUES (?, ?, ?, ?, ?)').run('sheet', 'sample-addon', 'PVDF-SHEET', '片', 250);
+  db.prepare('INSERT INTO ProductVariant (id, productId, catalogNumber, spec, originalPrice) VALUES (?, ?, ?, ?, ?)').run('sheet', 'sample-addon', 'PVDF-SHEET', '片', 250);
   expect(() => repository.save({ status: 'active', expectedVersion: draft.ruleVersion }, 'admin', draft.id)).toThrow('PROMOTION_CATALOG_RUNTIME_NOT_READY');
   const after = repository.get(draft.id);
   expect(after.status).toBe('draft');
@@ -151,7 +161,7 @@ it('发布事务冻结 allVariants 的当时规格及独立参考价，暂停重
   const draft = runtimeReadyRepository.save({ ...input, ruleDefinition: catalogDefinition,
     catalogSelections: [{ productId: 'sample-main', variantId: null, groupKey: 'main' },
       { productId: 'sample-addon', allVariants: true, groupKey: 'addon' }] }, 'admin');
-  db.prepare('INSERT INTO ProductVariant VALUES (?, ?, ?, ?, ?)').run('sheet', 'sample-addon', 'PVDF-SHEET', '片', 250);
+  db.prepare('INSERT INTO ProductVariant (id, productId, catalogNumber, spec, originalPrice) VALUES (?, ?, ?, ?, ?)').run('sheet', 'sample-addon', 'PVDF-SHEET', '片', 250);
 
   const published = runtimeReadyRepository.save({ status: 'active', expectedVersion: draft.ruleVersion }, 'admin', draft.id);
   expect(published.frozenCatalogSelections).toEqual([
@@ -163,7 +173,7 @@ it('发布事务冻结 allVariants 的当时规格及独立参考价，暂停重
   runtimeReadyRepository.save({ status: 'paused' }, 'admin', published.id);
   runtimeReadyRepository.save({ name: '仅修改名称', products: published.products.map(({ productId, variantId, groupKey }) => ({ productId, variantId, groupKey })),
     catalogSelections: published.catalogSelections }, 'admin', published.id);
-  db.prepare('INSERT INTO ProductVariant VALUES (?, ?, ?, ?, ?)').run('tube', 'sample-addon', 'PVDF-TUBE', '管', 300);
+  db.prepare('INSERT INTO ProductVariant (id, productId, catalogNumber, spec, originalPrice) VALUES (?, ?, ?, ?, ?)').run('tube', 'sample-addon', 'PVDF-TUBE', '管', 300);
   db.prepare('UPDATE ProductVariant SET originalPrice = ? WHERE id = ?').run(275, 'roll');
   const republished = runtimeReadyRepository.save({ status: 'active' }, 'admin', published.id);
   expect(republished.frozenCatalogSelections?.map(({ variantId }) => variantId)).toEqual([null, 'roll', 'sheet']);
@@ -177,7 +187,7 @@ it('暂停期间显式更改选择后，重新发布建立新的规格冻结', (
       { productId: 'sample-addon', variantId: 'roll', groupKey: 'addon' }] }, 'admin');
   const published = runtimeReadyRepository.save({ status: 'active' }, 'admin', draft.id);
   runtimeReadyRepository.save({ status: 'paused' }, 'admin', published.id);
-  db.prepare('INSERT INTO ProductVariant VALUES (?, ?, ?, ?, ?)').run('sheet', 'sample-addon', 'PVDF-SHEET', '片', 250);
+  db.prepare('INSERT INTO ProductVariant (id, productId, catalogNumber, spec, originalPrice) VALUES (?, ?, ?, ?, ?)').run('sheet', 'sample-addon', 'PVDF-SHEET', '片', 250);
   const changed = runtimeReadyRepository.save({ products: [
     { productId: 'sample-main', variantId: null, groupKey: 'main' },
     { productId: 'sample-addon', variantId: 'sheet', groupKey: 'addon' },

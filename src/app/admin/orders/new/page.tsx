@@ -1,456 +1,648 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { CheckCircle, ChevronRight, CreditCard, MapPin, Package, Plus, Trash2, Users, Zap } from 'lucide-react';
+import { isAdminMfaStepUpResponse, useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
+import { AdminOrderProductPicker, type PickedOrderCatalogLine } from '@/components/admin/orders/AdminOrderProductPicker';
+import { AdminPageHeader } from '@/components/admin/workbench';
+import { workbenchControl } from '@/components/admin/workbench/workbench-styles';
 import { useCart } from '@/context/CartContext';
-import { ArrowLeft, Users, MapPin, CreditCard, CheckCircle, Zap, ChevronRight, Package, ShoppingCart } from 'lucide-react';
-import type { User } from '@prisma/client';
-import { ADMIN_PROXY_ORDER_PATH, adminProxyOrderErrorMessage, buildAdminProxyOrderBody, proxyOrderServiceFees, type AdminProxyOrderItem } from '@/data/admin-proxy-order';
+import { useToast } from '@/context/ToastContext';
+import {
+  ADMIN_PROXY_ORDER_PATH,
+  adminProxyOrderErrorMessage,
+  buildAdminProxyOrderBody,
+  proxyOrderServiceFees,
+  type AdminProxyOrderItem,
+} from '@/data/admin-proxy-order';
 import { formatOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
-
-interface Customer extends User {
-  addresses: Address[];
-}
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 interface Address {
   id: string;
-  userId: string;
+  userId?: string;
   name: string;
   phone: string;
   address: string;
-  label: string | null;
+  label?: string | null;
   institution: string | null;
   isDefault: number;
-  createdAt: Date;
-  updatedAt: Date;
 }
 
-interface CartProductItem {
-  isQuickOrder: false;
-  product: {
-    id: string;
-    name: string;
-    brand: string;
-    catalogNumber: string;
-    spec: string | null;
-    target: string | null;
-    price: number;
-    promotionalPrice: number | null;
-    promotion: string | null;
-    originalPrice: number | null;
-  };
-  quantity: number;
+interface Customer {
+  id: string;
+  name: string | null;
+  email: string;
+  phone?: string | null;
+  institution: string | null;
+  addresses: Address[];
 }
 
-const PAYMENT_METHODS = ORDER_PAYMENT_METHODS.map(method => ({
+interface DraftOrderLine extends AdminProxyOrderItem {
+  variantId?: string | null;
+  unit?: string | null;
+  cartKey?: string | null;
+  needsPriceResolution?: boolean;
+}
+
+const PAYMENT_METHODS = ORDER_PAYMENT_METHODS.map((method) => ({
   value: method.value,
   label: method.label,
   desc: method.description,
 }));
 
-type Step = 'customer' | 'address' | 'payment' | 'confirm';
-
-const STEP_ORDER: Step[] = ['customer', 'address', 'payment', 'confirm'];
+function finitePositiveOrZero(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
 
 export default function NewOrderPage() {
   const { data: session } = useSession();
   const router = useRouter();
-  const { items, removeItem } = useCart();
+  const { items: cartItems, removeItem } = useCart();
+  const { show } = useToast();
+  const { begin: beginMfaStepUp, dialog: mfaDialog } = useAdminMfaStepUp();
 
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customersLoading, setCustomersLoading] = useState(true);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [selectedAddress, setSelectedAddress] = useState<Address | null>(null);
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const [customerSearch, setCustomerSearch] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<string>('');
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [draftLines, setDraftLines] = useState<DraftOrderLine[]>([]);
+  const [cartInitialized, setCartInitialized] = useState(false);
+  const [showPicker, setShowPicker] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [warnings, setWarnings] = useState<string[]>([]);
 
-
+  // Initial customer load (calls /api/admin/customers with no query first)
   useEffect(() => {
-    fetch('/api/admin/customers')
-      .then(r => r.json())
-      .then(data => {
-        if (data.customers) setCustomers(data.customers);
+    let active = true;
+    const trimmed = customerSearch.trim();
+    const url = trimmed
+      ? `/api/admin/customers?q=${encodeURIComponent(trimmed)}&limit=50`
+      : '/api/admin/customers';
+    const timer = window.setTimeout(() => {
+      setCustomersLoading(true);
+      fetch(url)
+        .then((r) => (r.ok ? r.json() : { customers: [] }))
+        .then((data: { customers?: Customer[] }) => {
+          if (active && Array.isArray(data.customers)) setCustomers(data.customers);
+        })
+        .catch(() => {})
+        .finally(() => { if (active) setCustomersLoading(false); });
+    }, trimmed ? 220 : 0);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [customerSearch]);
+
+  // One-time safe import of non-quick cart items, re-pricing masked prices via catalog API
+  useEffect(() => {
+    if (cartInitialized) return;
+    setCartInitialized(true);
+    const productCartItems = cartItems.filter((item) => !item.isQuickOrder);
+    if (productCartItems.length === 0) return;
+
+    const initial: DraftOrderLine[] = productCartItems.map((raw) => {
+      const item = raw as unknown as {
+        product: {
+          id: string;
+          name: string;
+          brand: string;
+          catalogNumber: string;
+          spec?: string | null;
+          price?: number | null;
+          promotionalPrice?: number | null;
+        };
+        quantity: number;
+      };
+      const resolvedPrice = finitePositiveOrZero(item.product.promotionalPrice) ?? finitePositiveOrZero(item.product.price);
+      return {
+        productId: item.product.id,
+        name: item.product.name,
+        brand: item.product.brand,
+        catalogNumber: item.product.catalogNumber,
+        spec: item.product.spec ?? null,
+        price: resolvedPrice ?? 0,
+        quantity: Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1,
+        shippedQty: 0,
+        leadTime: null,
+        status: 'pending',
+        cartKey: item.product.id,
+        needsPriceResolution: resolvedPrice === null,
+      };
+    });
+
+    setDraftLines(initial);
+
+    // Resolve real prices for any cart items whose price was masked
+    const maskedItems = initial.filter((line) => line.needsPriceResolution);
+    if (maskedItems.length > 0) {
+      void Promise.all(
+        maskedItems.map(async (line) => {
+          try {
+            const res = await fetch(`/api/admin/orders/catalog?q=${encodeURIComponent(line.catalogNumber || line.name)}&limit=10`);
+            if (!res.ok) return null;
+            const data = (await res.json()) as {
+              products?: Array<{
+                id: string;
+                price: number;
+                promotionalPrice?: number | null;
+                variants?: Array<{ id: string; spec: string; price: number; promotionalPrice?: number | null }>;
+              }>;
+            };
+            const matchedProduct = data.products?.find((p) => p.id === line.productId) ?? data.products?.[0];
+            if (!matchedProduct) return null;
+            const matchedVariant = line.spec
+              ? matchedProduct.variants?.find((v) => v.spec === line.spec)
+              : undefined;
+            const unitPrice = matchedVariant
+              ? (finitePositiveOrZero(matchedVariant.promotionalPrice) ?? finitePositiveOrZero(matchedVariant.price) ?? 0)
+              : (finitePositiveOrZero(matchedProduct.promotionalPrice) ?? finitePositiveOrZero(matchedProduct.price) ?? 0);
+            return { productId: line.productId, variantId: matchedVariant?.id ?? null, unitPrice };
+          } catch {
+            return null;
+          }
+        }),
+      ).then((resolved) => {
+        const byProductId = new Map(resolved.filter((r): r is NonNullable<typeof r> => r !== null).map((r) => [r.productId, r]));
+        if (byProductId.size === 0) return;
+        setDraftLines((prev) => prev.map((line) => {
+          const hit = line.needsPriceResolution ? byProductId.get(line.productId) : undefined;
+          return hit ? { ...line, price: hit.unitPrice, variantId: hit.variantId ?? line.variantId, needsPriceResolution: false } : line;
+        }));
       });
-  }, []);
-
-  const productItems = items.filter(i => !i.isQuickOrder) as unknown as CartProductItem[];
-
-  const subtotal = productItems.reduce((sum, item) => {
-    return sum + (item.product.promotionalPrice ?? item.product.price) * item.quantity;
-  }, 0);
-
-  const formatPrice = (price: number) =>
-    new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(price);
-
-  const { platformFee, transferFee } = proxyOrderServiceFees(paymentMethod, subtotal);
-  const extraFee = platformFee + transferFee;
-  const grandTotal = subtotal + extraFee;
-
-  const handleCustomerSelect = (c: Customer) => {
-    setSelectedCustomer(c);
-    setSelectedAddress(null);
-    setShowCustomerDropdown(false);
-    setCustomerSearch('');
-  };
+    }
+  }, [cartInitialized, cartItems]);
 
   useEffect(() => {
     if (!showCustomerDropdown) return;
     const handler = (e: MouseEvent) => {
       const target = e.target as Element;
-      if (!target.closest('.customer-dropdown')) {
-        setShowCustomerDropdown(false);
-      }
+      if (!target.closest('.customer-dropdown')) setShowCustomerDropdown(false);
     };
     document.addEventListener('click', handler);
     return () => document.removeEventListener('click', handler);
   }, [showCustomerDropdown]);
 
-  const handleSubmit = async () => {
-    if (!selectedCustomer || !paymentMethod || productItems.length === 0) return;
+  const subtotal = draftLines.reduce((sum, item) => {
+    const unitPrice = Number.isFinite(item.price) ? item.price : 0;
+    const qty = Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1;
+    return sum + unitPrice * qty;
+  }, 0);
+
+  const formatPrice = (price: number) =>
+    new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(Number.isFinite(price) ? price : 0);
+
+  const { platformFee, transferFee } = proxyOrderServiceFees(paymentMethod, subtotal);
+  const grandTotal = subtotal + platformFee + transferFee;
+
+  function handleCustomerSelect(c: Customer) {
+    setSelectedCustomer(c);
+    setSelectedAddress(null);
+    setShowCustomerDropdown(false);
+    setCustomerSearch('');
+  }
+
+  function handleAddPickedProduct(picked: PickedOrderCatalogLine) {
+    setDraftLines((prev) => {
+      const existingIndex = prev.findIndex(
+        (line) => line.productId === picked.productId && (line.variantId ?? null) === (picked.variantId ?? null),
+      );
+      if (existingIndex >= 0) {
+        const next = [...prev];
+        next[existingIndex] = { ...next[existingIndex], quantity: next[existingIndex].quantity + 1 };
+        return next;
+      }
+      return [
+        ...prev,
+        {
+          productId: picked.productId,
+          variantId: picked.variantId ?? null,
+          name: picked.name,
+          brand: picked.brand,
+          catalogNumber: picked.catalogNumber,
+          spec: picked.spec ?? null,
+          unit: picked.unit ?? null,
+          price: picked.price,
+          quantity: 1,
+          shippedQty: 0,
+          leadTime: null,
+          status: 'pending',
+        },
+      ];
+    });
+    setShowPicker(false);
+  }
+
+  async function submitOrder(stepUpToken?: string) {
+    if (!selectedCustomer || !paymentMethod || draftLines.length === 0) return;
     setSubmitting(true);
     setError('');
+    setWarnings([]);
     try {
-      const orderItems: AdminProxyOrderItem[] = productItems.map(item => ({
-        productId: item.product.id,
-        name: item.product.name,
-        brand: item.product.brand,
-        catalogNumber: item.product.catalogNumber,
-        spec: item.product.spec || null,
-        price: item.product.promotionalPrice ?? item.product.price,
-        quantity: item.quantity,
+      const orderItems: AdminProxyOrderItem[] = draftLines.map((item) => ({
+        productId: item.productId,
+        name: item.name,
+        brand: item.brand,
+        catalogNumber: item.catalogNumber,
+        spec: item.spec ?? null,
+        price: Number.isFinite(item.price) ? item.price : 0,
+        quantity: Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1,
         shippedQty: 0,
         leadTime: null,
         status: 'pending',
+        ...(item.variantId ? { variantId: item.variantId } : {}),
+        ...(item.unit ? { unit: item.unit } : {}),
       }));
-      const body = buildAdminProxyOrderBody({
-        items: orderItems,
-        paymentMethod,
-        customerEmail: selectedCustomer.email,
-        subtotal,
-        address: selectedAddress,
-      });
+
+      const payload = {
+        ...buildAdminProxyOrderBody({
+          items: orderItems,
+          paymentMethod,
+          customerId: selectedCustomer.id,
+          customerEmail: selectedCustomer.email,
+          subtotal,
+          address: selectedAddress ? {
+            id: selectedAddress.id,
+            name: selectedAddress.name,
+            phone: selectedAddress.phone,
+            address: selectedAddress.address,
+            institution: selectedAddress.institution,
+          } : null,
+        }),
+        ...(stepUpToken ? { stepUpToken } : {}),
+      };
+
       const res = await fetch(ADMIN_PROXY_ORDER_PATH, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(payload),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = (await res.json().catch(() => ({}))) as {
+        orderId?: string;
+        error?: string;
+        warnings?: Array<{ message: string }>;
+      };
+
       if (!res.ok) {
-        throw new Error(adminProxyOrderErrorMessage(res.status, data.error));
+        if (!stepUpToken && isAdminMfaStepUpResponse(res.status, data.error)) {
+          await beginMfaStepUp((grantToken) => submitOrder(grantToken));
+          return;
+        }
+        const message = adminProxyOrderErrorMessage(res.status, data.error);
+        setError(message);
+        show(message, 'error');
+        return;
       }
-      productItems.forEach(item => removeItem(item.product.id));
+
+      for (const line of draftLines) {
+        if (line.cartKey) removeItem(line.cartKey);
+      }
+      if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+        setWarnings(data.warnings.map((w) => w.message));
+      }
+      show(`代客下单成功：${data.orderId || ''}`, 'success');
       router.push('/admin/orders');
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : '创建订单失败，请重试');
+    } catch {
+      setError('创建订单失败，请重试');
+      show('创建订单失败，请重试', 'error');
+    } finally {
       setSubmitting(false);
     }
-  };
+  }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const canProceed = (step: Step) => {
-    switch (step) {
-      case 'customer': return !!selectedCustomer;
-      case 'address': return true; // address is optional
-      case 'payment': return !!paymentMethod;
-      case 'confirm': return true;
-      default: return false;
-    }
-  };
-
-  if (!session || (session.user as User)?.role !== 'admin') {
+  if (!session || (session.user as { role?: string })?.role !== 'admin') {
     return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-gray-500 mb-4">请先以管理员身份登录</p>
-          <Link href="/admin" className="text-brand-600 hover:underline">返回管理后台</Link>
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <div className="space-y-3 text-center">
+          <p className={uiSurfaces.textSecondary}>请先以管理员身份登录</p>
+          <Link href="/admin" className={`inline-block underline ${uiSurfaces.textInteractive}`}>返回管理后台</Link>
         </div>
       </div>
     );
   }
 
+  const filteredCustomers = customers.filter((c) => {
+    if (!customerSearch.trim()) return true;
+    const q = customerSearch.trim().toLowerCase();
+    return (
+      (c.name || '').toLowerCase().includes(q)
+      || (c.institution || '').toLowerCase().includes(q)
+      || c.email.toLowerCase().includes(q)
+      || (c.phone || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="max-w-3xl">
-        <div className="mb-8 w-full overflow-x-auto pb-1">
-          <div className="flex min-w-max items-center gap-2">
-            {STEP_ORDER.map((step, idx) => {
-            const labels: Record<Step, string> = {
-              customer: '选择客户',
-              address: '配送地址',
-              payment: '付款方式',
-              confirm: '确认订单',
-            };
-            const icons: Record<Step, React.ReactNode> = {
-              customer: <Users className="w-4 h-4" />,
-              address: <MapPin className="w-4 h-4" />,
-              payment: <CreditCard className="w-4 h-4" />,
-              confirm: <CheckCircle className="w-4 h-4" />,
-            };
-            const isActive = step === 'customer';
-            const isDone = idx < STEP_ORDER.indexOf('customer');
-            return (
-              <div key={step} className="flex items-center gap-2">
-                <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                  isActive ? 'bg-brand-500 text-white' : isDone ? 'bg-brand-100 text-brand-700' : 'bg-gray-100 text-gray-400'
-                }`}>
-                  {icons[step]}
-                  {labels[step]}
-                </div>
-                {idx < STEP_ORDER.length - 1 && <ChevronRight className="w-4 h-4 text-gray-300" />}
-              </div>
-            );
-            })}
-          </div>
+    <div className="max-w-4xl space-y-5 pb-14">
+      <AdminPageHeader
+        title="代客下单"
+        description="直接在后台检索目录商品、选择规格、指定活跃客户与收货地址创建订单。"
+        backLink={{ href: '/admin/orders', label: '返回订单管理' }}
+      />
+
+      {/* 1. Customer */}
+      <section className={`relative space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel} ${showCustomerDropdown ? 'z-30' : 'z-10'}`}>
+        <div className="flex items-center gap-2">
+          <Users className="h-5 w-5 text-[var(--brand-color-primary)]" />
+          <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>1. 选择客户</h2>
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-4">
-          <div className="flex items-center gap-2 mb-4">
-            <Users className="w-5 h-5 text-brand-600" />
-            <h2 className="text-lg font-semibold text-gray-900">选择客户</h2>
-          </div>
-          <div className="relative customer-dropdown">
-            <button
-              onClick={() => setShowCustomerDropdown(v => !v)}
-              className="w-full flex items-center justify-between px-4 py-3 border border-gray-200 rounded-xl text-left hover:border-brand-400 transition-colors customer-dropdown"
-            >
-              {selectedCustomer ? (
-                <span className="text-gray-800">
-                  {selectedCustomer.name}
-                  {selectedCustomer.institution ? <span className="text-gray-400"> · {selectedCustomer.institution}</span> : null}
-                  <span className="text-gray-400"> · {selectedCustomer.email}</span>
-                </span>
-              ) : (
-                <span className="text-gray-400">请选择客户...</span>
-              )}
-              <ChevronRight className={`w-4 h-4 text-gray-400 transition-transform ${showCustomerDropdown ? 'rotate-90' : ''}`} />
-            </button>
-            {showCustomerDropdown && (
-              <div className="absolute left-0 right-0 top-full mt-1 bg-white rounded-xl shadow-xl border border-gray-100 z-50">
-                <div className="p-2 border-b border-gray-100 sticky top-0 bg-white rounded-t-xl">
-                  <input
-                    type="text"
-                    value={customerSearch}
-                    onChange={e => setCustomerSearch(e.target.value)}
-                    placeholder="搜索客户姓名/机构/邮箱..."
-                    autoFocus
-                    className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:border-brand-400 text-gray-900 placeholder-gray-400"
-                  />
-                </div>
-                <div className="max-h-64 overflow-y-auto customer-dropdown">
-                  {customers
-                    .filter(c => {
-                      if (!customerSearch) return true;
-                      const q = customerSearch.toLowerCase();
-                      return (
-                        (c.name || '').toLowerCase().includes(q) ||
-                        (c.institution?.toLowerCase().includes(q) ?? false) ||
-                        c.email.toLowerCase().includes(q)
-                      );
-                    })
-                    .map(c => (
-                      <button
-                        key={c.id}
-                        onClick={() => handleCustomerSelect(c)}
-                        className={`w-full text-left px-4 py-3 hover:bg-brand-50 transition-colors border-b border-gray-50 last:border-0 ${selectedCustomer?.id === c.id ? 'bg-brand-50' : ''}`}
-                      >
-                        <div className="text-sm font-medium text-gray-800">{c.name}</div>
-                        <div className="text-xs text-gray-400">{c.institution || c.email}</div>
-                      </button>
-                    ))}
-                  {customers.filter(c => {
-                    if (!customerSearch) return true;
-                    const q = customerSearch.toLowerCase();
-                    return (
-                        (c.name || '').toLowerCase().includes(q) ||
-                      (c.institution?.toLowerCase().includes(q) ?? false) ||
-                      c.email.toLowerCase().includes(q)
-                    );
-                  }).length === 0 && (
-                    <div className="px-4 py-6 text-sm text-gray-400 text-center">无匹配结果</div>
-                  )}
-                </div>
-              </div>
+        <div className="customer-dropdown relative">
+          <button
+            type="button"
+            onClick={() => setShowCustomerDropdown((v) => !v)}
+            className={`flex w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] px-4 py-3 text-left transition-colors hover:border-[var(--focus-ring)] ${workbenchControl}`}
+          >
+            {selectedCustomer ? (
+              <span className="text-sm text-[var(--text-title)]">
+                {selectedCustomer.name || selectedCustomer.email}
+                {selectedCustomer.institution ? <span className="text-[var(--text-secondary)]"> · {selectedCustomer.institution}</span> : null}
+                <span className="text-[var(--text-secondary)]"> · {selectedCustomer.email}</span>
+              </span>
+            ) : (
+              <span className="text-sm text-[var(--text-secondary)]">请选择客户...</span>
             )}
-          </div>
-        </div>
+            <ChevronRight className={`h-4 w-4 text-[var(--text-secondary)] transition-transform ${showCustomerDropdown ? 'rotate-90' : ''}`} />
+          </button>
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-4">
-          <div className="flex items-center gap-2 mb-4">
-            <MapPin className="w-5 h-5 text-brand-600" />
-            <h2 className="text-lg font-semibold text-gray-900">配送地址</h2>
-            <span className="text-xs text-gray-400 ml-1">（可选）</span>
-          </div>
-          {!selectedCustomer ? (
-            <p className="text-sm text-gray-400">请先选择客户</p>
-          ) : selectedCustomer.addresses.length === 0 ? (
-            <p className="text-sm text-gray-400">该客户暂无地址信息</p>
-          ) : (
-            <div className="space-y-2">
-              {selectedCustomer.addresses.map(addr => (
-                <button
-                  key={addr.id}
-                  onClick={() => setSelectedAddress(addr.id === selectedAddress?.id ? null : addr)}
-                  className={`w-full text-left px-4 py-3 rounded-xl transition-colors border ${
-                    selectedAddress?.id === addr.id
-                      ? 'border-brand-400 bg-brand-50'
-                      : 'border-gray-100 hover:border-gray-200'
-                  }`}
-                >
-                  <div className="flex items-start gap-2">
-                    <span className={`mt-1.5 w-2 h-2 rounded-full flex-shrink-0 ${selectedAddress?.id === addr.id ? 'bg-brand-500' : 'bg-gray-300'}`} />
-                    <div>
-                      <div className="text-sm font-medium text-gray-800">{addr.name} · {addr.phone}</div>
-                      <div className="text-xs text-gray-400 mt-0.5">{addr.address}</div>
-                      {addr.isDefault === 1 && (
-                        <span className="inline-block mt-1 text-xs px-1.5 py-0.5 bg-brand-100 text-brand-700 rounded">默认</span>
-                      )}
-                    </div>
-                  </div>
-                </button>
-              ))}
+          {showCustomerDropdown && (
+            <div className="customer-dropdown absolute left-0 right-0 top-full z-50 mt-1 rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-modal)] shadow-xl">
+              <div className="border-b border-[var(--border-subtle)] p-2">
+                <input
+                  type="text"
+                  value={customerSearch}
+                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  placeholder="搜索客户姓名、机构、邮箱或手机号..."
+                  autoFocus
+                  className={`w-full px-3 py-2 text-sm ${uiSurfaces.input}`}
+                />
+              </div>
+              <div className="max-h-64 overflow-y-auto">
+                {customersLoading && filteredCustomers.length === 0 ? (
+                  <p className="px-4 py-6 text-center text-sm text-[var(--text-secondary)]">正在检索客户…</p>
+                ) : filteredCustomers.length === 0 ? (
+                  <p className="px-4 py-6 text-center text-sm text-[var(--text-secondary)]">无匹配活跃客户</p>
+                ) : (
+                  filteredCustomers.map((c) => (
+                    <button
+                      type="button"
+                      key={c.id}
+                      onClick={() => handleCustomerSelect(c)}
+                      className={`w-full border-b border-[var(--border-subtle)] px-4 py-3 text-left transition-colors last:border-0 hover:bg-[var(--surface-hover)] ${
+                        selectedCustomer?.id === c.id ? 'bg-[var(--surface-active)]' : ''
+                      }`}
+                    >
+                      <div className="text-sm font-medium text-[var(--text-title)]">{c.name || c.email}</div>
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        {[c.institution, c.email, c.phone].filter(Boolean).join(' · ')}
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
             </div>
           )}
         </div>
+      </section>
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-4">
-          <div className="flex items-center gap-2 mb-4">
-            <CreditCard className="w-5 h-5 text-brand-600" />
-            <h2 className="text-lg font-semibold text-gray-900">付款方式</h2>
-          </div>
+      {/* 2. Address */}
+      <section className={`relative z-0 space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
+        <div className="flex items-center gap-2">
+          <MapPin className="h-5 w-5 text-[var(--brand-color-primary)]" />
+          <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>2. 配送地址</h2>
+          <span className="text-xs text-[var(--text-secondary)]">（可选）</span>
+        </div>
+
+        {!selectedCustomer ? (
+          <p className="text-sm text-[var(--text-secondary)]">请先选择客户</p>
+        ) : selectedCustomer.addresses.length === 0 ? (
+          <p className="text-sm text-[var(--text-secondary)]">该客户暂无已保存地址</p>
+        ) : (
           <div className="space-y-2">
-            {PAYMENT_METHODS.map(pm => (
+            {selectedCustomer.addresses.map((addr) => {
+              const active = selectedAddress?.id === addr.id;
+              return (
+                <button
+                  type="button"
+                  key={addr.id}
+                  onClick={() => setSelectedAddress(active ? null : addr)}
+                  className={`w-full rounded-xl border px-4 py-3 text-left transition-colors ${
+                    active
+                      ? 'border-[var(--focus-ring)] bg-[var(--surface-active)]'
+                      : 'border-[var(--border-subtle)] hover:border-[var(--text-secondary)]'
+                  }`}
+                >
+                  <div className="text-sm font-medium text-[var(--text-title)]">{addr.name} · {addr.phone}</div>
+                  <div className="mt-0.5 text-xs text-[var(--text-secondary)]">{addr.address}</div>
+                  {addr.isDefault === 1 && (
+                    <span className="mt-1 inline-block rounded bg-[var(--surface-active)] px-1.5 py-0.5 text-xs text-[var(--text-interactive)]">
+                      默认地址
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 3. Payment Method */}
+      <section className={`relative z-0 space-y-3 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
+        <div className="flex items-center gap-2">
+          <CreditCard className="h-5 w-5 text-[var(--brand-color-primary)]" />
+          <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>3. 付款方式</h2>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {PAYMENT_METHODS.map((pm) => {
+            const active = paymentMethod === pm.value;
+            return (
               <button
+                type="button"
                 key={pm.value}
                 onClick={() => setPaymentMethod(pm.value)}
-                className={`w-full text-left px-4 py-3 rounded-xl transition-colors border flex items-center justify-between ${
-                  paymentMethod === pm.value ? 'border-brand-400 bg-brand-50' : 'border-gray-100 hover:border-gray-200'
+                className={`flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${
+                  active
+                    ? 'border-[var(--focus-ring)] bg-[var(--surface-active)]'
+                    : 'border-[var(--border-subtle)] hover:border-[var(--text-secondary)]'
                 }`}
               >
                 <div>
-                  <div className="text-sm font-medium text-gray-800">{pm.label}</div>
-                  <div className="text-xs text-gray-400">{pm.desc}</div>
+                  <div className="text-sm font-medium text-[var(--text-title)]">{pm.label}</div>
+                  <div className="text-xs text-[var(--text-secondary)]">{pm.desc}</div>
                 </div>
-                {paymentMethod === pm.value && (
-                  <div className="w-5 h-5 rounded-full bg-brand-500 flex items-center justify-center">
-                    <CheckCircle className="w-3.5 h-3.5 text-white" />
-                  </div>
-                )}
+                {active && <CheckCircle className="h-4 w-4 shrink-0 text-[var(--brand-color-primary)]" />}
               </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
+      </section>
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-4">
-          <div className="flex items-center gap-2 mb-4">
-            <Package className="w-5 h-5 text-brand-600" />
-            <h2 className="text-lg font-semibold text-gray-900">确认订单</h2>
+      {/* 4. Products & Confirmation */}
+      <section className={`relative z-0 space-y-4 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Package className="h-5 w-5 text-[var(--brand-color-primary)]" />
+            <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>4. 订单商品与费用核算</h2>
           </div>
-
-          <div className="bg-gray-50 rounded-xl p-4 mb-4">
-            <div className="flex items-center gap-2 mb-3">
-              <Users className="w-4 h-4 text-gray-400" />
-              <span className="text-sm text-gray-600">
-                {selectedCustomer ? (
-                  <>
-                    <span className="font-medium text-gray-800">{selectedCustomer.name}</span>
-                    <span className="text-gray-400"> · {selectedCustomer.institution || selectedCustomer.email}</span>
-                  </>
-                ) : <span className="text-gray-400">未选择客户</span>}
-              </span>
-            </div>
-            {selectedAddress && (
-              <div className="flex items-center gap-2 mb-3">
-                <MapPin className="w-4 h-4 text-gray-400" />
-                <span className="text-sm text-gray-600">{selectedAddress.name} · {selectedAddress.phone} · {selectedAddress.address}</span>
-              </div>
-            )}
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-gray-400" />
-              <span className="text-sm text-gray-600">{paymentMethod ? formatOrderPaymentMethod(paymentMethod) : <span className="text-gray-400">未选择</span>}</span>
-            </div>
-          </div>
-
-          {productItems.length === 0 ? (
-            <div className="text-center py-6">
-              <ShoppingCart className="w-10 h-10 text-gray-300 mx-auto mb-2" />
-              <p className="text-sm text-gray-400">购物车为空</p>
-              <Link href="/products" className="text-brand-600 text-sm hover:underline mt-1 inline-block">去添加产品</Link>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {productItems.map(item => (
-                <div key={item.product.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                  <div className="bg-brand-100 rounded-lg p-2 flex-shrink-0">
-                    <Package className="w-4 h-4 text-brand-600" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium text-gray-800 truncate">{item.product.name}</div>
-                    <div className="text-xs text-gray-400">{item.product.brand} · {item.product.catalogNumber}</div>
-                  </div>
-                  <div className="text-sm text-gray-500">× {item.quantity}</div>
-                  <div className="text-sm font-semibold text-brand-600">
-                    {formatPrice((item.product.promotionalPrice ?? item.product.price) * item.quantity)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {productItems.length > 0 && (
-            <div className="mt-4 pt-4 border-t border-gray-100">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-gray-500">小计</span>
-                <span className="text-gray-800">{formatPrice(subtotal)}</span>
-              </div>
-              {(platformFee > 0 || transferFee > 0) && (
-                <>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-gray-500">服务费（2%）</span>
-                    <span className="text-orange-600">+{formatPrice(platformFee)}</span>
-                  </div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-gray-500">验收费</span>
-                    <span className="text-orange-600">+{formatPrice(transferFee)}</span>
-                  </div>
-                </>
-              )}
-
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-gray-900">合计</span>
-                <span className="text-xl font-bold text-brand-600">{formatPrice(grandTotal)}</span>
-              </div>
-            </div>
-          )}
-
-          {error && (
-            <div className="mt-3 text-sm text-red-500">{error}</div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-3 mt-6">
-          <Link
-            href="/cart"
-            className="px-6 py-3 border border-gray-200 rounded-xl text-gray-600 hover:bg-gray-50 transition-colors flex items-center gap-2"
-          >
-            <ArrowLeft className="w-4 h-4" />返回购物车
-          </Link>
           <button
-            onClick={handleSubmit}
-            disabled={!selectedCustomer || !paymentMethod || productItems.length === 0 || submitting}
-            className="flex-1 bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 text-white py-3 rounded-xl font-semibold transition-colors flex items-center justify-center gap-2"
+            type="button"
+            onClick={() => setShowPicker((open) => !open)}
+            className={`inline-flex items-center gap-1 px-3 ${uiSurfaces.buttonPrimary} ${workbenchControl}`}
           >
-            {submitting ? (
-              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <Zap className="w-4 h-4" />
-            )}
-            确认下单（代客户确认）
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {showPicker ? '收起目录选品' : '从商品库添加'}
           </button>
         </div>
-        <p className="text-xs text-gray-400 text-center mt-3">订单将发送至客户账户，客户确认后生效</p>
+
+        {showPicker && (
+          <AdminOrderProductPicker
+            onSelect={handleAddPickedProduct}
+            onClose={() => setShowPicker(false)}
+          />
+        )}
+
+        <div className={`space-y-1 rounded-xl p-3 text-sm ${uiSurfaces.toolbar}`}>
+          <div>
+            客户：<strong>{selectedCustomer ? `${selectedCustomer.name || selectedCustomer.email}（${selectedCustomer.email}）` : '未选择客户'}</strong>
+          </div>
+          {selectedAddress && (
+            <div>收货：{selectedAddress.name} · {selectedAddress.phone} · {selectedAddress.address}</div>
+          )}
+          <div>
+            付款方式：<strong>{paymentMethod ? formatOrderPaymentMethod(paymentMethod) : '未选择'}</strong>
+          </div>
+        </div>
+
+        {draftLines.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[var(--border-subtle)] py-10 text-center">
+            <p className="text-sm text-[var(--text-secondary)]">暂无商品，请点击上方「从商品库添加」搜索目录货号和规格</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)]">
+            {draftLines.map((item, idx) => (
+              <div key={`${item.productId}-${item.variantId ?? 'base'}-${idx}`} className="flex flex-wrap items-center gap-3 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm font-medium text-[var(--text-title)]">{item.name}</p>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {[item.brand, item.catalogNumber, item.spec].filter(Boolean).join(' · ')}
+                  </p>
+                </div>
+
+                <label className="text-xs text-[var(--text-secondary)]">
+                  单价
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={item.price}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setDraftLines((prev) => prev.map((line, i) => (
+                        i === idx ? { ...line, price: Number.isFinite(val) && val >= 0 ? val : 0 } : line
+                      )));
+                    }}
+                    className={`ms-1.5 w-24 px-2 py-1 text-sm tabular-nums ${uiSurfaces.input}`}
+                  />
+                </label>
+
+                <label className="text-xs text-[var(--text-secondary)]">
+                  数量
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={item.quantity}
+                    onChange={(e) => {
+                      const val = Number.parseInt(e.target.value, 10);
+                      setDraftLines((prev) => prev.map((line, i) => (
+                        i === idx ? { ...line, quantity: Number.isInteger(val) && val > 0 ? val : 1 } : line
+                      )));
+                    }}
+                    className={`ms-1.5 w-16 px-2 py-1 text-sm tabular-nums ${uiSurfaces.input}`}
+                  />
+                </label>
+
+                <div className="w-24 text-right text-sm font-semibold tabular-nums text-[var(--text-title)]">
+                  {formatPrice(item.price * item.quantity)}
+                </div>
+
+                <button
+                  type="button"
+                  aria-label={`删除 ${item.name}`}
+                  onClick={() => setDraftLines((prev) => prev.filter((_, i) => i !== idx))}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-error-bg)] hover:text-[var(--brand-color-error-text)]"
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {draftLines.length > 0 && (
+          <dl className="space-y-1.5 border-t border-[var(--border-subtle)] pt-4 text-sm tabular-nums">
+            <div className="flex justify-between">
+              <dt className="text-[var(--text-secondary)]">商品小计</dt>
+              <dd className="text-[var(--text-title)]">{formatPrice(subtotal)}</dd>
+            </div>
+            {(platformFee > 0 || transferFee > 0) && (
+              <>
+                <div className="flex justify-between">
+                  <dt className="text-[var(--text-secondary)]">服务费（2%）</dt>
+                  <dd className="text-[var(--brand-color-warning-text)]">+{formatPrice(platformFee)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-[var(--text-secondary)]">验收费</dt>
+                  <dd className="text-[var(--brand-color-warning-text)]">+{formatPrice(transferFee)}</dd>
+                </div>
+              </>
+            )}
+            <div className="flex justify-between pt-1 text-lg font-bold">
+              <dt className="text-[var(--text-title)]">应付合计</dt>
+              <dd className="text-[var(--text-interactive)]">{formatPrice(grandTotal)}</dd>
+            </div>
+          </dl>
+        )}
+
+        {error && <p role="alert" className="rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3 py-2 text-sm text-[var(--brand-color-error-text)]">{error}</p>}
+        {warnings.length > 0 && (
+          <ul className="space-y-1 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-3 py-2 text-xs text-[var(--brand-color-warning-text)]">
+            {warnings.map((msg, idx) => <li key={idx}>• {msg}</li>)}
+          </ul>
+        )}
+      </section>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Link href="/admin/orders" className={`px-5 ${uiSurfaces.button} ${workbenchControl}`}>
+          取消返回
+        </Link>
+        <button
+          type="button"
+          onClick={() => void submitOrder()}
+          disabled={!selectedCustomer || !paymentMethod || draftLines.length === 0 || submitting}
+          className={`inline-flex flex-1 items-center justify-center gap-2 py-3 text-sm font-semibold disabled:opacity-50 ${uiSurfaces.buttonPrimary} ${workbenchControl}`}
+        >
+          {submitting
+            ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+            : <Zap className="h-4 w-4" />}
+          确认下单（代客户确认）
+        </button>
       </div>
+      <p className="text-center text-xs text-[var(--text-secondary)]">
+        订单将直接写入所选客户名下，随后可在订单详情中审核接单或发货
+      </p>
+
+      {mfaDialog}
+    </div>
   );
 }

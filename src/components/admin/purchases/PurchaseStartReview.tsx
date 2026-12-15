@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import type { PurchaseStartInput, previewPurchaseStartAction } from '@/lib/purchase-start';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import DocumentDigestField from './DocumentDigestField';
-import { button, cents, field, money, primary, type Workspace } from './PurchaseLineForm';
+import { button, cents, field, money, primary, workbenchCard, workbenchPreBox, workbenchPreviewBox, workbenchWarningBox, type Workspace } from './PurchaseLineForm';
 import type { PurchaseRequest } from './PurchaseManager';
 
 type Action = PurchaseStartInput['action'];
@@ -65,13 +66,13 @@ export default function PurchaseStartReview({ review, permissions, busy, request
     }
   }
 
-  return <section className="space-y-3 rounded border border-slate-200 p-4" aria-label="本单采购启动条件">
-    <h3 className="font-semibold">本单采购启动条件</h3>
+  return <section className={`space-y-3 tabular-nums ${workbenchCard}`} aria-label="本单采购启动条件">
+    <h3 className={`font-semibold ${uiSurfaces.titleText}`}>本单采购启动条件</h3>
     {review.acceptance && <p className="text-sm">平台接单凭据 {review.acceptance.id} · {review.acceptance.actor}
       {' · '}{new Date(review.acceptance.at).toLocaleString('zh-CN')}</p>}
     {review.plan && <p className="text-sm">{modes[review.plan.mode]} · 约定预付 {money(review.plan.requiredPrepayCents)}
       {' · '}已核实到账 {money(review.payment.receivedCents)} · 未收 {money(review.outstandingCents)}</p>}
-    {review.payment.excludedReceiptIds.length > 0 && <p className="text-sm text-amber-900">有旧回款记录待核对归属，暂未计入本单实收。</p>}
+    {review.payment.excludedReceiptIds.length > 0 && <p className={workbenchWarningBox}>有旧回款记录待核对归属，暂未计入本单实收。</p>}
     {review.orderTerms.paymentMethod === 'alipay' && !review.payment.paymentAttemptId && <p className="text-sm">支付宝到账等待平台匹配本单。</p>}
     {review.credit && <p className="text-sm">授信应收 {money(review.credit.owedCents)} · 总占用 {money(review.credit.occupiedCents)}
       {' · '}当前可用总额度 {money(review.credit.limitCents)} · 账期 {review.credit.paymentTermDays} 天</p>}
@@ -83,7 +84,7 @@ export default function PurchaseStartReview({ review, permissions, busy, request
         setAction(item);
         setLegacyAllocationId('');
       }}>{actionLabels[item]}</button>)}</div>}
-    {action && !pending && <form key={action} className="grid gap-3 border-t pt-3" onSubmit={event => {
+    {action && !pending && <form key={action} className="grid gap-3 border-t border-[var(--brand-color-hairline)] pt-3" onSubmit={event => {
       event.preventDefault();
       void showPreview(new FormData(event.currentTarget));
     }}>
@@ -143,8 +144,8 @@ export default function PurchaseStartReview({ review, permissions, busy, request
       <div className="flex gap-2"><button className={primary} disabled={busy}>查看核对预览</button>
         <button type="button" className={button} onClick={() => setAction(null)}>收起</button></div>
     </form>}
-    {pending && <section aria-label="采购启动核对预览" className="space-y-2 rounded bg-slate-50 p-4 text-sm">
-      <h4 className="font-semibold">{actionLabels[pending.input.action]}</h4>
+    {pending && <section aria-label="采购启动核对预览" className={`space-y-2 tabular-nums ${workbenchPreviewBox}`}>
+      <h4 className={`font-semibold ${uiSurfaces.titleText}`}>{actionLabels[pending.input.action]}</h4>
       <p>客户订单 {pending.preview.snapshot.orderId} · 应付 {money(pending.preview.snapshot.review.principal)}</p>
       <ul>{pending.preview.snapshot.review.orderTerms.lines.map(line =>
         <li key={line.id}>{line.name} · {line.catalogNumber} · {line.quantity} {line.unit} · 单价 {money(Math.round(line.unitPrice * 100))}</li>)}</ul>
@@ -156,7 +157,7 @@ export default function PurchaseStartReview({ review, permissions, busy, request
       {'accounting' in pending.preview.snapshot.operation && <p>本次释放授信 {money(pending.preview.snapshot.operation.accounting.releaseCents)}
         {' · '}本单剩余应收 {money(pending.preview.snapshot.operation.accounting.remainingCents)}</p>}
       <p>{pending.preview.snapshot.operation.description}</p>
-      <details><summary>查看完整依据与版本</summary><pre className="overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(pending.preview.snapshot, null, 2)}</pre></details>
+      <details><summary className={`cursor-pointer ${uiSurfaces.textInteractive}`}>查看完整依据与版本</summary><pre className={workbenchPreBox}>{JSON.stringify(pending.preview.snapshot, null, 2)}</pre></details>
       <div className="flex gap-2"><button type="button" disabled={busy} className={primary} onClick={async () => {
         const result = await request({ ...pending.input, stage: 'confirm', actionHash: pending.preview.actionHash });
         if (result) { setPending(null); setAction(null); }

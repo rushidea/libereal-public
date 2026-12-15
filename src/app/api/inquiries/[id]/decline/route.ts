@@ -53,10 +53,10 @@ export async function POST(
   try {
     const user = await prisma.user.findUnique({
       where: { id: sessionUser.id },
-      select: { id: true, email: true, isBlacklisted: true, isFrozen: true, approvalStatus: true },
+      select: { id: true, email: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true },
     });
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    if (user.isFrozen || user.isBlacklisted || user.approvalStatus === 'rejected') {
+    if (user.deactivatedAt || user.isFrozen || user.isBlacklisted || user.approvalStatus === 'rejected') {
       return NextResponse.json({ error: '账户当前无法拒绝报价。', code: 'ACCOUNT_BLOCKED' }, { status: 403 });
     }
 

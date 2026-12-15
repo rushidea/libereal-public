@@ -48,11 +48,16 @@ model User {
   alipayCity    String?
   alipayProvince String?
   isNewUser    Boolean  @default(true)  // 首单需人工审核
-  approvalStatus String  @default("approved")  // approved | rejected (新字段; 旧 user 通过 default 兼容)
+  approvalStatus String  @default("approved")  // pending | approved | rejected (新字段; 旧 user 通过 default 兼容)
   resetToken       String?
   resetTokenExpiry DateTime?
   isBlacklisted Boolean @default(false)
   isFrozen     Boolean @default(false) // 冻结后可登录，但看不到折扣价且不可下单/询价
+  sessionVersion Int @default(0)
+  deactivatedAt DateTime? // 停用后拒绝登录，保留历史业务记录
+  deactivatedReason String?
+  tierEvaluatedAt DateTime?
+  tierBelowSince DateTime?
   tier         String    @default("璞玉")
   wechatNickname String?  // 微信昵称（用户贡献时显示用）
   sex            Int?     // 微信 OAuth 性别：0=未知, 1=男, 2=女
@@ -100,6 +105,14 @@ model User {
   reviewedOrganizationApprovals OrganizationApprovalRequest[] @relation("OrganizationApprovalReviewer")
   organizationCreationGrant OrganizationCreationGrant? @relation("OrganizationCreationUser")
   grantedOrganizationCreationAccess OrganizationCreationGrant[] @relation("OrganizationCreationGrantor")
+
+  @@index([role, tierEvaluatedAt])
+  @@index([createdAt, id])
+  @@index([approvalStatus, createdAt])
+  @@index([tier, createdAt])
+  @@index([deactivatedAt])
+  @@index([sourceTemplateId])
+  @@index([tierBelowSince])
 }
 
 model Organization {
@@ -471,6 +484,7 @@ model WechatMiniLoginChallenge {
   status            String    @default("pending")
   providerAccountId String?
   userId            String?
+  sessionVersion    Int       @default(0)
   loginToken        String?   @unique
   /// SHA-256 of the httpOnly browser secret. The raw secret is never stored.
   browserSecretHash String?
@@ -610,6 +624,7 @@ model Order {
   @@index([status])
   @@index([archivedAt])
   @@index([customerId])
+  @@index([customerId, status, paidAt])
   // 活跃订单列表：未归档按创建时间倒序，以及按状态筛选
   @@index([archivedAt, createdAt])
   @@index([archivedAt, status, createdAt])
@@ -690,6 +705,8 @@ model OrderAdjustment {
 }
 
 model Shipment {
+  idempotencyKey String?
+  idempotencyFingerprint String?
   id             String   @id @default(cuid())
   orderId        String
   method         String   @default("logistics")
@@ -709,6 +726,8 @@ model Shipment {
   items          ShipmentItem[]
   fulfillmentParcel FulfillmentParcel?
 
+  @@unique([orderId, idempotencyKey])
+
   @@index([orderId, createdAt])
   @@index([trackingNumber])
   @@index([status])
@@ -716,6 +735,9 @@ model Shipment {
 
 model ShipmentItem {
   id          String    @id @default(cuid())
+  batchId              String?
+  batchNumber          String?
+  batchAllocations     String     @default("[]")
   shipmentId  String
   orderItemId String
   quantity    Int
@@ -907,6 +929,7 @@ model UserTierHistory {
   fromTier          String?
   toTier            String
   rollingSpend      Float
+  actorId           String?
   calculationFrom   DateTime
   calculationTo     DateTime
   reason            String
@@ -1050,6 +1073,7 @@ model InquiryFeedback {
 }
 
 model OrderItem {
+  inventoryExempt Boolean @default(false) // Server-classified manual or historical line
   id            String   @id @default(cuid())
   orderId       String
   position      Int
@@ -1299,6 +1323,7 @@ model Product {
   imageUrl        String?
   casNumber       String?
   hazardous       Boolean  @default(false)  // 危险化学品标记
+  isListed        Boolean  @default(true)
 
   leadTime        String?  // 货期/交货时间（如 "1-2 周" / "现货"）
   storageTemp     String?  // 储存温度（如 "-20°C" / "4°C" / "室温"）
@@ -1314,7 +1339,7 @@ model Product {
   sdsUrl          String?  // SDS 安全表下载链接
   pmids           String   @default("[]")  // JSON 引用文献 PMID 列表
   stockQuantity   Int      @default(-1)  // 库存数量，-1 = 无限
-  deletedAt       DateTime? // 后台软删除；非空则从目录和管理列表隐藏，订单与库存记录保留
+  deletedAt       DateTime? // 后台软删除；非空则仅在回收站可见，订单与库存记录保留
   brandRecordId   String?
   categoryRecordId String?
   subcategoryRecordId String?
@@ -1344,6 +1369,7 @@ model Product {
   @@index([casNumber])
   @@index([stockQuantity])
   @@index([deletedAt])
+  @@index([isListed, deletedAt])
   @@index([pricingMode])
   @@index([brandRecordId])
   @@index([categoryRecordId])
@@ -1400,6 +1426,7 @@ model ProductVariant {
   packageType     String?  // box | case | tier；普通规格为空
   salesUnit       String?
   baseQuantity    Int      @default(1)
+  isActive        Boolean  @default(true)
   source          String?
   product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   prices          ProductPrice[]
@@ -1494,7 +1521,9 @@ model ProductPrice {
   productId   String
   variantId   String?
   kind        String
-  amount      Float
+  amount      Float?    // NULL records a cleared price, distinct from zero
+  batchId     String?
+  reason      String?
   currency    String    @default("CNY")
   startsAt    DateTime?
   endsAt      DateTime?
@@ -1590,10 +1619,17 @@ model PromotionProduct {
 
 model InventoryAccount {
   id               String   @id @default(cuid())
+  stockMode            String     @default("supplier_sync")
+  supplierStatus       String     @default("in_stock")
+  supplierQuantity     Int?
+  supplierLeadTime     String?
+  supplierSyncedAt     DateTime?
+  supplierSyncSource   String?
+  supplierStatusLocked Boolean    @default(false)
   productId        String
   variantId        String?
-  actualQuantity   Int      @default(-1)
-  availableQuantity Int     @default(-1)
+  actualQuantity   Int      @default(0)
+  availableQuantity Int     @default(0)
   reservedQuantity Int      @default(0)
   shippedQuantity  Int      @default(0)
   inboundQuantity  Int      @default(0)
@@ -1612,6 +1648,9 @@ model InventoryAccount {
 
 model InventoryBatch {
   id               String   @id @default(cuid())
+  status               String     @default("active")
+  receiptType          String     @default("purchase")
+  supplierRef          String?
   inventoryAccountId String
   batchNumber      String
   quantity         Int
@@ -1645,6 +1684,7 @@ model InventoryReservationBatch {
 
 model InventoryReservation {
   id               String   @id @default(cuid())
+  supplierBackorderQty Int        @default(0)
   inventoryAccountId String
   orderId          String
   orderItemId      String   @unique
@@ -2220,4 +2260,91 @@ model AfterSaleEvent {
   exchangeParcels FulfillmentParcelLine[]
 
   @@index([caseId, createdAt])
+}
+
+// Temporary, owner-bound previews. Only the normalized rows survive parsing.
+// Expiration cascades to rows, never to the independent audit history below.
+model PricingAdjustmentPlan {
+  id          String   @id @default(cuid())
+  mode        String
+  scopeJson   String
+  summaryJson String
+  totalRows   Int
+  createdById String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  items       PricingAdjustmentPlanItem[]
+
+  @@index([expiresAt])
+  @@index([createdById, createdAt])
+}
+
+model PricingAdjustmentPlanItem {
+  id          String   @id @default(cuid())
+  planId      String
+  rowIndex    Int
+  status      String
+  payloadJson String
+  hasWarnings Boolean  @default(false)
+  changesCost Boolean  @default(false)
+  selected    Boolean  @default(false)
+  plan        PricingAdjustmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, rowIndex])
+  @@index([planId, status, rowIndex])
+  @@index([planId, selected, rowIndex])
+}
+
+model PricingAdjustmentBatch {
+  id               String    @id @default(cuid())
+  planId           String    @unique
+  mode             String
+  status           String
+  scopeSummary     String
+  reason           String
+  totalItems       Int
+  appliedItems     Int       @default(0)
+  rolledBackItems  Int       @default(0)
+  chunkSize        Int
+  selectionHash    String
+  riskSummary      String
+  changesCost      Boolean
+  createdById      String
+  createdByEmail   String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  rolledBackAt     DateTime?
+  rolledBackById   String?
+  rolledBackReason String?
+  items            PricingAdjustmentItem[]
+
+  @@index([createdAt, id])
+  @@index([mode, status, createdAt])
+}
+
+// Historical identifiers and labels remain available after a catalog deletion.
+model PricingAdjustmentItem {
+  id             String    @id @default(cuid())
+  batchId        String
+  rowIndex       Int
+  productId      String
+  variantId      String?
+  catalogNumber  String
+  productName    String
+  brand          String
+  spec           String?
+  status         String
+  manuallyResolved Boolean @default(false)
+  changedFields  String
+  beforePrices   String
+  afterPrices    String
+  warnings       String
+  rolledBackAt   DateTime?
+  rolledBackById String?
+  createdAt      DateTime  @default(now())
+  batch          PricingAdjustmentBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  @@unique([batchId, rowIndex])
+  @@index([batchId, status])
+  @@index([productId, variantId])
 }
