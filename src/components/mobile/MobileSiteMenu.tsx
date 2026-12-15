@@ -9,6 +9,7 @@ import {
   type SiteNavigationId,
   type SiteNavigationLink,
 } from '@/data/site-navigation';
+import { EdgeFade } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type MobileSiteMenuProps = {
@@ -198,18 +199,21 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
         ) : (
           <div className="max-h-[70vh] overflow-y-auto px-4 py-3">
             {activeNavigation.groups.length > 1 && (
-              <div className="mb-3 flex gap-2 overflow-x-auto pb-1" aria-label={`${activeNavigation.label}分组`}>
-                {activeNavigation.groups.map((group) => (
-                  <button
-                    key={group.id}
-                    type="button"
-                    onClick={() => { setActiveGroupId(group.id); setExpandedLinkIds(new Set()); }}
-                    className={`shrink-0 min-h-[44px] border-b-2 px-1 py-2 text-[length:var(--type-button)] ${activeGroup?.id === group.id ? 'border-[var(--brand-color-primary)] font-semibold text-[var(--brand-color-primary)]' : `border-transparent ${uiSurfaces.textSecondary}`} ${uiSurfaces.focusRing}`}
-                  >
-                    {group.label}
-                  </button>
-                ))}
-              </div>
+              <EdgeFade className="mb-3">
+                <div className="flex gap-2 overflow-x-auto pb-1" aria-label={`${activeNavigation.label}分组`}>
+                  {activeNavigation.groups.map((group) => (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onClick={() => { setActiveGroupId(group.id); setExpandedLinkIds(new Set()); }}
+                      aria-pressed={activeGroup?.id === group.id}
+                      className={`shrink-0 min-h-[44px] border-b-2 px-1 py-2 text-[length:var(--type-button)] ${activeGroup?.id === group.id ? 'border-[var(--brand-color-primary)] font-medium text-[var(--brand-color-primary)]' : `border-transparent ${uiSurfaces.textSecondary}`} ${uiSurfaces.focusRing}`}
+                    >
+                      {group.label}
+                    </button>
+                  ))}
+                </div>
+              </EdgeFade>
             )}
             {activeGroup && (
               <section aria-labelledby={`mobile-${activeGroup.id}`}>

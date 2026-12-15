@@ -6,6 +6,7 @@ import { ArrowRight, Check } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { Product, ProductVariant } from '@/types/Product';
 import { useCart } from '@/context/CartContext';
+import { StatusDot } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
 import VariantSelectModal from '@/components/VariantSelectModal';
@@ -120,16 +121,16 @@ export default function ProductListRow({
           </Link>
 
           <div className={`flex flex-wrap items-center ${isPromotionDensity ? 'mt-1 gap-x-2 gap-y-1' : 'mt-2 gap-2'}`}>
-            <span className={`${uiSurfaces.badge} min-h-0 px-2 py-0.5 font-mono text-[11px] tracking-wide ${uiSurfaces.textInteractive}`}>
+            <span className={`${uiSurfaces.badge} min-h-0 px-2 py-0.5 font-mono text-[length:var(--type-card-meta)] tracking-wide ${uiSurfaces.textInteractive}`}>
               {displayCatalog}
             </span>
             {displaySpec ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textQuaternary}`}>{displaySpec}</span> : null}
             {hasMultipleVariants ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textQuaternary}`}>多规格</span> : null}
-            {showDiscount ? <span className={`${uiSurfaces.badgeSuccess} min-h-0 px-2 py-0.5 text-[10px] font-semibold tracking-wide`}>省 {discountPct}%</span> : null}
+            {showDiscount ? <span className={`${uiSurfaces.badgeSuccess} min-h-0 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums tracking-wide`}>省 {discountPct}%</span> : null}
           </div>
           {showFulfillment ? (
-            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
-              <span className={fulfillment.tone === 'success' ? 'font-semibold text-emerald-700' : fulfillment.tone === 'warning' ? 'font-semibold text-amber-700' : 'font-semibold text-red-700'}>{fulfillment.label}</span>
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--type-card-meta)]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
+              <StatusDot label={fulfillment.label} tone={fulfillment.tone} />
               {fulfillment.detail ? <span className={uiSurfaces.textQuaternary}>· {fulfillment.detail}</span> : null}
             </p>
           ) : null}
@@ -141,7 +142,7 @@ export default function ProductListRow({
               <p className={`text-[length:var(--type-card-body)] font-medium ${uiSurfaces.textQuaternary}`}>询价</p>
             ) : (
               <>
-                {promotionAction ? <p className={`mb-0.5 text-[11px] ${uiSurfaces.textSecondary}`}>原价参考</p> : null}
+                {promotionAction ? <p className={`mb-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>原价参考</p> : null}
                 <p className={`text-[length:var(--type-card-title)] font-medium tabular-nums tracking-tight ${uiSurfaces.textInteractive}`}>
                   {formatPrice(effectivePrice)}
                   {hasMultipleVariants ? <span className={`ml-1 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textQuaternary}`}>起</span> : null}
