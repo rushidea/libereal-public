@@ -442,7 +442,6 @@ function CompactPager({
 function PaginatedResourceCard({
   cardRef,
   title,
-  countLabel,
   subtitle,
   banner,
   categoryStrip,
@@ -474,7 +473,6 @@ function PaginatedResourceCard({
 }: {
   cardRef: RefObject<HTMLDivElement | null>;
   title: string;
-  countLabel: string;
   subtitle: string;
   banner: { day: string; night: string; alt: string };
   categoryStrip?: ReactNode;
@@ -523,16 +521,11 @@ function PaginatedResourceCard({
         className="aspect-[3.65/1] w-full border-b border-[var(--brand-color-hairline)]"
       />
       <div className="border-b border-[var(--brand-color-hairline)] px-4 pb-3 pt-3.5 sm:px-5 sm:pt-4">
-        <div className="flex items-baseline justify-between gap-2">
-          <h3
-            className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}
-          >
-            {title}
-          </h3>
-          <span className={`flex-shrink-0 text-[length:var(--type-meta)] font-normal tabular-nums ${uiSurfaces.mutedText}`}>
-            {countLabel}
-          </span>
-        </div>
+        <h3
+          className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}
+        >
+          {title}
+        </h3>
         <p className={`mt-1 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
           {subtitle}
         </p>
@@ -806,7 +799,6 @@ export default function HomeResourceServices() {
             <PaginatedResourceCard
               cardRef={protocolTimer.cardRef}
               title="实验方法"
-              countLabel={`${filteredProtocols.length} 篇指南`}
               subtitle="从基础入手，熟悉标准实验流程，助您轻松科研起步。"
               banner={BANNER_IMAGES.methods}
               categoryStrip={
@@ -849,7 +841,6 @@ export default function HomeResourceServices() {
             <PaginatedResourceCard
               cardRef={toolTimer.cardRef}
               title="公共分析工具"
-              countLabel={`${tools.length} 个开源/免费工具`}
               subtitle="精选开源和免费科研分析工具，减少商业软件开支。"
               banner={BANNER_IMAGES.tools}
               categoryStrip={
@@ -902,16 +893,11 @@ export default function HomeResourceServices() {
               />
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
                 <div className="min-w-0">
-                  <div className="flex items-baseline gap-2.5">
-                    <h3
-                      className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}
-                    >
-                      技术支持
-                    </h3>
-                    <span className={`text-[length:var(--type-meta)] font-normal tabular-nums ${uiSurfaces.mutedText}`}>
-                      {SUPPORT_ITEMS.length} 项站内在线工具
-                    </span>
-                  </div>
+                  <h3
+                    className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}
+                  >
+                    技术支持
+                  </h3>
                   <p className={`mt-1 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
                     常用浓度换算、荧光光谱、缓冲液配方与 CD 分子查询，打开即用。
                   </p>

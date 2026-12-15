@@ -41,19 +41,7 @@ export default function ResearchTrendsPage() {
               返回发现
             </Link>
           </div>
-          <dl className="grid grid-cols-2 gap-x-5 gap-y-5 border-y border-[var(--brand-color-border)] py-5 lg:grid-cols-1">
-            <div className="flex items-end justify-between gap-4">
-              <dt className="text-xs text-[var(--brand-color-text-quaternary)]">研究类别</dt>
-              <dd className="font-serif text-3xl text-[var(--brand-color-text)]">{researchTrendsSnapshot.categoryCount}</dd>
-            </div>
-            <div className="flex items-end justify-between gap-4">
-              <dt className="text-xs text-[var(--brand-color-text-quaternary)]">研究方向</dt>
-              <dd className="font-serif text-3xl text-[var(--brand-color-text)]">{researchTrendsSnapshot.hotspotCount}</dd>
-            </div>
-            <div className="flex items-end justify-between gap-4">
-              <dt className="text-xs text-[var(--brand-color-text-quaternary)]">参考来源</dt>
-              <dd className="font-serif text-3xl text-[var(--brand-color-text)]">{researchTrendsSnapshot.registeredSourceCount}</dd>
-            </div>
+          <dl className="border-y border-[var(--brand-color-border)] py-4">
             <div className="flex items-end justify-between gap-4">
               <dt className="text-xs text-[var(--brand-color-text-quaternary)]">资料更新</dt>
               <dd className="font-mono text-sm text-[var(--brand-color-text-secondary)]">{formattedDate}</dd>

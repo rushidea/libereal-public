@@ -239,7 +239,6 @@ export default function PromotionCatalogClient({ cards, featuredHub }: { cards: 
             <FilterChips label="活动状态" value={filters.status} options={statusOptions} onChange={(value) => updateFilter('status', value)} />
           </div>
         </details>
-        <p className={`mt-4 text-xs ${uiSurfaces.textSecondary}`} aria-live="polite">当前显示 {filteredCards.length} 项活动{hasActiveFilters ? ' · 筛选条件已同步到当前链接' : ''}</p>
       </section>
 
       {filteredCards.length === 0 ? (

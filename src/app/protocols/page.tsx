@@ -365,9 +365,6 @@ function ProtocolsContent() {
                       }`}
                     >
                       <span>{cat.name}</span>
-                      <span className={`tabular-nums ${isActive ? 'opacity-90' : 'opacity-65'}`}>
-                        {cat.count}
-                      </span>
                     </button>
                   );
                 })}
@@ -380,7 +377,7 @@ function ProtocolsContent() {
                   >
                     {showAllMobileCategories
                       ? '收起部分分类'
-                      : `展开全部分类 (${categories.length})`}
+                      : '展开全部分类'}
                   </button>
                 ) : null}
               </div>
@@ -421,22 +418,15 @@ function ProtocolsContent() {
                   <div />
                 )}
 
-                <div className={`flex items-center gap-3 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
-                  <span>
-                    {activeTab === 'protocols'
-                      ? `当前显示 ${filteredProtocols.length} 个实验方案`
-                      : `当前显示 ${filteredBuffers.length} 种缓冲液配方`}
-                  </span>
-                  {hasActiveFilter ? (
-                    <button
-                      type="button"
-                      onClick={handleResetFilters}
-                      className={`min-h-[44px] px-1 underline sm:min-h-[36px] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
-                    >
-                      重置筛选
-                    </button>
-                  ) : null}
-                </div>
+                {hasActiveFilter ? (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className={`min-h-[44px] px-1 text-[length:var(--type-meta)] underline sm:min-h-[36px] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                  >
+                    重置筛选
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : null}

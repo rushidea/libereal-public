@@ -150,7 +150,6 @@ export default function PublicToolsDirectory() {
             }`}
           >
             <span>全部</span>
-            <span className="tabular-nums opacity-80">{allTools.length}</span>
           </button>
 
           {TOOL_LAYOUT_GROUPS.map((group) => {
@@ -171,7 +170,6 @@ export default function PublicToolsDirectory() {
                 }`}
               >
                 <span>{group.shortLabel}</span>
-                <span className="tabular-nums opacity-80">{count}</span>
               </button>
             );
           })}
@@ -212,11 +210,8 @@ export default function PublicToolsDirectory() {
                   key={group.id}
                   className="rounded-2xl border border-white/70 bg-white/60 p-3 dark:border-slate-300/70 dark:bg-slate-100/48"
                 >
-                  <div className="mb-3 flex items-baseline justify-between gap-2">
+                  <div className="mb-3">
                     <h3 className={`text-[14px] font-medium ${uiSurfaces.titleText}`}>{group.title}</h3>
-                    <span className={`text-[11px] tabular-nums ${uiSurfaces.mutedText}`}>
-                      {group.items.length} 项
-                    </span>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {group.items.map((tool) => (
@@ -230,10 +225,7 @@ export default function PublicToolsDirectory() {
         </div>
       ) : filteredTools.length > 0 ? (
         <div className="space-y-3">
-          <div className={`flex items-center justify-between text-[12px] ${uiSurfaces.mutedText}`}>
-            <span>
-              当前显示 <span className="tabular-nums">{filteredTools.length}</span> 项工具
-            </span>
+          <div className="flex items-center justify-end">
             <button
               type="button"
               onClick={() => {
@@ -262,7 +254,7 @@ export default function PublicToolsDirectory() {
             }}
             className={`mt-3 inline-flex min-h-[44px] items-center rounded-xl border border-[var(--surface-border)] px-4 text-[12px] font-medium ${uiSurfaces.titleText} ${uiSurfaces.focusRing}`}
           >
-            查看全部 {allTools.length} 项工具
+            查看全部工具
           </button>
         </div>
       )}
