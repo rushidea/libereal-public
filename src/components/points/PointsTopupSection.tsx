@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import { Coins, Users, Plus, Trash2 } from 'lucide-react';
-import { formatPoints } from '@/lib/points';
+import { formatPoints, formatYuanFromCents } from '@/lib/points';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import type { CheckoutDualWalletBalance } from '@/components/checkout/CheckoutPaymentFields';
 
 export type PointsBalanceView = {
   personalPoints: number;
@@ -21,6 +22,7 @@ export type PointsBalanceView = {
       user: { id: string; email: string | null; name: string | null };
     }>;
   } | null;
+  dualWallet?: CheckoutDualWalletBalance | null;
 };
 
 type Props = {
@@ -43,11 +45,12 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
 
   async function handleTopup() {
     setError('');
-    const amount = Math.floor(Number(points));
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setError('请输入有效的充值积分');
+    const cents = Math.round(Number(points) * 100);
+    if (!Number.isFinite(cents) || cents <= 0 || Math.abs(Number(points) * 100 - cents) > 1e-6) {
+      setError('请输入有效的充值金额（最多两位小数）');
       return;
     }
+    const amountYuan = cents / 100;
     if (targetType === 'group' && !groupUsable) {
       setError(groupPending ? '课题组待审核通过后方可充值' : '未加入可用课题组');
       return;
@@ -57,7 +60,7 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
       const res = await fetch('/api/points/topup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetType, points: amount }),
+        body: JSON.stringify({ targetType, amountYuan }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -161,22 +164,52 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
       <div className="grid sm:grid-cols-2 gap-4">
         <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-4`}>
           <div className={`mb-1 flex items-center gap-2 text-sm ${uiSurfaces.textSecondary}`}>
-            <Coins className="w-4 h-4" /> 个人积分
+            <Coins className="w-4 h-4" /> 个人双钱包与历史积分
           </div>
-          <div className={`text-2xl font-bold ${uiSurfaces.titleText}`}>
-            {formatPoints(balance?.personalPoints ?? 0)}
-          </div>
-          <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>1 积分 = 1 元，结账可抵扣</p>
+          {balance?.dualWallet ? (
+            <div className="space-y-1.5">
+              <div className={`text-xl font-medium tabular-nums ${uiSurfaces.titleText}`}>
+                现金钱包 {formatYuanFromCents(balance.dualWallet.personal.cashWalletCents)}
+              </div>
+              <p className={`text-xs tabular-nums ${uiSurfaces.mutedText}`}>
+                可用返利 {formatPoints(balance.dualWallet.personal.rebatePoints)} 积分 · 待结算 {formatPoints(balance.dualWallet.personal.pendingRebatePoints)} 积分
+              </p>
+              {(balance.personalPoints ?? 0) > 0 && (
+                <p className={`text-xs tabular-nums ${uiSurfaces.mutedText}`}>
+                  历史积分 {formatPoints(balance.personalPoints)}（1 积分 = 1 元）
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className={`text-2xl font-medium tabular-nums ${uiSurfaces.titleText}`}>
+                {formatPoints(balance?.personalPoints ?? 0)}
+              </div>
+              <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>1 积分 = 1 元，结账可抵扣</p>
+            </>
+          )}
         </div>
         <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-4`}>
           <div className={`mb-1 flex items-center gap-2 text-sm ${uiSurfaces.textSecondary}`}>
-            <Users className="w-4 h-4" /> 课题组积分
+            <Users className="w-4 h-4" /> 课题组钱包与积分
           </div>
           {balance?.group ? (
             <>
-              <div className={`text-2xl font-bold ${uiSurfaces.titleText}`}>
-                {groupUsable ? formatPoints(balance.group.points) : '—'}
-              </div>
+              {balance.dualWallet?.group ? (
+                <div className="space-y-1">
+                  <div className={`text-xl font-medium tabular-nums ${uiSurfaces.titleText}`}>
+                    {groupUsable ? formatYuanFromCents(balance.dualWallet.group.cashWalletCents) : '—'}
+                  </div>
+                  <p className={`text-xs tabular-nums ${uiSurfaces.mutedText}`}>
+                    {groupUsable ? `可用返利 ${formatPoints(balance.dualWallet.group.rebatePoints)} 积分` : '待审核通过后可用'}
+                    {balance.group.points > 0 ? ` · 历史 ${formatPoints(balance.group.points)}` : ''}
+                  </p>
+                </div>
+              ) : (
+                <div className={`text-2xl font-medium tabular-nums ${uiSurfaces.titleText}`}>
+                  {groupUsable ? formatPoints(balance.group.points) : '—'}
+                </div>
+              )}
               <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>
                 {balance.group.name}
                 {balance.group.role === 'owner' ? ' · 负责人' : ' · 成员'}
@@ -190,48 +223,51 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
       </div>
 
       <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-5`}>
-        <h3 className={`mb-3 font-semibold ${uiSurfaces.titleText}`}>支付宝充值</h3>
+        <h3 className={`mb-3 font-medium ${uiSurfaces.titleText}`}>支付宝现金钱包充值</h3>
         <div className="flex gap-2 mb-3">
           <button
             type="button"
             onClick={() => setTargetType('personal')}
-            className={`px-3 py-1.5 rounded-lg text-sm font-medium ${
-              targetType === 'personal' ? 'bg-emerald-500 text-white' : 'bg-white/60 text-gray-600'
+            className={`min-h-[44px] px-3 py-1.5 rounded-lg text-sm font-medium ${
+              targetType === 'personal' ? 'bg-emerald-600 text-white' : 'bg-white/60 text-gray-700'
             }`}
           >
-            充到个人
+            充到个人现金钱包
           </button>
           <button
             type="button"
             onClick={() => setTargetType('group')}
             disabled={!groupUsable}
-            className={`px-3 py-1.5 rounded-lg text-sm font-medium disabled:opacity-40 ${
-              targetType === 'group' ? 'bg-emerald-500 text-white' : 'bg-white/60 text-gray-600'
+            className={`min-h-[44px] px-3 py-1.5 rounded-lg text-sm font-medium disabled:opacity-40 ${
+              targetType === 'group' ? 'bg-emerald-600 text-white' : 'bg-white/60 text-gray-700'
             }`}
           >
-            充到课题组
+            充到课题组现金钱包
           </button>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 max-w-md">
           <input
             type="number"
-            min={1}
-            step={1}
+            aria-label="现金钱包充值金额（元）"
+            min={0.01}
+            step="0.01"
             value={points}
             onChange={(e) => setPoints(e.target.value)}
-            placeholder="充值积分数"
-            className={`flex-1 ${uiSurfaces.input} rounded-brand px-3 py-2 text-sm ${uiSurfaces.focusRing}`}
+            placeholder="充值金额（元）"
+            className={`min-h-[44px] flex-1 ${uiSurfaces.input} rounded-brand px-3 py-2 text-sm tabular-nums ${uiSurfaces.focusRing}`}
           />
           <button
             type="button"
             onClick={handleTopup}
             disabled={loading}
-            className="px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+            className="min-h-[44px] px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 disabled:opacity-50"
           >
             {loading ? '处理中…' : '去支付'}
           </button>
         </div>
-        <p className="text-xs text-gray-500 mt-2">支付金额与积分数量 1:1，收款方为平台。</p>
+        <p className="text-xs text-gray-600 dark:text-slate-600 mt-2">
+          1 元 = ¥1.00 计入现金充值钱包；下单全额可用、不受毛利档位比例限制且永不过期。
+        </p>
         {error && <p className="text-sm text-red-600 mt-2">{error}</p>}
       </div>
 

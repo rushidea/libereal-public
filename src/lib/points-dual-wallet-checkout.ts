@@ -81,6 +81,7 @@ export function buildDualWalletPreviewLines(args: {
   promoGroupIds?: ReadonlyArray<string | null | undefined>;
   couponDiscountYuan?: number;
   couponInScope?: ReadonlyArray<boolean>;
+  inquiryQuoteConfirmed?: boolean;
 }): PreviewDualWalletLineArg[] {
   const postPromoCents = args.items.map((item, idx) =>
     Math.max(
@@ -140,6 +141,7 @@ export function buildDualWalletPreviewLines(args: {
     quantity: item.quantity,
     linePayableCents: Math.max(0, postPromoCents[idx] - couponShares[idx]),
     promoGroupId: args.promoGroupIds?.[idx] ?? null,
+    ...(args.inquiryQuoteConfirmed !== undefined ? { inquiryQuoteConfirmed: args.inquiryQuoteConfirmed } : {}),
   }));
 }
 

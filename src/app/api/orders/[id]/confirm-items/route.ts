@@ -13,9 +13,19 @@ import { inquiryQuoteAcceptBlock } from '@/lib/inquiry-status';
 import { verifiedEmailMatches } from '@/lib/verified-email-access';
 import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { adminActingPointsError } from '@/lib/admin-acting-points';
+import { paymentMethodAdjustments, type CheckoutAdjustment } from '@/lib/checkout-payment';
+import { calculateOrderAmounts } from '@/lib/order-domain';
 import { normalizePointsIntent } from '@/lib/points-checkout';
 import { assertCheckoutPointsAvailable, settleCheckoutPayment } from '@/lib/checkout-payment-settlement';
 import { applyOrderPointsDeduction } from '@/lib/points-checkout-service';
+import {
+  buildDualWalletAdjustments,
+  buildDualWalletPreviewLines,
+  parseDualWalletCheckoutIntent,
+  toCustomerSafeDualWalletSummary,
+} from '@/lib/points-dual-wallet-checkout';
+import { commitOrderDualWalletAllocation, previewDualWalletCheckout } from '@/lib/points-dual-wallet-service';
+import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
 import { evaluatePostDeliveryCredit } from '@/lib/customer-credit';
 import { assertQuoteAcceptanceStock, quoteAcceptancePointsAudit } from '@/lib/quote-acceptance-guards';
 import {
@@ -68,10 +78,18 @@ export async function POST(
 
   try {
     const body = await req.json() as Record<string, unknown>;
-    const { itemIndices, quantities, quoteId, quoteVersion, acceptanceAttemptId, paymentMethod, personalPoints, groupPoints, groupId } = body as {
+    const { itemIndices, quantities, quoteId, quoteVersion, acceptanceAttemptId, paymentMethod, personalPoints, groupPoints, groupId,
+      pointsMode, requestedRebatePoints, requestedCashWalletCents, useGroupWallets } = body as {
       itemIndices?: unknown; quantities?: unknown; quoteId?: unknown; quoteVersion?: unknown; acceptanceAttemptId?: unknown;
       paymentMethod?: unknown; personalPoints?: unknown; groupPoints?: unknown; groupId?: unknown;
+      pointsMode?: unknown; requestedRebatePoints?: unknown; requestedCashWalletCents?: unknown; useGroupWallets?: unknown;
     };
+    const dualIntent = parseDualWalletCheckoutIntent({
+      pointsMode, requestedRebatePoints, requestedCashWalletCents, useGroupWallets, personalPoints, groupPoints,
+    });
+    if (!dualIntent.ok) {
+      return NextResponse.json({ error: dualIntent.error }, { status: 400 });
+    }
     if (!Array.isArray(itemIndices) || itemIndices.length === 0) {
       return NextResponse.json({ error: 'itemIndices must be a non-empty array' }, { status: 400 });
     }
@@ -107,6 +125,9 @@ export async function POST(
     // 询价已放弃、已关闭、已归档，或不是 quote_sent 时不能继续确认。不新增权限。
     // 由此生成的订单号是「询价号-随机短后缀」，并在同一事务内写入 inquiryOrderSeq。购物车和后台代客下单仍用上海日序号。不新增权限。
     if (isAdmin) {
+      if (dualIntent.mode === 'dual_wallet' && (dualIntent.requestedRebatePoints > 0 || dualIntent.requestedCashWalletCents > 0)) {
+        return NextResponse.json({ error: '管理员代客接受报价不能代扣客户积分或现金钱包' }, { status: 400 });
+      }
       const pointsError = adminActingPointsError({ personalPoints, groupPoints, groupId });
       if (pointsError) return NextResponse.json({ error: pointsError }, { status: 400 });
     }
@@ -220,29 +241,103 @@ export async function POST(
       if ((pointsIntent.personalPoints > 0 || pointsIntent.groupPoints > 0) && !pointsUserId) {
         return NextResponse.json({ error: '订单缺少客户，不能使用积分抵扣' }, { status: 400 });
       }
-      const settlement = normalizedPayment
-        ? await settleCheckoutPayment(prisma, pointsUserId ?? user.id, {
-            paymentMethod: normalizedPayment,
-            lineItems: orderItems.map((item) => ({ unitPrice: item.price, quantity: item.quantity })),
-            platformFeeBase: subtotal,
-            personalPoints: pointsIntent.personalPoints,
-            groupPoints: pointsIntent.groupPoints,
-            groupId: pointsIntent.groupId,
-          })
-        : null;
-      if (settlement && !settlement.ok) {
-        return NextResponse.json({ error: settlement.error }, { status: 400 });
+      if (dualIntent.mode === 'dual_wallet' && !normalizedPayment) {
+        return NextResponse.json({ error: '请选择有效的付款方式' }, { status: 400 });
       }
-      const settled = settlement && settlement.ok ? settlement : null;
-      const orderPaymentMethod = settled?.paymentMethod ?? inquiry.paymentMethod;
-      const orderTotal = settled?.amounts.total ?? subtotal;
-      const orderSubtotal = settled?.amounts.subtotal ?? subtotal;
-      const orderAdjustmentTotal = settled?.amounts.adjustmentTotal ?? 0;
+      if (dualIntent.mode === 'dual_wallet' && !pointsUserId) {
+        return NextResponse.json({ error: '订单缺少客户，不能使用双钱包结算' }, { status: 400 });
+      }
+
+      let dualPreview: {
+        allocation: import('@/lib/points-tier-engine').DualWalletCheckoutAllocation;
+        groupId: string | null;
+        lines: ReturnType<typeof buildDualWalletPreviewLines>;
+        adjustments: CheckoutAdjustment[];
+        amounts: { subtotal: number; adjustmentTotal: number; total: number };
+      } | null = null;
+      let settled: {
+        paymentMethod: NonNullable<typeof normalizedPayment>;
+        intent: ReturnType<typeof normalizePointsIntent>;
+        pointsBreakdown: import('@/lib/points-checkout').PointsRedeemBreakdown | null;
+        adjustments: CheckoutAdjustment[];
+        amountsBeforePoints: { subtotal: number; adjustmentTotal: number; total: number };
+        amounts: { subtotal: number; adjustmentTotal: number; total: number };
+      } | null = null;
+
+      if (dualIntent.mode === 'dual_wallet' && normalizedPayment && pointsUserId) {
+        const dualLines = buildDualWalletPreviewLines({
+          items: orderItems.map((item) => {
+            let parsedVariantId: string | null = null;
+            if (item.metadata) {
+              try {
+                const parsed = JSON.parse(item.metadata) as { variantId?: unknown };
+                if (typeof parsed.variantId === 'string' && parsed.variantId) parsedVariantId = parsed.variantId;
+              } catch { /* Ignore malformed quote item metadata. */ }
+            }
+            return {
+              productId: item.productId ?? null,
+              variantId: parsedVariantId,
+              quantity: item.quantity,
+              lineTotal: lineTotalForAcceptedQuantity(item.price, item.quantity),
+            };
+          }),
+          inquiryQuoteConfirmed: true,
+        });
+        const preview = await previewDualWalletCheckout(prisma, {
+          userId: pointsUserId,
+          policy: getActivePointsTierPolicy(),
+          lines: dualLines,
+          requestedRebatePoints: dualIntent.requestedRebatePoints,
+          requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+          useGroupWallets: dualIntent.useGroupWallets,
+        });
+        if (!preview.ok) {
+          return NextResponse.json({ error: preview.error }, { status: 400 });
+        }
+        const dualAdjustments: CheckoutAdjustment[] = [
+          ...paymentMethodAdjustments(normalizedPayment, subtotal),
+          ...buildDualWalletAdjustments(preview.allocation),
+        ];
+        const dualAmounts = calculateOrderAmounts(
+          orderItems.map((item) => ({ unitPrice: item.price, quantity: item.quantity })),
+          dualAdjustments,
+        );
+        dualPreview = {
+          allocation: preview.allocation,
+          groupId: preview.groupId,
+          lines: dualLines,
+          adjustments: dualAdjustments,
+          amounts: dualAmounts,
+        };
+      } else {
+        const settlement = normalizedPayment
+          ? await settleCheckoutPayment(prisma, pointsUserId ?? user.id, {
+              paymentMethod: normalizedPayment,
+              lineItems: orderItems.map((item) => ({ unitPrice: item.price, quantity: item.quantity })),
+              platformFeeBase: subtotal,
+              personalPoints: pointsIntent.personalPoints,
+              groupPoints: pointsIntent.groupPoints,
+              groupId: pointsIntent.groupId,
+            })
+          : null;
+        if (settlement && !settlement.ok) {
+          return NextResponse.json({ error: settlement.error }, { status: 400 });
+        }
+        settled = settlement && settlement.ok ? settlement : null;
+      }
+
+      const orderPaymentMethod = dualPreview ? normalizedPayment : (settled?.paymentMethod ?? inquiry.paymentMethod);
+      const orderTotal = dualPreview ? dualPreview.amounts.total : (settled?.amounts.total ?? subtotal);
+      const orderSubtotal = dualPreview ? dualPreview.amounts.subtotal : (settled?.amounts.subtotal ?? subtotal);
+      const orderAdjustmentTotal = dualPreview ? dualPreview.amounts.adjustmentTotal : (settled?.amounts.adjustmentTotal ?? 0);
+      const orderAdjustments = dualPreview?.adjustments ?? settled?.adjustments ?? [];
 
       const orderStatus = initialOrderStatus(orderPaymentMethod);
       const pointsAudit = {
         ...quoteAcceptancePointsAudit(orderTotal),
-        pointsRedeemed: (settled?.pointsBreakdown?.personalPoints ?? 0) + (settled?.pointsBreakdown?.groupPoints ?? 0),
+        pointsRedeemed: dualPreview
+          ? dualPreview.allocation.totals.redeemedRebatePoints
+          : (settled?.pointsBreakdown?.personalPoints ?? 0) + (settled?.pointsBreakdown?.groupPoints ?? 0),
       };
       const { orderId, allOrdered, creditReviewRequired, creditReviewSummary } = await withAllocatedInquiryOrderNumber(prisma, id, async (tx, orderId, inquiryOrderSeq) => {
         let allOrdered = false;
@@ -269,7 +364,36 @@ export async function POST(
             pricingSnapshot: line.pricingSnapshot ?? '{}', source: 'db' as const, priceMismatch: false, leadTime: line.leadTime,
             variantId: typeof snapshot.variantId === 'string' ? snapshot.variantId : null };
         }), { inquiryId: id, userId: inquiry.userId, customerEmail: inquiry.email });
-        if (settled?.pointsBreakdown && pointsUserId) {
+        let txDualPreview: { allocation: import('@/lib/points-tier-engine').DualWalletCheckoutAllocation; groupId: string | null } | null = null;
+        if (dualPreview && pointsUserId) {
+          const recheck = await previewDualWalletCheckout(tx, {
+            userId: pointsUserId,
+            policy: getActivePointsTierPolicy(),
+            lines: dualPreview.lines,
+            requestedRebatePoints: dualIntent.mode === 'dual_wallet' ? dualIntent.requestedRebatePoints : 0,
+            requestedCashWalletCents: dualIntent.mode === 'dual_wallet' ? dualIntent.requestedCashWalletCents : 0,
+            useGroupWallets: dualIntent.mode === 'dual_wallet' ? dualIntent.useGroupWallets : true,
+          });
+          if (!recheck.ok) {
+            throw new Error(`POINTS_PRECHECK:${recheck.error}`);
+          }
+          const a = dualPreview.allocation.totals;
+          const b = recheck.allocation.totals;
+          if (
+            recheck.groupId !== dualPreview.groupId
+            || a.redeemedRebatePoints !== b.redeemedRebatePoints
+            || a.personalRebatePointsUsed !== b.personalRebatePointsUsed
+            || a.groupRebatePointsUsed !== b.groupRebatePointsUsed
+            || a.cashWalletCentsUsed !== b.cashWalletCentsUsed
+            || a.personalCashWalletCentsUsed !== b.personalCashWalletCentsUsed
+            || a.groupCashWalletCentsUsed !== b.groupCashWalletCentsUsed
+            || a.externalCashPaidCents !== b.externalCashPaidCents
+            || a.earnedRebatePoints !== b.earnedRebatePoints
+          ) {
+            throw new Error('POINTS_PRECHECK:双钱包余额或商品档位已变化，请刷新后重试');
+          }
+          txDualPreview = { allocation: recheck.allocation, groupId: recheck.groupId };
+        } else if (settled?.pointsBreakdown && pointsUserId) {
           await assertCheckoutPointsAvailable(tx, pointsUserId, settled.amountsBeforePoints.total, settled.intent);
         }
         await assertQuoteAcceptanceStock(tx, orderItems.map((item) => ({
@@ -280,7 +404,7 @@ export async function POST(
         const creditEval = await evaluatePostDeliveryCredit(tx, {
           userId: inquiry.userId,
           email: inquiry.email,
-          paymentMethod: orderPaymentMethod,
+          paymentMethod: orderPaymentMethod ?? null,
           total: orderTotal,
         });
         if (creditEval.applicable && creditEval.suspended) {
@@ -326,9 +450,9 @@ export async function POST(
           pointsGroup: settled?.pointsBreakdown?.groupPoints ?? 0,
           pointsGroupId: settled?.pointsBreakdown?.groupId ?? null,
           pointsDiscount: settled?.pointsBreakdown?.pointsDiscount ?? 0,
-          ...(settled && settled.adjustments.length ? {
+          ...(orderAdjustments.length ? {
             adjustments: {
-              create: settled.adjustments.map((adjustment) => ({
+              create: orderAdjustments.map((adjustment) => ({
                 type: adjustment.type,
                 label: adjustment.label,
                 amount: adjustment.amount,
@@ -380,9 +504,27 @@ export async function POST(
               }] : []),
             ],
           },
-        } });
+        }, ...(dualPreview ? {
+          include: {
+            orderItems: { orderBy: { position: 'asc' }, select: { id: true, position: true } },
+          },
+        } : {}) });
         await reserveOrderInventory(tx, created.id, session.user.id as string, '询价转订单预占规格库存', { variantLinesOnly: true });
-        if (settled?.pointsBreakdown) {
+        if (txDualPreview && pointsUserId) {
+          const lineIdToOrderItemId = new Map(
+            (created as typeof created & { orderItems: Array<{ id: string; position: number }> }).orderItems.map(
+              (oi) => [`L${oi.position}`, oi.id],
+            ),
+          );
+          const committed = await commitOrderDualWalletAllocation(tx, {
+            orderId: created.id,
+            userId: pointsUserId,
+            groupId: txDualPreview.groupId,
+            allocation: txDualPreview.allocation,
+            lineIdToOrderItemId,
+          });
+          if (!committed.ok) throw new Error(`POINTS_APPLY:${committed.error}`);
+        } else if (settled?.pointsBreakdown) {
           const applied = await applyOrderPointsDeduction(tx, created.id);
           if (!applied.ok) throw new Error(`POINTS_APPLY:${applied.error}`);
         }
@@ -440,6 +582,7 @@ export async function POST(
         allOrdered,
         creditReviewRequired,
         creditReview: creditReviewSummary,
+        ...(dualPreview ? { dualWallet: toCustomerSafeDualWalletSummary(dualPreview.allocation) } : {}),
       });
     } catch (e) {
       const discountError = discountPricingFailure(e);

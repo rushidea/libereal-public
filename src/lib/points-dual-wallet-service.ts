@@ -195,6 +195,12 @@ export async function previewDualWalletCheckout(
     requestedCashWalletCents?: number;
     useGroupWallets?: boolean;
     allowSamePriceParentFallback?: boolean;
+    extraBalances?: {
+      personalRebatePoints?: number;
+      groupRebatePoints?: number;
+      personalCashWalletCents?: number;
+      groupCashWalletCents?: number;
+    };
   },
 ): Promise<
   | { ok: true; allocation: DualWalletCheckoutAllocation; groupId: string | null }
@@ -278,15 +284,16 @@ export async function previewDualWalletCheckout(
 
   const useGroup = args.useGroupWallets !== false && balance.group?.usable === true;
   const groupId = useGroup ? balance.group!.id : null;
+  const extra = args.extraBalances;
 
   const allocation = allocateDualWalletCheckout({
     lines: engineLines,
     policy: args.policy,
-    personalRebatePoints: balance.personal.rebatePoints,
-    groupRebatePoints: useGroup ? balance.group!.rebatePoints : 0,
+    personalRebatePoints: balance.personal.rebatePoints + (extra?.personalRebatePoints ?? 0),
+    groupRebatePoints: useGroup ? balance.group!.rebatePoints + (extra?.groupRebatePoints ?? 0) : 0,
     requestedRebatePoints: args.requestedRebatePoints,
-    personalCashWalletCents: balance.personal.cashWalletCents,
-    groupCashWalletCents: useGroup ? balance.group!.cashWalletCents : 0,
+    personalCashWalletCents: balance.personal.cashWalletCents + (extra?.personalCashWalletCents ?? 0),
+    groupCashWalletCents: useGroup ? balance.group!.cashWalletCents + (extra?.groupCashWalletCents ?? 0) : 0,
     requestedCashWalletCents: args.requestedCashWalletCents ?? 0,
   });
 
@@ -619,6 +626,19 @@ export async function reverseOrderLineDualWalletOnReturn(
   });
   if (!user) return { ok: false, error: '用户不存在' };
 
+  const pendingCreditedLog =
+    item.rebatePointsEarned > 0
+      ? await tx.pointsLog.findFirst({
+          where: {
+            userId: order.customerId,
+            relatedId: order.id,
+            walletType: 'rebate_points',
+            type: 'order_rebate_pending',
+          },
+          select: { id: true },
+        })
+      : null;
+
   const linePayableCents = item.rebatePointsAllocated + item.cashWalletCentsAllocated + item.lineCashPaidCents;
   const alreadyRefundedExtCash = Math.max(
     0,
@@ -633,7 +653,8 @@ export async function reverseOrderLineDualWalletOnReturn(
     rebatePointsAllocated: item.rebatePointsAllocated,
     cashWalletCentsAllocated: item.cashWalletCentsAllocated,
     lineCashPaidCents: item.lineCashPaidCents,
-    rebatePointsEarned: item.rebatePointsEarned,
+    // Unpaid/uncredited orders have never granted pending/spendable rebate points; never claw back unearned points.
+    rebatePointsEarned: pendingCreditedLog ? item.rebatePointsEarned : 0,
     alreadyRefundedRebatePoints: item.rebatePointsRefunded,
     alreadyRefundedCashWalletCents: item.cashWalletCentsRefunded,
     alreadyRefundedExternalCashCents: alreadyRefundedExtCash,
@@ -896,4 +917,67 @@ export async function reverseAllOrderDualWalletLinesOnCancel(
     netExternalCashRefundCents,
     clawbackShortfallCashOffsetCents,
   };
+}
+
+/**
+ * Releases held dual-wallet deductions on an unpaid order before re-quoting in prepay settlement,
+ * resetting Order and OrderItem snapshots so `commitOrderDualWalletAllocation` can lock again.
+ */
+export async function releaseUnpaidOrderDualWalletHold(
+  tx: Tx,
+  orderId: string,
+  actorUserId?: string | null,
+): Promise<{ ok: true; handled: boolean } | { ok: false; error: string }> {
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, paidAt: true, rebatePointsPolicyVersion: true },
+  });
+  if (!order || !order.rebatePointsPolicyVersion) {
+    return { ok: true, handled: false };
+  }
+  if (order.paidAt != null) {
+    return { ok: false, error: '已支付订单不能释放未付款双钱包占用' };
+  }
+
+  const rev = await reverseAllOrderDualWalletLinesOnCancel(tx, {
+    orderId: order.id,
+    actorUserId,
+    reason: '未付款订单调整双钱包释放原占用',
+  });
+  if (!rev.ok) {
+    return { ok: false, error: rev.error };
+  }
+
+  await tx.order.update({
+    where: { id: order.id },
+    data: {
+      rebatePointsPolicyVersion: null,
+      rebatePointsUsed: 0,
+      cashWalletCentsUsed: 0,
+      rebatePointsEarned: 0,
+      rebatePointsRefunded: 0,
+      cashWalletCentsRefunded: 0,
+      rebatePointsClawedBack: 0,
+      pointsGroupId: null,
+    },
+  });
+
+  await tx.orderItem.updateMany({
+    where: { orderId: order.id },
+    data: {
+      returnedQuantity: 0,
+      marginTier: null,
+      realTimeMarginBps: null,
+      rebatePointsAllocated: 0,
+      cashWalletCentsAllocated: 0,
+      lineCashPaidCents: 0,
+      rebatePointsEarned: 0,
+      rebatePointsRefunded: 0,
+      cashWalletCentsRefunded: 0,
+      rebatePointsClawedBack: 0,
+      pointsSnapshot: null,
+    },
+  });
+
+  return { ok: true, handled: true };
 }

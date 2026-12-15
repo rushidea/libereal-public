@@ -4,7 +4,12 @@ import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSession } from 'next-auth/react';
 import { useSearchParams } from 'next/navigation';
 import { Coins, Filter, Package, FileText, AlertCircle, Info, Wallet } from 'lucide-react';
-import { formatPoints } from '@/lib/points';
+import {
+  formatPoints,
+  formatYuanFromCents,
+  WALLET_TYPE_LABELS,
+  type WalletType,
+} from '@/lib/points';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
@@ -32,6 +37,9 @@ interface LogEntry {
   id: string;
   delta: number;
   type: string;
+  walletType?: string | null;
+  expiresAt?: string | null;
+  expiredAt?: string | null;
   reason: string | null;
   adminEmail: string | null;
   createdAt: string;
@@ -80,6 +88,7 @@ function MyPointsPage() {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [groupLogs, setGroupLogs] = useState<GroupPointsLog[]>([]);
   const [loadingLogs, setLoadingLogs] = useState(false);
+  const [walletFilter, setWalletFilter] = useState<WalletType>('all');
 
   const [redemptions, setRedemptions] = useState<Redemption[]>([]);
   const [loadingRedemptions, setLoadingRedemptions] = useState(false);
@@ -118,6 +127,7 @@ function MyPointsPage() {
         setPointsBalance({
           personalPoints: data.personalPoints ?? 0,
           group: data.group ?? null,
+          dualWallet: data.dualWallet ?? null,
         });
         setCurrentPoints(data.personalPoints ?? 0);
       }
@@ -150,10 +160,11 @@ function MyPointsPage() {
     }
   }, []);
 
-  const fetchLogs = useCallback(async () => {
+  const fetchLogs = useCallback(async (activeWallet: WalletType = walletFilter) => {
     setLoadingLogs(true);
     try {
-      const res = await fetch('/api/points/logs');
+      const qs = activeWallet !== 'all' ? `?walletType=${encodeURIComponent(activeWallet)}` : '';
+      const res = await fetch(`/api/points/logs${qs}`);
       if (res.ok) {
         const data = await res.json();
         setLogs(data.logs || []);
@@ -162,7 +173,7 @@ function MyPointsPage() {
     } finally {
       setLoadingLogs(false);
     }
-  }, []);
+  }, [walletFilter]);
 
   const fetchRedemptions = useCallback(async () => {
     setLoadingRedemptions(true);
@@ -186,10 +197,10 @@ function MyPointsPage() {
   useEffect(() => {
     if (status === 'authenticated') {
       if (tab === 'shop') fetchProducts();
-      if (tab === 'history') fetchLogs();
+      if (tab === 'history') fetchLogs(walletFilter);
       if (tab === 'redemptions') fetchRedemptions();
     }
-  }, [tab, status, fetchProducts, fetchLogs, fetchRedemptions]);
+  }, [tab, status, walletFilter, fetchProducts, fetchLogs, fetchRedemptions]);
 
   async function handleRedeem(shippingInfo?: { name: string; phone: string; address: string }, variantIndex?: number) {
     if (!selectedProduct) return;
@@ -244,25 +255,66 @@ function MyPointsPage() {
           </div>
         )}
 
-        <div className="bg-emerald-500 rounded-2xl shadow-xl p-6 mb-6 text-white">
-          <div className="flex items-center gap-3 mb-2">
-            <Coins className="w-6 h-6" />
-            <span className="text-sm opacity-90">我的积分</span>
+        <div className="bg-emerald-600 rounded-2xl shadow-lg p-6 mb-6 text-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div className="flex items-center gap-3">
+              <Coins className="w-6 h-6" />
+              <span className="text-sm opacity-90">我的双钱包与积分账户</span>
+            </div>
+            <span className="text-xs opacity-85">当前等级：{currentTier}</span>
           </div>
-          <div className="flex items-baseline gap-2 mb-1">
-            <span className="text-4xl font-bold">{formatPoints(currentPoints)}</span>
-            <span className="text-sm opacity-80">积分</span>
-          </div>
-          <div className="flex items-center gap-2 text-sm opacity-90">
-            <span>当前等级：</span>
-            <span className="font-semibold">{currentTier}</span>
-          </div>
-          {pointsBalance?.group && (
-            <p className="text-xs opacity-90 mt-2">
-              {pointsBalance.group.status === 'pending'
-                ? `课题组「${pointsBalance.group.name}」待审核`
-                : `课题组「${pointsBalance.group.name}」共享 ${formatPoints(pointsBalance.group.points)} 分`}
-            </p>
+          {pointsBalance?.dualWallet ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="rounded-xl bg-white/15 px-4 py-3">
+                  <div className="text-xs opacity-85">现金充值余额</div>
+                  <div className="mt-1 text-2xl font-medium tabular-nums">
+                    {formatYuanFromCents(pointsBalance.dualWallet.personal.cashWalletCents)}
+                  </div>
+                  <div className="mt-1 text-xs opacity-80">无比例限制 · 永不过期</div>
+                </div>
+                <div className="rounded-xl bg-white/15 px-4 py-3">
+                  <div className="text-xs opacity-85">可用消费返利积分</div>
+                  <div className="mt-1 text-2xl font-medium tabular-nums">
+                    {formatPoints(pointsBalance.dualWallet.personal.rebatePoints)} 积分
+                  </div>
+                  <div className="mt-1 text-xs opacity-80">100 积分 = ¥1 · 次年底清零</div>
+                </div>
+                <div className="rounded-xl bg-white/15 px-4 py-3">
+                  <div className="text-xs opacity-85">待结算返利</div>
+                  <div className="mt-1 text-2xl font-medium tabular-nums">
+                    {formatPoints(pointsBalance.dualWallet.personal.pendingRebatePoints)} 积分
+                  </div>
+                  <div className="mt-1 text-xs opacity-80">确认收货后转入可用余额</div>
+                </div>
+              </div>
+              {currentPoints > 0 && (
+                <p className="text-xs opacity-90 mt-3 tabular-nums">
+                  历史积分账户余额：{formatPoints(currentPoints)} 积分（1 积分 = ¥1.00，结账可选历史积分模式）
+                </p>
+              )}
+              {pointsBalance.dualWallet.group && (
+                <p className="text-xs opacity-90 mt-2 tabular-nums">
+                  {pointsBalance.dualWallet.group.status === 'pending'
+                    ? `课题组「${pointsBalance.dualWallet.group.name}」待审核`
+                    : `课题组「${pointsBalance.dualWallet.group.name}」：现金钱包 ${formatYuanFromCents(pointsBalance.dualWallet.group.cashWalletCents)} · 可用返利 ${formatPoints(pointsBalance.dualWallet.group.rebatePoints)} 积分`}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-2 mb-1">
+                <span className="text-4xl font-medium tabular-nums">{formatPoints(currentPoints)}</span>
+                <span className="text-sm opacity-80">积分</span>
+              </div>
+              {pointsBalance?.group && (
+                <p className="text-xs opacity-90 mt-2">
+                  {pointsBalance.group.status === 'pending'
+                    ? `课题组「${pointsBalance.group.name}」待审核`
+                    : `课题组「${pointsBalance.group.name}」共享 ${formatPoints(pointsBalance.group.points)} 分`}
+                </p>
+              )}
+            </>
           )}
         </div>
 
@@ -346,17 +398,33 @@ function MyPointsPage() {
 
         {tab === 'history' && (
           <div className="space-y-6">
+            <div className="flex flex-wrap items-center gap-2">
+              {(['all', 'cash_wallet', 'rebate_points', 'legacy'] as WalletType[]).map((wt) => (
+                <button
+                  key={wt}
+                  type="button"
+                  onClick={() => setWalletFilter(wt)}
+                  className={`min-h-[44px] rounded-full border px-4 py-2 text-xs font-medium transition-colors ${
+                    walletFilter === wt
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : `${uiSurfaces.border} bg-white/75 text-gray-700 hover:bg-white`
+                  }`}
+                >
+                  {WALLET_TYPE_LABELS[wt]}
+                </button>
+              ))}
+            </div>
             {loadingLogs ? (
               <div className="text-center py-12 text-gray-500">加载中...</div>
             ) : (
               <>
                 <section className="space-y-3">
-                  <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>个人积分</h2>
+                  <h2 className={`text-base font-medium ${uiSurfaces.titleText}`}>个人账户流水</h2>
                   <PointsHistoryTable logs={logs} />
                 </section>
                 {pointsBalance?.group && (
                   <section className="space-y-3">
-                    <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>课题组积分 · {pointsBalance.group.name}</h2>
+                    <h2 className={`text-base font-medium ${uiSurfaces.titleText}`}>课题组流水 · {pointsBalance.group.name}</h2>
                     <GroupPointsHistoryTable logs={groupLogs} />
                   </section>
                 )}
