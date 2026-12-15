@@ -22,14 +22,13 @@ import { customerCanAcceptQuote, effectiveInquiryStatus, quoteIsExpired } from '
 import DeclineQuoteDialog from '@/components/account/DeclineQuoteDialog';
 import InquiryFeedbackSection from '@/components/account/InquiryFeedbackSection';
 import { useCheckoutPointsBalance } from '@/components/checkout/CheckoutPaymentFields';
-import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import type { QuoteConfirmSettlementFields } from '@/lib/admin-acting-points';
 import { startAlipayCheckout } from '@/lib/alipay-checkout-client';
 import { formatQuoteConfirmError } from '@/lib/credit-summary';
 
 import Breadcrumb from '@/components/Breadcrumb';
 import { ORDER_STATUS_LABELS } from '@/lib/order-domain';
-import { AccountRecordLoading, AccountRecordState, useAccountNotice } from '@/components/account/AccountRecordState';
+import { AccountInquiryId, AccountRecordLoading, AccountRecordState, useAccountNotice } from '@/components/account/AccountRecordState';
 import { isInquiryRecord, isLinkedOrderRecord, isRecord } from '@/lib/account-record-view';
 
 interface InquiryItem {
@@ -520,9 +519,9 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
                     onClick={() => setSelectedInquiry(selectedInquiry?.id === inquiry.id ? null : inquiry)}
                   >
                     <div className="flex items-start justify-between mb-4">
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <InquiryIdDisplay id={inquiry.id} className="text-gray-800 dark:text-slate-900" />
+                      <div className="min-w-0">
+                        <div className="mb-1 flex flex-wrap items-center gap-2">
+                          <AccountInquiryId id={inquiry.id} className="text-gray-800 dark:text-slate-900" />
                           <StatusDot label={statusCfg.label} tone={statusCfg.tone} />
                           {inquiry.ownerScope === 'organization' && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-blue-700">组织采购</span>}
                           {linkedOrders.length > 0 && (

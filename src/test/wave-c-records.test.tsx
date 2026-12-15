@@ -378,3 +378,30 @@ describe.each([['page', MyInquiriesPage], ['panel', InquiriesPanel]] as const)('
     expect(viewer.startAlipay).not.toHaveBeenCalled();
   });
 });
+
+it.each([
+  'id_00000000-1111-2222-3333-444444444444',
+  'INQ-ABCD2345',
+])('keeps the member order’s linked inquiry %s within its mobile controls', async (inquiryId) => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...order, inquiryId })));
+  const content = renderOrders('detail');
+  await act(async () => { render(content); });
+  const copy = await screen.findByRole('button', { name: '复制询价编号' });
+  const control = copy.closest('[data-inquiry-id]');
+  expect(control).toHaveAttribute('data-inquiry-id', inquiryId);
+  expect(control).toHaveClass(
+    'max-lg:[&>button]:min-h-[44px]',
+    'max-lg:[&>button]:min-w-[44px]',
+    '[&>button[data-inquiry-id-toggle]>span]:whitespace-normal',
+  );
+  expect(control?.closest('dl')).toHaveClass('max-lg:[&>.dv-kv-row]:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)]');
+  const toggle = screen.queryByRole('button', { name: '展开询价编号 ' + inquiryId });
+  if (inquiryId.startsWith('INQ-')) {
+    expect(toggle).not.toBeInTheDocument();
+  } else {
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle!);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(within(toggle!).getByText(inquiryId)).toBeInTheDocument();
+  }
+});

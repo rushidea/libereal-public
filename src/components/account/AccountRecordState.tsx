@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
+import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { DetailSkeleton, ListSkeleton, TableSkeleton } from '@/components/Skeleton';
 import { ConfirmDialog, type ConfirmDialogProps } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -11,6 +12,20 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 type LoadingShape = 'list' | 'detail' | 'table';
 
 const skeletons = { list: ListSkeleton, detail: DetailSkeleton, table: TableSkeleton };
+
+export function AccountInquiryId({ className = '', size, ...props }: ComponentProps<typeof InquiryIdDisplay>) {
+  const typeClass = size === 'compact'
+    ? '[&>span]:text-[length:var(--type-meta)] [&>button[data-inquiry-id-toggle]]:text-[length:var(--type-meta)]'
+    : '[&>span]:text-[length:var(--type-body)] [&>button[data-inquiry-id-toggle]]:text-[length:var(--type-body)]';
+
+  return (
+    <InquiryIdDisplay
+      {...props}
+      size={size}
+      className={`max-lg:flex-wrap max-lg:[&>button]:min-h-[44px] max-lg:[&>button]:min-w-[44px] max-lg:[&>button]:mt-0 max-lg:[&>button]:items-center [&>button[data-inquiry-id-toggle]>span]:whitespace-normal [&>button[data-inquiry-id-toggle]>span]:break-all ${typeClass} ${className}`}
+    />
+  );
+}
 
 export function AccountRecordLoading({
   shape = 'list',

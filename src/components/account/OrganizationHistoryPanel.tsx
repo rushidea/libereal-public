@@ -1,14 +1,13 @@
 'use client';
 
 import { useSession } from 'next-auth/react';
-import { AccountRecordLoading, AccountRecordState, useAccountConfirmation } from '@/components/account/AccountRecordState';
+import { AccountInquiryId, AccountRecordLoading, AccountRecordState, useAccountConfirmation } from '@/components/account/AccountRecordState';
 import { EmptyState, RelativeTime, StatusDot } from '@/components/ui';
 import { formatDate as formatAccountDate } from '@/components/ui/formatDate';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Building2, FileText, Info, ReceiptText, X } from 'lucide-react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import type { OrganizationOrderReviewPreview } from '@/lib/organization-order-review';
 
@@ -363,8 +362,8 @@ export default function OrganizationHistoryPanel({ organizationId, view, viewerI
           <div className="mt-5 space-y-3">
             {data.inquiries.map((inquiry) => (
               <div key={inquiry.id} className={`flex flex-wrap items-start justify-between gap-3 rounded-brand border ${uiSurfaces.border} ${uiSurfaces.toolbar} p-4`}>
-                <div>
-                  <InquiryIdDisplay id={inquiry.id} className={uiSurfaces.titleText} />
+                <div className="min-w-0 max-w-full">
+                  <AccountInquiryId id={inquiry.id} className={uiSurfaces.titleText} />
                   <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}><RelativeTime value={inquiry.createdAt} /> · <StatusDot label={statusLabel(inquiry.status)} /></p>
                 </div>
                 <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(inquiry.subtotal)}</p>
