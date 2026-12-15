@@ -348,19 +348,25 @@ describe('购物车合成加购交互', () => {
   it('真实购物车与弹层共用单次核价，关闭时不请求', async () => {
     const rows = [{ product: { id: 'dedupe-unique', catalogNumber: 'DEDUPE', brand: 'Sample', name: 'Dedupe', price: 10, inStock: true }, quantity: 1 }];
     localStorage.setItem('libereal_guest_cart', JSON.stringify(rows));
-    const requests = vi.fn(async () => new Response(JSON.stringify({ enabled: true, unified: true,
+    const quoteRequests = vi.fn(async () => new Response(JSON.stringify({ enabled: true, unified: true,
       lineTotals: [1000], lineBands: [[{ quantity: 1, unitPriceCents: 1000 }]], ordinaryLineTotals: [1000], total: 1000, statuses: [] })));
-    vi.stubGlobal('fetch', requests);
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL, options?: RequestInit) =>
+      url === '/api/promotions/cart' && options?.method === 'POST'
+        ? quoteRequests()
+        : new Response(null, { status: 204 }));
     const view = render(<CartProvider><CartPopover /></CartProvider>);
     await act(async () => {});
-    expect(requests).toHaveBeenCalledTimes(0);
+    expect(quoteRequests).toHaveBeenCalledTimes(0);
     view.rerender(<CartProvider><CartPopover /><CartPage /></CartProvider>);
-    await waitFor(() => expect(requests).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(quoteRequests).toHaveBeenCalledTimes(1));
     await screen.findByText('Dedupe');
     expect(screen.queryByRole('heading', { name: /常规购买/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '购物车' }));
     await waitFor(() => expect(screen.getAllByText('Dedupe').length).toBeGreaterThan(1));
-    expect(requests).toHaveBeenCalledTimes(1);
+    expect(quoteRequests).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '购物车' }));
+    await act(async () => {});
+    expect(quoteRequests).toHaveBeenCalledTimes(1);
   });
 
   it('共享额度两条规则默认折叠，展开只请求一次并支持失败重试', async () => {
