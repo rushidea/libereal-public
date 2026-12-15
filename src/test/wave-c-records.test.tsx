@@ -33,18 +33,16 @@ vi.mock('@/components/account/OrderPrepaySettlement', () => ({
 }));
 
 vi.mock('@/lib/alipay-checkout-client', () => ({ startAlipayCheckout: viewer.startAlipay }));
-vi.mock('@/components/account/InquiryFeedbackSection', () => ({ default: () => null }));
+vi.mock('@/components/account/InquiryFeedbackSection', () => ({
+  default: ({ onSubmitted }: { onSubmitted: () => void }) => <button type="button" onClick={onSubmitted}>刷新询价</button>,
+}));
 vi.mock('@/components/checkout/CheckoutPaymentFields', () => ({
   useCheckoutPointsBalance: () => null,
   CheckoutPaymentFields: ({ onPaymentMethodChange }: { onPaymentMethodChange: (method: string) => void }) => (
     <button type="button" onClick={() => onPaymentMethodChange('alipay')}>选择支付宝</button>
   ),
 }));
-vi.mock('@/components/legal/LegalConsentModal', () => ({
-  default: ({ open, onConfirm }: { open: boolean; onConfirm: (ids: string[]) => void }) => open
-    ? <button type="button" onClick={() => onConfirm(['synthetic-terms'])}>同意并提交</button>
-    : null,
-}));
+
 
 const order = {
   id: 'synthetic-cancellable-order',
@@ -204,6 +202,7 @@ it.each([['page', MyInquiriesPage], ['panel', InquiriesPanel]] as const)('shows 
   };
   const api = vi.fn(async (url: string, request?: RequestInit) => {
     if (url === '/api/my-orders') return Response.json({ inquiries: [inquiry] });
+    if (url === '/api/legal/documents?context=checkout') return Response.json({ documents: [termsDocument] });
     if (url === '/api/orders/synthetic-inquiry/confirm-items' && request?.method === 'POST') {
       return Response.json({ orderId: 'synthetic-converted-order' });
     }
@@ -219,7 +218,9 @@ it.each([['page', MyInquiriesPage], ['panel', InquiriesPanel]] as const)('shows 
   fireEvent.click(screen.getByRole('button', { name: /确认提交订单/ }));
   fireEvent.click(screen.getByRole('button', { name: '选择支付宝' }));
   fireEvent.click(screen.getByRole('button', { name: '确认提交' }));
-  fireEvent.click(screen.getByRole('button', { name: '同意并提交' }));
+  const terms = screen.getByRole('dialog', { name: '确认采购协议' });
+  fireEvent.click(await within(terms).findByRole('checkbox'));
+  fireEvent.click(within(terms).getByRole('button', { name: '同意并提交订单' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent('合成支付宝支付创建失败');
   expect(viewer.startAlipay).toHaveBeenCalledExactlyOnceWith('synthetic-converted-order');
@@ -230,5 +231,150 @@ it.each([['page', MyInquiriesPage], ['panel', InquiriesPanel]] as const)('shows 
   expect(JSON.parse(String(post[0]?.[1]?.body))).toMatchObject({
     itemIndices: [0], quantities: { 0: 1 }, quoteId: 'synthetic-quote', quoteVersion: 3,
     paymentMethod: 'alipay', acceptedLegalIds: ['synthetic-terms'],
+  });
+});
+
+const termsDocument = { id: 'synthetic-terms', title: '合成采购协议', kind: 'site', sitePath: '/test-terms' };
+
+const reviewLines = [
+  { id: 'synthetic-line-one', name: '合成报价甲', price: 19, quantity: 1 },
+  { id: 'synthetic-line-two', name: '合成报价乙', price: 83, quantity: 1 },
+];
+
+const reviewInquiry = {
+  id: 'synthetic-review', institution: '合成核对机构', name: '合成会员',
+  status: 'quote_sent', createdAt: order.createdAt, subtotal: 102, items: reviewLines,
+  activeQuote: {
+    id: 'synthetic-review-quote', version: 1, status: 'sent', subtotal: 102, items: reviewLines,
+    validUntil: '2099-12-01T03:00:00.000Z',
+  },
+};
+
+function mockQuoteReview() {
+  let current = reviewInquiry;
+  const api = vi.fn(async (url: string, request?: RequestInit) => {
+    if (url === '/api/my-orders') return Response.json({ inquiries: [current] });
+    if (url === '/api/legal/documents?context=checkout') return Response.json({ documents: [termsDocument] });
+    if (url === '/api/orders/synthetic-review/confirm-items' && request?.method === 'POST') {
+      return Response.json({ orderId: 'synthetic-reviewed-order' });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  vi.stubGlobal('fetch', api);
+  return {
+    reads: () => api.mock.calls.filter(([url]) => url === '/api/my-orders'),
+    posts: () => api.mock.calls.filter(([, request]) => request?.method === 'POST'),
+    changePrice: () => {
+      const newLines = [{ ...reviewLines[0], price: 29 }, reviewLines[1]];
+      current = { ...reviewInquiry, activeQuote: { ...reviewInquiry.activeQuote, items: newLines, subtotal: 112 } };
+    },
+  };
+}
+
+async function openSingleLineReview() {
+  fireEvent.click(await screen.findByText('合成核对机构', { exact: false }));
+  fireEvent.click(screen.getByText('合成报价甲'));
+  const [quantity] = screen.getAllByTestId('quote-line-quantity');
+  fireEvent.change(quantity, { target: { value: '2' } });
+  const all = screen.getByRole('button', { name: '全选' });
+  const trigger = screen.getByRole('button', { name: /确认提交订单/ });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: '确认提交订单' });
+  return { trigger, all, quantity, dialog };
+}
+
+async function openQuoteTerms(dialog: HTMLElement) {
+  fireEvent.click(within(dialog).getByRole('button', { name: '选择支付宝' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '确认提交' }));
+  const terms = screen.getByRole('dialog', { name: '确认采购协议' });
+  const checkbox = await within(terms).findByRole('checkbox');
+  const submit = within(terms).getByRole('button', { name: '同意并提交订单' });
+  expect(submit).toBeDisabled();
+  fireEvent.click(checkbox);
+  expect(submit).toBeEnabled();
+  return { terms, submit, checkbox };
+}
+
+describe.each([['page', MyInquiriesPage], ['panel', InquiriesPanel]] as const)('quote review %s', (_name, Page) => {
+  it('traps focus in both stages and posts the displayed row, amount and consent once', async () => {
+    const api = mockQuoteReview();
+    viewer.startAlipay.mockResolvedValue(undefined);
+    render(<Page />);
+    const { all, quantity, dialog } = await openSingleLineReview();
+    const selectPayment = within(dialog).getByRole('button', { name: '选择支付宝' });
+    selectPayment.focus();
+    fireEvent.keyDown(selectPayment, { key: 'Tab', shiftKey: true });
+    expect(within(dialog).getByRole('button', { name: '取消' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(selectPayment).toHaveFocus();
+    all.focus();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    // Dispatch directly to the background controls as well to exercise snapshot isolation.
+    fireEvent.click(all);
+    fireEvent.change(quantity, { target: { value: '7' } });
+    expect(within(dialog).getByText('合成报价甲')).toBeInTheDocument();
+    expect(within(dialog).queryByText('合成报价乙')).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/商品 ¥38\.00/)).toBeInTheDocument();
+
+    const { terms, submit, checkbox } = await openQuoteTerms(dialog);
+    expect(within(terms).getByText(/商品 ¥38\.00/)).toBeInTheDocument();
+    expect(within(terms).queryByText('合成报价乙')).not.toBeInTheDocument();
+    expect(within(terms).getByText('付款方式 支付宝')).toBeInTheDocument();
+    expect(within(terms).getByRole('button', { name: '取消' })).toHaveFocus();
+    checkbox.focus();
+    fireEvent.keyDown(checkbox, { key: 'Tab', shiftKey: true });
+    expect(submit).toHaveFocus();
+    fireEvent.keyDown(submit, { key: 'Tab' });
+    expect(checkbox).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: '刷新询价' }));
+    await waitFor(() => expect(api.reads()).toHaveLength(2));
+    expect(screen.getByRole('dialog', { name: '确认采购协议' })).toBe(terms);
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(viewer.startAlipay).toHaveBeenCalledExactlyOnceWith('synthetic-reviewed-order'));
+    expect(api.posts()).toHaveLength(1);
+    expect(JSON.parse(String(api.posts()[0][1]?.body))).toMatchObject({
+      itemIndices: [0], quantities: { 0: 2 }, quoteId: 'synthetic-review-quote', quoteVersion: 1,
+      paymentMethod: 'alipay', personalPoints: 0, groupPoints: 0, acceptedLegalIds: ['synthetic-terms'],
+    });
+  });
+
+  it('closes either stage on Escape, restores the original trigger and sends no request', async () => {
+    const api = mockQuoteReview();
+    render(<Page />);
+    const { trigger, dialog } = await openSingleLineReview();
+    fireEvent.keyDown(within(dialog).getByRole('button', { name: '取消' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    fireEvent.click(trigger);
+    const reopened = screen.getByRole('dialog', { name: '确认提交订单' });
+    const { submit } = await openQuoteTerms(reopened);
+    fireEvent.keyDown(submit, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(api.posts()).toHaveLength(0);
+  });
+
+  it.each(['quote', 'viewer'] as const)('invalidates legal consent when the %s changes before submission', async (changed) => {
+    const api = mockQuoteReview();
+    const mounted = render(<Page />);
+    const { dialog } = await openSingleLineReview();
+    const { submit } = await openQuoteTerms(dialog);
+    if (changed === 'quote') {
+      api.changePrice();
+      fireEvent.click(screen.getByRole('button', { name: '刷新询价' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('报价已更新，请重新确认。');
+    } else {
+      viewer.id = 'synthetic-member-two';
+      mounted.rerender(<Page />);
+    }
+    await waitFor(() => expect(api.reads()).toHaveLength(2));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(submit);
+    expect(api.posts()).toHaveLength(0);
+    expect(viewer.startAlipay).not.toHaveBeenCalled();
   });
 });
