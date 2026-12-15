@@ -1,5 +1,6 @@
 'use client';
 
+import { EmptyState } from '@/components/ui/EmptyState';
 import Link from 'next/link';
 import { useState, useMemo } from 'react';
 import { Sparkles } from 'lucide-react';
@@ -72,7 +73,7 @@ export default function HomeClient() {
 
       <div className={`min-h-screen ${uiSurfaces.servicePage} pb-16 lg:pb-0`}>
       <div className="relative z-0">
-        <h1 className="sr-only">{SITE_DISPLAY_NAME}</h1>
+        <h1 className="sr-only text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">{SITE_DISPLAY_NAME}</h1>
         <p className="sr-only">{SITE_HOME_DESCRIPTION}</p>
         {!hasSearched ? (
         <>
@@ -92,29 +93,31 @@ export default function HomeClient() {
       ) : (
         <main className="flex-1 py-4 sm:py-6 px-4">
           <div className="max-w-6xl mx-auto">
-            <div className="bg-white rounded-xl border border-gray-200 p-3 sm:p-4 mb-4 text-center">
-              <h2 className="font-semibold text-gray-900 mb-1 text-base">
+            <div className={`${uiSurfaces.panel} mb-4 p-3 text-center sm:p-4`}>
+              <h2 className="text-[var(--brand-color-text)] mb-1 text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">
                 {hasSearched ? '搜索结果' : '所有产品'}
               </h2>
-              <div className="flex items-center justify-center gap-2">
-                <span className="text-sm text-gray-500">排序:</span>
-                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)} className="text-sm border border-gray-200 rounded-lg px-2 sm:px-3 py-1.5 text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
+              <label className="flex flex-wrap items-center justify-center gap-2">
+                <span className="text-[length:var(--type-body)] text-[var(--brand-color-text-tertiary)]">排序:</span>
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)} className={`${uiSurfaces.input} ${uiSurfaces.focusRing} min-h-[44px] p-2 text-[length:var(--type-body)]`}>
                   <option value="relevance">相关性</option>
                   <option value="price-low">价格从低到高</option>
                   <option value="price-high">价格从高到低</option>
                   <option value="name">名称 A-Z</option>
                 </select>
-              </div>
+              </label>
             </div>
             {filteredResults.length === 0 ? (
-              <div className="bg-white rounded-xl border border-gray-200 p-8 sm:p-12 text-center">
-                <Sparkles size={40} className="sm:w-12 sm:h-12 mx-auto text-gray-300 mb-4" />
-                <h3 className="text-lg font-semibold text-gray-700 mb-2">未找到产品</h3>
-                <p className="text-base text-gray-500 mb-6">试试输入抗体名称、货号或靶点，或调整筛选条件</p>
-                <button onClick={() => { setHasSearched(false); setResults([]); }} className="px-5 sm:px-6 py-2 sm:py-2.5 bg-brand-500 text-white font-medium rounded-lg hover:bg-brand-600 transition-colors text-sm">
-                  清除搜索
-                </button>
-              </div>
+              <EmptyState
+                title="未找到产品"
+                body="试试输入抗体名称、货号或靶点，或调整筛选条件"
+                icon={<Sparkles size={20} />}
+                className={uiSurfaces.panel}
+                primaryAction={{ label: '清除搜索', onClick: () => {
+                  setHasSearched(false);
+                  setResults([]);
+                } }}
+              />
             ) : (
               <div className={homeProductGridClass}>
                 {filteredResults.map((product) => (
@@ -138,13 +141,13 @@ export default function HomeClient() {
       {mobileProductSheet && (
         <>
           <div className="fixed inset-0 z-site-overlay bg-black/40" onClick={() => setMobileProductSheet(false)} />
-          <div className="fixed bottom-0 left-0 right-0 z-site-overlay max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white pb-8 safe-area-inset-bottom">
-            <div className="w-12 h-1 bg-gray-300 rounded-full mx-auto mt-3 mb-4" />
+          <div className="fixed bottom-0 left-0 right-0 z-site-overlay max-h-[80vh] overflow-y-auto rounded-t-[var(--brand-border-radius)] bg-[var(--brand-color-bg-modal)] pb-8 safe-area-inset-bottom">
+            <div className="w-12 h-1 bg-[var(--brand-color-bg-active)] rounded-full mx-auto mt-3 mb-4" />
             <div className="px-4 pb-2">
-              <h3 className="text-xl font-bold text-gray-900 mb-4">产品分类</h3>
+              <h3 className="text-[var(--brand-color-text)] mb-4 text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">产品分类</h3>
               <div className="grid grid-cols-2 gap-2">
                 {productCategories.map((cat) => (
-                  <Link key={cat.name} href={`/products?cat=${encodeURIComponent(cat.name)}`} onClick={() => setMobileProductSheet(false)} className="p-3 bg-gray-50 rounded-xl text-center text-base font-medium text-gray-700 hover:bg-brand-50 hover:text-brand-700 transition-colors">
+                  <Link key={cat.name} href={`/products?cat=${encodeURIComponent(cat.name)}`} onClick={() => setMobileProductSheet(false)} className={`${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing} flex min-h-[44px] items-center justify-center text-center`}>
                     {cat.name}
                   </Link>
                 ))}

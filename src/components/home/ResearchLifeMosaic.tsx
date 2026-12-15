@@ -1,5 +1,6 @@
 'use client';
 
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Pause, Play } from 'lucide-react';
@@ -167,12 +168,12 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
   return (
     <section
       ref={sectionRef}
-      className="overflow-hidden rounded-xl bg-[#ffffff] text-[#0f172a] ring-1 ring-slate-200/70 dark:bg-[var(--brand-color-bg-container)] dark:text-[var(--brand-color-text)] dark:ring-1 dark:ring-[var(--brand-color-border)]"
+      className={`${uiSurfaces.panel} overflow-hidden ${uiSurfaces.text}`}
       aria-label="中央大图与四周小图科研生活轮播"
     >
       <div className="relative px-3 pb-5 pt-7 sm:px-8 sm:pb-7 sm:pt-9">
         <h2
-          className="text-center text-2xl font-semibold leading-tight text-[#0f172a] dark:text-[var(--brand-color-text)] sm:text-3xl"
+          className={`${uiSurfaces.headingBalance} ${uiSurfaces.titleText} px-[48px] text-center text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] sm:text-[length:var(--type-section)]`}
           data-hero-parallax={parallax ? '0.05' : undefined}
         >
           科研生活，<span className="text-[var(--brand-color-text-interactive)]">全搞定。</span>
@@ -181,7 +182,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
         <button
           type="button"
           onClick={() => setAutoRotate((enabled) => !enabled)}
-          className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#e2e8f0] bg-white/90 text-slate-800 shadow-sm transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-white/80 sm:right-5 sm:top-5"
+          className={`absolute right-3 top-3 inline-flex size-[44px] items-center justify-center rounded-full border ${uiSurfaces.border} ${uiSurfaces.bgContainer} ${uiSurfaces.text} ${uiSurfaces.focusRing} sm:right-5 sm:top-5`}
           aria-label={autoRotate ? '暂停照片轮换' : '继续照片轮换'}
           title={autoRotate ? '暂停照片轮换' : '继续照片轮换'}
         >
@@ -207,7 +208,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
                 key={slide.title}
                 type="button"
                 onClick={() => setActiveIndex(index)}
-                className={`absolute aspect-[3/2] overflow-hidden rounded-lg border-4 border-[#e2e8f0] bg-slate-100 shadow-[0_18px_42px_rgba(15,23,42,0.16)] transition-[left,top,width,transform] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] dark:border-white dark:shadow-[0_18px_42px_rgba(2,6,23,0.28)] ${active ? 'cursor-default' : 'cursor-pointer'}`}
+                className={`absolute aspect-[3/2] overflow-hidden rounded-lg border-4 border-[#e2e8f0] bg-[var(--brand-color-bg-muted)] shadow-[0_18px_42px_rgba(15,23,42,0.16)] transition-[left,top,width,transform] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${uiSurfaces.focusRing} dark:shadow-[0_18px_42px_rgba(2,6,23,0.28)] ${active ? 'cursor-default' : 'cursor-pointer'}`}
                 style={getMobileStyle(index, activeIndex)}
                 aria-label={active ? slide.title : `将${slide.title}移到中央`}
                 aria-current={active ? 'true' : undefined}
@@ -240,7 +241,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
                 key={slide.title}
                 type="button"
                 onClick={() => setActiveIndex(index)}
-                className={`absolute aspect-[3/2] overflow-hidden rounded-lg border-[5px] border-[#e2e8f0] bg-slate-100 shadow-[0_22px_55px_rgba(15,23,42,0.18)] transition-[left,top,width,transform] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] dark:border-white dark:shadow-[0_22px_55px_rgba(2,6,23,0.3)] ${active ? 'cursor-default' : 'cursor-pointer hover:brightness-105'}`}
+                className={`absolute aspect-[3/2] overflow-hidden rounded-lg border-2 border-[var(--brand-color-border)] bg-[var(--brand-color-bg-muted)] shadow-sm transition-[left,top,width,transform] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${uiSurfaces.focusRing} ${active ? 'cursor-default' : 'cursor-pointer hover:brightness-105'}`}
                 style={getDesktopStyle(index, activeIndex)}
                 aria-label={active ? slide.title : `将${slide.title}移到中央`}
                 aria-current={active ? 'true' : undefined}
@@ -261,7 +262,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
           <button
             type="button"
             onClick={selectPrevious}
-            className="absolute left-1 top-1/2 z-30 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#e2e8f0] bg-white/92 text-slate-800 shadow-md transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-white/80 sm:left-3"
+            className={`absolute left-1 top-1/2 z-30 inline-flex size-[44px] -translate-y-1/2 items-center justify-center rounded-full border ${uiSurfaces.border} ${uiSurfaces.bgContainer} ${uiSurfaces.text} ${uiSurfaces.focusRing} sm:left-3`}
             aria-label="上一张照片"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -269,7 +270,7 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
           <button
             type="button"
             onClick={selectNext}
-            className="absolute right-1 top-1/2 z-30 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#e2e8f0] bg-white/92 text-slate-800 shadow-md transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-white/80 sm:right-3"
+            className={`absolute right-1 top-1/2 z-30 inline-flex size-[44px] -translate-y-1/2 items-center justify-center rounded-full border ${uiSurfaces.border} ${uiSurfaces.bgContainer} ${uiSurfaces.text} ${uiSurfaces.focusRing} sm:right-3`}
             aria-label="下一张照片"
           >
             <ArrowRight className="h-4 w-4" />
@@ -281,28 +282,30 @@ export default function ResearchLifeMosaic({ parallax = false }: { parallax?: bo
           {activeSlide.href ? (
             <Link
               href={activeSlide.href}
-              className="inline-flex items-center gap-1.5 rounded-[var(--brand-border-radius)] bg-brand-700 px-4 py-2 text-sm font-semibold text-[var(--brand-color-primary-text)] shadow-sm transition hover:bg-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--brand-border-radius)] bg-[var(--brand-color-primary)] px-4 py-2 text-[length:var(--type-button)] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]"
             >
               {activeSlide.ctaLabel}
               <ArrowUpRight className="h-4 w-4" />
             </Link>
           ) : (
-            <span className="rounded-[var(--brand-border-radius)] bg-brand-700 px-4 py-2 text-sm font-semibold text-[var(--brand-color-primary-text)] shadow-sm">
+            <span className="rounded-[var(--brand-border-radius)] bg-brand-700 px-4 py-2 text-[length:var(--type-body)] font-medium text-[var(--brand-color-primary-text)] shadow-sm">
               {activeSlide.title}
             </span>
           )}
         </div>
 
-        <div className="mt-3 flex items-center justify-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center justify-center">
           {RESEARCH_LIFE_SLIDES.map((slide, index) => (
             <button
               key={slide.title}
               type="button"
               onClick={() => setActiveIndex(index)}
-              className={`h-2 rounded-full transition-[width,background-color] ${index === activeIndex ? 'w-7 bg-brand-700 dark:bg-brand-400' : 'w-2 bg-slate-300 hover:bg-slate-400 dark:bg-slate-500'}`}
+              className={`inline-flex size-[44px] items-center justify-center rounded-sm ${uiSurfaces.focusRing}`}
               aria-label={`切换到${slide.title}`}
               aria-pressed={index === activeIndex}
-            />
+            >
+              <span aria-hidden="true" className={`h-2 rounded-full transition-[width,background-color] ${index === activeIndex ? 'w-7 bg-[var(--brand-color-primary)]' : 'w-2 bg-[var(--brand-color-neutral)]'}`} />
+            </button>
           ))}
         </div>
         </div>
@@ -320,14 +323,14 @@ function PromotionCaption({
 }) {
   return (
     <span data-research-promotion-caption className="absolute inset-x-0 bottom-0 px-4 pb-4 pt-12 text-left text-white sm:px-5 sm:pb-5 sm:pt-16">
-      <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-200 sm:text-xs">
+      <span className="block text-[10px] font-medium uppercase tracking-[0.14em] text-emerald-200 sm:text-[length:var(--type-meta)]">
         {slide.eyebrow}
       </span>
-      <span className="mt-1 block text-sm font-semibold leading-snug text-white sm:text-lg">
+      <span className="mt-1 block text-[length:var(--type-body)] font-medium leading-snug text-white sm:text-[length:var(--type-card-title)]">
         {slide.title}
       </span>
       {!compact ? (
-        <span className="mt-1.5 block line-clamp-2 text-xs leading-relaxed text-white/82 sm:text-sm">
+        <span className="mt-1.5 block line-clamp-2 text-[length:var(--type-meta)] leading-relaxed text-white/82 sm:text-[length:var(--type-body)]">
           {slide.description}
         </span>
       ) : null}

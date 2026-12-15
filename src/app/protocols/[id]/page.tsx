@@ -222,13 +222,13 @@ export default function ProtocolDetailPage() {
                     {section.items.map((step) => {
                       const isDone = checkedSteps.includes(step.index);
                       return (
-                        <li key={step.index} className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3">
+                        <li key={step.index} className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-x-2">
                           <button
                             type="button"
                             onClick={() => toggleStep(step.index)}
                             aria-pressed={isDone}
-                            title={`标记第 ${step.index} 步完成`}
-                            className={`-ml-2 -mt-2 inline-flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-95 ${uiSurfaces.focusRing}`}
+                            aria-label={`标记第 ${step.index} 步完成`}
+                            className={`-mt-1 inline-flex size-[44px] items-center justify-center rounded-full transition-transform active:scale-95 ${uiSurfaces.focusRing}`}
                           >
                             <span
                               className={`inline-flex h-7 w-7 items-center justify-center rounded-full border text-[length:var(--type-meta)] font-medium tabular-nums transition-colors ${

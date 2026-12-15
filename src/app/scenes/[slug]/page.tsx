@@ -56,15 +56,15 @@ function HeroHighlightCard({
 }) {
   const icons = heroIconsBySlug[sceneSlug] ?? [Package, LineChart, Wrench];
   const StepIcon = icons[index] ?? CheckCircle2;
-  const focusRing = heroFocusRingBySlug[sceneSlug] ?? 'focus-visible:ring-slate-400/70';
+  const focusRing = heroFocusRingBySlug[sceneSlug] ?? 'focus-visible:ring-[var(--brand-color-border)]/70';
   const inner = (
     <>
       <span className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full ${theme.stepBadge}`}>
         <StepIcon className={`h-4 w-4 ${theme.stepIcon}`} />
       </span>
       <div>
-        <p className="text-sm font-semibold text-gray-900">{highlight.title}</p>
-        <p className="mt-1 text-sm leading-relaxed text-gray-500">{highlight.description}</p>
+        <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{highlight.title}</p>
+        <p className="mt-1 text-[length:var(--type-body)] leading-relaxed text-[var(--brand-color-text-tertiary)]">{highlight.description}</p>
       </div>
     </>
   );
@@ -154,13 +154,13 @@ export default async function ScenePage({ params }: ScenePageProps) {
       <AdaptiveHeaderWithProductSearch showNav />
       <main className="relative z-10 flex-1 mx-auto w-full max-w-6xl px-4 py-8 pb-24 lg:pb-10">
         <div className="mb-5">
-          <Link href="/" className={`inline-flex items-center gap-1 text-sm text-gray-500 ${theme.backLinkHover}`}>
+          <Link href="/" className={`inline-flex items-center gap-1 text-[length:var(--type-body)] text-[var(--brand-color-text-tertiary)] ${theme.backLinkHover}`}>
             <ArrowLeft className="h-4 w-4" />
             返回首页
           </Link>
         </div>
 
-        <section className={`relative mb-6 overflow-hidden rounded-2xl border shadow-sm ${theme.heroBorder}`}>
+        <section className={`relative mb-6 overflow-hidden rounded-[var(--brand-border-radius)] border shadow-sm ${theme.heroBorder}`}>
           {theme.heroIllustration ? (
             <div className="relative z-10 grid gap-0 lg:grid-cols-[1.1fr_0.9fr]">
               <div className="relative min-h-[320px] lg:min-h-[360px]">
@@ -176,17 +176,17 @@ export default async function ScenePage({ params }: ScenePageProps) {
                 />
                 <div className="relative z-10 flex min-h-[320px] flex-col justify-start p-4 sm:min-h-[360px] sm:p-5">
                   <div className={`max-w-sm rounded-xl border p-3.5 backdrop-blur-sm sm:p-4 ${theme.heroGlassPanel}`}>
-                    <div className={`mb-2 inline-flex w-fit items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-2.5 py-0.5 text-xs font-medium ${theme.heroGlassEyebrow}`}>
+                    <div className={`mb-2 inline-flex w-fit items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-2.5 py-0.5 text-[length:var(--type-meta)] font-medium ${theme.heroGlassEyebrow}`}>
                       <Icon className="h-3.5 w-3.5" />
                       {scene.eyebrow}
                     </div>
                     <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${theme.heroGlassTitle}`}>{heroHeading}</h1>
-                    <p className={`mt-1.5 line-clamp-2 text-sm leading-relaxed ${theme.heroGlassSummary}`}>{scene.summary}</p>
+                    <p className={`mt-1.5 line-clamp-2 text-[length:var(--type-body)] leading-relaxed ${theme.heroGlassSummary}`}>{scene.summary}</p>
                   </div>
                 </div>
               </div>
 
-              <div className={`relative border-t border-slate-100/80 p-5 sm:p-6 backdrop-blur-[1px] lg:border-l lg:border-t-0 ${theme.heroAsideBg}`}>
+              <div className={`relative border-t border-[var(--brand-color-border)]/80 p-5 sm:p-6 backdrop-blur-[1px] lg:border-l lg:border-t-0 ${theme.heroAsideBg}`}>
                 <div
                   className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat"
                   style={{ backgroundImage: `url(${theme.heroImage})` }}
@@ -212,17 +212,17 @@ export default async function ScenePage({ params }: ScenePageProps) {
                 <div className="p-5 sm:p-6">
                   <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-6">
                     <div className="min-w-0 flex-1">
-                      <div className={`mb-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm font-medium ${scene.accentClass}`}>
+                      <div className={`mb-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[length:var(--type-body)] font-medium ${scene.accentClass}`}>
                         <Icon className="h-4 w-4" />
                         {scene.eyebrow}
                       </div>
-                      <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-gray-900 ">{heroHeading}</h1>
-                      <p className="mt-3 max-w-2xl text-base leading-relaxed text-gray-600">{scene.summary}</p>
+                      <h1 className="text-[var(--brand-color-text)] text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">{heroHeading}</h1>
+                      <p className="mt-3 max-w-2xl text-[length:var(--type-body)] leading-relaxed text-[var(--brand-color-text-secondary)]">{scene.summary}</p>
                     </div>
                   </div>
                 </div>
 
-                <div className={`border-t border-slate-100/80 p-5 sm:p-6 backdrop-blur-[1px] lg:border-l lg:border-t-0 ${theme.heroAsideBg}`}>
+                <div className={`border-t border-[var(--brand-color-border)]/80 p-5 sm:p-6 backdrop-blur-[1px] lg:border-l lg:border-t-0 ${theme.heroAsideBg}`}>
                   <div className="space-y-3">
                     {ui.heroHighlights.map((highlight, index) => (
                       <HeroHighlightCard key={highlight.title} highlight={highlight} theme={theme} index={index} sceneSlug={scene.slug} />
@@ -286,16 +286,16 @@ export default async function ScenePage({ params }: ScenePageProps) {
           />
         </div>
 
-        <section id="faq" className="mb-8 scroll-mt-site-header rounded-2xl border border-slate-200 bg-white p-5 shadow-sm scroll-mt-site-header">
+        <section id="faq" className="mb-8 scroll-mt-site-header rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center gap-2">
             <Library className={`h-5 w-5 ${theme.sectionIcon}`} />
-            <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] text-gray-900">{ui.faqTitle}</h2>
+            <h2 className="text-[var(--brand-color-text)] text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance">{ui.faqTitle}</h2>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             {scene.faqs.map((faq) => (
-              <div key={faq.question} className="rounded-xl border border-gray-100 bg-white p-3">
-                <p className="text-sm font-medium text-gray-900">{faq.question}</p>
-                <p className="mt-1 text-sm leading-relaxed text-gray-500">{faq.answer}</p>
+              <div key={faq.question} className="rounded-xl border border-[var(--brand-color-border)] bg-white p-3">
+                <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{faq.question}</p>
+                <p className="mt-1 text-[length:var(--type-body)] leading-relaxed text-[var(--brand-color-text-tertiary)]">{faq.answer}</p>
               </div>
             ))}
           </div>

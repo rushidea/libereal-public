@@ -1,5 +1,6 @@
 'use client';
 
+import { RelativeTime } from '@/components/ui/RelativeTime';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -151,7 +152,7 @@ export default function UserBufferDetailPage() {
                   贡献者：<span className={`font-medium ${uiSurfaces.titleText}`}>{displayName}</span>
                 </p>
                 <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
-                  分享于 {new Date(recipe.updatedAt).toLocaleDateString('zh-CN')}
+                  分享于 <RelativeTime value={recipe.updatedAt} locale="zh-CN" timeZone="Asia/Shanghai" />
                 </p>
               </div>
             </div>
@@ -162,17 +163,17 @@ export default function UserBufferDetailPage() {
               <h2 className={`mb-4 border-b border-[var(--brand-color-hairline)] pb-3 text-[length:var(--type-section-mobile)] font-medium sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
                 配方成分
               </h2>
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse">
+              <div role="region" aria-label="配方成分表" tabIndex={0} className={`max-w-full overflow-x-auto rounded-sm ring-inset ${uiSurfaces.focusRing}`}>
+                <table className="w-full table-fixed border-collapse [overflow-wrap:anywhere]">
                   <thead>
                     <tr className="border-b border-[var(--brand-color-hairline)]">
-                      <th className={`py-2.5 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textQuaternary}`}>
+                      <th scope="col" className={`py-2.5 pr-3 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
                         成分名称
                       </th>
-                      <th className={`py-2.5 text-right text-[length:var(--type-meta)] font-medium ${uiSurfaces.textQuaternary}`}>
+                      <th scope="col" className={`py-2.5 text-right text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
                         用量
                       </th>
-                      <th className={`py-2.5 pl-4 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textQuaternary}`}>
+                      <th scope="col" className={`py-2.5 pl-4 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
                         备注
                       </th>
                     </tr>
@@ -180,7 +181,7 @@ export default function UserBufferDetailPage() {
                   <tbody>
                     {components.map((comp, idx) => (
                       <tr key={idx} className="border-b border-[var(--brand-color-hairline)] last:border-b-0">
-                        <td className={`py-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
+                        <td className={`py-3 pr-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
                           {comp.name}
                         </td>
                         <td className={`py-3 text-right font-mono text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.textSecondary}`}>
