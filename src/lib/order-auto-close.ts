@@ -19,7 +19,9 @@ import {
   POINTS_SETTLEMENT_BUSY_ERROR,
   refundOrderPointsProportionally,
   requirePointsRefund,
+  POINTS_REFUND_FAILED,
 } from '@/lib/points-checkout-service';
+import { reverseAllOrderDualWalletLinesOnCancel } from '@/lib/points-dual-wallet-service';
 import { isAlipayPaymentMethod, isPostDeliveryPaymentMethod } from '@/data/payment-methods';
 import { ALIPAY_PAYMENT_WINDOW_MS } from '@/data/alipay-payment';
 import { writeAuditLog } from '@/lib/audit';
@@ -269,14 +271,24 @@ export async function closeStalePendingOrders(now = new Date(), batchLimit = 100
         if (isPostDeliveryPaymentMethod(fresh.paymentMethod)) await releaseOrderReceivableOnCancellation(tx, order.id, null);
         await releaseOrderInventory(tx, order.id, null, '超时未付款自动关闭释放库存');
         await restoreRedeemedOrderCoupons(tx, order.id);
-        const originalPaidYuan = Math.round((fresh.total + fresh.pointsDiscount) * 100) / 100;
-        requirePointsRefund(await refundOrderPointsProportionally(tx, {
+        const dualRev = await reverseAllOrderDualWalletLinesOnCancel(tx, {
           orderId: order.id,
-          refundYuan: originalPaidYuan,
-          originalPaidYuan,
           actorUserId: null,
           reason: '超时未付款自动关闭退回积分',
-        }));
+        });
+        if (!dualRev.ok) {
+          throw new Error(POINTS_REFUND_FAILED, { cause: dualRev.error });
+        }
+        if (!dualRev.handled) {
+          const originalPaidYuan = Math.round((fresh.total + fresh.pointsDiscount) * 100) / 100;
+          requirePointsRefund(await refundOrderPointsProportionally(tx, {
+            orderId: order.id,
+            refundYuan: originalPaidYuan,
+            originalPaidYuan,
+            actorUserId: null,
+            reason: '超时未付款自动关闭退回积分',
+          }));
+        }
         await writeAuditLog(
           { actorId: null, actorEmail: 'system', action: 'order.auto_closed', resource: 'orders', targetType: 'Order', targetId: order.id, before: { status: fresh.status }, after: { status: 'closed' }, reason: 'auto_close_timeout' },
           tx,

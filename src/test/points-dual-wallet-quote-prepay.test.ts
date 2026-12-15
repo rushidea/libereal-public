@@ -1,0 +1,394 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const authMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/lib/auth', () => ({
+  auth: (...args: unknown[]) => authMock(...args),
+}));
+
+import { prisma } from '@/lib/prisma';
+import type { PointsTierPolicy } from '@/lib/points-tier-engine';
+import { setPointsTierPolicyForTest } from '@/lib/points-tier-policy';
+import { POST as quotePOST } from '@/app/api/inquiries/[id]/quote/route';
+import { POST as confirmQuotePOST } from '@/app/api/orders/[id]/confirm-items/route';
+import { POST as settlePOST } from '@/app/api/orders/[id]/prepay-settlement/route';
+import { POST as previewPOST } from '@/app/api/orders/[id]/prepay-settlement/preview/route';
+import { clearAllTables, closeTestDb, getTestDb, seedAdmin, seedUser } from './db-helpers';
+
+const QUOTE_SYNTHETIC_POLICY: PointsTierPolicy = {
+  version: 'quote-prepay-synthetic-v1',
+  pointsPerYuan: 100,
+  cashWalletEarnsRebate: true,
+  missingCostFallback: {
+    rebateRate: 0.01,
+    redemptionCapRate: 0,
+    badgeGroup: 'basic',
+    badgeLabel: '基础积分回馈',
+  },
+  belowMinMarginFallback: {
+    maxMarginInclusive: 0.01,
+    rebateRate: 0,
+    redemptionCapRate: 0,
+    badgeGroup: 'none',
+    badgeLabel: '不参与高返利',
+  },
+  tiers: [
+    { id: 'T1', name: 'Tier 1', priority: 1, marginMinExclusive: 0.01, marginMaxInclusive: 0.05, rebateRate: 0.01, redemptionCapRate: 0, badgeGroup: 'basic', badgeLabel: '基础积分回馈' },
+    { id: 'T2', name: 'Tier 2', priority: 2, marginMinExclusive: 0.05, marginMaxInclusive: 0.10, rebateRate: 0.02, redemptionCapRate: 0.02, badgeGroup: 'basic', badgeLabel: '基础积分回馈' },
+    { id: 'T3', name: 'Tier 3', priority: 3, marginMinExclusive: 0.10, marginMaxInclusive: 0.15, rebateRate: 0.03, redemptionCapRate: 0.04, badgeGroup: 'basic', badgeLabel: '基础积分回馈' },
+    { id: 'T4', name: 'Tier 4', priority: 4, marginMinExclusive: 0.15, marginMaxInclusive: 0.20, rebateRate: 0.04, redemptionCapRate: 0.06, badgeGroup: 'value', badgeLabel: '超值积分' },
+    { id: 'T5', name: 'Tier 5', priority: 5, marginMinExclusive: 0.20, marginMaxInclusive: 0.28, rebateRate: 0.06, redemptionCapRate: 0.10, badgeGroup: 'value', badgeLabel: '超值积分' },
+    { id: 'T6', name: 'Tier 6', priority: 6, marginMinExclusive: 0.28, marginMaxInclusive: 0.36, rebateRate: 0.08, redemptionCapRate: 0.15, badgeGroup: 'vip', badgeLabel: '尊享高返 / 积分畅抵' },
+    { id: 'T7', name: 'Tier 7', priority: 7, marginMinExclusive: 0.36, marginMaxInclusive: 0.45, rebateRate: 0.10, redemptionCapRate: 0.20, badgeGroup: 'vip', badgeLabel: '尊享高返 / 积分畅抵' },
+    { id: 'T8', name: 'Tier 8', priority: 8, marginMinExclusive: 0.45, marginMaxInclusive: 1.0, rebateRate: 0.12, redemptionCapRate: 0.30, badgeGroup: 'vip', badgeLabel: '尊享高返 / 积分畅抵' },
+  ],
+};
+
+const admin = { id: 'admin_test_id', email: 'admin@test.com', role: 'admin' as const };
+const buyer = { id: 'buyer_dual', email: 'q-dual@synthetic.test', role: 'customer' as const };
+
+function asUser(user: typeof admin | typeof buyer) {
+  authMock.mockResolvedValue({
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.role === 'admin' ? 'Admin' : 'Synthetic Buyer',
+      role: user.role,
+      sessionId: `session-${user.id}`,
+    },
+  });
+}
+
+describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
+  beforeAll(() => {
+    getTestDb();
+  });
+
+  afterAll(() => {
+    closeTestDb();
+  });
+
+  afterEach(() => {
+    setPointsTierPolicyForTest(null);
+  });
+
+  beforeEach(async () => {
+    const db = getTestDb();
+    clearAllTables(db);
+    seedAdmin(db);
+    seedUser(db, { id: buyer.id, email: buyer.email, name: 'Synthetic Buyer', role: 'customer' });
+    setPointsTierPolicyForTest(QUOTE_SYNTHETIC_POLICY);
+
+    await prisma.user.update({
+      where: { id: buyer.id },
+      data: { rebatePoints: 6000, cashWalletCents: 10000 },
+    });
+    await prisma.researchGroup.create({
+      data: {
+        id: 'grp-quote',
+        name: 'Synthetic Quote Lab',
+        status: 'active',
+        rebatePoints: 10000,
+        cashWalletCents: 20000,
+      },
+    });
+    await prisma.researchGroupMember.create({
+      data: { groupId: 'grp-quote', userId: buyer.id, role: 'owner' },
+    });
+    await prisma.product.create({
+      data: {
+        id: 'prod-quote-t5',
+        name: 'Synthetic Quote Product',
+        catalogNumber: 'SYN-Q-T5',
+        brand: 'Synthetic Brand',
+        price: 500,
+        costPrice: 380, // (500-380)/500 = 24% -> T5
+        costTaxBasis: 'included',
+      },
+    });
+    await prisma.inquiry.create({
+      data: {
+        id: 'inq-dual',
+        user: { connect: { id: buyer.id } },
+        name: 'Synthetic Buyer',
+        email: buyer.email,
+        phone: '13800000000',
+        institution: 'Synthetic University',
+        status: 'pending_quote',
+        operationLogs: '[]',
+        inquiryItems: {
+          create: {
+            id: 'inq-dual-item-0',
+            position: 0,
+            productId: 'prod-quote-t5',
+            catalogNumber: 'SYN-Q-T5',
+            name: 'Synthetic Quote Product',
+            unitPrice: 500,
+            quantity: 2,
+            lineTotal: 1000,
+          },
+        },
+      },
+    });
+  });
+
+  async function sendQuote() {
+    asUser(admin);
+    const res = await quotePOST(
+      new NextRequest('http://localhost:3000/api/inquiries/inq-dual/quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [{ productId: 'prod-quote-t5', catalogNumber: 'SYN-Q-T5', name: 'Synthetic Quote Product', price: 500, quantity: 2 }],
+        }),
+      }),
+      { params: Promise.resolve({ id: 'inq-dual' }) },
+    );
+    expect(res.status).toBe(200);
+    const quote = await prisma.quote.findFirstOrThrow({ where: { inquiryId: 'inq-dual' } });
+    return quote.id;
+  }
+
+  it('supports dual_wallet mode on customer confirm-items and locks snapshots without leaking cost', async () => {
+    const quoteId = await sendQuote();
+    asUser(buyer);
+
+    // Line total = 1000.00 (100000 cents), cost = 76000 -> T5 (24% margin, cap 10% = 10000 pts, rebate 6%)
+    const res = await confirmQuotePOST(
+      new NextRequest('http://localhost:3000/api/orders/inq-dual/confirm-items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itemIndices: [0],
+          quantities: { 0: 2 },
+          quoteId,
+          quoteVersion: 1,
+          acceptanceAttemptId: 'cust-dual-confirm-1',
+          acceptedLegalIds: ['site-sales-terms', 'customer-purchase'],
+          paymentMethod: 'alipay',
+          pointsMode: 'dual_wallet',
+          requestedRebatePoints: 15000, // caps at 10000 -> 6000 personal + 4000 group
+          requestedCashWalletCents: 15000, // 10000 personal + 5000 group
+        }),
+      }),
+      { params: Promise.resolve({ id: 'inq-dual' }) },
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+    const json = await res.json();
+
+    expect(json.dualWallet.totals).toEqual({
+      linePayableCents: 100000,
+      redeemedRebatePoints: 10000,
+      personalRebatePointsUsed: 6000,
+      groupRebatePointsUsed: 4000,
+      cashWalletCentsUsed: 15000,
+      personalCashWalletCentsUsed: 10000,
+      groupCashWalletCentsUsed: 5000,
+      externalCashPaidCents: 75000,
+      earnedRebatePoints: 5400, // (100000 - 10000) * 6% = 5400
+    });
+    const serialized = JSON.stringify(json.dualWallet);
+    expect(serialized).not.toContain('resolvedUnitCostCents');
+    expect(serialized).not.toContain('realTimeMarginBps');
+    expect(serialized).not.toContain('"tier"');
+
+    const dbUser = await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } });
+    const dbGroup = await prisma.researchGroup.findUniqueOrThrow({ where: { id: 'grp-quote' } });
+    expect(dbUser.rebatePoints).toBe(0);
+    expect(dbUser.cashWalletCents).toBe(0);
+    expect(dbGroup.rebatePoints).toBe(6000);
+    expect(dbGroup.cashWalletCents).toBe(15000);
+
+    const dbOrder = await prisma.order.findUniqueOrThrow({
+      where: { id: json.orderId },
+      include: { orderItems: true },
+    });
+    expect(dbOrder.total).toBe(750);
+    expect(dbOrder.rebatePointsUsed).toBe(10000);
+    expect(dbOrder.cashWalletCentsUsed).toBe(15000);
+    expect(dbOrder.orderItems[0].marginTier).toBe('T5');
+  });
+
+  it('rejects admin proxy deduction or mixed legacy + dual-wallet params on confirm-items', async () => {
+    const quoteId = await sendQuote();
+
+    // Admin cannot pass requestedRebatePoints > 0
+    const adminAttempt = await confirmQuotePOST(
+      new NextRequest('http://localhost:3000/api/orders/inq-dual/confirm-items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itemIndices: [0],
+          quantities: { 0: 2 },
+          quoteId,
+          quoteVersion: 1,
+          acceptanceAttemptId: 'admin-dual-block',
+          paymentMethod: 'alipay',
+          pointsMode: 'dual_wallet',
+          requestedRebatePoints: 100,
+        }),
+      }),
+      { params: Promise.resolve({ id: 'inq-dual' }) },
+    );
+    expect(adminAttempt.status).toBe(400);
+
+    // Customer cannot mix legacy personalPoints and dual-wallet params
+    asUser(buyer);
+    const mixedAttempt = await confirmQuotePOST(
+      new NextRequest('http://localhost:3000/api/orders/inq-dual/confirm-items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itemIndices: [0],
+          quantities: { 0: 2 },
+          quoteId,
+          quoteVersion: 1,
+          acceptanceAttemptId: 'mixed-block',
+          paymentMethod: 'alipay',
+          personalPoints: 10,
+          requestedRebatePoints: 100,
+        }),
+      }),
+      { params: Promise.resolve({ id: 'inq-dual' }) },
+    );
+    expect(mixedAttempt.status).toBe(400);
+  });
+
+  it('previews, applies idempotently, re-adjusts cleanly, and blocks legacy points on prepay-settlement', async () => {
+    const quoteId = await sendQuote();
+    await prisma.coupon.create({
+      data: {
+        id: 'coup-200',
+        name: '满500减200',
+        type: 'threshold',
+        threshold: 500,
+        discount: 200,
+        approvalStatus: 'auto',
+        instances: {
+          create: {
+            id: 'inst-save200',
+            userId: buyer.id,
+            code: 'SAVE200',
+            status: 'active',
+            issueApprovalStatus: 'auto',
+          },
+        },
+      },
+    });
+
+    // Admin proxy-accepts without deducting points
+    asUser(admin);
+    const acceptRes = await confirmQuotePOST(
+      new NextRequest('http://localhost:3000/api/orders/inq-dual/confirm-items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itemIndices: [0],
+          quantities: { 0: 2 },
+          quoteId,
+          quoteVersion: 1,
+          acceptanceAttemptId: 'proxy-dual-base',
+          paymentMethod: 'alipay',
+        }),
+      }),
+      { params: Promise.resolve({ id: 'inq-dual' }) },
+    );
+    expect(acceptRes.status).toBe(200);
+    const { orderId } = await acceptRes.json();
+
+    // Buyer previews dual-wallet + coupon SAVE200:
+    // Net linePayable = 1000 - 200 = 800.00 (80000 cents), cost = 76000 -> margin (80000-76000)/80000 = 5.00% -> T1!
+    // T1 cap = 0%, rebate = 1%!
+    asUser(buyer);
+    const prevRes = await previewPOST(
+      new NextRequest(`http://localhost:3000/api/orders/${orderId}/prepay-settlement/preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pointsMode: 'dual_wallet',
+          requestedRebatePoints: 5000,
+          requestedCashWalletCents: 10000,
+          couponCode: 'SAVE200',
+        }),
+      }),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(prevRes.status, await prevRes.clone().text()).toBe(200);
+    const prevJson = await prevRes.json();
+    expect(prevJson.total).toBe(700); // 800 - 100 cashWallet (0 rebate cap on T1!)
+    expect(prevJson.dualWallet.totals.redeemedRebatePoints).toBe(0);
+    expect(prevJson.dualWallet.totals.cashWalletCentsUsed).toBe(10000);
+    expect(prevJson.dualWallet.totals.earnedRebatePoints).toBe(800); // 80000 * 1% = 800
+
+    // Preview does not mutate balances
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).cashWalletCents).toBe(10000);
+
+    // Apply dual-wallet settlement with Idempotency-Key
+    const apply1 = await settlePOST(
+      new NextRequest(`http://localhost:3000/api/orders/${orderId}/prepay-settlement`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-dual-1' },
+        body: JSON.stringify({
+          pointsMode: 'dual_wallet',
+          requestedRebatePoints: 5000,
+          requestedCashWalletCents: 10000,
+          couponCode: 'SAVE200',
+        }),
+      }),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(apply1.status, await apply1.clone().text()).toBe(200);
+    expect((await apply1.json()).order.total).toBe(700);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).cashWalletCents).toBe(0);
+
+    // Replay same key -> unchanged
+    const replay1 = await settlePOST(
+      new NextRequest(`http://localhost:3000/api/orders/${orderId}/prepay-settlement`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-dual-1' },
+        body: JSON.stringify({
+          pointsMode: 'dual_wallet',
+          requestedRebatePoints: 5000,
+          requestedCashWalletCents: 10000,
+          couponCode: 'SAVE200',
+        }),
+      }),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(replay1.status).toBe(200);
+    expect(await replay1.json()).toMatchObject({ replayed: true, unchanged: true });
+
+    // Remove coupon and change cash wallet -> margin goes back to T5 (24%), previous 10000 cashWallet released cleanly
+    const apply2 = await settlePOST(
+      new NextRequest(`http://localhost:3000/api/orders/${orderId}/prepay-settlement`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-dual-2' },
+        body: JSON.stringify({
+          pointsMode: 'dual_wallet',
+          requestedRebatePoints: 5000,
+          requestedCashWalletCents: 5000,
+          couponCode: '',
+        }),
+      }),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(apply2.status, await apply2.clone().text()).toBe(200);
+    const apply2Json = await apply2.json();
+    expect(apply2Json.order.total).toBe(900); // 1000 - 50 rebate - 50 cashWallet
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).rebatePoints).toBe(1000);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).cashWalletCents).toBe(5000);
+
+    // Reject legacy personalPoints on an already-dual-wallet order
+    const legacyAttempt = await settlePOST(
+      new NextRequest(`http://localhost:3000/api/orders/${orderId}/prepay-settlement`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ personalPoints: 10 }),
+      }),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(legacyAttempt.status).toBe(400);
+    expect(await legacyAttempt.json()).toMatchObject({ code: 'DUAL_WALLET_ORDER_LEGACY_POINTS_FORBIDDEN' });
+  });
+});

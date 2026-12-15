@@ -18,6 +18,12 @@ import { releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
 import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { refundOrderPointsProportionally, requirePointsRefund, POINTS_REFUND_FAILED } from '@/lib/points-checkout-service';
+import {
+  creditOrderPendingRebatePoints,
+  defaultRebateExpiryAt,
+  reverseAllOrderDualWalletLinesOnCancel,
+  settlePendingRebatePoints,
+} from '@/lib/points-dual-wallet-service';
 import { customerCanReadOrder } from '@/lib/customer-order-access';
 import { requireOrganizationPermission } from '@/lib/organization-service';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
@@ -346,6 +352,9 @@ export async function PATCH(
           if (isPostDeliveryPaymentMethod(acceptance.order.paymentMethod)) await reserveOrderCredit(tx, id, user.id);
           await reserveOrderInventory(tx, id, user.id);
           await prepareOrderPurchases(tx, id, user);
+          if (order.rebatePointsPolicyVersion && order.customerId && (order.rebatePointsEarned ?? 0) > 0) {
+            await creditOrderPendingRebatePoints(tx, { orderId: id, userId: order.customerId });
+          }
           await tx.notification.create({
             data: {
               email: acceptance.order.email, role: 'customer', type: 'order_status_changed',
@@ -354,19 +363,39 @@ export async function PATCH(
             },
           });
         }
+        if (body.status === 'completed' && order.status !== 'completed') {
+          if (order.rebatePointsPolicyVersion && order.customerId && (order.rebatePointsEarned ?? 0) > 0) {
+            await settlePendingRebatePoints(tx, {
+              orderId: id,
+              userId: order.customerId,
+              expiresAt: defaultRebateExpiryAt(),
+            });
+          }
+        }
         if (isInactiveOrderStatus(body.status) && !isInactiveOrderStatus(order.status)) {
           await closeOrderRepricing(tx, id, { id: user.id, email: user.email });
           if (isPostDeliveryPaymentMethod(effectivePaymentMethod)) await releaseOrderReceivableOnCancellation(tx, id, user.id);
           await releaseOrderInventory(tx, id, user.id);
           await restoreRedeemedOrderCoupons(tx, id);
-          const originalPaidYuan = Math.round((order.total + (order.pointsDiscount || 0)) * 100) / 100;
-          requirePointsRefund(await refundOrderPointsProportionally(tx, {
+          const cancelReason = body.status === 'closed' ? '订单关闭退回积分' : '订单取消退回积分';
+          const dualRev = await reverseAllOrderDualWalletLinesOnCancel(tx, {
             orderId: id,
-            refundYuan: originalPaidYuan,
-            originalPaidYuan,
             actorUserId: user.id,
-            reason: body.status === 'closed' ? '订单关闭退回积分' : '订单取消退回积分',
-          }));
+            reason: cancelReason,
+          });
+          if (!dualRev.ok) {
+            throw new Error(POINTS_REFUND_FAILED, { cause: dualRev.error });
+          }
+          if (!dualRev.handled) {
+            const originalPaidYuan = Math.round((order.total + (order.pointsDiscount || 0)) * 100) / 100;
+            requirePointsRefund(await refundOrderPointsProportionally(tx, {
+              orderId: id,
+              refundYuan: originalPaidYuan,
+              originalPaidYuan,
+              actorUserId: user.id,
+              reason: cancelReason,
+            }));
+          }
         }
         return { blocked: false, confirmedInquiryId: acceptance?.order.inquiryId ?? null } as const;
       }, { isolationLevel: 'Serializable' });

@@ -22,6 +22,9 @@ export function getTestDb(): Database.Database {
       role TEXT NOT NULL DEFAULT 'customer',
       tier TEXT NOT NULL DEFAULT 'standard',
       points INTEGER NOT NULL DEFAULT 0,
+      cash_wallet_cents INTEGER NOT NULL DEFAULT 0,
+      rebate_points INTEGER NOT NULL DEFAULT 0,
+      pending_rebate_points INTEGER NOT NULL DEFAULT 0,
       phone TEXT,
       phoneVerifiedAt DATETIME,
       phoneLastChangedAt DATETIME,
@@ -182,12 +185,18 @@ export function getTestDb(): Database.Database {
       relatedId TEXT,
       undoOfId TEXT UNIQUE,
       adminEmail TEXT,
+      wallet_type TEXT NOT NULL DEFAULT 'legacy',
+      expires_at DATETIME,
+      expired_at DATETIME,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE INDEX IF NOT EXISTS PointsLog_wallet_type_expires_at_idx ON PointsLog(wallet_type, expires_at);
     CREATE TABLE IF NOT EXISTS ResearchGroup (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       points INTEGER NOT NULL DEFAULT 0,
+      cash_wallet_cents INTEGER NOT NULL DEFAULT 0,
+      rebate_points INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'pending',
       locked INTEGER NOT NULL DEFAULT 0,
       lockedAt DATETIME,
@@ -212,7 +221,25 @@ export function getTestDb(): Database.Database {
       relatedId TEXT,
       actorUserId TEXT,
       adminEmail TEXT,
+      wallet_type TEXT NOT NULL DEFAULT 'legacy',
+      expires_at DATETIME,
+      expired_at DATETIME,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS GroupPointsLog_wallet_type_expires_at_idx ON GroupPointsLog(wallet_type, expires_at);
+    CREATE TABLE IF NOT EXISTS PointsTopup (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      targetType TEXT NOT NULL,
+      groupId TEXT,
+      points INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      outTradeNo TEXT UNIQUE,
+      tradeNo TEXT,
+      paidAt DATETIME,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL
     );
     CREATE TABLE IF NOT EXISTS PointsProduct (
       id TEXT PRIMARY KEY,
@@ -362,6 +389,13 @@ export function getTestDb(): Database.Database {
       pointsRefundedPersonal INTEGER NOT NULL DEFAULT 0,
       pointsRefundedGroup INTEGER NOT NULL DEFAULT 0,
       pointsRefundedCash REAL NOT NULL DEFAULT 0,
+      cash_wallet_cents_used INTEGER NOT NULL DEFAULT 0,
+      cash_wallet_cents_refunded INTEGER NOT NULL DEFAULT 0,
+      rebate_points_used INTEGER NOT NULL DEFAULT 0,
+      rebate_points_refunded INTEGER NOT NULL DEFAULT 0,
+      rebate_points_earned INTEGER NOT NULL DEFAULT 0,
+      rebate_points_clawed_back INTEGER NOT NULL DEFAULT 0,
+      rebate_points_policy_version TEXT,
       auto_close_at DATETIME,
       inquiry_order_seq INTEGER
     );
@@ -441,6 +475,8 @@ export function getTestDb(): Database.Database {
       promotionalPrice REAL,
       promotion INTEGER NOT NULL DEFAULT 0,
       costPrice REAL,
+      cost_tax_basis TEXT,
+      cost_vat_rate REAL,
       minimumSalePrice REAL,
       subBrand TEXT,
       imageUrl TEXT,
@@ -478,6 +514,8 @@ export function getTestDb(): Database.Database {
       originalPrice REAL,
       promotionalPrice REAL,
       costPrice REAL,
+      cost_tax_basis TEXT,
+      cost_vat_rate REAL,
       minimumSalePrice REAL,
       packageType TEXT,
       salesUnit TEXT,
@@ -681,6 +719,17 @@ export function getTestDb(): Database.Database {
       status TEXT NOT NULL DEFAULT 'pending',
       metadata TEXT,
       pricingSnapshot TEXT,
+      margin_tier TEXT,
+      real_time_margin_bps INTEGER,
+      rebate_points_allocated INTEGER NOT NULL DEFAULT 0,
+      cash_wallet_cents_allocated INTEGER NOT NULL DEFAULT 0,
+      line_cash_paid_cents INTEGER NOT NULL DEFAULT 0,
+      rebate_points_earned INTEGER NOT NULL DEFAULT 0,
+      rebate_points_refunded INTEGER NOT NULL DEFAULT 0,
+      cash_wallet_cents_refunded INTEGER NOT NULL DEFAULT 0,
+      rebate_points_clawed_back INTEGER NOT NULL DEFAULT 0,
+      returned_quantity INTEGER NOT NULL DEFAULT 0,
+      points_snapshot TEXT,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL,
       UNIQUE(orderId, position),
@@ -1044,7 +1093,9 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM Account;
     DELETE FROM VerificationToken;
     DELETE FROM PointsRedemption;
+    DELETE FROM PointsTopup;
     DELETE FROM GroupPointsLog;
+    DELETE FROM ResearchGroupMember;
     DELETE FROM ResearchGroup;
     DELETE FROM PointsLog;
     DELETE FROM ShipmentItem;
