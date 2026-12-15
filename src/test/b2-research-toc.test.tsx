@@ -16,22 +16,31 @@ describe('research article directory', () => {
   it.each([
     'ai-phenotyping-experimental-decision-support',
     'cryo-em-in-situ-structural-dynamics',
-  ])('gives the overview and page top unique focus targets on %s', async (slug) => {
+  ])('links the directory and the end of the article to the same compact page top on %s', async (slug) => {
     const { container } = render(await ResearchTopicPage({ params: Promise.resolve({ slug }) }));
+    const main = screen.getByRole('main');
     const desktopNav = screen.getByRole('navigation', { name: '本页目录' });
     const overviewLink = within(desktopNav).getByRole('link', { name: '概述' });
-    const topLink = within(desktopNav).getByRole('link', { name: '返回页首' });
+    const directoryTopLink = within(desktopNav).getByRole('link', { name: '返回页首' });
+    const articleTopLink = within(main).getAllByRole('link', { name: '返回页首' })
+      .find((link) => !link.closest('nav'));
+    const pageTop = container.querySelector('#page-top');
+    const overview = container.querySelector('#overview');
 
     expect(overviewLink).toHaveAttribute('href', '#overview');
-    expect(topLink).toHaveAttribute('href', '#page-top');
+    expect(directoryTopLink).toHaveAttribute('href', '#page-top');
+    expect(articleTopLink).toHaveAttribute('href', '#page-top');
     expect(container.querySelectorAll('#overview')).toHaveLength(1);
     expect(container.querySelectorAll('#page-top')).toHaveLength(1);
-    expect(container.querySelector('#page-top #overview')).toBeInstanceOf(HTMLElement);
+    expect(main.firstElementChild).toBe(pageTop);
+    expect(pageTop).toHaveClass('block', 'h-px');
+    expect(pageTop).toHaveAttribute('tabindex', '-1');
+    expect(pageTop?.nextElementSibling).toBe(overview);
 
     fireEvent.click(overviewLink);
-    expect(container.querySelector('#overview')).toHaveFocus();
-    fireEvent.click(topLink);
-    expect(container.querySelector('#page-top')).toHaveFocus();
+    expect(overview).toHaveFocus();
+    fireEvent.click(directoryTopLink);
+    expect(pageTop).toHaveFocus();
   });
 
   it('closes the mobile disclosure and focuses and scrolls to the start of the page top', async () => {

@@ -85,8 +85,8 @@ export default async function TracEngineeringComponentsPage() {
                 <p className="mt-4 leading-[1.65] text-[var(--brand-color-text-secondary)]">{tracEngineeringKnowledge.context}</p>
               </article>
               <article className="rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-warning-bg)] p-4 sm:p-6">
-                <h2 className="text-[var(--brand-color-warning-text)] text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">禁止外推</h2>
-                <ul className="mt-4 space-y-2 text-[length:var(--type-body)] leading-6 text-[var(--brand-color-warning-text)]">
+                <h2 className={`${uiSurfaces.text} text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance`}>禁止外推</h2>
+                <ul className={`mt-4 space-y-2 text-[length:var(--type-body)] leading-6 ${uiSurfaces.text}`}>
                   {tracEngineeringKnowledge.requiredLimitations.map((limitation) => (
                     <li key={limitation} className="border-b border-[var(--brand-color-warning-border)] pb-2 last:border-0 last:pb-0">
                       {limitation}
@@ -136,7 +136,7 @@ export default async function TracEngineeringComponentsPage() {
               </div>
 
               {visibleProducts.length !== tracEngineeringKnowledge.products.length ? (
-                <p className="mt-5 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-warning-text)]">
+                <p className={`mt-5 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
                   部分组件因商品身份复核未通过而隐藏。请查看内部 staging 日志。
                 </p>
               ) : null}
@@ -152,7 +152,7 @@ export default async function TracEngineeringComponentsPage() {
                   <article key={item.requirementId} className="grid gap-3 py-6 md:grid-cols-[8rem_1fr]">
                     <div>
                       <p className="font-mono text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{item.requirementId}</p>
-                      <p className={`mt-2 text-[length:var(--type-meta)] font-medium ${item.status === 'component_only' ? 'text-[var(--brand-color-warning-text)]' : 'text-[var(--brand-color-error-text)]'}`}>
+                      <p className={`mt-2 text-[length:var(--type-meta)] font-medium ${item.status === 'component_only' ? uiSurfaces.text : 'text-[var(--brand-color-error-text)]'}`}>
                         {item.status === 'component_only' ? '部分覆盖' : '暂无候选'}
                       </p>
                     </div>
@@ -184,7 +184,7 @@ export default async function TracEngineeringComponentsPage() {
                       <span className="rounded-full bg-[var(--brand-color-error-bg)] px-2.5 py-1 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--brand-color-error-text)]">
                         noindex
                       </span>
-                      <span className="rounded-full bg-[var(--brand-color-warning-bg)] px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--brand-color-warning-text)]">
+                      <span className={`rounded-full bg-[var(--brand-color-warning-bg)] px-2.5 py-1 text-[11px] font-medium tracking-wide ${uiSurfaces.text}`}>
                         仅内部 staging
                       </span>
                       <span className="rounded-full bg-[var(--brand-color-success-bg)] px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--brand-color-success-text)]">
@@ -283,8 +283,8 @@ export default async function TracEngineeringComponentsPage() {
                           </div>
                         </div>
                         <div className="rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-5">
-                          <h4 className="text-[var(--brand-color-warning-text)] text-[length:var(--type-card-title-compact)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">强制免责声明</h4>
-                          <p className="mt-2 text-[length:var(--type-body)] leading-[1.65] text-[var(--brand-color-warning-text)]">{faq.mandatoryDisclaimer}</p>
+                          <h4 className={`${uiSurfaces.text} text-[length:var(--type-card-title-compact)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance`}>强制免责声明</h4>
+                          <p className={`mt-2 text-[length:var(--type-body)] leading-[1.65] ${uiSurfaces.text}`}>{faq.mandatoryDisclaimer}</p>
                         </div>
                         <div className="border-l-2 border-[var(--brand-color-error-border)] pl-4">
                           <h4 className="text-[var(--brand-color-error-text)] text-[length:var(--type-card-title-compact)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">人工升级规则</h4>

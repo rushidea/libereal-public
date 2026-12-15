@@ -331,7 +331,12 @@ export default async function ResearchTopicPage({ params }: { params: Promise<{ 
   return (
     <div className={`${uiSurfaces.page} ${heroArtwork ? 'research-topic-illustrated' : ''} min-h-screen pb-16 lg:pb-0`}>
       <AdaptiveHeader showNav />
-      <main id={hasOverviewAnchor ? 'page-top' : undefined} tabIndex={hasOverviewAnchor ? -1 : undefined} className="mx-auto w-full max-w-7xl px-4 pb-20 pt-8 [overflow-wrap:anywhere] sm:px-6 sm:pt-12">
+      <main className="mx-auto w-full max-w-7xl px-4 pb-20 pt-8 [overflow-wrap:anywhere] sm:px-6 sm:pt-12">
+        {hasOverviewAnchor && (
+          <span id="page-top" tabIndex={-1} className="block h-px">
+            <span className="sr-only">正文开头</span>
+          </span>
+        )}
         <header id={hasOverviewAnchor ? 'overview' : 'page-top'} tabIndex={-1} className="relative isolate flex min-h-[23rem] flex-col overflow-hidden border-b border-[var(--brand-color-border)] pb-10 sm:min-h-[25rem] sm:pb-14">
           <div className="relative z-10 sm:max-w-[48%]">
           {isH014Sample ? (
