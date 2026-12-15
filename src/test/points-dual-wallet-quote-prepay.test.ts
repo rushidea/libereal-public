@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { NextRequest } from 'next/server';
 
 const authMock = vi.hoisted(() => vi.fn());
@@ -12,6 +14,7 @@ import type { PointsTierPolicy } from '@/lib/points-tier-engine';
 import { setPointsTierPolicyForTest } from '@/lib/points-tier-policy';
 import { POST as quotePOST } from '@/app/api/inquiries/[id]/quote/route';
 import { POST as confirmQuotePOST } from '@/app/api/orders/[id]/confirm-items/route';
+import { PATCH as orderPATCH } from '@/app/api/orders/[id]/route';
 import { POST as settlePOST } from '@/app/api/orders/[id]/prepay-settlement/route';
 import { POST as previewPOST } from '@/app/api/orders/[id]/prepay-settlement/preview/route';
 import { clearAllTables, closeTestDb, getTestDb, seedAdmin, seedUser } from './db-helpers';
@@ -62,7 +65,19 @@ function asUser(user: typeof admin | typeof buyer) {
 
 describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
   beforeAll(() => {
-    getTestDb();
+    const db = getTestDb();
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_members'").get()) {
+      const mig = (name: string) =>
+        readFileSync(join(process.cwd(), 'prisma/migrations', name, 'migration.sql'), 'utf8');
+      db.exec(
+        mig('20260808090000_add_organization_rbac_tables').replace(
+          'CREATE TABLE "organizations"',
+          'CREATE TABLE IF NOT EXISTS "organizations"',
+        ),
+      );
+      db.exec(mig('20260808110000_update_organization_membership_lifecycle'));
+      db.exec(mig('20260809130000_add_member_permission_overrides'));
+    }
   });
 
   afterAll(() => {
@@ -390,5 +405,98 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
     );
     expect(legacyAttempt.status).toBe(400);
     expect(await legacyAttempt.json()).toMatchObject({ code: 'DUAL_WALLET_ORDER_LEGACY_POINTS_FORBIDDEN' });
+
+    // Allocate across both personal (6000) + group (4000), then toggle useGroupWallets: false -> re-allocates!
+    const useBothWallets = await settlePOST(
+      new NextRequest(`http://localhost:3000/api/orders/${orderId}/prepay-settlement`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-dual-3' },
+        body: JSON.stringify({
+          pointsMode: 'dual_wallet',
+          requestedRebatePoints: 10000,
+          requestedCashWalletCents: 0,
+          useGroupWallets: true,
+          couponCode: '',
+        }),
+      }),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(useBothWallets.status).toBe(200);
+    const useBothJson = await useBothWallets.json();
+    expect(useBothJson.order.pointsGroupId).toBe('grp-quote');
+
+    const toggleGroup = await settlePOST(
+      new NextRequest(`http://localhost:3000/api/orders/${orderId}/prepay-settlement`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-dual-4' },
+        body: JSON.stringify({
+          pointsMode: 'dual_wallet',
+          requestedRebatePoints: 10000,
+          requestedCashWalletCents: 0,
+          useGroupWallets: false,
+          couponCode: '',
+        }),
+      }),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(toggleGroup.status).toBe(200);
+    const toggleJson = await toggleGroup.json();
+    expect(toggleJson.unchanged).toBe(false);
+    expect(toggleJson.order.pointsGroupId).toBeNull();
+
+    // Admin cannot overwrite items directly on a dual-wallet order (preserves allocation snapshots)
+    asUser(admin);
+    const editItemsAttempt = await orderPATCH(
+      new NextRequest(`http://localhost:3000/api/orders/${orderId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [{ catalogNumber: 'SYN-Q-T5', name: 'Synthetic Quote Product', quantity: 1, unitPrice: 500 }],
+        }),
+      }),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(editItemsAttempt.status).toBe(409);
+    expect(await editItemsAttempt.json()).toMatchObject({ error: 'DUAL_WALLET_ORDER_ITEMS_LOCKED' });
+  });
+
+  it('blocks org co-member from spending another user’s dual wallet when confirming their org inquiry', async () => {
+    const db = getTestDb();
+    const actor = { id: 'buyer_org_actor', email: 'actor@synthetic.test', role: 'customer' as const };
+    seedUser(db, { id: actor.id, email: actor.email, name: 'Org Actor', role: 'customer' });
+    await prisma.organization.create({
+      data: { id: 'org-cross', name: 'Synthetic Org', ownerUserId: actor.id, status: 'active' },
+    });
+    await prisma.organizationMember.create({
+      data: { id: 'mem-actor', organizationId: 'org-cross', userId: actor.id, status: 'active' },
+    });
+    await prisma.inquiry.update({
+      where: { id: 'inq-dual' },
+      data: { ownerScope: 'organization', organizationId: 'org-cross' },
+    });
+    const quoteId = await sendQuote();
+
+    authMock.mockResolvedValue({
+      user: { id: actor.id, email: actor.email, name: 'Org Actor', role: 'customer', sessionId: 'sess-actor' },
+    });
+    const crossAttempt = await confirmQuotePOST(
+      new NextRequest('http://localhost:3000/api/orders/inq-dual/confirm-items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itemIndices: [0],
+          quantities: { 0: 2 },
+          quoteId,
+          quoteVersion: 1,
+          acceptanceAttemptId: 'cross-user-dual',
+          paymentMethod: 'alipay',
+          pointsMode: 'dual_wallet',
+          requestedRebatePoints: 100,
+        }),
+      }),
+      { params: Promise.resolve({ id: 'inq-dual' }) },
+    );
+    expect(crossAttempt.status).toBe(403);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).rebatePoints).toBe(6000);
   });
 });

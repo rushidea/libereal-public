@@ -238,6 +238,17 @@ export async function POST(
 
       const subtotal = orderItems.reduce((sum, item) => sum + lineTotalForAcceptedQuantity(item.price, item.quantity), 0);
       const pointsUserId = inquiry.userId ?? (isAdmin ? null : user.id);
+      if (
+        !isAdmin
+        && dualIntent.mode === 'dual_wallet'
+        && (dualIntent.requestedRebatePoints > 0 || dualIntent.requestedCashWalletCents > 0)
+        && pointsUserId !== user.id
+      ) {
+        return NextResponse.json(
+          { error: '仅询价归属客户本人可动用个人双钱包或课题组钱包抵扣' },
+          { status: 403 },
+        );
+      }
       if ((pointsIntent.personalPoints > 0 || pointsIntent.groupPoints > 0) && !pointsUserId) {
         return NextResponse.json({ error: '订单缺少客户，不能使用积分抵扣' }, { status: 400 });
       }

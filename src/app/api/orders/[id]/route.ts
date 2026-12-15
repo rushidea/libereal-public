@@ -245,6 +245,9 @@ export async function PATCH(
       if (normalizedEffectivePaymentMethod === 'alipay' && (order.paidAt || order.paymentAttempts.length > 0)) {
         return NextResponse.json({ error: 'ORDER_ITEMS_LOCKED' }, { status: 409 });
       }
+      if (order.rebatePointsPolicyVersion != null) {
+        return NextResponse.json({ error: 'DUAL_WALLET_ORDER_ITEMS_LOCKED' }, { status: 409 });
+      }
       const items = body.items;
       if (!Array.isArray(items)) {
         return NextResponse.json({ error: 'items must be an array' }, { status: 400 });
