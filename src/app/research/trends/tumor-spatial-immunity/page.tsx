@@ -71,9 +71,9 @@ export default function TumorSpatialImmunityPage() {
   return (
     <div className={`${uiSurfaces.page} min-h-screen pb-16 tabular-nums lg:pb-0`}>
       <AdaptiveHeader showNav />
-      <main id="page-top" className="mx-auto w-full max-w-7xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
-        <MiniReviewBreadcrumb groupLabel="免疫与肿瘤" sectionLabel="空间免疫与细胞治疗" topicId={topic.hotspotId} />
+      <main id="page-top" className="mx-auto w-full max-w-7xl px-4 pb-20 sm:px-6">
         <MiniReviewHero
+          breadcrumb={<MiniReviewBreadcrumb groupLabel="免疫与肿瘤" sectionLabel="空间免疫与细胞治疗" topicId={topic.hotspotId} />}
           topicId={topic.hotspotId}
           researchWindow={topic.researchWindow}
           methodCount={methods.length}

@@ -159,9 +159,9 @@ export default function ResearchTopicMiniReview({
   return (
     <div className={`${uiSurfaces.page} min-h-screen pb-16 tabular-nums lg:pb-0`}>
       <AdaptiveHeader showNav />
-      <main id="page-top" className="mx-auto w-full max-w-7xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
-        <MiniReviewBreadcrumb {...navTopic} topicId={topic.topic_id} />
+      <main id="page-top" className="mx-auto w-full max-w-7xl px-4 pb-20 sm:px-6">
         <MiniReviewHero
+          breadcrumb={<MiniReviewBreadcrumb {...navTopic} topicId={topic.topic_id} />}
           topicId={topic.topic_id}
           researchWindow={researchTrendsSnapshot.researchWindow}
           methodCount={methods.length}

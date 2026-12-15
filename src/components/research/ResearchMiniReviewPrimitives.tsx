@@ -53,6 +53,7 @@ export function MiniReviewBreadcrumb({
 }
 
 export function MiniReviewHero({
+  breadcrumb,
   topicId,
   researchWindow,
   methodCount,
@@ -64,6 +65,7 @@ export function MiniReviewHero({
   scopeNote,
   footerNote,
 }: {
+  breadcrumb?: ReactNode;
   topicId: string;
   researchWindow: string;
   methodCount: number;
@@ -78,15 +80,16 @@ export function MiniReviewHero({
   const { coreQuestion, reviewLine, comparisonBoundary, extraParagraphs } = overview;
 
   return (
-    <header id="overview" className="relative isolate scroll-mt-20 overflow-hidden border-b border-[var(--brand-color-border)] pb-10 lg:scroll-mt-6 sm:pb-12">
+    <header id="overview" className="relative isolate scroll-mt-20 overflow-hidden border-b border-[var(--brand-color-border)] pb-10 pt-5 lg:scroll-mt-6 sm:pb-12 sm:pt-8">
       {heroArtwork ? (
-        <picture className="pointer-events-none absolute right-0 top-0 h-[165px] w-[70%] select-none mix-blend-multiply [mask-image:radial-gradient(ellipse_78%_82%_at_76%_38%,black_48%,rgba(0,0,0,0.82)_72%,transparent_100%)] dark:mix-blend-screen sm:h-[230px] sm:w-[58%] md:h-[260px] md:w-[58%] lg:h-[300px] lg:w-[58%]">
+        <picture className="pointer-events-none absolute right-0 top-0 h-[190px] w-[72%] select-none mix-blend-multiply [mask-image:radial-gradient(ellipse_80%_86%_at_76%_32%,black_52%,rgba(0,0,0,0.84)_74%,transparent_100%)] dark:mix-blend-screen sm:h-[280px] sm:w-[58%] md:h-[320px] md:w-[58%] lg:h-[360px] lg:w-[58%]">
           <source srcSet={heroArtwork.avif} type="image/avif" />
           <Image src={heroArtwork.webp} alt={heroArtwork.alt} fill unoptimized className="research-topic-hero-image object-cover object-right-top" />
         </picture>
       ) : null}
       <div className="relative wrap-anywhere">
-        <div className="md:min-h-[205px] md:max-w-[58%] lg:min-h-[240px] lg:max-w-[56%]">
+        <div className="md:min-h-[250px] md:max-w-[58%] lg:min-h-[290px] lg:max-w-[56%]">
+          {breadcrumb}
           <p className={`font-mono font-normal tabular-nums ${miniReviewStyles.meta}`}>
             {topicId} · {researchWindow} · {methodCount} 项研究方法 · {referenceCount} 篇文献
           </p>
