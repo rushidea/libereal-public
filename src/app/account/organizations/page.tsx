@@ -18,9 +18,9 @@ export default function OrganizationsPage() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
             <AccountSidebar activeKey="organizations" />
             <div className="min-w-0 flex-1">
-              <section className={`mb-6 rounded-2xl border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
-                <h1 className={`text-xl font-bold ${uiSurfaces.titleText}`}>组织管理</h1>
-                <p className={`mt-1 text-sm ${uiSurfaces.mutedText}`}>组织通过平台审核后，管理成员、角色和组织业务。</p>
+              <section className={`mb-6 rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
+                <h1 className={`text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>组织管理</h1>
+                <p className={`mt-1 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>组织通过平台审核后，管理成员、角色和组织业务。</p>
               </section>
               <OrganizationsPanel />
             </div>

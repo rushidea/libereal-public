@@ -87,7 +87,7 @@ function UnreadBadge({ count, testId }: { count: number; testId: string }) {
   return (
     <span
       data-testid={testId}
-      className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1 text-[10px] font-bold leading-none text-[var(--brand-color-text-on-primary)]"
+      className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1 text-[length:var(--type-card-meta)] font-medium leading-none tabular-nums text-[var(--brand-color-primary-text)]"
       aria-label={`${count} 条未读`}
     >
       {formatUnreadCount(count)}
@@ -108,13 +108,13 @@ export default function AccountSidebar({
   const live = useCustomerNotifications();
   const counts = unreadCounts ?? live.unreadByModule;
   const isAdmin = (session?.user as { role?: string } | undefined)?.role === 'admin';
-  const itemBaseClass = 'flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors';
-  const activeClass = 'bg-brand-50 text-brand-700 dark:bg-brand-100 dark:text-brand-700';
-  const inactiveClass = 'text-gray-600 hover:bg-white/70 hover:text-brand-600 dark:text-slate-600 dark:hover:bg-slate-100/76 dark:hover:text-brand-700';
+  const itemBaseClass = 'flex min-h-11 w-full items-center gap-2 rounded-brand px-3 py-2.5 text-left text-[length:var(--type-body)] font-medium transition-colors';
+  const activeClass = `${uiSurfaces.toolbar} ${uiSurfaces.textInteractive} ring-1 ring-inset ring-[var(--brand-color-primary-border-hover)]`;
+  const inactiveClass = `${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)]`;
 
   return (
     <aside className="w-full flex-shrink-0 lg:w-56">
-      <div className={`grid grid-cols-2 gap-1.5 rounded-2xl p-2 sm:gap-2 lg:block lg:space-y-1 ${uiSurfaces.panelStrong}`}>
+      <div className={`grid grid-cols-2 gap-1.5 rounded-brand-lg p-2 sm:gap-2 lg:block lg:space-y-1 ${uiSurfaces.panelStrong}`}>
         {accountTabs.map((tab) => {
           const Icon = tab.icon;
           const className = `${itemBaseClass} ${activeKey === tab.key ? activeClass : inactiveClass} ${tab.key === 'overview' ? 'col-span-2 lg:col-span-1' : ''}`;
@@ -131,7 +131,7 @@ export default function AccountSidebar({
 
           if (href) {
             return (
-              <Link key={tab.key} href={href} className={className}>
+              <Link key={tab.key} href={href} className={`min-h-[44px] inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] ${className}`}>
                 {content}
               </Link>
             );
@@ -142,7 +142,7 @@ export default function AccountSidebar({
               key={tab.key}
               type="button"
               onClick={() => onTabChange?.(tab.key)}
-              className={`${className} ${activeKey === tab.key ? '' : 'cursor-pointer'}`}
+              className={`${className} ${activeKey === tab.key ? '' : 'cursor-pointer'} min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
             >
               {content}
             </button>
@@ -152,7 +152,7 @@ export default function AccountSidebar({
           <div className="col-span-2 mt-1 border-t border-gray-100 pt-2 dark:border-slate-400 lg:col-span-1">
             <Link
               href="/admin"
-              className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-700 dark:hover:text-purple-900"
+              className="flex min-h-11 w-full items-center gap-2 rounded-brand px-3 py-2.5 text-[length:var(--type-body)] font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-700 dark:hover:text-purple-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]"
             >
               <Shield className="h-4 w-4 text-purple-500" />
               管理控制台
