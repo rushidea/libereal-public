@@ -114,7 +114,7 @@ export default function UserBufferDetailPage() {
                 <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
                   {content.name}
                 </h1>
-                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                   <span className={`font-medium ${uiSurfaces.textInteractive}`}>用户贡献</span>
                   {content.category ? (
                     <>
@@ -151,7 +151,7 @@ export default function UserBufferDetailPage() {
                 <p className={`text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
                   贡献者：<span className={`font-medium ${uiSurfaces.titleText}`}>{displayName}</span>
                 </p>
-                <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+                <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                   分享于 <RelativeTime value={recipe.updatedAt} locale="zh-CN" timeZone="Asia/Shanghai" />
                 </p>
               </div>
@@ -187,7 +187,7 @@ export default function UserBufferDetailPage() {
                         <td className={`py-3 text-right font-mono text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.textSecondary}`}>
                           {comp.amount}
                         </td>
-                        <td className={`py-3 pl-4 text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+                        <td className={`py-3 pl-4 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                           {comp.notes || '—'}
                         </td>
                       </tr>
@@ -262,7 +262,7 @@ export default function UserBufferDetailPage() {
                         <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
                           {product.name}
                         </p>
-                        <p className={`truncate text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+                        <p className={`truncate text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                           {product.cat || product.code}
                         </p>
                       </div>

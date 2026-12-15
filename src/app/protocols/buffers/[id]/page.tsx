@@ -117,7 +117,7 @@ export default function BufferDetailPage() {
                 <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
                   {buffer.name}
                 </h1>
-                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                   <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
                     <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
                     <span>{buffer.category}</span>
@@ -160,7 +160,7 @@ export default function BufferDetailPage() {
                 </button>
               </div>
 
-              <span className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+              <span className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                 当前配制浓度：{activeMult}×
               </span>
             </div>
