@@ -1,9 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import BrandLoading from '@/app/brands/[brand]/loading';
-import ProductDetailLoading from '@/app/products/[id]/loading';
-import ProductsLoading from '@/app/products/loading';
 import ResearchLoading from '@/app/research/trends/trac-engineering-components/loading';
 import {
   CardGridSkeleton,
@@ -28,17 +26,35 @@ vi.mock('@/lib/product-spec-count', () => {
 vi.mock('@/lib/product-search', () => {
   throw new Error('Loading fallbacks must render without the product search service');
 });
-vi.mock('@/lib/knowledge-staging', () => {
-  throw new Error('Loading fallbacks must render without knowledge data or feature state');
+vi.mock('@/data/knowledge/trac-engineering', () => {
+  throw new Error('Loading fallbacks must render without knowledge data');
 });
 
 describe('Public route loading skeletons', () => {
+  beforeEach(() => {
+    vi.stubEnv('KNOWLEDGE_STAGING_ENABLED', 'true');
+    vi.stubEnv('KNOWLEDGE_DEPLOYMENT_ENV', 'staging');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it.each([
-    [ProductsLoading, '正在加载产品中心', 'max-w-7xl'],
-    [ProductDetailLoading, '正在加载产品详情', 'max-w-7xl'],
-    [BrandLoading, '正在加载品牌产品', 'max-w-7xl'],
-    [ResearchLoading, '正在加载研究专题', 'max-w-5xl'],
-  ] as const)('renders only offline loading UI for %s', (Loading, label, width) => {
+    ['false', 'staging'],
+    ['true', 'production'],
+    [undefined, undefined],
+  ] as const)('returns not-found before rendering a disabled research preview (%s / %s)', (enabled, deployment) => {
+    vi.stubEnv('KNOWLEDGE_STAGING_ENABLED', enabled);
+    vi.stubEnv('KNOWLEDGE_DEPLOYMENT_ENV', deployment);
+
+    expect(ResearchLoading).toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
+  });
+
+  it.each([
+    { name: 'the brand catalog', Loading: BrandLoading, label: '正在加载品牌产品', width: 'max-w-7xl' },
+    { name: 'the research preview', Loading: ResearchLoading, label: '正在加载研究专题', width: 'max-w-5xl' },
+  ])('renders only offline loading UI for $name', ({ Loading, label, width }) => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected fetch'));
     try {
       const { container } = render(<Loading />);
@@ -71,11 +87,11 @@ describe('Public route loading skeletons', () => {
   });
 
   it.each([
-    [<ListSkeleton rows={2} key="list" />, 2],
-    [<DetailSkeleton key="detail" />, 2],
-    [<TableSkeleton rows={2} key="table" />, 3],
-    [<CardGridSkeleton count={2} key="cards" />, 2],
-  ] as const)('renders decorative variant geometry for %s', (variant, children) => {
+    { name: 'list', variant: <ListSkeleton rows={2} />, children: 2 },
+    { name: 'detail', variant: <DetailSkeleton />, children: 2 },
+    { name: 'table', variant: <TableSkeleton rows={2} />, children: 3 },
+    { name: 'card grid', variant: <CardGridSkeleton count={2} />, children: 2 },
+  ])('renders decorative $name geometry', ({ variant, children }) => {
     const { container } = render(variant);
     const layout = container.firstElementChild;
     expect(layout).toHaveAttribute('aria-hidden', 'true');

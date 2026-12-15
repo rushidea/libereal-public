@@ -1,7 +1,12 @@
+import { notFound } from 'next/navigation';
 import { CardGridSkeleton, ListSkeleton, RouteSkeleton, Skeleton } from '@/components/Skeleton';
+import { isKnowledgeStagingEnabled } from '@/lib/knowledge-staging';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export default function Loading() {
+  // A disabled preview must send its 404 before the loading UI can start streaming.
+  if (!isKnowledgeStagingEnabled()) notFound();
+
   return (
     <RouteSkeleton label="正在加载研究专题" className="max-w-5xl px-4 pb-16 sm:px-6">
       <div className={`flex h-14 min-w-0 items-center justify-between gap-4 border-b ${uiSurfaces.border}`}>
