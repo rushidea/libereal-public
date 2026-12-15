@@ -520,7 +520,7 @@ function ProductsContent() {
               type="button"
               aria-expanded={isOpen}
               onClick={() => toggleCollapse(key)}
-              className={`flex items-center justify-between w-full font-medium text-slate-600 hover:text-brand-600 dark:text-slate-700 dark:hover:text-brand-500 ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
+              className={`flex items-center justify-between w-full font-medium text-slate-600 dark:text-slate-700 ${uiSurfaces.textInteractiveHover} ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
             >
               <span className="tabular-nums">{label}{selected.size > 0 && ` (${selected.size})`}</span>
               <ChevronDown size={mobile ? 14 : 12} className={`transition-transform ${isOpen ? '' : '-rotate-90'}`} />
@@ -550,7 +550,7 @@ function ProductsContent() {
             type="button"
             aria-expanded={!collapsed.brand}
             onClick={() => toggleCollapse('brand')}
-            className={`flex items-center justify-between w-full font-medium text-gray-700 hover:text-brand-600 ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
+            className={`flex items-center justify-between w-full font-medium text-gray-700 ${uiSurfaces.textInteractiveHover} ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
           >
             <span className="tabular-nums">品牌{selectedBrands.size > 0 && ` (${selectedBrands.size})`}</span>
             <ChevronDown size={mobile ? 14 : 12} className={`transition-transform ${!collapsed.brand ? '' : '-rotate-90'}`} />
@@ -562,7 +562,7 @@ function ProductsContent() {
                 const showSubBrands = selectedBrands.has(opt) && subBrands.length > 0;
                 return (
                   <div key={opt}>
-                    <label className={`flex items-start gap-2 text-gray-600 cursor-pointer hover:text-brand-600 ${mobile ? 'min-h-[44px] items-center gap-3 text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'}`}>
+                    <label className={`flex items-start gap-2 text-gray-600 cursor-pointer ${uiSurfaces.textInteractiveHover} ${mobile ? 'min-h-[44px] items-center gap-3 text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'}`}>
                       <input
                         type="checkbox"
                         checked={selectedBrands.has(opt)}
@@ -578,7 +578,7 @@ function ProductsContent() {
                         {subBrands.map((sb) => (
                           <label
                             key={sb.name}
-                            className={`flex items-start gap-2 text-gray-500 cursor-pointer hover:text-brand-600 ${mobile ? 'min-h-[44px] items-center gap-3 text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'}`}
+                            className={`flex items-start gap-2 text-gray-500 cursor-pointer ${uiSurfaces.textInteractiveHover} ${mobile ? 'min-h-[44px] items-center gap-3 text-[length:var(--type-body)]' : 'text-[length:var(--type-meta)]'}`}
                           >
                             <input
                               type="radio"
@@ -792,11 +792,11 @@ function ProductsContent() {
                 <div className="mt-9 flex flex-wrap items-center justify-center gap-2">
                   {page > 1 && (
                     <button type="button" aria-label="上一页" onClick={() => setPage(p => p - 1)}
-                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition hover:text-brand-600 ${uiSurfaces.panel}`}>‹</button>
+                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition ${uiSurfaces.textInteractiveHover} ${uiSurfaces.panel}`}>‹</button>
                   )}
                   {page > 2 && (
                     <button onClick={() => setPage(1)}
-                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition hover:text-brand-600 ${uiSurfaces.panel}`}>1</button>
+                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition ${uiSurfaces.textInteractiveHover} ${uiSurfaces.panel}`}>1</button>
                   )}
                   {pagesToShow.map((p, idx) =>
                     p === -1 ? (
@@ -810,7 +810,7 @@ function ProductsContent() {
                   )}
                   {page < totalPages && (
                     <button type="button" aria-label="下一页" onClick={() => setPage(p => p + 1)}
-                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition hover:text-brand-600 ${uiSurfaces.panel}`}>›</button>
+                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition ${uiSurfaces.textInteractiveHover} ${uiSurfaces.panel}`}>›</button>
                   )}
                   <div className={`ml-3 flex items-center gap-1.5 rounded-full px-3 py-1.5 ${uiSurfaces.toolbar}`}>
                     <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">跳转</span>

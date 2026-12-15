@@ -691,7 +691,7 @@ export default function OrderCheckoutPage() {
         </div>
 
         {error && (
-          <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-[length:var(--type-body)] text-red-600 dark:border-red-300 dark:bg-red-100/80 dark:text-red-700">
+          <div className="mb-6 rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-4 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">
             {error}
           </div>
         )}
@@ -732,14 +732,14 @@ export default function OrderCheckoutPage() {
                     </div>
                     <div className="shrink-0 text-right">
                       {!previewItem || !pricingConfirmed ? <p className="text-[length:var(--type-body)] text-gray-600">价格待确认</p> : promotionDiscount > 0 && item.quantity === 1 ? (
-                        <p className="text-brand-600 font-medium tabular-nums">
+                        <p className={`${uiSurfaces.textInteractive} font-medium tabular-nums`}>
                           <span className="mr-1 text-gray-500 line-through dark:text-slate-600">{formatPrice(prePromotionUnitPrice)}</span>
                           <span className="mr-1 text-[length:var(--type-body)] font-normal text-gray-600 dark:text-slate-700">活动价</span>
                           {formatPrice(finalLineTotal)}
                         </p>
                       ) : (
                         <>
-                          <p className="text-brand-600 font-medium tabular-nums">
+                          <p className={`${uiSurfaces.textInteractive} font-medium tabular-nums`}>
                             {formatPrice(finalLineTotal)}
                           </p>
                           {item.quantity > 1 && (previewItem?.priceTiers?.length ?? 0) > 1 ? (
@@ -764,7 +764,7 @@ export default function OrderCheckoutPage() {
                     </div>
                   </div>
                   {promotionDiscount > 0 && (
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-brand-50 px-3 py-2 text-[length:var(--type-meta)] text-brand-800 dark:bg-brand-100/75 dark:text-brand-900">
+                    <div className={`mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--brand-color-success-bg)] px-3 py-2 text-[length:var(--type-meta)] ${uiSurfaces.textInteractive}`}>
                       <span>
                         已享「{promotionLabels.length > 0 ? promotionLabels.join('、') : '活动优惠'}」
                       </span>
@@ -776,11 +776,11 @@ export default function OrderCheckoutPage() {
               );
             })}
             {cartPricing.loading && <p className="text-[length:var(--type-body)] text-gray-700 dark:text-slate-800">正在确认购物车商品价格...</p>}
-            {cartPricing.issues.filter((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid').map((issue) => <p key={issue.ruleId} role="alert" className="text-[length:var(--type-body)] text-red-600 dark:text-red-700">{issue.message}</p>)}
+            {cartPricing.issues.filter((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid').map((issue) => <p key={issue.ruleId} role="alert" className="text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{issue.message}</p>)}
             {cartPricing.issues.length > 0 && <button type="button" onClick={cartPricing.retry} className={uiSurfaces.linkButton}>重新加载</button>}
             {cartPricing.issues.length > 0 && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
             {pricingLoading && <p className="text-[length:var(--type-body)] text-gray-700 dark:text-slate-800">正在计算会员、品牌和活动价格...</p>}
-            {pricingError && <p role="alert" className="text-[length:var(--type-body)] text-red-600 dark:text-red-700">{pricingError}</p>}
+            {pricingError && <p role="alert" className="text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{pricingError}</p>}
             {pricingError && <button type="button" onClick={() => setPricingRefreshNonce((value) => value + 1)} className={uiSurfaces.linkButton}>重新加载价格</button>}
             {pricingError && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
           </div>
@@ -795,7 +795,7 @@ export default function OrderCheckoutPage() {
             {promoDiscount !== 0 && (
               <div className="flex justify-between items-center text-[length:var(--type-body)]">
                 <span className="text-gray-700 dark:text-slate-800">{promoDiscount > 0 ? '活动优惠' : '活动金额增加'}</span>
-                <span className="text-brand-700">{promoDiscount > 0 ? '- ' : '+ '}{formatPrice(Math.abs(promoDiscount))}</span>
+                <span className={uiSurfaces.textInteractive}>{promoDiscount > 0 ? '- ' : '+ '}{formatPrice(Math.abs(promoDiscount))}</span>
               </div>
             )}
             {usableCoupons.length > 0 && (
@@ -809,7 +809,7 @@ export default function OrderCheckoutPage() {
                     className={`flex w-full min-h-11 flex-col items-start rounded-md border px-3 py-2 text-left text-[length:var(--type-body)] ${couponCode.trim() === coupon.code ? 'border-brand-500 bg-brand-50' : 'border-gray-200 dark:border-slate-400/70'}`}
                   >
                     <span className="text-gray-800 dark:text-slate-900">{coupon.name} · {coupon.type === 'threshold' ? `满 ${coupon.threshold} 减 ${coupon.discount}` : `减 ${coupon.discount}`}</span>
-                    <span className="text-[length:var(--type-meta)] text-brand-700">{coupon.scopeLabel || '全站商品'}</span>
+                    <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textInteractive}`}>{coupon.scopeLabel || '全站商品'}</span>
                   </button>
                 ))}
               </div>
@@ -827,12 +827,12 @@ export default function OrderCheckoutPage() {
               <p className="text-[length:var(--type-meta)] text-gray-500 dark:text-slate-600">{pricingPreview?.coupon?.scopeLabel || pricingPreview?.couponScopeLabel}</p>
             )}
             {couponError && (
-              <div className="mb-2 text-[length:var(--type-meta)] text-red-600 dark:text-red-400">{couponError}</div>
+              <div className="mb-2 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">{couponError}</div>
             )}
             {pricingPreview?.coupon && (
               <div className="flex justify-between items-center text-[length:var(--type-body)]">
                 <span className="text-gray-700 dark:text-slate-800">{pricingPreview.coupon.label}</span>
-                <span className="text-brand-700">- {formatPrice(Math.abs(pricingPreview.coupon.amount))}</span>
+                <span className={uiSurfaces.textInteractive}>- {formatPrice(Math.abs(pricingPreview.coupon.amount))}</span>
               </div>
             )}
             {platformFee > 0 && (
@@ -852,13 +852,13 @@ export default function OrderCheckoutPage() {
                 {cashWalletDiscount > 0 && (
                   <div className="flex justify-between items-center text-[length:var(--type-body)] tabular-nums">
                     <span className="text-gray-700 dark:text-slate-800">现金充值钱包抵扣</span>
-                    <span className="text-brand-700">- {formatPrice(cashWalletDiscount)}</span>
+                    <span className={uiSurfaces.textInteractive}>- {formatPrice(cashWalletDiscount)}</span>
                   </div>
                 )}
                 {rebatePointsDiscount > 0 && (
                   <div className="flex justify-between items-center text-[length:var(--type-body)] tabular-nums">
                     <span className="text-gray-700 dark:text-slate-800">消费返利积分抵扣</span>
-                    <span className="text-brand-700">- {formatPrice(rebatePointsDiscount)}</span>
+                    <span className={uiSurfaces.textInteractive}>- {formatPrice(rebatePointsDiscount)}</span>
                   </div>
                 )}
                 {dualWalletEarnedPoints > 0 && (
@@ -872,7 +872,7 @@ export default function OrderCheckoutPage() {
               pointsDiscount > 0 && (
                 <div className="flex justify-between items-center text-[length:var(--type-body)]">
                   <span className="text-gray-700 dark:text-slate-800">积分抵扣</span>
-                  <span className="text-brand-700">- {formatPrice(pointsDiscount)}</span>
+                  <span className={uiSurfaces.textInteractive}>- {formatPrice(pointsDiscount)}</span>
                 </div>
               )
             )}
@@ -910,9 +910,9 @@ export default function OrderCheckoutPage() {
             {pricingLoading ? (
               <span className="text-[length:var(--type-meta)] text-gray-600 dark:text-slate-700">正在核对</span>
             ) : pricingError ? (
-              <span className="text-[length:var(--type-meta)] text-red-600 dark:text-red-700">待重新核验</span>
+              <span className="text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">待重新核验</span>
             ) : (
-              <span className="rounded-full bg-brand-50 px-2.5 py-1 text-[length:var(--type-meta)] font-medium text-brand-700 dark:bg-brand-100/75 dark:text-brand-900">
+              <span className={`rounded-full bg-[var(--brand-color-success-bg)] px-2.5 py-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
                 {promotionReviewRows.length > 0 ? '已核对活动' : '无适用活动'}
               </span>
             )}
@@ -945,8 +945,8 @@ export default function OrderCheckoutPage() {
                   </div>
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-dashed pt-2 text-[length:var(--type-meta)] text-gray-600 dark:border-slate-400/70 dark:text-slate-700">
                     <span>{label}</span>
-                    {row.promotionDiscount > 0 && <span className="font-medium text-brand-700">已优惠 {formatPrice(row.promotionDiscount)}</span>}
-                    {row.isAddon && row.promotionDiscount === 0 && pricingError && <span className="text-red-600 dark:text-red-700">活动价格待核验</span>}
+                    {row.promotionDiscount > 0 && <span className={`font-medium ${uiSurfaces.textInteractive}`}>已优惠 {formatPrice(row.promotionDiscount)}</span>}
+                    {row.isAddon && row.promotionDiscount === 0 && pricingError && <span className="text-[var(--brand-color-error-text)] dark:text-red-200">活动价格待核验</span>}
                   </div>
                 </div>
               );
@@ -988,14 +988,14 @@ export default function OrderCheckoutPage() {
                         value={addr.id}
                         checked={selectedAddressId === addr.id}
                         onChange={() => setSelectedAddressId(addr.id)}
-                        className="mt-1 accent-brand-600"
+                        className="mt-1 shrink-0 accent-brand-600"
                       />
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-gray-900 dark:text-slate-900">{addr.name}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="min-w-0 break-words font-medium text-gray-900 dark:text-slate-900">{addr.name}</span>
                           <span className="text-[length:var(--type-body)] text-gray-700 dark:text-slate-800">{addr.phone}</span>
                           {isDefaultAddress(addr) && (
-                            <span className="text-[length:var(--type-meta)] px-2 py-0.5 bg-brand-100 text-brand-700 rounded">默认</span>
+                            <span className={`shrink-0 whitespace-nowrap rounded bg-[var(--brand-color-success-bg)] px-2 py-0.5 text-[length:var(--type-meta)] ${uiSurfaces.textInteractive}`}>默认</span>
                           )}
                         </div>
                         <p className="mt-0.5 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700">
@@ -1011,8 +1011,9 @@ export default function OrderCheckoutPage() {
               )}
 
               <button
+                type="button"
                 onClick={() => setShowNewAddress(true)}
-                className="flex items-center gap-2 text-brand-600 hover:text-brand-700 text-[length:var(--type-body)] font-medium"
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-sm text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
               >
                 <Plus className="w-4 h-4" />使用新地址
               </button>
@@ -1022,7 +1023,7 @@ export default function OrderCheckoutPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="mb-1 block text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-800">收货人 <span className="text-red-500">*</span></label>
+                    <label className="mb-1 block text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-800">收货人 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
                     <input
                       value={newAddress.name}
                       onChange={e => setNewAddress(newAddress => ({...newAddress, name: e.target.value }))}
@@ -1031,7 +1032,7 @@ export default function OrderCheckoutPage() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-800">手机 <span className="text-red-500">*</span></label>
+                    <label className="mb-1 block text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-800">手机 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
                     <input
                       value={newAddress.phone}
                       onChange={e => setNewAddress(newAddress => ({...newAddress, phone: e.target.value }))}
@@ -1041,7 +1042,7 @@ export default function OrderCheckoutPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-800">收货地址 <span className="text-red-500">*</span></label>
+                  <label className="mb-1 block text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-800">收货地址 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
                   <input
                     value={newAddress.address}
                     onChange={e => setNewAddress(newAddress => ({...newAddress, address: e.target.value }))}
@@ -1062,7 +1063,7 @@ export default function OrderCheckoutPage() {
               <div className="flex gap-3 mt-4">
                 <button
                   onClick={handleSaveNewAddress}
-                  className="px-4 py-2 bg-brand-100 text-brand-700 rounded-lg text-[length:var(--type-body)] font-medium hover:bg-brand-200 transition-colors"
+                  className={`rounded-lg bg-[var(--brand-color-success-bg)] px-4 py-2 text-[length:var(--type-body)] font-medium transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
                 >
                   保存此地址
                 </button>
@@ -1252,7 +1253,7 @@ export default function OrderCheckoutPage() {
                     </div>
                   )}
                   {pricingPreview?.dualWallet && (
-                    <p className="text-[length:var(--type-body)] tabular-nums text-brand-700 dark:text-brand-800">
+                    <p className={`text-[length:var(--type-body)] tabular-nums ${uiSurfaces.textInteractive}`}>
                       预计实付获返 <span className="font-medium">{pricingPreview.dualWallet.totals.earnedRebatePoints}</span> 积分
                       {pricingPreview.dualWallet.totals.redeemedRebatePoints + pricingPreview.dualWallet.totals.cashWalletCentsUsed > 0
                         ? ` · 合计双钱包抵扣 ${formatPrice((pricingPreview.dualWallet.totals.redeemedRebatePoints + pricingPreview.dualWallet.totals.cashWalletCentsUsed) / 100)}`
@@ -1317,7 +1318,7 @@ export default function OrderCheckoutPage() {
                 </div>
               </div>
               {pointsDiscount > 0 && !pointsError && (
-                <p className="mt-3 text-[length:var(--type-body)] tabular-nums text-brand-700">
+                <p className={`mt-3 text-[length:var(--type-body)] tabular-nums ${uiSurfaces.textInteractive}`}>
                   本单抵扣 {formatPrice(pointsDiscount)}
                   {paymentMethod === 'alipay' ? '（支付宝到账后扣减）' : '（下单后立即扣减）'}
                 </p>
@@ -1325,7 +1326,7 @@ export default function OrderCheckoutPage() {
             </>
           )}
           {pointsError && (
-            <p className="mt-3 text-[length:var(--type-body)] text-red-600">{pointsError}</p>
+            <p className="mt-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{pointsError}</p>
           )}
         </div>
 

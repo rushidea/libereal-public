@@ -68,7 +68,7 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
         <ShoppingCart size={22} className="pointer-events-none" />
         <span>购物车</span>
         {badge && (
-          <span className={`absolute -right-0.5 -top-0.5 flex h-5 min-h-0 min-w-[20px] items-center justify-center px-1 text-[length:var(--type-card-meta)] font-medium tabular-nums ${uiSurfaces.badgeError}`}>
+          <span className={`absolute -right-0.5 -top-0.5 flex h-5 min-h-0 min-w-[20px] items-center justify-center px-1 text-[length:var(--type-card-meta)] rounded-full bg-[var(--brand-color-error-bg)] font-medium tabular-nums text-[var(--brand-color-error-text)] dark:text-red-200`}>
             {badge}
           </span>
         )}
@@ -93,7 +93,7 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
                   const i = item;
                   return (
                     <div key={i.quickId} className="flex items-start gap-3 px-4 py-3">
-                      <span className={`mt-0.5 min-h-0 px-1.5 py-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.badgeWarning}`}>急</span>
+                      <span className={`mt-0.5 shrink-0 rounded bg-[var(--brand-color-warning-bg)] px-1.5 py-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.text}`}>急</span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[length:var(--type-card-title-compact)] font-medium text-[var(--brand-color-text)]">{i.name}</p>
                         <p className="mt-0.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">{i.brand} · {i.catalogNumber}</p>

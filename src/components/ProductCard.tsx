@@ -353,7 +353,7 @@ export default function ProductCard({
           </div>
 
           {product.hazardous && product.inStock && (
-            <p className="mt-1.5 flex items-center gap-1 text-[length:var(--type-card-meta)] text-red-600 dark:text-red-400">
+            <p className="mt-1.5 flex items-center gap-1 text-[length:var(--type-card-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">
               <Info className="h-3 w-3 flex-shrink-0" />
               危险化学品暂不可线上订购，请联系客服
             </p>

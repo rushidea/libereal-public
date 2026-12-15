@@ -312,12 +312,12 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                   <StatusDot label={inventory.label} tone={inventory.tone} />
                   {inventory.detail ? <span className="text-[length:var(--type-meta)] text-gray-500">{inventory.detail}</span> : null}
                   {product.hazardous && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[length:var(--type-meta)] font-medium bg-red-100/70 backdrop-blur-sm text-red-700 border border-red-200/50">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[length:var(--type-meta)] font-medium border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] text-[var(--brand-color-error-text)] dark:text-red-200">
                       ⚠️ 危险化学品 · 暂不可订购
                     </span>
                   )}
                   {selectedDisplay.isPromo && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[length:var(--type-meta)] font-medium bg-brand-100/70 backdrop-blur-sm text-brand-700 border border-brand-200/50">
+                    <span className={`inline-flex items-center gap-1 rounded-full border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-2.5 py-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
                       🔥 促销中
                     </span>
                   )}
@@ -470,7 +470,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                               href={`https://pubmed.ncbi.nlm.nih.gov/${pmid}/`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-2 py-0.5 bg-brand-50 hover:bg-brand-100 text-brand-700 text-[length:var(--type-meta)] rounded border border-brand-200 transition-colors font-mono"
+                              className={`rounded border border-brand-200 bg-brand-50 px-2 py-0.5 font-mono text-[length:var(--type-meta)] transition-colors hover:bg-brand-100 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}
                             >
                               PMID: {pmid}
                             </a>
@@ -484,12 +484,12 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 {/* Hazardous product warning */}
                 {product.hazardous && (
                   <div className="border-t border-white/30 mt-5 pt-5">
-                    <div className="bg-red-50/80 backdrop-blur-sm border border-red-200/50 rounded-xl p-4">
-                      <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-red-700 mb-2 flex items-center gap-2">
+                    <div className="rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-4">
+                      <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-error-text)] dark:text-red-200 mb-2 flex items-center gap-2">
                         <AlertTriangle className="w-4 h-4" />
                         危险化学品安全提示
                       </h3>
-                      <ul className="text-[length:var(--type-meta)] text-red-600/80 space-y-1">
+                      <ul className="text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200 space-y-1">
                         <li>• 请在通风良好的环境下操作</li>
                         <li>• 佩戴防护手套、护目镜和实验服</li>
                         <li>• 远离火源和热源，避免阳光直射</li>
@@ -530,14 +530,14 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                             onKeyDown={(event) => handleVariantKeyDown(event, optionIndex)}
                             className={`px-4 py-2 rounded-xl text-[length:var(--type-body)] font-medium transition-all ${uiSurfaces.focusRing} ${
  isSelected
- ? 'bg-brand-500/90 backdrop-blur-sm text-white shadow-md'
- : 'border border-slate-300 bg-white/95 text-slate-700 backdrop-blur-sm hover:border-brand-400 hover:bg-brand-50/50 hover:text-brand-700 dark:border-slate-400/80 dark:bg-white/80 dark:text-slate-800 dark:hover:border-brand-500'
+ ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] shadow-md'
+ : `border border-slate-300 bg-[var(--brand-color-bg-container)] hover:border-brand-400 hover:bg-[var(--brand-color-bg-hover)] dark:border-slate-400/80 dark:hover:border-brand-500 ${uiSurfaces.text} ${uiSurfaces.textInteractiveHover}`
  }`}
                           >
                             <div className="flex flex-col items-center">
                               <span>{title}</span>
                               {subtitle ? (
-                                <span className={`text-[length:var(--type-meta)] ${isSelected ? 'text-white/80' : uiSurfaces.mutedText}`}>
+                                <span className={`text-[length:var(--type-meta)] ${isSelected ? 'text-[var(--brand-color-primary-text)]' : uiSurfaces.textSecondary}`}>
                                   {subtitle}
                                 </span>
                               ) : null}
@@ -563,7 +563,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                       <span className="text-[length:var(--type-display-mobile)] font-medium text-[var(--brand-color-text-secondary)]">待报价</span>
                     ) : (
                       <>
-                        <span className={`text-[length:var(--type-display-mobile)] font-medium ${selectedDisplay.showGuestDiscount || selectedVariant.promotion ? 'text-brand-600' : 'text-gray-900'}`}>
+                        <span className={`text-[length:var(--type-display-mobile)] font-medium ${selectedDisplay.showGuestDiscount || selectedVariant.promotion ? uiSurfaces.textInteractive : uiSurfaces.text}`}>
                           {formatPrice(selectedPrice)}
                         </span>
                         {selectedDisplay.strikethroughPrice ? (
@@ -600,8 +600,8 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                   <section aria-label="促销活动" className="mb-5 rounded-xl border border-brand-200/60 bg-brand-50/60 p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-brand-800">促销活动</h3>
-                        <p className="mt-1 text-[length:var(--type-meta)] text-brand-700/75">加入购物车后，系统会实时核对活动条件</p>
+                        <h3 className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.textInteractive}`}>促销活动</h3>
+                        <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>加入购物车后，系统会实时核对活动条件</p>
                       </div>
                       <Tag className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
                     </div>
@@ -621,12 +621,12 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                             : `再加入 ${thresholdQuantity} 件，满足活动条件后可选择付费加购商品`;
                         return (
                           <div key={rule.id}>
-                            <p className="text-[length:var(--type-body)] font-medium text-brand-900">{rule.name}</p>
-                            <p className="mt-1 text-[length:var(--type-meta)] leading-5 text-brand-800/75">{rule.description}</p>
+                            <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.text}`}>{rule.name}</p>
+                            <p className={`mt-1 text-[length:var(--type-meta)] leading-5 ${uiSurfaces.textSecondary}`}>{rule.description}</p>
                             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-brand-100" role="progressbar" aria-label={`${rule.name}活动进度`} aria-valuemin={0} aria-valuemax={thresholdQuantity} aria-valuenow={Math.min(currentQuantity, thresholdQuantity)}>
                               <div className="h-full rounded-full bg-brand-500 transition-[width]" style={{ width: `${progress}%` }} />
                             </div>
-                            <div className="mt-1.5 flex items-center justify-between gap-3 text-[length:var(--type-meta)] text-brand-800/80">
+                            <div className={`mt-1.5 flex items-center justify-between gap-3 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                               <span>{message}</span>
                               <span className="shrink-0 font-medium tabular-nums">付费加购价 {formatPrice(rule.addonPrice)}</span>
                             </div>
@@ -663,7 +663,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
               {inCart && (
                 <button
                   onClick={() => router.push('/cart')}
-                  className="w-full mt-2 py-2.5 rounded-xl font-medium text-[length:var(--type-body)] text-brand-600 border border-brand-200/50 hover:bg-brand-50/80 backdrop-blur-sm transition-colors"
+                  className={`mt-2 w-full rounded-xl border border-brand-200/50 py-2.5 text-[length:var(--type-body)] font-medium transition-colors hover:bg-brand-50/80 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}
                 >
                   查看购物车 →
                 </button>
@@ -694,7 +694,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                       )}
                     </div>
                     <p className="text-[length:var(--type-meta)] text-gray-500 mb-1">{p.brand}</p>
-                    <p className="text-[length:var(--type-body)] font-medium text-gray-800 line-clamp-2 mb-2 group-hover:text-brand-600 transition-colors">
+                    <p className="text-[length:var(--type-body)] font-medium text-gray-800 line-clamp-2 mb-2 group-hover:text-[var(--brand-color-text-interactive-hover)] transition-colors">
                       {p.name}
                     </p>
                     <p className="text-[length:var(--type-body)] font-medium text-gray-900">

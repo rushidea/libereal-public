@@ -79,9 +79,9 @@ export default async function ProductSeoCategoryPage({ params }: CategoryPagePro
         </section>
 
         {category.brandNote ? (
-          <aside className="mt-8 rounded-[var(--brand-border-radius-lg)] border border-sky-100 bg-sky-50/70 p-5 text-[length:var(--type-body)] leading-relaxed text-gray-700">
+          <aside className={`mt-8 rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-5 text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
             <p>{category.brandNote}</p>
-            <Link href="/inquiry" className="mt-3 inline-flex font-medium text-brand-700 hover:text-brand-800">提交询价需求 →</Link>
+            <Link href="/inquiry" className={`mt-3 inline-flex font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}>提交询价需求 →</Link>
           </aside>
         ) : null}
 
@@ -90,7 +90,7 @@ export default async function ProductSeoCategoryPage({ params }: CategoryPagePro
             <h2 id="brands-heading" className="text-[length:var(--type-section-mobile)] font-medium libereal-heading-balance text-[var(--brand-color-text)]">相关品牌与询价</h2>
             <div className="mt-3 flex flex-wrap gap-3">
               {category.relatedBrands.map((brand) => (
-                <Link key={brand} href={brandPageHref(brand)} className={`rounded-xl px-4 py-2 text-[length:var(--type-body)] text-gray-700 hover:border-brand-300 hover:text-brand-700 ${uiSurfaces.panel}`}>{brand} 品牌目录</Link>
+                <Link key={brand} href={brandPageHref(brand)} className={`rounded-xl px-4 py-2 text-[length:var(--type-body)] text-gray-700 hover:border-brand-300 ${uiSurfaces.textInteractiveHover} ${uiSurfaces.panel}`}>{brand} 品牌目录</Link>
               ))}
               {category.inquiryBrands?.map((brand) => (
                 <Link key={brand} href={brandPageHref(brand)} className="rounded-xl border border-sky-100 bg-sky-50/70 px-4 py-2 text-[length:var(--type-body)] text-sky-800 hover:border-sky-300">{brand} 品牌与询价</Link>
@@ -103,7 +103,7 @@ export default async function ProductSeoCategoryPage({ params }: CategoryPagePro
           <nav aria-label="相关产品分类" className="mt-10 border-t border-gray-200 pt-6">
             <h2 className="text-[length:var(--type-card-title)] font-medium libereal-heading-balance text-[var(--brand-color-text)]">相关分类</h2>
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
-              {relatedCategories.map((related) => <Link key={related.slug} href={`/products/categories/${related.slug}`} className="text-[length:var(--type-body)] text-brand-700 hover:underline">{related.heading}</Link>)}
+              {relatedCategories.map((related) => <Link key={related.slug} href={`/products/categories/${related.slug}`} className={`text-[length:var(--type-body)] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>{related.heading}</Link>)}
             </div>
           </nav>
         ) : null}

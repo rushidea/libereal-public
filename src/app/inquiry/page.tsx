@@ -494,7 +494,7 @@ export default function InquiryPage() {
                       <button
                         type="button"
                         onClick={() => removeItem(itemId)}
-                        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-[var(--brand-color-text-secondary)] transition hover:bg-red-50 hover:text-red-500"
+                        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-[var(--brand-color-text-secondary)] transition hover:bg-[var(--brand-color-error-bg)] hover:text-[var(--brand-color-error-text)] dark:hover:text-red-200"
                         aria-label="移除询价产品"
                       >
                         <X className="h-4 w-4" />
@@ -508,7 +508,7 @@ export default function InquiryPage() {
                           <button
                             type="button"
                             onClick={() => setQuantity(currentEdit.quantity - 1)}
-                            className="flex h-full w-10 items-center justify-center text-gray-500 transition hover:text-brand-600 disabled:text-[var(--brand-color-text-secondary)]"
+                            className="flex h-full w-10 items-center justify-center text-gray-500 transition hover:text-[var(--brand-color-text-interactive-hover)] disabled:text-[var(--brand-color-text-secondary)]"
                             disabled={currentEdit.quantity <= 1}
                             aria-label="减少数量"
                           >
@@ -526,7 +526,7 @@ export default function InquiryPage() {
                           <button
                             type="button"
                             onClick={() => setQuantity(currentEdit.quantity + 1)}
-                            className="flex h-full w-10 items-center justify-center text-gray-500 transition hover:text-brand-600"
+                            className="flex h-full w-10 items-center justify-center text-gray-500 transition hover:text-[var(--brand-color-text-interactive-hover)]"
                             aria-label="增加数量"
                           >
                             <Plus className="h-4 w-4" />
@@ -621,19 +621,19 @@ export default function InquiryPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="inquiry-name" className={labelClass}><span className="flex items-center gap-1.5"><UserIcon className="w-3.5 h-3.5" /> 姓名 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <label htmlFor="inquiry-name" className={labelClass}><span className="flex items-center gap-1.5"><UserIcon className="w-3.5 h-3.5" /> 姓名 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span></label>
                   <input id="inquiry-name" required type="text" placeholder="张三"
                     value={form.name} onChange={(e) => setForm(form => ({...form, name: e.target.value }))}
                     className={inputClass(!form.name)} />
                 </div>
                 <div>
-                  <label htmlFor="inquiry-email" className={labelClass}><span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> 邮箱 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <label htmlFor="inquiry-email" className={labelClass}><span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> 邮箱 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span></label>
                   <input id="inquiry-email" required type="email" placeholder="you@institution.edu.cn"
                     value={form.email} onChange={(e) => setForm(form => ({...form, email: e.target.value }))}
                     className={inputClass(!form.email)} />
                 </div>
                 <div>
-                  <label htmlFor="inquiry-phone" className={labelClass}><span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> 电话 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <label htmlFor="inquiry-phone" className={labelClass}><span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> 电话 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span></label>
                   <input id="inquiry-phone" required type="tel" placeholder="138 0000 0000"
                     value={form.phone} onChange={(e) => {
                       if (advisorError === 'phone') setAdvisorError(null);
@@ -642,7 +642,7 @@ export default function InquiryPage() {
                     className={inputClass(!form.phone)} />
                 </div>
                 <div>
-                  <label htmlFor="inquiry-institution" className={labelClass}><span className="flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5" /> 单位/机构 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                  <label htmlFor="inquiry-institution" className={labelClass}><span className="flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5" /> 单位/机构 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span></label>
                   <input id="inquiry-institution" required type="text" placeholder="上海生物化学研究所"
                     value={form.institution} onChange={(e) => setForm(form => ({...form, institution: e.target.value }))}
                     className={inputClass(!form.institution)} />
@@ -691,7 +691,7 @@ export default function InquiryPage() {
               {identityRequiresAdvisor(form.identity) ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="inquiry-advisor-name" className={labelClass}>导师姓名 <span aria-hidden="true" className="text-red-400">*</span></label>
+                    <label htmlFor="inquiry-advisor-name" className={labelClass}>导师姓名 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
                     <input
                       id="inquiry-advisor-name"
                       type="text"
@@ -710,7 +710,7 @@ export default function InquiryPage() {
                     />
                     <CharCounter value={form.advisorName} max={50} className="mt-1 block text-right" />
                     {advisorError === 'name' && (
-                      <p id="inquiry-advisor-name-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]">
+                      <p id="inquiry-advisor-name-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">
                         请填写导师姓名
                       </p>
                     )}
@@ -734,7 +734,7 @@ export default function InquiryPage() {
                     />
                     <CharCounter value={form.advisorPhone} max={50} className="mt-1 block text-right" />
                     {advisorError === 'phone' && (
-                      <p id="inquiry-advisor-phone-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]">
+                      <p id="inquiry-advisor-phone-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">
                         导师电话与订购人电话相同数字超过6位，请填写另一电话号码。
                       </p>
                     )}
@@ -743,7 +743,7 @@ export default function InquiryPage() {
               ) : null}
 
               <div>
-                <label htmlFor="inquiry-payment" className={labelClass}><span className="flex items-center gap-1.5"><CreditCard className="w-3.5 h-3.5" /> 付款方式 <span aria-hidden="true" className="text-red-400">*</span></span></label>
+                <label htmlFor="inquiry-payment" className={labelClass}><span className="flex items-center gap-1.5"><CreditCard className="w-3.5 h-3.5" /> 付款方式 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span></label>
                 <select
                   id="inquiry-payment"
                   required
@@ -767,7 +767,7 @@ export default function InquiryPage() {
               </div>
 
               {rateLimitError && (
-                <div role="alert" className="rounded-lg bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">{rateLimitError}</div>
+                <div role="alert" className="rounded-lg bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{rateLimitError}</div>
               )}
 
               <div className="pt-2">
@@ -787,7 +787,7 @@ export default function InquiryPage() {
                   </span>
                 </LoadingButton>
                 <span className="sr-only" role="status">{submitting ? '正在提交询价' : ''}</span>
-                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] text-center mt-2">提交即表示您同意我们的 <a href="/privacy" className="text-brand-500 hover:underline">隐私政策</a> 和 <a href="/terms" className="text-brand-500 hover:underline">销售条款</a></p>
+                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] text-center mt-2">提交即表示您同意我们的 <a href="/privacy" className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>隐私政策</a> 和 <a href="/terms" className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>销售条款</a></p>
               </div>
             </form>
           </div>

@@ -60,7 +60,7 @@ export default function ResearchTrendsPage() {
             </p>
           </article>
           <article className="rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-5">
-            <h2 className="text-[var(--brand-color-warning-text)] text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">阅读范围</h2>
+            <h2 className="text-[var(--brand-color-text)] text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">阅读范围</h2>
             <p className="mt-2 text-[length:var(--type-body)] leading-7 text-[var(--brand-color-text-secondary)]">
               本页用于了解研究方向和原始文献；临床判断、诊疗建议、实验方案和产品选择，仍须依据具体研究对象、实验条件及相关规范。
             </p>

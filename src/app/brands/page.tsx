@@ -214,7 +214,7 @@ function BrandsPageContent() {
                     <div className="flex items-start justify-between gap-3 mb-2">
                       <div>
                         <h3 className="text-[var(--brand-color-text)] text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">{brandInfo.name}</h3>
-                        <span className="inline-flex mt-2 rounded-full bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)] px-2.5 py-1 text-[length:var(--type-meta)] font-medium">目录待完善 · 可咨询</span>
+                        <span className="inline-flex mt-2 rounded-full bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-text)] px-2.5 py-1 text-[length:var(--type-meta)] font-medium">目录待完善 · 可咨询</span>
                       </div>
                       <Link href={brandPageHref(dbName)} className={`${uiSurfaces.linkButton} ${uiSurfaces.focusRing} inline-flex min-h-[44px] items-center`}>品牌详情 →</Link>
                     </div>

@@ -155,10 +155,10 @@ export function CheckoutPaymentFields({
           </div>
         </div>
         {pointsError && (
-          <p className="mt-3 text-[length:var(--type-body)] text-red-600">{pointsError}</p>
+          <p className="mt-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{pointsError}</p>
         )}
         {pointsDiscount > 0 && !pointsError && (
-          <p className="mt-3 text-[length:var(--type-body)] tabular-nums text-brand-700">
+          <p className={`mt-3 text-[length:var(--type-body)] tabular-nums ${uiSurfaces.textInteractive}`}>
             本单抵扣 {formatPrice(pointsDiscount)}
             {paymentMethod === 'alipay' ? '（支付宝到账后扣减）' : '（下单后立即扣减）'}
           </p>

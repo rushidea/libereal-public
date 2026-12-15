@@ -242,14 +242,14 @@ export default function CartPage() {
             {pricedItems.length > 0 && <div className="min-w-0 space-y-3">
               <h2 className="flex items-center gap-2 font-medium text-gray-800"><Zap className="h-4 w-4 text-brand-500" />直接购买</h2>
               {pricedGroups.some((group) => group.id !== null) && <nav aria-label="当前生效活动" className="flex flex-wrap gap-2">
-                {pricedGroups.map((group, groupIndex) => group.id !== null && <a key={group.id} href={`#cart-promotion-group-${groupIndex}`} className={`inline-flex min-h-[44px] max-w-full items-center break-words rounded-full border px-3 py-1 tabular-nums text-[length:var(--type-meta)] lg:min-h-0 ${pricingUnavailable ? 'opacity-50' : ''} ${uiSurfaces.border}`}>
+                {pricedGroups.map((group, groupIndex) => group.id !== null && <a key={group.id} href={`#cart-promotion-group-${groupIndex}`} className={`inline-flex min-h-[44px] max-w-full items-center break-words rounded-full border px-3 py-1 tabular-nums text-[length:var(--type-meta)] lg:min-h-0 ${pricingUnavailable ? uiSurfaces.textSecondary : uiSurfaces.text} ${uiSurfaces.border}`}>
                   {group.name} · {group.savedCents >= 0 ? `省 ${formatPrice(group.savedCents / 100)}` : `增加 ${formatPrice(-group.savedCents / 100)}`}
                 </a>)}
               </nav>}
               {pricedGroups.map((group, groupIndex) => <section id={`cart-promotion-group-${groupIndex}`} key={group.id === null ? 'ordinary' : `promotion:${group.id}`} className={`min-w-0 rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
                 {group.id !== null && <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 ${uiSurfaces.border}`}>
                   <h3 className={`min-w-0 break-words text-[length:var(--type-card-title)] font-medium tabular-nums ${uiSurfaces.titleText}`}>{group.name} · {group.lineIndices.reduce((count, index) => count + productItems[index].quantity, 0)} 件商品</h3>
-                  <span className={`text-[length:var(--type-card-body)] font-medium tabular-nums text-brand-600 ${pricingUnavailable ? 'opacity-50' : ''}`}>{group.savedCents >= 0 ? `本组已省 ${formatPrice(group.savedCents / 100)}` : `本组增加 ${formatPrice(-group.savedCents / 100)}`}</span>
+                  <span className={`text-[length:var(--type-card-body)] font-medium tabular-nums ${pricingUnavailable ? uiSurfaces.textSecondary : uiSurfaces.textInteractive}`}>{group.savedCents >= 0 ? `本组已省 ${formatPrice(group.savedCents / 100)}` : `本组增加 ${formatPrice(-group.savedCents / 100)}`}</span>
                 </div>}
                 <div className={`divide-y ${uiSurfaces.border}`}>{group.lineIndices.map((sourceIndex) => {
                   const item = productItems[sourceIndex];
@@ -257,7 +257,7 @@ export default function CartPage() {
                   const { lineDiscount, bands: serverBands, salePrice, lineTotal } = row;
                   const otherQualifications = row.promotions.filter((line) => line.role === 'qualifier' && line.id !== group.id);
                   return <div key={getCartItemKey(item)} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-[length:var(--type-body)]">
-                    <div className="min-w-0 flex-1 basis-40"><Link href={`/products/${item.product.id}`} className={`block break-words font-medium hover:text-brand-600 ${uiSurfaces.titleText}`}>{item.product.name}</Link>
+                    <div className="min-w-0 flex-1 basis-40"><Link href={`/products/${item.product.id}`} className={`block break-words font-medium ${uiSurfaces.textInteractiveHover} ${uiSurfaces.titleText}`}>{item.product.name}</Link>
                       <p className={`break-words text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{item.product.catalogNumber}{item.product.spec ? ` · ${item.product.spec}` : ''}</p>
                       {item.product.pointsBadge && (
                         <div className="mt-1 flex flex-wrap gap-1.5">
@@ -272,9 +272,9 @@ export default function CartPage() {
                       {otherQualifications.map((line) => <p key={line.id} className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>同时满足 {line.name} 条件</p>)}
                       {row.labels.map((label) => <p key={label} className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{label}</p>)}
                     </div>
-                    <div className={`tabular-nums ${pricingUnavailable ? 'opacity-50' : ''}`}><span className="font-medium text-brand-600">{serverBands && serverBands.length > 1 ? '多档价格' : <>{lineDiscount > 0 ? (item.addon ? '加购价 ' : '活动价 ') : item.addon ? '原价 ' : ''}{formatPrice(salePrice)}</>}</span></div>
+                    <div className="tabular-nums"><span className={`font-medium ${pricingUnavailable ? uiSurfaces.textSecondary : uiSurfaces.textInteractive}`}>{serverBands && serverBands.length > 1 ? '多档价格' : <>{lineDiscount > 0 ? (item.addon ? '加购价 ' : '活动价 ') : item.addon ? '原价 ' : ''}{formatPrice(salePrice)}</>}</span></div>
                     <div className={`flex items-center rounded-lg border ${uiSurfaces.border}`}><button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => decrementWithUndo(item, optionStep(item))} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.focusRing}`}><Minus className="h-3.5 w-3.5" /></button><span className="min-w-8 text-center tabular-nums">{item.quantity}</span><button aria-label="增加数量" disabled={pricingUnavailable || !canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + optionStep(item), Boolean(promotion.serverLineTotals && selectedQualification(item)?.canChooseAddon))} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center disabled:opacity-40 ${uiSurfaces.focusRing}`}><Plus className="h-3.5 w-3.5" /></button></div>
-                    <span className={`font-medium tabular-nums text-brand-600 ${pricingUnavailable ? 'opacity-50' : ''}`}>{formatPrice(lineTotal ?? 0)}</span>
+                    <span className={`font-medium tabular-nums ${pricingUnavailable ? uiSurfaces.textSecondary : uiSurfaces.textInteractive}`}>{formatPrice(lineTotal ?? 0)}</span>
                     <button aria-label={`移除 ${item.product.name}`} onClick={() => removeWithUndo(item)} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`}><Trash2 className="h-4 w-4" /></button>
                   </div>;
                 })}</div>
@@ -304,15 +304,15 @@ export default function CartPage() {
                       <button onClick={() => removeWithUndo(item)} className={`absolute left-0 top-0 bottom-0 w-20 bg-red-500 text-white flex items-center justify-center transition-transform ${swipedId === getCartItemKey(item) ? 'translate-x-0' : '-translate-x-full'}`}>
                         <Trash2 className="w-5 h-5" />
                       </button>
-                      <span className="absolute right-3 top-3 rounded-full bg-amber-50 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-amber-900">待报价</span>
+                      <span className={`absolute right-3 top-3 rounded-full bg-[var(--brand-color-warning-bg)] px-2 py-0.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.text}`}>待报价</span>
                       <div className={`flex-1 min-w-0 transition-transform ${swipedId === getCartItemKey(item) ? '-translate-x-20' : 'translate-x-0'}`}>
                         <div className="flex items-start gap-3 mb-2">
                           <div className="bg-amber-50 rounded p-2 flex-shrink-0">
                             <Package className="w-5 h-5 text-amber-600" />
                           </div>
                           <div className="min-w-0 pr-20 sm:pr-0">
-                            <Link href={`/products/${item.product.id}`} className="block hover:text-brand-600">
-                              <h3 className="font-medium text-gray-900 text-[length:var(--type-body)] sm:text-[length:var(--type-card-title)] leading-snug">{item.product.name}</h3>
+                            <Link href={`/products/${item.product.id}`} className="group block">
+                              <h3 className={`font-medium text-[length:var(--type-body)] leading-snug sm:text-[length:var(--type-card-title)] ${uiSurfaces.text} group-hover:text-[var(--brand-color-text-interactive-hover)]`}>{item.product.name}</h3>
                               <p className="text-[length:var(--type-meta)] text-gray-600 mt-0.5">{item.product.brand} · {item.product.catalogNumber}</p>
                             </Link>
                           </div>
@@ -344,7 +344,7 @@ export default function CartPage() {
                       <button onClick={() => removeWithUndo(item)} className={`absolute left-0 top-0 bottom-0 w-20 bg-red-500 text-white flex items-center justify-center transition-transform ${swipedId === item.quickId ? 'translate-x-0' : '-translate-x-full'}`}>
                         <Trash2 className="w-5 h-5" />
                       </button>
-                      <span className="absolute right-3 top-3 rounded-full bg-amber-50 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-amber-900">快速询价</span>
+                      <span className={`absolute right-3 top-3 rounded-full bg-[var(--brand-color-warning-bg)] px-2 py-0.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.text}`}>快速询价</span>
                       <div className={`flex-1 min-w-0 transition-transform ${swipedId === item.quickId ? '-translate-x-20' : 'translate-x-0'}`}>
                         <div className="flex items-start gap-3 mb-2">
                           <div className="bg-amber-50 rounded p-2 flex-shrink-0">
@@ -383,7 +383,7 @@ export default function CartPage() {
               {pricedItems.length > 0 && (
                 <div className="mb-4">
                   <div className="text-[length:var(--type-body)] text-gray-500 mb-2">商品预估金额</div>
-                  {displayPromotion && displayPromotion.discountTotal !== 0 && <p className={`mb-2 text-[length:var(--type-body)] tabular-nums ${pricingUnavailable ? 'opacity-50' : ''}`}>{displayPromotion.discountTotal > 0 ? `活动优惠 −${formatPrice(displayPromotion.discountTotal)}` : `活动金额增加 ${formatPrice(-displayPromotion.discountTotal)}`}</p>}
+                  {displayPromotion && displayPromotion.discountTotal !== 0 && <p className={`mb-2 text-[length:var(--type-body)] tabular-nums ${pricingUnavailable ? uiSurfaces.textSecondary : uiSurfaces.text}`}>{displayPromotion.discountTotal > 0 ? `活动优惠 −${formatPrice(displayPromotion.discountTotal)}` : `活动金额增加 ${formatPrice(-displayPromotion.discountTotal)}`}</p>}
                   <KeyValueList
                     className="mb-3 tabular-nums"
                     items={[{

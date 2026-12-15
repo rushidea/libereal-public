@@ -73,7 +73,7 @@ function AlipayReturnContent() {
           <h1 className="mt-4 text-[length:var(--type-section-mobile)] font-medium text-[var(--brand-color-text)]">{paid ? '付款成功' : '支付结果确认中'}</h1>
           <p className="mt-2 text-[length:var(--type-body)] leading-6 text-[var(--brand-color-text-secondary)]">付款状态以支付宝异步通知为准，本页会自动更新。</p>
           {payment && <div className="mt-5"><AlipayPaymentStatusView payment={payment} /></div>}
-          {error && <p role="alert" className="mt-4 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">{error}</p>}
+          {error && <p role="alert" className="mt-4 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{error}</p>}
           <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
             {!paid && (
               <LoadingButton

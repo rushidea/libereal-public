@@ -130,7 +130,7 @@ export default function ComparePage() {
         <div className="mt-6 text-center">
           <Link
             href="/products"
-            className="text-[length:var(--type-body)] text-brand-600 hover:text-brand-700"
+            className={`text-[length:var(--type-body)] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}
           >
             + 添加更多产品进行对比
           </Link>

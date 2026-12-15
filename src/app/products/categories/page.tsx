@@ -47,7 +47,7 @@ export default function ProductCategoriesPage() {
               <Link key={brand.name} href={brandPageHref(brand.dbName ?? brand.name)} className={`rounded-[var(--brand-border-radius-lg)] p-5 motion-safe:transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel}`}>
                 <h3 className="font-medium libereal-heading-balance text-[var(--brand-color-text)]">{brand.name}</h3>
                 <p className="mt-2 text-[length:var(--type-body)] leading-relaxed text-[var(--brand-color-text-secondary)]">{brand.description}</p>
-                <span className="mt-3 inline-block text-[length:var(--type-body)] font-medium text-brand-700">品牌与询价 →</span>
+                <span className={`mt-3 inline-block text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive}`}>品牌与询价 →</span>
               </Link>
             ))}
           </div>

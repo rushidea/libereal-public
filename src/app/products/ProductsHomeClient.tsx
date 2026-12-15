@@ -94,7 +94,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div>
-                      <p className="text-[length:var(--type-meta)] font-medium text-brand-600">{feature.label}</p>
+                      <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>{feature.label}</p>
                       <h2 className={`mt-2 text-[length:var(--type-card-title)] font-medium tracking-tight ${uiSurfaces.titleText}`}>{feature.title}</h2>
                       <p className={`mt-2 line-clamp-3 text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.mutedText}`}>{feature.description}</p>
                     </div>
@@ -111,7 +111,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
         <section>
           <div className="mb-4 flex items-center justify-between gap-3">
             <SectionTitle title="促销产品" />
-            <Link href="/products/catalog?promotion=true" className="text-[length:var(--type-body)] font-medium text-brand-600 hover:text-brand-700">
+            <Link href="/products/catalog?promotion=true" className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}>
               查看目录
             </Link>
           </div>

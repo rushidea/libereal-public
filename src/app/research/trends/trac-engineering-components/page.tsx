@@ -112,7 +112,7 @@ export default async function TracEngineeringComponentsPage() {
                   <article key={product.mappingId} className="flex flex-col rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:p-6">
                     <div className="flex flex-wrap gap-2">
                       {product.riskLabels.map((label) => (
-                        <span key={label} className="rounded-full bg-[var(--brand-color-error-bg)] px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--brand-color-error-text)]">
+                        <span key={label} className="rounded-full bg-[var(--brand-color-error-bg)] px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--brand-color-error-text)] dark:text-red-200">
                           {label}
                         </span>
                       ))}
@@ -152,7 +152,7 @@ export default async function TracEngineeringComponentsPage() {
                   <article key={item.requirementId} className="grid gap-3 py-6 md:grid-cols-[8rem_1fr]">
                     <div>
                       <p className="font-mono text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{item.requirementId}</p>
-                      <p className={`mt-2 text-[length:var(--type-meta)] font-medium ${item.status === 'component_only' ? uiSurfaces.text : 'text-[var(--brand-color-error-text)]'}`}>
+                      <p className={`mt-2 text-[length:var(--type-meta)] font-medium ${item.status === 'component_only' ? uiSurfaces.text : 'text-[var(--brand-color-error-text)] dark:text-red-200'}`}>
                         {item.status === 'component_only' ? '部分覆盖' : '暂无候选'}
                       </p>
                     </div>
@@ -181,7 +181,7 @@ export default async function TracEngineeringComponentsPage() {
                 {tracEngineeringKnowledge.seoAssets.map((asset) => (
                   <article key={asset.assetId} className="rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:p-6">
                     <div className="flex flex-wrap gap-2">
-                      <span className="rounded-full bg-[var(--brand-color-error-bg)] px-2.5 py-1 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--brand-color-error-text)]">
+                      <span className="rounded-full bg-[var(--brand-color-error-bg)] px-2.5 py-1 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--brand-color-error-text)] dark:text-red-200">
                         noindex
                       </span>
                       <span className={`rounded-full bg-[var(--brand-color-warning-bg)] px-2.5 py-1 text-[11px] font-medium tracking-wide ${uiSurfaces.text}`}>
@@ -213,7 +213,7 @@ export default async function TracEngineeringComponentsPage() {
                         <HangingList items={asset.allowedClaims} className="mt-3 leading-[1.65]" />
                       </div>
                       <div className="rounded-lg bg-[var(--brand-color-error-bg)] p-4">
-                        <h4 className="text-[var(--brand-color-error-text)] text-[length:var(--type-card-title-compact)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">禁止表达</h4>
+                        <h4 className="text-[var(--brand-color-error-text)] dark:text-red-200 text-[length:var(--type-card-title-compact)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">禁止表达</h4>
                         <HangingList items={asset.disallowedClaims} className="mt-3 leading-[1.65]" />
                       </div>
                     </div>
@@ -246,7 +246,7 @@ export default async function TracEngineeringComponentsPage() {
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{faq.intentId}</span>
-                          <span className="rounded-full bg-[var(--brand-color-error-bg)] px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--brand-color-error-text)]">
+                          <span className="rounded-full bg-[var(--brand-color-error-bg)] px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--brand-color-error-text)] dark:text-red-200">
                             仅查看、不推荐
                           </span>
                           <span className="rounded-full bg-[var(--brand-color-success-bg)] px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--brand-color-success-text)]">
@@ -287,7 +287,7 @@ export default async function TracEngineeringComponentsPage() {
                           <p className={`mt-2 text-[length:var(--type-body)] leading-[1.65] ${uiSurfaces.text}`}>{faq.mandatoryDisclaimer}</p>
                         </div>
                         <div className="border-l-2 border-[var(--brand-color-error-border)] pl-4">
-                          <h4 className="text-[var(--brand-color-error-text)] text-[length:var(--type-card-title-compact)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">人工升级规则</h4>
+                          <h4 className="text-[var(--brand-color-error-text)] dark:text-red-200 text-[length:var(--type-card-title-compact)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">人工升级规则</h4>
                           <p className="mt-2 text-[length:var(--type-body)] leading-6 text-[var(--brand-color-text-secondary)]">{faq.escalationRule}</p>
                         </div>
                       </div>

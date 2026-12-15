@@ -83,7 +83,7 @@ function ActivityAddonOptions({ rule, remainingQuota, hasSelection }: { rule: Ad
       {isExpanded && loading ? <p role="status" className={`mt-3 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>正在查询可选商品库存</p> : null}
       {isExpanded && error ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <p role="alert" className="text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">{error}</p>
+          <p role="alert" className="text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{error}</p>
           <button type="button" onClick={() => {
             setProducts([]);
             setError('');
@@ -210,7 +210,7 @@ export default function PromotionActivityProgress({ primaryProducts, rules = CAR
                 </div>
                 {(view?.canChooseAddon || selectedCount > 0) ? <ActivityAddonOptions rule={rule} remainingQuota={remainingQuota} hasSelection={selectedCount > 0} /> : null}
                 {view?.issues.length ? (
-                  <p className="mt-2 flex items-start gap-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />{view.issues[0].message}</p>
+                  <p className="mt-2 flex items-start gap-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />{view.issues[0].message}</p>
                 ) : null}
               </div>
             );
