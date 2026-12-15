@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { DetailSkeleton, ListSkeleton, TableSkeleton } from '@/components/Skeleton';
 import { ConfirmDialog, type ConfirmDialogProps } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -60,14 +60,16 @@ export function AccountRecordState({
 type NoticeType = 'error' | 'info' | 'success';
 
 export function useAccountNotice() {
-  const toast = useOptionalToast();
+  const showToast = useOptionalToast()?.show;
   const [value, setValue] = useState<{ text: string; type: NoticeType } | null>(null);
+  const showNotice = useCallback((text: string, type: NoticeType = 'error') => {
+    setValue({ text, type });
+    showToast?.(text, type);
+  }, [showToast]);
+  const clearNotice = useCallback(() => { setValue(null); }, []);
   return {
-    showNotice(text: string, type: NoticeType = 'error') {
-      setValue({ text, type });
-      toast?.show(text, type);
-    },
-    clearNotice() { setValue(null); },
+    showNotice,
+    clearNotice,
     notice: value && <AccountActionFeedback text={value.text} type={value.type} />,
   };
 }
@@ -133,7 +135,7 @@ export function useAccountConfirmation(scope: string | null) {
 
   async function performConfirmed(request: Confirmation) {
     if (busy.current || !consume(request)) return;
-    const expected = view!.generation;
+    const expected = generation.current;
     const isCurrent = () => generation.current === expected;
     busy.current = true;
     try {
@@ -165,7 +167,17 @@ export function useAccountConfirmation(scope: string | null) {
     confirmationProps,
     confirmation: (
       <>
-        {confirmationProps && <ConfirmDialog {...confirmationProps} />}
+        {request && (
+          <ConfirmDialog
+            open
+            title={request.title}
+            description={request.description}
+            variant={request.variant}
+            confirmLabel={request.confirmLabel}
+            onCancel={() => { consume(request); }}
+            onConfirm={() => { void performConfirmed(request); }}
+          />
+        )}
         {view?.failure && <AccountActionFeedback text={view.failure} type="error" />}
       </>
     ),
