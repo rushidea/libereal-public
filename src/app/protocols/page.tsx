@@ -317,7 +317,7 @@ function ProtocolsContent() {
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+                <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                   常用关键词：
                 </span>
                 {keywords.map((kw) => {
@@ -514,7 +514,7 @@ function ProtocolsContent() {
                             <span>{recipe.type === 'protocol' ? '实验方案' : '缓冲液配方'}</span>
                           </span>
                           {content.category ? (
-                            <span className={uiSurfaces.textQuaternary}>{content.category}</span>
+                            <span className={uiSurfaces.textSecondary}>{content.category}</span>
                           ) : null}
                         </div>
 

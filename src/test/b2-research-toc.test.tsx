@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ResearchTopicPage from '@/app/research/trends/[slug]/page';
 import ResearchDeepDiveToc, { type DeepDiveTocItem } from '@/components/research/ResearchDeepDiveToc';
@@ -34,7 +34,7 @@ describe('research article directory', () => {
     expect(container.querySelector('#page-top')).toHaveFocus();
   });
 
-  it('closes the mobile disclosure and moves keyboard focus to the selected section and back to the page top', () => {
+  it('closes the mobile disclosure and focuses and scrolls to the start of the page top', async () => {
     render(
       <>
         <header id="page-top" tabIndex={-1}>示例文章</header>
@@ -56,10 +56,23 @@ describe('research article directory', () => {
     expect(screen.getByText('示例参考文献')).toHaveFocus();
     expect(sourcesLink).toHaveAttribute('aria-current', 'location');
 
+    const pageTop = screen.getByText('示例文章');
+    const scrollIntoView = vi.fn(() => {
+      expect(disclosure).not.toHaveAttribute('open');
+      expect(pageTop).toHaveFocus();
+    });
+    pageTop.scrollIntoView = scrollIntoView;
+
     disclosure!.open = true;
-    fireEvent.click(within(mobileNav).getByRole('link', { name: '返回页首' }));
+    const topLink = within(mobileNav).getByRole('link', { name: '返回页首' });
+    expect(fireEvent.click(topLink, { ctrlKey: true })).toBe(true);
+    expect(disclosure).toHaveAttribute('open');
+    expect(screen.getByText('示例参考文献')).toHaveFocus();
+
+    expect(fireEvent.click(topLink)).toBe(true);
     expect(disclosure).not.toHaveAttribute('open');
-    expect(screen.getByText('示例文章')).toHaveFocus();
+    expect(pageTop).toHaveFocus();
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'start', behavior: 'instant' }));
     expect(within(mobileNav).getByText('示例说明').closest('a')).toHaveAttribute('aria-current', 'location');
   });
 });

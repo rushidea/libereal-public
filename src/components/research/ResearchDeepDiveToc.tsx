@@ -99,6 +99,14 @@ export default function ResearchDeepDiveToc({
     setActiveId(id === 'page-top' ? (items[0]?.id ?? 'page-top') : id);
     if (mobileRef.current) mobileRef.current.open = false;
     destination.focus({ preventScroll: true });
+    if (id === 'page-top') {
+      // Keep native fragment history and align the start after the disclosure closes.
+      window.requestAnimationFrame(() => {
+        if (destination.isConnected) {
+          destination.scrollIntoView({ block: 'start', behavior: 'instant' });
+        }
+      });
+    }
   };
 
   const topLink = (

@@ -26,7 +26,7 @@ const EXPR_STYLES: Record<string, ExprStyle> = {
 
 function ExprDot({ value }: { value: string }) {
   if (!value) {
-    return <span className={uiSurfaces.textQuaternary}>-</span>;
+    return <span className={uiSurfaces.textSecondary}>-</span>;
   }
   const style = EXPR_STYLES[value];
   if (!style) {
@@ -105,7 +105,7 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
           </div>
         ))}
         <div className="flex items-center gap-1.5">
-          <span className={uiSurfaces.textQuaternary}>-</span>
+          <span className={uiSurfaces.textSecondary}>-</span>
           <span>ND</span>
         </div>
       </div>
@@ -142,7 +142,7 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
               <tr>
                 <td
                   colSpan={2 + CD_MARKER_CELL_TYPES.length}
-                  className={`px-3 py-12 text-center ${uiSurfaces.textQuaternary}`}
+                  className={`px-3 py-12 text-center ${uiSurfaces.textSecondary}`}
                 >
                   <EmptyState title="未找到匹配的 CD 标记" />
                 </td>

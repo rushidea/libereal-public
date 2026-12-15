@@ -122,7 +122,7 @@ export default function UserProtocolDetailPage() {
                 <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
                   {content.title}
                 </h1>
-                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                   <span className={`font-medium ${uiSurfaces.textInteractive}`}>用户贡献</span>
                   <span aria-hidden="true">·</span>
                   <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
@@ -170,7 +170,7 @@ export default function UserProtocolDetailPage() {
                 <p className={`text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
                   贡献者：<span className={`font-medium ${uiSurfaces.titleText}`}>{displayName}</span>
                 </p>
-                <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+                <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                   分享于 <RelativeTime value={recipe.updatedAt} locale="zh-CN" timeZone="Asia/Shanghai" />
                 </p>
               </div>
@@ -252,7 +252,7 @@ export default function UserProtocolDetailPage() {
                       <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
                         {product.name}
                       </p>
-                      <p className={`truncate text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+                      <p className={`truncate text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                         {product.cat} · {product.code}
                       </p>
                     </div>

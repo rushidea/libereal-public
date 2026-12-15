@@ -31,7 +31,7 @@ export default function ResearchTrendsPage() {
           <div className="max-w-4xl">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
               <span className="rounded-full bg-[var(--brand-color-success-bg)] px-2.5 py-1 text-[var(--brand-color-success-text)]">公开版</span>
-              <span className="font-mono tracking-[0.12em] text-[var(--brand-color-text-quaternary)]">研究热点 · {researchTrendsSnapshot.researchWindow}</span>
+              <span className={`font-mono tracking-[0.12em] ${uiSurfaces.textSecondary}`}>研究热点 · {researchTrendsSnapshot.researchWindow}</span>
             </div>
             <h1 className="mt-6 max-w-[68ch] text-[var(--brand-color-text)] text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">
               生命科学与医学研究热点

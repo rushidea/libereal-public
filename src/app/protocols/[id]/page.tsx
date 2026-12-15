@@ -127,7 +127,7 @@ export default function ProtocolDetailPage() {
                 <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
                   {protocol.title}
                 </h1>
-                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                   <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
                     <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
                     <span>{protocol.difficulty}</span>
@@ -170,7 +170,7 @@ export default function ProtocolDetailPage() {
                 </button>
               </div>
 
-              <div className={`flex items-center gap-3 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+              <div className={`flex items-center gap-3 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                 <span>
                   实验台进度：{checkedSteps.length} / {parsed.totalSteps}
                 </span>
@@ -199,7 +199,7 @@ export default function ProtocolDetailPage() {
               >
                 实验步骤
               </h2>
-              <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+              <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                 点击序号可勾记当前操作进度
               </span>
             </div>
@@ -242,7 +242,7 @@ export default function ProtocolDetailPage() {
                           </button>
                           <span
                             className={`pt-0.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${
-                              isDone ? `line-through ${uiSurfaces.textQuaternary}` : uiSurfaces.text
+                              isDone ? `line-through ${uiSurfaces.textSecondary}` : uiSurfaces.text
                             }`}
                           >
                             {step.text}
@@ -330,7 +330,7 @@ export default function ProtocolDetailPage() {
                       <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
                         {product.name}
                       </p>
-                      <p className={`truncate text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+                      <p className={`truncate text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                         {product.cat} · {product.code}
                       </p>
                     </div>
