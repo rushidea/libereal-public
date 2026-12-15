@@ -136,6 +136,7 @@ function AccountSecurity({ viewer }: { viewer: string }) {
   const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [qrCodeError, setQrCodeError] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const activeRecoveryRegeneration = useRef<symbol | null>(null);
   const { showNotice, clearNotice, notice } = useAccountNotice();
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -159,6 +160,10 @@ function AccountSecurity({ viewer }: { viewer: string }) {
   const { requestConfirmation, confirmation } = useAccountConfirmation(JSON.stringify([viewer, recordVersion]));
   const activeStepUp = stepUpRequest?.version === recordVersion ? stepUpRequest : null;
   const stepUpAction = activeStepUp?.action;
+
+  useLayoutEffect(() => () => {
+    activeRecoveryRegeneration.current = null;
+  }, []);
 
   useLayoutEffect(() => {
     liveVersion.current = recordVersion;
@@ -339,21 +344,29 @@ function AccountSecurity({ viewer }: { viewer: string }) {
     }
   }
 
-  async function regenerateRecoveryCodes(stepUpToken: string, isCurrent: IsCurrent) {
-    if (!isCurrent()) return;
+  async function regenerateRecoveryCodes(stepUpToken: string, canDispatch: IsCurrent) {
+    if (!canDispatch() || activeRecoveryRegeneration.current !== null) return;
+    // Once submitted, this keyed viewer owns the one-time response even if unrelated records refresh.
+    const operation = Symbol();
+    activeRecoveryRegeneration.current = operation;
     setWorking(true);
     clearNotice();
     try {
       const response = await fetch('/api/auth/mfa/recovery-codes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stepUpToken }) });
       if (!response.ok) throw new Error(await readError(response, '恢复码生成失败'));
       const data = await response.json() as { recoveryCodes: string[] };
-      if (!isCurrent()) return;
+      if (activeRecoveryRegeneration.current !== operation) return;
       setRecoveryCodes(data.recoveryCodes);
       showNotice('新恢复码已生成，旧恢复码已全部失效。', 'success');
     } catch (error) {
-      if (isCurrent()) showNotice(error instanceof Error ? error.message : '恢复码生成失败', 'error');
+      if (activeRecoveryRegeneration.current === operation) {
+        showNotice(error instanceof Error ? error.message : '恢复码生成失败', 'error');
+      }
     } finally {
-      setWorking(false);
+      if (activeRecoveryRegeneration.current === operation) {
+        activeRecoveryRegeneration.current = null;
+        setWorking(false);
+      }
     }
   }
 

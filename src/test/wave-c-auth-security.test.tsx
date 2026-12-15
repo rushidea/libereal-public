@@ -243,6 +243,65 @@ describe('account security client', () => {
     ]);
   });
 
+  it('delivers a successful recovery-code result even when a passkey read finishes while the POST is pending', async () => {
+    const passkeys = deferred<Response>();
+    const result = deferred<Response>();
+    const requests = mockFetch(input => {
+      if (input.path === '/api/authenticator/passkey') return passkeys.promise;
+      if (input.path === '/api/auth/mfa/recovery-codes') return result.promise;
+    });
+    render(<AccountSecurityPage />);
+    await screen.findByText('Other fixture');
+    fireEvent.click(await screen.findByRole('button', { name: '重新生成恢复码' }));
+    await verifyStepUp('确认身份后重新生成恢复码');
+    await waitFor(() => expect(screen.getByRole('button', { name: '重新生成恢复码' })).toBeDisabled());
+
+    // The unrelated read changes the security page's record version after dispatch.
+    await act(async () => passkeys.resolve(Response.json({
+      enabled: true,
+      passkeys: [{ id: 'unrelated-key', name: 'Late passkey fixture', createdAt: date, lastUsedAt: null }],
+    })));
+    expect(screen.getByText('Late passkey fixture')).toBeInTheDocument();
+    const regenerate = screen.getByRole('button', { name: '重新生成恢复码' });
+    expect(regenerate).toBeDisabled();
+    fireEvent.click(regenerate);
+    expect(requests.filter(({ path }) => path === '/api/auth/mfa/recovery-codes')).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: '恢复码 1' })).toBeNull();
+
+    await act(async () => result.resolve(Response.json({ recoveryCodes })));
+    expect(screen.getByText('新恢复码已生成，旧恢复码已全部失效。')).toHaveAttribute('role', 'status');
+    const item = screen.getByRole('group', { name: '恢复码 1' });
+    expect(item).not.toHaveTextContent(recoveryCodes[0]);
+    fireEvent.click(within(item).getByRole('button', { name: '显示恢复码 1' }));
+    expect(item).toHaveTextContent(recoveryCodes[0]);
+    expect(regenerate).toBeEnabled();
+  });
+
+  it.each([
+    ['a different viewer', newViewer],
+    ['a replacement session for the same viewer', { user: { ...oldViewer.user, sessionId: 'replacement-session-a' } }],
+  ] as const)('discards an in-flight recovery response after switching to %s and back', async (_case, replacement) => {
+    const result = deferred<Response>();
+    const requests = mockFetch(input => input.path === '/api/auth/mfa/recovery-codes' ? result.promise : undefined);
+    const view = render(<AccountSecurityPage />);
+    await loadedSecurity();
+    fireEvent.click(screen.getByRole('button', { name: '重新生成恢复码' }));
+    await verifyStepUp('确认身份后重新生成恢复码');
+    await waitFor(() => expect(requests.filter(({ path }) => path === '/api/auth/mfa/recovery-codes')).toHaveLength(1));
+
+    testAuth.session = replacement;
+    view.rerender(<AccountSecurityPage />);
+    await screen.findByText('Current fixture');
+    testAuth.session = oldViewer;
+    view.rerender(<AccountSecurityPage />);
+    await loadedSecurity();
+    await act(async () => result.resolve(Response.json({ recoveryCodes })));
+
+    expect(screen.queryByRole('group', { name: '恢复码 1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '复制全部恢复码' })).toBeNull();
+    expect(screen.queryByText('新恢复码已生成，旧恢复码已全部失效。')).toBeNull();
+  });
+
   it('masks already-authorized recovery codes, copies the exact list and removes it on viewer change', async () => {
     const clipboard = { writeText: vi.fn(async () => undefined) };
     Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
