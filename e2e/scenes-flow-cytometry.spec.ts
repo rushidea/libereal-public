@@ -64,8 +64,8 @@ test.describe('Flow cytometry scene workbench', () => {
     await expect(section.getByRole('button').first()).toContainText('免费开源工具');
     await expect(section.getByRole('heading', { name: 'FCS 数据分析' })).toBeVisible();
 
-    await expect(section.getByRole('link', { name: /Cytoflow 分析软件/ })).toBeVisible();
-    await expect(section.getByRole('link', { name: /Cytoflow 官方下载/ })).toBeVisible();
+    await expect(section.getByRole('link', { name: /Cytoflow.*GPL-3\.0/ })).toBeVisible();
+    await expect(section.getByRole('link', { name: /FlowKit/ })).toBeVisible();
   });
 
   test('workflow links spectrum viewer and Cytoflow into the flow context', async ({ page }) => {

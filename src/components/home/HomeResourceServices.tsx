@@ -31,7 +31,7 @@ import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import Reveal from '@/components/home/Reveal';
 import { getIcon } from '@/data/home-resources';
 import { protocolSummaries, type ProtocolSummary } from '@/data/protocols-summary';
-import { scenes, type SceneResource } from '@/data/scenes';
+import { getUniquePublicTools, TOOL_LAYOUT_GROUPS, type PublicToolItem, type ToolGroupId } from '@/lib/public-tools';
 import { getToolFaviconSrc } from '@/lib/tool-favicon';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import styles from './HomeResourceServices.module.css';
@@ -96,33 +96,63 @@ const SUPPORT_ITEMS: SupportItem[] = [
   },
 ];
 
-type PublicToolItem = SceneResource & {
-  category: string;
-  sceneTitle: string;
+type CompactCategoryTab = {
+  id: string;
+  label: string;
 };
+
+const PROTOCOL_HOME_GROUPS = [
+  { id: 'molecular', label: '分子与基因', categories: ['分子生物学'] },
+  { id: 'protein-immune', label: '蛋白与免疫', categories: ['蛋白检测', '免疫检测', '蛋白研究', '放射免疫'] },
+  { id: 'cell-imaging', label: '细胞与成像', categories: ['细胞培养', '细胞成像', '细胞结构与功能'] },
+  { id: 'single-cell-flow', label: '单细胞与分选', categories: ['细胞分析', '单细胞分析', '磁珠分选', '细胞分离'] },
+] as const;
+
+type ProtocolGroupFilter = 'all' | (typeof PROTOCOL_HOME_GROUPS)[number]['id'];
+type ToolGroupFilter = 'all' | ToolGroupId;
 
 function isExternalHref(href: string) {
   return href.startsWith('http://') || href.startsWith('https://');
 }
 
-function getPublicTools(): PublicToolItem[] {
-  const seen = new Set<string>();
-  const tools: PublicToolItem[] = [];
-
-  scenes.forEach((scene) => {
-    (scene.analysisSoftware ?? []).forEach((tool) => {
-      const key = `${tool.label}-${tool.href}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      tools.push({
-        ...tool,
-        category: tool.category ?? '公共资源',
-        sceneTitle: tool.contextLabel ?? scene.title,
-      });
-    });
-  });
-
-  return tools;
+function CompactCategoryStrip({
+  tabs,
+  activeId,
+  ariaLabel,
+  onSelect,
+}: {
+  tabs: readonly CompactCategoryTab[];
+  activeId: string;
+  ariaLabel: string;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className="-mx-0.5 flex items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {tabs.map((tab) => {
+        const active = tab.id === activeId;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onSelect(tab.id)}
+            className={`inline-flex min-h-[44px] flex-shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 text-[11px] font-medium transition sm:min-h-[28px] ${uiSurfaces.focusRing} ${
+              active
+                ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] shadow-sm'
+                : `border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] ${uiSurfaces.mutedText} hover:border-[var(--brand-color-primary)]/40 hover:text-[var(--brand-color-text)]`
+            }`}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 function subscribeReducedMotion(onChange: () => void) {
@@ -415,6 +445,8 @@ function PaginatedResourceCard({
   countLabel,
   subtitle,
   banner,
+  categoryStrip,
+  contentKey,
   page,
   totalPages,
   onPageChange,
@@ -445,6 +477,8 @@ function PaginatedResourceCard({
   countLabel: string;
   subtitle: string;
   banner: { day: string; night: string; alt: string };
+  categoryStrip?: ReactNode;
+  contentKey?: string | number;
   page: number;
   totalPages: number;
   onPageChange: (nextPage: number) => void;
@@ -502,9 +536,10 @@ function PaginatedResourceCard({
         <p className={`mt-1 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
           {subtitle}
         </p>
+        {categoryStrip ? <div className="mt-2.5">{categoryStrip}</div> : null}
       </div>
       <div className="min-h-[16rem] flex-1">
-        <div key={page} className={`divide-y divide-[var(--brand-color-hairline)] ${styles.pageEnter}`}>
+        <div key={contentKey ?? page} className={`divide-y divide-[var(--brand-color-hairline)] ${styles.pageEnter}`}>
           {children}
         </div>
       </div>
@@ -598,10 +633,13 @@ function PublicToolIcon({ tool }: { tool: PublicToolItem }) {
 function PublicToolRow({ tool }: { tool: PublicToolItem }) {
   const external = isExternalHref(tool.href);
   const rowClassName = `group flex min-h-[56px] touch-manipulation items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--brand-color-bg-hover)] sm:px-5 ${uiSurfaces.focusRing}`;
+  const metaParts = [tool.category];
+  if (tool.licenseLabel) metaParts.push(tool.licenseLabel);
+  if (tool.accessNote) metaParts.push(tool.accessNote);
 
   const content = (
     <>
-      <div className={`h-8 w-8 flex-shrink-0 ${uiSurfaces.iconTile}`}>
+      <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg border border-[var(--brand-color-hairline)] bg-white/95 text-[var(--brand-color-text-interactive)] shadow-sm dark:bg-white/92 dark:ring-1 dark:ring-inset dark:ring-white/15">
         <PublicToolIcon tool={tool} />
       </div>
       <div className="min-w-0 flex-1">
@@ -612,7 +650,7 @@ function PublicToolRow({ tool }: { tool: PublicToolItem }) {
             {tool.label}
           </h4>
           <span className={`flex-shrink-0 text-[length:var(--type-meta)] font-normal ${uiSurfaces.mutedText}`}>
-            {tool.category}
+            {metaParts.join(' · ')}
           </span>
         </div>
         <p
@@ -682,7 +720,36 @@ function SupportStripCard({ item }: { item: SupportItem }) {
 }
 
 export default function HomeResourceServices() {
-  const tools = useMemo(() => getPublicTools(), []);
+  const allTools = useMemo(() => getUniquePublicTools(), []);
+  const [selectedProtocolGroup, setSelectedProtocolGroup] = useState<ProtocolGroupFilter>('all');
+  const [selectedToolGroup, setSelectedToolGroup] = useState<ToolGroupFilter>('all');
+
+  const protocolCategoryTabs = useMemo<CompactCategoryTab[]>(() => {
+    const activeGroups = PROTOCOL_HOME_GROUPS.filter((group) =>
+      protocolSummaries.some((p) => (group.categories as readonly string[]).includes(p.category)),
+    );
+    return [{ id: 'all', label: '全部' }, ...activeGroups.map((group) => ({ id: group.id, label: group.label }))];
+  }, []);
+
+  const toolCategoryTabs = useMemo<CompactCategoryTab[]>(() => {
+    const activeGroups = TOOL_LAYOUT_GROUPS.filter((group) =>
+      allTools.some((tool) => tool.groupId === group.id),
+    );
+    return [{ id: 'all', label: '全部' }, ...activeGroups.map((group) => ({ id: group.id, label: group.shortLabel }))];
+  }, [allTools]);
+
+  const filteredProtocols = useMemo(() => {
+    if (selectedProtocolGroup === 'all') return protocolSummaries;
+    const matched = PROTOCOL_HOME_GROUPS.find((group) => group.id === selectedProtocolGroup);
+    if (!matched) return protocolSummaries;
+    return protocolSummaries.filter((p) => (matched.categories as readonly string[]).includes(p.category));
+  }, [selectedProtocolGroup]);
+
+  const tools = useMemo(() => {
+    if (selectedToolGroup === 'all') return allTools;
+    return allTools.filter((tool) => tool.groupId === selectedToolGroup);
+  }, [allTools, selectedToolGroup]);
+
   const reducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotionSnapshot,
@@ -694,7 +761,7 @@ export default function HomeResourceServices() {
     () => true,
   );
 
-  const protocolTotalPages = Math.max(1, Math.ceil(protocolSummaries.length / PROTOCOL_PAGE_SIZE));
+  const protocolTotalPages = Math.max(1, Math.ceil(filteredProtocols.length / PROTOCOL_PAGE_SIZE));
   const toolTotalPages = Math.max(1, Math.ceil(tools.length / TOOL_PAGE_SIZE));
 
   const protocolTimer = useAutoAdvancePage({
@@ -710,7 +777,17 @@ export default function HomeResourceServices() {
     documentVisible,
   });
 
-  const protocolSlice = paginateItems(protocolSummaries, protocolTimer.page, PROTOCOL_PAGE_SIZE);
+  const handleSelectProtocolGroup = (id: string) => {
+    setSelectedProtocolGroup(id as ProtocolGroupFilter);
+    protocolTimer.setManualPage(0);
+  };
+
+  const handleSelectToolGroup = (id: string) => {
+    setSelectedToolGroup(id as ToolGroupFilter);
+    toolTimer.setManualPage(0);
+  };
+
+  const protocolSlice = paginateItems(filteredProtocols, protocolTimer.page, PROTOCOL_PAGE_SIZE);
   const toolSlice = paginateItems(tools, toolTimer.page, TOOL_PAGE_SIZE);
 
   return (
@@ -729,9 +806,18 @@ export default function HomeResourceServices() {
             <PaginatedResourceCard
               cardRef={protocolTimer.cardRef}
               title="实验方法"
-              countLabel={`${protocolSummaries.length} 篇指南`}
+              countLabel={`${filteredProtocols.length} 篇指南`}
               subtitle="从基础入手，熟悉标准实验流程，助您轻松科研起步。"
               banner={BANNER_IMAGES.methods}
+              categoryStrip={
+                <CompactCategoryStrip
+                  tabs={protocolCategoryTabs}
+                  activeId={selectedProtocolGroup}
+                  ariaLabel="筛选实验方法分类"
+                  onSelect={handleSelectProtocolGroup}
+                />
+              }
+              contentKey={`${selectedProtocolGroup}-${protocolSlice.page}`}
               page={protocolSlice.page}
               totalPages={protocolSlice.totalPages}
               onPageChange={protocolTimer.setManualPage}
@@ -766,6 +852,15 @@ export default function HomeResourceServices() {
               countLabel={`${tools.length} 个开源/免费工具`}
               subtitle="精选开源和免费科研分析工具，减少商业软件开支。"
               banner={BANNER_IMAGES.tools}
+              categoryStrip={
+                <CompactCategoryStrip
+                  tabs={toolCategoryTabs}
+                  activeId={selectedToolGroup}
+                  ariaLabel="筛选公共工具分类"
+                  onSelect={handleSelectToolGroup}
+                />
+              }
+              contentKey={`${selectedToolGroup}-${toolSlice.page}`}
               page={toolSlice.page}
               totalPages={toolSlice.totalPages}
               onPageChange={toolTimer.setManualPage}

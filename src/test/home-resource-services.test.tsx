@@ -2,11 +2,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import HomeResourceServices from '@/components/home/HomeResourceServices';
 import { protocolSummaries } from '@/data/protocols-summary';
-import { scenes } from '@/data/scenes';
+import { getUniquePublicTools } from '@/lib/public-tools';
 
-const expectedToolCount = new Set(
-  scenes.flatMap((scene) => (scene.analysisSoftware ?? []).map((tool) => `${tool.label}-${tool.href}`)),
-).size;
+const expectedToolCount = getUniquePublicTools().length;
 const expectedProtocolPages = Math.ceil(protocolSummaries.length / 4);
 const expectedToolPages = Math.ceil(expectedToolCount / 4);
 
@@ -227,5 +225,33 @@ describe('HomeResourceServices', () => {
     });
     expect(screen.getByText(`1 / ${expectedProtocolPages}`)).toBeInTheDocument();
     expect(screen.getByText(`1 / ${expectedToolPages}`)).toBeInTheDocument();
+  });
+
+  it('supports synchronized compact category tabs on both 实验方法 and 公共分析工具 cards', () => {
+    mockMatchMedia();
+    const { container } = render(<HomeResourceServices />);
+
+    const protocolTabs = screen.getByRole('tablist', { name: '筛选实验方法分类' });
+    const toolTabs = screen.getByRole('tablist', { name: '筛选公共工具分类' });
+    expect(protocolTabs).toBeInTheDocument();
+    expect(toolTabs).toBeInTheDocument();
+
+    const molecularTab = screen.getByRole('tab', { name: '分子与基因' });
+    fireEvent.click(molecularTab);
+    expect(molecularTab).toHaveAttribute('aria-selected', 'true');
+
+    const cellFlowTools = getUniquePublicTools().filter((tool) => tool.groupId === 'cell-flow');
+    expect(cellFlowTools.length).toBeGreaterThan(0);
+
+    const cellFlowTab = screen.getByRole('tab', { name: '细胞流式' });
+    fireEvent.click(cellFlowTab);
+    expect(cellFlowTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: '图像空间' })).toBeInTheDocument();
+    expect(screen.getByText(`${cellFlowTools.length} 个开源/免费工具`)).toBeInTheDocument();
+    expect(screen.getByText(cellFlowTools[0].label)).toBeInTheDocument();
+
+    // Ensure non-empty unique count matches 99 and ko-fi is excluded globally
+    expect(expectedToolCount).toBe(99);
+    expect(container.querySelectorAll('a[href*="ko-fi.com"]')).toHaveLength(0);
   });
 });
