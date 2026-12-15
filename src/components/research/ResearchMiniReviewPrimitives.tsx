@@ -80,44 +80,48 @@ export function MiniReviewHero({
   return (
     <header id="overview" className="relative isolate scroll-mt-20 overflow-hidden border-b border-[var(--brand-color-border)] pb-10 lg:scroll-mt-6 sm:pb-12">
       {heroArtwork ? (
-        <picture className="pointer-events-none absolute inset-y-0 right-0 w-full select-none opacity-45 mix-blend-multiply [mask-image:radial-gradient(ellipse_38%_56%_at_66%_50%,black_10%,rgba(0,0,0,0.45)_52%,transparent_86%)] dark:opacity-55 dark:mix-blend-screen sm:w-3/4">
+        <picture className="pointer-events-none absolute right-0 top-0 h-[165px] w-[70%] select-none mix-blend-multiply [mask-image:radial-gradient(ellipse_78%_82%_at_76%_38%,black_48%,rgba(0,0,0,0.82)_72%,transparent_100%)] dark:mix-blend-screen sm:h-[230px] sm:w-[58%] md:h-[260px] md:w-[58%] lg:h-[300px] lg:w-[58%]">
           <source srcSet={heroArtwork.avif} type="image/avif" />
-          <Image src={heroArtwork.webp} alt={heroArtwork.alt} fill unoptimized className="research-topic-hero-image object-cover object-right" />
+          <Image src={heroArtwork.webp} alt={heroArtwork.alt} fill unoptimized className="research-topic-hero-image object-cover object-right-top" />
         </picture>
       ) : null}
-      <div className="relative max-w-4xl wrap-anywhere">
-        <p className={`font-mono font-normal tabular-nums ${miniReviewStyles.meta}`}>
-          {topicId} · {researchWindow} · {methodCount} 项研究方法 · {referenceCount} 篇文献
-        </p>
-        <h1 className={`mt-4 ${miniReviewStyles.displayTitle}`}>{title}</h1>
-        {subtitle ? <p className={`mt-2 ${miniReviewStyles.body}`}>{subtitle}</p> : null}
-        <p className={`mt-5 ${miniReviewStyles.body}`}>{coreQuestion}</p>
-        {reviewLine || comparisonBoundary ? (
-          <div className="mt-5 grid gap-4 md:grid-cols-2">
-            {[
-              { label: '综述切入主线', text: reviewLine },
-              { label: '比较基准与专题边界', text: comparisonBoundary },
-            ].filter(({ text }) => text).map(({ label, text }) => (
-              <div key={label} className="min-w-0 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]/92 p-4">
-                <h2 className={miniReviewStyles.cardTitle}>{label}</h2>
-                <p className={`mt-2 ${miniReviewStyles.cardBody}`}>{text}</p>
-              </div>
-            ))}
+      <div className="relative wrap-anywhere">
+        <div className="md:min-h-[205px] md:max-w-[58%] lg:min-h-[240px] lg:max-w-[56%]">
+          <p className={`font-mono font-normal tabular-nums ${miniReviewStyles.meta}`}>
+            {topicId} · {researchWindow} · {methodCount} 项研究方法 · {referenceCount} 篇文献
+          </p>
+          <h1 className={`mt-4 ${miniReviewStyles.displayTitle}`}>{title}</h1>
+          {subtitle ? <p className={`mt-2 ${miniReviewStyles.body}`}>{subtitle}</p> : null}
+          <p className={`mt-5 ${miniReviewStyles.body}`}>{coreQuestion}</p>
+        </div>
+        <div className="max-w-4xl">
+          {reviewLine || comparisonBoundary ? (
+            <div className="mt-5 grid gap-4 md:grid-cols-2">
+              {[
+                { label: '综述切入主线', text: reviewLine },
+                { label: '比较基准与专题边界', text: comparisonBoundary },
+              ].filter(({ text }) => text).map(({ label, text }) => (
+                <div key={label} className="min-w-0 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]/96 p-4">
+                  <h2 className={miniReviewStyles.cardTitle}>{label}</h2>
+                  <p className={`mt-2 ${miniReviewStyles.cardBody}`}>{text}</p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {extraParagraphs.map((paragraph, index) => (
+            <p key={index} className={`mt-4 ${miniReviewStyles.body}`}>{paragraph}</p>
+          ))}
+          {scopeNote ? (
+            <aside aria-label="本页内容范围" className={`mt-5 border-l-2 border-[var(--brand-color-warning)] pl-3 ${miniReviewStyles.body}`}>
+              {scopeNote}
+            </aside>
+          ) : null}
+          <div className="mt-3 flex flex-wrap items-baseline gap-x-5">
+            <Link href="/research/trends" className={`${miniReviewStyles.link} text-[length:var(--type-button)] hover:underline hover:underline-offset-4`}>
+              ← 返回研究热点
+            </Link>
+            {footerNote ? <span className={`font-mono font-normal tabular-nums ${miniReviewStyles.meta}`}>{footerNote}</span> : null}
           </div>
-        ) : null}
-        {extraParagraphs.map((paragraph, index) => (
-          <p key={index} className={`mt-4 ${miniReviewStyles.body}`}>{paragraph}</p>
-        ))}
-        {scopeNote ? (
-          <aside aria-label="本页内容范围" className={`mt-5 border-l-2 border-[var(--brand-color-warning)] pl-3 ${miniReviewStyles.body}`}>
-            {scopeNote}
-          </aside>
-        ) : null}
-        <div className="mt-3 flex flex-wrap items-baseline gap-x-5">
-          <Link href="/research/trends" className={`${miniReviewStyles.link} text-[length:var(--type-button)] hover:underline hover:underline-offset-4`}>
-            ← 返回研究热点
-          </Link>
-          {footerNote ? <span className={`font-mono font-normal tabular-nums ${miniReviewStyles.meta}`}>{footerNote}</span> : null}
         </div>
       </div>
     </header>
