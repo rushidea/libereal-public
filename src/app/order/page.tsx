@@ -820,7 +820,7 @@ export default function OrderCheckoutPage() {
                 value={couponCode}
                 onChange={(e) => setCouponCode(e.target.value)}
                 placeholder="优惠券码（可选）"
-                className="w-full rounded-md border border-gray-200 px-3 py-1.5 text-[length:var(--type-body)] focus:border-brand-500 focus:outline-none dark:border-slate-400/70 dark:bg-slate-800 dark:text-slate-100"
+                className={`w-full px-3 py-1.5 text-[length:var(--type-body)] ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
               />
             </div>
             {(pricingPreview?.coupon?.scopeLabel || pricingPreview?.couponScopeLabel) && (
