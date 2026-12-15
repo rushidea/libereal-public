@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Package, ShoppingCart, Check, Info, GitCompare, Heart, AlertTriangle, Flame } from 'lucide-react';
@@ -8,6 +8,8 @@ import { Product, ProductVariant } from '@/types/Product';
 import { useCompare } from '@/context/CompareContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { useCart } from '@/context/CartContext';
+import { useOptionalToast } from '@/context/ToastContext';
+import { StatusDot, TagOverflow } from '@/components/ui';
 import { useRouter } from 'next/navigation';
 import {
   getCategoryGradient,
@@ -27,16 +29,6 @@ interface ProductCardProps {
   isInCart: boolean;
   showFulfillment?: boolean;
   promotionAction?: { href: string; label: string };
-}
-
-function SpecPill({ label, value }: { label: string; value: string }) {
-  if (!value) return null;
-  return (
-    <span className={`${uiSurfaces.badge} !min-h-0 !text-[10px] gap-0.5 border-0 px-2 py-0.5`}>
-      <span className="font-medium">{label}</span>
-      <span className="truncate max-w-[4.5rem]">{value}</span>
-    </span>
-  );
 }
 
 function toCartProduct(product: Product, variant: ProductVariant): Product {
@@ -61,11 +53,26 @@ export default function ProductCard({
   promotionAction,
 }: ProductCardProps) {
   const { addToCompare, isInCompare } = useCompare();
-  const { isInWishlist, toggleWishlist } = useWishlist();
-  const { addQuickOrderItem } = useCart();
+  const { isInWishlist, toggleWishlist, addToWishlist } = useWishlist();
+  const { addQuickOrderItem, promotionViewerKey, promotionIdentityReady, promotionIdentityError } = useCart();
+  const toast = useOptionalToast();
   const router = useRouter();
   const inCompare = isInCompare(product.id);
   const inWishlist = isInWishlist(product.id);
+  const latestWishlist = useRef({ isInWishlist, addToWishlist });
+  const undoRemoval = useRef<{ id: string; removedFromView: boolean } | null>(null);
+
+  useLayoutEffect(() => {
+    return () => { undoRemoval.current = null; };
+  }, [product.id, promotionViewerKey, promotionIdentityReady, promotionIdentityError]);
+
+  useLayoutEffect(() => {
+    latestWishlist.current = { isInWishlist, addToWishlist };
+    const entry = undoRemoval.current;
+    if (!entry) return;
+    if (!isInWishlist(entry.id)) entry.removedFromView = true;
+    else if (entry.removedFromView) undoRemoval.current = null;
+  }, [isInWishlist, addToWishlist, inWishlist]);
 
   const variants = product.variants ?? [];
   const hasMultipleVariants = variants.length > 1;
@@ -135,9 +142,11 @@ export default function ProductCard({
   const imageAlt = getProductImageAlt(imageProduct);
   const categoryGradient = getCategoryGradient(product.category);
   const displayBrand = getDisplayBrand(product);
+  const specificationTags = [product.target && `靶点 ${product.target}`, product.host && `宿主 ${product.host}`]
+    .filter((tag): tag is string => Boolean(tag));
 
   return (
-    <div className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-md hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel}`}>
+    <div className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-[var(--shadow-panel)] hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel}`}>
       <Link
         href={`/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`}
         className={`relative block aspect-[4/3] overflow-hidden bg-gradient-to-br ${categoryGradient}`}
@@ -157,19 +166,19 @@ export default function ProductCard({
         )}
 
         {product.hazardous ? (
-          <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] bg-red-600/92 px-2 py-0.5 text-[10px] font-semibold text-white">
+          <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] bg-red-600/92 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium text-white">
             <AlertTriangle className="h-3 w-3" />
             <span>暂不可订购</span>
           </div>
         ) : priceDisplay?.isPromo ? (
-          <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] bg-amber-500/92 px-2 py-0.5 text-[10px] font-semibold text-white">
+          <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] bg-amber-500/92 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium text-white">
             <Flame className="h-3 w-3" />
             <span>促销</span>
           </div>
         ) : null}
 
         {displayBrand && (
-          <span className="absolute bottom-2 left-2 z-10 max-w-[calc(100%-1rem)] truncate rounded-[var(--brand-border-radius-pill)] bg-slate-950/44 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+          <span className="absolute bottom-2 left-2 z-10 max-w-[calc(100%-1rem)] truncate rounded-[var(--brand-border-radius-pill)] bg-slate-950/44 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium text-white backdrop-blur-sm">
             {displayBrand}
           </span>
         )}
@@ -183,30 +192,29 @@ export default function ProductCard({
           {product.name}
         </Link>
 
-        <p className={`mt-1 font-mono text-[11px] ${uiSurfaces.textSecondary}`}>{displayCatalogNumber}</p>
+        <p className={`mt-1 font-mono text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{displayCatalogNumber}</p>
         {displaySpec ? (
-          <p className={`mt-0.5 text-[11px] ${uiSurfaces.textSecondary}`}>{displaySpec}</p>
+          <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{displaySpec}</p>
         ) : hasMultipleVariants ? (
-          <p className={`mt-0.5 text-[11px] ${uiSurfaces.textSecondary}`}>多规格可选</p>
+          <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>多规格可选</p>
         ) : null}
 
         {showFulfillment ? (
-          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
-            <span className={fulfillment.tone === 'success' ? 'font-semibold text-emerald-700' : fulfillment.tone === 'warning' ? 'font-semibold text-amber-700' : 'font-semibold text-red-700'}>{fulfillment.label}</span>
+          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--type-card-meta)]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
+            <StatusDot label={fulfillment.label} tone={fulfillment.tone} />
             {fulfillment.detail ? <span className={uiSurfaces.textQuaternary}>· {fulfillment.detail}</span> : null}
           </p>
         ) : null}
 
         {(product.target || product.host) && (
           <div className="mt-1.5 flex flex-wrap gap-1">
-            {product.target && <SpecPill label="靶点" value={product.target} />}
-            {product.host && <SpecPill label="宿主" value={product.host} />}
+            <TagOverflow tags={specificationTags} />
           </div>
         )}
 
           <div className="mt-auto pt-3">
             <div className="mb-2.5 flex items-baseline gap-1.5">
-              {promotionAction ? <span className={`text-[11px] ${uiSurfaces.textSecondary}`}>原价</span> : null}
+              {promotionAction ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>原价</span> : null}
               {!hasDisplayPrice ? (
                 <span className="text-[length:var(--type-card-body)] font-medium tabular-nums text-amber-600 dark:text-amber-500">待报价</span>
             ) : hasMultipleVariants ? (
@@ -214,7 +222,7 @@ export default function ProductCard({
                 <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? 'text-[var(--brand-color-primary)]' : uiSurfaces.titleText}`}>
                   ¥{displayPrice.toLocaleString()}
                 </span>
-                <span className={`text-[11px] ${uiSurfaces.textSecondary}`}>起</span>
+                <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>起</span>
               </>
             ) : (
               <>
@@ -267,11 +275,25 @@ export default function ProductCard({
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                toggleWishlist(product);
+                const removal = toggleWishlist(product);
+                if (!inWishlist || !toast || !promotionIdentityReady || promotionIdentityError) return;
+
+                const entry = { id: product.id, removedFromView: false };
+                undoRemoval.current = entry;
+                toast.showUndo({
+                  message: '已从心愿单移除',
+                  durationMs: 5000,
+                  onUndo: async () => {
+                    await removal;
+                    if (undoRemoval.current !== entry || latestWishlist.current.isInWishlist(entry.id)) return;
+                    undoRemoval.current = null;
+                    await latestWishlist.current.addToWishlist(product);
+                  },
+                });
               }}
               className={`flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border transition-colors sm:h-[36px] sm:w-[36px] ${uiSurfaces.focusRing} ${
                 inWishlist
-                  ? 'border-pink-300 bg-pink-50 text-pink-600 dark:border-pink-200 dark:bg-pink-50/80 dark:text-pink-700'
+                  ? 'border-pink-300 bg-pink-50 text-pink-700 dark:border-pink-200 dark:bg-pink-50/80 dark:text-pink-700'
                   : 'border-[var(--brand-color-border)] text-[var(--brand-color-text-secondary)] hover:border-pink-300 hover:text-pink-500 dark:hover:border-pink-200 dark:hover:text-pink-300'
               }`}
               aria-label={inWishlist ? '移除心愿单' : '加入心愿单'}
@@ -331,7 +353,7 @@ export default function ProductCard({
           </div>
 
           {product.hazardous && product.inStock && (
-            <p className="mt-1.5 flex items-center gap-1 text-[10px] text-red-600 dark:text-red-400">
+            <p className="mt-1.5 flex items-center gap-1 text-[length:var(--type-card-meta)] text-red-600 dark:text-red-400">
               <Info className="h-3 w-3 flex-shrink-0" />
               危险化学品暂不可线上订购，请联系客服
             </p>

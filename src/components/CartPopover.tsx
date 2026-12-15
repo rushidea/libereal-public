@@ -3,7 +3,9 @@
 import { useState, useRef, useEffect, useId, useLayoutEffect } from 'react';
 import Link from 'next/link';
 import { ShoppingCart, X, Plus, Minus, Trash2 } from 'lucide-react';
-import { useCart, getCartItemKey, type ProductCartItem } from '@/context/CartContext';
+import { useCart, getCartItemKey, getProductCartKey, type CartItem, type ProductCartItem } from '@/context/CartContext';
+import { useOptionalToast, type UndoToastOptions } from '@/context/ToastContext';
+import { EmptyState, NumberTicker, useExitPresence } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { formatBadgeCount } from '@/lib/design-vocabulary';
 
@@ -12,14 +14,83 @@ import { CART_ADDON_RULES } from '@/lib/cart-promotions/rules';
 import { canIncreasePromotionItem } from '@/lib/cart-promotions/detect';
 import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
 
-const cartIconButtonClass = `inline-flex h-10 w-10 items-center justify-center rounded-[var(--brand-border-radius)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`;
-const quantityButtonClass = `inline-flex h-8 w-8 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`;
-const removeButtonClass = `inline-flex h-8 w-8 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-error-bg)] hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`;
+const cartIconButtonClass = `inline-flex h-11 w-11 items-center justify-center rounded-[var(--brand-border-radius)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`;
+const quantityButtonClass = `inline-flex h-11 w-11 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`;
+const removeButtonClass = `inline-flex h-11 w-11 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-error-bg)] hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`;
+
+type CartState = ReturnType<typeof useCart>;
+type PendingCartUndo = { removedFromView: boolean; deadline: number };
+
+export function useCartItemRemoval(cart: CartState, showInDrawer?: (options: UndoToastOptions) => void) {
+  const toast = useOptionalToast();
+  const latestCart = useRef(cart);
+  const pending = useRef(new Map<string, PendingCartUndo>());
+
+  useLayoutEffect(() => {
+    const previous = latestCart.current;
+    latestCart.current = cart;
+    if (previous.promotionViewerKey !== cart.promotionViewerKey || !cart.promotionIdentityReady || cart.promotionIdentityError) {
+      pending.current.clear();
+      return;
+    }
+
+    const present = new Set(cart.items.map(getCartItemKey));
+    for (const [key, entry] of pending.current) {
+      if (performance.now() >= entry.deadline || (entry.removedFromView && present.has(key))) {
+        pending.current.delete(key);
+      } else if (!present.has(key)) {
+        entry.removedFromView = true;
+      }
+    }
+  }, [cart]);
+
+  useLayoutEffect(() => {
+    const active = pending.current;
+    return () => active.clear();
+  }, []);
+
+  return (item: CartItem) => {
+    const key = getCartItemKey(item);
+    const current = latestCart.current;
+    current.removeItem(key);
+    if (!toast || !current.promotionIdentityReady || current.promotionIdentityError || (!item.isQuickOrder && item.addon)) return;
+
+    const durationMs = 5000;
+    const entry = { removedFromView: false, deadline: performance.now() + durationMs };
+    pending.current.set(key, entry);
+    const options: UndoToastOptions = {
+      message: '已从购物车移除',
+      durationMs,
+      onUndo: () => {
+        if (pending.current.get(key) !== entry) return;
+        pending.current.delete(key);
+        const active = latestCart.current;
+        if (!entry.removedFromView || performance.now() >= entry.deadline) return;
+
+        if (item.isQuickOrder) {
+          const { name, brand, catalogNumber, quantity, unit } = item;
+          active.addQuickOrderItem({ name, brand, catalogNumber, quantity, unit });
+          return;
+        }
+
+        const productKey = getProductCartKey(item.product);
+        if (active.items.some((row) => !row.isQuickOrder && !row.addon && getProductCartKey(row.product) === productKey)) return;
+        active.addItem(item.product);
+        if (item.quantity > 1) active.updateQuantity(key, item.quantity);
+      },
+    };
+    if (showInDrawer) showInDrawer(options);
+    else toast.showUndo(options);
+  };
+}
 
 export default function CartPopover() {
-  const { items, totalItems, updateQuantity, removeItem, promotionPreference, promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = useCart();
+  const cart = useCart();
+  const { items, totalItems, updateQuantity, promotionPreference, promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = cart;
+  const removeWithUndo = useCartItemRemoval(cart);
   const productItems = items.filter((item) => !item.isQuickOrder) as ProductCartItem[];
   const [open, setOpen] = useState(false);
+  const panelMotion = useExitPresence(open);
   const promotion = usePromotionPreview(productItems, promotionViewerKey, { enabled: open, promotionPreference,
     viewerReady: promotionIdentityReady, identityError: promotionIdentityError, quoteGeneration: promotionQuoteGeneration });
   const pricedItems = productItems.filter((item, index) => promotion.serverLineTotals
@@ -94,21 +165,31 @@ export default function CartPopover() {
       >
         <ShoppingCart size={22} aria-hidden="true" />
         {badgeText && (
-          <span aria-hidden="true" className={`absolute -right-1 -top-1 flex h-5 min-h-0 min-w-5 items-center justify-center rounded-full border-0 px-1.5 text-[length:var(--type-card-meta)] font-bold leading-none tabular-nums ${uiSurfaces.badgeError}`}>
+          <span aria-hidden="true" className={`absolute -right-1 -top-1 flex h-5 min-h-0 min-w-5 items-center justify-center rounded-full border-0 px-1.5 text-[length:var(--type-card-meta)] font-medium leading-none tabular-nums ${uiSurfaces.badgeError}`}>
             {badgeText}
           </span>
         )}
       </button>
 
-      {open && (
-        <div ref={panelRef} id={panelId} role="region" aria-label="购物车预览" data-header-popup className={`absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] origin-top-right overflow-hidden rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.popoverEnter} ${uiSurfaces.panelStrong}`}>
+      {panelMotion.present && (
+        <div
+          ref={panelRef}
+          id={panelId}
+          role="region"
+          aria-label="购物车预览"
+          aria-hidden={panelMotion.exiting || undefined}
+          inert={panelMotion.exiting}
+          onAnimationEnd={panelMotion.onAnimationEnd}
+          data-header-popup
+          className={`absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100dvw-32px)] origin-top-right overflow-hidden rounded-[var(--brand-border-radius-lg)] ${panelMotion.className ?? uiSurfaces.popoverEnter} ${uiSurfaces.panelStrong}`}
+        >
           <div data-header-popup-section className="flex items-center justify-between border-b border-[var(--brand-color-border)] px-4 py-3">
-            <span className={`text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.titleText}`}>购物车 ({totalItems})</span>
+            <span className={`text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.titleText}`}>购物车 (<NumberTicker value={totalItems} />)</span>
             <button
               type="button"
               aria-label="关闭购物车预览"
               onClick={closeAndRestoreFocus}
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
             >
               <X size={14} />
             </button>
@@ -116,22 +197,17 @@ export default function CartPopover() {
 
           <div data-header-popup-body className="max-h-72 overflow-y-auto">
             {items.length === 0 ? (
-              <div data-header-popup-body className="flex flex-col items-center gap-2.5 px-6 py-8 text-center">
-                <span className={`${uiSurfaces.iconTile} h-10 w-10`} aria-hidden="true">
-                  <ShoppingCart size={18} />
-                </span>
-                <div className="space-y-1">
-                  <p className={`text-[length:var(--type-card-title-compact)] font-medium ${uiSurfaces.titleText}`}>购物车是空的</p>
-                  <p className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>可按货号、名称或场景挑选试剂耗材</p>
-                </div>
-                <Link
-                  href="/products"
-                  onClick={() => setOpen(false)}
-                  className={`${uiSurfaces.buttonSecondary} !min-h-8 h-8 px-3 text-[length:var(--type-card-meta)] ${uiSurfaces.focusRing}`}
-                >
-                  去浏览产品
-                </Link>
-              </div>
+              <EmptyState
+                title="购物车是空的"
+                icon={<ShoppingCart size={18} />}
+                body={<>
+                  <p>可按货号、名称或场景挑选试剂耗材</p>
+                  <Link href="/products" onClick={() => setOpen(false)} className={`mt-3 min-h-[44px] px-4 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}>
+                    去浏览产品
+                  </Link>
+                </>}
+                className="px-6"
+              />
             ) : (
               <div className="divide-y divide-[var(--brand-color-border-secondary)]">
                 {items.map((item) => {
@@ -144,13 +220,13 @@ export default function CartPopover() {
                         <div className="flex-1 min-w-0">
                           <p className={`truncate text-[length:var(--type-card-title-compact)] font-medium ${uiSurfaces.text}`}>{i.name}</p>
                           <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textQuaternary}`}>{i.brand} · {i.catalogNumber}</p>
-                          <div className="flex items-center justify-between mt-2">
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-warning-text)]">待报价</span>
                             <div className="flex items-center gap-1">
                               <button type="button" aria-label="减少数量" onClick={() => updateQuantity(i.quickId, i.quantity - 1)} className={quantityButtonClass}><Minus size={12} /></button>
                               <span className="text-[length:var(--type-card-meta)] font-medium tabular-nums w-5 text-center">{i.quantity}</span>
                               <button type="button" aria-label="增加数量" onClick={() => updateQuantity(i.quickId, i.quantity + 1)} className={quantityButtonClass}><Plus size={12} /></button>
-                              <button type="button" aria-label="移除商品" onClick={() => removeItem(i.quickId)} className={`${removeButtonClass} ml-1`}><Trash2 size={12} /></button>
+                              <button type="button" aria-label="移除商品" onClick={() => removeWithUndo(i)} className={`${removeButtonClass} ml-1`}><Trash2 size={12} /></button>
                             </div>
                           </div>
                         </div>
@@ -168,7 +244,7 @@ export default function CartPopover() {
                         <div className="flex-1 min-w-0">
                           <p className={`truncate text-[length:var(--type-card-title-compact)] font-medium ${uiSurfaces.text}`}>{i.product.name}</p>
                           <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textQuaternary}`}>{i.product.brand} · {i.product.catalogNumber}</p>
-                          <div className="flex items-center justify-between mt-2">
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                             <span className={`text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
                               {promotion.loading ? '正在核价' : promotion.issues.length ? '价格待确认' : unpriced ? '待报价' : formatPrice(lineTotal)}
                             </span>
@@ -176,7 +252,7 @@ export default function CartPopover() {
                               <button type="button" aria-label="减少数量" onClick={() => updateQuantity(getCartItemKey(i), i.quantity - optionStep(i))} className={quantityButtonClass}><Minus size={12} /></button>
                               <span className="text-[length:var(--type-card-meta)] font-medium tabular-nums w-5 text-center">{i.quantity}</span>
                               <button disabled={promotion.loading || promotion.issues.length > 0 || (promotion.serverLineTotals ? Boolean(i.addon && !selectedQualification(i)?.canChooseAddon) : promotion.statuses === undefined && !canIncreasePromotionItem(i, promotion.evals))} type="button" aria-label="增加数量" onClick={() => updateQuantity(getCartItemKey(i), i.quantity + optionStep(i), Boolean(promotion.serverLineTotals && selectedQualification(i)?.canChooseAddon))} className={quantityButtonClass}><Plus size={12} /></button>
-                              <button type="button" aria-label="移除商品" onClick={() => removeItem(getCartItemKey(i))} className={`${removeButtonClass} ml-1`}><Trash2 size={12} /></button>
+                              <button type="button" aria-label="移除商品" onClick={() => removeWithUndo(i)} className={`${removeButtonClass} ml-1`}><Trash2 size={12} /></button>
                             </div>
                           </div>
                         </div>

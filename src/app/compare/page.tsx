@@ -6,6 +6,8 @@ import { X, GitCompare, Trash2 } from 'lucide-react';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import { EmptyState } from '@/components/ui';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export default function ComparePage() {
   const { compareList, removeFromCompare, clearCompare } = useCompare();
@@ -14,13 +16,13 @@ export default function ComparePage() {
     return (
       <div className="min-h-screen libereal-service-page flex flex-col">
         <AdaptiveHeader />
-        <div className="flex-1 flex flex-col items-center justify-center">
-          <GitCompare className="w-16 h-16 text-gray-300 mb-4" />
-          <h2 className="text-xl font-semibold text-gray-700 mb-2">对比车是空的</h2>
-          <p className="text-gray-400 mb-6">请先添加产品进行对比</p>
-          <Link href="/products" className="bg-brand-500 hover:bg-brand-600 text-white px-6 py-3 rounded-lg font-medium">
-            浏览产品
-          </Link>
+        <div className="flex flex-1 flex-col items-center justify-center px-4">
+          <EmptyState
+            title="对比车是空的"
+            body="请先添加产品进行对比"
+            icon={<GitCompare className="h-5 w-5" />}
+            primaryAction={{ label: '浏览产品', href: '/products' }}
+          />
         </div>
         <SiteFooter />
         <MobileBottomNav />
@@ -52,38 +54,38 @@ export default function ComparePage() {
       <AdaptiveHeader />
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 py-8">
         <div className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+          <h1 className="text-[length:var(--type-display-mobile)] font-medium text-[var(--brand-color-text)] flex items-center gap-2">
             <GitCompare className="w-7 h-7 text-brand-600" />
             产品对比
           </h1>
           <button
             onClick={clearCompare}
-            className="text-sm text-gray-400 hover:text-red-500 flex items-center gap-1"
+            className={`min-h-[44px] gap-1 ${uiSurfaces.buttonDanger} ${uiSurfaces.focusRing}`}
           >
             <Trash2 className="w-4 h-4" /> 清空对比
           </button>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="overflow-x-auto">
+        <div className="libereal-panel overflow-hidden rounded-[var(--brand-border-radius-lg)]">
+          <div role="region" aria-label="产品规格对比表" tabIndex={0} className={`overflow-x-auto ${uiSurfaces.focusRing}`}>
             <table className="w-full">
               <thead>
                 <tr>
-                  <th className="text-left px-4 py-3 bg-gray-50 border-b border-gray-100 w-32">
-                    <span className="text-xs font-semibold text-gray-500">规格</span>
+                  <th scope="col" className="text-left px-4 py-3 bg-[var(--surface-input)] border-b border-[var(--brand-color-border)] w-32">
+                    <span className="text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)]">规格</span>
                   </th>
                   {compareList.map(product => (
-                    <th key={product.id} className="px-4 py-3 border-b border-gray-100 min-w-[200px]">
-                      <div className="relative">
+                    <th scope="col" key={product.id} className="px-4 py-3 border-b border-[var(--brand-color-border)] min-w-[200px]">
+                      <div className="relative pr-11">
                         <button
                           onClick={() => removeFromCompare(product.id)}
-                          className="absolute -top-1 -right-1 p-1 bg-gray-100 hover:bg-red-100 rounded-full text-gray-400 hover:text-red-500"
+                          aria-label={`取消对比 ${product.name}`} className={`absolute right-0 top-0 inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`}
                         >
                           <X className="w-4 h-4" />
                         </button>
-                        <p className="font-semibold text-gray-900 text-sm">{product.name}</p>
-                        <p className="text-xs text-gray-400 mt-1">{product.brand} · {product.catalogNumber}</p>
-                        <p className="text-brand-600 font-bold mt-2">
+                        <p className="font-medium text-[var(--brand-color-text)] text-[length:var(--type-body)]">{product.name}</p>
+                        <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-1">{product.brand} · {product.catalogNumber}</p>
+                        <p className={`mt-2 font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
                           {(() => {
                             // 方案③：展示价由服务端预计算（displayPrice），前端只渲染
                             const display = product.displayPrice ?? { salePrice: 0, strikethroughPrice: undefined, showGuestDiscount: false, isPromo: false, hasPrice: false };
@@ -92,7 +94,7 @@ export default function ComparePage() {
                               <>
                                 ¥{display.salePrice.toLocaleString('zh-CN')}
                                 {display.strikethroughPrice ? (
-                                  <span className="ml-1.5 text-xs font-normal text-gray-400 line-through">
+                                  <span className="ml-1.5 text-[length:var(--type-meta)] font-normal text-[var(--brand-color-text-secondary)] line-through">
                                     ¥{display.strikethroughPrice.toLocaleString('zh-CN')}
                                   </span>
                                 ) : null}
@@ -108,12 +110,12 @@ export default function ComparePage() {
               <tbody>
                 {specs.map(({ key, label }) => (
                   <tr key={key}>
-                    <td className="px-4 py-3 bg-gray-50 border-b border-gray-100">
-                      <span className="text-xs font-medium text-gray-500">{label}</span>
-                    </td>
+                    <th scope="row" className="px-4 py-3 text-left bg-[var(--surface-input)] border-b border-[var(--brand-color-border)]">
+                      <span className="text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)]">{label}</span>
+                    </th>
                     {compareList.map(product => (
-                      <td key={product.id} className="px-4 py-3 border-b border-gray-100">
-                        <span className="text-sm text-gray-700">
+                      <td key={product.id} className="px-4 py-3 border-b border-[var(--brand-color-border)]">
+                        <span className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
                           {formatValue(key, (product as unknown as Record<string, unknown>)[key])}
                         </span>
                       </td>
@@ -128,7 +130,7 @@ export default function ComparePage() {
         <div className="mt-6 text-center">
           <Link
             href="/products"
-            className="text-sm text-brand-600 hover:text-brand-700"
+            className="text-[length:var(--type-body)] text-brand-600 hover:text-brand-700"
           >
             + 添加更多产品进行对比
           </Link>

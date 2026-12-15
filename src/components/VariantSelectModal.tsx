@@ -1,11 +1,9 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useId, useState } from 'react';
 import { Check, ShoppingCart, X } from 'lucide-react';
 import type { Product, ProductVariant } from '@/types/Product';
-import { useModalFocus } from '@/hooks/useModalFocus';
-import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
+import { Modal } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type VariantSelectModalProps = {
@@ -31,10 +29,7 @@ export default function VariantSelectModal({
   onConfirm,
   onClose,
 }: VariantSelectModalProps) {
-  const titleId = useId();
   const variantGroup = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useModalFocus(true, dialogRef, onClose);
   const sorted = [...variants].sort((a, b) => (a.price ?? 0) - (b.price ?? 0) || a.spec.localeCompare(b.spec, 'zh'));
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = sorted.find((variant) => variantKey(variant) === selectedKey) ?? null;
@@ -42,38 +37,24 @@ export default function VariantSelectModal({
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const releaseKnocket = acquireKnocketSuppression();
     return () => {
       document.body.style.overflow = previousOverflow;
-      releaseKnocket();
     };
   }, []);
 
   const confirmLabel = mode === 'quote' ? '加入询价清单' : '加入购物车';
 
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <div className="fixed inset-0 z-site-overlay flex items-end justify-center p-0 sm:items-center sm:p-4">
-      <button
-        type="button"
-        aria-hidden="true"
-        tabIndex={-1}
-        className="absolute inset-0 bg-slate-950/45 backdrop-blur-[2px]"
-        onClick={onClose}
-      />
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className={`relative z-10 flex max-h-[min(85vh,36rem)] w-full max-w-md flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl ${uiSurfaces.panelStrong}`}
-      >
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      ariaLabel={product.name}
+      className="flex !max-h-[min(85dvh,576px)] !max-w-md flex-col self-end !p-0 sm:self-center"
+    >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--brand-color-border)] px-5 py-4">
           <div className="min-w-0">
             <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.mutedText}`}>请选择规格</p>
-            <h2 id={titleId} className={`mt-1 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] ${uiSurfaces.titleText}`}>
+            <h2 className={`mt-1 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] ${uiSurfaces.titleText}`}>
               {product.name}
             </h2>
             <p className={`mt-1 font-mono text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{product.brand}</p>
@@ -117,7 +98,7 @@ export default function VariantSelectModal({
                   <span className={`mt-0.5 ${uiSurfaces.inlineCode} text-[length:var(--type-meta)]`}>{variant.catalogNumber}</span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
-                  <span className="text-right text-[length:var(--type-card-body)] font-medium tabular-nums text-brand-700">
+                  <span className={`text-right text-[length:var(--type-card-body)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
                     {priceHidden ? (
                       <span className="block text-[length:var(--type-meta)] font-normal">登录查看</span>
                     ) : display?.hasPrice ? (
@@ -164,8 +145,6 @@ export default function VariantSelectModal({
             {confirmLabel}
           </button>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

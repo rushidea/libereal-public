@@ -7,6 +7,8 @@ import { CheckCircle2, LoaderCircle, RefreshCw } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import SiteFooter from '@/components/SiteFooter';
 import AlipayPaymentStatusView from '@/components/payment/AlipayPaymentStatus';
+import { LoadingButton } from '@/components/ui';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 
 function AlipayReturnContent() {
@@ -61,25 +63,29 @@ function AlipayReturnContent() {
   const paid = payment?.status === 'paid';
 
   return (
-    <div className="flex min-h-screen flex-col bg-gray-50">
+    <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader />
       <main className="mx-auto flex w-full max-w-xl flex-1 items-center px-4 py-16">
-        <section className="w-full rounded-lg bg-white p-6 text-center shadow-sm">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-brand-600">
-            {paid ? <CheckCircle2 className="h-6 w-6" /> : <LoaderCircle className={`h-6 w-6 ${checking || payment?.status === 'processing' || payment?.status === 'pending' ? 'animate-spin' : ''}`} />}
+        <section className={`w-full rounded-lg p-6 text-center ${uiSurfaces.panelStrong}`}>
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
+            {paid ? <CheckCircle2 className="h-6 w-6" /> : <LoaderCircle className={`h-6 w-6 ${checking || payment?.status === 'processing' || payment?.status === 'pending' ? 'motion-safe:animate-spin' : ''}`} />}
           </div>
-          <h1 className="mt-4 text-xl font-semibold text-gray-900">{paid ? '付款成功' : '支付结果确认中'}</h1>
-          <p className="mt-2 text-sm leading-6 text-gray-600">付款状态以支付宝异步通知为准，本页会自动更新。</p>
+          <h1 className="mt-4 text-[length:var(--type-section-mobile)] font-medium text-[var(--brand-color-text)]">{paid ? '付款成功' : '支付结果确认中'}</h1>
+          <p className="mt-2 text-[length:var(--type-body)] leading-6 text-[var(--brand-color-text-secondary)]">付款状态以支付宝异步通知为准，本页会自动更新。</p>
           {payment && <div className="mt-5"><AlipayPaymentStatusView payment={payment} /></div>}
-          {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+          {error && <p role="alert" className="mt-4 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">{error}</p>}
           <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
             {!paid && (
-              <button type="button" onClick={() => { setChecking(true); void checkPayment(); }} disabled={checking} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">
-                <RefreshCw className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`} />
-                刷新状态
-              </button>
+              <LoadingButton
+                onClick={() => { setChecking(true); void checkPayment(); }}
+                loading={checking}
+                loadingLabel="正在查询支付状态"
+                className={uiSurfaces.buttonSecondary}
+              >
+                <span className="inline-flex items-center gap-2"><RefreshCw aria-hidden="true" className="h-4 w-4" /> 刷新状态</span>
+              </LoadingButton>
             )}
-            <Link href={orderId ? `/account/orders/${encodeURIComponent(orderId)}` : '/account/orders'} className="inline-flex min-h-10 items-center justify-center rounded-lg bg-brand-500 px-5 py-2 text-sm font-medium text-white hover:bg-brand-600">
+            <Link href={orderId ? `/account/orders/${encodeURIComponent(orderId)}` : '/account/orders'} className={`min-h-[44px] px-5 ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}>
               查看订单
             </Link>
           </div>

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useCart, getCartItemKey, type ProductCartItem } from '@/context/CartContext';
 import Link from 'next/link';
-import { ShoppingCart, Plus, Minus, Trash2, Package, CheckCircle, ArrowRight as ArrowRightIcon, Zap, History, Save, X, Clock, Loader2 } from 'lucide-react';
+import { ShoppingCart, Plus, Minus, Trash2, Package, CheckCircle, Zap, History, Save, X, Clock, Loader2 } from 'lucide-react';
 import SiteFooter from '@/components/SiteFooter';
 import WhyChooseUs from '@/components/WhyChooseUs';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -11,6 +11,8 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { useCartItemRemoval } from '@/components/CartPopover';
+import { ConfirmDialog, EmptyState, KeyValueList, NumberTicker } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { QuickOrderItem } from '@/context/CartContext';
 import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
@@ -66,8 +68,11 @@ function captureDisplayQuote(items: ProductCartItem[], preview: CartPromotionPre
 }
 
 export default function CartPage() {
-  const { items, removeItem, updateQuantity, clearCart, totalItems, saveCartHistory, getCartHistory, restoreFromHistory, forceSync,
-    promotionPreference, setPromotionPreference, promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = useCart();
+  const cart = useCart();
+  const { items, updateQuantity, clearCart, totalItems, saveCartHistory, getCartHistory, restoreFromHistory, forceSync,
+    promotionPreference, setPromotionPreference, promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = cart;
+  const removeWithUndo = useCartItemRemoval(cart);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const router = useRouter();
   const { data: session } = useSession();
   const [touchState, setTouchState] = useState<{ id: string; startX: number } | null>(null);  const [swipedId, setSwipedId] = useState<string | null>(null);
@@ -145,14 +150,11 @@ export default function CartPage() {
       <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
         <AdaptiveHeader showNav={true} />
         <div className="flex-1 flex flex-col items-center justify-center px-4 pb-20">
-          <div className={`mb-6 flex h-24 w-24 items-center justify-center rounded-full ${uiSurfaces.panel}`}>
-            <ShoppingCart className="w-12 h-12 text-gray-500" />
-          </div>
-          <h2 className="text-2xl font-semibold text-gray-800 mb-2">购物车是空的</h2>
-          <p className="text-gray-600 mb-8 text-center">还没找到合适的试剂？去逛逛产品列表吧。</p>
-          <Link href="/products" className={`${uiSurfaces.primaryButton} px-8 py-3`}>
-            浏览产品 <ArrowRightIcon className="w-4 h-4" />
-          </Link>
+          <EmptyState
+            title="购物车是空的"
+            icon={<ShoppingCart className="h-5 w-5" />}
+            primaryAction={{ label: '浏览产品', onClick: () => router.push('/products') }}
+          />
         </div>
         <MobileBottomNav />
         <SiteFooter />
@@ -167,10 +169,10 @@ export default function CartPage() {
       {!session && items.length > 0 && (
         <div className="border-b border-[var(--brand-color-border)] bg-[var(--brand-color-info-bg)] py-3 px-4">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-            <p className="text-sm font-medium text-[var(--brand-color-text)]">您还没有登录，登录后可保存购物车数据</p>
+            <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">您还没有登录，登录后可保存购物车数据</p>
             <Link
               href="/login?callbackUrl=/cart"
-              className="shrink-0 text-sm font-semibold text-[var(--brand-color-link)] hover:text-[var(--brand-color-link-hover)]"
+              className="shrink-0 text-[length:var(--type-body)] font-medium text-[var(--brand-color-link)] hover:text-[var(--brand-color-link-hover)]"
             >
               登录
             </Link>
@@ -194,20 +196,20 @@ export default function CartPage() {
           <div className="min-w-0 space-y-4 lg:col-span-2">
 
             {classificationPending && <section aria-label="商品价格核对" className={`rounded-xl p-4 ${uiSurfaces.panel}`}>
-              {promotion.loading || (!promotionIdentityReady && !promotionIdentityError) ? <p role="status" className="flex items-center gap-2 text-sm"><Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />{displayQuote ? '正在重新计算优惠…' : '正在核对商品价格…'}</p> : <>
+              {promotion.loading || (!promotionIdentityReady && !promotionIdentityError) ? <p role="status" className="flex items-center gap-2 text-[length:var(--type-body)]"><Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />{displayQuote ? '正在重新计算优惠…' : '正在核对商品价格…'}</p> : <>
                 {promotion.issues.map((issue) => <p role="alert" key={issue.ruleId}>{issue.message}</p>)}
                 <button type="button" onClick={promotion.retry} className={uiSurfaces.linkButton}>重新加载</button>
               </>}
-              {displayQuote && unknownItems.map((item) => <p key={getCartItemKey(item)} className={`mt-2 text-sm ${uiSurfaces.textSecondary}`}>{item.product.name} · 等待核价</p>)}
+              {displayQuote && unknownItems.map((item) => <p key={getCartItemKey(item)} className={`mt-2 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>{item.product.name} · 等待核价</p>)}
             </section>}
             {(Boolean(promotion.alternativePlans?.length) || promotionPreference) && <div className={`rounded-xl p-4 ${uiSurfaces.panel}`}>
-              {Boolean(promotion.alternativePlans?.length) && <label className="flex flex-wrap items-center gap-2 text-sm">
+              {Boolean(promotion.alternativePlans?.length) && <label className="flex flex-wrap items-center gap-2 text-[length:var(--type-body)]">
                 <span>切换其他方案</span>
                 <select aria-label="切换其他方案" disabled={pricingUnavailable} value="current" onChange={(event) => {
                   if (event.target.value === 'current') return;
                   const ids = JSON.parse(event.target.value) as string[];
                   setPromotionPreference(ids.length ? { excludedPromotionIds: ids } : null);
-                }} className={`max-w-full rounded-lg border px-2 py-1.5 ${uiSurfaces.border}`}>
+                }} className={`max-w-full min-h-[44px] rounded-lg border px-2 py-1.5 tabular-nums ${uiSurfaces.border}`}>
                   <option value="current">当前方案</option>
                   {promotion.alternativePlans?.map((plan) => {
                     const names = plan.promotionNames.join('、');
@@ -216,12 +218,12 @@ export default function CartPage() {
                   })}
                 </select>
               </label>}
-              {promotionPreference && <button type="button" disabled={promotion.loading || !identityUsable} onClick={() => setPromotionPreference(null)} className={`${uiSurfaces.linkButton} mt-2 text-sm`}>恢复默认方案</button>}
+              {promotionPreference && <button type="button" disabled={promotion.loading || !identityUsable} onClick={() => setPromotionPreference(null)} className={`${uiSurfaces.linkButton} mt-2 text-[length:var(--type-body)]`}>恢复默认方案</button>}
             </div>}
             {pricedItems.length > 0 && <div className="min-w-0 space-y-3">
-              <h2 className="flex items-center gap-2 font-semibold text-gray-800"><Zap className="h-4 w-4 text-brand-500" />直接购买</h2>
+              <h2 className="flex items-center gap-2 font-medium text-gray-800"><Zap className="h-4 w-4 text-brand-500" />直接购买</h2>
               {pricedGroups.some((group) => group.id !== null) && <nav aria-label="当前生效活动" className="flex flex-wrap gap-2">
-                {pricedGroups.map((group, groupIndex) => group.id !== null && <a key={group.id} href={`#cart-promotion-group-${groupIndex}`} className={`max-w-full break-words rounded-full border px-3 py-1 text-xs ${pricingUnavailable ? 'opacity-50' : ''} ${uiSurfaces.border}`}>
+                {pricedGroups.map((group, groupIndex) => group.id !== null && <a key={group.id} href={`#cart-promotion-group-${groupIndex}`} className={`max-w-full break-words rounded-full border px-3 py-1 tabular-nums text-[length:var(--type-meta)] ${pricingUnavailable ? 'opacity-50' : ''} ${uiSurfaces.border}`}>
                   {group.name} · {group.savedCents >= 0 ? `省 ${formatPrice(group.savedCents / 100)}` : `增加 ${formatPrice(-group.savedCents / 100)}`}
                 </a>)}
               </nav>}
@@ -235,26 +237,26 @@ export default function CartPage() {
                   const row = displayQuote!.rows.get(getCartItemKey(item))!;
                   const { lineDiscount, bands: serverBands, salePrice, lineTotal } = row;
                   const otherQualifications = row.promotions.filter((line) => line.role === 'qualifier' && line.id !== group.id);
-                  return <div key={getCartItemKey(item)} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">
+                  return <div key={getCartItemKey(item)} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-[length:var(--type-body)]">
                     <div className="min-w-0 flex-1 basis-40"><Link href={`/products/${item.product.id}`} className={`block break-words font-medium hover:text-brand-600 ${uiSurfaces.titleText}`}>{item.product.name}</Link>
-                      <p className={`break-words text-xs ${uiSurfaces.textSecondary}`}>{item.product.catalogNumber}{item.product.spec ? ` · ${item.product.spec}` : ''}</p>
+                      <p className={`break-words text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{item.product.catalogNumber}{item.product.spec ? ` · ${item.product.spec}` : ''}</p>
                       {item.product.pointsBadge && (
                         <div className="mt-1 flex flex-wrap gap-1.5">
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[item.product.pointsBadge.badgeGroup]}`}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[item.product.pointsBadge.badgeGroup]}`}
                           >
                             {item.product.pointsBadge.badgeLabel}
                             {item.product.pointsBadge.rebatePct > 0 ? ` · 返 ${item.product.pointsBadge.rebatePct}%` : ''}
                           </span>
                         </div>
                       )}
-                      {otherQualifications.map((line) => <p key={line.id} className={`text-xs ${uiSurfaces.textSecondary}`}>同时满足 {line.name} 条件</p>)}
-                      {row.labels.map((label) => <p key={label} className={`text-xs ${uiSurfaces.textSecondary}`}>{label}</p>)}
+                      {otherQualifications.map((line) => <p key={line.id} className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>同时满足 {line.name} 条件</p>)}
+                      {row.labels.map((label) => <p key={label} className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{label}</p>)}
                     </div>
-                    <div className={`tabular-nums ${pricingUnavailable ? 'opacity-50' : ''}`}><span className="font-semibold text-brand-600">{serverBands && serverBands.length > 1 ? '多档价格' : <>{lineDiscount > 0 ? (item.addon ? '加购价 ' : '活动价 ') : item.addon ? '原价 ' : ''}{formatPrice(salePrice)}</>}</span></div>
-                    <div className={`flex items-center rounded-lg border ${uiSurfaces.border}`}><button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => updateQuantity(getCartItemKey(item), item.quantity - optionStep(item))} className="p-1.5"><Minus className="h-3.5 w-3.5" /></button><span className="min-w-8 text-center tabular-nums">{item.quantity}</span><button aria-label="增加数量" disabled={pricingUnavailable || !canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + optionStep(item), Boolean(promotion.serverLineTotals && selectedQualification(item)?.canChooseAddon))} className="p-1.5 disabled:opacity-40"><Plus className="h-3.5 w-3.5" /></button></div>
-                    <span className={`font-semibold tabular-nums text-brand-600 ${pricingUnavailable ? 'opacity-50' : ''}`}>{formatPrice(lineTotal ?? 0)}</span>
-                    <button aria-label={`移除 ${item.product.name}`} onClick={() => removeItem(getCartItemKey(item))} className="p-1.5 text-gray-500 hover:text-red-500"><Trash2 className="h-4 w-4" /></button>
+                    <div className={`tabular-nums ${pricingUnavailable ? 'opacity-50' : ''}`}><span className="font-medium text-brand-600">{serverBands && serverBands.length > 1 ? '多档价格' : <>{lineDiscount > 0 ? (item.addon ? '加购价 ' : '活动价 ') : item.addon ? '原价 ' : ''}{formatPrice(salePrice)}</>}</span></div>
+                    <div className={`flex items-center rounded-lg border ${uiSurfaces.border}`}><button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => updateQuantity(getCartItemKey(item), item.quantity - optionStep(item))} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.focusRing}`}><Minus className="h-3.5 w-3.5" /></button><span className="min-w-8 text-center tabular-nums">{item.quantity}</span><button aria-label="增加数量" disabled={pricingUnavailable || !canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + optionStep(item), Boolean(promotion.serverLineTotals && selectedQualification(item)?.canChooseAddon))} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center disabled:opacity-40 ${uiSurfaces.focusRing}`}><Plus className="h-3.5 w-3.5" /></button></div>
+                    <span className={`font-medium tabular-nums text-brand-600 ${pricingUnavailable ? 'opacity-50' : ''}`}>{formatPrice(lineTotal ?? 0)}</span>
+                    <button aria-label={`移除 ${item.product.name}`} onClick={() => removeWithUndo(item)} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`}><Trash2 className="h-4 w-4" /></button>
                   </div>;
                 })}</div>
               </section>)}
@@ -264,7 +266,7 @@ export default function CartPage() {
             {unpricedItems.length > 0 && (
               <div className="mt-6">
                 <div className="flex items-center justify-between mb-3">
-                  <h2 className="font-semibold text-gray-800 flex items-center gap-2">
+                  <h2 className="font-medium text-gray-800 flex items-center gap-2">
                     <Package className="w-4 h-4 text-amber-500" /> 询价产品
                   </h2>
                 </div>
@@ -280,10 +282,10 @@ export default function CartPage() {
                       }}
                       onTouchEnd={() => setTouchState(null)}
                     >
-                      <button onClick={() => removeItem(getCartItemKey(item))} className={`absolute left-0 top-0 bottom-0 w-20 bg-red-500 text-white flex items-center justify-center transition-transform ${swipedId === getCartItemKey(item) ? 'translate-x-0' : '-translate-x-full'}`}>
+                      <button onClick={() => removeWithUndo(item)} className={`absolute left-0 top-0 bottom-0 w-20 bg-red-500 text-white flex items-center justify-center transition-transform ${swipedId === getCartItemKey(item) ? 'translate-x-0' : '-translate-x-full'}`}>
                         <Trash2 className="w-5 h-5" />
                       </button>
-                      <span className="absolute right-3 top-3 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-600">待报价</span>
+                      <span className="absolute right-3 top-3 rounded-full bg-amber-50 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-amber-600">待报价</span>
                       <div className={`flex-1 min-w-0 transition-transform ${swipedId === getCartItemKey(item) ? '-translate-x-20' : 'translate-x-0'}`}>
                         <div className="flex items-start gap-3 mb-2">
                           <div className="bg-amber-50 rounded p-2 flex-shrink-0">
@@ -291,20 +293,20 @@ export default function CartPage() {
                           </div>
                           <div className="min-w-0 pr-20 sm:pr-0">
                             <Link href={`/products/${item.product.id}`} className="block hover:text-brand-600">
-                              <h3 className="font-semibold text-gray-900 text-sm sm:text-base leading-snug">{item.product.name}</h3>
-                              <p className="text-xs text-gray-600 mt-0.5">{item.product.brand} · {item.product.catalogNumber}</p>
+                              <h3 className="font-medium text-gray-900 text-[length:var(--type-body)] sm:text-[length:var(--type-card-title)] leading-snug">{item.product.name}</h3>
+                              <p className="text-[length:var(--type-meta)] text-gray-600 mt-0.5">{item.product.brand} · {item.product.catalogNumber}</p>
                             </Link>
                           </div>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span className="text-amber-600 font-semibold">待报价</span>
+                          <span className="text-amber-600 font-medium">待报价</span>
                           <div className="flex items-center gap-2">
                             <div className="flex items-center border border-gray-200 rounded-lg">
-                              <button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => updateQuantity(getCartItemKey(item), item.quantity - 1)} className="px-2.5 py-1.5 hover:bg-gray-50 text-gray-500 transition-colors"><Minus className="w-4 h-4" /></button>
-                              <span className="px-3 py-1.5 text-sm font-medium min-w-[2.5rem] text-center">{item.quantity}</span>
-                              <button aria-label="增加数量" disabled={pricingUnavailable || !canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + 1)} className="px-2.5 py-1.5 hover:bg-gray-50 text-gray-500 transition-colors"><Plus className="w-4 h-4" /></button>
+                              <button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => updateQuantity(getCartItemKey(item), item.quantity - 1)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Minus className="w-4 h-4" /></button>
+                              <span className="px-3 py-1.5 text-[length:var(--type-body)] min-w-10 text-center font-medium tabular-nums">{item.quantity}</span>
+                              <button aria-label="增加数量" disabled={pricingUnavailable || !canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + 1)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Plus className="w-4 h-4" /></button>
                             </div>
-                            <button onClick={() => removeItem(getCartItemKey(item))} className="p-2 text-gray-500 hover:text-red-500 transition-colors"><Trash2 className="w-4 h-4" /></button>
+                            <button onClick={() => removeWithUndo(item)} aria-label={`移除 ${item.product.name}`} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`}><Trash2 className="w-4 h-4" /></button>
                           </div>
                         </div>
                       </div>
@@ -320,29 +322,29 @@ export default function CartPage() {
                       }}
                       onTouchEnd={() => setTouchState(null)}
                     >
-                      <button onClick={() => removeItem(item.quickId)} className={`absolute left-0 top-0 bottom-0 w-20 bg-red-500 text-white flex items-center justify-center transition-transform ${swipedId === item.quickId ? 'translate-x-0' : '-translate-x-full'}`}>
+                      <button onClick={() => removeWithUndo(item)} className={`absolute left-0 top-0 bottom-0 w-20 bg-red-500 text-white flex items-center justify-center transition-transform ${swipedId === item.quickId ? 'translate-x-0' : '-translate-x-full'}`}>
                         <Trash2 className="w-5 h-5" />
                       </button>
-                      <span className="absolute right-3 top-3 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-600">快速询价</span>
+                      <span className="absolute right-3 top-3 rounded-full bg-amber-50 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-amber-600">快速询价</span>
                       <div className={`flex-1 min-w-0 transition-transform ${swipedId === item.quickId ? '-translate-x-20' : 'translate-x-0'}`}>
                         <div className="flex items-start gap-3 mb-2">
                           <div className="bg-amber-50 rounded p-2 flex-shrink-0">
                             <Package className="w-5 h-5 text-amber-600" />
                           </div>
                           <div className="min-w-0 pr-20 sm:pr-0">
-                            <h3 className="font-semibold text-gray-900 text-sm sm:text-base leading-snug">{item.name}</h3>
-                            <p className="text-xs text-gray-600 mt-0.5">{item.brand} · {item.catalogNumber}</p>
+                            <h3 className="font-medium text-gray-900 text-[length:var(--type-body)] sm:text-[length:var(--type-card-title)] leading-snug">{item.name}</h3>
+                            <p className="text-[length:var(--type-meta)] text-gray-600 mt-0.5">{item.brand} · {item.catalogNumber}</p>
                           </div>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span className="text-amber-600 font-semibold">{item.quantity} × {item.unit}</span>
+                          <span className="font-medium tabular-nums text-[var(--brand-color-warning-text)]">{item.quantity} × {item.unit}</span>
                           <div className="flex items-center gap-2">
                             <div className="flex items-center border border-gray-200 rounded-lg">
-                              <button disabled={pricingUnavailable} onClick={() => updateQuantity(item.quickId, item.quantity - 1)} className="px-2.5 py-1.5 hover:bg-gray-50 text-gray-500 transition-colors"><Minus className="w-4 h-4" /></button>
-                              <span className="px-3 py-1.5 text-sm font-medium min-w-[2.5rem] text-center">{item.quantity}</span>
-                              <button disabled={pricingUnavailable} onClick={() => updateQuantity(item.quickId, item.quantity + 1)} className="px-2.5 py-1.5 hover:bg-gray-50 text-gray-500 transition-colors"><Plus className="w-4 h-4" /></button>
+                              <button disabled={pricingUnavailable} onClick={() => updateQuantity(item.quickId, item.quantity - 1)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Minus className="w-4 h-4" /></button>
+                              <span className="px-3 py-1.5 text-[length:var(--type-body)] min-w-10 text-center font-medium tabular-nums">{item.quantity}</span>
+                              <button disabled={pricingUnavailable} onClick={() => updateQuantity(item.quickId, item.quantity + 1)} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center hover:bg-gray-50 text-gray-500 transition-colors"><Plus className="w-4 h-4" /></button>
                             </div>
-                            <button onClick={() => removeItem(item.quickId)} className="p-2 text-gray-500 hover:text-red-500 transition-colors"><Trash2 className="w-4 h-4" /></button>
+                            <button onClick={() => removeWithUndo(item)} aria-label={`移除 ${item.name}`} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`}><Trash2 className="w-4 h-4" /></button>
                           </div>
                         </div>
                       </div>
@@ -356,19 +358,20 @@ export default function CartPage() {
 
           </div>
           <div className="lg:col-span-1">
-            <div className={`sticky top-20 rounded-[1.15rem] p-5 ${uiSurfaces.panelStrong}`}>
+            <section aria-label="订单操作" className={`sticky top-20 rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panelStrong}`}>
               <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] sm:text-[length:var(--type-section)] mb-4 text-[var(--brand-color-text)]">订单操作</h2>
 
               {pricedItems.length > 0 && (
                 <div className="mb-4">
-                  <div className="text-sm text-gray-500 mb-2">商品预估金额</div>
-                  {displayPromotion && displayPromotion.discountTotal !== 0 && <p className={`mb-2 text-sm ${pricingUnavailable ? 'opacity-50' : ''}`}>{displayPromotion.discountTotal > 0 ? `活动优惠 −${formatPrice(displayPromotion.discountTotal)}` : `活动金额增加 ${formatPrice(-displayPromotion.discountTotal)}`}</p>}
-                  <div className="dv-kv-list mb-3">
-                    <div className="flex items-baseline justify-between gap-2 tabular-nums">
-                    <span className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">{pricedItems.reduce((s, i) => s + i.quantity, 0)} 件商品</span>
-                    <span className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text-interactive)]">{promotion.loading ? <span role="status" className="inline-flex items-center gap-2"><Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />计算中…</span> : pricingUnavailable ? '待确认' : formatPrice(estimatedTotal)}</span>
-                    </div>
-                  </div>
+                  <div className="text-[length:var(--type-body)] text-gray-500 mb-2">商品预估金额</div>
+                  {displayPromotion && displayPromotion.discountTotal !== 0 && <p className={`mb-2 text-[length:var(--type-body)] tabular-nums ${pricingUnavailable ? 'opacity-50' : ''}`}>{displayPromotion.discountTotal > 0 ? `活动优惠 −${formatPrice(displayPromotion.discountTotal)}` : `活动金额增加 ${formatPrice(-displayPromotion.discountTotal)}`}</p>}
+                  <KeyValueList
+                    className="mb-3 tabular-nums"
+                    items={[{
+                      label: <><NumberTicker value={pricedItems.reduce((sum, item) => sum + item.quantity, 0)} /> 件商品</>,
+                      value: <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>{promotion.loading ? <span role="status" className="inline-flex items-center gap-2"><Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />计算中…</span> : pricingUnavailable ? '待确认' : formatPrice(estimatedTotal)}</span>,
+                    }]}
+                  />
                   <button
                     onClick={() => {
                       if (!session) {
@@ -391,7 +394,7 @@ export default function CartPage() {
 
               {unpricedItems.length > 0 && (
                 <div>
-                  <div className="text-sm text-gray-500 mb-2">询价产品</div>
+                  <div className="text-[length:var(--type-body)] text-gray-500 mb-2">询价产品</div>
                   <button
                     onClick={() => {
                       router.push('/inquiry');
@@ -405,7 +408,7 @@ export default function CartPage() {
               )}
 
               {!classificationPending && pricedItems.length === 0 && unpricedItems.length === 0 && (
-                <div className="text-center text-gray-600 text-sm py-4">购物车是空的</div>
+                <div className="text-center text-gray-600 text-[length:var(--type-body)] py-4">购物车是空的</div>
               )}
 
               <div className="mt-5 pt-4 border-t border-gray-200 space-y-2">
@@ -432,37 +435,47 @@ export default function CartPage() {
                   <Save className="w-4 h-4" /> 保存当前购物车
                 </button>
                 <button
-                  onClick={() => {
-                    if (confirm('确定要清空购物车吗？此操作不可恢复。')) {
-                      clearCart();
-                    }
-                  }}
-                  className="w-full border border-red-200 hover:border-red-300 bg-red-50 hover:bg-red-100 text-red-600 py-2.5 rounded-lg font-medium transition-colors flex items-center justify-center gap-2 text-sm"
+                  type="button"
+                  onClick={() => setShowClearConfirm(true)}
+                  className={`w-full gap-2 ${uiSurfaces.buttonDanger} ${uiSurfaces.focusRing}`}
                 >
                   <Trash2 className="w-4 h-4" /> 清空购物车
                 </button>
               </div>
-            </div>
+            </section>
           </div>
         </div>
       </main>
+
+      <ConfirmDialog
+        open={showClearConfirm}
+        title="清空购物车？"
+        description="购物车内的所有条目都将移除。此操作不可恢复。"
+        variant="destructive"
+        confirmLabel="清空购物车"
+        onCancel={() => setShowClearConfirm(false)}
+        onConfirm={() => {
+          setShowClearConfirm(false);
+          clearCart();
+        }}
+      />
 
       <WhyChooseUs />
 
       {showHistory && (
         <div className="fixed inset-0 z-site-overlay flex justify-center overflow-y-auto bg-black/50 px-4 pb-4 pt-[calc(var(--site-header-height)+var(--site-header-gap))]" onClick={() => setShowHistory(false)}>
-          <div className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-xl bg-white shadow-2xl dark:bg-slate-100" onClick={e => e.stopPropagation()}>
+          <div className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-xl bg-white shadow-[var(--shadow-panel)] dark:bg-slate-100" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-              <h3 className="font-semibold text-gray-900 flex items-center gap-2">
+              <h3 className="font-medium text-gray-900 flex items-center gap-2">
                 <History className="w-5 h-5 text-brand-500" /> 购物车历史
               </h3>
               <button onClick={() => setShowHistory(false)} className="p-1 hover:bg-gray-100 rounded-lg transition-colors">
-                <X className="w-5 h-5 text-gray-400" />
+                <X className="w-5 h-5 text-[var(--brand-color-text-secondary)]" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto">
               {history.length === 0 ? (
-                <div className="text-center text-gray-600 py-12 text-sm">暂无保存的历史记录</div>
+                <div className="text-center text-gray-600 py-12 text-[length:var(--type-body)]">暂无保存的历史记录</div>
               ) : (
                 <div className="divide-y divide-gray-50">
                   {history.map((record, idx) => (
@@ -475,8 +488,8 @@ export default function CartPage() {
                       }}
                       className="w-full text-left px-5 py-4 hover:bg-gray-50 transition-colors"
                     >
-                      <div className="font-medium text-gray-800 text-sm mb-1">{record.name}</div>
-                      <div className="flex items-center gap-1.5 text-xs text-gray-600">
+                      <div className="font-medium text-gray-800 text-[length:var(--type-body)] mb-1">{record.name}</div>
+                      <div className="flex items-center gap-1.5 text-[length:var(--type-meta)] text-gray-600">
                         <Clock className="w-3.5 h-3.5" />
                         {new Date(record.savedAt).toLocaleString('zh-CN')}
                         <span className="text-gray-500 mx-1">·</span>

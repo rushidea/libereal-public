@@ -6,8 +6,7 @@ import { Suspense } from 'react';
 import { useModalFocus } from '@/hooks/useModalFocus';
 import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
 
-import { ChevronDown, X, Package, Filter, SlidersHorizontal, GitCompare, LayoutGrid, List, ArrowRight } from 'lucide-react';
-import Link from 'next/link';
+import { ChevronDown, X, Package, Filter, SlidersHorizontal, GitCompare } from 'lucide-react';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { useCart } from '@/context/CartContext';
@@ -22,6 +21,7 @@ import { ProductGridSkeleton } from '@/components/Skeleton';
 import { groupProductsForListView } from '@/lib/product-list-groups';
 import { productCategories } from '@/data/categories';
 import { useTheme } from '@/components/ThemeProvider';
+import { EmptyState, SegmentedControl } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { Product } from '@/types/Product';
 import { buildProductSearchQuery } from '@/lib/product-search-contract';
@@ -522,7 +522,7 @@ function ProductsContent() {
               onClick={() => toggleCollapse(key)}
               className={`flex items-center justify-between w-full font-medium text-slate-600 hover:text-brand-600 dark:text-slate-700 dark:hover:text-brand-500 ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
             >
-              <span>{label}{selected.size > 0 && ` (${selected.size})`}</span>
+              <span className="tabular-nums">{label}{selected.size > 0 && ` (${selected.size})`}</span>
               <ChevronDown size={mobile ? 14 : 12} className={`transition-transform ${isOpen ? '' : '-rotate-90'}`} />
             </button>
             {isOpen && (
@@ -550,9 +550,9 @@ function ProductsContent() {
             type="button"
             aria-expanded={!collapsed.brand}
             onClick={() => toggleCollapse('brand')}
-            className={`flex items-center justify-between w-full font-semibold text-gray-700 hover:text-brand-600 ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
+            className={`flex items-center justify-between w-full font-medium text-gray-700 hover:text-brand-600 ${mobile ? 'min-h-[44px] text-[length:var(--type-body)]' : 'py-1.5 text-[length:var(--type-meta)]'} ${uiSurfaces.focusRing}`}
           >
-            <span>品牌{selectedBrands.size > 0 && ` (${selectedBrands.size})`}</span>
+            <span className="tabular-nums">品牌{selectedBrands.size > 0 && ` (${selectedBrands.size})`}</span>
             <ChevronDown size={mobile ? 14 : 12} className={`transition-transform ${!collapsed.brand ? '' : '-rotate-90'}`} />
           </button>
           {!collapsed.brand && (
@@ -629,10 +629,15 @@ function ProductsContent() {
         <main className="mx-auto w-full max-w-[92rem] flex-1 px-4 pb-12">
 
         <section className={`mb-6 rounded-[1.25rem] p-4 sm:p-5 ${uiSurfaces.toolbar}`}>
-          <div className="mb-4">
-            <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
+          <div className="mb-4 flex min-w-0 flex-wrap items-start justify-between gap-2">
+            <h1 className={`min-w-0 max-w-full break-words text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}>
               {catalogTitle}
             </h1>
+            {query && (
+              <button type="button" onClick={() => updateParams({ q: null, keyword: null })} className={`min-h-[44px] gap-1 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}>
+                <X size={14} aria-hidden="true" /> 清除搜索
+              </button>
+            )}
           </div>
 
           {activeChips.length > 0 && (
@@ -640,14 +645,16 @@ function ProductsContent() {
               {activeChips.map((chip) => (
                 <button
                   key={`${chip.key}-${chip.value}`}
+                  type="button"
+                  aria-label={`移除筛选：${chip.label}`}
                   onClick={() => removeChip(chip.key, chip.value)}
-                  className="inline-flex items-center gap-1 rounded-full border border-white/70 bg-white/70 px-2.5 py-1 text-[11px] font-medium text-slate-600 shadow-sm shadow-slate-200/40 transition hover:bg-white hover:text-slate-800 dark:border-slate-300/70 dark:bg-slate-100/64 dark:text-slate-600 dark:hover:bg-slate-100/78"
+                  className={`min-h-[44px] max-w-full gap-1 px-3 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
                 >
-                  {chip.label}
-                  <X size={10} />
+                  <span className="min-w-0 break-words">{chip.label}</span>
+                  <X size={12} aria-hidden="true" className="shrink-0" />
                 </button>
               ))}
-              <button onClick={clearAllFilters} className="text-[11px] font-medium text-slate-500 underline underline-offset-2 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-700">
+              <button onClick={clearAllFilters} className="min-h-[44px] text-[length:var(--type-card-meta)] font-medium text-slate-500 underline underline-offset-2 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-700">
                 清除全部
               </button>
             </div>
@@ -675,44 +682,28 @@ function ProductsContent() {
               {renderL3Pills('contents')}
             </div>
 
-            <div className="flex items-center gap-2 ml-auto">
-              <div className={`flex items-center gap-0.5 rounded-full p-0.5 ${uiSurfaces.panel}`}>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('list')}
-                  aria-label="列表视图"
-                  className={`rounded-full p-1.5 transition-colors ${
- viewMode === 'list' ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-100 dark:text-brand-700' : 'text-slate-400 hover:text-slate-600 dark:text-slate-500'
- }`}
-                >
-                  <List size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('grid')}
-                  aria-label="卡片视图"
-                  className={`rounded-full p-1.5 transition-colors ${
- viewMode === 'grid' ? 'bg-white text-brand-600 shadow-sm dark:bg-slate-100 dark:text-brand-700' : 'text-slate-400 hover:text-slate-600 dark:text-slate-500'
- }`}
-                >
-                  <LayoutGrid size={14} />
-                </button>
-              </div>
+            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+              <SegmentedControl
+                label="产品浏览方式"
+                options={[{ value: 'list', label: '列表视图' }, { value: 'grid', label: '卡片视图' }]}
+                value={viewMode}
+                onChange={(mode) => { if (mode === 'list' || mode === 'grid') setViewMode(mode); }}
+              />
             {compareList.length >= 2 ? (
               <button
                 onClick={() => router.push('/compare')}
-                className="flex items-center gap-1 rounded-full bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm shadow-brand-600/20 transition hover:bg-brand-700 dark:bg-brand-700 dark:hover:bg-brand-600"
+                className="flex min-h-[44px] items-center gap-1 rounded-full bg-brand-600 px-3 py-1.5 text-[length:var(--type-meta)] font-medium text-white tabular-nums shadow-sm transition hover:bg-brand-700 dark:bg-brand-700 dark:hover:bg-brand-600"
               >
                 <GitCompare size={12} />
                 对比 ({compareList.length})
               </button>
             ) : null}
-            <div className="hidden sm:flex items-center gap-1.5 text-slate-500 dark:text-slate-400 text-xs">
+            <div className="hidden sm:flex items-center gap-1.5 text-slate-500 dark:text-slate-400 text-[length:var(--type-meta)]">
               <span>排序</span>
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className={`px-2 py-1 text-xs ${uiSurfaces.input}`}
+                className={`px-2 py-1 text-[length:var(--type-meta)] ${uiSurfaces.input}`}
               >
                 <option value="relevance">相关</option>
                 <option value="price-low">价格 ↑</option>
@@ -733,10 +724,10 @@ function ProductsContent() {
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-1.5">
                   <Filter size={12} className="text-slate-500 dark:text-slate-500" />
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-700">筛选</span>
+                  <span className="text-[length:var(--type-meta)] font-medium text-slate-700 dark:text-slate-700">筛选</span>
                 </div>
                 {hasActiveFilters && (
-                  <button onClick={clearAllFilters} className="text-[11px] text-slate-500 hover:text-slate-700 dark:text-slate-400">
+                  <button onClick={clearAllFilters} className="min-h-[44px] text-[length:var(--type-card-meta)] text-slate-500 hover:text-slate-700 dark:text-slate-400">
                     清除
                   </button>
                 )}
@@ -751,17 +742,13 @@ function ProductsContent() {
             {loading ? (
               <ProductGridSkeleton count={pageSize} />
             ) : pageProducts.length === 0 ? (
-              <div className={`rounded-2xl p-10 text-center ${uiSurfaces.panel}`}>
-                <Package size={40} className="mx-auto mb-3 text-slate-300 dark:text-slate-500" />
-                <p className="text-sm font-semibold text-slate-700 dark:text-slate-700">当前筛选条件下暂无匹配产品</p>
-                <p className="text-xs text-slate-500 dark:text-slate-500 mt-1">尝试调整筛选条件或浏览其他分类</p>
-                <Link
-                  href="/products/catalog"
-                  className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-700"
-                >
-                  查看全部产品 <ArrowRight size={14} />
-                </Link>
-              </div>
+              <EmptyState
+                title="当前筛选条件下暂无匹配产品"
+                body="尝试调整筛选条件或浏览其他分类"
+                icon={<Package size={20} />}
+                primaryAction={{ label: '查看全部产品', onClick: () => router.push('/products/catalog') }}
+                className={`px-4 ${uiSurfaces.panel}`}
+              />
             ) : viewMode === 'list' ? (
               <div className="space-y-5">
                 {listGroups.map((group) => (
@@ -804,29 +791,29 @@ function ProductsContent() {
               return (
                 <div className="mt-9 flex flex-wrap items-center justify-center gap-2">
                   {page > 1 && (
-                    <button onClick={() => setPage(p => p - 1)}
-                      className={`h-10 w-10 rounded-full text-sm font-medium text-gray-600 transition hover:text-brand-600 ${uiSurfaces.panel}`}>‹</button>
+                    <button type="button" aria-label="上一页" onClick={() => setPage(p => p - 1)}
+                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition hover:text-brand-600 ${uiSurfaces.panel}`}>‹</button>
                   )}
                   {page > 2 && (
                     <button onClick={() => setPage(1)}
-                      className={`h-10 w-10 rounded-full text-sm font-medium text-gray-600 transition hover:text-brand-600 ${uiSurfaces.panel}`}>1</button>
+                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition hover:text-brand-600 ${uiSurfaces.panel}`}>1</button>
                   )}
                   {pagesToShow.map((p, idx) =>
                     p === -1 ? (
-                      <span key={`ellipsis-${idx}`} className="flex h-10 w-10 items-center justify-center text-gray-400">…</span>
+                      <span key={`ellipsis-${idx}`} className="flex h-10 w-10 items-center justify-center text-[var(--brand-color-text-secondary)]">…</span>
                     ) : (
-                      <button key={p} onClick={() => setPage(p)}
-                        className={`h-10 w-10 rounded-full text-sm font-semibold transition ${p === page ? 'bg-brand-700 text-white shadow-[0_10px_24px_rgba(5,150,105,0.22)]' : `${uiSurfaces.panel} text-gray-600 hover:text-brand-600`}`}>
+                      <button key={p} type="button" aria-current={p === page ? 'page' : undefined} onClick={() => setPage(p)}
+                        className={`h-11 w-11 rounded-full text-[length:var(--type-body)] font-medium tabular-nums motion-safe:transition-colors ${uiSurfaces.focusRing} ${p === page ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]' : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover}`}`}>
                         {p}
                       </button>
                     )
                   )}
                   {page < totalPages && (
-                    <button onClick={() => setPage(p => p + 1)}
-                      className={`h-10 w-10 rounded-full text-sm font-medium text-gray-600 transition hover:text-brand-600 ${uiSurfaces.panel}`}>›</button>
+                    <button type="button" aria-label="下一页" onClick={() => setPage(p => p + 1)}
+                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition hover:text-brand-600 ${uiSurfaces.panel}`}>›</button>
                   )}
                   <div className={`ml-3 flex items-center gap-1.5 rounded-full px-3 py-1.5 ${uiSurfaces.toolbar}`}>
-                    <span className="text-xs text-gray-400">跳转</span>
+                    <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">跳转</span>
                     <input
                       type="number"
                       min={1}
@@ -839,7 +826,8 @@ function ProductsContent() {
                           if (!isNaN(n) && n >= 1 && n <= totalPages) { setPage(n); setJumpValue(''); }
                         }
                       }}
-                      className="h-7 w-14 border-none bg-transparent text-center text-sm text-gray-700 outline-none focus:ring-0"
+                      aria-label="跳转页码"
+                      className={`h-11 w-14 rounded-md border-none bg-transparent text-center text-[length:var(--type-body)] tabular-nums ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
                       placeholder={`1-${totalPages}`}
                     />
                   </div>
@@ -923,7 +911,7 @@ function ProductsContent() {
 
 export default function ProductsCatalogClient() {
   return (
-    <Suspense fallback={<div className={`flex min-h-screen items-center justify-center text-gray-400 ${uiSurfaces.servicePage}`}>加载中...</div>}>
+    <Suspense fallback={<div className={`flex min-h-screen items-center justify-center text-[var(--brand-color-text-secondary)] ${uiSurfaces.servicePage}`}>加载中...</div>}>
       <ProductsContent />
     </Suspense>
   );
