@@ -998,15 +998,41 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
         previewCoupon.adjustment,
         order.rebatePointsPolicyVersion != null,
       );
+      const heldSplits = parseHeldDualWalletBalances(order);
+      const splitsMatch =
+        heldSplits != null
+        && heldSplits.personalRebatePoints === prospectiveDual.allocation.totals.personalRebatePointsUsed
+        && heldSplits.groupRebatePoints === prospectiveDual.allocation.totals.groupRebatePointsUsed
+        && heldSplits.personalCashWalletCents === prospectiveDual.allocation.totals.personalCashWalletCentsUsed
+        && heldSplits.groupCashWalletCents === prospectiveDual.allocation.totals.groupCashWalletCentsUsed;
+      const linesMatch =
+        order.orderItems.length === prospectiveDual.allocation.lines.length
+        && order.orderItems.every((item, idx) => {
+          const nextLine = prospectiveDual.allocation.lines[idx];
+          return (
+            nextLine != null
+            && item.rebatePointsAllocated === nextLine.redeemedRebatePoints
+            && item.cashWalletCentsAllocated === nextLine.cashWalletCentsAllocated
+            && item.rebatePointsEarned === nextLine.earnedRebatePoints
+          );
+        });
+      const prospectiveGroupId =
+        prospectiveDual.allocation.totals.groupRebatePointsUsed > 0
+        || prospectiveDual.allocation.totals.groupCashWalletCentsUsed > 0
+          ? prospectiveDual.groupId ?? null
+          : null;
       const isUnchangedDual =
         order.rebatePointsPolicyVersion != null
         && !order.pointsApplied
         && currentCouponCode === selection.couponCode
+        && order.pointsGroupId === prospectiveGroupId
         && order.rebatePointsPolicyVersion === prospectiveDual.allocation.policyVersion
         && order.rebatePointsUsed === prospectiveDual.allocation.totals.redeemedRebatePoints
         && order.cashWalletCentsUsed === prospectiveDual.allocation.totals.cashWalletCentsUsed
         && order.rebatePointsEarned === prospectiveDual.allocation.totals.earnedRebatePoints
-        && amountCents(order.total) === amountCents(prospectiveDual.amounts.total);
+        && amountCents(order.total) === amountCents(prospectiveDual.amounts.total)
+        && splitsMatch
+        && linesMatch;
 
       if (input.idempotencyKey) {
         const existing = await idempotentEvent(tx, order.id, input.idempotencyKey);
