@@ -139,7 +139,7 @@ function ForgotPasswordForm() {
                     type="button"
                     aria-pressed={method === 'email'}
                     onClick={() => { setMethod('email'); setError(''); }}
-                    className={`rounded-lg px-3 py-2 text-[length:var(--type-body)] font-medium transition ${method === 'email' ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-interactive)] shadow-sm' : 'text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)]'}`}
+                    className={`min-h-[44px] rounded-lg px-3 py-2 text-[length:var(--type-body)] font-medium transition ${uiSurfaces.focusRing} ${method === 'email' ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-interactive)] shadow-sm' : 'text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)]'}`}
                   >
                     邮箱找回
                   </button>
@@ -147,7 +147,7 @@ function ForgotPasswordForm() {
                     type="button"
                     aria-pressed={method === 'phone'}
                     onClick={() => { setMethod('phone'); setError(''); }}
-                    className={`rounded-lg px-3 py-2 text-[length:var(--type-body)] font-medium transition ${method === 'phone' ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-interactive)] shadow-sm' : 'text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)]'}`}
+                    className={`min-h-[44px] rounded-lg px-3 py-2 text-[length:var(--type-body)] font-medium transition ${uiSurfaces.focusRing} ${method === 'phone' ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-interactive)] shadow-sm' : 'text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)]'}`}
                   >
                     手机找回
                   </button>
