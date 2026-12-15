@@ -22,6 +22,7 @@ import {
 import SpectrumChart from './SpectrumChart';
 import DyeSelector from './DyeSelector';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { useOptionalToast } from '@/context/ToastContext';
 
 interface SpectrumViewerProps {
   userId?: string;
@@ -37,6 +38,13 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
   const [showLoadModal, setShowLoadModal] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [saveName, setSaveName] = useState('');
+  const [exportFeedback, setExportFeedback] = useState<{ message: string; error: boolean } | null>(null);
+  const toast = useOptionalToast();
+
+  function reportExportFailure(message: string, error = true) {
+    setExportFeedback({ message, error });
+    toast?.show(message, 'error');
+  }
   const [configMode, setConfigMode] = useState<ConfigMode>('preset');
   const [selectedInstrument, setSelectedInstrument] = useState<Instrument>(instruments[4]); // LSRFortessa
   const [manualConfig, setManualConfig] = useState<ManualConfig>({
@@ -185,14 +193,14 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
   return (
     <div className={`${uiSurfaces.panel} rounded-brand ${uiSurfaces.border}`}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--surface-border)] p-4">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h3 className={`font-medium ${uiSurfaces.titleText}`}>荧光光谱查看器</h3>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setShowLoadModal(true)}
-              className={`${uiSurfaces.buttonSecondary} rounded-brand px-3 py-1.5 text-sm ${uiSurfaces.focusRing}`}
+              className={`${uiSurfaces.buttonSecondary} rounded-brand px-3 py-1.5 text-[length:var(--type-body)] ${uiSurfaces.focusRing}`}
           >
             我的组合
           </button>
@@ -200,7 +208,7 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
           <button
             onClick={() => setShowSaveModal(true)}
             disabled={selectedIds.length === 0}
-              className={`${uiSurfaces.primaryButton} rounded-brand px-3 py-1.5 text-sm ${uiSurfaces.focusRing} disabled:opacity-50 disabled:cursor-not-allowed`}
+              className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! rounded-brand px-3 py-1.5 text-[length:var(--type-body)] ${uiSurfaces.focusRing} disabled:opacity-50 disabled:cursor-not-allowed`}
           >
             保存当前组合
           </button>
@@ -210,7 +218,7 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
               onClick={() => {
                 setShowExportMenu(!showExportMenu);
               }}
-              className={`${uiSurfaces.buttonSecondary} flex items-center gap-1 rounded-brand px-3 py-1.5 text-sm ${uiSurfaces.focusRing}`}
+              className={`${uiSurfaces.buttonSecondary} flex items-center gap-1 rounded-brand px-3 py-1.5 text-[length:var(--type-body)] ${uiSurfaces.focusRing}`}
             >
               导出
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -224,15 +232,14 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
                 onMouseDown={(e) => e.stopPropagation()}
               >
                 <button
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
+                  onClick={() => {
                     setShowExportMenu(false);
+                    setExportFeedback(null);
 
-                    const svgEl = document.querySelector('.spectra-chart svg');
+                    const svgEl = chartRef.current?.querySelector('svg');
 
                     if (!svgEl) {
-                      alert('图表未渲染，请先选择染料');
+                      reportExportFailure('图表未渲染，请先选择染料', false);
                       return;
                     }
 
@@ -260,23 +267,23 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
 
                     img.onerror = () => {
                       console.error('Image load error');
-                      alert('导出失败，请重试');
+                      URL.revokeObjectURL(url);
+                      reportExportFailure('导出失败，请重试');
                     };
 
                     img.src = url;
                   }}
-                  className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-t-lg"
+                  className="min-h-[44px] w-full px-4 py-2 text-left text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)] rounded-t-lg"
                 >
                   导出 PNG
                 </button>
                 <button
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
+                  onClick={() => {
                     setShowExportMenu(false);
+                    setExportFeedback(null);
                     handleExportCSV();
                   }}
-                  className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-b-lg"
+                  className="min-h-[44px] w-full px-4 py-2 text-left text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)] rounded-b-lg"
                 >
                   导出 CSV
                 </button>
@@ -286,26 +293,32 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
         </div>
       </div>
 
-      <div className="px-4 py-3 bg-gray-50 dark:bg-gray-800/50 border-b border-gray-200 dark:border-gray-700">
+      {exportFeedback && (
+        <p role={exportFeedback.error ? 'alert' : 'status'} className={`px-4 py-3 text-[length:var(--type-body)] ${exportFeedback.error ? 'text-[var(--brand-color-error-text)] dark:text-red-200' : uiSurfaces.textSecondary}`}>
+          {exportFeedback.message}
+        </p>
+      )}
+
+      <div className="px-4 py-3 bg-[var(--brand-color-bg-muted)] border-b border-gray-200 dark:border-gray-700">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-1 bg-white dark:bg-gray-700 rounded-lg p-1">
+            <div className="flex items-center gap-1 bg-[var(--brand-color-bg-muted)] rounded-lg p-1">
               <button
                 onClick={() => setConfigMode('preset')}
-                className={`px-3 py-1 text-xs rounded-md transition-colors ${
+                className={`min-h-[44px] px-3 py-1 text-[length:var(--type-meta)] rounded-md transition-colors ${
                   configMode === 'preset'
-                    ? 'bg-brand-500 text-white'
-                    : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600'
+                    ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                    : 'text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]'
                 }`}
               >
                 预设仪器
               </button>
               <button
                 onClick={() => setConfigMode('manual')}
-                className={`px-3 py-1 text-xs rounded-md transition-colors ${
+                className={`min-h-[44px] px-3 py-1 text-[length:var(--type-meta)] rounded-md transition-colors ${
                   configMode === 'manual'
-                    ? 'bg-brand-500 text-white'
-                    : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600'
+                    ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                    : 'text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]'
                 }`}
               >
                 手动选择
@@ -320,7 +333,7 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
                     const inst = instruments.find(i => i.id === e.target.value);
                     if (inst) setSelectedInstrument(inst);
                   }}
-                  className="pl-3 pr-8 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  className="min-h-[44px] max-w-full pl-3 pr-8 py-1.5 text-[length:var(--type-body)] border border-gray-300 dark:border-gray-600 rounded-lg bg-[var(--brand-color-bg-muted)] text-[var(--brand-color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   {Object.entries(categoryLabels).map(([cat, label]) => (
                     <optgroup key={cat} label={label}>
@@ -335,24 +348,24 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500 dark:text-gray-400">激光:</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">激光:</span>
                   {[405, 488, 561, 640, 785].map(wl => (
                     <button
                       key={wl}
                       onClick={() => toggleLaser(wl)}
-                      className={`px-2 py-0.5 text-xs rounded border transition-colors ${
+                      className={`min-h-[44px] px-2 py-0.5 tabular-nums text-[length:var(--type-meta)] rounded border transition-colors ${
                         manualConfig.lasers.includes(wl)
                           ? 'bg-purple-100 dark:bg-purple-900/50 border-purple-400 text-purple-700 dark:text-purple-300'
-                          : 'bg-gray-100 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'
+                          : 'bg-[var(--brand-color-bg-muted)] border-gray-200 dark:border-gray-600 text-[var(--brand-color-text-secondary)]'
                       }`}
                     >
                       {wl}
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500 dark:text-gray-400">通道:</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">通道:</span>
                   <div className="flex flex-wrap gap-1">
                     {[
                       { name: 'FL1', center: 530, bandwidth: 30, min: 515, max: 545, color: '#00FF00' },
@@ -365,10 +378,10 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
                       <button
                         key={f.name}
                         onClick={() => toggleFilter(f)}
-                        className={`px-2 py-0.5 text-xs rounded border transition-colors ${
+                        className={`min-h-[44px] px-2 py-0.5 tabular-nums text-[length:var(--type-meta)] rounded border transition-colors ${
                           manualConfig.filters.some(ff => ff.name === f.name)
                             ? 'bg-blue-100 dark:bg-blue-900/50 border-blue-400 text-blue-700 dark:text-blue-300'
-                            : 'bg-gray-100 dark:bg-gray-700 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400'
+                            : 'bg-[var(--brand-color-bg-muted)] border-gray-200 dark:border-gray-600 text-[var(--brand-color-text-secondary)]'
                         }`}
                         title={`${f.center - f.bandwidth/2} - ${f.center + f.bandwidth/2}nm`}
                       >
@@ -380,7 +393,7 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
               </div>
             )}
 
-            <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+            <div className="flex items-center gap-2 tabular-nums text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
               <span>
                 {currentLasers.map(l => l.wavelength || l).join('+')}nm
               </span>
@@ -389,7 +402,7 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
             </div>
           </div>
 
-          <span className="text-xs text-gray-400">
+          <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
             💡 不兼容染料显示红色标记
           </span>
         </div>
@@ -403,14 +416,14 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
       </div>
 
       {selectedIds.length > 0 && (
-        <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
+        <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700 bg-[var(--brand-color-bg-muted)]">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-sm text-gray-600 dark:text-gray-400">
+            <span className="tabular-nums text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
               已选染料 ({selectedIds.length}/{MAX_DYES_DISPLAY})
             </span>
             <button
               onClick={handleClear}
-              className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+              className="min-h-[44px] text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)]"
             >
               清空
             </button>
@@ -422,14 +435,14 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
               return (
                 <div
                   key={dye.id}
-                  className="flex items-center gap-1.5 px-2 py-1 bg-white dark:bg-gray-700 rounded-full border border-gray-200 dark:border-gray-600"
+                  className="flex items-center gap-1.5 px-2 py-1 bg-[var(--brand-color-bg-muted)] rounded-full border border-gray-200 dark:border-gray-600"
                 >
                   <div
                     className="w-2.5 h-2.5 rounded-full"
                     style={{ backgroundColor: dye.color }}
                   />
-                  <span className="text-sm text-gray-700 dark:text-gray-300">{dye.abbr}</span>
-                  <span className="text-xs text-gray-400">{dye.channel}</span>
+                  <span className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">{dye.abbr}</span>
+                  <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{dye.channel}</span>
                   {compat.matchingFilters.length > 0 && (
                     <span className="text-[10px] px-1 py-0.5 bg-green-100 dark:bg-green-900/50 text-green-700 dark:text-green-300 rounded">
                       {compat.matchingFilters[0].name}
@@ -437,7 +450,8 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
                   )}
                   <button
                     onClick={() => handleToggle(dye.id)}
-                    className="ml-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                    aria-label={`移除 ${dye.abbr}`}
+                    className="ml-1 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)]"
                   >
                     <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
                       <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
@@ -462,12 +476,12 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
       {showSaveModal && (
         <div className={`${uiSurfaces.overlay} ${uiSurfaces.modalBackdrop}`}>
           <div className={`${uiSurfaces.modal} mx-4 w-full max-w-md rounded-brand p-6 shadow-[var(--shadow-panel-strong)]`}>
-            <h3 className={`mb-4 text-lg font-medium ${uiSurfaces.titleText}`}>
+            <h3 className={`mb-4 text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>
               保存荧光组合
             </h3>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm text-gray-600 dark:text-gray-400 mb-1">
+                <label className="block text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] mb-1">
                   组合名称
                 </label>
                 <input
@@ -475,17 +489,17 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
                   value={saveName}
                   onChange={e => setSaveName(e.target.value)}
                   placeholder="例如：我的 Th1/Th2 流式面板"
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-[var(--brand-color-bg-muted)] text-[var(--brand-color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-brand-500"
                   autoFocus
                 />
               </div>
               <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">已选染料:</p>
+                <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] mb-2">已选染料:</p>
                 <div className="flex flex-wrap gap-1">
                   {selectedDyes.map(dye => (
                     <span
                       key={dye.id}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-sm"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 bg-[var(--brand-color-bg-muted)] rounded text-[length:var(--type-body)]"
                     >
                       <div
                         className="w-2 h-2 rounded-full"
@@ -503,14 +517,14 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
                   setShowSaveModal(false);
                   setSaveName('');
                 }}
-                className="px-4 py-2 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"
+                className="min-h-[44px] px-4 py-2 text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)] rounded-lg"
               >
                 取消
               </button>
               <button
                 onClick={handleSave}
                 disabled={!saveName.trim()}
-                className="px-4 py-2 bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50 rounded-lg"
+                className="min-h-[44px] px-4 py-2 bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-active)] disabled:opacity-50 rounded-lg"
               >
                 保存
               </button>
@@ -522,11 +536,11 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
       {showLoadModal && (
         <div className={`${uiSurfaces.overlay} ${uiSurfaces.modalBackdrop}`}>
           <div className={`${uiSurfaces.modal} mx-4 flex max-h-[80vh] w-full max-w-md flex-col rounded-brand p-6 shadow-[var(--shadow-panel-strong)]`}>
-            <h3 className={`mb-4 text-lg font-medium ${uiSurfaces.titleText}`}>
+            <h3 className={`mb-4 text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>
               我的荧光组合
             </h3>
             {savedSets.length === 0 ? (
-              <p className="text-center text-gray-500 py-8">暂无保存的组合</p>
+              <p className="text-center text-[var(--brand-color-text-secondary)] py-8">暂无保存的组合</p>
             ) : (
               <div className="flex-1 overflow-y-auto space-y-2">
                 {savedSets.map(set => {
@@ -536,21 +550,21 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
                   return (
                     <div
                       key={set.id}
-                      className="p-3 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                      className="p-3 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-[var(--brand-color-bg-hover)]"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex-1 min-w-0">
-                          <p className="font-medium text-gray-800 dark:text-gray-200 truncate">
+                          <p className="font-medium text-[var(--brand-color-text-secondary)] truncate">
                             {set.name}
                           </p>
-                          <p className="text-xs text-gray-500 mt-0.5">
+                          <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">
                             {new Date(set.createdAt).toLocaleDateString('zh-CN')}
                           </p>
                           <div className="flex flex-wrap gap-1 mt-2">
                             {dyes.map(dye => (
                               <span
                                 key={dye!.id}
-                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-xs"
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[var(--brand-color-bg-muted)] rounded text-[length:var(--type-meta)]"
                               >
                                 <div
                                   className="w-1.5 h-1.5 rounded-full"
@@ -561,10 +575,10 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
                             ))}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                           <button
                             onClick={() => handleLoad(set)}
-                            className="p-1.5 text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/30 rounded"
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1.5 text-[var(--brand-color-text-interactive)] hover:bg-[var(--brand-color-bg-hover)] rounded"
                             title="加载"
                           >
                             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
@@ -573,7 +587,7 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
                           </button>
                           <button
                             onClick={() => handleDelete(set.id)}
-                            className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded"
+                            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1.5 text-[var(--brand-color-error-text)] dark:text-red-200 hover:bg-[var(--brand-color-error-bg)] rounded"
                             title="删除"
                           >
                             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
@@ -590,7 +604,7 @@ export default function SpectrumViewer({ userId }: SpectrumViewerProps) {
             <div className="flex justify-end mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
               <button
                 onClick={() => setShowLoadModal(false)}
-                className="px-4 py-2 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg"
+                className="min-h-[44px] px-4 py-2 text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)] rounded-lg"
               >
                 关闭
               </button>
