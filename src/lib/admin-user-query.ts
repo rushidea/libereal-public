@@ -14,7 +14,8 @@ const baseUserSelect = {
   major: true, building: true, piLab: true, affiliatedLab: true,
   approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true,
   deactivatedAt: true, deactivatedReason: true, tier: true, tierBelowSince: true, tierEvaluatedAt: true,
-  points: true, sourceTemplateId: true, createdAt: true, updatedAt: true,
+  points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true,
+  sourceTemplateId: true, createdAt: true, updatedAt: true,
   ownedOrganizations: { where: { status: 'active' }, select: organizationSelect, orderBy: { id: 'asc' } },
   organizationMemberships: {
     where: { status: 'active' }, orderBy: { organizationId: 'asc' },

@@ -49,6 +49,7 @@ export async function GET(req?: NextRequest): Promise<NextResponse> {
         school: true, college: true, major: true, building: true, piLab: true, affiliatedLab: true,
         phone: true, discountRate: true,
         brandDiscounts: true, tier: true, points: true,
+        rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true,
         creditAccount: true,
         addresses: {
           orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],

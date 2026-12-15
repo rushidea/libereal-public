@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
           institution: true, department: true,
           institutionType: true, institutionName: true, institutionUnit: true, institutionFacility: true,
           school: true, college: true, major: true, building: true, piLab: true, affiliatedLab: true,
-          tier: true, points: true,
+          tier: true, points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true,
           discountRate: true, brandDiscounts: true,
           isNewUser: true, createdAt: true, sourceTemplateId: true,
         },

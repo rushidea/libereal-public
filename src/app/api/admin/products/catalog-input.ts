@@ -72,14 +72,22 @@ const requiredNumber = z.preprocess(numberValue, nonnegative);
 const nullableNumber = z.preprocess(numberValue, nonnegative.nullable());
 const stringList = z.array(text).transform((values) => values.filter(Boolean));
 
+const costVatRateSchema = z.preprocess(numberValue, z.number().min(0).max(1).nullable());
+const costTaxBasisSchema = z.preprocess(
+  (value) => (value === '' ? null : value),
+  z.enum(['included', 'excluded']).nullable(),
+);
+
 const prices = {
   price: requiredNumber,
   originalPrice: nullableNumber.optional(),
   costPrice: nullableNumber.optional(),
+  costTaxBasis: costTaxBasisSchema.optional(),
+  costVatRate: costVatRateSchema.optional(),
   minimumSalePrice: nullableNumber.optional(),
 };
 
-export const variantPriceFields = ['price', 'originalPrice', 'costPrice', 'minimumSalePrice'] as const;
+export const variantPriceFields = ['price', 'originalPrice', 'costPrice', 'costTaxBasis', 'costVatRate', 'minimumSalePrice'] as const;
 export const productPriceFields = [...variantPriceFields, 'pricingMode'] as const;
 
 const newVariant = z.object({

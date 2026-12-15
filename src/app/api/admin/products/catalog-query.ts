@@ -151,6 +151,8 @@ export async function listCatalogProducts(params: URLSearchParams, includeCostPr
       select: {
         ...PRODUCT_ADMIN_LIST_SELECT,
         costPrice: includeCostPrice,
+        costTaxBasis: includeCostPrice,
+        costVatRate: includeCostPrice,
         variants: { select: { price: true } },
         promotionLinks: { where: { promotion: { status: 'active' } }, select: promotionSelect },
         inventoryAccounts: { select: inventorySelect },

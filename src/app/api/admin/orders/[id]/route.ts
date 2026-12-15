@@ -28,9 +28,7 @@ import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data
 import { refundOrderPointsProportionally, requirePointsRefund, POINTS_REFUND_FAILED } from '@/lib/points-checkout-service';
 import {
   creditOrderPendingRebatePoints,
-  defaultRebateExpiryAt,
   reverseAllOrderDualWalletLinesOnCancel,
-  settlePendingRebatePoints,
 } from '@/lib/points-dual-wallet-service';
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -93,9 +91,22 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         receivable: undefined,
         items: orderItems.map((item) => {
           const r = reservationsByItemId.get(item.id);
-          if (!r) return orderItemView(item);
+          const dualWalletFields = {
+            marginTier: item.marginTier,
+            realTimeMarginBps: item.realTimeMarginBps,
+            rebatePointsAllocated: item.rebatePointsAllocated,
+            cashWalletCentsAllocated: item.cashWalletCentsAllocated,
+            lineCashPaidCents: item.lineCashPaidCents,
+            rebatePointsEarned: item.rebatePointsEarned,
+            rebatePointsRefunded: item.rebatePointsRefunded,
+            cashWalletCentsRefunded: item.cashWalletCentsRefunded,
+            rebatePointsClawedBack: item.rebatePointsClawedBack,
+            returnedQuantity: item.returnedQuantity,
+          };
+          if (!r) return { ...orderItemView(item), ...dualWalletFields };
           return {
             ...orderItemView(item),
+            ...dualWalletFields,
             inventoryAccountId: r.inventoryAccountId,
             supplierBackorderQty: r.supplierBackorderQty,
             suggestedBatchAllocations: r.batchAllocations
@@ -238,15 +249,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         await prepareOrderPurchases(tx, id, admin);
         if (existing.rebatePointsPolicyVersion && existing.customerId && (existing.rebatePointsEarned ?? 0) > 0) {
           await creditOrderPendingRebatePoints(tx, { orderId: id, userId: existing.customerId });
-        }
-      }
-      if (status === 'completed' && existing.status !== 'completed') {
-        if (existing.rebatePointsPolicyVersion && existing.customerId && (existing.rebatePointsEarned ?? 0) > 0) {
-          await settlePendingRebatePoints(tx, {
-            orderId: id,
-            userId: existing.customerId,
-            expiresAt: defaultRebateExpiryAt(),
-          });
         }
       }
       if (isInactiveOrderStatus(status) && !isInactiveOrderStatus(existing.status)) {

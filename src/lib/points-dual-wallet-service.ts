@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { prisma as defaultPrisma } from '@/lib/prisma';
 import { allocatePointsRefund } from '@/lib/points-checkout';
 import {
   allocateDualWalletCheckout,
@@ -128,7 +129,7 @@ export async function topupCashWallet(
   },
 ): Promise<{ ok: true; balanceCents: number } | { ok: false; error: string }> {
   if (!Number.isSafeInteger(args.amountCents) || args.amountCents <= 0) {
-    return { ok: false, error: '充值金额必须为正整数分' };
+    return { ok: false, error: '蓝色积分变动数量必须为正整数分' };
   }
 
   if (args.targetType === 'personal') {
@@ -145,7 +146,7 @@ export async function topupCashWallet(
         walletType: 'cash_wallet',
         expiresAt: null,
         relatedId: args.relatedId ?? null,
-        reason: args.reason ?? '现金钱包充值',
+        reason: args.reason ?? '蓝色积分充值',
       },
     });
     return { ok: true, balanceCents: updated.cashWalletCents };
@@ -175,10 +176,108 @@ export async function topupCashWallet(
       expiresAt: null,
       relatedId: args.relatedId ?? null,
       actorUserId: args.userId,
-      reason: args.reason ?? '课题组现金钱包充值',
+      reason: args.reason ?? '课题组蓝色积分充值',
     },
   });
   return { ok: true, balanceCents: updated.cashWalletCents };
+}
+
+/**
+ * Reverses manually injected or prepaid Blue Points (`cash_wallet`) with strict positive-balance guard.
+ * Recorded in ledger as `admin_inject_reverse` (`walletType = 'cash_wallet'`, never expires).
+ */
+export async function reverseCashWalletPoints(
+  tx: Tx,
+  args: {
+    targetType: 'personal' | 'group';
+    userId?: string | null;
+    groupId?: string | null;
+    actorUserId?: string | null;
+    adminEmail?: string | null;
+    amountCents: number;
+    relatedId?: string | null;
+    reason: string;
+  },
+): Promise<{ ok: true; oldBalanceCents: number; newBalanceCents: number } | { ok: false; error: string }> {
+  const trimmedReason = args.reason.trim();
+  if (!trimmedReason) {
+    return { ok: false, error: '蓝色积分冲红必须填写原因' };
+  }
+  if (!Number.isSafeInteger(args.amountCents) || args.amountCents <= 0) {
+    return { ok: false, error: '蓝色积分冲红数量必须为正整数分' };
+  }
+
+  if (args.targetType === 'personal') {
+    if (!args.userId) return { ok: false, error: '缺少用户标识' };
+    const target = await tx.user.findUnique({
+      where: { id: args.userId },
+      select: { id: true, cashWalletCents: true },
+    });
+    if (!target) return { ok: false, error: '用户不存在' };
+    if (target.cashWalletCents < args.amountCents) {
+      return { ok: false, error: '蓝色积分余额不足，无法冲红' };
+    }
+    const updated = await tx.user.updateMany({
+      where: { id: target.id, cashWalletCents: { gte: args.amountCents } },
+      data: { cashWalletCents: { decrement: args.amountCents } },
+    });
+    if (updated.count !== 1) {
+      return { ok: false, error: '蓝色积分余额已被其他操作修改，请刷新后重试' };
+    }
+    await tx.pointsLog.create({
+      data: {
+        userId: target.id,
+        delta: -args.amountCents,
+        type: 'admin_inject_reverse',
+        walletType: 'cash_wallet',
+        expiresAt: null,
+        relatedId: args.relatedId ?? null,
+        adminEmail: args.adminEmail ?? null,
+        reason: trimmedReason,
+      },
+    });
+    return {
+      ok: true,
+      oldBalanceCents: target.cashWalletCents,
+      newBalanceCents: target.cashWalletCents - args.amountCents,
+    };
+  }
+
+  if (!args.groupId) return { ok: false, error: '缺少课题组标识' };
+  const grp = await tx.researchGroup.findUnique({
+    where: { id: args.groupId },
+    select: { id: true, status: true, cashWalletCents: true },
+  });
+  if (!grp || grp.status === 'archived') {
+    return { ok: false, error: '课题组不存在或已归档' };
+  }
+  if (grp.cashWalletCents < args.amountCents) {
+    return { ok: false, error: '课题组蓝色积分余额不足，无法冲红' };
+  }
+  const updated = await tx.researchGroup.updateMany({
+    where: { id: grp.id, cashWalletCents: { gte: args.amountCents } },
+    data: { cashWalletCents: { decrement: args.amountCents } },
+  });
+  if (updated.count !== 1) {
+    return { ok: false, error: '课题组蓝色积分余额已被其他操作修改，请刷新后重试' };
+  }
+  await tx.groupPointsLog.create({
+    data: {
+      groupId: grp.id,
+      delta: -args.amountCents,
+      type: 'admin_inject_reverse',
+      walletType: 'cash_wallet',
+      expiresAt: null,
+      relatedId: args.relatedId ?? null,
+      actorUserId: args.actorUserId ?? args.userId ?? null,
+      reason: trimmedReason,
+    },
+  });
+  return {
+    ok: true,
+    oldBalanceCents: grp.cashWalletCents,
+    newBalanceCents: grp.cashWalletCents - args.amountCents,
+  };
 }
 
 /**
@@ -348,7 +447,7 @@ export async function commitOrderDualWalletAllocation(
         walletType: 'rebate_points',
         expiresAt: null,
         relatedId: args.orderId,
-        reason: args.reason ?? '订单返利积分抵扣',
+        reason: args.reason ?? '订单绿色积分抵扣',
       },
     });
   }
@@ -368,7 +467,7 @@ export async function commitOrderDualWalletAllocation(
         expiresAt: null,
         relatedId: args.orderId,
         actorUserId: args.userId,
-        reason: args.reason ?? '订单课题组返利积分抵扣',
+        reason: args.reason ?? '订单课题组绿色积分抵扣',
       },
     });
   }
@@ -387,7 +486,7 @@ export async function commitOrderDualWalletAllocation(
         walletType: 'cash_wallet',
         expiresAt: null,
         relatedId: args.orderId,
-        reason: args.reason ?? '订单现金充值钱包支付',
+        reason: args.reason ?? '订单蓝色积分抵扣',
       },
     });
   }
@@ -407,7 +506,7 @@ export async function commitOrderDualWalletAllocation(
         expiresAt: null,
         relatedId: args.orderId,
         actorUserId: args.userId,
-        reason: args.reason ?? '订单课题组现金充值钱包支付',
+        reason: args.reason ?? '订单课题组蓝色积分抵扣',
       },
     });
   }
@@ -482,10 +581,122 @@ export async function creditOrderPendingRebatePoints(
       walletType: 'rebate_points',
       expiresAt: null,
       relatedId: args.orderId,
-      reason: args.reason ?? '订单返利待结算积分入账',
+      reason: args.reason ?? '订单待解冻绿色积分入账',
     },
   });
   return { creditedPoints: order.rebatePointsEarned };
+}
+
+export const GREEN_REBATE_COMPLAINT_WINDOW_DAYS = 30;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export type GreenRebateEligibilityReason =
+  | 'order_not_found'
+  | 'missing_customer'
+  | 'not_dual_wallet'
+  | 'no_earned_rebate'
+  | 'order_not_completed'
+  | 'order_unpaid'
+  | 'unsettled_receivable'
+  | 'missing_receipt_timestamp'
+  | 'within_complaint_window'
+  | 'open_after_sale_case';
+
+export interface GreenRebateSettlementEligibility {
+  eligible: boolean;
+  reason?: GreenRebateEligibilityReason;
+  orderId: string;
+  customerId: string | null;
+  receivedAt: Date | null;
+  unlockAt: Date | null;
+}
+
+/**
+ * Resolves when the buyer's receipt/completion confirmation occurred:
+ * latest `OrderStatusHistory(toStatus = 'completed').createdAt`, falling back to latest `Shipment.deliveredAt`.
+ */
+export async function resolveOrderReceiptTimestamp(tx: Tx, orderId: string): Promise<Date | null> {
+  const completedHistory = await tx.orderStatusHistory.findFirst({
+    where: { orderId, toStatus: 'completed' },
+    orderBy: { createdAt: 'desc' },
+    select: { createdAt: true },
+  });
+  if (completedHistory) return completedHistory.createdAt;
+
+  const deliveredShipment = await tx.shipment.findFirst({
+    where: { orderId, deliveredAt: { not: null } },
+    orderBy: { deliveredAt: 'desc' },
+    select: { deliveredAt: true },
+  });
+  return deliveredShipment?.deliveredAt ?? null;
+}
+
+/**
+ * Enforces the Owner settlement gate before pending Green Points unlock:
+ * 1) order completed; 2) payment received (`paidAt != null` & zero open/overdue receivables);
+ * 3) receipt + 30-day complaint window elapsed; 4) zero open after-sales cases.
+ */
+export async function checkOrderGreenRebateSettlementEligibility(
+  tx: Tx,
+  orderId: string,
+  now = new Date(),
+): Promise<GreenRebateSettlementEligibility> {
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    select: {
+      id: true,
+      customerId: true,
+      status: true,
+      paidAt: true,
+      rebatePointsPolicyVersion: true,
+      rebatePointsEarned: true,
+      rebatePointsClawedBack: true,
+    },
+  });
+  if (!order) {
+    return { eligible: false, reason: 'order_not_found', orderId, customerId: null, receivedAt: null, unlockAt: null };
+  }
+  if (!order.customerId) {
+    return { eligible: false, reason: 'missing_customer', orderId, customerId: null, receivedAt: null, unlockAt: null };
+  }
+  if (!order.rebatePointsPolicyVersion) {
+    return { eligible: false, reason: 'not_dual_wallet', orderId, customerId: order.customerId, receivedAt: null, unlockAt: null };
+  }
+  if (order.rebatePointsEarned - order.rebatePointsClawedBack <= 0) {
+    return { eligible: false, reason: 'no_earned_rebate', orderId, customerId: order.customerId, receivedAt: null, unlockAt: null };
+  }
+  if (order.status !== 'completed') {
+    return { eligible: false, reason: 'order_not_completed', orderId, customerId: order.customerId, receivedAt: null, unlockAt: null };
+  }
+  if (!order.paidAt) {
+    return { eligible: false, reason: 'order_unpaid', orderId, customerId: order.customerId, receivedAt: null, unlockAt: null };
+  }
+
+  const unsettledReceivables = await tx.accountReceivable.count({
+    where: { orderId, status: { in: ['open', 'overdue'] } },
+  });
+  if (unsettledReceivables > 0) {
+    return { eligible: false, reason: 'unsettled_receivable', orderId, customerId: order.customerId, receivedAt: null, unlockAt: null };
+  }
+
+  const receivedAt = await resolveOrderReceiptTimestamp(tx, orderId);
+  if (!receivedAt) {
+    return { eligible: false, reason: 'missing_receipt_timestamp', orderId, customerId: order.customerId, receivedAt: null, unlockAt: null };
+  }
+
+  const unlockAt = new Date(receivedAt.getTime() + GREEN_REBATE_COMPLAINT_WINDOW_DAYS * MS_PER_DAY);
+  if (now.getTime() < unlockAt.getTime()) {
+    return { eligible: false, reason: 'within_complaint_window', orderId, customerId: order.customerId, receivedAt, unlockAt };
+  }
+
+  const openAfterSales = await tx.afterSaleCase.count({
+    where: { orderId, customerState: { not: 'closed' } },
+  });
+  if (openAfterSales > 0) {
+    return { eligible: false, reason: 'open_after_sale_case', orderId, customerId: order.customerId, receivedAt, unlockAt };
+  }
+
+  return { eligible: true, orderId, customerId: order.customerId, receivedAt, unlockAt };
 }
 
 /**
@@ -543,10 +754,130 @@ export async function settlePendingRebatePoints(
       walletType: 'rebate_points',
       expiresAt: args.expiresAt,
       relatedId: args.orderId,
-      reason: args.reason ?? '售后期结束返利积分转可用',
+      reason: args.reason ?? '订单回款且确认收货满30天过投诉期，绿色积分自动解冻',
     },
   });
   return { settledPoints: settlePoints };
+}
+
+/**
+ * Settles one order's pending Green Points only when the 30-day post-receipt, paid, and
+ * closed-after-sale settlement gate passes.
+ */
+export async function settlePendingRebatePointsIfEligible(
+  tx: Tx,
+  args: { orderId: string; userId: string; now?: Date; expiresAt?: Date; reason?: string },
+): Promise<{ eligible: boolean; reason?: GreenRebateEligibilityReason; settledPoints: number }> {
+  const now = args.now ?? new Date();
+  const eligibility = await checkOrderGreenRebateSettlementEligibility(tx, args.orderId, now);
+  if (!eligibility.eligible) {
+    return { eligible: false, reason: eligibility.reason, settledPoints: 0 };
+  }
+  const { settledPoints } = await settlePendingRebatePoints(tx, {
+    orderId: args.orderId,
+    userId: args.userId,
+    expiresAt: args.expiresAt ?? defaultRebateExpiryAt(now),
+    reason: args.reason,
+  });
+  return { eligible: true, settledPoints };
+}
+
+/**
+ * Scans completed, paid dual-wallet orders with unsettled pending Green Points and settles those
+ * whose 30-day post-receipt complaint window has elapsed with zero open after-sale cases.
+ */
+export async function settleEligiblePendingRebatePoints(
+  now = new Date(),
+  limit = 100,
+  db: PrismaClient = defaultPrisma,
+): Promise<{ scanned: number; settledOrders: number; settledPoints: number; skipped: number }> {
+  const usersWithPending = await db.user.findMany({
+    where: { pendingRebatePoints: { gt: 0 } },
+    select: { id: true },
+    take: 500,
+  });
+  if (usersWithPending.length === 0) {
+    return { scanned: 0, settledOrders: 0, settledPoints: 0, skipped: 0 };
+  }
+
+  const userIds = usersWithPending.map((u) => u.id);
+  const logs = await db.pointsLog.findMany({
+    where: {
+      userId: { in: userIds },
+      walletType: 'rebate_points',
+      type: { in: ['order_rebate_pending', 'order_rebate_settled'] },
+      relatedId: { not: null },
+    },
+    select: { type: true, relatedId: true },
+  });
+
+  const settledOrderIds = new Set<string>();
+  const pendingOrderIdSet = new Set<string>();
+  for (const log of logs) {
+    if (!log.relatedId) continue;
+    if (log.type === 'order_rebate_settled') {
+      settledOrderIds.add(log.relatedId);
+    } else if (log.type === 'order_rebate_pending') {
+      pendingOrderIdSet.add(log.relatedId);
+    }
+  }
+
+  const unsettledOrderIds = [...pendingOrderIdSet].filter((id) => !settledOrderIds.has(id));
+  if (unsettledOrderIds.length === 0) {
+    return { scanned: 0, settledOrders: 0, settledPoints: 0, skipped: 0 };
+  }
+
+  const candidates = await db.order.findMany({
+    where: {
+      id: { in: unsettledOrderIds },
+      status: 'completed',
+      paidAt: { not: null },
+      rebatePointsPolicyVersion: { not: null },
+      rebatePointsEarned: { gt: 0 },
+      customerId: { not: null },
+    },
+    orderBy: { createdAt: 'asc' },
+    take: limit,
+    select: { id: true, customerId: true },
+  });
+
+  let settledOrders = 0;
+  let settledPoints = 0;
+  let skipped = 0;
+
+  for (const candidate of candidates) {
+    if (!candidate.customerId) {
+      skipped += 1;
+      continue;
+    }
+    try {
+      const result = await db.$transaction(
+        (tx) =>
+          settlePendingRebatePointsIfEligible(tx, {
+            orderId: candidate.id,
+            userId: candidate.customerId!,
+            now,
+          }),
+        { isolationLevel: 'Serializable' },
+      );
+      if (result.eligible && result.settledPoints > 0) {
+        settledOrders += 1;
+        settledPoints += result.settledPoints;
+      } else {
+        skipped += 1;
+      }
+    } catch (error) {
+      console.error('[points.settle_pending_rebate] failed order:', candidate.id, error);
+      skipped += 1;
+    }
+  }
+
+  return {
+    scanned: candidates.length,
+    settledOrders,
+    settledPoints,
+    skipped,
+  };
 }
 
 function parseSnapshot(raw: string | null): StoredLinePointsSnapshot | null {
@@ -727,7 +1058,7 @@ export async function reverseOrderLineDualWalletOnReturn(
         walletType: 'rebate_points',
         expiresAt: null,
         relatedId: order.id,
-        reason: args.reason ?? `订单行退货扣回返利积分(${item.id})`,
+        reason: args.reason ?? `订单行退货扣回绿色积分(${item.id})`,
       },
     });
   }
@@ -745,7 +1076,7 @@ export async function reverseOrderLineDualWalletOnReturn(
         walletType: 'rebate_points',
         expiresAt: null,
         relatedId: order.id,
-        reason: args.reason ?? `订单行退货退回抵扣积分(${item.id})`,
+        reason: args.reason ?? `订单行退货退回绿色积分(${item.id})`,
       },
     });
   }
@@ -763,7 +1094,7 @@ export async function reverseOrderLineDualWalletOnReturn(
         expiresAt: null,
         relatedId: order.id,
         actorUserId: args.actorUserId ?? order.customerId,
-        reason: args.reason ?? `订单行退货退回课题组抵扣积分(${item.id})`,
+        reason: args.reason ?? `订单行退货退回课题组绿色积分(${item.id})`,
       },
     });
   }
@@ -781,7 +1112,7 @@ export async function reverseOrderLineDualWalletOnReturn(
         walletType: 'cash_wallet',
         expiresAt: null,
         relatedId: order.id,
-        reason: args.reason ?? `订单行退货退回现金充值钱包(${item.id})`,
+        reason: args.reason ?? `订单行退货退回蓝色积分(${item.id})`,
       },
     });
   }
@@ -799,7 +1130,7 @@ export async function reverseOrderLineDualWalletOnReturn(
         expiresAt: null,
         relatedId: order.id,
         actorUserId: args.actorUserId ?? order.customerId,
-        reason: args.reason ?? `订单行退货退回课题组现金充值钱包(${item.id})`,
+        reason: args.reason ?? `订单行退货退回课题组蓝色积分(${item.id})`,
       },
     });
   }

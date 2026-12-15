@@ -215,6 +215,10 @@ it('permits an exact email target with points.write, without a customer search r
   expect(adjustment.status).toBe(200);
   const injection = await inject(request('inject', 'POST', { email: 'BUYER@example.test', targetType: 'personal', points: 2 }));
   expect(injection.status).toBe(200);
-  expect(getTestDb().prepare('SELECT points FROM User WHERE id=?').get('user-1')).toEqual({ points: 105 });
+  expect(getTestDb().prepare('SELECT points, rebate_points AS rebatePoints, cash_wallet_cents AS cashWalletCents FROM User WHERE id=?').get('user-1')).toEqual({
+    points: 100,
+    rebatePoints: 3,
+    cashWalletCents: 2,
+  });
   expect(auth.requireAdmin.mock.calls.every(([permission]) => permission === 'points.write')).toBe(true);
 });

@@ -3,6 +3,7 @@ import type { CreditTransaction, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { checkoutCustomer } from '@/lib/checkout-account';
 import { calculateOrderPoints } from '@/lib/points';
+import { creditOrderPendingRebatePoints, settlePendingRebatePointsIfEligible } from '@/lib/points-dual-wallet-service';
 import { DEFAULT_TIER, TIERS } from '@/lib/discount';
 import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
 import { formatCreditDateForInput, type CustomerCreditSummary } from '@/lib/credit-summary';
@@ -448,11 +449,22 @@ export async function finishCustomerReceivable(tx: Tx, receivable: { id: string;
   await tx.accountReceivable.update({ where: { id: receivable.id }, data: { status: 'paid', paidAt } });
   await tx.order.update({ where: { id: orderId }, data: { paidAt } });
   await refreshCreditRestrictions(tx, receivable.userId, bookedAt);
-  const existingPoints = await tx.pointsLog.findFirst({ where: { userId: receivable.userId, relatedId: orderId, type: 'order_credit' } });
-  const earned = calculateOrderPoints(receivable.amount);
-  if (!existingPoints && earned > 0) {
-    await tx.user.update({ where: { id: receivable.userId }, data: { points: { increment: earned } } });
-    await tx.pointsLog.create({ data: { userId: receivable.userId, delta: earned, type: 'order_credit', relatedId: orderId, reason: '订单回款积分' } });
+  const order = await tx.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, customerId: true, rebatePointsPolicyVersion: true, rebatePointsEarned: true },
+  });
+  if (order?.rebatePointsPolicyVersion) {
+    if (order.customerId && (order.rebatePointsEarned ?? 0) > 0) {
+      await creditOrderPendingRebatePoints(tx, { orderId, userId: order.customerId });
+      await settlePendingRebatePointsIfEligible(tx, { orderId, userId: order.customerId, now: bookedAt });
+    }
+  } else {
+    const existingPoints = await tx.pointsLog.findFirst({ where: { userId: receivable.userId, relatedId: orderId, type: 'order_credit' } });
+    const earned = calculateOrderPoints(receivable.amount);
+    if (!existingPoints && earned > 0) {
+      await tx.user.update({ where: { id: receivable.userId }, data: { points: { increment: earned } } });
+      await tx.pointsLog.create({ data: { userId: receivable.userId, delta: earned, type: 'order_credit', relatedId: orderId, reason: '订单回款积分' } });
+    }
   }
 
   // Payment can earn an upgrade between reviews. It cannot add a failed month.

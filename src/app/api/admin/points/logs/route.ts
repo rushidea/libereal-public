@@ -5,9 +5,10 @@ import type { Prisma } from '@prisma/client';
 import { pointsPagination } from '../pagination';
 
 const logFamilies: Record<string, string[]> = {
-  earn: ['earn', 'order_credit', 'topup_alipay'],
-  redeem: ['redeem', 'redemption', 'order_redeem'],
-  refund: ['refund', 'redemption_refund', 'order_redeem_refund'],
+  earn: ['earn', 'order_credit', 'order_rebate_pending', 'order_rebate_settled', 'topup_alipay', 'topup_cash_wallet', 'cash_topup_alipay'],
+  inject: ['admin_inject', 'admin_inject_reverse', 'topup_cash_wallet', 'cash_topup_alipay'],
+  redeem: ['redeem', 'redemption', 'order_redeem', 'order_cash_wallet_redeem', 'order_cash_wallet_pay', 'order_rebate_expire'],
+  refund: ['refund', 'redemption_refund', 'order_redeem_refund', 'order_cash_wallet_refund', 'order_rebate_clawback'],
 };
 
 export async function GET(req: NextRequest) {

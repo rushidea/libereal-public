@@ -67,14 +67,16 @@ export async function PATCH(
       if (existing.pointsCost > 0) {
         await tx.user.update({
           where: { id: existing.userId },
-          data: { points: { increment: existing.pointsCost } },
+          data: { rebatePoints: { increment: existing.pointsCost } },
         });
         await tx.pointsLog.create({
           data: {
             userId: existing.userId,
             delta: existing.pointsCost,
             type: 'redemption_refund',
-            reason: `取消兑换退回：${existing.productName}`,
+            walletType: 'rebate_points',
+            expiresAt: null,
+            reason: `取消兑换退回绿色积分：${existing.productName}`,
             relatedId: existing.id,
           },
         });
@@ -90,7 +92,7 @@ export async function PATCH(
             role: 'user',
             type: 'points_redemption_refund',
             title: '兑换已取消',
-            content: `兑换「${existing.productName}」已取消，${existing.pointsCost} 积分已退回。`,
+            content: `兑换「${existing.productName}」已取消，${existing.pointsCost} 绿色积分已退回。`,
             linkUrl: '/account/points',
           },
         });

@@ -9,6 +9,7 @@ import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
 import { settleExpiredQuotes } from '@/lib/quote-expiry-settle';
 import { runMfaChallengeCleanupOnce } from '@/lib/security/mfa-cleanup';
 import { dispatchApprovedBusinessLetter } from '@/lib/business-letters';
+import { settleEligiblePendingRebatePoints } from '@/lib/points-dual-wallet-service';
 import { storeReminderDeliveryScope } from '@/lib/task-delivery-review';
 
 type SmsPayload = { phone: string; templateCode: string; templateParams: Record<string, string | number> };
@@ -125,6 +126,7 @@ export async function executeBackgroundTask(task: BackgroundTask): Promise<unkno
     }
     case 'news.update': return { skipped: 'news_module_not_deployed' };
     case 'security.mfa_cleanup': return runMfaChallengeCleanupOnce();
+    case 'points.settle_pending_rebate': return settleEligiblePendingRebatePoints();
     default: throw new Error(`Unsupported background task type: ${task.type}`);
   }
 }

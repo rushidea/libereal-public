@@ -19,7 +19,7 @@ export async function GET() {
         identity: true,
         school: true, college: true, major: true, building: true, piLab: true, affiliatedLab: true,
         tier: true, phone: true, creditAccount: true,
-        isNewUser: true, points: true, sourceTemplateId: true, createdAt: true, deactivatedAt: true,
+        isNewUser: true, points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true, sourceTemplateId: true, createdAt: true, deactivatedAt: true,
         ...(canReadPricing ? { discountRate: true, brandDiscounts: true } : {}),
         approvalStatus: true, isBlacklisted: true, isFrozen: true,
       },

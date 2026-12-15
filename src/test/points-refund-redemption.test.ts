@@ -116,7 +116,8 @@ describe('points redemption cancellation', () => {
     const db = getTestDb();
     clearAllTables(db);
     seedAdmin(db);
-    seedUser(db, { id: 'u1', email: 'buyer@test.com', points: 800 });
+    seedUser(db, { id: 'u1', email: 'buyer@test.com', points: 0 });
+    db.prepare('UPDATE User SET rebate_points = 800 WHERE id = ?').run('u1');
     db.prepare(`
       INSERT INTO PointsProduct (id, name, pointsCost, stock, category, isActive, createdAt, updatedAt)
       VALUES ('p1', '试纸', 200, 4, 'virtual', 1, datetime('now'), datetime('now'))
@@ -145,15 +146,15 @@ describe('points redemption cancellation', () => {
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(revert.status).toBe(409);
-    expect(db.prepare('SELECT points FROM User WHERE id = ?').get('u1')).toEqual({ points: 1000 });
+    expect(db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u1')).toEqual({ rebatePoints: 1000 });
     expect(db.prepare('SELECT stock FROM PointsProduct WHERE id = ?').get('p1')).toEqual({ stock: 5 });
     expect(db.prepare('SELECT status, pointsReturned, trackingNumber FROM PointsRedemption WHERE id = ?').get('r1')).toEqual({
       status: 'cancelled',
       pointsReturned: 1,
       trackingNumber: 'SF1',
     });
-    expect(db.prepare(`SELECT delta, type FROM PointsLog WHERE relatedId = 'r1'`).all()).toEqual([
-      { delta: 200, type: 'redemption_refund' },
+    expect(db.prepare(`SELECT delta, type, wallet_type AS walletType FROM PointsLog WHERE relatedId = 'r1'`).all()).toEqual([
+      { delta: 200, type: 'redemption_refund', walletType: 'rebate_points' },
     ]);
     expect(db.prepare(`SELECT COUNT(*) AS count FROM Notification WHERE type = 'points_redemption_refund'`).get()).toEqual({ count: 1 });
   });
@@ -166,7 +167,7 @@ describe('points redemption cancellation', () => {
 
     expect(response.status).toBe(200);
     expect(db.prepare('SELECT stock FROM PointsProduct WHERE id = ?').get('p1')).toEqual({ stock: -1 });
-    expect(db.prepare('SELECT points FROM User WHERE id = ?').get('u1')).toEqual({ points: 1000 });
+    expect(db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u1')).toEqual({ rebatePoints: 1000 });
   });
 
   it('repairs a cancelled redemption that never returned points, and only once', async () => {
@@ -178,7 +179,7 @@ describe('points redemption cancellation', () => {
 
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
-    expect(db.prepare('SELECT points FROM User WHERE id = ?').get('u1')).toEqual({ points: 1000 });
+    expect(db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u1')).toEqual({ rebatePoints: 1000 });
     expect(db.prepare('SELECT stock FROM PointsProduct WHERE id = ?').get('p1')).toEqual({ stock: 5 });
     expect(db.prepare(`SELECT COUNT(*) AS count FROM PointsLog WHERE type = 'redemption_refund'`).get()).toEqual({ count: 1 });
   });

@@ -23,9 +23,7 @@ import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { refundOrderPointsProportionally, requirePointsRefund, POINTS_REFUND_FAILED } from '@/lib/points-checkout-service';
 import {
   creditOrderPendingRebatePoints,
-  defaultRebateExpiryAt,
   reverseAllOrderDualWalletLinesOnCancel,
-  settlePendingRebatePoints,
 } from '@/lib/points-dual-wallet-service';
 import { customerCanReadOrder } from '@/lib/customer-order-access';
 import { requireOrganizationPermission } from '@/lib/organization-service';
@@ -417,15 +415,6 @@ export async function PATCH(
           });
         } else if (body.items !== undefined && !isInactiveOrderStatus(body.status)) {
           await reserveOrderInventory(tx, id, user.id, '修改订单后预占库存', { catalogLinesOnly: true });
-        }
-        if (body.status === 'completed' && order.status !== 'completed') {
-          if (order.rebatePointsPolicyVersion && order.customerId && (order.rebatePointsEarned ?? 0) > 0) {
-            await settlePendingRebatePoints(tx, {
-              orderId: id,
-              userId: order.customerId,
-              expiresAt: defaultRebateExpiryAt(),
-            });
-          }
         }
         if (isInactiveOrderStatus(body.status) && !isInactiveOrderStatus(order.status)) {
           await closeOrderRepricing(tx, id, { id: user.id, email: user.email });

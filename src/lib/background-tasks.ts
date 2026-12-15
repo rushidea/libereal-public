@@ -12,6 +12,7 @@ export const BACKGROUND_TASK_TYPES = [
   'search.index_update',
   'news.update',
   'security.mfa_cleanup',
+  'points.settle_pending_rebate',
   'aiops.run',
 ] as const;
 
@@ -56,7 +57,7 @@ export async function enqueueBackgroundTask(
       const existing = await client.backgroundTask.findUnique({ where: { dedupeKey: options.dedupeKey } });
       if (existing) {
         // These handlers only invalidate a global index or run a scheduled maintenance bucket.
-        const coalesces = ['search.index_update', 'news.update', 'security.mfa_cleanup'].includes(type);
+        const coalesces = ['search.index_update', 'news.update', 'security.mfa_cleanup', 'points.settle_pending_rebate'].includes(type);
         if (existing.type !== type || !coalesces && !isDeepStrictEqual(JSON.parse(existing.payload), JSON.parse(JSON.stringify(payload ?? {})))) {
           throw new Error('Task deduplication key is already bound to different work');
         }

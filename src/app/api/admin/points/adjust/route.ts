@@ -21,11 +21,14 @@ export async function POST(req: NextRequest) {
     const user = await requireAdminPointsMutation(typeof body.stepUpToken === 'string' ? body.stepUpToken.trim() : undefined);
     if (user instanceof NextResponse) return user;
     const { userId, delta, reason, setTo } = body;
-    const walletType = body.walletType ?? 'legacy';
+    const walletType = body.walletType ?? 'rebate_points';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
 
+    if (walletType === 'cash_wallet') {
+      return NextResponse.json({ error: '蓝色积分请通过「蓝色积分注入」页面管理' }, { status: 400 });
+    }
     if (walletType !== 'legacy' && walletType !== 'rebate_points') {
-      return NextResponse.json({ error: 'walletType 仅支持 legacy 或 rebate_points' }, { status: 400 });
+      return NextResponse.json({ error: 'walletType 仅支持 rebate_points 或 legacy' }, { status: 400 });
     }
 
     if (!userId && !email) {
@@ -50,7 +53,7 @@ export async function POST(req: NextRequest) {
 
     const isRebate = walletType === 'rebate_points';
     const adminEmail = user.email;
-    const reasonText = reason?.trim() || (isRebate ? '管理员调整消费返利积分（Green Point）' : '管理员调整');
+    const reasonText = reason?.trim() || (isRebate ? '管理员调整绿色积分' : '管理员调整');
 
     const result = await prisma.$transaction(async (tx) => {
       const target = await tx.user.findUnique({

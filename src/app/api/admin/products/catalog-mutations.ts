@@ -137,7 +137,11 @@ function planVariants(previous: ProductVariant[], incoming?: UpdateProductInput[
     const variant = current.get(id);
     if (!variant || seen.has(id)) throw new CatalogError('规格已变更，请重新打开商品后再保存。');
     seen.add(id);
-    updates.push({ previous: variant, data: diff(variant, fields), explicitCost: fields.costPrice !== undefined });
+    updates.push({
+      previous: variant,
+      data: diff(variant, fields),
+      explicitCost: fields.costPrice !== undefined || fields.costTaxBasis !== undefined || fields.costVatRate !== undefined,
+    });
   }
 
   const remove = new Set(removeIds ?? []);
@@ -163,7 +167,14 @@ export async function updateCatalogProduct(
   const patch = diff(previous, serializeCatalogLists(fields));
   const plan = planVariants(previous.variants, variants, removedVariantIds);
   // A caller who cannot read costs must not be able to test a guessed value for equality.
-  const blindCostInput = !rights.mayReadCost && (fields.costPrice !== undefined || plan.updates.some(({ explicitCost }) => explicitCost));
+  const blindCostInput = !rights.mayReadCost && (
+    fields.costPrice !== undefined
+    || fields.costTaxBasis !== undefined
+    || fields.costVatRate !== undefined
+    || plan.updates.some(({ explicitCost }) => explicitCost)
+    || plan.created.some((variant) =>
+      variant.costPrice !== undefined || variant.costTaxBasis !== undefined || variant.costVatRate !== undefined)
+  );
   const changedPrices = hasFields(patch, productPriceFields)
     || plan.updates.some(({ data }) => hasFields(data, variantPriceFields))
     || plan.created.some((variant) => hasFields(variant, variantPriceFields));

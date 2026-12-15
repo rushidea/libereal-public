@@ -37,6 +37,8 @@ vi.mock('@/lib/mail', () => ({
 import { prisma } from '@/lib/prisma';
 import type { PointsTierPolicy } from '@/lib/points-tier-engine';
 import { setPointsTierPolicyForTest } from '@/lib/points-tier-policy';
+import { finishCustomerReceivable } from '@/lib/customer-credit';
+import { settleEligiblePendingRebatePoints } from '@/lib/points-dual-wallet-service';
 import { POST as topupPOST } from '@/app/api/points/topup/route';
 import { GET as balanceGET } from '@/app/api/points/balance/route';
 import { GET as logsGET } from '@/app/api/points/logs/route';
@@ -347,7 +349,7 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
     const afterReturnUser = await prisma.user.findUniqueOrThrow({ where: { id: 'buyer-e2e' } });
     expect(afterReturnUser.pendingRebatePoints).toBe(8000);
 
-    // Ship and deliver order, then complete -> settles net 8000 pending points into spendable rebatePoints with expiresAt
+    // Ship and deliver order, then complete -> stays pending on Day 0 (requires 30 days post-receipt with no open after-sales)
     const shipRes = await shipmentPOST(
       jsonReq(`https://libereal.cn/api/admin/orders/${orderId}/shipments`, {
         method: 'logistics',
@@ -372,6 +374,29 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
       { params: Promise.resolve({ id: orderId }) },
     );
     expect(completeRes.status).toBe(200);
+
+    const day0User = await prisma.user.findUniqueOrThrow({ where: { id: 'buyer-e2e' } });
+    expect(day0User.pendingRebatePoints).toBe(8000);
+    expect(day0User.rebatePoints).toBe(refundJson.refundPersonalRebatePoints);
+
+    const day0Batch = await settleEligiblePendingRebatePoints(new Date());
+    expect(day0Batch.settledOrders).toBe(0);
+
+    // Day 31 WITHOUT payment still blocked by unpaid / open receivable gate
+    const day31Unpaid = await settleEligiblePendingRebatePoints(new Date(Date.now() + 31 * 86_400_000));
+    expect(day31Unpaid.settledOrders).toBe(0);
+
+    // Receive bank-transfer payment -> skips legacy order_credit and settles after 30 days post-receipt
+    const receivable = await prisma.accountReceivable.findUniqueOrThrow({ where: { orderId } });
+    await prisma.$transaction((tx) =>
+      finishCustomerReceivable(tx, receivable, new Date()),
+    );
+
+    const day0AfterPay = await settleEligiblePendingRebatePoints(new Date());
+    expect(day0AfterPay.settledOrders).toBe(0);
+
+    const day31Batch = await settleEligiblePendingRebatePoints(new Date(Date.now() + 31 * 86_400_000));
+    expect(day31Batch).toMatchObject({ settledOrders: 1, settledPoints: 8000 });
 
     const finalUser = await prisma.user.findUniqueOrThrow({ where: { id: 'buyer-e2e' } });
     const finalGroup = await prisma.researchGroup.findUniqueOrThrow({ where: { id: 'grp-e2e' } });

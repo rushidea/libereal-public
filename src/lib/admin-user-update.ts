@@ -8,6 +8,7 @@ import { customerApprovalChanges, customerProfileFieldsChanged, tierChangeRequir
 import { TIERS } from '@/lib/discount';
 import { writeAuditLog } from '@/lib/audit';
 import { validatePointsTarget } from '@/lib/points';
+import { defaultRebateExpiryAt } from '@/lib/points-dual-wallet-service';
 import { isAdminEmail, normalizeEmail } from '@/lib/auth-helpers';
 import { buildLegacyInstitution, buildLegacySchoolFields, type InstitutionProfileInput } from '@/data/institution-profile';
 import { validateNewPasswordLengthRange } from '@/lib/password-policy';
@@ -81,6 +82,9 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       brandDiscounts,
       tier,
       points,
+      rebatePoints,
+      cashWalletCents,
+      bluePoints,
       isNewUser,
       approvalStatus,
       isBlacklisted,
@@ -95,6 +99,9 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       name: true,
       role: true,
       points: true,
+      rebatePoints: true,
+      pendingRebatePoints: true,
+      cashWalletCents: true,
       phone: true,
       institution: true,
       department: true,
@@ -138,6 +145,9 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
         (sourceTemplateId != null && (discountRate !== undefined || brandDiscounts !== undefined))) {
       return NextResponse.json({ error: '无效的账户参数' }, { status: 400 });
     }
+    if (cashWalletCents !== undefined || bluePoints !== undefined) {
+      return NextResponse.json({ error: '蓝色积分不支持在客户资料页直接编辑，请前往「蓝色积分注入」页面操作' }, { status: 400 });
+    }
     const tierChanged = tierChangeRequiresPricing(targetUser.tier, tier);
     const pricingFieldsPresent = discountRate !== undefined || brandDiscounts !== undefined || tierChanged || sourceTemplateId !== undefined;
     const roleChanging = role !== undefined && role !== targetUser.role;
@@ -152,7 +162,7 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
     const sensitive = targetUser.role === 'admin' || role === 'admin' || isAdminEmail(targetUser.email);
     // A legacy or path-based read-only save may echo unchanged fields. Never perform a write in that case.
     if (!sensitive && !roleChanging && deactivated === undefined && deactivatedReason === undefined &&
-        !pricingFieldsPresent && points === undefined && !customerProfileFieldsChanged(targetUser, body)) {
+        !pricingFieldsPresent && points === undefined && rebatePoints === undefined && !customerProfileFieldsChanged(targetUser, body)) {
       if (tier !== undefined && !TIERS.some(t => t.name === tier)) {
         return NextResponse.json({ error: '无效的客户等级' }, { status: 400 });
       }
@@ -167,7 +177,7 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       }
       return reader;
     }
-    if (customerFieldsRequested || (!pricingFieldsPresent && points === undefined)) {
+    if (customerFieldsRequested || (!pricingFieldsPresent && points === undefined && rebatePoints === undefined)) {
       const writer = await checkPermission('customers.write', token);
       if (writer instanceof NextResponse) return writer;
     }
@@ -175,7 +185,7 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       const pricingAdmin = await checkPermission('pricing.write', token);
       if (pricingAdmin instanceof NextResponse) return pricingAdmin;
     }
-    if (points !== undefined) {
+    if (points !== undefined || rebatePoints !== undefined) {
       const pointsAdmin = await checkPermission('points.write', token);
       if (pointsAdmin instanceof NextResponse) return pointsAdmin;
     }
@@ -319,6 +329,26 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       updateData.points = pts;
     }
 
+    let rebateDelta: number | null = null;
+    let nextRebatePoints: number | null = null;
+    if (rebatePoints !== undefined) {
+      const pts = typeof rebatePoints === 'number'
+        ? rebatePoints
+        : typeof rebatePoints === 'string' && rebatePoints.trim()
+          ? Number(rebatePoints)
+          : Number.NaN;
+      const validation = validatePointsTarget(pts);
+      if (!validation.valid) {
+        return NextResponse.json({ error: validation.error }, { status: 400 });
+      }
+      if (!Number.isInteger(pts)) {
+        return NextResponse.json({ error: '绿色积分必须是整数' }, { status: 400 });
+      }
+      nextRebatePoints = pts;
+      rebateDelta = pts - targetUser.rebatePoints;
+      updateData.rebatePoints = pts;
+    }
+
     const statusMessages: string[] = [];
     if (deactivated === true && !targetUser.deactivatedAt) statusMessages.push('账户已停用。');
     if (deactivated === false && targetUser.deactivatedAt) statusMessages.push('账户已重新启用。');
@@ -370,7 +400,7 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       }
       const current = await tx.user.findUnique({
         where: { id: userId }, select: {
-          updatedAt: true, points: true, role: true, tier: true, email: true, phone: true,
+          updatedAt: true, points: true, rebatePoints: true, role: true, tier: true, email: true, phone: true,
           isFrozen: true, isBlacklisted: true, deactivatedAt: true,
         },
       });
@@ -380,7 +410,8 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       }
       if (!current || current.email !== targetUser.email || current.phone !== targetUser.phone ||
           current.updatedAt.getTime() !== targetUser.updatedAt.getTime() ||
-          current.points !== targetUser.points || current.role !== targetUser.role || current.tier !== targetUser.tier) {
+          current.points !== targetUser.points || current.rebatePoints !== targetUser.rebatePoints ||
+          current.role !== targetUser.role || current.tier !== targetUser.tier) {
         return NextResponse.json({ error: '资料已被其他操作修改，请刷新后重试' }, { status: 409 });
       }
       const phoneChanged = updateData.phone !== undefined && updateData.phone !== current.phone;
@@ -413,6 +444,20 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
         });
       }
 
+      if (rebateDelta != null && rebateDelta !== 0 && nextRebatePoints != null) {
+        await tx.pointsLog.create({
+          data: {
+            userId,
+            delta: rebateDelta,
+            type: 'admin_adjust',
+            walletType: 'rebate_points',
+            expiresAt: rebateDelta > 0 ? defaultRebateExpiryAt(now) : null,
+            reason: '客户管理页面调整绿色积分',
+            adminEmail: user.email,
+          },
+        });
+      }
+
       if (statusMessages.length > 0) {
         await tx.notification.create({
           data: {
@@ -440,8 +485,8 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       }
       await writeAuditLog({
         actorId: user.id, actorEmail: user.email,
-        action: hasStatusChange ? 'customer.account_status_changed' : points !== undefined ? 'points.adjusted' : 'customer.profile_changed',
-        resource: points !== undefined ? 'points' : 'customers',
+        action: hasStatusChange ? 'customer.account_status_changed' : (points !== undefined || rebatePoints !== undefined) ? 'points.adjusted' : 'customer.profile_changed',
+        resource: (points !== undefined || rebatePoints !== undefined) ? 'points' : 'customers',
         targetType: 'User', targetId: userId, before: targetUser, after: updatedUser, reason: '客户管理页面修改',
       }, tx);
       return NextResponse.json({ success: true, user: {
