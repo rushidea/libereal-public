@@ -9,6 +9,7 @@ import { b07TopicEvidenceById } from '@/data/knowledge/research-trends-b07-evide
 import { b08Snapshot } from '@/data/knowledge/research-trends-b08';
 import { b09Snapshot } from '@/data/knowledge/research-trends-b09';
 import { b10Snapshot } from '@/data/knowledge/research-trends-b10';
+import { hasDedicatedResearchTrendRoute } from '@/data/knowledge/research-trends-deep-dive';
 import { tumorSpatialImmunitySnapshot } from '@/data/knowledge/tumor-spatial-immunity';
 import { researchTrendNavigation, researchTrendTopics } from '@/data/research-trends-navigation';
 
@@ -30,16 +31,17 @@ export function splitOverviewParagraphs(overview: string) {
 type ResearchSection = { section_id: string; title: string; body: string; source_ids: string[] };
 
 function parseEvaluationTable(body: string) {
-  const lines = body.trim().split('\n').map((line) => line.trim());
-  if (lines.length < 2 || lines.some((line) => !line.startsWith('|') || !line.endsWith('|'))) {
+  const lines = body.trim().split(/\r?\n/).map((line) => line.trim());
+  if (lines.length < 3 || lines.some((line) => !/(?<!\\)\|/.test(line))) {
     return null;
   }
 
-  const [headers, separator, ...rows] = lines.map((line) => line.slice(1, -1)
+  const [headers, separator, ...rows] = lines.map((line) => line.replace(/^\|/, '').replace(/(?<!\\)\|$/, '')
     .split(/(?<!\\)\|/)
     .map((cell) => cell.trim().replace(/\\\|/g, '|')));
 
-  if (!separator.every((cell) => /^:?-{3,}:?$/.test(cell)) ||
+  if (headers.some((cell) => cell.length === 0) ||
+      !separator.every((cell) => /^:?-{3,}:?$/.test(cell)) ||
       [separator, ...rows].some((row) => row.length !== headers.length)) {
     return null;
   }
@@ -52,7 +54,7 @@ export function extractEvaluationTableSection<T extends ResearchSection>(section
     const table = parseEvaluationTable(section.body);
     return table ? [{ index, section, ...table }] : [];
   });
-  const selected = tables.find(({ section }) => section.title.includes('比较不同研究时应先看什么')) ?? tables[0];
+  const selected = tables.find(({ section }) => /跨研究比较维度|比较不同研究时应先看什么/.test(section.title)) ?? tables[0];
   if (!selected) return { evaluationTableSection: null, narrativeSections: sections.slice() };
 
   const { index, ...evaluationTableSection } = selected;
@@ -78,13 +80,51 @@ export function isTemplatedMethodExtra(
 }
 
 const explicitRelatedTopicIds = new Map<string, string[]>([
-  ['H025', ['H022', 'H026', 'H008', 'H027']],
+  ['H001', ['H014', 'H015', 'H002']],
+  ['H002', ['H040', 'H001', 'H042']],
   ['H003', ['H040', 'H007', 'H002', 'H008']],
+  ['H004', ['H026', 'H029', 'H006']],
+  ['H005', ['H009', 'H007', 'H008']],
+  ['H006', ['H007', 'H016', 'H040', 'H023']],
+  ['H007', ['H006', 'H005', 'H009', 'H040']],
+  ['H008', ['H022', 'H009', 'H025', 'H028']],
+  ['H009', ['H005', 'H008', 'H007', 'H028']],
+  ['H010', ['H009', 'H011', 'H036', 'H012']],
+  ['H011', ['H010', 'H017', 'H026', 'H036']],
+  ['H014', ['H001', 'H015']],
+  ['H015', ['H001', 'H014']],
+  ['H016', ['H007', 'H026', 'H005']],
+  ['H017', ['H011', 'H029', 'H035']],
+  ['H019', ['H020', 'H027', 'H042']],
+  ['H020', ['H019', 'H042', 'H021']],
   ['H022', ['H025', 'H023', 'H024', 'H026', 'H008']],
+  ['H023', ['H022', 'H006', 'H025', 'H024']],
+  ['H024', ['H022', 'H023', 'H027', 'H025']],
+  ['H025', ['H022', 'H026', 'H008', 'H027']],
+  ['H026', ['H025', 'H037', 'H016', 'H027']],
+  ['H027', ['H019', 'H025', 'H037', 'H026']],
+  ['H028', ['H029', 'H008', 'H009', 'H030']],
+  ['H029', ['H028', 'H009', 'H017', 'H004']],
+  ['H031', ['H033', 'H038', 'H032']],
+  ['H032', ['H041', 'H031']],
+  ['H033', ['H031', 'H038']],
+  ['H034', ['H035', 'H036', 'H010']],
+  ['H036', ['H034', 'H035', 'H010', 'H011']],
+  ['H037', ['H027', 'H026', 'H038']],
+  ['H040', ['H003', 'H002', 'H007', 'H042']],
+  ['H041', ['H032', 'H042', 'H006']],
+  ['H042', ['H020', 'H019', 'H041', 'H040']],
+  ['H044', ['H045', 'H043']],
+  ['H045', ['H044', 'H043']],
 ]);
 
 const publishedTopics = researchTrendTopics.filter((topic) => topic.status === 'published');
 const publishedTopicsById = new Map(publishedTopics.map((topic) => [topic.id, topic]));
+
+export function isMiniReviewEnabledTopic(topicId: string): boolean {
+  const topic = publishedTopicsById.get(topicId);
+  return topic !== undefined && !hasDedicatedResearchTrendRoute(topic.slug);
+}
 
 export function getRelatedResearchTopics(topicId: string, limit = 5) {
   const topic = publishedTopicsById.get(topicId);
@@ -135,12 +175,9 @@ const corpusSnapshots: CorpusSnapshot[] = [
 export function getResearchTrendsCorpusMetrics() {
   const corpusTopics = corpusSnapshots.flatMap(({ topics }) => topics.map((topic) => ({
     id: topic.topic_id,
-    sectionCount: topic.sections.filter((section) => !metadataSectionTitles.has(section.title.trim())).length ||
-      Math.max(
-        b07TopicEvidenceById[topic.topic_id]?.argumentChains.length ?? 0,
-        topic.timeline?.length ?? 0,
-        topic.shared_findings?.length ?? 0,
-      ),
+    sectionCount: b07TopicEvidenceById[topic.topic_id]?.argumentChains.length ??
+      (topic.sections.filter((section) => !metadataSectionTitles.has(section.title.trim())).length ||
+        Math.max(topic.timeline?.length ?? 0, topic.shared_findings?.length ?? 0)),
     methodCount: topic.methods.length,
     references: topic.references,
   })));

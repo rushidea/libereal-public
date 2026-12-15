@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import ResearchTopicPage, { generateStaticParams } from '@/app/research/trends/[slug]/page';
+import ResearchTopicMiniReview from '@/components/research/ResearchTopicMiniReview';
 import { b01Snapshot } from '@/data/knowledge/research-trends-b01';
 import { b06Snapshot } from '@/data/knowledge/research-trends-b06';
 import { b07Snapshot } from '@/data/knowledge/research-trends-b07';
 import { b07TopicEvidenceById } from '@/data/knowledge/research-trends-b07-evidence';
-import { getResearchDeepDiveTopicBySlug } from '@/data/knowledge/research-trends-deep-dive';
+import { getResearchDeepDiveTopicBySlug, hasDedicatedResearchTrendRoute } from '@/data/knowledge/research-trends-deep-dive';
 import { tumorSpatialImmunitySnapshot } from '@/data/knowledge/tumor-spatial-immunity';
 import { researchTrendTopics } from '@/data/research-trends-navigation';
 import { findForbiddenKnowledgeFields } from '@/lib/knowledge-staging';
@@ -11,23 +14,59 @@ import {
   extractEvaluationTableSection,
   getRelatedResearchTopics,
   getResearchTrendsCorpusMetrics,
+  isMiniReviewEnabledTopic,
   isMiniReviewPilotTopic,
   isTemplatedMethodExtra,
   MINI_REVIEW_PILOT_TOPIC_IDS,
   splitOverviewParagraphs,
 } from '@/lib/research-trends-mini-review';
 
+vi.mock('@/components/AdaptiveHeader', () => ({ default: () => null }));
+vi.mock('@/components/SiteFooter', () => ({ default: () => null }));
+vi.mock('@/components/mobile/MobileBottomNav', () => ({ default: () => null }));
+
 const h025 = b01Snapshot.topics.find((topic) => topic.topic_id === 'H025')!;
 const h001 = b06Snapshot.topics.find((topic) => topic.topic_id === 'H001')!;
 const h003 = b07Snapshot.topics.find((topic) => topic.topic_id === 'H003')!;
 const publishedTopics = researchTrendTopics.filter((topic) => topic.status === 'published');
+const dynamicPublishedTopics = publishedTopics.filter(({ slug }) => !hasDedicatedResearchTrendRoute(slug));
 const methodFields = ['workflow', 'quality_control', 'result_interpretation'] as const;
+const structuredEvidenceTopicIds = ['H003', 'H004', 'H008', 'H009'] as const;
 
-describe('mini-review pilot', () => {
-  it('selects only H025 and H003', () => {
+describe('mini-review rollout', () => {
+  it('preserves the historical H025 and H003 pilot membership', () => {
     expect([...MINI_REVIEW_PILOT_TOPIC_IDS]).toEqual(['H025', 'H003']);
     expect(researchTrendTopics.filter(({ id }) => isMiniReviewPilotTopic(id)).map(({ id }) => id)).toEqual(['H003', 'H025']);
     expect(isMiniReviewPilotTopic('unknown')).toBe(false);
+  });
+
+  it('enables all 42 published dynamic topics and keeps H022 on its dedicated route', () => {
+    expect(dynamicPublishedTopics).toHaveLength(42);
+    expect(researchTrendTopics.filter(({ id }) => isMiniReviewEnabledTopic(id))).toEqual(dynamicPublishedTopics);
+    expect(generateStaticParams().filter(({ slug }) => slug === 'tumor-spatial-immunity')).toEqual([]);
+    expect(hasDedicatedResearchTrendRoute('tumor-spatial-immunity')).toBe(true);
+    for (const id of ['H013', 'H022', 'H039', 'unknown']) expect(isMiniReviewEnabledTopic(id), id).toBe(false);
+  });
+
+  it('renders the published dynamic topics through the shared review with closed fragment links', async () => {
+    const generatedSlugs = generateStaticParams().map(({ slug }) => slug);
+    let topicCountWithComparisonTable = 0;
+
+    for (const { id, slug } of dynamicPublishedTopics) {
+      expect(generatedSlugs, id).toContain(slug);
+      const page = await ResearchTopicPage({ params: Promise.resolve({ slug }) });
+      expect(page.type, id).toBe(ResearchTopicMiniReview);
+      const markup = renderToStaticMarkup(page);
+      const ids = [...markup.matchAll(/ id="([^"]+)"/g)].map(([, target]) => target);
+      const idSet = new Set(ids);
+      const links = [...markup.matchAll(/ href="#([^"]+)"/g)].map(([, target]) => target);
+      expect(idSet.size, id).toBe(ids.length);
+      expect(links.filter((target) => !idSet.has(target)), id).toEqual([]);
+      expect(ids, id).toEqual(expect.arrayContaining(['overview', 'research-progress', 'research-methods', 'references', 'ref-1']));
+      if (/<caption[^>]*>跨研究比较维度<\/caption>/.test(markup)) topicCountWithComparisonTable++;
+    }
+
+    expect(topicCountWithComparisonTable).toBe(26);
   });
 });
 
@@ -116,40 +155,72 @@ describe('evaluation table extraction', () => {
     ]);
   });
 
-  it('prefers the titled table and otherwise selects the first complete Markdown table', () => {
-    const table = {
-      section_id: 'table', title: '资料', source_ids: ['ref'],
-      body: '| 指标 | 说明 |\r\n| :--- | ---: |\r\n| 甲 | 乙\\|丙 |',
-    };
-    const titledTable = { ...table, section_id: 'preferred', title: '比较不同研究时应先看什么（示例）' };
-    const prose = { ...titledTable, section_id: 'prose', body: `说明\n${table.body}` };
+  const table = {
+    section_id: 'table', title: '资料', source_ids: ['ref'],
+    body: '| 指标 | 说明 |\r\n| :--- | ---: |\r\n| 甲 | 乙\\|丙 |',
+  };
+
+  it.each(['研究方法的跨研究比较维度', '比较不同研究时应先看什么（示例）'])('prefers a complete table titled %s', (title) => {
+    const titledTable = { ...table, section_id: 'preferred', title };
+    const prose = { ...titledTable, section_id: 'prose', body: '说明' };
 
     expect(extractEvaluationTableSection([prose, table, titledTable])).toEqual({
       evaluationTableSection: { section: titledTable, headers: ['指标', '说明'], rows: [['甲', '乙|丙']] },
       narrativeSections: [prose, table],
     });
-    expect(extractEvaluationTableSection([prose, table]).evaluationTableSection?.section).toBe(table);
-    const noSeparator = { ...table, body: '| 指标 | 说明 |\n| 甲 | 乙 |' };
-    expect(extractEvaluationTableSection([prose, noSeparator])).toEqual({
-      evaluationTableSection: null, narrativeSections: [prose, noSeparator],
+  });
+
+  it('skips malformed preferences and falls back to the first complete table', () => {
+    const invalidSections = [
+      '| 指标 | 说明 |\n| 甲 | 乙 |',
+      '| 指标 | 说明 |\n| --- | --- |',
+      '| 指标 | 说明 |\n| --- |\n| 甲 | 乙 |',
+      '| 指标 | 说明 |\n| --- | --- |\n| 甲 |',
+      '| 指标 | |\n| --- | --- |\n| 甲 | 乙 |',
+      `引言\n\n${table.body}\n\n结语`,
+    ].map((body, index) => ({ ...table, section_id: `invalid-${index}`, title: '跨研究比较维度', body }));
+    const fallback = { ...table, section_id: 'second-complete', body: '指标 | 说明\n--- | ---\n甲 | 乙' };
+
+    expect(extractEvaluationTableSection([...invalidSections, table, fallback])).toEqual({
+      evaluationTableSection: { section: table, headers: ['指标', '说明'], rows: [['甲', '乙|丙']] },
+      narrativeSections: [...invalidSections, fallback],
+    });
+    expect(extractEvaluationTableSection([...invalidSections, fallback]).evaluationTableSection?.section).toBe(fallback);
+    expect(extractEvaluationTableSection(invalidSections)).toEqual({
+      evaluationTableSection: null, narrativeSections: invalidSections,
     });
   });
 });
 
-describe('H003 structured evidence', () => {
-  it('publishes all reviewed rows with traceable references and public fields', () => {
-    const { H003 } = b07TopicEvidenceById;
-    const referenceIds = new Set(h003.references.map(({ source_id }) => source_id));
-    expect(H003.topicId).toBe('H003');
-    expect(H003.argumentChains.map(({ displayOrder }) => displayOrder)).toEqual([1, 2, 3, 4]);
-    expect(H003.progressMilestones.map(({ displayOrder }) => displayOrder)).toEqual([1, 2, 3, 4, 5]);
-    expect(H003.applicationScenarios.map(({ displayOrder }) => displayOrder)).toEqual([1, 2, 3, 4]);
+describe('B07 structured evidence', () => {
+  it.each(structuredEvidenceTopicIds)('has four chains, five milestones, and four applications for %s', (topicId) => {
+    const evidence = b07TopicEvidenceById[topicId];
+    const topic = b07Snapshot.topics.find(({ topic_id }) => topic_id === topicId)!;
+    const referenceIds = new Set(topic.references.map(({ source_id }) => source_id));
+    expect(evidence.topicId).toBe(topicId);
+    expect(evidence.argumentChains.map(({ displayOrder }) => displayOrder)).toEqual([1, 2, 3, 4]);
+    expect(evidence.progressMilestones.map(({ displayOrder }) => displayOrder)).toEqual([1, 2, 3, 4, 5]);
+    expect(evidence.applicationScenarios.map(({ displayOrder }) => displayOrder)).toEqual([1, 2, 3, 4]);
 
-    for (const item of [...H003.argumentChains, ...H003.progressMilestones, ...H003.applicationScenarios]) {
+    for (const item of [...evidence.argumentChains, ...evidence.progressMilestones, ...evidence.applicationScenarios]) {
       expect(item.sourceIds.length).toBeGreaterThan(0);
       for (const sourceId of item.sourceIds) expect(referenceIds.has(sourceId), sourceId).toBe(true);
     }
+  });
 
+  it('exposes the public evidence fields without internal review or commercial fields', () => {
+    expect(Object.keys(b07TopicEvidenceById).sort()).toEqual([...structuredEvidenceTopicIds].sort());
+    const allowedRowKeys = {
+      argumentChains: ['chainId', 'displayOrder', 'questionOrigin', 'studyDesign', 'representativeResult', 'whatItSupports', 'whatItDoesNotSupport', 'sourceIds'],
+      progressMilestones: ['milestoneId', 'displayOrder', 'timeframe', 'title', 'researchQuestion', 'studyPath', 'keyFinding', 'evidenceLevel', 'boundary', 'sourceIds'],
+      applicationScenarios: ['applicationId', 'displayOrder', 'area', 'context', 'studyQuestion', 'evidenceSummary', 'evidenceStage', 'boundary', 'sourceIds'],
+    };
+    for (const evidence of Object.values(b07TopicEvidenceById)) {
+      expect(Object.keys(evidence).sort()).toEqual([...Object.keys(allowedRowKeys), 'topicId'].sort());
+      for (const key of ['argumentChains', 'progressMilestones', 'applicationScenarios'] as const) {
+        for (const row of evidence[key]) expect(Object.keys(row).sort()).toEqual([...allowedRowKeys[key]].sort());
+      }
+    }
     expect(findForbiddenKnowledgeFields(b07TopicEvidenceById)).toEqual([]);
     expect(JSON.stringify(b07TopicEvidenceById)).not.toMatch(
       /"(?:review_?status|review_?notes|model|prompt|product_?id|catalog_?number|price|stock_?quantity)"\s*:/i,
@@ -175,9 +246,36 @@ describe('related topics', () => {
     }
   });
 
+  it.each([
+    ['H001', 'H014'], ['H002', 'H040'], ['H004', 'H026'], ['H005', 'H009'], ['H006', 'H007'],
+    ['H007', 'H006'], ['H008', 'H022'], ['H009', 'H008'], ['H010', 'H036'], ['H011', 'H017'],
+    ['H014', 'H001'], ['H015', 'H001'],
+    ['H016', 'H026'], ['H017', 'H029'], ['H019', 'H027'], ['H020', 'H042'], ['H023', 'H006'],
+    ['H024', 'H022'], ['H026', 'H037'], ['H027', 'H019'], ['H028', 'H009'], ['H029', 'H004'],
+    ['H031', 'H033'], ['H032', 'H041'], ['H033', 'H038'], ['H034', 'H036'], ['H036', 'H011'],
+    ['H037', 'H026'], ['H040', 'H003'],
+    ['H041', 'H032'], ['H042', 'H020'], ['H044', 'H045'], ['H045', 'H044'],
+  ])('links %s to %s as a scientific association', (topicId, relatedId) => {
+    expect(getRelatedResearchTopics(topicId)).toContainEqual(expect.objectContaining({
+      id: relatedId, relationHint: '跨专题关联',
+    }));
+  });
+
+  it('returns unique published links with no self-link throughout the corpus', () => {
+    const publishedIds = new Set(publishedTopics.map(({ id }) => id));
+    for (const { id } of publishedTopics) {
+      const relatedIds = getRelatedResearchTopics(id).map((related) => related.id);
+      expect(relatedIds.length, id).toBeGreaterThan(0);
+      expect(relatedIds.every((relatedId) => publishedIds.has(relatedId)), id).toBe(true);
+      expect(relatedIds, id).not.toContain(id);
+      expect(new Set(relatedIds).size, id).toBe(relatedIds.length);
+    }
+  });
+
   it('uses same-section matches before same-group matches and respects the limit', () => {
-    expect(getRelatedResearchTopics('H019').map(({ id, relationHint }) => [id, relationHint])).toEqual([
-      ['H020', '同方向专题'], ['H021', '同领域延伸'],
+    expect(getRelatedResearchTopics('H012').map(({ id, relationHint }) => [id, relationHint])).toEqual([
+      ['H010', '同方向专题'], ['H011', '同方向专题'], ['H004', '同领域延伸'],
+      ['H005', '同领域延伸'], ['H006', '同领域延伸'],
     ]);
     expect(getRelatedResearchTopics('H025', 2).map(({ id, relationHint }) => [id, relationHint])).toEqual([
       ['H022', '跨专题关联'], ['H026', '跨专题关联'],
@@ -203,7 +301,9 @@ describe('corpus metrics', () => {
       expect(metrics.referenceCount, id).toBeGreaterThan(0);
     }
     expect(metricsByTopicId.H025.sectionCount).toBe(6);
-    expect(metricsByTopicId.H003.sectionCount).toBe(4);
+    for (const id of structuredEvidenceTopicIds) {
+      expect(metricsByTopicId[id].sectionCount, id).toBe(b07TopicEvidenceById[id].argumentChains.length);
+    }
     expect(metricsByTopicId.H022.sectionCount).toBe(tumorSpatialImmunitySnapshot.spatialThemes.length);
     expect(Object.values(metricsByTopicId).reduce((sum, topic) => sum + topic.referenceCount, 0)).toBe(totalReferenceRecords);
   });

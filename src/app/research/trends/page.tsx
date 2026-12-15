@@ -57,15 +57,15 @@ export default function ResearchTrendsPage() {
           </dl>
         </header>
 
-        <section className="grid gap-4 py-8 md:grid-cols-2" aria-label="阅读说明">
+        <section className="grid gap-4 py-8 md:grid-cols-2" aria-label="证据标准与适用边界">
           <article className={`border-l-2 border-l-[var(--brand-color-primary)] p-4 ${miniReviewStyles.card}`}>
-            <h2 className={miniReviewStyles.cardTitle}>怎样判断研究热点</h2>
+            <h2 className={miniReviewStyles.cardTitle}>热点遴选与证据标准</h2>
             <p className={`mt-2 ${miniReviewStyles.cardBody}`}>
               页面收录的方向均有来自不同研究问题或方法的公开报道，并可追溯至原始来源。单篇论文适合作为线索，不能代表整个方向。
             </p>
           </article>
           <article className={`border-l-2 border-l-[var(--brand-color-warning)] p-4 ${miniReviewStyles.card}`}>
-            <h2 className={miniReviewStyles.cardTitle}>阅读范围</h2>
+            <h2 className={miniReviewStyles.cardTitle}>适用范围与边界</h2>
             <p className={`mt-2 ${miniReviewStyles.cardBody}`}>
               本页用于了解研究方向和原始文献；临床判断、诊疗建议、实验方案和产品选择，仍须依据具体研究对象、实验条件及相关规范。
             </p>

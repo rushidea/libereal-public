@@ -18,7 +18,8 @@ import {
   miniReviewStyles,
   type MiniReviewMethod,
 } from '@/components/research/ResearchMiniReviewPrimitives';
-import TumorSpatialImmunityToc, { tumorSpatialImmunityChapters } from '@/components/research/TumorSpatialImmunityToc';
+import ResearchDeepDiveToc from '@/components/research/ResearchDeepDiveToc';
+import { tumorSpatialImmunityChapters } from '@/components/research/TumorSpatialImmunityToc';
 import { spatialOrganizationTerms, tumorSpatialImmunitySnapshot } from '@/data/knowledge/tumor-spatial-immunity';
 import { getRelatedResearchTopics, splitOverviewParagraphs } from '@/lib/research-trends-mini-review';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -29,9 +30,21 @@ const heroArtwork = {
   alt: '',
 };
 
+const chapters = {
+  ...tumorSpatialImmunityChapters,
+  locations: { ...tumorSpatialImmunityChapters.locations, label: '肿瘤免疫状态的空间分布' },
+  themes: { ...tumorSpatialImmunityChapters.themes, label: '跨癌种空间免疫特征', description: '跨癌种共性与癌种间异质性' },
+  methods: {
+    ...tumorSpatialImmunityChapters.methods,
+    label: '空间免疫研究技术与方法学比较',
+    description: '原理、流程、质控与证据推断边界',
+  },
+};
+const tocItems = Object.values(chapters);
+
 export const metadata: Metadata = {
   title: '肿瘤空间免疫研究热点',
-  description: '介绍肿瘤不同组织部位的免疫状态，以及多种癌症中反复出现的空间免疫共性和差异。',
+  description: '概述肿瘤不同组织区域的免疫状态，并比较空间免疫特征的跨癌种共性与癌种间异质性。',
   robots: {
     index: false,
     follow: false,
@@ -43,7 +56,6 @@ export const metadata: Metadata = {
 
 export default function TumorSpatialImmunityPage() {
   const topic = tumorSpatialImmunitySnapshot;
-  const chapters = tumorSpatialImmunityChapters;
   const references: ResearchReference[] = topic.references.map((reference) => ({
     number: reference.number,
     id: reference.id,
@@ -74,12 +86,11 @@ export default function TumorSpatialImmunityPage() {
           footerNote={`内容复核至 ${topic.asOfDate.replaceAll('-', '.')}`}
         />
         <div className="lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-10 xl:gap-14">
-          <TumorSpatialImmunityToc />
+          <ResearchDeepDiveToc items={tocItems} showMobileBackToTop />
           <div className="min-w-0">
             <MiniReviewChapter
               chapter={chapters.locations}
-              title="同一病灶内，不同区域承担不同的免疫作用"
-              intro="空间免疫研究首先要区分免疫细胞所在的组织部位。免疫细胞进入肿瘤实质、停留在侵袭边缘、聚集在血管周围或形成三级淋巴结构，分别反映不同的生物学状态。"
+              intro="免疫细胞进入肿瘤实质、停留于侵袭边缘、聚集于血管周围或形成三级淋巴结构，对应不同的组织位置与免疫状态。"
             >
               <ol className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {spatialOrganizationTerms.map((term) => (
@@ -94,8 +105,7 @@ export default function TumorSpatialImmunityPage() {
 
             <MiniReviewChapter
               chapter={chapters.themes}
-              title="多种癌症中反复出现的空间免疫现象"
-              intro="以下五类现象来自多种实体瘤研究。每一项先说明该部位的免疫特点，展开后可查看跨癌症的共同点、不同癌症中的差异，以及研究设计需要注意的内容。"
+              intro="以下五类空间免疫现象均见于多种实体瘤研究。各条目归纳相应组织区域的免疫特征、跨癌种共性、癌种间异质性与实验设计要点。"
             >
               <div className="space-y-3">
                 {topic.spatialThemes.map((theme) => (
@@ -107,9 +117,9 @@ export default function TumorSpatialImmunityPage() {
                     summary={theme.immuneDifference}
                   >
                     <dl className="space-y-4">
-                      <MiniReviewField label="共同点">{theme.commonality}</MiniReviewField>
-                      <MiniReviewField label="不同癌症中的差异">{theme.variation}</MiniReviewField>
-                      <MiniReviewField label="研究设计需要注意什么" boundary>{theme.researchValue}</MiniReviewField>
+                      <MiniReviewField label="跨癌种共性">{theme.commonality}</MiniReviewField>
+                      <MiniReviewField label="癌种间异质性">{theme.variation}</MiniReviewField>
+                      <MiniReviewField label="实验设计要点" boundary>{theme.researchValue}</MiniReviewField>
                     </dl>
                     <MiniReviewSourceCitations sourceIds={theme.sourceIds} referenceById={referenceById} />
                   </MiniReviewDisclosure>
@@ -119,8 +129,7 @@ export default function TumorSpatialImmunityPage() {
 
             <MiniReviewChapter
               chapter={chapters.methods}
-              title="如何选择空间免疫研究技术"
-              intro="各种技术测量不同的对象。空间 RNA 记录基因表达的位置，多重蛋白成像直接观察蛋白和细胞，免疫受体组库分析用于追踪淋巴细胞克隆。展开技术卡可查看测量原理、样本设计、实验与分析流程、质控与独立确认，以及结果能解释到哪一步。"
+              intro="空间 RNA 测量记录基因表达及其组织位置，多重蛋白成像解析蛋白与细胞分布，免疫受体组库分析追踪淋巴细胞克隆。各条目列出测量原理、样本设计、实验与分析流程、质控与独立确认以及证据推断边界。"
             >
               <MethodOverviewTable methods={methods} />
               <MiniReviewMethodDetails methods={methods} referenceById={referenceById} />

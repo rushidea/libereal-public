@@ -59,6 +59,7 @@ const sourceTypeLabels: Readonly<Record<string, string>> = {
 const metadataSectionTitles = new Set([
   '概述', '研究进展', '研究技术', '研究工具和方法', '应用与疾病关联', '参考文献', '科研参考范围',
 ]);
+const evaluationTableTitle = '跨研究比较维度';
 
 function ReviewParagraphs({ text }: { text: string }) {
   return (
@@ -106,7 +107,7 @@ export default function ResearchTopicMiniReview({
     contextLine: [reference.study_context, reference.study_design].filter(Boolean).join('；'),
     sourceTypeLabel: sourceTypeLabels[reference.source_type] ?? reference.source_type,
     url: reference.url,
-    linkLabel: reference.doi ? `DOI ${reference.doi}` : '查看原文',
+    linkLabel: reference.doi ? `DOI ${reference.doi}` : reference.pmid ? `PMID ${reference.pmid}` : '查看原文',
   }));
   const referenceById = new Map(references.map((reference) => [reference.id, reference]));
 
@@ -133,12 +134,27 @@ export default function ResearchTopicMiniReview({
   }
 
   addChapter('overview', '综述导读');
-  const evolutionChapter = milestones.length || timeline.length ? addChapter('research-evolution', '演进脉络') : null;
-  const synthesisChapter = progressSection || contentSections.length || argumentChains.length ? addChapter('core-synthesis', '核心议题与论证链') : null;
-  const sharedChapter = sharedFindings.length ? addChapter('shared-findings', '跨研究共识') : null;
-  const methodsChapter = addChapter('research-methods', '研究技术与选型');
-  const applicationsChapter = applicationSection || applications.length || relatedPublicTools.length ? addChapter('applications', '应用与疾病关联') : null;
+  const evolutionChapter = milestones.length || timeline.length ? addChapter('research-evolution', '研究脉络演进') : null;
+  const synthesisChapter = progressSection || contentSections.length || argumentChains.length ? addChapter('core-synthesis', '核心议题与实证依据') : null;
+  const sharedChapter = sharedFindings.length ? addChapter('shared-findings', '跨研究共识与外推边界') : null;
+  const methodsChapter = addChapter('research-methods', '研究技术与方法学比较');
+  const applicationsChapter = applicationSection || applications.length || relatedPublicTools.length ? addChapter('applications', '转化应用与疾病关联') : null;
   const referencesChapter = addChapter('references', '参考文献与延伸阅读');
+
+  const chronologicalEntries = timeline.length > 0 ? (
+    <ol id={applicationsChapter ? undefined : 'applications'} className="scroll-mt-20 lg:scroll-mt-6">
+      {timeline.map((item) => (
+        <li key={item.display_order} className="grid gap-2 pb-5 last:pb-0 sm:grid-cols-[4rem_minmax(0,1fr)]">
+          <time dateTime={String(item.year)} className={`font-mono font-medium tabular-nums ${miniReviewStyles.meta}`}>{item.year}</time>
+          <div>
+            <ReviewParagraphs text={item.discovery} />
+            <p className={`mt-2 border-l-2 border-[var(--brand-color-border)] pl-3 ${miniReviewStyles.body}`}>{item.application}</p>
+            <MiniReviewSourceCitations sourceIds={item.source_ids} referenceById={referenceById} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  ) : null;
 
   return (
     <div className={`${uiSurfaces.page} min-h-screen pb-16 tabular-nums lg:pb-0`}>
@@ -159,47 +175,52 @@ export default function ResearchTopicMiniReview({
           <ResearchDeepDiveToc items={tocItems} />
           <div className="min-w-0">
             {evolutionChapter ? (
-              <MiniReviewChapter chapter={evolutionChapter} title="研究问题如何演进">
-                <ol className="ml-1 border-l border-[var(--brand-color-border)] pl-4 sm:pl-6">
-                  {milestones.length > 0 ? milestones.map((milestone) => (
-                    <li key={milestone.milestoneId} className="relative pb-6 last:pb-0 before:absolute before:top-1.5 before:-left-[calc(1rem+3px)] before:size-[6px] before:rounded-full before:bg-[var(--brand-color-primary)] sm:before:-left-[calc(1.5rem+3px)]">
-                      <p className={`font-mono font-medium tabular-nums ${miniReviewStyles.meta}`}>{milestone.timeframe}</p>
-                      <h3 className={`mt-1 ${miniReviewStyles.cardTitle}`}>{milestone.title}</h3>
-                      <p className={`mt-1 ${miniReviewStyles.body}`}>{milestone.keyFinding}</p>
-                      <p className={`mt-2 font-medium ${miniReviewStyles.meta}`}>{milestone.evidenceLevel}</p>
-                      <details className={`group mt-2 max-w-3xl px-3 ${miniReviewStyles.card}`}>
-                        <summary className={`flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 text-[length:var(--type-card-button)] font-medium marker:hidden ${uiSurfaces.text} ${uiSurfaces.focusRing}`}>
-                          研究问题、论证路径与边界
-                          <span aria-hidden="true"><span className="group-open:hidden">+</span><span className="hidden group-open:inline">−</span></span>
-                        </summary>
-                        <dl className="space-y-3 border-t border-[var(--brand-color-border)] py-3">
-                          <MiniReviewField label="研究问题">{milestone.researchQuestion}</MiniReviewField>
-                          <MiniReviewField label="论证路径">{milestone.studyPath}</MiniReviewField>
-                          <MiniReviewField label="边界限制" boundary>{milestone.boundary}</MiniReviewField>
-                        </dl>
-                      </details>
-                      <MiniReviewSourceCitations sourceIds={milestone.sourceIds} referenceById={referenceById} />
-                    </li>
-                  )) : timeline.map((item) => (
-                    <li key={item.display_order} className="grid gap-2 pb-5 last:pb-0 sm:grid-cols-[4rem_minmax(0,1fr)]">
-                      <time dateTime={String(item.year)} className={`font-mono font-medium tabular-nums ${miniReviewStyles.meta}`}>{item.year}</time>
-                      <div>
-                        <ReviewParagraphs text={item.discovery} />
-                        <p className={`mt-2 border-l-2 border-[var(--brand-color-border)] pl-3 ${miniReviewStyles.body}`}>{item.application}</p>
-                        <MiniReviewSourceCitations sourceIds={item.source_ids} referenceById={referenceById} />
-                      </div>
-                    </li>
-                  ))}
-                </ol>
+              <MiniReviewChapter chapter={evolutionChapter}>
+                <div id="research-progress" className="scroll-mt-20 lg:scroll-mt-6">
+                  {milestones.length > 0 ? (
+                    <ol className="ml-1 border-l border-[var(--brand-color-border)] pl-4 sm:pl-6">
+                      {milestones.map((milestone) => (
+                        <li key={milestone.milestoneId} className="relative pb-6 last:pb-0 before:absolute before:top-1.5 before:-left-[calc(1rem+3px)] before:size-[6px] before:rounded-full before:bg-[var(--brand-color-primary)] sm:before:-left-[calc(1.5rem+3px)]">
+                          <p className={`font-mono font-medium tabular-nums ${miniReviewStyles.meta}`}>{milestone.timeframe}</p>
+                          <h3 className={`mt-1 ${miniReviewStyles.cardTitle}`}>{milestone.title}</h3>
+                          <p className={`mt-1 ${miniReviewStyles.body}`}>{milestone.keyFinding}</p>
+                          <p className={`mt-2 font-medium ${miniReviewStyles.meta}`}>{milestone.evidenceLevel}</p>
+                          <details className={`group mt-2 max-w-3xl px-3 ${miniReviewStyles.card}`}>
+                            <summary className={`flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 text-[length:var(--type-card-button)] font-medium marker:hidden ${uiSurfaces.text} ${uiSurfaces.focusRing}`}>
+                              研究问题、路径与外推边界
+                              <span aria-hidden="true"><span className="group-open:hidden">+</span><span className="hidden group-open:inline">−</span></span>
+                            </summary>
+                            <dl className="space-y-3 border-t border-[var(--brand-color-border)] py-3">
+                              <MiniReviewField label="研究问题">{milestone.researchQuestion}</MiniReviewField>
+                              <MiniReviewField label="论证路径">{milestone.studyPath}</MiniReviewField>
+                              <MiniReviewField label="边界限制" boundary>{milestone.boundary}</MiniReviewField>
+                            </dl>
+                          </details>
+                          <MiniReviewSourceCitations sourceIds={milestone.sourceIds} referenceById={referenceById} />
+                        </li>
+                      ))}
+                    </ol>
+                  ) : chronologicalEntries}
+                  {milestones.length > 0 && chronologicalEntries ? (
+                    <details className="group mt-6 border-t border-[var(--brand-color-border)] pt-2">
+                      <summary className={`flex min-h-[44px] cursor-pointer list-none items-center gap-2 text-[length:var(--type-button)] font-medium marker:hidden ${uiSurfaces.text} ${uiSurfaces.focusRing}`}>
+                        按年研究纪要
+                        <span aria-hidden="true"><span className="group-open:hidden">+</span><span className="hidden group-open:inline">−</span></span>
+                      </summary>
+                      <div className="pt-3">{chronologicalEntries}</div>
+                    </details>
+                  ) : null}
+                </div>
               </MiniReviewChapter>
             ) : null}
 
             {synthesisChapter ? (
-              <MiniReviewChapter chapter={synthesisChapter} title="代表性研究支持了哪些判断">
+              <MiniReviewChapter chapter={synthesisChapter}>
+                {!evolutionChapter ? <span id="research-progress" className="block scroll-mt-20 lg:scroll-mt-6" /> : null}
                 {evaluationTableSection ? (
                   <div id={evaluationTableSection.section.section_id} className="mb-8 scroll-mt-20 lg:scroll-mt-6">
-                    <h3 className={`mb-3 ${miniReviewStyles.cardTitle}`}>阅读标尺：比较不同研究时先看什么</h3>
-                    <MiniReviewComparisonTable caption={evaluationTableSection.section.title} headers={evaluationTableSection.headers} rows={evaluationTableSection.rows} />
+                    <h3 className={`mb-3 ${miniReviewStyles.cardTitle}`}>{evaluationTableTitle}</h3>
+                    <MiniReviewComparisonTable caption={evaluationTableTitle} headers={evaluationTableSection.headers} rows={evaluationTableSection.rows} />
                     <MiniReviewSourceCitations sourceIds={evaluationTableSection.section.source_ids} referenceById={referenceById} />
                   </div>
                 ) : null}
@@ -251,16 +272,16 @@ export default function ResearchTopicMiniReview({
             ) : null}
 
             {sharedChapter ? (
-              <MiniReviewChapter chapter={sharedChapter} title="不同研究反复观察到什么">
+              <MiniReviewChapter chapter={sharedChapter}>
                 <div className="grid gap-3">
                   {sharedFindings.map((finding) => (
                     <article key={finding.finding_id} className={`p-4 pb-2 wrap-anywhere ${miniReviewStyles.card}`}>
                       <h3 className={miniReviewStyles.cardTitle}>{finding.title}</h3>
                       <dl className="mt-3">
-                        <MiniReviewField label="共同结论">{finding.shared_result}</MiniReviewField>
+                        <MiniReviewField label="跨研究共同结论">{finding.shared_result}</MiniReviewField>
                       </dl>
                       <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                        <MiniReviewField label="实验设计怎么用">{finding.research_use}</MiniReviewField>
+                        <MiniReviewField label="实验设计要点">{finding.research_use}</MiniReviewField>
                         <MiniReviewField label="外推边界" boundary>{finding.boundary}</MiniReviewField>
                       </dl>
                       <MiniReviewSourceCitations sourceIds={finding.source_ids} referenceById={referenceById} />
@@ -270,13 +291,13 @@ export default function ResearchTopicMiniReview({
               </MiniReviewChapter>
             ) : null}
 
-            <MiniReviewChapter chapter={methodsChapter} title="按研究问题选择测量方法" intro="先比较各方法的测量对象和限制，再展开查看样本设计和解释范围。">
+            <MiniReviewChapter chapter={methodsChapter} intro="下表汇总各方法学路径的测量对象、适用问题与主要局限；展开条目可查阅样本设计与质控要点。">
               <MethodOverviewTable methods={methods} />
               <MiniReviewMethodDetails methods={methods} referenceById={referenceById} />
             </MiniReviewChapter>
 
             {applicationsChapter ? (
-              <MiniReviewChapter chapter={applicationsChapter} title="从研究结果走向应用需要哪些证据">
+              <MiniReviewChapter chapter={applicationsChapter}>
                 {applicationSection ? (
                   <div id={applicationSection.section_id} className="mb-5 scroll-mt-20 lg:scroll-mt-6">
                     <ReviewParagraphs text={applicationSection.body} />

@@ -7,7 +7,7 @@ describe('B09 public research snapshots', () => {
     expect(b09Snapshot.topics).toHaveLength(4);
     for (const topic of b09Snapshot.topics) {
       expect(topic.sections).toHaveLength(8);
-      expect(topic.sections[0]?.title).toBe('比较不同研究时应先看什么');
+      expect(topic.sections[0]?.title).toBe('跨研究比较维度');
       expect(topic.methods).toHaveLength(5);
       expect(topic.shared_findings).toHaveLength(5);
       expect(topic.references).toHaveLength(20);

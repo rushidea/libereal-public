@@ -78,7 +78,7 @@ export function MiniReviewHero({
   const { coreQuestion, reviewLine, comparisonBoundary, extraParagraphs } = overview;
 
   return (
-    <header id="overview" className="relative isolate overflow-hidden border-b border-[var(--brand-color-border)] pb-10 sm:pb-12">
+    <header id="overview" className="relative isolate scroll-mt-20 overflow-hidden border-b border-[var(--brand-color-border)] pb-10 lg:scroll-mt-6 sm:pb-12">
       {heroArtwork ? (
         <picture className="pointer-events-none absolute inset-y-0 right-0 w-full select-none opacity-45 mix-blend-multiply [mask-image:radial-gradient(ellipse_38%_56%_at_66%_50%,black_10%,rgba(0,0,0,0.45)_52%,transparent_86%)] dark:opacity-55 dark:mix-blend-screen sm:w-3/4">
           <source srcSet={heroArtwork.avif} type="image/avif" />
@@ -140,7 +140,8 @@ export function MiniReviewSectionHeading({
   return (
     <div className="max-w-3xl">
       <p className={`font-medium ${miniReviewStyles.meta}`}>
-        <span className={`font-mono tabular-nums ${uiSurfaces.textInteractive}`}>{number}</span> · {label}
+        <span className={`font-mono tabular-nums ${uiSurfaces.textInteractive}`}>{number}</span>
+        {label !== title ? ` · ${label}` : null}
       </p>
       <h2 id={id} className={`mt-2 ${miniReviewStyles.sectionTitle}`}>{title}</h2>
       {intro ? <p className={`mt-3 ${miniReviewStyles.body}`}>{intro}</p> : null}
@@ -150,19 +151,17 @@ export function MiniReviewSectionHeading({
 
 export function MiniReviewChapter({
   chapter,
-  title,
   intro,
   children,
 }: {
   chapter: DeepDiveTocItem;
-  title: string;
   intro?: string;
   children: ReactNode;
 }) {
   const headingId = `${chapter.id}-heading`;
   return (
     <section id={chapter.id} aria-labelledby={headingId} className="scroll-mt-20 border-b border-[var(--brand-color-border)] py-12 lg:scroll-mt-6 sm:py-16">
-      <MiniReviewSectionHeading id={headingId} number={chapter.number} label={chapter.label} title={title} intro={intro} />
+      <MiniReviewSectionHeading id={headingId} number={chapter.number} label={chapter.label} title={chapter.label} intro={intro} />
       <div className="mt-6">{children}</div>
     </section>
   );
@@ -222,8 +221,8 @@ export function MethodOverviewTable({ methods }: { methods: readonly MethodOverv
 
   return (
     <MiniReviewComparisonTable
-      caption="研究技术速览"
-      headers={['技术与方法', '测量对象', '适合回答的问题', '关键限制']}
+      caption="研究技术与方法学比较"
+      headers={['技术与方法', '测量对象', '适用研究问题', '主要局限']}
       rows={methods.map(({ title, category, answers, limitations }) => [title, category, answers, limitations])}
     />
   );
@@ -316,12 +315,12 @@ export function MiniReviewMethodDetails({
         <MiniReviewDisclosure key={method.id} number={method.number} title={method.title} label={method.category} summary={method.summary} open={index === 0}>
           <dl className="grid gap-4 sm:grid-cols-2">
             <MiniReviewField label="测量原理">{method.principle}</MiniReviewField>
-            <MiniReviewField label="适合回答的问题">{method.answers}</MiniReviewField>
+            <MiniReviewField label="适用研究问题">{method.answers}</MiniReviewField>
             <MiniReviewField label="样本与实验设计">{method.sampleDesign}</MiniReviewField>
             {method.workflow ? <MiniReviewField label="实验与分析流程">{method.workflow}</MiniReviewField> : null}
             {method.qualityControl ? <MiniReviewField label="质控与独立确认">{method.qualityControl}</MiniReviewField> : null}
-            {method.resultInterpretation ? <MiniReviewField label="结果能解释到哪一步">{method.resultInterpretation}</MiniReviewField> : null}
-            <MiniReviewField label="解释结果时需要注意" boundary>{method.limitations}</MiniReviewField>
+            {method.resultInterpretation ? <MiniReviewField label="证据推断边界">{method.resultInterpretation}</MiniReviewField> : null}
+            <MiniReviewField label="局限性与注意事项" boundary>{method.limitations}</MiniReviewField>
           </dl>
           <MiniReviewSourceCitations sourceIds={method.sourceIds} referenceById={referenceById} />
         </MiniReviewDisclosure>
