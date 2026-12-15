@@ -26,9 +26,15 @@ afterEach(() => {
 
 describe('public native dialogs', () => {
   it('closes a stale community deletion on identity change and submits only once after a fresh confirmation', async () => {
-    const writes: Array<[string, string]> = [];
+    const writes: Array<[string, string, unknown]> = [];
+    let finishSecondRead!: (value: Response) => void;
     vi.stubGlobal('fetch', vi.fn(async (target: string, init?: RequestInit) => {
-      if (init?.method) writes.push([target, init.method]);
+      if (init?.method) {
+        writes.push([target, init.method, init.body ? JSON.parse(String(init.body)) : null]);
+      }
+      if (viewer.id === 'second-synthetic-viewer' && !init?.method) {
+        return new Promise<Response>(resolve => { finishSecondRead = resolve; });
+      }
       return Response.json({ recipes: [recipe] });
     }));
     const { rerender } = render(<ProtocolsPanel />);
@@ -38,7 +44,13 @@ describe('public native dialogs', () => {
     viewer.id = 'second-synthetic-viewer';
     rerender(<ProtocolsPanel />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(recipe.name)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '提交审核' })).not.toBeInTheDocument();
     expect(writes).toEqual([]);
+    await act(async () => finishSecondRead(Response.json({
+      recipes: [{ ...recipe, id: 'second-synthetic-draft', name: '另一合成草稿' }],
+    })));
+    await screen.findByText('另一合成草稿');
 
     fireEvent.click(screen.getByRole('button', { name: '提交审核' }));
     const dialog = await screen.findByRole('dialog', { name: '提交审核？' });
@@ -47,7 +59,7 @@ describe('public native dialogs', () => {
       fireEvent.click(submit);
       fireEvent.click(submit);
     });
-    await waitFor(() => expect(writes).toEqual([['/api/user/recipes/submit', 'POST']]));
+    await waitFor(() => expect(writes).toEqual([['/api/user/recipes/submit', 'POST', { id: 'second-synthetic-draft' }]]));
   });
 
   it('reports an unsuccessful community deletion inside the page', async () => {

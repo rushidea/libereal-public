@@ -14,14 +14,19 @@ const recipeStatusTone = { draft: 'neutral', pending: 'warning', approved: 'succ
 const recipeFilters = { all: '全部', draft: '草稿', pending: '待审核', approved: '已批准', rejected: '已拒绝' } as const;
 
 export function ProtocolsPanel() {
+  const { data: session, status } = useSession();
+  const viewerId = status === 'authenticated' ? session?.user?.id : undefined;
+  if (!viewerId) return <AccountRecordLoading inline />;
+  return <PersonalProtocols key={viewerId} viewerId={viewerId} />;
+}
+
+function PersonalProtocols({ viewerId }: { viewerId: string }) {
   const [recipes, setRecipes] = useState<UserRecipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'draft' | 'pending' | 'approved' | 'rejected'>('all');
   const [editing, setEditing] = useState<UserRecipe | null>(null);
   const [showEditor, setShowEditor] = useState(false);
-  const { data: session, status } = useSession();
-  const viewerId = session?.user?.id ?? session?.user?.email;
-  const scope = status === 'authenticated' && viewerId && !showEditor && !loading
+  const scope = !showEditor && !loading
     ? JSON.stringify([viewerId, filter, recipes.map(({ id, status, updatedAt }) => [id, status, updatedAt])])
     : null;
   const { requestConfirmation, confirmation } = useAccountConfirmation(scope);
@@ -277,14 +282,19 @@ export function ProtocolsPanel() {
 }
 
 export function RecipesPanel() {
+  const { data: session, status } = useSession();
+  const viewerId = status === 'authenticated' ? session?.user?.id : undefined;
+  if (!viewerId) return <AccountRecordLoading inline />;
+  return <PersonalRecipes key={viewerId} viewerId={viewerId} />;
+}
+
+function PersonalRecipes({ viewerId }: { viewerId: string }) {
   const [recipes, setRecipes] = useState<UserRecipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'draft' | 'pending' | 'approved' | 'rejected'>('all');
   const [editing, setEditing] = useState<UserRecipe | null>(null);
   const [showEditor, setShowEditor] = useState(false);
-  const { data: session, status } = useSession();
-  const viewerId = session?.user?.id ?? session?.user?.email;
-  const scope = status === 'authenticated' && viewerId && !showEditor && !loading
+  const scope = !showEditor && !loading
     ? JSON.stringify([viewerId, filter, recipes.map(({ id, status, updatedAt }) => [id, status, updatedAt])])
     : null;
   const { requestConfirmation, confirmation } = useAccountConfirmation(scope);
