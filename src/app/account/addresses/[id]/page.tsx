@@ -1,13 +1,15 @@
 'use client';
 
 import { use } from 'react';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, MapPin, Edit2, Star, Trash2, CheckCircle } from 'lucide-react';
+import { ArrowLeft, MapPin, Edit2, Star, Trash2 } from 'lucide-react';
 
-import QuickOrderModal from '@/components/QuickOrderModal';
+import { AccountRecordLoading, AccountRecordState, useAccountConfirmation, useAccountNotice } from '@/components/account/AccountRecordState';
+import { KeyValueList, LoadingButton, StatusDot } from '@/components/ui';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -29,33 +31,34 @@ export default function AddressDetailPage({ params }: { params: Promise<{ id: st
   const { id } = use(params);
   const { data: session, status } = useSession();
   const router = useRouter();
+  const viewerId = status === 'authenticated' ? session?.user?.id ?? null : null;
+  useEffect(() => {
+    if (status === 'unauthenticated') router.replace('/login?callbackUrl=/account/addresses');
+  }, [status, router]);
+  if (!viewerId) return <AccountRecordLoading shape="detail" message="正在读取收货地址…" />;
+  return <AddressDetail key={JSON.stringify([viewerId, id])} id={id} viewerId={viewerId} />;
+}
+
+function AddressDetail({ id, viewerId }: { id: string; viewerId: string }) {
+  const router = useRouter();
   const [address, setAddress] = useState<Address | null>(null);
   const [loading, setLoading] = useState(true);
   const [showEdit, setShowEdit] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', address: '', institution: '' });
-  const [error, setError] = useState('');
-  const [showQuickOrder, setShowQuickOrder] = useState(false);
-  const [showUserMenu, setShowUserMenu] = useState(false);
-  const [showNotifMenu, setShowNotifMenu] = useState(false);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [role, setRole] = useState('customer');
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [unreadCount, setUnreadCount] = useState(0);
-  const userRef = useRef<HTMLDivElement>(null);
-  const notifRef = useRef<HTMLDivElement>(null);
+  const { showNotice, clearNotice, notice } = useAccountNotice();
+  const { requestConfirmation, confirmation } = useAccountConfirmation(
+    address?.id === id && !loading && !saving ? JSON.stringify([viewerId, id, address.updatedAt, address.isDefault]) : null,
+  );
 
   useEffect(() => {
-    if (status === 'unauthenticated') {
-      router.replace('/login?callbackUrl=/account/addresses');
-    }
-  }, [status, router]);
-
-  useEffect(() => {
-    if (status !== 'authenticated' || !id) return;
-    fetch(`/api/addresses/${id}`)
-      .then(r => r.json())
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch(`/api/addresses/${id}`, { signal })
+      .then(response => response.json())
       .then(data => {
+        if (signal.aborted) return;
         if (data.error) {
           router.replace('/account/addresses');
           return;
@@ -67,46 +70,20 @@ export default function AddressDetailPage({ params }: { params: Promise<{ id: st
           address: data.address || '',
           institution: data.institution || '',
         });
-        setLoading(false);
       })
-      .catch(() => setLoading(false));
-  }, [status, id, router]);
+      .catch(() => {})
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [id, router]);
 
-  useEffect(() => {
-    if (!session?.user) return;
-    fetch('/api/auth/role')
-      .then(r => r.json())
-      .then(data => setRole(data.role ?? 'customer'))
-      .catch(() => setRole('customer'));
-    fetch('/api/notifications')
-      .then(r => r.json())
-      .then(data => {
-        const notifs = data.notifications || [];
-        const unread = notifs.filter((n: { isRead: boolean }) => !n.isRead);
-        setUnreadCount(unread.length);
-      })
-      .catch(() => {});
-  }, [session]);
-
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (showUserMenu && userRef.current && !userRef.current.contains(e.target as Node)) {
-        setShowUserMenu(false);
-      }
-      if (showNotifMenu && notifRef.current && !notifRef.current.contains(e.target as Node)) {
-        setShowNotifMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [showUserMenu, showNotifMenu]);
-
-  const handleSave = async () => {
+  const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving || deleting) return;
     if (!form.name || !form.phone || !form.address) {
-      setError('请填写收货人、手机和收货地址');
+      showNotice('请填写收货人、手机和收货地址');
       return;
     }
-    setError('');
+    clearNotice();
     setSaving(true);
     try {
       const res = await fetch(`/api/addresses/${id}`, {
@@ -119,45 +96,60 @@ export default function AddressDetailPage({ params }: { params: Promise<{ id: st
         setAddress(updated);
         setShowEdit(false);
       } else {
-        setError('更新失败');
+        showNotice('更新失败');
       }
     } catch {
-      setError('更新失败');
+      showNotice('更新失败');
     } finally {
       setSaving(false);
     }
   };
 
   const handleSetDefault = async () => {
-    await fetch(`/api/addresses/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isDefault: 1 }),
+    if (saving || deleting) return;
+    clearNotice();
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/addresses/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isDefault: 1 }),
+      });
+      if (!response.ok) throw new Error('设置默认地址失败');
+      setAddress(prev => prev ? { ...prev, isDefault: 1 } : null);
+    } catch {
+      showNotice('设置默认地址失败，请重试。');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = () => {
+    if (!address) return;
+    requestConfirmation({
+      title: '删除收货地址？',
+      description: `将移除「${address.name}」的这条收货地址。`,
+      variant: 'destructive',
+      confirmLabel: '删除地址',
+      failureMessage: '删除地址失败，请重试。',
+      perform: async (isCurrent) => {
+        if (!isCurrent() || saving) return;
+        clearNotice();
+        setDeleting(true);
+        try {
+          const response = await fetch(`/api/addresses/${id}`, { method: 'DELETE' });
+          if (!response.ok) throw new Error('删除地址失败');
+          if (isCurrent()) router.replace('/account/addresses');
+        } finally {
+          setDeleting(false);
+        }
+      },
     });
-    setAddress(prev => prev ? { ...prev, isDefault: 1 } : null);
   };
 
-  const handleDelete = async () => {
-    if (!confirm('确定删除该收货地址？')) return;
-    await fetch(`/api/addresses/${id}`, { method: 'DELETE' });
-    router.replace('/account/addresses');
-  };
+  if (loading) return <AccountRecordLoading shape="detail" message="正在读取收货地址…" />;
 
-  if (status === 'loading' || loading) {
-    return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-gray-500 dark:text-gray-400">加载中...</div>
-      </div>
-    );
-  }
-
-  if (!address) {
-    return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="text-gray-500 dark:text-gray-400">地址不存在</div>
-      </div>
-    );
-  }
+  if (!address) return <AccountRecordState message="地址不存在" back={{ href: '/account/addresses', label: '返回收货地址' }} />;
 
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
@@ -165,135 +157,122 @@ export default function AddressDetailPage({ params }: { params: Promise<{ id: st
 
       <div className="bg-white/65 dark:bg-slate-200/65 backdrop-blur-xl border-b border-gray-100 dark:border-slate-400">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5">
-          <nav className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-            <Link href="/" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">首页</Link>
-            <span className="text-gray-300 dark:text-gray-600">/</span>
-            <Link href="/account" className="hover:text-brand-600 dark:hover:text-brand-400 transition-colors">我的账户</Link>
-            <span className="text-gray-300 dark:text-gray-600">/</span>
-            <span className="text-gray-700 dark:text-gray-300 font-medium">收货地址</span>
+          <nav className="flex items-center gap-2 text-[length:var(--type-body)] text-[var(--brand-color-text)]">
+            <Link href="/" className="hover:text-[var(--brand-color-text-interactive-hover)] dark:hover:text-brand-400 transition-colors min-h-[44px] inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">首页</Link>
+            <span className="text-[var(--brand-color-text)]">/</span>
+            <Link href="/account" className="hover:text-[var(--brand-color-text-interactive-hover)] dark:hover:text-brand-400 transition-colors min-h-[44px] inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">我的账户</Link>
+            <span className="text-[var(--brand-color-text)]">/</span>
+            <span className="text-[var(--brand-color-text)] font-medium">收货地址</span>
           </nav>
         </div>
       </div>
 
-      {showQuickOrder && (
-        <QuickOrderModal onClose={() => setShowQuickOrder(false)} />
-      )}
-
       <main className="flex-1 max-w-2xl mx-auto w-full px-4 py-8 space-y-5">
+        {confirmation}
+        {notice}
         <div className="flex items-center gap-3">
-          <Link href="/account/addresses" className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700/50">
-            <ArrowLeft className="w-5 h-5 text-gray-600 dark:text-gray-400" />
+          <Link href="/account/addresses" aria-label="返回收货地址" className={`grid size-[44px] place-items-center ${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing}`}>
+            <ArrowLeft className="w-5 h-5 text-[var(--brand-color-text)]" />
           </Link>
           <div>
-            <h1 className="text-xl font-bold text-gray-900 dark:text-slate-900">收货地址</h1>
-            <p className="text-xs font-mono text-gray-400">{address.id}</p>
+            <h1 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">收货地址</h1>
+            <p className="text-[length:var(--type-meta)] font-mono text-[var(--brand-color-text-secondary)]">{address.id}</p>
           </div>
           {address.isDefault === 1 && (
-            <span className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium bg-brand-50 dark:bg-brand-500/20 text-brand-700 dark:text-brand-500">
-              <CheckCircle size={14} /> 默认地址
-            </span>
+            <StatusDot label="默认地址" tone="success" className="ml-auto" />
           )}
         </div>
 
-        <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-5">
+        <div className={`rounded-brand-lg p-5 ${uiSurfaces.panelStrong}`}>
           <div className="flex items-start gap-4 mb-6">
-            <div className={`w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 ${address.isDefault ? 'bg-brand-100 dark:bg-brand-500/30 text-brand-600 dark:text-brand-500' : 'bg-gray-100 dark:bg-gray-700/50 text-gray-400 dark:text-gray-500'}`}>
+            <div className={`w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 ${address.isDefault ? 'bg-brand-100 dark:bg-brand-500/30 text-[var(--brand-color-text-interactive)]' : 'bg-gray-100 dark:bg-gray-700/50 text-[var(--brand-color-text)]'}`}>
               <MapPin className="w-6 h-6" />
             </div>
-            <div className="flex-1">
-              <div className="flex items-center gap-2 mb-1">
-                <span className="font-bold text-gray-900 dark:text-slate-900 text-lg">{address.name}</span>
-                <span className="text-gray-500 dark:text-gray-400">{address.phone}</span>
-              </div>
-              <p className="text-gray-600 dark:text-gray-500">
-                {address.institution && <span className="text-gray-500 dark:text-gray-400">{address.institution} · </span>}
-                {address.address}
-              </p>
-            </div>
+            <KeyValueList className={`min-w-0 flex-1 ${uiSurfaces.text}`} items={[
+              { label: '收货人', value: address.name },
+              { label: '手机', value: address.phone },
+              { label: '收货地址', value: address.address },
+              ...(address.institution ? [{ label: '单位/实验室', value: address.institution }] : []),
+            ]} />
           </div>
 
           {!showEdit ? (
             <div className="flex flex-wrap gap-3">
               {address.isDefault !== 1 && (
                 <button
-                  onClick={handleSetDefault}
-                  className="flex-1 py-2.5 rounded-lg border border-gray-200 dark:border-slate-400 text-gray-600 dark:text-gray-600 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-400/20 flex items-center justify-center gap-2"
+                  type="button" onClick={handleSetDefault} disabled={saving || deleting}
+                  className={`flex min-h-[44px] items-center justify-center gap-2 ${uiSurfaces.button} ${uiSurfaces.focusRing} min-w-[44px]`}
                 >
                   <Star className="w-4 h-4" /> 设为默认
                 </button>
               )}
               <button
-                onClick={() => setShowEdit(true)}
-                className="flex-1 py-2.5 rounded-lg border border-brand-200 dark:border-brand-500/50 text-brand-700 dark:text-brand-600 text-sm font-medium hover:bg-brand-50 dark:hover:bg-brand-500/20 flex items-center justify-center gap-2"
+                type="button" onClick={() => setShowEdit(true)} disabled={saving || deleting}
+                className={`flex min-h-[44px] items-center justify-center gap-2 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing} min-w-[44px]`}
               >
                 <Edit2 className="w-4 h-4" /> 编辑
               </button>
               <button
-                onClick={handleDelete}
-                className="py-2.5 px-4 rounded-lg border border-red-200 dark:border-red-500/50 text-red-600 dark:text-red-500 text-sm font-medium hover:bg-red-50 dark:hover:bg-red-500/20 flex items-center justify-center gap-2"
+                type="button" onClick={handleDelete} disabled={saving || deleting}
+                className={`flex min-h-[44px] items-center justify-center gap-2 ${uiSurfaces.buttonDanger} hover:bg-[var(--brand-color-error-bg)]! dark:text-red-200! ${uiSurfaces.focusRing} min-w-[44px]`}
               >
                 <Trash2 className="w-4 h-4" /> 删除
               </button>
             </div>
           ) : (
-            <div className="space-y-4">
-              {error && (
-                <div className="p-3 bg-red-50 dark:bg-red-500/20 border border-red-200 dark:border-red-500/40 rounded-xl text-red-600 dark:text-red-500 text-sm">{error}</div>
-              )}
+            <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">收货人 <span className="text-red-500">*</span></label>
+                  <label htmlFor="detail-name" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">收货人 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
                   <input
+                    id="detail-name"
                     type="text"
                     value={form.name}
                     onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                    className="w-full px-3 py-2 border border-gray-200 dark:border-slate-400 rounded-lg text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+                    className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">手机 <span className="text-red-500">*</span></label>
+                  <label htmlFor="detail-phone" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">手机 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
                   <input
+                    id="detail-phone"
                     type="tel"
                     value={form.phone}
                     onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
-                    className="w-full px-3 py-2 border border-gray-200 dark:border-slate-400 rounded-lg text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+                    className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">单位/实验室</label>
+                <label htmlFor="detail-institution" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">单位/实验室</label>
                 <input
+                  id="detail-institution"
                   type="text"
                   value={form.institution}
                   onChange={e => setForm(f => ({ ...f, institution: e.target.value }))}
-                  className="w-full px-3 py-2 border border-gray-200 dark:border-slate-400 rounded-lg text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+                  className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">收货地址 <span className="text-red-500">*</span></label>
+                <label htmlFor="detail-address" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">收货地址 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
                 <input
+                  id="detail-address"
                   type="text"
                   value={form.address}
                   onChange={e => setForm(f => ({ ...f, address: e.target.value }))}
-                  className="w-full px-3 py-2 border border-gray-200 dark:border-slate-400 rounded-lg text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+                  className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
                 />
               </div>
               <div className="flex gap-3">
                 <button
-                  onClick={() => setShowEdit(false)}
-                  className="flex-1 py-2.5 rounded-lg border border-gray-200 dark:border-slate-400 text-gray-600 dark:text-gray-600 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-400/20"
+                  type="button" onClick={() => { setShowEdit(false); clearNotice(); }}
+                  className={`min-h-[44px] ${uiSurfaces.button} ${uiSurfaces.focusRing} min-w-[44px]`}
                 >
                   取消
                 </button>
-                <button
-                  onClick={handleSave}
-                  disabled={saving}
-                  className="flex-1 py-2.5 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 disabled:opacity-50"
-                >
-                  {saving ? '保存中...' : '保存'}
-                </button>
+                <LoadingButton type="submit" loading={saving} className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>保存</LoadingButton>
               </div>
-            </div>
+            </form>
           )}
         </div>
       </main>

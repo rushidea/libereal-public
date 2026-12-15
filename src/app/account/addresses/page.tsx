@@ -1,10 +1,14 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { useSession } from 'next-auth/react';
+import { AccountRecordLoading, AccountRecordState, useAccountConfirmation, useAccountNotice } from '@/components/account/AccountRecordState';
+import { EmptyState, LoadingButton, StatusDot } from '@/components/ui';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
-import { MapPin, Plus, Trash2, Star, Edit2, CheckCircle } from 'lucide-react';
+import { MapPin, Plus, Trash2, Star, Edit2 } from 'lucide-react';
 import Breadcrumb from '@/components/Breadcrumb';
 
 interface Address {
@@ -15,6 +19,7 @@ interface Address {
   institution: string | null;
   label: string | null;
   isDefault: number;
+  updatedAt?: string;
 }
 
 // 抽取成 uncontrolled form component —— 完全绕开 React state 绑定 input
@@ -31,7 +36,7 @@ function AddressForm({
   onCancel: () => void;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
-  const errorRef = useRef<HTMLDivElement>(null);
+  const { showNotice, clearNotice, notice } = useAccountNotice();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,83 +45,77 @@ function AddressForm({
     const phone = String(fd.get('phone') || '').trim();
     const address = String(fd.get('address') || '').trim();
     const institution = String(fd.get('institution') || '').trim();
+    clearNotice();
     if (!name || !phone || !address) {
-      if (errorRef.current) {
-        errorRef.current.textContent = '请填写收货人、手机和收货地址';
-        errorRef.current.style.display = 'block';
-      }
+      showNotice('请填写收货人、手机和收货地址');
       return;
     }
     onSave({ name, phone, address, institution });
   };
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit} className="bg-white dark:bg-slate-200/65 rounded-xl border border-gray-200 dark:border-slate-400 p-5">
-      <div
-        ref={errorRef}
-        style={{ display: 'none' }}
-        className="mb-4 p-3 bg-red-50 dark:bg-red-500/20 border border-red-200 dark:border-red-500/40 rounded-xl text-red-600 dark:text-red-500 text-sm"
-      />
+    <form ref={formRef} onSubmit={handleSubmit} className={`rounded-brand-lg p-5 ${uiSurfaces.panelStrong}`}>
+      {notice}
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">收货人 <span className="text-red-500">*</span></label>
+            <label htmlFor="address-name" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">收货人 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
             <input
+              id="address-name"
               name="name"
               type="text"
               defaultValue={defaultValues.name}
               placeholder="姓名"
               autoComplete="off"
-              className="w-full px-3 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+              className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">手机 <span className="text-red-500">*</span></label>
+            <label htmlFor="address-phone" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">手机 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
             <input
+              id="address-phone"
               name="phone"
               type="tel"
               defaultValue={defaultValues.phone}
               placeholder="手机号码"
               autoComplete="off"
-              className="w-full px-3 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+              className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
             />
           </div>
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">收货地址 <span className="text-red-500">*</span></label>
+          <label htmlFor="address-address" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">收货地址 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
           <input
+            id="address-address"
             name="address"
             type="text"
             defaultValue={defaultValues.address}
             placeholder="详细收货地址"
             autoComplete="off"
-            className="w-full px-3 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+            className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">单位/实验室 <span className="text-gray-400 text-xs">(选填)</span></label>
+          <label htmlFor="address-institution" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">单位/实验室 <span className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-meta)]">(选填)</span></label>
           <input
+            id="address-institution"
             name="institution"
             type="text"
             defaultValue={defaultValues.institution}
             placeholder="单位名称或实验室名称"
             autoComplete="off"
-            className="w-full px-3 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+            className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
           />
         </div>
       </div>
       <div className="flex gap-3 mt-5">
-        <button
-          type="submit"
-          disabled={saving}
-          className="px-5 py-2.5 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 disabled:opacity-50 transition-colors"
-        >
-          {saving ? '保存中...' : '保存'}
-        </button>
+        <LoadingButton type="submit" loading={saving} className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>
+          保存地址
+        </LoadingButton>
         <button
           type="button"
           onClick={onCancel}
-          className="px-5 py-2.5 bg-gray-100 dark:bg-gray-700/50 text-gray-600 dark:text-gray-400 rounded-lg text-sm font-medium hover:bg-gray-200 dark:hover:bg-gray-600/50 transition-colors"
+          className="px-5 py-2.5 bg-gray-100 dark:bg-gray-700/50 text-[var(--brand-color-text)] rounded-lg text-[length:var(--type-body)] font-medium hover:bg-gray-200 dark:hover:bg-gray-600/50 transition-colors min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]"
         >
           取消
         </button>
@@ -126,27 +125,60 @@ function AddressForm({
 }
 
 export default function AccountAddressesPage() {
+  const { data: session, status } = useSession();
+  const viewerId = status === 'authenticated' ? session?.user?.id ?? null : null;
+  if (status === 'loading') return <AccountRecordLoading message="正在读取收货地址…" />;
+  return <AddressList key={viewerId ?? status} viewerId={viewerId} />;
+}
+
+function AddressList({ viewerId }: { viewerId: string | null }) {
   const [addresses, setAddresses] = useState<Address[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(viewerId));
+  const [loadError, setLoadError] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDefaults, setEditDefaults] = useState({ name: '', phone: '', address: '', institution: '' });
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const live = useRef(false);
+  const readVersion = useRef(0);
+  const { showNotice, clearNotice, notice } = useAccountNotice();
+  const addressVersion = JSON.stringify(addresses.map(({ id, updatedAt, isDefault }) => [id, updatedAt, isDefault]));
+  const { requestConfirmation, confirmation } = useAccountConfirmation(
+    viewerId && !loading && !saving ? JSON.stringify([viewerId, addressVersion]) : null,
+  );
 
-  const fetchAddresses = () => {
-    fetch('/api/addresses')
-      .then(r => r.json())
-      .then(data => {
-        if (Array.isArray(data)) setAddresses(data);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  };
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; readVersion.current += 1; };
+  }, []);
 
-  useEffect(() => { fetchAddresses(); }, []);
+  const fetchAddresses = useCallback(async () => {
+    const version = ++readVersion.current;
+    try {
+      const response = await fetch('/api/addresses');
+      if (!response.ok) throw new Error('读取地址失败');
+      const data: unknown = await response.json();
+      if (!Array.isArray(data)) throw new Error('读取地址失败');
+      if (live.current && version === readVersion.current) {
+        setLoadError(false);
+        setAddresses(data as Address[]);
+      }
+    } catch (error) {
+      if (live.current && version === readVersion.current) setLoadError(true);
+      throw error;
+    } finally {
+      if (live.current && version === readVersion.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (viewerId) void fetchAddresses().catch(() => {});
+  }, [fetchAddresses, viewerId]);
 
   const handleSave = async (data: { name: string; phone: string; address: string; institution: string }) => {
+    if (!viewerId || saving || deleting) return;
+    clearNotice();
     setSaving(true);
     try {
       if (editingId) {
@@ -164,12 +196,13 @@ export default function AccountAddressesPage() {
         });
         if (!res.ok) throw new Error('创建失败');
       }
+      if (!live.current) return;
       setShowForm(false);
       setEditingId(null);
       setEditDefaults({ name: '', phone: '', address: '', institution: '' });
-      fetchAddresses();
-    } catch (e) {
-      console.error(e);
+      await fetchAddresses();
+    } catch {
+      if (live.current) showNotice('保存地址失败，请重试。');
     } finally {
       setSaving(false);
     }
@@ -188,23 +221,50 @@ export default function AccountAddressesPage() {
   };
 
   const handleSetDefault = async (id: string) => {
-    await fetch(`/api/addresses/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isDefault: true }),
-    });
-    fetchAddresses();
+    if (!viewerId || saving || deleting) return;
+    clearNotice();
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/addresses/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isDefault: true }),
+      });
+      if (!response.ok) throw new Error('设置默认地址失败');
+      if (live.current) await fetchAddresses();
+    } catch {
+      if (live.current) showNotice('设置默认地址失败，请重试。');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('确定删除该收货地址？')) return;
-    setDeleting(id);
-    try {
-      await fetch(`/api/addresses/${id}`, { method: 'DELETE' });
-      fetchAddresses();
-    } finally {
-      setDeleting(null);
-    }
+  const handleDelete = (address: Address) => {
+    requestConfirmation({
+      title: '删除收货地址？',
+      description: `将移除「${address.name}」的这条收货地址。`,
+      variant: 'destructive',
+      confirmLabel: '删除地址',
+      failureMessage: '删除地址失败，请重试。',
+      perform: async (isCurrent) => {
+        if (!isCurrent() || saving) return;
+        clearNotice();
+        setDeleting(address.id);
+        try {
+          const response = await fetch(`/api/addresses/${address.id}`, { method: 'DELETE' });
+          if (!response.ok) throw new Error('删除地址失败');
+          if (!isCurrent()) return;
+          setAddresses(current => current.filter(row => row.id !== address.id));
+          if (editingId === address.id) {
+            setShowForm(false);
+            setEditingId(null);
+          }
+          showNotice('已删除收货地址。', 'success');
+        } finally {
+          setDeleting(null);
+        }
+      },
+    });
   };
 
   return (
@@ -217,62 +277,70 @@ export default function AccountAddressesPage() {
           { label: '收货地址' }
         ]} />
 
-        <div className="mb-4 bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-4">
+        <div className={`mb-4 rounded-brand-lg p-4 ${uiSurfaces.panelStrong}`}>
           <div className="flex items-center gap-2">
-            <MapPin className="text-brand-600" size={22} />
+            <MapPin className="text-[var(--brand-color-text-interactive)]" size={22} />
             <div>
-              <h1 className="text-xl font-bold text-gray-900 dark:text-slate-900">收货地址</h1>
-              <p className="text-xs text-gray-400 mt-0.5">管理您的收货地址</p>
+              <h1 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">收货地址</h1>
+              <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">管理您的收货地址</p>
             </div>
           </div>
         </div>
 
+        {notice}
+        {confirmation}
         {loading ? (
-          <div className="text-center py-12 text-gray-400 dark:text-gray-500">加载中...</div>
+          <AccountRecordLoading inline message="正在读取收货地址…" />
+        ) : loadError ? (
+          <AccountRecordState message="读取收货地址失败" onRetry={() => {
+            setLoading(true);
+            void fetchAddresses().catch(() => {});
+          }} />
         ) : (
           <>
             <div className="space-y-3 mb-6">
               {addresses.map(addr => (
-                <div key={addr.id} className={`bg-white dark:bg-slate-200/65 rounded-xl border p-4 ${addr.isDefault ? 'border-brand-300 dark:border-brand-500/50 bg-brand-50/30 dark:bg-brand-500/10' : 'border-gray-100 dark:border-slate-400'}`}>
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-start gap-3">
-                      <MapPin className={`w-5 h-5 mt-0.5 flex-shrink-0 ${addr.isDefault ? 'text-brand-500' : 'text-gray-300 dark:text-gray-500'}`} />
+                <div key={addr.id} className={`min-w-0 rounded-brand-lg p-4 ${uiSurfaces.panel}`}>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <MapPin className={`w-5 h-5 mt-0.5 flex-shrink-0 ${addr.isDefault ? 'text-[var(--brand-color-text-interactive)]' : 'text-[var(--brand-color-text)]'}`} />
                       <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="font-semibold text-gray-900 dark:text-slate-900">{addr.name}</span>
-                          <span className="text-gray-500 dark:text-gray-500 text-sm">{addr.phone}</span>
+                        <div className="mb-1 flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-[var(--brand-color-text)]">{addr.name}</span>
+                          <span className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)]">{addr.phone}</span>
                           {addr.isDefault === 1 && (
-                            <span className="text-xs px-2 py-0.5 bg-brand-100 dark:bg-brand-500/30 text-brand-700 dark:text-brand-500 rounded flex items-center gap-1">
-                              <CheckCircle className="w-3 h-3" /> 默认
-                            </span>
+                            <StatusDot label="默认" tone="success" />
                           )}
                         </div>
-                        <p className="text-sm text-gray-600 dark:text-gray-600">
-                          {addr.institution && <span className="text-gray-500 dark:text-gray-500">{addr.institution} · </span>}
+                        <p className="text-[length:var(--type-body)] text-[var(--brand-color-text)]">
+                          {addr.institution && <span className="text-[var(--brand-color-text)]">{addr.institution} · </span>}
                           {addr.address}
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
+                    <div className="flex flex-wrap items-center gap-1">
                       {addr.isDefault !== 1 && (
                         <button
                           onClick={() => handleSetDefault(addr.id)}
-                          title="设为默认"
-                          className="p-1.5 text-gray-300 dark:text-gray-500 hover:text-amber-500 dark:hover:text-amber-400 transition-colors"
+                          aria-label="设为默认"
+                          disabled={saving || Boolean(deleting)}
+                          className={`grid size-[44px] place-items-center ${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing}`}
                         >
                           <Star className="w-4 h-4" />
                         </button>
                       )}
                       <button
                         onClick={() => handleEdit(addr)}
-                        className="p-1.5 text-gray-300 dark:text-gray-500 hover:text-brand-600 dark:hover:text-brand-500 transition-colors"
+                        aria-label="编辑地址"
+                        disabled={saving || Boolean(deleting)}
+                        className={`grid size-[44px] place-items-center ${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing}`}
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
                       <button
-                        onClick={() => handleDelete(addr.id)}
-                        disabled={deleting === addr.id}
-                        className="p-1.5 text-gray-300 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-400 transition-colors disabled:opacity-50"
+                        onClick={() => handleDelete(addr)}
+                        disabled={saving || Boolean(deleting)} aria-label={`删除 ${addr.name} 的地址`}
+                        className={`grid size-[44px] place-items-center ${uiSurfaces.buttonDanger} hover:bg-[var(--brand-color-error-bg)]! dark:text-red-200! ${uiSurfaces.focusRing} disabled:opacity-50`}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -282,16 +350,14 @@ export default function AccountAddressesPage() {
               ))}
 
               {addresses.length === 0 && !showForm && (
-                <div className="text-center py-12 text-gray-400 dark:text-gray-500">
-                  <MapPin className="w-10 h-10 mx-auto mb-3 opacity-30" />
-                  <p className="text-sm">暂无收货地址</p>
-                </div>
+                <EmptyState title="暂无收货地址" icon={<MapPin />} />
               )}
             </div>
 
             {/* Add/Edit form — uncontrolled with FormData */}
             {showForm ? (
               <AddressForm
+                key={editingId ?? "new-address"}
                 defaultValues={editDefaults}
                 saving={saving}
                 onSave={handleSave}
@@ -299,8 +365,8 @@ export default function AccountAddressesPage() {
               />
             ) : (
               <button
-                onClick={handleAdd}
-                className="w-full flex items-center justify-center gap-2 py-3 border-2 border-dashed border-gray-200 dark:border-slate-400 rounded-xl text-gray-500 dark:text-gray-400 hover:border-brand-300 hover:text-brand-600 dark:hover:border-brand-500 dark:hover:text-brand-400 transition-colors"
+                type="button" onClick={handleAdd} disabled={!viewerId || saving || Boolean(deleting)}
+                className="w-full flex items-center justify-center gap-2 py-3 border-2 border-dashed border-gray-200 dark:border-slate-400 rounded-brand text-[var(--brand-color-text-secondary)] hover:border-brand-300 hover:text-[var(--brand-color-text-interactive-hover)] dark:hover:border-brand-500 dark:hover:text-brand-400 transition-colors min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]"
               >
                 <Plus className="w-5 h-5" /> 新增收货地址
               </button>
