@@ -1,3 +1,4 @@
+import { formatBluePointsFromCents } from '@/lib/points';
 import type { ReactNode } from 'react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { UserListRow } from './types';
@@ -124,7 +125,8 @@ export function UsersTable({ users, canSelect, canReadCredit, canReadSpend, sele
                   <ShortText value={template} className={secondary} />
                 </UserCell>
                 <UserCell label="积分与活跃">
-                  <div className="font-medium tabular-nums">{user.pointsBalance.toLocaleString('zh-CN')} 积分</div>
+                  <div className="font-medium tabular-nums">绿色积分 · 可用 {user.rebatePoints ?? 0} 绿分 · 待解冻 {user.pendingRebatePoints ?? 0} 绿分</div>
+                  <div className="tabular-nums">蓝色积分 · {formatBluePointsFromCents(user.cashWalletCents ?? 0)} 蓝分</div>
                   <div className={secondary}>最近活跃</div>
                   <ShortText value={formatUserDate(user.lastLoginAt)} className={`${secondary} tabular-nums`} />
                 </UserCell>

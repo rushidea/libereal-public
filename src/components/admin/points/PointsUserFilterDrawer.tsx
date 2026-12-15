@@ -128,11 +128,11 @@ export function PointsUserFilterDrawer({ onClose, onAddToBatch, canReadCustomers
                   onChange={(event) => setDraft({ ...draft, department: event.target.value })} />
               </label>
               <datalist id={`${id}-departments`}>{result?.facets?.departments?.map((item) => <option key={item} value={item} />)}</datalist>
-              <label className={pointsField}>最低积分
+              <label className={pointsField}>最低历史积分
                 <input type="number" className={pointsInput} value={draft.pointsMin}
                   onChange={(event) => setDraft({ ...draft, pointsMin: event.target.value })} />
               </label>
-              <label className={pointsField}>最高积分
+              <label className={pointsField}>最高历史积分
                 <input type="number" className={pointsInput} value={draft.pointsMax}
                   onChange={(event) => setDraft({ ...draft, pointsMax: event.target.value })} />
               </label>
@@ -147,7 +147,7 @@ export function PointsUserFilterDrawer({ onClose, onAddToBatch, canReadCustomers
             onClick={() => selectUsers(users, !users.every((user) => selected.has(user.id)))}>
             {users.length > 0 && users.every((user) => selected.has(user.id)) ? '取消选择本页' : '选择本页'}
           </button>
-          <PointsTable label="筛选用户" columns={['选择', '用户', '等级', '机构 / 部门', '积分']} loading={loading} empty={!users.length}>
+          <PointsTable label="筛选用户" columns={['选择', '用户', '等级', '机构 / 部门', '历史积分']} loading={loading} empty={!users.length}>
             {users.map((user) => (
               <tr key={user.id}>
                 <td><label className={`inline-flex min-w-11 items-center justify-center ${workbenchControl}`}>

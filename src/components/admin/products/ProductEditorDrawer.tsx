@@ -26,13 +26,47 @@ const numericKeys = Object.keys(numericLabels) as Array<keyof typeof numericLabe
 const listKeys = Object.keys(listLabels) as Array<keyof typeof listLabels>;
 const priceKeys = Object.keys(priceLabels) as Array<keyof typeof priceLabels>;
 
-type ProductDraft = Record<keyof typeof textLabels | keyof typeof numericLabels | keyof typeof listLabels, string> & {
+type TaxDraft = { costTaxBasis: string; costVatRate: string };
+
+function TaxFields({ draft, disabled, change }: {
+  draft: TaxDraft;
+  disabled: boolean;
+  change: (key: keyof TaxDraft, value: string) => void;
+}) {
+  return <>
+    <label className="grid content-start gap-1 text-sm">进价税基
+      <select className={`min-h-11 ${catalogInput}`} disabled={disabled} value={draft.costTaxBasis}
+        onChange={event => change('costTaxBasis', event.target.value)}>
+        <option value="">未设置</option>
+        <option value="included">含税进价</option>
+        <option value="excluded">未税进价</option>
+      </select>
+    </label>
+    <label className="grid gap-1 text-sm">进价税率
+      <input aria-label="进价税率" type="number" min="0" max="1" step="any" placeholder="如 0.13 或 0.06"
+        className={`min-h-11 tabular-nums ${catalogInput}`} disabled={disabled} value={draft.costVatRate}
+        onChange={event => change('costVatRate', event.target.value)} />
+      <span className={`text-xs ${uiSurfaces.textSecondary}`}>用于未税进价折算含税成本及毛利分档</span>
+    </label>
+  </>;
+}
+
+function patchTax(target: Record<string, unknown>, draft: TaxDraft, previous?: TaxDraft) {
+  if (draft.costTaxBasis !== (previous?.costTaxBasis ?? '')) target.costTaxBasis = draft.costTaxBasis || null;
+  if (draft.costVatRate !== (previous?.costVatRate ?? '')) {
+    const rate = readNumber(draft.costVatRate, '进价税率');
+    if (rate !== null && rate > 1) throw new Error('进价税率须在 0 到 1 之间。');
+    target.costVatRate = rate;
+  }
+}
+
+type ProductDraft = TaxDraft & Record<keyof typeof textLabels | keyof typeof numericLabels | keyof typeof listLabels, string> & {
   pricingMode: PricingMode;
   isListed: boolean;
   hazardous: boolean;
 };
 
-type VariantDraft = Record<keyof typeof priceLabels | 'catalogNumber' | 'spec' | 'packageType' | 'salesUnit' | 'baseQuantity', string> & {
+type VariantDraft = TaxDraft & Record<keyof typeof priceLabels | 'catalogNumber' | 'spec' | 'packageType' | 'salesUnit' | 'baseQuantity', string> & {
   key: string;
   id?: string;
   isActive: boolean;
@@ -54,6 +88,7 @@ function makeDraft(product?: ProductDetail): ProductDraft {
   const fields = Object.fromEntries([...productTextKeys, ...numericKeys].map((key) => [key, String(product?.[key] ?? '')]));
   const lists = Object.fromEntries(listKeys.map((key) => [key, product?.[key]?.join('\n') ?? '']));
   return {
+    costTaxBasis: product?.costTaxBasis ?? '', costVatRate: String(product?.costVatRate ?? ''),
     ...fields, ...lists, pricingMode: product?.pricingMode === 'inquiry' ? 'inquiry' : 'fixed',
     isListed: product?.isListed ?? false, hazardous: product?.hazardous ?? false,
   } as ProductDraft;
@@ -65,6 +100,7 @@ function makeVariantDraft(key: string, variant?: CatalogVariant): VariantDraft {
     packageType: variant?.packageType ?? '', salesUnit: variant?.salesUnit ?? '',
     baseQuantity: String(variant?.baseQuantity ?? 1), isActive: variant?.isActive ?? true, removed: false,
     price: String(variant?.price ?? ''), originalPrice: String(variant?.originalPrice ?? ''),
+    costTaxBasis: variant?.costTaxBasis ?? '', costVatRate: String(variant?.costVatRate ?? ''),
     costPrice: String(variant?.costPrice ?? ''), minimumSalePrice: String(variant?.minimumSalePrice ?? ''),
   };
 }
@@ -80,6 +116,7 @@ function readNumber(value: string, label: string, required = false, integer = fa
 
 function buildProductPayload(draft: ProductDraft, previous: ProductDraft, variants: VariantDraft[], original: VariantDraft[], product?: ProductDetail) {
   const payload: Record<string, unknown> = product ? { id: product.id } : {};
+  patchTax(payload, draft, previous);
   for (const key of productTextKeys) {
     const value = draft[key].trim();
     if (key in requiredText && !value) throw new Error(`请填写${textLabels[key]}。`);
@@ -116,6 +153,7 @@ function buildProductPayload(draft: ProductDraft, previous: ProductDraft, varian
       const value = variant[key].trim();
       if (value !== (before?.[key] ?? '').trim()) patch[key] = readNumber(value, priceLabels[key], key === 'price');
     }
+    patchTax(patch, variant, before);
     if (variant.isActive !== (before?.isActive ?? true)) patch.isActive = variant.isActive;
     if (Object.keys(patch).length > (variant.id ? 1 : 0)) patches.push(patch);
   }
@@ -265,6 +303,7 @@ function EditorForm({
               </select>
             </CatalogField>
             {priceKeys.filter((key) => key !== 'costPrice' || canReadCost).map((key) => numberField(key))}
+            {canReadCost && <TaxFields draft={draft} disabled={!editablePrices} change={setField} />}
           </fieldset>
           {canReadCost && product && (
             <section className={`space-y-2 rounded-lg p-3 ${uiSurfaces.toolbar}`}>
@@ -335,6 +374,8 @@ function EditorForm({
                   <label className="flex min-h-11 items-center gap-2 self-end">
                     <input role="switch" type="checkbox" checked={variant.isActive} onChange={(event) => patchVariant(variant.key, { isActive: event.target.checked })} />启用规格
                   </label>
+                  {canReadCost && <TaxFields draft={variant} disabled={!editablePrices}
+                    change={(key, value) => patchVariant(variant.key, { [key]: value })} />}
                   {priceKeys.filter((key) => key !== 'costPrice' || canReadCost).map((key) => (
                     <CatalogField key={key} label={priceLabels[key]}>
                       <input type="number" min="0" step="any" className={catalogInput} disabled={!editablePrices} value={variant[key]} onChange={(event) => patchVariant(variant.key, { [key]: event.target.value })} />

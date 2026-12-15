@@ -1,7 +1,10 @@
 'use client';
 
+import { pointsDisplayText } from '@/components/points/PointsHistoryTable';
+
 import { useState } from 'react';
 import { AdminConfirmDialog, AdminFilterBar, AdminPagination } from '@/components/admin/workbench';
+import { formatWalletDelta, WALLET_TYPE_LABELS } from '@/lib/points';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { PointsTable } from './PointsTable';
 import { useAdminPointsPermissions } from './useAdminPointsPermissions';
@@ -11,6 +14,7 @@ import type { PointsLog } from './types';
 
 const types = [
   { value: '', label: '全部类型' },
+  { value: 'inject', label: '蓝色积分注入与冲红' },
   { value: 'earn', label: '系统获取' },
   { value: 'redeem', label: '礼遇兑换' },
   { value: 'admin_adjust', label: '管理员调整' },
@@ -35,7 +39,7 @@ export function PointsLogsPanel() {
       '/api/admin/points/undo', 'POST', { logId: log.id }, '撤销失败，请重试。',
     );
     if (!result) return;
-    setNotice(`撤销成功，${result.userEmail || '用户'}的积分从 ${result.oldPoints} 变为 ${result.newPoints}。`);
+    setNotice(`撤销成功，${result.userEmail || '用户'}的${WALLET_TYPE_LABELS[log.walletType ?? 'legacy']}从 ${result.oldPoints} 变为 ${result.newPoints}。`);
     list.reload();
   }
 
@@ -43,7 +47,10 @@ export function PointsLogsPanel() {
     <div className="space-y-4">
       <AdminFilterBar value={list.q} onSearch={list.search} onReset={list.reset}
         placeholder="用户邮箱、姓名、用户 ID 或原因"
-        groups={[{ id: 'type', label: '流水类型', value: list.filter, options: types, onChange: list.filterBy }]} />
+        groups={[{
+          id: 'walletType', label: '积分账户', value: list.walletType, onChange: list.filterWallet,
+          options: Object.entries(WALLET_TYPE_LABELS).map(([key, label]) => ({ value: key === 'all' ? '' : key, label })),
+        }, { id: 'type', label: '流水类型', value: list.filter, options: types, onChange: list.filterBy }]} />
       {(error || list.error) && <p role="alert" className={workbenchErrorBox}>{error || list.error}</p>}
       {notice && <p role="status" className={workbenchSuccessBox}>{notice}</p>}
       <PointsTable label="积分流水" columns={['时间', '账户', '类型', '变动', '原因 / 关联记录', '管理员', '操作']}
@@ -58,17 +65,19 @@ export function PointsLogsPanel() {
                 {log.userName && <p>{log.userName}</p>}
                 <p className={uiSurfaces.textSecondary}>{log.userEmail || log.userId || '—'}</p>
               </td>
-              <td><span className={badge.className}>{badge.label}</span></td>
+              <td>{WALLET_TYPE_LABELS[log.walletType ?? 'legacy']}
+                {log.expiresAt && <p>{new Date(log.expiresAt).toLocaleDateString('zh-CN')} 到期</p>}
+                <span className={badge.className}>{badge.label}</span></td>
               <td className={log.delta > 0 ? 'text-[var(--brand-color-success-text)]' : uiSurfaces.titleText}>
-                {log.delta > 0 ? '+' : ''}{log.delta.toLocaleString('zh-CN')}
+                {formatWalletDelta(log.delta, log.walletType)}
               </td>
               <td className="min-w-40">
-                <p>{log.reason || '—'}</p>
+                <p>{pointsDisplayText(log.reason) || '—'}</p>
                 {log.relatedId && <p className={`break-all text-xs ${uiSurfaces.textSecondary}`}>{log.relatedId}</p>}
               </td>
               <td className="break-all">{log.adminEmail || '—'}</td>
               <td className="whitespace-nowrap">
-                {log.isUndone ? '已撤销' : canWrite && log.type === 'admin_adjust'
+                {log.isUndone ? '已撤销' : canWrite && log.type === 'admin_adjust' && log.walletType !== 'cash_wallet'
                   ? <button type="button" className={pointsButton} disabled={saving}
                       onClick={() => { setError(''); setPending(log); }}>撤销</button>
                   : '—'}

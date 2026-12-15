@@ -4,8 +4,13 @@ type JsonDates<T> = T extends Date ? string : T extends object ? { [K in keyof T
 
 // Keep nullable credit, overdue and spending fields aligned with the API.
 export type UsersList = JsonDates<Awaited<ReturnType<typeof listAdminUsers>>>;
-export type UserListRow = UsersList['users'][number];
-export type UserDetail = JsonDates<NonNullable<Awaited<ReturnType<typeof adminUserDetail>>>>;
+type PointsBalances = {
+  rebatePoints?: number;
+  pendingRebatePoints?: number;
+  cashWalletCents?: number;
+};
+export type UserListRow = PointsBalances & UsersList['users'][number];
+export type UserDetail = PointsBalances & JsonDates<NonNullable<Awaited<ReturnType<typeof adminUserDetail>>>>;
 
 export type UserOption = { id: string; name: string };
 /** Public tier metadata is intentionally sparse unless the matching read scope is present. */

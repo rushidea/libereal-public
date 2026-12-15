@@ -297,6 +297,39 @@ describe('Admin orders MFA step-up flow', () => {
     expect(screen.queryByText('平台接单记录待核实')).not.toBeInTheDocument();
   });
 
+  it('retries a dual-wallet line return with MFA and displays the returned quantity', async () => {
+    const order = makeOrder({ status: 'confirmed', rebatePointsPolicyVersion: 'test', cashWalletCentsUsed: 111 });
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('/api/admin/access')) return jsonResponse({ permissions: ['orders.read', 'orders.write', 'finance.write'] });
+      if (url.startsWith('/api/admin/orders?')) return jsonResponse({ orders: [order], total: 1, statusCounts: {} });
+      if (url === `/api/admin/orders/${order.id}`) return jsonResponse({ order });
+      if (url.endsWith('/points-refund')) {
+        const body = JSON.parse(String(init?.body));
+        bodies.push(body);
+        return body.stepUpToken ? jsonResponse({ ok: true, reversal: { nextReturnedQty: 1 }, refundPersonalCashWalletCents: 111 })
+          : jsonResponse({ error: 'Admin MFA required' }, 403);
+      }
+      if (url.includes('step-up?')) return jsonResponse({ methods: ['staging_test'], preferredMethod: 'staging_test' });
+      if (url.endsWith('/step-up')) return jsonResponse(JSON.parse(String(init?.body)).challengeId
+        ? { grantToken: 'grant-return', verifiedAt: Date.now() } : { challengeId: 'return', method: 'staging_test' });
+      throw new Error(url);
+    }));
+    render(<AdminOrdersPage />);
+    fireEvent.click((await screen.findAllByText(order.id))[0]);
+    expect(await screen.findByText(/蓝色积分 · 已用 1.11 蓝分/)).toBeVisible();
+    expect(screen.queryByPlaceholderText('按退款金额退积分')).toBeNull();
+    fireEvent.change(screen.getByLabelText('选择订单行'), { target: { value: 'item-1' } });
+    fireEvent.change(screen.getByLabelText('退货数量'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('退货原因'), { target: { value: '客户退货' } });
+    fireEvent.click(screen.getByRole('button', { name: '退货并冲回积分' }));
+    await completeStagingStepUpDialog();
+    expect(await screen.findByText(/累计已退 1 件/)).toHaveTextContent('1.11 蓝分');
+    const request = { orderItemId: 'item-1', returnQuantity: 1, reason: '客户退货' };
+    expect(bodies).toEqual([request, { ...request, stepUpToken: 'grant-return' }]);
+  });
+
   it('triggers MFA step-up and retries for paymentMethod change on pending order, locks paymentMethod on confirmed order, and retries shipment, points refund, withdraw, and unarchive', async () => {
     const pendingOrder = makeOrder({ id: 'ORD-MFA-PENDING', status: 'pending' });
     const confirmedOrder = makeOrder({ id: 'ORD-MFA-CONFIRMED', status: 'confirmed' });

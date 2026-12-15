@@ -1,5 +1,7 @@
 'use client';
 
+import { formatBluePointsFromCents } from '@/lib/points';
+
 import { useRef, useState, type FormEvent } from 'react';
 import { AdminConfirmDialog, AdminFilterBar, AdminPagination, AdminStatCards, adminErrorMessage } from '@/components/admin/workbench';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -192,7 +194,7 @@ export function ResearchGroupsPanel() {
               <tr key={group.id}>
                 <td className="min-w-32 break-all">{group.name}{group.locked && <p className={`text-xs ${uiSurfaces.textSecondary}`}>已锁定</p>}</td>
                 <td>{group.memberCount}</td>
-                <td>{group.points.toLocaleString('zh-CN')}</td>
+                <td>{group.rebatePoints ?? 0} 绿分 · {formatBluePointsFromCents(group.cashWalletCents ?? 0)} 蓝分</td>
                 <td className="whitespace-nowrap"><span className={badge.className}>{badge.label}</span></td>
                 <td className="whitespace-nowrap">{new Date(group.createdAt).toLocaleString('zh-CN')}</td>
                 <td><button type="button" className={`whitespace-nowrap ${pointsButton}`} onClick={() => openDetail(group.id)}>查看详情</button></td>

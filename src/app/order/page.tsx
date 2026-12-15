@@ -1,5 +1,7 @@
 'use client';
 
+import { pointsDisplayText } from '@/components/points/PointsHistoryTable';
+
 import { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { useCart, getCartItemKey, ProductCartItem, QuickOrderItem } from '@/context/CartContext';
@@ -21,6 +23,7 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 import { clearCheckoutAttempt, getOrCreateCheckoutAttempt } from '@/lib/checkout-attempt';
 import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
 import type { CheckoutDualWalletBalance } from '@/components/checkout/CheckoutPaymentFields';
+import { formatBluePointsFromCents, parseBluePointsToCents, formatYuanFromCents } from '@/lib/points';
 import type { CustomerSafeDualWalletSummary } from '@/lib/points-dual-wallet-checkout';
 import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 
@@ -159,7 +162,7 @@ export default function OrderCheckoutPage() {
   const [personalPointsInput, setPersonalPointsInput] = useState(0);
   const [groupPointsInput, setGroupPointsInput] = useState(0);
   const [useCashWallet, setUseCashWallet] = useState(false);
-  const [cashWalletYuanInput, setCashWalletYuanInput] = useState('0');
+  const [bluePointsInput, setBluePointsInput] = useState('0');
   const [useRebatePoints, setUseRebatePoints] = useState(false);
   const [rebatePointsInput, setRebatePointsInput] = useState('0');
   const [useGroupWallets, setUseGroupWallets] = useState(true);
@@ -182,9 +185,8 @@ export default function OrderCheckoutPage() {
   const submitInFlightRef = useRef(false);
   const hasDualWalletPayload = Boolean(pointsBalance?.dualWallet);
   const isDualWalletMode = hasDualWalletPayload && !useLegacyPointsFallback;
-  const parsedCashWalletCents = useCashWallet
-    ? Math.max(0, Math.round((Number(cashWalletYuanInput) || 0) * 100))
-    : 0;
+  const blueInput = isDualWalletMode && useCashWallet ? parseBluePointsToCents(bluePointsInput) : 0;
+  const parsedCashWalletCents = blueInput ?? 0;
   const parsedRebatePoints = useRebatePoints
     ? Math.max(0, Math.floor(Number(rebatePointsInput) || 0))
     : 0;
@@ -400,7 +402,7 @@ export default function OrderCheckoutPage() {
     };
   }, [router]);
 
-  const pricingConfirmed = classifiedKey === classificationKey && !cartPricingUnavailable && !pricingLoading && !pricingError
+  const pricingConfirmed = blueInput !== null && classifiedKey === classificationKey && !cartPricingUnavailable && !pricingLoading && !pricingError
     && (spotItems.length === 0 || pricingPreview !== null);
   const spotSubtotal = pricingPreview?.subtotal ?? 0;
 
@@ -697,7 +699,7 @@ export default function OrderCheckoutPage() {
         <div className={`mb-6 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
           <h2 className="mb-4 flex items-center gap-2 font-semibold text-gray-900 dark:text-slate-900">
             <Package className="w-5 h-5 text-brand-600" />
-            已选产品 {spotItems.length > 0 && inquiryItems.length > 0 && <span className="text-xs text-amber-600 font-normal">（部分产品需询价）</span>}
+            已选产品 {spotItems.length > 0 && inquiryItems.length > 0 && <span className="text-xs text-[var(--brand-color-warning-text)] font-normal">（部分产品需询价）</span>}
           </h2>
           <div className="space-y-3">
             {spotItems.map((item, index) => {
@@ -729,7 +731,7 @@ export default function OrderCheckoutPage() {
                       })()}
                     </div>
                     <div className="shrink-0 text-right">
-                      {!previewItem || !pricingConfirmed ? <p className="text-sm text-gray-600">价格待确认</p> : promotionDiscount > 0 && item.quantity === 1 ? (
+                      {!previewItem || !pricingConfirmed ? <p className="text-sm text-[var(--brand-color-text-secondary)]">价格待确认</p> : promotionDiscount > 0 && item.quantity === 1 ? (
                         <p className="text-brand-600 font-semibold tabular-nums">
                           <span className="mr-1 text-gray-500 line-through dark:text-slate-600">{formatPrice(prePromotionUnitPrice)}</span>
                           <span className="mr-1 text-sm font-normal text-gray-600 dark:text-slate-700">活动价</span>
@@ -778,7 +780,7 @@ export default function OrderCheckoutPage() {
             {cartPricing.issues.length > 0 && <button type="button" onClick={cartPricing.retry} className={uiSurfaces.linkButton}>重新加载</button>}
             {cartPricing.issues.length > 0 && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
             {pricingLoading && <p className="text-sm text-gray-700 dark:text-slate-800">正在计算会员、品牌和活动价格...</p>}
-            {pricingError && <p role="alert" className="text-sm text-red-600 dark:text-red-700">{pricingError}</p>}
+            {pricingError && <p role="alert" className="text-sm text-red-600 dark:text-red-700">{pointsDisplayText(pricingError)}</p>}
             {pricingError && <button type="button" onClick={() => setPricingRefreshNonce((value) => value + 1)} className={uiSurfaces.linkButton}>重新加载价格</button>}
             {pricingError && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
           </div>
@@ -804,7 +806,7 @@ export default function OrderCheckoutPage() {
                     key={coupon.instanceId}
                     type="button"
                     onClick={() => setCouponCode(coupon.code)}
-                    className={`flex w-full min-h-11 flex-col items-start rounded-md border px-3 py-2 text-left text-sm ${couponCode.trim() === coupon.code ? 'border-brand-500 bg-brand-50' : 'border-gray-200 dark:border-slate-400/70'}`}
+                    className={`flex w-full min-h-11 flex-col items-start rounded-md border px-3 py-2 text-left text-sm ${couponCode.trim() === coupon.code ? 'border-brand-500 bg-brand-50 dark:bg-brand-950' : 'border-gray-200 dark:border-slate-400/70'}`}
                   >
                     <span className="text-gray-800 dark:text-slate-900">{coupon.name} · {coupon.type === 'threshold' ? `满 ${coupon.threshold} 减 ${coupon.discount}` : `减 ${coupon.discount}`}</span>
                     <span className="text-xs text-brand-700">{coupon.scopeLabel || '全站商品'}</span>
@@ -849,20 +851,20 @@ export default function OrderCheckoutPage() {
               <>
                 {cashWalletDiscount > 0 && (
                   <div className="flex justify-between items-center text-sm tabular-nums">
-                    <span className="text-gray-700 dark:text-slate-800">现金充值钱包抵扣</span>
-                    <span className="text-brand-700">- {formatPrice(cashWalletDiscount)}</span>
+                    <span className="text-gray-700 dark:text-slate-800">蓝色积分抵扣</span>
+                    <span className="tabular-nums text-[var(--brand-color-text-interactive)]">- {formatBluePointsFromCents(pricingPreview.dualWallet.totals.cashWalletCentsUsed)} 蓝分</span>
                   </div>
                 )}
                 {rebatePointsDiscount > 0 && (
                   <div className="flex justify-between items-center text-sm tabular-nums">
-                    <span className="text-gray-700 dark:text-slate-800">消费返利积分抵扣</span>
-                    <span className="text-brand-700">- {formatPrice(rebatePointsDiscount)}</span>
+                    <span className="text-gray-700 dark:text-slate-800">绿色积分抵扣</span>
+                    <span className="tabular-nums text-[var(--brand-color-text-interactive)]">- {pricingPreview.dualWallet.totals.redeemedRebatePoints} 绿分</span>
                   </div>
                 )}
                 {dualWalletEarnedPoints > 0 && (
                   <div className="flex justify-between items-center text-sm tabular-nums">
-                    <span className="text-gray-700 dark:text-slate-800">预计实付获返积分</span>
-                    <span className="font-medium text-emerald-700 dark:text-emerald-800">+{dualWalletEarnedPoints} 积分</span>
+                    <span className="text-gray-700 dark:text-slate-800">预计获得绿色积分</span>
+                    <span className="font-medium text-emerald-700 dark:text-emerald-800">+{dualWalletEarnedPoints} 绿分</span>
                   </div>
                 )}
               </>
@@ -892,7 +894,7 @@ export default function OrderCheckoutPage() {
             <dl className={`dv-kv-list border-t pt-3 ${uiSurfaces.border}`}>
               <div className="flex items-baseline justify-between gap-2 tabular-nums">
                 <dt className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">应付总额</dt>
-                <dd className="text-[length:var(--type-section-mobile)] font-medium text-[var(--brand-color-text-interactive)]">{pricingConfirmed ? formatPrice(total) : '待确认'}</dd>
+                <dd className="text-[length:var(--type-section-mobile)] font-medium text-[var(--brand-color-text-interactive)]">{pricingConfirmed ? formatYuanFromCents(Math.round(total * 100)) : '待确认'}</dd>
               </div>
             </dl>
           </div>
@@ -1024,7 +1026,7 @@ export default function OrderCheckoutPage() {
                       value={newAddress.name}
                       onChange={e => setNewAddress(newAddress => ({...newAddress, name: e.target.value }))}
                       placeholder="姓名"
-                      className={`w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
+                      className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
                     />
                   </div>
                   <div>
@@ -1033,7 +1035,7 @@ export default function OrderCheckoutPage() {
                       value={newAddress.phone}
                       onChange={e => setNewAddress(newAddress => ({...newAddress, phone: e.target.value }))}
                       placeholder="手机号码"
-                      className={`w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
+                      className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
                     />
                   </div>
                 </div>
@@ -1043,7 +1045,7 @@ export default function OrderCheckoutPage() {
                     value={newAddress.address}
                     onChange={e => setNewAddress(newAddress => ({...newAddress, address: e.target.value }))}
                     placeholder="详细收货地址"
-                    className={`w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
+                    className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
                   />
                 </div>
                 <div>
@@ -1052,7 +1054,7 @@ export default function OrderCheckoutPage() {
                     value={newAddress.institution}
                     onChange={e => setNewAddress(newAddress => ({...newAddress, institution: e.target.value }))}
                     placeholder="单位名称或实验室名称"
-                    className={`w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
+                    className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
                   />
                 </div>
               </div>
@@ -1080,10 +1082,10 @@ export default function OrderCheckoutPage() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
               <Coins className="w-5 h-5 text-brand-600" />
-              {hasDualWalletPayload ? '双钱包与返利积分抵扣' : '积分抵扣'}
+              {hasDualWalletPayload ? '蓝色积分与绿色积分抵扣' : '积分抵扣'}
             </h2>
             {hasDualWalletPayload && ((pointsBalance?.personalPoints ?? 0) > 0 || (pointsBalance?.group?.usable && (pointsBalance.group.points ?? 0) > 0)) && (
-              <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-slate-700">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-gray-600 dark:text-slate-700">
                 <input
                   type="checkbox"
                   checked={useLegacyPointsFallback}
@@ -1101,16 +1103,16 @@ export default function OrderCheckoutPage() {
               const availableCashCents = dw.personal.cashWalletCents + (useGroupWallets && groupUsable ? dw.group!.cashWalletCents : 0);
               const availableRebatePoints = dw.personal.rebatePoints + (useGroupWallets && groupUsable ? dw.group!.rebatePoints : 0);
               const orderBeforePointsCents = Math.max(0, Math.round((pricingPreview?.totalBeforePoints ?? spotSubtotal) * 100));
-              const maxCashSuggestedYuan = (Math.min(availableCashCents, orderBeforePointsCents) / 100).toFixed(2);
+              const suggestedBluePoints = formatBluePointsFromCents(Math.min(availableCashCents, orderBeforePointsCents)).replaceAll(',', '');
               const dualBadges = pricingPreview?.dualWallet?.badges ?? [];
 
               return (
                 <div className="space-y-4">
                   <p className="text-sm text-gray-600 dark:text-slate-700">
-                    现金充值余额无比例限制且永不过期；消费返利积分（100 积分 = ¥1）按本单各商品可用上限优先抵扣高毛利商品，仅对外部现金实付部分计提返利。
+                    蓝色积分永不过期。100 绿色积分 = 1 元，按商品抵扣上限使用。新获绿色积分在收到回款且确认收货满 30 天过投诉期后自动解冻入账。
                   </p>
                   {dw.group && (
-                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-slate-800">
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-slate-800">
                       <input
                         type="checkbox"
                         checked={useGroupWallets}
@@ -1119,15 +1121,15 @@ export default function OrderCheckoutPage() {
                         className="h-4 w-4 accent-brand-600"
                       />
                       <span>
-                        合并使用课题组钱包 · {dw.group.name}
-                        {!groupUsable ? '（待审核不可用）' : `（现金 ¥${(dw.group.cashWalletCents / 100).toFixed(2)} · 返利 ${dw.group.rebatePoints} 积分）`}
+                        合并使用课题组积分 · {dw.group.name}
+                        {!groupUsable ? '（待审核不可用）' : `（${formatBluePointsFromCents(dw.group.cashWalletCents)} 蓝分 · ${dw.group.rebatePoints} 绿分）`}
                       </span>
                     </label>
                   )}
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="rounded-xl border border-gray-200 bg-white/75 p-4 dark:border-slate-400 dark:bg-slate-100/75">
-                      <div className="mb-2 flex items-center justify-between gap-2 text-sm">
-                        <label htmlFor="checkout-use-cash-wallet" className="flex min-h-[44px] cursor-pointer items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
+                    <div className={`min-w-0 rounded-xl p-4 ${uiSurfaces.panel}`}>
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <label htmlFor="checkout-use-cash-wallet" className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
                           <input
                             id="checkout-use-cash-wallet"
                             type="checkbox"
@@ -1136,52 +1138,52 @@ export default function OrderCheckoutPage() {
                             onChange={(e) => {
                               const checked = e.target.checked;
                               setUseCashWallet(checked);
-                              if (checked && (Number(cashWalletYuanInput) || 0) <= 0) {
-                                setCashWalletYuanInput(maxCashSuggestedYuan);
+                              if (checked && (parseBluePointsToCents(bluePointsInput) ?? 0) <= 0) {
+                                setBluePointsInput(suggestedBluePoints);
                               }
                             }}
                             className="h-4 w-4 accent-brand-600"
                           />
-                          <span>现金充值余额</span>
+                          <span>蓝色积分</span>
                         </label>
                         <span className="text-xs tabular-nums text-gray-600 dark:text-slate-700">
-                          可用 ¥{(availableCashCents / 100).toFixed(2)} · 永不过期
+                          可用 {formatBluePointsFromCents(availableCashCents)} 蓝分 · 永不过期
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
                         <input
                           type="number"
-                          aria-label="现金充值抵扣金额（元）"
+                          aria-label="使用蓝色积分"
                           min={0}
                           step="0.01"
                           disabled={!useCashWallet || availableCashCents <= 0}
-                          value={useCashWallet ? cashWalletYuanInput : '0'}
-                          onChange={(e) => setCashWalletYuanInput(e.target.value)}
-                          className={`min-h-[44px] w-full px-3 py-2 text-sm tabular-nums disabled:opacity-50 ${uiSurfaces.input}`}
-                          placeholder="输入现金钱包抵扣金额（元）"
+                          value={useCashWallet ? bluePointsInput : '0'}
+                          onChange={(e) => setBluePointsInput(e.target.value)}
+                          className={`min-h-11 min-w-0 w-full px-3 py-2 text-sm tabular-nums disabled:opacity-50 ${uiSurfaces.input}`}
+                          placeholder="输入使用蓝色积分（如 1.11）"
                         />
                         <button
                           type="button"
                           disabled={availableCashCents <= 0}
                           onClick={() => {
                             setUseCashWallet(true);
-                            setCashWalletYuanInput(maxCashSuggestedYuan);
+                            setBluePointsInput(suggestedBluePoints);
                           }}
-                          className={`min-h-[44px] shrink-0 rounded-lg border px-3 text-xs font-medium disabled:opacity-40 ${uiSurfaces.border}`}
+                          className={`min-h-11 shrink-0 rounded-lg border px-3 text-xs font-medium disabled:opacity-40 ${uiSurfaces.border}`}
                         >
                           全部使用
                         </button>
                       </div>
                       {pricingPreview?.dualWallet && (
                         <p className="mt-2 text-xs tabular-nums text-gray-600 dark:text-slate-700">
-                          本单实际抵扣：¥{(pricingPreview.dualWallet.totals.cashWalletCentsUsed / 100).toFixed(2)}
+                          本单实际抵扣：{formatBluePointsFromCents(pricingPreview.dualWallet.totals.cashWalletCentsUsed)} 蓝分
                         </p>
                       )}
                     </div>
 
-                    <div className="rounded-xl border border-gray-200 bg-white/75 p-4 dark:border-slate-400 dark:bg-slate-100/75">
-                      <div className="mb-2 flex items-center justify-between gap-2 text-sm">
-                        <label htmlFor="checkout-use-rebate-points" className="flex min-h-[44px] cursor-pointer items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
+                    <div className={`min-w-0 rounded-xl p-4 ${uiSurfaces.panel}`}>
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <label htmlFor="checkout-use-rebate-points" className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
                           <input
                             id="checkout-use-rebate-points"
                             type="checkbox"
@@ -1196,23 +1198,23 @@ export default function OrderCheckoutPage() {
                             }}
                             className="h-4 w-4 accent-brand-600"
                           />
-                          <span>消费返利积分</span>
+                          <span>绿色积分</span>
                         </label>
                         <span className="text-xs tabular-nums text-gray-600 dark:text-slate-700">
-                          可用 {availableRebatePoints} 积分
+                          可用 {availableRebatePoints} 绿分
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
                         <input
                           type="number"
-                          aria-label="消费返利抵扣积分"
+                          aria-label="使用绿色积分"
                           min={0}
                           step={1}
                           disabled={!useRebatePoints || availableRebatePoints <= 0}
                           value={useRebatePoints ? rebatePointsInput : '0'}
                           onChange={(e) => setRebatePointsInput(String(Math.max(0, Math.floor(Number(e.target.value) || 0))))}
-                          className={`min-h-[44px] w-full px-3 py-2 text-sm tabular-nums disabled:opacity-50 ${uiSurfaces.input}`}
-                          placeholder="输入使用返利积分数"
+                          className={`min-h-11 min-w-0 w-full px-3 py-2 text-sm tabular-nums disabled:opacity-50 ${uiSurfaces.input}`}
+                          placeholder="输入使用绿色积分数"
                         />
                         <button
                           type="button"
@@ -1221,14 +1223,14 @@ export default function OrderCheckoutPage() {
                             setUseRebatePoints(true);
                             setRebatePointsInput(String(availableRebatePoints));
                           }}
-                          className={`min-h-[44px] shrink-0 rounded-lg border px-3 text-xs font-medium disabled:opacity-40 ${uiSurfaces.border}`}
+                          className={`min-h-11 shrink-0 rounded-lg border px-3 text-xs font-medium disabled:opacity-40 ${uiSurfaces.border}`}
                         >
                           用满可用
                         </button>
                       </div>
                       {pricingPreview?.dualWallet && (
                         <p className="mt-2 text-xs tabular-nums text-gray-600 dark:text-slate-700">
-                          本单实际抵扣：{pricingPreview.dualWallet.totals.redeemedRebatePoints} 积分（折 ¥{(pricingPreview.dualWallet.totals.redeemedRebatePoints / 100).toFixed(2)}）
+                          本单实际抵扣：{pricingPreview.dualWallet.totals.redeemedRebatePoints} 绿分
                         </p>
                       )}
                     </div>
@@ -1249,10 +1251,8 @@ export default function OrderCheckoutPage() {
                   )}
                   {pricingPreview?.dualWallet && (
                     <p className="text-sm tabular-nums text-brand-700 dark:text-brand-800">
-                      预计实付获返 <span className="font-medium">{pricingPreview.dualWallet.totals.earnedRebatePoints}</span> 积分
-                      {pricingPreview.dualWallet.totals.redeemedRebatePoints + pricingPreview.dualWallet.totals.cashWalletCentsUsed > 0
-                        ? ` · 合计双钱包抵扣 ${formatPrice((pricingPreview.dualWallet.totals.redeemedRebatePoints + pricingPreview.dualWallet.totals.cashWalletCentsUsed) / 100)}`
-                        : ''}
+                      预计获得 <span className="font-medium">{pricingPreview.dualWallet.totals.earnedRebatePoints}</span> 绿分
+                      {pricingConfirmed && ` · 本单还需现金支付 ${formatYuanFromCents(Math.round(total * 100))}`}
                     </p>
                   )}
                 </div>
@@ -1278,7 +1278,7 @@ export default function OrderCheckoutPage() {
                       const next = Math.max(0, Math.floor(Number(e.target.value) || 0));
                       setPersonalPointsInput(next);
                     }}
-                    className={`w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
+                    className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
                     placeholder="输入抵扣积分"
                   />
                 </div>
@@ -1301,7 +1301,7 @@ export default function OrderCheckoutPage() {
                       const next = Math.max(0, Math.floor(Number(e.target.value) || 0));
                       setGroupPointsInput(next);
                     }}
-                    className={`w-full px-3 py-2.5 text-sm disabled:opacity-50 ${uiSurfaces.input}`}
+                    className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-sm disabled:opacity-50 ${uiSurfaces.input}`}
                     placeholder={
                       pointsBalance?.group?.status === 'pending'
                         ? '课题组待审核'
@@ -1320,8 +1320,9 @@ export default function OrderCheckoutPage() {
               )}
             </>
           )}
+          {blueInput === null && <p role="alert" className={uiSurfaces.statusError}>请输入非负蓝色积分，最多保留两位小数。</p>}
           {pointsError && (
-            <p className="mt-3 text-sm text-red-600">{pointsError}</p>
+            <p className="mt-3 text-sm text-[var(--brand-color-error-text)]">{pointsDisplayText(pointsError)}</p>
           )}
         </div>
 
@@ -1370,7 +1371,7 @@ export default function OrderCheckoutPage() {
           disabled={submitting || !pricingConfirmed || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
           type="button"
           aria-busy={submitting}
-          className={`dv-loading-btn flex min-h-[44px] w-full items-center justify-center gap-2 text-[length:var(--type-button)] ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+          className={`dv-loading-btn flex min-h-11 w-full items-center justify-center gap-2 text-[length:var(--type-button)] ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
         >
           {submitting ? (
             <><span aria-hidden="true" className="inline-block h-5 w-5 rounded-full border-2 border-white border-t-transparent motion-safe:animate-spin" /> 处理中…</>
@@ -1389,15 +1390,15 @@ export default function OrderCheckoutPage() {
           <div className={`flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl shadow-xl ${uiSurfaces.panelStrong}`}>
             <div className="flex items-center justify-between border-b border-gray-100 p-5 dark:border-slate-400/70">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center">
-                  <AlertTriangle className="w-5 h-5 text-amber-600" />
+                <div className="w-10 h-10 bg-amber-100 dark:bg-amber-950 rounded-full flex items-center justify-center">
+                  <AlertTriangle className="w-5 h-5 text-[var(--brand-color-warning-text)]" />
                 </div>
                 <div>
                   <h3 className="font-semibold text-gray-900 dark:text-slate-900">以下产品需要询价</h3>
                   <p className="text-sm text-gray-700 dark:text-slate-700">将同时创建现货订单和询价单</p>
                 </div>
               </div>
-              <button onClick={() => setShowInquiryModal(false)} className="rounded-lg p-2 transition-colors hover:bg-gray-100 dark:hover:bg-slate-200/80">
+              <button onClick={() => setShowInquiryModal(false)} className="min-h-11 min-w-11 rounded-lg p-2 transition-colors hover:bg-gray-100 dark:hover:bg-slate-200/80">
                 <X className="w-5 h-5 text-gray-600 dark:text-slate-700" />
               </button>
             </div>
@@ -1412,7 +1413,7 @@ export default function OrderCheckoutPage() {
                         <p className="mt-0.5 text-sm text-gray-700 dark:text-slate-700">{item.brand} · {item.catalogNumber}</p>
                         <p className="mt-0.5 text-sm text-gray-700 dark:text-slate-700">数量: {item.quantity}</p>
                       </div>
-                      <span className="text-sm text-amber-600 font-medium">
+                      <span className="text-sm text-[var(--brand-color-warning-text)] font-medium">
                         {item.price === null ? '待报价' : item.price === 0 ? '¥0' : `¥${item.price}`}
                       </span>
                     </div>

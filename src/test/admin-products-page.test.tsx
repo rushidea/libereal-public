@@ -1,3 +1,4 @@
+import { parseProductImportSheet } from '@/components/admin/products/product-import-sheet';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AdminProductsPage from '@/app/admin/products/page';
@@ -124,6 +125,8 @@ describe('admin products page', () => {
     fireEvent.click(screen.getByRole('tab', { name: /包装规格/ }));
     expect(screen.getByRole('spinbutton', { name: '最低成交价' })).toHaveValue(90);
     expect(screen.queryByRole('spinbutton', { name: '进货价' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('进价税基')).toBeNull();
+    expect(screen.queryByLabelText('进价税率')).toBeNull();
     expect(screen.queryByText(/77\.25/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: '规格库存' })).toHaveAttribute('href', '/admin/inventory?search=CAT-1-50');
   });
@@ -187,6 +190,33 @@ describe('admin products page', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const update = fetchMock.mock.calls.find(([, args]) => args?.method === 'PUT');
     expect(JSON.parse(String(update?.[1]?.body))).toEqual({ id: 'product_1', minimumSalePrice: null });
+  });
+
+  it('saves product and variant cost tax fields separately', async () => {
+    const fetchMock = mockCatalog(['products.read', 'products.write', 'pricing.read', 'pricing.write']);
+    showPage();
+    await editProduct();
+    fireEvent.click(screen.getByRole('tab', { name: '价格与活动' }));
+    fireEvent.change(screen.getByRole('combobox', { name: '进价税基' }), { target: { value: 'excluded' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: '进价税率' }), { target: { value: '0.13' } });
+    fireEvent.click(screen.getByRole('tab', { name: /包装规格/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: '进价税基' }), { target: { value: 'included' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: '进价税率' }), { target: { value: '0.06' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存商品' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const update = fetchMock.mock.calls.find(([, args]) => args?.method === 'PUT');
+    expect(JSON.parse(String(update?.[1]?.body))).toMatchObject({
+      costTaxBasis: 'excluded', costVatRate: 0.13, variants: [{ id: 'variant_1', costTaxBasis: 'included', costVatRate: 0.06 }],
+    });
+  });
+
+  it('imports optional tax columns and rejects rates above one', () => {
+    const { drafts, issues } = parseProductImportSheet([
+      ['货号', '商品名称', '品牌', '进价税基', 'costVatRate'],
+      ['A', '示例', '合成', '未税进价', 0.13], ['B', '示例', '合成', 'included', 13],
+    ]);
+    expect(drafts).toMatchObject([{ costTaxBasis: 'excluded', costVatRate: 0.13 }]);
+    expect(issues).toHaveLength(1);
   });
 
   it('performs a confirmed batch unlisting and an individually confirmed soft deletion', async () => {

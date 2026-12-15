@@ -75,9 +75,10 @@ export function usePointsMutation() {
 }
 
 export function usePointsList<T extends { total?: number }>(url: string | null, filterKey: string, fallback: string) {
-  const [query, setQuery] = useState({ q: '', filter: '', page: 1, pageSize: 20 });
+  const [query, setQuery] = useState({ q: '', filter: '', walletType: '', page: 1, pageSize: 20 });
   const params = new URLSearchParams({ page: String(query.page), pageSize: String(query.pageSize) });
   if (query.q.trim()) params.set('q', query.q.trim());
+  if (query.walletType) params.set('walletType', query.walletType);
   if (query.filter) params.set(filterKey, query.filter);
   const resource = usePointsResource<T>(url && `${url}?${params}`, fallback);
   const total = resource.data?.total ?? 0;
@@ -92,8 +93,9 @@ export function usePointsList<T extends { total?: number }>(url: string | null, 
     ...query,
     total,
     search: (q: string) => setQuery((current) => ({ ...current, q, page: 1 })),
+    filterWallet: (walletType: string) => setQuery(current => ({ ...current, walletType, page: 1 })),
     filterBy: (filter: string) => setQuery((current) => ({ ...current, filter, page: 1 })),
-    reset: () => setQuery((current) => ({ ...current, q: '', filter: '', page: 1 })),
+    reset: () => setQuery((current) => ({ ...current, q: '', filter: '', walletType: '', page: 1 })),
     pagination: {
       page: query.page,
       pageSize: query.pageSize,

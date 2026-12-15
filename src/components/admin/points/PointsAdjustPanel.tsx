@@ -47,7 +47,7 @@ export function PointsAdjustPanel() {
 
   async function submitBatch(body: BatchInput) {
     setPendingBatch(null);
-    const result = await mutate<BatchResult>('/api/admin/points/adjust-batch', 'POST', body, '批量调整失败，请重试。');
+    const result = await mutate<BatchResult>('/api/admin/points/adjust-batch', 'POST', { ...body, walletType: 'rebate_points' }, '批量调整失败，请重试。');
     if (!result) return;
     setBatchResult(result);
     // A retry should only include accounts that failed in this submission.
@@ -84,10 +84,10 @@ export function PointsAdjustPanel() {
     }
     const change = mode === 'set' ? { setTo: value } : { delta: mode === 'subtract' ? -value : value };
     const data = await mutate<BalanceChange>('/api/admin/points/adjust', 'POST', {
-      ...target, ...change, reason: reason.trim() || undefined,
+      walletType: 'rebate_points', ...target, ...change, reason: reason.trim() || undefined,
     }, '调整积分失败，请重试。');
     if (!data) return;
-    setNotice(`调整成功，积分从 ${data.oldPoints} 变为 ${data.newPoints}（${data.delta > 0 ? '+' : ''}${data.delta}）。`);
+    setNotice(`调整成功，绿色积分从 ${data.oldPoints} 变为 ${data.newPoints}（${data.delta > 0 ? '+' : ''}${data.delta}）。`);
     setSelected(null);
     setManual('');
     setAmount('');
@@ -147,7 +147,7 @@ export function PointsAdjustPanel() {
         }} />}
       <AdminConfirmDialog open={pendingBatch !== null} title="确认批量调整积分" tone="danger" confirmLabel="确认批量调整"
         description={pendingBatch && <p className="tabular-nums">
-          将对 {pendingBatch.emails.length} 位用户执行「{modes[pendingBatch.mode]}」，每位 {pendingBatch.amount.toLocaleString('zh-CN')} 积分。请核对名单和调整原因。
+          将对 {pendingBatch.emails.length} 位用户执行「{modes[pendingBatch.mode]}」，每位 {pendingBatch.amount.toLocaleString('zh-CN')} 绿分。请核对名单和调整原因。
         </p>}
         onCancel={() => setPendingBatch(null)} onConfirm={() => { if (pendingBatch) void submitBatch(pendingBatch); }} />
       {mfaDialog}

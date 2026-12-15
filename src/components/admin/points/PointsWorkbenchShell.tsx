@@ -10,8 +10,8 @@ import { type PointsTab } from './types';
 import { AdminPointsPermissionsContext, useAdminPointsPermissions } from './useAdminPointsPermissions';
 
 const tabs = {
-  adjust: { href: '/admin/points', title: '积分调整', description: '增加、扣除或设置单个或批量用户的积分。' },
-  inject: { href: '/admin/points/inject', title: '积分注入', description: '向个人账户或课题组账户注入积分。' },
+  adjust: { href: '/admin/points', title: '积分调整', description: '增加、扣除或设置单个或批量用户的绿色积分。100 绿色积分 = 1 元。' },
+  inject: { href: '/admin/points/inject', title: '蓝色积分注入', description: '向个人或课题组账户注入或冲红蓝色积分。' },
   groups: { href: '/admin/points/groups', title: '课题组管理', description: '审核课题组、管理成员和查看课题组流水。' },
   logs: { href: '/admin/points/logs', title: '积分日志', description: '查询积分变动记录和撤销管理员调整。' },
   redemptions: { href: '/admin/points/orders', title: '兑换订单', description: '处理积分兑换申请和物流信息。' },
