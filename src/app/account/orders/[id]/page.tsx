@@ -18,12 +18,11 @@ import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
 import AlipayPaymentButton from '@/components/account/AlipayPaymentButton';
 import OrderPrepaySettlement from '@/components/account/OrderPrepaySettlement';
-import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import PricingBreakdown from '@/components/order/PricingBreakdown';
 import { canCustomerCancelOrder, canReorderFromOrderStatus, displayedOrderStatus } from '@/lib/order-domain';
-import { AccountRecordLoading, AccountRecordState, useAccountConfirmation, useAccountNotice } from '@/components/account/AccountRecordState';
+import { AccountInquiryId, AccountRecordLoading, AccountRecordState, useAccountConfirmation, useAccountNotice } from '@/components/account/AccountRecordState';
 import { LoadingButton } from '@/components/ui/LoadingButton';
 import { formatDate } from '@/components/ui/formatDate';
 import { KeyValueList } from '@/components/ui/KeyValueList';
@@ -325,7 +324,7 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                     <div className="mt-2 space-y-1 text-[length:var(--type-meta)] leading-5 text-gray-700 dark:text-slate-700">
                       <div className="flex flex-wrap items-start gap-1">
                         <span className="pt-1">询价</span>
-                        <InquiryIdDisplay id={order.quoteOrigin.inquiryId} size="compact" />
+                        <AccountInquiryId id={order.quoteOrigin.inquiryId} size="compact" />
                       </div>
                       <Link href={`/account/inquiries/${encodeURIComponent(order.quoteOrigin.inquiryId)}?quoteId=${encodeURIComponent(order.quoteOrigin.quoteId)}&version=${order.quoteOrigin.quoteVersion}`} className={`flex items-center break-all font-mono underline underline-offset-2 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}>
                         报价 {order.quoteOrigin.quoteId} · v{order.quoteOrigin.quoteVersion} → 订单 {order.id}
@@ -333,10 +332,10 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                     </div>
                   </div>
                 )}
-                <KeyValueList items={[
+                <KeyValueList className="max-lg:[&>.dv-kv-row]:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)] max-lg:[&>.dv-kv-row]:gap-x-2" items={[
                   { label: '付款方式', value: translatePaymentMethod(order.paymentMethod || '') || '-' },
                   { label: '下单时间', value: <span className="tabular-nums">{formatDate(order.createdAt)}</span> },
-                  ...(order.inquiryId ? [{ label: '关联询价', value: <InquiryIdDisplay id={order.inquiryId} size="compact" className="max-w-full" /> }] : []),
+                  ...(order.inquiryId ? [{ label: '关联询价', value: <AccountInquiryId id={order.inquiryId} size="compact" className="max-w-full" /> }] : []),
                 ]} />
                 {order.ownerPrepaySettlement?.eligible && (
                   <OrderPrepaySettlement

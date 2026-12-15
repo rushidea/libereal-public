@@ -16,12 +16,11 @@ import {
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
-import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { effectiveInquiryStatus, quoteIsExpired } from '@/lib/quote-expiry';
 import InquiryFeedbackSection from '@/components/account/InquiryFeedbackSection';
-import { AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
+import { AccountInquiryId, AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
 import { useAccountRecord } from '@/components/account/useAccountRecord';
 import { isInquiryRecord } from '@/lib/account-record-view';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -195,7 +194,7 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
           </Link>
           <div className="min-w-0 flex-1">
             <h1 className="text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">询价单详情</h1>
-            <InquiryIdDisplay id={inquiry.id} className="text-[var(--brand-color-text-secondary)]" />
+            <AccountInquiryId id={inquiry.id} className="text-[var(--brand-color-text-secondary)]" />
           </div>
           <StatusDot label={s.label} tone={s.tone} className="ml-auto" />
         </div>

@@ -11,7 +11,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { Package, FileText, Check, Clock, ExternalLink } from 'lucide-react';
-import { AccountRecordLoading, useAccountNotice } from '@/components/account/AccountRecordState';
+import { AccountInquiryId, AccountRecordLoading, useAccountNotice } from '@/components/account/AccountRecordState';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import LegalConsentChecklist from '@/components/legal/LegalConsentChecklist';
 import { Modal } from '@/components/ui/Modal';
@@ -22,7 +22,6 @@ import { customerCanAcceptQuote, effectiveInquiryStatus, quoteIsExpired } from '
 import DeclineQuoteDialog from '@/components/account/DeclineQuoteDialog';
 import InquiryFeedbackSection from '@/components/account/InquiryFeedbackSection';
 import { CheckoutPaymentFields, useCheckoutPointsBalance } from '@/components/checkout/CheckoutPaymentFields';
-import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { quoteConfirmSettlementFields, type QuoteConfirmSettlementFields } from '@/lib/admin-acting-points';
 import { describeCheckoutPayable } from '@/lib/checkout-payment';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
@@ -646,9 +645,9 @@ function InquiriesContent({ session }: { session: ReturnType<typeof useSession>[
                   onClick={() => setSelectedInquiry(selectedInquiry?.id === inquiry.id ? null : inquiry)}
                 >
                   <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <InquiryIdDisplay id={inquiry.id} className={uiSurfaces.titleText} />
+                    <div className="min-w-0">
+                      <div className="mb-1 flex flex-wrap items-center gap-2">
+                        <AccountInquiryId id={inquiry.id} className={uiSurfaces.titleText} />
                         <StatusDot label={statusCfg.label} tone={statusCfg.tone} />
                       </div>
                       <p className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}><RelativeTime value={inquiry.createdAt} /></p>
