@@ -14,26 +14,28 @@
         {
           "section_id": "H005-SEC-01",
           "title": "单细胞调控组学的测量层级",
-          "body": "染色质可及性可用于识别候选调控区域，染色质接触读出描述基因组片段在细胞核内的空间关系，RNA 与染色质的关联读出反映特定 RNA 相关的区域。组蛋白修饰和 DNA 甲基化也各自表征不同的调控层级。与 RNA 测序在同一细胞或细胞核中联合测量，可减少跨样本配对的误差。\n\n多种信号共现仅支持候选关联。开放程度升高与邻近基因表达升高可能反映调控关系，也可能同为细胞状态改变的结果。证据强度取决于是否在同一细胞测量、各模态的覆盖度以及独立实验能否复核。",
+          "body": "染色质可及性可用于识别候选调控区域，染色质接触读出描述基因组片段在细胞核内的空间关系，RNA 与染色质的关联读出反映特定 RNA 相关的区域。组蛋白修饰和 DNA 甲基化也各自表征不同的调控层级。与 RNA 测序在同一细胞或细胞核中联合测量，可减少跨样本配对的误差。\n\n染色质接触数据的重复性会受基因组距离影响。对重复 Hi-C 数据开展的统计方法研究按相互作用跨度评估一致性，并在模拟和实测数据中比较了辨别能力。它为接触图谱的重复性评价提供了依据，单细胞稀疏数据的适用性需另行验证。\n\n多种信号共现仅支持候选关联。开放程度升高与邻近基因表达升高可能反映调控关系，也可能同为细胞状态改变的结果。证据强度取决于是否在同一细胞测量、各模态的覆盖度以及独立实验能否复核。",
           "source_ids": [
             "H005S001",
             "H005S002",
             "H005S003",
             "H005S004",
-            "B02S001"
+            "B02S001",
+            "H005S022"
           ]
         },
         {
           "section_id": "H005-SEC-02",
           "title": "调控关系的细胞类型与组织依赖性",
-          "body": "同一调控元件的作用可随细胞类型而异。发育阶段、组织位置、刺激状态、供体来源和培养条件均影响染色质和转录读出。原发组织图谱可定位候选程序，例如疾病组织中某类细胞的开放染色质特征。原代细胞中的扰动可在较明确的条件下检验其中部分关系。\n\n组织图谱保留原发组织的细胞组成与位置，主要提供观察性证据。体外原代细胞便于扰动，但仅能反映培养条件下的效应。两类证据互补，有助于限定调控关系适用的细胞和实验条件。",
+          "body": "同一调控元件的作用可随细胞类型而异。发育阶段、组织位置、刺激状态、供体来源和培养条件均影响染色质和转录读出。原发组织图谱可定位候选程序，例如疾病组织中某类细胞的开放染色质特征。原代细胞中的扰动可在较明确的条件下检验其中部分关系。\n\n在人群尺度，来自 1,108 名芬兰供体的外周血免疫细胞联合图谱，在配对的细胞核可及性和转录数据中定位了分子数量性状位点（QTL）。同时关联可及性和表达的变异较仅关联可及性的变异更常与疾病信号共定位。部分变异的调控活性由报告实验检验，疾病因果关系仍需进一步验证。\n\n组织图谱保留原发组织的细胞组成与位置，主要提供观察性证据。体外原代细胞便于扰动，但仅能反映培养条件下的效应。两类证据互补，有助于限定调控关系适用的细胞和实验条件。",
           "source_ids": [
             "H005S006",
             "H005S011",
             "H005S012",
             "H005S015",
             "H005S016",
-            "H005S018"
+            "H005S018",
+            "H005S023"
           ]
         },
         {
@@ -495,6 +497,36 @@
           "study_design": "single-cell CRISPRi screen with joint RNA and chromatin-accessibility readout",
           "usable_for": "same-cell perturbation assignment; coupled transcriptional and accessibility effects; guide-capture design",
           "limitations": "defined cell line and small target set; pseudotime does not establish an in vivo lineage"
+        },
+        {
+          "source_id": "H005S022",
+          "title": "Assessing reproducibility of Hi-C chromatin interactions using stratum-adjusted irreproducible discovery rate",
+          "authors": "Xue C; Zhang F; Li Q",
+          "journal": "Bioinformatics",
+          "published_date": "2026-08-03",
+          "doi": "10.1093/bioinformatics/btag390",
+          "pmid": "42615977",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42615977/",
+          "source_type": "primary_research",
+          "study_context": "重复 Hi-C 染色质接触数据中的距离依赖性",
+          "study_design": "用模拟与实测 Hi-C 数据评价分距离层的不可重复发现率模型",
+          "usable_for": "按基因组跨度评估染色质环检出的重复性",
+          "limitations": "结果适用于所评估的 Hi-C 数据，单细胞稀疏接触图谱及调控因果需另行验证"
+        },
+        {
+          "source_id": "H005S023",
+          "title": "Population-scale immune multiome atlas reveals regulatory disease mechanisms",
+          "authors": "Kanai M; Delorey TM; Honkanen J et al.",
+          "journal": "Nature",
+          "published_date": "2026-09-30",
+          "doi": "10.1038/s41586-026-11078-2",
+          "pmid": "42816628",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42816628/",
+          "source_type": "primary_research",
+          "study_context": "1,108 名芬兰供体的外周血单个核细胞",
+          "study_design": "配对单核可及性与转录测量，结合分子 QTL 定位、疾病共定位和报告实验",
+          "usable_for": "比较免疫细胞中可及性与基因表达之间的候选遗传调控链",
+          "limitations": "疾病共定位为统计关联，报告实验的位点活性限于所用体系，人体疾病因果关系需独立验证"
         }
       ],
       "shared_findings": [
@@ -606,11 +638,12 @@
         {
           "section_id": "H006-SEC-02",
           "title": "脱靶与基因组完整性的分层检测",
-          "body": "序列预测可提出候选脱靶位点，是否发生编辑仍需实验确认。无偏检测用于发现候选非预期编辑，靶向深度测序用于验证特定位点的变化，结构检测用于识别大片段缺失、易位或截断等异常。\n\n阴性结果仅适用于该方法的检出范围。原代细胞和体内样本的结果还取决于取样时间、细胞回收情况、组织暴露和检测阈值。",
+          "body": "序列预测可提出候选脱靶位点，是否发生编辑仍需实验确认。无偏检测用于发现候选非预期编辑，靶向深度测序用于验证特定位点的变化，结构检测用于识别大片段缺失、易位或截断等异常。\n\n早期人胚的 PCSK9 碱基编辑研究同时记录了序列、染色体和发育读出。研究获得了发育至囊胚的样本，也观察到少量靶位点染色体断裂、染色体异常及呈嵌合分布的旁观者和脱靶编辑。评价基因组完整性时，靶位点测序须与结构和发育读出结合。\n\n阴性结果仅适用于该方法的检出范围。原代细胞和体内样本的结果还取决于取样时间、细胞回收情况、组织暴露和检测阈值。",
           "source_ids": [
             "H006S008",
             "H006S009",
-            "H006S018"
+            "H006S018",
+            "H006S021"
           ]
         },
         {
@@ -629,13 +662,14 @@
         {
           "section_id": "H006-SEC-04",
           "title": "功能筛选候选效应的分步复验",
-          "body": "汇集式（pooled）筛选可在一次实验中比较多个基因、变异或调控元件。筛选分数用于确定候选对象的优先级，功能效应通常需用独立向导或另一种编辑方式复验，并确认实际编辑产物及相关蛋白、细胞或组织功能的变化。\n\n文库覆盖、选择压力、模型与读出时间均影响命中结果。癌细胞系、原代 T 细胞和患者来源模型命中同一基因时，仍需验证是否涉及共同机制。",
+          "body": "汇集式（pooled）筛选可在一次实验中比较多个基因、变异或调控元件。筛选分数用于确定候选对象的优先级，功能效应通常需用独立向导或另一种编辑方式复验，并确认实际编辑产物及相关蛋白、细胞或组织功能的变化。\n\n定点功能复验还可直接检验发育调控因子。早期人胚研究通过碱基编辑降低 NANOG 功能，观察到多能上胚层的指定受损，部分细胞呈现原始内胚层或滋养外胚层的转录程序。该结果限于所研究的早期发育阶段，终点解释依赖实际功能缺失和细胞身份读出。\n\n文库覆盖、选择压力、模型与读出时间均影响命中结果。癌细胞系、原代 T 细胞和患者来源模型命中同一基因时，仍需验证是否涉及共同机制。",
           "source_ids": [
             "H006S003",
             "H006S004",
             "H006S005",
             "H006S006",
-            "H006S011"
+            "H006S011",
+            "H006S022"
           ]
         },
         {
@@ -1034,6 +1068,36 @@
           "study_design": "ex vivo HBB base-editing study with transplantation, longitudinal lineage sampling and candidate off-target assessment",
           "usable_for": "how to report persistence of edited stem cells: product composition, conditioning, on-target and bystander outcomes, lineage-resolved follow-up and measured candidate off-targets",
           "limitations": "nonhuman-primate model, one base-editing strategy and finite follow-up; persistence and candidate-site findings do not establish safety or efficacy in people or with other editors"
+        },
+        {
+          "source_id": "H006S021",
+          "title": "Highly efficient base editing at PCSK9 and normal human embryo development",
+          "authors": "Jerabek S; Jung C; Kappy M et al.",
+          "journal": "Nature",
+          "published_date": "2026-09-09",
+          "doi": "10.1038/s41586-026-11118-x",
+          "pmid": "42742174",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42742174/",
+          "source_type": "primary_research",
+          "study_context": "早期人胚中 PCSK9 和 HBG 位点的碱基编辑与修复",
+          "study_design": "比较靶位点、旁观者及脱靶编辑，并测量染色体完整性和早期发育",
+          "usable_for": "说明序列层面编辑结果与染色体结构及发育结局需要分别测量",
+          "limitations": "观察限于所测胚胎与早期发育阶段，染色体异常和嵌合编辑仍有检出"
+        },
+        {
+          "source_id": "H006S022",
+          "title": "Base editing reveals an essential role for NANOG in human embryogenesis",
+          "authors": "Bower OJ; R Orsi AE; McMahon R et al.",
+          "journal": "Nature",
+          "published_date": "2026-06-25",
+          "doi": "10.1038/s41586-026-10792-1",
+          "pmid": "42350792",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42350792/",
+          "source_type": "primary_research",
+          "study_context": "早期人胚发育中的 NANOG 功能与细胞命运",
+          "study_design": "采用碱基编辑干预 NANOG 功能并分析胚胎细胞的转录状态",
+          "usable_for": "检验 NANOG 在多能上胚层指定中的作用",
+          "limitations": "结论限于所测早期发育条件，跨物种或发育阶段的命运变化需独立验证"
         }
       ],
       "shared_findings": [
@@ -1167,24 +1231,26 @@
         {
           "section_id": "H007-SEC-04",
           "title": "体内与空间扰动读出的组织信息",
-          "body": "体内单细胞扰动可测量组织中的多类细胞，解离过程会丢失部分位置关系。空间扰动可在组织切片或原位体系中测量向导或条形码，同时保留周围细胞和基因表达的组织位置。\n\n体内读出可比较细胞类型和状态，空间读出可定位响应区域。空间共定位仅提示邻近关系，细胞直接互作需要独立证据。肝脏等非肿瘤组织已有单基因原位扰动实例，跨组织的多基因筛选能力仍待验证。",
+          "body": "体内单细胞扰动可测量组织中的多类细胞，解离过程会丢失部分位置关系。空间扰动可在组织切片或原位体系中测量向导或条形码，同时保留周围细胞和基因表达的组织位置。\n\n组织图谱可为扰动后的细胞状态判定提供参照。对 54 份神经母细胞瘤样本的空间与单细胞多组学分析显示，既有细胞系特征难以识别患者肿瘤中的间充质样恶性细胞。研究以早期传代的患者来源异种移植瘤建立状态特征，并以多类读出复核。该图谱可用于检验组织中的细胞注释，具体扰动的因果效应仍须在相应实验中测量。\n\n体内读出可比较细胞类型和状态，空间读出可定位响应区域。空间共定位仅提示邻近关系，细胞直接互作需要独立证据。肝脏等非肿瘤组织已有单基因原位扰动实例，跨组织的多基因筛选能力仍待验证。",
           "source_ids": [
             "H007S004",
             "H007S005",
             "H007S014",
             "H007S018",
             "H007S019",
-            "H007S020"
+            "H007S020",
+            "H007S023"
           ]
         },
         {
           "section_id": "H007-SEC-05",
           "title": "扰动效应的实测证据与模型预测",
-          "body": "统计分析需考虑批次、细胞数量不平衡、多重比较及低感染复数条件下的分配误差。计算模型可估计训练数据适用范围内的部分未测扰动响应，预测与实测结果应分别报告。\n\n模型评估包括训练数据、受测的细胞类型和扰动、性能，以及主要预测的独立实验复验情况。统计显著性和预测分数用于确定候选，编辑产物及功能效应仍需直接测量。",
+          "body": "统计分析需考虑批次、细胞数量不平衡、多重比较及低感染复数条件下的分配误差。计算模型可估计训练数据适用范围内的部分未测扰动响应，预测与实测结果应分别报告。\n\n计算模型 State 在论文评估数据上改善了遗传、信号和化学扰动效应的区分与差异表达基因的识别，并在部分训练阶段未见扰动实例的细胞环境中识别了强效应。这些结果反映所用数据集和比较基线下的预测性能，向新组织或实验条件迁移需另行验证。\n\n模型评估包括训练数据、受测的细胞类型和扰动、性能，以及主要预测的独立实验复验情况。统计显著性和预测分数用于确定候选，编辑产物及功能效应仍需直接测量。",
           "source_ids": [
             "H007S006",
             "H007S016",
-            "H007S017"
+            "H007S017",
+            "H007S022"
           ]
         },
         {
@@ -1598,6 +1664,36 @@
           "study_design": "single-cell CRISPRi screen with joint RNA and chromatin-accessibility readout",
           "usable_for": "same-cell perturbation assignment; coupled transcriptional and accessibility effects; guide-capture design",
           "limitations": "defined cell line and small target set; pseudotime does not establish an in vivo lineage"
+        },
+        {
+          "source_id": "H007S022",
+          "title": "Predicting cellular responses to perturbation across diverse contexts with State",
+          "authors": "Adduri AK; Gautam D; Bevilacqua B et al.",
+          "journal": "Cell",
+          "published_date": "2026-08-31",
+          "doi": "10.1016/j.cell.2026.07.052",
+          "pmid": "42673963",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42673963/",
+          "source_type": "primary_research",
+          "study_context": "不同细胞状态下的遗传、信号及化学扰动转录响应",
+          "study_design": "基于单细胞转录数据建立预测模型并与基线计算方法比较",
+          "usable_for": "评价观察数据提供的细胞状态信息能否改善未测扰动响应的预测",
+          "limitations": "性能限于论文评估场景，预测效应需要独立扰动复核"
+        },
+        {
+          "source_id": "H007S023",
+          "title": "Spatial omics resolves adrenergic and mesenchymal cell states in neuroblastoma",
+          "authors": "Patel AG; Ashenberg O; Collins NB et al.",
+          "journal": "Cancer Cell",
+          "published_date": "2026-10-08",
+          "doi": "10.1016/j.ccell.2026.09.008",
+          "pmid": "42849441",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42849441/",
+          "source_type": "primary_research",
+          "study_context": "54 份神经母细胞瘤样本及早期传代患者来源异种移植瘤",
+          "study_design": "整合空间、单细胞及多组学读出，构建并复核恶性细胞状态特征",
+          "usable_for": "为组织扰动读出的细胞身份和邻域注释提供疾病背景",
+          "limitations": "患者组织中的空间与生存资料属关联证据，特定扰动效应需独立检验"
         }
       ],
       "shared_findings": [
@@ -1707,7 +1803,7 @@
         {
           "section_id": "H016-SEC-02",
           "title": "谱系关系的判定依据",
-          "body": "可编辑条码、遗传标签、体细胞变异或内源表观标记为谱系推断提供可追溯依据。共享条码或变异可支持克隆关系，基于 RNA 表达的伪时间和 RNA velocity 则只描述状态变化的连续性。\n\n不同方法分别适于识别较大克隆、追踪更细分支，或在预设时窗内记录事件。推断范围取决于条码或变异的回收率、克隆分配规则及每个克隆内的有效细胞数，并可用成像、已知标签或前瞻随访验证。",
+          "body": "可编辑条码、遗传标签、体细胞变异或内源表观标记为谱系推断提供可追溯依据。共享条码或变异可支持克隆关系，基于 RNA 表达的伪时间和 RNA velocity 则只描述状态变化的连续性。\n\n小鼠胚胎的谱系追踪支持前部和后部神经外胚层前体在原肠运动期间并行产生，前部前体主要产生前脑和中脑，后部前体主要产生后脑。人多能干细胞的体外分化也显示相应的命运限制，为跨体系比较提供了证据。人胚内的谱系关系仍需相应的发育证据。\n\n不同方法分别适于识别较大克隆、追踪更细分支，或在预设时窗内记录事件。推断范围取决于条码或变异的回收率、克隆分配规则及每个克隆内的有效细胞数，并可用成像、已知标签或前瞻随访验证。",
           "source_ids": [
             "H016S005",
             "H016S006",
@@ -1717,7 +1813,8 @@
             "H016S015",
             "H016S016",
             "H016S017",
-            "H016S018"
+            "H016S018",
+            "H016S021"
           ]
         },
         {
@@ -1735,13 +1832,14 @@
         {
           "section_id": "H016-SEC-04",
           "title": "谱系关系的空间定位",
-          "body": "空间谱系追踪在同一切片或成像体系中整合克隆身份、细胞状态与组织坐标，用于定位同一克隆并比较其在不同位置的细胞状态。\n\n组织坐标反映克隆分布及局部状态。事件时序和细胞互作仍需其他证据。研究需记录空间分辨率、条码回收率、组织取样时点及克隆分配阈值，主要空间关系可用组织学或直接成像复核。",
+          "body": "空间谱系追踪在同一切片或成像体系中整合克隆身份、细胞状态与组织坐标，用于定位同一克隆并比较其在不同位置的细胞状态。\n\n肺腺癌小鼠模型联合高分辨率空间转录组与演化型谱系记录，将肿瘤扩增与局部低氧、免疫抑制及纤维化联系起来，并将转移灶追溯到原发灶中空间受限的亚克隆。克隆位置与转移来源的对应关系由该模型的组织采样和谱系记录共同支持。\n\n组织坐标反映克隆分布及局部状态。事件时序和细胞互作仍需其他证据。研究需记录空间分辨率、条码回收率、组织取样时点及克隆分配阈值，主要空间关系可用组织学或直接成像复核。",
           "source_ids": [
             "H016S007",
             "H016S008",
             "H016S015",
             "H016S019",
-            "H016S020"
+            "H016S020",
+            "H016S022"
           ]
         },
         {
@@ -2154,6 +2252,36 @@
           "study_design": "combinatorial synthetic-barcode clone tracing coupled to spatial gene-expression profiling",
           "usable_for": "how spatial gene expression can be interpreted together with clonal identity to separate clone-associated and local-environment-associated transcriptional variation",
           "limitations": "synthetic barcode library and demonstrated models; clone calls and transcriptional associations require sufficient barcode recovery and do not alone establish a direct environmental mechanism"
+        },
+        {
+          "source_id": "H016S021",
+          "title": "Two parallel neural ectoderm progenitors contribute to the developing brain",
+          "authors": "Jokhai RT; Dundes CE; Ahsan HS et al.",
+          "journal": "Nat Neurosci",
+          "published_date": "2026-09-18",
+          "doi": "10.1038/s41593-026-02433-7",
+          "pmid": "42760324",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42760324/",
+          "source_type": "primary_research",
+          "study_context": "小鼠胚胎神经外胚层与人多能干细胞体外分化",
+          "study_design": "结合胚胎谱系追踪、体外分化与染色质状态分析",
+          "usable_for": "检验前部和后部神经外胚层前体的命运分支",
+          "limitations": "小鼠体内追踪与人细胞体外分化分属不同证据体系，人胚内谱系仍需独立验证"
+        },
+        {
+          "source_id": "H016S022",
+          "title": "Spatiotemporal lineage tracing reveals the dynamic spatial architecture of tumor growth and metastasis",
+          "authors": "Jones MG; Sun D; Min KHJ et al.",
+          "journal": "Nat Genet",
+          "published_date": "2026-09-02",
+          "doi": "10.1038/s41588-026-02739-z",
+          "pmid": "42687033",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42687033/",
+          "source_type": "primary_research",
+          "study_context": "肺腺癌小鼠模型中的原发灶亚克隆扩增及转移",
+          "study_design": "联合高分辨率空间转录组和谱系记录，并以共培养检验部分细胞关系",
+          "usable_for": "定位转移灶相关的原发亚克隆并比较扩增区域的微环境",
+          "limitations": "亚克隆空间分布及互作效应限于所用模型与测量条件，患者肿瘤需独立验证"
         }
       ],
       "shared_findings": [

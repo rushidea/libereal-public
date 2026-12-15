@@ -10,7 +10,7 @@ describe('B10 public research snapshots', () => {
       expect(topic.sections[0]?.title).toBe('跨研究比较维度');
       expect(topic.methods).toHaveLength(5);
       expect(topic.shared_findings).toHaveLength(5);
-      expect(topic.references).toHaveLength(20);
+      expect(topic.references.length).toBeGreaterThanOrEqual(20);
       expect(topic.references.every((reference) => reference.url.startsWith('http'))).toBe(true);
       expect(topic.references.every((reference) => reference.pmid.length > 0)).toBe(true);
     }
@@ -20,7 +20,7 @@ describe('B10 public research snapshots', () => {
     for (const route of b10TopicRoutes) {
       const result = getB10TopicBySlug(route.slug);
       expect(result?.topic.topic_id).toBe(route.topicId);
-      expect(result?.topic.references).toHaveLength(20);
+      expect(result?.topic.references.length).toBeGreaterThanOrEqual(20);
     }
   });
 

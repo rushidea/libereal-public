@@ -66,6 +66,11 @@ const publicToolLabelsByTopic: Readonly<Record<string, readonly string[]>> = {
   H014: ['Electron Microscopy Data Bank', 'EMPIAR', 'RELION'],
   H015: ['ProteinMPNN', 'RFdiffusion'],
   H040: ['CellProfiler', 'Scanpy', 'CHOPCHOP'],
+  H046: ['Human Cell Atlas', 'CELLxGENE Discover', 'Scanpy', 'scvi-tools'],
+  H047: ['CHOPCHOP', 'CRISPOR', 'Cas-OFFinder', 'CRISPResso2', 'RNAcentral'],
+  H048: ['CellMarker', 'ImmPort', 'FlowRepository', 'Single Cell Portal'],
+  H049: ['UniProt'],
+  H050: ['UniProt', 'ProteomeXchange', 'PRIDE Archive', 'MaxQuant'],
 };
 
 type RelatedPublicTool = Pick<SceneResource, 'label' | 'href' | 'description'>;
@@ -105,6 +110,11 @@ const topicHeroArtwork: Readonly<Record<string, { webp: string; avif: string; al
   H043: { webp: '/images/research/trends/b10-neurodiagnostic-clinical-data.webp', avif: '/images/research/trends/b10-neurodiagnostic-clinical-data.avif', alt: '' },
   H044: { webp: '/images/research/trends/b10-neurodiagnostic-clinical-data.webp', avif: '/images/research/trends/b10-neurodiagnostic-clinical-data.avif', alt: '' },
   H045: { webp: '/images/research/trends/b10-neurodiagnostic-clinical-data.webp', avif: '/images/research/trends/b10-neurodiagnostic-clinical-data.avif', alt: '' },
+  H046: { webp: '/images/research/trends/h046-ai-virtual-cells.webp', avif: '/images/research/trends/h046-ai-virtual-cells.avif', alt: '' },
+  H047: { webp: '/images/research/trends/h047-rna-epigenetic-editing.webp', avif: '/images/research/trends/h047-rna-epigenetic-editing.avif', alt: '' },
+  H048: { webp: '/images/research/trends/h048-autoimmune-in-vivo-cart.webp', avif: '/images/research/trends/h048-autoimmune-in-vivo-cart.avif', alt: '' },
+  H049: { webp: '/images/research/trends/h049-incretin-metabolic-regulation.webp', avif: '/images/research/trends/h049-incretin-metabolic-regulation.avif', alt: '' },
+  H050: { webp: '/images/research/trends/h050-protein-degradation-molecular-glues.webp', avif: '/images/research/trends/h050-protein-degradation-molecular-glues.avif', alt: '' },
   H040: { webp: '/images/research/trends/h040-phenotypic-screening.webp', avif: '/images/research/trends/h040-phenotypic-screening.avif', alt: '' },
   H003: { webp: '/images/research/trends/h003-ai-phenotyping.webp', avif: '/images/research/trends/h003-ai-phenotyping.avif', alt: '' },
   H004: { webp: '/images/research/trends/h004-long-read-pangenome.webp', avif: '/images/research/trends/h004-long-read-pangenome.avif', alt: '' },

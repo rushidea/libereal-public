@@ -40,8 +40,8 @@ describe('mini-review rollout', () => {
     expect(isMiniReviewPilotTopic('unknown')).toBe(false);
   });
 
-  it('enables all 42 published dynamic topics and keeps H022 on its dedicated route', () => {
-    expect(dynamicPublishedTopics).toHaveLength(42);
+  it('enables all 47 published dynamic topics and keeps H022 on its dedicated route', () => {
+    expect(dynamicPublishedTopics).toHaveLength(47);
     expect(researchTrendTopics.filter(({ id }) => isMiniReviewEnabledTopic(id))).toEqual(dynamicPublishedTopics);
     expect(generateStaticParams().filter(({ slug }) => slug === 'tumor-spatial-immunity')).toEqual([]);
     expect(hasDedicatedResearchTrendRoute('tumor-spatial-immunity')).toBe(true);
@@ -66,7 +66,30 @@ describe('mini-review rollout', () => {
       if (/<caption[^>]*>跨研究比较维度<\/caption>/.test(markup)) topicCountWithComparisonTable++;
     }
 
-    expect(topicCountWithComparisonTable).toBe(26);
+    expect(topicCountWithComparisonTable).toBe(36);
+  });
+
+  it.each([
+    { id: 'H046', image: 'h046-ai-virtual-cells', tools: ['Human Cell Atlas', 'CELLxGENE Discover', 'Scanpy', 'scvi-tools'] },
+    { id: 'H047', image: 'h047-rna-epigenetic-editing', tools: ['CHOPCHOP', 'CRISPOR', 'Cas-OFFinder', 'CRISPResso2', 'RNAcentral'] },
+    { id: 'H048', image: 'h048-autoimmune-in-vivo-cart', tools: ['CellMarker', 'ImmPort', 'FlowRepository', 'Single Cell Portal'] },
+    { id: 'H049', image: 'h049-incretin-metabolic-regulation', tools: ['UniProt'] },
+    { id: 'H050', image: 'h050-protein-degradation-molecular-glues', tools: ['UniProt', 'ProteomeXchange', 'PRIDE Archive', 'MaxQuant'] },
+  ])('loads the B11 hero and related public tools for $id', async ({ id, image, tools }) => {
+    const { slug } = dynamicPublishedTopics.find((topic) => topic.id === id)!;
+    const page = await ResearchTopicPage({ params: Promise.resolve({ slug }) });
+
+    expect(page.type).toBe(ResearchTopicMiniReview);
+    expect(page.props).toMatchObject({
+      batchId: 'B11',
+      topic: { topic_id: id },
+      heroArtwork: {
+        avif: `/images/research/trends/${image}.avif`,
+        webp: `/images/research/trends/${image}.webp`,
+        alt: '',
+      },
+    });
+    expect(page.props.relatedPublicTools).toEqual(tools.map((label) => expect.objectContaining({ label })));
   });
 });
 
@@ -111,8 +134,8 @@ describe('method extras', () => {
 });
 
 describe('overview paragraphs', () => {
-  it('extracts three nonempty paragraphs from all 43 published topics', () => {
-    expect(publishedTopics).toHaveLength(43);
+  it('extracts three nonempty paragraphs from all 48 published topics', () => {
+    expect(publishedTopics).toHaveLength(48);
 
     for (const topic of publishedTopics) {
       const overview = topic.id === tumorSpatialImmunitySnapshot.hotspotId
@@ -233,6 +256,11 @@ describe('related topics', () => {
     ['H025', ['H022', 'H026', 'H008', 'H027', 'H023']],
     ['H003', ['H040', 'H007', 'H002', 'H008', 'H001']],
     ['H022', ['H025', 'H023', 'H024', 'H026', 'H008']],
+    ['H046', ['H007', 'H003', 'H001', 'H009', 'H002']],
+    ['H047', ['H006', 'H005', 'H041', 'H004', 'H007']],
+    ['H048', ['H023', 'H022', 'H024', 'H041', 'H025']],
+    ['H049', ['H035', 'H036', 'H034', 'H017', 'H028']],
+    ['H050', ['H040', 'H002', 'H001', 'H015', 'H041']],
   ])('returns five distinct published links for %s in priority order', (topicId, expectedIds) => {
     const related = getRelatedResearchTopics(topicId);
     expect(related.map(({ id }) => id)).toEqual(expectedIds);
@@ -291,9 +319,9 @@ describe('corpus metrics', () => {
       getResearchTrendsCorpusMetrics();
 
     expect(groupCount).toBe(7);
-    expect(topicCount).toBe(43);
-    expect(uniqueReferenceCount).toBe(813);
-    expect(totalReferenceRecords).toBe(883);
+    expect(topicCount).toBe(48);
+    expect(uniqueReferenceCount).toBe(994);
+    expect(totalReferenceRecords).toBe(1067);
     expect(Object.keys(metricsByTopicId).sort()).toEqual(publishedTopics.map(({ id }) => id).sort());
     for (const [id, metrics] of Object.entries(metricsByTopicId)) {
       expect(metrics.sectionCount, id).toBeGreaterThan(0);

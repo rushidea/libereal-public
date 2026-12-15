@@ -9,6 +9,7 @@ import { b07TopicEvidenceById } from '@/data/knowledge/research-trends-b07-evide
 import { b08Snapshot } from '@/data/knowledge/research-trends-b08';
 import { b09Snapshot } from '@/data/knowledge/research-trends-b09';
 import { b10Snapshot } from '@/data/knowledge/research-trends-b10';
+import { b11Snapshot } from '@/data/knowledge/research-trends-b11';
 import { hasDedicatedResearchTrendRoute } from '@/data/knowledge/research-trends-deep-dive';
 import { tumorSpatialImmunitySnapshot } from '@/data/knowledge/tumor-spatial-immunity';
 import { researchTrendNavigation, researchTrendTopics } from '@/data/research-trends-navigation';
@@ -116,6 +117,11 @@ const explicitRelatedTopicIds = new Map<string, string[]>([
   ['H042', ['H020', 'H019', 'H041', 'H040']],
   ['H044', ['H045', 'H043']],
   ['H045', ['H044', 'H043']],
+  ['H046', ['H007', 'H003', 'H001', 'H009']],
+  ['H047', ['H006', 'H005', 'H041', 'H004']],
+  ['H048', ['H023', 'H022', 'H024', 'H041']],
+  ['H049', ['H035', 'H036', 'H034', 'H017']],
+  ['H050', ['H040', 'H002', 'H001', 'H015']],
 ]);
 
 const publishedTopics = researchTrendTopics.filter((topic) => topic.status === 'published');
@@ -169,7 +175,7 @@ type CorpusSnapshot = {
 
 const corpusSnapshots: CorpusSnapshot[] = [
   b01Snapshot, b02Snapshot, b03Snapshot, b04Snapshot, b05Snapshot,
-  b06Snapshot, b07Snapshot, b08Snapshot, b09Snapshot, b10Snapshot,
+  b06Snapshot, b07Snapshot, b08Snapshot, b09Snapshot, b10Snapshot, b11Snapshot,
 ];
 
 export function getResearchTrendsCorpusMetrics() {

@@ -34,7 +34,7 @@
         {
           "section_id": "H025-SEC-03",
           "title": "肿瘤生态的免疫、基质与血管组分",
-          "body": "结直肠癌全标本多重成像、胰腺导管腺癌肿瘤邻近区域的分区分析和跨癌种人体肿瘤图谱均观察到，免疫细胞、成纤维细胞、内皮细胞与特定恶性细胞状态可构成重复出现的局部组合。比较以局部微环境生态为单位，免疫细胞浸润与三级淋巴结构的证据见空间免疫专题。\n\n胰腺导管腺癌中邻近和远离肿瘤区域的成纤维细胞及免疫分区、结直肠癌的肿瘤与基质交界，以及黑色素瘤免疫治疗耐药背景下的微环境结构，各自的细胞比例阈值需分别评估。聚类标签用于辅助分型，细胞身份还需抗体、转录或空间原位证据支持。",
+          "body": "结直肠癌全标本多重成像、胰腺导管腺癌肿瘤邻近区域的分区分析和跨癌种人体肿瘤图谱均观察到，免疫细胞、成纤维细胞、内皮细胞与特定恶性细胞状态可构成重复出现的局部组合。比较以局部微环境生态为单位，免疫细胞浸润与三级淋巴结构的证据见空间免疫专题。\n\n三阴性乳腺癌的模型研究发现，凝血酶–PAR1 信号可增强拓扑异构酶 1（Top1）活性及 NF-κB 依赖的炎症因子表达。胰腺癌空间组学与成像则定位了由 SEMA4A 阳性肿瘤细胞、AQP9 阳性巨噬细胞和 LOXL2 阳性成纤维细胞组成的邻域，其富集程度与恶病质严重程度相关。前一结果的机制解释限于模型，后一研究中患者组织的结果提供局部生态与全身表型的关联证据。\n\n胰腺导管腺癌中邻近和远离肿瘤区域的成纤维细胞及免疫分区、结直肠癌的肿瘤与基质交界，以及黑色素瘤免疫治疗耐药背景下的微环境结构，各自的细胞比例阈值需分别评估。聚类标签用于辅助分型，细胞身份还需抗体、转录或空间原位证据支持。",
           "source_ids": [
             "B01S006",
             "H025S002",
@@ -42,7 +42,9 @@
             "H025S006",
             "B01S009",
             "H025S011",
-            "H025S012"
+            "H025S012",
+            "H025S021",
+            "H025S022"
           ]
         },
         {
@@ -567,6 +569,36 @@
           "study_design": "spatial multiomic atlas",
           "usable_for": "phylogeography; progression-associated ecology; immune exclusion",
           "limitations": "CRC cohort; prognostic association needs independent validation"
+        },
+        {
+          "source_id": "H025S021",
+          "title": "Thrombin-PAR1 signaling regulates Topoisomerase 1 activity to bridge inflammation and breast cancer progression",
+          "authors": "Roy A; Ghosh A; Bhoumick A et al.",
+          "journal": "Cancer Lett",
+          "published_date": "2026-05-30",
+          "doi": "10.1016/j.canlet.2026.218646",
+          "pmid": "42219057",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42219057/",
+          "source_type": "primary_research",
+          "study_context": "三阴性乳腺癌细胞与肿瘤模型中的凝血和炎症信号",
+          "study_design": "结合细胞信号扰动、Top1 活性与炎症转录测量及肿瘤模型",
+          "usable_for": "说明凝血酶–PAR1 信号与 Top1 活性、NF-κB 依赖性炎症转录的联系",
+          "limitations": "药物敏感性结果限于模型，患者疗效与安全性尚待临床评价"
+        },
+        {
+          "source_id": "H025S022",
+          "title": "Spatial evolution of a cachexia-promoting microenvironment in pancreatic cancer",
+          "authors": "Hu Y; Lv G; Yuan H et al.",
+          "journal": "Cell",
+          "published_date": "2026-09-29",
+          "doi": "10.1016/j.cell.2026.09.012",
+          "pmid": "42810340",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42810340/",
+          "source_type": "primary_research",
+          "study_context": "不同恶病质阶段的胰腺癌患者样本及小鼠模型",
+          "study_design": "联合单细胞 RNA 测序、空间转录组、多重成像及功能研究",
+          "usable_for": "定位肿瘤细胞、巨噬细胞与成纤维细胞构成的恶病质相关邻域",
+          "limitations": "人体资料支持相关性，细胞间因果关系主要由模型实验检验"
         }
       ]
     },
@@ -597,7 +629,7 @@
         {
           "section_id": "H026-SEC-03",
           "title": "耐药中的克隆选择与非遗传性状态适应",
-          "body": "卵巢癌治疗过程中的无细胞 DNA（cfDNA）追踪、结直肠癌抗表皮生长因子受体（EGFR）治疗研究中的配对活检和循环肿瘤 DNA、胶质瘤初发与复发样本配对，以及治疗模型中的耐药连续体，提示耐药可涉及预存克隆扩增、新的突变过程或非遗传性状态过渡。解读这些证据需明确治疗方案、连续取样及其与结局的关系。\n\n肝癌纵向活检的谱系与生态评分、黑色素瘤耐药期的空间微环境和体外模型中的耐药连续体提供不同类型的证据。对预存克隆选择和新发生的适应过程的区分，取决于病种、治疗方案及采样密度。观察性的克隆变化仅能支持有关耐药演化的研究假设。",
+          "body": "卵巢癌治疗过程中的无细胞 DNA（cfDNA）追踪、结直肠癌抗表皮生长因子受体（EGFR）治疗研究中的配对活检和循环肿瘤 DNA、胶质瘤初发与复发样本配对，以及治疗模型中的耐药连续体，提示耐药可涉及预存克隆扩增、新的突变过程或非遗传性状态过渡。解读这些证据需明确治疗方案、连续取样及其与结局的关系。\n\n关于 EGFR 突变非小细胞肺癌的综述进一步区分了奥希替尼治疗下常可逆的细胞持留状态与稳定耐药。短期持留细胞减少仅反映近期效应，撤药后的持续性需要追踪。纵向组织与循环样本可为鉴别状态适应、遗传逃逸和组织学转化提供互补证据。\n\n肝癌纵向活检的谱系与生态评分、黑色素瘤耐药期的空间微环境和体外模型中的耐药连续体提供不同类型的证据。对预存克隆选择和新发生的适应过程的区分，取决于病种、治疗方案及采样密度。观察性的克隆变化仅能支持有关耐药演化的研究假设。",
           "source_ids": [
             "B01S011",
             "H026S001",
@@ -606,13 +638,14 @@
             "H026S004",
             "H026S008",
             "H026S014",
-            "H026S015"
+            "H026S015",
+            "H026S021"
           ]
         },
         {
           "section_id": "H026-SEC-04",
           "title": "转移播散的单克隆与多克隆播种模式",
-          "body": "TRACERx 在发生转移的非小细胞肺癌队列中比较原发灶与转移灶，区分了早期与晚期克隆分歧，以及单克隆与多克隆播种。原发灶只取单一区域时，大量晚期分歧会被误判为早期分歧。多灶性乳腺癌空间基因组学和结直肠肿瘤空间图谱提供了其他器官的病灶关系证据。\n\n淋巴结是否为后续远处转移的必经部位，以及循环肿瘤细胞计数如何对应组织克隆树，在肺癌、乳腺癌和黑色素瘤模型中各有差异。循环细胞计数只反映血液中的细胞数量，病灶位置仍需独立确定。缺少谱系和时间依据时，局部基质或免疫差异属于肿瘤生态研究。",
+          "body": "TRACERx 在发生转移的非小细胞肺癌队列中比较原发灶与转移灶，区分了早期与晚期克隆分歧，以及单克隆与多克隆播种。原发灶只取单一区域时，大量晚期分歧会被误判为早期分歧。多灶性乳腺癌空间基因组学和结直肠肿瘤空间图谱提供了其他器官的病灶关系证据。\n\n在结直肠癌实验模型中，肿瘤细胞的神经酰胺合成可通过 YAP 驱动再生样状态并促进转移播种。该研究检验了细胞状态参与播散的机制。确定播种来自一个还是多个克隆仍需谱系证据。\n\n淋巴结是否为后续远处转移的必经部位，以及循环肿瘤细胞计数如何对应组织克隆树，在肺癌、乳腺癌和黑色素瘤模型中各有差异。循环细胞计数只反映血液中的细胞数量，病灶位置仍需独立确定。缺少谱系和时间依据时，局部基质或免疫差异属于肿瘤生态研究。",
           "source_ids": [
             "B01S007",
             "B01S009",
@@ -620,7 +653,8 @@
             "H026S009",
             "H026S011",
             "H026S012",
-            "H026S013"
+            "H026S013",
+            "H026S022"
           ]
         },
         {
@@ -1139,6 +1173,36 @@
           "study_design": "perturbation and single-cell study",
           "usable_for": "connect treatment perturbation to transcriptional programmes",
           "limitations": "model-system study; not patient outcome evidence"
+        },
+        {
+          "source_id": "H026S021",
+          "title": "Signaling reprogramming in drug-tolerant persister cells: therapeutic opportunities to delay osimertinib resistance in EGFR-mutant non-small cell lung cancer",
+          "authors": "Lian Z; Hu M; Wu X et al.",
+          "journal": "Front Cell Dev Biol",
+          "published_date": "2026-11-24",
+          "doi": "10.3389/fcell.2026.2015961",
+          "pmid": "43157105",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/43157105/",
+          "source_type": "review",
+          "study_context": "EGFR 突变非小细胞肺癌在奥希替尼治疗期间的残存细胞",
+          "study_design": "综述药物耐受性持留细胞的信号重编程与纵向证据",
+          "usable_for": "区分可逆持留、遗传逃逸和组织学转化所需的证据",
+          "limitations": "短期持留细胞减少仅反映近期效应，延缓稳定耐药仍需长期验证"
+        },
+        {
+          "source_id": "H026S022",
+          "title": "Ceramide synthesis mediates colorectal cancer metastasis through a YAP-driven regenerative program",
+          "authors": "Goswami S; Zhang Q; Yildiz AB et al.",
+          "journal": "Science",
+          "published_date": "2026-09-24",
+          "doi": "10.1126/science.adw8520",
+          "pmid": "42784694",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42784694/",
+          "source_type": "primary_research",
+          "study_context": "结直肠癌模型中肿瘤细胞的脂质代谢、再生样状态与转移播种",
+          "study_design": "结合代谢、信号和细胞状态扰动比较转移播种与原发灶生长",
+          "usable_for": "检验神经酰胺代谢经 YAP 驱动的细胞状态与播散能力的联系",
+          "limitations": "因果结论限于所用实验模型，播种的克隆组成及患者中的效应须分别评估"
         }
       ]
     }

@@ -34,24 +34,26 @@
         {
           "section_id": "H030-SEC-03",
           "title": "运动脑机接口小样本研究的抓取与步态任务",
-          "body": "在四肢瘫痪参与者的机械臂抓取和高表现神经假体控制试验中，研究人员利用皮层放电驱动机械臂完成到达与抓握。人体体感皮层微刺激研究进一步发现，诱发的人工触觉可改善机械臂控制。脊髓损伤后的脑脊接口研究显示，联合解码及刺激可支持步行任务中的步态表现。\n\n这些试验可用于比较任务定义、反馈方式及成功率。个案结果限于相应参与者与任务，手术适应证及康复方案的推广须独立评价。感觉反馈与运动解码读出须分别报告。",
+          "body": "在四肢瘫痪参与者的机械臂抓取和高表现神经假体控制试验中，研究人员利用皮层放电驱动机械臂完成到达与抓握。人体体感皮层微刺激研究进一步发现，诱发的人工触觉可改善机械臂控制。脊髓损伤后的脑脊接口研究显示，联合解码及刺激可支持步行任务中的步态表现。\n\n这些试验可用于比较任务定义、反馈方式及成功率。个案结果限于相应参与者与任务，手术适应证及康复方案的推广须独立评价。感觉反馈与运动解码读出须分别报告。\n\n2026 年脑电脑机接口综述比较信号采集、任务范式、解码及应用验证。研究报告还需交代校准负担、运动伪影以及跨设备和训练时点的可比性。非侵入式脑电与植入式记录的使用条件应各自说明。",
           "source_ids": [
             "H030S008",
             "H030S009",
             "H030S015",
             "H030S016",
-            "H030S014"
+            "H030S014",
+            "H030S021"
           ]
         },
         {
           "section_id": "H030-SEC-04",
           "title": "书写与语音神经假体的解码速率与准确性",
-          "body": "手写脑机接口研究表明，尝试书写时的皮层活动轨迹可解码为文字。失语瘫痪参与者的语音神经假体、高表现语音神经假体及语音解码与虚拟形象控制研究进一步表明，尝试说话时的神经活动可用于解码词句或控制面部动画。\n\n交流接口可使用字符率、词错误率与词汇量比较。解码速率须结合实验词汇表、提示条件、电极位置和训练时长解读。日常交流能力须在实际场景中验证。",
+          "body": "手写脑机接口研究表明，尝试书写时的皮层活动轨迹可解码为文字。失语瘫痪参与者的语音神经假体、高表现语音神经假体及语音解码与虚拟形象控制研究进一步表明，尝试说话时的神经活动可用于解码词句或控制面部动画。\n\n交流接口可使用字符率、词错误率与词汇量比较。解码速率须结合实验词汇表、提示条件、电极位置和训练时长解读。日常交流能力须在实际场景中验证。\n\n皮层电图小样本研究将言语和手势并行解码，支持瘫痪参与者在受控环境中控制虚拟化身。比较单任务和联合任务时须注明训练数据、任务组合与错误定义。持续日常交流和更广泛适用性有待验证。",
           "source_ids": [
             "H030S010",
             "H030S011",
             "H030S012",
-            "H030S013"
+            "H030S013",
+            "H030S022"
           ]
         },
         {
@@ -558,6 +560,36 @@
           "study_design": "sensing and adaptive stimulation",
           "usable_for": "closed-loop method horizon",
           "limitations": "review; algorithm-specific"
+        },
+        {
+          "source_id": "H030S021",
+          "title": "Technical system of electroencephalography-based brain-computer interface: Advances, applications, and challenges",
+          "authors": "Yu H; Mu Q; Liu C et al.",
+          "journal": "Neural Regen Res",
+          "published_date": "2026-09-01",
+          "doi": "10.4103/nrr.nrr-d-25-00217",
+          "pmid": "40903968",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40903968/",
+          "source_type": "review",
+          "study_context": "基于脑电图的脑机接口技术，包括信号采集、任务、解码和应用。",
+          "study_design": "综述非侵入脑电信号、实验范式及跨使用者解码的技术进展与验证挑战。",
+          "usable_for": "比较采集条件、校准负担及长期使用评价。",
+          "limitations": "纳入研究的装置、任务与参与者异质，个别条件下的性能不能代表长期日常应用。"
+        },
+        {
+          "source_id": "H030S022",
+          "title": "Simultaneous speech and gesture decoding for multimodal communication in paralysis",
+          "authors": "Brosler SC; Liu JR; Silva AB et al.",
+          "journal": "Nat Neurosci",
+          "published_date": "2026-10",
+          "doi": "10.1038/s41593-026-02446-2",
+          "pmid": "42736415",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42736415/",
+          "source_type": "primary_research",
+          "study_context": "瘫痪参与者以皮层电图同步解码言语及手势的可行性。",
+          "study_design": "在三位参与者考察单独动作读出，并以并行解码系统检验言语与手势的单独和联合意图。",
+          "usable_for": "比较单任务和联合任务的解码性能、训练条件及交流支持范围。",
+          "limitations": "参与者及任务数量有限。受控环境的展示还需独立检验长期使用、可及性和广泛适用性。"
         }
       ]
     },
@@ -597,19 +629,20 @@
         {
           "section_id": "H038-SEC-04",
           "title": "CRISPR 核酸酶检测的靶标识别与便携测量",
-          "body": "CRISPR-Cas13a 检测研究显示，靶标结合可触发核酸酶旁切活性，产生荧光或侧流读出。后续便携多重平台在同一检测体系中使用 Cas13、Cas12a 和 Csm6。Cas12a 旁切单链核酸的研究、严重急性呼吸综合征冠状病毒 2 的 Cas12 侧流检测，以及一管式 SHERLOCK 检测，进一步表明这些读出可用于传统实验室测序流程之外的检测。\n\nCRISPR 检测可按靶标设计、是否预扩增及信号读出形式比较。向导特异性和扩增步骤会影响灵敏度。研究方法的分析性能与已获批诊断产品的适用范围须分别评价。",
+          "body": "CRISPR-Cas13a 检测研究显示，靶标结合可触发核酸酶旁切活性，产生荧光或侧流读出。后续便携多重平台在同一检测体系中使用 Cas13、Cas12a 和 Csm6。Cas12a 旁切单链核酸的研究、严重急性呼吸综合征冠状病毒 2 的 Cas12 侧流检测，以及一管式 SHERLOCK 检测，进一步表明这些读出可用于传统实验室测序流程之外的检测。\n\nCRISPR 检测可按靶标设计、是否预扩增及信号读出形式比较。向导特异性和扩增步骤会影响灵敏度。研究方法的分析性能与已获批诊断产品的适用范围须分别评价。\n\n数字 SHERLOCK 研究同时报告耳念珠菌定量及耐药相关变异的分析结果。在研究级比较中应分别注明定量表现、样本与对照覆盖、基因型证据及直接药敏结果。个体诊断用途须经独立临床验证。",
           "source_ids": [
             "H038S008",
             "H038S009",
             "H038S010",
             "H038S011",
-            "H038S012"
+            "H038S012",
+            "H038S022"
           ]
         },
         {
           "section_id": "H038-SEC-05",
           "title": "多重蛋白检测与空间成像的面板覆盖",
-          "body": "单分子酶联免疫研究显示，可在亚飞摩尔浓度下对蛋白计数。彩色编码探针的多重转录测量、邻近延伸分析及其 96 重扩展表明，可在同一微量样本中并行测量多种蛋白或核苷酸靶标。质谱流式成像、多重离子束成像及 CODEX 还可在组织空间参考坐标中定位多个靶标。\n\n多重蛋白测量与成像可比较面板规模、交叉反应和空间分辨率。应独立报告通道串扰、抗体或探针的验证结果。面板检测阳性仅代表相应测量结果，疾病诊断仍须临床证据。",
+          "body": "单分子酶联免疫研究显示，可在亚飞摩尔浓度下对蛋白计数。彩色编码探针的多重转录测量、邻近延伸分析及其 96 重扩展表明，可在同一微量样本中并行测量多种蛋白或核苷酸靶标。质谱流式成像、多重离子束成像及 CODEX 还可在组织空间参考坐标中定位多个靶标。\n\n多重蛋白测量与成像可比较面板规模、交叉反应和空间分辨率。应独立报告通道串扰、抗体或探针的验证结果。面板检测阳性仅代表相应测量结果，疾病诊断仍须临床证据。\n\nVirtual Tissues 从多重成像学习标志物和组织邻域表示，并在不同面板及数据中评价细胞注释和空间分层。模型重建的标记应与实测蛋白分开登记，跨队列分层仍需核对人群、样本处理及独立验证终点。",
           "source_ids": [
             "H038S013",
             "H038S014",
@@ -617,7 +650,8 @@
             "H038S016",
             "H038S017",
             "H038S018",
-            "H038S019"
+            "H038S019",
+            "H038S021"
           ]
         },
         {
@@ -1111,6 +1145,36 @@
           "study_design": "automated multi-pathogen panel",
           "usable_for": "syndromic multiplex detection",
           "limitations": "analytical panel; not a product insert"
+        },
+        {
+          "source_id": "H038S021",
+          "title": "The Virtual Tissues foundation model resolves spatial proteomics across scales",
+          "authors": "Wenckstern J; Jain E; von Querfurth B et al.",
+          "journal": "Nature",
+          "published_date": "2026-08-05",
+          "doi": "10.1038/s41586-026-10884-y",
+          "pmid": "42557331",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42557331/",
+          "source_type": "primary_research",
+          "study_context": "多重成像在跨标志物面板及队列的空间蛋白研究中的应用。",
+          "study_design": "以 Virtual Tissues 基础模型评估标记预测、细胞注释、空间邻域和队列分层，并核对独立数据。",
+          "usable_for": "比较实测蛋白面板与模型重建标记的证据层级，考察跨面板验证。",
+          "limitations": "队列分层表现受组织、队列及任务影响，预测值不等同于实测，临床诊断用途须另证。"
+        },
+        {
+          "source_id": "H038S022",
+          "title": "Digital CRISPR-based diagnostics for quantification of Candida auris and resistance mutations",
+          "authors": "Rolando JC; Thieme A; Weckman NE et al.",
+          "journal": "Nat Biomed Eng",
+          "published_date": "2026-01-14",
+          "doi": "10.1038/s41551-025-01597-0",
+          "pmid": "41535388",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41535388/",
+          "source_type": "primary_research",
+          "study_context": "耳念珠菌定量及耐药相关变异的数字 CRISPR 检测研究。",
+          "study_design": "以数字 SHERLOCK 联合核酸检测与单模板定量，并与研究中的样本及对照比较。",
+          "usable_for": "分析分子检测的定量读出，以及基因型与药敏表型的证据差异。",
+          "limitations": "评价限于研究所测样本及分析条件，临床分层、普适检测性能或药敏仍须独立验证。"
         }
       ]
     },
@@ -1140,7 +1204,7 @@
         {
           "section_id": "H043-SEC-03",
           "title": "可穿戴设备与智能手机数字终点的分层验证",
-          "body": "V3 框架规定传感器数字健康技术的三个验证层级，即技术验证、分析学验证与临床验证。扩展框架进一步纳入以使用者为中心的设计与可扩展性。临床试验中的可穿戴设备研究、帕金森病智能手机测试、远程智能手机监测和 III 期试验的探索性应用终点均显示，智能手机或手表可获得可分析的功能测量。英国生物银行腕部加速度计研究则在人群规模上使用了同类传感器。\n\n数字终点比较须核对验证层级、采样率和缺失模式。探索性应用终点仅供研究分析，注册适用性须另行验证。人群加速度计结果也须经过适应证相关的试验才能支持疗效判断。",
+          "body": "V3 框架规定传感器数字健康技术的三个验证层级，即技术验证、分析学验证与临床验证。扩展框架进一步纳入以使用者为中心的设计与可扩展性。临床试验中的可穿戴设备研究、帕金森病智能手机测试、远程智能手机监测和 III 期试验的探索性应用终点均显示，智能手机或手表可获得可分析的功能测量。英国生物银行腕部加速度计研究则在人群规模上使用了同类传感器。\n\n数字终点比较须核对验证层级、采样率和缺失模式。探索性应用终点仅供研究分析，注册适用性须另行验证。人群加速度计结果也须经过适应证相关的试验才能支持疗效判断。\n\n骨科数字终点的范围综述方案计划评价测量效度、可靠性、响应度及可解释性，支持查阅这些属性的预先定义。针对孤独症传感器分类的系统综述以三层模型处理单篇研究多个算法结果的依赖性，适合对照研究内重复与跨研究异质性。",
           "source_ids": [
             "H043S005",
             "H043S006",
@@ -1148,7 +1212,9 @@
             "H043S008",
             "H043S009",
             "H043S010",
-            "H043S011"
+            "H043S011",
+            "H043S021",
+            "H043S022"
           ]
         },
         {
@@ -1176,12 +1242,14 @@
         {
           "section_id": "H043-SEC-06",
           "title": "数字终点与去中心化试验设计的适用范围",
-          "body": "传感器数字健康技术的分层参考测量框架要求预先指定分析学验证的参考标准。应用输出用于试验方案终点前须完成相应验证。数字化综述也将公平准入和数据完整性分别列为独立评价事项。\n\n去中心化研究侧重参与方式、测量验证层级和留存。真实世界证据与目标试验模拟属于各自的研究设计问题。",
+          "body": "传感器数字健康技术的分层参考测量框架要求预先指定分析学验证的参考标准。应用输出用于试验方案终点前须完成相应验证。数字化综述也将公平准入和数据完整性分别列为独立评价事项。\n\n去中心化研究侧重参与方式、测量验证层级和留存。真实世界证据与目标试验模拟属于各自的研究设计问题。\n\n骨科文献目前提供综述方案，测量属性的综合结论须以后续结果为准。孤独症传感器研究的荟萃估计受便利样本与小样本效应限制，临床筛查或常规使用还须在代表性前瞻队列中验证。",
           "source_ids": [
             "H043S020",
             "H043S005",
             "H043S001",
-            "H043S004"
+            "H043S004",
+            "H043S021",
+            "H043S022"
           ]
         },
         {
@@ -1664,6 +1732,36 @@
           "study_design": "hierarchical analytical validation",
           "usable_for": "choosing reference standards",
           "limitations": "method framework"
+        },
+        {
+          "source_id": "H043S021",
+          "title": "Digital endpoints as outcome measures in orthopaedic care and their psychometric properties: a scoping review protocol",
+          "authors": "Fakak R; Aslam S; Davies B et al.",
+          "journal": "BMJ Open",
+          "published_date": "2026-11-03",
+          "doi": "10.1136/bmjopen-2026-117633",
+          "pmid": "42977333",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42977333/",
+          "source_type": "protocol",
+          "study_context": "骨科远程及数字功能终点的测量属性。",
+          "study_design": "范围综述方案预设纳入条件，计划按测量学标准汇总有效性、可靠性、响应度及可解释性。",
+          "usable_for": "比较研究怎样登记数字终点并评价测量学属性。",
+          "limitations": "发表内容为拟议的检索和评价方案，未报告完成的证据综合结果。"
+        },
+        {
+          "source_id": "H043S022",
+          "title": "Mobile and Wearable Sensor-Based Machine Learning for Autism Detection: Systematic Review and Three-Level Diagnostic Meta-Analysis",
+          "authors": "Wang Y; Korsten S; Schöller JP et al.",
+          "journal": "J Med Internet Res",
+          "published_date": "2026-12-04",
+          "doi": "10.2196/98575",
+          "pmid": "43138435",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/43138435/",
+          "source_type": "review",
+          "study_context": "移动或可穿戴传感器数据支持孤独症分类研究的证据综合。",
+          "study_design": "系统综述和三层荟萃分析考虑同一研究中多个模型的结果相关性，并评估偏倚、设备及人群异质性。",
+          "usable_for": "检验数字分类性能汇总时的研究内依赖与外部验证范围。",
+          "limitations": "多数研究为确诊便利样本且存在小样本效应，汇总估计尚不能用于人群筛查或临床诊断决策。"
         }
       ]
     },
@@ -1682,12 +1780,13 @@
         {
           "section_id": "H044-SEC-02",
           "title": "目标试验方案、估计目标与观察性分析设计",
-          "body": "关于随机试验不可得时如何使用大数据开展目标试验模拟的研究表明，观察性分析可依据预设的资格、时零及治疗策略组织。后续公共卫生方法研究进一步提出了基于该设计的观察数据因果推断框架。有关预防永生时间偏倚和参照随机试验分析观察数据的早期应用指出，方案规定不清可在分析前引入偏倚，数据是否适用须另行核查。\n\n这些研究可用于核对目标试验方案。预先定义方案有助于明确设计，因果结论仍须评价识别假设与偏倚。",
+          "body": "关于随机试验不可得时如何使用大数据开展目标试验模拟的研究表明，观察性分析可依据预设的资格、时零及治疗策略组织。后续公共卫生方法研究进一步提出了基于该设计的观察数据因果推断框架。有关预防永生时间偏倚和参照随机试验分析观察数据的早期应用指出，方案规定不清可在分析前引入偏倚，数据是否适用须另行核查。\n\n这些研究可用于核对目标试验方案。预先定义方案有助于明确设计，因果结论仍须评价识别假设与偏倚。\n\n2 型糖尿病队列的肾结局模拟按基线白蛋白尿、二线治疗及预设肾功能终点定义估计目标。比较结果时应写清治疗组定义、时间起点与各亚组人数，亚组差异仍须结合残余混杂及估计不确定性解释。",
           "source_ids": [
             "H044S001",
             "H044S002",
             "H044S003",
-            "H044S004"
+            "H044S004",
+            "H044S021"
           ]
         },
         {
@@ -1716,14 +1815,15 @@
         {
           "section_id": "H044-SEC-05",
           "title": "目标试验模拟的报告规范与复现要求",
-          "body": "TARGET 声明的期刊版本要求观察性目标试验模拟报告资格、时零及估计目标。HARPER 协议模板、用于价值评估的版本，以及利用常规诊疗数据复现真实世界研究的评估显示，同一问题在不同团队或数据源下可能得到不同估计。联盟开展的随机试验模拟也提供了校准和方案预注册的实例。\n\n报告规范可作为复核清单，估计偏倚须另外评价。未能复现的结果也应纳入方法评估并报告。",
+          "body": "TARGET 声明的期刊版本要求观察性目标试验模拟报告资格、时零及估计目标。HARPER 协议模板、用于价值评估的版本，以及利用常规诊疗数据复现真实世界研究的评估显示，同一问题在不同团队或数据源下可能得到不同估计。联盟开展的随机试验模拟也提供了校准和方案预注册的实例。\n\n报告规范可作为复核清单，估计偏倚须另外评价。未能复现的结果也应纳入方法评估并报告。\n\n关于 AI 辅助目标试验模拟的评论将人群定义、结局抽取、偏倚控制及人工监督列为独立评价环节。公开报告应注明数据与模型版本、人工核查及校验范围，模型的实际增益须以同一目标试验问题作实证比较。",
           "source_ids": [
             "H044S010",
             "H044S011",
             "H044S012",
             "H044S013",
             "H044S014",
-            "H044S020"
+            "H044S020",
+            "H044S022"
           ]
         },
         {
@@ -2214,6 +2314,36 @@
           "study_design": "advance RWE through RCT emulation",
           "usable_for": "pre-registration and calibration practice",
           "limitations": "initiative description"
+        },
+        {
+          "source_id": "H044S021",
+          "title": "Renal outcomes in people with type 2 diabetes with and without albuminuria treated with SGLT-2 inhibitors and GLP-1 receptor agonists: target trial emulation",
+          "authors": "Turchin A; Petito LC; Hegermiller E et al.",
+          "journal": "BMJ",
+          "published_date": "2026-09-16",
+          "doi": "10.1136/bmj-2026-100574",
+          "pmid": "42778221",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42778221/",
+          "source_type": "primary_research",
+          "study_context": "2 型糖尿病二线治疗与肾功能结局，比较基线白蛋白尿不同的人群。",
+          "study_design": "以多医疗系统的电子病历与保险理赔数据模拟目标试验，比较符合资格人群及预设肾功能结局。",
+          "usable_for": "检验观察性估计如何随基线亚组、治疗比较和结局定义变化。",
+          "limitations": "观察性对比仍依赖数据覆盖、残余混杂及药物分组假设，不能直接用于个体治疗决策。"
+        },
+        {
+          "source_id": "H044S022",
+          "title": "Artificial intelligence and target trial emulation: toward scalable and credible real-world evidence",
+          "authors": "Liu T; Wang Y",
+          "journal": "J Clin Epidemiol",
+          "published_date": "2026-09-09",
+          "doi": "10.1016/j.jclinepi.2026.112501",
+          "pmid": "42716449",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42716449/",
+          "source_type": "methodology",
+          "study_context": "真实世界证据中人工智能辅助目标试验模拟的用途及限制。",
+          "study_design": "方法学评论讨论研究人群定义、结局处理、偏倚、透明度及人工复核。",
+          "usable_for": "标注辅助工具进入研究流程的位置，并明确独立验证和人工监督要求。",
+          "limitations": "评论提出方法和评估议题，未验证特定算法会改善因果估计或临床结论。"
         }
       ]
     },
@@ -2243,12 +2373,14 @@
         {
           "section_id": "H045-SEC-03",
           "title": "精准队列的知情同意与多源数据关联",
-          "body": "英国生物银行与 All of Us 研究规划表明，大规模同意队列可联合提供问卷、测量、基因组资料及关联的电子病历。电子病历与基因组网络展示了利用常规记录开展多机构基因组研究的可行性。表型组关联扫描还可对照数百种电子病历表型，提出与特定基因型相关的假设。\n\n队列资源可以按同意范围、代表性与数据准入比较。代表性取决于招募框和实际纳入的人群，允许开展的二次分析由知情同意条款界定。",
+          "body": "英国生物银行与 All of Us 研究规划表明，大规模同意队列可联合提供问卷、测量、基因组资料及关联的电子病历。电子病历与基因组网络展示了利用常规记录开展多机构基因组研究的可行性。表型组关联扫描还可对照数百种电子病历表型，提出与特定基因型相关的假设。\n\n队列资源可以按同意范围、代表性与数据准入比较。代表性取决于招募框和实际纳入的人群，允许开展的二次分析由知情同意条款界定。\n\nOncoformer 在跨队列常规病历及胸片数据上考察肿瘤预测任务；AtherOMICS 以手术队列报告了连接斑块、血样、影像和临床资料的方案及试点。两类研究分别检验跨人群模型表现和多源样本配对的技术可行性。比较时应保留入组范围、数据来源及缺失模式。",
           "source_ids": [
             "H045S005",
             "H045S006",
             "H045S007",
-            "H045S008"
+            "H045S008",
+            "H045S021",
+            "H045S022"
           ]
         },
         {
@@ -2265,7 +2397,7 @@
         {
           "section_id": "H045-SEC-05",
           "title": "实施结局与临床效果的分层评价",
-          "body": "统一实施研究框架同时评估干预、内部环境及实施过程。RE-AIM 从覆盖范围、效果、采纳、实施及可持续性五个维度评价。效果—实施混合设计表明，临床效果与实施过程可在同一研究中分别评价。实施结局概念、动态可持续性框架、实施策略汇编与组织准备理论，分别用于定义结局、考察长期适应、描述实施策略及评价启动条件。\n\n实施研究考察干预在常规环境中的采纳、实施和维持。应预先说明评价框架，分别测量实施结局与临床效果。",
+          "body": "统一实施研究框架同时评估干预、内部环境及实施过程。RE-AIM 从覆盖范围、效果、采纳、实施及可持续性五个维度评价。效果—实施混合设计表明，临床效果与实施过程可在同一研究中分别评价。实施结局概念、动态可持续性框架、实施策略汇编与组织准备理论，分别用于定义结局、考察长期适应、描述实施策略及评价启动条件。\n\n实施研究考察干预在常规环境中的采纳、实施和维持。应预先说明评价框架，分别测量实施结局与临床效果。\n\n跨队列算法评价与斑块生物样本库试点对应不同的证据阶段。前者可比较数据和终点跨站点的适用性，后者可核查样本关联和数据获取。实施效果仍应另行报告覆盖率、工作流负担和授权执行情况。",
           "source_ids": [
             "H045S013",
             "H045S014",
@@ -2273,7 +2405,9 @@
             "H045S016",
             "H045S017",
             "H045S018",
-            "H045S019"
+            "H045S019",
+            "H045S021",
+            "H045S022"
           ]
         },
         {
@@ -2768,6 +2902,36 @@
           "study_design": "introduction for non-specialists",
           "usable_for": "what implementation studies measure",
           "limitations": "primer"
+        },
+        {
+          "source_id": "H045S021",
+          "title": "Advancing cancer detection and treatment using longitudinal routine clinical data",
+          "authors": "Liu F; Wang K; Xu H et al.",
+          "journal": "Cell",
+          "published_date": "2026-09-17",
+          "doi": "10.1016/j.cell.2026.07.009",
+          "pmid": "42508404",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42508404/",
+          "source_type": "primary_research",
+          "study_context": "电子病历及胸部影像的跨队列肿瘤预测研究。",
+          "study_design": "Oncoformer 在常规临床纵向数据上训练多模态模型，并在独立外部队列评价多项肿瘤研究任务。",
+          "usable_for": "比较跨队列验证、数据来源及多任务终点的定义。",
+          "limitations": "转移性能受表型、人群和临床流程制约。回顾性研究未建立前瞻实施、净获益或联邦训练成效。"
+        },
+        {
+          "source_id": "H045S022",
+          "title": "Multimodal profiling of atherosclerosis: Protocol and pilot data for the AtherOMICS biobank",
+          "authors": "Živković L; Batool R; Louma J et al.",
+          "journal": "Sci Adv",
+          "published_date": "2026-09-25",
+          "doi": "10.1126/sciadv.aee2639",
+          "pmid": "42789718",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42789718/",
+          "source_type": "primary_research",
+          "study_context": "动脉粥样硬化斑块多组学、血样、影像和临床资料的同队列整合。",
+          "study_design": "AtherOMICS 报告生物样本库方案及部分技术可行性结果，比较配对斑块与血浆及影像关联。",
+          "usable_for": "界定精准队列中配对标本、影像和表型连接的实际覆盖。",
+          "limitations": "试点样本与手术入组限定代表性。局部斑块与血液信号的关系及临床作用仍待大样本验证。"
         }
       ]
     }

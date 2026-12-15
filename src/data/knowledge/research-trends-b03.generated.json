@@ -59,14 +59,16 @@
         {
           "section_id": "H019-SEC-05",
           "title": "体外药物反应的暴露条件与评价终点",
-          "body": "体外药物反应取决于药物种类、暴露水平、给药时间和终点。类器官大小、细胞活性、DNA 损伤、组织形态和器官功能分别反映不同层面的应答。跨患者模型比较或关联临床结局时，需预设剂量、给药时程、反应阈值与临床终点。\n\n体外筛选命中或分子变化可提供后续验证线索，患者层面的获益仍需临床验证。",
+          "body": "体外药物反应取决于药物种类、暴露水平、给药时间和终点。类器官大小、细胞活性、DNA 损伤、组织形态和器官功能分别反映不同层面的应答。跨患者模型比较或关联临床结局时，需预设剂量、给药时程、反应阈值与临床终点。\n\n肠、肝和肿瘤类器官连通的研究显示，与单一肿瘤类器官相比，肝脏代谢失活的受试药物作用减弱，依赖肝脏活化的受试药物作用增强。此类读出受模型覆盖的吸收和代谢步骤影响。\n\n在肝细胞癌活检来源的类器官库中，研究者筛选了超过 1,600 种化合物，测量了候选组合在多种模型中的药物反应和对非肿瘤细胞的选择性，并在体内模型验证其中一种组合。不同患者来源类器官的反应可用于估计体外异质性，所代表的患者范围取决于入库样本和建系条件。\n\n体外筛选命中或分子变化可提供后续验证线索，患者层面的获益仍需临床验证。",
           "source_ids": [
             "H019S002",
             "H019S004",
             "H019S016",
             "H019S017",
             "H019S018",
-            "H019S019"
+            "H019S019",
+            "H019S021",
+            "H019S022"
           ]
         },
         {
@@ -504,6 +506,36 @@
           "study_design": "paired molecular, histological and clinical-response study",
           "usable_for": "long-term stability and multi-layer comparison with source tumour and clinical response",
           "limitations": "ovarian-cancer cohort and limited model count; generalization requires independent validation"
+        },
+        {
+          "source_id": "H019S021",
+          "title": "Evaluation of anti-tumor drugs by simulating physiological absorption and metabolism with a multi-organoid system",
+          "authors": "Xiao C; Guo Y; Li C et al.",
+          "journal": "Cell Syst",
+          "published_date": "2026-09-10",
+          "doi": "10.1016/j.cels.2026.101734",
+          "pmid": "42721974",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42721974/",
+          "source_type": "primary_research",
+          "study_context": "肠吸收、肝代谢与肿瘤类器官药物反应",
+          "study_design": "比较流动连接的肠、肝及肿瘤类器官体系与单一肿瘤类器官的药物反应",
+          "usable_for": "检验代谢活化与失活过程如何改变体外药效读出",
+          "limitations": "暴露与反应限于所连接模块及受试药物，人体药代和疗效仍须独立验证"
+        },
+        {
+          "source_id": "H019S022",
+          "title": "Hepatocellular carcinoma organoids enable drug discovery and combination therapy across heterogeneous tumors",
+          "authors": "Nuciforo S; Blukacz L; Heusler MA et al.",
+          "journal": "Cell Rep",
+          "published_date": "2026-08-24",
+          "doi": "10.1016/j.celrep.2026.117895",
+          "pmid": "42636109",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42636109/",
+          "source_type": "primary_research",
+          "study_context": "跨疾病阶段的肝细胞癌活检来源类器官",
+          "study_design": "以表型筛选分析单药及组合反应，并对一种组合开展体内验证",
+          "usable_for": "比较异质性肿瘤模型中的体外药物反应及相对选择性",
+          "limitations": "候选组合的活性限于所纳入类器官与体内模型，患者获益须另行验证"
         }
       ],
       "shared_findings": [
@@ -605,27 +637,29 @@
         {
           "section_id": "H020-SEC-02",
           "title": "动态培养条件与相应功能读出",
-          "body": "流动、剪切力、周期性拉伸、压力和氧梯度分别模拟组织的部分生理条件，肺、肠、肾、肝及血脑屏障对这些输入的响应各异。组织形态与器官相关功能可联合测量，以判断特定输入的影响。\n\n同一工程条件对多项功能的影响可能方向不同，例如肝芯片的机械刺激和氧条件可使药物代谢能力下降。静态培养和缺少相应输入的对照有助于区分变化来源。",
+          "body": "流动、剪切力、周期性拉伸、压力和氧梯度分别模拟组织的部分生理条件，肺、肠、肾、肝及血脑屏障对这些输入的响应各异。组织形态与器官相关功能可联合测量，以判断特定输入的影响。\n\n人源炎症性肠病芯片研究结合上皮、成纤维细胞与循环免疫细胞，在流动条件下比较了机械输入的影响。模拟蠕动的变形增强了模型中的炎症与纤维化，组织重组实验显示成纤维细胞对多项表型有贡献。模型的力学和炎症读出限于所重建的组织环境。\n\n同一工程条件对多项功能的影响可能方向不同，例如肝芯片的机械刺激和氧条件可使药物代谢能力下降。静态培养和缺少相应输入的对照有助于区分变化来源。",
           "source_ids": [
             "H020S001",
             "H020S006",
             "H020S007",
             "H020S013",
             "H020S014",
-            "H020S017"
+            "H020S017",
+            "H020S021"
           ]
         },
         {
           "section_id": "H020-SEC-03",
           "title": "芯片材料与运行条件对实验环境的影响",
-          "body": "膜厚、材料吸附、循环体积、气泡、蒸发和氧供会影响细胞状态与实际化合物暴露。药物研究中，培养液的名义给药浓度可能偏离芯片内的实测浓度。\n\n工程和生物学数据需联合报告。无细胞装置中的化合物回收、实测流量与采样损失有助于辨别化合物效应及工程偏差。",
+          "body": "膜厚、材料吸附、循环体积、气泡、蒸发和氧供会影响细胞状态与实际化合物暴露。药物研究中，培养液的名义给药浓度可能偏离芯片内的实测浓度。\n\n器官芯片膜的综述将营养与溶质转运、屏障形成及力学信号列为材料评价维度，并比较了肺、肾、肝、血脑屏障与肠模型的膜集成要求。膜性能随器官用途而变，参数与功能的对应关系仍需在具体装置中测量。\n\n工程和生物学数据需联合报告。无细胞装置中的化合物回收、实测流量与采样损失有助于辨别化合物效应及工程偏差。",
           "source_ids": [
             "H020S005",
             "H020S011",
             "H020S013",
             "H020S017",
             "H020S018",
-            "H020S019"
+            "H020S019",
+            "H020S022"
           ]
         },
         {
@@ -1083,6 +1117,36 @@
           "study_design": "comparative vascular-toxicity study",
           "usable_for": "integrating structural, permeability and cytotoxicity measures in a vascular chip",
           "limitations": "specific toxin and endothelial model; not a general vascular-risk prediction"
+        },
+        {
+          "source_id": "H020S021",
+          "title": "Human inflammatory bowel disease-on-a-chip for modelling disease progression, cancer initiation and sex-specific effects",
+          "authors": "Özkan A; Merry GE; Chou DB et al.",
+          "journal": "Nat Biomed Eng",
+          "published_date": "2026-05-21",
+          "doi": "10.1038/s41551-026-01686-8",
+          "pmid": "42168634",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42168634/",
+          "source_type": "primary_research",
+          "study_context": "患者来源结肠上皮、成纤维细胞与免疫细胞构成的炎症性肠病芯片",
+          "study_design": "在流动条件下比较蠕动样变形、组织重组及相关炎症和纤维化读出",
+          "usable_for": "检验机械输入与间质细胞对模型表型的影响",
+          "limitations": "模型结果依赖芯片构成及培养条件，人体疾病进展需以独立证据检验"
+        },
+        {
+          "source_id": "H020S022",
+          "title": "Membrane-Integrated Organ-on-a-Chip Systems",
+          "authors": "Kali M; Rakhymzhanov A; Kulsharova G",
+          "journal": "Biosensors (Basel)",
+          "published_date": "2026-09-24",
+          "doi": "10.3390/bios16100534",
+          "pmid": "42930081",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42930081/",
+          "source_type": "review",
+          "study_context": "膜集成器官芯片中的物质转运、屏障与力学信号",
+          "study_design": "综述天然、合成及复合膜以及不同器官芯片的集成要求",
+          "usable_for": "确定膜选型与装置性能评价时应测量的工程及功能维度",
+          "limitations": "膜设计参数到实际性能的定量联系仍缺少系统证据"
         }
       ],
       "shared_findings": [
@@ -1205,14 +1269,15 @@
         {
           "section_id": "H021-SEC-04",
           "title": "类器官规模化培养的多维质量评价",
-          "body": "形态与尺寸均一性可用于早期筛查，批次评价还需与预期用途匹配。研究模型可侧重细胞组成和特定功能，大规模筛选还需检验批次稳定性，临床级材料对身份、纯度、安全性和稳定性的要求更严格。\n\n非侵入成像和生长轨迹可与细胞组成、分子特征、功能读出及遗传稳定性联合评价。比较需区分技术重复、独立细胞系和制备批次。",
+          "body": "形态与尺寸均一性可用于早期筛查，批次评价还需与预期用途匹配。研究模型可侧重细胞组成和特定功能，大规模筛选还需检验批次稳定性，临床级材料对身份、纯度、安全性和稳定性的要求更严格。\n\n在多供体自体诱导多能干细胞（iPSC）来源多巴胺能前体的临床前制备研究中，研究者分别测定成纤维细胞、iPSC 与前体细胞的基因组，并用基于动物数据建立的 RNA 测序分析估计前体细胞质量。组学评价的供体间可重复性为制备比较提供依据，临床效力仍需另行验证。\n\n非侵入成像和生长轨迹可与细胞组成、分子特征、功能读出及遗传稳定性联合评价。比较需区分技术重复、独立细胞系和制备批次。",
           "source_ids": [
             "H021S001",
             "H021S002",
             "H021S010",
             "H021S011",
             "H021S017",
-            "H021S020"
+            "H021S020",
+            "H021S022"
           ]
         },
         {
@@ -1232,12 +1297,13 @@
         {
           "section_id": "H021-SEC-06",
           "title": "制备工艺中的冻存与复苏",
-          "body": "冻存有利于将制备与使用安排在不同时间，也支持类器官建库。冻存时的发育阶段、冷冻保护剂、降温和复苏条件均会影响后续培养。短期存活是初步指标，恢复期后的细胞组成、分子状态和器官功能仍需比较。\n\n适宜的冻存窗口和恢复时间因组织而异，冻存方案的适用范围限于相应培养体系。",
+          "body": "冻存有利于将制备与使用安排在不同时间，也支持类器官建库。冻存时的发育阶段、冷冻保护剂、降温和复苏条件均会影响后续培养。短期存活是初步指标，恢复期后的细胞组成、分子状态和器官功能仍需比较。\n\n一项纳入 8 人的开放标签Ⅰ/Ⅱ期试验使用了冻存的人胚胎干细胞来源多巴胺能前体制剂，报告了 12 个月的主要安全性终点。该研究为这种冻存制剂的早期使用提供了数据，工艺比较和长期稳定性仍需直接测量。\n\n适宜的冻存窗口和恢复时间因组织而异，冻存方案的适用范围限于相应培养体系。",
           "source_ids": [
             "H021S006",
             "H021S007",
             "H021S008",
-            "H021S020"
+            "H021S020",
+            "H021S021"
           ]
         },
         {
@@ -1657,6 +1723,36 @@
           "study_design": "stirred-suspension protocol and characterization study",
           "usable_for": "suspension-process parameters, purity, yield and post-thaw recovery",
           "limitations": "cardiac context and specific protocol; not a universal organoid-release specification"
+        },
+        {
+          "source_id": "H021S021",
+          "title": "Human embryonic stem cell-derived dopaminergic cells for Parkinson's disease: a phase 1/2 open-label trial",
+          "authors": "Paul G; Bjartmarz H; Kirkeby A et al.",
+          "journal": "Nat Med",
+          "published_date": "2026-07-09",
+          "doi": "10.1038/s41591-026-04525-0",
+          "pmid": "42426223",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42426223/",
+          "source_type": "primary_research",
+          "study_context": "帕金森病研究中可冻存供应的人源多巴胺能前体细胞制剂",
+          "study_design": "8 人开放标签、多中心Ⅰ/Ⅱ期试验，报告 12 个月主要安全性终点",
+          "usable_for": "说明冻存细胞制剂进入早期临床研究后的评价范围",
+          "limitations": "小样本、开放标签与较短随访限制临床推论，冻存工艺差异需专门对照"
+        },
+        {
+          "source_id": "H021S022",
+          "title": "Genomic and transcriptomic quality control for an autologous iPSC-derived cell therapy for Parkinson's disease",
+          "authors": "Bratt-Leal AM; Gorba T; Williams RM et al.",
+          "journal": "Cell Stem Cell",
+          "published_date": "2026-09-17",
+          "doi": "10.1016/j.stem.2026.08.014",
+          "pmid": "42753738",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42753738/",
+          "source_type": "primary_research",
+          "study_context": "多供体自体 iPSC 来源的多巴胺能神经前体细胞临床前制备",
+          "study_design": "分析不同阶段细胞的全基因组序列，并以动物数据支持 RNA 测序质量分析",
+          "usable_for": "比较供体来源下基因组和转录组质量表征的可重复性",
+          "limitations": "质量估计基于临床前数据，尚需验证与人体效力的关系"
         }
       ],
       "shared_findings": [
@@ -1778,26 +1874,28 @@
         {
           "section_id": "H042-SEC-04",
           "title": "统一暴露框架下的代谢与损伤终点",
-          "body": "肝类器官或肝芯片可联合测量代谢酶、母药与代谢物、组织形态、器官功能和损伤标志。在同一浓度—时间框架内比较，可区分化合物被系统吸附、代谢能力变化和组织损伤。\n\n已有验证相对集中于药物性肝损伤，各平台的供体、参考药物、剂量与判定规则不同。其他器官的损伤阈值需依据相应终点验证。",
+          "body": "肝类器官或肝芯片可联合测量代谢酶、母药与代谢物、组织形态、器官功能和损伤标志。在同一浓度—时间框架内比较，可区分化合物被系统吸附、代谢能力变化和组织损伤。\n\n模型包含的免疫细胞会影响损伤终点的解释。对乙酰氨基酚诱导的小鼠肝损伤研究显示，IL-19 信号经 C/EBPβ 的 SUMO 化与促炎转录下降相联系，并限制了 S100A8/A9 阳性巨噬细胞的浸润。实验提供了特定损伤条件下的免疫机制证据，人体毒性预测仍需相应体系验证。\n\n已有验证相对集中于药物性肝损伤，各平台的供体、参考药物、剂量与判定规则不同。其他器官的损伤阈值需依据相应终点验证。",
           "source_ids": [
             "H042S002",
             "H042S003",
             "H042S007",
             "H042S017",
-            "H042S020"
+            "H042S020",
+            "H042S022"
           ]
         },
         {
           "section_id": "H042-SEC-05",
           "title": "用途相关的预测性能评价",
-          "body": "机制研究、早期筛选、药物性肝损伤风险分类及人体药代外推各有参照标准和性能指标。模型评价需界定化合物范围、器官、终点和允许误差，并考察独立测试、盲法、外部数据或跨实验室复核。\n\n人体来源细胞、三维培养和器官芯片描述模型特征。临床预测性能需依据预期用途及相应验证结果判断。",
+          "body": "机制研究、早期筛选、药物性肝损伤风险分类及人体药代外推各有参照标准和性能指标。模型评价需界定化合物范围、器官、终点和允许误差，并考察独立测试、盲法、外部数据或跨实验室复核。\n\n一项计算研究将基于生理学的药代动力学（PBPK）模型预测的肝内暴露与细胞应激及凋亡模型耦合。对三种参考药物预测的肝毒性较低，与作者用于比较的体内观察一致。年龄和性别差异来自模拟，跨化合物和人群的预测性能需用独立数据评价。\n\n人体来源细胞、三维培养和器官芯片描述模型特征。临床预测性能需依据预期用途及相应验证结果判断。",
           "source_ids": [
             "H042S001",
             "H042S002",
             "H042S013",
             "H042S014",
             "H042S015",
-            "H042S016"
+            "H042S016",
+            "H042S021"
           ]
         },
         {
@@ -2228,6 +2326,36 @@
           "study_design": "comparative vascular-toxicity study",
           "usable_for": "linking concentration, barrier function and endothelial toxicity in a defined human model",
           "limitations": "specific toxin and endothelial model; no general clinical-risk prediction"
+        },
+        {
+          "source_id": "H042S021",
+          "title": "Towards a novel toxicity prediction pipeline, combining PBPK models and mechanistic cellular adversity models",
+          "authors": "Burgers EJ; Sharma RP; Danilyuk TY et al.",
+          "journal": "Toxicology",
+          "published_date": "2026-05-05",
+          "doi": "10.1016/j.tox.2026.154483",
+          "pmid": "42097329",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42097329/",
+          "source_type": "primary_research",
+          "study_context": "三种参考药物在人与大鼠中的肝内暴露和细胞毒性估计",
+          "study_design": "耦合基于生理学的药代动力学、肝细胞应激通路和凋亡模型",
+          "usable_for": "考察肝内浓度与损伤读出能否在同一计算框架下关联",
+          "limitations": "性能仅在三种参考药物上评估，人群亚组差异为模型估计"
+        },
+        {
+          "source_id": "H042S022",
+          "title": "Interleukin-19 ameliorates drug-induced liver injury by limiting proinflammatory macrophage infiltration via SUMOylation of C/EBPβ",
+          "authors": "Xiao P; Zai Q; Ma N et al.",
+          "journal": "J Hepatol",
+          "published_date": "2026-11",
+          "doi": "10.1016/j.jhep.2026.05.025",
+          "pmid": "42314952",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42314952/",
+          "source_type": "primary_research",
+          "study_context": "对乙酰氨基酚诱导的早期小鼠肝损伤与促炎巨噬细胞",
+          "study_design": "结合小鼠信号扰动、单细胞转录组和巨噬细胞分子分析",
+          "usable_for": "检验 IL-19 信号、C/EBPβ 修饰及促炎巨噬细胞浸润的联系",
+          "limitations": "机制限于该动物损伤模型，跨药物和人体应用需独立验证"
         }
       ],
       "shared_findings": [

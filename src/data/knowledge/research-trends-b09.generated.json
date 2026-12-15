@@ -31,23 +31,26 @@
         {
           "section_id": "H031-SEC-03",
           "title": "监测网络覆盖率与传播事件的检出范围",
-          "body": "亚洲资源有限地区的监测调查、非洲测序网络扩展情况、加拿大公共卫生实验室能力评估及非洲病原体基因组学综述均显示，采样覆盖、人员培训、试剂与数据治理限制了可检出的传播事件。\n\n监测网络评估有助于判断采样框对结果的限制。测序数量与样本代表性应分别评价，元数据不足的序列只能支持有限的传播推断。",
+          "body": "亚洲资源有限地区的监测调查、非洲测序网络扩展情况、加拿大公共卫生实验室能力评估及非洲病原体基因组学综述均显示，采样覆盖、人员培训、试剂与数据治理限制了可检出的传播事件。\n\n监测网络评估有助于判断采样框对结果的限制。测序数量与样本代表性应分别评价，元数据不足的序列只能支持有限的传播推断。\n\n荷兰基层哨点前瞻试点比较了常规检测和宏基因组监测，并检验同步取得基因组信息的可行性。跨疾病暴发记录研究显示，医疗可及性与报告差异显著影响观测地理分布。两项研究提示，比较监测结果时应明确抽样人群及报告制度，并保留样本时间和来源。",
           "source_ids": [
             "H031S007",
             "H031S008",
             "H031S010",
             "H031S016",
-            "H031S018"
+            "H031S018",
+            "H031S021",
+            "H031S022"
           ]
         },
         {
           "section_id": "H031-SEC-04",
           "title": "测序方案与院内感染数据可视化",
-          "body": "ARTIC 网络的引物优化研究显示，扩增子方案会影响全基因组覆盖及谱系归属。医院感染基因组仪表盘研究表明，联合分析基因组和临床暴露数据可用于提出院内传播假设。病原监测领域的人工智能研究指出，计算方法可辅助分型，结果仍取决于采样设计与元数据。\n\n应将引物版本和可视化工具作为方法变量报告。方案更新后，既有序列须按更新的参照重新进行谱系映射。",
+          "body": "ARTIC 网络的引物优化研究显示，扩增子方案会影响全基因组覆盖及谱系归属。医院感染基因组仪表盘研究表明，联合分析基因组和临床暴露数据可用于提出院内传播假设。病原监测领域的人工智能研究指出，计算方法可辅助分型，结果仍取决于采样设计与元数据。\n\n应将引物版本和可视化工具作为方法变量报告。方案更新后，既有序列须按更新的参照重新进行谱系映射。\n\n哨点试点将病毒检出和基因组表征作为不同终点。跨网络比较时，宜区分有可解释基因组信息的样本与仅有检测结果的样本，公共卫生判断需结合流行病学资料。",
           "source_ids": [
             "H031S009",
             "H031S017",
-            "H031S019"
+            "H031S019",
+            "H031S021"
           ]
         },
         {
@@ -553,6 +556,36 @@
           "study_design": "seasonality of respiratory enteric urinary viruses",
           "usable_for": "community multi-pathogen signal",
           "limitations": "environmental; not individual diagnosis"
+        },
+        {
+          "source_id": "H031S021",
+          "title": "Probe-based metagenomic sentinel surveillance of viral respiratory infections in primary care: a prospective, national, pilot study",
+          "authors": "Mourik K; Sidorov I; Meijers E et al.",
+          "journal": "Lancet Microbe",
+          "published_date": "2026-08-06",
+          "doi": "10.1016/j.lanmic.2026.101473",
+          "pmid": "42561992",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42561992/",
+          "source_type": "primary_research",
+          "study_context": "荷兰基层医疗哨点的呼吸道病毒常规公共卫生监测。",
+          "study_design": "研究以前瞻国家级试点比较宏基因组与既有监测，同步评估病毒检出和基因组表征。",
+          "usable_for": "估计在固定网络中监测结果的覆盖，比较监测设计与基因组数据的公共卫生价值。",
+          "limitations": "样本来自短期基层试点，代表性受就诊和抽样范围约束。结果不直接估算社区患病率或个体传播方向。"
+        },
+        {
+          "source_id": "H031S022",
+          "title": "The anthropogenic fingerprint on emerging infectious diseases",
+          "authors": "Gibb R; Ryan SJ; Pigott DM et al.",
+          "journal": "Nature",
+          "published_date": "2026-09-23",
+          "doi": "10.1038/s41586-026-11058-6",
+          "pmid": "42778602",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42778602/",
+          "source_type": "primary_research",
+          "study_context": "多种新发传染病暴发报告的地理分布及社会和环境因素。",
+          "study_design": "汇总 32 种疾病逾五万条暴发记录，在模型中考虑检出及报告的差异。",
+          "usable_for": "评估医疗可及性和报告过程对公共卫生监测解释的影响。",
+          "limitations": "背景关联具有疾病及区域依赖性，不能直接推断个体暴露、传播来源或特定人群的风险。"
         }
       ]
     },
@@ -571,12 +604,13 @@
         {
           "section_id": "H032-SEC-02",
           "title": "mRNA 疫苗平台的人体试验与免疫测量",
-          "body": "mRNA 疫苗综述梳理了平台原理与早期人体证据。后续 BNT162b2 与 mRNA-1273 随机试验显示，在大规模试验人群中，相关疫苗可降低有症状感染风险。BNT162b2 的系统疫苗学研究进一步发现，接种后的先天和适应性免疫程序可重复检出。\n\n这些试验可用于比较平台诱导的免疫应答特征谱与疾病终点。效力估计限于试验人群、变异株流行期及随访窗口所界定的条件。",
+          "body": "mRNA 疫苗综述梳理了平台原理与早期人体证据。后续 BNT162b2 与 mRNA-1273 随机试验显示，在大规模试验人群中，相关疫苗可降低有症状感染风险。BNT162b2 的系统疫苗学研究进一步发现，接种后的先天和适应性免疫程序可重复检出。\n\n这些试验可用于比较平台诱导的免疫应答特征谱与疾病终点。效力估计限于试验人群、变异株流行期及随访窗口所界定的条件。\n\n关于修饰线性 mRNA 稳定性的原始研究以体外与小鼠数据评价表达持久性，提示比较核酸疫苗平台时应明确载荷表达的测量时间和模型。表达量、抗原特异性免疫读出和人体保护终点须各自评价。",
           "source_ids": [
             "H032S001",
             "H032S002",
             "H032S003",
-            "H032S004"
+            "H032S004",
+            "H032S021"
           ]
         },
         {
@@ -617,12 +651,13 @@
         {
           "section_id": "H032-SEC-06",
           "title": "免疫保护相关指标的研究用途与适用范围",
-          "body": "结核疫苗与严重急性呼吸综合征冠状病毒 2 的保护相关指标综述均指出，指标的适用性取决于疾病定义、实验室方法和随访设计。抗体及细胞免疫测量提供关联证据，诊疗阈值须单独验证。\n\n保护相关指标可用于比较平台和免疫应答，也可支持研究分层、桥接设计与机制假设。诊断、治疗和接种决策各自需要相应的临床证据。",
+          "body": "结核疫苗与严重急性呼吸综合征冠状病毒 2 的保护相关指标综述均指出，指标的适用性取决于疾病定义、实验室方法和随访设计。抗体及细胞免疫测量提供关联证据，诊疗阈值须单独验证。\n\n保护相关指标可用于比较平台和免疫应答，也可支持研究分层、桥接设计与机制假设。诊断、治疗和接种决策各自需要相应的临床证据。\n\n2026 年肿瘤疫苗转化综述按抗原、免疫刺激和递送方式梳理临床研究。预防性接种和治疗性肿瘤疫苗应分别列出免疫应答和预设临床终点，联合治疗研究还须说明对照及治疗背景。",
           "source_ids": [
             "H032S014",
             "H032S016",
             "H032S012",
-            "H032S013"
+            "H032S013",
+            "H032S022"
           ]
         },
         {
@@ -1103,6 +1138,36 @@
           "study_design": "mouse lethal challenge",
           "usable_for": "preclinical saRNA protection",
           "limitations": "animal model; not human efficacy"
+        },
+        {
+          "source_id": "H032S021",
+          "title": "RNA stability enhancers for durable base-modified mRNA therapeutics",
+          "authors": "Jung SJ; Seo JJ; Lee S et al.",
+          "journal": "Nat Biotechnol",
+          "published_date": "2025-11-07",
+          "doi": "10.1038/s41587-025-02891-7",
+          "pmid": "41203992",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41203992/",
+          "source_type": "primary_research",
+          "study_context": "修饰线性 mRNA 的表达持久性及疫苗或治疗平台研究。",
+          "study_design": "以体外测量和小鼠模型比较改良 mRNA 的稳定性及表型读出。",
+          "usable_for": "区分平台层面的表达持续时间、免疫测量和临床保护终点。",
+          "limitations": "证据限于研究中的构建体和模型，疫苗保护水平和人体安全性须独立评价。"
+        },
+        {
+          "source_id": "H032S022",
+          "title": "Vaccines for Cancer: A Translational Science Review",
+          "authors": "Disis ML; Chun BMN; Dhillon KK et al.",
+          "journal": "JAMA",
+          "published_date": "2026-10-27",
+          "doi": "10.1001/jama.2026.15540",
+          "pmid": "42766303",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42766303/",
+          "source_type": "review",
+          "study_context": "肿瘤疫苗中抗原、递送和免疫激活证据的转化研究。",
+          "study_design": "综述预防及治疗性肿瘤疫苗和联合治疗相关研究，并对照免疫读出与试验终点。",
+          "usable_for": "比较不同抗原、适应证和治疗背景下的疫苗评价。",
+          "limitations": "所述证据随肿瘤类型、研究设计和临床阶段而异，单个试验结果不能跨适应证概括。"
         }
       ]
     },
@@ -1121,10 +1186,11 @@
         {
           "section_id": "H033-SEC-02",
           "title": "抗微生物药物耐药相关疾病负担的估计",
-          "body": "2019 年全球细菌耐药负担系统分析以死亡和伤残调整生命年为指标，比较了不同国家及病原体的耐药负担。世界卫生组织非洲区的后续分析显示，耐药负担及相关病原谱在不同地区分布不均。\n\n负担估计可为监测和发现研究确定优先级，具体药物的失效机制与抗感染策略选择均须依赖相应研究证据。",
+          "body": "2019 年全球细菌耐药负担系统分析以死亡和伤残调整生命年为指标，比较了不同国家及病原体的耐药负担。世界卫生组织非洲区的后续分析显示，耐药负担及相关病原谱在不同地区分布不均。\n\n负担估计可为监测和发现研究确定优先级，具体药物的失效机制与抗感染策略选择均须依赖相应研究证据。\n\n针对儿童的多国监测按世界卫生组织 AWaRe 分类比较分离株耐药变化，并按年龄、照护环境与地区分层。结果涉及入网样本和历史时间段，未来预测应单独标注模型不确定性。",
           "source_ids": [
             "H033S001",
-            "H033S020"
+            "H033S020",
+            "H033S022"
           ]
         },
         {
@@ -1167,12 +1233,14 @@
         {
           "section_id": "H033-SEC-06",
           "title": "耐药机制证据与病原体传播监测的适用范围",
-          "body": "铜绿假单胞菌耐药趋势综述及 CRISPR-Cas 抗耐药研究分别讨论耐药失效机制和干预策略，与传播研究的证据问题不同。耐药基因或移动元件的检出可支持机制或负担分析，暴发传播链仍须另行取证。\n\n耐药机制研究须结合耐药表型、作用靶点和干预数据。谱系、采样框及污水监测可支持传播研究，临床用药须另经临床验证。",
+          "body": "铜绿假单胞菌耐药趋势综述及 CRISPR-Cas 抗耐药研究分别讨论耐药失效机制和干预策略，与传播研究的证据问题不同。耐药基因或移动元件的检出可支持机制或负担分析，暴发传播链仍须另行取证。\n\n耐药机制研究须结合耐药表型、作用靶点和干预数据。谱系、采样框及污水监测可支持传播研究，临床用药须另经临床验证。\n\n革兰阴性菌耐药综述梳理药物进入受限、外排、靶点改变与酶作用等机制类别。机制读出可辅助解释药敏差异，儿童多国监测则反映分离株中耐药比例的变化。个体病原体的传播归因须有独立的时间、空间及流行病学证据。",
           "source_ids": [
             "H033S015",
             "H033S019",
             "H033S001",
-            "H033S010"
+            "H033S010",
+            "H033S021",
+            "H033S022"
           ]
         },
         {
@@ -1654,6 +1722,36 @@
           "study_design": "cross-country systematic analysis",
           "usable_for": "regional burden",
           "limitations": "burden analysis; not mechanism"
+        },
+        {
+          "source_id": "H033S021",
+          "title": "Gram-Negative Bacterial Resistance",
+          "authors": "Tamma PD",
+          "journal": "N Engl J Med",
+          "published_date": "2026-10-29",
+          "doi": "10.1056/nejmra2506114",
+          "pmid": "42950203",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42950203/",
+          "source_type": "review",
+          "study_context": "革兰阴性细菌耐药的临床和公共卫生研究。",
+          "study_design": "综述常见耐药机制类别、耐药菌的临床挑战以及检测与管理背景。",
+          "usable_for": "理解实验机制、耐药表型和监测指标之间的对应范围。",
+          "limitations": "综述聚合多种病原、药物和研究对象，个别病例的治疗与传播判断须另有证据。"
+        },
+        {
+          "source_id": "H033S022",
+          "title": "Childhood Antimicrobial Resistance With Global Forecasts",
+          "authors": "Hu YJ; Qiu H; Harwell JI et al.",
+          "journal": "JAMA Pediatr",
+          "published_date": "2026-10-01",
+          "doi": "10.1001/jamapediatrics.2026.2808",
+          "pmid": "42475107",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42475107/",
+          "source_type": "primary_research",
+          "study_context": "82 个国家儿童患者分离株的耐药观测及未来趋势。",
+          "study_design": "基于 2004 至 2022 年的监测记录，按世界卫生组织 AWaRe 分类分析现有趋势并实施时空预测。",
+          "usable_for": "评估年龄、照护环境和地区分层对儿童耐药监测比较的重要性。",
+          "limitations": "入网分离株的范围约束代表性。预测取决于历史数据和模型假设，不能作为未来观测或个体处方依据。"
         }
       ]
     },
@@ -1672,13 +1770,14 @@
         {
           "section_id": "H041-SEC-02",
           "title": "可电离脂质纳米颗粒在 RNA 递送中的应用",
-          "body": "mRNA 脂质纳米颗粒综述梳理了可电离脂质、内体逃逸与体内表达的关系。递送技术综述和氨基脂质研究表明，脂质头基及电离性质可影响逃逸效率和表达持续性。小干扰核糖核酸脂质纳米颗粒的转化研究则表明，同类载体已有从配方研究进入人体应用的基因沉默药物实例。\n\n比较配方时须注明脂质名称及摩尔比，不同脂质纳米颗粒应根据实际配方分别评价。已上市制剂的技术资料可用于解释配方差异，临床使用仍须依据相应临床证据。",
+          "body": "mRNA 脂质纳米颗粒综述梳理了可电离脂质、内体逃逸与体内表达的关系。递送技术综述和氨基脂质研究表明，脂质头基及电离性质可影响逃逸效率和表达持续性。小干扰核糖核酸脂质纳米颗粒的转化研究则表明，同类载体已有从配方研究进入人体应用的基因沉默药物实例。\n\n比较配方时须注明脂质名称及摩尔比，不同脂质纳米颗粒应根据实际配方分别评价。已上市制剂的技术资料可用于解释配方差异，临床使用仍须依据相应临床证据。\n\n2025 年的生物物理表征研究显示，脂质纳米颗粒群体在形状、粒径和 RNA 载量上均可存在异质性。单独比较平均粒径无法代表载荷分布，跨研究时应同时注明检测方式、分布范围与功能测量。",
           "source_ids": [
             "H041S001",
             "H041S005",
             "H041S006",
             "H041S007",
-            "H041S008"
+            "H041S008",
+            "H041S021"
           ]
         },
         {
@@ -1718,12 +1817,13 @@
         {
           "section_id": "H041-SEC-06",
           "title": "RNA 递送研究的证据范围",
-          "body": "跨血脑屏障脂质纳米颗粒研究及对已获批制剂的技术比较，可用于考察人体相关配方的载体性质。嵌合抗原受体 T 细胞工程化等研究也提供了特定细胞中 mRNA 递送的证据。给药方案仍需依据专门研究。\n\nRNA 递送研究可比较核酸载荷、脂质配方、器官分布及功能读出。表达、沉默和编辑反映递送后的功能，临床疗效与疫苗保护须通过独立研究评价。",
+          "body": "跨血脑屏障脂质纳米颗粒研究及对已获批制剂的技术比较，可用于考察人体相关配方的载体性质。嵌合抗原受体 T 细胞工程化等研究也提供了特定细胞中 mRNA 递送的证据。给药方案仍需依据专门研究。\n\nRNA 递送研究可比较核酸载荷、脂质配方、器官分布及功能读出。表达、沉默和编辑反映递送后的功能，临床疗效与疫苗保护须通过独立研究评价。\n\n2026 年的囊性纤维化研究在支气管上皮细胞、患者来源类器官和小鼠中观察到递送抑制型 tRNA 后的 CFTR 功能恢复。模型结果补充了肺部载荷递送与功能读出的对应证据，其他突变、器官及人体获益仍需单独验证。",
           "source_ids": [
             "H041S013",
             "H041S006",
             "H041S009",
-            "H041S001"
+            "H041S001",
+            "H041S022"
           ]
         },
         {
@@ -2207,6 +2307,36 @@
           "study_design": "small-molecule retargeting of siRNA-LNP",
           "usable_for": "liver versus myeloid tropism",
           "limitations": "preclinical retargeting"
+        },
+        {
+          "source_id": "H041S021",
+          "title": "Elucidating lipid nanoparticle properties and structure through biophysical analyses",
+          "authors": "Padilla MS; Shepherd SJ; Hanna AR et al.",
+          "journal": "Nat Biotechnol",
+          "published_date": "2025-10-23",
+          "doi": "10.1038/s41587-025-02855-x",
+          "pmid": "41131152",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41131152/",
+          "source_type": "primary_research",
+          "study_context": "不同脂质纳米颗粒的尺寸、形状、RNA 载量及分布。",
+          "study_design": "联合分析超速离心、分离与光散射及小角 X 射线散射等溶液生物物理方法。",
+          "usable_for": "比较颗粒群体的多分散性以及结构读出可支持的研究解释。",
+          "limitations": "所测物性与特定模型表达的关系须在其他载荷、样品和给药背景下重新评价。"
+        },
+        {
+          "source_id": "H041S022",
+          "title": "Nonviral delivery of chemically modified tRNA rescues nonsense mutations in cystic fibrosis",
+          "authors": "Chen J; Zhou M; Dong S et al.",
+          "journal": "Science",
+          "published_date": "2026-08-27",
+          "doi": "10.1126/science.aeb0054",
+          "pmid": "42658930",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42658930/",
+          "source_type": "primary_research",
+          "study_context": "抑制型 tRNA 递送在囊性纤维化无义突变模型中的功能评估。",
+          "study_design": "比较经化学修饰的 tRNA 递送后，在支气管上皮细胞、患者来源类器官和小鼠中的 CFTR 功能读出。",
+          "usable_for": "区分肺部递送、载荷功能和模型中蛋白功能恢复的证据。",
+          "limitations": "人体疗效与长期安全性尚待验证，结果也不能直接外推到其他载荷、突变和组织。"
         }
       ]
     }

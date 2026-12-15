@@ -46,24 +46,26 @@
         {
           "section_id": "H023-SEC-04",
           "title": "工程化免疫细胞体内持久性的影响因素",
-          "body": "输注后的细胞动力学常以血液样本追踪，扩增峰值仅反映循环细胞变化，病灶内功能需组织证据。体内持久性受起始细胞状态、受体信号、患者免疫环境、肿瘤负荷和组织进入影响。\n\n部分临床前研究提示，移除内源 T 细胞受体可能影响 CAR-T 的体内持久性。新增编辑的影响需按制剂验证，评价可结合连续血液样本、病灶组织与长期结局。",
+          "body": "输注后的细胞动力学常以血液样本追踪，扩增峰值仅反映循环细胞变化，病灶内功能需组织证据。体内持久性受起始细胞状态、受体信号、患者免疫环境、肿瘤负荷和组织进入影响。\n\n脐带血来源 CAR-NK 研究在制剂中识别出一类未成熟的 NK 细胞，可通过胞啃作用富集靶抗原，使同一制剂的效应细胞持续激活并逐渐功能耗竭。减少该亚群可在实验模型中恢复效应细胞活性。供体组成与制剂内相互作用可解释部分功能差异，患者体内的持久性还需临床追踪。\n\n部分临床前研究提示，移除内源 T 细胞受体可能影响 CAR-T 的体内持久性。新增编辑的影响需按制剂验证，评价可结合连续血液样本、病灶组织与长期结局。",
           "source_ids": [
             "H023S004",
             "H023S013",
             "H023S014",
-            "H023S020"
+            "H023S020",
+            "H023S021"
           ]
         },
         {
           "section_id": "H023-SEC-05",
           "title": "抗原逃逸与肿瘤组织屏障",
-          "body": "治疗失败可与靶抗原减少、丢失或部分肿瘤细胞起初即不表达该抗原有关。体外仍具活性的细胞治疗制剂也可能难以进入实体瘤，进入后还可受基质、血管或局部免疫抑制限制。\n\n血液肿瘤的抗原逃逸可用配对治疗前后样本追踪。实体瘤异质性可见于不同病灶、同一病灶的不同区域和同一时间点的不同细胞群。多靶点设计和局部微环境调控仍需在具体癌症及模型中验证。",
+          "body": "治疗失败可与靶抗原减少、丢失或部分肿瘤细胞起初即不表达该抗原有关。体外仍具活性的细胞治疗制剂也可能难以进入实体瘤，进入后还可受基质、血管或局部免疫抑制限制。\n\n复发性多发性骨髓瘤的综述将 BCMA 靶向 CAR-T 放在既往免疫治疗的时序中比较，并从 T 细胞功能状态和靶抗原变化讨论耗竭及逃逸。相关结局的解释须结合既往用药、抗原测量和各研究的比较设计。\n\n血液肿瘤的抗原逃逸可用配对治疗前后样本追踪。实体瘤异质性可见于不同病灶、同一病灶的不同区域和同一时间点的不同细胞群。多靶点设计和局部微环境调控仍需在具体癌症及模型中验证。",
           "source_ids": [
             "H023S012",
             "H023S015",
             "H023S016",
             "H023S017",
-            "H023S018"
+            "H023S018",
+            "H023S022"
           ]
         },
         {
@@ -481,6 +483,36 @@
           "usable_for": "tissue-access constraints",
           "limitations": "review; route and platform context remain essential",
           "authors": "Melero I et al."
+        },
+        {
+          "source_id": "H023S021",
+          "title": "Depletion of an immature cord blood NK subset reverses trogocytosis-driven CAR NK dysfunction",
+          "authors": "Li Y; Fan H; Wang G et al.",
+          "journal": "Cancer Cell",
+          "published_date": "2026-07-29",
+          "doi": "10.1016/j.ccell.2026.06.017",
+          "pmid": "42526444",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42526444/",
+          "source_type": "primary_research",
+          "study_context": "脐带血来源 CAR-NK 制剂中供体 NK 细胞群的异质性",
+          "study_design": "结合临床观察与体外及肿瘤模型，检验制剂内抗原转移与效应细胞功能",
+          "usable_for": "解释部分未成熟 NK 细胞如何通过靶抗原富集影响效应细胞状态",
+          "limitations": "减少该亚群后的功能恢复来自模型，患者体内持久性及疗效需进一步验证"
+        },
+        {
+          "source_id": "H023S022",
+          "title": "Treatment Decisions in Multiple Myeloma",
+          "authors": "Mouhieddine TH; Anderson KC",
+          "journal": "N Engl J Med",
+          "published_date": "2026-09-10",
+          "doi": "10.1056/nejmra2605253",
+          "pmid": "42715563",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42715563/",
+          "source_type": "review",
+          "study_context": "复发性多发性骨髓瘤中的 BCMA 靶向 CAR-T 及其他免疫治疗",
+          "study_design": "综述试验证据及抗原逃逸、T 细胞功能和既往治疗时序等因素",
+          "usable_for": "界定解读 CAR-T 复发及再次应答时应记录的背景因素",
+          "limitations": "综述汇集不同临床情境，特定治疗顺序的效果需对应比较研究"
         }
       ],
       "shared_findings": [
@@ -603,14 +635,15 @@
         {
           "section_id": "H024-SEC-04",
           "title": "联合治疗效果的方案依赖性",
-          "body": "在晚期黑色素瘤、肾癌、非小细胞肺癌及食管癌中，部分随机研究显示特定检查点组合或检查点治疗加化疗可改善预设终点，同时伴有程度不一的免疫相关不良事件。\n\n双免疫联合及免疫治疗加化疗各有独立证据。一线晚期、术后辅助及既往治疗后的试验分别覆盖不同场景。结局需结合实际组合、对照组及治疗阶段解释。",
+          "body": "在晚期黑色素瘤、肾癌、非小细胞肺癌及食管癌中，部分随机研究显示特定检查点组合或检查点治疗加化疗可改善预设终点，同时伴有程度不一的免疫相关不良事件。\n\n组合研究也涉及糖链介导的免疫检查点。抗体–凝集素嵌合体可阻断抑制性凝集素受体识别细胞表面糖链，在人原代免疫细胞体外实验及人源化小鼠模型中表现出抗肿瘤效应。与既有检查点阻断的协同是临床前结果，方案的患者获益和安全性仍需评价。\n\n双免疫联合及免疫治疗加化疗各有独立证据。一线晚期、术后辅助及既往治疗后的试验分别覆盖不同场景。结局需结合实际组合、对照组及治疗阶段解释。",
           "source_ids": [
             "H024S008",
             "H024S009",
             "H024S010",
             "H024S011",
             "H024S012",
-            "H024S016"
+            "H024S016",
+            "H024S022"
           ]
         },
         {
@@ -626,8 +659,11 @@
         {
           "section_id": "H024-SEC-06",
           "title": "病灶组织定位与治疗时序的机制线索",
-          "body": "同一患者的病灶之间可有不同免疫状态。肿瘤边缘、肿瘤实质、转移灶及外周血反映不同部位的免疫特征。治疗前后配对活检、单细胞分析和空间成像可定位免疫细胞，并追踪治疗后的细胞群改变。\n\n空间关系及治疗前后差异可提供机制线索，组合方案是否通过该机制产生获益，还需结合干预设计和临床结局验证。",
-          "source_ids": []
+          "body": "同一患者的病灶之间可有不同免疫状态。肿瘤边缘、肿瘤实质、转移灶及外周血反映不同部位的免疫特征。治疗前后配对活检、单细胞分析和空间成像可定位免疫细胞，并追踪治疗后的细胞群改变。\n\n胆管癌临床前研究发现，光热处理与 PD-1 阻断联用时，基质刚度降低，成纤维细胞状态改变，细胞毒性 T 细胞浸润增加。另一项研究在实验模型中定向调节肿瘤相关巨噬细胞，测得细胞毒性 T 细胞浸润与活性增加，并在联用检查点抑制剂时观察到免疫记忆读出。两项工作分别从基质和髓系细胞考察了局部免疫应答。\n\n空间关系及治疗前后差异可提供机制线索，组合方案是否通过该机制产生获益，还需结合干预设计和临床结局验证。",
+          "source_ids": [
+            "H024S021",
+            "H024S023"
+          ]
         },
         {
           "section_id": "H024-SEC-07",
@@ -1038,6 +1074,51 @@
           "usable_for": "tissue-access and delivery context",
           "limitations": "review; not proof for a given combination",
           "authors": "Melero I et al."
+        },
+        {
+          "source_id": "H024S021",
+          "title": "Laser-activated nanoparticles rewire tumor microenvironment enhancing PD-1 blockade and T cell response in cholangiocarcinoma",
+          "authors": "Minini M; Avveduto G; Becharef S et al.",
+          "journal": "Hepatology",
+          "published_date": "2025-10-02",
+          "doi": "10.1097/hep.0000000000001545",
+          "pmid": "41037683",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41037683/",
+          "source_type": "primary_research",
+          "study_context": "纤维化胆管癌临床前模型中的细胞外基质及局部免疫状态",
+          "study_design": "考察纳米颗粒介导的光热处理与 PD-1 阻断组合，测量基质、免疫浸润及肿瘤生长",
+          "usable_for": "检验改变基质屏障时细胞毒性 T 细胞浸润和检查点阻断反应的变化",
+          "limitations": "结论限于受试胆管癌模型与组合条件，患者疗效和安全性需独立评价"
+        },
+        {
+          "source_id": "H024S022",
+          "title": "Antibody-lectin chimeras for glyco-immune checkpoint blockade",
+          "authors": "Stark JC; Gray MA; Ibarlucea-Benitez I et al.",
+          "journal": "Nat Biotechnol",
+          "published_date": "2025-12-16",
+          "doi": "10.1038/s41587-025-02884-6",
+          "pmid": "41402487",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41402487/",
+          "source_type": "primary_research",
+          "study_context": "肿瘤细胞表面糖链与抑制性凝集素受体介导的免疫抑制",
+          "study_design": "在人原代免疫细胞和人源化小鼠中评价抗体–凝集素嵌合体的阻断效应",
+          "usable_for": "研究糖链介导的检查点阻断与既有检查点阻断的联合效应",
+          "limitations": "体外与小鼠结果提供临床前依据，人体受体谱、获益与不良反应需另行评价"
+        },
+        {
+          "source_id": "H024S023",
+          "title": "Targeting tumor-associated macrophages using mRNA lipid nanoparticles for cytotoxic T lymphocyte-mediated cancer immunotherapy",
+          "authors": "Chen R; Xu L; Staudacher AH et al.",
+          "journal": "Sci Adv",
+          "published_date": "2026-09-11",
+          "doi": "10.1126/sciadv.aed9568",
+          "pmid": "42726873",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42726873/",
+          "source_type": "primary_research",
+          "study_context": "肿瘤相关巨噬细胞与局部细胞毒性 T 细胞应答",
+          "study_design": "在实验模型中比较巨噬细胞靶向脂质纳米颗粒调节和检查点阻断联用的免疫读出",
+          "usable_for": "检验髓系细胞调节与 T 细胞浸润、活性及免疫记忆的联系",
+          "limitations": "结果限于所测模型与组合，人体靶向性、耐受性及疗效仍需独立验证"
         }
       ],
       "shared_findings": [
@@ -1132,13 +1213,14 @@
         {
           "section_id": "H027-SEC-02",
           "title": "分子分层与功能检测的互补信息",
-          "body": "分子检测可描述肿瘤变异、表达状态和通路，识别需进一步检验的候选方案。临床解释依赖癌种、克隆背景和治疗阶段，药物反应还需功能或临床验证。\n\n患者来源功能检测可在明确的暴露条件下测量活细胞或组织模型的存活、增殖、死亡及通路变化。结果的适用范围取决于样本质量、模型组成、培养条件和药物暴露方式。",
+          "body": "分子检测可描述肿瘤变异、表达状态和通路，识别需进一步检验的候选方案。临床解释依赖癌种、克隆背景和治疗阶段，药物反应还需功能或临床验证。\n\n一项转化成像综述提出，在平行开展的临床前与临床研究中，用定量成像观察药物递送、靶点作用、药效变化和肿瘤异质性，可补充分子分层所提供的候选机制。跨体系比较依赖成像标志物的标准化，预测分层性能仍需验证。\n\n患者来源功能检测可在明确的暴露条件下测量活细胞或组织模型的存活、增殖、死亡及通路变化。结果的适用范围取决于样本质量、模型组成、培养条件和药物暴露方式。",
           "source_ids": [
             "H027S001",
             "H027S002",
             "H027S014",
             "H027S015",
-            "H027S020"
+            "H027S020",
+            "H027S021"
           ]
         },
         {
@@ -1178,8 +1260,10 @@
         {
           "section_id": "H027-SEC-06",
           "title": "功能精准肿瘤学向临床效用转化的证据缺口",
-          "body": "分析有效性关注检测结果的可重复性，临床有效性关注检测结果与患者应答或结局的关联；临床效用进一步考察使用检测能否改变实际决策并带来总体获益。\n\n临床效用研究需确认结果在决策前返回、解释规则预先设定，并完整报告失败病例。比较研究还需评价采用检测后决策是否改变、患者是否获益。\n\n体外反应与患者应答相关，或分子特征与方案匹配，均可提供临床有效性线索。个体治疗选择仍需临床效用证据。",
-          "source_ids": []
+          "body": "分析有效性关注检测结果的可重复性，临床有效性关注检测结果与患者应答或结局的关联；临床效用进一步考察使用检测能否改变实际决策并带来总体获益。\n\n临床效用研究需确认结果在决策前返回、解释规则预先设定，并完整报告失败病例。比较研究还需评价采用检测后决策是否改变、患者是否获益。\n\n关于患者来源类器官的综述将培养条件差异、肿瘤微环境保留不足及制备可扩展性列为临床转化的限制。跨中心比较需记录建系条件与失败样本，并用预先规定的临床终点评估使用类器官检测的影响。\n\n体外反应与患者应答相关，或分子特征与方案匹配，均可提供临床有效性线索。个体治疗选择仍需临床效用证据。",
+          "source_ids": [
+            "H027S022"
+          ]
         },
         {
           "section_id": "H027-SEC-07",
@@ -1591,6 +1675,36 @@
           "usable_for": "criteria for PDO response-test translation",
           "limitations": "review; underlying studies retain regimen- and cohort-specific limits",
           "authors": "Veninga V; Voest EE"
+        },
+        {
+          "source_id": "H027S021",
+          "title": "The Next Frontier in Quantitative Co-clinical Imaging to Advance Functional Precision Oncology",
+          "authors": "Shoghi KI; Badea CT; Peehl DM et al.",
+          "journal": "Clin Cancer Res",
+          "published_date": "2026-12-01",
+          "doi": "10.1158/1078-0432.ccr-26-0275",
+          "pmid": "42776062",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42776062/",
+          "source_type": "review",
+          "study_context": "平行开展的临床前和临床精准肿瘤学研究中的定量成像",
+          "study_design": "综述用于药物递送、靶点作用和药效评价的成像标志物及其转化框架",
+          "usable_for": "界定基因型与功能读出可通过哪些成像终点配对",
+          "limitations": "主要提出标准化和预测验证需求，成像指标的临床决策效用仍需验证"
+        },
+        {
+          "source_id": "H027S022",
+          "title": "Patient-Derived Organoids in Functional Precision Oncology: Tumor Modeling, Drug-Response Prediction, and Clinical Translation",
+          "authors": "Jabri A; Alsharif M; Mhannayeh A et al.",
+          "journal": "Cell Biochem Funct",
+          "published_date": "2026-10",
+          "doi": "10.1002/cbf.70321",
+          "pmid": "42895119",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42895119/",
+          "source_type": "review",
+          "study_context": "患者来源肿瘤类器官用于抗肿瘤药敏和功能精准研究",
+          "study_design": "综述类器官培养、建库、药物反应评估及临床转化限制",
+          "usable_for": "明确药敏结果向临床效用转化时的代表性、标准化和验证问题",
+          "limitations": "培养差异、微环境保留和建系可扩展性限制外推，临床效用仍需比较研究"
         }
       ],
       "shared_findings": [
@@ -1702,25 +1816,27 @@
         {
           "section_id": "H037-SEC-03",
           "title": "ctDNA 分子残留追踪与检出边界",
-          "body": "肿瘤组织先验式 ctDNA 检测依据肿瘤组织中确定的患者特异性变异进行血浆追踪。肺癌、结直肠癌和乳腺癌纵向研究显示，治疗后 ctDNA 持续阳性或再现与较高复发风险相关，信号有时早于影像或临床复发。\n\n连续检测可用于研究分子残留与复发时序。按 ctDNA 调整治疗是否改善生存仍需干预研究。检测阴性时残留病灶仍可能存在，检出率也受癌种、术后取样时点和检测策略影响。",
+          "body": "肿瘤组织先验式 ctDNA 检测依据肿瘤组织中确定的患者特异性变异进行血浆追踪。肺癌、结直肠癌和乳腺癌纵向研究显示，治疗后 ctDNA 持续阳性或再现与较高复发风险相关，信号有时早于影像或临床复发。\n\n结直肠癌肝转移切除后的前瞻性队列分析纳入 298 人。在直接手术的 191 人中，术后 ctDNA 定义的分子残留阳性与较差无病生存相关（风险比 4.14，95% 置信区间 2.69–6.36）。辅助化疗的比较属于观察性分析，按 ctDNA 调整治疗的效用须由干预研究检验。\n\n连续检测可用于研究分子残留与复发时序。按 ctDNA 调整治疗是否改善生存仍需干预研究。检测阴性时残留病灶仍可能存在，检出率也受癌种、术后取样时点和检测策略影响。",
           "source_ids": [
             "H037S008",
             "H037S009",
             "H037S010",
             "H037S011",
             "H037S012",
-            "H037S018"
+            "H037S018",
+            "H037S022"
           ]
         },
         {
           "section_id": "H037-SEC-04",
           "title": "治疗监测中的循环分子信号动态",
-          "body": "系统治疗期间，ctDNA 或片段组信号的连续变化可补充影像与临床评估。解释需有治疗前基线及预设时点的重复测量，并与治疗方案、影像、肿瘤负荷和临床结局配对。\n\n单次升降只描述该时点的变化，疗效、耐药或换药需相应的决策证据。各癌种释放 DNA 的程度不同，靶向突变、甲基化和片段组平台的阈值也各异。研究性监测作为临床决策工具仍需验证。",
+          "body": "系统治疗期间，ctDNA 或片段组信号的连续变化可补充影像与临床评估。解释需有治疗前基线及预设时点的重复测量，并与治疗方案、影像、肿瘤负荷和临床结局配对。\n\n液体活检综述汇总的一个 130 人结直肠癌前瞻性队列中，ctDNA 监测发现分子复发比常规影像约早 8.7 个月。该提前量取决于队列与监测安排，检测间隔、影像阴性时的结果解释和成本效益仍需各自评价。\n\n单次升降只描述该时点的变化，疗效、耐药或换药需相应的决策证据。各癌种释放 DNA 的程度不同，靶向突变、甲基化和片段组平台的阈值也各异。研究性监测作为临床决策工具仍需验证。",
           "source_ids": [
             "H037S013",
             "H037S014",
             "H037S016",
-            "H037S017"
+            "H037S017",
+            "H037S021"
           ]
         },
         {
@@ -2157,6 +2273,36 @@
           "usable_for": "translation barriers and clinical utility",
           "limitations": "review; individual use cases need primary evidence",
           "authors": "Ignatiadis M et al."
+        },
+        {
+          "source_id": "H037S021",
+          "title": "Liquid Biopsies for Cancer: A Translational Science Review",
+          "authors": "Mezzanotte-Sharpe J; Piemonte K; Park BH",
+          "journal": "JAMA",
+          "published_date": "2026-09-15",
+          "doi": "10.1001/jama.2026.13898",
+          "pmid": "42574031",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42574031/",
+          "source_type": "review",
+          "study_context": "多癌种 ctDNA 检测用于变异识别、分子残留及动态监测",
+          "study_design": "转化综述，汇集纵向监测队列和已发表的预后关联分析",
+          "usable_for": "评价分子信号先于影像出现的证据及适用的监测场景",
+          "limitations": "检出提前量随人群与监测方案变化，检测触发干预的临床效用和成本效益仍需验证"
+        },
+        {
+          "source_id": "H037S022",
+          "title": "Circulating Tumor DNA Status and Adjuvant Chemotherapy in Resected Colorectal Liver Metastases",
+          "authors": "Kataoka K; Ito K; Nakamura Y et al.",
+          "journal": "JAMA Oncol",
+          "published_date": "2026-09-01",
+          "doi": "10.1001/jamaoncol.2026.2191",
+          "pmid": "42397676",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42397676/",
+          "source_type": "primary_research",
+          "study_context": "298 名接受结直肠癌肝转移切除且有术后 ctDNA 结果的患者",
+          "study_design": "前瞻性观察队列分析，以术后第 70 天作界标并按术前治疗分层",
+          "usable_for": "比较术后分子残留状态与无病及总体生存的关联",
+          "limitations": "辅助化疗由实际治疗决定，观察性比较受选择及混杂影响，治疗策略需前瞻性验证"
         }
       ],
       "shared_findings": [
