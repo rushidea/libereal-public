@@ -61,11 +61,13 @@ export function displayedOrderStatus(order: {
   status: string;
   paymentMethod?: string | null;
   paidAt?: Date | string | null;
+  total?: number | null;
 }): string {
   if (
     isAutoCloseableOrderStatus(order.status)
     && normalizeOrderPaymentMethod(order.paymentMethod) === 'alipay'
     && !order.paidAt
+    && (order.total == null || order.total > 0)
   ) {
     return 'unpaid';
   }

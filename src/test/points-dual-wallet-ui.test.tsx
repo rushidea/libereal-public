@@ -114,9 +114,10 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(badge).not.toHaveProperty('realTimeMarginBps');
   });
 
-  it('OrderPage previews and submits split dual-wallet deductions with checkoutRevision', async () => {
+  it('OrderPage moves dual-wallet into settlement, keeps defaults unchecked, blocks third-party mixing, and submits cleanly', async () => {
     const previewPayloads: Array<Record<string, unknown>> = [];
     const orderPayloads: Array<Record<string, unknown>> = [];
+    const alipayCalls: string[] = [];
 
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -179,22 +180,43 @@ describe('Dual-wallet UI integration & badges', () => {
             dualWallet: {
               policyVersion: 'syn-ui-2026',
               pointsPerYuan: 100,
+              walletSource: parsed.walletSource === 'group' ? 'group' : 'personal',
               totals: {
+                linePayableCents: 100000,
+                maxOrderRebateRedeemPoints: 15000,
                 redeemedRebatePoints: rebatePts,
+                personalRebatePointsUsed: parsed.walletSource === 'group' ? 0 : rebatePts,
+                groupRebatePointsUsed: parsed.walletSource === 'group' ? rebatePts : 0,
                 cashWalletCentsUsed: cashCents,
+                personalCashWalletCentsUsed: parsed.walletSource === 'group' ? 0 : cashCents,
+                groupCashWalletCentsUsed: parsed.walletSource === 'group' ? cashCents : 0,
                 externalCashPaidCents: payableCents,
                 earnedRebatePoints: earned,
               },
               badges: [
                 {
-                  lineId: '0',
+                  lineId: 'L0',
                   badgeGroup: 'vip',
                   badgeLabel: '尊享高返 / 积分畅抵',
                   maxRedemptionCapPct: 15,
                   rebatePct: 8,
                 },
               ],
-              lines: [],
+              lines: [
+                {
+                  lineId: 'L0',
+                  linePayableCents: 100000,
+                  maxRebateRedeemPoints: 15000,
+                  redeemedRebatePoints: rebatePts,
+                  cashWalletCentsAllocated: cashCents,
+                  externalCashPaidCents: payableCents,
+                  earnedRebatePoints: earned,
+                  badgeGroup: 'vip',
+                  badgeLabel: '尊享高返 / 积分畅抵',
+                  maxRedemptionCapPct: 15,
+                  rebatePct: 8,
+                },
+              ],
             },
             total: payableCents / 100,
             checkoutRevision: 'rev-dual-99',
@@ -218,27 +240,52 @@ describe('Dual-wallet UI integration & badges', () => {
         orderPayloads.push(parsed);
         return new Response(JSON.stringify({ orderId: 'ord-dual-created-1' }), { status: 201 });
       }
+      if (url.includes('/alipay')) {
+        alipayCalls.push(url);
+      }
       return new Response(JSON.stringify({}), { status: 200 });
     }));
 
     render(<OrderPage />);
 
+    // Standalone Image 1 card must be gone; inline settlement controls start unchecked and collapsed
     const cashCheckbox = await screen.findByLabelText('蓝色积分');
     const rebateCheckbox = await screen.findByLabelText('绿色积分');
+    expect(screen.queryByRole('heading', { name: '蓝色积分与绿色积分抵扣' })).not.toBeInTheDocument();
+    expect(cashCheckbox).not.toBeChecked();
+    expect(rebateCheckbox).not.toBeChecked();
+    expect(screen.queryByTestId('green-points-calculator-box')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('blue-points-calculator-box')).not.toBeInTheDocument();
+
+    // Wait for initial preview to report product-type Green Points cap
+    await waitFor(() => {
+      expect(screen.getByText(/本单最多可用 15000 绿分/)).toBeInTheDocument();
+    });
+
+    // Activating Blue Points opens calculator box and disables third-party (rjmart / casmart) radios
     fireEvent.click(cashCheckbox);
+    expect(screen.getByTestId('blue-points-calculator-box')).toBeVisible();
+    expect(screen.getByRole('radio', { name: /锐竞/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /喀斯玛/ })).toBeDisabled();
     expect(document.body).not.toHaveTextContent(/现金钱包|返利积分|¥200\.00/);
     expect(screen.getByText(/可用 200.00 蓝分/)).toBeVisible();
+
     fireEvent.change(screen.getByLabelText('使用蓝色积分'), { target: { value: '1.111' } });
     expect(screen.getByText(/最多保留两位小数/)).toBeVisible();
     fireEvent.change(screen.getByLabelText('使用蓝色积分'), { target: { value: '1.11' } });
     await waitFor(() => expect(previewPayloads.at(-1)?.requestedCashWalletCents).toBe(111));
     fireEvent.change(screen.getByLabelText('使用蓝色积分'), { target: { value: '120' } });
+
+    // Activating Green Points opens calculator box showing product-type cap calculation
     fireEvent.click(rebateCheckbox);
+    expect(screen.getByTestId('green-points-calculator-box')).toBeVisible();
+    expect(await screen.findByText(/按本单产品类型核算：最高可抵 15000 绿分/)).toBeVisible();
     fireEvent.change(screen.getByLabelText('使用绿色积分'), { target: { value: '5000' } });
 
     await waitFor(() => {
       const latest = previewPayloads.at(-1);
       expect(latest?.pointsMode).toBe('dual_wallet');
+      expect(latest?.walletSource).toBe('personal');
       expect(latest?.requestedCashWalletCents).toBe(12000);
       expect(latest?.requestedRebatePoints).toBe(5000);
       expect(latest?.personalPoints).toBeUndefined();
@@ -265,12 +312,192 @@ describe('Dual-wallet UI integration & badges', () => {
     });
     expect(orderPayloads[0]).toMatchObject({
       pointsMode: 'dual_wallet',
+      walletSource: 'personal',
       requestedCashWalletCents: 12000,
       requestedRebatePoints: 5000,
       checkoutRevision: 'rev-dual-99',
     });
     expect(orderPayloads[0].personalPoints).toBeUndefined();
     expect(orderPayloads[0].groupPoints).toBeUndefined();
+    expect(alipayCalls).toHaveLength(0);
+  });
+
+  it('keeps personal and group wallets strictly separated, allows Green Points with rjmart, and skips Alipay at zero total', async () => {
+    const previewPayloads: Array<Record<string, unknown>> = [];
+    const orderPayloads: Array<Record<string, unknown>> = [];
+    const alipayCalls: string[] = [];
+
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/points/balance')) {
+        return new Response(
+          JSON.stringify({
+            rate: 1,
+            personalPoints: 0,
+            group: null,
+            dualWallet: {
+              policyVersion: 'syn-ui-2026',
+              pointsPerYuan: 100,
+              personal: {
+                cashWalletCents: 100000, // ¥1000.00 (allows 100% coverage)
+                rebatePoints: 2000,
+                pendingRebatePoints: 0,
+                legacyPoints: 0,
+              },
+              group: {
+                id: 'grp-1',
+                name: '合成实验室课题组',
+                status: 'active',
+                usable: true,
+                cashWalletCents: 50000,
+                rebatePoints: 8000,
+                legacyPoints: 0,
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/addresses')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 'addr-1',
+              name: '张三',
+              phone: '13800000001',
+              address: '上海市徐汇区合成路 100 号',
+              institution: 'Synthetic Lab',
+              label: null,
+              isDefault: true,
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/coupons')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes('/api/orders/pricing-preview')) {
+        const parsed = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        previewPayloads.push(parsed);
+        const walletSource = parsed.walletSource === 'group' ? 'group' : 'personal';
+        const rebatePool = walletSource === 'group' ? 8000 : 2000;
+        const cashPool = walletSource === 'group' ? 50000 : 100000;
+        const rebatePts = Math.min(Number(parsed.requestedRebatePoints ?? 0), 15000, rebatePool);
+        const cashCents = Math.min(Number(parsed.requestedCashWalletCents ?? 0), cashPool, 100000 - rebatePts);
+        const payableCents = Math.max(0, 100000 - rebatePts - cashCents);
+        return new Response(
+          JSON.stringify({
+            subtotal: 1000,
+            promotionDiscount: 0,
+            promotionAdjustments: [],
+            adjustmentTotal: 0,
+            adjustments: [],
+            totalBeforePoints: 1000,
+            points: null,
+            dualWallet: {
+              policyVersion: 'syn-ui-2026',
+              pointsPerYuan: 100,
+              walletSource,
+              totals: {
+                linePayableCents: 100000,
+                maxOrderRebateRedeemPoints: 15000,
+                redeemedRebatePoints: rebatePts,
+                personalRebatePointsUsed: walletSource === 'personal' ? rebatePts : 0,
+                groupRebatePointsUsed: walletSource === 'group' ? rebatePts : 0,
+                cashWalletCentsUsed: cashCents,
+                personalCashWalletCentsUsed: walletSource === 'personal' ? cashCents : 0,
+                groupCashWalletCentsUsed: walletSource === 'group' ? cashCents : 0,
+                externalCashPaidCents: payableCents,
+                earnedRebatePoints: 0,
+              },
+              badges: [],
+              lines: [
+                {
+                  lineId: 'L0',
+                  linePayableCents: 100000,
+                  maxRebateRedeemPoints: 15000,
+                  redeemedRebatePoints: rebatePts,
+                  cashWalletCentsAllocated: cashCents,
+                  externalCashPaidCents: payableCents,
+                  earnedRebatePoints: 0,
+                  badgeGroup: 'vip',
+                  badgeLabel: '尊享高返 / 积分畅抵',
+                  maxRedemptionCapPct: 15,
+                  rebatePct: 8,
+                },
+              ],
+            },
+            total: payableCents / 100,
+            checkoutRevision: 'rev-dual-zero',
+            items: [
+              {
+                productId: 'prod-syn-t6',
+                catalogNumber: 'SYN-UI-01',
+                unitPrice: 1000,
+                quantity: 1,
+                lineTotal: 1000,
+                finalLineTotal: 1000,
+                pricingSnapshot: '{}',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === '/api/orders') {
+        const parsed = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+        orderPayloads.push(parsed);
+        return new Response(JSON.stringify({ orderId: 'ord-zero-1' }), { status: 201 });
+      }
+      if (url.includes('/alipay')) {
+        alipayCalls.push(url);
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }));
+
+    render(<OrderPage />);
+
+    // No merge checkbox; mutually exclusive account radio defaults to personal
+    expect(await screen.findByText('个人与课题组积分不可混用')).toBeVisible();
+    expect(screen.queryByText(/合并使用课题组/)).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /个人积分账户/ })).toBeChecked();
+
+    // Selecting rjmart disables Blue Points while keeping Green Points usable
+    fireEvent.click(screen.getByLabelText('锐竞'));
+    expect(screen.getByLabelText('蓝色积分')).toBeDisabled();
+    expect(screen.getByText('锐竞/喀斯玛暂不支持蓝分混合支付')).toBeVisible();
+
+    // Switch to group account and activate Green Points
+    fireEvent.click(screen.getByRole('radio', { name: /课题组/ }));
+    const rebateCheckbox = screen.getByLabelText('绿色积分');
+    expect(rebateCheckbox).toBeEnabled();
+    fireEvent.click(rebateCheckbox);
+    await waitFor(() => {
+      expect(previewPayloads.at(-1)?.walletSource).toBe('group');
+      expect(previewPayloads.at(-1)?.requestedRebatePoints).toBe(8000);
+    });
+
+    // Switch to Alipay + personal wallet and cover 100% with Blue Points -> total === 0 skips /alipay
+    fireEvent.click(screen.getByLabelText('支付宝'));
+    fireEvent.click(screen.getByRole('radio', { name: /个人积分账户/ }));
+    fireEvent.click(screen.getByLabelText('蓝色积分'));
+    await waitFor(() => {
+      expect(screen.getByText('应付总额').parentElement).toHaveTextContent('¥0.00');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /确认下单/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '同意并确认提交' }));
+
+    await waitFor(() => {
+      expect(orderPayloads).toHaveLength(1);
+    });
+    expect(orderPayloads[0]).toMatchObject({
+      paymentMethod: 'alipay',
+      walletSource: 'personal',
+      requestedCashWalletCents: 100000,
+    });
+    expect(alipayCalls).toHaveLength(0);
   });
 
   it('shows account balances in points and only prices the Alipay charge in CNY', async () => {
@@ -281,7 +508,7 @@ describe('Dual-wallet UI integration & badges', () => {
     })));
     render(<PointsPage />);
     expect(await screen.findByText('1.11 蓝分')).toBeVisible();
-    expect(screen.getByText('收到回款且确认收货满 30 天过投诉期后自动解冻入账')).toBeVisible();
+    expect(screen.getByText('确认收货满 30 天后自动入账')).toBeVisible();
     expect(document.body).not.toHaveTextContent(/现金钱包|返利积分|¥1\.11/);
     const input = screen.getByLabelText('购买蓝色积分');
     fireEvent.change(input, { target: { value: '1.111' } });

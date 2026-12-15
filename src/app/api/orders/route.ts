@@ -28,6 +28,7 @@ import {
   parseDualWalletCheckoutIntent,
   resolveCartPromoGroupIds,
   toCustomerSafeDualWalletSummary,
+  validateDualWalletPaymentCompatibility,
 } from '@/lib/points-dual-wallet-checkout';
 import { commitOrderDualWalletAllocation, previewDualWalletCheckout } from '@/lib/points-dual-wallet-service';
 import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
@@ -320,6 +321,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       pointsMode?: unknown;
       requestedRebatePoints?: unknown;
       requestedCashWalletCents?: unknown;
+      walletSource?: unknown;
       useGroupWallets?: unknown;
       couponCode?: unknown;
       organizationId?: string | null;
@@ -350,6 +352,12 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     const normalizedPaymentMethod = normalizeOrderPaymentMethod(paymentMethod);
     if (!normalizedPaymentMethod) {
       return NextResponse.json({ error: '请选择有效的付款方式' }, { status: 400 });
+    }
+    if (dualIntent.mode === 'dual_wallet') {
+      const paymentCompat = validateDualWalletPaymentCompatibility(normalizedPaymentMethod, dualIntent.requestedCashWalletCents);
+      if (!paymentCompat.ok) {
+        return NextResponse.json({ error: paymentCompat.error, code: paymentCompat.code }, { status: 400 });
+      }
     }
 
     const user = await prisma.user.findUnique({
@@ -637,6 +645,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
         lines: dualLines,
         requestedRebatePoints: dualIntent.requestedRebatePoints,
         requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+        walletSource: dualIntent.walletSource,
         useGroupWallets: dualIntent.useGroupWallets,
       });
       if (!preview.ok) {
@@ -719,6 +728,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
               lines: dualPreview.lines,
               requestedRebatePoints: dualIntent.requestedRebatePoints,
               requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+              walletSource: dualIntent.walletSource,
               useGroupWallets: dualIntent.useGroupWallets,
             });
             if (!recheck.ok) {
@@ -826,6 +836,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
             throw new Error('REFERENCE_PRICE_DRIFT');
           }
 
+          const fullyCoveredByPoints = amounts.total <= 0;
+          const orderStatus = fullyCoveredByPoints ? 'pending' : initialOrderStatus(normalizedPaymentMethod);
           const created = await tx.order.create({
             data: {
               id: orderId,
@@ -838,8 +850,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
               subtotal: amounts.subtotal,
               adjustmentTotal: amounts.adjustmentTotal,
               total: amounts.total,
-              status: initialOrderStatus(normalizedPaymentMethod),
-              autoCloseAt: orderAutoCloseAt(normalizedPaymentMethod),
+              status: orderStatus,
+              autoCloseAt: fullyCoveredByPoints ? null : orderAutoCloseAt(normalizedPaymentMethod),
               paymentMethod: normalizedPaymentMethod,
               legalAcceptedIds: JSON.stringify(requiredLegalIds),
               legalAcceptedSnapshot: JSON.stringify(legalAcceptedSnapshot),
@@ -873,7 +885,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
               },
               statusHistory: {
                 create: {
-                  toStatus: initialOrderStatus(normalizedPaymentMethod),
+                  toStatus: orderStatus,
                   actorId: session.user!.id as string,
                   actorEmail: user.email,
                   reason: 'order_created',

@@ -14,6 +14,7 @@ import {
   parseDualWalletCheckoutIntent,
   resolveCartPromoGroupIds,
   toCustomerSafeDualWalletSummary,
+  validateDualWalletPaymentCompatibility,
 } from '@/lib/points-dual-wallet-checkout';
 import { previewDualWalletCheckout } from '@/lib/points-dual-wallet-service';
 import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
@@ -212,6 +213,7 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
     pointsMode?: unknown;
     requestedRebatePoints?: unknown;
     requestedCashWalletCents?: unknown;
+    walletSource?: unknown;
     useGroupWallets?: unknown;
     organizationId?: unknown;
     couponCode?: unknown;
@@ -371,6 +373,10 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
     let payable = amounts.total;
 
     if (dualIntent.mode === 'dual_wallet') {
+      const paymentCompat = validateDualWalletPaymentCompatibility(body.paymentMethod, dualIntent.requestedCashWalletCents);
+      if (!paymentCompat.ok) {
+        return NextResponse.json({ error: paymentCompat.error, code: paymentCompat.code }, { status: 400 });
+      }
       const promoGroupIds = resolveCartPromoGroupIds(promoLines, promoComputation.evals);
       const dualLines = buildDualWalletPreviewLines({
         items: priced.verifiedItems,
@@ -384,6 +390,7 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
         lines: dualLines,
         requestedRebatePoints: dualIntent.requestedRebatePoints,
         requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+        walletSource: dualIntent.walletSource,
         useGroupWallets: dualIntent.useGroupWallets,
       });
       if (!preview.ok) {

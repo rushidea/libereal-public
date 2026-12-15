@@ -62,7 +62,14 @@ describe('OrderPrepaySettlement', () => {
       await waitFor(() => expect(submit).toBeEnabled());
       fireEvent.click(submit);
       const requests = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/prepay-settlement'));
-      const payload = { pointsMode: 'dual_wallet', requestedCashWalletCents: 111, requestedRebatePoints: 25, useGroupWallets: false, couponCode: '' };
+      const payload = {
+        pointsMode: 'dual_wallet',
+        requestedCashWalletCents: 111,
+        requestedRebatePoints: 25,
+        walletSource: 'personal',
+        useGroupWallets: false,
+        couponCode: '',
+      };
       expect(requests.slice(-2).map(([, init]) => JSON.parse(String(init?.body)))).toEqual([payload, payload]);
     }
     expect(screen.getByLabelText('优惠券码')).toBeInTheDocument();
@@ -85,5 +92,44 @@ describe('OrderPrepaySettlement', () => {
       />,
     );
     expect(screen.queryByTestId('order-prepay-settlement')).not.toBeInTheDocument();
+  });
+
+  it('disables Blue Points while allowing Green Points on third-party orders', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/points/balance')) {
+        return new Response(JSON.stringify({
+          personalPoints: 0,
+          group: null,
+          dualWallet: {
+            policyVersion: 'test',
+            pointsPerYuan: 100,
+            group: null,
+            personal: { cashWalletCents: 1000, rebatePoints: 500, pendingRebatePoints: 0, legacyPoints: 0 },
+          },
+        }), { status: 200 });
+      }
+      if (url.includes('/api/coupons')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response(JSON.stringify({ total: 299, pointsDiscount: 1 }), { status: 200 });
+    }));
+
+    render(
+      <OrderPrepaySettlement
+        orderId="order-3p"
+        paymentMethod="rjmart"
+        personalPoints={0}
+        groupPoints={0}
+        couponCode=""
+        onSettled={() => {}}
+      />,
+    );
+
+    expect(await screen.findByText(/可用 10.00 蓝分/)).toBeVisible();
+    fireEvent.click(screen.getByLabelText('使用蓝色积分和绿色积分'));
+    expect(screen.getByLabelText('使用蓝色积分')).toBeDisabled();
+    expect(screen.getByLabelText('使用绿色积分')).toBeEnabled();
+    expect(screen.getByText('锐竞、喀斯玛暂不支持蓝色积分混合支付')).toBeVisible();
   });
 });

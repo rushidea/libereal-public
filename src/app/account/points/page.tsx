@@ -285,7 +285,7 @@ function MyPointsPage() {
                   <div className="mt-1 text-2xl font-medium tabular-nums">
                     {formatPoints(pointsBalance.dualWallet.personal.pendingRebatePoints)} 绿分
                   </div>
-                  <div className="mt-1 text-xs opacity-80">收到回款且确认收货满 30 天过投诉期后自动解冻入账</div>
+                  <div className="mt-1 text-xs opacity-80">确认收货满 30 天后自动入账</div>
                 </div>
               </div>
               {currentPoints > 0 && (

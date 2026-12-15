@@ -183,8 +183,9 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
           acceptedLegalIds: ['site-sales-terms', 'customer-purchase'],
           paymentMethod: 'alipay',
           pointsMode: 'dual_wallet',
-          requestedRebatePoints: 15000, // caps at 10000 -> 6000 personal + 4000 group
-          requestedCashWalletCents: 15000, // 10000 personal + 5000 group
+          walletSource: 'personal',
+          requestedRebatePoints: 15000, // caps at personal 6000 (never touches group)
+          requestedCashWalletCents: 15000, // caps at personal 10000 (never touches group)
         }),
       }),
       { params: Promise.resolve({ id: 'inq-dual' }) },
@@ -194,14 +195,15 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
 
     expect(json.dualWallet.totals).toEqual({
       linePayableCents: 100000,
-      redeemedRebatePoints: 10000,
+      maxOrderRebateRedeemPoints: 10000,
+      redeemedRebatePoints: 6000,
       personalRebatePointsUsed: 6000,
-      groupRebatePointsUsed: 4000,
-      cashWalletCentsUsed: 15000,
+      groupRebatePointsUsed: 0,
+      cashWalletCentsUsed: 10000,
       personalCashWalletCentsUsed: 10000,
-      groupCashWalletCentsUsed: 5000,
-      externalCashPaidCents: 75000,
-      earnedRebatePoints: 5400, // (100000 - 10000) * 6% = 5400
+      groupCashWalletCentsUsed: 0,
+      externalCashPaidCents: 84000,
+      earnedRebatePoints: 5640, // (100000 - 6000) * 6% = 5640
     });
     const serialized = JSON.stringify(json.dualWallet);
     expect(serialized).not.toContain('resolvedUnitCostCents');
@@ -212,16 +214,16 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
     const dbGroup = await prisma.researchGroup.findUniqueOrThrow({ where: { id: 'grp-quote' } });
     expect(dbUser.rebatePoints).toBe(0);
     expect(dbUser.cashWalletCents).toBe(0);
-    expect(dbGroup.rebatePoints).toBe(6000);
-    expect(dbGroup.cashWalletCents).toBe(15000);
+    expect(dbGroup.rebatePoints).toBe(10000);
+    expect(dbGroup.cashWalletCents).toBe(20000);
 
     const dbOrder = await prisma.order.findUniqueOrThrow({
       where: { id: json.orderId },
       include: { orderItems: true },
     });
-    expect(dbOrder.total).toBe(750);
-    expect(dbOrder.rebatePointsUsed).toBe(10000);
-    expect(dbOrder.cashWalletCentsUsed).toBe(15000);
+    expect(dbOrder.total).toBe(840);
+    expect(dbOrder.rebatePointsUsed).toBe(6000);
+    expect(dbOrder.cashWalletCentsUsed).toBe(10000);
     expect(dbOrder.orderItems[0].marginTier).toBe('T5');
   });
 
@@ -406,8 +408,8 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
     expect(legacyAttempt.status).toBe(400);
     expect(await legacyAttempt.json()).toMatchObject({ code: 'DUAL_WALLET_ORDER_LEGACY_POINTS_FORBIDDEN' });
 
-    // Allocate across both personal (6000) + group (4000), then toggle useGroupWallets: false -> re-allocates!
-    const useBothWallets = await settlePOST(
+    // Switch strictly between group wallet and personal wallet (no mixing)
+    const useGroupWallet = await settlePOST(
       new NextRequest(`http://localhost:3000/api/orders/${orderId}/prepay-settlement`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-dual-3' },
@@ -415,17 +417,21 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
           pointsMode: 'dual_wallet',
           requestedRebatePoints: 10000,
           requestedCashWalletCents: 0,
-          useGroupWallets: true,
+          walletSource: 'group',
           couponCode: '',
         }),
       }),
       { params: Promise.resolve({ id: orderId }) },
     );
-    expect(useBothWallets.status).toBe(200);
-    const useBothJson = await useBothWallets.json();
-    expect(useBothJson.order.pointsGroupId).toBe('grp-quote');
+    expect(useGroupWallet.status).toBe(200);
+    const useGroupJson = await useGroupWallet.json();
+    expect(useGroupJson.order.pointsGroupId).toBe('grp-quote');
+    expect(useGroupJson.dualWallet.totals.groupRebatePointsUsed).toBe(10000);
+    expect(useGroupJson.dualWallet.totals.personalRebatePointsUsed).toBe(0);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).rebatePoints).toBe(6000);
+    expect((await prisma.researchGroup.findUniqueOrThrow({ where: { id: 'grp-quote' } })).rebatePoints).toBe(0);
 
-    const toggleGroup = await settlePOST(
+    const switchToPersonal = await settlePOST(
       new NextRequest(`http://localhost:3000/api/orders/${orderId}/prepay-settlement`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-dual-4' },
@@ -433,16 +439,22 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
           pointsMode: 'dual_wallet',
           requestedRebatePoints: 10000,
           requestedCashWalletCents: 0,
-          useGroupWallets: false,
+          walletSource: 'personal',
           couponCode: '',
         }),
       }),
       { params: Promise.resolve({ id: orderId }) },
     );
-    expect(toggleGroup.status).toBe(200);
-    const toggleJson = await toggleGroup.json();
+    expect(switchToPersonal.status).toBe(200);
+    const toggleJson = await switchToPersonal.json();
     expect(toggleJson.unchanged).toBe(false);
     expect(toggleJson.order.pointsGroupId).toBeNull();
+    expect(toggleJson.dualWallet.totals.personalRebatePointsUsed).toBe(6000);
+    expect(toggleJson.dualWallet.totals.groupRebatePointsUsed).toBe(0);
+    expect((await prisma.researchGroup.findUniqueOrThrow({ where: { id: 'grp-quote' } })).rebatePoints).toBe(10000);
+
+    // Reject Blue Points on third-party orders in confirm-items & prepay-settlement while allowing Green Points
+    // (covered in dedicated test below after fresh inquiry setup)
 
     // Admin cannot overwrite items directly on a dual-wallet order (preserves allocation snapshots)
     asUser(admin);
@@ -498,5 +510,83 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
     );
     expect(crossAttempt.status).toBe(403);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).rebatePoints).toBe(6000);
+  });
+
+  it('blocks Blue Points on third-party orders in confirm-items & prepay-settlement while allowing Green Points', async () => {
+    await prisma.creditAccount.create({
+      data: { userId: buyer.id, baseLimit: 50000, usedAmount: 0, status: 'active' },
+    });
+    const quoteId = await sendQuote();
+
+    asUser(buyer);
+    const thirdPartyConfirmBlue = await confirmQuotePOST(
+      new NextRequest('http://localhost:3000/api/orders/inq-dual/confirm-items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itemIndices: [0],
+          quantities: { 0: 1 },
+          quoteId,
+          quoteVersion: 1,
+          acceptanceAttemptId: 'cust-3p-blue-block',
+          paymentMethod: 'rjmart',
+          pointsMode: 'dual_wallet',
+          requestedCashWalletCents: 100,
+        }),
+      }),
+      { params: Promise.resolve({ id: 'inq-dual' }) },
+    );
+    expect(thirdPartyConfirmBlue.status).toBe(400);
+    expect(await thirdPartyConfirmBlue.json()).toMatchObject({ code: 'BLUE_POINTS_THIRD_PARTY_FORBIDDEN' });
+
+    asUser(admin);
+    const proxyCasmartRes = await confirmQuotePOST(
+      new NextRequest('http://localhost:3000/api/orders/inq-dual/confirm-items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itemIndices: [0],
+          quantities: { 0: 2 },
+          quoteId,
+          quoteVersion: 1,
+          acceptanceAttemptId: 'proxy-casmart-dual',
+          paymentMethod: 'casmart',
+        }),
+      }),
+      { params: Promise.resolve({ id: 'inq-dual' }) },
+    );
+    expect(proxyCasmartRes.status).toBe(200);
+    const casmartOrderId = (await proxyCasmartRes.json()).orderId as string;
+
+    asUser(buyer);
+    const casmartBlueBlocked = await settlePOST(
+      new NextRequest(`http://localhost:3000/api/orders/${casmartOrderId}/prepay-settlement`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pointsMode: 'dual_wallet',
+          requestedCashWalletCents: 100,
+          requestedRebatePoints: 0,
+        }),
+      }),
+      { params: Promise.resolve({ id: casmartOrderId }) },
+    );
+    expect(casmartBlueBlocked.status).toBe(400);
+    expect(await casmartBlueBlocked.json()).toMatchObject({ code: 'BLUE_POINTS_THIRD_PARTY_FORBIDDEN' });
+
+    const casmartGreenAllowed = await settlePOST(
+      new NextRequest(`http://localhost:3000/api/orders/${casmartOrderId}/prepay-settlement`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'k-casmart-green' },
+        body: JSON.stringify({
+          pointsMode: 'dual_wallet',
+          requestedCashWalletCents: 0,
+          requestedRebatePoints: 1000,
+        }),
+      }),
+      { params: Promise.resolve({ id: casmartOrderId }) },
+    );
+    expect(casmartGreenAllowed.status).toBe(200);
+    expect((await casmartGreenAllowed.json()).order.total).toBe(990);
   });
 });

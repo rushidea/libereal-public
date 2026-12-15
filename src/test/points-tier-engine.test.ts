@@ -413,43 +413,81 @@ describe('points-tier-engine', () => {
       expect(byId.L_T2.earnedRebatePoints).toBe(2000);
     });
 
-    it('spills excess points down the tier ladder and draws personal before group wallets', () => {
-      const allocation = allocateDualWalletCheckout({
+    it('spills excess points down the tier ladder without mixing personal and group wallets', () => {
+      const personalAlloc = allocateDualWalletCheckout({
         lines: [
           makeLine('L_T2', 100000, 92000), // max 2000
           makeLine('L_T5', 100000, 76000), // max 10000
           makeLine('L_T7', 100000, 60000), // max 20000
         ],
         policy: SYNTHETIC_POLICY,
+        walletSource: 'personal',
         personalRebatePoints: 15000,
         groupRebatePoints: 30000,
-        requestedRebatePoints: 40000, // total cap = 32000
+        requestedRebatePoints: 40000, // order cap = 32000, personal bal = 15000
       });
 
-      expect(allocation.totals.redeemedRebatePoints).toBe(32000);
-      expect(allocation.totals.personalRebatePointsUsed).toBe(15000);
-      expect(allocation.totals.groupRebatePointsUsed).toBe(17000);
-      expect(allocation.totals.externalCashPaidCents).toBe(268000);
+      expect(personalAlloc.walletSource).toBe('personal');
+      expect(personalAlloc.totals.maxOrderRebateRedeemPoints).toBe(32000);
+      expect(personalAlloc.totals.redeemedRebatePoints).toBe(15000);
+      expect(personalAlloc.totals.personalRebatePointsUsed).toBe(15000);
+      expect(personalAlloc.totals.groupRebatePointsUsed).toBe(0);
+      expect(personalAlloc.totals.externalCashPaidCents).toBe(285000);
+
+      const groupAlloc = allocateDualWalletCheckout({
+        lines: [
+          makeLine('L_T2', 100000, 92000),
+          makeLine('L_T5', 100000, 76000),
+          makeLine('L_T7', 100000, 60000),
+        ],
+        policy: SYNTHETIC_POLICY,
+        walletSource: 'group',
+        personalRebatePoints: 15000,
+        groupRebatePoints: 30000,
+        requestedRebatePoints: 40000,
+      });
+
+      expect(groupAlloc.walletSource).toBe('group');
+      expect(groupAlloc.totals.maxOrderRebateRedeemPoints).toBe(32000);
+      expect(groupAlloc.totals.redeemedRebatePoints).toBe(30000);
+      expect(groupAlloc.totals.personalRebatePointsUsed).toBe(0);
+      expect(groupAlloc.totals.groupRebatePointsUsed).toBe(30000);
+      expect(groupAlloc.totals.externalCashPaidCents).toBe(270000);
     });
 
     it('isolates prepaid cash wallet from T1-T8 redemption caps and honors cashWalletEarnsRebate flag', () => {
-      // T1 item (4% margin): rebate points cap = 0, cash wallet can still pay 100%.
+      // T1 item (4% margin): rebate points cap = 0, cash wallet can still pay 100% from selected source only.
       const earns = allocateDualWalletCheckout({
         lines: [makeLine('L_T1', 100000, 96000)],
         policy: SYNTHETIC_POLICY, // cashWalletEarnsRebate: true
+        walletSource: 'personal',
         personalRebatePoints: 50000,
         requestedRebatePoints: 50000,
-        personalCashWalletCents: 60000,
+        personalCashWalletCents: 100000,
         groupCashWalletCents: 50000,
         requestedCashWalletCents: 100000,
       });
 
       expect(earns.totals.redeemedRebatePoints).toBe(0);
       expect(earns.totals.cashWalletCentsUsed).toBe(100000);
-      expect(earns.totals.personalCashWalletCentsUsed).toBe(60000);
-      expect(earns.totals.groupCashWalletCentsUsed).toBe(40000);
+      expect(earns.totals.personalCashWalletCentsUsed).toBe(100000);
+      expect(earns.totals.groupCashWalletCentsUsed).toBe(0);
       expect(earns.totals.externalCashPaidCents).toBe(0);
       expect(earns.totals.earnedRebatePoints).toBe(1000); // 1% on 100000 prepaid cash
+
+      const groupOnly = allocateDualWalletCheckout({
+        lines: [makeLine('L_T1', 100000, 96000)],
+        policy: SYNTHETIC_POLICY,
+        walletSource: 'group',
+        personalRebatePoints: 0,
+        requestedRebatePoints: 0,
+        personalCashWalletCents: 100000,
+        groupCashWalletCents: 40000,
+        requestedCashWalletCents: 100000,
+      });
+      expect(groupOnly.totals.cashWalletCentsUsed).toBe(40000);
+      expect(groupOnly.totals.personalCashWalletCentsUsed).toBe(0);
+      expect(groupOnly.totals.groupCashWalletCentsUsed).toBe(40000);
 
       const noEarn = allocateDualWalletCheckout({
         lines: [makeLine('L_T1', 100000, 96000)],
