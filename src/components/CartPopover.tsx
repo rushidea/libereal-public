@@ -49,7 +49,7 @@ export function useCartItemRemoval(cart: CartState, showInDrawer?: (options: Und
     return () => active.clear();
   }, []);
 
-  return (item: CartItem) => {
+  const removeWithUndo = (item: CartItem) => {
     const key = getCartItemKey(item);
     const current = latestCart.current;
     current.removeItem(key);
@@ -82,12 +82,21 @@ export function useCartItemRemoval(cart: CartState, showInDrawer?: (options: Und
     if (showInDrawer) showInDrawer(options);
     else toast.showUndo(options);
   };
+
+  const decrementWithUndo = (item: CartItem, step = 1) => {
+    const quantity = item.quantity - step;
+    if (!Number.isSafeInteger(quantity)) return;
+    if (quantity <= 0) removeWithUndo(item);
+    else latestCart.current.updateQuantity(getCartItemKey(item), quantity);
+  };
+
+  return { removeWithUndo, decrementWithUndo };
 }
 
 export default function CartPopover() {
   const cart = useCart();
   const { items, totalItems, updateQuantity, promotionPreference, promotionViewerKey, promotionIdentityReady, promotionIdentityError, promotionQuoteGeneration } = cart;
-  const removeWithUndo = useCartItemRemoval(cart);
+  const { removeWithUndo, decrementWithUndo } = useCartItemRemoval(cart);
   const productItems = items.filter((item) => !item.isQuickOrder) as ProductCartItem[];
   const [open, setOpen] = useState(false);
   const panelMotion = useExitPresence(open);
@@ -223,7 +232,7 @@ export default function CartPopover() {
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-warning-text)]">待报价</span>
                             <div className="flex items-center gap-1">
-                              <button type="button" aria-label="减少数量" onClick={() => updateQuantity(i.quickId, i.quantity - 1)} className={quantityButtonClass}><Minus size={12} /></button>
+                              <button type="button" aria-label="减少数量" onClick={() => decrementWithUndo(i)} className={quantityButtonClass}><Minus size={12} /></button>
                               <span className="text-[length:var(--type-card-meta)] font-medium tabular-nums w-5 text-center">{i.quantity}</span>
                               <button type="button" aria-label="增加数量" onClick={() => updateQuantity(i.quickId, i.quantity + 1)} className={quantityButtonClass}><Plus size={12} /></button>
                               <button type="button" aria-label="移除商品" onClick={() => removeWithUndo(i)} className={`${removeButtonClass} ml-1`}><Trash2 size={12} /></button>
@@ -249,7 +258,7 @@ export default function CartPopover() {
                               {promotion.loading ? '正在核价' : promotion.issues.length ? '价格待确认' : unpriced ? '待报价' : formatPrice(lineTotal)}
                             </span>
                             <div className="flex items-center gap-1">
-                              <button type="button" aria-label="减少数量" onClick={() => updateQuantity(getCartItemKey(i), i.quantity - optionStep(i))} className={quantityButtonClass}><Minus size={12} /></button>
+                              <button type="button" aria-label="减少数量" onClick={() => decrementWithUndo(i, optionStep(i))} className={quantityButtonClass}><Minus size={12} /></button>
                               <span className="text-[length:var(--type-card-meta)] font-medium tabular-nums w-5 text-center">{i.quantity}</span>
                               <button disabled={promotion.loading || promotion.issues.length > 0 || (promotion.serverLineTotals ? Boolean(i.addon && !selectedQualification(i)?.canChooseAddon) : promotion.statuses === undefined && !canIncreasePromotionItem(i, promotion.evals))} type="button" aria-label="增加数量" onClick={() => updateQuantity(getCartItemKey(i), i.quantity + optionStep(i), Boolean(promotion.serverLineTotals && selectedQualification(i)?.canChooseAddon))} className={quantityButtonClass}><Plus size={12} /></button>
                               <button type="button" aria-label="移除商品" onClick={() => removeWithUndo(i)} className={`${removeButtonClass} ml-1`}><Trash2 size={12} /></button>

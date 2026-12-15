@@ -20,7 +20,7 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
   const { items, totalItems, updateQuantity } = cart;
   const nextUndoId = useRef(0);
   const [undoToasts, setUndoToasts] = useState<(UndoToastOptions & { id: number; deadline: number })[]>([]);
-  const removeWithUndo = useCartItemRemoval(cart, (options) => {
+  const { removeWithUndo, decrementWithUndo } = useCartItemRemoval(cart, (options) => {
     const entry = { ...options, id: ++nextUndoId.current, deadline: performance.now() + (options.durationMs ?? 5000) };
     setUndoToasts((previous) => [...previous, entry]);
   });
@@ -100,7 +100,7 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
                           <span className="text-[length:var(--type-card-title-compact)] font-medium text-[var(--brand-color-warning-text)]">待报价</span>
                           <div className="flex items-center gap-1">
-                            <button type="button" aria-label="减少数量" onClick={() => updateQuantity(i.quickId, i.quantity - 1)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Minus size={14} /></button>
+                            <button type="button" aria-label="减少数量" onClick={() => decrementWithUndo(i)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Minus size={14} /></button>
                             <span className="w-8 text-center tabular-nums text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text)]">{i.quantity}</span>
                             <button type="button" aria-label="增加数量" onClick={() => updateQuantity(i.quickId, i.quantity + 1)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Plus size={14} /></button>
                             <button type="button" aria-label="移除商品" onClick={() => removeWithUndo(i)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupDangerControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 hover:border-[var(--brand-color-error-border)] hover:bg-[var(--brand-color-error-bg)] ${uiSurfaces.focusRing}`}><Trash2 size={16} /></button>
@@ -124,7 +124,7 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
                             {display.hasPrice ? formatPrice(display.salePrice * i.quantity) : '待报价'}
                           </span>
                           <div className="flex items-center gap-1">
-                            <button type="button" aria-label="减少数量" onClick={() => updateQuantity(itemKey, i.quantity - 1)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Minus size={14} /></button>
+                            <button type="button" aria-label="减少数量" onClick={() => decrementWithUndo(i)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Minus size={14} /></button>
                             <span className="w-8 text-center tabular-nums text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text)]">{i.quantity}</span>
                             <button type="button" aria-label="增加数量" onClick={() => updateQuantity(itemKey, i.quantity + 1)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Plus size={14} /></button>
                             <button type="button" aria-label="移除商品" onClick={() => removeWithUndo(i)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupDangerControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 hover:border-[var(--brand-color-error-border)] hover:bg-[var(--brand-color-error-bg)] ${uiSurfaces.focusRing}`}><Trash2 size={16} /></button>
