@@ -228,9 +228,9 @@ export default function CartPopover() {
                         <span className={`mt-0.5 min-h-0 rounded-[var(--brand-border-radius-sm)] border-0 px-1.5 py-0.5 text-[length:var(--type-card-meta)] leading-4 ${uiSurfaces.badgeWarning}`}>急</span>
                         <div className="flex-1 min-w-0">
                           <p className={`truncate text-[length:var(--type-card-title-compact)] font-medium ${uiSurfaces.text}`}>{i.name}</p>
-                          <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textQuaternary}`}>{i.brand} · {i.catalogNumber}</p>
+                          <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{i.brand} · {i.catalogNumber}</p>
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-warning-text)]">待报价</span>
+                            <span className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text-secondary)]">待报价</span>
                             <div className="flex items-center gap-1">
                               <button type="button" aria-label="减少数量" onClick={() => decrementWithUndo(i)} className={quantityButtonClass}><Minus size={12} /></button>
                               <span className="text-[length:var(--type-card-meta)] font-medium tabular-nums w-5 text-center">{i.quantity}</span>
@@ -252,7 +252,7 @@ export default function CartPopover() {
                       <div key={getCartItemKey(i)} className="px-4 py-3 flex items-start gap-3">
                         <div className="flex-1 min-w-0">
                           <p className={`truncate text-[length:var(--type-card-title-compact)] font-medium ${uiSurfaces.text}`}>{i.product.name}</p>
-                          <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textQuaternary}`}>{i.product.brand} · {i.product.catalogNumber}</p>
+                          <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{i.product.brand} · {i.product.catalogNumber}</p>
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                             <span className={`text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
                               {promotion.loading ? '正在核价' : promotion.issues.length ? '价格待确认' : unpriced ? '待报价' : formatPrice(lineTotal)}

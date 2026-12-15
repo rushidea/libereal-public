@@ -105,7 +105,7 @@ export default function VariantSelectModal({
                       <>
                         <span className="block">{formatPrice(display.salePrice)}</span>
                         {display.strikethroughPrice ? (
-                          <span className={`block text-[length:var(--type-meta)] font-normal line-through ${uiSurfaces.textQuaternary}`}>
+                          <span className={`block text-[length:var(--type-meta)] font-normal line-through ${uiSurfaces.textSecondary}`}>
                             {formatPrice(display.strikethroughPrice)}
                           </span>
                         ) : null}

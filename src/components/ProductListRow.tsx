@@ -124,14 +124,14 @@ export default function ProductListRow({
             <span className={`${uiSurfaces.badge} min-h-0 px-2 py-0.5 font-mono text-[length:var(--type-card-meta)] tracking-wide ${uiSurfaces.textInteractive}`}>
               {displayCatalog}
             </span>
-            {displaySpec ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textQuaternary}`}>{displaySpec}</span> : null}
-            {hasMultipleVariants ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textQuaternary}`}>多规格</span> : null}
+            {displaySpec ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{displaySpec}</span> : null}
+            {hasMultipleVariants ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>多规格</span> : null}
             {showDiscount ? <span className={`${uiSurfaces.badgeSuccess} min-h-0 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums tracking-wide`}>省 {discountPct}%</span> : null}
           </div>
           {showFulfillment ? (
             <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--type-card-meta)]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
               <StatusDot label={fulfillment.label} tone={fulfillment.tone} />
-              {fulfillment.detail ? <span className={uiSurfaces.textQuaternary}>· {fulfillment.detail}</span> : null}
+              {fulfillment.detail ? <span className={uiSurfaces.textSecondary}>· {fulfillment.detail}</span> : null}
             </p>
           ) : null}
         </div>
@@ -139,15 +139,15 @@ export default function ProductListRow({
         <div className={`${isPromotionDensity ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:contents' : 'flex items-center justify-between gap-5 sm:justify-end sm:gap-6'}`}>
           <div className={`${isPromotionDensity ? 'text-left lg:text-right' : 'text-left sm:text-right'}`}>
             {!hasPrice ? (
-              <p className={`text-[length:var(--type-card-body)] font-medium ${uiSurfaces.textQuaternary}`}>询价</p>
+              <p className={`text-[length:var(--type-card-body)] font-medium ${uiSurfaces.textSecondary}`}>询价</p>
             ) : (
               <>
                 {promotionAction ? <p className={`mb-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>原价参考</p> : null}
                 <p className={`text-[length:var(--type-card-title)] font-medium tabular-nums tracking-tight ${uiSurfaces.textInteractive}`}>
                   {formatPrice(effectivePrice)}
-                  {hasMultipleVariants ? <span className={`ml-1 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textQuaternary}`}>起</span> : null}
+                  {hasMultipleVariants ? <span className={`ml-1 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textSecondary}`}>起</span> : null}
                 </p>
-                {showDiscount ? <p className={`mt-0.5 text-[length:var(--type-card-meta)] tabular-nums line-through ${uiSurfaces.textQuaternary}`}>{formatPrice(listPrice!)}</p> : null}
+                {showDiscount ? <p className={`mt-0.5 text-[length:var(--type-card-meta)] tabular-nums line-through ${uiSurfaces.textSecondary}`}>{formatPrice(listPrice!)}</p> : null}
               </>
             )}
           </div>

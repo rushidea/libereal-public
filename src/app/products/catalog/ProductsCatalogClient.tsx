@@ -723,11 +723,11 @@ function ProductsContent() {
             <div className={`sticky top-32 rounded-[1.15rem] p-3.5 ${uiSurfaces.panelStrong}`}>
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-1.5">
-                  <Filter size={12} className="text-slate-500 dark:text-slate-500" />
-                  <span className="text-[length:var(--type-meta)] font-medium text-slate-700 dark:text-slate-700">筛选</span>
+                  <Filter size={12} aria-hidden="true" className={uiSurfaces.textSecondary} />
+                  <span className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.titleText}`}>筛选</span>
                 </div>
                 {hasActiveFilters && (
-                  <button onClick={clearAllFilters} className="min-h-[44px] text-[length:var(--type-card-meta)] text-slate-500 hover:text-slate-700 dark:text-slate-400">
+                  <button onClick={clearAllFilters} className={`min-h-[44px] text-[length:var(--type-card-meta)] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}>
                     清除
                   </button>
                 )}

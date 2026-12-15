@@ -560,7 +560,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                 <div className="mb-5 tabular-nums">
                   <div className="flex items-baseline gap-2 mb-1">
                     {!selectedHasPrice ? (
-                      <span className="text-[length:var(--type-display-mobile)] font-medium text-amber-600">待报价</span>
+                      <span className="text-[length:var(--type-display-mobile)] font-medium text-[var(--brand-color-text-secondary)]">待报价</span>
                     ) : (
                       <>
                         <span className={`text-[length:var(--type-display-mobile)] font-medium ${selectedDisplay.showGuestDiscount || selectedVariant.promotion ? 'text-brand-600' : 'text-gray-900'}`}>
