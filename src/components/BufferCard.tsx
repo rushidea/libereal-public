@@ -1,5 +1,6 @@
 'use client';
 
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import {
@@ -55,7 +56,7 @@ export default function BufferCard({
             <h3 className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
               {buffer.name}
             </h3>
-            <div className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+            <div className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
               <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
                 <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
                 <span>{buffer.category}</span>
@@ -75,7 +76,7 @@ export default function BufferCard({
         </p>
 
         {isLoading ? (
-          <div className="mt-6 space-y-3 py-2">
+          <div role="status" aria-label="正在加载详情" className="mt-6 space-y-3 py-2">
             <div className={`${uiSurfaces.skeleton} h-4 w-3/4`} />
             <div className={`${uiSurfaces.skeleton} h-4 w-5/6`} />
             <div className={`${uiSurfaces.skeleton} h-4 w-2/3`} />
@@ -96,41 +97,24 @@ export default function BufferCard({
                 </div>
 
                 {hasConcentrationSelector && multipliers ? (
-                  <div
-                    role="group"
-                    aria-label="浓度档位"
-                    className="inline-flex flex-wrap items-center gap-1 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-1"
-                  >
-                    {multipliers.map((mult) => {
-                      const isActive = activeMult === mult;
-                      return (
-                        <button
-                          key={mult}
-                          type="button"
-                          aria-pressed={isActive}
-                          onClick={() => setConcentrationMultiplier(mult)}
-                          className={`min-h-[44px] rounded-[var(--brand-border-radius-sm)] px-3 text-[length:var(--type-meta)] font-medium tabular-nums transition-colors ${uiSurfaces.focusRing} ${
-                            isActive
-                              ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
-                              : `${uiSurfaces.textSecondary} hover:bg-[var(--brand-color-bg-hover)]`
-                          }`}
-                        >
-                          {mult}×
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <SegmentedControl
+                    label="浓度档位"
+                    options={multipliers.map((value) => ({ value: String(value), label: `${value}×` }))}
+                    value={String(activeMult)}
+                    onChange={(value) => setConcentrationMultiplier(Number(value))}
+                    className="tabular-nums"
+                  />
                 ) : null}
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse">
+              <div role="region" aria-label="配方成分表" tabIndex={0} className={`max-w-full overflow-x-auto rounded-sm ring-inset ${uiSurfaces.focusRing}`}>
+                <table className="w-full table-fixed border-collapse [overflow-wrap:anywhere]">
                   <thead>
                     <tr className="border-b border-[var(--brand-color-hairline)]">
-                      <th className={`py-2 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textQuaternary}`}>
+                      <th scope="col" className={`py-2 pr-3 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
                         成分名称
                       </th>
-                      <th className={`py-2 text-right text-[length:var(--type-meta)] font-medium tabular-nums ${uiSurfaces.textQuaternary}`}>
+                      <th scope="col" className={`py-2 text-right text-[length:var(--type-meta)] font-medium tabular-nums ${uiSurfaces.textSecondary}`}>
                         参考用量（{activeMult}×）
                       </th>
                     </tr>
@@ -138,7 +122,7 @@ export default function BufferCard({
                   <tbody>
                     {detailData.components.map((comp, idx) => (
                       <tr key={idx} className="border-b border-[var(--brand-color-hairline)] last:border-b-0">
-                        <td className={`py-2.5 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
+                        <td className={`py-2.5 pr-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
                           {comp.name}
                         </td>
                         <td
@@ -246,7 +230,7 @@ export default function BufferCard({
       </p>
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--brand-color-hairline)] pt-3">
-        <div className={`flex min-w-0 items-center gap-1.5 truncate text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+        <div className={`flex min-w-0 items-center gap-1.5 truncate text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
           <span className={`shrink-0 ${uiSurfaces.textSecondary}`}>{buffer.category}</span>
           <span aria-hidden="true">·</span>

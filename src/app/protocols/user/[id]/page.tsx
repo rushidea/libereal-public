@@ -1,5 +1,6 @@
 'use client';
 
+import { RelativeTime } from '@/components/ui/RelativeTime';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -170,7 +171,7 @@ export default function UserProtocolDetailPage() {
                   贡献者：<span className={`font-medium ${uiSurfaces.titleText}`}>{displayName}</span>
                 </p>
                 <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
-                  分享于 {new Date(recipe.updatedAt).toLocaleDateString('zh-CN')}
+                  分享于 <RelativeTime value={recipe.updatedAt} locale="zh-CN" timeZone="Asia/Shanghai" />
                 </p>
               </div>
             </div>
