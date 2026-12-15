@@ -1,7 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { CharCounter } from '@/components/ui/CharCounter';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadingButton } from '@/components/ui/LoadingButton';
+import { RelativeTime } from '@/components/ui/RelativeTime';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { MessageSquare, ChevronDown, ChevronUp, Send } from 'lucide-react';
+import { AccountRecordLoading } from '@/components/account/AccountRecordState';
 import { QuoteDeclineDetails } from '@/components/account/DeclineQuoteDialog';
 import { quoteIsExpired } from '@/lib/quote-expiry';
 import {
@@ -58,6 +65,7 @@ function InquiryFeedbackContent({
   const [formOpen, setFormOpen] = useState(false);
   const [feedbackType, setFeedbackType] = useState<InquiryFeedbackType>('price_negotiation');
   const [content, setContent] = useState('');
+  const counterId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submitSuccess, setSubmitSuccess] = useState('');
@@ -166,8 +174,8 @@ function InquiryFeedbackContent({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-brand-600 dark:text-brand-500" />
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-900">
+          <MessageSquare className={`h-4 w-4 ${uiSurfaces.textInteractive}`} />
+          <h3 className="text-[length:var(--type-body)] font-medium text-gray-900 dark:text-slate-900">
             沟通与反馈记录{feedbacks.length > 0 ? `（${feedbacks.length}）` : ''}
           </h3>
         </div>
@@ -180,7 +188,7 @@ function InquiryFeedbackContent({
               setSubmitError('');
               setSubmitSuccess('');
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition-colors hover:bg-brand-100 dark:border-brand-500/40 dark:bg-brand-500/20 dark:text-brand-700"
+            className={`inline-flex items-center gap-1 rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive} transition-colors hover:bg-brand-100 dark:border-brand-500/40 dark:bg-brand-500/20 ${uiSurfaces.textInteractive} min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing} ${uiSurfaces.textInteractiveHover}`}
           >
             提出修改 / 留言反馈
             {formOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -189,7 +197,7 @@ function InquiryFeedbackContent({
       </div>
 
       {submitSuccess && (
-        <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+        <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[length:var(--type-meta)] text-emerald-800">
           {submitSuccess}
         </p>
       )}
@@ -200,12 +208,12 @@ function InquiryFeedbackContent({
           className="space-y-3 rounded-lg border border-brand-200 bg-brand-50/40 p-3 dark:border-brand-500/30 dark:bg-brand-500/10"
           data-testid="customer-feedback-form"
         >
-          <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+          <p className="text-[length:var(--type-meta)] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
             提交反馈仅作沟通与调整报价，不会直接生成订单。
           </p>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-gray-700 dark:text-slate-800">
+            <label className="mb-1 block text-[length:var(--type-meta)] font-medium text-gray-700 dark:text-slate-800">
               反馈类型
             </label>
             <select
@@ -214,7 +222,7 @@ function InquiryFeedbackContent({
                 setFeedbackType(e.target.value as InquiryFeedbackType);
                 setSubmitError('');
               }}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-brand-500 focus:outline-none"
+              className={`w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-[length:var(--type-body)] text-gray-900 focus:border-brand-500 focus:outline-none min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
             >
               {INQUIRY_FEEDBACK_TYPES.map((type) => (
                 <option key={type} value={type}>
@@ -225,27 +233,26 @@ function InquiryFeedbackContent({
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-gray-700 dark:text-slate-800">
+            <label className="mb-1 block text-[length:var(--type-meta)] font-medium text-gray-700 dark:text-slate-800">
               反馈内容（针对报价 v{activeQuote?.version}）
             </label>
             <textarea
               value={content}
               maxLength={INQUIRY_FEEDBACK_CONTENT_MAX}
+              aria-describedby={counterId}
               rows={3}
               onChange={(e) => {
                 setContent(e.target.value);
                 setSubmitError('');
               }}
               placeholder="请说明希望调整的价格、货期、数量或需要确认的问题..."
-              className="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-brand-500 focus:outline-none"
+              className={`w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-[length:var(--type-body)] text-gray-900 focus:border-brand-500 focus:outline-none min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
             />
-            <div className="mt-1 text-right text-xs text-gray-400">
-              {content.length}/{INQUIRY_FEEDBACK_CONTENT_MAX}
-            </div>
+            <CharCounter id={counterId} value={content} max={INQUIRY_FEEDBACK_CONTENT_MAX} className="mt-1 text-right" />
           </div>
 
           {submitError && (
-            <p role="alert" className="text-xs text-rose-600">
+            <p role="alert" className="text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">
               {submitError}
             </p>
           )}
@@ -255,28 +262,30 @@ function InquiryFeedbackContent({
               type="button"
               onClick={() => setFormOpen(false)}
               disabled={submitting}
-              className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              className={`rounded-lg border border-gray-300 px-3 py-1.5 text-[length:var(--type-meta)] font-medium text-gray-700 hover:bg-gray-50 min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
             >
               取消
             </button>
-            <button
+            <LoadingButton
               type="submit"
+              loading={submitting}
+              loadingLabel="提交中…"
               disabled={submitting || content.trim().length === 0}
-              className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+              className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}
             >
               <Send className="h-3.5 w-3.5" />
-              {submitting ? '提交中...' : '提交反馈'}
-            </button>
+              提交反馈
+            </LoadingButton>
           </div>
         </form>
       )}
 
       {loading ? (
-        <p className="text-xs text-gray-500">正在加载反馈记录...</p>
+        <AccountRecordLoading shape="list" inline message="正在加载反馈记录…" />
       ) : loadError ? (
-        <p className="text-xs text-rose-600">{loadError}</p>
+        <p className="text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">{loadError}</p>
       ) : feedbacks.length === 0 ? (
-        <p className="text-xs text-gray-500">暂无沟通反馈记录。</p>
+        <EmptyState title="暂无沟通反馈记录" className="py-2!" />
       ) : (
         <div className="space-y-2">
           {feedbacks.map((item) => {
@@ -292,11 +301,11 @@ function InquiryFeedbackContent({
             return (
               <div
                 key={item.id}
-                className="rounded-lg border border-gray-100 bg-gray-50/70 p-3 text-xs dark:border-slate-400/60 dark:bg-slate-100/70"
+                className="rounded-lg border border-gray-100 bg-gray-50/70 p-3 text-[length:var(--type-meta)] dark:border-slate-400/60 dark:bg-slate-100/70"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-semibold text-gray-800 dark:text-slate-900">
+                    <span className="font-medium text-gray-800 dark:text-slate-900">
                       {sourceLabel}
                     </span>
                     <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-700">
@@ -311,11 +320,11 @@ function InquiryFeedbackContent({
                       {inquiryFeedbackHandlingStatusLabel(item.handlingStatus)}
                     </span>
                   </div>
-                  <span className="text-[11px] text-gray-400">
-                    {new Date(item.createdAt).toLocaleString('zh-CN')}
+                  <span className="text-[11px] text-[var(--brand-color-text-secondary)]">
+                    <RelativeTime value={item.createdAt} />
                   </span>
                 </div>
-                <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-gray-800 dark:text-slate-900">
+                <p className="mt-1.5 whitespace-pre-wrap break-words text-[length:var(--type-body)] text-gray-800 dark:text-slate-900">
                   {item.content}
                 </p>
               </div>
