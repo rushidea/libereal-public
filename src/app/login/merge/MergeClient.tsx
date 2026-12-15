@@ -1,10 +1,14 @@
 'use client';
 
+import { PasswordInput } from '@/components/security/SecurityStepUpDialog';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+import { AccountRecordLoading } from '@/components/account/AccountRecordState';
+import { LoadingButton } from '@/components/ui/LoadingButton';
 import { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { signIn } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Lock, AlertCircle, Shield, ArrowLeft } from 'lucide-react';
+import { AlertCircle, Shield, ArrowLeft } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 
@@ -85,7 +89,7 @@ function MergeForm() {
   if (loading) {
     return (
       <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <p className="text-gray-500 text-sm">加载中...</p>
+        <div className="w-full max-w-md"><AccountRecordLoading inline shape="detail" message="正在加载合并信息…" /></div>
       </div>
     );
   }
@@ -95,11 +99,11 @@ function MergeForm() {
       <div className="min-h-screen libereal-service-page flex flex-col">
         <AdaptiveHeader />
         <main className="flex flex-1 items-center justify-center px-4 pb-12">
-          <div className="w-full max-w-md bg-white/60 backdrop-blur-md rounded-3xl shadow-xl border border-white/50 p-8 text-center">
-            <AlertCircle className="w-10 h-10 text-amber-500 mx-auto mb-4" />
-            <h1 className="text-xl font-bold text-gray-900 mb-2">无法合并账户</h1>
-            <p className="text-sm text-gray-500 mb-6">{error || '请重新尝试第三方登录'}</p>
-            <Link href="/login" className="text-brand-600 text-sm font-medium hover:underline">
+          <div className="w-full max-w-md bg-[var(--brand-color-bg-container)] backdrop-blur-md rounded-brand-lg shadow-xl border border-[var(--surface-border)] p-8 text-center">
+            <AlertCircle className="w-10 h-10 text-[var(--brand-color-text)] mx-auto mb-4" />
+            <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">无法合并账户</h1>
+            <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] mb-6">{error || '请重新尝试第三方登录'}</p>
+            <Link href="/login" className="text-[var(--brand-color-text-interactive)] font-medium hover:underline min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] inline-flex items-center text-[length:var(--type-button)]">
               返回登录
             </Link>
           </div>
@@ -114,16 +118,16 @@ function MergeForm() {
       <AdaptiveHeader />
       <main className="flex flex-1 items-center justify-center px-4 pb-12">
         <div className="w-full max-w-md">
-          <div className="bg-white/60 backdrop-blur-md rounded-3xl shadow-xl border border-white/50 p-8">
+          <div className="libereal-panel rounded-brand-lg p-5 sm:p-8">
             <div className="text-center mb-6">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-brand-100">
-                <Shield className="h-6 w-6 text-brand-600" />
+                <Shield className="h-6 w-6 text-[var(--brand-color-text-interactive)]" />
               </div>
-              <h1 className="text-2xl font-bold text-gray-900 mb-1">合并账户</h1>
-              <p className="text-gray-500 text-sm">验证身份以绑定 {info.providerLabel}</p>
+              <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-1 libereal-heading-balance">合并账户</h1>
+              <p className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)]">验证身份以绑定 {info.providerLabel}</p>
             </div>
 
-            <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <div className="mb-6 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-text)]">
               {info.provider === 'wechat' && !info.oauthEmail ? (
                 <>
                   <p>
@@ -143,7 +147,7 @@ function MergeForm() {
             </div>
 
             {error && (
-              <div className="mb-5 flex items-center gap-2 bg-red-100/70 border border-red-200/50 text-red-600 rounded-xl px-4 py-3 text-sm">
+              <div role="alert" className="mb-5 flex items-center gap-2 bg-[var(--brand-color-error-bg)] border border-[var(--brand-color-error-border)] text-[var(--brand-color-error-text)] dark:text-red-200 rounded-xl px-4 py-3 text-[length:var(--type-body)]">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
                 <span>{error}</span>
               </div>
@@ -151,39 +155,26 @@ function MergeForm() {
 
             <form onSubmit={handleMerge} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">邮箱</label>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">邮箱</label>
                 <input
                   type="email"
                   value={info.email}
                   disabled
-                  className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm text-gray-500 bg-gray-50"
+                  className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">账户密码</label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  <input
-                    type="password"
-                    required
+                <label htmlFor="merge-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">账户密码</label>
+                <PasswordInput id="merge-password" label="账户密码" autoComplete="current-password" required
                     placeholder="请输入已有账户密码"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full border border-white/50 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-gray-800 bg-white/60 backdrop-blur-sm focus:bg-white/80 focus:ring-2 focus:ring-brand-500 outline-none"
-                  />
-                </div>
+                    onChange={(e) => setPassword(e.target.value)} />
               </div>
-              <button
-                type="submit"
-                disabled={submitting || !password}
-                className="w-full bg-brand-500 hover:bg-brand-600 disabled:bg-brand-300 text-white py-3 rounded-xl font-semibold transition-colors"
-              >
-                {submitting ? '验证并合并中...' : '验证密码并合并账户'}
-              </button>
+              <LoadingButton type="submit" loading={submitting} loadingLabel="正在验证并合并账户" disabled={!password} className={`w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>验证密码并合并账户</LoadingButton>
             </form>
 
             <div className="mt-5 text-center">
-              <Link href="/login" className="text-sm text-gray-400 hover:text-brand-600 inline-flex items-center gap-1">
+              <Link href="/login" className="text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)] inline-flex items-center gap-1 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)]">
                 <ArrowLeft className="w-4 h-4" /> 返回登录
               </Link>
             </div>
@@ -197,7 +188,7 @@ function MergeForm() {
 
 export default function MergeClient() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-gray-50" />}>
+    <Suspense fallback={<AccountRecordLoading shape="detail" message="正在加载表单…" />}>
       <MergeForm />
     </Suspense>
   );
