@@ -71,7 +71,7 @@ describe('points workbench routing and permissions', () => {
     mockApi(() => json({}));
     const routes = [
       [AdjustPage, '/admin/points', '积分调整'],
-      [InjectPage, '/admin/points/inject', '积分注入'],
+      [InjectPage, '/admin/points/inject', '蓝色积分注入'],
       [GroupsPage, '/admin/points/groups', '课题组管理'],
       [LogsPage, '/admin/points/logs', '积分日志'],
       [OrdersPage, '/admin/points/orders', '兑换订单'],
@@ -136,7 +136,7 @@ describe('points workbench routing and permissions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '确认批量调整' }));
     await screen.findByText(/批量调整完成/);
     expect(bodyOf(called('/api/admin/points/adjust-batch', 'POST')[0])).toEqual({
-      emails: [shopper.email], mode: 'add', amount: 10, reason: '测试批量调整',
+      walletType: 'rebate_points', emails: [shopper.email], mode: 'add', amount: 10, reason: '测试批量调整',
     });
   });
 });
@@ -254,19 +254,52 @@ describe('points injection, groups and products', () => {
   it('refreshes group balance immediately after a successful injection', async () => {
     let balance = 10;
     mockApi((url, init) => {
-      if (url.pathname === '/api/admin/research-groups') return json({ groups: [{ ...group, points: balance }, pendingGroup] });
+      if (url.pathname === '/api/admin/research-groups') return json({ groups: [{ ...group, cashWalletCents: balance * 100 }, pendingGroup] });
       if (init?.method === 'POST') balance += 7;
       return json({ ok: true });
     });
     render(<InjectPage />);
     fireEvent.click(await screen.findByRole('button', { name: '课题组账户' }));
-    await screen.findByRole('option', { name: '示例课题组 · 10 积分' });
+    await screen.findByRole('option', { name: '示例课题组 · 10.00 蓝分' });
     expect(screen.queryByRole('option', { name: /待审示例/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('目标课题组'), { target: { value: group.id } });
-    fireEvent.change(screen.getByLabelText('注入积分'), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('蓝色积分（蓝分）'), { target: { value: '7' } });
     fireEvent.click(screen.getByRole('button', { name: '确认注入' }));
-    expect(await screen.findByRole('option', { name: '示例课题组 · 17 积分' })).toBeVisible();
+    expect(await screen.findByRole('option', { name: '示例课题组 · 17.00 蓝分' })).toBeVisible();
     expect(called('/api/admin/research-groups')).toHaveLength(2);
+    expect(bodyOf(called('/api/admin/points/inject')[0])).toEqual({
+      direction: 'inject', targetType: 'group', groupId: group.id, walletType: 'cash_wallet', amountCents: 700,
+    });
+  });
+
+  it('requires a reason and explicit confirmation before reversing fractional blue points', async () => {
+    mockApi(() => json({ ok: true, newBalance: 889 }), { permissions: ['points.write'] });
+    render(<InjectPage />);
+    fireEvent.change(await screen.findByLabelText('操作方向'), { target: { value: 'reverse' } });
+    fireEvent.change(screen.getByLabelText(/目标用户（用户 ID 或邮箱）/), { target: { value: shopper.email } });
+    fireEvent.change(screen.getByLabelText('蓝色积分（蓝分）'), { target: { value: '1.11' } });
+    const reverse = screen.getByRole('button', { name: '冲红' });
+    fireEvent.click(reverse);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.change(screen.getByLabelText(/冲红原因/), { target: { value: '重复入账' } });
+    fireEvent.click(reverse);
+    const dialog = screen.getByRole('dialog', { name: '蓝色积分冲红' });
+    expect(dialog).toHaveTextContent('1.11 蓝分');
+    expect(called('/api/admin/points/inject')).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认冲红' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('8.89 蓝分');
+    expect(bodyOf(called('/api/admin/points/inject')[0])).toEqual({
+      targetType: 'personal', email: shopper.email, direction: 'reverse', walletType: 'cash_wallet', amountCents: 111, reason: '重复入账',
+    });
+  });
+
+  it('filters the ledger by wallet and formats signed blue deltas', async () => {
+    mockApi(url => json({ logs: url.searchParams.get('walletType') === 'cash_wallet'
+      ? [{ id: 'blue', type: 'admin_inject_reverse', createdAt: date, delta: -111, walletType: 'cash_wallet' }] : [], total: 1 }));
+    render(<LogsPage />);
+    fireEvent.change(await screen.findByRole('combobox', { name: '积分账户' }), { target: { value: 'cash_wallet' } });
+    expect(await screen.findByText('-1.11 蓝分')).toBeVisible();
+    expect(document.body).not.toHaveTextContent('¥');
   });
 
   it('renders actual log actors and reasons and confirms group rejection', async () => {

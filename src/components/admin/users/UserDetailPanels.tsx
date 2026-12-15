@@ -1,5 +1,8 @@
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { formatBluePointsFromCents, validatePointsTarget } from '@/lib/points';
+import { usePointsMutation } from '../points/points-workbench-requests';
+import { useAdminPointsPermissions } from '../points/useAdminPointsPermissions';
+import { useState, type ReactNode } from 'react';
 import { RefreshCw, ShieldCheck } from 'lucide-react';
 import { CUSTOMER_IDENTITY_OPTIONS, INTERNAL_IDENTITY_OPTIONS, isAssignableIdentity } from '@/lib/identity-options';
 import { PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from '@/lib/password-policy';
@@ -50,6 +53,43 @@ function DetailValue({ label, value }: { label: string; value: ReactNode }) {
 const approvalActions = { pending: 'pending', approved: 'approve', rejected: 'reject' } as const;
 const identityOptions = [...CUSTOMER_IDENTITY_OPTIONS, ...INTERNAL_IDENTITY_OPTIONS];
 
+function UserPoints({ user }: { user: UserDetail }) {
+  const { canWrite } = useAdminPointsPermissions();
+  const { mutate, saving, error, setError, mfaDialog } = usePointsMutation();
+  const [amount, setAmount] = useState('');
+  const [saved, setSaved] = useState<number>();
+  async function save() {
+    const setTo = Number(amount);
+    const check = validatePointsTarget(setTo);
+    if (!amount.trim() || !check.valid) return setError(check.error || '请填写绿色积分余额。');
+    const result = await mutate<{ newPoints: number }>('/api/admin/points/adjust', 'POST', {
+      userId: user.id, walletType: 'rebate_points', setTo, reason: '管理员设置绿色积分余额',
+    }, '绿色积分调整失败。');
+    if (result) {
+      setSaved(result.newPoints);
+      setAmount('');
+    }
+  }
+  return <Panel title="积分账户">
+    <div className="space-y-2 text-sm tabular-nums">
+      <p>绿色积分 · 可用 {saved ?? user.rebatePoints ?? 0} 绿分 · 待解冻 {user.pendingRebatePoints ?? 0} 绿分</p>
+      <p>蓝色积分 · {formatBluePointsFromCents(user.cashWalletCents ?? 0)} 蓝分，请前往
+        <Link className={`inline-flex min-h-11 items-center ${uiSurfaces.textInteractive}`} href="/admin/points/inject">蓝色积分注入</Link>管理。
+      </p>
+      {canWrite && <div className="flex flex-wrap items-end gap-2">
+        <label>绿色积分目标余额
+          <input className={userInputClass} type="number" min="0" step="1" value={amount} disabled={saving}
+            onChange={event => setAmount(event.target.value)} />
+        </label>
+        <button type="button" className={userButtonClass} disabled={saving || !amount} onClick={() => void save()}>设置绿色积分</button>
+      </div>}
+      {error && <p role="alert" className={uiSurfaces.statusError}>{error}</p>}
+      {saved !== undefined && <p role="status">已更新为 {saved} 绿分</p>}
+      {mfaDialog}
+    </div>
+  </Panel>;
+}
+
 export function ProfileTab({
   user, draft, actorId, busy, canEditProfile, canEditStatus, canManageRoles, canPromote, onChange, onSave, onStatusAction, onPromote,
 }: {
@@ -70,6 +110,7 @@ export function ProfileTab({
   const isAdmin = user.role === 'admin';
   return (
     <div className="space-y-4" data-testid="user-detail-profile-tab">
+      <UserPoints key={user.id} user={user} />
       <Panel title="基本资料">
         <fieldset disabled={busy || !canEditProfile} className="grid gap-3 sm:grid-cols-2">
           <UserField label="姓名"><input className={userInputClass} value={draft.name} onChange={event => onChange('name', event.target.value)} /></UserField>
@@ -352,7 +393,7 @@ export function OrganizationTab({ user, meta, canEdit, templateDraft, busy, onTe
       <Panel title="组织与研究组">
         <dl className="grid grid-cols-2 gap-3">
           <DetailValue label="研究组" value={user.group?.name || '未加入研究组'} />
-          <DetailValue label="积分余额" value={user.pointsBalance.toLocaleString('zh-CN')} />
+          <DetailValue label="历史积分" value={user.pointsBalance.toLocaleString('zh-CN')} />
         </dl>
         {organizations.length > 0 ? (
           <ul aria-label="有效组织成员关系" className={`divide-y ${uiSurfaces.border}`}>

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const sessionState = {
@@ -20,11 +20,12 @@ describe('OrderPrepaySettlement', () => {
     sessionState.status = 'authenticated';
   });
 
-  it('shows points and coupon controls without payment-method radios', async () => {
+  it.each([false, true])('shows points and coupon controls without payment-method radios (dual=%s)', async (dual) => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/points/balance')) {
-        return new Response(JSON.stringify({ personalPoints: 40, group: null }), { status: 200 });
+        return new Response(JSON.stringify({ personalPoints: 40, group: null, dualWallet: !dual ? null : { policyVersion: 'test', pointsPerYuan: 100, group: null,
+          personal: { cashWalletCents: 111, rebatePoints: 50, pendingRebatePoints: 10, legacyPoints: 40 } } }), { status: 200 });
       }
       if (url.includes('/api/coupons')) {
         return new Response(JSON.stringify([{
@@ -52,6 +53,18 @@ describe('OrderPrepaySettlement', () => {
 
     expect(screen.getByRole('heading', { name: '付款前选择积分和优惠券' })).toBeInTheDocument();
     expect(screen.getByLabelText('个人积分')).toBeInTheDocument();
+    if (dual) {
+      expect(await screen.findByText(/可用 1.11 蓝分/)).toBeVisible();
+      fireEvent.click(screen.getByLabelText('使用蓝色积分和绿色积分'));
+      fireEvent.change(screen.getByLabelText('使用蓝色积分'), { target: { value: '1.11' } });
+      fireEvent.change(screen.getByLabelText('使用绿色积分'), { target: { value: '25' } });
+      const submit = screen.getByRole('button', { name: '确认抵扣并更新应付' });
+      await waitFor(() => expect(submit).toBeEnabled());
+      fireEvent.click(submit);
+      const requests = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/prepay-settlement'));
+      const payload = { pointsMode: 'dual_wallet', requestedCashWalletCents: 111, requestedRebatePoints: 25, useGroupWallets: false, couponCode: '' };
+      expect(requests.slice(-2).map(([, init]) => JSON.parse(String(init?.body)))).toEqual([payload, payload]);
+    }
     expect(screen.getByLabelText('优惠券码')).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: '支付宝' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '付款方式' })).not.toBeInTheDocument();

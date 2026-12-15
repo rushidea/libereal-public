@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { Archive, Ban, Check, Clock, Edit3, ExternalLink, Package, Plus, RotateCcw, Save, ShieldAlert, Trash2 } from 'lucide-react';
 import { isAdminMfaStepUpResponse } from '@/components/admin/AdminMfaStepUpDialog';
@@ -18,6 +18,7 @@ import { commerceLineWarningPrompt } from '@/lib/commerce-line-review';
 import { CREDIT_STATUS_LABELS, isOrderCreditReviewSummary } from '@/lib/credit-summary';
 import type { MerchantOrderApprovalPreview } from '@/lib/order-approval';
 import { canTransitionOrder, displayedOrderStatus, isOrderStatus } from '@/lib/order-domain';
+import { formatBluePointsFromCents } from '@/lib/points';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { AdminOrderProductPicker, type PickedOrderCatalogLine } from './AdminOrderProductPicker';
 import {
@@ -77,7 +78,11 @@ export type OrderDetailDrawerProps = {
   onRestoreOrder: (orderId: string) => void;
 };
 
-export function OrderDetailDrawer({
+export function OrderDetailDrawer(props: OrderDetailDrawerProps) {
+  return <OrderDetailContent key={props.order?.id} {...props} />;
+}
+
+function OrderDetailContent({
   order,
   detailError,
   archivedTab,
@@ -101,6 +106,10 @@ export function OrderDetailDrawer({
   const [pendingEdits, setPendingEdits] = useState(0);
   const [addingToOrder, setAddingToOrder] = useState(false);
   const [creditEditorOpen, setCreditEditorOpen] = useState(false);
+  const [returnId, setReturnId] = useState('');
+  const [quantityInput, setQuantityInput] = useState('');
+  const [returnReason, setReturnReason] = useState('');
+  const [returned, setReturned] = useState<Record<string, number>>({});
   const [pointsRefundYuan, setPointsRefundYuan] = useState('');
   const [pointsRefundMsg, setPointsRefundMsg] = useState('');
   const [pointsRefundLoading, setPointsRefundLoading] = useState(false);
@@ -124,19 +133,6 @@ export function OrderDetailDrawer({
   const canWriteOrders = !permissions || permissions.includes('orders.write');
   const canWriteFinance = !permissions || permissions.includes('finance.write');
   const canAdjustAmount = !permissions || permissions.includes('orders.write') || permissions.includes('finance.write');
-
-  useEffect(() => {
-    setActionError('');
-    setApproval(null);
-    setAddingToOrder(false);
-    setCreditEditorOpen(false);
-    setPointsRefundMsg('');
-    setEditingAddress(false);
-    setAddingAdjustment(false);
-    setAdjLabel('');
-    setAdjAmount('');
-    setAdjReason('');
-  }, [order?.id]);
 
   if (!order) return null;
 
@@ -401,11 +397,21 @@ export function OrderDetailDrawer({
     }
   }
 
+  const dual = order.rebatePointsPolicyVersion != null;
+  const returnedCount = (item: AdminOrderItem) => Math.max(item.returnedQuantity ?? 0, returned[item.id ?? ''] ?? 0);
+  const selectedLine = order.items.find(item => item.id && item.id === returnId);
+  const remaining = selectedLine ? (selectedLine.quantity ?? 0) - returnedCount(selectedLine) : 0;
+
   async function refundPoints(stepUpToken?: string) {
     if (!order) return;
     setPointsRefundMsg('');
     const refundYuan = Number(pointsRefundYuan);
-    if (!Number.isFinite(refundYuan) || refundYuan <= 0) {
+    const returnQuantity = Number(quantityInput);
+    if (dual && (!selectedLine || !Number.isSafeInteger(returnQuantity) || returnQuantity < 1 || returnQuantity > remaining)) {
+      setPointsRefundMsg('请选择订单行并填写有效的退货数量。');
+      return;
+    }
+    if (!dual && (!Number.isFinite(refundYuan) || refundYuan <= 0)) {
       setPointsRefundMsg('请输入有效退款金额');
       return;
     }
@@ -415,14 +421,20 @@ export function OrderDetailDrawer({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          refundYuan,
-          reason: '管理员按退款金额退回积分',
+          ...(dual
+            ? { orderItemId: returnId, returnQuantity, reason: returnReason.trim() || '管理员按订单行退货冲回积分' }
+            : { refundYuan, reason: '管理员按退款金额退回积分' }),
           ...(stepUpToken ? { stepUpToken } : {}),
         }),
       });
       const data = await res.json().catch(() => ({})) as {
         error?: string;
         requiredPermission?: string;
+        reversal?: { nextReturnedQty?: number };
+        refundPersonalRebatePoints?: number;
+        refundGroupRebatePoints?: number;
+        refundPersonalCashWalletCents?: number;
+        refundGroupCashWalletCents?: number;
         personal?: number;
         group?: number;
       };
@@ -434,7 +446,16 @@ export function OrderDetailDrawer({
         setPointsRefundMsg(adminPermissionErrorMessage(data.error, data.requiredPermission));
         return;
       }
-      setPointsRefundMsg(`已退个人 ${data.personal} 分、课题组 ${data.group} 分`);
+      if (dual && selectedLine) {
+        const count = data.reversal?.nextReturnedQty ?? returnedCount(selectedLine) + returnQuantity;
+        const green = (data.refundPersonalRebatePoints ?? 0) + (data.refundGroupRebatePoints ?? 0);
+        const blue = (data.refundPersonalCashWalletCents ?? 0) + (data.refundGroupCashWalletCents ?? 0);
+        setReturned(previous => ({ ...previous, [returnId]: count }));
+        setPointsRefundMsg(`本次退货 ${returnQuantity} 件，累计已退 ${count} 件。退回 ${green} 绿分、${formatBluePointsFromCents(blue)} 蓝分。`);
+        setReturnId('');
+        setQuantityInput('');
+        setReturnReason('');
+      } else setPointsRefundMsg(`已退个人 ${data.personal} 分、课题组 ${data.group} 分`);
       setPointsRefundYuan('');
       await fetchData();
     } catch {
@@ -779,7 +800,44 @@ export function OrderDetailDrawer({
             </section>
           )}
 
-          {((order.pointsPersonal || 0) > 0 || (order.pointsGroup || 0) > 0) && (
+          {dual && (
+            <section className={`space-y-3 rounded-lg p-4 text-sm tabular-nums ${uiSurfaces.panel}`}>
+              <h3 className="font-medium">积分使用与退回</h3>
+              <p>蓝色积分 · 已用 {formatBluePointsFromCents(order.cashWalletCentsUsed ?? 0)} 蓝分 · 已退 {formatBluePointsFromCents(order.cashWalletCentsRefunded ?? 0)} 蓝分</p>
+              <p>绿色积分 · 已用 {order.rebatePointsUsed ?? 0} 绿分 · 已退 {order.rebatePointsRefunded ?? 0} 绿分 · 获得 {order.rebatePointsEarned ?? 0} 绿分 · 扣回 {order.rebatePointsClawedBack ?? 0} 绿分</p>
+              <p className={uiSurfaces.textSecondary}>100 绿色积分 = 1 元，收到回款且确认收货满 30 天过投诉期后解冻。</p>
+              {canWriteFinance && (
+                <fieldset disabled={pointsRefundLoading} className="grid gap-3">
+                  <label className="grid min-w-0 gap-1">选择订单行
+                    <select className={`min-h-11 w-full ${uiSurfaces.input}`} value={returnId}
+                      onChange={event => { setReturnId(event.target.value); setQuantityInput(''); setPointsRefundMsg(''); }}>
+                      <option value="">请选择</option>
+                      {order.items.map((item, index) => item.id && (
+                        <option key={item.id} value={item.id} disabled={returnedCount(item) >= (item.quantity ?? 0)}>
+                          {index + 1}. {item.name || item.product?.name} {item.catalogNumber} {item.spec} · 已退 {returnedCount(item)}/{item.quantity}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-1">退货数量
+                    <input className={`min-h-11 ${uiSurfaces.input}`} type="number" min="1" step="1" max={remaining}
+                      value={quantityInput} onChange={event => setQuantityInput(event.target.value)} />
+                  </label>
+                  <label className="grid gap-1">退货原因
+                    <input className={`min-h-11 ${uiSurfaces.input}`} value={returnReason} onChange={event => setReturnReason(event.target.value)} />
+                  </label>
+                  <button type="button" className={`min-h-11 ${uiSurfaces.buttonDanger}`} disabled={!returnId || !quantityInput}
+                    onClick={() => void refundPoints()}>退货并冲回积分</button>
+                </fieldset>
+              )}
+              {selectedLine && <p className={uiSurfaces.textSecondary}>
+                本行分摊 {formatBluePointsFromCents(selectedLine.cashWalletCentsAllocated ?? 0)} 蓝分 · {selectedLine.rebatePointsAllocated ?? 0} 绿分，可退 {remaining} 件
+              </p>}
+              {pointsRefundMsg && <p role="status">{pointsRefundMsg}</p>}
+            </section>
+          )}
+
+          {!dual && ((order.pointsPersonal || 0) > 0 || (order.pointsGroup || 0) > 0) && (
             <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3">
               <p className="text-xs text-[var(--text-secondary)]">积分抵扣</p>
               <p className="text-sm text-[var(--text-title)]">
@@ -801,13 +859,13 @@ export function OrderDetailDrawer({
                     value={pointsRefundYuan}
                     onChange={(e) => setPointsRefundYuan(e.target.value)}
                     placeholder="按退款金额退积分"
-                    className={`flex-1 px-2.5 py-1.5 text-sm ${uiSurfaces.input}`}
+                    className={`min-h-11 tabular-nums flex-1 px-2.5 py-1.5 text-sm ${uiSurfaces.input}`}
                   />
                   <button
                     type="button"
                     onClick={() => void refundPoints()}
                     disabled={pointsRefundLoading}
-                    className={`px-3 py-1.5 text-sm ${uiSurfaces.buttonPrimary} disabled:opacity-50`}
+                    className={`min-h-11 px-3 py-1.5 text-sm ${uiSurfaces.buttonPrimary} disabled:opacity-50`}
                   >
                     退积分
                   </button>
@@ -1065,7 +1123,9 @@ export function OrderDetailDrawer({
               {pointsDiscount > 0 && (
                 <div className="flex justify-between text-[var(--brand-color-success-text)]">
                   <dt>积分抵扣</dt>
-                  <dd>-{formatCurrency(pointsDiscount)}</dd>
+                  <dd className="tabular-nums">{dual
+                    ? `${formatBluePointsFromCents(order.cashWalletCentsUsed ?? 0)} 蓝分 · ${order.rebatePointsUsed ?? 0} 绿分`
+                    : `-${formatCurrency(pointsDiscount)}`}</dd>
                 </div>
               )}
               <div className="flex justify-between border-t border-[var(--border-subtle)] pt-2 text-base font-semibold">

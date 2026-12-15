@@ -1,5 +1,9 @@
 'use client';
 
+import { pointsDisplayText } from '@/components/points/PointsHistoryTable';
+
+import { formatBluePointsFromCents, formatWalletDelta } from '@/lib/points';
+
 import { useState, type FormEvent } from 'react';
 import { AdminDrawer } from '@/components/admin/workbench';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -49,7 +53,7 @@ export function ResearchGroupDetails({ group, saving, error, notice, onClose, on
   }
 
   return (
-    <AdminDrawer open title={group.name} subtitle={<span className="tabular-nums">{group.points.toLocaleString('zh-CN')} 积分 · {group.memberCount} 位成员</span>}
+    <AdminDrawer open title={group.name} subtitle={<span className="tabular-nums">{group.rebatePoints ?? 0} 绿分 · {formatBluePointsFromCents(group.cashWalletCents ?? 0)} 蓝分 · {group.memberCount} 位成员</span>}
       width="xl" onClose={() => { if (!saving) onClose(); }}>
       <div className="space-y-4">
         {(error || validation) && <p role="alert" className={workbenchErrorBox}>{validation || error}</p>}
@@ -83,10 +87,10 @@ export function ResearchGroupDetails({ group, saving, error, notice, onClose, on
               <tr key={log.id}>
                 <td className="whitespace-nowrap">{new Date(log.createdAt).toLocaleString('zh-CN')}</td>
                 <td><span className={badge.className}>{badge.label}</span></td>
-                <td>{log.delta > 0 ? '+' : ''}{log.delta.toLocaleString('zh-CN')}</td>
+                <td>{formatWalletDelta(log.delta, log.walletType)}</td>
                 <td className="min-w-36 break-all">
                   <p>{log.actorName || log.adminEmail || '管理员'}</p>
-                  {log.reason && <p className={uiSurfaces.textSecondary}>{log.reason}</p>}
+                  {log.reason && <p className={uiSurfaces.textSecondary}>{pointsDisplayText(log.reason)}</p>}
                   {log.relatedId && <p className={`text-xs ${uiSurfaces.textSecondary}`}>{log.relatedId}</p>}
                 </td>
               </tr>

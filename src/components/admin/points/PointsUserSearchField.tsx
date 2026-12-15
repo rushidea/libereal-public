@@ -1,5 +1,7 @@
 'use client';
 
+import { formatBluePointsFromCents } from '@/lib/points';
+
 import { useEffect, useId, useRef, useState } from 'react';
 import { adminErrorMessage } from '@/components/admin/workbench';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -108,7 +110,7 @@ export function PointsUserSearchField({
             else root.current?.querySelector<HTMLButtonElement>('[data-user-result]')?.focus();
           }} />
       </label>
-      {selected && !manualEntry && <p className={`text-sm tabular-nums ${uiSurfaces.textSecondary}`}>{selected.name || selected.email} · 当前积分 {selected.points.toLocaleString('zh-CN')}</p>}
+      {selected && !manualEntry && <p className={`text-sm tabular-nums ${uiSurfaces.textSecondary}`}>{selected.name || selected.email} · 当前积分 {selected.rebatePoints ?? 0} 绿分 · {formatBluePointsFromCents(selected.cashWalletCents ?? 0)} 蓝分</p>}
       {dropdownOpen && (
         <div id={id} className={`max-h-64 space-y-1 overflow-auto rounded-lg p-2 ${uiSurfaces.panelStrong}`}>
           <p id={`${id}-status`} role={current?.error ? 'alert' : 'status'}
@@ -126,7 +128,7 @@ export function PointsUserSearchField({
                     setOpen(false);
                     input.current?.focus();
                   }}>
-                  {user.name ? `${user.name} · ` : ''}{user.email} · {user.points.toLocaleString('zh-CN')} 积分
+                  {user.name ? `${user.name} · ` : ''}{user.email} · {user.rebatePoints ?? 0} 绿分 · {formatBluePointsFromCents(user.cashWalletCents ?? 0)} 蓝分
                 </button>
               </li>
             ))}

@@ -34,6 +34,8 @@ type Prices = {
   originalPrice: number | null;
   minimumSalePrice: number | null;
   costPrice?: number | null;
+  costTaxBasis?: 'included' | 'excluded' | null;
+  costVatRate?: number | null;
 };
 
 type CatalogProduct = Prices & {
@@ -141,6 +143,8 @@ export type CatalogImportDraft = {
   price?: number;
   originalPrice?: number;
   costPrice?: number;
+  costTaxBasis?: 'included' | 'excluded' | null;
+  costVatRate?: number | null;
   minimumSalePrice?: number;
   pricingMode?: PricingMode;
   category?: string;

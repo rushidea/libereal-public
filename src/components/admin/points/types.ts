@@ -4,6 +4,8 @@ export interface PointsLog {
   id: string;
   userId: string;
   delta: number;
+  walletType?: 'rebate_points' | 'cash_wallet' | 'legacy' | null;
+  expiresAt?: string | null;
   type: string;
   reason: string | null;
   relatedId: string | null;
@@ -57,6 +59,9 @@ export interface ResearchGroup {
   id: string;
   name: string;
   points: number;
+  rebatePoints?: number;
+  pendingRebatePoints?: number;
+  cashWalletCents?: number;
   status: string;
   locked: boolean;
   memberCount: number;
@@ -68,6 +73,8 @@ export interface ResearchGroup {
 export interface GroupLog {
   id: string;
   delta: number;
+  walletType?: 'rebate_points' | 'cash_wallet' | 'legacy' | null;
+  expiresAt?: string | null;
   type: string;
   reason: string | null;
   relatedId: string | null;
@@ -81,6 +88,9 @@ export interface UserSearchHit {
   name: string | null;
   email: string;
   points: number;
+  rebatePoints?: number;
+  pendingRebatePoints?: number;
+  cashWalletCents?: number;
   tier?: string | null;
 }
 

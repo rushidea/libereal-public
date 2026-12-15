@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import PointsPage from '@/app/account/points/page';
 import OrderPage from '@/app/order/page';
 import PointsHistoryTable from '@/components/points/PointsHistoryTable';
 import { computeStorefrontPointsBadge } from '@/lib/storefront-points-badge';
@@ -17,7 +18,8 @@ vi.mock('@/context/CartContext', () => ({
   useCart: () => cart,
   getCartItemKey: (item: { product: { id: string } }) => item.product.id,
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: routerPush, replace: vi.fn() }) }));
+vi.mock('@/context/CustomerNotificationsContext', () => ({ useMarkNotificationModuleRead: () => {} }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams('tab=topup'), useRouter: () => ({ push: routerPush, replace: vi.fn() }) }));
 vi.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { id: 'synthetic-buyer-1' } }, status: 'authenticated' }),
 }));
@@ -221,12 +223,18 @@ describe('Dual-wallet UI integration & badges', () => {
 
     render(<OrderPage />);
 
-    const cashCheckbox = await screen.findByLabelText('现金充值余额');
-    const rebateCheckbox = await screen.findByLabelText('消费返利积分');
+    const cashCheckbox = await screen.findByLabelText('蓝色积分');
+    const rebateCheckbox = await screen.findByLabelText('绿色积分');
     fireEvent.click(cashCheckbox);
-    fireEvent.change(screen.getByLabelText('现金充值抵扣金额（元）'), { target: { value: '120' } });
+    expect(document.body).not.toHaveTextContent(/现金钱包|返利积分|¥200\.00/);
+    expect(screen.getByText(/可用 200.00 蓝分/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('使用蓝色积分'), { target: { value: '1.111' } });
+    expect(screen.getByText(/最多保留两位小数/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('使用蓝色积分'), { target: { value: '1.11' } });
+    await waitFor(() => expect(previewPayloads.at(-1)?.requestedCashWalletCents).toBe(111));
+    fireEvent.change(screen.getByLabelText('使用蓝色积分'), { target: { value: '120' } });
     fireEvent.click(rebateCheckbox);
-    fireEvent.change(screen.getByLabelText('消费返利抵扣积分'), { target: { value: '5000' } });
+    fireEvent.change(screen.getByLabelText('使用绿色积分'), { target: { value: '5000' } });
 
     await waitFor(() => {
       const latest = previewPayloads.at(-1);
@@ -241,7 +249,7 @@ describe('Dual-wallet UI integration & badges', () => {
       expect(screen.getByText('应付总额').parentElement).toHaveTextContent('¥830.00');
     });
     expect(screen.getByText(/尊享高返 \/ 积分畅抵/)).toBeInTheDocument();
-    expect(screen.getByText(/\+6640 积分/)).toBeInTheDocument();
+    expect(screen.getByText(/\+6640 绿分/)).toBeInTheDocument();
 
     // Select a non-alipay payment method to submit straight to /api/orders
     fireEvent.click(screen.getByLabelText('对公转账'));
@@ -265,6 +273,23 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(orderPayloads[0].groupPoints).toBeUndefined();
   });
 
+  it('shows account balances in points and only prices the Alipay charge in CNY', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      personalPoints: 0, group: null, dualWallet: { group: null, personal: {
+        cashWalletCents: 111, rebatePoints: 500, pendingRebatePoints: 25,
+      } },
+    })));
+    render(<PointsPage />);
+    expect(await screen.findByText('1.11 蓝分')).toBeVisible();
+    expect(screen.getByText('收到回款且确认收货满 30 天过投诉期后自动解冻入账')).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/现金钱包|返利积分|¥1\.11/);
+    const input = screen.getByLabelText('购买蓝色积分');
+    fireEvent.change(input, { target: { value: '1.111' } });
+    expect(screen.getByRole('button', { name: /支付宝支付/ })).toBeDisabled();
+    fireEvent.change(input, { target: { value: '2.22' } });
+    expect(screen.getByRole('button', { name: '支付宝支付 ¥2.22' })).toBeEnabled();
+  });
+
   it('PointsHistoryTable renders wallet units, labels, and expiration status clearly', () => {
     render(
       <PointsHistoryTable
@@ -276,7 +301,7 @@ describe('Dual-wallet UI integration & badges', () => {
             walletType: 'cash_wallet',
             expiresAt: null,
             expiredAt: null,
-            reason: '支付宝充值',
+            reason: '支付宝现金钱包充值',
             adminEmail: null,
             createdAt: '2026-12-15T08:00:00.000Z',
           },
@@ -287,7 +312,7 @@ describe('Dual-wallet UI integration & badges', () => {
             walletType: 'rebate_points',
             expiresAt: '2027-12-31T15:59:59.000Z',
             expiredAt: null,
-            reason: '订单返利入账',
+            reason: '订单返利积分入账',
             adminEmail: null,
             createdAt: '2026-12-15T09:00:00.000Z',
           },
@@ -306,11 +331,12 @@ describe('Dual-wallet UI integration & badges', () => {
       />,
     );
 
-    expect(screen.getByText('现金钱包充值')).toBeInTheDocument();
-    expect(screen.getByText('+¥120.00')).toBeInTheDocument();
+    expect(screen.getByText('蓝色积分充值')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/现金钱包|返利积分|¥/);
+    expect(screen.getByText('+120.00 蓝分')).toBeInTheDocument();
     expect(screen.getByText('永不过期')).toBeInTheDocument();
-    expect(screen.getByText('返利积分已入账')).toBeInTheDocument();
-    expect(screen.getByText('+800 积分')).toBeInTheDocument();
-    expect(screen.getByText('-200 积分')).toBeInTheDocument();
+    expect(screen.getByText('绿色积分已入账')).toBeInTheDocument();
+    expect(screen.getByText('+800 绿分')).toBeInTheDocument();
+    expect(screen.getByText('-200 绿分')).toBeInTheDocument();
   });
 });

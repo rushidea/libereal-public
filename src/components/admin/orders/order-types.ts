@@ -31,6 +31,14 @@ export interface AdminOrderAddressSnapshot {
 }
 
 export interface AdminOrderItem {
+  marginTier?: string | null;
+  rebatePointsAllocated?: number;
+  cashWalletCentsAllocated?: number;
+  rebatePointsEarned?: number;
+  rebatePointsRefunded?: number;
+  cashWalletCentsRefunded?: number;
+  rebatePointsClawedBack?: number;
+  returnedQuantity?: number;
   customerSupplyConditions?: string | null;
   id?: string;
   productId?: string;
@@ -63,6 +71,13 @@ export interface AdminOrderItem {
 }
 
 export interface AdminOrderRecord {
+  cashWalletCentsUsed?: number;
+  cashWalletCentsRefunded?: number;
+  rebatePointsUsed?: number;
+  rebatePointsRefunded?: number;
+  rebatePointsEarned?: number;
+  rebatePointsClawedBack?: number;
+  rebatePointsPolicyVersion?: string | null;
   id: string;
   name: string;
   email: string;
@@ -244,6 +259,13 @@ export function hasUnsavedOrderItems(saved: AdminOrderItem[], draft: AdminOrderI
 export function withOrderDetail(summary: AdminOrderRecord, detail: Partial<AdminOrderRecord>): AdminOrderRecord {
   return {
     ...summary,
+    cashWalletCentsUsed: detail.cashWalletCentsUsed ?? summary.cashWalletCentsUsed,
+    cashWalletCentsRefunded: detail.cashWalletCentsRefunded ?? summary.cashWalletCentsRefunded,
+    rebatePointsUsed: detail.rebatePointsUsed ?? summary.rebatePointsUsed,
+    rebatePointsRefunded: detail.rebatePointsRefunded ?? summary.rebatePointsRefunded,
+    rebatePointsEarned: detail.rebatePointsEarned ?? summary.rebatePointsEarned,
+    rebatePointsClawedBack: detail.rebatePointsClawedBack ?? summary.rebatePointsClawedBack,
+    rebatePointsPolicyVersion: detail.rebatePointsPolicyVersion === undefined ? summary.rebatePointsPolicyVersion : detail.rebatePointsPolicyVersion,
     status: detail.status ?? summary.status,
     paidAt: detail.paidAt === undefined ? summary.paidAt : detail.paidAt,
     paymentMethod: detail.paymentMethod ?? summary.paymentMethod,

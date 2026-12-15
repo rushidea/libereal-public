@@ -16,6 +16,8 @@ const fields = {
   originalPrice: ['目录价', 'originalPrice'],
   price: ['日常售价', '售价', '日常价', 'price'],
   costPrice: ['进货价', 'costPrice'],
+  costTaxBasis: ['进价税基', 'costTaxBasis'],
+  costVatRate: ['进价税率', 'costVatRate'],
   minimumSalePrice: ['最低成交价', 'minimumSalePrice'],
   variantCatalog: ['规格货号', 'variantCatalogNumber'],
   variantSpec: ['规格名称', 'variantSpec'],
@@ -38,6 +40,21 @@ function parseMoney(value: string, label: string): number | undefined {
   const amount = Number(value.replace(/^[¥￥]\s*/, '').replace(/[,，]/g, ''));
   if (!Number.isFinite(amount) || amount < 0) throw new Error(`${label}必须是非负数。`);
   return amount;
+}
+
+function parseTaxBasis(value: string) {
+  if (!value) return undefined;
+  if (value === '未设置') return null;
+  if (['含税进价', '含税', 'included'].includes(value.toLowerCase())) return 'included' as const;
+  if (['未税进价', '未税', 'excluded'].includes(value.toLowerCase())) return 'excluded' as const;
+  throw new Error('进价税基请填写含税进价或未税进价。');
+}
+
+function parseVatRate(value: string) {
+  if (!value) return undefined;
+  const rate = Number(value);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 1) throw new Error('进价税率须在 0 到 1 之间。');
+  return rate;
 }
 
 function parseMode(value: string): PricingMode | undefined {
@@ -85,6 +102,7 @@ export function parseProductImportSheet(rows: unknown[][]) {
         name: name || previous?.name || '',
         subBrand: optional('subBrand'), category: optional('category'), subcategory: optional('subcategory'), type: optional('type'),
         spec: optional('spec'), salesUnit: optional('salesUnit'), pricingMode: parseMode(read('pricingMode')),
+        costTaxBasis: parseTaxBasis(read('costTaxBasis')), costVatRate: parseVatRate(read('costVatRate')),
         price: money('price'), originalPrice: money('originalPrice'), costPrice: money('costPrice'), minimumSalePrice: money('minimumSalePrice'),
       };
       const variantCatalog = read('variantCatalog');

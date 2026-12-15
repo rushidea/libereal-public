@@ -1,8 +1,9 @@
 'use client';
 
+import { pointsDisplayText } from '@/components/points/PointsHistoryTable';
+
 import {
   POINTS_LOG_TYPE_LABELS,
-  POINTS_LOG_TYPE_COLORS,
   WALLET_TYPE_LABELS,
   type PointsLogType,
   type WalletType,
@@ -25,6 +26,7 @@ export type GroupPointsLog = {
 function formatGroupExpiryLabel(log: GroupPointsLog): string {
   if (log.walletType === 'cash_wallet') return '永不过期';
   if (log.expiredAt) return `${new Date(log.expiredAt).toLocaleDateString('zh-CN')} · 已过期`;
+  if (log.type === 'order_rebate_pending') return '收到回款且确认收货满 30 天过投诉期后自动解冻入账';
   if (log.expiresAt) return new Date(log.expiresAt).toLocaleDateString('zh-CN');
   return '—';
 }
@@ -45,7 +47,7 @@ export default function GroupPointsHistoryTable({ logs }: { logs: GroupPointsLog
           <thead className={uiSurfaces.toolbar}>
             <tr className="border-b border-[var(--surface-border)]">
               <th className={`px-4 py-3 text-left font-medium ${uiSurfaces.text}`}>时间</th>
-              <th className={`px-4 py-3 text-left font-medium ${uiSurfaces.text}`}>钱包</th>
+              <th className={`px-4 py-3 text-left font-medium ${uiSurfaces.text}`}>积分账户</th>
               <th className={`px-4 py-3 text-left font-medium ${uiSurfaces.text}`}>类型</th>
               <th className={`px-4 py-3 text-right font-medium ${uiSurfaces.text}`}>变动</th>
               <th className={`px-4 py-3 text-left font-medium ${uiSurfaces.text}`}>有效期</th>
@@ -68,11 +70,11 @@ export default function GroupPointsHistoryTable({ logs }: { logs: GroupPointsLog
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`rounded px-2 py-0.5 text-xs font-medium ${POINTS_LOG_TYPE_COLORS[log.type as PointsLogType] || 'bg-gray-100 text-gray-700'}`}>
+                    <span className={`rounded px-2 py-0.5 text-xs font-medium ${uiSurfaces.semantic.badge.default}`}>
                       {POINTS_LOG_TYPE_LABELS[log.type as PointsLogType] || log.type}
                     </span>
                   </td>
-                  <td className={`px-4 py-3 text-right font-mono font-medium tabular-nums ${log.delta > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  <td className={`px-4 py-3 text-right font-mono font-medium tabular-nums ${log.delta > 0 ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
                     {formatWalletDelta(log.delta, log.walletType)}
                   </td>
                   <td className={`whitespace-nowrap px-4 py-3 text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
@@ -82,7 +84,7 @@ export default function GroupPointsHistoryTable({ logs }: { logs: GroupPointsLog
                     课题组账户
                     {log.relatedId && <span className="ml-1 font-mono">· {log.relatedId}</span>}
                   </td>
-                  <td className={`px-4 py-3 text-xs ${uiSurfaces.textSecondary}`}>{log.reason || '—'}</td>
+                  <td className={`px-4 py-3 text-xs ${uiSurfaces.textSecondary}`}>{pointsDisplayText(log.reason) || '—'}</td>
                 </tr>
               );
             })}

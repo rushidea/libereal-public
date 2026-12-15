@@ -315,7 +315,7 @@ describe('credit summary helpers and admin credit UI', () => {
       createdAt: '2026-11-01T00:00:00.000Z',
       updatedAt: '2026-11-01T00:00:00.000Z',
       deactivated: false,
-      pointsBalance: 0,
+      pointsBalance: 0, rebatePoints: 50, pendingRebatePoints: 10, cashWalletCents: 111,
       spend24m: 0,
       retentionMonthsElapsed: 0,
       retentionMonthsRemaining: 0,
@@ -358,6 +358,8 @@ describe('credit summary helpers and admin credit UI', () => {
       groups: [],
     };
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith('/api/admin/access')) return makeJsonResponse({ permissions: ['points.write'] });
+      if (String(input) === '/api/admin/points/adjust') return makeJsonResponse({ newPoints: 120 });
       if (String(input).startsWith('/api/admin/users/usr_row_1')) {
         return makeJsonResponse({ user: currentDetail });
       }
@@ -383,6 +385,14 @@ describe('credit summary helpers and admin credit UI', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: '基本信息与审批' }));
     expect(screen.getByRole('button', { name: '保存基本资料' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '蓝色积分注入' })).toHaveAttribute('href', '/admin/points/inject');
+    fireEvent.change(await screen.findByLabelText('绿色积分目标余额'), { target: { value: '120' } });
+    fireEvent.click(screen.getByRole('button', { name: '设置绿色积分' }));
+    expect(await screen.findByText('已更新为 120 绿分')).toBeVisible();
+    const adjustment = vi.mocked(fetch).mock.calls.find(([url]) => url === '/api/admin/points/adjust');
+    expect(JSON.parse(String(adjustment?.[1]?.body))).toEqual({
+      walletType: 'rebate_points', userId: 'usr_row_1', setTo: 120, reason: '管理员设置绿色积分余额',
+    });
 
     fireEvent.click(screen.getByRole('tab', { name: '账期授信与冻结' }));
     currentDetail = {
@@ -453,7 +463,7 @@ describe('credit summary helpers and admin credit UI', () => {
       createdAt: '2026-11-01T00:00:00.000Z',
       updatedAt: '2026-11-01T00:00:00.000Z',
       deactivated: false,
-      pointsBalance: 0,
+      pointsBalance: 0, rebatePoints: 50, pendingRebatePoints: 10, cashWalletCents: 111,
       spend24m: 0,
       retentionMonthsElapsed: 0,
       retentionMonthsRemaining: 0,
@@ -553,6 +563,8 @@ describe('credit summary helpers and admin credit UI', () => {
     const table = container.querySelector('table');
     expect(table).not.toBeNull();
     expect(table?.className).not.toContain('min-w-[1240px]');
+    expect(table).toHaveTextContent('蓝色积分 · 1.11 蓝分');
+    expect(table).toHaveTextContent('绿色积分 · 可用 50 绿分 · 待解冻 10 绿分');
     for (const heading of ['用户', '账号状态', '等级与24月消费', '账期授信', '组织与模板', '积分与活跃']) {
       expect(within(table!).getByRole('columnheader', { name: heading })).toBeInTheDocument();
     }
