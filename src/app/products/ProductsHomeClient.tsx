@@ -4,11 +4,13 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { ArrowRight, BookOpen, Grid2X2, PackageSearch, Search, Sparkles } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import ProductCard from '@/components/ProductCard';
 import QuickOrderModal from '@/components/QuickOrderModal';
 import SiteFooter from '@/components/SiteFooter';
 import { useCart } from '@/context/CartContext';
+import { buildProductsHomeBreadcrumbItems } from '@/lib/product-breadcrumbs';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { Product } from '@/types/Product';
 import type { ProductPromotionFeature } from '@/lib/product-promotion-center';
@@ -38,7 +40,9 @@ export default function ProductsHomeClient({ features, products, featuredProduct
       />
 
       <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-12 px-4 pb-16 sm:px-6">
-        <section className={`relative min-w-0 overflow-hidden rounded-[var(--brand-border-radius)] p-5 sm:p-8 ${uiSurfaces.panelStrong}`}>
+        <div>
+          <Breadcrumb items={buildProductsHomeBreadcrumbItems()} />
+          <section className={`relative min-w-0 overflow-hidden rounded-[var(--brand-border-radius)] p-5 sm:p-8 ${uiSurfaces.panelStrong}`}>
           <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] lg:text-[length:var(--type-display)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}>
@@ -62,7 +66,8 @@ export default function ProductsHomeClient({ features, products, featuredProduct
               </button>
             </div>
           </div>
-        </section>
+          </section>
+        </div>
 
         <section aria-labelledby="product-category-heading">
           <h2 id="product-category-heading" className="mb-4 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] sm:text-[length:var(--type-section)]">按实验需求选型</h2>

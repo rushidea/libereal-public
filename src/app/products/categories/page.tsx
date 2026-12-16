@@ -7,6 +7,7 @@ import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
 import { productSeoCategories } from '@/data/product-seo';
 import { brandPageHref } from '@/data/brands';
+import { buildProductsHomeBreadcrumbItems } from '@/lib/product-breadcrumbs';
 import { canonicalSiteUrl } from '@/lib/site-url';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -25,6 +26,7 @@ export const metadata: Metadata = {
 };
 
 export default function ProductCategoriesPage() {
+  const productCenterDropdown = buildProductsHomeBreadcrumbItems()[1]?.dropdownItems;
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeaderWithProductSearch showNav />
@@ -33,7 +35,7 @@ export default function ProductCategoriesPage() {
           <Breadcrumb
             items={[
               { label: '首页', href: '/' },
-              { label: '产品中心', href: '/products' },
+              { label: '产品中心', href: '/products', dropdownItems: productCenterDropdown },
               { label: '产品分类' },
             ]}
           />

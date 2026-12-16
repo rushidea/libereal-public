@@ -24,7 +24,8 @@ import ProductDetailClient from './ProductDetailClient';
 import { computeStorefrontPointsBadge } from '@/lib/storefront-points-badge';
 import { Product } from '@/types/Product';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
-import { productCategories } from '@/data/categories';
+import Breadcrumb from '@/components/Breadcrumb';
+import { buildProductChoiceBreadcrumbItems } from '@/lib/product-breadcrumbs';
 import { mergeProductPackageOptions } from '@/lib/product-variants';
 
 export const dynamic = 'force-dynamic';
@@ -177,7 +178,10 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   if (choices.length > 0) {
     return (
       <div className="min-h-screen libereal-service-page flex flex-col">
-        <AdaptiveHeader showNav={false} showProductNav productCategories={productCategories} />
+        <AdaptiveHeader showNav />
+        <div className="mx-auto w-full max-w-7xl px-4">
+          <Breadcrumb items={buildProductChoiceBreadcrumbItems(id)} />
+        </div>
         <div className="flex-1 flex flex-col items-center justify-center px-4">
           <div className="w-full max-w-md rounded-2xl border border-white/70 bg-white/80 p-6 shadow-sm">
             <h2 className="text-xl font-semibold text-gray-800 mb-2">请选择品牌</h2>

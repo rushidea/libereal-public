@@ -17,7 +17,8 @@ import {
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { Product } from '@/types/Product';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
-import { productCategories } from '@/data/categories';
+import Breadcrumb from '@/components/Breadcrumb';
+import { buildProductDetailBreadcrumbItems } from '@/lib/product-breadcrumbs';
 import { getProductImageAlt, getProductImageUrl } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getEffectiveProductPrice } from '@/lib/product-pricing';
@@ -65,16 +66,6 @@ export default function ProductDetailClient({ product, variants, related, includ
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [searchQuery, setSearchQuery] = useState('');
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [hoverL2Open, setHoverL2Open] = useState(false);
-
-  const cat = product.category ?? '';
-  const l1Index = productCategories.findIndex((c) => c.name === cat);
-  const currentL1 = l1Index !== -1 ? productCategories[l1Index] : null;
-  const l2Index = currentL1 ? currentL1.sub.findIndex((s) => s.name === product.subcategory) : -1;
-  const currentL2 = currentL1 && l2Index !== -1 ? currentL1.sub[l2Index] : null;
-  const l1IndexNav = l1Index !== -1 ? l1Index : null;
-  const l2IndexNav = l2Index !== -1 ? l2Index : null;
 
   const packagingVariants = variants.filter((variant) => Boolean(variant.variantId));
   const showBasePackage = includesBasePackage ?? mergeProductPackageOptions(
@@ -174,40 +165,6 @@ export default function ProductDetailClient({ product, variants, related, includ
     variantRefs.current[targetIndex]?.focus();
   };
 
-  const handleL1Click = (idx: number) => {
-    const category = productCategories[idx];
-    setMenuOpen(false);
-    setHoverL2Open(false);
-    router.push(`/products/catalog?cat=${encodeURIComponent(category.name)}`);
-  };
-
-  const handleL2Click = (l1: typeof productCategories[0], l2Idx: number) => {
-    const subcategory = l1.sub[l2Idx];
-    setMenuOpen(false);
-    setHoverL2Open(false);
-    router.push(`/products/catalog?cat=${encodeURIComponent(l1.name)}&sub=${encodeURIComponent(subcategory.name)}`);
-  };
-
-  const handleL3Click = (child: string) => {
-    setMenuOpen(false);
-    setHoverL2Open(false);
-    if (l1IndexNav === null || l2IndexNav === null) return;
-    const l1 = productCategories[l1IndexNav];
-    const l2 = l1.sub[l2IndexNav];
-    router.push(`/products/catalog?cat=${encodeURIComponent(l1.name)}&sub=${encodeURIComponent(l2.name)}&type=${encodeURIComponent(child)}`);
-  };
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (!document.getElementById('products-nav')?.contains(e.target as Node)) {
-        setMenuOpen(false);
-        setHoverL2Open(false);
-      }
-    };
-    document.addEventListener('click', handler);
-    return () => document.removeEventListener('click', handler);
-  }, []);
-
   useEffect(() => {
     if (!hasVariants) return;
     // 客服气泡会挡住手机端加购区；有页内规格选择时临时隐藏。
@@ -271,28 +228,27 @@ export default function ProductDetailClient({ product, variants, related, includ
         ]
   ).filter(({ present }) => present);
 
+  const breadcrumbItems = useMemo(
+    () => buildProductDetailBreadcrumbItems({
+      name: selectedVariant.name,
+      category: product.category,
+      subcategory: product.subcategory,
+      type: product.type,
+    }),
+    [product.category, product.subcategory, product.type, selectedVariant.name],
+  );
+
   return (
     <>
       <AdaptiveHeader
-        showNav={false}
+        showNav
         onSearch={handleSearch}
         showQuickOrder
-        showProductNav
-        productCategories={productCategories}
-        onL1Click={handleL1Click}
-        onL2Click={handleL2Click}
-        onL3Click={handleL3Click}
-        l1Index={l1IndexNav}
-        l2Index={l2IndexNav}
-        l3Type={product.type && currentL2?.child?.includes(product.type) ? product.type : ''}
-        menuOpen={menuOpen}
-        onMenuOpenChange={setMenuOpen}
-        hoverL2Open={hoverL2Open}
-        onHoverL2OpenChange={setHoverL2Open}
       />
 
       <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-8">
+        <Breadcrumb items={breadcrumbItems} />
         <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1.65fr)_minmax(260px,1fr)] md:grid-rows-[auto_1fr] md:gap-x-6 md:gap-y-4 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
           <section aria-label="核心概览" className={`relative min-w-0 overflow-hidden rounded-2xl p-5 md:col-start-1 md:row-start-1 ${uiSurfaces.panelStrong}`}>
             {imageUrl && (
