@@ -30,6 +30,7 @@ import {
 import { commitOrderDualWalletAllocation, previewDualWalletCheckout } from '@/lib/points-dual-wallet-service';
 import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
 import { assertNoPendingForcedAck } from '@/lib/notification-ack';
+import { incompleteRegistrationResponse, isRegistrationFormal } from '@/lib/registration-stage';
 import { computePromoAdjustments, hasExceededSelectionAddonQuota, hasMisbrandedEligibleAddonMain, validateAddonPromotionLines, validateGiftPromotionLines } from '@/lib/cart-promotions/service';
 import type { CartLine } from '@/lib/cart-promotions/types';
 import { buildCheckoutRevision, stablePricingEvidence } from '@/lib/checkout-revision';
@@ -352,10 +353,13 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, approvalStatus: true, creditAccount: { select: { status: true } } },
+      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, approvalStatus: true, registrationStage: true, creditAccount: { select: { status: true } } },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    if (!isRegistrationFormal(user)) {
+      return incompleteRegistrationResponse();
     }
     const forcedAckBlock = await assertNoPendingForcedAck(session.user.id as string, user.role);
     if (forcedAckBlock) return forcedAckBlock;

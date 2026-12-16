@@ -15,6 +15,7 @@ export interface SessionUser {
   email: string;
   name?: string | null;
   role: string;
+  registrationStage?: 'email_verified' | 'formal';
   authLevel?: 'primary_verified' | 'mfa_verified';
   mfaVerifiedAt?: number | null;
   mfaMethod?: 'totp' | 'recovery' | 'passkey' | null;

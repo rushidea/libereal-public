@@ -29,6 +29,7 @@ import { getRuleLifecycle } from '@/lib/cart-promotions/lifecycle';
 import type { AddonRuleConfig } from '@/lib/cart-promotions/types';
 import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
+import { formatPoints } from '@/lib/points';
 import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 
 interface ProductDetailClientProps {
@@ -652,10 +653,10 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                     >
                       <span>{selectedPointsBadge.badgeLabel}</span>
                       {selectedPointsBadge.maxRedemptionCapPct > 0 && (
-                        <span>最高抵扣 {selectedPointsBadge.maxRedemptionCapPct}%</span>
+                        <span>最高抵扣{selectedPointsBadge.maxRedemptionCapPct}%</span>
                       )}
-                      {selectedPointsBadge.rebatePct > 0 && (
-                        <span>实付返利 {selectedPointsBadge.rebatePct}%</span>
+                      {selectedPointsBadge.estimatedRebatePoints > 0 && (
+                        <span>预计获得 {formatPoints(selectedPointsBadge.estimatedRebatePoints)} Green Point</span>
                       )}
                     </div>
                   )}

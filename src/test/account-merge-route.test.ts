@@ -147,4 +147,41 @@ describe('POST /api/account/merge', () => {
     });
     expect(user.emailVerified).toBeTruthy();
   });
+
+  it('merges Stage-1 pending registration without overwriting existing formal user profile', async () => {
+    getTestDb().prepare(
+      'UPDATE User SET name = ?, phone = ?, school = ?, piLab = ?, registrationStage = ? WHERE id = ?',
+    ).run('正式用户名', '13812345678', '复旦大学', '王实验室', 'formal', 'usr_merge');
+
+    setPendingMerge('usr_merge');
+    const registrationToken = await storePendingRegistration('usr_merge', {
+      name: '合并填写姓名',
+      acceptedLegalIds: ['site-privacy', 'site-terms'],
+    });
+    pendingMerge = { ...pendingMerge!, registrationToken };
+
+    const res = await mergePOST(makeMergeReq('correct-password'));
+    expect(res.status).toBe(200);
+
+    const user = getTestDb().prepare(
+      'SELECT name, phone, school, piLab, registrationStage, emailVerified, legalAcceptedIds FROM User WHERE id = ?',
+    ).get('usr_merge') as {
+      name: string;
+      phone: string;
+      school: string;
+      piLab: string;
+      registrationStage: string;
+      emailVerified: string | null;
+      legalAcceptedIds: string | null;
+    };
+    expect(user).toMatchObject({
+      name: '正式用户名',
+      phone: '13812345678',
+      school: '复旦大学',
+      piLab: '王实验室',
+      registrationStage: 'formal',
+    });
+    expect(user.emailVerified).toBeTruthy();
+    expect(user.legalAcceptedIds).toContain('site-privacy');
+  });
 });
