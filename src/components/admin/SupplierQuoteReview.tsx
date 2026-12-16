@@ -216,7 +216,7 @@ function SupplierReplyForm({ entry, inquiryId, compactLayout = false, onSaved }:
               onClick={() => setForm(current => ({ ...current, channel: '邮件', reference: `Cloud Mail #${mail.emailId}` }))}>引用邮件编号</button>
           </li>)}
         </ul>
-        {entry.hasMoreMailReceipts && <Link className="text-brand-700 underline" href="/admin/tasks">还有收件，可在任务与通知中核对</Link>}
+        {entry.hasMoreMailReceipts && <Link className="text-brand-700 underline" href="/admin/tasks">还有收件，可在待办与系统队列中核对</Link>}
       </div>}
       <details className="min-w-0 text-sm"><summary className="cursor-pointer font-medium">发函内容参考</summary>
         <p className="mt-2 whitespace-pre-wrap break-words">请就 {scope.brand} {scope.catalogNumber}，数量 {scope.quantity} 包，提供书面报价和供货确认。请注明每包人民币金额、含税口径、运费及其他费用、有效期、实际货期和付款条件。本函仅为询价，不构成采购或付款承诺。</p>

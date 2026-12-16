@@ -99,7 +99,7 @@ const NAV_SECTIONS: NavSection[] = [
     title: '系统管理',
     items: [
       { href: '/admin/organizations', label: '组织审核', icon: Building2, permission: 'organizations.read' },
-      { href: '/admin/tasks', label: '任务与通知', icon: ListTodo, permission: 'tasks.read' },
+      { href: '/admin/tasks', label: '待办与系统队列', icon: ListTodo, permission: 'tasks.read' },
       { href: '/admin/access', label: '权限与审计', icon: ShieldCheck, permission: 'audit.read', alternativePermission: 'roles.manage' },
     ],
   },

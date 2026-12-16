@@ -94,6 +94,55 @@ describe('Wave 4 system, access, and analytics routes', () => {
     expect(managerData.tasks.find((t: { type: string }) => t.type.includes('supplier_mail'))?.mailReviewVersion).toBeTruthy();
   });
 
+  it('tasks GET separates inbox vs system views, filters category & safe q, and validates enums', async () => {
+    const sysTask = await enqueueBackgroundTask('points.settle_pending_rebate', { secretPayloadOnly: 'hidden-rebate-secret' });
+    await prisma.backgroundTask.update({ where: { id: sysTask.id }, data: { status: 'failed', lastError: 'rebate timeout' } });
+    await enqueueBackgroundTask('order.reminder', { receivableId: 'private-rec-1' });
+    await prisma.backgroundTask.create({
+      data: {
+        type: 'order.reminder',
+        status: 'awaiting_human',
+        payload: JSON.stringify({ receivableId: 'secret-receivable-xyz' }),
+        lastError: 'secret-provider-error-xyz',
+      },
+    });
+    await prisma.backgroundTask.create({
+      data: {
+        type: SUPPLIER_MAIL_HEADER_TASK,
+        status: 'awaiting_human',
+        payload: JSON.stringify({ header: { emailId: 88, sender: 'secret@supplier.test' } }),
+      },
+    });
+
+    expect((await tasksGet(new NextRequest('http://localhost/api/admin/tasks?view=bogus'))).status).toBe(400);
+    expect((await tasksGet(new NextRequest('http://localhost/api/admin/tasks?category=bogus'))).status).toBe(400);
+
+    const inboxData = await (await tasksGet(new NextRequest('http://localhost/api/admin/tasks?view=inbox'))).json();
+    expect(inboxData.total).toBe(3);
+    expect(inboxData.viewCounts).toEqual({ inbox: 3, system: 1, attention: 2, failed: 1 });
+    expect(inboxData.categoryCounts).toMatchObject({ all: 3, delivery: 2, mail: 1 });
+
+    const deliveryData = await (await tasksGet(new NextRequest('http://localhost/api/admin/tasks?view=inbox&category=delivery'))).json();
+    expect(deliveryData.total).toBe(2);
+    expect(deliveryData.tasks.every((t: { category: string }) => t.category === 'delivery')).toBe(true);
+
+    const mailData = await (await tasksGet(new NextRequest('http://localhost/api/admin/tasks?view=inbox&category=mail'))).json();
+    expect(mailData.total).toBe(1);
+    expect(mailData.tasks[0].mailEmailId).toBe(88);
+
+    const sysData = await (await tasksGet(new NextRequest('http://localhost/api/admin/tasks?view=system&q=timeout'))).json();
+    expect(sysData.total).toBe(1);
+    expect(sysData.tasks[0]).toMatchObject({ id: sysTask.id, category: 'system' });
+
+    // `q` must never probe redacted payload or redacted lastError fields.
+    const secretPayloadSearch = await (await tasksGet(new NextRequest('http://localhost/api/admin/tasks?q=secret-receivable-xyz'))).json();
+    expect(secretPayloadSearch.total).toBe(0);
+    const secretSupplierSearch = await (await tasksGet(new NextRequest('http://localhost/api/admin/tasks?q=secret@supplier.test'))).json();
+    expect(secretSupplierSearch.total).toBe(0);
+    const secretErrorSearch = await (await tasksGet(new NextRequest('http://localhost/api/admin/tasks?q=secret-provider-error-xyz'))).json();
+    expect(secretErrorSearch.total).toBe(0);
+  });
+
   it('access GET validates unknown view=bogus, handles take=NaN safely, and paginates/searches audit logs', async () => {
     const badView = await accessGet(new NextRequest('http://localhost/api/admin/access?view=bogus'));
     expect(badView.status).toBe(400);
