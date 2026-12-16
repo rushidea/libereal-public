@@ -48,6 +48,7 @@ function seedActiveSession() {
     phone: SECRET_PHONE,
     institution: SECRET_INSTITUTION,
   });
+  db.prepare('UPDATE User SET rebate_points = 1000 WHERE id = ?').run(USER_ID);
   db.prepare(`
     INSERT INTO user_sessions (id, user_id, session_id, created_at, last_seen_at, expires_at, revoked_at)
     VALUES ('us-issued', ?, ?, datetime('now'), datetime('now'), datetime('now', '+7 days'), NULL)
