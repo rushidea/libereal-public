@@ -46,7 +46,11 @@ function integer(value: number, minimum = 0) {
 }
 
 /** 商品身份与基准价格须由服务端核验。此函数只分配优惠，从不增添购物车商品。 */
-export function calculateBoundPromotions(lines: PromotionPricingLine[], campaigns: BoundPromotion[], now = new Date(), options?: { reserveFreeUnitsInPriceOrder?: boolean; exactMoneyAllocation?: boolean }): PromotionCalculation {
+export function calculateBoundPromotions(lines: PromotionPricingLine[], campaigns: BoundPromotion[], now = new Date(), options?: {
+  reserveFreeUnitsInPriceOrder?: boolean;
+  exactMoneyAllocation?: boolean;
+  onExactGroupPriceTie?: (lineIds: string[], winners: number) => void;
+}): PromotionCalculation {
   const result: PromotionCalculation = { discountCents: 0, lineDiscounts: {}, lineRules: {}, lineAllocations: {}, appliedRules: {}, statuses: [] };
   const ids = new Set<string>();
   for (const line of lines) {
@@ -167,14 +171,20 @@ export function calculateBoundPromotions(lines: PromotionPricingLine[], campaign
         }
         if (group.role === 'benefit') reserve(available, selected.reduce((sum, item) => sum + item.quantity, 0));
         if (definition.benefit.kind === 'group-price') {
-          const total = selected.reduce((sum, item) => sum + item.line.unitPriceCents * item.quantity, 0);
-          if (total === 0) continue;
-          const selectedCount = selected.reduce((sum, item) => sum + item.quantity, 0);
-          const target = Math.min(total, definition.benefit.groupPriceCents * (selectedCount / group.quantity));
           if (options?.exactMoneyAllocation) {
-            integer(target);
-            const floors = selected.map(({ line, quantity }) => integer((line.minimumUnitCents ?? 0) * quantity));
-            const floorTotal = floors.reduce((sum, floor) => sum + floor, 0);
+            // Individual line amounts are safe cents. A whole group's ordinary
+            // total may exceed that range even when its payable total fits.
+            const capacities = selected.map(({ line, quantity }) => BigInt(integer(line.unitPriceCents * quantity)));
+            const zero = BigInt(0);
+            const total = capacities.reduce((sum, capacity) => sum + capacity, zero);
+            if (total === zero) continue;
+            const count = selected.reduce((sum, item) => sum + BigInt(item.quantity), zero);
+            const size = BigInt(group.quantity);
+            if (count % size !== zero) throw new Error('INVALID_PROMOTION_AMOUNT');
+            const groupTarget = BigInt(definition.benefit.groupPriceCents) * (count / size);
+            const target = groupTarget < total ? groupTarget : total;
+            const floors = selected.map(({ line, quantity }) => BigInt(integer((line.minimumUnitCents ?? 0) * quantity)));
+            const floorTotal = floors.reduce((sum, floor) => sum + floor, zero);
             if (floorTotal > target) {
               applications = 0; discountCents = 0; discountedQuantity = 0;
               result.lineDiscounts = beforeLineDiscounts;
@@ -182,25 +192,40 @@ export function calculateBoundPromotions(lines: PromotionPricingLine[], campaign
               break;
             }
             const capacityTotal = total - floorTotal;
-            const totalBig = BigInt(capacityTotal); const targetBig = BigInt(target - floorTotal);
+            const remainderTarget = target - floorTotal;
             const shares = selected.map(({ line, quantity }, index) => {
-              const capacity = integer(line.unitPriceCents * quantity);
+              const capacity = capacities[index];
               const floor = floors[index];
               if (floor > capacity) throw new Error('INVALID_PROMOTION_AMOUNT');
-              const numerator = targetBig * BigInt(capacity - floor);
-              return { line, quantity, capacity, price: floor + (capacityTotal ? Number(numerator / totalBig) : 0),
-                remainder: capacityTotal ? numerator % totalBig : BigInt(0) };
+              const numerator = remainderTarget * (capacity - floor);
+              return { line, quantity, capacity, price: floor + (capacityTotal ? numerator / capacityTotal : zero),
+                remainder: capacityTotal ? numerator % capacityTotal : zero };
             });
-            let remainder = target - shares.reduce((sum, share) => sum + share.price, 0);
+            let remainder = target - shares.reduce((sum, share) => sum + share.price, zero);
             const order = [...shares].sort((a, b) => a.remainder === b.remainder
               ? (a.line.id < b.line.id ? -1 : a.line.id > b.line.id ? 1 : 0)
               : a.remainder > b.remainder ? -1 : 1);
-            for (const share of order) {
-              if (remainder > 0 && share.price < share.capacity) { share.price++; remainder--; }
+            if (options.onExactGroupPriceTie && remainder > zero) {
+              const eligible = order.filter((share) => share.price < share.capacity);
+              const awards = Number(remainder);
+              const boundary = eligible[awards - 1];
+              if (boundary && eligible[awards]?.remainder === boundary.remainder) {
+                const first = eligible.findIndex((share) => share.remainder === boundary.remainder);
+                const tied = eligible.filter((share) => share.remainder === boundary.remainder);
+                options.onExactGroupPriceTie(tied.map(({ line }) => line.id), awards - first);
+              }
             }
-            if (remainder !== 0) throw new Error('INVALID_PROMOTION_AMOUNT');
-            for (const share of shares) apply(share.line, share.quantity, share.price);
+            const one = BigInt(1);
+            for (const share of order) {
+              if (remainder > zero && share.price < share.capacity) { share.price += one; remainder -= one; }
+            }
+            if (remainder !== zero) throw new Error('INVALID_PROMOTION_AMOUNT');
+            for (const share of shares) apply(share.line, share.quantity, Number(share.price));
           } else {
+            const total = selected.reduce((sum, item) => sum + item.line.unitPriceCents * item.quantity, 0);
+            if (total === 0) continue;
+            const selectedCount = selected.reduce((sum, item) => sum + item.quantity, 0);
+            const target = Math.min(total, definition.benefit.groupPriceCents * (selectedCount / group.quantity));
             let remainingTarget = target;
             selected.forEach(({ line, quantity }, index) => {
               const price = index === selected.length - 1 ? remainingTarget : Math.floor(target * (line.unitPriceCents * quantity / total));

@@ -1,5 +1,7 @@
-import { expect, it } from 'vitest';
-import { enumeratePromotionCandidates } from '@/lib/promotion-candidate-enumerator';
+import { expect, it, vi } from 'vitest';
+import { enumeratePromotionCandidates, type CandidateCartLine } from '@/lib/promotion-candidate-enumerator';
+import * as orderTraversal from '@/lib/promotion-candidate-orders';
+import type { PromotionDefinition, PromotionGroup } from '@/data/promotion-foundation';
 import { solvePromotionPlan } from '@/lib/promotion-plan-solver';
 import type { BoundPromotion, PromotionPricingLine } from '@/data/promotion-calculation';
 const now = new Date('2030-01-05T00:00:00.000Z');
@@ -381,4 +383,153 @@ it('keeps same-SKU source price order and cannot combine two different variants'
   ]) });
   expect(enumeratePromotionCandidates([low, { ...high, variantId: 'large' }], [paid], now).candidates).toEqual([]);
   expect(enumeratePromotionCandidates([low, { ...high, databasePromotionEligible: false }], [paid], now).candidates).toEqual([]);
+});
+
+// The oracle visits every bounded quantity tuple and every order of its
+// selected SKUs. It shares the pricing evaluator, not its optimized traversal.
+const bruteForceOrders: typeof orderTraversal.forEachPromotionOrder = (_definition, lines, charge, visit) => {
+  const counts = lines.map(() => 0);
+  const selected: number[] = [];
+  function order(remaining: number[], prefix: number[]) {
+    charge();
+    if (!remaining.length) {
+      visit(prefix, counts);
+      return;
+    }
+    for (const index of remaining) order(remaining.filter((value) => value !== index), [...prefix, index]);
+  }
+  function vectors(index: number) {
+    charge();
+    if (index === lines.length) {
+      if (selected.length) order(selected, []);
+      return;
+    }
+    for (let quantity = 0; quantity <= lines[index].quantity; quantity++) {
+      counts[index] = quantity;
+      if (quantity) selected.push(index);
+      vectors(index + 1);
+      if (quantity) selected.pop();
+    }
+  }
+  vectors(0);
+};
+
+function compareWithBruteForce(lines: CandidateCartLine[], campaigns: BoundPromotion[]) {
+  const actual = enumeratePromotionCandidates(lines, campaigns, now);
+  const brute = vi.spyOn(orderTraversal, 'forEachPromotionOrder').mockImplementation(bruteForceOrders);
+  try {
+    const expected = enumeratePromotionCandidates(lines, campaigns, now);
+    expect(brute).toHaveBeenCalled();
+    expect(actual).toEqual(expected);
+    expect(solvePromotionPlan(actual.cart, actual.candidates)).toEqual(solvePromotionPlan(expected.cart, expected.candidates));
+  } finally {
+    brute.mockRestore();
+  }
+  return actual;
+}
+
+const group = (key: string, role: PromotionGroup['role'], quantity: number): PromotionGroup => ({ key, role, quantity, unit: 'item' });
+const qualifiedOffer = (id: string, definition: Pick<PromotionDefinition, 'template' | 'groups' | 'benefit'> & Partial<PromotionDefinition>,
+  assignments: ReadonlyArray<readonly [string, string]>, overrides: Partial<BoundPromotion> = {}): BoundPromotion => ({
+  ...campaign(id, 500, []),
+  definition: { schemaVersion: 1, repeat: true, maxApplications: 2, partialBenefit: false, ...definition },
+  bindings: assignments.map(([productId, groupKey]) => ({ productId, variantId: null, groupKey })),
+  ...overrides,
+});
+
+it('matches every brute-force candidate for seeded overlapping campaigns across supported templates', () => {
+  const both = [group('combined', 'qualifier-and-benefit', 2)];
+  const split = [group('main', 'qualifier', 1), group('offer', 'benefit', 2)];
+  const allBoth = ['a', 'b', 'c', 'd'].map((id) => [id, 'combined'] as const);
+  const allOffer = ['a', 'b', 'c', 'd'].map((id) => [id, 'offer'] as const);
+  const allSplit = [['a', 'main'], ['b', 'main'], ['c', 'offer'], ['d', 'offer']] as const;
+  const definitions = [
+    qualifiedOffer('offer', { template: 'direct-price', groups: [group('offer', 'benefit', 2)],
+      benefit: { kind: 'percentage', basisPoints: 5001 } }, allOffer),
+    qualifiedOffer('offer', { template: 'same-sku-gift', groups: both, benefit: { kind: 'gift' }, freeQuantity: 1 }, allBoth),
+    qualifiedOffer('offer', { template: 'same-sku-gift', groups: both, benefit: { kind: 'fixed-price', unitPriceCents: 333 }, freeQuantity: 1 }, allBoth),
+    qualifiedOffer('offer', { template: 'buy-n-get-m', groups: both, benefit: { kind: 'gift' }, freeQuantity: 1 }, allBoth),
+    qualifiedOffer('offer', { template: 'bundle', groups: both, benefit: { kind: 'group-price', groupPriceCents: 1001 } }, allBoth),
+    qualifiedOffer('offer', { template: 'bundle', groups: both, benefit: { kind: 'amount-off', amountCents: 310 } }, allBoth),
+    qualifiedOffer('offer', { template: 'bundle', groups: split, benefit: { kind: 'percentage', basisPoints: 6500 }, priceBasis: 'catalog' }, allSplit),
+    qualifiedOffer('offer', { template: 'direct-price', groups: [group('offer', 'benefit', 2)],
+      benefit: { kind: 'percentage', basisPoints: 5100 }, priceBasis: 'catalog' }, allOffer),
+    qualifiedOffer('offer', { template: 'addon', groups: split, benefit: { kind: 'fixed-price', unitPriceCents: 440 } }, allSplit),
+    qualifiedOffer('offer', { template: 'addon', groups: split, benefit: { kind: 'group-price', groupPriceCents: 1049 } }, allSplit),
+    qualifiedOffer('offer', { template: 'gift', groups: split, benefit: { kind: 'gift' } }, allSplit),
+  ];
+  let seed = 71643;
+  const random = (limit: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 16) % limit;
+  };
+  for (const [templateIndex, offer] of definitions.entries()) {
+    for (let sample = 0; sample < 12; sample++) {
+      const lines = ['d', 'b', 'a', 'c'].map((id) => {
+        const price = [700, 1000, 1000, 1403][random(4)];
+        return { ...line(id), quantity: 1 + random(2), unitPriceCents: price,
+          basePriceCents: price + random(7), minimumUnitCents: random(3) ? null : 520,
+          catalogReferenceCents: price + random(71),
+          ...(templateIndex === 0 && sample % 2 === 0
+            ? { legacyPromotionUnitPriceOverridesCents: { offer: 440 + random(101) } } : {}),
+        };
+      });
+      const definition = { ...offer.definition, repeat: sample % 3 !== 0, maxApplications: sample % 3 ? 2 : null,
+        partialBenefit: offer.definition.benefit.kind !== 'group-price' && sample % 2 === 0 };
+      const competitor = campaign('competitor', 400, ['a', 'off-cart']);
+      compareWithBruteForce(lines, [{ ...offer, definition }, competitor]);
+    }
+  }
+});
+
+it('preserves both cent-remainder assignments across six SKUs and two competing offers', () => {
+  const lines = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ ...line(id), unitPriceCents: 1000, basePriceCents: 1000,
+    minimumUnitCents: id === 'd' ? 610 : 100 }));
+  const bundle = qualifiedOffer('bundle', { template: 'addon', groups: [group('main', 'qualifier', 1), group('offer', 'benefit', 2)],
+    benefit: { kind: 'group-price', groupPriceCents: 1001 }, repeat: false },
+    [['a', 'main'], ['b', 'main'], ['c', 'offer'], ['d', 'offer'], ['e', 'offer'], ['f', 'offer']]);
+  const other = campaign('competitor', 400, ['c', 'd', 'off-cart']);
+  const result = compareWithBruteForce(lines, [bundle, other]);
+  const pairs = result.candidates.filter(({ promotionId, lines }) => promotionId === 'bundle'
+    && lines.map(({ productId }) => productId).join() === 'a,c,e');
+  expect(pairs.map(({ lines }) => lines.slice(1).map(({ totalAfterCents }) => totalAfterCents))).toEqual([[501, 500], [500, 501]]);
+});
+
+it('matches brute force after virtual source splitting, including variant identity and tied prices with different floors', () => {
+  const variant = { ...line('a'), variantId: 'spec' };
+  const lines = [
+    { ...variant, sourceLineId: 'a0', quantity: 1, minimumUnitCents: 520 },
+    { ...variant, sourceLineId: 'a1', quantity: 2, minimumUnitCents: 720 },
+    { ...variant, sourceLineId: 'a2', databasePromotionEligible: false },
+    { ...line('b'), sourceLineId: 'b0', quantity: 1 },
+  ];
+  const offer = qualifiedOffer('same-sku', { template: 'same-sku-gift', freeQuantity: 1,
+    groups: [group('combined', 'qualifier-and-benefit', 2)], benefit: { kind: 'fixed-price', unitPriceCents: 500 } },
+    [], { bindings: [{ productId: 'a', variantId: 'spec', groupKey: 'combined' }] });
+  compareWithBruteForce(lines, [offer, campaign('ordinary-variant', 700, ['b'])]);
+});
+
+it('still validates an off-cart binding before pruning unqualified combinations', () => {
+  const invalid = qualifiedOffer('invalid-binding', { template: 'addon',
+    groups: [group('main', 'qualifier', 1), group('offer', 'benefit', 2)], benefit: { kind: 'fixed-price', unitPriceCents: 500 } },
+    [['a', 'main'], ['absent', 'offer'], ['absent', 'offer']]);
+  expect(() => enumeratePromotionCandidates([line('a')], [invalid], now)).toThrow('DUPLICATE_PROMOTION_SKU');
+  expect(() => enumeratePromotionCandidates([{ ...line('a'), sourceLineId: 'a-source' }], [invalid], now))
+    .toThrow('DUPLICATE_PROMOTION_SKU');
+});
+
+
+it('apportions whole group cents exactly even when the ordinary sum is not a safe integer', () => {
+  const ids = ['a', 'b', 'c', 'd'];
+  const max = Number.MAX_SAFE_INTEGER;
+  const prices = [max, 1, 2, 3];
+  const lines = ids.map((id, index) => ({ ...line(id), unitPriceCents: prices[index], basePriceCents: prices[index] }));
+  const offer = qualifiedOffer('group-limit', { template: 'bundle', groups: [group('combined', 'qualifier-and-benefit', 4)],
+    benefit: { kind: 'group-price', groupPriceCents: max }, repeat: false }, ids.map((id) => [id, 'combined']));
+  const { cart, candidates } = compareWithBruteForce(lines, [offer]);
+  expect(candidates).toHaveLength(1);
+  expect(candidates[0].lines.map(({ totalAfterCents }) => totalAfterCents)).toEqual([max - 6, 1, 2, 3]);
+  expect(solvePromotionPlan(cart, candidates).totalCents).toBe(max);
+  const floored = lines.map((entry, index) => ({ ...entry, minimumUnitCents: prices[index] }));
+  expect(enumeratePromotionCandidates(floored, [offer], now).candidates).toEqual([]);
 });

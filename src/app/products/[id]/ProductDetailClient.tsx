@@ -40,6 +40,8 @@ import { getRuleLifecycle } from '@/lib/cart-promotions/lifecycle';
 import type { AddonRuleConfig } from '@/lib/cart-promotions/types';
 import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
+import { formatPoints } from '@/lib/points';
+import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 
 const mobileImageMask = 'linear-gradient(to bottom, #000 0%, #000 56%, rgba(0, 0, 0, 0.35) 82%, transparent 100%)';
 const inventoryBadge = { success: uiSurfaces.badgeSuccess, warning: uiSurfaces.badgeWarning, error: uiSurfaces.badgeError };
@@ -138,6 +140,7 @@ export default function ProductDetailClient({ product, variants, related }: Prod
     { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false };
   const selectedPrice = selectedDisplay.salePrice;
   const selectedHasPrice = selectedDisplay.hasPrice;
+  const selectedPointsBadge = selectedVariant.pointsBadge ?? product.pointsBadge ?? null;
   const inventory = getProductFulfillmentPresentation(selectedVariant);
 
   const selectedPromotionViews = useMemo(() => {
@@ -508,6 +511,20 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                       节省 {formatPrice(selectedDisplay.strikethroughPrice - selectedPrice)}
                     </p>
                   ) : null}
+                  {selectedPointsBadge && (
+                    <div
+                      data-testid="product-points-badge"
+                      className={`mt-2.5 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border px-3 py-1 text-xs font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[selectedPointsBadge.badgeGroup]}`}
+                    >
+                      <span>{selectedPointsBadge.badgeLabel}</span>
+                      {selectedPointsBadge.maxRedemptionCapPct > 0 && (
+                        <span>最高抵扣{selectedPointsBadge.maxRedemptionCapPct}%</span>
+                      )}
+                      {selectedPointsBadge.estimatedRebatePoints > 0 && (
+                        <span>预计获得 {formatPoints(selectedPointsBadge.estimatedRebatePoints)} Green Point</span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {selectedPromotionViews.length > 0 && (

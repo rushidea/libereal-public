@@ -454,7 +454,12 @@ async function findOpenDraft(tx: Db, orderId: string, terms: PurchaseTerms) {
   return next.id;
 }
 
-export async function savePurchaseLine(tx: Db, input: { orderId: string; orderItemId: string; revision: number; terms: PurchaseTerms; checkedEvidence?: boolean }, actor: PurchaseActor) {
+type SavePurchaseLineInput = { orderId: string; orderItemId: string; revision: number; terms: PurchaseTerms } & (
+  | { checkedEvidence?: boolean; machineDraft?: never }
+  | { checkedEvidence?: never; machineDraft: { clientId: string; supplierQuoteHash: string; quantity: number } }
+);
+
+export async function savePurchaseLine(tx: Db, input: SavePurchaseLineInput, actor: PurchaseActor) {
   const view = await purchaseWorkspace(tx, input.orderId);
   if (!view.eligibility.eligible) throw new PurchaseError(view.eligibility.reason ?? '请核实采购启动条件');
   const line = view.lines.find(row => row.orderItemId === input.orderItemId);
@@ -466,6 +471,14 @@ export async function savePurchaseLine(tx: Db, input: { orderId: string; orderIt
   if (!fresh || !quantity) conflict();
   const source = outstandingSource(fresh, quantity);
   const supplied = normalizePurchaseTerms(input.terms);
+  const machineDraft = input.machineDraft;
+  if (machineDraft && (line.purchaseOrderId || !source.written || machineDraft.quantity !== source.quantity
+    || source.written.replyHash !== machineDraft.supplierQuoteHash || supplied.sourceSha256 !== source.written.replyHash
+    || supplied.sourceReference !== source.written.reference || source.written.taxBasis !== 'included'
+    || supplied.unitPriceCents !== source.written.unitPriceCents || supplied.linePayableCents !== source.written.unitPriceCents * source.quantity
+    || missingWrittenTerms(supplied, source).length)) {
+    throw new PurchaseError('机器采购草稿须使用覆盖本行数量的已核验供货书证');
+  }
   requireNewDocumentsForChangedTerms(line.terms, supplied, line.source.quantity !== source.quantity);
   for (const row of view.activities) {
     if (row.action !== 'save_line' || row.orderItemId !== line.orderItemId) continue;
@@ -473,18 +486,20 @@ export async function savePurchaseLine(tx: Db, input: { orderId: string; orderIt
     if (previous?.verification) requireNewDocumentsForChangedTerms(previous, supplied, true);
   }
   const same = pricingContentHash({ terms: supplied, source }) === pricingContentHash({ terms: normalizePurchaseTerms(line.terms), source: line.source });
-  if (same && (!input.checkedEvidence || !line.missing.length)) return view;
-  const terms = attestPurchaseTerms(supplied, source, actor, input.checkedEvidence === true);
+  if (same && !machineDraft && (!input.checkedEvidence || !line.missing.length)) return view;
+  const terms = machineDraft ? supplied : attestPurchaseTerms(supplied, source, actor, input.checkedEvidence === true);
   const missing = missingPurchaseTerms(terms, source);
-  if (!missing.length) await assertSupplierDocumentScopes(tx, [{ source, terms }]);
-  const target = missing.length ? null : await findOpenDraft(tx, input.orderId, terms);
+  const canAttach = !missing.length || Boolean(machineDraft);
+  if (canAttach) await assertSupplierDocumentScopes(tx, [{ source, terms }]);
+  const target = canAttach ? await findOpenDraft(tx, input.orderId, terms) : null;
   const changed = await tx.$executeRaw`UPDATE PurchaseRequirement SET source=${JSON.stringify(source)},terms=${JSON.stringify(terms)},
     purchaseOrderId=${target},ownerId=${actor.id},revision=revision+1,updatedAt=${now()}
     WHERE orderItemId=${line.orderItemId} AND orderId=${input.orderId} AND revision=${line.revision}`;
   if (changed !== 1) conflict();
   for (const id of new Set([line.purchaseOrderId, target])) if (id) await touchDraft(tx, input.orderId, id);
   await addPurchaseActivity(tx, { orderId: input.orderId, purchaseOrderId: target, orderItemId: line.orderItemId, actor, action: 'save_line',
-    detail: { previous: line.terms, terms, fromPurchase: line.purchaseOrderId, missing } });
+    detail: { previous: line.terms, terms, fromPurchase: line.purchaseOrderId, missing,
+      ...(machineDraft && { machineDraft: { ...machineDraft, humanReview: 'pending' } }) } });
   return purchaseWorkspace(tx, input.orderId);
 }
 

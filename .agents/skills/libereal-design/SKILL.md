@@ -40,7 +40,7 @@ Reference: `docs/design/editorial-design-principles.md` · `docs/design/copywrit
 8. **Tighter leading for headings**: Display `1.15`, Section `1.2`, Card Title `1.25–1.3`, Body `1.55–1.6`.
 9. **Generous breathing room between sections**: `py-12 sm:py-16` between major homepage bands.
 10. **Balanced multi-line headings**: Apply `text-wrap: balance` (`.libereal-heading-balance`) to prevent 1–2 word orphan lines.
-11. **Strip decorative pills, badges, and redundant buttons**: Keep only functional status cues (hazardous warning, promo, savings, cart/compare/favorite actions).
+11. **Strip decorative pills, badges, inventory counts, and redundant buttons**: Never display section/card/tab/filter inventory-count copy (`N 篇指南`, `N 个开源/免费工具`, `N 项站内在线工具`, `当前显示 N 项…`, `N 个品牌`, `N 个问题`, `分类 (N)`, `查看全部 N 项`). Keep only functional numeric/status cues (pagination `1 / N`, prices/savings, hazardous warning, cart/order/inquiry item counts, unread badges, and single-protocol technical specs).
 12. **One sans-serif family across body & headings**: Use `--brand-font-family`; reserve `--brand-font-family-code` strictly for technical tokens (`.libereal-inline-code`, `.libereal-kbd`, catalog numbers).
 13. **Real, clean photography**: No muddy colored gradient washes over photos; use at most a subtle neutral bottom scrim for white text contrast.
 
@@ -80,7 +80,7 @@ When an interface feels off, diagnose it by symptom and pick the exact term from
 Canonical Index: `docs/design/README.md` · Full Spec: `docs/design/promotion-catalog-guidelines.md`
 
 When building or auditing promotion hubs, brand specials, or scientific catalog browsing UIs:
-1. **Buyer-First Copy (No Admin Noise)**: Omit internal dashboard counts (`N 项生效活动 · M 款参与商品`) and redundant table headers (`全量一览表`). Use short 4–7 char noun tabs without count badges, keep cards capped at 4 layers (SKU/theme, 2-line title, 1-line benefit, offer highlight + CTA), and unify drawer-opening CTAs (`去选购`) / cart actions (`加入购物车`) with `--brand-color-primary` + `--brand-color-primary-text`.
+1. **Buyer-First Copy (Zero Inventory-Count Copy & Admin Noise)**: Never display inventory counts on any storefront section, card, category pill, list header/footer, or CTA (`N 项生效活动 · M 款商品`, `N 篇指南`, `N 个工具`, `当前显示 N 项…`, `分类（N）`, `查看全部 N 项`), nor redundant table headers (`全量一览表`). Use short pure-noun tabs without count suffixes, keep promo cards capped at 4 layers (SKU/theme, 2-line title, 1-line benefit, offer highlight + CTA), and unify drawer-opening CTAs (`去选购`) / cart actions (`加入购物车`) with `--brand-color-primary` + `--brand-color-primary-text`.
 2. **Product-Keyword Search Over Offer-Type Filters**: Do not make users filter by abstract promo mechanics; surface clickable high-frequency product keyword pills (`离心管`, `培养基`, `PCR Mix`, `血清`, `基质胶`, `吸头`, `滤器`) aligned with the active category tab.
 3. **50/50 Left-Copy / Right-Packshot Card Geometry**: Pair left text (~50%) with a clean `4:3` `object-fit: scale-down` white-ground product image container (~50%), anchored by red savings text (`--status-error-text` / `#C40003`) + solid brand-green CTA at the bottom. Keep single-offer sections (e.g. `热门产品 + 1元多得一件`) strictly pure, and drive `热门活动推荐` with per-category core theme coverage + image/stock priority (never flat `priority=0` UUID sorting).
 
@@ -89,9 +89,10 @@ When building or auditing promotion hubs, brand specials, or scientific catalog 
 ## Part 4: Pre-Ship Verification Checklist
 
 Before wrapping up any UI change in `libereal-public`:
-1. Confirm day (`:root`) and night (`html.dark`) readability using `uiSurfaces` / CSS variables.
-2. Confirm `tabular-nums` on dynamic numbers, `44px` minimum touch targets on mobile controls, and `prefers-reduced-motion` support on animations.
-3. Run:
+1. Confirm zero storefront inventory-count copy was added (no `共 N 项` / `当前显示 N 个` / `分类 (N)` / `查看全部 N 项` on sections, cards, tabs, or CTAs).
+2. Confirm day (`:root`) and night (`html.dark`) readability using `uiSurfaces` / CSS variables.
+3. Confirm `tabular-nums` on dynamic numbers, `44px` minimum touch targets on mobile controls, and `prefers-reduced-motion` support on animations.
+4. Run:
    - `npx vitest run src/test/design-vocabulary.test.ts` (use `--environment node` if running inside sandbox)
    - `npm run typecheck`
    - `npx eslint <changed files>`

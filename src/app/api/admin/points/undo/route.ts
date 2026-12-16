@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireAdminPointsMutation } from '@/lib/admin-points-step-up';
 import { writeAuditLog } from '@/lib/audit';
 import { validatePointsTarget } from '@/lib/points';
+import { defaultRebateExpiryAt } from '@/lib/points-dual-wallet-service';
 
 interface UndoRequest {
   logId: string;
@@ -27,9 +28,12 @@ export async function POST(req: NextRequest) {
     const result = await prisma.$transaction(async (tx) => {
       const log = await tx.pointsLog.findUnique({
         where: { id: logId },
-        select: { id: true, userId: true, delta: true, type: true, reason: true, undoOfId: true },
+        select: { id: true, userId: true, delta: true, type: true, walletType: true, reason: true, undoOfId: true },
       });
       if (!log) return { status: 404 as const, error: '日志记录不存在' };
+      if (log.walletType === 'cash_wallet') {
+        return { status: 400 as const, error: '蓝色积分流水不支持此撤销操作' };
+      }
       if (log.type !== 'admin_adjust') {
         return { status: 400 as const, error: '只能撤销管理员调整的积分' };
       }
@@ -48,14 +52,16 @@ export async function POST(req: NextRequest) {
         return { status: 409 as const, error: '这条积分调整已经撤销' };
       }
 
+      const isRebate = log.walletType === 'rebate_points';
       const target = await tx.user.findUnique({
         where: { id: log.userId },
-        select: { id: true, points: true, email: true },
+        select: { id: true, points: true, rebatePoints: true, email: true },
       });
       if (!target) return { status: 404 as const, error: '用户不存在' };
 
+      const currentBalance = isRebate ? target.rebatePoints : target.points;
       const reverseDelta = -log.delta;
-      const newPoints = target.points + reverseDelta;
+      const newPoints = currentBalance + reverseDelta;
       if (newPoints < 0) {
         return { status: 400 as const, error: '撤销后积分为负，不允许' };
       }
@@ -66,27 +72,52 @@ export async function POST(req: NextRequest) {
 
       // 以撤销前余额作为条件，避免撤销覆盖同时发生的其他积分调整。
       const updated = await tx.user.updateMany({
-        where: { id: log.userId, points: target.points },
-        data: { points: newPoints },
+        where: isRebate
+          ? { id: log.userId, rebatePoints: currentBalance }
+          : { id: log.userId, points: currentBalance },
+        data: isRebate ? { rebatePoints: newPoints } : { points: newPoints },
       });
       if (updated.count !== 1) {
         return { status: 409 as const, error: '积分已被其他操作修改，请刷新后重试' };
       }
 
       await tx.pointsLog.create({
-        data: {
-          userId: log.userId,
-          delta: reverseDelta,
-          type: 'admin_undo',
-          reason: `撤销：${log.reason || '管理员调整'} (${logId})`,
-          relatedId: logId,
-          undoOfId: log.id,
-          adminEmail: user.email,
-        },
+        data: isRebate
+          ? {
+              userId: log.userId,
+              delta: reverseDelta,
+              type: 'admin_undo',
+              walletType: 'rebate_points',
+              expiresAt: reverseDelta > 0 ? defaultRebateExpiryAt() : null,
+              reason: `撤销：${log.reason || '管理员调整'} (${logId})`,
+              relatedId: logId,
+              undoOfId: log.id,
+              adminEmail: user.email,
+            }
+          : {
+              userId: log.userId,
+              delta: reverseDelta,
+              type: 'admin_undo',
+              reason: `撤销：${log.reason || '管理员调整'} (${logId})`,
+              relatedId: logId,
+              undoOfId: log.id,
+              adminEmail: user.email,
+            },
       });
-      await writeAuditLog({ actorId: user.id, actorEmail: user.email, action: 'points.adjustment_undone', resource: 'points', targetType: 'User', targetId: log.userId, before: { points: target.points }, after: { points: newPoints }, reason: `撤销积分记录 ${logId}`, metadata: { undoOfId: log.id } }, tx);
+      await writeAuditLog({
+        actorId: user.id,
+        actorEmail: user.email,
+        action: 'points.adjustment_undone',
+        resource: 'points',
+        targetType: 'User',
+        targetId: log.userId,
+        before: isRebate ? { rebatePoints: currentBalance } : { points: currentBalance },
+        after: isRebate ? { rebatePoints: newPoints } : { points: newPoints },
+        reason: `撤销积分记录 ${logId}`,
+        metadata: isRebate ? { undoOfId: log.id, walletType: 'rebate_points' } : { undoOfId: log.id },
+      }, tx);
 
-      return { status: 200 as const, oldPoints: target.points, newPoints, delta: reverseDelta, userEmail: target.email };
+      return { status: 200 as const, isRebate, oldPoints: currentBalance, newPoints, delta: reverseDelta, userEmail: target.email };
     });
 
     if (result.status !== 200) {
@@ -94,6 +125,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({
       success: true,
+      ...(result.isRebate ? { walletType: 'rebate_points' } : {}),
       oldPoints: result.oldPoints,
       newPoints: result.newPoints,
       delta: result.delta,

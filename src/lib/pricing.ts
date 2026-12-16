@@ -9,6 +9,7 @@ import { CONFIRMED_TIER_DISCOUNT_RATES } from '@/lib/discount';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { requiresWrittenSupplierQuote, SUPPLIER_WRITTEN_QUOTE_REQUIRED } from '@/lib/supplier-quote-policy';
 import { readApprovedSupplierQuote } from '@/lib/supplier-quote-review';
+import { isMissingRegistrationStageColumnError, REGISTRATION_STAGES } from '@/lib/registration-stage';
 
 const pricingVariantSelect = {
   id: true,
@@ -536,13 +537,35 @@ export async function verifyAndPriceItems(
   let verifiedSubtotal = 0;
   let mismatchedCount = 0;
   const now = context.now || new Date();
-  const user = context.userId || context.customerEmail
-    ? await db.user.findFirst({
-      where: context.userId ? { id: context.userId } : { email: context.customerEmail! },
-      select: { id: true, email: true, tier: true, discountRate: true, brandDiscounts: true, isFrozen: true },
-    })
-    : null;
-  const allowMemberDiscount = Boolean(user && !user.isFrozen);
+  let user: {
+    id: string;
+    email: string;
+    tier: string;
+    discountRate: number | null;
+    brandDiscounts: string | null;
+    isFrozen: boolean;
+    registrationStage?: string | null;
+  } | null = null;
+  if (context.userId || context.customerEmail) {
+    const where = context.userId ? { id: context.userId } : { email: context.customerEmail! };
+    try {
+      user = await db.user.findFirst({
+        where,
+        select: { id: true, email: true, tier: true, discountRate: true, brandDiscounts: true, isFrozen: true, registrationStage: true },
+      });
+    } catch (error) {
+      if (!isMissingRegistrationStageColumnError(error)) {
+        throw error;
+      }
+      user = await db.user.findFirst({
+        where,
+        select: { id: true, email: true, tier: true, discountRate: true, brandDiscounts: true, isFrozen: true },
+      });
+    }
+  }
+  const allowMemberDiscount = Boolean(
+    user && !user.isFrozen && user.registrationStage !== REGISTRATION_STAGES.EMAIL_VERIFIED,
+  );
 
   for (const item of items) {
     if (context.strictQuantity && (typeof item.quantity !== 'number' || !Number.isFinite(item.quantity) || !Number.isInteger(item.quantity) || item.quantity <= 0)) {

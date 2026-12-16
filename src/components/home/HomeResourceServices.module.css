@@ -1,0 +1,40 @@
+@keyframes resourcePageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes resourceProgressFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.pageEnter {
+  animation: resourcePageEnter 320ms var(--brand-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.progressBar {
+  transform-origin: left center;
+  animation-name: resourceProgressFill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pageEnter {
+    animation: none;
+  }
+
+  .progressBar {
+    animation: none;
+  }
+}

@@ -32,7 +32,10 @@ model User {
   building      String?
   piLab         String?  // PI 实验室（导师的实验室，锁定）
   affiliatedLab String?  // 依托实验室（注册人实际所在实验室，选填）
-  points        Int       @default(0)   // 累计积分
+  points        Int       @default(0)   // 累计积分（历史字段，保持兼容）
+  cashWalletCents     Int @default(0) @map("cash_wallet_cents")     // 现金充值预付余额（分，不受T1-T8比例上限及清零约束）
+  rebatePoints        Int @default(0) @map("rebate_points")         // 消费返利可用积分（100积分 = 1元 = 100分）
+  pendingRebatePoints Int @default(0) @map("pending_rebate_points") // 售后期冻结返利积分（防退货套现）
   discountRate  Float?    // 个人统一折扣率 (0-1, null = 走等级/品牌)
   brandDiscounts String?  // 个人品牌差异化折扣 JSON: {"Abcam": 0.7, "Fisher": 0.8}
   sourceTemplateId String? // 套用的折扣模板 id（admin 手动改折扣会清空此字段）
@@ -55,6 +58,8 @@ model User {
   sex            Int?     // 微信 OAuth 性别：0=未知, 1=男, 2=女
   displayAvatarUrl String? // 用户上传的展示头像（社区贡献时显示）
   emailVerified  DateTime?
+  registrationStage  String    @default("formal") // email_verified | formal
+  profileCompletedAt DateTime?
   legalAcceptedAt  DateTime?
   legalAcceptedIds String?   // JSON: string[] document ids accepted at registration
   legalAcceptedSnapshot String? // JSON: accepted document ids, versions, and acceptance time
@@ -586,6 +591,13 @@ model Order {
   pointsRefundedPersonal Int   @default(0)
   pointsRefundedGroup Int      @default(0)
   pointsRefundedCash   Float    @default(0) // 已计入积分退款比例的现金（元）
+  cashWalletCentsUsed         Int     @default(0) @map("cash_wallet_cents_used")
+  cashWalletCentsRefunded     Int     @default(0) @map("cash_wallet_cents_refunded")
+  rebatePointsUsed            Int     @default(0) @map("rebate_points_used")
+  rebatePointsRefunded        Int     @default(0) @map("rebate_points_refunded")
+  rebatePointsEarned          Int     @default(0) @map("rebate_points_earned")
+  rebatePointsClawedBack      Int     @default(0) @map("rebate_points_clawed_back")
+  rebatePointsPolicyVersion   String? @map("rebate_points_policy_version")
   researchGroup       ResearchGroup? @relation(fields: [pointsGroupId], references: [id], onDelete: SetNull)
   fulfillmentParcels FulfillmentParcel[]
 
@@ -1056,6 +1068,17 @@ model OrderItem {
   status        String   @default("pending")
   metadata      String?
   pricingSnapshot String?
+  marginTier               String? @map("margin_tier")
+  realTimeMarginBps        Int?    @map("real_time_margin_bps")
+  rebatePointsAllocated    Int     @default(0) @map("rebate_points_allocated")
+  cashWalletCentsAllocated Int     @default(0) @map("cash_wallet_cents_allocated")
+  lineCashPaidCents        Int     @default(0) @map("line_cash_paid_cents")
+  rebatePointsEarned       Int     @default(0) @map("rebate_points_earned")
+  rebatePointsRefunded     Int     @default(0) @map("rebate_points_refunded")
+  cashWalletCentsRefunded  Int     @default(0) @map("cash_wallet_cents_refunded")
+  rebatePointsClawedBack   Int     @default(0) @map("rebate_points_clawed_back")
+  returnedQuantity         Int     @default(0) @map("returned_quantity")
+  pointsSnapshot           String? @map("points_snapshot")
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -1272,6 +1295,8 @@ model Product {
   promotionalPrice Float?
   promotion       Boolean  @default(false)
   costPrice       Float?   // 进货价 (内部/经销商价). 仅 admin 可见, 永不在前端展示
+  costTaxBasis    String?  @map("cost_tax_basis") // included | excluded
+  costVatRate     Float?   @map("cost_vat_rate")  // 未税进价折算增值税率（如 0.13 / 0.06）
   minimumSalePrice Float?  // 最低成交价，仅服务端价格服务和授权管理接口读取
   subBrand        String?
   imageUrl        String?
@@ -1372,6 +1397,8 @@ model ProductVariant {
   originalPrice   Float?   // 目录价（基准价/划线原价）
   promotionalPrice Float?  // 该包装促销价，优先于 price 用于成交
   costPrice       Float?   // 该包装进货价，仅 admin 可见，永不在前端展示
+  costTaxBasis    String?  @map("cost_tax_basis") // included | excluded
+  costVatRate     Float?   @map("cost_vat_rate")  // 未税进价折算增值税率
   minimumSalePrice Float?  // 该包装最低成交价，仅服务端价格服务读取
   packageType     String?  // box | case | tier；普通规格为空
   salesUnit       String?
@@ -1711,6 +1738,8 @@ model ResearchGroup {
   id               String   @id @default(cuid())
   name             String
   points           Int      @default(0)
+  cashWalletCents  Int      @default(0) @map("cash_wallet_cents")
+  rebatePoints     Int      @default(0) @map("rebate_points")
   status           String   @default("pending")
   locked           Boolean  @default(false)
   lockedAt         DateTime?
@@ -1748,6 +1777,9 @@ model GroupPointsLog {
   relatedId   String?
   actorUserId String?
   adminEmail  String?
+  walletType  String    @default("legacy") @map("wallet_type") // legacy | cash_wallet | rebate_points
+  expiresAt   DateTime? @map("expires_at")
+  expiredAt   DateTime? @map("expired_at")
   createdAt   DateTime @default(now())
   group       ResearchGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   actor       User?    @relation("GroupPointsActor", fields: [actorUserId], references: [id], onDelete: SetNull)
@@ -1755,6 +1787,7 @@ model GroupPointsLog {
   @@index([groupId, createdAt])
   @@index([type])
   @@index([relatedId])
+  @@index([walletType, expiresAt])
 }
 
 // 支付宝扫码充值（个人或课题组，1 元 = 1 分）
@@ -1789,6 +1822,9 @@ model PointsLog {
   relatedId  String?  // 关联订单/兑换 ID
   undoOfId   String?  @unique // admin_undo 唯一对应的原始管理员调整记录
   adminEmail String?  // 操作管理员
+  walletType String    @default("legacy") @map("wallet_type") // legacy | cash_wallet | rebate_points
+  expiresAt  DateTime? @map("expires_at")
+  expiredAt  DateTime? @map("expired_at")
   createdAt  DateTime @default(now())
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1797,6 +1833,7 @@ model PointsLog {
   @@index([type])
   @@index([relatedId])
   @@index([undoOfId])
+  @@index([walletType, expiresAt])
 }
 
 model PointsProduct {
