@@ -144,8 +144,8 @@ export default function RootLayout({
               </CartProvider>
             </ToastProvider>
           </ThemeProvider>
+          <KnocketWidget />
         </Providers>
-        <KnocketWidget />
         <ViewportDebug />
       </body>
     </html>
