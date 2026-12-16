@@ -80,7 +80,7 @@ export function MiniReviewHero({
   const { coreQuestion, reviewLine, comparisonBoundary, extraParagraphs } = overview;
 
   return (
-    <header id="overview" className="relative isolate scroll-mt-20 overflow-hidden border-b border-[var(--brand-color-border)] pb-10 pt-5 lg:scroll-mt-6 sm:pb-12 sm:pt-8">
+    <header id="overview" tabIndex={-1} className="relative isolate scroll-mt-20 overflow-hidden border-b border-[var(--brand-color-border)] pb-10 pt-5 lg:scroll-mt-6 sm:pb-12 sm:pt-8">
       {heroArtwork ? (
         <picture className="pointer-events-none absolute right-0 top-0 h-[190px] w-[72%] select-none mix-blend-multiply [mask-image:radial-gradient(ellipse_80%_86%_at_76%_32%,black_52%,rgba(0,0,0,0.84)_74%,transparent_100%)] dark:mix-blend-screen sm:h-[280px] sm:w-[58%] md:h-[320px] md:w-[58%] lg:h-[360px] lg:w-[58%]">
           <source srcSet={heroArtwork.avif} type="image/avif" />

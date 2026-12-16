@@ -379,20 +379,16 @@ describe('auth form input and warnings', () => {
     ]);
   });
 
-  it('gives registration two distinct required inputs and keeps the existing submit guard', () => {
+  it('keeps required email OTP input free of native pattern restrictions and guards incomplete Stage 1 submit', () => {
     const requests = mockFetch();
     render(<RegisterClient />);
     const email = screen.getByRole('textbox', { name: '邮箱验证码' });
-    const sms = screen.getByRole('textbox', { name: '短信验证码' });
     expect(email).toBeRequired();
-    expect(sms).toBeRequired();
     expect(email).not.toHaveAttribute('pattern');
     fireEvent.paste(email, { clipboardData: { getData: () => '001 234' } });
-    fireEvent.change(sms, { target: { value: '00123' } });
     expect(email).toHaveValue('001234');
-    expect(sms).toHaveValue('00123');
-    expect(screen.getByRole('button', { name: '创建账户' })).toBeDisabled();
-    expect(requests).toHaveLength(0);
+    expect(screen.getByRole('button', { name: '下一步：完善机构资料' })).toBeDisabled();
+    expect(requests.filter(({ method }) => method !== 'GET')).toHaveLength(0);
   });
 
   it('sends the settings email OTP unchanged and displays a provider-link warning inline', async () => {

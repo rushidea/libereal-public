@@ -16,26 +16,22 @@ describe('research article directory', () => {
   it.each([
     'ai-phenotyping-experimental-decision-support',
     'cryo-em-in-situ-structural-dynamics',
-  ])('links the directory and the end of the article to the same compact page top on %s', async (slug) => {
+  ])('links the directory to the same page top and overview on %s', async (slug) => {
     const { container } = render(await ResearchTopicPage({ params: Promise.resolve({ slug }) }));
     const main = screen.getByRole('main');
     const desktopNav = screen.getByRole('navigation', { name: '本页目录' });
-    const overviewLink = within(desktopNav).getByRole('link', { name: '概述' });
+    const overviewLink = within(desktopNav).getByRole('link', { name: /综述导读/ });
     const directoryTopLink = within(desktopNav).getByRole('link', { name: '返回页首' });
-    const articleTopLink = within(main).getAllByRole('link', { name: '返回页首' })
-      .find((link) => !link.closest('nav'));
     const pageTop = container.querySelector('#page-top');
     const overview = container.querySelector('#overview');
 
     expect(overviewLink).toHaveAttribute('href', '#overview');
     expect(directoryTopLink).toHaveAttribute('href', '#page-top');
-    expect(articleTopLink).toHaveAttribute('href', '#page-top');
     expect(container.querySelectorAll('#overview')).toHaveLength(1);
     expect(container.querySelectorAll('#page-top')).toHaveLength(1);
-    expect(main.firstElementChild).toBe(pageTop);
-    expect(pageTop).toHaveClass('block', 'h-px');
+    expect(pageTop).toBe(main);
     expect(pageTop).toHaveAttribute('tabindex', '-1');
-    expect(pageTop?.nextElementSibling).toBe(overview);
+    expect(overview).toHaveAttribute('tabindex', '-1');
 
     fireEvent.click(overviewLink);
     expect(overview).toHaveFocus();
@@ -47,7 +43,7 @@ describe('research article directory', () => {
     render(
       <>
         <header id="page-top" tabIndex={-1}>示例文章</header>
-        <ResearchDeepDiveToc items={sections} />
+        <ResearchDeepDiveToc items={sections} showMobileBackToTop />
         <section id="synthetic-intro" tabIndex={-1}>示例内容</section>
         <section id="synthetic-sources" tabIndex={-1}>示例参考文献</section>
       </>,

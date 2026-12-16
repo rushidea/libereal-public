@@ -413,7 +413,7 @@ function RegisterForm() {
               {!isGoogleVerifiedEmail && (
                 <div>
                   <label htmlFor="register-email-code" className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                    <span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 邮箱验证码 <span className="text-[var(--brand-color-error-text)]">*</span></span>
+                    <span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 邮箱验证码 <span aria-hidden="true" className="text-[var(--brand-color-error-text)]">*</span></span>
                   </label>
                   <div className="flex gap-2">
                     <div className="relative min-w-0 flex-1">
