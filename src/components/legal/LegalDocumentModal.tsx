@@ -15,12 +15,34 @@ type LegalDocumentModalProps = {
   onConfirm: (docId: string) => void;
 };
 
+type LegalDocumentModalBodyProps = {
+  document: LegalDocumentPublic;
+  onCancel: () => void;
+  onConfirm: (docId: string) => void;
+};
+
 export default function LegalDocumentModal({
   document,
   open,
   onCancel,
   onConfirm,
 }: LegalDocumentModalProps) {
+  if (!open || !document) return null;
+  return (
+    <LegalDocumentModalBody
+      key={document.id}
+      document={document}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
+  );
+}
+
+function LegalDocumentModalBody({
+  document,
+  onCancel,
+  onConfirm,
+}: LegalDocumentModalBodyProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
 
@@ -34,11 +56,6 @@ export default function LegalDocumentModal({
   }, []);
 
   useEffect(() => {
-    if (!open || !document) {
-      setHasScrolledToBottom(false);
-      return;
-    }
-    setHasScrolledToBottom(false);
     const frame = window.requestAnimationFrame(() => {
       const el = scrollContainerRef.current;
       if (el) {
@@ -47,10 +64,9 @@ export default function LegalDocumentModal({
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [checkScrollPosition, document, open]);
+  }, [checkScrollPosition]);
 
   useEffect(() => {
-    if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onCancel();
@@ -58,9 +74,7 @@ export default function LegalDocumentModal({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onCancel, open]);
-
-  if (!open || !document) return null;
+  }, [onCancel]);
 
   const structuredContent = getLegalDocumentContent(document.id);
   const fullPageHref = document.kind === 'site'
