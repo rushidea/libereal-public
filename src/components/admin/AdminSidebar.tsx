@@ -10,6 +10,8 @@ import {
   SlidersHorizontal, Ticket,
 } from 'lucide-react';
 import BottomPopup from '@/components/mobile/BottomPopup';
+import { useAdminAccess } from '@/components/admin/workbench/AdminAccessContext';
+import { workbenchSelected } from '@/components/admin/workbench/workbench-styles';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { AdminPermissionKey } from '@/lib/admin-permissions';
 import { ADMIN_TODO_REFRESH_EVENT } from '@/lib/admin-inquiry-todo';
@@ -46,7 +48,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: '订单管理',
     items: [
-      { href: '/admin/orders', label: '活跃订单', icon: ClipboardList, permission: 'orders.read' },
+      { href: '/admin/orders', label: '活跃订单', icon: ClipboardList, exact: true, permission: 'orders.read' },
       { href: '/admin/purchases', label: '供应商采购', icon: Package, permission: 'purchases.read' },
       { href: '/admin/finance', label: '票款与对账', icon: Receipt, permission: 'finance.read' },
       { href: '/admin/after-sales', label: '订单售后', icon: Ticket, permission: 'orders.read', alternativePermissions: ['purchases.read', 'finance.read'] },
@@ -87,7 +89,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: '折扣管理',
     items: [
-      { href: '/admin/discounts', label: '折扣模板', icon: Tag, permission: 'pricing.read' },
+      { href: '/admin/discounts', label: '折扣模板', icon: Tag, exact: true, permission: 'pricing.read' },
       { href: '/admin/discounts/apply', label: '批量应用', icon: Zap, permission: 'pricing.write' },
       { href: '/admin/promotions', label: '促销活动', icon: BadgePercent, permission: 'pricing.read' },
       { href: '/admin/coupons', label: '优惠券', icon: Ticket, permission: 'pricing.read' },
@@ -97,8 +99,8 @@ const NAV_SECTIONS: NavSection[] = [
     title: '系统管理',
     items: [
       { href: '/admin/organizations', label: '组织审核', icon: Building2, permission: 'organizations.read' },
-      { href: '/admin/tasks', label: '任务与通知', icon: ListTodo, permission: 'tasks.read' },
-      { href: '/admin/access', label: '权限与审计', icon: ShieldCheck, permission: 'audit.read' },
+      { href: '/admin/tasks', label: '待办与系统队列', icon: ListTodo, permission: 'tasks.read' },
+      { href: '/admin/access', label: '权限与审计', icon: ShieldCheck, permission: 'audit.read', alternativePermission: 'roles.manage' },
     ],
   },
 ];
@@ -131,10 +133,11 @@ type AdminSidebarProps = {
 
 export default function AdminSidebar({ collapsed = false }: AdminSidebarProps) {
   const pathname = usePathname();
+  const { ok: accessOk, permissionList } = useAdminAccess();
   const [showMore, setShowMore] = useState(false);
   const [navHidden, setNavHidden] = useState(false);
-  const [permissions, setPermissions] = useState<string[] | null>(null);
   const [todoCounts, setTodoCounts] = useState<TodoCounts>({ orders: 0, inquiries: 0, users: 0, community: 0, organizations: 0 });
+  const permissions = accessOk ? permissionList : null;
   const visibleSections = NAV_SECTIONS.map((section) => ({
     ...section,
     items: section.items.filter((item) => (permissions
@@ -173,11 +176,6 @@ export default function AdminSidebar({ collapsed = false }: AdminSidebarProps) {
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
-  useEffect(() => {
-    // 权限服务不可用时保持 null，侧边栏至少保留「管理概览」入口（见 visibleSections 过滤逻辑）
-    fetch('/api/admin/access?view=current').then((response) => response.ok ? response.json() : null).then((data) => setPermissions(data?.permissions || [])).catch(() => setPermissions(null));
   }, []);
 
   useEffect(() => {
@@ -246,7 +244,7 @@ export default function AdminSidebar({ collapsed = false }: AdminSidebarProps) {
                       title={collapsed ? item.label : undefined}
                       className={`relative flex items-center rounded-brand text-sm font-medium transition-colors ${uiSurfaces.focusRing} ${
                         active
-                          ? 'bg-brand-50 text-brand-700 shadow-none hover:bg-brand-100 dark:bg-brand-100 dark:text-brand-700 dark:hover:bg-brand-200'
+                          ? `${workbenchSelected} shadow-none`
                           : `${uiSurfaces.text} hover:bg-[var(--surface-hover)]`
                       } ${collapsed ? 'justify-center px-2 py-2.5' : 'gap-2.5 px-3 py-2'}`}
                     >
@@ -282,7 +280,7 @@ export default function AdminSidebar({ collapsed = false }: AdminSidebarProps) {
       </aside>
 
       <nav aria-label="移动端管理导航" className={`fixed bottom-0 left-0 right-0 z-50 lg:hidden ${navHidden ? 'hidden' : 'block'} ${uiSurfaces.mobileNav}`}>
-        <div className="mx-auto grid w-full max-w-lg grid-cols-5 gap-1 px-2 py-1.5">
+        <div className="mx-auto flex w-full max-w-lg items-stretch gap-1 px-2 py-1.5">
           {primaryMobileItems.map(item => {
             const active = isActive(pathname, item);
             const Icon = item.icon;
@@ -291,7 +289,7 @@ export default function AdminSidebar({ collapsed = false }: AdminSidebarProps) {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={`${uiSurfaces.mobileNavItem} ${active ? uiSurfaces.mobileNavItemActive : ''}`}
+                className={`min-h-11 min-w-0 flex-1 ${uiSurfaces.mobileNavItem} ${active ? uiSurfaces.mobileNavItemActive : ''}`}
               >
                 <span className="relative">
                   <Icon className="w-[22px] h-[22px] mb-0.5 pointer-events-none" />
@@ -304,10 +302,11 @@ export default function AdminSidebar({ collapsed = false }: AdminSidebarProps) {
             );
           })}
           <button
+            type="button"
             onClick={() => setShowMore(true)}
             aria-expanded={showMore}
             aria-haspopup="dialog"
-            className={`${uiSurfaces.mobileNavItem} ${moreActive || showMore ? uiSurfaces.mobileNavItemActive : ''}`}
+            className={`min-h-11 min-w-0 flex-1 ${uiSurfaces.mobileNavItem} ${moreActive || showMore ? uiSurfaces.mobileNavItemActive : ''}`}
           >
             <span className="relative">
               <MoreHorizontal className="w-[22px] h-[22px] mb-0.5 pointer-events-none" />
@@ -334,9 +333,9 @@ export default function AdminSidebar({ collapsed = false }: AdminSidebarProps) {
                   key={item.href}
                   href={item.href}
                   onClick={() => setShowMore(false)}
-                  className={`flex items-center gap-2.5 rounded-brand border px-3 py-3 text-sm font-medium transition-colors ${uiSurfaces.focusRing} ${
+                  className={`flex min-h-11 items-center gap-2.5 rounded-brand border px-3 py-3 text-sm font-medium transition-colors ${uiSurfaces.focusRing} ${
                     active
-                      ? 'bg-brand-50 text-brand-700 shadow-none hover:bg-brand-100 dark:bg-brand-100 dark:text-brand-700 dark:hover:bg-brand-200'
+                      ? `${workbenchSelected} border-[var(--focus-ring)] shadow-none`
                       : `${uiSurfaces.panel} ${uiSurfaces.text} active:bg-[var(--surface-hover)]`
                   }`}
                 >
@@ -349,7 +348,7 @@ export default function AdminSidebar({ collapsed = false }: AdminSidebarProps) {
             <Link
               href="/account"
               onClick={() => setShowMore(false)}
-              className={`flex items-center gap-2.5 rounded-brand border px-3 py-3 text-sm font-medium ${uiSurfaces.panel} ${uiSurfaces.text} active:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+              className={`flex min-h-11 items-center gap-2.5 rounded-brand border px-3 py-3 text-sm font-medium ${uiSurfaces.panel} ${uiSurfaces.text} active:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
             >
               <Home className={`h-4 w-4 ${uiSurfaces.mutedText}`} />
               <span>返回账户</span>

@@ -25,73 +25,135 @@ async function canManageSuperAdmin(admin: { id: string; email: string }, db: Pri
   return Boolean(assignment);
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function clampInt(value: string | null, fallback: number, min: number, max: number): number {
+  if (!value) return fallback;
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(Math.max(parsed, min), max);
+}
+
 export async function GET(req: NextRequest) {
   const admin = await requireAdmin('admin.access');
   if (admin instanceof NextResponse) return admin;
 
-  const view = new URL(req.url).searchParams.get('view') || 'current';
-  const permissions = await getAdminPermissions(admin);
+  try {
+    const searchParams = new URL(req.url).searchParams;
+    const view = searchParams.get('view') || 'current';
+    const permissions = await getAdminPermissions(admin);
 
-  if (view === 'mfa-policy') {
-    if (!permissions.includes('roles.manage')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    return NextResponse.json(await getAdminMfaSettings());
-  }
+    if (view === 'mfa-policy') {
+      if (!permissions.includes('roles.manage')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      return NextResponse.json(await getAdminMfaSettings());
+    }
 
-  if (view === 'current') {
-    const mfaPolicy = await getAdminMfaPolicy(admin.id, admin.email);
-    if (isAdminEmail(admin.email)) {
+    if (view === 'current') {
+      const mfaPolicy = await getAdminMfaPolicy(admin.id, admin.email);
+      if (isAdminEmail(admin.email)) {
+        return NextResponse.json({
+          permissions,
+          roles: [{ id: 'role_super_admin', key: 'super_admin', name: '超级管理员' }],
+          mfaPolicy,
+        });
+      }
+      const assignments = await prisma.adminUserRole.findMany({
+        where: { userId: admin.id },
+        select: { role: { select: { id: true, key: true, name: true } } },
+      });
+      return NextResponse.json({ permissions, roles: assignments.map((item) => item.role), mfaPolicy });
+    }
+
+    if (view === 'manage') {
+      if (!permissions.includes('roles.manage')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      const [allRoles, users, mayManageSuperAdmin] = await Promise.all([
+        prisma.adminRole.findMany({
+          orderBy: { name: 'asc' },
+          include: { permissions: { select: { permission: { select: { key: true, name: true } } } } },
+        }),
+        prisma.user.findMany({
+          where: { role: 'admin' },
+          orderBy: { email: 'asc' },
+          select: { id: true, name: true, email: true, adminRoleAssignments: { select: { roleId: true } } },
+        }),
+        canManageSuperAdmin(admin),
+      ]);
+      const roles = mayManageSuperAdmin ? allRoles : allRoles.filter((role) => role.key !== 'super_admin');
+      return NextResponse.json({ roles, users, canManageSuperAdmin: mayManageSuperAdmin });
+    }
+
+    if (view === 'audit') {
+      if (!permissions.includes('audit.read')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      const resource = searchParams.get('resource')?.trim() || '';
+      const q = searchParams.get('q')?.trim() || '';
+      const hasPage = searchParams.has('page') || searchParams.has('pageSize');
+      const take = clampInt(searchParams.get('take'), 100, 1, 500);
+      const pageSize = hasPage ? clampInt(searchParams.get('pageSize'), 20, 1, 100) : take;
+      const page = hasPage ? clampInt(searchParams.get('page'), 1, 1, 10_000) : 1;
+      const skip = (page - 1) * pageSize;
+
+      const where: Prisma.AuditLogWhereInput | undefined = resource || q
+        ? {
+            ...(resource ? { resource } : {}),
+            ...(q
+              ? {
+                  OR: [
+                    { actorEmail: { contains: q } },
+                    { action: { contains: q } },
+                    { resource: { contains: q } },
+                    { targetType: { contains: q } },
+                    { targetId: { contains: q } },
+                    { reason: { contains: q } },
+                  ],
+                }
+              : {}),
+          }
+        : undefined;
+
+      const [logs, total] = await Promise.all([
+        prisma.auditLog.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: pageSize,
+        }),
+        prisma.auditLog.count({ where }),
+      ]);
       return NextResponse.json({
-        permissions,
-        roles: [{ id: 'role_super_admin', key: 'super_admin', name: '超级管理员' }],
-        mfaPolicy,
+        logs,
+        total,
+        page,
+        pageSize,
+        pageCount: Math.max(1, Math.ceil(total / pageSize)),
       });
     }
-    const assignments = await prisma.adminUserRole.findMany({
-      where: { userId: admin.id },
-      select: { role: { select: { id: true, key: true, name: true } } },
-    });
-    return NextResponse.json({ permissions, roles: assignments.map((item) => item.role), mfaPolicy });
-  }
 
-  if (view === 'manage') {
-    if (!permissions.includes('roles.manage')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    const [allRoles, users, mayManageSuperAdmin] = await Promise.all([
-      prisma.adminRole.findMany({
-        orderBy: { name: 'asc' },
-        include: { permissions: { select: { permission: { select: { key: true, name: true } } } } },
-      }),
-      prisma.user.findMany({
-        where: { role: 'admin' },
-        orderBy: { email: 'asc' },
-        select: { id: true, name: true, email: true, adminRoleAssignments: { select: { roleId: true } } },
-      }),
-      canManageSuperAdmin(admin),
-    ]);
-    const roles = mayManageSuperAdmin ? allRoles : allRoles.filter((role) => role.key !== 'super_admin');
-    return NextResponse.json({ roles, users, canManageSuperAdmin: mayManageSuperAdmin });
+    return NextResponse.json({ error: 'Invalid view' }, { status: 400 });
+  } catch (err) {
+    console.error('[admin/access][GET]', err);
+    return NextResponse.json({ error: '权限或审计记录读取失败' }, { status: 500 });
   }
-
-  if (view === 'audit') {
-    if (!permissions.includes('audit.read')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    const searchParams = new URL(req.url).searchParams;
-    const resource = searchParams.get('resource')?.trim();
-    const logs = await prisma.auditLog.findMany({
-      where: resource ? { resource } : undefined,
-      orderBy: { createdAt: 'desc' },
-      take: Math.min(Math.max(Number(searchParams.get('take') || 100), 1), 500),
-    });
-    return NextResponse.json({ logs });
-  }
-
-  return NextResponse.json({ error: 'Invalid view' }, { status: 400 });
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const stepUpToken = typeof body.grantToken === 'string' ? body.grantToken.trim() : undefined;
-  const stepUpAction = body.view === 'mfa-policy' ? 'admin_mfa_policy' : 'admin_sensitive';
+  const rawBody = await req.json().catch(() => null);
+  const body = isPlainObject(rawBody) ? rawBody : null;
+  const stepUpToken = body && typeof body.grantToken === 'string' ? body.grantToken.trim() : undefined;
+  const stepUpAction = body?.view === 'mfa-policy' ? 'admin_mfa_policy' : 'admin_sensitive';
   const admin = await requireAdmin('roles.manage', { token: stepUpToken, action: stepUpAction });
   if (admin instanceof NextResponse) return admin;
+
+  if (!body) {
+    return NextResponse.json({ error: '请求格式错误，请提交有效的 JSON 对象' }, { status: 400 });
+  }
+  const view = typeof body.view === 'string' ? body.view : body.view === undefined ? 'assign-roles' : null;
+  if (view === null || !['assign-roles', 'mfa-policy', 'create-internal-user'].includes(view)) {
+    return NextResponse.json({ error: 'Invalid view' }, { status: 400 });
+  }
+
+  try {
 
   if (body.view === 'mfa-policy') {
     if (!isMfaPhase1Enabled()) return NextResponse.json({ error: 'MFA adjustment unavailable' }, { status: 409 });
@@ -239,4 +301,8 @@ export async function POST(req: NextRequest) {
     }, tx);
     return NextResponse.json({ success: true, roles: validRoles });
   });
+  } catch (err) {
+    console.error('[admin/access][POST]', err);
+    return NextResponse.json({ error: '权限更新失败，请稍后重试' }, { status: 500 });
+  }
 }

@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { isAdminMfaStepUpResponse, useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
+import {
+  isAdminMfaStepUpResponse,
+  useAdminMfaStepUp,
+  type AdminStepUpActionType,
+} from '@/components/admin/AdminMfaStepUpDialog';
 import { useToast } from '@/context/ToastContext';
 import {
   ADMIN_AUTHENTICATOR_POLICY_ERROR,
@@ -24,6 +28,7 @@ export type AdminMfaActionResult<T extends AdminMfaActionResponse> =
   | { kind: 'busy' };
 
 export type AdminMfaActionOptions = {
+  action?: AdminStepUpActionType;
   toastOnAuthenticatorRequired?: boolean;
 };
 
@@ -32,8 +37,11 @@ type ActiveAction = {
   dialogShown?: boolean;
 };
 
-export function useAdminMfaAction({ toastOnAuthenticatorRequired = true }: AdminMfaActionOptions = {}) {
-  const { begin, dialog: mfaDialog } = useAdminMfaStepUp();
+export function useAdminMfaAction({
+  action: stepUpActionType = 'admin_sensitive',
+  toastOnAuthenticatorRequired = true,
+}: AdminMfaActionOptions = {}) {
+  const { begin, dialog: mfaDialog } = useAdminMfaStepUp(stepUpActionType);
   const { show } = useToast();
   const [mfaPending, setMfaPending] = useState(false);
   const active = useRef<ActiveAction | null>(null);

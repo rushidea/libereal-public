@@ -162,7 +162,12 @@ function SupplierReplyForm({ entry, inquiryId, compactLayout = false, onSaved }:
   ] as const;
   return <div className="min-w-0 space-y-3 rounded border border-amber-200 bg-white p-4">
     <p className="text-sm font-medium break-all">{scope.brand} · {scope.catalogNumber} · {scope.quantity} 包</p>
-    {entry.reviewId && entry.status === 'awaiting_human' && <Link className="inline-block text-sm text-brand-600 underline break-words" href={`/admin/business-letters?reviewId=${encodeURIComponent(entry.reviewId)}&reference=${encodeURIComponent(inquiryId)}`}>选用模板准备询价函</Link>}
+    {entry.reviewId && entry.status === 'awaiting_human' && (
+      <div className="flex flex-wrap gap-3">
+        <Link className="inline-block text-sm text-brand-600 underline break-words" href={`/admin/business-letters?reviewId=${encodeURIComponent(entry.reviewId)}&reference=${encodeURIComponent(inquiryId)}`}>选用模板准备询价函</Link>
+        <Link className="inline-block text-sm text-brand-600 underline break-words" href={`/admin/business-letters?tab=records&inquiryId=${encodeURIComponent(inquiryId)}`}>查看往来信函</Link>
+      </div>
+    )}
     <p className="text-sm text-gray-700 break-words">每包目录价 ¥{scope.cataloguePrice.toFixed(2)} · {statuses[entry.status ?? ''] || '待核对'}{entry.owner ? <> · 负责人：<span className="break-all">{entry.owner}</span></> : ''}</p>
     <p className="text-sm text-gray-700 break-words">客户每包售价 ¥{scope.customerPricing.finalPrice.toFixed(2)} · {scope.customerPricing.steps.at(-1)?.reason}。供应商采购报价单独记录。</p>
     {error && <p role="alert" className="text-sm text-red-700 break-words">{error}</p>}
@@ -211,7 +216,7 @@ function SupplierReplyForm({ entry, inquiryId, compactLayout = false, onSaved }:
               onClick={() => setForm(current => ({ ...current, channel: '邮件', reference: `Cloud Mail #${mail.emailId}` }))}>引用邮件编号</button>
           </li>)}
         </ul>
-        {entry.hasMoreMailReceipts && <Link className="text-brand-700 underline" href="/admin/tasks">还有收件，可在任务与通知中核对</Link>}
+        {entry.hasMoreMailReceipts && <Link className="text-brand-700 underline" href="/admin/tasks">还有收件，可在待办与系统队列中核对</Link>}
       </div>}
       <details className="min-w-0 text-sm"><summary className="cursor-pointer font-medium">发函内容参考</summary>
         <p className="mt-2 whitespace-pre-wrap break-words">请就 {scope.brand} {scope.catalogNumber}，数量 {scope.quantity} 包，提供书面报价和供货确认。请注明每包人民币金额、含税口径、运费及其他费用、有效期、实际货期和付款条件。本函仅为询价，不构成采购或付款承诺。</p>

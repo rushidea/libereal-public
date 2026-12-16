@@ -29,16 +29,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function dayKey(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
 async function scheduleRecurringTasks(now: Date): Promise<void> {
-  await enqueueBackgroundTask('news.update', {}, {
-    priority: -10,
-    maxAttempts: 3,
-    dedupeKey: `news-update:${dayKey(now)}`,
-  });
   const mfaCleanupBucket = Math.floor(now.getTime() / (15 * 60 * 1000));
   await enqueueBackgroundTask('security.mfa_cleanup', {}, {
     priority: -20,
