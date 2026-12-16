@@ -69,7 +69,9 @@ export function getTestDb(): Database.Database {
       sourceTemplateId TEXT,
       legalAcceptedAt DATETIME,
       legalAcceptedIds TEXT,
-      legalAcceptedSnapshot TEXT
+      legalAcceptedSnapshot TEXT,
+      registrationStage TEXT NOT NULL DEFAULT 'formal',
+      profileCompletedAt DATETIME
     );
     CREATE TABLE IF NOT EXISTS Account (
       id TEXT PRIMARY KEY,
