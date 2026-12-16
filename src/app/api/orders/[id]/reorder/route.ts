@@ -6,6 +6,8 @@ import { PRODUCT_LIST_SELECT } from '@/lib/prisma-selects';
 import { getProductDisplayPrice } from '@/lib/product-pricing';
 import { canReorderFromOrderStatus } from '@/lib/order-domain';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
+import { assertFormalRegistration } from '@/lib/registration-stage';
+import { isFormalMemberUser } from '@/lib/product-pricing';
 
 type ProductRow = Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>;
 
@@ -50,6 +52,8 @@ export async function POST(
 ) {
   const user = await requireActiveSession();
   if (user instanceof NextResponse) return user;
+  const incompleteBlock = await assertFormalRegistration(user.id);
+  if (incompleteBlock) return incompleteBlock;
 
   const { id } = await params;
   const order = await prisma.order.findUnique({
@@ -98,9 +102,9 @@ export async function POST(
   const isFormalMember = await (async () => {
     const current = await prisma.user.findUnique({
       where: { id: user.id },
-      select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true },
+      select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, registrationStage: true },
     });
-    return Boolean(current && current.approvalStatus === 'approved' && !current.isNewUser && !current.isFrozen && !current.isBlacklisted);
+    return isFormalMemberUser(current);
   })();
 
   const unavailable: string[] = [];
