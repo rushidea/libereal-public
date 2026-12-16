@@ -23,7 +23,7 @@ describe('research trend overview content', () => {
         : [{ id: topic.id, reason: `overview paragraphs=${overview.length}` }];
     });
 
-    expect(publishedTopics).toHaveLength(43);
+    expect(publishedTopics).toHaveLength(48);
     expect(unresolved).toEqual([]);
   });
 

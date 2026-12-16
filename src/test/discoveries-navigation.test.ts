@@ -16,16 +16,16 @@ describe('discoveries navigation', () => {
     expect(discoveriesNavItems[2].groups).toBe(researchTrendNavigation);
   });
 
-  it('organizes all 43 topics into a three-level navigation tree', () => {
+  it('organizes all 48 topics into a three-level navigation tree', () => {
     const sections = researchTrendNavigation.flatMap((group) => group.sections);
     const topics = sections.flatMap((section) => section.topics);
 
     expect(researchTrendNavigation).toHaveLength(7);
     expect(sections).toHaveLength(18);
-    expect(topics).toHaveLength(43);
-    expect(researchTrendTopics).toHaveLength(43);
-    expect(new Set(topics.map((topic) => topic.id)).size).toBe(43);
-    expect(new Set(topics.map((topic) => topic.slug)).size).toBe(43);
+    expect(topics).toHaveLength(48);
+    expect(researchTrendTopics).toHaveLength(48);
+    expect(new Set(topics.map((topic) => topic.id)).size).toBe(48);
+    expect(new Set(topics.map((topic) => topic.slug)).size).toBe(48);
     expect(topics.every((topic) => topic.href === `/research/trends/${topic.slug}`)).toBe(true);
     expect(topics.map((topic) => topic.id)).not.toContain('H013');
     expect(topics.map((topic) => topic.id)).not.toContain('H039');
@@ -74,6 +74,18 @@ describe('discoveries navigation', () => {
         expect.objectContaining({ id: 'H045', href: '/research/trends/federated-clinical-data-precision-cohorts' }),
       ]),
     );
-    expect(researchTrendTopics.filter((topic) => topic.status === 'published')).toHaveLength(43);
+    expect(researchTrendTopics.filter((topic) => topic.status === 'published')).toHaveLength(48);
+  });
+
+  it.each([
+    ['H046', 'F01', 'F01-01', 'ai-virtual-cells-biological-foundation-models'],
+    ['H047', 'F02', 'F02-01', 'rna-editing-epigenetic-editing'],
+    ['H048', 'F04', 'F04-01', 'autoimmune-immune-reset-in-vivo-car-t'],
+    ['H049', 'F05', 'F05-03', 'incretin-multi-receptor-metabolic-regulation'],
+    ['H050', 'F07', 'F07-01', 'targeted-protein-degradation-molecular-glues'],
+  ])('publishes the assigned route for %s', (id, groupId, sectionId, slug) => {
+    expect(researchTrendTopics.find((topic) => topic.id === id)).toMatchObject({
+      groupId, sectionId, slug, href: `/research/trends/${slug}`, status: 'published',
+    });
   });
 });

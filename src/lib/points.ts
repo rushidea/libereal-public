@@ -7,7 +7,18 @@ export type PointsLogType =
   | 'order_redeem'
   | 'order_redeem_refund'
   | 'topup_alipay'
-  | 'admin_inject';
+  | 'admin_inject'
+  | 'topup_cash_wallet'
+  | 'cash_topup_alipay'
+  | 'order_cash_wallet_redeem'
+  | 'order_cash_wallet_pay'
+  | 'order_cash_wallet_refund'
+  | 'order_rebate_pending'
+  | 'order_rebate_settled'
+  | 'order_rebate_clawback'
+  | 'order_rebate_expire'
+  | 'legacy_points_migrate_cash'
+  | 'legacy_points_migrate_rebate';
 
 export const POINTS_LOG_TYPE_LABELS: Record<PointsLogType, string> = {
   admin_adjust: '管理员调整',
@@ -19,6 +30,17 @@ export const POINTS_LOG_TYPE_LABELS: Record<PointsLogType, string> = {
   order_redeem_refund: '抵扣退回',
   topup_alipay: '支付宝充值',
   admin_inject: '管理员注入',
+  topup_cash_wallet: '现金钱包充值',
+  cash_topup_alipay: '支付宝现金充值',
+  order_cash_wallet_redeem: '现金钱包抵扣',
+  order_cash_wallet_pay: '现金钱包支付',
+  order_cash_wallet_refund: '现金钱包退回',
+  order_rebate_pending: '返利积分待结算',
+  order_rebate_settled: '返利积分已入账',
+  order_rebate_clawback: '退货扣回返利',
+  order_rebate_expire: '返利积分到期清零',
+  legacy_points_migrate_cash: '历史积分转现金钱包',
+  legacy_points_migrate_rebate: '历史积分转返利积分',
 };
 
 export const POINTS_LOG_TYPE_COLORS: Record<PointsLogType, string> = {
@@ -31,7 +53,51 @@ export const POINTS_LOG_TYPE_COLORS: Record<PointsLogType, string> = {
   order_redeem_refund: 'bg-sky-100 text-sky-700',
   topup_alipay: 'bg-emerald-100 text-emerald-700',
   admin_inject: 'bg-indigo-100 text-indigo-700',
+  topup_cash_wallet: 'bg-emerald-100 text-emerald-700',
+  cash_topup_alipay: 'bg-emerald-100 text-emerald-700',
+  order_cash_wallet_redeem: 'bg-teal-100 text-teal-800',
+  order_cash_wallet_pay: 'bg-teal-100 text-teal-800',
+  order_cash_wallet_refund: 'bg-cyan-100 text-cyan-800',
+  order_rebate_pending: 'bg-amber-100 text-amber-800',
+  order_rebate_settled: 'bg-green-100 text-green-800',
+  order_rebate_clawback: 'bg-rose-100 text-rose-700',
+  order_rebate_expire: 'bg-slate-200 text-slate-700',
+  legacy_points_migrate_cash: 'bg-emerald-50 text-emerald-700',
+  legacy_points_migrate_rebate: 'bg-indigo-50 text-indigo-700',
 };
+
+export type WalletType = 'all' | 'cash_wallet' | 'rebate_points' | 'legacy';
+
+export const WALLET_TYPE_LABELS: Record<WalletType, string> = {
+  all: '全部钱包',
+  cash_wallet: '现金钱包',
+  rebate_points: '返利积分',
+  legacy: '历史积分',
+};
+
+export function formatYuanFromCents(cents: number): string {
+  const sign = cents < 0 ? '-' : '';
+  const formatted = new Intl.NumberFormat('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(cents) / 100);
+  return `${sign}¥${formatted}`;
+}
+
+export function formatWalletDelta(delta: number, walletType?: string | null): string {
+  const prefix = delta > 0 ? '+' : delta < 0 ? '-' : '';
+  if (walletType === 'cash_wallet') {
+    const formatted = new Intl.NumberFormat('zh-CN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Math.abs(delta) / 100);
+    return `${prefix}¥${formatted}`;
+  }
+  if (walletType === 'rebate_points') {
+    return `${prefix}${formatPoints(Math.abs(delta))} 积分`;
+  }
+  return `${delta > 0 ? '+' : ''}${formatPoints(delta)}`;
+}
 
 export function calculateOrderPoints(amount: number, _pointsPerYuan = 0.001, active = true): number {
   if (!active) return 0;

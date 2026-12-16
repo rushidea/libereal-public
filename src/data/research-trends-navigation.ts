@@ -37,6 +37,7 @@ export const researchTrendNavigation: ResearchTrendNavGroup[] = [
           topic('H001', '多模态生物分子结构与相互作用预测', 'biomolecular-structure-interaction-prediction', 'published'),
           topic('H002', 'AI 分子设计与虚拟筛选', 'ai-molecular-design-virtual-screening', 'published'),
           topic('H003', 'AI 表型分析与实验决策支持', 'ai-phenotyping-experimental-decision-support', 'published'),
+          topic('H046', 'AI 虚拟细胞与生物基础模型', 'ai-virtual-cells-biological-foundation-models', 'published'),
         ],
       },
       {
@@ -60,6 +61,7 @@ export const researchTrendNavigation: ResearchTrendNavGroup[] = [
           topic('H004', '长读长、人类泛基因组与复杂变异', 'long-read-pangenome-complex-variants', 'published'),
           topic('H005', '单细胞调控基因组与表观基因组', 'single-cell-regulatory-epigenomics', 'published'),
           topic('H006', 'CRISPR 精准编辑与功能筛选', 'crispr-precision-editing-screening', 'published'),
+          topic('H047', 'RNA 编辑与表观遗传编辑', 'rna-editing-epigenetic-editing', 'published'),
         ],
       },
       {
@@ -123,6 +125,7 @@ export const researchTrendNavigation: ResearchTrendNavGroup[] = [
           topic('H022', '肿瘤空间免疫', 'tumor-spatial-immunity', 'published'),
           topic('H023', 'CAR-T、TCR-T 与工程化免疫细胞', 'engineered-immune-cell-therapies', 'published'),
           topic('H024', '免疫检查点与组合免疫调控', 'immune-checkpoints-combination-immunomodulation', 'published'),
+          topic('H048', '自身免疫免疫重置与体内原位 CAR-T', 'autoimmune-immune-reset-in-vivo-car-t', 'published'),
         ],
       },
       {
@@ -165,6 +168,7 @@ export const researchTrendNavigation: ResearchTrendNavGroup[] = [
           topic('H034', '微生物组代谢物与宿主互作', 'microbiome-metabolites-host-interactions', 'published'),
           topic('H035', '代谢性炎症与慢性疾病', 'metabolic-inflammation-chronic-disease', 'published'),
           topic('H036', '肥胖、脂肪肝与心代谢多组学', 'obesity-fatty-liver-cardiometabolic-multiomics', 'published'),
+          topic('H049', '肠促胰素多靶点信号与跨器官代谢调控', 'incretin-multi-receptor-metabolic-regulation', 'published'),
         ],
       },
     ],
@@ -201,6 +205,7 @@ export const researchTrendNavigation: ResearchTrendNavGroup[] = [
         label: '候选发现与靶点验证',
         topics: [
           topic('H040', '表型筛选、靶点验证与候选优选', 'phenotypic-screening-target-validation', 'published'),
+          topic('H050', '靶向蛋白降解与分子胶', 'targeted-protein-degradation-molecular-glues', 'published'),
         ],
       },
       {

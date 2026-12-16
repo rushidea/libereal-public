@@ -6,6 +6,26 @@ import { Coins, CreditCard } from 'lucide-react';
 import { isThirdPartyPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
+export interface CheckoutDualWalletBalance {
+  policyVersion: string;
+  pointsPerYuan: number;
+  personal: {
+    cashWalletCents: number;
+    rebatePoints: number;
+    pendingRebatePoints: number;
+    legacyPoints: number;
+  };
+  group: {
+    id: string;
+    name: string;
+    status: string;
+    usable: boolean;
+    cashWalletCents: number;
+    rebatePoints: number;
+    legacyPoints: number;
+  } | null;
+}
+
 export type CheckoutPointsBalance = {
   personalPoints: number;
   group: {
@@ -15,6 +35,7 @@ export type CheckoutPointsBalance = {
     status?: string;
     usable: boolean;
   } | null;
+  dualWallet?: CheckoutDualWalletBalance | null;
 };
 
 const PAYMENT_METHODS = ORDER_PAYMENT_METHODS.map((method) => ({

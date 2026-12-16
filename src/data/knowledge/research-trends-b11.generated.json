@@ -1,0 +1,3040 @@
+{
+  "schema_version": "research-deep-dive-public-v0.1",
+  "batch_id": "B11",
+  "title": "细胞模型、精准调控与转化证据",
+  "publication_status": "snapshot_ready",
+  "frontend_status": "snapshot_ready",
+  "topics": [
+    {
+      "topic_id": "H046",
+      "title": "AI 虚拟细胞与生物基础模型",
+      "topic_role": "research_deep_dive",
+      "overview": "虚拟细胞研究试图回答，能否从既有转录组、染色质和蛋白组数据推断细胞状态及其受扰动后的变化，并预判哪些结果值得独立复测。数据规模扩大并未消除组织覆盖不均、供者差异和实验平台偏差等瓶颈。来自相同图谱的相近细胞也可能同时进入训练与测试，使参考数据内的准确度高估跨队列迁移能力。\n\n研究通常从人或模式动物的单细胞图谱建立表征，再通过空间转录组、组织图像或蛋白组增加状态信息，并把模型输出与相应的观测数据配对。细胞注释负责辨认已知与罕见群体，扰动分析关注在处理条件下发生的变化。相似细胞检索、体外模型与组织比对以及独立扰动读数依次约束了不同尺度的预测。\n\n比较时应分别记录供者、组织、实验平台、样本处理、测量模态、扰动类型及留出范围，并将模型与简单基线放在相同测试集上评价。相似性、表达预测和干预反应需要各自的指标与误差范围。只有受测条件下的独立观察或实验可以约束机制解释，研究用途的外推还需核对疾病、组织和人群的覆盖。",
+      "sections": [
+        {
+          "section_id": "H046-SEC-01",
+          "title": "跨研究比较维度",
+          "body": "| 比较内容 | 应记录的信息 | 可支持的判断 |\n| --- | --- | --- |\n| 语料覆盖 | 组织、物种、供者、罕见群体、训练图谱版本 | 识别测试场景是否超出参考覆盖 |\n| 测试独立性 | 按供者、研究或组织留出，图谱重复与预训练重叠 | 区分内部复现与跨域泛化 |\n| 模态与分辨率 | 转录、可及性、蛋白或切片，配对是否同位 | 判断预测对应的细胞或组织尺度 |\n| 扰动条件 | 对象、背景细胞、观测时点，留出的扰动类别 | 判断是否测到条件特异性反应 |\n| 校准与复核 | 基线、分层误差、罕见状态覆盖、实测可及性 | 确定候选的复测优先级与不确定性 |",
+          "source_ids": []
+        },
+        {
+          "section_id": "H046-SEC-02",
+          "title": "预训练表征与跨队列迁移",
+          "body": "Geneformer 以人单细胞转录组预训练，并在调控网络相关任务中评价有限数据下的迁移。scGPT 同时展示细胞类型注释、批次整合和扰动响应任务，scFoundation 扩展了预训练规模和基因覆盖。RegFormer 把调控层级作为建模先验，进一步在注释与扰动预测基准中比较模型。各研究所用的参考图谱、下游训练集和评估目标不同，宜先统一数据切分及输入基因，再比较专用模型、简单邻近基线与预训练模型。若同一供者、同一研究的重复样本或公共图谱的衍生版本跨越训练与测试集合，模型可能主要从既见分布中获得优势。将组织与供者分别留出，可进一步观察性能降幅发生在哪些细胞群。完成去重后还宜分开报告留出组织和留出平台的误差。",
+          "source_ids": [
+            "H046S001",
+            "H046S002",
+            "H046S004",
+            "H046S016"
+          ]
+        },
+        {
+          "section_id": "H046-SEC-03",
+          "title": "参考图谱检索与培养模型保真度",
+          "body": "SCimilarity 利用图谱中的细胞表征检索跨组织的纤维化相关状态，并对一类体外巨噬细胞匹配结果作了实验复核。通用细胞嵌入研究把未纳入训练的物种与发育谱系用于检验表征适用性，生物医学基础模型也用于对比人肠上皮培养体系与组织参照。检索命中应保留供者级分布、细胞注释置信度及不匹配群体，尤其需追踪参考库中稀有状态的样本量。对培养模型，可把主要谱系的相似、少数群体的缺失和需要独立检测的功能分开记录。若总体相似度由高丰度细胞主导，应报告具体哪类细胞和哪项功能已有复核，再据此界定对应模型能回答的研究问题。将相似度与组织组成的偏差并列，有助于识别系统性缺失。",
+          "source_ids": [
+            "H046S007",
+            "H046S015",
+            "H046S018"
+          ]
+        },
+        {
+          "section_id": "H046-SEC-04",
+          "title": "空间邻域与图像推断的尺度",
+          "body": "空间转移张量研究从空间转录组重建可能的状态转换，适合为动态过程提出候选关系。Nicheformer 对比解离和空间数据，显示保留邻域信息有助于空间任务。OmiCLIP 与组织学锚定整合研究将切片形态、空间表达及其他层的测量放在同一坐标参照下，CANVAS 则以图像推断的肿瘤邻域支持多癌种队列中的分层分析。比对文章时应注明每项结果来自实测空间分子信号、区域配准还是模型推断，并检查切片间偏移与分辨率。来自同一患者的相邻区域应在患者层级留出，切片预测误差还需按边缘、间质和稀有邻域分别报告，避免某一组织区域的表现掩盖其他区域的失配。区域间的比较还须匹配分子测量和图像的实际分辨率。",
+          "source_ids": [
+            "H046S003",
+            "H046S005",
+            "H046S008",
+            "H046S010",
+            "H046S011",
+            "H046S017"
+          ]
+        },
+        {
+          "section_id": "H046-SEC-05",
+          "title": "扰动预测与独立读出",
+          "body": "scDist 通过控制个体间波动来鉴别条件相关的细胞类型变化，为模型预测提供考虑供者结构的统计对照。肝细胞癌图谱结合虚拟扰动和已有功能依赖数据提出候选，UniPert-G2CP 则在遗传和化学筛选数据中评价模型。ProteinTalks 从扰动蛋白组学习条件响应，并考察向患者来源类器官和活检数据的迁移。公平比较应将背景细胞、扰动类别和测量时间作为独立切分轴，并同时量化方向偏差、效应大小和候选排序。若训练覆盖同类扰动或相近状态，测得的是邻域内插值；留出组合后的性能才约束更广的迁移。预测与独立功能读数一致时，仍需注明验证覆盖的候选和背景。测量稀疏时应明确列出无法观测的条件，保留对照的基线差异。",
+          "source_ids": [
+            "H046S006",
+            "H046S014",
+            "H046S019",
+            "H046S020"
+          ]
+        },
+        {
+          "section_id": "H046-SEC-06",
+          "title": "染色质信息与证据校准",
+          "body": "EpiAgent 将可及性表征用于参考映射、细胞类型注释和扰动响应预测；人单细胞可及性数据库则提供可查的训练数据与资源版本。单细胞方法综述指出，标准化基准、批次结构及稀有细胞覆盖决定了多种任务的可比较程度。将可及性、表达和蛋白变化放入同一研究，可更清楚地区分可测的跨模态关联与尚待实验验证的调控假设。评估时应标记观测不到的位点与模态，记录跨模态配对是否来自相同样本，避免把缺失误判为确实无信号。已有数据库的覆盖可帮助安排外部复核，模型置信度还应以留出供者或条件中的实测误差说明适用范围。报告覆盖度时宜同时列出代表组织、测量平台以及供者数量。",
+          "source_ids": [
+            "H046S005",
+            "H046S009",
+            "H046S012",
+            "H046S013"
+          ]
+        },
+        {
+          "section_id": "H046-SEC-07",
+          "title": "研究技术",
+          "body": "研究可结合图谱嵌入、空间配对、扰动统计和组学读数，用供者与队列切分检验模型的可迁移性。方法卡分别说明注释、培养模型相似性、空间预测、扰动评分和可及性映射各自能回答的问题。",
+          "source_ids": [
+            "H046S002",
+            "H046S006",
+            "H046S007",
+            "H046S009",
+            "H046S010",
+            "H046S015",
+            "H046S020"
+          ]
+        },
+        {
+          "section_id": "H046-SEC-08",
+          "title": "科研参考范围",
+          "body": "本专题比较发表研究中的预测与验证框架。细胞注释、组织分层及候选优先级受样本来源和测量覆盖约束。应用至患者分型、诊断或药物选择需要独立临床效度与监管评估。",
+          "source_ids": []
+        }
+      ],
+      "methods": [
+        {
+          "method_id": "H046-M01",
+          "display_order": 1,
+          "category": "表征学习",
+          "title": "供者留出的细胞表征评估",
+          "principle": "在可比的下游任务上评价预训练表征对细胞类别的区分与迁移。",
+          "answers": "已支持的细胞类型和罕见状态分别能否迁移到新供者？",
+          "sample_design": "以供者、组织和图谱版本作为测试分层，并保留多个独立供者的标签。",
+          "limitations": "参照注释分歧和低丰度群体样本不足会改变分层估计。",
+          "source_ids": [
+            "H046S001",
+            "H046S002",
+            "H046S004",
+            "H046S016",
+            "H046S018"
+          ],
+          "workflow": "对齐公开基准的输入基因、标签层级与切分单位，再并列保存各模型和简单基线的结果。",
+          "quality_control": "复核跨图谱重复供者及预训练版本重合，检查少数类召回率和缺失标签的处置。",
+          "result_interpretation": "留出供者上多类指标一致才支持迁移，单一平均指标无法定位失配细胞群。"
+        },
+        {
+          "method_id": "H046-M02",
+          "display_order": 2,
+          "category": "参考图谱",
+          "title": "跨组织相似细胞检索",
+          "principle": "在标准化表征中检索状态邻居，并用对应组织的细胞组成及外部功能证据复核。",
+          "answers": "候选培养体系对哪些组织细胞状态有可核对的对应？",
+          "sample_design": "将组织参照、体外体系和独立供者按谱系匹配，记录检索库覆盖。",
+          "limitations": "捕捉到相似表达状态仍可能缺少对应组织功能和微环境。",
+          "source_ids": [
+            "H046S007",
+            "H046S015",
+            "H046S018"
+          ],
+          "workflow": "先比较谱系覆盖，再按查询细胞检查邻居来源及匹配稳定性，最后标记已有复测的候选。",
+          "quality_control": "分开报告各供者命中占比，排查某一平台或培养批次对近邻结果的支配。",
+          "result_interpretation": "证据强度随罕见状态覆盖和功能读数而变，检索距离只说明表征中的接近程度。"
+        },
+        {
+          "method_id": "H046-M03",
+          "display_order": 3,
+          "category": "空间组学",
+          "title": "图像与空间分子信号交叉核对",
+          "principle": "把图像区域或细胞邻域的预测同位置匹配的空间组学测量对照。",
+          "answers": "哪些区域和邻域能稳定恢复特定分子或细胞信号？",
+          "sample_design": "按患者和切片区分训练及复核数据，保留区域、像素尺度和配准来源。",
+          "limitations": "连续切片存在组织形变，局部信号难以逐细胞一一对应。",
+          "source_ids": [
+            "H046S003",
+            "H046S008",
+            "H046S010",
+            "H046S011",
+            "H046S017"
+          ],
+          "workflow": "先确定可比较区域，再汇总留出切片的空间误差并分开查看不同组织邻域。",
+          "quality_control": "逐切片确认配准偏差、组织缺损及患者重复，显示空间实测中未覆盖的区域。",
+          "result_interpretation": "形态相关预测可生成后续空间测量的假设，推断覆盖应以独立切片判断。"
+        },
+        {
+          "method_id": "H046-M04",
+          "display_order": 4,
+          "category": "功能预测",
+          "title": "留出扰动的响应验证",
+          "principle": "比较预测变化与观测的细胞状态或蛋白变化，并量化干扰背景及其方差。",
+          "answers": "已见与未见扰动下，模型能否预测方向、效应量和候选顺序？",
+          "sample_design": "把扰动类别、细胞背景与供者分别建列，安排可比的未扰动和实测对照。",
+          "limitations": "转录响应与蛋白和功能终点间存在时间差，不同单位的效应不可直接合并。",
+          "source_ids": [
+            "H046S006",
+            "H046S014",
+            "H046S019",
+            "H046S020"
+          ],
+          "workflow": "在相同样本切分中分别汇总效应大小和候选排序，并核对后续功能测量覆盖的假设。",
+          "quality_control": "核对实验批次是否与条件重合，分开呈现同类已见、跨类别和跨背景的误差。",
+          "result_interpretation": "多层读出一致可提高候选优先级，未测组织的外推应保留原评估范围。"
+        },
+        {
+          "method_id": "H046-M05",
+          "display_order": 5,
+          "category": "表观组学",
+          "title": "单细胞可及性映射",
+          "principle": "用染色质可及性表征对齐图谱与查询数据，并将调控候选与配对模态比较。",
+          "answers": "新样本落在哪些已知状态附近，哪些状态需要新参照？",
+          "sample_design": "保存图谱来源、位点集合、组织类别和是否同源配对的表达数据。",
+          "limitations": "可及性稀疏和覆盖变化可能改变状态相似度，候选位点关联仍需外部验证。",
+          "source_ids": [
+            "H046S005",
+            "H046S009",
+            "H046S012",
+            "H046S013"
+          ],
+          "workflow": "读取图谱版本与组织覆盖，根据留出样本检查状态映射，再把可配对的转录信号列在同一证据层级。",
+          "quality_control": "比较稀疏样本的映射误差，检查位点集合不匹配、细胞组成差异和标签冲突。",
+          "result_interpretation": "与配对表达一致的可及性变化支持后续调控假设，其因果方向依赖独立证据。"
+        }
+      ],
+      "shared_findings": [
+        {
+          "finding_id": "H046-C01",
+          "display_order": 1,
+          "title": "预训练模型的优势受测试分布约束",
+          "shared_result": "代表模型在各自的注释和网络任务中呈现迁移能力，组织与供者的重合程度影响评估。",
+          "research_use": "用相同留出单位和基线比较任务表现。",
+          "boundary": "模型规模无法单独预测稀有状态的适用性。",
+          "source_ids": [
+            "H046S001",
+            "H046S002",
+            "H046S004",
+            "H046S016"
+          ]
+        },
+        {
+          "finding_id": "H046-C02",
+          "display_order": 2,
+          "title": "图谱相似性可连接组织和体外体系",
+          "shared_result": "跨组织检索与人肠上皮保真度研究均表明，相似表征可用于比较特定细胞状态。",
+          "research_use": "保留高频及低频谱系的状态缺口。",
+          "boundary": "已复核的匹配仅覆盖受测细胞状态。",
+          "source_ids": [
+            "H046S007",
+            "H046S015",
+            "H046S018"
+          ]
+        },
+        {
+          "finding_id": "H046-C03",
+          "display_order": 3,
+          "title": "空间数据为邻域预测提供参照",
+          "shared_result": "空间预训练、组织学配对和虚拟空间分层分别利用实测空间信息建立不同尺度的预测。",
+          "research_use": "按切片与区域核查预测是否维持空间异质性。",
+          "boundary": "未测组学的推断可信度取决于独立空间复核。",
+          "source_ids": [
+            "H046S008",
+            "H046S010",
+            "H046S011",
+            "H046S017"
+          ]
+        },
+        {
+          "finding_id": "H046-C04",
+          "display_order": 4,
+          "title": "扰动效应需要考虑供者差异",
+          "shared_result": "供者感知统计和跨数据模态扰动建模提供了互补的复核路径。",
+          "research_use": "分开记录扰动标签、条件和功能终点。",
+          "boundary": "不同扰动和测量时点的观测效应不可直接互换。",
+          "source_ids": [
+            "H046S006",
+            "H046S014",
+            "H046S019",
+            "H046S020"
+          ]
+        },
+        {
+          "finding_id": "H046-C05",
+          "display_order": 5,
+          "title": "染色质参照限定可及性预测",
+          "shared_result": "可及性模型与开放语料使研究能够检查参考映射与表观状态覆盖。",
+          "research_use": "引用图谱版本并指出未覆盖组织。",
+          "boundary": "图谱映射支持关联判断，调控因果仍需独立检验。",
+          "source_ids": [
+            "H046S005",
+            "H046S009",
+            "H046S012",
+            "H046S013"
+          ]
+        }
+      ],
+      "timeline": [
+        {
+          "display_order": 1,
+          "year": 2023,
+          "discovery": "Geneformer 将预训练单细胞表征用于数据受限的调控网络任务。",
+          "application": "以留出数据检查迁移表现，并把模型候选交给独立功能证据。",
+          "source_ids": [
+            "H046S001"
+          ]
+        },
+        {
+          "display_order": 2,
+          "year": 2024,
+          "discovery": "scGPT、scFoundation 与 SCimilarity 将注释、通用表征和大图谱相似检索用于系统评估。",
+          "application": "分别报告任务、参照样本及已验证的细胞状态。",
+          "source_ids": [
+            "H046S002",
+            "H046S004",
+            "H046S007"
+          ]
+        },
+        {
+          "display_order": 3,
+          "year": 2025,
+          "discovery": "空间与表观基础模型将邻域、组织图像和可及性纳入建模。",
+          "application": "保留空间实测与组织配对作为可验证的外部约束。",
+          "source_ids": [
+            "H046S008",
+            "H046S009",
+            "H046S010",
+            "H046S011"
+          ]
+        },
+        {
+          "display_order": 4,
+          "year": 2026,
+          "discovery": "通用嵌入与人肠细胞保真度分析扩展了跨参照比较的范围。",
+          "application": "复核跨物种或体外体系映射时，报告组织和谱系的覆盖缺口。",
+          "source_ids": [
+            "H046S012",
+            "H046S015",
+            "H046S018"
+          ]
+        },
+        {
+          "display_order": 5,
+          "year": 2026,
+          "discovery": "UniPert-G2CP 与 ProteinTalks 扩展了扰动筛选及蛋白组的虚拟响应任务。",
+          "application": "将独立读数按细胞背景与实验条件分层，限制未测情境的外推。",
+          "source_ids": [
+            "H046S019",
+            "H046S020"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "source_id": "H046S001",
+          "title": "Transfer learning enables predictions in network biology",
+          "authors": "Theodoris CV; Xiao L; Chopra A et al.",
+          "journal": "Nature",
+          "published_date": "2023-06",
+          "doi": "10.1038/s41586-023-06139-9",
+          "pmid": "37258680",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/37258680/",
+          "source_type": "primary_research",
+          "study_context": "人单细胞转录图谱",
+          "study_design": "Geneformer 预训练及下游迁移评估",
+          "usable_for": "评价数据受限的网络任务",
+          "limitations": "候选依赖下游语境与独立验证"
+        },
+        {
+          "source_id": "H046S002",
+          "title": "scGPT: toward building a foundation model for single-cell multi-omics using generative AI",
+          "authors": "Cui H; Wang C; Maan H et al.",
+          "journal": "Nat Methods",
+          "published_date": "2024-02-26",
+          "doi": "10.1038/s41592-024-02201-0",
+          "pmid": "38409223",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38409223/",
+          "source_type": "primary_research",
+          "study_context": "单细胞多组学",
+          "study_design": "scGPT 及多类基准任务",
+          "usable_for": "对照注释与扰动预测的任务差异",
+          "limitations": "各基准的数据与评估目标不同"
+        },
+        {
+          "source_id": "H046S003",
+          "title": "Spatial transition tensor of single cells",
+          "authors": "Zhou P; Bocci F; Li T et al.",
+          "journal": "Nat Methods",
+          "published_date": "2024-05-16",
+          "doi": "10.1038/s41592-024-02266-x",
+          "pmid": "38755322",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38755322/",
+          "source_type": "primary_research",
+          "study_context": "单细胞及空间转录组",
+          "study_design": "空间受限状态转换建模",
+          "usable_for": "提出空间动态候选",
+          "limitations": "从截面表达推断轨迹"
+        },
+        {
+          "source_id": "H046S004",
+          "title": "Large-scale foundation model on single-cell transcriptomics",
+          "authors": "Hao M; Gong J; Zeng X et al.",
+          "journal": "Nat Methods",
+          "published_date": "2024-06-06",
+          "doi": "10.1038/s41592-024-02305-7",
+          "pmid": "38844628",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38844628/",
+          "source_type": "primary_research",
+          "study_context": "人单细胞转录组语料",
+          "study_design": "scFoundation 预训练和任务评估",
+          "usable_for": "比较模型覆盖与任务表现",
+          "limitations": "实验表现受评估数据分布约束"
+        },
+        {
+          "source_id": "H046S005",
+          "title": "Profiling cell identity and tissue architecture with single-cell and spatial transcriptomics",
+          "authors": "Gulati GS; D'Silva JP; Liu Y et al.",
+          "journal": "Nat Rev Mol Cell Biol",
+          "published_date": "2024-08-21",
+          "doi": "10.1038/s41580-024-00768-2",
+          "pmid": "39169166",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39169166/",
+          "source_type": "review",
+          "study_context": "细胞身份与组织构建",
+          "study_design": "综合解离及空间转录组方法",
+          "usable_for": "理解模态特有限制",
+          "limitations": "综述未直接比较新模型"
+        },
+        {
+          "source_id": "H046S006",
+          "title": "Robust identification of perturbed cell types in single-cell RNA-seq data",
+          "authors": "Nicol PB; Paulson D; Qian G et al.",
+          "journal": "Nat Commun",
+          "published_date": "2024-09-01",
+          "doi": "10.1038/s41467-024-51649-3",
+          "pmid": "39218971",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39218971/",
+          "source_type": "primary_research",
+          "study_context": "多供者转录组样本",
+          "study_design": "scDist 模拟与疾病数据验证",
+          "usable_for": "说明个体波动对扰动统计的影响",
+          "limitations": "结果随队列结构与细胞覆盖而变"
+        },
+        {
+          "source_id": "H046S007",
+          "title": "A cell atlas foundation model for scalable search of similar human cells",
+          "authors": "Heimberg G; Kuo T; DePianto DJ et al.",
+          "journal": "Nature",
+          "published_date": "2024-11-20",
+          "doi": "10.1038/s41586-024-08411-y",
+          "pmid": "39566551",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39566551/",
+          "source_type": "primary_research",
+          "study_context": "人图谱与纤维化相关细胞",
+          "study_design": "SCimilarity 相似检索及部分实验复核",
+          "usable_for": "评估跨组织状态匹配",
+          "limitations": "实验复核覆盖特定体外匹配"
+        },
+        {
+          "source_id": "H046S008",
+          "title": "A visual-omics foundation model to bridge histopathology with spatial transcriptomics",
+          "authors": "Chen W; Zhang P; Tran TN et al.",
+          "journal": "Nat Methods",
+          "published_date": "2025-05-29",
+          "doi": "10.1038/s41592-025-02707-1",
+          "pmid": "40442373",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40442373/",
+          "source_type": "primary_research",
+          "study_context": "组织图像与转录配对",
+          "study_design": "OmiCLIP 对齐与多任务验证",
+          "usable_for": "对照病理图像至分子预测",
+          "limitations": "误差依赖组织、切片与测量模态"
+        },
+        {
+          "source_id": "H046S009",
+          "title": "EpiAgent: foundation model for single-cell epigenomics",
+          "authors": "Chen X; Li K; Cui X et al.",
+          "journal": "Nat Methods",
+          "published_date": "2025-09-25",
+          "doi": "10.1038/s41592-025-02822-z",
+          "pmid": "40999099",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40999099/",
+          "source_type": "primary_research",
+          "study_context": "单细胞染色质可及性",
+          "study_design": "EpiAgent 表征及跨任务验证",
+          "usable_for": "评估表观数据参考映射",
+          "limitations": "预测依赖可及性图谱覆盖"
+        },
+        {
+          "source_id": "H046S010",
+          "title": "Nicheformer: a foundation model for single-cell and spatial omics",
+          "authors": "Tejada-Lapuerta A; Schaar AC; Gutgesell R et al.",
+          "journal": "Nat Methods",
+          "published_date": "2025-10-30",
+          "doi": "10.1038/s41592-025-02814-z",
+          "pmid": "41168487",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41168487/",
+          "source_type": "primary_research",
+          "study_context": "解离数据和空间组学",
+          "study_design": "Nicheformer 邻域预测任务",
+          "usable_for": "检验空间测量对预测的贡献",
+          "limitations": "空间参照缺少时不确定性上升"
+        },
+        {
+          "source_id": "H046S011",
+          "title": "High-parameter spatial multi-omics through histology-anchored integration",
+          "authors": "Liu Y; Wang C; Wang Z et al.",
+          "journal": "Nat Methods",
+          "published_date": "2025-12-17",
+          "doi": "10.1038/s41592-025-02926-6",
+          "pmid": "41407925",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41407925/",
+          "source_type": "primary_research",
+          "study_context": "组织学与多层空间组学",
+          "study_design": "图像锚定的跨模态整合",
+          "usable_for": "比较局部配准与空间预测",
+          "limitations": "未配对区域需独立核对"
+        },
+        {
+          "source_id": "H046S012",
+          "title": "Human-scATAC-Corpus: a comprehensive database of scATAC-seq data",
+          "authors": "Chen X; Gao Z; Li K et al.",
+          "journal": "Nucleic Acids Res",
+          "published_date": "2026-01-06",
+          "doi": "10.1093/nar/gkaf1216",
+          "pmid": "41296545",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41296545/",
+          "source_type": "database_resource",
+          "study_context": "人单细胞可及性公开语料",
+          "study_design": "Human-scATAC-Corpus 汇集与标准化",
+          "usable_for": "追踪参考样本和适用范围",
+          "limitations": "语料覆盖不等于任务准确度"
+        },
+        {
+          "source_id": "H046S013",
+          "title": "Advances and challenges in single-cell RNA sequencing data analysis: a comprehensive review",
+          "authors": "Nesari AM; MotieGhader H; Ghorbian S",
+          "journal": "Brief Bioinform",
+          "published_date": "2026-01-07",
+          "doi": "10.1093/bib/bbaf723",
+          "pmid": "41619215",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41619215/",
+          "source_type": "review",
+          "study_context": "单细胞转录数据方法",
+          "study_design": "综述分析流程、基准及偏差",
+          "usable_for": "归纳跨队列评估问题",
+          "limitations": "建议需依靠具体数据复核"
+        },
+        {
+          "source_id": "H046S014",
+          "title": "Large-scale single-cell analysis and in silico perturbation reveal dynamic evolution of HCC: from initiation to therapeutic targeting",
+          "authors": "Xia P; Shuang S; Fu D et al.",
+          "journal": "NPJ Precis Oncol",
+          "published_date": "2026-01-30",
+          "doi": "10.1038/s41698-026-01307-2",
+          "pmid": "41617928",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41617928/",
+          "source_type": "primary_research",
+          "study_context": "肝细胞癌进展图谱",
+          "study_design": "单细胞整合与虚拟扰动筛选",
+          "usable_for": "提出进展相关的依赖候选",
+          "limitations": "依赖筛选与关联不能确定临床反应"
+        },
+        {
+          "source_id": "H046S015",
+          "title": "Quantifying the fidelity of in vitro human cell culture systems using a biomedical foundation model",
+          "authors": "Fujii S; Espenschied ST; Anand V et al.",
+          "journal": "Proc Natl Acad Sci U S A",
+          "published_date": "2026-03-20",
+          "doi": "10.1073/pnas.2520482123",
+          "pmid": "41860964",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41860964/",
+          "source_type": "primary_research",
+          "study_context": "人肠上皮培养与组织参照",
+          "study_design": "BMFM-RNA 衡量体外模型保真度",
+          "usable_for": "比较细胞谱系和状态的覆盖",
+          "limitations": "其他器官与功能需另行验证"
+        },
+        {
+          "source_id": "H046S016",
+          "title": "RegFormer: a single-cell foundation model powered by gene regulatory hierarchies",
+          "authors": "Hu L; Qin H; Zhang Y et al.",
+          "journal": "Nat Commun",
+          "published_date": "2026-05-05",
+          "doi": "10.1038/s41467-026-72198-x",
+          "pmid": "42086551",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42086551/",
+          "source_type": "primary_research",
+          "study_context": "单细胞及调控先验",
+          "study_design": "RegFormer 下游计算基准",
+          "usable_for": "对照调控先验与任务表现",
+          "limitations": "基准结果受先验和留出设定影响"
+        },
+        {
+          "source_id": "H046S017",
+          "title": "Cellular architecture and neighborhood-informed virtual spatial tumor profiling from histopathology",
+          "authors": "Li Y; Li Z; Quinton R et al.",
+          "journal": "Cell",
+          "published_date": "2026-06-16",
+          "doi": "10.1016/j.cell.2026.05.031",
+          "pmid": "42302781",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42302781/",
+          "source_type": "primary_research",
+          "study_context": "多癌种组织图像",
+          "study_design": "CANVAS 映射邻域并评价队列分层",
+          "usable_for": "检验图像推断邻域的研究用途",
+          "limitations": "分层结果不确定个体疗效"
+        },
+        {
+          "source_id": "H046S018",
+          "title": "Universal cell embedding provides a foundation model for cell biology",
+          "authors": "Rosen Y; Roohani Y; Agrawal A et al.",
+          "journal": "Nature",
+          "published_date": "2026-07-08",
+          "doi": "10.1038/s41586-026-10689-z",
+          "pmid": "42420460",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42420460/",
+          "source_type": "primary_research",
+          "study_context": "跨物种与组织单细胞图谱",
+          "study_design": "UCE 表征及未训练物种中的评估",
+          "usable_for": "比较细胞状态外推",
+          "limitations": "嵌入距离不是功能等同性的证据"
+        },
+        {
+          "source_id": "H046S019",
+          "title": "UniPert-G2CP bridges genetic and chemical screens from molecular representation to phenotype modeling",
+          "authors": "Li Y; Zeng M; Zhu J et al.",
+          "journal": "Cell",
+          "published_date": "2026-07-25",
+          "doi": "10.1016/j.cell.2026.06.005",
+          "pmid": "42497867",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42497867/",
+          "source_type": "primary_research",
+          "study_context": "遗传与化学扰动筛选",
+          "study_design": "联合模型及大规模筛选基准",
+          "usable_for": "比较不同扰动与表型",
+          "limitations": "依赖背景细胞及筛选的可比性"
+        },
+        {
+          "source_id": "H046S020",
+          "title": "An operational perturbation proteomics-based virtual cell model",
+          "authors": "Sun R; Qian L; Li Y et al.",
+          "journal": "Nature",
+          "published_date": "2026-09-09",
+          "doi": "10.1038/s41586-026-11001-9",
+          "pmid": "42717098",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42717098/",
+          "source_type": "primary_research",
+          "study_context": "扰动蛋白组、类器官和活检数据",
+          "study_design": "ProteinTalks 条件响应与迁移评估",
+          "usable_for": "比较蛋白组预测和候选排序",
+          "limitations": "外推限于受测模型及数据"
+        }
+      ]
+    },
+    {
+      "topic_id": "H047",
+      "title": "RNA 编辑与表观遗传编辑",
+      "topic_role": "research_deep_dive",
+      "overview": "RNA 编辑改变转录本的可读信息，表观遗传编辑改变染色质状态与转录活动。两条研究路线都需要解释观察到的分子改变是否足以恢复某一特定细胞功能，以及这种改变会在什么条件下持续或减弱。不同组织内的酶活、转录本丰度、局部染色质以及细胞更新速度影响读数，使跨模型比较存在明显瓶颈。\n\n从患者来源细胞与疾病动物模型到早期人体观察，可把证据依次放在靶位点、转录本与蛋白、细胞功能和受试者终点四个层级。RNA 研究通常同时考虑目标位点与邻近或全转录组变化。表观研究则需要局部标记、表达变化和随时间的持续性读数，并区分细胞代际记忆与残留干预的影响。\n\n比较不同文献时应记录细胞类型、受测位点、取样组织、读数分母、观察时间和对照，还要注明对全转录组或染色质评估所能覆盖的范围。来自细胞或非人灵长类的持续性可以帮助建立随访问题。人体小样本中的分子和功能信号仍须在对照、更长随访及安全性监测中确认。",
+      "sections": [
+        {
+          "section_id": "H047-SEC-01",
+          "title": "跨研究比较维度",
+          "body": "| 比较内容 | 应记录的信息 | 可支持的判断 |\n| --- | --- | --- |\n| 分子层级 | 碱基读数、剪接异构体、局部标记或转录变化 | 判断研究直接观测了哪一层的改变 |\n| 模型与位点 | 细胞谱系、组织、位点、疾病背景与物种 | 界定跨系统比较的适用范围 |\n| 特异性 | 邻近碱基、转录组或染色质检测范围及深度 | 区分已评估特异性和未观察区域 |\n| 功能读数 | 蛋白、细胞功能、组织表型或临床量表 | 核对功能恢复是否与分子结果配对 |\n| 持续性与安全 | 干预后取样时间、细胞更新和不良事件随访 | 分辨短期信号、记忆效应与长期未知 |",
+          "source_ids": []
+        },
+        {
+          "section_id": "H047-SEC-02",
+          "title": "内源 ADAR 与转录本层证据",
+          "body": "早期 RESTORE 和 LEAPER 研究在多类人源细胞中报告靶转录本碱基改变，一项工作还在患者来源成纤维细胞中观察到酶活变化。后续动物研究将转录本证据与组织生化读数配对，较新的 MIRROR 和结构机制研究则用于理解不同位点的效应差异。比较这些文章时，应先统一编辑分数的分母、可测转录本的范围和背景碱基读数，再列出同一份样本中是否有蛋白或功能数据。邻近碱基与位点外事件须分别描述，检测范围和灵敏度的差异也应作为结果的一部分。位点上观察到的改变可以支持转录本层结论，疾病层效果需看功能复核、人群和时间窗口。涉及患者变异时，还应注明读数来自分离的细胞还是患者组织。",
+          "source_ids": [
+            "H047S001",
+            "H047S002",
+            "H047S004",
+            "H047S009",
+            "H047S015"
+          ]
+        },
+        {
+          "section_id": "H047-SEC-03",
+          "title": "内源 RNA 调控与炎症语境",
+          "body": "炎症遗传学研究将部分疾病风险变异与双链 RNA 编辑降低及干扰素反应关联。细胞机制研究进一步区分了 ADAR1 对双链 RNA 的编辑依赖与非依赖作用，还观察到线粒体相关信号。肝纤维化模型的肝星状细胞结果与一组 ADAR1 变异相关银屑病研究提示，干扰素或其他炎症信号的解读依赖具体细胞与疾病语境。应将遗传关联、细胞机制、动物组织和患者表型放在各自的证据层级，比较等位变异的功能、受影响的细胞与终点。全组织炎症读数还可能同时反映细胞组成和状态改变，已知的通路参与可用于提出研究问题，跨疾病的因果指向需要各自的证据。读者还可检视同一谱系中编辑读数和干扰素反应的时序关系。",
+          "source_ids": [
+            "H047S005",
+            "H047S014",
+            "H047S017",
+            "H047S018"
+          ]
+        },
+        {
+          "section_id": "H047-SEC-04",
+          "title": "局部染色质标记与表达因果",
+          "body": "CRISPRoff 的细胞研究将可遗传的转录沉默与局部标记变化联系起来。系统性表观扰动发现，同一种染色质修饰的转录后果可以随顺式语境而异；针对 HBG 启动子的研究则在红系模型中检验去甲基化及相应去抑制。另一些研究把染色质状态作为影响 DNA 精准编辑读数的背景因素。比较时应明确标记、位置、细胞谱系与转录终点的对应，区分观察到的表观变化和被检验的功能作用。相同表达方向可能由多种过程造成，受测位点的细胞响应和其他位点的可泛化程度宜分开报告。可配对的局部及表达读数有助于限定因果解释和证据范围。标记恢复后的表达追踪可以进一步检验这类关联是否随时间维持。",
+          "source_ids": [
+            "H047S003",
+            "H047S007",
+            "H047S008",
+            "H047S010"
+          ]
+        },
+        {
+          "section_id": "H047-SEC-05",
+          "title": "持久性、细胞更新与跨物种",
+          "body": "小鼠表观沉默研究在干预后追踪了 Pcsk9 表达变化，非人灵长类工作为特定位点和组织补充了持续性证据。人源细胞的短暂表观干预研究和原代 T 细胞研究，则分别在特定谱系与细胞代际中描述输出维持。不同时间的变化幅度不能只按取样日数排序，比较应同时注明细胞增殖状态、组织更新、测到的残留信号与观察终点。若局部标记和目标蛋白的维持时间不同，应当报告两条时间线，避免混用代际记忆和单次分子读数。在人体中还需前瞻性比较更长时间的效果、细胞组成与合适的安全性终点，现有动物和细胞证据可协助选择复核指标。对比物种时也应保留末次取样的组织与实际随访到的样本数。",
+          "source_ids": [
+            "H047S006",
+            "H047S011",
+            "H047S012",
+            "H047S013"
+          ]
+        },
+        {
+          "section_id": "H047-SEC-06",
+          "title": "从分子响应走向人体可行性",
+          "body": "环状 RNA 相关研究在动物模型中把编辑与组织生化变化配对。杜氏肌营养不良研究则将外显子跳跃、肌营养不良蛋白恢复及功能读数放在患者来源细胞、非人灵长类和三名患者的探索性观察中比较，反映了从分子到临床终点的证据递进。阅读时应注明测的是碱基改变、剪接变化还是蛋白和运动功能，并分别记录受测部位、可评估人数与随访时间。小样本人体结果可以支持可行性假设，个体背景、共同干预和自然病程也可能影响功能变化。与患病人群有关的持久疗效、罕见不良事件和适用变异范围仍需合适对照和更大规模的长期随访。功能量表的自然波动和独立蛋白检测结果宜与现有观察一并核对。",
+          "source_ids": [
+            "H047S002",
+            "H047S004",
+            "H047S012",
+            "H047S016"
+          ]
+        },
+        {
+          "section_id": "H047-SEC-07",
+          "title": "研究技术",
+          "body": "可对照转录本位点与异构体、局部染色质与表达、炎症状态及随访读数。方法卡着重区分分子测量、功能验证和已有的人体观察，并提示按谱系、位点和时间记录结果。",
+          "source_ids": [
+            "H047S005",
+            "H047S007",
+            "H047S008",
+            "H047S010",
+            "H047S014",
+            "H047S016"
+          ]
+        },
+        {
+          "section_id": "H047-SEC-08",
+          "title": "科研参考范围",
+          "body": "本专题用于理解不同编辑证据的对象与边界。细胞、动物和少数受试者中的观察用于形成研究假设，临床适用性、安全性及监管状态需要依据适应证、研究阶段和主管机构资料分别核查。",
+          "source_ids": []
+        }
+      ],
+      "methods": [
+        {
+          "method_id": "H047-M01",
+          "display_order": 1,
+          "category": "转录本分析",
+          "title": "位点与旁观碱基的证据对照",
+          "principle": "将目标转录本位点读数与邻近碱基及可测转录本中的背景变化分层汇总。",
+          "answers": "报道的分子效应有多大，观察范围能约束哪些特异性结论？",
+          "sample_design": "比较同一细胞谱系、同一目标转录本及可比时间点的已发表读数。",
+          "limitations": "表达水平过低或覆盖差的转录本限制排查能力。",
+          "source_ids": [
+            "H047S001",
+            "H047S002",
+            "H047S004",
+            "H047S009",
+            "H047S015"
+          ],
+          "workflow": "核对研究给出的位点、转录本与覆盖范围，分别列出目标读数和检测到的旁观变化。",
+          "quality_control": "核查不同研究的读数分母、既有编辑背景和无法比较的低覆盖区域。",
+          "result_interpretation": "较高的位点改变支持分子层证据，功能和安全性应引用另有对应指标的结果。"
+        },
+        {
+          "method_id": "H047-M02",
+          "display_order": 2,
+          "category": "功能验证",
+          "title": "剪接、蛋白与表型配对",
+          "principle": "依据相同对象上的异构体、蛋白和功能读数比较分子信号的下游关联。",
+          "answers": "分子层变化与功能层观察能否在同一模型或受试者对应？",
+          "sample_design": "标注模型疾病背景、组织、受试者数和指标实际测量时间。",
+          "limitations": "不同组织的异构体及蛋白只有在研究明确对应时才可作纵向比较。",
+          "source_ids": [
+            "H047S002",
+            "H047S004",
+            "H047S016"
+          ],
+          "workflow": "阅读各层读数的取样说明，依次对齐剪接、蛋白和功能记录，并列明缺少配对的对象。",
+          "quality_control": "检查失访、指标缺失与终点窗口，区分少数样本早期信号和受试人群结果。",
+          "result_interpretation": "多层一致提高可行性判断，个体功能变化仍可能受病程和共同干预影响。"
+        },
+        {
+          "method_id": "H047-M03",
+          "display_order": 3,
+          "category": "表观组学",
+          "title": "局部标记与表达联合读出",
+          "principle": "把染色质标记与对应基因表达的时间与细胞语境配对，定位可解释的局部改变。",
+          "answers": "在观察到的谱系和位点内，局部标记与转录变化如何对应？",
+          "sample_design": "以受测位点、基因表达和细胞类型为主键对照已发表结果。",
+          "limitations": "体外细胞的局部结果覆盖有限，其他调控位点可能表现出不同方向。",
+          "source_ids": [
+            "H047S003",
+            "H047S007",
+            "H047S008",
+            "H047S010"
+          ],
+          "workflow": "提取标记类别、位置和同步测得的表达，分列直接扰动支持与相关性观察。",
+          "quality_control": "核对等位背景、谱系组成差异以及局部测量的阴性或未覆盖区域。",
+          "result_interpretation": "标记与表达方向吻合支持候选通路，作用范围以受测位点和细胞定义。"
+        },
+        {
+          "method_id": "H047-M04",
+          "display_order": 4,
+          "category": "时序分析",
+          "title": "表观记忆的随访比较",
+          "principle": "沿观察时间比较染色质标记、表达、细胞增殖和组织表型的维持。",
+          "answers": "已报告的维持来自何种模型，支持多长的观察区间？",
+          "sample_design": "区分体外增殖、动物组织和非人灵长类，不混合各代际的分母。",
+          "limitations": "残留干预信号和细胞群体更新均可能影响纵向结果。",
+          "source_ids": [
+            "H047S006",
+            "H047S011",
+            "H047S012",
+            "H047S013"
+          ],
+          "workflow": "将干预后的关键观察时点对齐，并为标记、蛋白和细胞状态分别保留时间序列。",
+          "quality_control": "查看相同组织或谱系是否连续取样，记录范围外的随访缺失和更新状态。",
+          "result_interpretation": "持久性结论截至末次有可比证据的时点，临床随访仍需独立判断。"
+        },
+        {
+          "method_id": "H047-M05",
+          "display_order": 5,
+          "category": "疾病语境",
+          "title": "编辑状态与炎症读数分层",
+          "principle": "把受试者遗传变异、细胞双链 RNA 状态与炎症终点按研究层级对照。",
+          "answers": "现有结果支持群体关联、细胞机制还是组织层功能变化？",
+          "sample_design": "注明人体遗传证据、患者来源细胞和动物组织的病例来源及分层。",
+          "limitations": "不同疾病的免疫细胞和组织汇总读数差异较大。",
+          "source_ids": [
+            "H047S005",
+            "H047S014",
+            "H047S017",
+            "H047S018"
+          ],
+          "workflow": "并列遗传关联、分子介质与下游炎症读数，逐项标出证据所在的组织和人群。",
+          "quality_control": "复核共病、遗传背景、细胞比例和其他刺激对干扰素读数的影响。",
+          "result_interpretation": "同一通路在不同疾病可有不同作用，结论应保留细胞与疾病限定。"
+        }
+      ],
+      "shared_findings": [
+        {
+          "finding_id": "H047-C01",
+          "display_order": 1,
+          "title": "RNA 编辑与功能证据需配对",
+          "shared_result": "早期细胞和动物研究同时报告了局部转录本改变与部分生化或功能读数。",
+          "research_use": "在综述中标出两类证据是否来自同一对象。",
+          "boundary": "未测蛋白或功能的模型只能约束分子层解释。",
+          "source_ids": [
+            "H047S001",
+            "H047S002",
+            "H047S004",
+            "H047S015"
+          ]
+        },
+        {
+          "finding_id": "H047-C02",
+          "display_order": 2,
+          "title": "染色质作用具有语境依赖",
+          "shared_result": "表观沉默和去甲基化结果都受到调控位置及细胞谱系影响。",
+          "research_use": "并列标记类型、位点、转录本和谱系。",
+          "boundary": "受测位点的效应不能解释所有调控区。",
+          "source_ids": [
+            "H047S003",
+            "H047S007",
+            "H047S008",
+            "H047S010"
+          ]
+        },
+        {
+          "finding_id": "H047-C03",
+          "display_order": 3,
+          "title": "持久性应分读数和模型记录",
+          "shared_result": "多个临床前系统报告延续表达变化，但随访时长和组织更新不同。",
+          "research_use": "分别记录标记、表达和细胞代际变化。",
+          "boundary": "已报告的时程无法给出人体长期安全性。",
+          "source_ids": [
+            "H047S006",
+            "H047S011",
+            "H047S012",
+            "H047S013"
+          ]
+        },
+        {
+          "finding_id": "H047-C04",
+          "display_order": 4,
+          "title": "ADAR1 调控的炎症信号随组织而变",
+          "shared_result": "关联数据及细胞实验支持编辑与双链 RNA 感知的联系，并提示疾病语境的重要性。",
+          "research_use": "分别比对遗传关联和已验证的细胞机制。",
+          "boundary": "肝星状细胞或皮肤中的现象需在各自疾病语境解释。",
+          "source_ids": [
+            "H047S005",
+            "H047S014",
+            "H047S017",
+            "H047S018"
+          ]
+        },
+        {
+          "finding_id": "H047-C05",
+          "display_order": 5,
+          "title": "少数患者的结果提供可行性线索",
+          "shared_result": "肌营养不良研究报告分子、蛋白及部分功能的初始人体观察。",
+          "research_use": "将患者数、受测组织、终点及随访和动物结果分开记录。",
+          "boundary": "三名患者的探索性观察不足以推断适用人群和持久疗效。",
+          "source_ids": [
+            "H047S004",
+            "H047S016"
+          ]
+        }
+      ],
+      "timeline": [
+        {
+          "display_order": 1,
+          "year": 2019,
+          "discovery": "两项早期研究以人源细胞报告借助内源 ADAR 的靶向 RNA 编辑。",
+          "application": "核对靶位点、旁观碱基以及已有的功能读出。",
+          "source_ids": [
+            "H047S001",
+            "H047S002"
+          ]
+        },
+        {
+          "display_order": 2,
+          "year": 2021,
+          "discovery": "CRISPRoff 工作在细胞模型中检验可遗传的转录沉默。",
+          "application": "将局部表观读数与跨细胞代际的转录变化配对。",
+          "source_ids": [
+            "H047S003"
+          ]
+        },
+        {
+          "display_order": 3,
+          "year": 2024,
+          "discovery": "动物表观沉默研究与系统性染色质扰动研究分别补充持续性与语境依赖证据。",
+          "application": "按受测组织、位点和时间记录可比较的效应。",
+          "source_ids": [
+            "H047S006",
+            "H047S007",
+            "H047S008"
+          ]
+        },
+        {
+          "display_order": 4,
+          "year": 2025,
+          "discovery": "人源细胞和非人灵长类工作分别扩大了评估表观状态维持的模型范围。",
+          "application": "分开比较组织更新和细胞增殖相关的随访。",
+          "source_ids": [
+            "H047S010",
+            "H047S011",
+            "H047S012",
+            "H047S013"
+          ]
+        },
+        {
+          "display_order": 5,
+          "year": 2026,
+          "discovery": "结构工作扩展了转录本编辑的解释，肌营养不良工作报告三名患者的探索性结果。",
+          "application": "机制研究、动物功能及早期人体观察各对应独立的证据边界。",
+          "source_ids": [
+            "H047S014",
+            "H047S015",
+            "H047S016",
+            "H047S018"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "source_id": "H047S001",
+          "title": "Precise RNA editing by recruiting endogenous ADARs with antisense oligonucleotides",
+          "authors": "Merkle T; Merz S; Reautschnig P et al.",
+          "journal": "Nat Biotechnol",
+          "published_date": "2019-01-28",
+          "doi": "10.1038/s41587-019-0013-6",
+          "pmid": "30692694",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/30692694/",
+          "source_type": "primary_research",
+          "study_context": "人细胞与疾病相关转录本",
+          "study_design": "RESTORE 的细胞分子与部分功能读数",
+          "usable_for": "比较内源 ADAR 相关位点变化",
+          "limitations": "细胞证据未建立临床结果"
+        },
+        {
+          "source_id": "H047S002",
+          "title": "Programmable RNA editing by recruiting endogenous ADAR using engineered RNAs",
+          "authors": "Qu L; Yi Z; Zhu S et al.",
+          "journal": "Nat Biotechnol",
+          "published_date": "2019-07-15",
+          "doi": "10.1038/s41587-019-0178-z",
+          "pmid": "31308540",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/31308540/",
+          "source_type": "primary_research",
+          "study_context": "人细胞和患者来源成纤维细胞",
+          "study_design": "LEAPER 的编辑和酶活评估",
+          "usable_for": "比较分子与功能读数",
+          "limitations": "受测细胞与突变范围有限"
+        },
+        {
+          "source_id": "H047S003",
+          "title": "Genome-wide programmable transcriptional memory by CRISPR-based epigenome editing",
+          "authors": "Nuñez JK; Chen J; Pommier GC et al.",
+          "journal": "Cell",
+          "published_date": "2021-04-09",
+          "doi": "10.1016/j.cell.2021.03.025",
+          "pmid": "33838111",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/33838111/",
+          "source_type": "primary_research",
+          "study_context": "细胞染色质与转录记忆",
+          "study_design": "CRISPRoff 后的组学与遗传维持评估",
+          "usable_for": "确认特定细胞中的转录记忆",
+          "limitations": "记忆受位点和谱系语境限制"
+        },
+        {
+          "source_id": "H047S004",
+          "title": "Engineered circular ADAR-recruiting RNAs increase the efficiency and fidelity of RNA editing in vitro and in vivo",
+          "authors": "Yi Z; Qu L; Tang H et al.",
+          "journal": "Nat Biotechnol",
+          "published_date": "2022-02-10",
+          "doi": "10.1038/s41587-021-01180-3",
+          "pmid": "35145313",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/35145313/",
+          "source_type": "preclinical_research",
+          "study_context": "人细胞与 Hurler 综合征小鼠",
+          "study_design": "RNA 编辑与肝组织生化读数",
+          "usable_for": "连接转录本及组织功能",
+          "limitations": "动物组织结果需独立转化"
+        },
+        {
+          "source_id": "H047S005",
+          "title": "RNA editing underlies genetic risk of common inflammatory diseases",
+          "authors": "Li Q; Gloudemans MJ; Geisinger JM et al.",
+          "journal": "Nature",
+          "published_date": "2022-08-03",
+          "doi": "10.1038/s41586-022-05052-x",
+          "pmid": "35922514",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/35922514/",
+          "source_type": "primary_research",
+          "study_context": "常见炎症病遗传数据",
+          "study_design": "风险变异、RNA 编辑和干扰素的整合分析",
+          "usable_for": "识别疾病机制候选",
+          "limitations": "关联依赖样本和统计语境"
+        },
+        {
+          "source_id": "H047S006",
+          "title": "Durable and efficient gene silencing in vivo by hit-and-run epigenome editing",
+          "authors": "Cappelluti MA; Mollica Poeta V; Valsoni S et al.",
+          "journal": "Nature",
+          "published_date": "2024-02-28",
+          "doi": "10.1038/s41586-024-07087-8",
+          "pmid": "38418872",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38418872/",
+          "source_type": "preclinical_research",
+          "study_context": "小鼠肝脏表观沉默",
+          "study_design": "观察靶基因及循环蛋白随时间变化",
+          "usable_for": "评价临床前维持时间",
+          "limitations": "局限于受测组织和靶标"
+        },
+        {
+          "source_id": "H047S007",
+          "title": "Chromatin context-dependent regulation and epigenetic manipulation of prime editing",
+          "authors": "Li X; Chen W; Martin BK et al.",
+          "journal": "Cell",
+          "published_date": "2024-04-11",
+          "doi": "10.1016/j.cell.2024.03.020",
+          "pmid": "38608704",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38608704/",
+          "source_type": "primary_research",
+          "study_context": "细胞中的精准 DNA 编辑背景",
+          "study_design": "比较染色质背景和位点读数",
+          "usable_for": "识别表观状态与编辑读数关联",
+          "limitations": "测量的是 DNA 编辑相关过程"
+        },
+        {
+          "source_id": "H047S008",
+          "title": "Systematic epigenome editing captures the context-dependent instructive function of chromatin modifications",
+          "authors": "Policarpi C; Munafò M; Tsagkris S et al.",
+          "journal": "Nat Genet",
+          "published_date": "2024-05-09",
+          "doi": "10.1038/s41588-024-01706-w",
+          "pmid": "38724747",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38724747/",
+          "source_type": "primary_research",
+          "study_context": "人细胞顺式调控区域",
+          "study_design": "系统性染色质扰动与表达评估",
+          "usable_for": "判断标记的语境依赖",
+          "limitations": "受测位点和细胞有限"
+        },
+        {
+          "source_id": "H047S009",
+          "title": "Improved RNA base editing with guide RNAs mimicking highly edited endogenous ADAR substrates",
+          "authors": "Sun Y; Cao Y; Song Y et al.",
+          "journal": "Nat Biotechnol",
+          "published_date": "2025-04-03",
+          "doi": "10.1038/s41587-025-02628-6",
+          "pmid": "40181169",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40181169/",
+          "source_type": "preclinical_research",
+          "study_context": "人细胞和动物来源肝细胞",
+          "study_design": "目标及邻近编辑读数比较",
+          "usable_for": "比较位点与细胞间效应差异",
+          "limitations": "编辑分数不能预测人体疗效"
+        },
+        {
+          "source_id": "H047S010",
+          "title": "Removal of promoter CpG methylation by epigenome editing reverses HBG silencing",
+          "authors": "Bell HW; Feng R; Shah M et al.",
+          "journal": "Nat Commun",
+          "published_date": "2025-07-27",
+          "doi": "10.1038/s41467-025-62177-z",
+          "pmid": "40715076",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40715076/",
+          "source_type": "primary_research",
+          "study_context": "红系细胞和 HBG 启动子",
+          "study_design": "局部甲基化与转录去抑制对照",
+          "usable_for": "检验受测启动子的调控关系",
+          "limitations": "疾病人群结果需要临床证据"
+        },
+        {
+          "source_id": "H047S011",
+          "title": "Programmable epigenome editing by transient delivery of CRISPR epigenome editor ribonucleoproteins",
+          "authors": "Xu D; Besselink S; Ramadoss GN et al.",
+          "journal": "Nat Commun",
+          "published_date": "2025-08-26",
+          "doi": "10.1038/s41467-025-63167-x",
+          "pmid": "40858609",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40858609/",
+          "source_type": "preclinical_research",
+          "study_context": "人源细胞及干细胞来源神经元",
+          "study_design": "短暂表观干预后的表达追踪",
+          "usable_for": "描述受测谱系的表达维持",
+          "limitations": "细胞效应未验证人体持续性"
+        },
+        {
+          "source_id": "H047S012",
+          "title": "Design of optimized epigenetic regulators for durable gene silencing with application to PCSK9 in nonhuman primates",
+          "authors": "Mao S; Peng W; Feng Z et al.",
+          "journal": "Nat Biotechnol",
+          "published_date": "2025-10-01",
+          "doi": "10.1038/s41587-025-02838-y",
+          "pmid": "41034497",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41034497/",
+          "source_type": "preclinical_research",
+          "study_context": "非人灵长类及其他模型",
+          "study_design": "PCSK9 相关沉默及多组学随访",
+          "usable_for": "评估受测组织中的持续性",
+          "limitations": "动物观察不能建立人体安全性"
+        },
+        {
+          "source_id": "H047S013",
+          "title": "Integrated epigenetic and genetic programming of primary human T cells",
+          "authors": "Goudy L; Ha A; Borah AA et al.",
+          "journal": "Nat Biotechnol",
+          "published_date": "2025-10-21",
+          "doi": "10.1038/s41587-025-02856-w",
+          "pmid": "41120666",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41120666/",
+          "source_type": "preclinical_research",
+          "study_context": "原代人 T 细胞及转移模型",
+          "study_design": "比较表观状态、分裂和细胞表型",
+          "usable_for": "考察代际中沉默的维持",
+          "limitations": "人源细胞并非人体试验"
+        },
+        {
+          "source_id": "H047S014",
+          "title": "ADAR1 regulates dsRNA formation in nuclear and mitochondrial transcripts through editing-dependent and -independent mechanisms",
+          "authors": "Shin H; Dorrity TJ; Aruda J et al.",
+          "journal": "Cell Rep",
+          "published_date": "2026-03-07",
+          "doi": "10.1016/j.celrep.2026.117026",
+          "pmid": "41800619",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41800619/",
+          "source_type": "primary_research",
+          "study_context": "细胞双链 RNA 与线粒体背景",
+          "study_design": "ADAR1 调控机制与分层读数",
+          "usable_for": "区分编辑依赖与非依赖机制",
+          "limitations": "细胞模型中的应激条件特定"
+        },
+        {
+          "source_id": "H047S015",
+          "title": "RNA structure programs endogenous ADAR for precise and efficient editing",
+          "authors": "Song D; Liu G; Zhang W et al.",
+          "journal": "Cell",
+          "published_date": "2026-06-10",
+          "doi": "10.1016/j.cell.2026.04.047",
+          "pmid": "42269608",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42269608/",
+          "source_type": "preclinical_research",
+          "study_context": "RNA 结构与人 ADAR",
+          "study_design": "结构预测、生化及细胞机制评估",
+          "usable_for": "解释同类位点编辑差异",
+          "limitations": "机制工作缺少临床疗效评估"
+        },
+        {
+          "source_id": "H047S016",
+          "title": "Long-term reversal of Duchenne muscular dystrophy via circular arRNA-guided exon skipping in monkeys and humans",
+          "authors": "Guo W; Tang H; Yi Z et al.",
+          "journal": "Cell",
+          "published_date": "2026-06-10",
+          "doi": "10.1016/j.cell.2026.05.030",
+          "pmid": "42269605",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42269605/",
+          "source_type": "early_clinical_research",
+          "study_context": "杜氏肌营养不良患者、细胞与动物",
+          "study_design": "跨模型比较和三名患者的人体观察",
+          "usable_for": "比较外显子跳跃、蛋白及功能信号",
+          "limitations": "人体样本量小且需更长对照随访"
+        },
+        {
+          "source_id": "H047S017",
+          "title": "Targeting ADAR1-mediated RNA editing inhibits hepatic stellate cell activation and liver fibrosis by enhancing HSC-intrinsic innate immunity",
+          "authors": "Xi Y; Liu L; Kim JW et al.",
+          "journal": "Gut",
+          "published_date": "2026-08-06",
+          "doi": "10.1136/gutjnl-2025-335942",
+          "pmid": "41554631",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41554631/",
+          "source_type": "preclinical_research",
+          "study_context": "肝星状细胞和肝纤维化模型",
+          "study_design": "整合 RNA 编辑状态、免疫和纤维化读数",
+          "usable_for": "考察疾病细胞语境的调控",
+          "limitations": "模型信号不能外推至人群疗效"
+        },
+        {
+          "source_id": "H047S018",
+          "title": "ADAR1 loss-of-function variants altering RNA editing define a new interferon-dependent psoriasis subtype",
+          "authors": "Assan F; Tragin M; Marella S et al.",
+          "journal": "J Exp Med",
+          "published_date": "2026-09-07",
+          "doi": "10.1084/jem.20260054",
+          "pmid": "42424135",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42424135/",
+          "source_type": "primary_research",
+          "study_context": "ADAR1 变异相关银屑病",
+          "study_design": "患者遗传、单细胞与细胞功能评估",
+          "usable_for": "判断特定变异与炎症信号的关系",
+          "limitations": "亚型结果无法代表所有银屑病"
+        }
+      ]
+    },
+    {
+      "topic_id": "H048",
+      "title": "自身免疫免疫重置与体内原位 CAR-T",
+      "topic_role": "research_deep_dive",
+      "overview": "自身免疫疾病中的免疫重置假设关注深度耗竭致病 B 细胞后，重建的免疫细胞群能否伴随持续疾病缓解。原位 CAR-T 研究还要回答体内能否形成具有预期靶向功能的细胞，以及表达持续性和安全性如何验证。两条路径在受试对象和对照上差异很大，外周血的早期改变不足以解释全部组织免疫状态。\n\n体外制备的细胞疗法已有难治性系统性自身免疫病例系列和早期研究，常记录疾病专用量表、免疫抑制剂使用和重建表型。原位生成工作的证据多来自人源化小鼠、非人灵长类和离体人细胞，研究分别评价受测细胞中的表达、B 细胞耗竭及功能。流式和单细胞组学能够补充纵向重建和复发分析。\n\n跨研究比较应同时标出细胞来源、受试疾病、前处理和共同干预、外周与组织取样、细胞表型与特定临床终点。小样本缓解和模型中的靶向作用各有观察边界，长期感染风险、免疫重建后复发以及与现行标准治疗的比较均需要独立验证。早期安全记录也须结合入组条件、严重程度分级与随访时长。",
+      "sections": [
+        {
+          "section_id": "H048-SEC-01",
+          "title": "跨研究比较维度",
+          "body": "| 比较内容 | 应记录的信息 | 可支持的判断 |\n| --- | --- | --- |\n| 细胞获得路径 | 自体、异体、其他效应细胞或体内原位生成 | 识别不同路线及证据层级 |\n| 疾病及背景 | 既往治疗、疾病亚型、前处理、共同免疫干预 | 判断观察结果适用的患者范围 |\n| 耗竭与重建 | B 细胞亚群、组织来源、免疫球蛋白、重建时点 | 比较短期耗竭与后续重建 |\n| 临床终点 | 各病种的量表、无药缓解定义、复发和缺失数据 | 区分生物标志物与患者结局 |\n| 安全与随访 | 炎症反应、神经毒性、感染、血液毒性、观察期 | 解读已捕获的不良事件与迟发风险 |",
+          "source_ids": []
+        },
+        {
+          "section_id": "H048-SEC-02",
+          "title": "深度 B 细胞耗竭及重建",
+          "body": "难治性系统性红斑狼疮的早期病例观察在部分 B 细胞重现后仍记录到无药缓解，同时见重建群体偏向初始 B 细胞。跨疾病病例系列延续了耗竭、重建与疾病量表的观察。自身免疫性溶血性贫血的后续工作从流式、单细胞转录与受体序列探讨了早期缓解和复发相关的群体结构。阅读这些结果应明确检测的是外周还是受累组织，并核查各时点样本的配对程度。耗竭深度、重建谱系及疾病活动可能各有时间进程，分开呈现有助于判断重建与缓解之间是否具有一致关联。其他综述中的免疫内型可辅助划分假设，仍需在有对照且随访一致的人群中复核。每个重建时点应提供受测人数及未配对标本数。",
+          "source_ids": [
+            "H048S001",
+            "H048S003",
+            "H048S005",
+            "H048S009",
+            "H048S016",
+            "H048S018"
+          ]
+        },
+        {
+          "section_id": "H048-SEC-03",
+          "title": "不同病种的早期临床终点",
+          "body": "自身免疫病例系列覆盖狼疮、炎性肌病及系统性硬化症，量表分别描述缓解、肌病响应和疾病活动。抗合成酶综合征的病例同时接受了其他免疫干预，不能单独归因于细胞疗法。随后 CASTLE 早期篮式试验纳入二十四人，以病种特异终点跟踪二十四周；溶血性贫血研究则用血红蛋白和溶血指标等定义完全响应，纳入同情用药和一期试验的不同来源。跨研究宜按疾病记录预设终点、完成评估的分母和随访窗口。既往治疗与入组选择影响对照，研究间的缓解比例只在定义及观察窗口可比时具有同一含义，并需要更大样本约束疗效估计。对于篮式试验，分病种呈现结果也可避免汇总比例掩盖基线风险差异。",
+          "source_ids": [
+            "H048S002",
+            "H048S005",
+            "H048S008",
+            "H048S015",
+            "H048S016"
+          ]
+        },
+        {
+          "section_id": "H048-SEC-04",
+          "title": "异体 CAR-T 与 CAR-NK 的相邻证据",
+          "body": "健康供者来源的 CD19 CAR-T 在三名严重肌病或系统性硬化症受试者中记录了细胞持续、外周 B 细胞耗竭和临床随访信号。另一项系统性硬化症个案涉及多靶点 CAR-NK，提供皮肤病理和多组学观察。应按效应细胞身份及来源、病种、抗原与共同干预记录两类结果，避免合并样本量或据此推定路线间的优劣。免疫排斥、组织分布、细胞持留和后续重建各有相应的证据需求。组织病理还应注明取样部位和基线材料是否可比。现有综述可用于理解选择不同靶点与细胞类型的理由，比较疗效和安全性需要有共同临床标准、可比对照及足够随访的研究。观察到的组织病理变化可作为后续验证指标，仍需保存各病种的临床定义。",
+          "source_ids": [
+            "H048S006",
+            "H048S008",
+            "H048S011",
+            "H048S018"
+          ]
+        },
+        {
+          "section_id": "H048-SEC-05",
+          "title": "原位生成的动物与人源样本证据",
+          "body": "原位 CAR-T 工作在小鼠或非人灵长类中报告了受测细胞的表达与 B 细胞耗竭，也有研究比较人离体样本中的重编程及动物中的重建。相关证据包括 RNA 路径的表达与功能、较持久表达的模型观察，以及人源化小鼠中定点整合的概念验证。肾脏纤维化研究同样提供小鼠中的功能读数与组织比较。评估时分别记录模式、体内或离体来源、表达观察时间、直接功能与全身安全证据。不同研究的抗原、动物免疫背景和指标差异很大，最长表达时间和最大耗竭幅度须按场景解读。疾病人群中的疗效与长期风险仍依赖专门的人体研究。评估原位生成还应区分直接检测的细胞数量与由下游耗竭间接推断的功能。",
+          "source_ids": [
+            "H048S004",
+            "H048S007",
+            "H048S010",
+            "H048S012",
+            "H048S013",
+            "H048S014",
+            "H048S017"
+          ]
+        },
+        {
+          "section_id": "H048-SEC-06",
+          "title": "安全观察与真正的长期随访",
+          "body": "早期自身免疫研究与病例系列记录了程度不一的细胞因子释放综合征、短期感染或其他事件。不同研究的监测期和分级规则影响可见事件数，样本很少时也难以约束罕见或较迟出现的风险。感染次数和至少发生一次感染的人数需要各自给出分母。应分别记录炎症反应、神经事件、感染、血液毒性和免疫球蛋白变化，注明是否随访到 B 细胞重建以后。对原位路线，还需关注体内表达持续性、观察到的组织范围及长期结果。对照研究如能按照相同随访框架记录疾病活动、不良事件和共同治疗，就可以更清楚地区分疗法相关信号与基础疾病或前处理的风险。感染随访还需记录免疫球蛋白恢复与共同干预。",
+          "source_ids": [
+            "H048S005",
+            "H048S006",
+            "H048S014",
+            "H048S015",
+            "H048S016",
+            "H048S018"
+          ]
+        },
+        {
+          "section_id": "H048-SEC-07",
+          "title": "研究技术",
+          "body": "流式亚群、单细胞组学、受体序列和测得的组织分布可以配合疾病专用临床终点。方法卡把免疫重建、病种反应、原位证据、效应细胞区分和安全随访作为不同的比较任务。",
+          "source_ids": [
+            "H048S005",
+            "H048S010",
+            "H048S014",
+            "H048S015",
+            "H048S016"
+          ]
+        },
+        {
+          "section_id": "H048-SEC-08",
+          "title": "科研参考范围",
+          "body": "本综述用于证据分层和科研比较。自身免疫病例系列、早期篮式试验及模型中的原位生成各有适用范围。个体治疗资格、产品适应证与监管状态须由临床和主管机构依据相应地区与证据判断。",
+          "source_ids": []
+        }
+      ],
+      "methods": [
+        {
+          "method_id": "H048-M01",
+          "display_order": 1,
+          "category": "免疫表型",
+          "title": "纵向 B 细胞耗竭与重建",
+          "principle": "以同一对象的时间序列对照 B 细胞计数、亚群和免疫球蛋白等读数。",
+          "answers": "耗竭到重建的轨迹与疾病缓解或复发在受测对象中如何对应？",
+          "sample_design": "按治疗前、耗竭、重建和复发预定义时点整理配对资料。",
+          "limitations": "血液中的重建亚群无法覆盖黏膜、淋巴组织或受累器官。",
+          "source_ids": [
+            "H048S001",
+            "H048S005",
+            "H048S010",
+            "H048S016"
+          ],
+          "workflow": "依时间并列总 B 细胞、初始细胞和记忆谱系证据，标出临床状态同步与缺测的时点。",
+          "quality_control": "对照亚群定义和计数分母，检查入组用药、配对覆盖和各项指标随访窗口。",
+          "result_interpretation": "初始 B 细胞占比可描述受测重建特征，复发与缓解需各自的临床读数。"
+        },
+        {
+          "method_id": "H048-M02",
+          "display_order": 2,
+          "category": "临床研究",
+          "title": "病种特异终点核对",
+          "principle": "在每个病种内对比研究预设响应、无药缓解和复发规则。",
+          "answers": "不同队列观察到的缓解何时可比较，哪些临床终点仍未评价？",
+          "sample_design": "按病种、治疗背景及完整随访人数整理队列，并注明同期用药。",
+          "limitations": "嵌套在同一篮式试验的病种终点和常规病例报告并不等价。",
+          "source_ids": [
+            "H048S002",
+            "H048S005",
+            "H048S015",
+            "H048S016"
+          ],
+          "workflow": "将疾病量表、无药规则和观察期逐项对齐，再列出各研究的可评估人数。",
+          "quality_control": "分别记录预定义反应和事后指标，核对失访或共同干预是否影响归因。",
+          "result_interpretation": "早期反应支持后续试验，长期净获益和相对标准治疗的效果需要对照。"
+        },
+        {
+          "method_id": "H048-M03",
+          "display_order": 3,
+          "category": "临床前评价",
+          "title": "原位表达与功能的分离评估",
+          "principle": "以组织分布、受测 T 细胞中的表达、B 细胞效应和持久性区分证据层级。",
+          "answers": "原位研究报告了分布、表达或功能中的哪些已测层级？",
+          "sample_design": "分别记录小鼠、非人灵长类和离体人样本，不将这些对象合并计分。",
+          "limitations": "各模型的免疫背景、读数时间和组织覆盖不同。",
+          "source_ids": [
+            "H048S004",
+            "H048S007",
+            "H048S010",
+            "H048S012",
+            "H048S013",
+            "H048S017"
+          ],
+          "workflow": "把研究报告的表达、耗竭和组织功能按物种排列，并为每项附上实际观察窗口。",
+          "quality_control": "核对取样可及组织、是否测到非目标细胞、读数是否来自同一模型。",
+          "result_interpretation": "细胞表达与耗竭共同支持相应模型中的功能，临床适用性需要直接人体证据。"
+        },
+        {
+          "method_id": "H048-M04",
+          "display_order": 4,
+          "category": "证据比较",
+          "title": "效应细胞来源和靶点分层",
+          "principle": "从细胞身份、来源、抗原及疾病指征识别可比较研究。",
+          "answers": "自体、异体和其他 CAR 细胞研究的哪些特征可以并列？",
+          "sample_design": "为每个患者或模型保留细胞来源、目标抗原和样本配对信息。",
+          "limitations": "跨路线病例数量和相同临床对照均有限。",
+          "source_ids": [
+            "H048S006",
+            "H048S008",
+            "H048S011",
+            "H048S018"
+          ],
+          "workflow": "依据研究报告先区分 T 细胞和 NK 细胞等效应群，再列出免疫重建与组织证据的对应关系。",
+          "quality_control": "核对共同干预、入组差异和抗原组合，避免重复引用同一病例。",
+          "result_interpretation": "相邻路线可提出共同的免疫学问题，疗效比较要求一致的临床条件。"
+        },
+        {
+          "method_id": "H048-M05",
+          "display_order": 5,
+          "category": "安全随访",
+          "title": "早期事件与迟发风险对照",
+          "principle": "比较时序不良事件及免疫功能指标，结合临床分级与完整随访。",
+          "answers": "已观察到哪些风险，哪些情形仍缺少足够随访？",
+          "sample_design": "按队列收集事件级别、发生时间、随访期限及缺失。",
+          "limitations": "低发生率事件需要较大样本，较短观察易漏掉晚期感染和复发。",
+          "source_ids": [
+            "H048S005",
+            "H048S006",
+            "H048S014",
+            "H048S015",
+            "H048S016"
+          ],
+          "workflow": "依据共同的事件定义分别汇总发生期、恢复期及长期未知，避免仅报告综合风险。",
+          "quality_control": "核对前处理和病例背景，列出研究是否系统监测神经、感染与血液事件。",
+          "result_interpretation": "仅对规定窗口内且具有足够监测覆盖的事件作出结论。"
+        }
+      ],
+      "shared_findings": [
+        {
+          "finding_id": "H048-C01",
+          "display_order": 1,
+          "title": "耗竭与重建的时间线不同",
+          "shared_result": "早期狼疮病例及溶血性贫血研究均描述了外周 B 细胞耗竭后的重建，部分缓解者的初始细胞占比较高。",
+          "research_use": "将耗竭、重建与复发分别按时点记录。",
+          "boundary": "外周重建不能确定全部组织免疫状态。",
+          "source_ids": [
+            "H048S001",
+            "H048S005",
+            "H048S016"
+          ]
+        },
+        {
+          "finding_id": "H048-C02",
+          "display_order": 2,
+          "title": "不同疾病需各自的临床终点",
+          "shared_result": "肌病、狼疮与系统性硬化症研究采用不同反应定义，溶血性贫血又有不同的实验室和临床指标。",
+          "research_use": "保留病种、预设标准、随访窗口和分母。",
+          "boundary": "单臂早期结果不能给出相对标准治疗的效应估计。",
+          "source_ids": [
+            "H048S002",
+            "H048S005",
+            "H048S015",
+            "H048S016"
+          ]
+        },
+        {
+          "finding_id": "H048-C03",
+          "display_order": 3,
+          "title": "细胞治疗路线各有独立证据",
+          "shared_result": "异体 CAR-T 小样本与 CAR-NK 个案均给出早期观察，但效应细胞、靶点与研究对象不同。",
+          "research_use": "将二者作为相邻机制线索，按路线引用。",
+          "boundary": "个案和小样本研究不支持路线间的优劣排序。",
+          "source_ids": [
+            "H048S006",
+            "H048S008",
+            "H048S011",
+            "H048S018"
+          ]
+        },
+        {
+          "finding_id": "H048-C04",
+          "display_order": 4,
+          "title": "体内原位生成已获模型证据",
+          "shared_result": "受测动物和离体细胞中分别报告表达、耗竭和部分功能相关读数。",
+          "research_use": "核对物种、对象、取样和观察时间，明确证据层级。",
+          "boundary": "模型中的体内功能仍需在自身免疫患者中直接验证。",
+          "source_ids": [
+            "H048S004",
+            "H048S007",
+            "H048S010",
+            "H048S012",
+            "H048S013",
+            "H048S017"
+          ]
+        },
+        {
+          "finding_id": "H048-C05",
+          "display_order": 5,
+          "title": "早期安全指标需要随访解释",
+          "shared_result": "病例系列与早期试验记录了炎症、感染及其他安全事件，监测范围存在差异。",
+          "research_use": "按分级、时间和共同干预解释事件。",
+          "boundary": "较少事件不能确定迟发和罕见风险。",
+          "source_ids": [
+            "H048S003",
+            "H048S005",
+            "H048S014",
+            "H048S015",
+            "H048S016",
+            "H048S018"
+          ]
+        }
+      ],
+      "timeline": [
+        {
+          "display_order": 1,
+          "year": 2022,
+          "discovery": "五名难治性狼疮患者的早期报告提出深度 B 细胞耗竭与重建期间缓解的假设。",
+          "application": "把 B 细胞亚群、疾病活动和无药缓解按时点核对。",
+          "source_ids": [
+            "H048S001"
+          ]
+        },
+        {
+          "display_order": 2,
+          "year": 2023,
+          "discovery": "病例观察扩展到抗合成酶综合征，原位生成研究同时补充了动物实验读出。",
+          "application": "分别记录共同治疗条件与临床前样本，避免混用证据。",
+          "source_ids": [
+            "H048S002",
+            "H048S003",
+            "H048S004"
+          ]
+        },
+        {
+          "display_order": 3,
+          "year": 2024,
+          "discovery": "多疾病随访、异体 CAR-T 小样本和非人灵长类原位模型扩展研究范围。",
+          "application": "比较时保留病种、细胞身份和研究对象。",
+          "source_ids": [
+            "H048S005",
+            "H048S006",
+            "H048S007"
+          ]
+        },
+        {
+          "display_order": 4,
+          "year": 2025,
+          "discovery": "原位生成研究将人离体样本、动物耗竭和 B 细胞重建放在不同实验层级检验。",
+          "application": "同时记录表达与功能，区分离体样本和人体试验。",
+          "source_ids": [
+            "H048S010",
+            "H048S012",
+            "H048S013",
+            "H048S014"
+          ]
+        },
+        {
+          "display_order": 5,
+          "year": 2026,
+          "discovery": "早期自身免疫篮式试验与溶血性贫血研究补充人体观察，原位定点工程仍在模型中评价。",
+          "application": "按临床与临床前路径分别说明终点、安全性及随访范围。",
+          "source_ids": [
+            "H048S015",
+            "H048S016",
+            "H048S017",
+            "H048S018"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "source_id": "H048S001",
+          "title": "Anti-CD19 CAR T cell therapy for refractory systemic lupus erythematosus",
+          "authors": "Mackensen A; Müller F; Mougiakakos D et al.",
+          "journal": "Nat Med",
+          "published_date": "2022-09-15",
+          "doi": "10.1038/s41591-022-02017-5",
+          "pmid": "36109639",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/36109639/",
+          "source_type": "clinical_case_series",
+          "study_context": "五名难治性狼疮患者",
+          "study_design": "自体 CD19 CAR-T 同情用药病例观察",
+          "usable_for": "了解初始耗竭、重建和无药缓解",
+          "limitations": "小样本且无平行对照"
+        },
+        {
+          "source_id": "H048S002",
+          "title": "CD19-Targeting CAR T Cells for Myositis and Interstitial Lung Disease Associated With Antisynthetase Syndrome",
+          "authors": "Pecher AC; Hensen L; Klein R et al.",
+          "journal": "JAMA",
+          "published_date": "2023-06-27",
+          "doi": "10.1001/jama.2023.8753",
+          "pmid": "37367976",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/37367976/",
+          "source_type": "case_report",
+          "study_context": "抗合成酶综合征伴肌炎和间质性肺病",
+          "study_design": "单病例观察含共同免疫抑制干预",
+          "usable_for": "比较器官及 B 细胞终点",
+          "limitations": "共同治疗使归因受限"
+        },
+        {
+          "source_id": "H048S003",
+          "title": "CAR T-cell therapy in autoimmune diseases",
+          "authors": "Schett G; Mackensen A; Mougiakakos D",
+          "journal": "Lancet",
+          "published_date": "2023-09-22",
+          "doi": "10.1016/s0140-6736(23)01126-1",
+          "pmid": "37748491",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/37748491/",
+          "source_type": "review",
+          "study_context": "自身免疫 CAR-T 早期研究",
+          "study_design": "总结 B 细胞靶向策略和病例",
+          "usable_for": "理解免疫重置假设",
+          "limitations": "综述不能补足早期研究对照"
+        },
+        {
+          "source_id": "H048S004",
+          "title": "In Vivo mRNA CAR T Cell Engineering via Targeted Ionizable Lipid Nanoparticles with Extrahepatic Tropism",
+          "authors": "Billingsley MM; Gong N; Mukalel AJ et al.",
+          "journal": "Small",
+          "published_date": "2023-12-10",
+          "doi": "10.1002/smll.202304378",
+          "pmid": "38072809",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38072809/",
+          "source_type": "preclinical_research",
+          "study_context": "动物原位 CAR-T 模型",
+          "study_design": "比较体内表达及外周 B 细胞效应",
+          "usable_for": "区分细胞表达与功能证据",
+          "limitations": "缺少自身免疫临床结果"
+        },
+        {
+          "source_id": "H048S005",
+          "title": "CD19 CAR T-Cell Therapy in Autoimmune Disease - A Case Series with Follow-up",
+          "authors": "Müller F; Taubmann J; Bucci L et al.",
+          "journal": "N Engl J Med",
+          "published_date": "2024-02-22",
+          "doi": "10.1056/nejmoa2308917",
+          "pmid": "38381673",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38381673/",
+          "source_type": "clinical_case_series",
+          "study_context": "十五名重度自身免疫疾病患者",
+          "study_design": "三病种 CD19 CAR-T 病例系列随访",
+          "usable_for": "对照病种终点、重建和不良事件",
+          "limitations": "无平行对照且病种终点不同"
+        },
+        {
+          "source_id": "H048S006",
+          "title": "Allogeneic CD19-targeted CAR-T therapy in patients with severe myositis and systemic sclerosis",
+          "authors": "Wang X; Wu X; Tan B et al.",
+          "journal": "Cell",
+          "published_date": "2024-07-15",
+          "doi": "10.1016/j.cell.2024.06.027",
+          "pmid": "39013470",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39013470/",
+          "source_type": "early_clinical_research",
+          "study_context": "三名重度肌病或系统性硬化症患者",
+          "study_design": "异体 CD19 CAR-T 的早期观察",
+          "usable_for": "比较异体细胞持留和临床随访",
+          "limitations": "样本小及观察窗口有限"
+        },
+        {
+          "source_id": "H048S007",
+          "title": "In vivo CAR T-cell generation in nonhuman primates using lentiviral vectors displaying a multidomain fusion ligand",
+          "authors": "Nicolai CJ; Parker MH; Qin J et al.",
+          "journal": "Blood",
+          "published_date": "2024-08-29",
+          "doi": "10.1182/blood.2024024523",
+          "pmid": "38861668",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38861668/",
+          "source_type": "preclinical_research",
+          "study_context": "非人灵长类原位 CAR-T",
+          "study_design": "观察体内生成与 B 细胞耗竭",
+          "usable_for": "评价大动物模型中的功能",
+          "limitations": "不能外推到自身免疫患者结局"
+        },
+        {
+          "source_id": "H048S008",
+          "title": "CAR T-cell therapy in autoimmune diseases: where are we and where are we going?",
+          "authors": "Scherlinger M; Nocturne G; Radic M et al.",
+          "journal": "Lancet Rheumatol",
+          "published_date": "2025-03-26",
+          "doi": "10.1016/s2665-9913(24)00377-1",
+          "pmid": "40157379",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40157379/",
+          "source_type": "review",
+          "study_context": "系统性自身免疫的 CAR 细胞疗法",
+          "study_design": "回顾靶点、早期结果与研究挑战",
+          "usable_for": "区分抗原与病种的研究依据",
+          "limitations": "比较仍受初步病例规模限制"
+        },
+        {
+          "source_id": "H048S009",
+          "title": "Immune cell aberrations in Systemic Lupus Erythematosus: navigating the targeted therapies toward precision management",
+          "authors": "Wu Y; Zhang W; Liao Y et al.",
+          "journal": "Cell Mol Biol Lett",
+          "published_date": "2025-06-16",
+          "doi": "10.1186/s11658-025-00749-z",
+          "pmid": "40524185",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40524185/",
+          "source_type": "review",
+          "study_context": "系统性红斑狼疮的免疫细胞异常",
+          "study_design": "梳理免疫内型和细胞标志物",
+          "usable_for": "理解入组差异及分层问题",
+          "limitations": "综述未提供新 CAR-T 疗效数据"
+        },
+        {
+          "source_id": "H048S010",
+          "title": "In vivo CAR T cell generation to treat cancer and autoimmune disease",
+          "authors": "Hunter TL; Bao Y; Zhang Y et al.",
+          "journal": "Science",
+          "published_date": "2025-06-19",
+          "doi": "10.1126/science.ads8473",
+          "pmid": "40536974",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40536974/",
+          "source_type": "preclinical_research",
+          "study_context": "人离体样本、人源化小鼠和食蟹猴",
+          "study_design": "比较原位生成功能及 B 细胞重建",
+          "usable_for": "区分离体细胞响应和动物结果",
+          "limitations": "人样本的离体观察非人体治疗"
+        },
+        {
+          "source_id": "H048S011",
+          "title": "An iPSC-derived CD19/BCMA CAR-NK therapy in a patient with systemic sclerosis",
+          "authors": "Wang X; Zhang Y; Jin Y et al.",
+          "journal": "Cell",
+          "published_date": "2025-06-24",
+          "doi": "10.1016/j.cell.2025.05.038",
+          "pmid": "40562027",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40562027/",
+          "source_type": "case_report",
+          "study_context": "一名系统性硬化症患者",
+          "study_design": "多靶点 CAR-NK 的个案及组织观察",
+          "usable_for": "提供相邻细胞疗法与组织端点线索",
+          "limitations": "单病例及非 CAR-T 路线"
+        },
+        {
+          "source_id": "H048S012",
+          "title": "T cell-specific non-viral DNA delivery and in vivo CAR-T generation using targeted lipid nanoparticles",
+          "authors": "Bimbo JF; van Diest E; Murphy DE et al.",
+          "journal": "J Immunother Cancer",
+          "published_date": "2025-07-13",
+          "doi": "10.1136/jitc-2025-011759",
+          "pmid": "40659448",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40659448/",
+          "source_type": "preclinical_research",
+          "study_context": "动物与体外 T 细胞模型",
+          "study_design": "观察非病毒原位生成与功能持续",
+          "usable_for": "比较表达和抗肿瘤模型终点",
+          "limitations": "疗效观察来自模型"
+        },
+        {
+          "source_id": "H048S013",
+          "title": "Targeting ECM-producing cells with CAR-T therapy alleviates fibrosis in chronic kidney disease",
+          "authors": "Zhao S; Li R; Xia Y et al.",
+          "journal": "Cell Stem Cell",
+          "published_date": "2025-08-22",
+          "doi": "10.1016/j.stem.2025.07.014",
+          "pmid": "40848726",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40848726/",
+          "source_type": "preclinical_research",
+          "study_context": "肾脏纤维化小鼠模型",
+          "study_design": "比较细胞干预后的多器官病理读数",
+          "usable_for": "评价检测原位功能的组织终点",
+          "limitations": "模型纤维化结果非患者证据"
+        },
+        {
+          "source_id": "H048S014",
+          "title": "In vivo chimeric antigen receptor (CAR)-T cell therapy",
+          "authors": "Bot A; Scharenberg A; Friedman K et al.",
+          "journal": "Nat Rev Drug Discov",
+          "published_date": "2025-09-30",
+          "doi": "10.1038/s41573-025-01291-5",
+          "pmid": "41028170",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41028170/",
+          "source_type": "review",
+          "study_context": "原位 CAR-T 技术及早期研究",
+          "study_design": "综合不同体内生成路线及评估问题",
+          "usable_for": "比较模型、早期肿瘤研究与安全性",
+          "limitations": "文献汇总未建立自身免疫疗效"
+        },
+        {
+          "source_id": "H048S015",
+          "title": "CD19 CAR-T cells for treatment-refractory autoimmune diseases: the phase 1/2 CASTLE basket trial",
+          "authors": "Müller F; Hagen M; Wirsching A et al.",
+          "journal": "Nat Med",
+          "published_date": "2026-01-07",
+          "doi": "10.1038/s41591-025-04185-6",
+          "pmid": "41501497",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41501497/",
+          "source_type": "early_clinical_research",
+          "study_context": "二十四名难治性自身免疫患者",
+          "study_design": "自体 CAR-T 单臂 1/2a 期篮式试验",
+          "usable_for": "评价病种专用终点和早期安全信号",
+          "limitations": "二十四周观察且缺同期对照"
+        },
+        {
+          "source_id": "H048S016",
+          "title": "CD19 CAR T-Cell Therapy for Autoimmune Hemolytic Anemia",
+          "authors": "Li R; Pan H; Zhang L et al.",
+          "journal": "N Engl J Med",
+          "published_date": "2026-01-15",
+          "doi": "10.1056/nejmoa2509820",
+          "pmid": "41534043",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41534043/",
+          "source_type": "early_clinical_research",
+          "study_context": "十一名多线难治性自身免疫性溶血性贫血患者",
+          "study_design": "一期及同情用药纵向观察与多组学",
+          "usable_for": "比较反应、重建、复发和不良事件",
+          "limitations": "小样本且入组来源不同"
+        },
+        {
+          "source_id": "H048S017",
+          "title": "In vivo site-specific engineering to reprogram T cells",
+          "authors": "Nyberg WA; Bernard PL; Ngo W et al.",
+          "journal": "Nature",
+          "published_date": "2026-03-18",
+          "doi": "10.1038/s41586-026-10235-x",
+          "pmid": "41851456",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41851456/",
+          "source_type": "preclinical_research",
+          "study_context": "人源化小鼠及肿瘤相关模型",
+          "study_design": "定点原位工程的表达与功能评价",
+          "usable_for": "考察模型中的持久表达证据",
+          "limitations": "无自身免疫人体结局"
+        },
+        {
+          "source_id": "H048S018",
+          "title": "Resetting autoimmune disease with CAR cell therapies",
+          "authors": "Schett G; Xu H",
+          "journal": "Nat Med",
+          "published_date": "2026-05-21",
+          "doi": "10.1038/s41591-026-04430-6",
+          "pmid": "42168367",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42168367/",
+          "source_type": "review",
+          "study_context": "自身免疫 CAR 细胞疗法",
+          "study_design": "梳理耗竭、重建及细胞疗法风险",
+          "usable_for": "对照自体、异体和靶点的研究进程",
+          "limitations": "综述证据受研究阶段和规模限制"
+        }
+      ]
+    },
+    {
+      "topic_id": "H049",
+      "title": "肠促胰素多靶点信号与跨器官代谢调控",
+      "topic_role": "research_deep_dive",
+      "overview": "肠促胰素多靶点研究关注，受体组合如何通过食欲、胰岛反应和脂肪组织营养分配影响全身代谢，并能否改善肥胖相关的器官结局。需要解释的是单一和多受体成分各自的贡献，以及终点改善来自受体的局部作用、全身能量平衡还是两者共同改变。临床试验可量化总体效果，端点之间的机制分解仍是瓶颈。\n\n研究从受体药理、人源脂肪细胞和动物神经环路观察出发，再以随机对照、续治维持和真实世界观察比较糖化血红蛋白、体重及心肾等结局。细胞与动物实验可解释系统相关的生理信号，人体研究需看入组疾病、对照方式和预设统计目标。体成分、功能和严重事件的观测时间也会影响结论。\n\n跨研究应区分糖尿病和无糖尿病肥胖人群，注明随访时间、受体组合、主要终点、估计目标、体重变化及中途停药情况。体重、代谢指标、器官事件和获益维持均要求相应的统计证据。体成分或炎症变化可提供额外线索，跨试验比较和观察性估计需要保留异质性与混杂的可能。",
+      "sections": [
+        {
+          "section_id": "H049-SEC-01",
+          "title": "跨研究比较维度",
+          "body": "| 比较内容 | 应记录的信息 | 可支持的判断 |\n| --- | --- | --- |\n| 受体谱与药理 | GLP-1R、GIPR 或 GCGR，信号测量及使用的模型 | 标定单、双与三受体研究的可比维度 |\n| 基线和对照 | 有无糖尿病、肥胖和器官共病、活性或安慰对照 | 识别适用人群及对照强度 |\n| 终点和估计目标 | 血糖、体重、器官事件，停药或缺失的处理策略 | 判断效应量是否对应相同研究问题 |\n| 机制与体成分 | 脂肪和瘦体质量、胃动力、食欲、炎症及测量时点 | 分开解释减重、组成和机制线索 |\n| 随访与安全 | 观察时长、停药、再启用、严重胃肠事件及分母 | 比较获益维持和事件监测范围 |",
+          "source_ids": []
+        },
+        {
+          "section_id": "H049-SEC-02",
+          "title": "单受体、双受体和三受体的证据层级",
+          "body": "二型糖尿病中的活性药对照试验比较双受体激动剂替尔泊肽与单受体激动剂司美格鲁肽，主要终点为一定时期内糖化血红蛋白变化。肥胖人群的三受体激动剂二期试验主要评价体重变化，随后三期研究扩大样本，并预设特定共病终点。非肽 GLP-1 受体激动药理研究则从结构和体内外结果解释同一受体的不同方式。不同试验的入组标准、受体作用和对照不可直接等同，应分别列表记录糖尿病状态、基线风险、时间和估计目标。比较活性药和安慰剂对照时，还应注意各自回答的问题。机制层面的受体协同仍需直接比较，临床差异也可能来自人群组成、药理暴露和依从性的共同作用。效应量的汇总宜同时保留观察时长和基线指标。",
+          "source_ids": [
+            "H049S001",
+            "H049S004",
+            "H049S007",
+            "H049S009",
+            "H049S014",
+            "H049S018"
+          ]
+        },
+        {
+          "section_id": "H049-SEC-03",
+          "title": "肠脑轴和脂肪组织的机制读数",
+          "body": "动物研究将肠道感知、脑干及下丘脑的神经响应与摄食抑制联系起来，帮助解释胃肠信号与进食行为如何相关。人原代脂肪细胞与小鼠研究发现，GIP 受体信号会随胰岛素背景表现不同的营养利用和脂解变化；胃肠机制综述则讨论胃动力和胃排空的证据适用范围。比较时应先说明受测器官、动物模型、激素状态及直接读数，再辨认试验中的体重变化是否有相同层级的机制测量。胃排空、摄食量和自主神经信号可能在短期和长期呈不同关系，外周脂质转运还要结合动物和细胞证据解释。由跨器官关联提出的中介机制仍需在适当的人体研究中复测。受体作用方向也应结合所测脂肪区室和激素背景理解。",
+          "source_ids": [
+            "H049S002",
+            "H049S005",
+            "H049S006",
+            "H049S007",
+            "H049S010"
+          ]
+        },
+        {
+          "section_id": "H049-SEC-04",
+          "title": "心肾终点与炎症研究的解释",
+          "body": "SURPASS-4 的肾结局来自开放标签三期随机试验的事后分析，肾功能变化及复合终点因此需按探索性证据解读。射血分数保留型心衰研究使用医保数据模拟目标试验，包含活性治疗与替代对照的比较，残余混杂和人群选择仍会影响估计。心血管与抗炎综述汇总了来自人体和动物的不同证据，提示应识别体重变化与受体相关生理效应各自可能的贡献。跨文献比较应明确器官终点是症状、替代指标还是住院等临床事件，检查终点是否预设及各组成事件的权重。减重、炎症和器官结局出现的时间并不相同，机制解释需同独立测量或预设中介分析相互核对。使用复合结局时，可并列绝对发生率和相对风险估计。",
+          "source_ids": [
+            "H049S003",
+            "H049S010",
+            "H049S011",
+            "H049S012",
+            "H049S014",
+            "H049S015"
+          ]
+        },
+        {
+          "section_id": "H049-SEC-05",
+          "title": "三期体重与共病终点及维持研究",
+          "body": "三受体激动剂的三期随机研究纳入二千余名无糖尿病肥胖成人，并对膝骨关节炎与阻塞性睡眠呼吸暂停的预设亚组评价疼痛和呼吸暂停低通气指数。解读应区分总体体重的估计目标与亚组终点对中途事件的处理，注明各分母与观察窗口。另一个三期维持研究在先前注射治疗后达到研究条件的受试者中比较口服非肽药物与安慰剂，主要回答特定转换场景能否维持已经达到的减重。两项研究的干预起点、临床问题和对照不同，维持数据未提供与继续原注射治疗的直接比较。初始减重、停药后变化和中长期器官结局应以各自适合的研究设计评价。亚组结果亦需结合各组的入组条件、样本量与置信区间。",
+          "source_ids": [
+            "H049S004",
+            "H049S007",
+            "H049S017",
+            "H049S018"
+          ]
+        },
+        {
+          "section_id": "H049-SEC-06",
+          "title": "体成分、坚持治疗与胃肠安全",
+          "body": "体成分系统综述与荟萃分析用双能 X 线吸收法或磁共振读数比较瘦体质量变化，并显示合并结果受到研究异质性影响。肥胖观察队列从日常照护记录评估停药和再启用，补充随机试验中依从性较高的人群。胃肠安全的活性药对照队列则使用预定的严重胃肠事件定义与匹配分析，事件捕获及基线情况仍可能不同。比较时，应分别呈现瘦体质量的绝对变化、占体重下降比例和其测量方法，并说明停药是否反映不耐受、可及性或其他原因。长期效益的判断还应关注最初治疗开始后实际处于观察中的分母与时间，同时比较纳入全部随机分组对象和仅追踪完成疗程人群的结果，并注明资料来源和不同方法对应的随访问题。",
+          "source_ids": [
+            "H049S006",
+            "H049S008",
+            "H049S009",
+            "H049S013",
+            "H049S016",
+            "H049S017"
+          ]
+        },
+        {
+          "section_id": "H049-SEC-07",
+          "title": "研究技术",
+          "body": "受体药理、脂肪组织读数、临床试验及真实世界统计用于不同尺度的比较。方法卡分别针对受体和模型、估计目标、器官事件、体成分以及停药或胃肠安全。",
+          "source_ids": [
+            "H049S001",
+            "H049S002",
+            "H049S005",
+            "H049S007",
+            "H049S011",
+            "H049S013",
+            "H049S016",
+            "H049S017",
+            "H049S018"
+          ]
+        },
+        {
+          "section_id": "H049-SEC-08",
+          "title": "科研参考范围",
+          "body": "本专题讨论受体与跨器官证据的研究设计。临床研究结果限于相应人群、对照、终点和随访时间。治疗选择、用药调整及各地适应证需要根据临床评估与主管机构的现行信息判断。",
+          "source_ids": []
+        }
+      ],
+      "methods": [
+        {
+          "method_id": "H049-M01",
+          "display_order": 1,
+          "category": "受体药理",
+          "title": "受体谱和代谢模型对照",
+          "principle": "按受体种类及测量层级比较受体信号、细胞营养利用和受测器官反应。",
+          "answers": "不同受体激动后有哪些直接生理读数，哪些来自模型推断？",
+          "sample_design": "并列细胞类型、动物条件、激素背景和对应的读数。",
+          "limitations": "细胞体系和动物生理过程与人体临床尺度有差异。",
+          "source_ids": [
+            "H049S002",
+            "H049S005",
+            "H049S007",
+            "H049S010"
+          ],
+          "workflow": "按器官和受体归集报告的观测，据测量对象将神经、营养分配和整体代谢表型分列。",
+          "quality_control": "对照受体注释版本、可比信号和背景激素状态，标出模型与人体读数的差别。",
+          "result_interpretation": "受体功能证据界定对应系统的变化，跨器官因果链仍需直接验证。"
+        },
+        {
+          "method_id": "H049-M02",
+          "display_order": 2,
+          "category": "试验设计",
+          "title": "减重、血糖和维持的估计目标",
+          "principle": "以试验人群、对照和中途事件处理为基础比较糖化血红蛋白、体重及维持结果。",
+          "answers": "报告的效应回答起始治疗、活性比较还是转换后的维持？",
+          "sample_design": "按疾病、入组起点和随机对照整理主终点及分母。",
+          "limitations": "不同估计目标及阶段可能改变对效应量的解释。",
+          "source_ids": [
+            "H049S001",
+            "H049S004",
+            "H049S009",
+            "H049S017",
+            "H049S018"
+          ],
+          "workflow": "先读取各试验的预设终点与时间，再分别核对退出、换药及缺测的处理。",
+          "quality_control": "检查主效应和亚组使用的估计目标、风险人群及随访窗口是否一致。",
+          "result_interpretation": "效应对相应起始条件及对照有效，跨试验间的药物排序需要可比研究。"
+        },
+        {
+          "method_id": "H049-M03",
+          "display_order": 3,
+          "category": "器官结局",
+          "title": "心肾试验与观察性证据比对",
+          "principle": "将预设临床事件、事后分析与目标试验模拟分列，并核对复合终点定义。",
+          "answers": "研究测到了硬事件、综合终点还是器官变化的替代指标？",
+          "sample_design": "注明基线器官风险、对照、事件定义与随访期。",
+          "limitations": "事后分析易受多重比较影响，观察性数据可能残留混杂。",
+          "source_ids": [
+            "H049S003",
+            "H049S011",
+            "H049S012",
+            "H049S014",
+            "H049S015"
+          ],
+          "workflow": "逐一记录器官结局的组成和可测人群，并标明分析是否预设。",
+          "quality_control": "核对随访截尾、共同用药、基线风险调整及负对照的可用性。",
+          "result_interpretation": "一致的方向可支持下一步验证，器官效应的因果强度取决于研究设计。"
+        },
+        {
+          "method_id": "H049-M04",
+          "display_order": 4,
+          "category": "体成分",
+          "title": "减重与瘦体质量的并列分析",
+          "principle": "结合成像与体重报告区分瘦体质量的绝对变化和占总减重的比例。",
+          "answers": "在各测量方法及试验语境下，减重的组成如何变化？",
+          "sample_design": "保留成像技术、基线体成分、合并干预和可评估分母。",
+          "limitations": "瘦体质量包含多类组织，肌力及功能需要独立测量。",
+          "source_ids": [
+            "H049S009",
+            "H049S016",
+            "H049S018"
+          ],
+          "workflow": "读取各研究的绝对变化和比例指标，按测量技术、随访时间和合并干预分组。",
+          "quality_control": "检查瘦体质量定义、报告缺失和基线分布，避免把跨试验差异解释为药物直接效应。",
+          "result_interpretation": "体成分变化增加了对减重的解释，肌肉功能和营养结局需另有证据。"
+        },
+        {
+          "method_id": "H049-M05",
+          "display_order": 5,
+          "category": "安全和依从性",
+          "title": "停药、再启用及胃肠事件评价",
+          "principle": "把停药和再用的时间与严重胃肠事件、监测方式和随访配对。",
+          "answers": "日常照护中观察到的停用和不良事件，与试验记录有何可比较之处？",
+          "sample_design": "按新使用者、观察窗口和事件编码记录队列及人数。",
+          "limitations": "购药、可及性和临床记录缺失均会影响观察估计。",
+          "source_ids": [
+            "H049S006",
+            "H049S008",
+            "H049S013",
+            "H049S017"
+          ],
+          "workflow": "在研究层面注明首次用药、停用及再次启用的定义，再核对相同窗口的事件。",
+          "quality_control": "检视可比药组的基线风险、病历事件捕获率及终止随访原因。",
+          "result_interpretation": "停药表型只能部分说明耐受性，需结合监测到的具体事件及背景因素进行解读。"
+        }
+      ],
+      "shared_findings": [
+        {
+          "finding_id": "H049-C01",
+          "display_order": 1,
+          "title": "受体组合和临床终点须同时注明",
+          "shared_result": "糖尿病活性对照和肥胖三受体试验分别量化血糖与体重终点，药理研究补充受体水平的解释。",
+          "research_use": "记录对照类别、入组条件和主终点。",
+          "boundary": "不同设计的效应差异无法分解为单个受体的贡献。",
+          "source_ids": [
+            "H049S001",
+            "H049S004",
+            "H049S007",
+            "H049S014",
+            "H049S018"
+          ]
+        },
+        {
+          "finding_id": "H049-C02",
+          "display_order": 2,
+          "title": "食欲及营养利用证据依赖模型",
+          "shared_result": "肠脑实验和脂肪组织工作分别提供摄食与营养分配的观察，炎症综述梳理可能的跨器官联系。",
+          "research_use": "为每项结果注明物种、器官和直接测量。",
+          "boundary": "机制读数需要独立人体证据支撑器官或临床结论。",
+          "source_ids": [
+            "H049S002",
+            "H049S005",
+            "H049S006",
+            "H049S010",
+            "H049S012"
+          ]
+        },
+        {
+          "finding_id": "H049-C03",
+          "display_order": 3,
+          "title": "心肾结果来源于不同设计",
+          "shared_result": "肾终点事后分析、心衰观察性模拟和心血管综述各提供一类证据。",
+          "research_use": "分列原始试验、探索性分析和观察性估计。",
+          "boundary": "观察性结果可能受到未测混杂影响。",
+          "source_ids": [
+            "H049S003",
+            "H049S011",
+            "H049S014",
+            "H049S015"
+          ]
+        },
+        {
+          "finding_id": "H049-C04",
+          "display_order": 4,
+          "title": "减重维持具有明确起始人群",
+          "shared_result": "转换后维持试验和日常照护停药队列分别检验维持与再启用相关问题。",
+          "research_use": "对照既往治疗、停药条件与观察期。",
+          "boundary": "所选人群和安慰剂对照限制对不同维持策略的推断。",
+          "source_ids": [
+            "H049S008",
+            "H049S013",
+            "H049S017"
+          ]
+        },
+        {
+          "finding_id": "H049-C05",
+          "display_order": 5,
+          "title": "体成分与耐受性需分别评价",
+          "shared_result": "系统综述、体成分合并分析和安全性队列补充体重终点之外的信息。",
+          "research_use": "保留成像方法、绝对量、比例、事件和完整分母。",
+          "boundary": "现有方案和随访异质，人体功能与罕见风险仍需专项证据。",
+          "source_ids": [
+            "H049S006",
+            "H049S009",
+            "H049S013",
+            "H049S016"
+          ]
+        }
+      ],
+      "timeline": [
+        {
+          "display_order": 1,
+          "year": 2021,
+          "discovery": "双受体与单受体激动剂活性对照试验评价二型糖尿病中的血糖终点。",
+          "application": "按入组条件、对照和主要估计目标比较试验。",
+          "source_ids": [
+            "H049S001"
+          ]
+        },
+        {
+          "display_order": 2,
+          "year": 2022,
+          "discovery": "肠脑环路实验和随机试验的事后肾结局分析补充不同层级的证据。",
+          "application": "保留模型机制与人体器官终点各自的设计边界。",
+          "source_ids": [
+            "H049S002",
+            "H049S003"
+          ]
+        },
+        {
+          "display_order": 3,
+          "year": 2023,
+          "discovery": "三受体激动剂二期肥胖研究量化体重变化和安全信号。",
+          "application": "把早期减重数据与三期预设终点分开。",
+          "source_ids": [
+            "H049S004"
+          ]
+        },
+        {
+          "display_order": 4,
+          "year": 2024,
+          "discovery": "GIP 受体组织研究和非肽 GLP-1 受体药理工作补充机制证据。",
+          "application": "依据激素背景与受测系统解释差异。",
+          "source_ids": [
+            "H049S005",
+            "H049S006",
+            "H049S007"
+          ]
+        },
+        {
+          "display_order": 5,
+          "year": 2026,
+          "discovery": "三期研究扩展到肥胖共病终点及转换后的体重维持，体成分合并分析补充减重的组成。",
+          "application": "分列初始减重、维持和亚组器官结果的研究条件。",
+          "source_ids": [
+            "H049S016",
+            "H049S017",
+            "H049S018"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "source_id": "H049S001",
+          "title": "Tirzepatide versus Semaglutide Once Weekly in Patients with Type 2 Diabetes",
+          "authors": "Frías JP; Davies MJ; Rosenstock J et al.",
+          "journal": "N Engl J Med",
+          "published_date": "2021-06-25",
+          "doi": "10.1056/nejmoa2107519",
+          "pmid": "34170647",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/34170647/",
+          "source_type": "randomized_clinical_trial",
+          "study_context": "二型糖尿病成人",
+          "study_design": "开放标签三期活性药随机对照",
+          "usable_for": "比较糖化血红蛋白和体重",
+          "limitations": "受人群、对照和观察期限制"
+        },
+        {
+          "source_id": "H049S002",
+          "title": "An inter-organ neural circuit for appetite suppression",
+          "authors": "Zhang T; Perkins MH; Chang H et al.",
+          "journal": "Cell",
+          "published_date": "2022-06-02",
+          "doi": "10.1016/j.cell.2022.05.007",
+          "pmid": "35662413",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/35662413/",
+          "source_type": "preclinical_research",
+          "study_context": "动物肠脑摄食环路",
+          "study_design": "受体相关神经信号与行为测量",
+          "usable_for": "考察肠道信号对摄食影响",
+          "limitations": "动物环路结果需人体证据"
+        },
+        {
+          "source_id": "H049S003",
+          "title": "Effects of tirzepatide versus insulin glargine on kidney outcomes in type 2 diabetes in the SURPASS-4 trial: post-hoc analysis of an open-label, randomised, phase 3 trial",
+          "authors": "Heerspink HJL; Sattar N; Pavo I et al.",
+          "journal": "Lancet Diabetes Endocrinol",
+          "published_date": "2022-09-21",
+          "doi": "10.1016/s2213-8587(22)00243-1",
+          "pmid": "36152639",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/36152639/",
+          "source_type": "post_hoc_analysis",
+          "study_context": "二型糖尿病合并心血管风险",
+          "study_design": "SURPASS-4 的事后肾终点分析",
+          "usable_for": "比较肾功能和复合肾终点",
+          "limitations": "事后设计限制确证性解释"
+        },
+        {
+          "source_id": "H049S004",
+          "title": "Triple-Hormone-Receptor Agonist Retatrutide for Obesity - A Phase 2 Trial",
+          "authors": "Jastreboff AM; Kaplan LM; Frías JP et al.",
+          "journal": "N Engl J Med",
+          "published_date": "2023-08-10",
+          "doi": "10.1056/nejmoa2301972",
+          "pmid": "37366315",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/37366315/",
+          "source_type": "randomized_clinical_trial",
+          "study_context": "成人肥胖人群",
+          "study_design": "三受体激动剂二期随机试验",
+          "usable_for": "描述体重与胃肠安全信号",
+          "limitations": "二期随访与样本限制长期判断"
+        },
+        {
+          "source_id": "H049S005",
+          "title": "Tirzepatide modulates the regulation of adipocyte nutrient metabolism through long-acting activation of the GIP receptor",
+          "authors": "Regmi A; Aihara E; Christe ME et al.",
+          "journal": "Cell Metab",
+          "published_date": "2024-06-14",
+          "doi": "10.1016/j.cmet.2024.05.010",
+          "pmid": "38878772",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38878772/",
+          "source_type": "preclinical_research",
+          "study_context": "人原代脂肪细胞与肥胖小鼠",
+          "study_design": "比较 GIPR 激活及不同激素背景的营养代谢",
+          "usable_for": "解释脂肪组织的受测作用",
+          "limitations": "实验条件下的效应未必可临床转移"
+        },
+        {
+          "source_id": "H049S006",
+          "title": "Gastrointestinal effects of GLP-1 receptor agonists: mechanisms, management, and future directions",
+          "authors": "Jalleh RJ; Rayner CK; Hausken T et al.",
+          "journal": "Lancet Gastroenterol Hepatol",
+          "published_date": "2024-08-01",
+          "doi": "10.1016/s2468-1253(24)00188-2",
+          "pmid": "39096914",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39096914/",
+          "source_type": "review",
+          "study_context": "GLP-1 受体的胃肠效应",
+          "study_design": "综述胃排空、血糖及临床证据边界",
+          "usable_for": "解释胃肠动力与安全比较",
+          "limitations": "长效方案的胃排空证据不齐"
+        },
+        {
+          "source_id": "H049S007",
+          "title": "The pharmacological basis for nonpeptide agonism of the GLP-1 receptor by orforglipron",
+          "authors": "Sloop KW; Cox AL; Wainscott DB et al.",
+          "journal": "Sci Transl Med",
+          "published_date": "2024-12-18",
+          "doi": "10.1126/scitranslmed.adp5765",
+          "pmid": "39693407",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39693407/",
+          "source_type": "preclinical_research",
+          "study_context": "非肽 GLP-1 受体激动药理",
+          "study_design": "结合结构、受体及动物药理评估",
+          "usable_for": "理解受体激活和跨模型比较",
+          "limitations": "药理模型不直接提供临床维持估计"
+        },
+        {
+          "source_id": "H049S008",
+          "title": "Discontinuation and Reinitiation of Dual-Labeled GLP-1 Receptor Agonists Among US Adults With Overweight or Obesity",
+          "authors": "Rodriguez PJ; Zhang V; Gratzl S et al.",
+          "journal": "JAMA Netw Open",
+          "published_date": "2025-01-02",
+          "doi": "10.1001/jamanetworkopen.2024.57349",
+          "pmid": "39888616",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39888616/",
+          "source_type": "observational_cohort",
+          "study_context": "日常照护的超重与肥胖成人",
+          "study_design": "处方相关停药及再启用队列分析",
+          "usable_for": "评价持续使用与重新启用模式",
+          "limitations": "使用记录受可及性和混杂影响"
+        },
+        {
+          "source_id": "H049S009",
+          "title": "Efficacy and Safety of Glucagon-Like Peptide-1 Receptor Agonists for Weight Loss Among Adults Without Diabetes : A Systematic Review of Randomized Controlled Trials",
+          "authors": "Moiz A; Filion KB; Toutounchi H et al.",
+          "journal": "Ann Intern Med",
+          "published_date": "2025-01-07",
+          "doi": "10.7326/annals-24-01590",
+          "pmid": "39761578",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39761578/",
+          "source_type": "systematic_review",
+          "study_context": "无糖尿病的超重或肥胖人群",
+          "study_design": "随机试验的系统综述",
+          "usable_for": "比较减重及已报告的胃肠安全",
+          "limitations": "异质性限制合并结果"
+        },
+        {
+          "source_id": "H049S010",
+          "title": "Obesity, diabetes, and inflammation: Pathophysiology and clinical implications",
+          "authors": "Donath MY; Drucker DJ",
+          "journal": "Immunity",
+          "published_date": "2025-10-03",
+          "doi": "10.1016/j.immuni.2025.09.011",
+          "pmid": "41045922",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41045922/",
+          "source_type": "review",
+          "study_context": "肥胖、糖尿病和炎症",
+          "study_design": "整合受体相关和间接抗炎机制",
+          "usable_for": "梳理跨器官作用的机制假设",
+          "limitations": "证据来自不同物种与研究设计"
+        },
+        {
+          "source_id": "H049S011",
+          "title": "Semaglutide and Tirzepatide in Patients With Heart Failure With Preserved Ejection Fraction",
+          "authors": "Krüger N; Schneeweiss S; Fuse K et al.",
+          "journal": "JAMA",
+          "published_date": "2025-10-14",
+          "doi": "10.1001/jama.2025.14092",
+          "pmid": "40886075",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40886075/",
+          "source_type": "observational_cohort",
+          "study_context": "心代谢型射血分数保留型心衰",
+          "study_design": "医保数据目标试验模拟和比较",
+          "usable_for": "评估住院与死亡复合终点",
+          "limitations": "替代对照和未测混杂限制因果"
+        },
+        {
+          "source_id": "H049S012",
+          "title": "Antiinflammatory actions of glucagon-like peptide-1-based therapies beyond metabolic benefits",
+          "authors": "Wong CK; Drucker DJ",
+          "journal": "J Clin Invest",
+          "published_date": "2025-11-03",
+          "doi": "10.1172/jci194751",
+          "pmid": "41178710",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41178710/",
+          "source_type": "review",
+          "study_context": "GLP-1 相关治疗和组织炎症",
+          "study_design": "综述体重相关及其他抗炎证据",
+          "usable_for": "理解炎症与心肾假设",
+          "limitations": "关联结果无法分解直接与间接作用"
+        },
+        {
+          "source_id": "H049S013",
+          "title": "Comparative Gastrointestinal Safety of Dulaglutide, Semaglutide, and Tirzepatide in Adults With Type 2 Diabetes",
+          "authors": "Crisafulli S; Alkabbani W; Paik JM et al.",
+          "journal": "Ann Intern Med",
+          "published_date": "2025-11-04",
+          "doi": "10.7326/annals-25-01724",
+          "pmid": "41183330",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41183330/",
+          "source_type": "observational_cohort",
+          "study_context": "二型糖尿病成人",
+          "study_design": "新使用者活性对照的匹配队列",
+          "usable_for": "比较日常照护中严重胃肠事件",
+          "limitations": "体重和血糖控制可能残余混杂"
+        },
+        {
+          "source_id": "H049S014",
+          "title": "Glucagon-like receptor agonists and next-generation incretin-based medications: metabolic, cardiovascular, and renal benefits",
+          "authors": "Nauck MA; Tuttle KR; Tschöp MH et al.",
+          "journal": "Lancet",
+          "published_date": "2026-01-14",
+          "doi": "10.1016/s0140-6736(25)02105-1",
+          "pmid": "41547366",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41547366/",
+          "source_type": "review",
+          "study_context": "肠促胰素与心肾代谢研究",
+          "study_design": "回顾受体组合及器官终点",
+          "usable_for": "梳理不同研究阶段的证据",
+          "limitations": "新适应证仍需专门的试验支持"
+        },
+        {
+          "source_id": "H049S015",
+          "title": "GLP-1 and the cardiovascular system",
+          "authors": "Kahles F; Birkenfeld AL; Marx N",
+          "journal": "J Clin Invest",
+          "published_date": "2026-02-16",
+          "doi": "10.1172/jci194748",
+          "pmid": "41697744",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41697744/",
+          "source_type": "review",
+          "study_context": "GLP-1 与心血管系统",
+          "study_design": "回顾临床试验和心血管机制",
+          "usable_for": "区分心血管假设及事件证据",
+          "limitations": "不同药物的长期终点成熟度不同"
+        },
+        {
+          "source_id": "H049S016",
+          "title": "Lean Mass Changes With Incretin Therapy Versus Lifestyle Intervention: A Systematic Review and Meta-Analysis of Randomised Controlled Trials",
+          "authors": "Eisa N; Barood O",
+          "journal": "Diabetes Obes Metab",
+          "published_date": "2026-03-24",
+          "doi": "10.1111/dom.70666",
+          "pmid": "41877354",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41877354/",
+          "source_type": "systematic_review",
+          "study_context": "肥胖和超重成人体成分",
+          "study_design": "随机试验系统综述及荟萃分析",
+          "usable_for": "比较瘦体质量的绝对与比例变化",
+          "limitations": "测量方式和干预之间异质"
+        },
+        {
+          "source_id": "H049S017",
+          "title": "Orforglipron for maintenance of body weight reduction: the double-blind, randomized phase 3b ATTAIN-MAINTAIN trial",
+          "authors": "Aronne LJ; Horn DB; le Roux CW et al.",
+          "journal": "Nat Med",
+          "published_date": "2026-05-13",
+          "doi": "10.1038/s41591-026-04386-7",
+          "pmid": "42120723",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42120723/",
+          "source_type": "randomized_clinical_trial",
+          "study_context": "先前注射治疗的减重人群",
+          "study_design": "双盲安慰剂对照 3b 期维持试验",
+          "usable_for": "评价特定转换后的减重维持",
+          "limitations": "无继续注射对照且随访一年"
+        },
+        {
+          "source_id": "H049S018",
+          "title": "Retatrutide, a Triple Hormone Receptor Agonist, for Treatment of Obesity",
+          "authors": "Jastreboff AM; Kaplan LM; Davies MJ et al.",
+          "journal": "N Engl J Med",
+          "published_date": "2026-11-05",
+          "doi": "10.1056/nejmoa2604169",
+          "pmid": "42814954",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42814954/",
+          "source_type": "randomized_clinical_trial",
+          "study_context": "无糖尿病的成人肥胖人群",
+          "study_design": "双盲三期随机试验及预设共病亚组",
+          "usable_for": "评价体重、疼痛和呼吸暂停终点",
+          "limitations": "亚组分母及估计目标各异"
+        }
+      ]
+    },
+    {
+      "topic_id": "H050",
+      "title": "靶向蛋白降解与分子胶",
+      "topic_role": "research_deep_dive",
+      "overview": "靶向蛋白降解通过改变蛋白命运获得功能结果。研究需要解释靶蛋白能否被选择性招募、细胞内或跨膜清除如何发生，以及蛋白减少是否足以解释下游表型。二元结合、三元复合体、泛素化或转运、终点丰度各自只观测链条的一部分。细胞定位、效应蛋白表达和组织暴露是跨模型迁移中的主要瓶颈。\n\n代表性工作以结构和结合读数考察相互作用，再结合蛋白组学、靶蛋白丰度与细胞功能验证作用范围。分子胶和双功能降解剂常利用泛素和蛋白酶体路径，其他研究另以受体介导溶酶体运输、自噬或内质网相关降解处理不同位置的蛋白。动物或患者来源模型可为组织暴露和活性提供补充证据。\n\n跨研究比较应记录靶蛋白与效应端的定位、组织和细胞背景、药理暴露、时间分辨率及检测覆盖。蛋白组中的同源靶标、低丰度未测蛋白和毒性引起的间接变化都可能影响选择性估计。结构、细胞和动物证据支持相应机制或进一步验证，临床收益仍需在明确适应证的人体研究中衡量。",
+      "sections": [
+        {
+          "section_id": "H050-SEC-01",
+          "title": "跨研究比较维度",
+          "body": "| 比较内容 | 应记录的信息 | 可支持的判断 |\n| --- | --- | --- |\n| 招募及结合 | 靶蛋白、效应端、界面、结构与结合读数 | 辨认已有证据覆盖的招募链条 |\n| 位置与通路 | 局部区室、受体、蛋白酶体或其他清除路径 | 理解靶蛋白可及性和细胞语境 |\n| 动态与选择性 | 蛋白丰度时间、同源物、蛋白组覆盖与样本 | 估计降解速率和选择性范围 |\n| 功能归因 | 表型、靶点相关证据、对照及功能测量 | 判断蛋白变化与表型的联系 |\n| 转化与安全 | 组织暴露、动物模型、有效性及安全终点 | 定位证据阶段与可外推范围 |",
+          "source_ids": []
+        },
+        {
+          "section_id": "H050-SEC-02",
+          "title": "三元复合体与选择性来源",
+          "body": "早期 PROTAC 结构研究用 BRD4 与 VHL 的三元复合体解释新生界面，随后对多靶点结合分子的研究显示可结合的靶蛋白中只有一部分发生降解。分子胶工作又提示，E3 连接酶可通过不同界面识别新底物，HuR 与 KAT2A 研究提供了结合依赖性不同的冷冻电镜和功能证据。比较时宜分开记录二元结合、三元结构、复合体稳定性和细胞蛋白下降，理解界面协同性如何影响目标范围。构象与蛋白成分在模型间可能不同，单一结构也难以描述细胞的全部状态。选择性需查看是否实测近缘同源蛋白、各细胞背景中靶点表达与蛋白清除，并以可核对的功能读数验证影响。比较界面差异时还宜记录同源靶蛋白的定量覆盖、效应端表达和结合数据来源。",
+          "source_ids": [
+            "H050S001",
+            "H050S002",
+            "H050S010",
+            "H050S012",
+            "H050S017",
+            "H050S018"
+          ]
+        },
+        {
+          "section_id": "H050-SEC-03",
+          "title": "亚细胞可及性与清除通路",
+          "body": "在同一靶蛋白模型中改变位置的研究表明，细胞区室会影响 PROTAC 降解读数。LYTAC 的受体介导运输工作关注膜表面或胞外蛋白进入溶酶体的条件，也发现受体占用可能限制可观察的清除。自噬相关 AUTAC、内质网相关降解以及跨膜降解策略的综述进一步表明，蛋白位置决定应比较的运输和清除路径。阅读时应分别辨认细胞表面信号丢失、胞内运输、蛋白总量减少和产生功能影响的证据。仅凭一项区室内的荧光或丰度变化可能难以排查重新定位。比较不同平台可先明确每项研究是否对照了总蛋白、细胞定位和被干预的清除途径，再决定可比范围。同一靶标若同时存在多个亚细胞区室，还应分区记录其蛋白变化。",
+          "source_ids": [
+            "H050S003",
+            "H050S005",
+            "H050S006",
+            "H050S007",
+            "H050S013",
+            "H050S015",
+            "H050S016"
+          ]
+        },
+        {
+          "section_id": "H050-SEC-04",
+          "title": "效应端多样性与蛋白组选择性",
+          "body": "蛋白组尺度研究将多种 E3 连接酶和去泛素化酶纳入功能比较，发现不同效应端影响的底物并不相同。TRIM21 研究说明特定蛋白组装状态可以改变清除选择性，CRBN 资源与分子胶筛选工作补充了蛋白互作和候选谱。DCAF11 分子胶研究则展示了细胞代谢状态参与决定招募的案例。比较蛋白组证据要同时标注表达背景、测量覆盖、变化时间和所用对照，区分直接底物、下游转录改变与压力反应造成的间接丰度变化。数据库可以定位物质和已有记录，需回到原始实验核对同源蛋白覆盖和候选复核。研究间的缺失信号应依据检测范围解释，因果判断应依靠独立的招募和功能验证。早期丰度变化可帮助安排后续验证。",
+          "source_ids": [
+            "H050S008",
+            "H050S009",
+            "H050S010",
+            "H050S011",
+            "H050S012",
+            "H050S019"
+          ]
+        },
+        {
+          "section_id": "H050-SEC-05",
+          "title": "肿瘤模型中的靶点到功能证据",
+          "body": "BCL-XL 降解剂研究在异种移植模型中观察了肿瘤与血小板结果，为组织选择性与毒性提供可比较读数。HuR 和 KAT2A 研究分别将靶蛋白降低与结直肠癌及白血病相关模型的功能终点连接，ALK 分子胶研究还纳入颅内模型和耐药类型。临床前研究的放大关键在于靶点证据、表型和组织分布是否能够按相同时段对应。肿瘤体积、细胞增殖和信号改变属于不同层级，异种移植或来源于患者的模型也有生理与免疫背景限制。比较时应并列靶标类型、相关同源蛋白、复测指标和安全观测。进入临床研发阶段的候选仍需在适合人群中依据人体结果判断。模型比较还须注明基线靶蛋白水平，以及随访中能否观察表型恢复。",
+          "source_ids": [
+            "H050S004",
+            "H050S017",
+            "H050S018",
+            "H050S020"
+          ]
+        },
+        {
+          "section_id": "H050-SEC-06",
+          "title": "组织暴露与体内归因",
+          "body": "体内研究将组织选择性、效应出现的时间和目标蛋白量放在一起评价，某些研究还对比不同物种及给定器官的结果。膜蛋白和胞外靶点研究中，受体表达与组织分布对可及性尤为关键；内质网相关降解与可进入脑组织的分子胶也分别说明定位和暴露是不同问题。解读体内结果宜保留测到的组织、模型疾病状态、药理暴露和预期功能终点，并核查动物或患者来源移植组织的代表性。药代资料库和早期动物测量可帮助确认哪些证据缺失。由单一组织中的蛋白变化推断其他器官的效应，需要相应暴露和作用数据；临床安全与持续性仍要有直接人体随访。若观察物种不同，应考虑靶标及受体背景差异。",
+          "source_ids": [
+            "H050S005",
+            "H050S011",
+            "H050S013",
+            "H050S014",
+            "H050S015",
+            "H050S016",
+            "H050S020"
+          ]
+        },
+        {
+          "section_id": "H050-SEC-07",
+          "title": "研究技术",
+          "body": "三元复合体结构与结合、空间定位及蛋白组定量可以分层定位降解途径。方法卡补充对功能归因、组织暴露和体内表型的核对问题。",
+          "source_ids": [
+            "H050S001",
+            "H050S002",
+            "H050S006",
+            "H050S007",
+            "H050S008",
+            "H050S014",
+            "H050S018",
+            "H050S020"
+          ]
+        },
+        {
+          "section_id": "H050-SEC-08",
+          "title": "科研参考范围",
+          "body": "本专题汇总机制与转化研究证据。结构、细胞和动物结果支持各自的研究问题。治疗获益、比较安全性和监管状态依赖候选分子、适应证、研究阶段与主管机构公开资料。",
+          "source_ids": []
+        }
+      ],
+      "methods": [
+        {
+          "method_id": "H050-M01",
+          "display_order": 1,
+          "category": "结构与结合",
+          "title": "三元复合体的多层读出",
+          "principle": "以靶蛋白、化合物和效应蛋白的结构和相互作用读数追踪招募过程。",
+          "answers": "结构与相互作用是否支持受测复合体的招募和协同性？",
+          "sample_design": "以相同的靶标和效应端为比较单元，记录相应的细胞丰度测量。",
+          "limitations": "静态结构无法完整反映细胞内蛋白周转和所有构象。",
+          "source_ids": [
+            "H050S001",
+            "H050S002",
+            "H050S010",
+            "H050S017",
+            "H050S018"
+          ],
+          "workflow": "先列出结构中可辨认的界面与效应端，再按独立的结合实验和细胞结果核对。",
+          "quality_control": "核查受测同源物、构象和分子状态，区分结构解析缺失与真实缺少相互作用。",
+          "result_interpretation": "三元复合体证据支持招募假设，细胞内清除还需丰度和通路读数。"
+        },
+        {
+          "method_id": "H050-M02",
+          "display_order": 2,
+          "category": "区室与通路",
+          "title": "定位和清除路径证据对照",
+          "principle": "结合亚细胞位置、受体运输和蛋白丰度判断走向何种清除通路。",
+          "answers": "蛋白信号的下降来自哪个区室，支持何种清除解释？",
+          "sample_design": "按膜外、膜上或细胞内定义可比区室，记录各自的直接测量。",
+          "limitations": "膜表面读数下降可能涉及运输或位置变化。",
+          "source_ids": [
+            "H050S003",
+            "H050S005",
+            "H050S006",
+            "H050S007",
+            "H050S015",
+            "H050S016"
+          ],
+          "workflow": "在已发表证据中把定位、转运、总量和功能结果分层核对，标注对应的细胞背景。",
+          "quality_control": "检查是否有独立的总蛋白指标和重复测量，留意标记和受体表达对追踪的影响。",
+          "result_interpretation": "同一区室的定位与丰度证据相互支持时，才能缩小清除路径的解释范围。"
+        },
+        {
+          "method_id": "H050-M03",
+          "display_order": 3,
+          "category": "蛋白组学",
+          "title": "靶标与同源蛋白的定量比较",
+          "principle": "在可比样本中观察多个蛋白的丰度随时间变化，考察选择性及间接效应。",
+          "answers": "组学读数支持怎样的目标范围和相对选择性？",
+          "sample_design": "以同一细胞背景和观察时期检查靶点、同源蛋白及未测蛋白。",
+          "limitations": "定量覆盖和细胞毒性可能改变差异分布。",
+          "source_ids": [
+            "H050S008",
+            "H050S009",
+            "H050S011",
+            "H050S017",
+            "H050S019",
+            "H050S020"
+          ],
+          "workflow": "对照公开蛋白注释与组学记录，区分目标、同源蛋白和具有后续证据的候选。",
+          "quality_control": "核查缺失比例、测量批次、变化时间和对照中的丰度分布。",
+          "result_interpretation": "丰度下降支持选择性候选判断，直接底物需要招募和通路证据。"
+        },
+        {
+          "method_id": "H050-M04",
+          "display_order": 4,
+          "category": "功能归因",
+          "title": "蛋白减少与功能表型核对",
+          "principle": "将靶蛋白丰度变化与分子信号、细胞和肿瘤模型的表型配对。",
+          "answers": "受测的功能变化能否与目标蛋白变化对齐？",
+          "sample_design": "分别保存细胞增殖、通路标志与模型表型的证据及其观察时段。",
+          "limitations": "非目标效应及模型局限可能影响功能归因。",
+          "source_ids": [
+            "H050S004",
+            "H050S009",
+            "H050S016",
+            "H050S017",
+            "H050S018",
+            "H050S020"
+          ],
+          "workflow": "以靶点变化为起点逐项列出已观察的下游效应和已复核的同一时点数据。",
+          "quality_control": "查看目标相关和独立对照，区分广泛细胞压力或毒性与特定靶标效应。",
+          "result_interpretation": "证据一致可支持相应模型中的功能联系，疗效判断仍需人体研究。"
+        },
+        {
+          "method_id": "H050-M05",
+          "display_order": 5,
+          "category": "转化研究",
+          "title": "体内暴露、降解和安全窗口",
+          "principle": "以组织暴露、局部蛋白水平及器官端点对照体内响应。",
+          "answers": "目标组织中的药理暴露能否与活性及安全读数对应？",
+          "sample_design": "注明物种、组织、疾病模型和所有取样时点与测量分母。",
+          "limitations": "动物器官和患者来源移植组织不能代表完整的人体环境。",
+          "source_ids": [
+            "H050S004",
+            "H050S005",
+            "H050S011",
+            "H050S013",
+            "H050S014",
+            "H050S020"
+          ],
+          "workflow": "将测到的组织暴露、靶蛋白及功能变化按时间排列，再注明缺少的器官和安全终点。",
+          "quality_control": "核对是否同一模型并有组织配对数据，分开评价外周和特定器官的读数。",
+          "result_interpretation": "体内证据可支持候选推进，人体持续性和安全范围需要独立观察。"
+        }
+      ],
+      "shared_findings": [
+        {
+          "finding_id": "H050-C01",
+          "display_order": 1,
+          "title": "招募和清除处在不同证据层级",
+          "shared_result": "PROTAC 与分子胶的结构显示不同的界面和协同性，后续细胞读数说明部分情况下有选择性清除。",
+          "research_use": "把结合、三元复合体和降解丰度分列。",
+          "boundary": "单独的结构无法给出组织选择性。",
+          "source_ids": [
+            "H050S001",
+            "H050S002",
+            "H050S017",
+            "H050S018"
+          ]
+        },
+        {
+          "finding_id": "H050-C02",
+          "display_order": 2,
+          "title": "位置决定合适的清除比较框架",
+          "shared_result": "细胞器定位、受体运输和跨膜降解研究给出区室依赖的读数。",
+          "research_use": "结合总量和位置指标核对不同途径。",
+          "boundary": "特定区室的读数不能替代全细胞清除测量。",
+          "source_ids": [
+            "H050S003",
+            "H050S005",
+            "H050S006",
+            "H050S007",
+            "H050S013",
+            "H050S015",
+            "H050S016"
+          ]
+        },
+        {
+          "finding_id": "H050-C03",
+          "display_order": 3,
+          "title": "效应蛋白和细胞语境扩展可研究靶标",
+          "shared_result": "蛋白组效应筛选、TRIM21 组装状态研究和 DCAF11 机制提示多种选择性来源。",
+          "research_use": "记录效应端、代谢及同源蛋白的背景。",
+          "boundary": "表型或蛋白组变化单独不足以确认直接底物。",
+          "source_ids": [
+            "H050S008",
+            "H050S009",
+            "H050S010",
+            "H050S012",
+            "H050S019"
+          ]
+        },
+        {
+          "finding_id": "H050-C04",
+          "display_order": 4,
+          "title": "肿瘤功能证据需明确模型",
+          "shared_result": "临床前文献涉及多种受测肿瘤模型，并报告不同组织、靶点和生长读数。",
+          "research_use": "将组织暴露、靶蛋白减少与功能终点配对。",
+          "boundary": "动物或移植模型的结果不能直接确定患者获益。",
+          "source_ids": [
+            "H050S004",
+            "H050S017",
+            "H050S018",
+            "H050S020"
+          ]
+        },
+        {
+          "finding_id": "H050-C05",
+          "display_order": 5,
+          "title": "药代与组织层证据支持进一步验证",
+          "shared_result": "数据库与动物组织研究提供可检索药代和暴露信息，可用来核查空间和时间覆盖。",
+          "research_use": "比较同一时空范围内的暴露、蛋白及组织结果。",
+          "boundary": "未测组织与长期安全仍需针对性数据。",
+          "source_ids": [
+            "H050S005",
+            "H050S011",
+            "H050S014",
+            "H050S020"
+          ]
+        }
+      ],
+      "timeline": [
+        {
+          "display_order": 1,
+          "year": 2017,
+          "discovery": "代表性 PROTAC 三元结构与选择性研究将新生蛋白界面和细胞降解关联。",
+          "application": "分开记录结合、协同性和实际清除。",
+          "source_ids": [
+            "H050S001",
+            "H050S002"
+          ]
+        },
+        {
+          "display_order": 2,
+          "year": 2019,
+          "discovery": "自噬相关降解和肿瘤模型工作分别补充靶标范围及体内功能观察。",
+          "application": "依据区室和疾病模型比较观察尺度。",
+          "source_ids": [
+            "H050S003",
+            "H050S004"
+          ]
+        },
+        {
+          "display_order": 3,
+          "year": 2023,
+          "discovery": "LYTAC 细胞研究分析膜蛋白降解与受体运输、占用的关系。",
+          "application": "将细胞表面降低与总蛋白变化及清除路径对照。",
+          "source_ids": [
+            "H050S007"
+          ]
+        },
+        {
+          "display_order": 4,
+          "year": 2024,
+          "discovery": "蛋白组规模效应筛查与 TRIM21、CRBN 研究补充不同效应端的选择性证据。",
+          "application": "优先核对同源蛋白、细胞背景和定量覆盖。",
+          "source_ids": [
+            "H050S008",
+            "H050S009",
+            "H050S010"
+          ]
+        },
+        {
+          "display_order": 5,
+          "year": 2026,
+          "discovery": "HuR、KAT2A、DCAF11 相关机制与 ALK 分子胶研究提供不同靶点及模型例证。",
+          "application": "将界面、蛋白组、模型功能和临床阶段分别解读。",
+          "source_ids": [
+            "H050S016",
+            "H050S017",
+            "H050S018",
+            "H050S019",
+            "H050S020"
+          ]
+        }
+      ],
+      "references": [
+        {
+          "source_id": "H050S001",
+          "title": "Structural basis of PROTAC cooperative recognition for selective protein degradation",
+          "authors": "Gadd MS; Testa A; Lucas X et al.",
+          "journal": "Nat Chem Biol",
+          "published_date": "2017-03-13",
+          "doi": "10.1038/nchembio.2329",
+          "pmid": "28288108",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/28288108/",
+          "source_type": "primary_research",
+          "study_context": "BRD4 与 VHL 的三元复合体",
+          "study_design": "结构、生物物理与细胞降解验证",
+          "usable_for": "解释三元界面与协同性",
+          "limitations": "结果仅适用于所测靶点及配对"
+        },
+        {
+          "source_id": "H050S002",
+          "title": "Lessons in PROTAC Design from Selective Degradation with a Promiscuous Warhead",
+          "authors": "Bondeson DP; Smith BE; Burslem GM et al.",
+          "journal": "Cell Chem Biol",
+          "published_date": "2017-11-09",
+          "doi": "10.1016/j.chembiol.2017.09.010",
+          "pmid": "29129718",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/29129718/",
+          "source_type": "primary_research",
+          "study_context": "多靶点结合分子的 PROTAC",
+          "study_design": "比较结合、复合体稳定和降解",
+          "usable_for": "区分结合与清除选择性",
+          "limitations": "结论依赖特定配对与细胞条件"
+        },
+        {
+          "source_id": "H050S003",
+          "title": "AUTACs: Cargo-Specific Degraders Using Selective Autophagy",
+          "authors": "Takahashi D; Moriyama J; Nakamura T et al.",
+          "journal": "Mol Cell",
+          "published_date": "2019-10-09",
+          "doi": "10.1016/j.molcel.2019.09.009",
+          "pmid": "31606272",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/31606272/",
+          "source_type": "preclinical_research",
+          "study_context": "自噬相关货物清除",
+          "study_design": "AUTAC 的细胞实验与功能观察",
+          "usable_for": "比较自噬和其他清除途径",
+          "limitations": "细胞结果不能直接外推至疾病治疗"
+        },
+        {
+          "source_id": "H050S004",
+          "title": "A selective BCL-X L PROTAC degrader achieves safe and potent antitumor activity",
+          "authors": "Khan S; Zhang X; Lv D et al.",
+          "journal": "Nat Med",
+          "published_date": "2019-12-02",
+          "doi": "10.1038/s41591-019-0668-z",
+          "pmid": "31792461",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/31792461/",
+          "source_type": "preclinical_research",
+          "study_context": "BCL-XL 与肿瘤异种移植模型",
+          "study_design": "蛋白降解、肿瘤及血小板读数",
+          "usable_for": "联系肿瘤功能与早期安全信号",
+          "limitations": "模型不提供人体疗效安全结论"
+        },
+        {
+          "source_id": "H050S005",
+          "title": "LYTACs that engage the asialoglycoprotein receptor for targeted protein degradation",
+          "authors": "Ahn G; Banik SM; Miller CL et al.",
+          "journal": "Nat Chem Biol",
+          "published_date": "2021-03-25",
+          "doi": "10.1038/s41589-021-00770-1",
+          "pmid": "33767387",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/33767387/",
+          "source_type": "preclinical_research",
+          "study_context": "受体介导的溶酶体清除",
+          "study_design": "LYTAC 的膜靶点和组织相关评估",
+          "usable_for": "比较细胞受体与递送定位",
+          "limitations": "受体和组织表达限制外推"
+        },
+        {
+          "source_id": "H050S006",
+          "title": "Target protein localization and its impact on PROTAC-mediated degradation",
+          "authors": "Simpson LM; Glennie L; Brewer A et al.",
+          "journal": "Cell Chem Biol",
+          "published_date": "2022-09-07",
+          "doi": "10.1016/j.chembiol.2022.08.004",
+          "pmid": "36075213",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/36075213/",
+          "source_type": "primary_research",
+          "study_context": "不同亚细胞定位的靶蛋白",
+          "study_design": "以不同区室比较 PROTAC 丰度读数",
+          "usable_for": "判断位置对降解的影响",
+          "limitations": "实验靶标和细胞条件特定"
+        },
+        {
+          "source_id": "H050S007",
+          "title": "Elucidating the cellular determinants of targeted membrane protein degradation by lysosome-targeting chimeras",
+          "authors": "Ahn G; Riley NM; Kamber RA et al.",
+          "journal": "Science",
+          "published_date": "2023-10-20",
+          "doi": "10.1126/science.adf6249",
+          "pmid": "37856615",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/37856615/",
+          "source_type": "primary_research",
+          "study_context": "细胞表面蛋白与 LYTAC",
+          "study_design": "受体占用和胞内运输功能分析",
+          "usable_for": "解释膜蛋白降解差异",
+          "limitations": "研究聚焦受测受体与细胞"
+        },
+        {
+          "source_id": "H050S008",
+          "title": "Proteome-scale discovery of protein degradation and stabilization effectors",
+          "authors": "Poirson J; Cho H; Dhillon A et al.",
+          "journal": "Nature",
+          "published_date": "2024-03-20",
+          "doi": "10.1038/s41586-024-07224-3",
+          "pmid": "38509365",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38509365/",
+          "source_type": "primary_research",
+          "study_context": "人蛋白组及稳定性效应端",
+          "study_design": "系统比较 E3 和去泛素化效应",
+          "usable_for": "定位候选稳定性调控因子",
+          "limitations": "效应依赖受测靶标和背景"
+        },
+        {
+          "source_id": "H050S009",
+          "title": "Selective degradation of multimeric proteins by TRIM21-based molecular glue and PROTAC degraders",
+          "authors": "Lu P; Cheng Y; Xue L et al.",
+          "journal": "Cell",
+          "published_date": "2024-11-01",
+          "doi": "10.1016/j.cell.2024.10.015",
+          "pmid": "39488207",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39488207/",
+          "source_type": "primary_research",
+          "study_context": "TRIM21 与多聚蛋白状态",
+          "study_design": "分子胶和 PROTAC 的细胞比较",
+          "usable_for": "识别组装状态对清除的影响",
+          "limitations": "受测组装体不能代表全部蛋白"
+        },
+        {
+          "source_id": "H050S010",
+          "title": "An engineered cereblon optimized for high-throughput screening and molecular glue discovery",
+          "authors": "Bailey HJ; Eisert J; Kazi R et al.",
+          "journal": "Cell Chem Biol",
+          "published_date": "2024-11-27",
+          "doi": "10.1016/j.chembiol.2024.11.002",
+          "pmid": "39610248",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39610248/",
+          "source_type": "primary_research",
+          "study_context": "CRBN 与候选相互作用",
+          "study_design": "筛选工具和概念验证式分子胶研究",
+          "usable_for": "比较候选招募证据",
+          "limitations": "筛选信号不能直接预测体内活性"
+        },
+        {
+          "source_id": "H050S011",
+          "title": "PROTAC-DB 3.0: an updated database of PROTACs with extended pharmacokinetic parameters",
+          "authors": "Ge J; Li S; Weng G et al.",
+          "journal": "Nucleic Acids Res",
+          "published_date": "2025-01-06",
+          "doi": "10.1093/nar/gkae768",
+          "pmid": "39225044",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/39225044/",
+          "source_type": "database_resource",
+          "study_context": "PROTAC 及药代数据",
+          "study_design": "PROTAC-DB 3.0 的资料整理",
+          "usable_for": "定位药代及化合物文献",
+          "limitations": "记录完整度取决于已发表资料"
+        },
+        {
+          "source_id": "H050S012",
+          "title": "Degrons: defining the rules of protein degradation",
+          "authors": "Zhang Z; Mena EL; Timms RT et al.",
+          "journal": "Nat Rev Mol Cell Biol",
+          "published_date": "2025-07-14",
+          "doi": "10.1038/s41580-025-00870-z",
+          "pmid": "40659789",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/40659789/",
+          "source_type": "review",
+          "study_context": "降解信号及泛素机制",
+          "study_design": "综述不同类型降解信号",
+          "usable_for": "理解 E3 和底物识别多样性",
+          "limitations": "可解析信号覆盖部分 E3"
+        },
+        {
+          "source_id": "H050S013",
+          "title": "Targeted protein degradation in the transmembrane and extracellular space",
+          "authors": "Zhu R; Zhang H; Chen PR",
+          "journal": "Science",
+          "published_date": "2025-11-27",
+          "doi": "10.1126/science.adx5094",
+          "pmid": "41308155",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41308155/",
+          "source_type": "review",
+          "study_context": "跨膜与胞外蛋白降解",
+          "study_design": "比较平台特点及局限",
+          "usable_for": "定位不同胞外靶点的路径",
+          "limitations": "平台用途需要各自实验验证"
+        },
+        {
+          "source_id": "H050S014",
+          "title": "Multimodal supramolecular targeting chimeras enable spatiotemporally resolved protein degradation in vivo",
+          "authors": "Liu J; Ma T; Yao R et al.",
+          "journal": "Cell",
+          "published_date": "2026-01-16",
+          "doi": "10.1016/j.cell.2025.12.007",
+          "pmid": "41547353",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41547353/",
+          "source_type": "preclinical_research",
+          "study_context": "器官定位的体内降解",
+          "study_design": "分物种和组织评价降解及模型功能",
+          "usable_for": "比较组织选择性和时序",
+          "limitations": "模型结果未建立人体安全性"
+        },
+        {
+          "source_id": "H050S015",
+          "title": "Lysosome-targeting chimeras enable targeted protein degradation",
+          "authors": "Li B; Li Y; Zhang J et al.",
+          "journal": "Cell Chem Biol",
+          "published_date": "2026-02-18",
+          "doi": "10.1016/j.chembiol.2026.01.008",
+          "pmid": "41713411",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41713411/",
+          "source_type": "review",
+          "study_context": "溶酶体靶向嵌合体",
+          "study_design": "综述受体、内吞及细胞条件",
+          "usable_for": "解释目标定位和转运的限制",
+          "limitations": "综述不提供新的疗效数据"
+        },
+        {
+          "source_id": "H050S016",
+          "title": "Hijacking ERAD for targeted degradation of transmembrane proteins",
+          "authors": "Song H; Wang W; Mei T et al.",
+          "journal": "Cell",
+          "published_date": "2026-03-19",
+          "doi": "10.1016/j.cell.2026.01.018",
+          "pmid": "41861782",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/41861782/",
+          "source_type": "preclinical_research",
+          "study_context": "跨膜靶标与内质网相关降解",
+          "study_design": "受测膜靶标的丰度与模型功能",
+          "usable_for": "比较内质网相关途径及表型",
+          "limitations": "临床前模型需要独立人体证据"
+        },
+        {
+          "source_id": "H050S017",
+          "title": "Molecular glue degraders of HuR suppress BRAF-mutant colorectal cancer",
+          "authors": "Lu X; Wang X; Yang Z et al.",
+          "journal": "Nature",
+          "published_date": "2026-06-10",
+          "doi": "10.1038/s41586-026-10613-5",
+          "pmid": "42271059",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42271059/",
+          "source_type": "preclinical_research",
+          "study_context": "HuR 与 BRAF 突变结直肠癌模型",
+          "study_design": "结构、蛋白组学和细胞及肿瘤模型验证",
+          "usable_for": "连接招募、降解与肿瘤表型",
+          "limitations": "未报告患者治疗结局"
+        },
+        {
+          "source_id": "H050S018",
+          "title": "Degron-independent recruitment of KAT2A expands the target space of CRBN molecular glues",
+          "authors": "Ojeda S; Wang M; Baek K et al.",
+          "journal": "Science",
+          "published_date": "2026-07-09",
+          "doi": "10.1126/science.aef5391",
+          "pmid": "42424456",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42424456/",
+          "source_type": "preclinical_research",
+          "study_context": "KAT2A 与白血病相关模型",
+          "study_design": "冷冻电镜、蛋白功能和异种移植",
+          "usable_for": "解释新底物界面与功能影响",
+          "limitations": "模型活性需在人体复核"
+        },
+        {
+          "source_id": "H050S019",
+          "title": "DCAF11-dependent molecular glue degrader activated by glutathionylation",
+          "authors": "Yoon H; Wachter F; Barrett KA et al.",
+          "journal": "Nature",
+          "published_date": "2026-08-05",
+          "doi": "10.1038/s41586-026-10873-1",
+          "pmid": "42557329",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42557329/",
+          "source_type": "primary_research",
+          "study_context": "DCAF11 与 DDX18",
+          "study_design": "质谱筛选和细胞机制鉴定",
+          "usable_for": "展示代谢相关的招募与清除",
+          "limitations": "其他细胞背景的适用性需检验"
+        },
+        {
+          "source_id": "H050S020",
+          "title": "TRI-611, a selective, brain-penetrant molecular glue degrader of ALK",
+          "authors": "Conery AR; La DS; Alekseyenko AA et al.",
+          "journal": "Nature",
+          "published_date": "2026-09-09",
+          "doi": "10.1038/s41586-026-10998-3",
+          "pmid": "42717093",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42717093/",
+          "source_type": "preclinical_research",
+          "study_context": "ALK 融合阳性的细胞和移植模型",
+          "study_design": "选择性、组织暴露及颅内外功能评估",
+          "usable_for": "比较临床前暴露与肿瘤变化",
+          "limitations": "候选的临床阶段不等于已有疗效结局"
+        }
+      ]
+    }
+  ]
+}

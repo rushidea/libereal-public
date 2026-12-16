@@ -24,6 +24,12 @@ import { authorizeAdminOrderMutation, consumeAdminOrderStepUp, extractStepUpToke
 import { writeAuditLog } from '@/lib/audit';
 import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { refundOrderPointsProportionally, requirePointsRefund, POINTS_REFUND_FAILED } from '@/lib/points-checkout-service';
+import {
+  creditOrderPendingRebatePoints,
+  defaultRebateExpiryAt,
+  reverseAllOrderDualWalletLinesOnCancel,
+  settlePendingRebatePoints,
+} from '@/lib/points-dual-wallet-service';
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireAdmin('orders.read');
@@ -108,11 +114,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       where: { id },
       select: {
         id: true,
+        customerId: true,
         status: true,
         paymentMethod: true,
         paidAt: true,
         total: true,
         pointsDiscount: true,
+        rebatePointsPolicyVersion: true,
+        rebatePointsEarned: true,
       },
     });
     if (!existing) {
@@ -199,20 +208,43 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (isPostDeliveryPaymentMethod(acceptance.order.paymentMethod)) await reserveOrderCredit(tx, id, admin.id);
         await reserveOrderInventory(tx, id, admin.id);
         await prepareOrderPurchases(tx, id, admin);
+        if (existing.rebatePointsPolicyVersion && existing.customerId && (existing.rebatePointsEarned ?? 0) > 0) {
+          await creditOrderPendingRebatePoints(tx, { orderId: id, userId: existing.customerId });
+        }
+      }
+      if (status === 'completed' && existing.status !== 'completed') {
+        if (existing.rebatePointsPolicyVersion && existing.customerId && (existing.rebatePointsEarned ?? 0) > 0) {
+          await settlePendingRebatePoints(tx, {
+            orderId: id,
+            userId: existing.customerId,
+            expiresAt: defaultRebateExpiryAt(),
+          });
+        }
       }
       if (isInactiveOrderStatus(status) && !isInactiveOrderStatus(existing.status)) {
         await closeOrderRepricing(tx, id, { id: admin.id, email: admin.email });
         if (isPostDeliveryPaymentMethod(existing.paymentMethod)) await releaseOrderReceivableOnCancellation(tx, id, admin.id);
         await releaseOrderInventory(tx, id, admin.id);
         await restoreRedeemedOrderCoupons(tx, id);
-        const originalPaidYuan = Math.round((existing.total + existing.pointsDiscount) * 100) / 100;
-        requirePointsRefund(await refundOrderPointsProportionally(tx, {
+        const cancelReason = status === 'closed' ? '管理员关闭订单退回积分' : '管理员取消订单退回积分';
+        const dualRev = await reverseAllOrderDualWalletLinesOnCancel(tx, {
           orderId: id,
-          refundYuan: originalPaidYuan,
-          originalPaidYuan,
           actorUserId: admin.id,
-          reason: status === 'closed' ? '管理员关闭订单退回积分' : '管理员取消订单退回积分',
-        }));
+          reason: cancelReason,
+        });
+        if (!dualRev.ok) {
+          throw new Error(POINTS_REFUND_FAILED, { cause: dualRev.error });
+        }
+        if (!dualRev.handled) {
+          const originalPaidYuan = Math.round((existing.total + existing.pointsDiscount) * 100) / 100;
+          requirePointsRefund(await refundOrderPointsProportionally(tx, {
+            orderId: id,
+            refundYuan: originalPaidYuan,
+            originalPaidYuan,
+            actorUserId: admin.id,
+            reason: cancelReason,
+          }));
+        }
       }
       if (status && status !== existing.status) await writeAuditLog({ actorId: admin.id, actorEmail: admin.email, action: 'order.status_changed', resource: 'orders', targetType: 'Order', targetId: id, before: { status: existing.status }, after: { status }, reason }, tx);
       return result;

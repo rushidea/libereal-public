@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 import { isPlaceholderOAuthEmail, userHasPassword } from '@/lib/auth-helpers';
 import { normalizeChinaMobilePhone, verifySmsCode } from '@/lib/sms-verification';
+import { assertFormalRegistration, REGISTRATION_STAGES } from '@/lib/registration-stage';
 
 const PHONE_CHANGE_INTERVAL_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -41,6 +42,8 @@ export async function GET(req: NextRequest) {
         school: true, college: true, major: true, building: true, piLab: true, affiliatedLab: true,
         password: true,
         emailVerified: true,
+        registrationStage: true,
+        profileCompletedAt: true,
         wechatNickname: true, displayAvatarUrl: true,
         accounts: {
           select: { provider: true },
@@ -89,6 +92,8 @@ export async function GET(req: NextRequest) {
         hasPassword,
         placeholderEmail,
         emailVerified: Boolean(row.emailVerified) && !placeholderEmail,
+        registrationStage: row.registrationStage ?? REGISTRATION_STAGES.FORMAL,
+        profileCompletedAt: row.profileCompletedAt?.toISOString() ?? null,
         linkedProviders,
         credentialsEnabled: hasPassword,
       }
@@ -106,6 +111,8 @@ export async function PUT(req: NextRequest) {
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  const incompleteBlock = await assertFormalRegistration(userId);
+  if (incompleteBlock) return incompleteBlock;
 
   try {
     const body = await req.json();
