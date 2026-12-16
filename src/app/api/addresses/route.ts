@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { normalizeEmail } from '@/lib/auth-helpers';
+import { incompleteRegistrationResponse, isRegistrationFormal } from '@/lib/registration-stage';
 
 async function resolveUserId(session: { user?: { id?: string | null; email?: string | null } } | null): Promise<string | null> {
   const directId = session?.user?.id;
@@ -53,9 +54,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'name, phone, address are required' }, { status: 400 });
     }
 
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, registrationStage: true } });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    if (!isRegistrationFormal(user)) {
+      return incompleteRegistrationResponse();
     }
 
     if (isDefault) {

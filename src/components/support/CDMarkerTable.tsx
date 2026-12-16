@@ -160,10 +160,6 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
           </tbody>
         </table>
       </div>
-
-      <p className={`text-xs ${uiSurfaces.textQuaternary}`}>
-        共 {filtered.length} 个标记
-      </p>
     </div>
   );
 }

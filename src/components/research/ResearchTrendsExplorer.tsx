@@ -79,10 +79,6 @@ export default function ResearchTrendsExplorer({ snapshot }: { snapshot: Researc
         ))}
       </div>
 
-      <p className="mt-5 text-sm text-[var(--brand-color-text-quaternary)]" aria-live="polite">
-        显示 {visibleHotspots.length} 个研究方向
-      </p>
-
       {visibleHotspots.length > 0 ? (
         <div className="mt-5 grid gap-4 lg:grid-cols-2">
           {visibleHotspots.map((hotspot) => {

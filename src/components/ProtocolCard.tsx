@@ -2,162 +2,236 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { ChevronDown, CheckCircle, AlertTriangle, Heart, Package } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Package,
+  Sparkles,
+} from 'lucide-react';
 import type { ProtocolSummary } from '@/data/protocols-summary';
 import type { Protocol } from '@/data/protocols-detail';
 import { getIcon } from '@/data/protocols-summary';
+import { parseProtocolSteps } from '@/lib/protocol-steps';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 interface ProtocolCardProps {
   protocol: ProtocolSummary;
-  isExpanded: boolean;
+  href?: string;
+  isExpanded?: boolean;
   isHeaderOnly?: boolean;
-  isLoading: boolean;
-  detailData: Protocol | null;
-  onToggle: (id: string) => void;
+  isLoading?: boolean;
+  detailData?: Protocol | null;
+  onToggle?: (id: string) => void;
 }
 
-const difficultyColors: Record<string, string> = {
-  '基础': uiSurfaces.badgeSuccess,
-  '中级': uiSurfaces.badgeWarning,
-  '高级': uiSurfaces.badgeError,
+const DIFFICULTY_DOT_CLASS: Record<ProtocolSummary['difficulty'], string> = {
+  基础: 'bg-[var(--brand-color-success)]',
+  中级: 'bg-[var(--brand-color-warning)]',
+  高级: 'bg-[var(--brand-color-error)]',
 };
 
 export default function ProtocolCard({
   protocol,
-  isExpanded,
-  isHeaderOnly = false,
-  isLoading,
-  detailData,
+  href,
+  isExpanded = false,
+  isHeaderOnly = true,
+  isLoading = false,
+  detailData = null,
   onToggle,
 }: ProtocolCardProps) {
   const Icon = useMemo(() => getIcon(protocol.icon), [protocol.icon]);
+  const dotClass = DIFFICULTY_DOT_CLASS[protocol.difficulty] ?? 'bg-[var(--brand-color-neutral)]';
 
-  return (
-    <div
-      className={`overflow-hidden rounded-[var(--brand-border-radius-lg)] transition-all duration-300 ${
-        isExpanded && !isHeaderOnly
-          ? `${uiSurfaces.panelStrong} border-2 border-[var(--brand-color-primary-border-hover)] bg-[var(--brand-color-primary-bg)] shadow-[var(--shadow-panel-strong)]`
-          : `${uiSurfaces.panel} hover:border-[var(--brand-color-primary-border-hover)] hover:shadow-[var(--shadow-panel-strong)]`
-      }`}
-    >
-      <div
-        className="p-4 cursor-pointer"
-        onClick={() => onToggle(protocol.id)}
-      >
-        <div className={`flex items-start gap-3 ${isExpanded && !isHeaderOnly ? 'justify-center' : ''}`}>
-          {!(isExpanded && !isHeaderOnly) && (
-            <div className={`rounded-[var(--brand-border-radius)] p-2.5 ${protocol.bgColor}`}>
-              {/* eslint-disable-next-line react-hooks/static-components */}
-              <Icon className={`w-5 h-5 ${protocol.iconColor}`} />
-            </div>
-          )}
-          <div className={`flex-1 min-w-0 ${isExpanded && !isHeaderOnly ? 'text-center' : ''}`}>
-            <div className={`flex items-center ${isExpanded && !isHeaderOnly ? 'justify-center' : 'justify-between'}`}>
-              <h3 className={`line-clamp-1 font-semibold ${uiSurfaces.titleText} ${isExpanded && !isHeaderOnly ? 'text-center' : ''}`}>
-                {protocol.title}
-              </h3>
-              {!(isExpanded && !isHeaderOnly) && (
-                <ChevronDown
-                  className={`ml-2 h-4 w-4 flex-shrink-0 transition-transform duration-300 ${uiSurfaces.textQuaternary} ${
-                    isExpanded ? 'rotate-180' : ''
-                  }`}
-                />
-              )}
-            </div>
-            <div className={`flex items-center gap-2 mt-1.5 ${isExpanded && !isHeaderOnly ? 'justify-center' : ''}`}>
-              {isExpanded && !isHeaderOnly ? (
+  if (isExpanded && !isHeaderOnly) {
+    const parsed = detailData ? parseProtocolSteps(detailData.steps) : null;
+
+    return (
+      <div className="p-5 sm:p-6">
+        <div className="flex items-start gap-3.5 pr-12">
+          <div className="libereal-icon-tile h-11 w-11 shrink-0">
+            {/* eslint-disable-next-line react-hooks/static-components */}
+            <Icon className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
+              {protocol.title}
+            </h3>
+            <div className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+              <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
+                <span>{protocol.difficulty}</span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{protocol.category}</span>
+              <span aria-hidden="true">·</span>
+              <span>{protocol.duration}</span>
+              {parsed ? (
                 <>
-                  <span className={`${difficultyColors[protocol.difficulty] ?? uiSurfaces.badge} min-h-0 px-2 py-0.5 text-xs font-medium`}>
-                    {protocol.difficulty}
-                  </span>
-                  <span className={`text-xs ${uiSurfaces.textQuaternary}`}>{protocol.category}</span>
-                  <span className={`text-xs ${uiSurfaces.textQuaternary}`}>·</span>
-                  <span className={`text-xs ${uiSurfaces.textQuaternary}`}>{protocol.duration}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>共 {parsed.totalSteps} 步</span>
                 </>
-              ) : (
-                <>
-                  <span className={`${difficultyColors[protocol.difficulty] ?? uiSurfaces.badge} min-h-0 px-2 py-0.5 text-xs font-medium`}>
-                    {protocol.difficulty}
-                  </span>
-                  <span className={`text-xs ${uiSurfaces.textQuaternary}`}>{protocol.category}</span>
-                  <span className={`text-xs ${uiSurfaces.textQuaternary}`}>·</span>
-                  <span className={`text-xs ${uiSurfaces.textQuaternary}`}>{protocol.duration}</span>
-                </>
-              )}
+              ) : null}
             </div>
           </div>
         </div>
-      </div>
 
-      {isExpanded && !isHeaderOnly && (
-        <div className="px-4 pb-4">
-          {isLoading ? (
-            <div className="py-4 space-y-3">
-              <div className="animate-pulse space-y-2">
-                <div className={`${uiSurfaces.skeleton} h-4 w-3/4`} />
-                <div className={`${uiSurfaces.skeleton} h-4 w-1/2`} />
+        <p className={`mt-4 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+          {detailData?.description ?? protocol.description}
+        </p>
+
+        {isLoading ? (
+          <div className="mt-6 space-y-3 py-2">
+            <div className={`${uiSurfaces.skeleton} h-4 w-3/4`} />
+            <div className={`${uiSurfaces.skeleton} h-4 w-5/6`} />
+            <div className={`${uiSurfaces.skeleton} h-4 w-2/3`} />
+          </div>
+        ) : detailData && parsed ? (
+          <div className="mt-6 space-y-6">
+            <section className="border-t border-[var(--brand-color-hairline)] pt-5">
+              <h4 className={`mb-4 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                实验步骤
+              </h4>
+              <div className="space-y-5">
+                {parsed.sections.map((section, sIdx) => (
+                  <div key={sIdx}>
+                    {section.title ? (
+                      <div className="mb-2.5 flex items-center gap-2">
+                        <span className="rounded bg-[var(--brand-color-primary-bg)] px-2 py-0.5 text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                          阶段 {sIdx + 1}
+                        </span>
+                        <h5 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                          {section.title}
+                        </h5>
+                      </div>
+                    ) : null}
+                    <ol className="space-y-2.5">
+                      {section.items.map((step) => (
+                        <li key={step.index} className="grid grid-cols-[26px_minmax(0,1fr)] items-start gap-x-3">
+                          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--brand-color-border)] bg-[var(--brand-color-primary-bg)] text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                            {step.index}
+                          </span>
+                          <span className={`pt-0.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+                            {step.text}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ))}
               </div>
-            </div>
-          ) : detailData ? (
-            <div className="py-4 space-y-4">
-              <div>
-                <h4 className={`mb-2 flex items-center gap-2 text-sm font-semibold ${uiSurfaces.titleText}`}>
-                  <span className="flex h-6 w-6 items-center justify-center rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-primary-bg)] text-xs font-bold text-[var(--brand-color-primary)]">1</span>
-                  实验步骤
+            </section>
+
+            {detailData.tips && detailData.tips.length > 0 ? (
+              <section className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] border-l-[3px] border-l-[var(--brand-color-warning)] bg-[var(--brand-color-warning-bg)] p-4">
+                <h4 className={`mb-2.5 flex items-center gap-2 text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                  <AlertTriangle className="h-4 w-4 text-[var(--brand-color-warning-text)]" aria-hidden="true" />
+                  <span>注意事项</span>
                 </h4>
-                <ol className="space-y-2">
-                  {detailData.steps.map((step, idx) => (
-                    <li key={idx} className="flex gap-2 text-sm">
-                      <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-primary-bg)] text-xs font-bold text-[var(--brand-color-primary)]">
-                        {idx + 1}
-                      </span>
-                      <span className={`leading-relaxed ${uiSurfaces.textSecondary}`}>{step}</span>
+                <ul className="space-y-2">
+                  {detailData.tips.map((tip, idx) => (
+                    <li key={idx} className={`grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-2.5 text-[length:var(--type-card-body)] leading-[1.55] ${uiSurfaces.textSecondary}`}>
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 text-[var(--brand-color-success-text)]" aria-hidden="true" />
+                      <span>{tip}</span>
                     </li>
                   ))}
-                </ol>
+                </ul>
+              </section>
+            ) : null}
+
+            {detailData.communityTips && detailData.communityTips.length > 0 ? (
+              <section className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4">
+                <h4 className={`mb-2.5 flex items-center gap-2 text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                  <Sparkles className="h-4 w-4 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
+                  <span>社区实战小窍门</span>
+                </h4>
+                <ul className="space-y-2">
+                  {detailData.communityTips.map((tip, idx) => (
+                    <li key={idx} className={`grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-2.5 text-[length:var(--type-card-body)] leading-[1.55] ${uiSurfaces.textSecondary}`}>
+                      <span className="mt-2 h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
+                      <span>{tip}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
+            {detailData.relatedProducts && detailData.relatedProducts.length > 0 ? (
+              <div>
+                <h4 className={`mb-2.5 text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                  相关产品
+                </h4>
+                <div className="flex flex-wrap gap-2">
+                  {detailData.relatedProducts.map((product, idx) => (
+                    <Link
+                      key={idx}
+                      href={`/products?search=${encodeURIComponent(product.code)}`}
+                      className={`inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                    >
+                      <Package className={`h-3.5 w-3.5 ${uiSurfaces.textQuaternary}`} aria-hidden="true" />
+                      <span className="text-[length:var(--type-card-button)] font-medium">{product.name}</span>
+                    </Link>
+                  ))}
+                </div>
               </div>
-              {detailData.tips && detailData.tips.length > 0 && (
-                <div>
-                  <h4 className={`mb-2 flex items-center gap-2 text-sm font-semibold ${uiSurfaces.titleText}`}>
-                    <AlertTriangle className="h-4 w-4 text-[var(--brand-color-warning)]" />
-                    注意事项
-                  </h4>
-                  <ul className="space-y-1.5">
-                    {detailData.tips.map((tip, idx) => (
-                      <li key={idx} className={`flex gap-2 text-xs ${uiSurfaces.textSecondary}`}>
-                        <CheckCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-[var(--brand-color-success)]" />
-                        <span>{tip}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {detailData.relatedProducts && detailData.relatedProducts.length > 0 && (
-                <div>
-                  <h4 className={`mb-2 flex items-center gap-2 text-sm font-semibold ${uiSurfaces.titleText}`}>
-                    <Heart className="h-4 w-4 text-[var(--brand-color-error)]" />
-                    相关产品
-                  </h4>
-                  <div className="flex flex-wrap gap-2">
-                    {detailData.relatedProducts.map((product, idx) => (
-                      <Link
-                        key={idx}
-                        href={`/products?search=${product.code}`}
-                        className={`flex items-center gap-1.5 px-2.5 py-1.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Package className={`h-3.5 w-3.5 ${uiSurfaces.textQuaternary}`} />
-                        <span className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>{product.name}</span>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : null}
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  const cardContent = (
+    <div className="flex h-full flex-col p-5">
+      <div className="mb-3 flex items-start gap-3">
+        <div className="libereal-icon-tile h-10 w-10 shrink-0">
+          {/* eslint-disable-next-line react-hooks/static-components */}
+          <Icon className="h-5 w-5" aria-hidden="true" />
         </div>
-      )}
+        <h3 className={`line-clamp-2 pt-0.5 text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}>
+          {protocol.title}
+        </h3>
+      </div>
+
+      <p className={`mb-4 line-clamp-2 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
+        {protocol.description}
+      </p>
+
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--brand-color-hairline)] pt-3">
+        <div className={`flex min-w-0 items-center gap-1.5 truncate text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+          <span className={`shrink-0 ${uiSurfaces.textSecondary}`}>{protocol.difficulty}</span>
+          <span aria-hidden="true">·</span>
+          <span className="truncate">{protocol.category}</span>
+          <span aria-hidden="true">·</span>
+          <span className="shrink-0">{protocol.duration}</span>
+        </div>
+
+        <span className="inline-flex shrink-0 items-center gap-1 text-[length:var(--type-card-button)] font-medium text-[var(--brand-color-text-interactive)]">
+          <span>查看方案</span>
+          <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 ease-[var(--brand-motion-ease-out)] group-hover:translate-x-0.5" aria-hidden="true" />
+        </span>
+      </div>
     </div>
+  );
+
+  const shellClassName = `group block h-full w-full text-left rounded-[var(--brand-border-radius-lg)] transition-[transform,border-color,box-shadow] duration-200 ease-[var(--brand-motion-ease-out)] hover:-translate-y-0.5 hover:border-[var(--brand-color-primary-border-hover)] hover:shadow-[var(--shadow-panel-strong)] active:scale-[0.985] motion-reduce:transform-none ${uiSurfaces.panel} ${uiSurfaces.focusRing}`;
+
+  if (href) {
+    return (
+      <Link href={href} className={shellClassName}>
+        {cardContent}
+      </Link>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onToggle?.(protocol.id)}
+      className={shellClassName}
+    >
+      {cardContent}
+    </button>
   );
 }
