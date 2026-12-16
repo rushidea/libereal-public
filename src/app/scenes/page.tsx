@@ -97,9 +97,9 @@ function SceneCard({ scene }: { scene: SceneDefinition }) {
     <Link
       href={`/scenes/${scene.slug}`}
       data-light-tier="card"
-      className={`group relative min-h-[12rem] overflow-hidden rounded-2xl border border-slate-200 shadow-sm shadow-slate-200/50 transition-all hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-xl hover:shadow-slate-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-300/70 dark:shadow-slate-500/10 dark:hover:border-slate-400/70 dark:hover:shadow-slate-500/20 ${uiSurfaces.lightCard}`}
+      className={`group relative min-h-[12rem] overflow-hidden rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] shadow-sm shadow-slate-200/50 transition-colors hover:-translate-y-0.5 hover:border-[var(--brand-color-border)] hover:shadow-xl hover:shadow-slate-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-[var(--brand-color-border)]/70 dark:shadow-slate-500/10 dark:hover:border-[var(--brand-color-border)]/70 dark:hover:shadow-slate-500/20 ${uiSurfaces.lightCard}`}
     >
-      <div className="absolute inset-0 bg-slate-100 dark:bg-slate-200">
+      <div className="absolute inset-0 bg-[var(--brand-color-bg-muted)] dark:bg-[var(--brand-color-bg-active)]">
         <Image
           src={imageSrc}
           alt={`${scene.title} 场景图`}
@@ -111,15 +111,15 @@ function SceneCard({ scene }: { scene: SceneDefinition }) {
       <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
       <div className="relative flex min-h-[12rem] flex-col justify-between p-5">
         <div className="flex items-start justify-between gap-3">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-2.5 py-1 text-xs font-semibold text-white shadow-sm backdrop-blur-md">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-2.5 py-1 text-[length:var(--type-meta)] font-medium text-white shadow-sm backdrop-blur-md">
             {scene.eyebrow}
           </span>
           <ArrowRight className="h-4 w-4 flex-shrink-0 text-white/70 transition group-hover:translate-x-0.5 group-hover:text-white" />
         </div>
 
         <div>
-          <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] text-white">{scene.title}</h2>
-          <p className="mt-2 text-sm leading-relaxed text-white/80 line-clamp-2">{scene.summary}</p>
+          <h2 className="text-white text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance">{scene.title}</h2>
+          <p className="mt-2 text-[length:var(--type-body)] leading-relaxed text-white/80 line-clamp-2">{scene.summary}</p>
         </div>
       </div>
     </Link>
@@ -132,7 +132,7 @@ function FeaturedSceneCard({ scene }: { scene: SceneDefinition }) {
     <Link
       href={`/scenes/${scene.slug}`}
       data-light-tier="card"
-      className={`group relative min-h-[18rem] overflow-hidden rounded-3xl border border-white/70 bg-white/70 shadow-sm shadow-slate-200/60 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-slate-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-300/60 dark:bg-slate-100/56 ${uiSurfaces.lightCard}`}
+      className={`group relative min-h-[18rem] overflow-hidden rounded-[var(--brand-border-radius)] border border-white/70 bg-white/70 shadow-sm shadow-slate-200/60 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-slate-300/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-[var(--brand-color-border)]/60 dark:bg-[var(--brand-color-bg-muted)]/56 ${uiSurfaces.lightCard}`}
     >
       <Image
         src={imageSrc}
@@ -147,7 +147,7 @@ function FeaturedSceneCard({ scene }: { scene: SceneDefinition }) {
       />
       <div className="relative flex min-h-[18rem] flex-col justify-between p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3">
-          <span className="rounded-full border border-white/70 bg-white/82 px-3 py-1 text-xs font-semibold text-slate-900 shadow-sm backdrop-blur-md">
+          <span className="rounded-full border border-white/70 bg-white/82 px-3 py-1 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)] shadow-sm backdrop-blur-md">
             {scene.eyebrow}
           </span>
           <span className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white shadow-sm backdrop-blur-md transition group-hover:translate-x-0.5">
@@ -155,11 +155,11 @@ function FeaturedSceneCard({ scene }: { scene: SceneDefinition }) {
           </span>
         </div>
         <div>
-          <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] text-white ">{scene.title}</h2>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/84 sm:text-base">{scene.summary}</p>
+          <h2 className="text-white text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance">{scene.title}</h2>
+          <p className="mt-3 max-w-xl text-[length:var(--type-body)] leading-relaxed text-white/84 sm:text-[length:var(--type-body)]">{scene.summary}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             {scene.workflow.slice(0, 3).map((step) => (
-              <span key={step.title} className="rounded-full border border-white/20 bg-white/12 px-2.5 py-1 text-xs font-medium text-white/92 backdrop-blur-md">
+              <span key={step.title} className="rounded-full border border-white/20 bg-white/12 px-2.5 py-1 text-[length:var(--type-meta)] font-medium text-white/92 backdrop-blur-md">
                 {step.title}
               </span>
             ))}
@@ -178,7 +178,7 @@ export default function ScenesIndexPage() {
       <AdaptiveHeaderWithProductSearch showNav />
       <main className="mx-auto w-full max-w-6xl px-4 pb-24 sm:px-6 lg:pb-12">
         <section className="mb-6 grid gap-4 lg:grid-cols-[1.08fr_0.92fr]">
-          <div className={`rounded-3xl p-4 sm:p-5 ${uiSurfaces.panelStrong}`}>
+          <div className={`rounded-[var(--brand-border-radius)] p-4 sm:p-5 ${uiSurfaces.panelStrong}`}>
             <div className={`mb-3 inline-flex items-center gap-2 ${uiSurfaces.chip}`}>
               <Compass className="h-4 w-4" />
               应用与场景
@@ -193,36 +193,36 @@ export default function ScenesIndexPage() {
                   <Link
                     key={card.title}
                     href={card.href}
-                    className="group flex min-h-12 items-center gap-2.5 rounded-2xl border border-white/72 bg-white/62 px-3 py-2 transition hover:border-brand-100 hover:bg-white/82 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-300/70 dark:bg-slate-100/54"
+                    className="group flex min-h-12 items-center gap-2.5 rounded-[var(--brand-border-radius)] border border-white/72 bg-white/62 px-3 py-2 transition hover:border-brand-100 hover:bg-white/82 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-[var(--brand-color-border)]/70 dark:bg-[var(--brand-color-bg-muted)]/54"
                   >
                     <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
                       <Icon className="h-4 w-4" />
                     </div>
-                    <p className={`min-w-0 text-sm font-semibold ${uiSurfaces.titleText}`}>{card.title}</p>
+                    <p className={`min-w-0 text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{card.title}</p>
                   </Link>
                 );
               })}
             </div>
           </div>
 
-          <div className={`grid gap-2 rounded-3xl p-3 sm:p-4 ${uiSurfaces.panel}`}>
+          <div className={`grid gap-2 rounded-[var(--brand-border-radius)] p-3 sm:p-4 ${uiSurfaces.panel}`}>
             {quickLinks.map((item) => {
               const Icon = item.icon;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="group flex min-h-11 items-center justify-between gap-3 rounded-2xl border border-white/72 bg-white/70 px-3 py-2 transition hover:border-brand-100 hover:bg-white/86 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-300/70 dark:bg-slate-100/58"
+                  className="group flex min-h-11 items-center justify-between gap-3 rounded-[var(--brand-border-radius)] border border-white/72 bg-white/70 px-3 py-2 transition hover:border-brand-100 hover:bg-white/86 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-[var(--brand-color-border)]/70 dark:bg-[var(--brand-color-bg-muted)]/58"
                 >
                   <span className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-slate-50 text-brand-600">
+                    <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-[var(--brand-color-bg-subtle)] text-brand-600">
                       <Icon className="h-4 w-4" />
                     </span>
                     <span>
-                      <span className={`block text-sm font-semibold ${uiSurfaces.titleText}`}>{item.label}</span>
+                      <span className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{item.label}</span>
                     </span>
                   </span>
-                  <ArrowRight className="h-4 w-4 text-gray-400 transition group-hover:translate-x-0.5 group-hover:text-brand-600" />
+                  <ArrowRight className="h-4 w-4 text-[var(--brand-color-text-secondary)] transition group-hover:translate-x-0.5 group-hover:text-brand-600" />
                 </Link>
               );
             })}
@@ -245,10 +245,10 @@ export default function ScenesIndexPage() {
             {sceneGroups.map((group) => {
               const groupScenes = group.slugs.map(sceneBySlug).filter((scene): scene is SceneDefinition => Boolean(scene));
               return (
-                <section key={group.title} className={`rounded-3xl p-4 ${uiSurfaces.panel}`}>
+                <section key={group.title} className={`rounded-[var(--brand-border-radius)] p-4 ${uiSurfaces.panel}`}>
                   <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <h3 className={`text-lg font-semibold ${uiSurfaces.titleText}`}>{group.title}</h3>
+                      <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>{group.title}</h3>
                     </div>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -262,7 +262,7 @@ export default function ScenesIndexPage() {
           </div>
         </section>
 
-        <section id="public-tools" className={`mt-8 scroll-mt-site-header rounded-3xl p-4 sm:p-5 ${uiSurfaces.panel}`}>
+        <section id="public-tools" className={`mt-8 scroll-mt-site-header rounded-[var(--brand-border-radius)] p-4 sm:p-5 ${uiSurfaces.panel}`}>
           <HomeSectionHeader title="公共工具与分析软件" className="mb-4 sm:mb-5" />
           <PublicToolsDirectory />
         </section>

@@ -750,7 +750,6 @@ describe('credit summary helpers and admin credit UI', () => {
   });
 
   it('shows 待授信审核 on /account/orders for pending credit review orders and clears it on cancel', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -793,7 +792,14 @@ describe('credit summary helpers and admin credit UI', () => {
     expect((await screen.findAllByText(/订单已提交，待人工授信审核/)).length).toBeGreaterThanOrEqual(1);
 
     fireEvent.click(screen.getAllByRole('button', { name: /取消订单/ })[0]!);
+    const dialog = await screen.findByRole('dialog', { name: '取消订单' });
+    const cancelRequests = () => vi.mocked(fetch).mock.calls.filter(
+      ([url, options]) => String(url) === '/api/orders/ORD-CUST-1' && options?.method === 'PATCH',
+    );
+    expect(cancelRequests()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认取消订单' }));
     await waitFor(() => {
+      expect(cancelRequests()).toHaveLength(1);
       expect(screen.queryByText('待授信审核')).toBeNull();
     });
     expect(screen.queryByText(/订单已提交，待人工授信审核/)).toBeNull();

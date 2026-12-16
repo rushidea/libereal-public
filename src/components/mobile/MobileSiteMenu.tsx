@@ -10,6 +10,7 @@ import {
   type SiteNavigationLink,
 } from '@/data/site-navigation';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { EdgeFade } from '@/components/ui';
 
 type MobileSiteMenuProps = {
   isOpen: boolean;
@@ -79,7 +80,7 @@ function MobileNavigationLink({
               href={link.href}
               onClick={onClose}
               aria-label={`前往${link.label}`}
-              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
+              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
             >
               <ChevronRight className="h-4 w-4" />
             </Link>
@@ -90,7 +91,7 @@ function MobileNavigationLink({
               aria-expanded={expanded}
               aria-label={toggleLabel}
               aria-controls={expanded ? `mobile-submenu-${link.id}` : undefined}
-              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
+              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
             >
               <ChevronRight className={`h-4 w-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
             </button>
@@ -194,7 +195,7 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
                   href={item.href}
                   onClick={closeMenu}
                   aria-label={`前往${item.label}`}
-                  className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textQuaternary} ${uiSurfaces.focusRing}`}
+                  className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
                 >
                   <ChevronRight className="h-4 w-4" />
                 </Link>
@@ -234,23 +235,26 @@ export default function MobileSiteMenu({ isOpen, onClose, onQuickOrder }: Mobile
                 })}
               </nav>
             ) : activeNavigation.groups.length > 1 ? (
-              <div className="mb-3 flex gap-2 overflow-x-auto pb-1" aria-label={`${activeNavigation.label}分组`}>
-                {activeNavigation.groups.map((group) => (
-                  <button
-                    key={group.id}
-                    type="button"
-                    onClick={() => { setActiveGroupId(group.id); setExpandedLinkIds(new Set()); }}
-                    className={`shrink-0 min-h-[44px] border-b-2 px-1 py-2 text-[length:var(--type-button)] ${activeGroup?.id === group.id ? 'border-[var(--brand-color-primary)] font-medium text-[var(--brand-color-primary)]' : `border-transparent ${uiSurfaces.textSecondary}`} ${uiSurfaces.focusRing}`}
-                  >
-                    {group.label}
-                  </button>
-                ))}
-              </div>
+              <EdgeFade className="mb-3">
+                <div className="flex gap-2 overflow-x-auto pb-1" aria-label={`${activeNavigation.label}分组`}>
+                  {activeNavigation.groups.map((group) => (
+                    <button
+                      key={group.id}
+                      type="button"
+                      onClick={() => { setActiveGroupId(group.id); setExpandedLinkIds(new Set()); }}
+                      aria-pressed={activeGroup?.id === group.id}
+                      className={`shrink-0 min-h-[44px] border-b-2 px-1 py-2 text-[length:var(--type-button)] ${activeGroup?.id === group.id ? `border-[var(--brand-color-primary)] font-medium ${uiSurfaces.textInteractive}` : `border-transparent ${uiSurfaces.textSecondary}`} ${uiSurfaces.focusRing}`}
+                    >
+                      {group.label}
+                    </button>
+                  ))}
+                </div>
+              </EdgeFade>
             ) : null}
             <div id={isProductNavigation ? 'mobile-product-group' : undefined}>
               {activeGroup && (
                 <section aria-labelledby={`mobile-${activeGroup.id}`}>
-                  <h3 id={`mobile-${activeGroup.id}`} className={`mb-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textQuaternary}`}>
+                  <h3 id={`mobile-${activeGroup.id}`} className={`mb-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
                     {activeGroup.label}
                   </h3>
                   <ul>

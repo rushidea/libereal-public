@@ -1,19 +1,21 @@
 'use client';
 
+import { AccountRecordLoading, useAccountNotice } from '@/components/account/AccountRecordState';
+import OtpCodeInput from '@/components/security/OtpCodeInput';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+import { LoadingButton } from '@/components/ui/LoadingButton';
 import Image from 'next/image';
-
-import { useState, useEffect, type ChangeEvent } from 'react';
-import { useToast } from '@/context/ToastContext';
-import { signIn } from 'next-auth/react';
+import { useState, useEffect, useLayoutEffect, useRef, type ChangeEvent } from 'react';
+import { signIn, useSession } from 'next-auth/react';
 import { signInWithWeChat } from '@/lib/wechat-sign-in';
-import { User, Mail, Phone, Shield, CheckCircle, Lock, Eye, EyeOff, AlertCircle, KeyRound, MessageSquare } from 'lucide-react';
+import { User, Mail, Phone, Shield, CheckCircle, Lock, AlertCircle, KeyRound } from 'lucide-react';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import AccountSidebar from '@/components/account/AccountSidebar';
 import { getInstitutionLabels } from '@/data/institution-profile';
-import SecurityStepUpDialog from '@/components/security/SecurityStepUpDialog';
+import SecurityStepUpDialog, { PasswordInput } from '@/components/security/SecurityStepUpDialog';
 import { PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT_MESSAGE } from '@/lib/password-policy';
 import {
   CUSTOMER_IDENTITY_OPTIONS,
@@ -86,7 +88,20 @@ const emptyProfile: ProfileState = {
 };
 
 export default function AccountSettingsPage() {
-  const toast = useToast();
+  const { data: session, status } = useSession();
+  if (status === 'loading') return <AccountRecordLoading shape="detail" message="正在读取账户设置…" />;
+  return <AccountSettings key={JSON.stringify([status, session?.user?.id, session?.user?.sessionId, session?.user?.role])} />;
+}
+
+function AccountSettings() {
+  const activeViewer = useRef(false);
+  const { showNotice, clearNotice, notice } = useAccountNotice();
+
+  useLayoutEffect(() => {
+    activeViewer.current = true;
+    return () => { activeViewer.current = false; };
+  }, []);
+
   const [profile, setProfile] = useState<ProfileState>(emptyProfile);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -98,14 +113,11 @@ export default function AccountSettingsPage() {
   const [phoneSmsSending, setPhoneSmsSending] = useState(false);
   const [phoneSmsCountdown, setPhoneSmsCountdown] = useState(0);
 
-  const [showPassword, setShowPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [passwordMsg, setPasswordMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [passwordSaving, setPasswordSaving] = useState(false);
 
   const [credentialForm, setCredentialForm] = useState({ email: '', emailCode: '', password: '', confirmPassword: '' });
-  const [showCredentialPassword, setShowCredentialPassword] = useState(false);
   const [credentialMsg, setCredentialMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [credentialSaving, setCredentialSaving] = useState(false);
   const [credentialEmailSending, setCredentialEmailSending] = useState(false);
@@ -115,7 +127,27 @@ export default function AccountSettingsPage() {
   const [currentEmailSending, setCurrentEmailSending] = useState(false);
   const [currentEmailConfirming, setCurrentEmailConfirming] = useState(false);
   const [currentEmailCountdown, setCurrentEmailCountdown] = useState(0);
-  const [stepUpAction, setStepUpAction] = useState<'password_change' | 'password_setup' | null>(null);
+  const [profileVersion, setProfileVersion] = useState(0);
+  const [stepUpRequest, setStepUpRequest] = useState<{
+    action: 'password_change' | 'password_setup';
+    profileVersion: number;
+    form: object;
+  } | null>(null);
+  const currentStepUp = stepUpRequest?.profileVersion === profileVersion
+    && stepUpRequest.form === (stepUpRequest.action === 'password_setup' ? credentialForm : passwordForm)
+    ? stepUpRequest
+    : null;
+  const activeStepUp = useRef<typeof currentStepUp>(null);
+
+  useLayoutEffect(() => {
+    activeStepUp.current = currentStepUp;
+    return () => { activeStepUp.current = null; };
+  }, [currentStepUp]);
+
+  function dismissStepUp() {
+    activeStepUp.current = null;
+    setStepUpRequest(null);
+  }
   const [savedIdentity, setSavedIdentity] = useState('');
   const [identityChoice, setIdentityChoice] = useState('');
   const [identityLoaded, setIdentityLoaded] = useState(false);
@@ -123,8 +155,10 @@ export default function AccountSettingsPage() {
   const identityEditable = identityLoaded && customerCanChooseIdentity(savedIdentity);
 
   const loadProfile = () => {
+    if (!activeViewer.current) return;
     fetch('/api/profile').then(r => r.json()).then(data => {
-      if (data.profile) {
+      if (activeViewer.current && data.profile) {
+        setProfileVersion(version => version + 1);
         setProfile({
           name: data.profile.name || '',
           email: data.profile.email || '',
@@ -204,6 +238,7 @@ export default function AccountSettingsPage() {
     Date.now() - new Date(profile.phoneLastChangedAt).getTime() >= 365 * 24 * 60 * 60 * 1000;
 
   const handleSendPhoneSms = async () => {
+    clearNotice();
     setPhoneSmsSending(true);
     try {
       const res = await fetch('/api/auth/sms/send', {
@@ -212,19 +247,21 @@ export default function AccountSettingsPage() {
         body: JSON.stringify({ phone: profile.tel, purpose: 'phone-change' }),
       });
       const data = await res.json();
+      if (!activeViewer.current) return;
       if (!res.ok) {
-        toast.show(data.error || '验证码发送失败', 'error');
+        showNotice(data.error || '验证码发送失败');
         return;
       }
       setPhoneSmsCountdown(60);
     } catch {
-      toast.show('验证码发送失败', 'error');
+      if (activeViewer.current) showNotice('验证码发送失败');
     } finally {
       setPhoneSmsSending(false);
     }
   };
 
   const handleLinkProvider = async (provider: 'google' | 'wechat') => {
+    clearNotice();
     setLinkingProvider(provider);
     try {
       const res = await fetch('/api/account/link-provider', {
@@ -233,8 +270,9 @@ export default function AccountSettingsPage() {
         body: JSON.stringify({ provider }),
       });
       const data = await res.json();
+      if (!activeViewer.current) return;
       if (!res.ok) {
-        toast.show(data.error || '绑定失败', 'error');
+        showNotice(data.error || '绑定失败');
         return;
       }
       if (provider === 'wechat') {
@@ -243,13 +281,14 @@ export default function AccountSettingsPage() {
         await signIn(provider, { callbackUrl: data.callbackUrl });
       }
     } catch {
-      toast.show('绑定启动失败，请重试', 'error');
+      if (activeViewer.current) showNotice('绑定启动失败，请重试');
     } finally {
       setLinkingProvider(null);
     }
   };
 
   const handleSave = async () => {
+    clearNotice();
     setSaving(true);
     try {
       const res = await fetch('/api/profile', {
@@ -263,19 +302,21 @@ export default function AccountSettingsPage() {
             displayAvatarUrl: profile.displayAvatarUrl,
           }),
       });
+      if (!activeViewer.current) return;
       if (!res.ok) {
         const data = await res.json();
-        toast.show(data.error || '保存失败', 'error');
+        if (activeViewer.current) showNotice(data.error || '保存失败');
       } else if (identityEditable && identityChoice) {
         const identityRes = await fetch('/api/profile/identity', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ identity: identityChoice }),
         });
+        if (!activeViewer.current) return;
         if (!identityRes.ok) {
           const data = await identityRes.json().catch(() => ({}));
           const reason = (data as { error?: string }).error || '身份保存失败';
-          toast.show(`其他资料已经保存，但身份没有保存：${reason}`, 'error');
+          if (activeViewer.current) showNotice(`其他资料已经保存，但身份没有保存：${reason}`);
           loadProfile();
         } else {
           setOriginalPhone(profile.tel.trim());
@@ -297,15 +338,16 @@ export default function AccountSettingsPage() {
   };
 
   const handleAvatarChange = (event: ChangeEvent<HTMLInputElement>) => {
+    clearNotice();
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      toast.show('请选择图片文件', 'error');
+      showNotice('请选择图片文件');
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
-      toast.show('头像图片不能超过 2 MB', 'error');
+      showNotice('头像图片不能超过 2 MB');
       return;
     }
 
@@ -315,7 +357,7 @@ export default function AccountSettingsPage() {
         setProfile(current => ({ ...current, displayAvatarUrl: reader.result as string }));
       }
     };
-    reader.onerror = () => toast.show('头像读取失败，请重新选择', 'error');
+    reader.onerror = () => { if (activeViewer.current) showNotice('头像读取失败，请重新选择'); };
     reader.readAsDataURL(file);
   };
 
@@ -337,7 +379,7 @@ export default function AccountSettingsPage() {
       return;
     }
     if (!stepUpToken) {
-      setStepUpAction('password_setup');
+      setStepUpRequest({ action: 'password_setup', profileVersion, form: credentialForm });
       return;
     }
 
@@ -462,7 +504,7 @@ export default function AccountSettingsPage() {
       return;
     }
     if (!stepUpToken) {
-      setStepUpAction('password_change');
+      setStepUpRequest({ action: 'password_change', profileVersion, form: passwordForm });
       return;
     }
     setPasswordSaving(true);
@@ -506,153 +548,119 @@ export default function AccountSettingsPage() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
             <AccountSidebar activeKey="settings" />
             <div className="min-w-0 max-w-4xl flex-1">
-          <div className="mb-4 bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-4">
+          {notice && <div className="mb-4">{notice}</div>}
+          <div className="mb-4 libereal-panel rounded-brand-lg p-4">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <Shield className="text-brand-600" size={22} />
+                <Shield className="text-[var(--brand-color-text-interactive)]" size={22} />
                 <div>
-                  <h1 className="text-xl font-bold text-gray-900 dark:text-slate-900">账户设置</h1>
-                  <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">修改您的个人信息</p>
+                  <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">账户设置</h1>
+                  <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">修改您的个人信息</p>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-4 mb-6">
-            <h2 className="text-sm font-semibold text-gray-800 dark:text-slate-900 mb-4">基本信息</h2>
+          <div className="libereal-panel rounded-brand-lg p-4 mb-6">
+            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-4 libereal-heading-balance">基本信息</h2>
             {googleLinkStatus === 'success' && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+              <div className="mb-4 flex items-center gap-2 rounded-xl border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-success-text)]">
                 <CheckCircle className="h-4 w-4 flex-shrink-0" />
                 <span>Google 账号已绑定。</span>
               </div>
             )}
             {googleLinkStatus === 'conflict' && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              <div className="mb-4 flex items-center gap-2 rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">
                 <AlertCircle className="h-4 w-4 flex-shrink-0" />
                 <span>该 Google 账号已绑定其他账户，或邮箱已被占用。</span>
               </div>
             )}
             {wechatLinkStatus === 'success' && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+              <div className="mb-4 flex items-center gap-2 rounded-xl border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-success-text)]">
                 <CheckCircle className="h-4 w-4 flex-shrink-0" />
                 <span>微信账号已绑定。</span>
               </div>
             )}
             {wechatLinkStatus === 'conflict' && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              <div className="mb-4 flex items-center gap-2 rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">
                 <AlertCircle className="h-4 w-4 flex-shrink-0" />
                 <span>该微信账号已绑定其他账户。</span>
               </div>
             )}
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">姓名</label>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">姓名</label>
                 <div className="relative">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
+                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                   <input
                     value={profile.name}
                     onChange={e => setProfile(profile => ({...profile, name: e.target.value }))}
-                    className="w-full pl-10 pr-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+                    className="w-full pl-10 pr-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">邮箱</label>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">邮箱</label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                   <input
                     value={profile.email}
                     disabled
-                    className="w-full pl-10 pr-4 py-2.5 border border-gray-100 dark:border-slate-400 rounded-xl text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-slate-700/50"
+                    className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full pl-10 pr-4 rounded-xl text-[length:var(--type-body)]"
                   />
                 </div>
                 {!profile.placeholderEmail && !profile.emailVerified && (
-                  <div className="mt-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3">
-                    <p className="text-xs text-amber-700">邮箱尚未验证。验证通过前，不能查看或确认使用该邮箱提交的询价和报价。</p>
+                  <div className="mt-2 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
+                    <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)]">邮箱尚未验证。验证通过前，不能查看或确认使用该邮箱提交的询价和报价。</p>
                     <div className="mt-2 flex gap-2">
-                      <input
-                        value={currentEmailCode}
-                        onChange={e => setCurrentEmailCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                        inputMode="numeric"
-                        maxLength={6}
-                        placeholder="邮箱验证码"
-                        className="min-w-0 flex-1 rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:border-brand-400"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleSendCurrentEmailCode()}
-                        disabled={currentEmailSending || currentEmailCountdown > 0}
-                        className="flex-shrink-0 rounded-lg border border-amber-200 bg-white px-3 text-sm font-medium text-amber-700 disabled:text-gray-400"
-                      >
-                        {currentEmailSending ? '发送中' : currentEmailCountdown > 0 ? `${currentEmailCountdown}s` : '获取验证码'}
-                      </button>
+                      <label className="sr-only" htmlFor="settings-current-email-code">当前邮箱验证码</label>
+                      <OtpCodeInput id="settings-current-email-code" value={currentEmailCode} onChange={setCurrentEmailCode} maxLength={6} pattern={null} className="min-w-0 flex-1 tabular-nums" />
+                      <LoadingButton onClick={() => void handleSendCurrentEmailCode()} loading={currentEmailSending} loadingLabel="正在发送验证码" disabled={currentEmailCountdown > 0} className={`shrink-0 tabular-nums ${uiSurfaces.buttonSecondary}`}>{currentEmailCountdown > 0 ? `${currentEmailCountdown}s` : '获取验证码'}</LoadingButton>
                     </div>
                     {currentEmailMsg && (
-                      <p className={`mt-2 text-xs ${currentEmailMsg.type === 'success' ? 'text-green-600' : 'text-red-600'}`}>{currentEmailMsg.text}</p>
+                      <p role={currentEmailMsg.type === 'error' ? 'alert' : 'status'} className={`mt-2 text-[length:var(--type-meta)] ${currentEmailMsg.type === 'success' ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-error-text)] dark:text-red-200'}`}>{currentEmailMsg.text}</p>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => void handleConfirmCurrentEmail()}
-                      disabled={currentEmailConfirming || currentEmailCode.length !== 6}
-                      className="mt-2 w-full rounded-lg bg-brand-600 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-                    >
-                      {currentEmailConfirming ? '验证中...' : '验证邮箱'}
-                    </button>
+                    <LoadingButton onClick={() => void handleConfirmCurrentEmail()} loading={currentEmailConfirming} loadingLabel="正在验证邮箱" disabled={currentEmailCode.length !== 6} className={`mt-2 w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>验证邮箱</LoadingButton>
                   </div>
                 )}
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">
-                  <Lock size={12} className="inline mr-1 text-amber-500" />
-                  手机 <span className="text-amber-500 text-xs">（1年只可改1次）</span>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
+                  <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
+                  手机 <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（1年只可改1次）</span>
                 </label>
                 <div className="relative">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
+                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                   <input
                     value={profile.tel}
                     onChange={e => {
                       setPhoneSmsCode('');
                       setProfile(profile => ({ ...profile, tel: e.target.value }));
                     }}
-                    className="w-full pl-10 pr-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+                    className="w-full pl-10 pr-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                   />
                 </div>
-                <p className="mt-1.5 text-xs text-gray-500">
+                <p className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
                   {profile.phoneVerified ? '手机号已验证。' : '手机号尚未验证。'}手机号一年内只能更改一次。
                 </p>
                 {showPhoneVerification && (
-                  <div className="mt-2 rounded-xl border border-amber-100 bg-amber-50/70 p-3">
+                  <div className="mt-2 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
                     {phoneChanged && !canChangePhoneByDate ? (
-                      <p className="text-xs text-amber-700">当前账号一年内已更改过手机号，暂不能再次更改。</p>
+                      <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)]">当前账号一年内已更改过手机号，暂不能再次更改。</p>
                     ) : (
                       <div className="flex gap-2">
                         <div className="relative min-w-0 flex-1">
-                          <MessageSquare className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                          <input
-                            value={phoneSmsCode}
-                            onChange={e => setPhoneSmsCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                            inputMode="numeric"
-                            maxLength={6}
-                            placeholder={phoneChanged ? '新手机号验证码' : '当前手机号验证码'}
-                            className="w-full pl-10 pr-3 py-2 border border-amber-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-brand-400"
-                          />
+                          <label className="sr-only" htmlFor="settings-phone-code">{phoneChanged ? '新手机号验证码' : '当前手机号验证码'}</label>
+                      <OtpCodeInput id="settings-phone-code" value={phoneSmsCode} onChange={setPhoneSmsCode} maxLength={6} pattern={null} className="min-w-0 flex-1 tabular-nums" />
                         </div>
-                        <button
-                          type="button"
-                          aria-label="获取手机号验证码"
-                          onClick={handleSendPhoneSms}
-                          disabled={phoneSmsSending || phoneSmsCountdown > 0}
-                          className="flex-shrink-0 rounded-lg border border-amber-200 bg-white px-3 text-sm font-medium text-amber-700 disabled:text-gray-400"
-                        >
-                          {phoneSmsSending ? '发送中' : phoneSmsCountdown > 0 ? `${phoneSmsCountdown}s` : '获取验证码'}
-                        </button>
+                        <LoadingButton aria-label="获取手机号验证码" onClick={handleSendPhoneSms} loading={phoneSmsSending} loadingLabel="正在发送验证码" disabled={phoneSmsCountdown > 0} className={`shrink-0 tabular-nums ${uiSurfaces.buttonSecondary}`}>{phoneSmsCountdown > 0 ? `${phoneSmsCountdown}s` : '获取验证码'}</LoadingButton>
                       </div>
                     )}
                   </div>
                 )}
               </div>
-              <div className="rounded-xl border border-amber-100 bg-amber-50/70 px-4 py-3 mb-4">
-                <p className="text-xs text-amber-700">
+              <div className="rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 mb-4">
+                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)]">
                   <span className="font-medium">机构层级、实验室和导师信息注册后锁定。</span>
                   身份未设置或不在客户可选列表时，可以在此选择一次，选定后锁定。如需修改请联系客服。
                   手机号一年内可修改一次。
@@ -660,61 +668,61 @@ export default function AccountSettingsPage() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">
-                    <Lock size={12} className="inline mr-1 text-amber-500" />
-                    {institutionLabels.name} <span className="text-amber-500 text-xs">（锁定）</span>
+                  <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
+                    <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
+                    {institutionLabels.name} <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                   </label>
-                  <input value={profile.institutionName} disabled className="w-full px-4 py-2.5 border border-gray-100 dark:border-slate-400 rounded-xl text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-slate-700/50" />
+                  <input value={profile.institutionName} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">
-                    <Lock size={12} className="inline mr-1 text-amber-500" />
-                    {institutionLabels.unit} <span className="text-amber-500 text-xs">（锁定）</span>
+                  <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
+                    <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
+                    {institutionLabels.unit} <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                   </label>
-                  <input value={profile.institutionUnit} disabled className="w-full px-4 py-2.5 border border-gray-100 dark:border-slate-400 rounded-xl text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-slate-700/50" />
+                  <input value={profile.institutionUnit} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">
-                    <Lock size={12} className="inline mr-1 text-amber-500" />
-                    {institutionLabels.department} <span className="text-amber-500 text-xs">（锁定）</span>
+                  <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
+                    <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
+                    {institutionLabels.department} <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                   </label>
-                  <input value={profile.department} disabled className="w-full px-4 py-2.5 border border-gray-100 dark:border-slate-400 rounded-xl text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-slate-700/50" />
+                  <input value={profile.department} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">
-                    <Lock size={12} className="inline mr-1 text-amber-500" />
-                    {institutionLabels.facility} <span className="text-amber-500 text-xs">（锁定）</span>
+                  <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
+                    <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
+                    {institutionLabels.facility} <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                   </label>
-                  <input value={profile.institutionFacility} disabled className="w-full px-4 py-2.5 border border-gray-100 dark:border-slate-400 rounded-xl text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-slate-700/50" />
+                  <input value={profile.institutionFacility} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
                 </div>
               </div>
               <div className="mt-2">
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">
-                  <Lock size={12} className="inline mr-1 text-amber-500" />
-                  PI / 导师实验室 <span className="text-amber-500 text-xs">（锁定）</span>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
+                  <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
+                  PI / 导师实验室 <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                 </label>
-                <input value={profile.piLab} disabled className="w-full px-4 py-2.5 border border-gray-100 dark:border-slate-400 rounded-xl text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-slate-700/50" />
+                <input value={profile.piLab} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
               </div>
               {profile.affiliatedLab && (
                 <div className="mt-2">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">
-                    <Lock size={12} className="inline mr-1 text-amber-500" />
-                    依托实验室 <span className="text-amber-500 text-xs">（锁定）</span>
+                  <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
+                    <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
+                    依托实验室 <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                   </label>
-                  <input value={profile.affiliatedLab} disabled className="w-full px-4 py-2.5 border border-gray-100 dark:border-slate-400 rounded-xl text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-slate-700/50" />
+                  <input value={profile.affiliatedLab} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
                 </div>
               )}
               <div className="mt-4">
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">
-                  {identityEditable ? null : <Lock size={12} className="inline mr-1 text-amber-500" />}
-                  身份 {identityEditable ? null : <span className="text-amber-500 text-xs">（锁定）</span>}
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
+                  {identityEditable ? null : <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />}
+                  身份 {identityEditable ? null : <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>}
                 </label>
                 {identityEditable ? (
                   <>
                     <select
                       value={isCustomerIdentityOption(identityChoice) ? identityChoice : ''}
                       onChange={(event) => setIdentityChoice(event.target.value)}
-                      className="w-full px-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-800 dark:text-slate-900 bg-white dark:bg-slate-100"
+                      className="w-full px-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                     >
                       <option value="">请选择身份</option>
                       {CUSTOMER_IDENTITY_OPTIONS.map((option) => (
@@ -722,60 +730,60 @@ export default function AccountSettingsPage() {
                       ))}
                     </select>
                     {savedIdentity ? (
-                      <p className="mt-1 text-xs text-gray-500">当前身份：{savedIdentity}。选定并保存后不可自行修改。</p>
+                      <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">当前身份：{savedIdentity}。选定并保存后不可自行修改。</p>
                     ) : (
-                      <p className="mt-1 text-xs text-gray-500">只能选择一次，保存后不可自行修改。</p>
+                      <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">只能选择一次，保存后不可自行修改。</p>
                     )}
                   </>
                 ) : (
-                  <input value={profile.identity} disabled placeholder="如：教授、研究员、学生" className="w-full px-4 py-2.5 border border-gray-100 dark:border-slate-400 rounded-xl text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-slate-700/50" />
+                  <input value={profile.identity} disabled placeholder="如：教授、研究员、学生" className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
                 )}
               </div>
               <div className="mt-2">
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">
-                  <Lock size={12} className="inline mr-1 text-amber-500" />
-                  导师姓名 <span className="text-amber-500 text-xs">（锁定）</span>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
+                  <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
+                  导师姓名 <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                 </label>
-                <input value={profile.advisorName} disabled className="w-full px-4 py-2.5 border border-gray-100 dark:border-slate-400 rounded-xl text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-slate-700/50" />
+                <input value={profile.advisorName} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
               </div>
               <div className="mt-2">
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">
-                  <Lock size={12} className="inline mr-1 text-amber-500" />
-                  导师电话 <span className="text-amber-500 text-xs">（锁定）</span>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
+                  <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
+                  导师电话 <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                 </label>
-                <input value={profile.advisorPhone} disabled className="w-full px-4 py-2.5 border border-gray-100 dark:border-slate-400 rounded-xl text-sm text-gray-400 dark:text-gray-500 bg-gray-50 dark:bg-slate-700/50" />
+                <input value={profile.advisorPhone} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
               </div>
             </div>
             <button
               onClick={handleSave}
               disabled={saving}
-              className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-brand-600 text-white rounded-xl text-sm font-medium hover:bg-brand-700 disabled:opacity-50 transition-colors"
+              className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] rounded-xl font-medium hover:bg-[var(--brand-color-primary-active)]! disabled:opacity-50 transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]"
             >
               {saving ? '保存中...' : saved ? <><CheckCircle size={16} /> 已保存</> : '保存修改'}
             </button>
           </div>
 
-          <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-4 mb-6">
-            <h2 className="text-sm font-semibold text-gray-800 dark:text-slate-900 mb-4">登录方式</h2>
+          <div className="libereal-panel rounded-brand-lg p-4 mb-6">
+            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-4 libereal-heading-balance">登录方式</h2>
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white border border-gray-200">
-                    <Mail className="h-4 w-4 text-gray-600" />
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--brand-color-bg-container)] border border-[var(--surface-border)]">
+                    <Mail className="h-4 w-4 text-[var(--brand-color-text-secondary)]" />
                   </span>
                   <div>
-                    <p className="text-sm font-medium text-gray-800">邮箱密码</p>
-                    <p className="text-xs text-gray-500">{profile.hasPassword ? '已设置，可使用邮箱密码登录' : '未设置独立密码'}</p>
+                    <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">邮箱密码</p>
+                    <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{profile.hasPassword ? '已设置，可使用邮箱密码登录' : '未设置独立密码'}</p>
                   </div>
                 </div>
-                <span className={`text-xs font-medium ${profile.hasPassword ? 'text-green-600' : 'text-gray-400'}`}>
+                <span className={`text-[length:var(--type-meta)] font-medium ${profile.hasPassword ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-text-secondary)]'}`}>
                   {profile.hasPassword ? '已启用' : '未启用'}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white border border-gray-200">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--brand-color-bg-container)] border border-[var(--surface-border)]">
                     <svg className="h-4 w-4" viewBox="0 0 24 24">
                       <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
                       <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
@@ -784,64 +792,66 @@ export default function AccountSettingsPage() {
                     </svg>
                   </span>
                   <div>
-                    <p className="text-sm font-medium text-gray-800">Google 登录</p>
-                    <p className="text-xs text-gray-500">{profile.googleLinked ? '已绑定，可使用 Google 登录' : '绑定后可使用 Google 登录'}</p>
+                    <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">Google 登录</p>
+                    <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{profile.googleLinked ? '已绑定，可使用 Google 登录' : '绑定后可使用 Google 登录'}</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleLinkProvider('google')}
+                  aria-label={profile.googleLinked ? 'Google已绑定' : '绑定Google'}
                   disabled={profile.googleLinked || linkingProvider === 'google'}
-                  className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-gray-300"
+                  className="rounded-lg bg-[var(--brand-color-primary)] px-4 py-2 font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-active)]! disabled:cursor-not-allowed disabled:opacity-60 min-h-[44px] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]"
                 >
                   {profile.googleLinked ? '已绑定' : linkingProvider === 'google' ? '跳转中...' : '绑定'}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
                 <div className="flex items-center gap-3">
                   <Image src="/images/wechat-logo.svg" alt="" width={28} height={28} className="h-9 w-9" />
                   <div>
-                    <p className="text-sm font-medium text-gray-800">微信登录</p>
-                    <p className="text-xs text-gray-500">{profile.wechatLinked ? '已绑定，可使用微信授权登录' : '绑定后可使用微信授权登录'}</p>
+                    <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">微信登录</p>
+                    <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{profile.wechatLinked ? '已绑定，可使用微信授权登录' : '绑定后可使用微信授权登录'}</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleLinkProvider('wechat')}
+                  aria-label={profile.wechatLinked ? '微信已绑定' : '绑定微信'}
                   disabled={profile.wechatLinked || linkingProvider === 'wechat'}
-                  className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-gray-300"
+                  className="rounded-lg bg-[var(--brand-color-primary)] px-4 py-2 font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-active)]! disabled:cursor-not-allowed disabled:opacity-60 min-h-[44px] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]"
                 >
                   {profile.wechatLinked ? '已绑定' : linkingProvider === 'wechat' ? '跳转中...' : '绑定'}
                 </button>
               </div>
             </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-100 bg-brand-50/60 px-4 py-3">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--brand-color-primary-border)] bg-[var(--surface-muted)] px-4 py-3">
               <div>
-                <p className="text-sm font-medium text-gray-800">双因素认证</p>
-                <p className="text-xs text-gray-500">使用验证器为账户增加额外保护。</p>
+                <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">双因素认证</p>
+                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">使用验证器为账户增加额外保护。</p>
               </div>
-              <a href="/account/security" className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-medium text-brand-700 transition hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2">
+              <a href="/account/security" className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-bg-container)] px-3 py-2 font-medium text-[var(--brand-color-text-interactive)] transition hover:bg-[var(--surface-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-color-focus-ring-readable)] focus:ring-offset-2 focus:ring-offset-[var(--brand-color-bg-container)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)]">
                 管理账户安全
               </a>
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-4 mb-6">
-            <h2 className="text-sm font-semibold text-gray-800 dark:text-slate-900 mb-2">社区展示信息</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-500 mb-4">当您贡献实验方案或配方被批准公开时，以下信息将显示在贡献者处。</p>
+          <div className="libereal-panel rounded-brand-lg p-4 mb-6">
+            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">社区展示信息</h2>
+            <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-4">当您贡献实验方案或配方被批准公开时，以下信息将显示在贡献者处。</p>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">微信昵称</label>
+                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">微信昵称</label>
                 <input
                   value={profile.wechatNickname}
                   onChange={e => setProfile(profile => ({...profile, wechatNickname: e.target.value }))}
                   placeholder="您希望显示的昵称"
-                  className="w-full px-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+                  className="w-full px-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                 />
               </div>
               <div className="flex items-center gap-4">
-                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-gray-200 bg-gray-100 dark:border-slate-400 dark:bg-slate-700">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--surface-border)] bg-[var(--surface-muted)]">
                   {currentAvatar ? (
                     <Image
                       src={currentAvatar}
@@ -852,34 +862,34 @@ export default function AccountSettingsPage() {
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <User className="h-7 w-7 text-gray-400 dark:text-slate-400" />
+                    <User className="h-7 w-7 text-[var(--brand-color-text-secondary)]" />
                   )}
                 </div>
                 <div>
-                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-medium text-brand-700 transition hover:bg-brand-100 dark:border-brand-800 dark:bg-brand-950/30 dark:text-brand-300">
+                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-[var(--brand-color-primary-border)] bg-[var(--surface-muted)] px-3 py-2 font-medium text-[var(--brand-color-text-interactive)] transition hover:bg-[var(--surface-hover)] min-h-[44px] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">
                     本地更换头像
-                    <input type="file" accept="image/*" onChange={handleAvatarChange} className="sr-only" />
+                    <input type="file" accept="image/*" onChange={handleAvatarChange} className="sr-only min-h-[44px]" />
                   </label>
-                  <p className="mt-1 text-xs text-gray-400 dark:text-slate-500">支持 JPG、PNG、WebP，最大 2 MB</p>
+                  <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">支持 JPG、PNG、WebP，最大 2 MB</p>
                 </div>
               </div>
             </div>
             <button
               onClick={handleSave}
               disabled={saving}
-              className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-brand-600 text-white rounded-xl text-sm font-medium hover:bg-brand-700 disabled:opacity-50 transition-colors"
+              className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] rounded-xl font-medium hover:bg-[var(--brand-color-primary-active)]! disabled:opacity-50 transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]"
             >
               {saving ? '保存中...' : saved ? <><CheckCircle size={16} /> 已保存</> : '保存社区信息'}
             </button>
           </div>
 
           {!profile.hasPassword && (
-            <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-4 mb-6">
-              <h2 className="text-sm font-semibold text-gray-800 dark:text-slate-900 mb-2 flex items-center gap-2">
-                <KeyRound size={16} className="text-gray-400 dark:text-gray-500" />
+            <div className="libereal-panel rounded-brand-lg p-4 mb-6">
+              <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 flex items-center gap-2 libereal-heading-balance">
+                <KeyRound size={16} className="text-[var(--brand-color-text-secondary)]" />
                 设置邮箱与密码
               </h2>
-              <p className="text-xs text-gray-500 dark:text-gray-500 mb-4">
+              <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-4">
                 {profile.placeholderEmail
                   ? '您当前使用第三方登录。请先验证真实邮箱，验证通过后邮箱才会生效，然后即可使用邮箱密码登录。'
                   : '设置独立密码后，除第三方登录外也可使用邮箱密码登录。'}
@@ -887,149 +897,76 @@ export default function AccountSettingsPage() {
               <div className="space-y-4">
                 {profile.placeholderEmail && (
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">邮箱</label>
+                    <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">邮箱</label>
                     <div className="relative">
-                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500" />
+                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                       <input
                         type="email"
                         value={credentialForm.email}
                         onChange={e => setCredentialForm(form => ({ ...form, email: e.target.value }))}
                         placeholder="you@institution.edu.cn"
-                        className="w-full pl-10 pr-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
+                        className="w-full pl-10 pr-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                       />
                     </div>
                     <div className="mt-2 flex gap-2">
-                      <input
-                        value={credentialForm.emailCode}
-                        onChange={e => setCredentialForm(form => ({ ...form, emailCode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-                        inputMode="numeric"
-                        maxLength={6}
-                        placeholder="邮箱验证码"
-                        className="min-w-0 flex-1 rounded-xl border border-gray-200 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:border-brand-400 dark:border-slate-400 dark:text-slate-900"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleSendCredentialEmail()}
-                        disabled={credentialEmailSending || credentialEmailCountdown > 0 || !credentialForm.email}
-                        className="flex-shrink-0 rounded-xl border border-gray-200 px-3 text-sm font-medium text-gray-700 disabled:text-gray-400 dark:border-slate-400 dark:text-slate-900"
-                      >
-                        {credentialEmailSending ? '发送中' : credentialEmailCountdown > 0 ? `${credentialEmailCountdown}s` : '获取验证码'}
-                      </button>
+                      <label className="sr-only" htmlFor="settings-new-email-code">新邮箱验证码</label>
+                      <OtpCodeInput id="settings-new-email-code" value={credentialForm.emailCode} onChange={(code) => setCredentialForm(form => ({ ...form, emailCode: code }))} maxLength={6} pattern={null} className="min-w-0 flex-1 tabular-nums" />
+                      <LoadingButton onClick={() => void handleSendCredentialEmail()} loading={credentialEmailSending} loadingLabel="正在发送验证码" disabled={credentialEmailCountdown > 0 || !credentialForm.email} className={`shrink-0 tabular-nums ${uiSurfaces.buttonSecondary}`}>{credentialEmailCountdown > 0 ? `${credentialEmailCountdown}s` : '获取验证码'}</LoadingButton>
                     </div>
-                    <p className="mt-1.5 text-xs text-gray-500">验证码会发到新邮箱。验证通过前，邮箱不会更改。</p>
+                    <p className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">验证码会发到新邮箱。验证通过前，邮箱不会更改。</p>
                   </div>
                 )}
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">新密码</label>
-                  <div className="relative">
-                    <input
-                      type={showCredentialPassword ? 'text' : 'password'}
-                      value={credentialForm.password}
-                      onChange={e => setCredentialForm(form => ({ ...form, password: e.target.value }))}
-                      className="w-full px-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400 pr-10"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowCredentialPassword(!showCredentialPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-                    >
-                      {showCredentialPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                    </button>
-                  </div>
+                  <label htmlFor="settings-setup-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">新密码</label>
+                  <PasswordInput id="settings-setup-password" label="新密码" autoComplete="new-password" value={credentialForm.password}
+                      onChange={e => setCredentialForm(form => ({ ...form, password: e.target.value }))} />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">确认密码</label>
-                  <input
-                    type="password"
-                    value={credentialForm.confirmPassword}
-                    onChange={e => setCredentialForm(form => ({ ...form, confirmPassword: e.target.value }))}
-                    className="w-full px-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
-                  />
+                  <label htmlFor="settings-setup-confirm" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">确认密码</label>
+                  <PasswordInput id="settings-setup-confirm" label="确认密码" autoComplete="new-password" value={credentialForm.confirmPassword}
+                    onChange={e => setCredentialForm(form => ({ ...form, confirmPassword: e.target.value }))} />
                 </div>
-                <p className="text-xs text-gray-500">保存前需要再次确认身份。可使用验证器应用、手机短信或邮箱验证码。</p>
+                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">保存前需要再次确认身份。可使用验证器应用、手机短信或邮箱验证码。</p>
               </div>
               {credentialMsg && (
-                <p className={`mt-3 text-sm ${credentialMsg.type === 'success' ? 'text-green-600 dark:text-green-500' : 'text-red-600 dark:text-red-500'}`}>
+                <p role={credentialMsg.type === 'error' ? 'alert' : 'status'} className={`mt-3 text-[length:var(--type-body)] ${credentialMsg.type === 'success' ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-error-text)] dark:text-red-200'}`}>
                   {credentialMsg.text}
                 </p>
               )}
-              <button
-                onClick={() => void handleSetPassword()}
-                disabled={credentialSaving || !credentialForm.password || !credentialForm.confirmPassword || (profile.placeholderEmail && (!credentialForm.email || credentialForm.emailCode.length !== 6))}
-                className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-brand-600 text-white rounded-xl text-sm font-medium hover:bg-brand-700 disabled:opacity-50 transition-colors"
-              >
-                {credentialSaving ? '设置中...' : '设置邮箱与密码'}
-              </button>
+              <LoadingButton onClick={() => void handleSetPassword()} loading={credentialSaving} loadingLabel="正在设置密码" disabled={!credentialForm.password || !credentialForm.confirmPassword || (profile.placeholderEmail && (!credentialForm.email || credentialForm.emailCode.length !== 6))} className={`mt-6 w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>设置邮箱与密码</LoadingButton>
             </div>
           )}
 
           {profile.hasPassword && (
-          <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-4">
-            <h2 className="text-sm font-semibold text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
-              <Lock size={16} className="text-gray-400 dark:text-gray-500" />
+          <div className="libereal-panel rounded-brand-lg p-4">
+            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-4 flex items-center gap-2 libereal-heading-balance">
+              <Lock size={16} className="text-[var(--brand-color-text-secondary)]" />
               修改密码
             </h2>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">当前密码</label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={passwordForm.currentPassword}
-                    onChange={e => setPasswordForm(passwordForm => ({...passwordForm, currentPassword: e.target.value }))}
-                    className="w-full px-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400 pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
+                <label htmlFor="settings-current-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">当前密码</label>
+                <PasswordInput id="settings-current-password" label="当前密码" autoComplete="current-password" value={passwordForm.currentPassword}
+                    onChange={e => setPasswordForm(passwordForm => ({...passwordForm, currentPassword: e.target.value }))} />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">新密码</label>
-                <div className="relative">
-                  <input
-                    type={showNewPassword ? 'text' : 'password'}
-                    value={passwordForm.newPassword}
-                    onChange={e => setPasswordForm(passwordForm => ({...passwordForm, newPassword: e.target.value }))}
-                    className="w-full px-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400 pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPassword(!showNewPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-                  >
-                    {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
+                <label htmlFor="settings-new-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">新密码</label>
+                <PasswordInput id="settings-new-password" label="新密码" autoComplete="new-password" value={passwordForm.newPassword}
+                    onChange={e => setPasswordForm(passwordForm => ({...passwordForm, newPassword: e.target.value }))} />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-900 mb-1">确认新密码</label>
-                <input
-                  type="password"
-                  value={passwordForm.confirmPassword}
-                  onChange={e => setPasswordForm(passwordForm => ({...passwordForm, confirmPassword: e.target.value }))}
-                  className="w-full px-4 py-2.5 border border-gray-200 dark:border-slate-400 rounded-xl text-sm text-gray-900 dark:text-slate-900 focus:outline-none focus:border-brand-400"
-                />
+                <label htmlFor="settings-confirm-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">确认新密码</label>
+                <PasswordInput id="settings-confirm-password" label="确认新密码" autoComplete="new-password" value={passwordForm.confirmPassword}
+                  onChange={e => setPasswordForm(passwordForm => ({...passwordForm, confirmPassword: e.target.value }))} />
               </div>
-              <p className="text-xs text-gray-500">保存前需要再次确认身份。可使用验证器应用、手机短信或邮箱验证码。</p>
+              <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">保存前需要再次确认身份。可使用验证器应用、手机短信或邮箱验证码。</p>
             </div>
             {passwordMsg && (
-              <p className={`mt-3 text-sm ${passwordMsg.type === 'success' ? 'text-green-600 dark:text-green-500' : 'text-red-600 dark:text-red-500'}`}>
+              <p role={passwordMsg.type === 'error' ? 'alert' : 'status'} className={`mt-3 text-[length:var(--type-body)] ${passwordMsg.type === 'success' ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-error-text)] dark:text-red-200'}`}>
                 {passwordMsg.text}
               </p>
             )}
-              <button
-                type="button"
-              onClick={() => void handlePasswordChange()}
-              disabled={passwordSaving}
-              className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-brand-600 text-white rounded-xl text-sm font-medium hover:bg-brand-700 disabled:opacity-50 transition-colors"
-            >
-              {passwordSaving ? '修改中...' : '修改密码'}
-            </button>
+              <LoadingButton onClick={() => void handlePasswordChange()} loading={passwordSaving} loadingLabel="正在修改密码" className={`mt-6 w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>修改密码</LoadingButton>
           </div>
           )}
             </div>
@@ -1040,16 +977,16 @@ export default function AccountSettingsPage() {
       <SiteFooter />
       <MobileBottomNav />
       <SecurityStepUpDialog
-        open={stepUpAction !== null}
-        action={stepUpAction ?? 'password_change'}
-        title={stepUpAction === 'password_setup' ? '验证后设置密码' : '验证后修改密码'}
+        open={currentStepUp !== null}
+        action={currentStepUp?.action ?? 'password_change'}
+        title={currentStepUp?.action === 'password_setup' ? '验证后设置密码' : '验证后修改密码'}
         description="修改密码前，需要再次确认身份。可使用验证器应用、手机短信或邮箱验证码。"
-        onCancel={() => setStepUpAction(null)}
+        onCancel={dismissStepUp}
         onVerified={(grantToken) => {
-          const action = stepUpAction;
-          setStepUpAction(null);
-          if (action === 'password_setup') void handleSetPassword(grantToken);
-          if (action === 'password_change') void handlePasswordChange(grantToken);
+          if (!activeViewer.current || !currentStepUp || activeStepUp.current !== currentStepUp) return;
+          dismissStepUp();
+          if (currentStepUp.action === 'password_setup') void handleSetPassword(grantToken);
+          if (currentStepUp.action === 'password_change') void handlePasswordChange(grantToken);
         }}
       />
     </div>

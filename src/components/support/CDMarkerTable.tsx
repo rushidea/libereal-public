@@ -1,5 +1,6 @@
 'use client';
 
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useState, useMemo } from 'react';
 import { CD_MARKERS, CD_MARKER_CELL_TYPES, type CellType } from '@/data/cd-markers';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -20,20 +21,21 @@ const EXPR_STYLES: Record<string, ExprStyle> = {
   Tons: { bg: 'bg-violet-400', title: 'Tonsil' },
   Intest: { bg: 'bg-teal-400', title: 'Intestine' },
   Plasm: { bg: 'bg-pink-400', title: 'Plasma' },
-  n: { bg: 'bg-gray-300 dark:bg-slate-600', title: 'Negative' },
+  n: { bg: 'bg-[var(--brand-color-bg-active)] dark:bg-[var(--brand-color-neutral)]', title: 'Negative' },
 };
 
 function ExprDot({ value }: { value: string }) {
   if (!value) {
-    return <span className={uiSurfaces.textQuaternary}>-</span>;
+    return <span className={uiSurfaces.textSecondary}>-</span>;
   }
   const style = EXPR_STYLES[value];
   if (!style) {
-    return <span className={`text-xs ${uiSurfaces.textSecondary}`}>{value}</span>;
+    return <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{value}</span>;
   }
   return (
     <div className="flex items-center justify-center" title={`${style.title} (${value})`}>
-      <span className={`inline-block h-3 w-3 rounded-full ${style.bg}`} />
+      <span className={`inline-block h-3 w-3 rounded-full ${style.bg}`} aria-hidden="true" />
+      <span className="sr-only">{style.title}</span>
     </div>
   );
 }
@@ -61,12 +63,14 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-1.5">
+      <div role="group" aria-label="按细胞类型筛选" className="flex flex-wrap gap-1.5">
         <button
+          type="button"
+          aria-pressed={filterCellType === null}
           onClick={() => setFilterCellType(null)}
-          className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+          className={`min-h-[44px] rounded-[var(--brand-border-radius-sm)] px-3 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
             filterCellType === null
-              ? 'bg-brand-600 text-[var(--brand-color-text-on-primary)] shadow-sm shadow-brand-600/20'
+              ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
               : `${uiSurfaces.panel} ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)]`
           }`}
         >
@@ -75,12 +79,14 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
         {CD_MARKER_CELL_TYPES.map((ct) => (
           <button
             key={ct.key}
+            type="button"
+            aria-pressed={filterCellType === ct.key}
             onClick={() =>
               setFilterCellType(filterCellType === ct.key ? null : ct.key)
             }
-            className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+            className={`min-h-[44px] rounded-[var(--brand-border-radius-sm)] px-3 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
               filterCellType === ct.key
-                ? 'bg-brand-600 text-[var(--brand-color-text-on-primary)] shadow-sm shadow-brand-600/20'
+                ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
                 : `${uiSurfaces.panel} ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)]`
             }`}
           >
@@ -89,7 +95,7 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
         ))}
       </div>
 
-      <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs ${uiSurfaces.textSecondary}`}>
+      <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
         {Object.entries(EXPR_STYLES).map(([key, style]) => (
           <div key={key} className="flex items-center gap-1.5">
             <span
@@ -99,27 +105,31 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
           </div>
         ))}
         <div className="flex items-center gap-1.5">
-          <span className={uiSurfaces.textQuaternary}>-</span>
+          <span className={uiSurfaces.textSecondary}>-</span>
           <span>ND</span>
         </div>
       </div>
 
       <div
-        className={`overflow-x-auto rounded-2xl ${uiSurfaces.panel} overflow-hidden`}
+        role="region"
+        aria-label="CD 标记与细胞类型"
+        tabIndex={0}
+        className={`max-w-full overflow-x-auto rounded-[var(--brand-border-radius)] ring-inset ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
       >
-        <table className="w-full min-w-[860px] text-sm">
+        <table className="w-full min-w-[860px] text-[length:var(--type-body)]">
           <thead>
             <tr className="border-b border-[var(--surface-border)]">
-              <th className={`sticky left-0 z-10 bg-[var(--surface-input)] px-3 py-2.5 text-left font-semibold backdrop-blur-sm ${uiSurfaces.titleText}`}>
+              <th scope="col" className={`sticky left-0 z-10 bg-[var(--brand-color-bg-container)] px-3 py-2.5 text-left font-medium ${uiSurfaces.titleText}`}>
                 CD
               </th>
-              <th className={`px-3 py-2.5 text-left font-semibold ${uiSurfaces.titleText}`}>
+              <th scope="col" className={`px-3 py-2.5 text-left font-medium ${uiSurfaces.titleText}`}>
                 Alternative Name
               </th>
               {CD_MARKER_CELL_TYPES.map((ct) => (
                 <th
                   key={ct.key}
-                  className={`px-2 py-2.5 text-center font-semibold ${uiSurfaces.titleText}`}
+                  scope="col"
+                  className={`px-2 py-2.5 text-center font-medium ${uiSurfaces.titleText}`}
                   title={ct.label}
                 >
                   {ct.short}
@@ -131,10 +141,10 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
             {filtered.length === 0 ? (
               <tr>
                 <td
-                  colSpan={13}
-                  className={`px-3 py-12 text-center ${uiSurfaces.textQuaternary}`}
+                  colSpan={2 + CD_MARKER_CELL_TYPES.length}
+                  className={`px-3 py-12 text-center ${uiSurfaces.textSecondary}`}
                 >
-                  未找到匹配的 CD 标记
+                  <EmptyState title="未找到匹配的 CD 标记" />
                 </td>
               </tr>
             ) : (
@@ -143,10 +153,10 @@ export default function CDMarkerTable({ searchQuery }: CDMarkerTableProps) {
                   key={m.id}
                   className="border-b border-[var(--surface-border)] transition-colors hover:bg-[var(--surface-hover)]"
                 >
-                  <td className={`sticky left-0 z-10 bg-[var(--surface-input)] px-3 py-2 font-semibold backdrop-blur-sm ${uiSurfaces.textInteractive}`}>
+                  <th scope="row" className={`sticky left-0 z-10 bg-[var(--brand-color-bg-container)] px-3 py-2 text-left font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
                     {m.id}
-                  </td>
-                  <td className={`max-w-[260px] truncate px-3 py-2 ${uiSurfaces.textSecondary}`}>
+                  </th>
+                  <td className={`max-w-[260px] [overflow-wrap:anywhere] px-3 py-2 ${uiSurfaces.textSecondary}`}>
                     {m.aliases || '-'}
                   </td>
                   {CD_MARKER_CELL_TYPES.map((ct) => (

@@ -683,11 +683,11 @@ export default function ProductDetailClient({ product, variants, related, includ
         {/* Related products */}
         {related.length > 0 && (
           <div className="mt-12">
-            <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] text-gray-900 mb-5">同类产品推荐</h2>
+            <h2 className="text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] text-[var(--brand-color-text)] mb-5">同类产品推荐</h2>
             <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
               {related.map((p: Product) => (
                 <Link key={p.id} href={`/products/${encodeURIComponent(p.catalogNumber)}?brand=${encodeURIComponent(p.brand)}`} className="group">
-                  <div className={`rounded-2xl p-4 transition-all hover:-translate-y-0.5 hover:shadow-lg ${uiSurfaces.panel}`}>
+                  <div className={`rounded-[var(--brand-border-radius-lg)] p-4 transition-all hover:-translate-y-0.5 hover:shadow-[var(--shadow-panel)] ${uiSurfaces.panel}`}>
                     <div className="relative mb-3 flex h-20 w-full items-center justify-center overflow-hidden rounded-xl border border-white/50 bg-white/60 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
                       {getProductImageUrl(p) ? (
                         <Image
@@ -697,14 +697,14 @@ export default function ProductDetailClient({ product, variants, related, includ
                           className="object-cover"
                         />
                       ) : (
-                        <Package className="w-8 h-8 text-gray-300" />
+                        <Package className="w-8 h-8 text-[var(--brand-color-text-secondary)]" />
                       )}
                     </div>
-                    <p className="text-xs text-gray-500 mb-1">{p.brand}</p>
-                    <p className="text-sm font-medium text-gray-800 line-clamp-2 mb-2 group-hover:text-brand-600 transition-colors">
+                    <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary} mb-1`}>{p.brand}</p>
+                    <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.text} line-clamp-2 mb-2 group-hover:text-[var(--brand-color-text-interactive-hover)] transition-colors`}>
                       {p.name}
                     </p>
-                    <p className="text-sm font-medium tabular-nums text-gray-900">
+                    <p className={`text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.text}`}>
                       {(() => {
                         const display = p.displayPrice;
                         return display?.hasPrice ? formatPrice(display.salePrice) : '待报价';

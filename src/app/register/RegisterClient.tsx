@@ -1,5 +1,9 @@
 'use client';
 
+import { StepIndicator } from '@/components/ui/StepIndicator';
+import OtpCodeInput from '@/components/security/OtpCodeInput';
+import { AccountRecordLoading } from '@/components/account/AccountRecordState';
+import { LoadingButton } from '@/components/ui/LoadingButton';
 import { useEffect, useState, useMemo, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -280,7 +284,7 @@ function RegisterForm() {
   const inputClass = `w-full ${uiSurfaces.input} pl-10 pr-3.5 py-2.5 text-sm`;
 
   if (sessionStatus === 'authenticated' && !arrivedLoggedOut.current && (returnPath || wechat === 'unlinked')) {
-    return <div className="min-h-screen libereal-service-page" />;
+    return <AccountRecordLoading shape="detail" message="正在进入账户…" />;
   }
 
   return (
@@ -289,22 +293,12 @@ function RegisterForm() {
       <main className="flex flex-1 items-center justify-center px-4 py-8 pb-16">
         <div className="w-full max-w-md">
           <div className={`${uiSurfaces.panelStrong} rounded-[var(--brand-border-radius-lg)] p-6 sm:p-8`}>
-            {/* 两步进度指示 */}
-            <div className="mb-6 flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 text-[var(--brand-color-text-interactive)]">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] tabular-nums font-medium">
-                  1
-                </span>
-                <span className="font-medium">验证邮箱并创建账号</span>
-              </div>
-              <div className="h-px flex-1 bg-[var(--brand-color-border)]" />
-              <div className={`flex items-center gap-2 ${uiSurfaces.mutedText}`}>
-                <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] tabular-nums font-medium">
-                  2
-                </span>
-                <span>完善手机与机构资料</span>
-              </div>
-            </div>
+            <StepIndicator
+              steps={['1. 验证邮箱并创建账号', '2. 完善手机与机构资料']}
+              currentStep={0}
+              label="注册进度"
+              className="mb-5"
+            />
 
             <div className="text-center mb-6">
               <h1 className={`text-[22px] font-medium leading-[1.2] tracking-[-0.02em] libereal-heading-balance ${uiSurfaces.titleText} mb-1.5`}>
@@ -316,7 +310,7 @@ function RegisterForm() {
             </div>
 
             {error && (
-              <div className={`mb-5 flex items-center gap-2 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-sm ${uiSurfaces.statusError}`}>
+              <div role="alert" className={`mb-5 flex items-center gap-2 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-sm ${uiSurfaces.statusError}`}>
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
                 <span>{error}</span>
               </div>
@@ -418,31 +412,30 @@ function RegisterForm() {
 
               {!isGoogleVerifiedEmail && (
                 <div>
-                  <label className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                    <span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 邮箱验证码 <span className="text-[var(--brand-color-error-text)]">*</span></span>
+                  <label htmlFor="register-email-code" className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
+                    <span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 邮箱验证码 <span aria-hidden="true" className="text-[var(--brand-color-error-text)]">*</span></span>
                   </label>
                   <div className="flex gap-2">
                     <div className="relative min-w-0 flex-1">
-                      <MessageSquare className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
-                      <input
-                        type="text"
-                        required
-                        inputMode="numeric"
-                        maxLength={6}
-                        placeholder="6 位验证码"
+                      <OtpCodeInput
+                        id="register-email-code"
                         value={form.emailCode}
-                        onChange={(e) => setForm((prev) => ({ ...prev, emailCode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-                        className={`${inputClass} tabular-nums`}
+                        onChange={(code) => setForm((prev) => ({ ...prev, emailCode: code }))}
+                        required
+                        maxLength={6}
+                        pattern={null}
+                        className="min-w-0 flex-1 tabular-nums"
                       />
                     </div>
-                    <button
-                      type="button"
+                    <LoadingButton
                       onClick={sendEmailCode}
-                      disabled={emailSending || emailCountdown > 0 || !emailValid}
-                      className={`${uiSurfaces.buttonSecondary} min-h-[44px] flex-shrink-0 px-3 text-sm tabular-nums`}
+                      loading={emailSending}
+                      loadingLabel="正在发送验证码"
+                      disabled={emailCountdown > 0 || !emailValid}
+                      className={`shrink-0 tabular-nums ${uiSurfaces.buttonSecondary}`}
                     >
-                      {emailSending ? '发送中' : emailCountdown > 0 ? `${emailCountdown}s` : '获取验证码'}
-                    </button>
+                      {emailCountdown > 0 ? `${emailCountdown}s` : '获取验证码'}
+                    </LoadingButton>
                   </div>
                 </div>
               )}
@@ -586,7 +579,7 @@ function RegisterForm() {
 
 export default function RegisterClient() {
   return (
-    <Suspense fallback={<div className="min-h-screen libereal-service-page" />}>
+    <Suspense fallback={<AccountRecordLoading shape="detail" message="正在加载表单…" />}>
       <RegisterForm />
     </Suspense>
   );

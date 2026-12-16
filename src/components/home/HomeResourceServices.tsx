@@ -130,7 +130,7 @@ function CompactCategoryStrip({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="-mx-0.5 flex items-center gap-1.5 overflow-x-auto px-0.5 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="-mx-0.5 flex items-center gap-1.5 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {tabs.map((tab) => {
         const active = tab.id === activeId;
@@ -141,9 +141,9 @@ function CompactCategoryStrip({
             role="tab"
             aria-selected={active}
             onClick={() => onSelect(tab.id)}
-            className={`inline-flex min-h-[44px] flex-shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 text-[11px] font-medium transition sm:min-h-[28px] ${uiSurfaces.focusRing} ${
+            className={`inline-flex min-h-[44px] flex-shrink-0 items-center whitespace-nowrap rounded-[var(--brand-border-radius-sm)] border px-2.5 text-[length:var(--type-card-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
               active
-                ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] shadow-sm'
+                ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
                 : `border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] ${uiSurfaces.mutedText} hover:border-[var(--brand-color-primary)]/40 hover:text-[var(--brand-color-text)]`
             }`}
           >

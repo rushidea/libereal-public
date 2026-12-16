@@ -1,5 +1,7 @@
 'use client';
 
+import { ScrollRail } from '@/components/ui/ScrollRail';
+import { EmptyState } from '@/components/ui/EmptyState';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import type { ResearchTrendsSnapshot } from '@/data/knowledge/research-trends';
@@ -19,7 +21,7 @@ function FilterTab({ label, selected, onClick }: { label: string; selected: bool
       aria-pressed={selected}
       aria-controls="research-trend-results"
       onClick={onClick}
-      className={`min-h-[44px] cursor-pointer border-b-2 px-2 text-left text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+      className={`min-h-[44px] shrink-0 cursor-pointer whitespace-nowrap border-b-2 px-2 text-left text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
         selected
           ? 'border-[var(--brand-color-primary)] text-[var(--brand-color-text-interactive)]'
           : 'border-transparent text-[var(--brand-color-text-secondary)] hover:border-[var(--brand-color-border)] hover:text-[var(--brand-color-text)]'
@@ -98,21 +100,21 @@ export default function ResearchTrendsExplorer({
         </label>
       </div>
 
-      <div role="group" aria-label="研究领域" className="mt-5 flex flex-wrap gap-x-2 border-b border-[var(--brand-color-border)]">
+      <ScrollRail label="研究领域" edgeFade className="mt-5 gap-x-2 border-b border-[var(--brand-color-border)]">
         <FilterTab label="全部" selected={!activeGroup} onClick={() => selectGroup()} />
         {navigation.map((group) => (
           <FilterTab key={group.id} label={group.label} selected={activeGroup?.id === group.id} onClick={() => selectGroup(group.id)} />
         ))}
-      </div>
+      </ScrollRail>
 
       {activeGroup && activeGroup.sections.length > 1 ? (
-        <div role="group" aria-label="细分方向" className="mt-2 flex flex-wrap items-center gap-x-2">
+        <ScrollRail label="细分方向" edgeFade className="mt-2 items-center gap-x-2">
           <span aria-hidden="true" className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>细分方向</span>
           <FilterTab label="全部方向" selected={!activeSection} onClick={() => setSectionId(undefined)} />
           {activeGroup.sections.map((section) => (
             <FilterTab key={section.id} label={section.label} selected={activeSection?.id === section.id} onClick={() => setSectionId(section.id)} />
           ))}
-        </div>
+        </ScrollRail>
       ) : null}
 
       <div id="research-trend-results" className="mt-5">
@@ -163,19 +165,11 @@ export default function ResearchTrendsExplorer({
             })}
           </div>
         ) : (
-          <div className={`rounded-[var(--brand-border-radius)] border border-dashed px-4 py-8 text-center ${uiSurfaces.border} ${uiSurfaces.bgContainer}`}>
-            <p className={`text-[length:var(--type-body)] font-normal ${uiSurfaces.text}`}>没有符合条件的研究方向</p>
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                selectGroup();
-              }}
-              className={`mt-1 inline-flex min-h-[44px] cursor-pointer items-center text-[length:var(--type-button)] font-medium underline decoration-[var(--brand-color-border)] underline-offset-4 ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
-            >
-              清除筛选
-            </button>
-          </div>
+          <EmptyState
+            title="没有符合条件的研究方向"
+            className={uiSurfaces.panel}
+            primaryAction={{ label: '清除筛选', onClick: () => { setQuery(''); selectGroup(); } }}
+          />
         )}
       </div>
     </section>

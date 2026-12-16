@@ -15,6 +15,7 @@ import DesktopSiteNavigation, { useNavigationHoverIntent } from './DesktopSiteNa
 import MobileSiteMenu from './mobile/MobileSiteMenu';
 import type { SiteNavigationId } from '@/data/site-navigation';
 import { formatBadgeCount } from '@/lib/design-vocabulary';
+import { EmptyState } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { useCustomerNotifications } from '@/context/CustomerNotificationsContext';
 import { InquiryIdText } from '@/components/InquiryIdDisplay';
@@ -30,7 +31,7 @@ const headerAction = `cursor-pointer select-none touch-manipulation rounded-[var
 const popupSurface = `${uiSurfaces.panelStrong} rounded-[var(--brand-border-radius)] border-[var(--brand-color-border)]`;
 const popupSection = 'border-[var(--brand-color-border-secondary)]';
 const popupItem = `${uiSurfaces.focusRing} ${headerPrimaryText} hover:bg-[var(--brand-color-bg-hover)] ${headerInteractiveHover}`;
-const notificationBadge = 'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-error)] px-1 text-[10px] font-bold leading-none tabular-nums text-[var(--brand-color-text-on-primary)]';
+const notificationBadge = 'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-error)] px-1 text-[length:var(--type-card-meta)] font-medium leading-none tabular-nums text-[var(--brand-color-text-on-primary)]';
 
 interface AdaptiveHeaderProps {
   showNav?: boolean;
@@ -377,7 +378,7 @@ export default function AdaptiveHeader({
                 suppressHydrationWarning
               />
               {isAdmin && (
-                <span className={`inline-flex shrink-0 items-center gap-0.5 px-1.5 text-xs font-medium ${uiSurfaces.badgeInfo}`}>
+                <span className={`inline-flex shrink-0 items-center gap-0.5 px-1.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.badgeInfo}`}>
                   <Shield className="h-3 w-3" /> 管理
                 </span>
               )}
@@ -447,7 +448,7 @@ export default function AdaptiveHeader({
                     onEscape={() => setMobileSearchExpanded(false)}
                     enableSuggestions
                     wrapperClassName={`relative ${isMobileWidth ? 'min-w-0 flex-1' : 'w-64 md:w-80'}`}
-                    inputClassName={`w-full pl-10 pr-4 text-sm ${uiSurfaces.input}`}
+                    inputClassName={`w-full pl-10 pr-4 text-[length:var(--type-body)] ${uiSurfaces.input}`}
                     inputRef={searchInputRef}
                     showSearchIcon
                     autoFocus
@@ -512,7 +513,7 @@ export default function AdaptiveHeader({
                 onSubmit={submitSearch}
                 enableSuggestions
                 wrapperClassName="relative w-full max-w-md"
-                inputClassName={`w-full h-9 px-4 text-sm ${uiSurfaces.inputCompact}`}
+                inputClassName={`w-full h-9 px-4 text-[length:var(--type-body)] ${uiSurfaces.inputCompact}`}
               />
             </div>
 
@@ -540,6 +541,9 @@ export default function AdaptiveHeader({
                   <button
                     onClick={() => setShowNotifMenu(v => !v)}
                     className={`relative rounded-[var(--brand-border-radius)] p-1.5 transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
+                    type="button"
+                    aria-label="消息中心"
+                    aria-expanded={showNotifMenu}
                     title="消息中心"
                   >
                     <Bell size={18} className={bellClass} />
@@ -551,15 +555,15 @@ export default function AdaptiveHeader({
                   </button>
 
                   {showNotifMenu && (
-                    <div data-header-popup className={`absolute right-0 top-full z-[100] mt-2 w-80 origin-top-right overflow-hidden ${uiSurfaces.popoverEnter} ${popupSurface}`}>
+                    <div data-header-popup className={`absolute right-0 top-full z-[100] mt-2 w-80 max-w-[calc(100dvw-32px)] origin-top-right overflow-hidden ${uiSurfaces.popoverEnter} ${popupSurface}`}>
                       <div data-header-popup-section className={`flex items-center justify-between border-b px-4 py-3 ${popupSection}`}>
-                        <p className={`text-sm font-semibold ${headerPrimaryText}`}>未读消息</p>
-                        <Link href="/account/notifications" onClick={() => setShowNotifMenu(false)} className={`text-xs font-medium ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>
+                        <p className={`text-[length:var(--type-body)] font-medium ${headerPrimaryText}`}>未读消息</p>
+                        <Link href="/account/notifications" onClick={() => setShowNotifMenu(false)} className={`text-[length:var(--type-meta)] font-medium ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>
                           查看全部
                         </Link>
                       </div>
                       {recentNotifs.length === 0 ? (
-                        <div data-header-popup-body className={`px-4 py-8 text-center text-sm ${uiSurfaces.mutedText}`}>暂无未读消息</div>
+                        <div data-header-popup-body><EmptyState title="暂无未读消息" icon={<Bell size={18} />} className="px-4" /></div>
                       ) : (
                         <div data-header-popup-body className="py-1 max-h-80 overflow-y-auto">
                           {recentNotifs.map((n) => (
@@ -571,8 +575,8 @@ export default function AdaptiveHeader({
                             >
                               <div className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-error)]" />
                               <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-medium">{n.title}</p>
-                                <InquiryIdText text={n.content} className={`mt-0.5 block text-xs ${uiSurfaces.mutedText}`} />
+                                <p className="truncate text-[length:var(--type-body)] font-medium">{n.title}</p>
+                                <InquiryIdText text={n.content} className={`mt-0.5 block text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`} />
                               </div>
                             </Link>
                           ))}
@@ -586,11 +590,13 @@ export default function AdaptiveHeader({
               {session?.user ? (
                 <div className="relative" ref={userRef}>
                   <button
+                    type="button"
+                    aria-expanded={showUserMenu}
                     onClick={() => { setShowUserMenu(v => !v); setShowNotifMenu(false); }}
                     className={`flex h-9 items-center gap-2 rounded-[var(--brand-border-radius)] px-2 transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
                   >
                     <UserAvatar src={session.user.image} name={name} />
-                    <span className={`max-w-[120px] truncate text-sm font-medium ${headerPrimaryText}`}>
+                    <span className={`max-w-[120px] truncate text-[length:var(--type-body)] font-medium ${headerPrimaryText}`}>
                       {name}
                     </span>
                     <ChevronDown className={`h-4 w-4 ${headerMutedText}`} />
@@ -599,18 +605,18 @@ export default function AdaptiveHeader({
                   {showUserMenu && (
                     <div data-header-popup className={`absolute right-0 top-full z-[210] mt-2 w-52 origin-top-right overflow-hidden ${uiSurfaces.popoverEnter} ${popupSurface}`}>
                       <div data-header-popup-section className={`border-b px-4 py-3 ${popupSection}`}>
-                        <p className={`truncate text-sm font-semibold ${headerPrimaryText}`}>{name}</p>
-                        <p className={`mt-0.5 truncate text-xs ${uiSurfaces.mutedText}`}>{session.user.email}</p>
+                        <p className={`truncate text-[length:var(--type-body)] font-medium ${headerPrimaryText}`}>{name}</p>
+                        <p className={`mt-0.5 truncate text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>{session.user.email}</p>
                       </div>
                       <div data-header-popup-body className="py-1">
-                        <Link href="/account/orders" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors ${popupItem}`}>
+                        <Link href="/account/orders" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-[length:var(--type-body)] transition-colors ${popupItem}`}>
                           <Package className={`h-4 w-4 ${headerMutedText}`} /> 我的订单
                         </Link>
-                        <Link href="/account" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors ${popupItem}`}>
+                        <Link href="/account" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-[length:var(--type-body)] transition-colors ${popupItem}`}>
                           <User className={`h-4 w-4 ${headerMutedText}`} /> 我的账户
                         </Link>
                         {role === 'admin' && (
-                          <Link href="/admin" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium transition-colors ${popupItem}`}>
+                          <Link href="/admin" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-[length:var(--type-body)] font-medium transition-colors ${popupItem}`}>
                             <Shield className={`h-4 w-4 ${headerMutedText}`} /> 管理后台
                           </Link>
                         )}
@@ -624,15 +630,15 @@ export default function AdaptiveHeader({
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
-                  <Link href="/login" className={`text-sm font-medium transition-colors ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>登录</Link>
-                  <Link href="/register" className={`${uiSurfaces.buttonPrimary} !min-h-0 h-9 px-4 text-sm`}>注册</Link>
+                  <Link href="/login" className={`text-[length:var(--type-body)] font-medium transition-colors ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>登录</Link>
+                  <Link href="/register" className={`${uiSurfaces.buttonPrimary} !min-h-0 h-9 px-4 text-[length:var(--type-body)]`}>注册</Link>
                 </div>
               )}
 
               {!isAdmin && (
                 <button
                   onClick={handleQuickOrderClick}
-                  className={`${uiSurfaces.buttonSecondary} !min-h-0 h-9 px-3 text-sm`}
+                  className={`${uiSurfaces.buttonSecondary} !min-h-0 h-9 px-3 text-[length:var(--type-body)]`}
                 >
                   <Plus size={15} /> 快速下单
                 </button>
@@ -653,7 +659,7 @@ export default function AdaptiveHeader({
           {showProductNav && productCategories.length > 0 && (
             <div id="products-nav" className="hidden border-t border-[var(--brand-color-primary-border)] lg:block">
               <div className="max-w-6xl mx-auto px-4 flex items-center flex-wrap py-1.5 gap-x-3 gap-y-1">
-              <Link href="/" className={`flex flex-shrink-0 items-center gap-1.5 text-sm ${headerMutedText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>
+              <Link href="/" className={`flex flex-shrink-0 items-center gap-1.5 text-[length:var(--type-body)] ${headerMutedText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>
                 <ArrowLeft size={14} /> 返回主页
               </Link>
 
@@ -664,7 +670,7 @@ export default function AdaptiveHeader({
                 onMouseEnter={openProductMenu}
                 onMouseLeave={closeProductMenu}
               >
-                <Link href="/products" onClick={closeAllProductMenus} className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
+                <Link href="/products" onClick={closeAllProductMenus} className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-[length:var(--type-body)] font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
                   产品中心
                   <ChevronDown size={14} className={`transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
                 </Link>
@@ -676,7 +682,7 @@ export default function AdaptiveHeader({
                   <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-48 overflow-y-auto py-2 ${popupSurface}`}>
                     {productCategories.map((c, i) => (
                       <button key={c.name} onClick={() => { closeAllProductMenus(); onL1Click?.(i); }}
-                        className={`flex w-full items-center justify-between px-4 py-2 text-left text-sm ${popupItem}`}>
+                        className={`flex w-full items-center justify-between px-4 py-2 text-left text-[length:var(--type-body)] ${popupItem}`}>
                         {c.name}
                       </button>
                     ))}
@@ -699,7 +705,7 @@ export default function AdaptiveHeader({
                         event.preventDefault();
                         onL1Click(l1Index);
                       }}
-                      className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
+                      className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-[length:var(--type-body)] font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
                       {productCategories[l1Index].name}
                       {productCategories[l1Index].sub.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL2Open ? 'rotate-180' : ''}`} />}
                     </Link>
@@ -712,7 +718,7 @@ export default function AdaptiveHeader({
                         <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-56 overflow-y-auto py-2 ${popupSurface}`}>
                           {productCategories[l1Index].sub.map((s, j) => (
                             <button key={s.name} onClick={() => { closeAllProductMenus(); onL2Click?.(productCategories[l1Index], j); }}
-                              className={`flex w-full items-center justify-between px-4 py-2 text-left text-sm ${popupItem}`}>
+                              className={`flex w-full items-center justify-between px-4 py-2 text-left text-[length:var(--type-body)] ${popupItem}`}>
                               {s.name}
                               {s.child && <ChevronRight size={12} className={headerMutedText} />}
                             </button>
@@ -739,7 +745,7 @@ export default function AdaptiveHeader({
                           event.preventDefault();
                           onL2Click(productCategories[l1Index ?? 0], l2Index!);
                         }}
-                        className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
+                        className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-[length:var(--type-body)] font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
                         {activeL2Item.name}
                         {activeL2Item.child && activeL2Item.child.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL3Open ? 'rotate-180' : ''}`} />}
                       </Link>
@@ -754,7 +760,7 @@ export default function AdaptiveHeader({
                               <button
                                 key={child}
                                 onClick={() => { closeAllProductMenus(); onL3Click?.(child); }}
-                                className={`w-full px-4 py-2 text-left text-sm ${popupItem} ${l3Type === child ? `bg-[var(--brand-color-primary-bg)] font-medium ${headerInteractiveActive}` : ''}`}
+                                className={`w-full px-4 py-2 text-left text-[length:var(--type-body)] ${popupItem} ${l3Type === child ? `bg-[var(--brand-color-primary-bg)] font-medium ${headerInteractiveActive}` : ''}`}
                               >
                                 {child}
                               </button>
@@ -766,7 +772,7 @@ export default function AdaptiveHeader({
                     {l3Type && (
                       <>
                         <span className={uiSurfaces.mutedText}>—</span>
-                        <span className={`flex-shrink-0 text-sm font-medium ${headerInteractiveActive}`}>{l3Type}</span>
+                        <span className={`flex-shrink-0 text-[length:var(--type-body)] font-medium ${headerInteractiveActive}`}>{l3Type}</span>
                       </>
                     )}
                 </>

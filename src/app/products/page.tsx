@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
+import { Suspense } from 'react';
+import { ProductGridSkeleton, Skeleton } from '@/components/Skeleton';
 import ProductsHomeClient from '@/app/products/ProductsHomeClient';
 import { getProductPromotionCenterData } from '@/lib/product-promotion-center';
 import { getFeaturedProductsForHome } from '@/lib/product-spec-count';
@@ -42,6 +44,23 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
     redirect(`/products/catalog?${queryString}`);
   }
 
+  return (
+    <Suspense fallback={<ProductsHomeFallback />}>
+      <ProductsHomeContent />
+    </Suspense>
+  );
+}
+
+function ProductsHomeFallback() {
+  return (
+    <div role="status" aria-label="正在加载产品中心" className="mx-auto w-full max-w-7xl space-y-6 px-4 pb-16 sm:px-6">
+      <Skeleton className="h-24 w-full rounded-[var(--brand-border-radius)]" />
+      <ProductGridSkeleton count={5} />
+    </div>
+  );
+}
+
+async function ProductsHomeContent() {
   const data = await getProductPromotionCenterData();
   const featuredProducts = await getFeaturedProductsForHome(5);
   const isFormalMember = await resolveIsFormalMember();

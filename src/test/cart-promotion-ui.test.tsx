@@ -366,19 +366,25 @@ describe('购物车合成加购交互', () => {
   it('真实购物车与弹层共用单次核价，关闭时不请求', async () => {
     const rows = [{ product: { id: 'dedupe-unique', catalogNumber: 'DEDUPE', brand: 'Sample', name: 'Dedupe', price: 10, inStock: true }, quantity: 1 }];
     localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(rows));
-    const requests = vi.fn(async () => new Response(JSON.stringify({ enabled: true, unified: true,
+    const quoteRequests = vi.fn(async () => new Response(JSON.stringify({ enabled: true, unified: true,
       lineTotals: [1000], lineBands: [[{ quantity: 1, unitPriceCents: 1000 }]], ordinaryLineTotals: [1000], total: 1000, statuses: [] })));
-    vi.stubGlobal('fetch', requests);
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL, options?: RequestInit) =>
+      url === '/api/promotions/cart' && options?.method === 'POST'
+        ? quoteRequests()
+        : new Response(null, { status: 204 }));
     const view = render(<CartProvider><CartPopover /></CartProvider>);
     await act(async () => {});
-    expect(requests).toHaveBeenCalledTimes(0);
+    expect(quoteRequests).toHaveBeenCalledTimes(0);
     view.rerender(<CartProvider><CartPopover /><CartPage /></CartProvider>);
-    await waitFor(() => expect(requests).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(quoteRequests).toHaveBeenCalledTimes(1));
     await screen.findByText('Dedupe');
     expect(screen.queryByRole('heading', { name: /常规购买/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '购物车' }));
     await waitFor(() => expect(screen.getAllByText('Dedupe').length).toBeGreaterThan(1));
-    expect(requests).toHaveBeenCalledTimes(1);
+    expect(quoteRequests).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '购物车' }));
+    await act(async () => {});
+    expect(quoteRequests).toHaveBeenCalledTimes(1);
   });
 
   it('共享额度两条规则默认折叠，展开只请求一次并支持失败重试', async () => {
@@ -454,13 +460,17 @@ describe('购物车合成加购交互', () => {
     expect(screen.getByText('正在重新计算优惠…')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: '减少数量' })).toBeDisabled();
     expect(within(row).getByRole('button', { name: '增加数量' })).toBeDisabled();
-    expect(within(row).getAllByText('¥10.00').every((price) => price.classList.contains('opacity-50') || price.parentElement?.classList.contains('opacity-50'))).toBe(true);
+    for (const price of within(row).getAllByText('¥10.00')) {
+      expect(price).toHaveClass('text-[var(--brand-color-text-secondary)]');
+      expect(price.closest('.opacity-50')).toBeNull();
+    }
     expect(within(order).getByText('计算中…')).toBeInTheDocument();
     expect(within(order).getByRole('button', { name: '核价中…' })).toBeDisabled();
     expect(within(order).getByRole('button', { name: '提交询价' })).toBeDisabled();
     expect(screen.getByText('Quick Warm')).toBeInTheDocument();
     await act(async () => pending.shift()!(quote([2, 1], [1000, 2000])));
     expect(within(order).getByText('¥40.00')).toBeInTheDocument();
+    expect(within(row).getByText('¥10.00')).toHaveClass('text-[var(--brand-color-text-interactive)]');
     expect(within(order).getByRole('button', { name: '立即下单' })).toBeEnabled();
     fireEvent.click(within(row).getByRole('button', { name: '移除 Warm One' }));
     expect(screen.queryByText('Warm One')).not.toBeInTheDocument();
@@ -519,7 +529,7 @@ describe('购物车合成加购交互', () => {
     }
     const tree = <CartProvider><CartPage /><ResetDriver /></CartProvider>;
     const view = render(tree);
-    await screen.findByText('¥10.00', { selector: 'span.font-medium' });
+    await within(screen.getByRole('region', { name: '订单操作' })).findByText('¥10.00');
     preview = { ...preview, viewKey: 'bad', serverLineTotals: [90], serverLineBands: [[{ quantity: 1, unitPrice: 90 }]], serverTotal: 90,
       issues: [{ ruleId: 'synthetic', message: '合成资格错误' }] };
     view.rerender(<CartProvider><CartPage /><ResetDriver /></CartProvider>);
@@ -552,7 +562,7 @@ describe('购物车合成加购交互', () => {
       return new Promise<Response>((resolve) => { pending.push(resolve); });
     }));
     const view = render(<CartProvider><CartPage /></CartProvider>);
-    await screen.findByText('¥10.00', { selector: 'span.font-medium' });
+    await within(screen.getByRole('region', { name: '订单操作' })).findByText('¥10.00');
     sessionState.value = { data: { user: { id: 'viewer-b' } }, status: 'authenticated' };
     view.rerender(<CartProvider><CartPage /></CartProvider>);
     expect(screen.getByText('正在核对商品价格…')).toBeInTheDocument();
@@ -572,7 +582,7 @@ describe('购物车合成加购交互', () => {
     expect(screen.getByText('正在核对商品价格…')).toBeInTheDocument();
     await act(async () => pending.shift()!(quote(1200)));
     expect(await screen.findByRole('button', { name: '立即下单' })).toBeEnabled();
-    expect(screen.getByText('¥12.00', { selector: 'span.font-medium' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: '订单操作' })).getByText('¥12.00')).toBeInTheDocument();
   });
 
   it('备选方案被拒后能恢复默认，重新核价完成前不允许下单', async () => {
@@ -663,11 +673,11 @@ describe('购物车合成加购交互', () => {
       return <><button onClick={() => void cart.syncFromDb()}>同步合成购物车</button><output data-testid="legacy-view-key">{preview.viewKey}</output></>;
     }
     render(<CartProvider><CartPage /><SyncDriver /></CartProvider>);
-    await screen.findByText('¥10.00', { selector: 'span.font-medium' });
+    await within(screen.getByRole('region', { name: '订单操作' })).findByText('¥10.00');
     const originalKey = screen.getByTestId('legacy-view-key').textContent;
     expect(originalKey).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '同步合成购物车' }));
-    await screen.findByText('¥20.00', { selector: 'span.font-medium' });
+    await within(screen.getByRole('region', { name: '订单操作' })).findByText('¥20.00');
     expect(screen.getByTestId('legacy-view-key')).toHaveTextContent(originalKey!);
     expect(quoteCalls).toBe(1);
     expect(screen.getByRole('button', { name: '立即下单' })).toBeEnabled();
@@ -735,7 +745,7 @@ describe('购物车合成加购交互', () => {
     vi.spyOn(promotionPreviewModule, 'usePromotionPreview').mockImplementation(() => preview);
     const panelSpy = vi.spyOn(promotionPanelModule, 'default');
     const view = render(<CartProvider><CartPage /></CartProvider>);
-    await screen.findByText('¥10.00', { selector: 'span.font-medium' });
+    await within(screen.getByRole('region', { name: '订单操作' })).findByText('¥10.00');
     const updatedStatuses = [{ id: 'status', name: '更新状态', version: 1, qualified: true, groups: [], discountedQuantity: 1, discountCents: 0, message: '更新状态' }];
     preview = { ...preview, statuses: updatedStatuses };
     view.rerender(<CartProvider><CartPage /></CartProvider>);

@@ -1,5 +1,6 @@
 'use client';
 
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
@@ -45,7 +46,7 @@ export default function BufferDetailPage() {
             <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
               请检查链接地址，或返回缓冲液列表重新查找。
             </p>
-            <Link href="/protocols?tab=buffers" className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}>
+            <Link href="/protocols?tab=buffers" className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
               返回缓冲液列表
             </Link>
           </div>
@@ -116,7 +117,7 @@ export default function BufferDetailPage() {
                 <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
                   {buffer.name}
                 </h1>
-                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                   <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
                     <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
                     <span>{buffer.category}</span>
@@ -159,7 +160,7 @@ export default function BufferDetailPage() {
                 </button>
               </div>
 
-              <span className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+              <span className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
                 当前配制浓度：{activeMult}×
               </span>
             </div>
@@ -186,41 +187,24 @@ export default function BufferDetailPage() {
               </div>
 
               {multipliers ? (
-                <div
-                  role="group"
-                  aria-label="浓度档位"
-                  className="inline-flex flex-wrap items-center gap-1 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-1"
-                >
-                  {multipliers.map((mult) => {
-                    const isActive = activeMult === mult;
-                    return (
-                      <button
-                        key={mult}
-                        type="button"
-                        aria-pressed={isActive}
-                        onClick={() => setMultiplier(mult)}
-                        className={`min-h-[44px] rounded-[var(--brand-border-radius-sm)] px-3.5 text-[length:var(--type-meta)] font-medium tabular-nums transition-colors ${uiSurfaces.focusRing} ${
-                          isActive
-                            ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
-                            : `${uiSurfaces.textSecondary} hover:bg-[var(--brand-color-bg-hover)]`
-                        }`}
-                      >
-                        {mult}×
-                      </button>
-                    );
-                  })}
-                </div>
+                <SegmentedControl
+                  label="浓度档位"
+                  options={multipliers.map((value) => ({ value: String(value), label: `${value}×` }))}
+                  value={String(activeMult)}
+                  onChange={(value) => setMultiplier(Number(value))}
+                  className="tabular-nums"
+                />
               ) : null}
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse">
+            <div role="region" aria-label="配方成分表" tabIndex={0} className={`max-w-full overflow-x-auto rounded-sm ring-inset ${uiSurfaces.focusRing}`}>
+              <table className="w-full table-fixed border-collapse [overflow-wrap:anywhere]">
                 <thead>
                   <tr className="border-b border-[var(--brand-color-hairline)]">
-                    <th className={`py-2.5 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textQuaternary}`}>
+                    <th scope="col" className={`py-2.5 pr-3 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
                       成分名称
                     </th>
-                    <th className={`py-2.5 text-right text-[length:var(--type-meta)] font-medium tabular-nums ${uiSurfaces.textQuaternary}`}>
+                    <th scope="col" className={`py-2.5 text-right text-[length:var(--type-meta)] font-medium tabular-nums ${uiSurfaces.textSecondary}`}>
                       参考用量（{activeMult}×）
                     </th>
                   </tr>
@@ -228,7 +212,7 @@ export default function BufferDetailPage() {
                 <tbody>
                   {buffer.components.map((comp, idx) => (
                     <tr key={idx} className="border-b border-[var(--brand-color-hairline)] last:border-b-0">
-                      <td className={`py-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
+                      <td className={`py-3 pr-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
                         {comp.name}
                       </td>
                       <td

@@ -1,5 +1,7 @@
 'use client';
 
+import { uiSurfaces } from '@/lib/ui-surfaces';
+import { AccountRecordLoading, useAccountNotice } from '@/components/account/AccountRecordState';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -43,6 +45,8 @@ function WeChatMiniLoginContent() {
   const [statusText, setStatusText] = useState('正在创建微信小程序登录请求...');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [manualCopyValue, setManualCopyValue] = useState<string | null>(null);
+  const { showNotice, clearNotice, notice } = useAccountNotice();
   const [completing, setCompleting] = useState(false);
   const completedRef = useRef(false);
 
@@ -62,6 +66,7 @@ function WeChatMiniLoginContent() {
     setCompleting(false);
     setError(null);
     setChallenge(null);
+    setManualCopyValue(null);
     setStatusText('正在创建微信小程序登录请求...');
 
     const response = await fetch('/api/auth/wechat-mini/challenge', {
@@ -148,12 +153,15 @@ function WeChatMiniLoginContent() {
 
   const handleCopy = async () => {
     if (!copyText) return;
+    clearNotice();
+    setManualCopyValue(null);
     try {
       await navigator.clipboard.writeText(copyText);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      window.prompt('请复制以下小程序登录参数：', copyText);
+      setManualCopyValue(copyText);
+      showNotice('请复制小程序登录参数。', 'info');
     }
   };
 
@@ -162,49 +170,50 @@ function WeChatMiniLoginContent() {
       <AdaptiveHeader />
       <main className="flex flex-1 items-center justify-center px-4 pb-12">
         <div className="w-full max-w-md">
-          <div className="bg-white/60 backdrop-blur-md rounded-3xl shadow-xl border border-white/50 p-8">
+          <div className="libereal-panel rounded-brand-lg p-5 sm:p-8">
             <Link
               href={`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`}
-              className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 mb-6"
+              className="inline-flex items-center gap-1 text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)] mb-6 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)]"
             >
               <ArrowLeft className="w-4 h-4" />
               返回登录
             </Link>
 
             <div className="text-center mb-6">
-              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-green-50">
+              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-brand-lg bg-[var(--brand-color-success-bg)]">
                 <Image src="/images/wechat-logo.svg" alt="" width={32} height={32} className="h-8 w-8" />
               </div>
-              <h1 className="text-2xl font-bold text-gray-900 mb-2">使用微信小程序登录</h1>
-              <p className="text-gray-500 text-sm leading-relaxed">
+              <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">使用微信小程序登录</h1>
+              <p className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)] leading-relaxed">
                 保持本页打开，前往微信小程序授权后返回，本页会自动完成登录。
               </p>
             </div>
 
-            <div className="rounded-2xl border border-green-100 bg-green-50/70 p-4 text-sm text-gray-700 mb-5">
-              <div className="flex items-center gap-2 font-medium text-gray-900">
+            {!challenge && !error && <div className="mb-5"><AccountRecordLoading inline shape="detail" message={statusText} /></div>}
+            {(challenge || error) && <div className="rounded-brand-lg border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] p-4 text-[length:var(--type-body)] text-[var(--brand-color-text)] mb-5">
+              <div className="flex items-center gap-2 font-medium text-[var(--brand-color-text)]">
                 {completing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Smartphone className="h-4 w-4" />}
                 {statusText}
               </div>
               {challenge && (
-                <p className="mt-2 break-all text-xs text-gray-500">
+                <p className="mt-2 break-all text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
                   登录参数：{challenge.miniProgram.query}
                 </p>
               )}
               {challenge?.miniProgram.schemeError && (
-                <p className="mt-2 break-all text-xs text-amber-700">
+                <p className="mt-2 break-all text-[length:var(--type-meta)] text-[var(--brand-color-text)]">
                   小程序直达链接未生成：{challenge.miniProgram.schemeError}
                 </p>
               )}
-              {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-            </div>
+              {error && <p role="alert" className="mt-2 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{error}</p>}
+            </div>}
 
             <div className="space-y-3">
               <button
                 type="button"
                 onClick={handleOpenMiniProgram}
                 disabled={!challenge || completing}
-                className="w-full flex items-center justify-center gap-2 bg-[#07C160] hover:bg-[#06ad56] disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-medium py-3.5 rounded-xl transition-colors"
+                className="w-full flex items-center justify-center gap-2 bg-[var(--brand-color-primary)] hover:bg-[var(--brand-color-primary-active)]! disabled:opacity-60 disabled:cursor-not-allowed text-[var(--brand-color-primary-text)] font-medium py-3.5 rounded-xl transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]"
               >
                 <Smartphone className="w-4 h-4" />
                 {challenge?.miniProgram.scheme ? '打开微信小程序授权' : '复制小程序登录参数'}
@@ -213,7 +222,7 @@ function WeChatMiniLoginContent() {
                 type="button"
                 onClick={handleCopy}
                 disabled={!challenge || completing}
-                className="w-full flex items-center justify-center gap-2 bg-white/70 hover:bg-white disabled:bg-gray-100 disabled:cursor-not-allowed text-gray-800 font-medium py-3.5 rounded-xl border border-gray-200 transition-colors"
+                className="w-full flex items-center justify-center gap-2 bg-[var(--brand-color-bg-container)] hover:bg-[var(--surface-hover)] disabled:opacity-60 disabled:cursor-not-allowed text-[var(--brand-color-text)] font-medium py-3.5 rounded-xl border border-[var(--surface-border)] transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]"
               >
                 {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 {copied ? '已复制' : '复制参数备用'}
@@ -222,15 +231,31 @@ function WeChatMiniLoginContent() {
                 type="button"
                 onClick={() => void createChallenge().catch((err) => setError(err instanceof Error ? err.message : '重试失败'))}
                 disabled={completing}
-                className="w-full flex items-center justify-center gap-2 text-sm text-gray-500 hover:text-gray-700 py-2"
+                className="w-full flex items-center justify-center gap-2 text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)] py-2 min-h-[44px] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]"
               >
                 <RefreshCw className="w-4 h-4" />
                 重新生成登录请求
               </button>
             </div>
 
-            <div className="mt-5 rounded-2xl border border-gray-100 bg-white/50 p-4 text-sm text-gray-600">
-              <p className="font-medium text-gray-800 mb-2">使用步骤</p>
+            {notice && <div className="mt-4">{notice}</div>}
+            {manualCopyValue && manualCopyValue === copyText && (
+              <div className="mt-4">
+                <label htmlFor="wechat-mini-manual-copy" className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>小程序登录参数</label>
+                <textarea
+                  id="wechat-mini-manual-copy"
+                  value={manualCopyValue}
+                  readOnly
+                  autoFocus
+                  onFocus={(event) => event.currentTarget.select()}
+                  rows={3}
+                  className={`mt-1 min-h-[44px] w-full resize-y px-3 py-2 text-[length:var(--type-body)] ${uiSurfaces.input}`}
+                />
+              </div>
+            )}
+
+            <div className="mt-5 rounded-brand-lg border border-[var(--surface-border)] bg-[var(--brand-color-bg-container)] p-4 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
+              <p className="font-medium text-[var(--brand-color-text)] mb-2">使用步骤</p>
               <ol className="space-y-1.5 list-decimal list-inside">
                 <li>点击打开微信小程序，或复制参数后在小程序里粘贴。</li>
                 <li>小程序显示授权成功后，回到本页。</li>
@@ -247,7 +272,7 @@ function WeChatMiniLoginContent() {
 
 export default function WeChatMiniLoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-brand-50" />}>
+    <Suspense fallback={<AccountRecordLoading shape="detail" message="正在加载微信登录…" />}>
       <WeChatMiniLoginContent />
     </Suspense>
   );

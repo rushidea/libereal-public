@@ -4,14 +4,13 @@ import ShipmentProgress from '@/components/customer/ShipmentProgress';
 
 import { Fragment, use } from 'react';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import OrderAfterSales from '@/components/account/OrderAfterSales';
 import Link from 'next/link';
 import {
-  Package, CheckCircle, Clock, Truck, XCircle, RotateCcw,
-  User, MapPin, CreditCard
+  Truck, XCircle, RotateCcw, User, CreditCard
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
@@ -19,12 +18,16 @@ import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
 import AlipayPaymentButton from '@/components/account/AlipayPaymentButton';
 import OrderPrepaySettlement from '@/components/account/OrderPrepaySettlement';
-import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import PricingBreakdown from '@/components/order/PricingBreakdown';
 import { canCustomerCancelOrder, canReorderFromOrderStatus, displayedOrderStatus } from '@/lib/order-domain';
-import { AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
+import { AccountInquiryId, AccountRecordLoading, AccountRecordState, useAccountConfirmation, useAccountNotice } from '@/components/account/AccountRecordState';
+import { LoadingButton } from '@/components/ui/LoadingButton';
+import { formatDate } from '@/components/ui/formatDate';
+import { KeyValueList } from '@/components/ui/KeyValueList';
+import { StatusDot } from '@/components/ui/StatusDot';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import { useAccountRecord } from '@/components/account/useAccountRecord';
 import { isOrderRecord } from '@/lib/account-record-view';
 
@@ -93,15 +96,15 @@ type Order = {
   creditReviewPending?: boolean;
 };
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: React.ComponentType<{ size?: number; className?: string }> }> = {
-  'unpaid': { label: '未付款', color: 'text-orange-700 dark:text-orange-300', bg: 'bg-orange-50 dark:bg-orange-900/50', icon: Clock },
-  'pending': { label: '待确认', color: 'text-amber-700 dark:text-amber-300', bg: 'bg-amber-50 dark:bg-amber-900/50', icon: Clock },
-  'confirmed': { label: '已确认', color: 'text-blue-700 dark:text-blue-300', bg: 'bg-blue-50 dark:bg-blue-900/50', icon: CheckCircle },
-  'partially_shipped': { label: '部分发货', color: 'text-purple-700 dark:text-purple-300', bg: 'bg-purple-50 dark:bg-purple-900/50', icon: Truck },
-  'shipped': { label: '已发货', color: 'text-purple-700 dark:text-purple-300', bg: 'bg-purple-50 dark:bg-purple-900/50', icon: Truck },
-  'completed': { label: '已完成', color: 'text-brand-700 dark:text-brand-300', bg: 'bg-brand-50 dark:bg-brand-900/50', icon: Package },
-  'cancelled': { label: '已取消', color: 'text-gray-500 dark:text-gray-400', bg: 'bg-gray-100 dark:bg-gray-700', icon: XCircle },
-  'closed': { label: '关闭', color: 'text-gray-500 dark:text-gray-400', bg: 'bg-gray-100 dark:bg-gray-700', icon: XCircle },
+const STATUS_CONFIG: Record<string, { label: string; tone: 'neutral' | 'success' | 'warning' | 'error' | 'info' }> = {
+  unpaid: { label: '未付款', tone: 'warning' },
+  pending: { label: '待确认', tone: 'warning' },
+  confirmed: { label: '已确认', tone: 'info' },
+  partially_shipped: { label: '部分发货', tone: 'info' },
+  shipped: { label: '已发货', tone: 'info' },
+  completed: { label: '已完成', tone: 'success' },
+  cancelled: { label: '已取消', tone: 'neutral' },
+  closed: { label: '关闭', tone: 'neutral' },
 };
 
 const SHIPPING_LABELS: Record<string, string> = { logistics: '物流', self_pickup: '自提', dedicated_delivery: '专送' };
@@ -119,74 +122,98 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     }
   }, [id, status, router]);
 
-  if (status !== 'authenticated') return <AccountRecordLoading />;
-  return <OrderDetail key={JSON.stringify([session?.user?.id, session?.user?.email, session?.user?.role, id])} id={id} />;
+  if (status !== 'authenticated') return <AccountRecordLoading shape="detail" message="正在加载订单详情…" />;
+  const viewer = JSON.stringify([session?.user?.id, session?.user?.email, session?.user?.role, id]);
+  return <OrderDetail key={viewer} id={id} viewer={viewer} />;
 }
 
 function validateOrder(value: unknown): value is Order {
   return isOrderRecord(value);
 }
 
-function OrderDetail({ id }: { id: string }) {
+function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
   useMarkNotificationModuleRead('orders');
   const router = useRouter();
   const { result, retry, update: setOrder } = useAccountRecord(`/api/orders/${encodeURIComponent(id)}`, validateOrder, id);
   const order = result.status === 'ready' ? result.value : null;
   const parsedItems = order?.items ?? [];
   const [actionLoading, setActionLoading] = useState(false);
+  const actionPending = useRef(false);
+  const mounted = useRef(false);
+  const { showNotice, clearNotice, notice } = useAccountNotice();
+  const scope = useMemo(() => order ? JSON.stringify([viewer, order]) : null, [viewer, order]);
+  const { requestConfirmation, confirmation } = useAccountConfirmation(scope);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const canCancel = Boolean(order && canCustomerCancelOrder(order));
   const canReorder = Boolean(order && canReorderFromOrderStatus(order.status) && order.items.length > 0);
 
-  const cancelOrder = async () => {
-    if (!order || !canCancel || actionLoading) return;
-    if (!window.confirm(`确定取消订单 ${order.id} 吗？`)) return;
-    setActionLoading(true);
-    try {
-      const response = await fetch(`/api/orders/${encodeURIComponent(order.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'cancelled', reason: '用户取消订单' }),
-      });
-      const data = await response.json().catch(() => ({})) as { error?: string };
-      if (!response.ok) {
-        window.alert(data.error === 'ALIPAY_RECEIPT_PENDING_REVIEW'
-          ? '已记录取消申请。支付宝到账正由财务核对。'
-          : data.error === 'PAID_ORDER_REFUND_REQUIRED'
-          ? '已付款订单需要退款审核，暂时不能自助取消。'
-          : data.error === 'POINTS_REFUND_FAILED'
-            ? '积分没有退回，订单没有取消。请稍后重试。'
-            : data.error || '取消订单失败，请稍后重试。');
-        return;
-      }
-      setOrder((current) => ({ ...current, status: 'cancelled' }));
-    } catch {
-      window.alert('网络错误，请稍后重试。');
-    } finally {
-      setActionLoading(false);
-    }
-  };
+  function cancelOrder() {
+    if (!order || !canCancel || actionPending.current) return;
+    clearNotice();
+    requestConfirmation({
+      title: '取消订单',
+      description: `确定取消订单 ${order.id} 吗？`,
+      variant: 'destructive',
+      confirmLabel: '确认取消订单',
+      failureMessage: '网络错误，请稍后重试。',
+      async perform(isCurrent) {
+        if (!isCurrent() || actionPending.current) return;
+        actionPending.current = true;
+        setActionLoading(true);
+        try {
+          const response = await fetch(`/api/orders/${encodeURIComponent(order.id)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: 'cancelled', reason: '用户取消订单' }),
+          });
+          const data = await response.json().catch(() => ({})) as { error?: string };
+          if (!isCurrent()) return;
+          if (!response.ok) {
+            showNotice(data.error === 'ALIPAY_RECEIPT_PENDING_REVIEW'
+              ? '已记录取消申请。支付宝到账正由财务核对。'
+              : data.error === 'PAID_ORDER_REFUND_REQUIRED'
+              ? '已付款订单需要退款审核，暂时不能自助取消。'
+              : data.error === 'POINTS_REFUND_FAILED'
+                ? '积分没有退回，订单没有取消。请稍后重试。'
+                : data.error || '取消订单失败，请稍后重试。');
+            return;
+          }
+          setOrder((current) => ({ ...current, status: 'cancelled' }));
+        } finally {
+          actionPending.current = false;
+          if (mounted.current) setActionLoading(false);
+        }
+      },
+    });
+  }
 
-  const reorderOrder = async () => {
-    if (!order || !canReorder || actionLoading) return;
+  async function reorderOrder() {
+    if (!order || !canReorder || actionPending.current) return;
+    clearNotice();
+    actionPending.current = true;
     setActionLoading(true);
     try {
       const response = await fetch(`/api/orders/${encodeURIComponent(order.id)}/reorder`, { method: 'POST' });
       const data = await response.json().catch(() => ({})) as { error?: string };
+      if (!mounted.current) return;
       if (!response.ok) {
-        window.alert(data.error || '再次下单失败，请稍后重试。');
+        showNotice(data.error || '再次下单失败，请稍后重试。');
         return;
       }
       router.push('/cart');
     } catch {
-      window.alert('网络错误，请稍后重试。');
+      if (mounted.current) showNotice('网络错误，请稍后重试。');
     } finally {
-      setActionLoading(false);
+      actionPending.current = false;
+      if (mounted.current) setActionLoading(false);
     }
-  };
+  }
 
-
-  if (result.status === 'loading') return <AccountRecordLoading />;
+  if (result.status === 'loading') return <AccountRecordLoading shape="detail" message="正在加载订单详情…" />;
   if (!order) {
     const missing = result.status === 'missing';
     return (
@@ -209,59 +236,58 @@ function OrderDetail({ id }: { id: string }) {
       <AdaptiveHeader />
 
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 py-8 space-y-5">
+        {notice}
+        {confirmation}
 
-        <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-6">
-          <div className="flex items-start justify-between mb-5">
+        <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 p-6">
+          <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h1 className="mb-1 text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">订单详情</h1>
-              <p className="text-xs font-mono text-gray-400 dark:text-gray-500">{order.id}</p>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
-                {new Date(order.createdAt).toLocaleString('zh-CN')}
+              <p className="text-[length:var(--type-meta)] font-mono text-[var(--brand-color-text-secondary)]">{order.id}</p>
+              <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">
+                {formatDate(order.createdAt)}
               </p>
-              {order.ownerScope === 'organization' && <p className="mt-1 text-xs text-gray-500 dark:text-slate-600">组织采购记录 · {order.inquiry?.institution || '当前组织'}</p>}
+              {order.ownerScope === 'organization' && <p className="mt-1 text-[length:var(--type-meta)] text-gray-500 dark:text-slate-600">组织采购记录 · {order.inquiry?.institution || '当前组织'}</p>}
             </div>
             <div className="flex flex-col items-end gap-2">
-              <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium ${s.bg} ${s.color}`}>
-                <s.icon size={14} />
-                {s.label}
-              </span>
+              <StatusDot label={s.label} tone={s.tone} />
               <div className="flex flex-wrap justify-end gap-2">
                 {canCancel && (
-                  <button type="button" onClick={() => void cancelOrder()} disabled={actionLoading} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
+                  <LoadingButton onClick={cancelOrder} loading={actionLoading} loadingLabel="正在处理订单…" className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-error-text)] dark:text-red-200 hover:bg-[var(--brand-color-error-bg)] disabled:opacity-50">
                     <XCircle className="h-3.5 w-3.5" />取消订单
-                  </button>
+                  </LoadingButton>
                 )}
                 {canReorder && (
-                  <button type="button" onClick={() => void reorderOrder()} disabled={actionLoading} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-brand-200 px-3 py-1.5 text-xs font-medium text-brand-600 hover:bg-brand-50 disabled:opacity-50">
+                  <LoadingButton onClick={() => void reorderOrder()} loading={actionLoading} loadingLabel="正在再次下单…" className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-brand-200 px-3 py-1.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)] disabled:opacity-50`}>
                     <RotateCcw className="h-3.5 w-3.5" />再来一单
-                  </button>
+                  </LoadingButton>
                 )}
               </div>
             </div>
           </div>
 
           {order.status === 'pending' && order.creditReviewPending && (
-            <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-900/20 dark:text-amber-100">
-              <p className="font-semibold">订单已提交，待人工授信审核</p>
-              <p className="mt-1 text-xs leading-5 text-amber-800 dark:text-amber-200">
+            <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-[length:var(--type-body)] text-amber-900 dark:border-amber-500/40 dark:bg-amber-900/20 dark:text-amber-100">
+              <p className="font-medium">订单已提交，待人工授信审核</p>
+              <p className="mt-1 text-[length:var(--type-meta)] leading-5 text-amber-800 dark:text-amber-200">
                 本单金额超出您当前的可用授信额度，暂未占用授信额度也尚未正式接单。请等待 Libereal 工作人员人工核对授信后再确认接单；如需尽快安排采购，也可以联系客服沟通调额或改用支付宝付款。
               </p>
             </div>
           )}
 
           <div className="border-t border-gray-100 dark:border-slate-400 pt-4 space-y-3">
-            <p className="text-xs text-gray-500 dark:text-gray-500">发货记录</p>
+            <p className="text-[length:var(--type-meta)] text-gray-500">发货记录</p>
             {order.shipments.length === 0 ? (
-              <p className="text-sm text-gray-500 dark:text-gray-400">暂未发货</p>
+              <p className="text-[length:var(--type-body)] text-gray-500">暂未发货</p>
             ) : order.shipments.map((shipment) => (
-              <div key={shipment.id} className="flex items-start gap-3 text-sm">
-                <Truck className="w-4 h-4 mt-0.5 text-brand-600" />
+              <div key={shipment.id} className="flex items-start gap-3 text-[length:var(--type-body)]">
+                <Truck className={`w-4 h-4 mt-0.5 ${uiSurfaces.textInteractive}`} />
                 <div>
                   <p className="font-medium text-gray-800 dark:text-slate-900">{SHIPPING_LABELS[shipment.method] || shipment.method}</p>
-                  {shipment.trackingNumber && <p className="text-gray-600 dark:text-gray-400">{shipment.carrier || '物流'} · {shipment.trackingNumber}</p>}
+                  {shipment.trackingNumber && <p className="text-gray-600">{shipment.carrier || '物流'} · {shipment.trackingNumber}</p>}
                   <ShipmentProgress shipment={shipment}/>
-                  {shipment.pickupPoint && <p className="text-gray-600 dark:text-gray-400">{shipment.pickupPoint}</p>}
-                  {shipment.contactName && <p className="text-gray-600 dark:text-gray-400">{shipment.contactName} {shipment.contactPhone || ''}</p>}
+                  {shipment.pickupPoint && <p className="text-gray-600">{shipment.pickupPoint}</p>}
+                  {shipment.contactName && <p className="text-gray-600">{shipment.contactName} {shipment.contactPhone || ''}</p>}
                 </div>
               </div>
             ))}
@@ -272,81 +298,45 @@ function OrderDetail({ id }: { id: string }) {
 
           <div className="lg:col-span-1 space-y-5">
             {order.inquiry && (
-              <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-5">
-                <h2 className="font-semibold text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
-                  <User className="w-4 h-4 text-brand-600 dark:text-brand-500" /> 采购信息
+              <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 p-5">
+                <h2 className="font-medium text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
+                  <User className={`w-4 h-4 ${uiSurfaces.textInteractive}`} /> 采购信息
                 </h2>
-                <div className="space-y-3 text-sm">
-                  <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-500">姓名</span>
-                    <span className="text-gray-800 dark:text-slate-900 font-medium text-right">{order.inquiry.name}</span>
-                  </div>
-                  <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-500">邮箱</span>
-                    <span className="text-gray-800 dark:text-slate-900 text-right">{order.email}</span>
-                  </div>
-                  {order.inquiry.phone && (
-                    <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                      <span className="text-gray-500 dark:text-gray-500">电话</span>
-                      <span className="text-gray-800 dark:text-slate-900 text-right">{order.inquiry.phone}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-500">单位</span>
-                    <span className="text-gray-800 dark:text-slate-900 text-right">{order.inquiry.institution}</span>
-                  </div>
-                  {order.inquiry.department && (
-                    <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                      <span className="text-gray-500 dark:text-gray-500">部门</span>
-                      <span className="text-gray-800 dark:text-slate-900 text-right">{order.inquiry.department}</span>
-                    </div>
-                  )}
-                  {order.inquiry.address && (
-                    <div className="flex items-start gap-2 mt-2 pt-2 border-t border-gray-100 dark:border-slate-400">
-                      <MapPin className="w-3.5 h-3.5 text-gray-400 dark:text-gray-500 mt-0.5 flex-shrink-0" />
-                      <div>
-                        <span className="text-gray-500 dark:text-gray-500 text-xs block">通讯地址</span>
-                        <p className="text-gray-800 dark:text-slate-900 font-medium">{order.inquiry.address}</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <KeyValueList items={[
+                  { label: '姓名', value: order.inquiry.name },
+                  { label: '邮箱', value: order.email },
+                  ...(order.inquiry.phone ? [{ label: '电话', value: order.inquiry.phone }] : []),
+                  { label: '单位', value: order.inquiry.institution },
+                  ...(order.inquiry.department ? [{ label: '部门', value: order.inquiry.department }] : []),
+                  ...(order.inquiry.address ? [{ label: '通讯地址', value: order.inquiry.address }] : []),
+                ]} />
               </div>
             )}
 
-            <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-5">
-              <h2 className="font-semibold text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
-                <CreditCard className="w-4 h-4 text-brand-600 dark:text-brand-500" /> 订单信息
+            <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 p-5">
+              <h2 className="font-medium text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
+                <CreditCard className={`w-4 h-4 ${uiSurfaces.textInteractive}`} /> 订单信息
               </h2>
-              <div className="space-y-3 text-sm">
+              <div className="space-y-3 text-[length:var(--type-body)]">
                 {order.quoteOrigin && (
                   <div className="rounded-lg border border-brand-200 bg-brand-50/60 p-3 dark:border-brand-500/30 dark:bg-brand-500/10">
-                    <p className="text-xs font-semibold text-brand-700 dark:text-brand-500">报价来源追溯</p>
-                    <div className="mt-2 space-y-1 text-xs leading-5 text-gray-700 dark:text-slate-700">
+                    <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>报价来源追溯</p>
+                    <div className="mt-2 space-y-1 text-[length:var(--type-meta)] leading-5 text-gray-700 dark:text-slate-700">
                       <div className="flex flex-wrap items-start gap-1">
                         <span className="pt-1">询价</span>
-                        <InquiryIdDisplay id={order.quoteOrigin.inquiryId} size="compact" />
+                        <AccountInquiryId id={order.quoteOrigin.inquiryId} size="compact" />
                       </div>
-                      <Link href={`/account/inquiries/${encodeURIComponent(order.quoteOrigin.inquiryId)}?quoteId=${encodeURIComponent(order.quoteOrigin.quoteId)}&version=${order.quoteOrigin.quoteVersion}`} className="block break-all font-mono underline decoration-brand-300 underline-offset-2">
+                      <Link href={`/account/inquiries/${encodeURIComponent(order.quoteOrigin.inquiryId)}?quoteId=${encodeURIComponent(order.quoteOrigin.quoteId)}&version=${order.quoteOrigin.quoteVersion}`} className={`flex items-center break-all font-mono underline underline-offset-2 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}>
                         报价 {order.quoteOrigin.quoteId} · v{order.quoteOrigin.quoteVersion} → 订单 {order.id}
                       </Link>
                     </div>
                   </div>
                 )}
-                <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                  <span className="text-gray-500 dark:text-gray-500">付款方式</span>
-                  <span className="text-gray-800 dark:text-slate-900 text-right font-medium">{translatePaymentMethod(order.paymentMethod || '') || '-'}</span>
-                </div>
-                <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                  <span className="text-gray-500 dark:text-gray-500">下单时间</span>
-                  <span className="text-gray-800 dark:text-slate-900 text-right">{new Date(order.createdAt).toLocaleString('zh-CN')}</span>
-                </div>
-                {order.inquiryId && (
-                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-50 pb-2 dark:border-slate-400">
-                    <span className="shrink-0 pt-1 text-gray-500 dark:text-gray-500">关联询价</span>
-                    <InquiryIdDisplay id={order.inquiryId} size="compact" className="max-w-full text-gray-800 dark:text-slate-900 sm:max-w-[70%] sm:justify-end" />
-                  </div>
-                )}
+                <KeyValueList className="max-lg:[&>.dv-kv-row]:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)] max-lg:[&>.dv-kv-row]:gap-x-2" items={[
+                  { label: '付款方式', value: translatePaymentMethod(order.paymentMethod || '') || '-' },
+                  { label: '下单时间', value: <span className="tabular-nums">{formatDate(order.createdAt)}</span> },
+                  ...(order.inquiryId ? [{ label: '关联询价', value: <AccountInquiryId id={order.inquiryId} size="compact" className="max-w-full" /> }] : []),
+                ]} />
                 {order.ownerPrepaySettlement?.eligible && (
                   <OrderPrepaySettlement
                     orderId={order.id}
@@ -364,12 +354,12 @@ function OrderDetail({ id }: { id: string }) {
           </div>
 
           <div className="lg:col-span-2">
-            <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 overflow-hidden">
+            <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100 dark:border-slate-400 bg-gray-50/50 dark:bg-slate-200/55">
-                <h2 className="font-semibold text-gray-800 dark:text-slate-900">订单产品明细</h2>
+                <h2 className="font-medium text-gray-800 dark:text-slate-900">订单产品明细</h2>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
+                <table className="w-full text-[length:var(--type-body)] text-left">
                   <thead className="bg-gray-50 dark:bg-slate-200/55 text-gray-500 dark:text-slate-600 border-b border-gray-100 dark:border-slate-400">
                     <tr>
                       <th className="px-4 py-3 font-medium">产品</th>
@@ -389,30 +379,30 @@ function OrderDetail({ id }: { id: string }) {
                         <tr className="hover:bg-gray-50/30 dark:hover:bg-slate-200/45">
                           <td className="px-4 py-3">
                             <div className="font-medium text-gray-800 dark:text-slate-900">{item.name || '未知产品'}</div>
-                            {(item.spec || item.unit) && <div className="text-xs text-gray-500 dark:text-gray-400">规格：{item.spec || '-'} · 单位：{item.unit || '-'}</div>}
+                            {(item.spec || item.unit) && <div className="text-[length:var(--type-meta)] text-gray-500">规格：{item.spec || '-'} · 单位：{item.unit || '-'}</div>}
                             {item.productId && (
-                              <div className="text-xs text-gray-400 dark:text-gray-500 mt-0.5 font-mono">SKU: {item.productId}</div>
+                              <div className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5 font-mono">SKU: {item.productId}</div>
                             )}
                             {item.leadTime && (
-                              <div className="text-xs text-gray-400 dark:text-gray-500">货期: {item.leadTime}</div>
+                              <div className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">货期: {item.leadTime}</div>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-center text-brand-600 dark:text-brand-500 font-medium">
+                          <td className={`px-4 py-3 text-center ${uiSurfaces.textInteractive} font-medium tabular-nums`}>
                             {formatPrice(item.price || 0)}
                           </td>
                           <td className="px-4 py-3 text-center">
-                            <span className="inline-flex items-center justify-center w-8 h-6 bg-gray-100 dark:bg-slate-200 rounded text-gray-700 dark:text-slate-700 font-medium text-xs">
+                            <span className="inline-flex items-center justify-center w-8 h-6 bg-gray-100 dark:bg-slate-200 rounded text-gray-700 dark:text-slate-700 font-medium text-[length:var(--type-meta)]">
                               × {qty}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-center">
                             {shipped > 0 ? (
-                              <span className="text-xs text-purple-600 dark:text-orange-400 font-medium">{shipped}</span>
+                              <span className="tabular-nums text-[length:var(--type-meta)] text-purple-600 dark:text-orange-400 font-medium">{shipped}</span>
                             ) : (
-                              <span className="text-xs text-gray-400 dark:text-gray-500">-</span>
+                              <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">-</span>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-right font-semibold text-brand-600 dark:text-brand-500">
+                          <td className={`px-4 py-3 text-right font-medium ${uiSurfaces.textInteractive} tabular-nums`}>
                             {formatPrice((item.price || 0) * qty)}
                           </td>
                         </tr>
@@ -431,19 +421,19 @@ function OrderDetail({ id }: { id: string }) {
               </div>
               <div className="px-5 py-4 bg-gray-50 dark:bg-slate-200/55 border-t border-gray-100 dark:border-slate-400">
                 <div className="ml-auto max-w-sm space-y-2">
-                  <div className="flex justify-between gap-8 text-sm">
-                    <span className="text-gray-500 dark:text-gray-400">商品合计</span>
+                  <div className="flex justify-between gap-8 text-[length:var(--type-body)]">
+                    <span className="text-gray-500">商品合计</span>
                     <span className="tabular-nums text-gray-800 dark:text-slate-900">{formatPrice(order.subtotal)}</span>
                   </div>
                   {order.adjustments.map((adjustment) => (
-                    <div key={adjustment.id} className="flex justify-between gap-8 text-sm">
-                      <span className="text-gray-500 dark:text-gray-400">{adjustment.label}{adjustment.reason ? ` · ${adjustment.reason}` : ''}</span>
+                    <div key={adjustment.id} className="flex justify-between gap-8 text-[length:var(--type-body)]">
+                      <span className="text-gray-500">{adjustment.label}{adjustment.reason ? ` · ${adjustment.reason}` : ''}</span>
                       <span className="tabular-nums text-gray-800 dark:text-slate-900">{adjustment.amount >= 0 ? '+' : '−'} {formatPrice(Math.abs(adjustment.amount))}</span>
                     </div>
                   ))}
                   <div className="flex justify-between gap-8 border-t border-gray-200 pt-2 dark:border-slate-400">
-                    <span className="text-sm font-medium text-gray-700 dark:text-gray-300">订单合计</span>
-                    <span className="text-xl font-bold tabular-nums text-brand-600 dark:text-brand-500">{formatPrice(order.total)}</span>
+                    <span className="text-[length:var(--type-body)] font-medium text-gray-700">订单合计</span>
+                    <span className={`text-[length:var(--type-section)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>{formatPrice(order.total)}</span>
                   </div>
                 </div>
               </div>

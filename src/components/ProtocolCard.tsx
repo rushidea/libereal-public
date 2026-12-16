@@ -57,7 +57,7 @@ export default function ProtocolCard({
             <h3 className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
               {protocol.title}
             </h3>
-            <div className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+            <div className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
               <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
                 <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
                 <span>{protocol.difficulty}</span>
@@ -81,7 +81,7 @@ export default function ProtocolCard({
         </p>
 
         {isLoading ? (
-          <div className="mt-6 space-y-3 py-2">
+          <div role="status" aria-label="正在加载详情" className="mt-6 space-y-3 py-2">
             <div className={`${uiSurfaces.skeleton} h-4 w-3/4`} />
             <div className={`${uiSurfaces.skeleton} h-4 w-5/6`} />
             <div className={`${uiSurfaces.skeleton} h-4 w-2/3`} />
@@ -168,7 +168,7 @@ export default function ProtocolCard({
                       href={`/products?search=${encodeURIComponent(product.code)}`}
                       className={`inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
                     >
-                      <Package className={`h-3.5 w-3.5 ${uiSurfaces.textQuaternary}`} aria-hidden="true" />
+                      <Package className={`h-3.5 w-3.5 ${uiSurfaces.textSecondary}`} aria-hidden="true" />
                       <span className="text-[length:var(--type-card-button)] font-medium">{product.name}</span>
                     </Link>
                   ))}
@@ -198,7 +198,7 @@ export default function ProtocolCard({
       </p>
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--brand-color-hairline)] pt-3">
-        <div className={`flex min-w-0 items-center gap-1.5 truncate text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textQuaternary}`}>
+        <div className={`flex min-w-0 items-center gap-1.5 truncate text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
           <span className={`shrink-0 ${uiSurfaces.textSecondary}`}>{protocol.difficulty}</span>
           <span aria-hidden="true">·</span>

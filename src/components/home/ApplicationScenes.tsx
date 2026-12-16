@@ -58,17 +58,17 @@ function SceneCard({ scene, featured }: { scene: HomeSceneCard; featured: boolea
   return (
     <Link href={`/scenes/${scene.slug}`}
       data-light-tier="card"
-      className={`group scene-card-enter flex min-w-0 overflow-hidden rounded-brand-lg border border-[var(--surface-border)] ${uiSurfaces.panel} ${uiSurfaces.lightCard} shadow-sm motion-safe:transition-shadow hover:shadow-md ${uiSurfaces.focusRing} ${featured ? 'flex-col lg:row-span-2' : 'flex-row'}`}>
-      <div className={`relative shrink-0 overflow-hidden bg-slate-800 dark:bg-slate-900 ${featured ? 'aspect-[16/10] w-full' : 'min-h-[150px] w-2/5'}`}>
+      className={`group scene-card-enter flex min-w-0 overflow-hidden rounded-brand-lg border border-[var(--surface-border)] ${uiSurfaces.panel} ${uiSurfaces.lightCard} shadow-sm motion-safe:transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${featured ? 'flex-col lg:row-span-2' : 'flex-row'}`}>
+      <div className={`relative shrink-0 overflow-hidden bg-[var(--brand-color-bg-elevated)] dark:bg-[var(--brand-color-bg-layout)] ${featured ? 'aspect-[16/10] w-full' : 'min-h-[136px] w-2/5'}`}>
         <Image src={theme.heroIllustration ?? theme.heroImage} alt={`${scene.title} 应用场景`} fill loading="eager" sizes={SCENE_IMAGE_SIZES}
           className={`object-cover ${uiSurfaces.lightMedia} motion-safe:group-hover:scale-[1.02]`} />
       </div>
       <div className={`flex min-w-0 flex-1 flex-col p-4 sm:p-5 ${featured ? 'gap-2' : 'justify-center gap-1.5'}`}>
-        <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>{scene.eyebrow}</p>
-        <h3 className={`text-lg font-medium ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>{scene.title}</h3>
-        <p className={`text-sm leading-relaxed ${featured ? '' : 'line-clamp-2'} ${uiSurfaces.textSecondary}`}>{scene.summary}</p>
-        {featured && <div className="mt-1 flex flex-wrap gap-2">{scene.tags.map((tag) => <span key={tag} className={`rounded-full border px-2.5 py-1 text-xs ${uiSurfaces.border} ${uiSurfaces.textSecondary}`}>{tag}</span>)}</div>}
-        <span className="mt-2 text-sm font-medium text-[var(--brand-color-link)]">{featured ? '查看实验方案 →' : '查看 →'}</span>
+        <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>{scene.eyebrow}</p>
+        <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>{scene.title}</h3>
+        <p className={`text-[length:var(--type-card-body)] leading-[var(--type-leading-body)] ${featured ? '' : 'line-clamp-2'} ${uiSurfaces.textSecondary}`}>{scene.summary}</p>
+        {featured && <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">{scene.tags.map((tag) => <span key={tag} className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{tag}</span>)}</div>}
+        <span className="mt-2 text-[length:var(--type-card-button)] font-medium text-[var(--brand-color-text-interactive)]">{featured ? '查看实验方案 →' : '查看 →'}</span>
       </div>
     </Link>
   );

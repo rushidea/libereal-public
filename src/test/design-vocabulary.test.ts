@@ -36,7 +36,7 @@ describe('design vocabulary catalog & utilities', () => {
     expect(DESIGN_VOCABULARY_BY_SLUG['selection-toolbar']?.status).toBe('deferred');
   });
 
-  it('preserves the 70 staging slugs and keeps AI terms deferred', () => {
+  it('preserves the 70 staging slugs and keeps conversation and agent UI deferred', () => {
     const previousSlugs = [
       'padding', 'gap', 'line-height', 'proximity', 'whitespace',
       'divider-vs-space', 'hierarchy', 'font-weight', 'tracking', 'tabular-numbers',
@@ -56,7 +56,37 @@ describe('design vocabulary catalog & utilities', () => {
     for (const slug of previousSlugs) {
       expect(DESIGN_VOCABULARY_BY_SLUG[slug]?.slug).toBe(slug);
     }
-    expect(DESIGN_VOCABULARY.slice(89).every((term) => term.status === 'deferred')).toBe(true);
+    const active = DESIGN_VOCABULARY.slice(89).filter((term) => term.status !== 'deferred');
+    expect(active.map(({ slug, status }) => ({ slug, status }))).toEqual([
+      { slug: 'undo-toast', status: 'active' },
+    ]);
+  });
+
+  it('marks the vocabulary used by visible storefront and member controls as active', () => {
+    for (const slug of [
+      'key-value-alignment',
+      'hanging-indent',
+      'edge-fade',
+      'exit-motion',
+      'scroll-snap',
+      'number-ticker',
+      'loading-button',
+      'tabs-vs-segmented',
+      'bento-grid',
+      'input-affix',
+      'step-indicator',
+      'otp-input',
+      'secret-field',
+      'character-counter',
+      'undo-toast',
+    ]) {
+      expect(DESIGN_VOCABULARY_BY_SLUG[slug]?.status, slug).toBe('active');
+    }
+    expect(DESIGN_VOCABULARY_BY_SLUG.skeleton?.status).toBe('baseline');
+    expect(DESIGN_VOCABULARY_BY_SLUG.skeleton?.reference).toContain('AccountRecordState.tsx');
+    expect(DESIGN_VOCABULARY_BY_SLUG['hold-to-confirm']?.status).toBe('deferred');
+    expect(DESIGN_VOCABULARY_BY_SLUG['sparkline']?.status).toBe('deferred');
+    expect(DESIGN_VOCABULARY_BY_SLUG['segmented-bar']?.status).toBe('deferred');
   });
 
   it('formats badge counters cleanly with 99+ cap and zero hiding', () => {

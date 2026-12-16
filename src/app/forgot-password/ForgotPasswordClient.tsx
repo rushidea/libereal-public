@@ -1,9 +1,14 @@
 'use client';
 
+import { StepIndicator } from '@/components/ui/StepIndicator';
+import OtpCodeInput from '@/components/security/OtpCodeInput';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+import { AccountRecordLoading } from '@/components/account/AccountRecordState';
+import { LoadingButton } from '@/components/ui/LoadingButton';
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Mail, AlertCircle, ArrowLeft, CheckCircle, Phone, MessageSquare } from 'lucide-react';
+import { Mail, AlertCircle, ArrowLeft, CheckCircle, Phone } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 
@@ -93,17 +98,23 @@ function ForgotPasswordForm() {
       <AdaptiveHeader />
       <main className="flex flex-1 items-center justify-center px-4 pb-12">
         <div className="w-full max-w-md">
-          <div className="bg-white/60 backdrop-blur-md rounded-3xl shadow-xl border border-white/50 p-8">
+          <div className="libereal-panel rounded-brand-lg p-5 sm:p-8">
+            <StepIndicator
+              steps={method === 'email' ? ['提交邮箱', '查收邮件'] : ['验证手机号', '设置新密码']}
+              currentStep={sent && method === 'email' ? 1 : 0}
+              label="找回密码进度"
+              className="mb-5"
+            />
             {sent ? (
               <div className="text-center">
-                <CheckCircle className="w-12 h-12 text-brand-500 mx-auto mb-4" />
-                <h1 className="text-2xl font-bold text-gray-900 mb-2">请查收邮件</h1>
-                <p className="text-sm text-gray-500 leading-relaxed">
+                <CheckCircle className="w-12 h-12 text-[var(--brand-color-text-interactive)] mx-auto mb-4" />
+                <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">请查收邮件</h1>
+                <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] leading-relaxed">
                   如果该邮箱已注册，重置链接已发送至您的邮箱。链接 24 小时内有效，请检查收件箱与垃圾邮件文件夹。
                 </p>
                 <Link
                   href="/login"
-                  className="inline-flex items-center justify-center gap-2 mt-6 text-sm text-brand-600 hover:text-brand-700 font-medium"
+                  className="inline-flex items-center justify-center gap-2 mt-6 text-[var(--brand-color-text-interactive)] hover:text-[var(--brand-color-text-interactive-hover)] font-medium min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)]"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   返回登录
@@ -112,29 +123,31 @@ function ForgotPasswordForm() {
             ) : (
               <>
                 <div className="text-center mb-8">
-                  <h1 className="text-2xl font-bold text-gray-900 mb-1">忘记密码</h1>
-                  <p className="text-gray-500 text-sm">选择邮箱链接或已验证手机号完成找回</p>
+                  <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-1 libereal-heading-balance">忘记密码</h1>
+                  <p className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)]">选择邮箱链接或已验证手机号完成找回</p>
                 </div>
 
                 {error && (
-                  <div className="mb-5 flex items-center gap-2 bg-red-100/70 backdrop-blur-sm border border-red-200/50 text-red-600 rounded-xl px-4 py-3 text-sm">
+                  <div role="alert" className="mb-5 flex items-center gap-2 bg-[var(--brand-color-error-bg)] backdrop-blur-sm border border-[var(--brand-color-error-border)] text-[var(--brand-color-error-text)] dark:text-red-200 rounded-xl px-4 py-3 text-[length:var(--type-body)]">
                     <AlertCircle className="w-4 h-4 flex-shrink-0" />
                     <span>{error}</span>
                   </div>
                 )}
 
-                <div className="mb-5 grid grid-cols-2 rounded-xl bg-gray-100/80 p-1">
+                <div className="mb-5 grid grid-cols-2 rounded-xl bg-[var(--surface-muted)] p-1">
                   <button
                     type="button"
+                    aria-pressed={method === 'email'}
                     onClick={() => { setMethod('email'); setError(''); }}
-                    className={`rounded-lg px-3 py-2 text-sm font-medium transition ${method === 'email' ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                    className={`min-h-[44px] rounded-lg px-3 py-2 text-[length:var(--type-body)] font-medium transition ${uiSurfaces.focusRing} ${method === 'email' ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-interactive)] shadow-sm' : 'text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)]'}`}
                   >
                     邮箱找回
                   </button>
                   <button
                     type="button"
+                    aria-pressed={method === 'phone'}
                     onClick={() => { setMethod('phone'); setError(''); }}
-                    className={`rounded-lg px-3 py-2 text-sm font-medium transition ${method === 'phone' ? 'bg-white text-brand-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                    className={`min-h-[44px] rounded-lg px-3 py-2 text-[length:var(--type-body)] font-medium transition ${uiSurfaces.focusRing} ${method === 'phone' ? 'bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text-interactive)] shadow-sm' : 'text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)]'}`}
                   >
                     手机找回
                   </button>
@@ -143,17 +156,18 @@ function ForgotPasswordForm() {
                 <form onSubmit={handleSubmit} className="space-y-4">
                   {method === 'email' ? (
                     <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1.5">邮箱</label>
+                    <label htmlFor="forgot-email" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">邮箱</label>
                     <div className="relative">
-                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                       <input
+                        id="forgot-email"
                         type="email"
                         required
                         autoComplete="email"
                         placeholder="you@institution.edu.cn"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full border border-white/50 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-gray-800 bg-white/60 backdrop-blur-sm focus:bg-white/80 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none transition-all"
+                        className="w-full border rounded-xl pl-10 pr-3.5 py-2.5 text-[var(--brand-color-text)] backdrop-blur-sm transition-all min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                       />
                     </div>
                     </div>
@@ -161,64 +175,36 @@ function ForgotPasswordForm() {
                     <>
 
                       <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1.5">已验证手机号</label>
+                    <label htmlFor="forgot-phone" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">已验证手机号</label>
                     <div className="relative">
-                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                       <input
+                        id="forgot-phone"
                         type="tel"
                         required
                         inputMode="tel"
                         placeholder="注册账户绑定的手机号"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        className="w-full border border-white/50 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-gray-800 bg-white/60 backdrop-blur-sm focus:bg-white/80 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none transition-all"
+                        className="w-full border rounded-xl pl-10 pr-3.5 py-2.5 text-[var(--brand-color-text)] backdrop-blur-sm transition-all min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                       />
                     </div>
                       </div>
 
                       <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1.5">短信验证码</label>
+                    <label htmlFor="forgot-sms-code" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">短信验证码</label>
                     <div className="flex gap-2">
                       <div className="relative min-w-0 flex-1">
-                        <MessageSquare className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                        <input
-                          required
-                          inputMode="numeric"
-                          maxLength={6}
-                          placeholder="6 位验证码"
-                          value={smsCode}
-                          onChange={(e) => setSmsCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                          className="w-full border border-white/50 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-gray-800 bg-white/60 backdrop-blur-sm focus:bg-white/80 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none transition-all"
-                        />
+                        <OtpCodeInput id="forgot-sms-code" value={smsCode} onChange={setSmsCode} required maxLength={6} pattern={null} describedBy="forgot-sms-limit" className="min-w-0 flex-1 tabular-nums" />
                       </div>
-                      <button
-                        type="button"
-                        onClick={sendSmsCode}
-                        disabled={smsSending || smsCountdown > 0}
-                        className="flex-shrink-0 rounded-xl border border-brand-200 bg-white/70 px-3 text-sm font-medium text-brand-700 disabled:text-gray-400"
-                      >
-                        {smsSending ? '发送中' : smsCountdown > 0 ? `${smsCountdown}s` : '获取验证码'}
-                      </button>
+                      <LoadingButton onClick={sendSmsCode} loading={smsSending} loadingLabel="正在发送验证码" disabled={smsCountdown > 0} className={`shrink-0 tabular-nums ${uiSurfaces.buttonSecondary}`}>{smsCountdown > 0 ? `${smsCountdown}s` : '获取验证码'}</LoadingButton>
                     </div>
-                    <p className="mt-1 text-xs text-gray-400">安全验证码每天最多发送 3 次。</p>
+                    <p id="forgot-sms-limit" className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">安全验证码每天最多发送 3 次。</p>
                       </div>
                     </>
                   )}
 
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full bg-brand-500/90 backdrop-blur-sm hover:bg-brand-600 disabled:bg-brand-300/50 text-white py-3 rounded-xl font-semibold transition-all flex items-center justify-center gap-2 shadow-md"
-                  >
-                    {loading ? (
-                      <>
-                        <span className="animate-spin inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
-                        {method === 'email' ? '发送中...' : '验证中...'}
-                      </>
-                    ) : (
-                      method === 'email' ? '发送重置链接' : '验证并设置新密码'
-                    )}
-                  </button>
+                  <LoadingButton type="submit" loading={loading} loadingLabel="正在处理找回请求" className={`w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>{method === 'email' ? '发送重置链接' : '验证并设置新密码'}</LoadingButton>
                 </form>
               </>
             )}
@@ -228,7 +214,7 @@ function ForgotPasswordForm() {
             <div className="mt-4 text-center">
               <Link
                 href="/login"
-                className="text-sm text-gray-400 hover:text-brand-600 flex items-center justify-center gap-1"
+                className="text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)] flex items-center justify-center gap-1 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)]"
               >
                 <ArrowLeft className="w-4 h-4" /> 返回登录
               </Link>
@@ -243,7 +229,7 @@ function ForgotPasswordForm() {
 
 export default function ForgotPasswordClient() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-gray-50" />}>
+    <Suspense fallback={<AccountRecordLoading shape="detail" message="正在加载表单…" />}>
       <ForgotPasswordForm />
     </Suspense>
   );

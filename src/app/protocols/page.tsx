@@ -1,5 +1,6 @@
 'use client';
 
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Suspense, useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -316,7 +317,7 @@ function ProtocolsContent() {
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+                <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                   常用关键词：
                 </span>
                 {keywords.map((kw) => {
@@ -467,7 +468,7 @@ function ProtocolsContent() {
               </div>
 
               {communityLoading ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div role="status" aria-label="正在加载用户贡献" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {[0, 1, 2].map((i) => (
                     <div key={i} className={`rounded-[var(--brand-border-radius-lg)] p-5 ${uiSurfaces.panel}`}>
                       <div className={`${uiSurfaces.skeleton} mb-3 h-4 w-20`} />
@@ -478,28 +479,15 @@ function ProtocolsContent() {
                   ))}
                 </div>
               ) : filteredCommunity.length === 0 ? (
-                <div className={`rounded-[var(--brand-border-radius-lg)] p-8 text-center ${uiSurfaces.panel}`}>
-                  <div className="libereal-icon-tile mx-auto mb-3 h-12 w-12">
-                    <Users className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <h2 className={`mb-1.5 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
-                    {normalizedQuery ? '未找到匹配的用户贡献内容' : '暂无用户贡献内容'}
-                  </h2>
-                  <p className={`mx-auto mb-4 max-w-md text-[length:var(--type-card-body)] ${uiSurfaces.textSecondary}`}>
-                    {normalizedQuery
-                      ? '尝试更换其他关键词，或清空搜索查看所有公开分享。'
-                      : '登录后可在个人中心的「我的实验方案 / 我的配方」中整理并公开分享实验室验证过的实用流程与技巧。'}
-                  </p>
-                  {normalizedQuery ? (
-                    <button
-                      type="button"
-                      onClick={handleClearSearch}
-                      className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
-                    >
-                      清空搜索
-                    </button>
-                  ) : null}
-                </div>
+                <EmptyState
+                  className={uiSurfaces.panel}
+                  icon={<Users className="size-5" />}
+                  title={normalizedQuery ? '未找到匹配的用户贡献内容' : '暂无用户贡献内容'}
+                  body={normalizedQuery
+                    ? '尝试更换其他关键词，或清空搜索查看所有公开分享。'
+                    : '登录后可在个人中心的「我的实验方案 / 我的配方」中整理并公开分享实验室验证过的实用流程与技巧。'}
+                  primaryAction={normalizedQuery ? { label: '清空搜索', onClick: handleClearSearch } : undefined}
+                />
               ) : (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {filteredCommunity.map((recipe) => {
@@ -526,7 +514,7 @@ function ProtocolsContent() {
                             <span>{recipe.type === 'protocol' ? '实验方案' : '缓冲液配方'}</span>
                           </span>
                           {content.category ? (
-                            <span className={uiSurfaces.textQuaternary}>{content.category}</span>
+                            <span className={uiSurfaces.textSecondary}>{content.category}</span>
                           ) : null}
                         </div>
 
@@ -595,7 +583,7 @@ function ProtocolsContent() {
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+                  className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}
                 >
                   查看全部方案
                 </button>
@@ -625,7 +613,7 @@ function ProtocolsContent() {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className={`${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+                className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}
               >
                 查看全部缓冲液
               </button>

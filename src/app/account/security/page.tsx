@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import QRCode from 'qrcode';
 import { startRegistration } from '@simplewebauthn/browser';
@@ -8,22 +8,22 @@ import { signOut, useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
-  Check,
-  CheckCircle2,
-  Copy,
   KeyRound,
   LockKeyhole,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
-import { AccountRecordLoading } from '@/components/account/AccountRecordState';
+import { AccountRecordLoading, useAccountConfirmation, useAccountNotice } from '@/components/account/AccountRecordState';
 import AccountSidebar from '@/components/account/AccountSidebar';
 import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import SecurityStepUpDialog from '@/components/security/SecurityStepUpDialog';
+import SecurityStepUpDialog, { PasswordInput } from '@/components/security/SecurityStepUpDialog';
+import { LoadingButton } from '@/components/ui/LoadingButton';
+import { SecretField } from '@/components/ui/SecretField';
+import { ClipboardButton } from '@/components/ui/ClipboardButton';
 import OtpCodeInput from '@/components/security/OtpCodeInput';
 
 type MfaStatus = {
@@ -100,13 +100,13 @@ type SecurityActionInput = {
   body?: Record<string, string>;
   stepUpAction?: SecurityStepUpAction;
 };
-type PendingSecurityAction = {
-  input: SecurityActionInput;
-  successText: string;
-  onSuccess?: (response: Response) => Promise<void> | void;
+type StepUpAction = 'passkey_add' | 'passkey_delete' | 'mfa_disable' | 'recovery_codes' | SecurityStepUpAction;
+type IsCurrent = () => boolean;
+type StepUpRequest = {
+  action: StepUpAction;
+  version: number;
+  perform: (grantToken: string, isCurrent: IsCurrent) => Promise<void>;
 };
-
-type Message = { type: 'success' | 'error'; text: string } | null;
 
 function formatDate(value: string | null): string {
   if (!value) return '—';
@@ -119,11 +119,14 @@ export default function AccountSecurityPage() {
   useEffect(() => {
     if (status === 'unauthenticated') router.replace('/login?callbackUrl=/account/security');
   }, [router, status]);
-  if (status !== 'authenticated') return <AccountRecordLoading />;
-  return <AccountSecurity key={JSON.stringify([session?.user?.id, session?.user?.email, session?.user?.role])} />;
+  if (status !== 'authenticated' || !session?.user?.id) {
+    return <AccountRecordLoading shape="detail" message="正在读取账户安全状态…" />;
+  }
+  const viewer = JSON.stringify([session.user.id, session.user.sessionId, session.user.role]);
+  return <AccountSecurity key={viewer} viewer={viewer} />;
 }
 
-function AccountSecurity() {
+function AccountSecurity({ viewer }: { viewer: string }) {
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [mfaAvailable, setMfaAvailable] = useState(true);
   const [setup, setSetup] = useState<SetupData | null>(null);
@@ -133,23 +136,58 @@ function AccountSecurity() {
   const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [qrCodeError, setQrCodeError] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
-  const [message, setMessage] = useState<Message>(null);
+  const activeRecoveryRegeneration = useRef<symbol | null>(null);
+  const { showNotice, clearNotice, notice } = useAccountNotice();
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
-  const [copied, setCopied] = useState('');
   const [passkeys, setPasskeys] = useState<PasskeySummary[]>([]);
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
   const [passkeyWorking, setPasskeyWorking] = useState(false);
   const [editingPasskeyId, setEditingPasskeyId] = useState<string | null>(null);
   const [passkeyNameDraft, setPasskeyNameDraft] = useState('');
-  const [stepUpAction, setStepUpAction] = useState<'passkey_add' | 'passkey_delete' | 'mfa_disable' | 'recovery_codes' | SecurityStepUpAction | null>(null);
-  const [pendingPasskeyDeletion, setPendingPasskeyDeletion] = useState<PasskeySummary | null>(null);
-  const pendingSecurityActionRef = useRef<PendingSecurityAction | null>(null);
+  const [stepUpRequest, setStepUpRequest] = useState<StepUpRequest | null>(null);
+  const pendingStepUp = useRef<StepUpRequest | null>(null);
   const [securitySessions, setSecuritySessions] = useState<SecuritySession[]>([]);
   const [securityDevices, setSecurityDevices] = useState<SecurityDevice[]>([]);
   const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
   const [securityLoading, setSecurityLoading] = useState(true);
   const [securityWorking, setSecurityWorking] = useState(false);
+  const [editingDevice, setEditingDevice] = useState<{ id: string; version: number } | null>(null);
+  const [deviceNameDraft, setDeviceNameDraft] = useState('');
+  const [recordVersion, setRecordVersion] = useState(0);
+  const editingDeviceId = editingDevice?.version === recordVersion ? editingDevice.id : null;
+  const liveVersion = useRef<number | null>(null);
+  const { requestConfirmation, confirmation } = useAccountConfirmation(JSON.stringify([viewer, recordVersion]));
+  const activeStepUp = stepUpRequest?.version === recordVersion ? stepUpRequest : null;
+  const stepUpAction = activeStepUp?.action;
+
+  useLayoutEffect(() => () => {
+    activeRecoveryRegeneration.current = null;
+  }, []);
+
+  useLayoutEffect(() => {
+    liveVersion.current = recordVersion;
+    if (pendingStepUp.current?.version !== recordVersion) pendingStepUp.current = null;
+    return () => { liveVersion.current = null; };
+  }, [recordVersion]);
+
+  function requestStepUp(action: StepUpAction, perform: StepUpRequest['perform']) {
+    if (liveVersion.current !== recordVersion || pendingStepUp.current) return;
+    const request = { action, version: recordVersion, perform };
+    pendingStepUp.current = request;
+    setStepUpRequest(request);
+  }
+
+  function consumeStepUp(request: StepUpRequest) {
+    if (pendingStepUp.current !== request || liveVersion.current !== request.version) return false;
+    pendingStepUp.current = null;
+    setStepUpRequest(null);
+    return true;
+  }
+
+  function confirmSecurityAction(title: string, description: string, confirmLabel: string, perform: (isCurrent: IsCurrent) => void | Promise<void>) {
+    requestConfirmation({ title, description, variant: 'destructive', confirmLabel, perform, failureMessage: '安全中心操作失败' });
+  }
 
   const readError = useCallback(async (response: Response, fallback: string): Promise<string> => {
     const data = await response.json().catch(() => null) as { error?: string } | null;
@@ -164,32 +202,39 @@ function AccountSecurity() {
     setLoading(true);
     try {
       const response = await fetch('/api/auth/mfa/status', { cache: 'no-store' });
+      if (liveVersion.current === null) return;
       if (response.status === 404) {
         setMfaAvailable(false);
         setStatus({ enabled: false, confirmedAt: null, lastVerifiedAt: null, passkeyEnabled: false });
+        setRecordVersion(version => version + 1);
         return;
       }
       if (!response.ok) throw new Error(await readError(response, '无法读取双因素认证状态'));
+      const data = await response.json() as MfaStatus;
+      if (liveVersion.current === null) return;
       setMfaAvailable(true);
-      setStatus(await response.json() as MfaStatus);
+      setStatus(data);
+      setRecordVersion(version => version + 1);
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '无法读取双因素认证状态' });
+      if (liveVersion.current !== null) showNotice(error instanceof Error ? error.message : '无法读取双因素认证状态', 'error');
     } finally {
       setLoading(false);
     }
-  }, [readError]);
+  }, [readError, showNotice]);
 
   const loadPasskeys = useCallback(async () => {
     try {
       const response = await fetch('/api/authenticator/passkey', { cache: 'no-store' });
       if (!response.ok) throw new Error(await readError(response, '无法读取通行密钥状态'));
       const data = await response.json() as { enabled?: boolean; passkeys?: PasskeySummary[] };
+      if (liveVersion.current === null) return;
       setPasskeyEnabled(data.enabled === true);
       setPasskeys(data.passkeys ?? []);
+      setRecordVersion(version => version + 1);
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '无法读取通行密钥状态' });
+      if (liveVersion.current !== null) showNotice(error instanceof Error ? error.message : '无法读取通行密钥状态', 'error');
     }
-  }, [readError]);
+  }, [readError, showNotice]);
 
   const loadSecurityCenter = useCallback(async () => {
     setSecurityLoading(true);
@@ -207,15 +252,17 @@ function AccountSecurity() {
         devicesResponse.json() as Promise<{ devices: SecurityDevice[] }>,
         eventsResponse.json() as Promise<{ events: SecurityEvent[] }>,
       ]);
+      if (liveVersion.current === null) return;
       setSecuritySessions(sessions.sessions ?? []);
       setSecurityDevices(devices.devices ?? []);
       setSecurityEvents(events.events ?? []);
+      setRecordVersion(version => version + 1);
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '无法读取安全中心数据' });
+      if (liveVersion.current !== null) showNotice(error instanceof Error ? error.message : '无法读取安全中心数据', 'error');
     } finally {
       setSecurityLoading(false);
     }
-  }, [readError]);
+  }, [readError, showNotice]);
 
   useEffect(() => {
     void loadStatus();
@@ -245,7 +292,7 @@ function AccountSecurity() {
 
   async function startSetup() {
     setWorking(true);
-    setMessage(null);
+    clearNotice();
     try {
       const response = await fetch('/api/auth/mfa/setup', {
         method: 'POST',
@@ -253,11 +300,13 @@ function AccountSecurity() {
         body: JSON.stringify({ password: setupPassword }),
       });
       if (!response.ok) throw new Error(await readError(response, '无法开始双因素认证设置'));
-      setSetup(await response.json() as SetupData);
+      const data = await response.json() as SetupData;
+      if (liveVersion.current === null) return;
+      setSetup(data);
       setCode('');
       setSetupError('');
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '无法开始双因素认证设置' });
+      if (liveVersion.current !== null) showNotice(error instanceof Error ? error.message : '无法开始双因素认证设置', 'error');
     } finally {
       setWorking(false);
     }
@@ -271,7 +320,7 @@ function AccountSecurity() {
     }
     setWorking(true);
     setSetupError('');
-    setMessage(null);
+    clearNotice();
     try {
       const response = await fetch('/api/auth/mfa/confirm', {
         method: 'POST',
@@ -280,12 +329,14 @@ function AccountSecurity() {
       });
       if (!response.ok) throw new Error(await readError(response, '双因素认证确认失败'));
       const data = await response.json() as { recoveryCodes: string[] };
+      if (liveVersion.current === null) return;
       setRecoveryCodes(data.recoveryCodes);
       setSetup(null);
       setCode('');
       setSetupError('');
       setStatus({ enabled: true, confirmedAt: new Date().toISOString(), lastVerifiedAt: new Date().toISOString(), passkeyEnabled: status?.passkeyEnabled ?? false });
-      setMessage({ type: 'success', text: '双因素认证已启用，请立即保存恢复码。' });
+      setRecordVersion(version => version + 1);
+      showNotice('双因素认证已启用，请立即保存恢复码。', 'success');
     } catch (error) {
       setSetupError(error instanceof Error ? error.message : '双因素认证确认失败');
     } finally {
@@ -293,61 +344,70 @@ function AccountSecurity() {
     }
   }
 
-  async function regenerateRecoveryCodes(stepUpToken?: string) {
-    if (!stepUpToken) {
-      setStepUpAction('recovery_codes');
-      return;
-    }
+  async function regenerateRecoveryCodes(stepUpToken: string, canDispatch: IsCurrent) {
+    if (!canDispatch() || activeRecoveryRegeneration.current !== null) return;
+    // Once submitted, this keyed viewer owns the one-time response even if unrelated records refresh.
+    const operation = Symbol();
+    activeRecoveryRegeneration.current = operation;
     setWorking(true);
-    setMessage(null);
+    clearNotice();
     try {
       const response = await fetch('/api/auth/mfa/recovery-codes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stepUpToken }) });
       if (!response.ok) throw new Error(await readError(response, '恢复码生成失败'));
       const data = await response.json() as { recoveryCodes: string[] };
+      if (activeRecoveryRegeneration.current !== operation) return;
       setRecoveryCodes(data.recoveryCodes);
-      setMessage({ type: 'success', text: '新恢复码已生成，旧恢复码已全部失效。' });
+      showNotice('新恢复码已生成，旧恢复码已全部失效。', 'success');
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '恢复码生成失败' });
+      if (activeRecoveryRegeneration.current === operation) {
+        showNotice(error instanceof Error ? error.message : '恢复码生成失败', 'error');
+      }
     } finally {
-      setWorking(false);
+      if (activeRecoveryRegeneration.current === operation) {
+        activeRecoveryRegeneration.current = null;
+        setWorking(false);
+      }
     }
   }
 
-  async function disableMfa(stepUpToken?: string) {
-    if (!stepUpToken) {
-      if (!window.confirm('确定关闭双因素认证吗？关闭后，恢复码也会立即失效。')) return;
-      setStepUpAction('mfa_disable');
-      return;
-    }
+  function confirmDisableMfa() {
+    confirmSecurityAction('关闭双因素认证？', '关闭后，恢复码也会立即失效。', '验证身份后关闭', (isCurrent) => {
+      if (isCurrent() && status?.enabled) requestStepUp('mfa_disable', disableMfa);
+    });
+  }
+
+  async function disableMfa(stepUpToken: string, isCurrent: IsCurrent) {
+    if (!isCurrent()) return;
     setWorking(true);
-    setMessage(null);
+    clearNotice();
     try {
       const response = await fetch('/api/auth/mfa/disable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stepUpToken }) });
       if (!response.ok) throw new Error(await readError(response, '关闭双因素认证失败'));
+      if (!isCurrent()) return;
       setStatus({ enabled: false, confirmedAt: null, lastVerifiedAt: null });
+      setRecordVersion(version => version + 1);
       setRecoveryCodes([]);
-      setMessage({ type: 'success', text: '双因素认证已关闭。' });
+      showNotice('双因素认证已关闭。', 'success');
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '关闭双因素认证失败' });
+      if (isCurrent()) showNotice(error instanceof Error ? error.message : '关闭双因素认证失败', 'error');
     } finally {
       setWorking(false);
     }
   }
 
-  async function registerPasskey(stepUpToken?: string) {
-    if (!stepUpToken) {
-      setStepUpAction('passkey_add');
-      return;
-    }
+  async function registerPasskey(stepUpToken: string, isCurrent: IsCurrent) {
+    if (!isCurrent()) return;
     setPasskeyWorking(true);
-    setMessage(null);
+    clearNotice();
     try {
       const optionsResponse = await fetch('/api/authenticator/passkey/register/options', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stepUpToken }) });
       const optionsBody = await optionsResponse.json().catch(() => null) as { error?: string } | null;
       if (!optionsResponse.ok) throw new Error(optionsBody?.error || '无法开始添加通行密钥');
+      if (!isCurrent()) return;
       const creation = await startRegistration({
         optionsJSON: optionsBody as Parameters<typeof startRegistration>[0]['optionsJSON'],
       });
+      if (!isCurrent()) return;
       const verifyResponse = await fetch('/api/authenticator/passkey/register/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -355,31 +415,34 @@ function AccountSecurity() {
       });
       const verifyBody = await verifyResponse.json().catch(() => null) as { error?: string } | null;
       if (!verifyResponse.ok) throw new Error(verifyBody?.error || '通行密钥添加失败');
-      setMessage({ type: 'success', text: '通行密钥已添加。' });
+      if (!isCurrent()) return;
+      showNotice('通行密钥已添加。', 'success');
       await loadPasskeys();
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '通行密钥添加失败' });
+      if (isCurrent()) showNotice(error instanceof Error ? error.message : '通行密钥添加失败', 'error');
     } finally {
       setPasskeyWorking(false);
     }
   }
 
-  async function removePasskey(passkey: PasskeySummary, stepUpToken?: string) {
-      if (!stepUpToken) {
-      if (!window.confirm(`确定删除“${passkey.name || '通行密钥'}”吗？`)) return;
-      setPendingPasskeyDeletion(passkey);
-      setStepUpAction('passkey_delete');
-      return;
-    }
+  function confirmRemovePasskey(passkey: PasskeySummary) {
+    confirmSecurityAction('删除通行密钥？', `删除“${passkey.name || '通行密钥'}”后，将无法再使用它登录。`, '验证身份后删除', (isCurrent) => {
+      if (isCurrent()) requestStepUp('passkey_delete', (grantToken, isStepUpCurrent) => removePasskey(passkey, grantToken, isStepUpCurrent));
+    });
+  }
+
+  async function removePasskey(passkey: PasskeySummary, stepUpToken: string, isCurrent: IsCurrent) {
+    if (!isCurrent()) return;
     setPasskeyWorking(true);
-    setMessage(null);
+    clearNotice();
     try {
       const response = await fetch(`/api/authenticator/passkey/${encodeURIComponent(passkey.id)}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stepUpToken }) });
       if (!response.ok) throw new Error(await readError(response, '通行密钥删除失败'));
-      setMessage({ type: 'success', text: '通行密钥已删除。' });
+      if (!isCurrent()) return;
+      showNotice('通行密钥已删除。', 'success');
       await loadPasskeys();
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '通行密钥删除失败' });
+      if (isCurrent()) showNotice(error instanceof Error ? error.message : '通行密钥删除失败', 'error');
     } finally {
       setPasskeyWorking(false);
     }
@@ -401,11 +464,11 @@ function AccountSecurity() {
     if (passkeyWorking) return;
     const name = passkeyNameDraft.trim();
     if (!name || name.length > 80) {
-      setMessage({ type: 'error', text: '请输入 1 至 80 个字符的通行密钥名称。' });
+      showNotice('请输入 1 至 80 个字符的通行密钥名称。', 'error');
       return;
     }
     setPasskeyWorking(true);
-    setMessage(null);
+    clearNotice();
     try {
       const response = await fetch(`/api/authenticator/passkey/${encodeURIComponent(passkey.id)}`, {
         method: 'PATCH',
@@ -413,19 +476,21 @@ function AccountSecurity() {
         body: JSON.stringify({ name }),
       });
       if (!response.ok) throw new Error(await readError(response, '通行密钥名称修改失败'));
+      if (liveVersion.current === null) return;
       cancelRenamePasskey();
-      setMessage({ type: 'success', text: '通行密钥名称已修改。' });
+      showNotice('通行密钥名称已修改。', 'success');
       await loadPasskeys();
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '通行密钥名称修改失败' });
+      if (liveVersion.current !== null) showNotice(error instanceof Error ? error.message : '通行密钥名称修改失败', 'error');
     } finally {
       setPasskeyWorking(false);
     }
   }
 
-  async function securityAction(input: SecurityActionInput, successText: string, onSuccess?: (response: Response) => Promise<void> | void, stepUpToken?: string) {
+  async function securityAction(input: SecurityActionInput, successText: string, isCurrent: IsCurrent, onSuccess?: (response: Response, isCurrent: IsCurrent) => Promise<void>, stepUpToken?: string) {
+    if (!isCurrent()) return;
     setSecurityWorking(true);
-    setMessage(null);
+    clearNotice();
     try {
       const response = await fetch(input.url, {
         method: input.method,
@@ -434,72 +499,92 @@ function AccountSecurity() {
       });
       if (!response.ok) {
         const data = await response.clone().json().catch(() => null) as { error?: string } | null;
+        if (!isCurrent()) return;
         if (!stepUpToken && input.stepUpAction && response.status === 403 && data?.error === 'SECURITY_STEP_UP_REQUIRED') {
-          pendingSecurityActionRef.current = { input, successText, onSuccess };
-          setStepUpAction(input.stepUpAction);
+          requestStepUp(input.stepUpAction, (grantToken, isStepUpCurrent) => securityAction(input, successText, isStepUpCurrent, onSuccess, grantToken));
           return;
         }
         throw new Error(await readError(response, '安全中心操作失败'));
       }
+      if (!isCurrent()) return;
       if (onSuccess) {
-        await onSuccess(response);
+        await onSuccess(response, isCurrent);
       } else {
         await loadSecurityCenter();
       }
-      setMessage({ type: 'success', text: successText });
+      if (liveVersion.current !== null) showNotice(successText, 'success');
     } catch (error) {
-      setMessage({ type: 'error', text: error instanceof Error ? error.message : '安全中心操作失败' });
+      if (isCurrent()) showNotice(error instanceof Error ? error.message : '安全中心操作失败', 'error');
     } finally {
       setSecurityWorking(false);
     }
   }
 
   function revokeSession(session: SecuritySession) {
-    if (session.current || !window.confirm('确定退出这个会话吗？')) return;
-    void securityAction(
-      { url: '/api/account/security/sessions', method: 'POST', body: { action: 'revoke', sessionRecordId: session.id }, stepUpAction: 'security_session_revoke' },
-      '会话已退出。',
+    if (session.current) return;
+    confirmSecurityAction('退出这个会话？', '该会话将立即退出。', '退出会话', (isCurrent) =>
+      securityAction(
+        { url: '/api/account/security/sessions', method: 'POST', body: { action: 'revoke', sessionRecordId: session.id }, stepUpAction: 'security_session_revoke' },
+        '会话已退出。',
+        isCurrent,
+      ),
     );
   }
 
   function revokeOtherSessions() {
-    if (!window.confirm('确定退出其他设备上的全部会话吗？')) return;
-    void securityAction(
-      { url: '/api/account/security/sessions', method: 'POST', body: { action: 'revoke-others' }, stepUpAction: 'security_session_revoke' },
-      '其他设备上的会话已退出。',
+    confirmSecurityAction('退出其他设备？', '其他设备上的会话将立即退出。', '退出其他设备', (isCurrent) =>
+      securityAction(
+        { url: '/api/account/security/sessions', method: 'POST', body: { action: 'revoke-others' }, stepUpAction: 'security_session_revoke' },
+        '其他设备上的会话已退出。',
+        isCurrent,
+      ),
     );
   }
 
   function revokeAllSessions() {
-    if (!window.confirm('确定退出全部设备吗？当前会话也会失效。')) return;
-    void securityAction(
-      { url: '/api/account/security/sessions', method: 'POST', body: { action: 'revoke-all' }, stepUpAction: 'security_session_revoke' },
-      '全部会话已退出。',
-      async () => {
-        await signOut({ callbackUrl: '/login?security=sessions-revoked' });
-      },
+    confirmSecurityAction('退出全部设备？', '当前会话也会失效。', '退出全部设备', (isCurrent) =>
+      securityAction(
+        { url: '/api/account/security/sessions', method: 'POST', body: { action: 'revoke-all' }, stepUpAction: 'security_session_revoke' },
+        '全部会话已退出。',
+        isCurrent,
+        async () => { await signOut({ callbackUrl: '/login?security=sessions-revoked' }); },
+      ),
     );
   }
 
-  function renameDevice(device: SecurityDevice) {
-    const name = window.prompt('设备名称', device.name || `${device.browser || '未知浏览器'} · ${device.operatingSystem || '未知系统'}`);
-    if (name === null) return;
+  function beginRenameDevice(device: SecurityDevice) {
+    setEditingDevice({ id: device.id, version: recordVersion });
+    setDeviceNameDraft(device.name || `${device.browser || '未知浏览器'} · ${device.operatingSystem || '未知系统'}`);
+  }
+
+  function cancelRenameDevice() {
+    setEditingDevice(null);
+    setDeviceNameDraft('');
+    if (editingDeviceId) requestAnimationFrame(() => document.getElementById(`rename-device-${editingDeviceId}`)?.focus());
+  }
+
+  function saveDeviceName(device: SecurityDevice) {
+    cancelRenameDevice();
     void securityAction(
-      { url: '/api/account/security/devices', method: 'PATCH', body: { deviceId: device.id, name } },
+      { url: '/api/account/security/devices', method: 'PATCH', body: { deviceId: device.id, name: deviceNameDraft } },
       '设备名称已更新。',
+      () => liveVersion.current === recordVersion,
     );
   }
 
   function removeDevice(device: SecurityDevice) {
-    if (!window.confirm('确定移除这个设备吗？关联会话也会退出。')) return;
-    void securityAction(
-      { url: '/api/account/security/devices', method: 'DELETE', body: { deviceId: device.id }, stepUpAction: 'security_device_remove' },
-      '设备已移除。',
-      async (response) => {
-        const result = await response.json().catch(() => null) as { current?: boolean } | null;
-        if (result?.current) await signOut({ callbackUrl: '/login?security=device-removed' });
-        else await loadSecurityCenter();
-      },
+    confirmSecurityAction('移除这个设备？', '移除后，该设备的关联会话也会退出。', '移除设备', (isCurrent) =>
+      securityAction(
+        { url: '/api/account/security/devices', method: 'DELETE', body: { deviceId: device.id }, stepUpAction: 'security_device_remove' },
+        '设备已移除。',
+        isCurrent,
+        async (response, isStillCurrent) => {
+          const result = await response.json().catch(() => null) as { current?: boolean } | null;
+          if (!isStillCurrent()) return;
+          if (result?.current) await signOut({ callbackUrl: '/login?security=device-removed' });
+          else await loadSecurityCenter();
+        },
+      ),
     );
   }
 
@@ -553,16 +638,6 @@ function AccountSecurity() {
     })),
   ].sort((left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt));
 
-  async function copyValue(label: string, value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(label);
-      window.setTimeout(() => setCopied(''), 1600);
-    } catch {
-      setMessage({ type: 'error', text: '复制失败，请手动选择并复制。' });
-    }
-  }
-
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
@@ -573,74 +648,65 @@ function AccountSecurity() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
             <AccountSidebar activeKey="security" />
             <div className="min-w-0 max-w-4xl flex-1">
-          <section className="mb-6 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-slate-400 dark:bg-slate-200/65">
+          <section className="mb-6 rounded-brand-lg libereal-panel p-5">
             <div className="flex items-start gap-3">
-              <ShieldCheck className="mt-0.5 text-brand-600" size={24} aria-hidden="true" />
+              <ShieldCheck className="mt-0.5 text-[var(--brand-color-text-interactive)]" size={24} aria-hidden="true" />
               <div>
-                <h1 className="text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">账户安全</h1>
-                <p className="mt-1 text-sm text-gray-500 dark:text-slate-600">使用验证器为登录增加一层保护。恢复码只显示一次，请保存到安全位置。</p>
+                <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">账户安全</h1>
+                <p className="mt-1 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">使用验证器为登录增加一层保护。恢复码只显示一次，请保存到安全位置。</p>
               </div>
             </div>
           </section>
 
-          {message && (
-            <div className={`mb-6 flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${message.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`} role="status">
-              {message.type === 'success' ? <CheckCircle2 size={18} className="mt-0.5 shrink-0" /> : <AlertCircle size={18} className="mt-0.5 shrink-0" />}
-              <span>{message.text}</span>
-            </div>
-          )}
+          {notice && <div className="mb-6">{notice}</div>}
+          {confirmation}
 
           {loading ? (
-            <section className="rounded-2xl border border-gray-100 bg-white p-5 text-sm text-gray-500 shadow-sm dark:border-slate-400 dark:bg-slate-200/65">
-              正在读取账户安全状态…
-            </section>
+            <AccountRecordLoading inline shape="detail" message="正在读取账户安全状态…" />
           ) : status && (
             <div className="flex flex-col">
-              <section className="mb-6 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-slate-400 dark:bg-slate-200/65">
+              <section className="mb-6 rounded-brand-lg libereal-panel p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="flex items-start gap-3">
-                    <LockKeyhole className={status.enabled ? 'mt-0.5 text-emerald-600' : 'mt-0.5 text-gray-400'} size={22} aria-hidden="true" />
+                    <LockKeyhole className={`mt-0.5 ${status.enabled ? 'text-[var(--brand-color-success-text)]' : uiSurfaces.textSecondary}`} size={22} aria-hidden="true" />
                     <div>
-                      <h2 className="text-[length:var(--type-section)] font-medium text-gray-900 dark:text-slate-900">验证器应用</h2>
-                      <p className="mt-1 text-sm text-gray-500 dark:text-slate-600">
+                      <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">验证器应用</h2>
+                      <p className="mt-1 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
                         {status.enabled ? '已启用。密码、Google、微信和小程序登录都会要求验证。' : '尚未启用。可使用 Google Authenticator、Microsoft Authenticator、腾讯身份验证器、Apple 密码、Authy、1Password 或 Bitwarden 等验证器应用。'}
                       </p>
                     </div>
                   </div>
-                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${status.enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-600'}`}>
+                  <span className={`rounded-full px-3 py-1 text-[length:var(--type-meta)] font-medium ${status.enabled ? 'bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]' : 'bg-[var(--surface-muted)] text-[var(--brand-color-text-secondary)]'}`}>
                     {status.enabled ? '已启用' : '未启用'}
                   </span>
                 </div>
 
                 {!mfaAvailable ? (
-                  <p className="mt-5 rounded-xl border border-dashed border-gray-200 px-4 py-5 text-sm text-gray-500">双因素认证功能当前未开放。</p>
+                  <p className="mt-5 rounded-xl border border-dashed border-[var(--surface-border)] px-4 py-5 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">双因素认证功能当前未开放。</p>
                 ) : status.enabled ? (
-                  <div className="mt-5 grid gap-3 text-sm text-gray-600 sm:grid-cols-2">
-                    <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-slate-300 dark:bg-slate-100/70">
-                      <p className="text-xs text-gray-500">启用时间</p>
-                      <p className="mt-1 font-medium text-gray-800">{formatDate(status.confirmedAt)}</p>
+                  <div className="mt-5 grid gap-3 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] sm:grid-cols-2">
+                    <div className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
+                      <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">启用时间</p>
+                      <p className="mt-1 font-medium text-[var(--brand-color-text)]"><span className="tabular-nums">{formatDate(status.confirmedAt)}</span></p>
                     </div>
-                    <div className="rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-slate-300 dark:bg-slate-100/70">
-                      <p className="text-xs text-gray-500">最近验证</p>
-                      <p className="mt-1 font-medium text-gray-800">{formatDate(status.lastVerifiedAt)}</p>
+                    <div className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
+                      <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">最近验证</p>
+                      <p className="mt-1 font-medium text-[var(--brand-color-text)]"><span className="tabular-nums">{formatDate(status.lastVerifiedAt)}</span></p>
                     </div>
                   </div>
                 ) : (
                   <div className="mt-5 space-y-3">
                     <div className="max-w-md">
-                      <label htmlFor="mfa-password" className="block text-xs font-semibold text-gray-700">当前账户密码</label>
-                      <input id="mfa-password" type="password" value={setupPassword} onChange={(event) => setSetupPassword(event.target.value)} autoComplete="current-password" placeholder="首次设置双因素认证时需要输入" className="mt-1 w-full rounded-xl border border-brand-200 bg-white px-3 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2" />
+                      <label htmlFor="mfa-password" className="block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">当前账户密码</label>
+                      <PasswordInput id="mfa-password" label="当前账户密码" value={setupPassword} onChange={(event) => setSetupPassword(event.target.value)} autoComplete="current-password" placeholder="首次设置双因素认证时需要输入" className="mt-1" />
                     </div>
-                    <button type="button" onClick={startSetup} disabled={working || !setupPassword} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2">
-                      <KeyRound size={16} />
-                      {working ? '准备中…' : '开始设置'}
-                    </button>
+                    <LoadingButton loading={working} loadingLabel="正在准备双因素认证" onClick={startSetup} disabled={!setupPassword} className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>开始设置</LoadingButton>
                   </div>
                 )}
 
                 {status.enabled && (
-                  <div className="mt-5 flex flex-wrap gap-3 border-t border-gray-100 pt-4 dark:border-slate-300">
-                    <button type="button" onClick={() => void regenerateRecoveryCodes()} disabled={working} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:border-brand-400 hover:text-brand-700 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2">
+                  <div className="mt-5 flex flex-wrap gap-3 border-t border-[var(--surface-border)] pt-4">
+                    <button type="button" onClick={() => requestStepUp('recovery_codes', regenerateRecoveryCodes)} disabled={working} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--surface-border)] bg-[var(--brand-color-bg-container)] px-4 py-2.5 font-medium text-[var(--brand-color-text)] transition hover:border-[var(--brand-color-primary-border-hover)] hover:text-[var(--brand-color-text-interactive-hover)] disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-[var(--brand-color-focus-ring-readable)] focus:ring-offset-2 focus:ring-offset-[var(--brand-color-bg-container)] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]">
                       <RefreshCw size={16} />
                       重新生成恢复码
                     </button>
@@ -648,98 +714,74 @@ function AccountSecurity() {
                 )}
                 {status.enabled && (
                   <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--surface-border)] pt-4">
-                    <button type="button" onClick={() => void disableMfa()} disabled={working} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.buttonDanger} disabled:opacity-60`}>
+                    <LoadingButton loading={working} loadingLabel="正在更新双因素认证" onClick={confirmDisableMfa} className={`${uiSurfaces.buttonDanger} dark:text-red-200! hover:bg-[var(--brand-color-error-bg)]!`}>
                       关闭双因素认证
-                    </button>
+                    </LoadingButton>
                     <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>关闭后，现有恢复码会立即失效。</p>
                   </div>
                 )}
               </section>
 
               {!setup && recoveryCodes.length > 0 && (
-                <section className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm dark:border-amber-700 dark:bg-amber-950/35" role="alert">
-                  <h2 className="flex items-center gap-2 text-base font-semibold text-amber-900 dark:text-amber-100"><AlertCircle size={18} />立即保存恢复码</h2>
-                  <p className="mt-2 text-sm text-amber-800 dark:text-amber-200">每个恢复码只能使用一次。离开此页面后不会再次显示，请不要把它们发送给任何人。</p>
-                  <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-amber-200 bg-white p-3 font-mono text-sm text-gray-900 dark:border-amber-700 dark:bg-slate-950/55 dark:text-slate-100 sm:grid-cols-3">
-                    {recoveryCodes.map((recoveryCode) => <code key={recoveryCode} className="rounded-lg bg-amber-50 px-2 py-2 text-center dark:bg-amber-900/50 dark:text-amber-100">{recoveryCode}</code>)}
+                <section className="mb-6 rounded-brand-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-5 shadow-sm" role="alert">
+                  <h2 className="flex items-center gap-2 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance"><AlertCircle size={18} />立即保存恢复码</h2>
+                  <p className="mt-2 text-[length:var(--type-body)] text-[var(--brand-color-text)]">每个恢复码只能使用一次。离开此页面后不会再次显示，请不要把它们发送给任何人。</p>
+                  <div className="mt-4 space-y-2 tabular-nums">
+                    {recoveryCodes.map((recoveryCode, index) => (
+                      <SecretField key={recoveryCode} value={recoveryCode} label={`恢复码 ${index + 1}`} copyable={false} />
+                    ))}
                   </div>
-                  <button type="button" onClick={() => copyValue('recovery', recoveryCodes.join('\n'))} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-amber-300 bg-white px-4 py-2.5 text-sm font-medium text-amber-900 transition hover:bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100 dark:hover:bg-amber-900/50 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2">
-                    {copied === 'recovery' ? <Check size={16} /> : <Copy size={16} />}
-                    {copied === 'recovery' ? '已复制恢复码' : '复制全部恢复码'}
-                  </button>
+                  <div className="mt-4"><ClipboardButton label="复制全部恢复码" value={recoveryCodes.join('\n')} /></div>
                 </section>
               )}
 
               {setup && (
-                <section className="mb-6 rounded-2xl border border-brand-200 bg-brand-50/60 p-5 shadow-sm">
-                  <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900"><KeyRound size={18} className="text-brand-700" />绑定验证器应用</h2>
-                  <p className="mt-2 text-sm text-gray-700">使用验证器应用扫描二维码，然后输入应用生成的 6 位验证码完成绑定。</p>
+                <section className="mb-6 rounded-brand-lg border border-[var(--brand-color-primary-border)] bg-[var(--surface-muted)] p-5 shadow-sm">
+                  <h2 className="flex items-center gap-2 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance"><KeyRound size={18} className="text-[var(--brand-color-text-interactive)]" />绑定验证器应用</h2>
+                  <p className="mt-2 text-[length:var(--type-body)] text-[var(--brand-color-text)]">使用验证器应用扫描二维码，然后输入应用生成的 6 位验证码完成绑定。</p>
                   <div className="mt-4 space-y-3">
-                    <div className="flex flex-col items-center gap-3 rounded-xl border border-brand-200 bg-white p-4 sm:flex-row sm:items-start">
-                      <div className="flex h-[220px] w-[220px] shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white p-2" aria-live="polite">
+                    <div className="flex flex-col items-center gap-3 rounded-xl border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-bg-container)] p-4 sm:flex-row sm:items-start">
+                      <div className="flex aspect-square w-[220px] max-w-full shrink-0 items-center justify-center rounded-lg border border-[var(--surface-border)] bg-[var(--brand-color-bg-container)] p-2" aria-live="polite">
                         {qrCodeUrl ? (
-                          <Image src={qrCodeUrl} alt="扫描以添加验证器" width={204} height={204} unoptimized />
+                          <Image src={qrCodeUrl} alt="扫描以添加验证器" width={204} height={204} unoptimized className="h-auto max-w-full" />
                         ) : (
-                          <span className="px-4 text-center text-xs text-gray-500">{qrCodeError ? '二维码生成失败，请使用下方 URI 或密钥。' : '正在生成二维码…'}</span>
+                          <span className="px-4 text-center text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{qrCodeError ? '二维码生成失败，请使用下方 URI 或密钥。' : '正在生成二维码…'}</span>
                         )}
                       </div>
-                      <div className="text-sm text-gray-700">
-                        <p className="font-semibold text-gray-900">扫码添加</p>
+                      <div className="text-[length:var(--type-body)] text-[var(--brand-color-text)]">
+                        <p className="font-medium text-[var(--brand-color-text)]">扫码添加</p>
                         <p className="mt-1 leading-6">打开 Google Authenticator、Microsoft Authenticator、腾讯身份验证器、Apple 密码、Authy、1Password 或 Bitwarden 等验证器应用，扫描左侧二维码。</p>
-                        <p className="mt-2 text-xs text-gray-500">二维码仅在当前页面本地生成，不会上传设置密钥。</p>
+                        <p className="mt-2 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">二维码仅在当前页面本地生成，不会上传设置密钥。</p>
                       </div>
                     </div>
-                    <div>
-                      <label htmlFor="mfa-secret" className="block text-xs font-semibold text-gray-700">手动设置密钥</label>
-                      <div className="mt-1 flex gap-2">
-                        <input id="mfa-secret" value={setup.secret} readOnly className="min-w-0 flex-1 rounded-xl border border-brand-200 bg-white px-3 py-2.5 font-mono text-sm text-gray-900" />
-                        <button type="button" onClick={() => copyValue('secret', setup.secret)} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-brand-300 bg-white px-3 text-sm font-medium text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2" aria-label="复制设置密钥">
-                          {copied === 'secret' ? <Check size={16} /> : <Copy size={16} />}
-                          {copied === 'secret' ? '已复制' : '复制'}
-                        </button>
-                      </div>
-                    </div>
-                    <div>
-                      <label htmlFor="mfa-uri" className="block text-xs font-semibold text-gray-700">设置链接（可选）</label>
-                      <textarea id="mfa-uri" value={setup.otpauthUrl} readOnly rows={3} className="mt-1 w-full resize-y rounded-xl border border-brand-200 bg-white px-3 py-2.5 font-mono text-xs text-gray-700" />
-                      <button type="button" onClick={() => copyValue('uri', setup.otpauthUrl)} className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand-300 bg-white px-3 py-2 text-sm font-medium text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2">
-                        {copied === 'uri' ? <Check size={16} /> : <Copy size={16} />}
-                        {copied === 'uri' ? '已复制 URI' : '复制 URI'}
-                      </button>
-                    </div>
+                    <SecretField label="手动设置密钥" value={setup.secret} />
+                    <SecretField label="设置链接（可选）" value={setup.otpauthUrl} />
                     <form onSubmit={(event) => { event.preventDefault(); void confirmSetup(); }} aria-busy={working}>
                       <label htmlFor="mfa-code" className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>验证器验证码</label>
                       <p id="mfa-code-help" className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>输入应用显示的 6 位验证码。</p>
                       <OtpCodeInput id="mfa-code" value={code} onChange={(value) => { setCode(value); setSetupError(''); }} readOnly={working} invalid={Boolean(setupError)} describedBy={setupError ? 'mfa-code-help mfa-code-error' : 'mfa-code-help'} className="mt-2" />
-                      <button type="submit" disabled={working || code.length !== 6} className={`mt-4 inline-flex min-h-[44px] items-center gap-2 text-[length:var(--type-button)] ${uiSurfaces.primaryButton} disabled:opacity-60`}>
-                        <ShieldCheck size={16} aria-hidden="true" />
-                        {working ? '确认中…' : '确认并启用'}
-                      </button>
-                      <p role="status" className="sr-only">{working ? '正在确认验证码…' : ''}</p>
-                      {setupError && <p id="mfa-code-error" className={`mt-3 text-[length:var(--type-body)] ${uiSurfaces.statusError}`} role="alert">{setupError}</p>}
+                      <LoadingButton type="submit" loading={working} loadingLabel="正在确认验证码" disabled={code.length !== 6} className={`mt-4 ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>确认并启用</LoadingButton>
+                      {setupError && <p id="mfa-code-error" className={`mt-3 text-[length:var(--type-body)] ${uiSurfaces.statusError} dark:text-red-200`} role="alert">{setupError}</p>}
                     </form>
                   </div>
                 </section>
               )}
 
               {passkeyEnabled && (
-              <section className="mb-6 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-slate-400 dark:bg-slate-200/65">
+              <section className="mb-6 rounded-brand-lg libereal-panel p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <h2 className="text-[length:var(--type-section)] font-medium text-gray-900 dark:text-slate-900">通行密钥</h2>
-                    <p className="mt-1 text-sm text-gray-500 dark:text-slate-600">使用设备生物识别或系统密钥登录。添加和删除通行密钥前，需要再次确认身份。</p>
+                    <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">通行密钥</h2>
+                    <p className="mt-1 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">使用设备生物识别或系统密钥登录。添加和删除通行密钥前，需要再次确认身份。</p>
                   </div>
-                  <button type="button" onClick={() => void registerPasskey()} disabled={passkeyWorking} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand-300 bg-white px-4 py-2.5 text-sm font-medium text-brand-700 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2">
-                    <KeyRound size={16} />
-                    {passkeyWorking ? '处理中…' : '添加通行密钥'}
-                  </button>
+                  <LoadingButton loading={passkeyWorking} loadingLabel="正在添加通行密钥" onClick={() => requestStepUp('passkey_add', registerPasskey)} className={uiSurfaces.buttonSecondary}>添加通行密钥</LoadingButton>
                 </div>
                 {passkeys.length === 0 ? (
-                  <p className="mt-4 rounded-xl border border-dashed border-gray-200 px-4 py-4 text-sm text-gray-500 dark:border-slate-300 dark:text-slate-600">尚未添加通行密钥。</p>
+                  <p className="mt-4 rounded-xl border border-dashed border-[var(--surface-border)] px-4 py-4 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">尚未添加通行密钥。</p>
                 ) : (
                   <div className="mt-4 space-y-2">
                     {passkeys.map((passkey) => (
-                      <div key={passkey.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 dark:border-slate-300 dark:bg-slate-100/70">
+                      <div key={passkey.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
                         {editingPasskeyId === passkey.id ? (
                           <form className="w-full min-w-0" aria-busy={passkeyWorking} onSubmit={(event) => { event.preventDefault(); void savePasskeyName(passkey); }} onKeyDown={(event) => { if (event.key === 'Escape' && !passkeyWorking) cancelRenamePasskey(); }}>
                             <label htmlFor={`passkey-name-${passkey.id}`} className={`block text-[length:var(--type-body)] ${uiSurfaces.titleText}`}>通行密钥名称</label>
@@ -751,14 +793,14 @@ function AccountSecurity() {
                           </form>
                         ) : (
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-gray-800">{passkey.name || '通行密钥'}</p>
-                            <p className="mt-1 text-xs text-gray-500">添加于 {formatDate(passkey.createdAt)}{passkey.lastUsedAt ? ` · 最近使用 ${formatDate(passkey.lastUsedAt)}` : ''}</p>
+                            <p className="truncate text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{passkey.name || '通行密钥'}</p>
+                            <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">添加于 {formatDate(passkey.createdAt)}{passkey.lastUsedAt ? ` · 最近使用 ${formatDate(passkey.lastUsedAt)}` : ''}</p>
                           </div>
                         )}
                         {editingPasskeyId !== passkey.id && (
                           <div className="flex flex-wrap gap-2">
                             <button id={`rename-passkey-${passkey.id}`} type="button" onClick={() => beginRenamePasskey(passkey)} disabled={passkeyWorking} aria-label={`重命名通行密钥 ${passkey.name || ''}`.trim()} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.button} disabled:opacity-60`}>重命名</button>
-                            <button type="button" onClick={() => void removePasskey(passkey)} disabled={passkeyWorking} aria-label={`删除通行密钥 ${passkey.name || ''}`.trim()} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.buttonDanger} disabled:opacity-60`}>删除</button>
+                            <button type="button" onClick={() => confirmRemovePasskey(passkey)} disabled={passkeyWorking} aria-label={`删除通行密钥 ${passkey.name || ''}`.trim()} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.buttonDanger} dark:text-red-200! hover:bg-[var(--brand-color-error-bg)]! disabled:opacity-60`}>删除</button>
                           </div>
                         )}
                       </div>
@@ -767,24 +809,24 @@ function AccountSecurity() {
                 )}
               </section>)}
 
-              <section className="mb-6 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm dark:border-slate-400 dark:bg-slate-200/65">
+              <section className="mb-6 rounded-brand-lg libereal-panel p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <h2 className="text-base font-semibold text-gray-900 dark:text-slate-900">会话、设备与安全活动</h2>
-                    <p className="mt-1 text-sm text-gray-500 dark:text-slate-600">查看登录设备、最近活动和登录地址。</p>
+                    <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">会话、设备与安全活动</h2>
+                    <p className="mt-1 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">查看登录设备、最近活动和登录地址。</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={revokeOtherSessions} disabled={securityWorking} className="min-h-10 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition hover:border-brand-400 hover:text-brand-700 disabled:opacity-60">退出其他设备</button>
-                    <button type="button" onClick={revokeAllSessions} disabled={securityWorking} className="min-h-10 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-60">退出全部设备</button>
+                    <button type="button" onClick={revokeOtherSessions} disabled={securityWorking} className="min-h-[44px] rounded-lg border border-[var(--surface-border)] bg-[var(--brand-color-bg-container)] px-3 py-2 font-medium text-[var(--brand-color-text)] transition hover:border-[var(--brand-color-primary-border-hover)] hover:text-[var(--brand-color-text-interactive-hover)] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]">退出其他设备</button>
+                    <button type="button" onClick={revokeAllSessions} disabled={securityWorking} className="min-h-[44px] rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-bg-container)] px-3 py-2 font-medium text-[var(--brand-color-error-text)] dark:text-red-200 transition hover:bg-[var(--brand-color-error-bg)] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]">退出全部设备</button>
                   </div>
                 </div>
 
                 {securityLoading ? (
-                  <p className="mt-5 text-sm text-gray-500">正在读取会话与设备…</p>
+                  <div className="mt-5"><AccountRecordLoading inline shape="table" message="正在读取会话与设备…" /></div>
                 ) : (
                   <>
-                    <div className="mt-5 divide-y divide-gray-100 rounded-xl border border-gray-100 bg-gray-50 dark:divide-slate-300 dark:border-slate-300 dark:bg-slate-100/70">
-                        <div className="hidden grid-cols-[minmax(9rem,1.2fr)_minmax(10rem,1.2fr)_minmax(8rem,1fr)_minmax(11rem,1.4fr)_minmax(4rem,auto)] gap-4 px-4 py-2.5 text-xs font-medium text-gray-500 sm:grid">
+                    <div className="mt-5 divide-y tabular-nums divide-[var(--surface-border)] rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)]">
+                        <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,6rem)] gap-4 px-4 py-2.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)] sm:grid">
                           <span>活动</span>
                           <span>时间</span>
                           <span>IP 地址</span>
@@ -792,21 +834,21 @@ function AccountSecurity() {
                           <span>操作</span>
                         </div>
                         {securityActivityRows.length === 0 ? (
-                          <p className="px-4 py-5 text-sm text-gray-500">暂无会话或安全活动记录。</p>
+                          <p className="px-4 py-5 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">暂无会话或安全活动记录。</p>
                         ) : securityActivityRows.map((row) => (
-                          <div key={row.id} className="grid grid-cols-2 items-start gap-x-4 gap-y-2 px-4 py-3 text-sm sm:grid-cols-[minmax(9rem,1.2fr)_minmax(10rem,1.2fr)_minmax(8rem,1fr)_minmax(11rem,1.4fr)_minmax(4rem,auto)] sm:items-center sm:gap-4">
-                            <div className="min-w-0 font-medium text-gray-800">
-                              <span className="mb-0.5 block text-[11px] font-normal text-gray-500 sm:hidden">活动</span>
+                          <div key={row.id} className="grid grid-cols-2 items-start gap-x-4 gap-y-2 px-4 py-3 text-[length:var(--type-body)] sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,6rem)] sm:items-center sm:gap-4">
+                            <div className="min-w-0 font-medium text-[var(--brand-color-text)]">
+                              <span className="mb-0.5 block text-[length:var(--type-card-meta)] font-normal text-[var(--brand-color-text-secondary)] sm:hidden">活动</span>
                               {row.label}
-                              {row.detail && <span className="ml-2 text-xs font-normal text-gray-500">{row.detail}</span>}
+                              {row.detail && <span className="ml-2 text-[length:var(--type-meta)] font-normal text-[var(--brand-color-text-secondary)]">{row.detail}</span>}
                             </div>
-                            <span className="min-w-0 text-xs text-gray-600 sm:whitespace-nowrap"><span className="mb-0.5 block text-[11px] text-gray-500 sm:hidden">时间</span>{formatDate(row.occurredAt)}</span>
-                            <span className="min-w-0 break-words text-xs text-gray-600"><span className="mb-0.5 block text-[11px] text-gray-500 sm:hidden">IP 地址</span>{row.ip || '未记录'}</span>
-                            <span className="min-w-0 break-words text-xs text-gray-600" title={row.device}><span className="mb-0.5 block text-[11px] text-gray-500 sm:hidden">设备</span>{row.device}</span>
+                            <span className="min-w-0 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] break-words tabular-nums"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">时间</span>{formatDate(row.occurredAt)}</span>
+                            <span className="min-w-0 break-words text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">IP 地址</span>{row.ip || '未记录'}</span>
+                            <span className="min-w-0 break-words text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]" title={row.device}><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">设备</span>{row.device}</span>
                             <span className="col-span-2 flex items-center justify-end sm:col-span-1 sm:justify-start">
-                              <span className="mr-2 text-[11px] text-gray-500 sm:hidden">操作</span>
+                              <span className="mr-2 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">操作</span>
                               {row.session && !row.session.current ? (
-                                <button type="button" onClick={() => revokeSession(row.session!)} disabled={securityWorking} className="min-h-9 rounded-lg px-2 py-1 text-xs font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-60">退出</button>
+                                <button type="button" onClick={() => revokeSession(row.session!)} disabled={securityWorking} className="min-h-[44px] rounded-lg px-2 py-1 font-medium text-[var(--brand-color-error-text)] dark:text-red-200 transition hover:bg-[var(--brand-color-error-bg)] disabled:opacity-60 text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]">退出</button>
                               ) : '—'}
                             </span>
                           </div>
@@ -814,10 +856,10 @@ function AccountSecurity() {
                     </div>
 
                     {securityDevices.length > 0 && (
-                      <div className="mt-5 border-t border-gray-100 pt-5 dark:border-slate-300">
-                        <h3 className="text-sm font-semibold text-gray-800">设备管理</h3>
-                        <div className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-100 dark:divide-slate-300 dark:border-slate-300">
-                            <div className="hidden grid-cols-[minmax(12rem,1.5fr)_minmax(10rem,1.2fr)_minmax(8rem,1fr)_minmax(6rem,auto)_minmax(9rem,auto)] gap-4 bg-gray-50 px-4 py-2.5 text-xs font-medium text-gray-500 sm:grid dark:bg-slate-100/70">
+                      <div className="mt-5 border-t border-[var(--surface-border)] pt-5">
+                        <h3 className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">设备管理</h3>
+                        <div className="mt-3 divide-y tabular-nums divide-[var(--surface-border)] rounded-xl border border-[var(--surface-border)]">
+                            <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.55fr)_minmax(0,11rem)] gap-4 bg-[var(--surface-muted)] px-4 py-2.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)] sm:grid">
                               <span>设备</span>
                               <span>最近活动</span>
                               <span>IP 地址</span>
@@ -825,16 +867,29 @@ function AccountSecurity() {
                               <span>操作</span>
                             </div>
                             {securityDevices.map((device) => (
-                              <div key={device.id} className="grid grid-cols-2 items-start gap-x-4 gap-y-2 px-4 py-3 text-sm sm:grid-cols-[minmax(12rem,1.5fr)_minmax(10rem,1.2fr)_minmax(8rem,1fr)_minmax(6rem,auto)_minmax(9rem,auto)] sm:items-center sm:gap-4">
-                                <span className="min-w-0 break-words font-medium text-gray-800" title={device.name || undefined}><span className="mb-0.5 block text-[11px] font-normal text-gray-500 sm:hidden">设备</span>{device.name || [device.browser, device.operatingSystem].filter(Boolean).join(' · ') || '未知设备'}</span>
-                                <span className="min-w-0 text-xs text-gray-600 sm:whitespace-nowrap"><span className="mb-0.5 block text-[11px] text-gray-500 sm:hidden">最近活动</span>{formatDate(device.lastSeenAt)}</span>
-                                <span className="min-w-0 break-words text-xs text-gray-600"><span className="mb-0.5 block text-[11px] text-gray-500 sm:hidden">IP 地址</span>{device.ip || '未记录'}</span>
-                                <span className="text-xs text-gray-600"><span className="mb-0.5 block text-[11px] text-gray-500 sm:hidden">会话</span>{device.sessionCount}</span>
-                                <span className="col-span-2 flex items-center justify-end gap-1 sm:col-span-1 sm:justify-start">
-                                  <span className="mr-1 text-[11px] text-gray-500 sm:hidden">操作</span>
-                                  <button type="button" onClick={() => renameDevice(device)} disabled={securityWorking} className="min-h-9 rounded-lg px-2 py-1 text-xs font-medium text-brand-700 transition hover:bg-brand-50 disabled:opacity-60">重命名</button>
-                                  <button type="button" onClick={() => removeDevice(device)} disabled={securityWorking} className="min-h-9 rounded-lg px-2 py-1 text-xs font-medium text-red-700 transition hover:bg-red-50 disabled:opacity-60">移除</button>
-                                </span>
+                              <div key={device.id} className="grid grid-cols-2 items-start gap-x-4 gap-y-2 px-4 py-3 text-[length:var(--type-body)] sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.55fr)_minmax(0,11rem)] sm:items-center sm:gap-4">
+                                <span className="min-w-0 break-words font-medium text-[var(--brand-color-text)]" title={device.name || undefined}><span className="mb-0.5 block text-[length:var(--type-card-meta)] font-normal text-[var(--brand-color-text-secondary)] sm:hidden">设备</span>{device.name || [device.browser, device.operatingSystem].filter(Boolean).join(' · ') || '未知设备'}</span>
+                                <span className="min-w-0 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] break-words tabular-nums"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">最近活动</span>{formatDate(device.lastSeenAt)}</span>
+                                <span className="min-w-0 break-words text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">IP 地址</span>{device.ip || '未记录'}</span>
+                                <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">会话</span><span className="tabular-nums">{device.sessionCount}</span></span>
+                                <div className="col-span-2 flex flex-wrap items-center justify-end gap-1 sm:col-span-1 sm:justify-start">
+                                  <span className="mr-1 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">操作</span>
+                                  {editingDeviceId === device.id ? (
+                                    <form onSubmit={(event) => { event.preventDefault(); if (!securityWorking) saveDeviceName(device); }} className="grid min-w-0 gap-2">
+                                      <label className="sr-only" htmlFor={`device-name-${device.id}`}>设备名称</label>
+                                      <input id={`device-name-${device.id}`} autoFocus value={deviceNameDraft} onChange={event => setDeviceNameDraft(event.target.value)} className={`min-h-[44px] w-full px-2 ${uiSurfaces.input}`} />
+                                      <div className="flex flex-wrap gap-2">
+                                        <LoadingButton type="submit" loading={securityWorking} loadingLabel="正在保存设备名称" className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>保存</LoadingButton>
+                                        <button type="button" onClick={cancelRenameDevice} disabled={securityWorking} className={uiSurfaces.button}>取消</button>
+                                      </div>
+                                    </form>
+                                  ) : (
+                                    <>
+                                      <button id={`rename-device-${device.id}`} type="button" onClick={() => beginRenameDevice(device)} disabled={securityWorking} className={uiSurfaces.button}>重命名</button>
+                                      <button type="button" onClick={() => removeDevice(device)} disabled={securityWorking} className={`${uiSurfaces.buttonDanger} dark:text-red-200! hover:bg-[var(--brand-color-error-bg)]!`}>移除</button>
+                                    </>
+                                  )}
+                                </div>
                               </div>
                             ))}
                         </div>
@@ -853,25 +908,14 @@ function AccountSecurity() {
       <SiteFooter />
       <MobileBottomNav />
       <SecurityStepUpDialog
-        open={stepUpAction !== null}
+        open={activeStepUp !== null}
         action={stepUpAction ?? 'passkey_add'}
         title={stepUpAction === 'passkey_delete' ? '确认身份后删除通行密钥' : stepUpAction === 'security_device_remove' ? '确认身份后移除设备' : stepUpAction === 'security_session_revoke' ? '确认身份后退出会话' : stepUpAction === 'mfa_disable' ? '确认身份后关闭双因素认证' : stepUpAction === 'recovery_codes' ? '确认身份后重新生成恢复码' : '确认身份后添加通行密钥'}
         description="修改安全设置前，需要再次确认身份。可使用验证器应用、手机短信或邮箱验证码。"
-        onCancel={() => { setStepUpAction(null); setPendingPasskeyDeletion(null); pendingSecurityActionRef.current = null; }}
+        onCancel={() => { if (activeStepUp) consumeStepUp(activeStepUp); }}
         onVerified={(grantToken) => {
-          const action = stepUpAction;
-          const pending = pendingPasskeyDeletion;
-          const pendingSecurityAction = pendingSecurityActionRef.current;
-          setStepUpAction(null);
-          setPendingPasskeyDeletion(null);
-          pendingSecurityActionRef.current = null;
-          if (action === 'passkey_add') void registerPasskey(grantToken);
-          if (action === 'passkey_delete' && pending) void removePasskey(pending, grantToken);
-          if (action === 'mfa_disable') void disableMfa(grantToken);
-          if (action === 'recovery_codes') void regenerateRecoveryCodes(grantToken);
-          if ((action === 'security_session_revoke' || action === 'security_device_remove') && pendingSecurityAction) {
-            void securityAction(pendingSecurityAction.input, pendingSecurityAction.successText, pendingSecurityAction.onSuccess, grantToken);
-          }
+          if (!activeStepUp || !consumeStepUp(activeStepUp)) return;
+          void activeStepUp.perform(grantToken, () => liveVersion.current === activeStepUp.version);
         }}
       />
     </div>

@@ -179,7 +179,7 @@ export default function BottomPopup({ isOpen, onClose, children, label = '操作
         aria-label={label}
         tabIndex={-1}
         data-mobile-popup-placement={placement}
-        className={`absolute overscroll-contain ${isTopLeft ? 'libereal-mobile-top-popup motion-safe:transition-[opacity,transform] motion-safe:duration-200 ease-out' : 'left-0 right-0 rounded-t-[var(--brand-border-radius-lg)] motion-safe:transition-transform motion-safe:duration-200 ease-out libereal-mobile-bottom-sheet'} ${uiSurfaces.modal} ${isClosing ? (isTopLeft ? '-translate-y-2 scale-[.98] opacity-0' : 'translate-y-full') : ''}`}
+        className={`absolute min-w-0 overscroll-contain ${isTopLeft ? 'libereal-mobile-top-popup motion-safe:transition-[opacity,transform] motion-safe:duration-200 ease-out' : 'left-0 right-0 rounded-t-[var(--brand-border-radius-lg)] motion-safe:transition-transform motion-safe:duration-200 ease-out libereal-mobile-bottom-sheet'} ${uiSurfaces.modal} ${isClosing ? (isTopLeft ? '-translate-y-2 scale-[.98] opacity-0' : 'translate-y-full') : ''}`}
         style={isTopLeft || isClosing ? undefined : { transform: `translateY(${translateY}px)` }}
         onClick={(e) => e.stopPropagation()}
       >

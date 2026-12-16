@@ -1,10 +1,13 @@
 'use client';
 
+import { useSession } from 'next-auth/react';
+import { AccountInquiryId, AccountRecordLoading, AccountRecordState, useAccountConfirmation } from '@/components/account/AccountRecordState';
+import { EmptyState, RelativeTime, StatusDot } from '@/components/ui';
+import { formatDate as formatAccountDate } from '@/components/ui/formatDate';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Building2, FileText, Info, ReceiptText, X } from 'lucide-react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import type { OrganizationOrderReviewPreview } from '@/lib/organization-order-review';
 
@@ -64,9 +67,7 @@ type HistoryResponse = {
 };
 
 function formatDate(value: string | null): string {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' }).format(date);
+  return value ? formatAccountDate(value) : '—';
 }
 
 function formatPrice(value: number): string {
@@ -100,7 +101,17 @@ function statusLabel(status: string): string {
 
 type HistoryView = 'orders' | 'inquiries' | 'payables';
 
-export default function OrganizationHistoryPanel({ organizationId, view }: { organizationId: string; view: HistoryView }) {
+type HistoryProps = { organizationId: string; view: HistoryView };
+
+export function SessionOrganizationHistoryPanel(props: HistoryProps) {
+  const { data: session, status } = useSession();
+  const viewerId = status === 'authenticated' ? session?.user?.id ?? null : null;
+  if (status === 'loading') return <AccountRecordLoading inline shape="table" message="正在读取组织历史记录…" />;
+  if (!viewerId) return <AccountRecordState message="登录后可查看组织历史记录" back={{ label: '前往登录', href: '/login' }} />;
+  return <OrganizationHistoryPanel key={JSON.stringify([viewerId, props.organizationId, props.view])} {...props} viewerId={viewerId} />;
+}
+
+export default function OrganizationHistoryPanel({ organizationId, view, viewerId }: HistoryProps & { viewerId?: string }) {
   const [data, setData] = useState<HistoryResponse | null>(null);
   const [error, setError] = useState(organizationId ? '' : '缺少组织信息。');
   const [loading, setLoading] = useState(Boolean(organizationId));
@@ -111,6 +122,13 @@ export default function OrganizationHistoryPanel({ organizationId, view }: { org
   const [payablePolicyOpen, setPayablePolicyOpen] = useState(false);
   const payablePolicyTriggerRef = useRef<HTMLButtonElement>(null);
   const payablePolicyDialogRef = useRef<HTMLDivElement>(null);
+
+  const orderVersion = data?.organization.id === organizationId
+    ? data.orders.map(({ id, status, total, archivedAt, canCancel, organizationReview }) => [id, status, total, archivedAt, canCancel, organizationReview])
+    : null;
+  const { requestConfirmation, confirmation } = useAccountConfirmation(
+    viewerId && orderVersion ? JSON.stringify([viewerId, organizationId, view, historyRefresh, orderVersion]) : null,
+  );
 
   useEffect(() => {
     if (!payablePolicyOpen) return;
@@ -151,7 +169,8 @@ export default function OrganizationHistoryPanel({ organizationId, view }: { org
     };
   }, [payablePolicyOpen]);
 
-  const reviewOrder = async (orderId: string, action: 'preview' | 'approve' | 'cancel') => {
+  const reviewOrder = async (orderId: string, action: 'preview' | 'approve' | 'cancel', isCurrent = () => true) => {
+    if (!isCurrent()) return;
     if (action === 'approve' && reviewPreview?.orderId !== orderId) return;
     setReviewingOrderId(orderId);
     setReviewError('');
@@ -165,6 +184,7 @@ export default function OrganizationHistoryPanel({ organizationId, view }: { org
           body: JSON.stringify(action === 'approve' ? { version: reviewPreview?.version } : { status: 'cancelled' }),
         });
       const body = await response.json().catch(() => ({}));
+      if (!isCurrent()) return;
       if (!response.ok) {
         if (response.status === 409) setHistoryRefresh((value) => value + 1);
         throw new Error(body.error || '订单审核失败');
@@ -184,12 +204,27 @@ export default function OrganizationHistoryPanel({ organizationId, view }: { org
       setReviewPreview(null);
       setHistoryRefresh((value) => value + 1);
     } catch (reason) {
+      if (!isCurrent()) return;
       setReviewPreview(null);
       setReviewError(reason instanceof Error ? reason.message : '订单审核失败');
     } finally {
       setReviewingOrderId(null);
     }
   };
+
+  function cancelOrder(order: OrganizationOrder) {
+    if (!order.canCancel) return;
+    requestConfirmation({
+      title: '取消组织订单？',
+      description: `将提交订单 ${order.id} 的取消请求。`,
+      variant: 'destructive',
+      confirmLabel: '确认取消订单',
+      perform: async (isCurrent) => {
+        if (reviewingOrderId !== null) return;
+        await reviewOrder(order.id, 'cancel', isCurrent);
+      },
+    });
+  }
 
   useEffect(() => {
     if (!organizationId) return;
@@ -215,14 +250,14 @@ export default function OrganizationHistoryPanel({ organizationId, view }: { org
   }, [organizationId, historyRefresh]);
 
   if (loading) {
-    return <div className={`rounded-2xl border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-6 text-sm ${uiSurfaces.mutedText}`}>正在读取组织历史记录…</div>;
+    return <AccountRecordLoading inline shape="table" message="正在读取组织历史记录…" />;
   }
 
   if (error) {
     return (
-      <section className={`rounded-2xl border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-6`}>
-        <p className={`text-sm ${uiSurfaces.statusError}`} role="alert">{error}</p>
-        <Link href="/account/organizations" className={`${uiSurfaces.buttonGhost} mt-4 inline-flex items-center gap-2 text-sm`}><ArrowLeft size={15} />返回组织管理</Link>
+      <section className={`rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-6`}>
+        <p className={`text-[length:var(--type-body)] ${uiSurfaces.statusError}`} role="alert">{error}</p>
+        <Link href="/account/organizations" className={`${uiSurfaces.buttonGhost} mt-4 inline-flex items-center gap-2 text-[length:var(--type-body)] min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}><ArrowLeft size={15} />返回组织管理</Link>
       </section>
     );
   }
@@ -230,52 +265,53 @@ export default function OrganizationHistoryPanel({ organizationId, view }: { org
   if (!data) return null;
 
   return (
-    <div className="space-y-6">
-      <section className={`rounded-2xl border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
+    <div className="space-y-6 tabular-nums">
+      {confirmation}
+      <section className={`rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <Building2 className={uiSurfaces.textInteractive} size={22} aria-hidden="true" />
             <div>
-              <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>{data.organization.name} · 应付款记录</h2>
-              <p className={`mt-1 text-sm leading-6 ${uiSurfaces.mutedText}`}>组织端属于客户侧，查看订单应付款、提醒和下单限制。</p>
+              <h2 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>{data.organization.name} · 应付款记录</h2>
+              <p className={`mt-1 text-[length:var(--type-body)] leading-6 ${uiSurfaces.mutedText}`}>组织端属于客户侧，查看订单应付款、提醒和下单限制。</p>
             </div>
           </div>
-          <Link href="/account/organizations" className={`${uiSurfaces.buttonGhost} inline-flex items-center gap-2 text-sm`}><ArrowLeft size={15} />返回组织管理</Link>
+          <Link href="/account/organizations" className={`${uiSurfaces.buttonGhost} inline-flex items-center gap-2 text-[length:var(--type-body)] min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}><ArrowLeft size={15} />返回组织管理</Link>
         </div>
         <nav className="mt-5 grid gap-2 sm:grid-cols-3" aria-label="组织记录分类">
-          <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(organizationId)}&view=orders`} className={`rounded-xl border px-3 py-2 text-sm font-medium ${view === 'orders' ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary-light)]' : `${uiSurfaces.border} ${uiSurfaces.toolbar}`}`}>订单记录</Link>
-          <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(organizationId)}&view=inquiries`} className={`rounded-xl border px-3 py-2 text-sm font-medium ${view === 'inquiries' ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary-light)]' : `${uiSurfaces.border} ${uiSurfaces.toolbar}`}`}>询价记录</Link>
-          <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(organizationId)}&view=payables`} className={`rounded-xl border px-3 py-2 text-sm font-medium ${view === 'payables' ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary-light)]' : `${uiSurfaces.border} ${uiSurfaces.toolbar}`}`}>应付款记录</Link>
+          <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(organizationId)}&view=orders`} className={`rounded-brand border px-3 py-2 text-[length:var(--type-body)] font-medium ${view === 'orders' ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary-light)]' : `${uiSurfaces.border} ${uiSurfaces.toolbar}`} min-h-[44px] inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>订单记录</Link>
+          <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(organizationId)}&view=inquiries`} className={`rounded-brand border px-3 py-2 text-[length:var(--type-body)] font-medium ${view === 'inquiries' ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary-light)]' : `${uiSurfaces.border} ${uiSurfaces.toolbar}`} min-h-[44px] inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>询价记录</Link>
+          <Link href={`/account/organizations/history?organizationId=${encodeURIComponent(organizationId)}&view=payables`} className={`rounded-brand border px-3 py-2 text-[length:var(--type-body)] font-medium ${view === 'payables' ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary-light)]' : `${uiSurfaces.border} ${uiSurfaces.toolbar}`} min-h-[44px] inline-flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>应付款记录</Link>
         </nav>
       </section>
 
-      {view === 'orders' && <section className={`rounded-2xl border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
+      {view === 'orders' && <section className={`rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
         <div className="flex items-center gap-3">
           <ReceiptText className={uiSurfaces.textInteractive} size={20} aria-hidden="true" />
-          <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>组织采购</h2>
+          <h2 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>组织采购</h2>
         </div>
-        {reviewError && <p className={`mt-3 text-sm ${uiSurfaces.statusError}`} role="alert">{reviewError}</p>}
-        {data.orders.length === 0 ? <p className={`mt-5 text-sm ${uiSurfaces.mutedText}`}>暂无组织采购记录。</p> : (
+        {reviewError && <p className={`mt-3 text-[length:var(--type-body)] ${uiSurfaces.statusError}`} role="alert">{reviewError}</p>}
+        {data.orders.length === 0 ? <EmptyState title="暂无组织采购记录" /> : (
           <div className="mt-5 space-y-3">
             {data.orders.map((order) => (
-              <div key={order.id} className={`rounded-xl border ${uiSurfaces.border} ${uiSurfaces.toolbar} p-4`}>
+              <div key={order.id} className={`rounded-brand border ${uiSurfaces.border} ${uiSurfaces.toolbar} p-4`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className={`break-all font-mono text-sm ${uiSurfaces.titleText}`}>{order.id}</p>
-                    <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>{formatDate(order.createdAt)} · {statusLabel(order.status)}</p>
-                    {order.organizationReview === 'current' && <p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>
+                    <p className={`break-all font-mono text-[length:var(--type-body)] ${uiSurfaces.titleText}`}>{order.id}</p>
+                    <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}><RelativeTime value={order.createdAt} /> · <StatusDot label={statusLabel(order.status)} /></p>
+                    {order.organizationReview === 'current' && <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                       本版已通过组织审核{order.status === 'pending' && !order.archivedAt ? '，等待 Libereal 接单' : ''}
                     </p>}
-                    {order.organizationReview === 'historical' && <p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>曾有组织审核记录</p>}
+                    {order.organizationReview === 'historical' && <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>曾有组织审核记录</p>}
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2">
-                    <p className={`text-sm font-semibold ${uiSurfaces.textInteractive}`}>{formatPrice(order.total)}</p>
-                    {order.canCancel && <button type="button" onClick={() => void reviewOrder(order.id, 'cancel')} disabled={reviewingOrderId !== null} className={`${uiSurfaces.buttonDanger} text-xs`}>取消订单</button>}
-                    {order.canReview && <button type="button" onClick={() => void reviewOrder(order.id, 'preview')} disabled={reviewingOrderId !== null} className={`${uiSurfaces.primaryButton} text-xs`}>{reviewingOrderId === order.id ? '处理中…' : '查看组织审核明细'}</button>}
+                    <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(order.total)}</p>
+                    {order.canCancel && <button type="button" onClick={() => cancelOrder(order)} disabled={reviewingOrderId !== null} className={`${uiSurfaces.buttonDanger} hover:bg-[var(--brand-color-error-bg)]! dark:text-red-200! text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>取消订单</button>}
+                    {order.canReview && <button type="button" onClick={() => void reviewOrder(order.id, 'preview')} disabled={reviewingOrderId !== null} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>{reviewingOrderId === order.id ? '处理中…' : '查看组织审核明细'}</button>}
                   </div>
                 </div>
                 {reviewPreview?.orderId === order.id && (
-                  <section aria-label="组织审核明细" className={`mt-4 grid gap-2 border-t pt-3 text-sm ${uiSurfaces.border}`}>
+                  <section aria-label="组织审核明细" className={`mt-4 grid gap-2 border-t pt-3 text-[length:var(--type-body)] ${uiSurfaces.border}`}>
                     <p>下单客户 {reviewPreview.customerEmail}</p>
                     <p>收款方 {reviewPreview.payee} · {formatOrderPaymentMethod(reviewPreview.paymentMethod ?? '') || '付款方式待确认'}</p>
                     <ul>{reviewPreview.lines.map(line => <li key={line.id} className="mb-2">
@@ -289,14 +325,14 @@ export default function OrganizationHistoryPanel({ organizationId, view }: { org
                     <p>合计 {formatPrice(reviewPreview.total)}</p>
                     <div className="flex items-center gap-2">
                       {reviewPreview.reviewed ? <span>本版已通过组织审核</span> :
-                        <button type="button" disabled={reviewingOrderId !== null} onClick={() => void reviewOrder(order.id, 'approve')} className={`${uiSurfaces.primaryButton} text-xs`}>通过组织审核，提交 Libereal 接单</button>}
-                      <button type="button" onClick={() => setReviewPreview(null)} className={`${uiSurfaces.buttonGhost} text-xs`}>收起明细</button>
+                        <button type="button" disabled={reviewingOrderId !== null} onClick={() => void reviewOrder(order.id, 'approve')} className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>通过组织审核，提交 Libereal 接单</button>}
+                      <button type="button" onClick={() => setReviewPreview(null)} className={`${uiSurfaces.buttonGhost} text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>收起明细</button>
                     </div>
                   </section>
                 )}
-                {order.receivable && <p className={`mt-3 text-xs ${uiSurfaces.mutedText}`}>应付款：{formatPrice(order.receivable.amount)} · {statusLabel(order.receivable.status)} · 到期 {formatDate(order.receivable.dueAt)}</p>}
+                {order.receivable && <p className={`mt-3 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>应付款：{formatPrice(order.receivable.amount)} · {statusLabel(order.receivable.status)} · 到期 {formatDate(order.receivable.dueAt)}</p>}
                 {order.pointsDiscount > 0 && (
-                  <div className={`mt-3 space-y-1 text-xs ${uiSurfaces.mutedText}`}>
+                  <div className={`mt-3 space-y-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
                     <p>积分抵扣：{formatPrice(order.pointsDiscount)}</p>
                     <p>
                       积分来源：
@@ -317,49 +353,49 @@ export default function OrganizationHistoryPanel({ organizationId, view }: { org
         )}
       </section>}
 
-      {view === 'inquiries' && <section className={`rounded-2xl border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
+      {view === 'inquiries' && <section className={`rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
         <div className="flex items-center gap-3">
           <FileText className={uiSurfaces.textInteractive} size={20} aria-hidden="true" />
-          <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>组织询价</h2>
+          <h2 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>组织询价</h2>
         </div>
-        {data.inquiries.length === 0 ? <p className={`mt-5 text-sm ${uiSurfaces.mutedText}`}>暂无组织询价记录。</p> : (
+        {data.inquiries.length === 0 ? <EmptyState title="暂无组织询价记录" /> : (
           <div className="mt-5 space-y-3">
             {data.inquiries.map((inquiry) => (
-              <div key={inquiry.id} className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border ${uiSurfaces.border} ${uiSurfaces.toolbar} p-4`}>
-                <div>
-                  <InquiryIdDisplay id={inquiry.id} className={uiSurfaces.titleText} />
-                  <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>{formatDate(inquiry.createdAt)} · {statusLabel(inquiry.status)}</p>
+              <div key={inquiry.id} className={`flex flex-wrap items-start justify-between gap-3 rounded-brand border ${uiSurfaces.border} ${uiSurfaces.toolbar} p-4`}>
+                <div className="min-w-0 max-w-full">
+                  <AccountInquiryId id={inquiry.id} className={uiSurfaces.titleText} />
+                  <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}><RelativeTime value={inquiry.createdAt} /> · <StatusDot label={statusLabel(inquiry.status)} /></p>
                 </div>
-                <p className={`text-sm font-semibold ${uiSurfaces.textInteractive}`}>{formatPrice(inquiry.subtotal)}</p>
+                <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(inquiry.subtotal)}</p>
               </div>
             ))}
           </div>
         )}
       </section>}
 
-      {view === 'payables' && <section className={`rounded-2xl border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
+      {view === 'payables' && <section className={`rounded-brand-lg border ${uiSurfaces.border} ${uiSurfaces.panelStrong} p-5`}>
           <div className="flex items-center gap-3">
             <ReceiptText className={uiSurfaces.textInteractive} size={20} aria-hidden="true" />
-            <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>应付款记录</h2>
+            <h2 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>应付款记录</h2>
           </div>
-        <div className={`mt-4 rounded-xl border p-4 ${uiSurfaces.border} ${uiSurfaces.toolbar}`}>
+        <div className={`mt-4 rounded-brand border p-4 ${uiSurfaces.border} ${uiSurfaces.toolbar}`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><p className={`text-xs ${uiSurfaces.mutedText}`}>当前组织未结清应付款</p><p className={`mt-1 text-xl font-semibold ${uiSurfaces.titleText}`}>{formatPrice(data.payableSummary.totalOutstanding)}</p></div>
-            <span className={`${data.payableSummary.restriction === 'active' ? uiSurfaces.badgeSuccess : uiSurfaces.badgeWarning} text-xs`}>{data.payableSummary.restriction === 'active' ? '正常下单' : data.payableSummary.restriction === 'credit_limited' ? '限额下单' : '限制下单'}</span>
+            <div><p className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>当前组织未结清应付款</p><p className={`mt-1 text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>{formatPrice(data.payableSummary.totalOutstanding)}</p></div>
+            <span className={`${data.payableSummary.restriction === 'active' ? uiSurfaces.badgeSuccess : uiSurfaces.badgeWarning} text-[length:var(--type-meta)]`}>{data.payableSummary.restriction === 'active' ? '正常下单' : data.payableSummary.restriction === 'credit_limited' ? '限额下单' : '限制下单'}</span>
           </div>
-          <button ref={payablePolicyTriggerRef} type="button" onClick={() => setPayablePolicyOpen(true)} className={`${uiSurfaces.buttonGhost} mt-4 inline-flex items-center gap-2 text-xs`} aria-haspopup="dialog">
+          <button ref={payablePolicyTriggerRef} type="button" onClick={() => setPayablePolicyOpen(true)} className={`${uiSurfaces.buttonGhost} mt-4 inline-flex items-center gap-2 text-[length:var(--type-meta)] min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`} aria-haspopup="dialog">
             <Info size={15} aria-hidden="true" />查看应付款规则
           </button>
         </div>
-        {data.payables.length === 0 ? <p className={`mt-5 text-sm ${uiSurfaces.mutedText}`}>暂无应付款记录。</p> : (
+        {data.payables.length === 0 ? <EmptyState title="暂无应付款记录" /> : (
           <div className="mt-5 space-y-3">
             {data.payables.map((receivable) => (
-              <div key={receivable.id} className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border ${uiSurfaces.border} ${uiSurfaces.toolbar} p-4`}>
+              <div key={receivable.id} className={`flex flex-wrap items-start justify-between gap-3 rounded-brand border ${uiSurfaces.border} ${uiSurfaces.toolbar} p-4`}>
                 <div>
-                  <p className={`break-all font-mono text-sm ${uiSurfaces.titleText}`}>{receivable.orderId}</p>
-                  <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>{statusLabel(receivable.status)} · 到期 {formatDate(receivable.dueAt)}{receivable.overdueDays >= 0 ? ` · 已超过 ${receivable.overdueDays} 天` : ''}</p>
+                  <p className={`break-all font-mono text-[length:var(--type-body)] ${uiSurfaces.titleText}`}>{receivable.orderId}</p>
+                  <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>{statusLabel(receivable.status)} · 到期 {formatDate(receivable.dueAt)}{receivable.overdueDays >= 0 ? ` · 已超过 ${receivable.overdueDays} 天` : ''}</p>
                 </div>
-                <p className={`text-sm font-semibold ${uiSurfaces.textInteractive}`}>{formatPrice(receivable.amount)}</p>
+                <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(receivable.amount)}</p>
               </div>
             ))}
           </div>
@@ -375,14 +411,14 @@ export default function OrganizationHistoryPanel({ organizationId, view }: { org
                 <Info size={19} />
               </div>
               <div className="min-w-0 flex-1">
-                <h2 id="payable-policy-title" className={`text-base font-semibold ${uiSurfaces.titleText}`}>应付款规则</h2>
-                <p id="payable-policy-description" className={`mt-1 text-sm leading-6 ${uiSurfaces.textSecondary}`}>系统根据未结清订单的逾期天数更新提醒和下单状态。</p>
+                <h2 id="payable-policy-title" className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>应付款规则</h2>
+                <p id="payable-policy-description" className={`mt-1 text-[length:var(--type-body)] leading-6 ${uiSurfaces.textSecondary}`}>系统根据未结清订单的逾期天数更新提醒和下单状态。</p>
               </div>
-              <button type="button" onClick={() => setPayablePolicyOpen(false)} className={`rounded-full p-2 ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`} aria-label="关闭应付款规则窗口">
+              <button type="button" onClick={() => setPayablePolicyOpen(false)} className={`rounded-full p-2 ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing} min-h-[44px] min-w-[44px]`} aria-label="关闭应付款规则窗口">
                 <X size={18} aria-hidden="true" />
               </button>
             </div>
-            <div className={`space-y-3 px-5 py-5 text-sm leading-6 ${uiSurfaces.textSecondary} sm:px-6`}>
+            <div className={`space-y-3 px-5 py-5 text-[length:var(--type-body)] leading-6 ${uiSurfaces.textSecondary} sm:px-6`}>
               <p>超过 {data.payableSummary.policy.reminderAfterDays} 天未付款，将发送付款提醒。</p>
               <p>超过 {data.payableSummary.policy.limitedAfterDays} 天未付款，下单额度上限为 {formatPrice(data.payableSummary.policy.limitedCreditLimit)}。</p>
               <p>超过 {data.payableSummary.policy.holdAfterDays} 天未付款，将限制新订单。</p>

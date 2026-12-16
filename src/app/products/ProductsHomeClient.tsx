@@ -38,9 +38,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
       />
 
       <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-12 px-4 pb-16 sm:px-6">
-        <section className={`relative overflow-hidden rounded-[1.35rem] p-5 sm:p-8 ${uiSurfaces.panelStrong}`}>
-          <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-brand-200/24 blur-3xl" aria-hidden />
-          <div className="pointer-events-none absolute bottom-0 left-10 h-24 w-72 rounded-full bg-sky-200/18 blur-3xl" aria-hidden />
+        <section className={`relative min-w-0 overflow-hidden rounded-[var(--brand-border-radius)] p-5 sm:p-8 ${uiSurfaces.panelStrong}`}>
           <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
               <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] lg:text-[length:var(--type-display)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}>
@@ -50,7 +48,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
             <div className="flex flex-wrap gap-2">
               <Link
                 href="/products/catalog"
-                className={uiSurfaces.primaryButton}
+                className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing} min-h-[44px]`}
               >
                 <Search size={15} />
                 进入产品目录
@@ -58,7 +56,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
               <button
                 type="button"
                 onClick={() => setShowQuickOrder(true)}
-                className={uiSurfaces.linkButton}
+                className={`${uiSurfaces.linkButton} ${uiSurfaces.focusRing} min-h-[44px]`}
               >
                 快速订购
               </button>
@@ -67,7 +65,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
         </section>
 
         <section aria-labelledby="product-category-heading">
-          <h2 id="product-category-heading" className="mb-4 text-xl font-semibold">按实验需求选型</h2>
+          <h2 id="product-category-heading" className="mb-4 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] sm:text-[length:var(--type-section)]">按实验需求选型</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[
               { slug: 'antibodies', name: '抗体', detail: '一抗、二抗、WB 抗体与应用验证' },
@@ -76,9 +74,9 @@ export default function ProductsHomeClient({ features, products, featuredProduct
               { slug: 'cell-culture-plates', name: '细胞培养板', detail: '孔数、表面处理与培养方式' },
               { slug: 'cell-culture-flasks', name: '细胞培养瓶', detail: '培养面积、瓶盖与细胞类型' },
             ].map((category) => (
-              <Link key={category.slug} href={`/products/categories/${category.slug}`} className={`rounded-xl p-5 ${uiSurfaces.panel}`}>
-                <h3 className="font-semibold">{category.name}</h3>
-                <p className={`mt-2 text-sm ${uiSurfaces.mutedText}`}>{category.detail}</p>
+              <Link key={category.slug} href={`/products/categories/${category.slug}`} className={`${uiSurfaces.panel} ${uiSurfaces.focusRing} min-w-0 rounded-[var(--brand-border-radius)] p-5`}>
+                <h3 className="text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">{category.name}</h3>
+                <p className={`mt-2 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>{category.detail}</p>
               </Link>
             ))}
           </div>
@@ -96,9 +94,9 @@ export default function ProductsHomeClient({ features, products, featuredProduct
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div>
-                      <p className="text-xs font-semibold text-brand-600">{feature.label}</p>
-                      <h2 className={`mt-2 text-lg font-semibold tracking-tight ${uiSurfaces.titleText}`}>{feature.title}</h2>
-                      <p className={`mt-2 line-clamp-3 text-sm leading-relaxed ${uiSurfaces.mutedText}`}>{feature.description}</p>
+                      <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>{feature.label}</p>
+                      <h2 className={`mt-2 text-[length:var(--type-card-title)] font-medium tracking-tight ${uiSurfaces.titleText}`}>{feature.title}</h2>
+                      <p className={`mt-2 line-clamp-3 text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.mutedText}`}>{feature.description}</p>
                     </div>
                     <span className="mt-1 rounded-full bg-brand-50 p-2 text-brand-600 transition group-hover:bg-brand-600 group-hover:text-white">
                       <ArrowRight size={17} />
@@ -113,7 +111,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
         <section>
           <div className="mb-4 flex items-center justify-between gap-3">
             <SectionTitle title="促销产品" />
-            <Link href="/products/catalog?promotion=true" className="text-sm font-semibold text-brand-600 hover:text-brand-700">
+            <Link href="/products/catalog?promotion=true" className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}>
               查看目录
             </Link>
           </div>
@@ -130,7 +128,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
               ))}
             </div>
           ) : (
-            <div className={`rounded-2xl p-8 text-center text-sm ${uiSurfaces.mutedText} ${uiSurfaces.panel}`}>
+            <div className={`rounded-[var(--brand-border-radius)] p-8 text-center text-[length:var(--type-body)] ${uiSurfaces.mutedText} ${uiSurfaces.panel}`}>
               暂无正在展示的促销产品。
             </div>
           )}
@@ -170,8 +168,8 @@ export default function ProductsHomeClient({ features, products, featuredProduct
                   <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600 transition group-hover:bg-brand-600 group-hover:text-white">
                     <Icon size={20} />
                   </div>
-                  <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>{entry.title}</h2>
-                  <p className={`mt-2 text-sm leading-relaxed ${uiSurfaces.mutedText}`}>{entry.description}</p>
+                  <h2 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{entry.title}</h2>
+                  <p className={`mt-2 text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.mutedText}`}>{entry.description}</p>
                 </Link>
               );
             })}
@@ -189,7 +187,7 @@ export default function ProductsHomeClient({ features, products, featuredProduct
 function SectionTitle({ title }: { title: string }) {
   return (
     <div className="mb-5 flex items-center">
-      <h2 className={`text-sm font-semibold tracking-tight sm:text-base ${uiSurfaces.chip}`}>
+      <h2 className={`text-[length:var(--type-body)] font-medium tracking-tight sm:text-[length:var(--type-body)] ${uiSurfaces.chip}`}>
         {title}
       </h2>
     </div>

@@ -768,6 +768,12 @@ html.dark :is(input, select, textarea):is(
   animation: libereal-skeleton-pulse 1.4s ease-in-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .libereal-skeleton {
+    animation: none;
+  }
+}
+
 @keyframes libereal-skeleton-pulse {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }

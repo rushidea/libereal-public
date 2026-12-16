@@ -44,14 +44,14 @@ export default function OrganizationContextSelect({ value, onChange }: Organizat
 
   return (
     <div className={`rounded-brand border p-4 ${uiSurfaces.panel}`}>
-      <label htmlFor="organization-context" className={`block text-sm font-medium ${uiSurfaces.text}`}>
+      <label htmlFor="organization-context" className={`block text-[length:var(--type-body)] font-medium ${uiSurfaces.text}`}>
         采购归属
       </label>
       <select
         id="organization-context"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className={`mt-2 w-full px-3.5 py-2.5 text-sm ${uiSurfaces.input}`}
+        className={`mt-2 w-full px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input} min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
       >
         <option value="">个人账户</option>
         {organizations.map((organization) => (

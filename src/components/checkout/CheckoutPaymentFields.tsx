@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { Coins, CreditCard } from 'lucide-react';
 import { isThirdPartyPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
+import { InputAffix } from '@/components/ui';
 import { formatBluePointsFromCents, parseBluePointsToCents } from '@/lib/points';
 import type { DualWalletSource } from '@/lib/points-tier-engine';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -119,12 +120,12 @@ export function CheckoutPaymentFields({
   return (
     <div data-testid="checkout-payment-fields">
       {showPointsSection && <div className={`${sectionClass} rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
-        <h2 className="mb-4 flex items-center gap-2 font-semibold text-gray-900 dark:text-slate-900">
+        <h2 className="mb-4 flex items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
           <Coins className="w-5 h-5 text-brand-600" />
           积分抵扣
         </h2>
         {pointsBalance?.dualWallet && (
-          <div className={`mb-3 space-y-1 text-sm tabular-nums ${uiSurfaces.textSecondary}`}>
+          <div className={`mb-3 space-y-1 text-[length:var(--type-body)] tabular-nums ${uiSurfaces.textSecondary}`}>
             <p>个人蓝色积分 · 可用 {formatBluePointsFromCents(pointsBalance.dualWallet.personal.cashWalletCents)} 蓝分</p>
             <p>个人绿色积分 · 可用 {pointsBalance.dualWallet.personal.rebatePoints} 绿分 · 待解冻 {pointsBalance.dualWallet.personal.pendingRebatePoints} 绿分</p>
             {pointsBalance.dualWallet.group?.usable && <p>课题组 · {formatBluePointsFromCents(pointsBalance.dualWallet.group.cashWalletCents)} 蓝分 · {pointsBalance.dualWallet.group.rebatePoints} 绿分</p>}
@@ -132,7 +133,7 @@ export function CheckoutPaymentFields({
           </div>
         )}
         {onDualChange && pointsBalance?.dualWallet && (
-          <label className="flex min-h-11 items-center gap-2 text-sm">
+          <label className="flex min-h-11 items-center gap-2 text-[length:var(--type-body)]">
             <input
               type="checkbox"
               checked={!!dualDraft}
@@ -148,14 +149,14 @@ export function CheckoutPaymentFields({
           </label>
         )}
         {dualDraft && onDualChange ? (
-          <div className="space-y-3 text-sm">
+          <div className="space-y-3 text-[length:var(--type-body)]">
             {pointsBalance?.dualWallet?.group?.usable && (
               <div className="space-y-1">
-                <span className="text-xs text-[var(--brand-color-text-secondary)]">
+                <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
                   积分账户来源（个人与课题组积分不可混用）
                 </span>
                 <div className="flex flex-wrap gap-3" role="radiogroup" aria-label="积分账户来源">
-                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[length:var(--type-meta)]">
                     <input
                       type="radio"
                       name="checkout-fields-wallet-source"
@@ -171,7 +172,7 @@ export function CheckoutPaymentFields({
                     />
                     <span>个人积分账户</span>
                   </label>
-                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[length:var(--type-meta)]">
                     <input
                       type="radio"
                       name="checkout-fields-wallet-source"
@@ -207,7 +208,7 @@ export function CheckoutPaymentFields({
                   />
                 </label>
                 {isPlatformPayment && (
-                  <span className="text-xs text-[var(--brand-color-warning-text)]">
+                  <span className="text-[length:var(--type-meta)] text-[var(--brand-color-warning-text)]">
                     锐竞、喀斯玛暂不支持蓝色积分混合支付
                   </span>
                 )}
@@ -228,17 +229,17 @@ export function CheckoutPaymentFields({
             </div>
           </div>
         ) : <>
-          <p className="mb-4 text-sm text-gray-600 dark:text-slate-700">{pointsBalance?.dualWallet && '以下仅使用历史积分。'}1 积分 = 1 元，可与个人积分、课题组积分合用，数量自行分配。</p>
+          <p className="mb-4 text-[length:var(--type-body)] tabular-nums text-gray-600 dark:text-slate-700">{pointsBalance?.dualWallet && '以下仅使用历史积分。'}1 积分 = 1 元，可与个人积分、课题组积分合用，数量自行分配。</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="rounded-xl border border-gray-200 bg-white/70 p-4 dark:border-slate-400 dark:bg-slate-100/70">
-              <div className="mb-2 flex items-center justify-between text-sm">
-                <span className="font-medium text-gray-800 dark:text-slate-900">个人积分</span>
-                <span className="tabular-nums text-gray-600 dark:text-slate-700">
-                  可用 {pointsBalance?.personalPoints ?? 0}
-                </span>
-              </div>
-              <input
+              <p className="mb-2 text-right text-[length:var(--type-meta)] tabular-nums text-gray-600 dark:text-slate-700">
+                可用 {pointsBalance?.personalPoints ?? 0}
+              </p>
+              <InputAffix
                 type="number"
+                label="个人积分"
+                aria-label="个人积分"
+                suffix="积分"
                 min={0}
                 max={pointsBalance?.personalPoints ?? 0}
                 value={personalPoints}
@@ -246,22 +247,19 @@ export function CheckoutPaymentFields({
                   const next = Math.max(0, Math.floor(Number(event.target.value) || 0));
                   onPersonalPointsChange(next);
                 }}
-                className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-sm ${uiSurfaces.input}`}
+                className="tabular-nums"
                 placeholder="输入抵扣积分"
-                aria-label="个人积分"
               />
             </div>
             <div className="rounded-xl border border-gray-200 bg-white/70 p-4 dark:border-slate-400 dark:bg-slate-100/70">
-              <div className="mb-2 flex items-center justify-between text-sm">
-                <span className="font-medium text-gray-800 dark:text-slate-900">
-                  课题组积分{pointsBalance?.group ? ` · ${pointsBalance.group.name}` : ''}
-                </span>
-                <span className="tabular-nums text-gray-600 dark:text-slate-700">
-                  可用 {pointsBalance?.group?.usable ? (pointsBalance.group.points ?? 0) : 0}
-                </span>
-              </div>
-              <input
+              <p className="mb-2 text-right text-[length:var(--type-meta)] tabular-nums text-gray-600 dark:text-slate-700">
+                可用 {pointsBalance?.group?.usable ? (pointsBalance.group.points ?? 0) : 0}
+              </p>
+              <InputAffix
                 type="number"
+                label={pointsBalance?.group ? `课题组积分 · ${pointsBalance.group.name}` : '课题组积分'}
+                aria-label="课题组积分"
+                suffix="积分"
                 min={0}
                 max={pointsBalance?.group?.usable ? (pointsBalance.group.points ?? 0) : 0}
                 value={groupPoints}
@@ -270,7 +268,7 @@ export function CheckoutPaymentFields({
                   const next = Math.max(0, Math.floor(Number(event.target.value) || 0));
                   onGroupPointsChange(next);
                 }}
-                className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-sm disabled:opacity-50 ${uiSurfaces.input}`}
+                className="tabular-nums"
                 placeholder={
                   pointsBalance?.group?.status === 'pending'
                     ? '课题组待审核'
@@ -278,16 +276,15 @@ export function CheckoutPaymentFields({
                       ? '输入抵扣积分'
                       : '未加入课题组'
                 }
-                aria-label="课题组积分"
               />
             </div>
           </div>
         </>}
         {pointsError && (
-          <p className="mt-3 text-sm text-[var(--brand-color-error-text)]">{pointsDisplayText(pointsError)}</p>
+          <p className="mt-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{pointsDisplayText(pointsError)}</p>
         )}
         {!dualDraft && pointsDiscount > 0 && !pointsError && (
-          <p className="mt-3 text-sm text-brand-700">
+          <p className={`mt-3 text-[length:var(--type-body)] tabular-nums ${uiSurfaces.textInteractive}`}>
             本单抵扣 {formatPrice(pointsDiscount)}
             {paymentMethod === 'alipay' ? '（支付宝到账后扣减）' : '（下单后立即扣减）'}
           </p>
@@ -295,7 +292,7 @@ export function CheckoutPaymentFields({
       </div>}
 
       {showPaymentSection && <div className={`${compact ? '' : 'mb-8'} rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
-        <h2 className="mb-4 flex items-center gap-2 font-semibold text-gray-900 dark:text-slate-900">
+        <h2 className="mb-4 flex items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
           <CreditCard className="w-5 h-5 text-brand-600" />
           付款方式
         </h2>
@@ -351,8 +348,8 @@ export function CheckoutPaymentFields({
           </div>
         )}
         {isPlatformPayment && (
-          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-400/70 dark:bg-amber-100/75">
-            <p className="text-sm text-amber-700 dark:text-amber-900">
+          <div className="mt-3 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
+            <p className={`text-[length:var(--type-body)] ${uiSurfaces.text}`}>
               如有支付服务费，将在确认订单前显示。
             </p>
           </div>
