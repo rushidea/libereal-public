@@ -1,4 +1,6 @@
 import { receivableCashAmounts, receivableView } from '@/lib/receivable-balance';
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, checkoutCustomer, DeactivatedCustomerError } from '@/lib/checkout-account';
+import { normalizeEmail } from '@/lib/auth-helpers';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -12,6 +14,7 @@ import {
   VARIANT_STOCK_INSUFFICIENT,
   VARIANT_STOCK_INSUFFICIENT_MESSAGE,
 } from '@/lib/inventory';
+import { authorizeAdminOrderMutation, consumeAdminOrderStepUp, extractStepUpToken } from '@/lib/admin-order-step-up';
 import { requireAdmin } from '@/lib/session';
 import { writeAuditLog } from '@/lib/audit';
 import { adminOrderResolvedLineError, parseAdminOrderCreateCharges } from '@/lib/admin-order-create';
@@ -256,7 +259,18 @@ export async function GET(req: NextRequest) {
 
 /** 后台下单，代客下单走同一接口。权限：管理员 orders.write（已配置 MFA 时包含 step-up）。费用和单价须为有限、非负、最多两位小数，数量须为正整数；目录价偏差和超量只在响应的 warnings 里提示，不拦截。不代扣客户积分。规格库存不足返回 400，不新增权限。没有规格的商品保持现有逻辑，这里不额外做商品级库存校验。 */
 export async function POST(req: NextRequest) {
-  const admin = await requireAdmin('orders.write');
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await req.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ error: '请求体格式无效' }, { status: 400 });
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: '请求体格式无效' }, { status: 400 });
+  }
+  const stepUpToken = extractStepUpToken(body);
+  const admin = await authorizeAdminOrderMutation('orders.write', stepUpToken);
   if (admin instanceof NextResponse) return admin;
 
   try {
@@ -268,16 +282,18 @@ export async function POST(req: NextRequest) {
       addressPhone,
       addressText,
       addressInstitution,
+      customerId,
       customerEmail,
       platformFee,
       transferFee,
-    } = await req.json();
+    } = body;
 
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'items must be a non-empty array' }, { status: 400 });
     }
-    const normalizedCustomerEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
-    if (!normalizedCustomerEmail) {
+    const normalizedCustomerEmail = typeof customerEmail === 'string' ? normalizeEmail(customerEmail) : '';
+    const requestedId = typeof customerId === 'string' ? customerId.trim() : '';
+    if ((!normalizedCustomerEmail && !requestedId) || (customerId != null && !requestedId)) {
       return NextResponse.json({ error: '请选择客户' }, { status: 400 });
     }
     const normalizedPaymentMethod = normalizeOrderPaymentMethod(paymentMethod);
@@ -297,10 +313,11 @@ export async function POST(req: NextRequest) {
       return next;
     });
 
-    const customer = await prisma.user.findUnique({
-      where: { email: normalizedCustomerEmail },
-      select: { id: true, email: true },
-    });
+    const customer = await checkoutCustomer(prisma, requestedId || null, normalizedCustomerEmail);
+    if (customer?.deactivatedAt) throw new DeactivatedCustomerError();
+    if (requestedId && (!customer || (normalizedCustomerEmail && normalizeEmail(customer.email) !== normalizedCustomerEmail))) {
+      return NextResponse.json({ error: '客户资料已变更，请重新选择' }, { status: 409 });
+    }
     const resolvedAddress = await resolveAdminOrderAddress({
       addressId,
       addressName,
@@ -362,10 +379,21 @@ export async function POST(req: NextRequest) {
     const adjustmentTotal = adjustments.reduce((sum, item) => sum + item.amount, 0);
     const total = verifiedSubtotal + adjustmentTotal;
 
-    const orderItems = verifiedItems.map((vi) => ({
+    const verifiedProductIds = [...new Set(
+      verifiedItems.map((vi) => vi.productId).filter((id): id is string => Boolean(id)),
+    )];
+    const catalogBrands = verifiedProductIds.length > 0
+      ? new Map(
+        (await prisma.product.findMany({
+          where: { id: { in: verifiedProductIds } },
+          select: { id: true, brand: true },
+        })).map((product) => [product.id, product.brand.trim() || null]),
+      )
+      : new Map<string, string | null>();
+    const orderItems = verifiedItems.map((vi, index) => ({
       productId: vi.productId || null,
       name: vi.name,
-      brand: null, // not in pricing util
+      brand: (vi.productId ? catalogBrands.get(vi.productId) : null) ?? (pricedItems[index]?.brand?.trim() || null),
       catalogNumber: vi.catalogNumber || null,
       price: vi.unitPrice,
       clientPrice: vi.clientPrice,
@@ -388,10 +416,18 @@ export async function POST(req: NextRequest) {
     }));
 
     const orderStatus = initialOrderStatus(normalizedPaymentMethod);
+    const stepUpFailure = await consumeAdminOrderStepUp(admin, stepUpToken);
+    if (stepUpFailure) return stepUpFailure;
+
     const order = await withAllocatedOrderNumber(prisma, async (tx, orderId) => {
       await assertBrandDiscountPricesCurrent(tx, verifiedItems, {
         customerEmail: customer?.email ?? normalizedCustomerEmail, manualAdjustments, allowManualAdjustment: true, allowHazardousProducts: true,
       });
+      // Recheck the original lookup after pricing. An email-only match can become ambiguous.
+      const current = await assertCustomerNotDeactivated(tx, requestedId || null, normalizedCustomerEmail);
+      if (current?.id !== customer?.id || current?.email !== customer?.email) {
+        throw new Error('ORDER_CUSTOMER_CHANGED');
+      }
       await assertVariantCheckoutStock(tx, orderItems.map((item) => ({
         productId: item.productId,
         quantity: item.quantity,
@@ -461,7 +497,7 @@ export async function POST(req: NextRequest) {
         },
         metadata: warningMetadata.length ? { warnings: warningMetadata } : undefined,
       }, tx);
-      await reserveOrderInventory(tx, created.id, admin.id, '后台下单预占规格库存', { variantLinesOnly: true });
+      await reserveOrderInventory(tx, created.id, admin.id, '后台下单预占库存', { catalogLinesOnly: true });
       return created;
     });
 
@@ -469,6 +505,11 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const discountError = discountPricingFailure(err);
     if (discountError) return NextResponse.json({ error: discountError }, { status: 409 });
+    if (err instanceof Error && err.message === 'ORDER_CUSTOMER_CHANGED') {
+      return NextResponse.json({ error: '客户资料已变更，请重新选择' }, { status: 409 });
+    }
+    if (err instanceof AmbiguousCheckoutCustomerError) return err.response();
+    if (err instanceof DeactivatedCustomerError) return err.response();
     if (err instanceof Error && (err.message === 'INVALID_FALLBACK_PRICE' || err.message === 'INVALID_PRICE_ADJUSTMENT')) {
       return NextResponse.json({ error: '单价必须是有限、非负、最多两位小数的数字' }, { status: 400 });
     }
@@ -480,6 +521,9 @@ export async function POST(req: NextRequest) {
         { error: `${err.productName} 已下架，无法创建订单`, catalogNumber: err.catalogNumber },
         { status: 400 },
       );
+    }
+    if (err instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(err.message)) {
+      return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
     }
     if (isVariantStockInsufficientError(err)) {
       return NextResponse.json({ error: VARIANT_STOCK_INSUFFICIENT_MESSAGE, code: VARIANT_STOCK_INSUFFICIENT }, { status: 400 });

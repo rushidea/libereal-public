@@ -1,6 +1,7 @@
+import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
 import type { CartLine, RuleEvaluation } from '@/lib/cart-promotions/types';
 import { isEligibleMainProduct } from '@/lib/cart-promotions/detect';
-import type { DualWalletCheckoutAllocation, PointsBadgeGroup } from '@/lib/points-tier-engine';
+import type { DualWalletCheckoutAllocation, DualWalletSource, PointsBadgeGroup } from '@/lib/points-tier-engine';
 import type { PreviewDualWalletLineArg } from '@/lib/points-dual-wallet-service';
 
 export type DualWalletCheckoutIntent =
@@ -10,6 +11,7 @@ export type DualWalletCheckoutIntent =
       mode: 'dual_wallet';
       requestedRebatePoints: number;
       requestedCashWalletCents: number;
+      walletSource: DualWalletSource;
       useGroupWallets: boolean;
     }
   | { ok: false; error: string };
@@ -17,10 +19,13 @@ export type DualWalletCheckoutIntent =
 export interface CustomerSafeDualWalletSummary {
   policyVersion: string;
   pointsPerYuan: 100;
+  walletSource: DualWalletSource;
   totals: DualWalletCheckoutAllocation['totals'];
   badges: DualWalletCheckoutAllocation['storefrontBadges'];
   lines: Array<{
     lineId: string;
+    linePayableCents: number;
+    maxRebateRedeemPoints: number;
     redeemedRebatePoints: number;
     cashWalletCentsAllocated: number;
     externalCashPaidCents: number;
@@ -32,10 +37,29 @@ export interface CustomerSafeDualWalletSummary {
   }>;
 }
 
+export function validateDualWalletPaymentCompatibility(
+  paymentMethod: unknown,
+  requestedCashWalletCents: number,
+): { ok: true } | { ok: false; code: 'BLUE_POINTS_THIRD_PARTY_FORBIDDEN'; error: string } {
+  if (
+    requestedCashWalletCents > 0
+    && typeof paymentMethod === 'string'
+    && isThirdPartyPaymentMethod(paymentMethod)
+  ) {
+    return {
+      ok: false,
+      code: 'BLUE_POINTS_THIRD_PARTY_FORBIDDEN',
+      error: '蓝色积分暂不支持与第三方平台（锐竞、喀斯玛）混合支付，请改选对公转账或支付宝',
+    };
+  }
+  return { ok: true };
+}
+
 export function parseDualWalletCheckoutIntent(body: {
   pointsMode?: unknown;
   requestedRebatePoints?: unknown;
   requestedCashWalletCents?: unknown;
+  walletSource?: unknown;
   useGroupWallets?: unknown;
   personalPoints?: unknown;
   groupPoints?: unknown;
@@ -43,13 +67,24 @@ export function parseDualWalletCheckoutIntent(body: {
   const isDualWallet =
     body.pointsMode === 'dual_wallet'
     || body.requestedRebatePoints !== undefined
-    || body.requestedCashWalletCents !== undefined;
+    || body.requestedCashWalletCents !== undefined
+    || body.walletSource !== undefined;
   if (!isDualWallet) {
     return { ok: true, mode: 'legacy' };
   }
 
   if (Number(body.personalPoints ?? 0) > 0 || Number(body.groupPoints ?? 0) > 0) {
     return { ok: false, error: '不能同时混用旧积分参数与双钱包参数' };
+  }
+
+  let walletSource: DualWalletSource;
+  if (body.walletSource !== undefined) {
+    if (body.walletSource !== 'personal' && body.walletSource !== 'group') {
+      return { ok: false, error: '积分账户来源参数无效' };
+    }
+    walletSource = body.walletSource;
+  } else {
+    walletSource = body.useGroupWallets === true ? 'group' : 'personal';
   }
 
   const requestedRebatePoints =
@@ -71,7 +106,8 @@ export function parseDualWalletCheckoutIntent(body: {
     mode: 'dual_wallet',
     requestedRebatePoints,
     requestedCashWalletCents,
-    useGroupWallets: body.useGroupWallets !== false,
+    walletSource,
+    useGroupWallets: walletSource === 'group',
   };
 }
 
@@ -249,10 +285,13 @@ export function toCustomerSafeDualWalletSummary(
   return {
     policyVersion: allocation.policyVersion,
     pointsPerYuan: 100,
+    walletSource: allocation.walletSource,
     totals: allocation.totals,
     badges: allocation.storefrontBadges,
     lines: allocation.lines.map((line) => ({
       lineId: line.lineId,
+      linePayableCents: line.linePayableCents,
+      maxRebateRedeemPoints: line.maxRebateRedeemPoints,
       redeemedRebatePoints: line.redeemedRebatePoints,
       cashWalletCentsAllocated: line.cashWalletCentsAllocated,
       externalCashPaidCents: line.externalCashPaidCents,

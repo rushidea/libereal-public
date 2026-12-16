@@ -15,6 +15,7 @@ import type {
   RuleEvaluation,
   RuleStrategy,
 } from '../types';
+import { hasValidPromoPrice, matchesCatalogRuleFilter } from '../matching';
 
 /** 判断购物车行是否属于组合内的某个组合项（促销标记行不计入，避免赠品/换购品虚增组合件数） */
 function belongsToGroup(
@@ -31,8 +32,9 @@ export const bundleStrategy: RuleStrategy<BundleRuleConfig> = {
   type: 'bundle',
   evaluate(config, ctx): Omit<RuleEvaluation, 'rule'> {
     // 逐组合项统计件数，任一不满足则不触发
+    const items = ctx.items.filter((item) => hasValidPromoPrice(item.product.price) && matchesCatalogRuleFilter(item.product, config));
     const counts = config.items.map((group) => {
-      const count = ctx.items
+      const count = items
         .filter((i) => belongsToGroup(i, group))
         .reduce((sum, i) => sum + i.quantity, 0);
       return { group, count };
@@ -41,7 +43,7 @@ export const bundleStrategy: RuleStrategy<BundleRuleConfig> = {
     const missing = counts.filter((c) => c.count < c.group.quantity);
 
     // 组合内商品原价合计（同一行只计入一次）
-    const bundleLines = ctx.items.filter((i) =>
+    const bundleLines = items.filter((i) =>
       counts.some((c) => belongsToGroup(i, c.group)),
     );
     const subtotal =
@@ -63,6 +65,7 @@ export const bundleStrategy: RuleStrategy<BundleRuleConfig> = {
           description: config.description,
           amount,
           meta: {
+            ...(config.promoCode ? { promoCode: config.promoCode } : {}),
             subtotal,
             discountKind: config.discountKind,
             discountValue: config.discountValue,

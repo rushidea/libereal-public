@@ -59,7 +59,7 @@ describe('DELETE /api/admin/users', () => {
     });
   });
 
-  it('freezes the customer, writes an audit row, and keeps points, credit, and the order', async () => {
+  it('deactivates the customer without freezing, writes an audit row, and keeps points, credit, and the order', async () => {
     const db = getTestDb();
     seedUser(db, { id: 'u_buyer', email: 'buyer@example.com', name: '购买人', points: 40 });
     db.prepare(`UPDATE User SET points = 40 WHERE id = 'u_buyer'`).run();
@@ -89,7 +89,7 @@ describe('DELETE /api/admin/users', () => {
     expect(await res.json()).toEqual({ success: true, deactivated: 1 });
     expect(requireAdmin).toHaveBeenCalledWith('customers.write');
 
-    expect(userRow('u_buyer')).toMatchObject({ role: 'customer', isFrozen: 1, points: 40 });
+    expect(userRow('u_buyer')).toMatchObject({ role: 'customer', isFrozen: 0, points: 40 });
     expect(db.prepare('SELECT customerId FROM "Order" WHERE id = ?').get('ord_buyer')).toEqual({ customerId: 'u_buyer' });
     expect(db.prepare('SELECT COUNT(*) AS count FROM PointsLog WHERE userId = ?').get('u_buyer')).toEqual({ count: 1 });
     expect(db.prepare('SELECT usedAmount FROM CreditAccount WHERE userId = ?').get('u_buyer')).toEqual({ usedAmount: 12 });
@@ -121,7 +121,7 @@ describe('DELETE /api/admin/users', () => {
       reason: '后台停用用户，保留积分流水、授信和订单',
     });
     expect(JSON.parse(audit.beforeData)).toMatchObject({ email: 'buyer@example.com', isFrozen: false, points: 40 });
-    expect(JSON.parse(audit.afterData)).toMatchObject({ isFrozen: true, points: 40, hardDeleted: false });
+    expect(JSON.parse(audit.afterData)).toMatchObject({ deactivatedAt: expect.any(String), isFrozen: false, points: 40, hardDeleted: false });
     expect(JSON.parse(audit.metadata)).toEqual({ hardDelete: false });
     expect(db.prepare(`SELECT COUNT(*) AS count FROM AuditLog WHERE action = 'customer.deactivated'`).get()).toEqual({ count: 1 });
   });
@@ -157,8 +157,8 @@ describe('DELETE /api/admin/users', () => {
     `).run();
 
     const res = await DELETE(makeDelete({ userIds: ['u_owner', 'u_other'] }) as unknown as Request);
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: ADMIN_USER_DELETE_ERRORS.owner });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: ADMIN_USER_DELETE_ERRORS.owner, code: 'ORGANIZATION_LEADER_DEACTIVATION_BLOCKED' });
     expect(userRow('u_owner')?.isFrozen).toBe(0);
     expect(userRow('u_other')?.isFrozen).toBe(0);
     expect(db.prepare('SELECT id FROM organizations WHERE owner_user_id = ?').get('u_owner')).toEqual({ id: 'org_1' });

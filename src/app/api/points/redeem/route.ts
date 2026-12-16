@@ -128,14 +128,14 @@ export async function POST(req: NextRequest) {
     const displayName = activeVariant ? `${product.name}（${activeVariant.name}）` : product.name;
     const unlimitedStock = product.stock === -1;
 
-    // Atomic transaction: conditional decrement points/stock, create redemption + log
+    // Atomic transaction: conditional decrement rebatePoints/stock, create redemption + log
     const { redemptionId, newPoints } = await prisma.$transaction(async (tx) => {
       const pointsUpdate = await tx.user.updateMany({
-        where: { id: userId, points: { gte: activeCost } },
-        data: { points: { decrement: activeCost } },
+        where: { id: userId, rebatePoints: { gte: activeCost } },
+        data: { rebatePoints: { decrement: activeCost } },
       });
       if (pointsUpdate.count !== 1) {
-        throw new RedeemConflictError('积分不足或已被其他操作修改，请刷新后重试');
+        throw new RedeemConflictError('可用绿色积分不足或已被其他操作修改，请刷新后重试');
       }
 
       if (!unlimitedStock) {
@@ -164,15 +164,17 @@ export async function POST(req: NextRequest) {
           userId,
           delta: -activeCost,
           type: 'redemption',
-          reason: `兑换：${displayName}`,
+          walletType: 'rebate_points',
+          expiresAt: null,
+          reason: `绿色积分兑换：${displayName}`,
           relatedId: redemption.id,
         },
       });
       const updatedUser = await tx.user.findUnique({
         where: { id: userId },
-        select: { points: true },
+        select: { rebatePoints: true },
       });
-      return { redemptionId: redemption.id, newPoints: updatedUser?.points ?? 0 };
+      return { redemptionId: redemption.id, newPoints: updatedUser?.rebatePoints ?? 0 };
     });
 
     await prisma.notification.create({
@@ -180,8 +182,8 @@ export async function POST(req: NextRequest) {
         email: userEmail,
         role: 'user',
         type: 'points_redemption',
-        title: '积分兑换成功',
-        content: `您已成功兑换「${displayName}」，消耗 ${activeCost} 积分，剩余 ${newPoints} 积分。`,
+        title: '绿色积分兑换成功',
+        content: `您已成功兑换「${displayName}」，消耗 ${activeCost} 绿色积分，剩余可用 ${newPoints} 绿色积分。`,
         linkUrl: '/account/points',
       },
     });
@@ -190,6 +192,7 @@ export async function POST(req: NextRequest) {
       success: true,
       redemptionId,
       newPoints,
+      newRebatePoints: newPoints,
     });
   } catch (err) {
     if (err instanceof RedeemConflictError) {

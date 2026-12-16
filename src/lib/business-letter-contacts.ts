@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { writeAuditLog } from '@/lib/audit';
 import { getAdminPermissions } from '@/lib/admin-user-permissions';
@@ -39,7 +39,7 @@ async function brandsFor(db: Db, ids: string[]) {
   return brands;
 }
 
-async function readContact(db: Db, id: string): Promise<LetterContact> {
+export async function readContact(db: Db, id: string): Promise<LetterContact> {
   const rows = await db.$queryRaw<ContactRow[]>`SELECT id,companyName,contactName,salutation,email,phone,qq,brandIds,notes,sourceReference,enabled,revision,updatedAt FROM BusinessLetterContact WHERE id=${id}`;
   if (!rows[0]) throw new LetterError('联系人不存在，请刷新通讯录', 404);
   const row = rows[0];
@@ -47,15 +47,21 @@ async function readContact(db: Db, id: string): Promise<LetterContact> {
   return { ...row, enabled: Boolean(row.enabled), brandIds, brands: await brandsFor(db, brandIds) };
 }
 
-export async function listLetterContacts(search = '') {
+type ContactListOptions = { page?: number; limit?: number; brandIds?: string[]; company?: string };
+
+export async function listLetterContacts(search = '', { page = 1, limit = 100, brandIds, company }: ContactListOptions = {}, db: Db = prisma) {
   const query = boundedText(search, '检索内容', 160, false);
   const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT c.id FROM BusinessLetterContact c
-    WHERE c.companyName LIKE ${pattern} ESCAPE '\\' OR c.contactName LIKE ${pattern} ESCAPE '\\'
+  const companyPattern = company === undefined ? null : '%' + boundedText(company, '供应商或公司名称', 160).replace(/[\\%_]/g, '\\$&') + '%';
+  const brandFilter = brandIds ? Prisma.sql`AND EXISTS (SELECT 1 FROM json_each(c.brandIds) WHERE value IN (SELECT value FROM json_each(${JSON.stringify(brandIds)})))` : Prisma.empty;
+  const companyFilter = companyPattern ? Prisma.sql`AND c.companyName LIKE ${companyPattern} ESCAPE '\\'` : Prisma.empty;
+  const rows = await db.$queryRaw<Array<{ id: string }>>`SELECT c.id FROM BusinessLetterContact c
+    WHERE (c.companyName LIKE ${pattern} ESCAPE '\\' OR c.contactName LIKE ${pattern} ESCAPE '\\'
       OR c.email LIKE ${pattern} ESCAPE '\\' OR c.phone LIKE ${pattern} ESCAPE '\\' OR c.qq LIKE ${pattern} ESCAPE '\\'
-      OR EXISTS (SELECT 1 FROM json_each(c.brandIds) j JOIN Brand b ON b.id=j.value WHERE b.name LIKE ${pattern} ESCAPE '\\')
-    ORDER BY c.enabled DESC,c.companyName,c.contactName,c.id LIMIT 101`;
-  return { contacts: await Promise.all(rows.slice(0, 100).map(row => readContact(prisma, row.id))), hasMore: rows.length > 100 };
+      OR EXISTS (SELECT 1 FROM json_each(c.brandIds) j JOIN Brand b ON b.id=j.value WHERE b.name LIKE ${pattern} ESCAPE '\\'))
+      ${brandFilter} ${companyFilter}
+    ORDER BY c.enabled DESC,c.companyName,c.contactName,c.id LIMIT ${limit + 1} OFFSET ${(page - 1) * limit}`;
+  return { contacts: await Promise.all(rows.slice(0, limit).map(row => readContact(db, row.id))), hasMore: rows.length > limit };
 }
 
 async function previewIn(db: Db, input: Record<string, unknown>) {
@@ -70,15 +76,15 @@ async function previewIn(db: Db, input: Record<string, unknown>) {
     previewHash: letterHash({ id, revision, before, after }) };
 }
 
-export async function previewLetterContact(input: Record<string, unknown>) {
-  return prisma.$transaction(db => previewIn(db, input));
+export async function previewLetterContact(input: Record<string, unknown>, tx?: Prisma.TransactionClient) {
+  return tx ? previewIn(tx, input) : prisma.$transaction(db => previewIn(db, input));
 }
 
-export async function saveLetterContact(input: Record<string, unknown>, actor: Actor) {
-  return prisma.$transaction(async db => {
+export async function saveLetterContact(input: Record<string, unknown>, actor: Actor, tx?: Prisma.TransactionClient) {
+  const save = async (db: Prisma.TransactionClient) => {
     const user = await db.user.findUnique({ where: { id: actor.id } });
     if (!user || user.role !== 'admin' || user.isFrozen || user.approvalStatus !== 'approved'
-      || !(await getAdminPermissions(user)).includes('inquiries.write')) throw new LetterError('当前账号没有通讯录维护权限', 403);
+      || !(await getAdminPermissions(user, db)).includes('inquiries.write')) throw new LetterError('当前账号没有通讯录维护权限', 403);
     const preview = await previewIn(db, input);
     if (input.confirm !== true || input.previewHash !== preview.previewHash) throw new LetterError('请先预览并确认当前联系人资料', 409);
     const id = preview.id || `contact_${preview.previewHash}`;
@@ -100,7 +106,8 @@ export async function saveLetterContact(input: Record<string, unknown>, actor: A
     await writeAuditLog({ actorId: actor.id, actorEmail: user.email, action: 'business_letter.contact_saved', resource: 'inquiries',
       targetType: 'BusinessLetterContact', targetId: id, before: preview.before, after }, db);
     return after;
-  });
+  };
+  return tx ? save(tx) : prisma.$transaction(save);
 }
 
 /** Contact identity joins the exact message approval; directory edits cannot redirect an approved letter. */

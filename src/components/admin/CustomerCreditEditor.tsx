@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Save, X } from 'lucide-react';
 import { adminPermissionErrorMessage } from '@/data/admin-permission-message';
 import { isAdminMfaStepUpResponse, useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import {
   addDaysToShanghaiDate,
   CREDIT_STATUS_LABELS,
@@ -137,13 +138,13 @@ function CreditEditorForm({
   }
 
   return (
-    <div className="min-w-0 space-y-3 rounded-lg border border-brand-200 bg-white p-3 sm:p-4">
+    <div className="min-w-0 space-y-3 rounded-lg border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h4 className="text-sm font-semibold text-gray-900">
+          <h4 className="text-sm font-semibold text-[var(--brand-color-text)]">
             授信额度与账期调整{userName ? ` · ${userName}` : ''}
           </h4>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-[var(--brand-color-text-secondary)]">
             {tier ? `当前客户等级：${tier}（等级默认 ${formatCurrency(summary.tierDefaultLimit)}）` : `等级默认额度 ${formatCurrency(summary.tierDefaultLimit)}`}
             {!summary.hasAccount ? ' · 尚未生成独立授信档案，保存后自动创建' : ''}
           </p>
@@ -152,40 +153,40 @@ function CreditEditorForm({
           <button
             type="button"
             onClick={onSwitchToFull}
-            className="text-xs font-medium text-brand-600 hover:text-brand-700 underline underline-offset-2"
+            className={`text-xs font-medium underline underline-offset-2 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}
           >
             编辑完整用户资料
           </button>
         )}
       </div>
 
-      <div className="grid min-w-0 grid-cols-2 gap-2 rounded-lg border border-gray-200 bg-gray-50 p-2.5 text-xs sm:grid-cols-5">
+      <div className="grid min-w-0 grid-cols-2 gap-2 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-2.5 text-xs tabular-nums sm:grid-cols-5">
         <div>
-          <div className="text-gray-500">等级默认</div>
-          <div className="mt-0.5 font-semibold text-gray-800">{formatCurrency(summary.tierDefaultLimit)}</div>
+          <div className="text-[var(--brand-color-text-secondary)]">等级默认</div>
+          <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(summary.tierDefaultLimit)}</div>
         </div>
         <div>
-          <div className="text-gray-500">当前生效总额度</div>
-          <div className="mt-0.5 font-semibold text-gray-900">{formatCurrency(summary.effectiveLimit)}</div>
+          <div className="text-[var(--brand-color-text-secondary)]">当前生效总额度</div>
+          <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(summary.effectiveLimit)}</div>
         </div>
         <div>
-          <div className="text-gray-500">已用额度</div>
-          <div className="mt-0.5 font-semibold text-gray-800">{formatCurrency(summary.usedAmount)}</div>
+          <div className="text-[var(--brand-color-text-secondary)]">已用额度</div>
+          <div className="mt-0.5 font-semibold text-[var(--brand-color-text)]">{formatCurrency(summary.usedAmount)}</div>
         </div>
         <div>
-          <div className="text-gray-500">当前可用</div>
-          <div className={`mt-0.5 font-semibold ${summary.availableAmount <= 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+          <div className="text-[var(--brand-color-text-secondary)]">当前可用</div>
+          <div className={`mt-0.5 font-semibold ${summary.availableAmount <= 0 ? 'text-[var(--brand-color-warning-text)]' : 'text-[var(--brand-color-success-text)]'}`}>
             {formatCurrency(summary.availableAmount)}
           </div>
         </div>
         <div>
-          <div className="text-gray-500">保存后预计生效</div>
-          <div className="mt-0.5 font-semibold text-brand-700">{formatCurrency(previewLimit)}</div>
+          <div className="text-[var(--brand-color-text-secondary)]">保存后预计生效</div>
+          <div className={`mt-0.5 font-semibold ${uiSurfaces.textInteractive}`}>{formatCurrency(previewLimit)}</div>
         </div>
       </div>
 
       {typeof suggestedMinTotal === 'number' && suggestedMinTotal > summary.effectiveLimit && canWriteCredit && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-3 py-2 text-xs text-[var(--brand-color-warning-text)]">
           <span>要接受本单，客户生效总额度需至少达到 <b>{formatCurrency(suggestedMinTotal)}</b>。</span>
           <div className="flex flex-wrap gap-2 sm:ml-auto">
             {neededShortfallForDraft !== null && neededShortfallForDraft > 0 && (
@@ -195,7 +196,7 @@ function CreditEditorForm({
                   updateFields({ temporaryLimit: String(neededShortfallForDraft), temporaryUntil: temporaryUntil || addDaysToShanghaiDate(30) });
                   setFeedback(null);
                 }}
-                className="rounded border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-800 hover:bg-amber-100"
+                className={`px-2.5 py-1 text-xs ${uiSurfaces.button}`}
               >
                 填入本单所需临时额度 (+{formatCurrency(neededShortfallForDraft)})
               </button>
@@ -206,7 +207,7 @@ function CreditEditorForm({
                 updateFields({ creditOverride: String(suggestedMinTotal) });
                 setFeedback(null);
               }}
-              className="rounded border border-brand-300 bg-white px-2.5 py-1 font-medium text-brand-700 hover:bg-brand-50"
+              className={`px-2.5 py-1 text-xs ${uiSurfaces.buttonSecondary}`}
             >
               填入所需永久额度 ({formatCurrency(suggestedMinTotal)})
             </button>
@@ -216,7 +217,7 @@ function CreditEditorForm({
 
       <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div>
-          <label htmlFor={`${idPrefix}-override`} className="text-xs font-medium text-gray-700">
+          <label htmlFor={`${idPrefix}-override`} className="text-xs font-medium text-[var(--brand-color-text-secondary)]">
             永久额度（覆盖等级默认）
           </label>
           <input
@@ -229,12 +230,12 @@ function CreditEditorForm({
             disabled={!canWriteCredit}
             title={canWriteCredit ? undefined : '修改授信需要财务权限'}
             placeholder={`留空按等级默认 ${formatCurrency(summary.tierDefaultLimit)}`}
-            className="mt-1 w-full rounded border border-gray-200 px-2 py-1.5 text-sm text-gray-900 disabled:bg-gray-50 disabled:text-gray-500"
+            className={`mt-1 w-full px-2 py-1.5 text-sm disabled:opacity-60 ${uiSurfaces.inputCompact}`}
           />
         </div>
 
         <div>
-          <label htmlFor={`${idPrefix}-temporary`} className="text-xs font-medium text-gray-700">
+          <label htmlFor={`${idPrefix}-temporary`} className="text-xs font-medium text-[var(--brand-color-text-secondary)]">
             临时额度（叠加生效）
           </label>
           <input
@@ -246,13 +247,13 @@ function CreditEditorForm({
             onChange={(e) => updateFields({ temporaryLimit: e.target.value })}
             disabled={!canWriteCredit}
             title={canWriteCredit ? undefined : '修改授信需要财务权限'}
-            className="mt-1 w-full rounded border border-gray-200 px-2 py-1.5 text-sm text-gray-900 disabled:bg-gray-50 disabled:text-gray-500"
+            className={`mt-1 w-full px-2 py-1.5 text-sm disabled:opacity-60 ${uiSurfaces.inputCompact}`}
           />
         </div>
 
         <div>
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor={`${idPrefix}-until`} className="text-xs font-medium text-gray-700">
+            <label htmlFor={`${idPrefix}-until`} className="text-xs font-medium text-[var(--brand-color-text-secondary)]">
               临时额度到期日
             </label>
             {canWriteCredit && (
@@ -260,14 +261,14 @@ function CreditEditorForm({
                 <button
                   type="button"
                   onClick={() => updateFields({ temporaryUntil: addDaysToShanghaiDate(7) })}
-                  className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-700 hover:bg-gray-200"
+                  className="rounded border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]"
                 >
                   +7天
                 </button>
                 <button
                   type="button"
                   onClick={() => updateFields({ temporaryUntil: addDaysToShanghaiDate(30) })}
-                  className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-700 hover:bg-gray-200"
+                  className="rounded border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]"
                 >
                   +30天
                 </button>
@@ -281,12 +282,12 @@ function CreditEditorForm({
             onChange={(e) => updateFields({ temporaryUntil: e.target.value })}
             disabled={!canWriteCredit}
             title={canWriteCredit ? '到期日当天 23:59 前（北京时间）生效' : '修改授信需要财务权限'}
-            className="mt-1 w-full rounded border border-gray-200 px-2 py-1.5 text-sm text-gray-900 disabled:bg-gray-50 disabled:text-gray-500"
+            className={`mt-1 w-full px-2 py-1.5 text-sm disabled:opacity-60 ${uiSurfaces.inputCompact}`}
           />
         </div>
 
         <div>
-          <label htmlFor={`${idPrefix}-term`} className="text-xs font-medium text-gray-700">
+          <label htmlFor={`${idPrefix}-term`} className="text-xs font-medium text-[var(--brand-color-text-secondary)]">
             账期（天）
           </label>
           <input
@@ -298,12 +299,12 @@ function CreditEditorForm({
             onChange={(e) => updateFields({ paymentTermDays: e.target.value })}
             disabled={!canWriteCredit}
             title={canWriteCredit ? undefined : '修改授信需要财务权限'}
-            className="mt-1 w-full rounded border border-gray-200 px-2 py-1.5 text-sm text-gray-900 disabled:bg-gray-50 disabled:text-gray-500"
+            className={`mt-1 w-full px-2 py-1.5 text-sm disabled:opacity-60 ${uiSurfaces.inputCompact}`}
           />
         </div>
 
         <div>
-          <label htmlFor={`${idPrefix}-status`} className="text-xs font-medium text-gray-700">
+          <label htmlFor={`${idPrefix}-status`} className="text-xs font-medium text-[var(--brand-color-text-secondary)]">
             授信状态
           </label>
           <select
@@ -312,7 +313,7 @@ function CreditEditorForm({
             onChange={(e) => updateFields({ creditStatus: e.target.value })}
             disabled={!canWriteCredit}
             title={canWriteCredit ? undefined : '修改授信需要财务权限'}
-            className="mt-1 w-full rounded border border-gray-200 bg-white px-2 py-1.5 text-sm text-gray-900 disabled:bg-gray-50 disabled:text-gray-500"
+            className={`mt-1 w-full px-2 py-1.5 text-sm disabled:opacity-60 ${uiSurfaces.inputCompact}`}
           >
             {Object.entries(CREDIT_STATUS_LABELS).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
@@ -321,7 +322,7 @@ function CreditEditorForm({
         </div>
 
         <div>
-          <label htmlFor={`${idPrefix}-reason`} className="text-xs font-medium text-gray-700">
+          <label htmlFor={`${idPrefix}-reason`} className="text-xs font-medium text-[var(--brand-color-text-secondary)]">
             调整说明
           </label>
           <input
@@ -332,17 +333,17 @@ function CreditEditorForm({
             onChange={(e) => setReason(e.target.value)}
             disabled={!canWriteCredit}
             placeholder={defaultReason || '如：客户资质核验通过，调高永久额度'}
-            className="mt-1 w-full rounded border border-gray-200 px-2 py-1.5 text-sm text-gray-900 disabled:bg-gray-50 disabled:text-gray-500"
+            className={`mt-1 w-full px-2 py-1.5 text-sm disabled:opacity-60 ${uiSurfaces.inputCompact}`}
           />
         </div>
       </div>
 
       {!canWriteCredit && (
-        <p className="text-xs text-amber-700">修改永久额度、临时额度或账期需要财务权限（finance.write）。</p>
+        <p className="text-xs text-[var(--brand-color-warning-text)]">修改永久额度、临时额度或账期需要财务权限（finance.write）。</p>
       )}
 
       {feedback && (
-        <p className={`text-xs ${feedback.type === 'success' ? 'text-green-600' : 'text-red-600'}`} role="status">
+        <p className={`text-xs ${feedback.type === 'success' ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-error-text)]'}`} role="status">
           {feedback.text}
         </p>
       )}
@@ -352,7 +353,7 @@ function CreditEditorForm({
           type="button"
           onClick={() => void submitCredit()}
           disabled={saving || !canWriteCredit}
-          className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+          className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs disabled:opacity-50 ${uiSurfaces.buttonPrimary}`}
         >
           <Save className="h-3.5 w-3.5" />
           {saving ? '保存中...' : '保存授信'}
@@ -362,7 +363,7 @@ function CreditEditorForm({
             type="button"
             onClick={onCancel}
             disabled={saving}
-            className="inline-flex items-center gap-1 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-200"
+            className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs ${uiSurfaces.buttonGhost}`}
           >
             <X className="h-3.5 w-3.5" />
             收起

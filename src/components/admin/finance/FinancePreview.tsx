@@ -1,7 +1,8 @@
 'use client';
 
 import type { previewFinanceAction } from '@/lib/finance-actions';
-import { button, money, primary } from '@/components/admin/purchases/PurchaseLineForm';
+import { button, money, primary, workbenchPreBox, workbenchPreviewBox } from '@/components/admin/purchases/PurchaseLineForm';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import { actionLabels, dateLabel, paymentCaseProgressLabels, triggerLabels } from './FinanceForm';
 
 export type FinancePreviewResult = Awaited<ReturnType<typeof previewFinanceAction>>;
@@ -11,8 +12,8 @@ export default function FinancePreview({ preview, busy, onConfirm, onBack }: {
 }) {
   const { snapshot } = preview;
   const op = snapshot.operation;
-  return <section aria-label="票款操作预览" className="space-y-2 rounded border border-slate-300 bg-slate-50 p-4 text-sm">
-    <h3 className="text-base font-semibold">{actionLabels[op.action]}</h3>
+  return <section aria-label="票款操作预览" className={`space-y-2 tabular-nums ${workbenchPreviewBox}`}>
+    <h3 className={`text-base font-semibold ${uiSurfaces.titleText}`}>{actionLabels[op.action]}</h3>
     <p>订单 {snapshot.orderId} · 经办人 {snapshot.actor.email}</p>
     {op.action === 'create_plan' && <><p>{op.side === 'customer' ? '客户开票' : '供应商来票'} · {op.issuer} 开给 {op.recipient}</p>
       <p>含税金额 {money(op.grossCents)} · 办理条件 {triggerLabels[op.trigger]} {op.purchaseOrderId && ' · ' + op.purchaseOrderId}</p>
@@ -93,7 +94,7 @@ export default function FinancePreview({ preview, busy, onConfirm, onBack }: {
     {'occurredAt' in op && <p>实际办理 {dateLabel(op.occurredAt)}</p>}
     {'nextReviewAt' in op && op.nextReviewAt && <p>下次跟进 {dateLabel(op.nextReviewAt)}</p>}
     <p>{op.description}</p><p className="break-all">依据 {op.reference} · {op.sha256}</p>
-    <details><summary className="cursor-pointer">查看完整记录和版本</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(snapshot, null, 2)}</pre></details>
+    <details><summary className={`cursor-pointer ${uiSurfaces.textInteractive}`}>查看完整记录和版本</summary><pre className={`max-h-64 ${workbenchPreBox}`}>{JSON.stringify(snapshot, null, 2)}</pre></details>
     <div className="flex gap-2"><button className={primary} disabled={busy} onClick={onConfirm}>确认{actionLabels[op.action]}</button>
       <button className={button} disabled={busy} onClick={onBack}>返回核对</button></div>
   </section>;

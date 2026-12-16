@@ -1,13 +1,16 @@
+import { AmbiguousCheckoutCustomerError, assertCustomerNotDeactivated, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { withUniqueInquiryPublicId } from '@/data/inquiry-order-number';
 import { rateLimitAsyncWithWindow } from '@/lib/rateLimit';
 import { prisma } from '@/lib/prisma';
 import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, CustomerUnavailableProductError, verifyAndPriceItems, type PriceLookupItem } from '@/lib/pricing';
+import { assertCatalogLinesAvailable } from '@/lib/product-visibility';
 import { reportError } from '@/lib/errorReporting';
 import { requireActiveSession } from '@/lib/session';
 import { sendAdminOperationalEmail } from '@/lib/mail';
 import { toInquiryItemCreates } from '@/lib/commerce-records';
 import { assertNoPendingForcedAck } from '@/lib/notification-ack';
+import { incompleteRegistrationResponse, isRegistrationFormal } from '@/lib/registration-stage';
 import { resolveRecordOwnership } from '@/lib/organization-record-access';
 import { organizationRbacErrorStatus, OrganizationRbacError } from '@/lib/organization-service';
 import { buildCheckoutRequestFingerprint, isUniqueConstraintError, validCheckoutAttemptId } from '@/lib/checkout-idempotency';
@@ -73,8 +76,16 @@ export async function POST(req: NextRequest) {
 
     // Commerce restrictions are checked before an existing keyed request can replay.
     if (sessionUserId) {
-      const actor = await prisma.user.findUnique({ where: { id: sessionUserId }, select: { isFrozen: true, isBlacklisted: true, approvalStatus: true, creditAccount: { select: { status: true } } } });
-      if (actor?.isFrozen || actor?.isBlacklisted || actor?.approvalStatus === 'rejected' || actor?.creditAccount?.status === 'paused' || actor?.creditAccount?.status === 'overdue_hold') {
+      const actor = await prisma.user.findUnique({ where: { id: sessionUserId }, select: { role: true, registrationStage: true, isFrozen: true, isBlacklisted: true, deactivatedAt: true, approvalStatus: true, creditAccount: { select: { status: true } } } });
+      // Do not trust a stale/mocked session identity. The account must still
+      // exist and be usable at the point the inquiry is submitted.
+      if (!actor || actor.deactivatedAt) {
+        return NextResponse.json({ error: '账户当前无法提交采购订单或询价。' }, { status: 403 });
+      }
+      if (!isRegistrationFormal(actor)) {
+        return incompleteRegistrationResponse();
+      }
+      if (actor.isFrozen || actor.isBlacklisted || actor.approvalStatus === 'rejected' || actor.creditAccount?.status === 'paused' || actor.creditAccount?.status === 'overdue_hold') {
         return NextResponse.json({ error: '账户当前无法提交采购订单或询价。' }, { status: 403 });
       }
     }
@@ -104,7 +115,9 @@ export async function POST(req: NextRequest) {
 
     const itemsArray = Array.isArray(items) ? items : [];
     // Server-side price verification: never trust client-submitted prices
-    const { verifiedItems, verifiedSubtotal, mismatchedCount } = await verifyAndPriceItems(itemsArray, { userId: sessionUserId, allowQuoteRequired: true });
+    const { verifiedItems, verifiedSubtotal, mismatchedCount } = await verifyAndPriceItems(itemsArray, {
+      userId: sessionUserId, allowQuoteRequired: true, requireCatalogAvailability: true,
+    });
     if (mismatchedCount > 0) {
       console.warn(`[inquiry POST] ${mismatchedCount} item(s) missing DB price; using client price`);
     }
@@ -113,6 +126,7 @@ export async function POST(req: NextRequest) {
       return {
         ...(original ?? {}),
         productId: item.productId,
+        variantId: item.variantId ?? null,
         catalogNumber: item.catalogNumber,
         name: item.name,
         price: item.quoteRequired ? null : item.unitPrice,
@@ -139,10 +153,13 @@ export async function POST(req: NextRequest) {
     if (sessionUserId) {
       const user = await prisma.user.findUnique({
         where: { id: sessionUserId },
-        select: { isNewUser: true, phone: true, phoneVerifiedAt: true, approvalStatus: true, isBlacklisted: true, isFrozen: true, role: true, identity: true, advisorName: true, advisorPhone: true, creditAccount: { select: { status: true } } },
+        select: { isNewUser: true, phone: true, phoneVerifiedAt: true, approvalStatus: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, role: true, identity: true, advisorName: true, advisorPhone: true, creditAccount: { select: { status: true } } },
       });
       const forcedAckBlock = await assertNoPendingForcedAck(sessionUserId, user?.role);
       if (forcedAckBlock) return forcedAckBlock;
+      if (user?.deactivatedAt) {
+        return NextResponse.json({ error: '账户已停用，暂时无法提交订单或询价。' }, { status: 403 });
+      }
       if (user?.isFrozen) {
         return NextResponse.json({ error: '账户已冻结，暂时无法提交订单或询价。' }, { status: 403 });
       }
@@ -201,6 +218,8 @@ export async function POST(req: NextRequest) {
     let id = '';
     try {
       id = await withUniqueInquiryPublicId(prisma, async (tx, inquiryId) => {
+        await assertCustomerNotDeactivated(tx, sessionUserId);
+        await assertCatalogLinesAvailable(tx, verifiedItems);
         await tx.inquiry.create({
           data: {
             id: inquiryId,
@@ -233,6 +252,7 @@ export async function POST(req: NextRequest) {
         return inquiryId;
       });
     } catch (error) {
+      if (error instanceof AmbiguousCheckoutCustomerError || error instanceof DeactivatedCustomerError) return error.response();
       if (isUniqueConstraintError(error) && checkoutAttemptId) {
         const winner = await prisma.inquiry.findUnique({ where: { checkoutAttemptId } });
         if (winner) {
@@ -273,12 +293,15 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof CustomerUnavailableProductError) {
       return NextResponse.json(
-        { error: `${err.productName} 已下架，无法提交询价`, catalogNumber: err.catalogNumber },
+        { error: `${err.customerMessage}，无法提交询价。`, catalogNumber: err.catalogNumber },
         { status: 400 },
       );
     }
     if (err instanceof Error && err.message === AMBIGUOUS_PRODUCT_CATALOG_NUMBER) {
       return NextResponse.json({ error: '部分商品需要确认品牌后再提交询价。' }, { status: 400 });
+    }
+    if (err instanceof Error && ['PRODUCT_VARIANT_NOT_FOUND', 'PRODUCT_VARIANT_MISMATCH', 'PRODUCT_CATALOG_MISMATCH', 'PRODUCT_BRAND_MISMATCH'].includes(err.message)) {
+      return NextResponse.json({ error: '部分商品或规格已变更，请重新选择后再提交询价。' }, { status: 400 });
     }
     reportError(err, { tags: { route: 'inquiry' } });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

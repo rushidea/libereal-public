@@ -92,6 +92,7 @@ export interface AdminInquiryRecord {
   hasUnresolvedPricing?: boolean;
   status: string;
   createdAt: string;
+  archivedAt?: string | null;
   paymentMethod?: string | null;
   notes?: string | null;
   userId?: string | null;

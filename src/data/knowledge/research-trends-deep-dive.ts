@@ -8,6 +8,7 @@ import { getB07TopicBySlug } from './research-trends-b07';
 import { getB08TopicBySlug } from './research-trends-b08';
 import { getB09TopicBySlug } from './research-trends-b09';
 import { getB10TopicBySlug } from './research-trends-b10';
+import { b11Snapshot, getB11TopicBySlug } from './research-trends-b11';
 
 export const dedicatedResearchTrendSlugs = ['tumor-spatial-immunity'] as const;
 
@@ -38,5 +39,7 @@ export function getResearchDeepDiveTopicBySlug(slug: string) {
   if (b09) return { ...b09, batchId: 'B09', batchTitle: '感染监测、疫苗与核酸递送' } as const;
   const b10 = getB10TopicBySlug(slug);
   if (b10) return { ...b10, batchId: 'B10', batchTitle: '神经技术、分子诊断与数字临床证据' } as const;
+  const b11 = getB11TopicBySlug(slug);
+  if (b11) return { ...b11, batchId: 'B11', batchTitle: b11Snapshot.title } as const;
   return null;
 }

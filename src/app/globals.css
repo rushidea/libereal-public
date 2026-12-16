@@ -342,14 +342,13 @@ html.dark body {
 }
 
 .research-topic-hero-image {
-  opacity: 0.26;
-  mix-blend-mode: multiply;
+  opacity: 0.28;
+  filter: brightness(1.06) contrast(1.05);
 }
 
 html.dark .research-topic-hero-image {
-  opacity: 0.24;
-  filter: invert(1) hue-rotate(155deg) saturate(0.62) contrast(1.08);
-  mix-blend-mode: screen;
+  opacity: 0.30;
+  filter: invert(1) hue-rotate(155deg) saturate(0.75) brightness(0.96) contrast(1.18);
 }
 
 html.dark .research-topic-hero-art--integrated .research-topic-hero-image {
@@ -365,7 +364,7 @@ html.dark .research-topic-hero-art--integrated .research-topic-hero-image {
   }
 
   .research-topic-hero-image {
-    opacity: 0.9;
+    opacity: 0.94;
   }
 
   .research-topic-hero-art--integrated {
@@ -384,7 +383,7 @@ html.dark .research-topic-hero-art--integrated .research-topic-hero-image {
   }
 
   html.dark .research-topic-hero-image {
-    opacity: 0.56;
+    opacity: 0.82;
   }
 
   html.dark .research-topic-hero-art--integrated .research-topic-hero-image {
@@ -1087,8 +1086,10 @@ html.dark :is(input, select, textarea):is(
 .dark .bg-white\/92,
 .dark .bg-white\/90,
 .dark .bg-white\/88,
+.dark .bg-white\/85,
 .dark .bg-white\/82,
 .dark .bg-white\/80,
+.dark .bg-white\/75,
 .dark .bg-white\/74,
 .dark .bg-white\/72,
 .dark .bg-white\/70,
@@ -1214,6 +1215,7 @@ html.dark footer[data-site-footer] :is(a, button):active {
 :root {
   /* Fallback before AdaptiveHeader measures; mobile logo row = 3.5rem */
   --site-header-height: 3.5rem;
+  --site-header-visible-height: var(--site-header-height);
   /* Extra gap between fixed header and page content */
   --site-header-gap: 1rem;
   --site-header-z: 200;
@@ -1225,6 +1227,7 @@ html.dark footer[data-site-footer] :is(a, button):active {
   :root {
     /* Fallback for logo + site-nav / product-nav row */
     --site-header-height: 6.25rem;
+    --site-header-visible-height: var(--site-header-height);
     --site-header-gap: 1.25rem;
   }
 }
@@ -1299,12 +1302,12 @@ header[data-fixed-header="true"] [data-header-popup-section] {
 
 header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup],
 header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup-section] {
-  background-color: rgba(236, 253, 245, 0.82);
+  background-color: rgba(236, 253, 245, 0.96);
 }
 
 html.dark header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup],
 html.dark header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup-section] {
-  background-color: color-mix(in srgb, var(--brand-color-bg-elevated) 84%, transparent);
+  background-color: color-mix(in srgb, var(--brand-color-bg-elevated) 96%, transparent);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -1315,7 +1318,7 @@ html.dark header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup
 
   header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup],
   header[data-fixed-header="true"] nav[data-site-nav] [data-header-popup-section] {
-    background-color: rgba(236, 253, 245, 0.9);
+    background-color: rgba(236, 253, 245, 0.98);
   }
 }
 
@@ -1492,5 +1495,142 @@ body[data-suppress-knocket="true"] #contact-widget-auto {
 @media (prefers-reduced-motion: reduce) {
   .notification-bell-pulse {
     animation: none;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   Day/Night Optical Lighting & Dual-Poster Crossfade
+   - Single photographs gently dim in night mode and brighten in day mode.
+   - Paired day/night posters crossfade smoothly with optical exposure shift.
+   - Never apply filter/transform to html/body or header ancestors.
+   - Transition delays only activate while html[data-theme-transition] is set.
+   ───────────────────────────────────────────────────────────────── */
+.libereal-light-media {
+  filter: var(--light-media-filter);
+  transition:
+    filter 260ms var(--light-transition-ease),
+    transform 500ms var(--brand-motion-ease-out);
+}
+
+.libereal-light-media-hero {
+  filter: var(--light-media-hero-filter);
+  transition:
+    filter 260ms var(--light-transition-ease),
+    transform 500ms var(--brand-motion-ease-out);
+}
+
+.group:hover .libereal-light-media,
+.group:focus-visible .libereal-light-media,
+.libereal-light-card:hover .libereal-light-media,
+.libereal-light-card:focus-within .libereal-light-media,
+[data-light-spotlight="true"] .libereal-light-media {
+  filter: var(--light-media-hover-filter);
+}
+
+.libereal-light-dual-day {
+  opacity: var(--light-dual-day-opacity);
+  filter: var(--light-dual-day-filter);
+  transition:
+    opacity var(--light-media-transition-duration) var(--light-transition-ease),
+    filter 260ms var(--light-transition-ease),
+    transform 500ms var(--brand-motion-ease-out);
+}
+
+html.dark .libereal-light-dual-day {
+  pointer-events: none;
+}
+
+.libereal-light-dual-night {
+  opacity: var(--light-dual-night-opacity);
+  filter: var(--light-dual-night-filter);
+  transition:
+    opacity var(--light-media-transition-duration) var(--light-transition-ease),
+    filter 260ms var(--light-transition-ease),
+    transform 500ms var(--brand-motion-ease-out);
+}
+
+html:not(.dark) .libereal-light-dual-night {
+  pointer-events: none;
+}
+
+html:not(.dark) .group:hover .libereal-light-dual-day,
+html:not(.dark) .group:focus-visible .libereal-light-dual-day,
+html:not(.dark) .libereal-light-card:hover .libereal-light-dual-day,
+html:not(.dark) .libereal-light-card:focus-within .libereal-light-dual-day {
+  filter: var(--light-dual-hover-filter);
+}
+
+html.dark .group:hover .libereal-light-dual-night,
+html.dark .group:focus-visible .libereal-light-dual-night,
+html.dark .libereal-light-card:hover .libereal-light-dual-night,
+html.dark .libereal-light-card:focus-within .libereal-light-dual-night {
+  filter: var(--light-dual-hover-filter);
+}
+
+.libereal-light-hero,
+.libereal-light-card {
+  --light-rim-shadow: var(--light-surface-rim);
+}
+
+html[data-theme-transition],
+html[data-theme-transition] body,
+html[data-theme-transition] .libereal-page,
+html[data-theme-transition] .libereal-service-page,
+html[data-theme-transition] .libereal-panel,
+html[data-theme-transition] .libereal-panel-strong,
+html[data-theme-transition] .libereal-toolbar,
+html[data-theme-transition] .libereal-light-hero,
+html[data-theme-transition] .libereal-light-card,
+html[data-theme-transition] header[data-fixed-header="true"] {
+  transition:
+    background-color var(--light-transition-duration) var(--light-transition-ease),
+    border-color var(--light-transition-duration) var(--light-transition-ease),
+    color var(--light-transition-duration) var(--light-transition-ease),
+    box-shadow var(--light-transition-duration) var(--light-transition-ease),
+    transform 200ms var(--brand-motion-ease-out);
+}
+
+html[data-theme-transition] .libereal-light-media,
+html[data-theme-transition] .libereal-light-media-hero,
+html[data-theme-transition] .libereal-light-dual-day,
+html[data-theme-transition] .libereal-light-dual-night {
+  transition:
+    opacity var(--light-media-transition-duration) var(--light-transition-ease),
+    filter var(--light-media-transition-duration) var(--light-transition-ease),
+    transform 500ms var(--brand-motion-ease-out);
+}
+
+html[data-theme-transition] [data-light-tier="hero"],
+html[data-theme-transition] [data-light-tier="hero"] .libereal-light-media,
+html[data-theme-transition] [data-light-tier="hero"] .libereal-light-media-hero,
+html[data-theme-transition] [data-light-tier="hero"] .libereal-light-dual-day,
+html[data-theme-transition] [data-light-tier="hero"] .libereal-light-dual-night {
+  transition-delay: 0ms;
+}
+
+html[data-theme-transition] [data-light-tier="promo"],
+html[data-theme-transition] [data-light-tier="promo"] .libereal-light-media,
+html[data-theme-transition] [data-light-tier="promo"] .libereal-light-media-hero,
+html[data-theme-transition] [data-light-tier="promo"] .libereal-light-dual-day,
+html[data-theme-transition] [data-light-tier="promo"] .libereal-light-dual-night {
+  transition-delay: 280ms;
+}
+
+html[data-theme-transition] [data-light-tier="card"],
+html[data-theme-transition] [data-light-tier="card"] .libereal-light-media,
+html[data-theme-transition] [data-light-tier="card"] .libereal-light-media-hero,
+html[data-theme-transition] [data-light-tier="card"] .libereal-light-dual-day,
+html[data-theme-transition] [data-light-tier="card"] .libereal-light-dual-night {
+  transition-delay: 560ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .libereal-light-media,
+  .libereal-light-media-hero,
+  .libereal-light-dual-day,
+  .libereal-light-dual-night,
+  html[data-theme-transition] * {
+    transition-duration: 0ms !important;
+    transition-delay: 0ms !important;
   }
 }

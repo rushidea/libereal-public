@@ -202,4 +202,32 @@ describe('客户与经办人从原订单进入售后',()=>{
     await screen.findByText(/文件夹 × 1 · 少发或遗失 · 经办人跟进中/);
     await waitFor(()=>expect(attempts).toHaveLength(2));expect(attempts[1]).toEqual(attempts[0]);
   });
+
+  it('按统计卡筛选待认领售后案件并支持从订单详情返回队列',async()=>{
+    const desk={order:{id:order,status:'confirmed',acceptedAt:'2026-11-01T01:00:00Z'},lines:[line],shortfalls:[],deliveries:[],cases:[],refundDrafts:[],invoiceChoices:[]};
+    vi.stubGlobal('fetch',vi.fn((input:string)=>{
+      if (input.includes('orderId=')) return res({workspace:desk,permissions:['admin.access','orders.read']});
+      return res({
+        permissions:['admin.access','orders.read'],
+        cases:[
+          {id:'CASE-UNCLAIMED',orderId:'ORD-CLAIM-1',quantity:1,issue:'quality',ownerId:null,customerState:'reported',supplierState:'unreviewed',item:{name:'合成离心管'}},
+          {id:'CASE-OWNED',orderId:order,quantity:2,issue:'shortage',ownerId:'clerk-1',customerState:'reviewing',supplierState:'following',item:{name:line.name}},
+        ],
+        unassigned:[{id:'LOSS-9',orderId:'ORD-LOSS-9',orderItemId:'item-9',name:'异常商品',reference:'EXP-9',remaining:1}],
+      });
+    }));
+    const {container}=render(<AfterSalesManager initialOrder=""/>);
+    expect(await screen.findByRole('button',{name:'ORD-CLAIM-1'})).toBeInTheDocument();
+    expect(screen.getByText('待认领')).toBeInTheDocument();
+    expect(container.innerHTML).not.toMatch(/\b(bg-white|bg-slate-50|text-slate-900|text-slate-600|text-red-700|text-green-800)\b/);
+
+    const stats=screen.getByRole('group',{name:'售后队列统计'});
+    fireEvent.click(within(stats).getByRole('button',{name:/待认领案件/}));
+    expect(screen.queryByRole('button',{name:order})).not.toBeInTheDocument();
+    fireEvent.click(within(stats).getByRole('button',{name:/待认领案件/}));
+    fireEvent.click(screen.getByRole('button',{name:order}));
+    expect(await screen.findByRole('heading',{name:`原订单 ${order}`})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'返回售后队列'}));
+    expect(await screen.findByRole('button',{name:'ORD-CLAIM-1'})).toBeInTheDocument();
+  });
 });

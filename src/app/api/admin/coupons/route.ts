@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { couponScopeWriteData } from '@/lib/coupon-service';
 import { requireAdmin } from '@/lib/session';
+import { authorizePricingWriteRequest, ensurePricingWriteSession } from '@/lib/admin-pricing-write-auth';
 
 function newCouponCode(): string {
   // 12 位大写字母+数字券码（排除易混淆字符）
@@ -30,17 +31,33 @@ export async function GET() {
 
 /** POST：创建券模板（无门槛券 → 待授权；满减券 → 直接生效）；action=issue 时发放券 */
 export async function POST(request: Request) {
-  const user = await requireAdmin('pricing.write');
-  if (user instanceof NextResponse) return user;
+  const preliminary = await ensurePricingWriteSession();
+  if (preliminary instanceof NextResponse) return preliminary;
 
   try {
-    const body = await request.json();
-    const { action } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: '请求内容格式无效' }, { status: 400 });
+    }
+    const auth = await authorizePricingWriteRequest(request, body);
+    if (auth instanceof NextResponse) return auth;
+
+    const { action } = body as { action?: unknown };
     if (action === 'issue') {
-      return await issueCoupon(request, user);
+      return await issueCoupon(body as Record<string, unknown>, auth.admin, auth.consume);
     }
 
-    const { name, type, threshold, discount, validDays, maxUses, description, scopeType, scopeTargets } = body;
+    const { name, type, threshold, discount, validDays, maxUses, description, scopeType, scopeTargets } = body as {
+      name?: unknown;
+      type?: unknown;
+      threshold?: unknown;
+      discount?: unknown;
+      validDays?: unknown;
+      maxUses?: unknown;
+      description?: unknown;
+      scopeType?: unknown;
+      scopeTargets?: unknown;
+    };
 
     if (!name || typeof name !== 'string' || name.trim() === '') {
       return NextResponse.json({ error: '券名称不能为空' }, { status: 400 });
@@ -58,6 +75,9 @@ export async function POST(request: Request) {
     const scope = await couponScopeWriteData({ scopeType, scopeTargets });
     if (!scope.ok) return NextResponse.json({ error: scope.error }, { status: 400 });
 
+    const consumeErr = await auth.consume();
+    if (consumeErr) return consumeErr;
+
     const now = new Date();
     // 无门槛券：模板生成即需二次授权（安全红线：避免错误生成）
     const requiresApproval = couponType === 'unrestricted';
@@ -70,9 +90,9 @@ export async function POST(request: Request) {
         stackable: couponType === 'unrestricted',
         requiresApproval,
         approvalStatus: requiresApproval ? 'pending' : 'auto',
-        createdBy: user.id ?? null,
+        createdBy: auth.admin.id ?? null,
         maxUses: Number(maxUses) > 0 ? Number(maxUses) : 0,
-        description: description?.trim() || null,
+        description: typeof description === 'string' && description.trim() ? description.trim() : null,
         scopeType: scope.scopeType,
         scopeTargets: scope.scopeTargets,
         validFrom: now,
@@ -94,10 +114,13 @@ export async function POST(request: Request) {
   }
 }
 
-/** 发放券（定向/通用；无门槛券发放同样需二次授权）。user 已通过权限校验。 */
-async function issueCoupon(request: Request, user: { id?: string | null }) {
+/** 发放券（定向/通用；无门槛券发放同样需二次授权）。user 已通过权限与步进校验。 */
+async function issueCoupon(
+  body: Record<string, unknown>,
+  user: { id?: string | null },
+  consumeStepUp: () => Promise<NextResponse | null>,
+) {
   try {
-    const body = await request.json();
     const { couponId, userId, count } = body;
     if (!couponId || typeof couponId !== 'string') {
       return NextResponse.json({ error: '缺少券模板 id' }, { status: 400 });
@@ -105,9 +128,15 @@ async function issueCoupon(request: Request, user: { id?: string | null }) {
     const coupon = await prisma.coupon.findUnique({ where: { id: couponId } });
     if (!coupon) return NextResponse.json({ error: '券模板不存在' }, { status: 404 });
 
+    const targetUserId = typeof userId === 'string' && userId.trim() ? userId.trim() : null;
+    if (targetUserId) {
+      const targetUser = await prisma.user.findUnique({ where: { id: targetUserId }, select: { id: true } });
+      if (!targetUser) return NextResponse.json({ error: '目标用户不存在' }, { status: 404 });
+    }
+
     // 无门槛券发放二次授权：创建实例即标记 pending，管理员确认后 active
     const requiresIssueApproval = coupon.requiresApproval;
-    const issueCount = Math.max(1, Math.min(Number(count) || 1, 100));
+    const issueCount = Math.max(1, Math.min(Math.floor(Number(count) || 1), 100));
 
     // 模板总量红线：maxUses>0 时，已发放实例数 + 本次发放数不得超过 maxUses
     if (coupon.maxUses > 0) {
@@ -123,6 +152,9 @@ async function issueCoupon(request: Request, user: { id?: string | null }) {
       }
     }
 
+    const consumeErr = await consumeStepUp();
+    if (consumeErr) return consumeErr;
+
     const instances = [];
     for (let i = 0; i < issueCount; i++) {
       let code = newCouponCode();
@@ -135,7 +167,7 @@ async function issueCoupon(request: Request, user: { id?: string | null }) {
       const inst = await prisma.couponInstance.create({
         data: {
           couponId: coupon.id,
-          userId: userId || null,
+          userId: targetUserId,
           code,
           status: requiresIssueApproval ? 'pending' : 'active',
           issueApprovalStatus: requiresIssueApproval ? 'pending' : 'auto',
@@ -149,6 +181,7 @@ async function issueCoupon(request: Request, user: { id?: string | null }) {
     return NextResponse.json({
       success: true,
       issued: instances.length,
+      codes: instances.map((inst) => inst.code),
       requiresApproval: requiresIssueApproval,
       message: requiresIssueApproval
         ? `已生成 ${instances.length} 张无门槛券，需管理员二次授权后发放`

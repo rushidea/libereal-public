@@ -6,6 +6,7 @@ import { getEphemeralStore } from '@/lib/ephemeral-store';
 import { getMfaAuthenticatorPresence, createMfaStepUpChallenge, verifyMfaStepUpChallenge } from './mfa-service';
 import type { MfaStepUpVerification } from './mfa-service';
 import { enforceMfaRateLimits } from './mfa-rate-limit';
+import { getAdminMfaPolicy } from './admin-mfa-policy';
 import { isMfaPhase1Enabled, MFA_RECENT_WINDOW_MS } from './mfa-config';
 import { getStagingMfaTestConfig, hashStagingMfaTestCode } from './staging-mfa-test';
 
@@ -36,6 +37,7 @@ type StepUpIntent = {
   sessionId: string;
   action: SecurityStepUpAction;
   method: SecurityStepUpMethod;
+  contactHash?: string;
   codeHash?: string;
   attempts?: number;
   expiresAt?: number;
@@ -76,6 +78,19 @@ async function currentTestConfig(userId: string, action: SecurityStepUpAction) {
   if (!config) return null;
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, isFrozen: true } });
   return user?.role === 'admin' && !user.isFrozen ? config : null;
+}
+
+async function verifiedContact(userId: string, method: 'sms' | 'email') {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, emailVerified: true, phone: true, phoneVerifiedAt: true },
+  });
+  if (!user) return null;
+  const [address, verifiedAt] = method === 'sms'
+    ? [user.phone, user.phoneVerifiedAt] : [user.email, user.emailVerified];
+  if (!address || !verifiedAt) return null;
+  const hash = createHmac('sha256', getSecret()).update(JSON.stringify([address, verifiedAt])).digest('hex');
+  return { address, hash };
 }
 
 export async function getSecurityStepUpAvailability(userId: string, action?: SecurityStepUpAction): Promise<{
@@ -189,16 +204,15 @@ export async function startSecurityStepUp(input: {
     return { challengeId: challenge.id, method: input.method, expiresAt: challenge.expiresAt, challengeToken: challenge.token };
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: input.userId },
-    select: { email: true, phone: true },
-  });
+  const contact = await verifiedContact(input.userId, input.method);
+  if (!contact) throw new Error('SECURITY_STEP_UP_METHOD_UNAVAILABLE');
+  intent.contactHash = contact.hash;
   const code = await sendVerificationCode({
     userId: input.userId,
     action: input.action,
     method: input.method,
-    email: user?.email,
-    phone: user?.phone,
+    email: input.method === 'email' ? contact.address : undefined,
+    phone: input.method === 'sms' ? contact.address : undefined,
   });
   intent.codeHash = hashCode(input.userId, input.action, input.method, code);
   intent.attempts = 0;
@@ -263,6 +277,19 @@ export async function completeSecurityStepUp(input: {
     const currentRaw = await store.get(key);
     if (!currentRaw) return { error: 'expired' };
     const current = JSON.parse(currentRaw) as StepUpIntent;
+    if (input.method === 'staging_test') {
+      const config = await currentTestConfig(input.userId, input.action);
+      if (!config || current.testScope !== config.scope) {
+        await store.compareAndDelete(key, currentRaw);
+        return { error: 'expired' };
+      }
+    } else {
+      const contact = await verifiedContact(input.userId, input.method);
+      if (!contact || current.contactHash !== contact.hash) {
+        await store.compareAndDelete(key, currentRaw);
+        return { error: 'expired' };
+      }
+    }
     const expected = current.codeHash ?? '';
     const remaining = current.expiresAt === undefined ? CODE_TTL_MS : current.expiresAt - Date.now();
     if (remaining <= 0) return { error: 'expired' };
@@ -344,6 +371,13 @@ export async function consumeSecurityStepUpGrant(token: string, input: { userId:
     const grant = JSON.parse(raw) as Partial<StepUpIntent>;
     if (grant.testScope && (await currentTestConfig(input.userId, input.action))?.scope !== grant.testScope) return false;
     if (grant.userId !== input.userId || grant.sessionId !== input.sessionId || grant.action !== input.action) return false;
+    // Some callers consume directly, without a permission-specific session check.
+    if (!grant.testScope && (input.action === 'admin_sensitive' || input.action === 'admin_mfa_policy')) {
+      const admin = await prisma.user.findUnique({
+        where: { id: input.userId }, select: { email: true, role: true },
+      });
+      if (admin?.role !== 'admin' || !(await getAdminMfaPolicy(input.userId, admin.email, true)).satisfied) return false;
+    }
     return store.compareAndDelete(key, raw);
   } catch {
     return false;

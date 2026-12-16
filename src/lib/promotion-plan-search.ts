@@ -1,5 +1,6 @@
 import { promotionSkuKey } from '@/data/promotion-foundation';
 import type { PromotionPlanLine, QualifiedPlanCandidate, SharedQuotaWitness } from './promotion-plan-solver';
+import { matchesAddonMain } from './cart-promotions/matching';
 
 export type PreparedPromotionCandidate = {
   source: QualifiedPlanCandidate;
@@ -23,10 +24,7 @@ const compare = (left: string, right: string) => left < right ? -1 : left > righ
 const candidateError = () => new Error('INVALID_PROMOTION_CANDIDATE');
 
 function qualifies(scope: SharedQuotaWitness['scope'], line: SharedQuotaWitness['qualifiers'][number]) {
-  return line.brand === scope.eligibleBrand
-    && (scope.eligibleTerms.some((term) => line.catalogNumber.startsWith(term))
-      || scope.eligibleExactTerms.includes(line.catalogNumber)
-      || (scope.eligibleNameIncludes.length > 0 && scope.eligibleNameIncludes.every((term) => line.name.toLowerCase().includes(term.toLowerCase()))));
+  return matchesAddonMain(scope, line);
 }
 
 function cartWideQuotas(cart: Cart, choices: Choice[]) {
@@ -158,6 +156,11 @@ function sameFamily(selected: Choice | undefined, next: Choice) {
   return !selected || (selected.id === next.id && selected.source.independent !== undefined && next.source.independent !== undefined);
 }
 
+function conflictingOffers(left: Choice, right: Choice) {
+  if (left.conflictGroupId !== right.conflictGroupId || left.id === right.id) return false;
+  return !left.source.conflictGroupOptionId || left.source.conflictGroupOptionId !== right.source.conflictGroupOptionId;
+}
+
 function sharesQualifier(qualifying: Choice, fixed: Choice, key: string) {
   const sharing = qualifying.source.fixedPriceCompanion;
   return sharing?.promotionId === fixed.id && sharing.qualifiers.includes(key) && !fixed.qualifiers.has(key)
@@ -194,8 +197,9 @@ function selectionEntries(chosen: Choice[]): Entry[] {
     const sharedQuota = first.sharedQuota ? { ...first.sharedQuota, selections } : undefined;
     const addonSelection = first.addonSelection ? { ...first.addonSelection, selections } : undefined;
     const allocationId = JSON.stringify(addonSelection ? [allocationLines, sharedQuota ?? null, addonSelection] : allocationLines);
-    const { promotionId, qualified, conflictGroupId } = first;
-    result.push(toEntry({ promotionId, qualified, ...(conflictGroupId ? { conflictGroupId } : {}), lines, allocationId, ...(sharedQuota ? { sharedQuota } : {}),
+    const { promotionId, qualified, conflictGroupId, conflictGroupOptionId } = first;
+    result.push(toEntry({ promotionId, qualified, ...(conflictGroupId ? { conflictGroupId } : {}), ...(conflictGroupOptionId ? { conflictGroupOptionId } : {}),
+      lines, allocationId, ...(sharedQuota ? { sharedQuota } : {}),
       ...(addonSelection ? { addonSelection } : {}), ...(exclusiveKeys.length ? { exclusiveKeys } : {}) }, family));
   }
   return result.sort((left, right) => compare(left.key, right.key));
@@ -376,7 +380,29 @@ function removeDominatedChoices(choices: Choice[], spend: (units: number) => voi
 }
 
 function optimizeComponent(cart: Cart, component: Component, wideQuotas: ReturnType<typeof cartWideQuotas>,
-  optional: ReadonlySet<string>, charge: () => void, spend: (units: number) => void) {
+  optional: ReadonlySet<string>, charge: () => void, spend: (units: number) => void): { best: Best; omitted: Set<string> } {
+  // When all prices are known and the entire component is one exclusion group,
+  // solve each offer once. A per-SKU search across mutually exclusive offers
+  // would otherwise explore impossible mixtures before finding its lower bound.
+  const first = component.choices[0];
+  if (first?.source.conflictGroupId && component.choices.every((choice) => choice.conflictGroupId === first.conflictGroupId)
+    && [...component.keys].every((key) => cart.get(key)!.totalCents !== null)) {
+    const offers = new Map<string, Choice[]>();
+    for (const choice of component.choices) {
+      const option = JSON.stringify(choice.source.conflictGroupOptionId ? ['offer', choice.source.conflictGroupOptionId] : ['rule', choice.id]);
+      const members = offers.get(option) ?? [];
+      members.push(choice);
+      offers.set(option, members);
+    }
+    if (offers.size > 1) {
+      let best: Best | undefined;
+      for (const choices of offers.values()) {
+        spend(choices.length + component.keys.size);
+        best = mergeOptimal(best, optimizeComponent(cart, { choices, keys: component.keys }, wideQuotas, optional, charge, spend).best);
+      }
+      return { best: best!, omitted: new Set() };
+    }
+  }
   const quotaPlan = component.choices.some((choice) => choice.source.sharedQuota?.cartWide)
     ? independentQuotaPlan(cart, component, wideQuotas, spend) : undefined;
   if (quotaPlan) return { best: quotaPlan, omitted: new Set<string>() };
@@ -421,7 +447,9 @@ function optimizeComponent(cart: Cart, component: Component, wideQuotas: ReturnT
 
   function fits(choice: Choice) {
     spend(1 + choice.claims.size + choice.exclusiveKeys.size);
-    if (!sameFamily(choicesById.get(choice.id)?.[0], choice) || !sameFamily(choicesByGroup.get(choice.conflictGroupId)?.[0], choice)) return false;
+    if (!sameFamily(choicesById.get(choice.id)?.[0], choice)) return false;
+    const offer = choicesByGroup.get(choice.conflictGroupId)?.[0];
+    if (offer && conflictingOffers(offer, choice)) return false;
     for (const key of choice.exclusiveKeys) if (claimsBySku.has(key)) return false;
     for (const key of choice.claims.keys()) {
       if (blocked.has(key)) return false;
@@ -645,7 +673,7 @@ export function findPromotionExclusionProposals(cart: Cart, candidates: Choice[]
           + (choice.source.sharedQuota ? choice.source.sharedQuota.qualifiers.length + choice.source.sharedQuota.selections.length : 0);
         if (work > 250000) return false;
         if (choice === candidate) continue;
-        if (choice.id !== candidate.id && choice.conflictGroupId === candidate.conflictGroupId) return false;
+        if (conflictingOffers(choice, candidate)) return false;
         if ([...choice.exclusiveKeys].some((key) => candidate.claims.has(key))) return false;
         for (const key of choice.exclusiveKeys) exclusive.add(key);
         for (const key of choice.claims.keys()) {
@@ -688,7 +716,7 @@ export function findPromotionExclusionProposals(cart: Cart, candidates: Choice[]
     for (const choice of retained) {
       if (work > 250000 || !excludable.has(choice.id)) continue;
       work += 1 + choice.claims.size + choice.exclusiveKeys.size;
-      if (choice.conflictGroupId === candidate.conflictGroupId
+      if (conflictingOffers(choice, candidate)
         || [...choice.claims.keys()].some((key) => candidate.claims.has(key) || candidate.exclusiveKeys.has(key))
         || [...choice.exclusiveKeys].some((key) => candidate.claims.has(key) || (quota && quotas.get(quota.groupId)?.qualifyingQuantity.has(key)))
         || (choice.source.sharedQuota && (choice.source.sharedQuota.groupId === quota?.groupId
@@ -728,7 +756,10 @@ export function searchPromotionPlan(cart: Cart, candidates: Choice[], maxNodes: 
     if (!Number.isSafeInteger(work) || work > maxWork) throw new Error('PROMOTION_SOLVER_LIMIT');
   };
   const independent = new Map<string, { group: string; orders: Map<string, number>; keysByOrder: Map<number, string>; quota?: string }>();
+  const offerByPromotion = new Map<string, string | undefined>();
   for (const choice of candidates) {
+    if (offerByPromotion.has(choice.id) && offerByPromotion.get(choice.id) !== choice.source.conflictGroupOptionId) throw candidateError();
+    offerByPromotion.set(choice.id, choice.source.conflictGroupOptionId);
     if (!choice.source.independent) continue;
     const axis = independent.get(choice.id) ?? { group: choice.conflictGroupId, orders: new Map(), keysByOrder: new Map(), quota: choice.source.sharedQuota?.groupId };
     const key = choice.claims.keys().next().value!;

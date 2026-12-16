@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+const navigation = vi.hoisted(() => ({ search: '' }));
+
 import AdminOrdersPage from '@/app/admin/orders/page';
-import ArchivedOrdersPage from '@/app/admin/orders/archived/page';
 import type { MerchantOrderApprovalPreview } from '@/lib/order-approval';
 
 vi.mock('next-auth/react', () => ({
@@ -11,7 +12,7 @@ vi.mock('next-auth/react', () => ({
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(navigation.search),
 }));
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -96,6 +97,7 @@ async function completeStagingStepUpDialog(code = '123456') {
 describe('Admin orders MFA step-up flow', () => {
   afterEach(() => {
     cleanup();
+    navigation.search = '';
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -295,9 +297,42 @@ describe('Admin orders MFA step-up flow', () => {
     expect(screen.queryByText('平台接单记录待核实')).not.toBeInTheDocument();
   });
 
-  it('triggers MFA step-up and retries for paymentMethod change, shipment create, points refund, withdraw, and unarchive', async () => {
-    const order = makeOrder({ status: 'confirmed' });
-    vi.stubGlobal('confirm', vi.fn(() => true));
+  it('retries a dual-wallet line return with MFA and displays the returned quantity', async () => {
+    const order = makeOrder({ status: 'confirmed', rebatePointsPolicyVersion: 'test', cashWalletCentsUsed: 111 });
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('/api/admin/access')) return jsonResponse({ permissions: ['orders.read', 'orders.write', 'finance.write'] });
+      if (url.startsWith('/api/admin/orders?')) return jsonResponse({ orders: [order], total: 1, statusCounts: {} });
+      if (url === `/api/admin/orders/${order.id}`) return jsonResponse({ order });
+      if (url.endsWith('/points-refund')) {
+        const body = JSON.parse(String(init?.body));
+        bodies.push(body);
+        return body.stepUpToken ? jsonResponse({ ok: true, reversal: { nextReturnedQty: 1 }, refundPersonalCashWalletCents: 111 })
+          : jsonResponse({ error: 'Admin MFA required' }, 403);
+      }
+      if (url.includes('step-up?')) return jsonResponse({ methods: ['staging_test'], preferredMethod: 'staging_test' });
+      if (url.endsWith('/step-up')) return jsonResponse(JSON.parse(String(init?.body)).challengeId
+        ? { grantToken: 'grant-return', verifiedAt: Date.now() } : { challengeId: 'return', method: 'staging_test' });
+      throw new Error(url);
+    }));
+    render(<AdminOrdersPage />);
+    fireEvent.click((await screen.findAllByText(order.id))[0]);
+    expect(await screen.findByText(/蓝色积分 · 已用 1.11 蓝分/)).toBeVisible();
+    expect(screen.queryByPlaceholderText('按退款金额退积分')).toBeNull();
+    fireEvent.change(screen.getByLabelText('选择订单行'), { target: { value: 'item-1' } });
+    fireEvent.change(screen.getByLabelText('退货数量'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('退货原因'), { target: { value: '客户退货' } });
+    fireEvent.click(screen.getByRole('button', { name: '退货并冲回积分' }));
+    await completeStagingStepUpDialog();
+    expect(await screen.findByText(/累计已退 1 件/)).toHaveTextContent('1.11 蓝分');
+    const request = { orderItemId: 'item-1', returnQuantity: 1, reason: '客户退货' };
+    expect(bodies).toEqual([request, { ...request, stepUpToken: 'grant-return' }]);
+  });
+
+  it('triggers MFA step-up and retries for paymentMethod change on pending order, locks paymentMethod on confirmed order, and retries shipment, points refund, withdraw, and unarchive', async () => {
+    const pendingOrder = makeOrder({ id: 'ORD-MFA-PENDING', status: 'pending' });
+    const confirmedOrder = makeOrder({ id: 'ORD-MFA-CONFIRMED', status: 'confirmed' });
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -305,10 +340,14 @@ describe('Admin orders MFA step-up flow', () => {
         return jsonResponse({ permissions: ['orders.read', 'orders.write', 'finance.write'] });
       }
       if (url.startsWith('/api/admin/orders?')) {
-        return jsonResponse({ orders: [{ ...order, detailLoaded: undefined }], page: 1, pageSize: 20, total: 1, statusCounts: { confirmed: 1 } });
+        const listTarget = url.includes('pending') ? pendingOrder : confirmedOrder;
+        return jsonResponse({ orders: [{ ...listTarget, detailLoaded: undefined }], page: 1, pageSize: 20, total: 1, statusCounts: { pending: 1, confirmed: 1 } });
       }
-      if (url === `/api/admin/orders/${order.id}`) {
-        return jsonResponse({ order });
+      if (url === `/api/admin/orders/${pendingOrder.id}`) {
+        return jsonResponse({ order: pendingOrder });
+      }
+      if (url === `/api/admin/orders/${confirmedOrder.id}`) {
+        return jsonResponse({ order: confirmedOrder });
       }
       if (url === '/api/auth/security/step-up?action=admin_sensitive') {
         return jsonResponse({ methods: ['staging_test'], preferredMethod: 'staging_test' });
@@ -318,18 +357,18 @@ describe('Admin orders MFA step-up flow', () => {
         if (!body.challengeId) return jsonResponse({ challengeId: 'chg-misc', method: 'staging_test' });
         return jsonResponse({ grantToken: 'grant-misc-1', verifiedAt: Date.now() });
       }
-      if (url === `/api/orders/${order.id}` && init?.method === 'PATCH') {
+      if (url === `/api/orders/${pendingOrder.id}` && init?.method === 'PATCH') {
         const body = JSON.parse(String(init.body || '{}')) as { paymentMethod?: string; stepUpToken?: string };
         if (!body.stepUpToken) return jsonResponse({ error: 'Admin MFA required' }, 403);
-        order.paymentMethod = body.paymentMethod || order.paymentMethod;
+        pendingOrder.paymentMethod = body.paymentMethod || pendingOrder.paymentMethod;
         return jsonResponse({ success: true });
       }
-      if (url === `/api/admin/orders/${order.id}/points-refund` && init?.method === 'POST') {
+      if (url === `/api/admin/orders/${confirmedOrder.id}/points-refund` && init?.method === 'POST') {
         const body = JSON.parse(String(init.body || '{}')) as { stepUpToken?: string };
         if (!body.stepUpToken) return jsonResponse({ error: 'Admin MFA required' }, 403);
         return jsonResponse({ ok: true, personal: 50, group: 0 });
       }
-      if (url === `/api/admin/orders/${order.id}/shipments` && init?.method === 'POST') {
+      if (url === `/api/admin/orders/${confirmedOrder.id}/shipments` && init?.method === 'POST') {
         const body = JSON.parse(String(init.body || '{}')) as { stepUpToken?: string };
         if (!body.stepUpToken) return jsonResponse({ error: 'Admin MFA required' }, 403);
         return jsonResponse({ shipment: { id: 'ship-1', method: 'logistics', carrier: '顺丰', trackingNumber: 'SF001' }, orderStatus: 'shipped' }, 201);
@@ -340,26 +379,36 @@ describe('Admin orders MFA step-up flow', () => {
         return jsonResponse({ success: true, count: 1 });
       }
       if (url === '/api/admin/orders/archived') {
-        return jsonResponse({ orders: [{ ...order, archivedAt: '2026-11-22T02:00:00.000Z' }] });
+        return jsonResponse({ orders: [{ ...confirmedOrder, archivedAt: '2026-11-22T02:00:00.000Z' }] });
       }
       throw new Error(`Unexpected fetch: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    // 1. Pending order supports paymentMethod MFA change
+    navigation.search = 'search=pending';
     render(<AdminOrdersPage />);
-    fireEvent.click((await screen.findAllByText(order.id))[0]);
-
-    // Payment method change
-    const selects = await screen.findAllByDisplayValue('锐竞');
-    fireEvent.change(selects[0], { target: { value: 'casmart' } });
+    fireEvent.click((await screen.findAllByText(pendingOrder.id))[0]);
+    const pendingSelect = (await screen.findAllByDisplayValue('锐竞'))[0];
+    expect(pendingSelect).toBeEnabled();
+    fireEvent.change(pendingSelect, { target: { value: 'casmart' } });
     await completeStagingStepUpDialog();
     await waitFor(() => {
       const pmRetry = fetchMock.mock.calls.find(([url, init]) =>
-        String(url) === `/api/orders/${order.id}`
+        String(url) === `/api/orders/${pendingOrder.id}`
         && init?.method === 'PATCH'
         && String(init.body).includes('grant-misc-1'));
       expect(pmRetry).toBeDefined();
     });
+
+    // 2. Confirmed order locks paymentMethod while supporting points refund, shipment, withdraw
+    cleanup();
+    navigation.search = '';
+    render(<AdminOrdersPage />);
+    fireEvent.click((await screen.findAllByText(confirmedOrder.id))[0]);
+    const confirmedSelect = (await screen.findAllByDisplayValue('锐竞'))[0];
+    expect(confirmedSelect).toBeDisabled();
+    expect(await screen.findByText(/付款方式已锁定/)).toBeInTheDocument();
 
     // Points refund
     fireEvent.change(screen.getAllByPlaceholderText('按退款金额退积分')[0], { target: { value: '5' } });
@@ -375,13 +424,15 @@ describe('Admin orders MFA step-up flow', () => {
     await completeStagingStepUpDialog();
     await waitFor(() => {
       const shipRetry = fetchMock.mock.calls.find(([url, init]) =>
-        String(url) === `/api/admin/orders/${order.id}/shipments`
+        String(url) === `/api/admin/orders/${confirmedOrder.id}/shipments`
         && String(init?.body).includes('grant-misc-1'));
       expect(shipRetry).toBeDefined();
     });
 
     // Archive withdraw button
     fireEvent.click(screen.getAllByRole('button', { name: '取消并归档' })[0]);
+    const withdrawConfirm = await screen.findByRole('dialog', { name: '确认取消并归档订单' });
+    fireEvent.click(within(withdrawConfirm).getByRole('button', { name: '取消并归档' }));
     await completeStagingStepUpDialog();
     await waitFor(() => {
       const delRetry = fetchMock.mock.calls.find(([url, init]) =>
@@ -391,10 +442,13 @@ describe('Admin orders MFA step-up flow', () => {
       expect(delRetry).toBeDefined();
     });
 
-    // Archived page unarchive flow
+    // 3. Archived tab unarchive MFA flow
     cleanup();
-    render(<ArchivedOrdersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: '还原' }));
+    navigation.search = 'tab=archived';
+    render(<AdminOrdersPage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: '还原' }))[0]);
+    const restoreConfirm = await screen.findByRole('dialog', { name: '还原订单' });
+    fireEvent.click(within(restoreConfirm).getByRole('button', { name: '确认还原' }));
     await completeStagingStepUpDialog();
     await waitFor(() => {
       const unarchiveRetry = fetchMock.mock.calls.find(([url, init]) =>

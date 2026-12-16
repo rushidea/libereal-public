@@ -28,6 +28,7 @@ import {
   buildDualWalletPreviewLines,
   parseDualWalletCheckoutIntent,
   toCustomerSafeDualWalletSummary,
+  validateDualWalletPaymentCompatibility,
   type CustomerSafeDualWalletSummary,
 } from '@/lib/points-dual-wallet-checkout';
 import {
@@ -35,7 +36,7 @@ import {
   previewDualWalletCheckout,
   releaseUnpaidOrderDualWalletHold,
 } from '@/lib/points-dual-wallet-service';
-import type { DualWalletCheckoutAllocation } from '@/lib/points-tier-engine';
+import type { DualWalletCheckoutAllocation, DualWalletSource } from '@/lib/points-tier-engine';
 import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
 import { OrganizationRbacError, requireOrganizationPermission } from '@/lib/organization-service';
 import { isAlipayReconciliationStatus } from '@/lib/payment-concurrency';
@@ -89,6 +90,7 @@ export type PrepaySettlementInput = {
   pointsMode?: unknown;
   requestedRebatePoints?: unknown;
   requestedCashWalletCents?: unknown;
+  walletSource?: unknown;
   useGroupWallets?: unknown;
   couponCode?: unknown;
   idempotencyKey: string | null;
@@ -173,6 +175,7 @@ export function parsePrepaySettlementBody(
     Object.prototype.hasOwnProperty.call(fields, 'pointsMode')
     || Object.prototype.hasOwnProperty.call(fields, 'requestedRebatePoints')
     || Object.prototype.hasOwnProperty.call(fields, 'requestedCashWalletCents')
+    || Object.prototype.hasOwnProperty.call(fields, 'walletSource')
     || Object.prototype.hasOwnProperty.call(fields, 'useGroupWallets');
   return {
     ok: true,
@@ -188,6 +191,7 @@ export function parsePrepaySettlementBody(
       pointsMode: fields.pointsMode,
       requestedRebatePoints: fields.requestedRebatePoints,
       requestedCashWalletCents: fields.requestedCashWalletCents,
+      walletSource: fields.walletSource,
       useGroupWallets: fields.useGroupWallets,
       couponCode: fields.couponCode,
       idempotencyKey: idempotencyKey ? idempotencyKey : null,
@@ -310,6 +314,14 @@ async function assertActorCanSettle(actor: PrepaySettlementActor, order: { custo
       throw error;
     }
   }
+}
+
+async function assertCommerceAccountUsable(db: Db, actor: PrepaySettlementActor) {
+  // Administrators are rejected by assertActorCanSettle; keep this guard
+  // customer-only so a stale customer session cannot alter a proxy order.
+  if (actor.role === 'admin') return;
+  const user = await db.user.findUnique({ where: { id: actor.id }, select: { deactivatedAt: true } });
+  if (!user || user.deactivatedAt) throw new PrepaySettlementError('账户已停用，暂时无法调整订单付款信息', 403, 'ACCOUNT_DEACTIVATED');
 }
 
 function assertOrderCanSettle(order: SettlementOrder, proxyAccepted: boolean) {
@@ -683,7 +695,7 @@ function parseHeldDualWalletBalances(order: SettlementOrder) {
 async function quoteDualWalletPrepayAmounts(
   db: Db,
   order: SettlementOrder,
-  dualIntent: { requestedRebatePoints: number; requestedCashWalletCents: number; useGroupWallets: boolean },
+  dualIntent: { requestedRebatePoints: number; requestedCashWalletCents: number; walletSource: DualWalletSource; useGroupWallets: boolean },
   couponAdjustment: CheckoutAdjustment | null,
   creditHeldDualWallet: boolean,
 ): Promise<{
@@ -694,6 +706,10 @@ async function quoteDualWalletPrepayAmounts(
 }> {
   const paymentMethod = normalizeOrderPaymentMethod(order.paymentMethod);
   if (!paymentMethod) throw new PrepaySettlementError('请选择有效的付款方式', 400, 'PAYMENT_METHOD_INVALID');
+  const paymentCompat = validateDualWalletPaymentCompatibility(paymentMethod, dualIntent.requestedCashWalletCents);
+  if (!paymentCompat.ok) {
+    throw new PrepaySettlementError(paymentCompat.error, 400, paymentCompat.code);
+  }
   const lineItems = order.orderItems.map((item) => ({ unitPrice: item.unitPrice, quantity: item.quantity }));
   const preserved = order.adjustments
     .filter((adjustment) => !MUTABLE_ADJUSTMENT_TYPE_SET.has(adjustment.type))
@@ -736,6 +752,7 @@ async function quoteDualWalletPrepayAmounts(
     lines: dualLines,
     requestedRebatePoints: dualIntent.requestedRebatePoints,
     requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+    walletSource: dualIntent.walletSource,
     useGroupWallets: dualIntent.useGroupWallets,
     extraBalances: creditHeldDualWallet ? parseHeldDualWalletBalances(order) : undefined,
   });
@@ -785,6 +802,7 @@ async function idempotentEvent(db: Db, orderId: string, key: string) {
 }
 
 async function prepare(db: Db, actor: PrepaySettlementActor, orderId: string, input: PrepaySettlementInput) {
+  await assertCommerceAccountUsable(db, actor);
   const order = await loadSettlementOrder(db, orderId);
   if (!order) throw new PrepaySettlementError('订单不存在', 404, 'ORDER_NOT_FOUND');
   await assertActorCanSettle(actor, order);
@@ -811,12 +829,14 @@ function resolveDualWalletPrepayParams(
   isDualMode: boolean;
   requestedRebatePoints: number;
   requestedCashWalletCents: number;
+  walletSource: DualWalletSource;
   useGroupWallets: boolean;
 } {
   const dualIntent = parseDualWalletCheckoutIntent({
     pointsMode: input.pointsMode,
     requestedRebatePoints: input.requestedRebatePoints,
     requestedCashWalletCents: input.requestedCashWalletCents,
+    walletSource: input.walletSource,
     useGroupWallets: input.useGroupWallets,
     personalPoints: input.personalSpecified ? input.personalPoints : undefined,
     groupPoints: input.groupSpecified ? input.groupPoints : undefined,
@@ -841,28 +861,33 @@ function resolveDualWalletPrepayParams(
       isDualMode: true,
       requestedRebatePoints: dualIntent.requestedRebatePoints,
       requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+      walletSource: dualIntent.walletSource,
       useGroupWallets: dualIntent.useGroupWallets,
     };
   }
   if (order.rebatePointsPolicyVersion != null) {
+    const walletSource: DualWalletSource = order.pointsGroupId ? 'group' : 'personal';
     return {
       isDualMode: true,
       requestedRebatePoints: order.rebatePointsUsed,
       requestedCashWalletCents: order.cashWalletCentsUsed,
-      useGroupWallets: true,
+      walletSource,
+      useGroupWallets: walletSource === 'group',
     };
   }
   return {
     isDualMode: false,
     requestedRebatePoints: 0,
     requestedCashWalletCents: 0,
-    useGroupWallets: true,
+    walletSource: 'personal',
+    useGroupWallets: false,
   };
 }
 
 function dualWalletSelectionFingerprint(args: {
   requestedRebatePoints: number;
   requestedCashWalletCents: number;
+  walletSource: DualWalletSource;
   useGroupWallets: boolean;
   couponCode: string;
 }) {
@@ -870,6 +895,7 @@ function dualWalletSelectionFingerprint(args: {
     dualWallet: true,
     requestedRebatePoints: args.requestedRebatePoints,
     requestedCashWalletCents: args.requestedCashWalletCents,
+    walletSource: args.walletSource,
     useGroupWallets: args.useGroupWallets,
     couponCode: args.couponCode,
   })).digest('hex');
@@ -964,6 +990,7 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
 
     const order = await loadSettlementOrder(tx, orderId);
     if (!order) throw new PrepaySettlementError('订单不存在', 404, 'ORDER_NOT_FOUND');
+    await assertCommerceAccountUsable(tx, actor);
     if (order.customerId !== actor.id) {
       throw new PrepaySettlementError('只能由订单所属客户调整积分和优惠券', 403, 'ORDER_OWNER_REQUIRED');
     }
@@ -977,6 +1004,7 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
       const fingerprint = dualWalletSelectionFingerprint({
         requestedRebatePoints: dualParams.requestedRebatePoints,
         requestedCashWalletCents: dualParams.requestedCashWalletCents,
+        walletSource: dualParams.walletSource,
         useGroupWallets: dualParams.useGroupWallets,
         couponCode: selection.couponCode,
       });

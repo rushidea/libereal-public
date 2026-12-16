@@ -1,7 +1,17 @@
 import type { ProductDisplayPrice } from '@/lib/product-pricing';
 import type { StorefrontPointsBadgeView } from '@/lib/storefront-points-badge';
 
-export interface ProductVariant {
+import type { Pool } from '@/lib/inventory/fulfillment-decision';
+
+export interface ProductVariant extends Partial<Pool> {
+  /** A package represented by a separate Product row uses its own productId and no variant id. */
+  productId?: string;
+  name?: string;
+  category?: string | null;
+  subcategory?: string | null;
+  pricingMode?: string;
+  hasProductPromotionalPrice?: boolean;
+  catalogReferenceCents?: number | null;
   /** ProductVariant 表主键；有值时加购需写入 cart.variantId 以便计价。 */
   id?: string;
   catalogNumber: string;
@@ -12,7 +22,7 @@ export interface ProductVariant {
   displayPrice?: ProductDisplayPrice;
   /** 当前规格对应的销售单位 / 包装单位。 */
   salesUnit?: string;
-  /** 规格级库存，-1 = 无限或未设定。 */
+  /** 规格级自有可售库存。 */
   stockQuantity?: number;
   /** 规格级货期；未单独维护时由商品本体提供。 */
   leadTime?: string;
@@ -22,7 +32,27 @@ export interface ProductVariant {
   pointsBadge?: StorefrontPointsBadgeView | null;
 }
 
-export interface Product {
+export interface ProductAttributeItem {
+  id: string;
+  key: string;
+  label: string;
+  value: string;
+  unit?: string | null;
+  sortOrder?: number;
+}
+
+export interface ProductDocumentItem {
+  id: string;
+  type: string;
+  title: string;
+  url: string;
+  language?: string | null;
+  sortOrder?: number;
+}
+
+export interface Product extends Partial<Pool> {
+  hasProductPromotionalPrice?: boolean;
+  catalogReferenceCents?: number | null;
   id: string;
   variantId?: string;
   name: string;
@@ -30,11 +60,13 @@ export interface Product {
   brand: string;
   /** 会员成交价；方案③下仅服务端持有，前端只收 displayPrice */
   price?: number;
+  pricingMode?: 'fixed' | 'inquiry';
   category?: string;
   subcategory?: string;
   type?: string;
   spec?: string;
   target?: string;
+  aliases?: string;
   host?: string;
   applications?: string[];
   reactivity?: string[];
@@ -49,6 +81,7 @@ export interface Product {
   promotion?: boolean;
   subBrand?: string;
   imageUrl?: string;
+  casNumber?: string;
   hazardous?: boolean;
   variants?: ProductVariant[];
   /** 服务端预计算的展示价（salePrice/strikethroughPrice/showGuestDiscount/hasPrice） */
@@ -76,6 +109,8 @@ export interface Product {
   cofaUrl?: string;
   sdsUrl?: string;
   pmids?: string[];
-  /** 是否有库存（精确数字，-1 = 无限）*/
+  attributes?: ProductAttributeItem[];
+  documents?: ProductDocumentItem[];
+  /** 自有可售数量。旧商品可能尚未开户。*/
   stockQuantity?: number;
 }

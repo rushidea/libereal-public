@@ -28,20 +28,26 @@ function resolveBrandAlias(name: string): string | undefined {
 }
 
 export function resolveDbBrandName(name: string): string {
-  return resolveBrandAlias(name) ?? brandDbNames[name] ?? name;
+  return resolveBrandAlias(name) ?? (Object.hasOwn(brandDbNames, name) ? brandDbNames[name] : name);
+}
+
+export function getDbBrandQueryValues(name: string): string[] {
+  const canonical = resolveDbBrandName(name);
+  return [canonical, ...Object.keys(brandDbNames).filter((alias) => brandDbNames[alias] === canonical)];
 }
 
 export function resolveBrandKey(name: string): string {
   const aliasMatch = resolveBrandAlias(name);
   if (aliasMatch) return aliasMatch;
   const dbName = resolveDbBrandName(name);
-  if (brandDescriptions[dbName]) return dbName;
-  if (brandDescriptions[name]) return name;
+  if (Object.hasOwn(brandDescriptions, dbName)) return dbName;
+  if (Object.hasOwn(brandDescriptions, name)) return name;
   return dbName;
 }
 
 export function getBrandInfo(name: string): BrandDescription | undefined {
-  return brandDescriptions[resolveBrandKey(name)];
+  const key = resolveBrandKey(name);
+  return Object.hasOwn(brandDescriptions, key) ? brandDescriptions[key] : undefined;
 }
 
 export function getBrandDisplayName(name: string): string {

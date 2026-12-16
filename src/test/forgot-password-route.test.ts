@@ -4,6 +4,19 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 
+const smsMocks = vi.hoisted(() => ({
+  sendAliyunSmsCode: vi.fn(),
+  storeSmsVerificationCode: vi.fn(),
+  reportError: vi.fn(),
+  rateLimitAsync: vi.fn(async () => ({ allowed: true, resetIn: 0 })),
+  smsDailyLimitAsync: vi.fn(async () => ({ allowed: true, resetIn: 0 })),
+}));
+
+vi.mock('@/lib/aliyun-sms', () => ({ sendAliyunSmsCode: smsMocks.sendAliyunSmsCode }));
+vi.mock('@/lib/errorReporting', () => ({ reportError: smsMocks.reportError }));
+vi.mock('@/lib/rateLimit', () => ({ rateLimitAsync: smsMocks.rateLimitAsync }));
+vi.mock('@/lib/sms-daily-limit', () => ({ smsDailyLimitAsync: smsMocks.smsDailyLimitAsync }));
+
 vi.mock('@/lib/mail', async () => {
   const actual = await vi.importActual<typeof import('@/lib/mail')>('@/lib/mail');
   return {
@@ -17,11 +30,13 @@ vi.mock('@/lib/sms-verification', async () => {
   return {
     ...actual,
     verifySmsCode: vi.fn(async () => true),
+    storeSmsVerificationCode: smsMocks.storeSmsVerificationCode,
   };
 });
 
 import { POST as forgotPasswordPOST } from '@/app/api/auth/forgot-password/route';
 import { POST as resetPasswordPOST } from '@/app/api/auth/reset-password/route';
+import { POST as sendSmsPOST } from '@/app/api/auth/sms/send/route';
 import { sendPasswordResetEmail } from '@/lib/mail';
 import { getEphemeralStore } from '@/lib/ephemeral-store';
 import { verifySmsCode } from '@/lib/sms-verification';
@@ -47,6 +62,14 @@ function emailRequest(email: string, ip = '198.51.100.10'): NextRequest {
   });
 }
 
+function smsRequest(body: object): NextRequest {
+  return new NextRequest('http://localhost:3000/api/auth/sms/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
 async function expireEmailCooldown(email: string) {
   const hash = createHash('sha256').update(email).digest('hex');
   getTestDb().prepare("UPDATE TransientEntry SET expiresAt = datetime('now', '-1 second') WHERE key = ?")
@@ -61,6 +84,9 @@ describe('POST /api/auth/forgot-password', () => {
     clearAllTables(db);
     sendPasswordResetEmailMock.mockClear();
     verifySmsCodeMock.mockClear();
+    smsMocks.sendAliyunSmsCode.mockReset().mockResolvedValue(undefined);
+    smsMocks.storeSmsVerificationCode.mockReset().mockResolvedValue(undefined);
+    smsMocks.reportError.mockReset();
   });
 
   it('stores a reset token and sends an email link without requiring a phone code', async () => {
@@ -123,7 +149,8 @@ describe('POST /api/auth/forgot-password', () => {
     expect(res.status).toBe(200);
     expect(json.resetToken).toHaveLength(64);
     expect(sendPasswordResetEmailMock).not.toHaveBeenCalled();
-    expect(verifySmsCodeMock).toHaveBeenCalledWith('13800000000', '123456', 'reset-password');
+    expect(verifySmsCodeMock).toHaveBeenCalledWith('13800000000', '123456', 'reset-password',
+      expect.objectContaining({ id: 'u1', phoneVerifiedAt: expect.any(Date) }));
 
     const user = db.prepare('SELECT resetToken FROM User WHERE id = ?').get('u1') as { resetToken: string | null };
     expect(user.resetToken).toBe(json.resetToken);
@@ -140,6 +167,124 @@ describe('POST /api/auth/forgot-password', () => {
     expect(res.status).toBe(400);
     expect(json.error).toMatch(/验证码错误或已过期/);
     expect(verifySmsCodeMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { purpose: 'reset-password' as const, label: 'password recovery' },
+    { purpose: 'security' as const, label: 'security recovery' },
+  ])('keeps an eligible $label request generic when SMS delivery fails', async ({ purpose }) => {
+    seedUser(getTestDb(), {
+      id: 'u1',
+      email: 'user@test.com',
+      phone: '13800000000',
+      phoneVerifiedAt: new Date().toISOString(),
+    });
+    const deliveryError = new Error('provider unavailable');
+    smsMocks.sendAliyunSmsCode.mockRejectedValueOnce(deliveryError);
+
+    const response = await sendSmsPOST(smsRequest({
+      purpose,
+      phone: '13800000000',
+      email: 'USER@test.com ',
+    }));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ok: true });
+    expect(smsMocks.reportError).toHaveBeenCalledWith(deliveryError, {
+      tags: { route: 'auth.sms.send', purpose },
+    });
+  });
+
+  it('keeps an eligible password recovery generic when SMS is not configured', async () => {
+    seedUser(getTestDb(), {
+      id: 'u1',
+      email: 'user@test.com',
+      phone: '13800000000',
+      phoneVerifiedAt: new Date().toISOString(),
+    });
+    const configurationError = new Error('ALIYUN_SMS_NOT_CONFIGURED');
+    smsMocks.sendAliyunSmsCode.mockRejectedValueOnce(configurationError);
+
+    const response = await sendSmsPOST(smsRequest({
+      purpose: 'reset-password',
+      phone: '13800000000',
+      email: 'user@test.com',
+    }));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ok: true });
+    expect(smsMocks.reportError).toHaveBeenCalledWith(configurationError, {
+      tags: { route: 'auth.sms.send', purpose: 'reset-password' },
+    });
+  });
+
+  it('keeps an eligible password recovery generic when storing the SMS code fails', async () => {
+    seedUser(getTestDb(), {
+      id: 'u1',
+      email: 'user@test.com',
+      phone: '13800000000',
+      phoneVerifiedAt: new Date().toISOString(),
+    });
+    const storageError = new Error('verification store unavailable');
+    smsMocks.storeSmsVerificationCode.mockRejectedValueOnce(storageError);
+
+    const response = await sendSmsPOST(smsRequest({
+      purpose: 'reset-password',
+      phone: '13800000000',
+      email: 'user@test.com',
+    }));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ ok: true });
+    expect(smsMocks.reportError).toHaveBeenCalledWith(storageError, {
+      tags: { route: 'auth.sms.send', purpose: 'reset-password' },
+    });
+  });
+
+  it.each([
+    { error: new Error('provider unavailable'), status: 502 },
+    { error: new Error('ALIYUN_SMS_NOT_CONFIGURED'), status: 503 },
+  ])('surfaces phone-change SMS failures with status $status', async ({ error, status }) => {
+    smsMocks.sendAliyunSmsCode.mockRejectedValueOnce(error);
+
+    const response = await sendSmsPOST(smsRequest({
+      purpose: 'phone-change',
+      phone: '13800000000',
+    }));
+
+    expect(response.status).toBe(status);
+  });
+
+  it.each([
+    { error: new Error('provider unavailable'), status: 502 },
+    { error: new Error('ALIYUN_SMS_NOT_CONFIGURED'), status: 503 },
+  ])('surfaces register SMS failures with status $status', async ({ error, status }) => {
+    smsMocks.sendAliyunSmsCode.mockRejectedValueOnce(error);
+
+    const response = await sendSmsPOST(smsRequest({
+      purpose: 'register',
+      phone: '13800000000',
+    }));
+
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toMatchObject({ error: expect.any(String) });
+    expect(smsMocks.reportError).toHaveBeenCalledWith(error, {
+      tags: { route: 'auth.sms.send' },
+    });
+  });
+
+  it.each([
+    { error: new Error('provider unavailable'), status: 502 },
+    { error: new Error('ALIYUN_SMS_NOT_CONFIGURED'), status: 503 },
+  ])('surfaces security SMS failures without an email with status $status', async ({ error, status }) => {
+    smsMocks.sendAliyunSmsCode.mockRejectedValueOnce(error);
+
+    const response = await sendSmsPOST(smsRequest({
+      purpose: 'security',
+      phone: '13800000000',
+    }));
+
+    expect(response.status).toBe(status);
   });
 
   it('normalizes email and lets only one concurrent request claim its cooldown', async () => {

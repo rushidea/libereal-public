@@ -129,9 +129,12 @@ export interface EvaluatedLineTier {
   badgeLabel: string;
 }
 
+export type DualWalletSource = 'personal' | 'group';
+
 export interface DualWalletCheckoutInput {
   lines: readonly CheckoutTierLineInput[];
   policy: PointsTierPolicy;
+  walletSource?: DualWalletSource;
   personalRebatePoints: number;
   groupRebatePoints?: number;
   requestedRebatePoints: number;
@@ -154,14 +157,17 @@ export interface StorefrontPointsBadge {
   badgeLabel: string;
   maxRedemptionCapPct: number;
   rebatePct: number;
+  estimatedRebatePoints: number;
 }
 
 export interface DualWalletCheckoutAllocation {
   policyVersion: string;
+  walletSource: DualWalletSource;
   lines: DualWalletLineAllocation[];
   storefrontBadges: StorefrontPointsBadge[];
   totals: {
     linePayableCents: number;
+    maxOrderRebateRedeemPoints: number;
     redeemedRebatePoints: number;
     personalRebatePointsUsed: number;
     groupRebatePointsUsed: number;
@@ -220,6 +226,11 @@ function scaledFloor(cents: number, rate: number): number {
   // Convert rate to integer micro-units (1e-6) to avoid binary float boundary underflow (e.g. 88000 * 0.05).
   const microRate = Math.round(rate * 1_000_000);
   return Math.floor((cents * microRate) / 1_000_000);
+}
+
+/** Computes estimated Green Point (100 points = 1 CNY = 100 cents) using integer micro-unit flooring. */
+export function calculateEstimatedRebatePoints(cents: number, rebateRate: number): number {
+  return scaledFloor(cents, rebateRate);
 }
 
 /** Validates policy invariants before evaluating prices or orders. */
@@ -441,7 +452,10 @@ export function evaluateCartMarginTiers(
 
 /** Public storefront badge projection: strictly strips cost and margin bps. */
 export function toStorefrontPointsBadge(
-  evaluated: Pick<EvaluatedLineTier, 'lineId' | 'badgeGroup' | 'badgeLabel' | 'redemptionCapRate' | 'rebateRate'>,
+  evaluated: Pick<
+    EvaluatedLineTier,
+    'lineId' | 'badgeGroup' | 'badgeLabel' | 'redemptionCapRate' | 'rebateRate' | 'linePayableCents'
+  > & { earnedRebatePoints?: number },
 ): StorefrontPointsBadge {
   return {
     lineId: evaluated.lineId,
@@ -449,6 +463,8 @@ export function toStorefrontPointsBadge(
     badgeLabel: evaluated.badgeLabel,
     maxRedemptionCapPct: Math.round(evaluated.redemptionCapRate * 10000) / 100,
     rebatePct: Math.round(evaluated.rebateRate * 10000) / 100,
+    estimatedRebatePoints:
+      evaluated.earnedRebatePoints ?? scaledFloor(evaluated.linePayableCents, evaluated.rebateRate),
   };
 }
 
@@ -458,12 +474,17 @@ export function toStorefrontPointsBadge(
  * new rebate points strictly on cash-paid amounts.
  */
 export function allocateDualWalletCheckout(input: DualWalletCheckoutInput): DualWalletCheckoutAllocation {
+  const walletSource: DualWalletSource = input.walletSource ?? 'personal';
   const personalRebateBal = assertSafeNonNegInt(input.personalRebatePoints, 'PERSONAL_REBATE_POINTS');
   const groupRebateBal = assertSafeNonNegInt(input.groupRebatePoints ?? 0, 'GROUP_REBATE_POINTS');
   const requestedRebate = assertSafeNonNegInt(input.requestedRebatePoints, 'REQUESTED_REBATE_POINTS');
   const personalCashBal = assertSafeNonNegInt(input.personalCashWalletCents ?? 0, 'PERSONAL_CASH_WALLET');
   const groupCashBal = assertSafeNonNegInt(input.groupCashWalletCents ?? 0, 'GROUP_CASH_WALLET');
   const requestedCash = assertSafeNonNegInt(input.requestedCashWalletCents ?? 0, 'REQUESTED_CASH_WALLET');
+
+  // Strict single-source rule: an order draws from either personal OR research-group wallets, never mixed.
+  const activeRebatePool = walletSource === 'group' ? groupRebateBal : personalRebateBal;
+  const activeCashPool = walletSource === 'group' ? groupCashBal : personalCashBal;
 
   const evaluated = evaluateCartMarginTiers(input.lines, input.policy);
   const byLineId = new Map<string, DualWalletLineAllocation>();
@@ -487,7 +508,7 @@ export function allocateDualWalletCheckout(input: DualWalletCheckoutInput): Dual
       || a.lineId.localeCompare(b.lineId),
   );
 
-  let rebateBudget = Math.min(requestedRebate, personalRebateBal + groupRebateBal);
+  let rebateBudget = Math.min(requestedRebate, activeRebatePool);
   let totalRebateUsed = 0;
   for (const line of ordered) {
     if (rebateBudget <= 0) break;
@@ -498,7 +519,7 @@ export function allocateDualWalletCheckout(input: DualWalletCheckoutInput): Dual
   }
 
   // Phase B: Allocate isolated prepaid cash wallet across remaining payables (no tier cap).
-  let cashBudget = Math.min(requestedCash, personalCashBal + groupCashBal);
+  let cashBudget = Math.min(requestedCash, activeCashPool);
   let totalCashWalletUsed = 0;
   for (const line of ordered) {
     const afterRebate = line.linePayableCents - line.redeemedRebatePoints;
@@ -510,6 +531,7 @@ export function allocateDualWalletCheckout(input: DualWalletCheckoutInput): Dual
 
   // Phase C: Compute cash-paid amount and newly earned rebate points per line.
   let totalPayable = 0;
+  let maxOrderRebateRedeemPoints = 0;
   let totalExternalCash = 0;
   let totalEarnedRebate = 0;
   const finalLines: DualWalletLineAllocation[] = evaluated.map((orig) => {
@@ -520,22 +542,25 @@ export function allocateDualWalletCheckout(input: DualWalletCheckoutInput): Dual
     line.earnedRebatePoints = scaledFloor(line.rebateBasisCents, line.rebateRate);
 
     totalPayable += line.linePayableCents;
+    maxOrderRebateRedeemPoints += line.maxRebateRedeemPoints;
     totalExternalCash += line.externalCashPaidCents;
     totalEarnedRebate += line.earnedRebatePoints;
     return line;
   });
 
-  const personalRebatePointsUsed = Math.min(totalRebateUsed, personalRebateBal);
-  const groupRebatePointsUsed = totalRebateUsed - personalRebatePointsUsed;
-  const personalCashWalletCentsUsed = Math.min(totalCashWalletUsed, personalCashBal);
-  const groupCashWalletCentsUsed = totalCashWalletUsed - personalCashWalletCentsUsed;
+  const personalRebatePointsUsed = walletSource === 'personal' ? totalRebateUsed : 0;
+  const groupRebatePointsUsed = walletSource === 'group' ? totalRebateUsed : 0;
+  const personalCashWalletCentsUsed = walletSource === 'personal' ? totalCashWalletUsed : 0;
+  const groupCashWalletCentsUsed = walletSource === 'group' ? totalCashWalletUsed : 0;
 
   return {
     policyVersion: input.policy.version,
+    walletSource,
     lines: finalLines,
     storefrontBadges: finalLines.map(toStorefrontPointsBadge),
     totals: {
       linePayableCents: totalPayable,
+      maxOrderRebateRedeemPoints,
       redeemedRebatePoints: totalRebateUsed,
       personalRebatePointsUsed,
       groupRebatePointsUsed,

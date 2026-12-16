@@ -4,10 +4,17 @@ vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
 vi.mock('@/lib/product-filter-cache', () => ({ invalidateProductFilters: vi.fn() }));
 
 import { auth } from '@/lib/auth';
+import { brandDescriptions } from '@/data/brands';
 import { parseExplicitStockQuantity, stockQuantityFromInput } from '@/lib/admin-product-stock';
-import { PUT as updateProduct } from '@/app/api/admin/products/route';
-import { DELETE as deleteProduct, GET as getProduct } from '@/app/api/admin/products/[id]/route';
+import { GET as listProducts, PATCH as batchProducts, POST as createProduct, PUT as updateProduct } from '@/app/api/admin/products/route';
+import { DELETE as deleteProduct, GET as getProduct, POST as restoreProduct } from '@/app/api/admin/products/[id]/route';
+import { GET as getCatalogMeta } from '@/app/api/admin/products/meta/route';
+import { POST as importProducts } from '@/app/api/admin/products/import/route';
 import { ProductSearchService } from '@/lib/product-search';
+import { prisma } from '@/lib/prisma';
+import { assertVariantCheckoutStock, decideFulfillment } from '@/lib/inventory';
+import { verifyAndPriceItems } from '@/lib/pricing';
+import { getSearchIndexVersion } from '@/lib/product-search-index-version';
 import { NextRequest } from 'next/server';
 import { clearAllTables, closeTestDb, getTestDb, seedAdmin, seedUser } from './db-helpers';
 
@@ -71,7 +78,7 @@ function updateRequest(body: Record<string, unknown>) {
       id: 'product_1',
       catalogNumber: 'CAT-1',
       name: 'AKT1 Antibody',
-      brand: 'CST',
+      brand: 'SynBio',
       category: '一抗',
       subcategory: 'WB抗体',
       target: 'AKT1',
@@ -132,8 +139,9 @@ describe('admin product catalog models', () => {
 
     const prices = db.prepare(`SELECT kind, amount, createdBy FROM ProductPrice WHERE productId = ? ORDER BY kind`)
       .all('product_1') as Array<{ kind: string; amount: number; createdBy: string }>;
-    expect(prices).toHaveLength(4);
+    expect(prices).toHaveLength(3);
     expect(prices).toContainEqual({ kind: 'list', amount: 150, createdBy: 'admin_test_id' });
+    expect(db.prepare('SELECT promotionalPrice, promotion FROM Product WHERE id = ?').get('product_1')).toEqual({ promotionalPrice: null, promotion: 0 });
   });
 
   it('creates and updates product variants', async () => {
@@ -148,25 +156,166 @@ describe('admin product catalog models', () => {
 
     const updated = await updateProduct(updateRequest({
       variants: [{ id: first.id, catalogNumber: 'CAT-1-50', spec: '50 µL', price: 125 }],
+      removedVariantIds: [],
     }));
     expect(updated.status).toBe(200);
-    expect(getTestDb().prepare('SELECT catalogNumber, price FROM ProductVariant WHERE productId = ?').all('product_1')).toEqual([
-      { catalogNumber: 'CAT-1-50', price: 125 },
+    expect(getTestDb().prepare('SELECT catalogNumber, price FROM ProductVariant WHERE id = ?').get(first.id)).toEqual({ catalogNumber: 'CAT-1-50', price: 125 });
+    expect(getTestDb().prepare('SELECT variantId, amount FROM ProductPrice WHERE variantId = ? ORDER BY amount').all(first.id)).toEqual([
+      { variantId: first.id, amount: 120 }, { variantId: first.id, amount: 125 },
     ]);
   });
 
-  async function createTwoVariants() {
-    const created = await updateProduct(updateRequest({
-      variants: [
-        { catalogNumber: 'CAT-1-50', spec: '50 µL', price: 120 },
-        { catalogNumber: 'CAT-1-100', spec: '100 µL', price: 200 },
-      ],
-    }));
-    expect(created.status).toBe(200);
+  function request(method: string, data: unknown, suffix = '') {
+    return new NextRequest(`http://localhost/api/admin/products${suffix}`, { method, body: JSON.stringify(data) });
+  }
+
+  it('creates a draft and its packages with initial prices and rejects occupied catalog numbers', async () => {
+    const draft = {
+      catalogNumber: 'NEW-1', name: '合成商品', brand: '新品牌', price: 24, originalPrice: 30, costPrice: 12,
+      isListed: false, hazardous: true, promotionalPrice: 1, promotion: true,
+      variants: [{ catalogNumber: 'NEW-1-B', spec: '一盒', price: 48, promotionalPrice: 2, isActive: false }],
+    };
+    expect((await createProduct(request('POST', { ...draft, price: -1 }))).status).toBe(400);
+    const before = await getSearchIndexVersion();
+    const created = await createProduct(request('POST', draft));
+    expect(created.status).toBe(201);
+    const { product } = await created.json();
+    expect(product).toMatchObject({
+      isListed: false, hazardous: true, inStock: false, stockQuantity: 0, promotion: false, promotionalPrice: null,
+      variants: [{ isActive: false, promotionalPrice: null }],
+    });
+    expect(await getSearchIndexVersion()).not.toBe(before);
     const db = getTestDb();
-    const retained = db.prepare('SELECT id FROM ProductVariant WHERE catalogNumber = ?').get('CAT-1-50') as { id: string };
-    const removed = db.prepare('SELECT id FROM ProductVariant WHERE catalogNumber = ?').get('CAT-1-100') as { id: string };
-    return { retained, removed };
+    expect(db.prepare('SELECT kind, amount, variantId FROM ProductPrice WHERE productId = ?').all(product.id)).toEqual(expect.arrayContaining([
+      { kind: 'list', amount: 24, variantId: null }, { kind: 'list', amount: 48, variantId: product.variants[0].id },
+    ]));
+    expect(db.prepare('SELECT COUNT(*) AS count FROM AuditLog WHERE action = ? AND targetId = ?').get('product.create', product.id)).toEqual({ count: 1 });
+    expect((await deleteProduct(deleteRequest(product.id), { params: Promise.resolve({ id: product.id }) })).status).toBe(200);
+    const duplicate = await createProduct(request('POST', draft));
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.json()).toMatchObject({ error: expect.stringContaining('该品牌下货号已存在，或位于回收站中') });
+    const conflict = await restoreProduct(request('POST', { catalogNumber: 'CAT-1' }, `/${product.id}`), { params: Promise.resolve({ id: product.id }) });
+    expect(conflict.status).toBe(200); // A different brand can use this catalog number.
+    expect(db.prepare('SELECT catalogNumber, isListed, deletedAt FROM Product WHERE id = ?').get(product.id)).toEqual({ catalogNumber: 'CAT-1', isListed: 0, deletedAt: null });
+  });
+
+  it('filters and pages the catalog, and returns catalog metadata and promotion and stock summaries', async () => {
+    const db = getTestDb();
+    db.prepare(`UPDATE Product SET isListed = 0, hazardous = 1, originalPrice = NULL, pricingMode = 'inquiry', casNumber = 'TEST-CAS' WHERE id = 'product_1'`).run();
+    db.prepare(`INSERT INTO Product (id, catalogNumber, name, brand, price, deletedAt, updatedAt) VALUES
+      ('listed', 'CAT-2', '合成 2', '另一品牌', 10, NULL, datetime('now')),
+      ('trash', 'CAT-3', '合成 3', '仅回收站品牌', 20, datetime('now'), datetime('now'))`).run();
+    db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, isActive) VALUES
+      ('var-a', 'product_1', 'SPECIAL-123', '小包装', 11, 0), ('var-b', 'product_1', 'OTHER-1', '大包装', 22, 1)`).run();
+    db.prepare(`INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, inboundQuantity, updatedAt) VALUES
+      ('account-a', 'product_1', 'var-a', 7, 6, 1, 2, datetime('now')),
+      ('account-b', 'product_1', 'var-b', 9, 7, 2, 0, datetime('now'))`).run();
+    db.prepare(`INSERT INTO Promotion (id, name, type, value, status, startsAt, endsAt, updatedAt) VALUES
+      ('live', '生效活动', 'fixed_price', 5, 'active', datetime('now','-1 day'), datetime('now','+1 day'), datetime('now')),
+      ('future', '排期活动', 'discount_rate', 0.8, 'active', datetime('now','+2 days'), datetime('now','+3 days'), datetime('now')),
+      ('old', '历史活动', 'fixed_price', 5, 'active', datetime('now','-3 days'), datetime('now','-1 day'), datetime('now'))`).run();
+    db.prepare(`INSERT INTO PromotionProduct (id, promotionId, productId, variantId) VALUES
+      ('link-a', 'live', 'product_1', NULL), ('link-b', 'live', 'product_1', 'var-a'),
+      ('link-c', 'future', 'product_1', 'var-b'), ('link-d', 'old', 'product_1', NULL)`).run();
+    db.prepare(`INSERT INTO Brand (id, name, updatedAt) VALUES ('only-brand', '品牌表品牌', datetime('now'))`).run();
+    const list = async (query: string) => (await listProducts(new NextRequest(`http://localhost/api/admin/products?${query}`))).json();
+    const result = await list('search=SPECIAL-123&listing=unlisted&hazardous=true&hasVariants=true&pricingMode=inquiry&missing=originalPrice&category=一抗&subcategory=WB抗体&brand=原品牌');
+    expect(result.pagination).toEqual({ page: 1, pageSize: 30, total: 1, totalPages: 1 });
+    expect(result.stats).toMatchObject({ totalProducts: 2, listed: 1, unlisted: 1, hazardous: 1, missingOriginalPrice: 2, trash: 1 });
+    expect(result.products[0]).toMatchObject({
+      isListed: false, variantCount: 2, variantPriceRange: { min: 11, max: 22 },
+      inventory: { source: 'accounts', actualQuantity: 16, availableQuantity: 13, reservedQuantity: 3, inboundQuantity: 2 },
+      activePromotions: [{ id: 'future', state: 'scheduled', variantIds: ['var-b'] }, { id: 'live', state: 'active', includesProduct: true, variantIds: ['var-a'] }],
+    });
+    expect((await list('search=TEST-CAS')).pagination.total).toBe(1);
+    expect((await list('listing=listed&hasVariants=false')).products[0]).toMatchObject({ id: 'listed', inventory: { source: 'legacy', availableQuantity: -1 } });
+    expect((await list('listing=trash')).products.map((row: { id: string }) => row.id)).toEqual(['trash']);
+    expect((await list('page=2&pageSize=1&sort=price-asc')).products.map((row: { id: string }) => row.id)).toEqual(['product_1']);
+    expect((await list('page=999&pageSize=1000')).pagination).toMatchObject({ page: 999, pageSize: 100, total: 2 });
+
+    const detail = await getProduct(new NextRequest('http://localhost/api/admin/products/product_1'), { params: Promise.resolve({ id: 'product_1' }) });
+    expect(await detail.json()).toMatchObject({ product: {
+      variants: [{ id: 'var-b', isActive: true }, { id: 'var-a', isActive: false }],
+      promotions: [{ id: 'future' }, { id: 'live' }, { id: 'old', state: 'ended' }], inventoryAccounts: expect.arrayContaining([{ id: 'account-a', variantId: 'var-a', actualQuantity: 7, availableQuantity: 6, reservedQuantity: 1, inboundQuantity: 2, shippedQuantity: 0 }]),
+    } });
+    const meta = await (await getCatalogMeta()).json();
+    expect(meta.brands).toEqual(expect.arrayContaining(['品牌表品牌', '另一品牌', ...Object.keys(brandDescriptions)]));
+    expect(meta.brands).not.toContain('仅回收站品牌');
+    expect(meta.categories).toEqual(expect.arrayContaining([expect.objectContaining({ name: '一抗', sub: expect.any(Array) })]));
+  });
+
+  it('applies independent batch actions and restores unlisted with a per-product audit trail', async () => {
+    const db = getTestDb();
+    const batch = (action: string, fields = {}) => batchProducts(request('PATCH', { action, ids: ['product_1', 'product_1'], ...fields }));
+    for (const action of ['unlist', 'set_hazardous', 'list', 'clear_hazardous']) {
+      expect(await (await batch(action)).json()).toMatchObject({ updatedCount: 1 });
+    }
+    expect(await (await batch('set_category', { category: '新分类', subcategory: '二级', type: '三级' })).json()).toMatchObject({ updatedCount: 1 });
+    expect(await (await batch('soft_delete')).json()).toMatchObject({ updatedCount: 1 });
+    expect(await (await batch('list')).json()).toMatchObject({ updatedCount: 0, skippedCount: 1 });
+    expect(await (await batch('restore')).json()).toMatchObject({ updatedCount: 1 });
+    expect(db.prepare('SELECT isListed, hazardous, deletedAt, category, subcategory, type FROM Product WHERE id = ?').get('product_1')).toEqual({
+      isListed: 0, hazardous: 0, deletedAt: null, category: '新分类', subcategory: '二级', type: '三级',
+    });
+    expect(db.prepare('SELECT action FROM AuditLog WHERE targetId = ?').all('product_1')).toEqual(expect.arrayContaining([
+      { action: 'product.updated' }, { action: 'product.deleted' }, { action: 'product.restored' },
+    ]));
+  });
+
+  it('supports null clears, partial packages, and preserves historical fixed promotion fields', async () => {
+    const { retained, removed } = await createTwoVariants();
+    const db = getTestDb();
+    db.prepare(`UPDATE Product SET molecularWeight = 60, isoelectricPoint = 7, minimumSalePrice = 9, promotionalPrice = 18, promotion = 1 WHERE id = 'product_1'`).run();
+    db.prepare('UPDATE ProductVariant SET promotionalPrice = 20 WHERE id = ?').run(retained.id);
+    db.prepare(`INSERT INTO InventoryAccount (id, productId, variantId, updatedAt) VALUES ('protected', 'product_1', ?, datetime('now'))`).run(retained.id);
+    const response = await updateProduct(patchRequest({
+      originalPrice: null, costPrice: null, minimumSalePrice: null, molecularWeight: null, isoelectricPoint: null,
+      promotionalPrice: 99, promotion: false, variants: [{ id: retained.id, isActive: false, promotionalPrice: null }], removedVariantIds: [],
+      subBrand: '子品牌', salesUnit: '瓶', speciesPredicted: 'Mouse', imageUrl: '/sample.png', filterTags: ['sample'],
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ product: {
+      originalPrice: null, costPrice: null, minimumSalePrice: null, molecularWeight: null, isoelectricPoint: null,
+      promotion: true, promotionalPrice: 18, subBrand: '子品牌', salesUnit: '瓶', speciesPredicted: 'Mouse', imageUrl: '/sample.png', filterTags: ['sample'],
+      variants: expect.arrayContaining([
+        expect.objectContaining({ id: retained.id, isActive: false, promotionalPrice: 20 }),
+        expect.objectContaining({ id: removed.id }),
+      ]),
+    } });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM InventoryAccount WHERE variantId = ?').get(retained.id)).toEqual({ count: 1 });
+    expect(db.prepare('SELECT action FROM AuditLog WHERE targetId = ?').all('product_1')).toEqual(expect.arrayContaining([{ action: 'product.updated' }, { action: 'product.price_changed' }]));
+  });
+
+  it('previews classification and imports four prices with explicit listing and independent package history', async () => {
+    const draft = {
+      catalogNumber: 'IMPORT-1', name: 'Synthetic Rabbit Monoclonal Antibody', brand: 'Import brand',
+      price: 54, originalPrice: 60, costPrice: 12, minimumSalePrice: 40, promotionalPrice: 1, promotion: true,
+      variants: [{ catalogNumber: 'IMPORT-1-BOX', spec: '一盒', price: 80, originalPrice: 100, costPrice: 25, minimumSalePrice: 67, promotionalPrice: 1 }],
+    };
+    const preview = await importProducts(request('POST', { action: 'preview-classify', drafts: [draft] }, '/import'));
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ suggestions: [{ catalogNumber: 'IMPORT-1', category: '一抗', source: 'automatic' }] });
+    const db = getTestDb();
+    expect(db.prepare('SELECT COUNT(*) AS count FROM Product WHERE catalogNumber = ?').get('IMPORT-1')).toEqual({ count: 0 });
+    const imported = await importProducts(request('POST', { action: 'import', drafts: [draft, draft] }, '/import'));
+    expect(await imported.json()).toMatchObject({ result: { createdCount: 1, skippedCount: 1, failedCount: 0, isListed: false } });
+    const product = db.prepare('SELECT id, isListed, inStock, stockQuantity, promotionalPrice, promotion, pricingMode FROM Product WHERE catalogNumber = ?').get('IMPORT-1') as { id: string };
+    expect(product).toMatchObject({ isListed: 0, inStock: 0, stockQuantity: 0, promotionalPrice: null, promotion: 0, pricingMode: 'fixed' });
+    const prices = db.prepare('SELECT variantId, kind, amount FROM ProductPrice WHERE productId = ? ORDER BY amount').all(product.id);
+    expect(prices).toHaveLength(8);
+    expect(prices).toContainEqual({ variantId: expect.any(String), kind: 'cost', amount: 25 });
+    const listed = await importProducts(request('POST', { action: 'import', isListed: true, drafts: [{ ...draft, price: null, variants: [], catalogNumber: 'IMPORT-2' }] }, '/import'));
+    expect(await listed.json()).toMatchObject({ result: { createdCount: 1, isListed: true } });
+    expect(db.prepare('SELECT isListed, pricingMode, inStock FROM Product WHERE catalogNumber = ?').get('IMPORT-2')).toEqual({ isListed: 1, pricingMode: 'inquiry', inStock: 0 });
+  });
+
+  async function createTwoVariants() {
+    // Model legacy packages that have no price records for the independent reference checks below.
+    expect((await updateProduct(updateRequest({}))).status).toBe(200);
+    const db = getTestDb();
+    db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES
+      ('variant-50', 'product_1', 'CAT-1-50', '50 µL', 120), ('variant-100', 'product_1', 'CAT-1-100', '100 µL', 200)`).run();
+    return { retained: { id: 'variant-50' }, removed: { id: 'variant-100' } };
   }
 
   async function expectRemovalBlocked(retainedId: string, removedId: string, reason: string, extras: string[] = []) {
@@ -247,7 +396,7 @@ describe('admin product catalog models', () => {
           const db = getTestDb();
           seedUser(db, { id: 'buyer_cart', email: 'cart@test.com' });
           db.prepare(`INSERT INTO Cart (id, userId, items, createdAt, updatedAt) VALUES ('cart_ref', 'buyer_cart', ?, datetime('now'), datetime('now'))`)
-            .run(JSON.stringify([{ product: { id: 'product_1', variantId: removedId, catalogNumber: 'CAT-1-100', brand: 'CST' }, quantity: 1 }]));
+            .run(JSON.stringify([{ product: { id: 'product_1', variantId: removedId, catalogNumber: 'CAT-1-100', brand: 'SynBio' }, quantity: 1 }]));
         },
       },
       {
@@ -256,7 +405,7 @@ describe('admin product catalog models', () => {
           const db = getTestDb();
           seedUser(db, { id: 'buyer_legacy_cart', email: 'legacy-cart@test.com' });
           db.prepare(`INSERT INTO Cart (id, userId, items, createdAt, updatedAt) VALUES ('cart_legacy', 'buyer_legacy_cart', ?, datetime('now'), datetime('now'))`)
-            .run(JSON.stringify([{ product: { id: removedId, catalogNumber: 'CAT-1-100', brand: 'CST' }, quantity: 1 }]));
+            .run(JSON.stringify([{ product: { id: removedId, catalogNumber: 'CAT-1-100', brand: 'SynBio' }, quantity: 1 }]));
         },
       },
     ];
@@ -430,6 +579,22 @@ describe('admin product catalog models', () => {
     expect(db.prepare('SELECT COUNT(*) AS count FROM ProductVariant WHERE id = ?').get(removed.id)).toEqual({ count: 0 });
   });
 
+  it('returns a cleared price in history once, distinct from zero and unchanged blanks', async () => {
+    for (const originalPrice of [0, null, null]) {
+      expect((await updateProduct(patchRequest({ originalPrice }))).status).toBe(200);
+    }
+    const response = await getProduct(new NextRequest('http://localhost/api/admin/products/product_1'), {
+      params: Promise.resolve({ id: 'product_1' }),
+    });
+    expect(response.status).toBe(200);
+    const { product } = await response.json();
+    expect(product.prices).toHaveLength(2);
+    expect(product.prices).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'original', amount: 0, isActive: true }),
+      expect.objectContaining({ kind: 'original', amount: null, isActive: false }),
+    ]));
+  });
+
   it('returns the aggregated product detail to administrators', async () => {
     await updateProduct(updateRequest({}));
     const response = await getProduct(new NextRequest('http://localhost/api/admin/products/product_1'), {
@@ -437,10 +602,10 @@ describe('admin product catalog models', () => {
     });
     const json = await response.json();
     expect(response.status).toBe(200);
-    expect(json.product.brandRecord.name).toBe('CST');
+    expect(json.product.brandRecord.name).toBe('SynBio');
     expect(json.product.attributes.length).toBeGreaterThan(0);
     expect(json.product.documents).toHaveLength(2);
-    expect(json.product.prices).toHaveLength(4);
+    expect(json.product.prices).toHaveLength(3);
   });
 
   it('parses an explicit zero stock quantity and ignores unfinished input', () => {
@@ -474,7 +639,7 @@ describe('admin product catalog models', () => {
     expect((getTestDb().prepare('SELECT name FROM Product WHERE id = ?').get('product_1') as { name: string }).name).toBe('只改名称');
   });
 
-  it('rejects non-integer stock and only stores unlimited when -1 is explicit', async () => {
+  it('maps an explicit legacy unlimited input to supplier mode and keeps the physical balance', async () => {
     seedStoredDetails();
     const invalid = await updateProduct(patchRequest({ stockQuantity: 1.5 }));
     expect(invalid.status).toBe(400);
@@ -486,22 +651,85 @@ describe('admin product catalog models', () => {
 
     const unlimited = await updateProduct(patchRequest({ stockQuantity: -1 }));
     expect(unlimited.status).toBe(200);
-    expect(productRow()).toMatchObject({ stockQuantity: -1, inStock: 1 });
+    expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 1 });
+    expect(getTestDb().prepare('SELECT * FROM InventoryAccount WHERE productId = ?').get('product_1')).toMatchObject({
+      stockMode: 'supplier_sync', actualQuantity: 8, supplierQuantity: null, supplierStatus: 'in_stock',
+    });
   });
 
-  it('persists 缺货 without clearing a counted or unlimited quantity', async () => {
+  it('rejects 缺货 while incoming or existing own stock is positive', async () => {
     seedStoredDetails();
     const counted = await updateProduct(patchRequest({ stockQuantity: 6, inStock: false }));
-    expect(counted.status).toBe(200);
-    expect(productRow()).toMatchObject({ stockQuantity: 6, inStock: 0 });
+    expect(counted.status).toBe(409);
+    expect(await counted.json()).toEqual({ error: '当前商品仍有自有可用现货，请先在商品管理中下架或前往库存管理调整/隔离对应批次。' });
+    expect(productRow()).toMatchObject({ stockQuantity: 8, inStock: 1 });
 
-    const unlimited = await updateProduct(patchRequest({ stockQuantity: -1, inStock: false }));
-    expect(unlimited.status).toBe(200);
-    expect(productRow()).toMatchObject({ stockQuantity: -1, inStock: 0 });
+    const existing = await updateProduct(patchRequest({ inStock: false }));
+    expect(existing.status).toBe(409);
+    expect(await existing.json()).toEqual({ error: '当前商品仍有自有可用现货，请先在商品管理中下架或前往库存管理调整/隔离对应批次。' });
+    expect(productRow()).toMatchObject({ stockQuantity: 8, inStock: 1 });
 
-    const conflict = await updateProduct(patchRequest({ stockQuantity: 0, inStock: true }));
-    expect(conflict.status).toBe(400);
-    expect(productRow()).toMatchObject({ stockQuantity: -1, inStock: 0 });
+    expect(getTestDb().prepare('SELECT COUNT(*) AS count FROM InventoryAccount WHERE productId = ?').get('product_1')).toEqual({ count: 0 });
+  });
+
+  it('keeps zero-stock supplier status consistent across mirror, decision, search, pricing and checkout', async () => {
+    const db = getTestDb();
+    seedStoredDetails();
+
+    const zeroed = await updateProduct(patchRequest({ stockQuantity: 0 }));
+    expect(zeroed.status).toBe(200);
+    expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 0 });
+    expect(db.prepare('SELECT stockMode, availableQuantity FROM InventoryAccount WHERE productId = ? AND variantId IS NULL').get('product_1'))
+      .toMatchObject({ stockMode: 'own_only', availableQuantity: 0 });
+
+    const ownOnly = await updateProduct(patchRequest({ inStock: true }));
+    expect(ownOnly.status).toBe(409);
+    expect(await ownOnly.json()).toEqual({ error: '自有库存模式可用数为 0 时无法直接设为有货，请录入库存或切换厂家供货模式。' });
+
+    const supplier = await updateProduct(patchRequest({ stockQuantity: -1, inStock: true }));
+    expect(supplier.status).toBe(200);
+    expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 1 });
+    expect(db.prepare('SELECT stockMode, supplierStatus, supplierQuantity, supplierStatusLocked FROM InventoryAccount WHERE productId = ? AND variantId IS NULL').get('product_1'))
+      .toMatchObject({ stockMode: 'supplier_sync', supplierStatus: 'in_stock', supplierQuantity: null, supplierStatusLocked: 1 });
+
+    const account = db.prepare('SELECT stockMode, availableQuantity, supplierStatus, supplierQuantity FROM InventoryAccount WHERE productId = ? AND variantId IS NULL').get('product_1') as {
+      stockMode: string; availableQuantity: number; supplierStatus: string; supplierQuantity: number | null;
+    };
+    expect(decideFulfillment(account)).toEqual({ own: 0, capacity: null, inStock: true });
+    const search = await ProductSearchService.search({ keyword: 'CAT-1' }, { deduplicateVariants: false });
+    expect(search.products[0]).toMatchObject({ id: 'product_1', inStock: true, stockQuantity: 0 });
+    const priced = await verifyAndPriceItems([{ productId: 'product_1', name: '原产品', price: 100, quantity: 1 }], {
+      allowClientFallback: false, strictQuantity: true,
+    });
+    expect(priced.verifiedItems[0]).toMatchObject({ available: true, stockQuantity: null });
+    await expect(prisma.$transaction(tx => assertVariantCheckoutStock(tx, [{ productId: 'product_1', quantity: 1 }]))).resolves.toBeUndefined();
+
+    const out = await updateProduct(patchRequest({ inStock: false }));
+    expect(out.status).toBe(200);
+    expect(productRow()).toMatchObject({ stockQuantity: 0, inStock: 0 });
+    expect(db.prepare('SELECT stockMode, supplierStatus, supplierQuantity, supplierStatusLocked FROM InventoryAccount WHERE productId = ? AND variantId IS NULL').get('product_1'))
+      .toMatchObject({ stockMode: 'supplier_sync', supplierStatus: 'out_of_stock', supplierQuantity: 0, supplierStatusLocked: 1 });
+    const pricedOut = await verifyAndPriceItems([{ productId: 'product_1', name: '原产品', price: 100, quantity: 1 }], {
+      allowClientFallback: false, strictQuantity: true,
+    });
+    expect(pricedOut.verifiedItems[0]).toMatchObject({ available: false, stockQuantity: 0 });
+    await expect(prisma.$transaction(tx => assertVariantCheckoutStock(tx, [{ productId: 'product_1', quantity: 1 }]))).rejects.toThrow('INSUFFICIENT_STOCK');
+  });
+
+  it('preserves hybrid mode and only changes the supplier ceiling on an actual toggle', async () => {
+    seedStoredDetails();
+    await updateProduct(patchRequest({ stockQuantity: 0 }));
+    await updateProduct(patchRequest({ stockQuantity: -1, inStock: false }));
+    const account = () => prisma.inventoryAccount.findFirstOrThrow({ where: { productId: 'product_1', variantId: null } });
+    expect(await account()).toMatchObject({ stockMode: 'supplier_sync', supplierQuantity: 0, supplierStatus: 'out_of_stock' });
+    await prisma.inventoryAccount.update({ where: { id: (await account()).id }, data: { stockMode: 'hybrid' } });
+    expect((await updateProduct(patchRequest({ inStock: true }))).status).toBe(200);
+    expect(await account()).toMatchObject({ stockMode: 'hybrid', supplierQuantity: null, supplierStatus: 'in_stock' });
+    expect(productRow().inStock).toBe(1);
+    expect((await updateProduct(patchRequest({ inStock: false }))).status).toBe(200);
+    expect(decideFulfillment(await account())).toEqual({ own: 0, capacity: 0, inStock: false });
+    expect(productRow().inStock).toBe(0);
+    expect((await ProductSearchService.search({ keyword: 'CAT-1' })).products[0]).toMatchObject({ inStock: false });
   });
 
   it('does not clear detail fields that were not sent', async () => {
@@ -551,7 +779,7 @@ describe('admin product catalog models', () => {
       action: 'product.deleted',
       resource: 'products',
       targetId: 'product_1',
-      reason: '后台删除产品',
+      reason: '移入商品回收站',
     });
 
     const again = await deleteProduct(deleteRequest(), { params: Promise.resolve({ id: 'product_1' }) });
@@ -562,7 +790,8 @@ describe('admin product catalog models', () => {
     const detail = await getProduct(new NextRequest('http://localhost/api/admin/products/product_1'), {
       params: Promise.resolve({ id: 'product_1' }),
     });
-    expect(detail.status).toBe(404);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ product: { deletedAt: expect.any(String), isListed: false } });
     const saved = await updateProduct(patchRequest({ name: '不应写回' }));
     expect(saved.status).toBe(409);
     expect((getTestDb().prepare('SELECT name FROM Product WHERE id = ?').get('product_1') as { name: string }).name).toBe('原产品');

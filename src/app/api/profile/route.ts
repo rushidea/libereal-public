@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 import { isPlaceholderOAuthEmail, userHasPassword } from '@/lib/auth-helpers';
 import { normalizeChinaMobilePhone, verifySmsCode } from '@/lib/sms-verification';
+import { assertFormalRegistration, REGISTRATION_STAGES } from '@/lib/registration-stage';
 
 const PHONE_CHANGE_INTERVAL_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -41,6 +42,8 @@ export async function GET(req: NextRequest) {
         school: true, college: true, major: true, building: true, piLab: true, affiliatedLab: true,
         password: true,
         emailVerified: true,
+        registrationStage: true,
+        profileCompletedAt: true,
         wechatNickname: true, displayAvatarUrl: true,
         accounts: {
           select: { provider: true },
@@ -89,6 +92,8 @@ export async function GET(req: NextRequest) {
         hasPassword,
         placeholderEmail,
         emailVerified: Boolean(row.emailVerified) && !placeholderEmail,
+        registrationStage: row.registrationStage ?? REGISTRATION_STAGES.FORMAL,
+        profileCompletedAt: row.profileCompletedAt?.toISOString() ?? null,
         linkedProviders,
         credentialsEnabled: hasPassword,
       }
@@ -106,6 +111,8 @@ export async function PUT(req: NextRequest) {
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  const incompleteBlock = await assertFormalRegistration(userId);
+  if (incompleteBlock) return incompleteBlock;
 
   try {
     const body = await req.json();
@@ -116,21 +123,22 @@ export async function PUT(req: NextRequest) {
 
     const current = await prisma.user.findUnique({
       where: { id: userId },
-      select: { phone: true, phoneLastChangedAt: true },
+      select: { phone: true, phoneVerifiedAt: true, phoneLastChangedAt: true },
     });
 
     if (!current) {
       return NextResponse.json({ error: '用户不存在' }, { status: 404 });
     }
 
-    const normalizedPhone = typeof phone === 'string' && phone.trim()
-      ? normalizeChinaMobilePhone(phone)
-      : null;
+    const normalizedPhone = phone === undefined
+      ? current.phone
+      : typeof phone === 'string' && phone.trim() ? normalizeChinaMobilePhone(phone) : null;
     if (phone && !normalizedPhone) {
       return NextResponse.json({ error: '请输入有效的中国大陆手机号' }, { status: 400 });
     }
 
     const phoneChanged = normalizedPhone !== (current.phone ?? null);
+    const verifyingUnverifiedCurrentPhone = Boolean(!phoneChanged && normalizedPhone && !current.phoneVerifiedAt && smsCode);
     if (phoneChanged) {
       if (current.phoneLastChangedAt && Date.now() - current.phoneLastChangedAt.getTime() < PHONE_CHANGE_INTERVAL_MS) {
         return NextResponse.json({ error: '手机号一年内只能更改一次' }, { status: 403 });
@@ -138,21 +146,47 @@ export async function PUT(req: NextRequest) {
       if (!smsCode || !normalizedPhone || !(await verifySmsCode(normalizedPhone, String(smsCode), 'phone-change'))) {
         return NextResponse.json({ error: '请先完成新手机号短信验证' }, { status: 400 });
       }
+    } else if (verifyingUnverifiedCurrentPhone && normalizedPhone) {
+      if (!(await verifySmsCode(normalizedPhone, String(smsCode), 'phone-change'))) {
+        return NextResponse.json({ error: '请先完成手机号短信验证' }, { status: 400 });
+      }
     }
 
     const updateData: Prisma.UserUpdateInput = {
-      name: name ?? null,
-      phone: normalizedPhone,
-      wechatNickname: wechatNickname ?? null,
-      displayAvatarUrl: displayAvatarUrl ?? null,
+      ...(name !== undefined ? { name } : {}),
+      ...(phoneChanged ? { phone: normalizedPhone } : {}),
+      ...(wechatNickname !== undefined ? { wechatNickname } : {}),
+      ...(displayAvatarUrl !== undefined ? { displayAvatarUrl } : {}),
     };
 
     if (phoneChanged) {
       updateData.phoneVerifiedAt = new Date();
       updateData.phoneLastChangedAt = new Date();
+    } else if (verifyingUnverifiedCurrentPhone) {
+      updateData.phoneVerifiedAt = new Date();
     }
 
-    await prisma.user.update({ where: { id: userId }, data: updateData });
+    // Guard contact writes with the snapshot read above. A concurrent phone edit or
+    // verification then becomes a conflict instead of overwriting the winner.
+    if (phoneChanged) {
+      const result = await prisma.user.updateMany({
+        where: { id: userId, phone: current.phone, phoneLastChangedAt: current.phoneLastChangedAt },
+        data: updateData,
+      });
+      if (result.count !== 1) {
+        return NextResponse.json({ error: '手机号状态已变更，请刷新后重试' }, { status: 409 });
+      }
+    } else if (verifyingUnverifiedCurrentPhone) {
+      const result = await prisma.user.updateMany({
+        where: { id: userId, phone: current.phone, phoneVerifiedAt: null },
+        data: updateData,
+      });
+      if (result.count !== 1) {
+        return NextResponse.json({ error: '手机号状态已变更，请刷新后重试' }, { status: 409 });
+      }
+    } else {
+      await prisma.user.update({ where: { id: userId }, data: updateData });
+    }
 
     return NextResponse.json({ success: true });
   } catch (err) {

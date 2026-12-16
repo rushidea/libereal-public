@@ -1,6 +1,6 @@
 import { calculateBoundPromotions } from '@/data/promotion-calculation';
 import { computePromoAdjustments, toVerifiedCartLines, type PromoComputation } from './cart-promotions/service';
-import { foundationEnabled, withPromotionRepository } from './promotion-repository';
+import { foundationEnabled, STOREFRONT_PROMOTION_BINDING_SQL, withPromotionRepository } from './promotion-repository';
 import type { VerifiedItem, PriceLookupItem } from './pricing';
 import type { PromotionStatus } from '@/data/promotion-calculation';
 import { Prisma } from '@prisma/client';
@@ -20,9 +20,10 @@ export async function assertPromotionVersions(tx: Prisma.TransactionClient,
   if (productIds?.length) {
     const ids = [...new Set(productIds)];
     const candidates = await tx.$queryRaw<Array<{ id: string; ruleVersion: number; status: string; startsAt: Date | number | string; endsAt: Date | number | string }>>(
-      Prisma.sql`SELECT DISTINCT p.id, p.ruleVersion, p.status, p.startsAt, p.endsAt
-        FROM Promotion p JOIN PromotionProduct pp ON pp.promotionId = p.id
-        WHERE p.ruleDefinition IS NOT NULL AND pp.productId IN (${Prisma.join(ids)})`,
+      Prisma.sql`SELECT DISTINCT promotion.id, promotion.ruleVersion, promotion.status, promotion.startsAt, promotion.endsAt
+        FROM Promotion promotion JOIN PromotionProduct pp ON pp.promotionId = promotion.id
+        JOIN Product p ON p.id = pp.productId LEFT JOIN ProductVariant v ON v.id = pp.variantId
+        WHERE promotion.ruleDefinition IS NOT NULL AND ${Prisma.raw(STOREFRONT_PROMOTION_BINDING_SQL)} AND pp.productId IN (${Prisma.join(ids)})`,
     );
     const active = candidates.filter((row) => row.status === 'active' && new Date(row.startsAt) <= now && new Date(row.endsAt) > now);
     if (active.length !== versions.size || active.some((row) => row.ruleVersion !== versions.get(row.id))) {

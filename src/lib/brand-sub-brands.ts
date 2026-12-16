@@ -6,7 +6,7 @@ const SUB_BRAND_ALIASES: Record<string, string[]> = {
   Invariant: ['Invariant', 'invariant'],
 };
 
-function normalizeSubBrandName(name: string): string {
+export function normalizeSubBrandName(name: string): string {
   return name === 'invariant' ? 'Invariant' : name;
 }
 
@@ -57,7 +57,8 @@ export function buildSubBrandWhere(subBrand: string): Record<string, unknown> {
     };
   }
 
-  const aliases = SUB_BRAND_ALIASES[subBrand];
+  const canonical = normalizeSubBrandName(subBrand);
+  const aliases = Object.hasOwn(SUB_BRAND_ALIASES, canonical) ? SUB_BRAND_ALIASES[canonical] : undefined;
   if (aliases) {
     return { subBrand: { in: aliases } };
   }

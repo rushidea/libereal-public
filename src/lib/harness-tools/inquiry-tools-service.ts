@@ -548,6 +548,7 @@ export async function previewInquiryQuoteForHarness(
   inquiryId: string,
   input?: { lineOverrides?: PreviewLineOverrideInput[] },
   db: Db = prisma,
+  options?: { includePricingEvidence: true },
 ) {
   const inquiry = await db.inquiry.findUnique({
     where: { id: inquiryId },
@@ -792,8 +793,15 @@ export async function previewInquiryQuoteForHarness(
     quotePublished: false as const,
   };
 
+  const pricingEvidence = options?.includePricingEvidence
+    ? lines.map(line => {
+      const priced = pricedByItemId.get(line.inquiryItemId);
+      return { inquiryItemId: line.inquiryItemId, snapshot: priced ? jsonObject(priced.pricingSnapshot) : null };
+    })
+    : undefined;
   return {
     inquiryVersion,
+    ...(pricingEvidence && { pricingEvidence }),
     data: {
       ...previewBody,
       previewHash: pricingContentHash(previewBody),

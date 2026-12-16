@@ -210,3 +210,48 @@ it('recognizes an exact main-product term for cart-wide addon qualification', as
   const cart = lines.map((line) => ({ productId: line.productId, variantId: null, quantity: 1, totalCents: 300 }));
   expect(solvePromotionPlan(cart, candidates).totalCents).toBe(400);
 });
+
+it('rejects a genuinely over-budget range of distinct allocations with HTTP 409', async () => {
+  const { enumeratePromotionCandidates } = await import('@/lib/promotion-candidate-enumerator');
+  const { POST } = await import('@/app/api/promotions/cart/route');
+  const now = new Date('2030-01-05');
+  const lines = Array.from({ length: 16 }, (_, i) => {
+    const id = `sku-${i}`;
+    return { id, productId: id, variantId: null, quantity: 2, unitPriceCents: 100, basePriceCents: 100 };
+  });
+  const offer: import('@/data/promotion-calculation').BoundPromotion = {
+    id: 'whole-group', name: 'Synthetic', version: 1, status: 'active',
+    startsAt: new Date('2030-01-01'), endsAt: new Date('2030-02-01'),
+    definition: { schemaVersion: 1, template: 'direct-price', repeat: false, maxApplications: null, partialBenefit: false,
+      groups: [{ key: 'benefit', role: 'benefit', unit: 'item', quantity: 8 }],
+      benefit: { kind: 'fixed-price', unitPriceCents: 50 } },
+    bindings: lines.map(({ productId }) => ({ productId, variantId: null, groupKey: 'benefit' })),
+  };
+  const calculate = () => enumeratePromotionCandidates(lines, [offer], now);
+  expect(calculate).toThrow('PROMOTION_ENUMERATION_LIMIT');
+  const syntheticClient = { $transaction: async () => calculate() };
+  const response = await POST.forTest(new Request('https://example.test/api/promotions/cart', { method: 'POST',
+    body: JSON.stringify([{ productId: 'synthetic', quantity: 1 }]),
+  }) as never, { client: syntheticClient as never, userId: async () => null });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ code: 'PROMOTION_ENUMERATION_LIMIT' });
+});
+
+
+it('uses one budget for splitting, enumerating and rebuilding source candidates', async () => {
+  const { enumeratePromotionCandidates } = await import('@/lib/promotion-candidate-enumerator');
+  const sources = ['a', 'a', 'b', 'b'].map((productId, index) => ({
+    id: `s${index}`, sourceLineId: `s${index}`, productId, variantId: null, quantity: 1, unitPriceCents: 100, basePriceCents: 100,
+  }));
+  const offer: import('@/data/promotion-calculation').BoundPromotion = {
+    id: 'synthetic-price', name: 'Synthetic', version: 1, status: 'active',
+    startsAt: new Date('2030-01-01'), endsAt: new Date('2030-02-01'),
+    definition: { schemaVersion: 1, template: 'direct-price', repeat: false, maxApplications: null, partialBenefit: false,
+      groups: [{ key: 'offer', role: 'benefit', unit: 'item', quantity: 1 }],
+      benefit: { kind: 'fixed-price', unitPriceCents: 50 } },
+    bindings: ['a', 'b'].map((productId) => ({ productId, variantId: null, groupKey: 'offer' })),
+  };
+  const now = new Date('2030-01-05');
+  expect(() => enumeratePromotionCandidates(sources, [offer], now, 35)).toThrow('PROMOTION_ENUMERATION_LIMIT');
+  expect(enumeratePromotionCandidates(sources, [offer], now, 100).candidates).toHaveLength(4);
+});

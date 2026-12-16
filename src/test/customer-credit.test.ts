@@ -8,19 +8,23 @@ import {
   effectiveCreditLimit,
   ensureCreditAccount,
   overdueDaysFromDueAt,
+  recalculateUserTier,
   releaseOrderReceivableOnCancellation,
   reserveOrderCredit,
+  retentionProgress,
   settleOrderReceivable,
+  tierWindowStart,
   startOrderReceivableTerm,
   syncUnsettledReceivableAmount,
 } from '@/lib/customer-credit';
+import { AmbiguousCheckoutCustomerError } from '@/lib/checkout-account';
 import { getTierByRollingSpend } from '@/lib/discount';
 const tierFixture = vi.hoisted(() => [{ level: 1, min: 0, name: 'Sample tier', creditLimit: 5000, discountRate: 0.9 }, { level: 2, min: 1000, name: 'Sample plus', creditLimit: 8000, discountRate: 0.85 }]);
 vi.mock('@/lib/discount', () => ({ getTierByRollingSpend: (amount: number, tiers = tierFixture) => [...tiers].sort((a, b) => b.min - a.min).find((tier) => amount >= tier.min) ?? tierFixture[0], DEFAULT_TIER: tierFixture[0], TIERS: tierFixture, TIER_DISCOUNT_RATES: {} }));
 import { calculateOrderPoints } from '@/lib/points';
 import { clearAllTables, closeTestDb, getTestDb, seedUser } from './db-helpers';
 
-function seedOrder(id: string, email: string, subtotal: number, customerId = 'user_1') {
+function seedOrder(id: string, email: string, subtotal: number, customerId: string | null = 'user_1') {
   getTestDb().prepare(`
     INSERT INTO "Order" (id, email, customerId, subtotal, total, status, shippingMethod, operationLogs, createdAt, updatedAt)
     VALUES (?, ?, ?, ?, ?, 'pending', 'logistics', '[]', datetime('now'), datetime('now'))
@@ -39,6 +43,69 @@ describe('membership and customer credit', () => {
   it('uses supplied tier policy configuration', () => {
     expect(getTierByRollingSpend(0, tierFixture).name).toBe('Sample tier');
     expect(getTierByRollingSpend(1000, tierFixture).name).toBe('Sample plus');
+  });
+
+  it('uses a UTC 24-calendar-month window and counts retention from one', () => {
+    const now = new Date('2028-02-29T12:34:56.789Z');
+    expect(tierWindowStart(now)).toEqual(new Date('2026-02-28T12:34:56.789Z'));
+    expect(retentionProgress(new Date('2026-12-15T00:00:00.000Z'), new Date('2027-11-01T00:00:00.000Z'))).toEqual({
+      retentionMonthsElapsed: 12,
+      retentionMonthsRemaining: 0,
+    });
+  });
+
+  it('keeps monthly tier evaluation idempotent and downgrades only on month twelve', async () => {
+    const firstMonth = new Date('2026-12-15T00:00:00.000Z');
+    await prisma.user.update({ where: { id: 'user_1' }, data: { tier: 'Sample plus' } });
+    const first = await prisma.$transaction((tx) => recalculateUserTier(tx, 'user_1', firstMonth));
+    expect(first).toMatchObject({ action: 'retained', previousTier: 'Sample plus', newTier: 'Sample plus', retentionMonthsElapsed: 1, retentionMonthsRemaining: 11 });
+
+    const sameMonth = await prisma.$transaction((tx) => recalculateUserTier(tx, 'user_1', new Date('2026-12-20T00:00:00.000Z')));
+    expect(sameMonth).toMatchObject({ action: 'skipped', retentionMonthsElapsed: 1 });
+
+    const forced = await prisma.$transaction((tx) => recalculateUserTier(tx, 'user_1', new Date('2026-12-20T00:00:00.000Z'), { force: true, actorId: 'admin_1' }));
+    expect(forced).toMatchObject({ action: 'retained', retentionMonthsElapsed: 1, retentionMonthsRemaining: 11 });
+    expect(await prisma.userTierHistory.count({ where: { userId: 'user_1', reason: 'monthly_retention_started' } })).toBe(1);
+
+    expect(first.tierBelowSince).toEqual(new Date('2026-12-01T00:00:00.000Z'));
+    for (let month = 1; month <= 10; month++) {
+      const review = await prisma.$transaction(tx => recalculateUserTier(tx, 'user_1', new Date(Date.UTC(2027, month - 1, 1))));
+      expect(review).toMatchObject({ action: 'retained', retentionMonthsElapsed: month + 1, retentionMonthsRemaining: 11 - month });
+    }
+    const downgrade = await prisma.$transaction(tx => recalculateUserTier(tx, 'user_1', new Date('2027-11-01T00:00:00.000Z')));
+    expect(downgrade).toMatchObject({ action: 'downgrade', previousTier: 'Sample plus', newTier: 'Sample tier', tierBelowSince: null });
+    expect(await prisma.userTierHistory.count({ where: { userId: 'user_1', reason: 'monthly_downgrade_after_12m_retention' } })).toBe(1);
+  });
+
+  it('upgrades on net completed spend within the exact 24-month window, including epoch and ISO boundaries', async () => {
+    const now = new Date('2026-09-05T12:30:12.345Z');
+    const from = tierWindowStart(now).getTime();
+    const threshold = tierFixture[1].min;
+    for (const [id, paid, amount, status] of [
+      ['edge', from, threshold / 2, 'completed'], ['now', now.toISOString(), threshold / 2, 'completed'],
+      ['old', from - 1, threshold, 'completed'], ['future', new Date(now.getTime() + 1).toISOString(), threshold, 'completed'],
+      ['cancelled', from + 1, threshold, 'cancelled'], ['pending', from, threshold, 'pending'], ['unpaid', null, threshold, 'completed'],
+    ] as const) {
+      seedOrder(id, 'buyer@test.com', threshold * 10);
+      getTestDb().prepare('UPDATE "Order" SET paidAt=?,total=?,status=? WHERE id=?').run(paid, amount, status, id);
+    }
+    const result = await prisma.$transaction(tx => recalculateUserTier(tx, 'user_1', now));
+    expect(result).toMatchObject({ action: 'upgrade', spend24m: threshold, newTier: tierFixture[1].name, tierBelowSince: null });
+    expect(await prisma.userTierHistory.findFirstOrThrow()).toMatchObject({ reason: 'monthly_upgrade', rollingSpend: threshold });
+    expect(await prisma.creditAccount.findUniqueOrThrow({ where: { userId: 'user_1' } })).toMatchObject({ baseLimit: tierFixture[1].creditLimit });
+  });
+
+  it('resets a missed month and clears retention on recovery even inside the same month', async () => {
+    const now = new Date('2026-06-02T00:00:00.000Z');
+    await prisma.user.update({ where: { id: 'user_1' }, data: {
+      tier: tierFixture[1].name, tierBelowSince: new Date('2025-07-01'), tierEvaluatedAt: new Date('2026-04-01'),
+    } });
+    const retained = await prisma.$transaction(tx => recalculateUserTier(tx, 'user_1', now));
+    expect(retained).toMatchObject({ action: 'retained', retentionMonthsElapsed: 1 });
+    seedOrder('recovered', 'buyer@test.com', tierFixture[1].min);
+    await prisma.order.update({ where: { id: 'recovered' }, data: { paidAt: now, status: 'completed' } });
+    expect(await prisma.$transaction(tx => recalculateUserTier(tx, 'user_1', now, { force: true })))
+      .toMatchObject({ action: 'maintain', tierBelowSince: null, retentionMonthsElapsed: 0 });
   });
 
   it('initializes credit using the configured matching tier', async () => {
@@ -94,6 +161,41 @@ describe('membership and customer credit', () => {
     expect(settled.usedAmount).toBe(0);
     expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({ status: 'paid' });
     expect(await prisma.user.findUnique({ where: { id: 'user_1' }, select: { points: true } })).toEqual({ points: 4 });
+  });
+
+  it('rejects an email-only reserve when multiple active accounts share the normalized email', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'user_2', email: 'Buyer@example.test', tier: 'Sample tier' });
+    db.prepare("UPDATE User SET email = 'buyer@example.test' WHERE id = 'user_1'").run();
+    seedOrder('order_ambiguous', 'BUYER@EXAMPLE.TEST', 4000, null);
+
+    await prisma.creditAccount.createMany({ data: [
+      { userId: 'user_1', baseLimit: 5000, usedAmount: 100 },
+      { userId: 'user_2', baseLimit: 5000, usedAmount: 200 },
+    ] });
+    const error = await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_ambiguous')).catch(err => err);
+    expect(error).toBeInstanceOf(AmbiguousCheckoutCustomerError);
+    expect(error.response().status).toBe(409);
+    expect(await prisma.accountReceivable.count()).toBe(0);
+    expect(await prisma.creditTransaction.count()).toBe(0);
+    expect(await prisma.creditAccount.findMany({ select: { userId: true, usedAmount: true }, orderBy: { userId: 'asc' } }))
+      .toEqual([{ userId: 'user_1', usedAmount: 100 }, { userId: 'user_2', usedAmount: 200 }]);
+    expect(await prisma.order.findUnique({ where: { id: 'order_ambiguous' }, select: { customerId: true } }))
+      .toEqual({ customerId: null });
+  });
+
+  it('uses the explicit customer ID when duplicate normalized emails exist', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'user_2', email: 'Buyer@example.test', tier: 'Sample tier' });
+    db.prepare("UPDATE User SET email = 'buyer@example.test' WHERE id = 'user_1'").run();
+    seedOrder('order_explicit', 'BUYER@EXAMPLE.TEST', 4000, 'user_1');
+
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_explicit'));
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_explicit' } }))
+      .toMatchObject({ userId: 'user_1', amount: 4000 });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } }))
+      .toMatchObject({ usedAmount: 4000 });
+    expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_2' } })).toBeNull();
   });
 
   it('releases occupied credit when an unshipped post-delivery order is cancelled', async () => {

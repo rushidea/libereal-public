@@ -6,7 +6,10 @@ const { requireAdmin } = vi.hoisted(() => ({
   requireAdmin: vi.fn(),
 }));
 
-vi.mock('@/lib/session', () => ({ requireAdmin }));
+vi.mock('@/lib/session', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/session')>(),
+  requireAdmin,
+}));
 
 import { PUT as updateUser } from '@/app/api/admin/users/update/route';
 
