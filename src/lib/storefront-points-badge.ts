@@ -12,6 +12,7 @@ export interface StorefrontPointsBadgeView {
   badgeLabel: string;
   maxRedemptionCapPct: number;
   rebatePct: number;
+  estimatedRebatePoints: number;
 }
 
 export const POINTS_BADGE_TONE_CLASSES: Record<PointsBadgeGroup, string> = {
@@ -76,7 +77,7 @@ export function computeStorefrontPointsBadge(args: {
 
   if (!evaluated) return null;
   const badge = toStorefrontPointsBadge(evaluated);
-  if (badge.badgeGroup === 'none' || (badge.maxRedemptionCapPct <= 0 && badge.rebatePct <= 0)) {
+  if (badge.badgeGroup === 'none' || (badge.maxRedemptionCapPct <= 0 && badge.estimatedRebatePoints <= 0)) {
     return null;
   }
 
@@ -85,5 +86,6 @@ export function computeStorefrontPointsBadge(args: {
     badgeLabel: badge.badgeLabel,
     maxRedemptionCapPct: badge.maxRedemptionCapPct,
     rebatePct: badge.rebatePct,
+    estimatedRebatePoints: badge.estimatedRebatePoints,
   };
 }
