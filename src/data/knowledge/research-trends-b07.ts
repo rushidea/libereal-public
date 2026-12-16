@@ -4,7 +4,7 @@ import { laterTopicTimelines } from './research-trends-later-timelines';
 
 export type B07Section = { section_id: string; title: string; body: string; source_ids: string[] };
 export type B07Method = { method_id: string; display_order: number; category: string; title: string; principle: string; answers: string; sample_design: string; limitations: string; source_ids: string[] } & ResearchDeepDiveMethodExtras;
-export type B07Reference = { source_id: string; title: string; journal: string; published_date: string; doi: string; pmid: string; url: string; source_type: string; evidence_role: string; authors?: string; study_context?: string; study_design?: string; usable_for?: string; limitations?: string };
+export type B07Reference = { source_id: string; title: string; journal: string; published_date: string; doi: string; pmid: string; url: string; source_type: string; evidence_role?: string; authors?: string; study_context?: string; study_design?: string; usable_for?: string; limitations?: string };
 export type B07TimelineItem = { display_order: number; year: number; discovery: string; application: string; source_ids: string[] };
 export type B07Topic = { topic_id: string; title: string; topic_role: string; overview: string; sections: B07Section[]; methods: B07Method[]; timeline?: B07TimelineItem[]; shared_findings?: ResearchDeepDiveSharedFinding[]; references: B07Reference[] };
 

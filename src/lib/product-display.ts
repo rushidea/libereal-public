@@ -10,6 +10,7 @@
  */
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { isMissingRegistrationStageColumnError } from '@/lib/registration-stage';
 import {
   getProductDisplayPrice,
   isFormalMemberUser,
@@ -21,16 +22,33 @@ export async function resolveIsFormalMember(): Promise<boolean> {
   const session = await auth();
   const userId = session?.user?.id as string | undefined;
   if (!userId) return false;
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      approvalStatus: true,
-      isNewUser: true,
-      isFrozen: true,
-      isBlacklisted: true,
-    },
-  });
-  return isFormalMemberUser(user);
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        approvalStatus: true,
+        isNewUser: true,
+        isFrozen: true,
+        isBlacklisted: true,
+        registrationStage: true,
+      },
+    });
+    return isFormalMemberUser(user);
+  } catch (error) {
+    if (!isMissingRegistrationStageColumnError(error)) {
+      throw error;
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        approvalStatus: true,
+        isNewUser: true,
+        isFrozen: true,
+        isBlacklisted: true,
+      },
+    });
+    return isFormalMemberUser(user);
+  }
 }
 
 type PriceCarryingFields = {

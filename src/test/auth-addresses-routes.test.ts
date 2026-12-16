@@ -79,11 +79,13 @@ vi.mock('@/lib/email-verification', () => ({
 }));
 
 import { POST as registerPOST } from '@/app/api/auth/register/route';
+import { GET as oauthContextGET } from '@/app/api/auth/register/oauth-context/route';
 import { GET as roleGET } from '@/app/api/auth/role/route';
 import { GET as addressesGET, POST as addressesPOST } from '@/app/api/addresses/route';
 import { NextRequest } from 'next/server';
 import { MERGE_VERIFIED_COOKIE } from '@/lib/auth-helpers';
 import { consumePendingOAuthLinkCookie, readPendingOAuthLinkCookie } from '@/lib/account-linking';
+import { consumeRegistrationEmailCode } from '@/lib/email-verification';
 import { getTestDb, closeTestDb, seedUser, seedUserWithPassword, clearAllTables } from './db-helpers';
 
 function makeReq(url: string, body: object): NextRequest {
@@ -99,14 +101,7 @@ function registerBody(overrides: Record<string, unknown> = {}) {
     name: '新用户',
     email: 'new@test.com',
     emailCode: '123456',
-    phone: '13800000000',
-    smsCode: '123456',
     password: 'password123',
-    school: '清华大学',
-    college: '生命科学学院',
-    major: '生物系',
-    building: '医学楼A座',
-    piLab: '张教授实验室',
     acceptedLegalIds: ['site-privacy', 'site-terms'],
     ...overrides,
   };
@@ -118,66 +113,112 @@ afterAll(() => { closeTestDb(); });
 describe('POST /api/auth/register', () => {
   afterEach(() => { vi.unstubAllEnvs(); });
   beforeEach(() => {
+    vi.clearAllMocks();
     responseCookies.clear();
     const db = getTestDb();
     clearAllTables(db);
   });
 
-  it('creates new user with hashed password + default tier=standard + admin notification', async () => {
-    const res = await registerPOST(makeReq('http://localhost:3000/api/auth/register', registerBody({
-      institution: '清华',
-    })) as NextRequest);
+  it('creates stage-1 user (email_verified) with hashed password, default tier=standard, and defers admin notification', async () => {
+    const res = await registerPOST(makeReq('http://localhost:3000/api/auth/register', registerBody()) as NextRequest);
     const json = await res.json();
     expect(res.status).toBe(201);
     expect(json.email).toBe('new@test.com');
     expect(json.name).toBe('新用户');
     expect(json.id).toMatch(/^usr_/);
+    expect(json.registrationStage).toBe('email_verified');
+    expect(json.nextStep).toBe('/register/complete');
 
     const db = getTestDb();
-    const u = db.prepare('SELECT * FROM User WHERE id = ?').get(json.id) as { email: string; phone: string; tier: string; role: string; password: string; emailVerified: string | null };
+    const u = db.prepare('SELECT * FROM User WHERE id = ?').get(json.id) as {
+      email: string;
+      phone: string | null;
+      tier: string;
+      role: string;
+      password: string;
+      emailVerified: string | null;
+      registrationStage: string;
+      profileCompletedAt: string | null;
+    };
     expect(u.email).toBe('new@test.com');
-    expect(u.phone).toBe('13800000000');
+    expect(u.phone).toBeNull();
     expect(u.tier).toBe('standard');
     expect(u.role).toBe('customer');
     expect(u.emailVerified).toBeTruthy();
-    // password 应被 bcrypt 哈希 (不是明文)
+    expect(u.registrationStage).toBe('email_verified');
+    expect(u.profileCompletedAt).toBeNull();
     expect(u.password).not.toBe('password123');
-    expect(u.password.length).toBeGreaterThan(20); // bcrypt hash
+    expect(u.password.length).toBeGreaterThan(20);
 
-    const notifs = db.prepare("SELECT * FROM Notification WHERE email = 'admin'").all() as Array<{ type: string; title: string }>;
-    expect(notifs).toHaveLength(1);
-    expect(notifs[0].title).toMatch(/新用户/);
+    // Admin new-user notification is deferred until Stage 2 profile completion.
+    const notifs = db.prepare("SELECT * FROM Notification WHERE email = 'admin'").all();
+    expect(notifs).toHaveLength(0);
   });
 
-  it('stores hospital hierarchy in the generic institution profile fields', async () => {
+  it('allows Google OAuth registration without emailCode and links Google account automatically', async () => {
+    const pending = {
+      provider: 'google' as const,
+      providerAccountId: 'google-sub-1',
+      type: 'oauth',
+      mode: 'register' as const,
+      oauthEmail: 'googleuser@test.com',
+      oauthName: 'Google 姓名',
+      oauthImage: 'https://example.com/g.jpg',
+      exp: Date.now() + 60000,
+    };
+    vi.mocked(readPendingOAuthLinkCookie).mockResolvedValueOnce(pending);
+    vi.mocked(consumePendingOAuthLinkCookie).mockResolvedValueOnce(pending);
+
     const res = await registerPOST(makeReq('http://localhost:3000/api/auth/register', registerBody({
-      email: 'hospital@test.com',
-      institutionType: '医院',
-      institutionName: '某某医院',
-      institutionUnit: '东院区',
-      institutionDepartment: '血液科',
-      institutionFacility: '研究中心',
-      piLab: '王医生课题组',
-      affiliatedLab: '临床检验平台',
-      school: '',
-      college: '',
-      major: '',
-      building: '',
+      name: '张教授',
+      email: 'googleuser@test.com',
+      emailCode: undefined,
     })) as NextRequest);
+    const json = await res.json();
+    expect(res.status).toBe(201);
+    expect(vi.mocked(consumeRegistrationEmailCode)).not.toHaveBeenCalled();
+
+    const account = getTestDb().prepare('SELECT userId, provider, providerAccountId FROM Account WHERE userId = ?').get(json.id) as {
+      userId: string;
+      provider: string;
+      providerAccountId: string;
+    };
+    expect(account).toEqual({
+      userId: json.id,
+      provider: 'google',
+      providerAccountId: 'google-sub-1',
+    });
+  });
+
+  it('preserves user-submitted Stage-1 name when auto-linking WeChat OAuth', async () => {
+    const pending = {
+      provider: 'wechat' as const,
+      providerAccountId: 'wx_union_new',
+      type: 'oauth',
+      mode: 'register' as const,
+      oauthName: '微信昵称',
+      oauthImage: 'https://example.com/wx.jpg',
+      exp: Date.now() + 60000,
+    };
+    vi.mocked(readPendingOAuthLinkCookie).mockResolvedValueOnce(pending);
+    vi.mocked(consumePendingOAuthLinkCookie).mockResolvedValueOnce(pending);
+
+    const res = await registerPOST(makeReq('http://localhost:3000/api/auth/register', registerBody({
+      name: '李真实姓名',
+      email: 'wxnew@test.com',
+    })) as NextRequest);
+    const json = await res.json();
     expect(res.status).toBe(201);
 
-    const user = getTestDb().prepare(
-      'SELECT institutionType, institutionName, institutionUnit, department, institutionFacility, school, piLab, affiliatedLab FROM User WHERE email = ?',
-    ).get('hospital@test.com') as Record<string, string | null>;
-    expect(user).toMatchObject({
-      institutionType: '医院',
-      institutionName: '某某医院',
-      institutionUnit: '东院区',
-      department: '血液科',
-      institutionFacility: '研究中心',
-      school: null,
-      piLab: '王医生课题组',
-      affiliatedLab: '临床检验平台',
+    const user = getTestDb().prepare('SELECT name, wechatNickname, displayAvatarUrl FROM User WHERE id = ?').get(json.id) as {
+      name: string;
+      wechatNickname: string;
+      displayAvatarUrl: string;
+    };
+    expect(user).toEqual({
+      name: '李真实姓名',
+      wechatNickname: '微信昵称',
+      displayAvatarUrl: 'https://example.com/wx.jpg',
     });
   });
 
@@ -189,7 +230,7 @@ describe('POST /api/auth/register', () => {
     expect(responseCookies.get(MERGE_VERIFIED_COOKIE)).toBe(json.id);
   });
 
-  it('returns 409 for duplicate email (case-insensitive)', async () => {
+  it('returns 409 for duplicate email (case-insensitive) without consuming email OTP', async () => {
     const db = getTestDb();
     seedUser(db, { id: 'existing', email: 'User@Example.com' });
 
@@ -198,6 +239,7 @@ describe('POST /api/auth/register', () => {
       email: 'user@example.com',
     })) as NextRequest);
     expect(res.status).toBe(409);
+    expect(vi.mocked(consumeRegistrationEmailCode)).not.toHaveBeenCalled();
   });
 
   it('returns 409 for duplicate email exact match', async () => {
@@ -211,7 +253,7 @@ describe('POST /api/auth/register', () => {
     expect(res.status).toBe(409);
   });
 
-  it('merges pending WeChat registration into existing account and updates registration profile', async () => {
+  it('merges pending WeChat registration into existing account while preserving formal profile', async () => {
     const db = getTestDb();
     seedUserWithPassword(db, {
       id: 'existing',
@@ -219,6 +261,10 @@ describe('POST /api/auth/register', () => {
       name: '旧姓名',
       passwordHash: bcrypt.hashSync('password123', 10),
     });
+    db.prepare(`
+      UPDATE User SET phone = ?, institution = ?, school = ?, college = ?, major = ?, building = ?, piLab = ?, affiliatedLab = ?, registrationStage = 'formal'
+      WHERE id = ?
+    `).run('13900000000', '北京大学-医学部-基础医学系-科研楼B座-李教授实验室', '北京大学', '医学部', '基础医学系', '科研楼B座', '李教授实验室', '公共平台', 'existing');
 
     const pending = {
       provider: 'wechat' as const,
@@ -233,21 +279,15 @@ describe('POST /api/auth/register', () => {
     vi.mocked(consumePendingOAuthLinkCookie).mockResolvedValueOnce(pending);
 
     const res = await registerPOST(makeReq('http://localhost:3000/api/auth/register', registerBody({
-      name: '合并后姓名',
+      name: '新提交姓名',
       email: 'existing@test.com',
-      phone: '13900000000',
-      school: '北京大学',
-      college: '医学部',
-      major: '基础医学系',
-      building: '科研楼B座',
-      piLab: '李教授实验室',
-      affiliatedLab: '公共平台',
     })) as NextRequest);
     const json = await res.json();
 
     expect(res.status).toBe(200);
     expect(json.merged).toBe(true);
     expect(json.email).toBe('existing@test.com');
+    expect(json.registrationStage).toBe('formal');
 
     const account = db.prepare('SELECT userId, provider, providerAccountId FROM Account WHERE provider = ?').get('wechat') as {
       userId: string;
@@ -261,7 +301,7 @@ describe('POST /api/auth/register', () => {
     });
 
     const user = db.prepare(`
-      SELECT name, phone, institution, school, college, major, building, piLab, affiliatedLab, wechatNickname, displayAvatarUrl
+      SELECT name, phone, institution, school, college, major, building, piLab, affiliatedLab, wechatNickname, displayAvatarUrl, registrationStage
       FROM User WHERE id = ?
     `).get('existing') as {
       name: string;
@@ -275,19 +315,18 @@ describe('POST /api/auth/register', () => {
       affiliatedLab: string;
       wechatNickname: string;
       displayAvatarUrl: string;
+      registrationStage: string;
     };
 
-    expect(user.name).toBe('合并后姓名');
+    expect(user.name).toBe('旧姓名');
     expect(user.phone).toBe('13900000000');
     expect(user.institution).toBe('北京大学-医学部-基础医学系-科研楼B座-李教授实验室');
     expect(user.school).toBe('北京大学');
-    expect(user.college).toBe('医学部');
-    expect(user.major).toBe('基础医学系');
-    expect(user.building).toBe('科研楼B座');
     expect(user.piLab).toBe('李教授实验室');
     expect(user.affiliatedLab).toBe('公共平台');
     expect(user.wechatNickname).toBe('微信昵称');
     expect(user.displayAvatarUrl).toBe('https://example.com/avatar.jpg');
+    expect(user.registrationStage).toBe('formal');
     expect(responseCookies.get(MERGE_VERIFIED_COOKIE)).toBe('existing');
   });
 
@@ -304,7 +343,6 @@ describe('POST /api/auth/register', () => {
   it('returns 400 for missing required fields', async () => {
     const res = await registerPOST(makeReq('http://localhost:3000/api/auth/register', {
       email: 'x@test.com',
-      // missing name + password
     }) as NextRequest);
     expect(res.status).toBe(400);
   });
@@ -320,6 +358,31 @@ describe('POST /api/auth/register', () => {
 
     expect(res.status).toBe(403);
     expect((await res.json()).error).toMatch(/人机验证/);
+  });
+
+  it('returns safe OAuth prefill context from GET /api/auth/register/oauth-context', async () => {
+    vi.mocked(readPendingOAuthLinkCookie).mockResolvedValueOnce({
+      provider: 'google',
+      providerAccountId: 'secret-sub-id',
+      mode: 'register',
+      oauthEmail: 'prefill@gmail.com',
+      oauthName: 'Google Prefill',
+      oauthImage: 'https://example.com/p.jpg',
+      access_token: 'secret-token',
+      exp: Date.now() + 60000,
+    });
+    const res = await oauthContextGET();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.pending).toEqual({
+      provider: 'google',
+      oauthEmail: 'prefill@gmail.com',
+      oauthName: 'Google Prefill',
+      oauthImage: 'https://example.com/p.jpg',
+      emailVerifiedByProvider: true,
+    });
+    expect(json.pending.providerAccountId).toBeUndefined();
+    expect(json.pending.access_token).toBeUndefined();
   });
 });
 

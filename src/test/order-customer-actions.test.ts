@@ -62,9 +62,13 @@ vi.mock('@/lib/points-checkout-service', async (importOriginal) => {
 vi.mock('@/lib/organization-service', () => ({
   requireOrganizationPermission: mocks.requireOrganizationPermission,
 }));
-vi.mock('@/lib/product-pricing', () => ({
-  getProductDisplayPrice: vi.fn(() => ({ salePrice: 100, hasPrice: true, showGuestDiscount: false, isPromo: false })),
-}));
+vi.mock('@/lib/product-pricing', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/product-pricing')>();
+  return {
+    ...actual,
+    getProductDisplayPrice: vi.fn(() => ({ salePrice: 100, hasPrice: true, showGuestDiscount: false, isPromo: false })),
+  };
+});
 
 import { PATCH } from '@/app/api/orders/[id]/route';
 import { POST as reorderPOST } from '@/app/api/orders/[id]/reorder/route';

@@ -21,6 +21,7 @@ export async function GET() {
         isNewUser: true, points: true, discountRate: true,
         brandDiscounts: true, sourceTemplateId: true, createdAt: true,
         approvalStatus: true, isBlacklisted: true, isFrozen: true,
+        registrationStage: true, profileCompletedAt: true,
       },
     });
     const lastSeen = users.length === 0

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PUBLIC_POINTS_TIER_POLICY,
   allocateDualWalletCheckout,
+  calculateEstimatedRebatePoints,
   calculateLinePartialReturnReversal,
   classifyRealTimeMargin,
   evaluateCartMarginTiers,
@@ -384,7 +385,9 @@ describe('points-tier-engine', () => {
         badgeLabel: '尊享高返 / 积分畅抵',
         maxRedemptionCapPct: 20,
         rebatePct: 10,
+        estimatedRebatePoints: 10000,
       });
+      expect(calculateEstimatedRebatePoints(135500, 0.035)).toBe(4742);
       expect(Object.keys(badge)).not.toContain('resolvedUnitCostCents');
       expect(Object.keys(badge)).not.toContain('realTimeMarginBps');
       expect(Object.keys(badge)).not.toContain('tier');
@@ -411,6 +414,9 @@ describe('points-tier-engine', () => {
       expect(byId.L_T7.externalCashPaidCents).toBe(99500);
       expect(byId.L_T7.earnedRebatePoints).toBe(9950);
       expect(byId.L_T2.earnedRebatePoints).toBe(2000);
+      const badgeById = Object.fromEntries(allocation.storefrontBadges.map((b) => [b.lineId, b]));
+      expect(badgeById.L_T7.estimatedRebatePoints).toBe(9950);
+      expect(badgeById.L_T2.estimatedRebatePoints).toBe(2000);
     });
 
     it('spills excess points down the tier ladder and draws personal before group wallets', () => {

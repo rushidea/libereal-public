@@ -1,3 +1,30 @@
+const CATEGORY_ALIASES: Record<string, string[]> = {
+  合成材料: ['材料合成'],
+};
+
+const REVERSE_CATEGORY_ALIASES = Object.entries(CATEGORY_ALIASES).reduce(
+  (acc, [canonical, aliases]) => {
+    aliases.forEach((alias) => {
+      acc[alias] = canonical;
+    });
+    return acc;
+  },
+  {} as Record<string, string>,
+);
+
+/** 将历史一级分类别名（如「材料合成」）映射为现行规范名（「合成材料」）。 */
+export function canonicalizeCategoryName(category: string): string {
+  const trimmed = category.trim();
+  if (!trimmed) return '';
+  return Object.hasOwn(REVERSE_CATEGORY_ALIASES, trimmed) ? REVERSE_CATEGORY_ALIASES[trimmed] : trimmed;
+}
+
+export function getCategoryQueryValues(category: string): string[] {
+  const canonical = canonicalizeCategoryName(category);
+  const aliases = Object.hasOwn(CATEGORY_ALIASES, canonical) ? CATEGORY_ALIASES[canonical] : [];
+  return [...new Set([canonical, ...aliases].filter(Boolean))];
+}
+
 const SUBCATEGORY_ALIASES: Record<string, string[]> = {
   移液与液体处理: ['吸头与移液'],
   管类与样本储存: ['离心管与冻存', '玻璃试管与管类'],
