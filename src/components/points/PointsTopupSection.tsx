@@ -268,7 +268,7 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
           </button>
         </div>
         <p className={`text-xs ${uiSurfaces.textSecondary} mt-2`}>
-          蓝色积分下单时可全额抵扣，永不过期。
+          蓝色积分永不过期。
         </p>
         {error && <p className={`text-sm ${uiSurfaces.statusError} mt-2`}>{pointsDisplayText(error)}</p>}
       </div>

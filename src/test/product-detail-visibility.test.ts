@@ -63,7 +63,7 @@ describe('storefront product detail visibility', () => {
     const expected = { inStock: true, stockMode: 'supplier_sync', stockQuantity: 0, supplierLeadTime: '3天' };
     expect(card).toMatchObject(expected);
     expect(selected).toMatchObject(expected);
-    expect(getProductFulfillmentPresentation(selected!)).toMatchObject({ label: '厂家有货', detail: '预计 3天' });
+    expect(getProductFulfillmentPresentation(selected!)).toMatchObject({ label: '有货', detail: '预计 3天' });
     expect(JSON.stringify([card, selected])).not.toContain('internal-feed');
   });
 

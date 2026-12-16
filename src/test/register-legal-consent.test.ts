@@ -30,7 +30,7 @@ vi.mock('@/lib/legal-documents', () => ({
 
 vi.mock('@/lib/email-verification', () => ({ consumeRegistrationEmailCode: async () => true }));
 vi.mock('@/lib/sms-verification', () => ({ normalizeChinaMobilePhone: (value: string) => value, verifySmsCode: async () => true }));
-vi.mock('next/headers', () => ({ cookies: async () => ({ set: vi.fn() }) }));
+vi.mock('next/headers', () => ({ cookies: async () => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }) }));
 
 import { POST } from '@/app/api/auth/register/route';
 
@@ -65,14 +65,7 @@ describe('register route legal consent', () => {
         name: 'Test',
         email: 'test@example.com',
         emailCode: '123456',
-        phone: '13800000000',
-        smsCode: '123456',
         password: 'Password1!',
-        school: '清华大学',
-        college: '生命科学学院',
-        major: '生物系',
-        building: '医学楼A座',
-        piLab: '张教授实验室',
         acceptedLegalIds: ['site-privacy'],
         turnstileToken: 'test-token',
       }),

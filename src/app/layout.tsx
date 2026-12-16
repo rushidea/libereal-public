@@ -12,6 +12,7 @@ import ThemeInit from "@/components/ThemeInit";
 import KnocketWidget from "@/components/KnocketWidget";
 import ViewportDebug from "@/components/ViewportDebug";
 import ForcedAckOverlay from "@/components/ForcedAckOverlay";
+import ProfileCompletionGate from "@/components/ProfileCompletionGate";
 import JsonLd from "@/components/JsonLd";
 import { buildSearchEngineOtherMeta } from "@/lib/seo/crawlers";
 import { buildOrganizationJsonLd, buildWebSiteJsonLd } from "@/lib/seo/json-ld";
@@ -135,6 +136,7 @@ export default function RootLayout({
                 <CompareProvider>
                   <WishlistProvider>
                     <CartSync />
+                    <ProfileCompletionGate />
                     <ForcedAckOverlay />
                     <ErrorBoundaryProvider>{children}</ErrorBoundaryProvider>
                   </WishlistProvider>
@@ -142,8 +144,8 @@ export default function RootLayout({
               </CartProvider>
             </ToastProvider>
           </ThemeProvider>
+          <KnocketWidget />
         </Providers>
-        <KnocketWidget />
         <ViewportDebug />
       </body>
     </html>

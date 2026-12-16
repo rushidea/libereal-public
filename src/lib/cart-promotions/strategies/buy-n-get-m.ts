@@ -14,6 +14,7 @@ import type {
   RuleEvaluation,
   RuleStrategy,
 } from '../types';
+import { hasValidPromoPrice, matchesCatalogRule } from '../matching';
 
 /** 命中主品的购物车行（排除促销标记行） */
 export function buyNGetMMainLines(items: CartLine[], config: BuyNGetMRuleConfig): CartLine[] {
@@ -21,8 +22,7 @@ export function buyNGetMMainLines(items: CartLine[], config: BuyNGetMRuleConfig)
     (i) =>
       !i.isQuickOrder &&
       !i.promoMark &&
-      (!config.brand || i.product.brand === config.brand) &&
-      config.terms.some((t) => i.product.catalogNumber.startsWith(t)),
+      hasValidPromoPrice(i.product.price) && matchesCatalogRule(i.product, config),
   );
 }
 
@@ -84,7 +84,7 @@ export const buyNGetMStrategy: RuleStrategy<BuyNGetMRuleConfig> = {
         description: config.description,
         amount: Math.round(amount * 100) / 100,
         catalogNumber: line.product.catalogNumber,
-        meta: { qty: line.quantity, original: line.product.price ?? 0, free: true, name: line.product.name },
+        meta: { ...(config.promoCode ? { promoCode: config.promoCode } : {}), qty: line.quantity, original: line.product.price ?? 0, free: true, name: line.product.name },
       });
     }
 

@@ -12,6 +12,7 @@ import { CART_ADDON_RULES, PROMOTION_RULES, type AddonPromotionRule } from './ru
 import { promotionEngine } from './engine';
 import type { CartLine, RuleConfig, RuleEvaluation } from './types';
 import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
+import { hasValidPromoPrice } from './matching';
 import { getRuleLifecycle } from './lifecycle';
 import { getPromotionQualificationViews } from './qualification';
 export type { PromotionQualificationView } from './qualification';
@@ -23,23 +24,33 @@ function isProductCartItem(i: CartItem): i is ProductCartItem {
 }
 
 /** 适配：CartContext.CartItem → 引擎 CartLine（addon 标记映射为 promoMark） */
-export function toCartLines(items: CartItem[]): CartLine[] {
-  return items.filter(isProductCartItem).map((i, index) => ({
-    id: String(index),
-    product: {
-      id: i.product.id,
-      variantId: i.product.variantId,
-      brand: i.product.brand,
-      catalogNumber: i.product.catalogNumber,
-      // 方案③：原始价剥离后回退到服务端预计算的展示价
-      price: getEffectiveProductPrice(i.product),
-      name: i.product.name,
-      spec: i.product.spec ?? null,
-    },
-    quantity: i.quantity,
-    isQuickOrder: i.isQuickOrder,
-    promoMark: i.addon ? { ruleId: i.addon.ruleId, price: i.addon.addonPrice } : null,
-  }));
+export function toCartLines(items: CartItem[], catalogTargets: ReadonlyArray<Readonly<Record<string, number>> | undefined> = []): CartLine[] {
+  return items.filter(isProductCartItem).map((i, index) => {
+    const selected = i.product.variants?.find((variant) => i.product.variantId
+      ? variant.id === i.product.variantId : !variant.id && variant.catalogNumber === i.product.catalogNumber);
+    return {
+      id: String(index),
+      product: {
+        id: i.product.id,
+        variantId: i.product.variantId,
+        brand: i.product.brand,
+        catalogNumber: i.product.catalogNumber,
+        price: i.product.pricingMode === 'inquiry' || (i.product.price != null && !hasValidPromoPrice(i.product.price))
+          ? null : getEffectiveProductPrice(i.product),
+        name: i.product.name,
+        spec: i.product.spec ?? null,
+        category: i.product.category,
+        subcategory: i.product.subcategory,
+        hasProductPromotionalPrice: Boolean(i.product.hasProductPromotionalPrice || hasValidPromoPrice(i.product.promotionalPrice)
+          || i.product.displayPrice?.isPromo || selected?.displayPrice?.isPromo || selected?.hasProductPromotionalPrice),
+        catalogReferenceCents: selected ? selected.catalogReferenceCents : i.product.catalogReferenceCents,
+        catalogOfferTargets: catalogTargets[index] ?? {},
+      },
+      quantity: i.quantity,
+      isQuickOrder: i.isQuickOrder,
+      promoMark: i.addon ? { ruleId: i.addon.ruleId, price: i.addon.addonPrice, choice: i.product.catalogNumber } : null,
+    };
+  });
 }
 
 export function isRuleActive(rule: AddonPromotionRule, now: Date = new Date()): boolean {

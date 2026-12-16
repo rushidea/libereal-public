@@ -274,7 +274,7 @@ describe('dual pool inventory', () => {
     const read = async () => (await ProductSearchService.search({ keyword: '0001' })).products[0].variants![0];
     const variant = await read();
     expect(variant).toMatchObject({ inStock: true, stockMode: 'hybrid', stockQuantity: 0 });
-    expect(getProductFulfillmentPresentation({ ...variant, inStock: true, salesUnit: '盒' })).toMatchObject({ label: '厂家有货', detail: '预计 2天' });
+    expect(getProductFulfillmentPresentation({ ...variant, inStock: true, salesUnit: '盒' })).toMatchObject({ label: '有货', detail: '预计 2天' });
     await prisma.$transaction(tx => receiveInventoryBatch(tx, { productId, variantId: 'v', batchNumber: 'V', quantity: 2 }));
     expect(getProductFulfillmentPresentation({ ...await read(), inStock: true, salesUnit: '盒' })).toMatchObject({ label: '库存紧张', detail: '仅余 2盒' });
     const priced = await verifyAndPriceItems([{ productId, variantId: 'v', name: '合成商品', quantity: 6, price: 100 }]);

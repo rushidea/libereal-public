@@ -24,6 +24,7 @@ import {
   buildDualWalletPreviewLines,
   parseDualWalletCheckoutIntent,
   toCustomerSafeDualWalletSummary,
+  validateDualWalletPaymentCompatibility,
 } from '@/lib/points-dual-wallet-checkout';
 import { commitOrderDualWalletAllocation, previewDualWalletCheckout } from '@/lib/points-dual-wallet-service';
 import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
@@ -92,13 +93,13 @@ export async function POST(
   try {
     const body = await req.json() as Record<string, unknown>;
     const { itemIndices, quantities, quoteId, quoteVersion, acceptanceAttemptId, paymentMethod, personalPoints, groupPoints, groupId,
-      pointsMode, requestedRebatePoints, requestedCashWalletCents, useGroupWallets } = body as {
+      pointsMode, requestedRebatePoints, requestedCashWalletCents, walletSource, useGroupWallets } = body as {
       itemIndices?: unknown; quantities?: unknown; quoteId?: unknown; quoteVersion?: unknown; acceptanceAttemptId?: unknown;
       paymentMethod?: unknown; personalPoints?: unknown; groupPoints?: unknown; groupId?: unknown;
-      pointsMode?: unknown; requestedRebatePoints?: unknown; requestedCashWalletCents?: unknown; useGroupWallets?: unknown;
+      pointsMode?: unknown; requestedRebatePoints?: unknown; requestedCashWalletCents?: unknown; walletSource?: unknown; useGroupWallets?: unknown;
     };
     const dualIntent = parseDualWalletCheckoutIntent({
-      pointsMode, requestedRebatePoints, requestedCashWalletCents, useGroupWallets, personalPoints, groupPoints,
+      pointsMode, requestedRebatePoints, requestedCashWalletCents, walletSource, useGroupWallets, personalPoints, groupPoints,
     });
     if (!dualIntent.ok) {
       return NextResponse.json({ error: dualIntent.error }, { status: 400 });
@@ -291,6 +292,12 @@ export async function POST(
       if (dualIntent.mode === 'dual_wallet' && !normalizedPayment) {
         return NextResponse.json({ error: '请选择有效的付款方式' }, { status: 400 });
       }
+      if (dualIntent.mode === 'dual_wallet') {
+        const paymentCompat = validateDualWalletPaymentCompatibility(normalizedPayment, dualIntent.requestedCashWalletCents);
+        if (!paymentCompat.ok) {
+          return NextResponse.json({ error: paymentCompat.error, code: paymentCompat.code }, { status: 400 });
+        }
+      }
       if (dualIntent.mode === 'dual_wallet' && !pointsUserId) {
         return NextResponse.json({ error: '订单缺少客户，不能使用双钱包结算' }, { status: 400 });
       }
@@ -336,6 +343,7 @@ export async function POST(
           lines: dualLines,
           requestedRebatePoints: dualIntent.requestedRebatePoints,
           requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+          walletSource: dualIntent.walletSource,
           useGroupWallets: dualIntent.useGroupWallets,
         });
         if (!preview.ok) {
@@ -379,7 +387,8 @@ export async function POST(
       const orderAdjustmentTotal = dualPreview ? dualPreview.amounts.adjustmentTotal : (settled?.amounts.adjustmentTotal ?? 0);
       const orderAdjustments = dualPreview?.adjustments ?? settled?.adjustments ?? [];
 
-      const orderStatus = initialOrderStatus(orderPaymentMethod);
+      const fullyCoveredByPoints = orderTotal <= 0;
+      const orderStatus = fullyCoveredByPoints ? 'pending' : initialOrderStatus(orderPaymentMethod);
       const pointsAudit = {
         ...quoteAcceptancePointsAudit(orderTotal),
         pointsRedeemed: dualPreview
@@ -447,7 +456,8 @@ export async function POST(
             lines: dualPreview.lines,
             requestedRebatePoints: dualIntent.mode === 'dual_wallet' ? dualIntent.requestedRebatePoints : 0,
             requestedCashWalletCents: dualIntent.mode === 'dual_wallet' ? dualIntent.requestedCashWalletCents : 0,
-            useGroupWallets: dualIntent.mode === 'dual_wallet' ? dualIntent.useGroupWallets : true,
+            walletSource: dualIntent.mode === 'dual_wallet' ? dualIntent.walletSource : 'personal',
+            useGroupWallets: dualIntent.mode === 'dual_wallet' ? dualIntent.useGroupWallets : false,
           });
           if (!recheck.ok) {
             throw new Error(`POINTS_PRECHECK:${recheck.error}`);
@@ -521,7 +531,7 @@ export async function POST(
           total: orderTotal,
           status: orderStatus,
           ...(scopedAttemptId ? { checkoutAttemptId: scopedAttemptId, checkoutRequestFingerprint: fingerprint } : {}),
-          autoCloseAt: orderAutoCloseAt(orderPaymentMethod),
+          autoCloseAt: fullyCoveredByPoints ? null : orderAutoCloseAt(orderPaymentMethod),
           paymentMethod: orderPaymentMethod,
           pointsPersonal: settled?.pointsBreakdown?.personalPoints ?? 0,
           pointsGroup: settled?.pointsBreakdown?.groupPoints ?? 0,

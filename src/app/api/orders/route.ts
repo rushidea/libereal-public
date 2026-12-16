@@ -28,10 +28,12 @@ import {
   parseDualWalletCheckoutIntent,
   resolveCartPromoGroupIds,
   toCustomerSafeDualWalletSummary,
+  validateDualWalletPaymentCompatibility,
 } from '@/lib/points-dual-wallet-checkout';
 import { commitOrderDualWalletAllocation, previewDualWalletCheckout } from '@/lib/points-dual-wallet-service';
 import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
 import { assertNoPendingForcedAck } from '@/lib/notification-ack';
+import { incompleteRegistrationResponse, isRegistrationFormal } from '@/lib/registration-stage';
 import { computePromoAdjustments, hasExceededSelectionAddonQuota, hasMisbrandedEligibleAddonMain, validateAddonPromotionLines, validateGiftPromotionLines } from '@/lib/cart-promotions/service';
 import type { CartLine } from '@/lib/cart-promotions/types';
 import { buildCheckoutRevision, stablePricingEvidence } from '@/lib/checkout-revision';
@@ -320,6 +322,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       pointsMode?: unknown;
       requestedRebatePoints?: unknown;
       requestedCashWalletCents?: unknown;
+      walletSource?: unknown;
       useGroupWallets?: unknown;
       couponCode?: unknown;
       organizationId?: string | null;
@@ -351,13 +354,22 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     if (!normalizedPaymentMethod) {
       return NextResponse.json({ error: '请选择有效的付款方式' }, { status: 400 });
     }
+    if (dualIntent.mode === 'dual_wallet') {
+      const paymentCompat = validateDualWalletPaymentCompatibility(normalizedPaymentMethod, dualIntent.requestedCashWalletCents);
+      if (!paymentCompat.ok) {
+        return NextResponse.json({ error: paymentCompat.error, code: paymentCompat.code }, { status: 400 });
+      }
+    }
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, creditAccount: { select: { status: true } } },
+      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, registrationStage: true, creditAccount: { select: { status: true } } },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    if (!isRegistrationFormal(user)) {
+      return incompleteRegistrationResponse();
     }
     const forcedAckBlock = await assertNoPendingForcedAck(session.user.id as string, user.role);
     if (forcedAckBlock) return forcedAckBlock;
@@ -637,6 +649,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
         lines: dualLines,
         requestedRebatePoints: dualIntent.requestedRebatePoints,
         requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+        walletSource: dualIntent.walletSource,
         useGroupWallets: dualIntent.useGroupWallets,
       });
       if (!preview.ok) {
@@ -719,6 +732,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
               lines: dualPreview.lines,
               requestedRebatePoints: dualIntent.requestedRebatePoints,
               requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+              walletSource: dualIntent.walletSource,
               useGroupWallets: dualIntent.useGroupWallets,
             });
             if (!recheck.ok) {
@@ -826,6 +840,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
             throw new Error('REFERENCE_PRICE_DRIFT');
           }
 
+          const fullyCoveredByPoints = amounts.total <= 0;
+          const orderStatus = fullyCoveredByPoints ? 'pending' : initialOrderStatus(normalizedPaymentMethod);
           const created = await tx.order.create({
             data: {
               id: orderId,
@@ -838,8 +854,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
               subtotal: amounts.subtotal,
               adjustmentTotal: amounts.adjustmentTotal,
               total: amounts.total,
-              status: initialOrderStatus(normalizedPaymentMethod),
-              autoCloseAt: orderAutoCloseAt(normalizedPaymentMethod),
+              status: orderStatus,
+              autoCloseAt: fullyCoveredByPoints ? null : orderAutoCloseAt(normalizedPaymentMethod),
               paymentMethod: normalizedPaymentMethod,
               legalAcceptedIds: JSON.stringify(requiredLegalIds),
               legalAcceptedSnapshot: JSON.stringify(legalAcceptedSnapshot),
@@ -873,7 +889,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
               },
               statusHistory: {
                 create: {
-                  toStatus: initialOrderStatus(normalizedPaymentMethod),
+                  toStatus: orderStatus,
                   actorId: session.user!.id as string,
                   actorEmail: user.email,
                   reason: 'order_created',

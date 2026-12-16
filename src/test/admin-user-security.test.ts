@@ -237,7 +237,9 @@ describe('admin account security across mutation routes', () => {
       phoneVerifiedAt: null,
       phoneLastChangedAt: null,
     };
-    const findUnique = vi.spyOn(prisma.user, 'findUnique').mockResolvedValueOnce(stale as never);
+    const findUnique = vi.spyOn(prisma.user, 'findUnique')
+      .mockResolvedValueOnce({ role: 'customer', registrationStage: 'formal' } as never)
+      .mockResolvedValueOnce(stale as never);
     db.exec("UPDATE User SET phoneVerifiedAt=CURRENT_TIMESTAMP WHERE id='target'");
     try {
       const result = await profile({ phone, smsCode: code });

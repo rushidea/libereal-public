@@ -6,6 +6,7 @@ import {
   calculateLinePartialReturnReversal,
   type CheckoutTierLineInput,
   type DualWalletCheckoutAllocation,
+  type DualWalletSource,
   type LinePartialReturnReversalResult,
   type PointsTierPolicy,
 } from '@/lib/points-tier-engine';
@@ -292,6 +293,7 @@ export async function previewDualWalletCheckout(
     lines: readonly PreviewDualWalletLineArg[];
     requestedRebatePoints: number;
     requestedCashWalletCents?: number;
+    walletSource?: DualWalletSource;
     useGroupWallets?: boolean;
     allowSamePriceParentFallback?: boolean;
     extraBalances?: {
@@ -381,18 +383,25 @@ export async function previewDualWalletCheckout(
     };
   });
 
-  const useGroup = args.useGroupWallets !== false && balance.group?.usable === true;
-  const groupId = useGroup ? balance.group!.id : null;
+  const walletSource: DualWalletSource =
+    args.walletSource ?? (args.useGroupWallets === true ? 'group' : 'personal');
+  const useGroup = walletSource === 'group';
+  const groupUsable = useGroup && balance.group?.usable === true;
+  if (useGroup && !groupUsable && (args.requestedRebatePoints > 0 || (args.requestedCashWalletCents ?? 0) > 0)) {
+    return { ok: false, error: '当前没有可用的课题组积分账户' };
+  }
+  const groupId = groupUsable ? balance.group!.id : null;
   const extra = args.extraBalances;
 
   const allocation = allocateDualWalletCheckout({
     lines: engineLines,
     policy: args.policy,
-    personalRebatePoints: balance.personal.rebatePoints + (extra?.personalRebatePoints ?? 0),
-    groupRebatePoints: useGroup ? balance.group!.rebatePoints + (extra?.groupRebatePoints ?? 0) : 0,
+    walletSource,
+    personalRebatePoints: !useGroup ? balance.personal.rebatePoints + (extra?.personalRebatePoints ?? 0) : 0,
+    groupRebatePoints: groupUsable ? balance.group!.rebatePoints + (extra?.groupRebatePoints ?? 0) : 0,
     requestedRebatePoints: args.requestedRebatePoints,
-    personalCashWalletCents: balance.personal.cashWalletCents + (extra?.personalCashWalletCents ?? 0),
-    groupCashWalletCents: useGroup ? balance.group!.cashWalletCents + (extra?.groupCashWalletCents ?? 0) : 0,
+    personalCashWalletCents: !useGroup ? balance.personal.cashWalletCents + (extra?.personalCashWalletCents ?? 0) : 0,
+    groupCashWalletCents: groupUsable ? balance.group!.cashWalletCents + (extra?.groupCashWalletCents ?? 0) : 0,
     requestedCashWalletCents: args.requestedCashWalletCents ?? 0,
   });
 
@@ -415,6 +424,11 @@ export async function commitOrderDualWalletAllocation(
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const { totals } = args.allocation;
+  const usedPersonal = totals.personalRebatePointsUsed > 0 || totals.personalCashWalletCentsUsed > 0;
+  const usedGroup = totals.groupRebatePointsUsed > 0 || totals.groupCashWalletCentsUsed > 0;
+  if (usedPersonal && usedGroup) {
+    return { ok: false, error: '个人积分与课题组积分不可混用' };
+  }
   if ((totals.groupRebatePointsUsed > 0 || totals.groupCashWalletCentsUsed > 0) && !args.groupId) {
     return { ok: false, error: '使用课题组钱包需提供课题组' };
   }
@@ -754,7 +768,7 @@ export async function settlePendingRebatePoints(
       walletType: 'rebate_points',
       expiresAt: args.expiresAt,
       relatedId: args.orderId,
-      reason: args.reason ?? '订单回款且确认收货满30天过投诉期，绿色积分自动解冻',
+      reason: args.reason ?? '订单确认收货满 30 天，绿色积分自动入账',
     },
   });
   return { settledPoints: settlePoints };

@@ -6,8 +6,10 @@ import {
   computeBenefitQuota,
   decrementDrawerQuantity,
   incrementDrawerQuantity,
+  resolveBenefitQuantityRule,
   resolveDrawerQuantityRule,
 } from '@/components/promotions/PromotionMatcherDrawer';
+import { describeBenefit } from '@/components/promotions/promotion-hub-client';
 import type { HubBoundProduct, HubCampaignCard, HubConfig, HubPage } from '@/lib/unified-promotion-hub-types';
 import type { ProductCartItem } from '@/context/CartContext';
 
@@ -159,10 +161,12 @@ describe('unified promotion hub v3', () => {
       expect(calls.some((q) => q.get('q') === '血清' && q.get('view') === 'promos')).toBe(true);
     });
 
-    fireEvent.click(await screen.findByRole('button', { name: '化学试剂（2）' }));
+    expect(screen.queryByText(/化学试剂（/)).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '化学试剂' }));
     await waitFor(() => expect(window.location.search).toContain('subcategory='));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'SYN-BOX' } });
     fireEvent.click(await screen.findByRole('button', { name: '该货号享 15 项可选' }));
+    expect(screen.queryByText(/\d+\s*款商品/)).not.toBeInTheDocument();
     expect(await screen.findByText('合成活动 14')).toBeInTheDocument();
     expect(screen.getAllByText('该货号作权益')).toHaveLength(14);
     expect(screen.getByText('该货号作主品')).toBeInTheDocument();
@@ -375,5 +379,89 @@ describe('unified promotion hub v3', () => {
     expect(fetchMock.mock.calls.length).toBe(2);
     expect(fetchMock.mock.calls[0][0]).toBe(fetchMock.mock.calls[1][0]);
     expect(fetchMock.mock.calls[1][0]).not.toContain('synthetic-member');
+  });
+
+  it('locks multi-unit group-price addons to whole-group redemption without splitting', async () => {
+    const mainItem: HubBoundProduct = { ...product, productId: 'main-box', variantId: 'mv-box', catalogNumber: 'SYN-MAIN-BOX', groupKey: 'main' };
+    const ben1: HubBoundProduct = { ...product, productId: 'ben-pack-1', variantId: null, catalogNumber: 'SYN-PACK-1', salesUnit: '包', groupKey: 'benefit' };
+    const ben2: HubBoundProduct = { ...product, productId: 'ben-pack-2', variantId: null, catalogNumber: 'SYN-PACK-2', salesUnit: '包', groupKey: 'benefit' };
+    const groupCampaign: HubCampaignCard = {
+      ...campaign,
+      id: 'whole-group-10',
+      title: '购1箱+10元购试剂 10包',
+      type: 'addon',
+      definition: {
+        schemaVersion: 1,
+        template: 'addon',
+        repeat: true,
+        maxApplications: 10,
+        partialBenefit: false,
+        groups: [
+          { key: 'main', role: 'qualifier', quantity: 1, unit: '件' },
+          { key: 'benefit', role: 'benefit', quantity: 10, unit: '包' },
+        ],
+        benefit: { kind: 'group-price', groupPriceCents: 1000 },
+      },
+    };
+
+    expect(resolveBenefitQuantityRule(groupCampaign.definition, 'benefit')).toEqual({
+      wholeGroupLocked: true,
+      defaultQty: 10,
+      step: 10,
+      unit: '包',
+    });
+    expect(describeBenefit(groupCampaign.definition)).toBe('整组换购 ¥10（10包）');
+
+    fetchMock.mockImplementation(async (_input: string, request: RequestInit) =>
+      Response.json(request.method === 'POST'
+        ? {
+          bindings: [
+            { productId: mainItem.productId, variantId: mainItem.variantId, groupKey: 'main' },
+            { productId: ben1.productId, variantId: null, groupKey: 'benefit' },
+            { productId: ben2.productId, variantId: null, groupKey: 'benefit' },
+          ],
+        }
+        : { campaign: groupCampaign, main: page([mainItem]), benefit: page([ben1, ben2]) }));
+
+    // 1. 1 main item -> earns 10 packs (1 whole group); input defaults to 10 and is readOnly
+    mock.items = [{
+      product: { id: mainItem.productId, variantId: mainItem.variantId!, name: mainItem.name, catalogNumber: mainItem.catalogNumber, brand: mainItem.brand, inStock: true },
+      quantity: 1,
+    }];
+    const { rerender } = render(<PromotionMatcherDrawer hub={hub.key} campaignId={groupCampaign.id} sku={mainItem.catalogNumber} onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByText(/整组换购（每组 10 包，不可拆分）/)).toBeInTheDocument();
+    const ben1Input = within(dialog).getByLabelText('SYN-PACK-1 数量（件）') as HTMLInputElement;
+    expect(ben1Input.value).toBe('10');
+    expect(ben1Input).toHaveAttribute('readonly');
+    expect(within(dialog).getByRole('button', { name: '减少一组（10 件）：SYN-PACK-1' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: '增加一组（10 件）：SYN-PACK-1' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '换购：SYN-PACK-1' }));
+    expect(mock.addItem).toHaveBeenCalledTimes(10);
+
+    // 2. When 10 packs are in cart against 1 main item (quota 10): + disabled, - removes all 10, ben2 shows 已达换购上限
+    mock.items = [
+      {
+        product: { id: mainItem.productId, variantId: mainItem.variantId!, name: mainItem.name, catalogNumber: mainItem.catalogNumber, brand: mainItem.brand, inStock: true },
+        quantity: 1,
+      },
+      {
+        product: { id: ben1.productId, variantId: undefined, name: ben1.name, catalogNumber: ben1.catalogNumber, brand: ben1.brand, inStock: true },
+        quantity: 10,
+      },
+    ];
+    rerender(<PromotionMatcherDrawer hub={hub.key} campaignId={groupCampaign.id} sku={mainItem.catalogNumber} onClose={vi.fn()} />);
+    expect(within(dialog).getByRole('button', { name: '已达换购上限：SYN-PACK-2' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: '增加已选数量：SYN-PACK-1' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: '减少已选数量：SYN-PACK-1' }));
+    expect(mock.removeItem).toHaveBeenCalledWith(JSON.stringify([ben1.productId, undefined]));
+
+    // 3. When 2 main items earn 20 packs (2 groups) and 10 packs are in cart, + steps to 20
+    mock.items[0].quantity = 2;
+    rerender(<PromotionMatcherDrawer hub={hub.key} campaignId={groupCampaign.id} sku={mainItem.catalogNumber} onClose={vi.fn()} />);
+    const selectedPlus = within(dialog).getByRole('button', { name: '增加已选数量：SYN-PACK-1' });
+    expect(selectedPlus).toBeEnabled();
+    fireEvent.click(selectedPlus);
+    expect(mock.updateQuantity).toHaveBeenCalledWith(JSON.stringify([ben1.productId, undefined]), 20);
   });
 });

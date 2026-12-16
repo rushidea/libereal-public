@@ -4,6 +4,14 @@ import type { StorefrontPointsBadgeView } from '@/lib/storefront-points-badge';
 import type { Pool } from '@/lib/inventory/fulfillment-decision';
 
 export interface ProductVariant extends Partial<Pool> {
+  /** A package represented by a separate Product row uses its own productId and no variant id. */
+  productId?: string;
+  name?: string;
+  category?: string | null;
+  subcategory?: string | null;
+  pricingMode?: string;
+  hasProductPromotionalPrice?: boolean;
+  catalogReferenceCents?: number | null;
   /** ProductVariant 表主键；有值时加购需写入 cart.variantId 以便计价。 */
   id?: string;
   catalogNumber: string;
@@ -24,7 +32,27 @@ export interface ProductVariant extends Partial<Pool> {
   pointsBadge?: StorefrontPointsBadgeView | null;
 }
 
+export interface ProductAttributeItem {
+  id: string;
+  key: string;
+  label: string;
+  value: string;
+  unit?: string | null;
+  sortOrder?: number;
+}
+
+export interface ProductDocumentItem {
+  id: string;
+  type: string;
+  title: string;
+  url: string;
+  language?: string | null;
+  sortOrder?: number;
+}
+
 export interface Product extends Partial<Pool> {
+  hasProductPromotionalPrice?: boolean;
+  catalogReferenceCents?: number | null;
   id: string;
   variantId?: string;
   name: string;
@@ -38,6 +66,7 @@ export interface Product extends Partial<Pool> {
   type?: string;
   spec?: string;
   target?: string;
+  aliases?: string;
   host?: string;
   applications?: string[];
   reactivity?: string[];
@@ -52,6 +81,7 @@ export interface Product extends Partial<Pool> {
   promotion?: boolean;
   subBrand?: string;
   imageUrl?: string;
+  casNumber?: string;
   hazardous?: boolean;
   variants?: ProductVariant[];
   /** 服务端预计算的展示价（salePrice/strikethroughPrice/showGuestDiscount/hasPrice） */
@@ -79,6 +109,8 @@ export interface Product extends Partial<Pool> {
   cofaUrl?: string;
   sdsUrl?: string;
   pmids?: string[];
+  attributes?: ProductAttributeItem[];
+  documents?: ProductDocumentItem[];
   /** 自有可售数量。旧商品可能尚未开户。*/
   stockQuantity?: number;
 }

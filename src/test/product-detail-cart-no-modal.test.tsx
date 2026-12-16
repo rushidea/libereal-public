@@ -326,8 +326,12 @@ describe('ProductDetailClient add to cart', () => {
       />,
     );
 
-    expect(screen.getByText('暂时缺货')).toBeInTheDocument();
-    expect(screen.getByText('预计 2-3 周')).toBeInTheDocument();
+    const overview = screen.getByRole('region', { name: '核心概览' });
+    const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    expect(within(overview).getByText('暂时缺货')).toBeInTheDocument();
+    expect(within(overview).getByText('预计 2-3 周')).toBeInTheDocument();
+    expect(within(aside).getByText('暂时缺货')).toBeInTheDocument();
+    expect(within(aside).getByText('预计 2-3 周')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '缺货' })).toBeDisabled();
   });
 
@@ -367,5 +371,66 @@ describe('ProductDetailClient add to cart', () => {
     expect(addItem).not.toHaveBeenCalled();
     expect(addQuickOrderItem).toHaveBeenCalledWith({ name: product.name, brand: product.brand, catalogNumber: product.catalogNumber, quantity: 1, unit: '50 mL' });
     expect(router.push).toHaveBeenCalledWith('/inquiry');
+  });
+
+  it('桌面端状态胶囊置于右侧示意上方、参考文档置底并在价格栏显示当前活动', () => {
+    render(
+      <ProductDetailClient
+        product={{
+          id: 'p-promo-layout',
+          brand: 'Sample',
+          catalogNumber: 'PROMO-001',
+          name: '合成特价一抗',
+          category: '一抗',
+          price: 100,
+          displayPrice: {
+            salePrice: 50,
+            strikethroughPrice: 100,
+            showGuestDiscount: false,
+            isPromo: true,
+            hasPrice: true,
+          },
+          inStock: true,
+          stockQuantity: 20,
+          cofaUrl: 'https://example.com/coa.pdf',
+        }}
+        variants={[]}
+        related={[]}
+      />,
+    );
+
+    const overview = screen.getByRole('region', { name: '核心概览' });
+    const mobileOverviewBar = overview.querySelector('.md\\:hidden .libereal-badge')?.parentElement;
+    expect(mobileOverviewBar).not.toBeNull();
+    expect(mobileOverviewBar!).toHaveClass('md:hidden');
+
+    const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    expect(aside.className).toContain('md:top-[calc(var(--site-header-visible-height,0px)+0.5rem)]');
+    const sidebarScroll = aside.querySelector('[data-product-sidebar-scroll]');
+    expect(sidebarScroll).not.toBeNull();
+    expect(sidebarScroll!).toHaveClass('md:overflow-y-auto', 'md:overscroll-contain');
+    const desktopStatusBar = aside.querySelector('[data-product-status-bar]');
+    const desktopFigure = aside.querySelector('figure');
+    expect(desktopStatusBar).toBeInTheDocument();
+    expect(desktopStatusBar).toHaveClass('hidden', 'md:flex');
+    expect(within(desktopStatusBar as HTMLElement).getByText('现货')).toBeInTheDocument();
+    expect(within(desktopStatusBar as HTMLElement).getByText('促销中')).toBeInTheDocument();
+    expect(desktopFigure).not.toBeNull();
+    expect(
+      desktopStatusBar!.compareDocumentPosition(desktopFigure!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const promoNotice = within(aside).getByRole('region', { name: '当前活动' });
+    expect(within(promoNotice).getByText('限时活动价')).toBeInTheDocument();
+    expect(within(promoNotice).getByRole('link', { name: /查看活动专区/ })).toHaveAttribute('href', '/promotions');
+
+    expect(within(aside).queryByRole('heading', { name: '参考文档' })).toBeNull();
+    const docsSection = document.getElementById('sec-docs');
+    expect(docsSection).not.toBeNull();
+    expect(within(docsSection!).getByRole('heading', { name: '参考文档' })).toBeInTheDocument();
+    expect(within(docsSection!).getByRole('link', { name: 'CoA 分析证书' })).toHaveAttribute(
+      'href',
+      'https://example.com/coa.pdf',
+    );
   });
 });

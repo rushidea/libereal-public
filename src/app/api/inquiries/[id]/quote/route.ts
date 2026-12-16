@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
-import { enqueueBackgroundTask } from '@/lib/background-tasks';
 import { quoteView, quoteContentHash } from '@/lib/quote-records';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { loadQuoteProductTaxonomy } from '@/lib/quote-item-taxonomy';
-import { writeAuditLog } from '@/lib/audit';
 import { reviewCommerceLinesWithCatalog } from '@/lib/commerce-line-catalog';
 import { decideCommerceLineReview, reviewCommerceLines } from '@/lib/commerce-line-review';
 import {
   InquiryQuotePublishRejected,
   assessInquiryQuotePublish,
-  claimInquiryForQuotePublish,
+  persistInquiryQuotePublication,
   currentCatalogRepricingDraft,
 } from '@/lib/inquiry-quote-publish';
 import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, verifyAndPriceItems } from '@/lib/pricing';
@@ -237,75 +235,11 @@ export async function POST(
     }
     const quote = await prisma.$transaction(async (tx) => {
       await assertBrandDiscountPricesCurrent(tx, priced.verifiedItems, { inquiryId: id, userId: inquiry.userId, customerEmail: inquiry.email, manualAdjustments, allowManualAdjustment: true, requireDiscountPriority: Boolean(catalogDraft) });
-      const claimed = await claimInquiryForQuotePublish(tx, id, catalogDraft ? { id: catalogDraft.id, hash: body.catalogQuoteHash } : undefined);
-      if (claimed !== 1) {
-        const decision = await assessInquiryQuotePublish(tx, id);
-        throw new InquiryQuotePublishRejected(decision.ok
-          ? { status: 409, code: 'INQUIRY_NOT_QUOTABLE', error: '询价状态已变化，请刷新后重试' }
-          : decision);
-      }
-      const latest = await tx.quote.findFirst({ where: { inquiryId: id }, orderBy: { version: 'desc' }, select: { version: true } });
-      await tx.quote.updateMany({ where: { inquiryId: id, status: { in: ['draft', 'sent'] } }, data: { status: 'superseded' } });
-      const created = await tx.quote.create({
-        data: {
-          inquiryId: id,
-          version: (latest?.version ?? 0) + 1,
-          status: 'sent',
-          subtotal: normalizedItems.reduce((sum, item) => sum + item.lineTotal, 0),
-          validUntil,
-          sentAt,
-          createdBy: user.id,
-          items: { create: normalizedItems },
-        },
-        include: { items: { orderBy: { position: 'asc' } } },
+      return persistInquiryQuotePublication(tx, {
+        inquiryId: id, customerEmail: inquiry.email, actor: user,
+        lines: normalizedItems, expectedDraft: catalogDraft ? { id: catalogDraft.id, hash: body.catalogQuoteHash } : undefined,
+        sentAt, validUntil, notifyByEmail: true, warnings: lineDecision.warnings,
       });
-      // Save the quoted values without deleting inquiry lines or their supplier evidence.
-      for (const line of normalizedItems) if (line.inquiryItemId) {
-        await tx.inquiryItem.update({ where: { id: line.inquiryItemId }, data: {
-          productId: line.productId, catalogNumber: line.catalogNumber, name: line.name,
-          unitPrice: line.unitPrice, ...(!catalogDraft ? { quantity: line.quantity } : {}), lineTotal: line.lineTotal,
-          leadTime: line.leadTime, available: line.available,
-        } });
-      }
-      const currentLog = await tx.inquiry.findUniqueOrThrow({ where: { id }, select: { operationLogs: true } });
-      const previousLogs = currentLog.operationLogs ? JSON.parse(currentLog.operationLogs) : [];
-      if (!Array.isArray(previousLogs)) throw new Error('INQUIRY_LOG_INVALID');
-      await tx.inquiry.update({ where: { id }, data: { subtotal: created.subtotal,
-        operationLogs: JSON.stringify([...previousLogs, { adminId: user.id, adminEmail: user.email, time: sentAt.toISOString(),
-          quoteId: created.id, items: normalizedItems.map(line => ({ name: line.name, price: line.unitPrice, quantity: line.quantity, leadTime: line.leadTime })) }]),
-      } });
-      await enqueueBackgroundTask('quote.expire', { quoteId: created.id }, {
-        runAt: validUntil,
-        priority: 10,
-        dedupeKey: `quote-expire:${created.id}`,
-      }, tx);
-      await enqueueBackgroundTask('email.send', {
-        kind: 'quote',
-        to: inquiry.email,
-        subject: 'LIBEREAL · 报价通知',
-        message: '您的询价单已收到报价，请查看并确认产品。',
-        path: '/account/inquiries',
-      }, {
-        priority: 5,
-        dedupeKey: `quote-email:${created.id}`,
-      }, tx);
-      if (lineDecision.warnings.length > 0) {
-        await writeAuditLog({
-          actorId: user.id,
-          actorEmail: user.email,
-          action: 'quote.warnings_confirmed',
-          resource: 'inquiries',
-          targetType: 'Quote',
-          targetId: created.id,
-          reason: '管理员确认报价核对警告后发布',
-          metadata: {
-            inquiryId: id,
-            confirmWarnings: true,
-            warnings: lineDecision.warnings,
-          },
-        }, tx);
-      }
-      return created;
     });
 
     await prisma.notification.create({
