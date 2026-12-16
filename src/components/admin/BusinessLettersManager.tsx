@@ -140,7 +140,8 @@ export default function BusinessLettersManager({
   const [letters, setLetters] = useState<LetterSummary[]>([]);
   const [letterTotal, setLetterTotal] = useState(0);
   const [counts, setCounts] = useState<LetterListCounts>(EMPTY_COUNTS);
-  const [recordsLoading, setRecordsLoading] = useState(false);
+  const [manualRecordsLoading, setManualRecordsLoading] = useState(false);
+  const [settledLettersQuery, setSettledLettersQuery] = useState<string | null>(null);
   const [viewFilter, setViewFilter] = useState<LetterListView>(isView(initialView) ? initialView : 'all');
   const [originFilter, setOriginFilter] = useState<'all' | 'worker' | 'manual'>('all');
   const [rangeFilter, setRangeFilter] = useState<LetterListRange>('all');
@@ -180,43 +181,58 @@ export default function BusinessLettersManager({
     setNotice('');
   };
 
+  const lettersParams = useMemo(() => {
+    const params = new URLSearchParams({
+      view: viewFilter,
+      origin: originFilter,
+      range: rangeFilter,
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    if (statusFilter) params.set('status', statusFilter);
+    if (letterQuery.trim()) params.set('q', letterQuery.trim());
+    if (inquiryFilter.trim()) params.set('inquiryId', inquiryFilter.trim());
+    if (includeSuperseded) params.set('includeSuperseded', '1');
+    return params.toString();
+  }, [viewFilter, originFilter, rangeFilter, statusFilter, letterQuery, inquiryFilter, includeSuperseded, page, pageSize]);
+
+  const recordsLoading = manualRecordsLoading || (rights.canReadLetters && settledLettersQuery !== lettersParams);
+
+  const fetchLettersPayload = useCallback(async (query: string, signal: AbortSignal) => {
+    const result = await fetch(`/api/admin/business-letters?${query}`, {
+      cache: 'no-store',
+      signal,
+    });
+    if (signal.aborted) return null;
+    const records = await result.json().catch(() => null);
+    if (!result.ok) {
+      throw new Error(adminErrorMessage(records?.error, { status: result.status, fallback: '信函记录加载失败' }));
+    }
+    return records as { letters?: LetterSummary[]; total?: number; counts?: LetterListCounts } | null;
+  }, []);
+
   const loadLetters = useCallback(async () => {
     lettersControllerRef.current?.abort();
     const controller = new AbortController();
     lettersControllerRef.current = controller;
-    setRecordsLoading(true);
+    setManualRecordsLoading(true);
     try {
-      const params = new URLSearchParams({
-        view: viewFilter,
-        origin: originFilter,
-        range: rangeFilter,
-        page: String(page),
-        pageSize: String(pageSize),
-      });
-      if (statusFilter) params.set('status', statusFilter);
-      if (letterQuery.trim()) params.set('q', letterQuery.trim());
-      if (inquiryFilter.trim()) params.set('inquiryId', inquiryFilter.trim());
-      if (includeSuperseded) params.set('includeSuperseded', '1');
-      const result = await fetch(`/api/admin/business-letters?${params.toString()}`, {
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      const records = await result.json().catch(() => null);
-      if (!result.ok) {
-        throw new Error(adminErrorMessage(records?.error, { status: result.status, fallback: '信函记录加载失败' }));
-      }
-      const list = Array.isArray(records?.letters) ? records.letters : [];
+      const records = await fetchLettersPayload(lettersParams, controller.signal);
+      if (!records || controller.signal.aborted) return;
+      const list = Array.isArray(records.letters) ? records.letters : [];
       setLetters(list);
-      setLetterTotal(typeof records?.total === 'number' ? records.total : list.length);
-      setCounts(records?.counts ?? EMPTY_COUNTS);
+      setLetterTotal(typeof records.total === 'number' ? records.total : list.length);
+      setCounts(records.counts ?? EMPTY_COUNTS);
     } catch (e) {
       if ((e as { name?: string })?.name === 'AbortError') return;
       setError(e instanceof Error ? e.message : '信函记录加载失败');
     } finally {
-      if (!controller.signal.aborted) setRecordsLoading(false);
+      if (!controller.signal.aborted) {
+        setManualRecordsLoading(false);
+        setSettledLettersQuery(lettersParams);
+      }
     }
-  }, [viewFilter, originFilter, rangeFilter, statusFilter, letterQuery, inquiryFilter, includeSuperseded, page, pageSize]);
+  }, [fetchLettersPayload, lettersParams]);
 
   const loadTemplates = useCallback(async () => {
     const response = await fetch('/api/admin/business-letter-templates', { cache: 'no-store' });
@@ -233,16 +249,65 @@ export default function BusinessLettersManager({
   }, []);
 
   useEffect(() => {
-    void loadTemplates().catch((e) => setError(e instanceof Error ? e.message : '加载失败'));
+    let active = true;
+    void fetch('/api/admin/business-letter-templates', { cache: 'no-store' })
+      .then(async (response) => {
+        if (!active) return;
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(adminErrorMessage(data?.error, { status: response.status, fallback: '模板加载失败' }));
+        }
+        setTemplates(data?.templates ?? []);
+        setRights({
+          canManage: Boolean(data?.canManage),
+          canSend: Boolean(data?.canSend),
+          canReadLetters: Boolean(data?.canReadLetters),
+        });
+      })
+      .catch((e) => {
+        if (active) setError(e instanceof Error ? e.message : '加载失败');
+      });
     return () => {
+      active = false;
       lettersControllerRef.current?.abort();
     };
-  }, [loadTemplates]);
+  }, []);
 
   useEffect(() => {
     if (!rights.canReadLetters) return;
-    void loadLetters();
-  }, [rights.canReadLetters, loadLetters]);
+    lettersControllerRef.current?.abort();
+    const controller = new AbortController();
+    lettersControllerRef.current = controller;
+    let active = true;
+    void fetch(`/api/admin/business-letters?${lettersParams}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async (result) => {
+        if (!active || controller.signal.aborted) return;
+        const records = await result.json().catch(() => null);
+        if (!result.ok) {
+          throw new Error(adminErrorMessage(records?.error, { status: result.status, fallback: '信函记录加载失败' }));
+        }
+        const list = Array.isArray(records?.letters) ? records.letters : [];
+        setLetters(list);
+        setLetterTotal(typeof records?.total === 'number' ? records.total : list.length);
+        setCounts(records?.counts ?? EMPTY_COUNTS);
+      })
+      .catch((e) => {
+        if (!active || controller.signal.aborted || (e as { name?: string })?.name === 'AbortError') return;
+        setError(e instanceof Error ? e.message : '信函记录加载失败');
+      })
+      .finally(() => {
+        if (active && !controller.signal.aborted) {
+          setSettledLettersQuery(lettersParams);
+        }
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [rights.canReadLetters, lettersParams]);
 
   async function operation(fn: () => Promise<void>) {
     if (busy) return;

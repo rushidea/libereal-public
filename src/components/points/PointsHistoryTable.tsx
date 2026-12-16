@@ -34,7 +34,7 @@ function formatExpiryLabel(log: PointsLog): string {
   if (log.expiresAt) {
     return new Date(log.expiresAt).toLocaleDateString('zh-CN');
   }
-  if (log.type === 'order_rebate_pending') return '收到回款且确认收货满 30 天过投诉期后自动解冻入账';
+  if (log.type === 'order_rebate_pending') return '确认收货满 30 天后自动入账';
   return '—';
 }
 

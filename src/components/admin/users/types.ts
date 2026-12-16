@@ -9,8 +9,12 @@ type PointsBalances = {
   pendingRebatePoints?: number;
   cashWalletCents?: number;
 };
-export type UserListRow = PointsBalances & UsersList['users'][number];
-export type UserDetail = PointsBalances & JsonDates<NonNullable<Awaited<ReturnType<typeof adminUserDetail>>>>;
+type RegistrationStageFields = {
+  registrationStage?: string;
+  profileCompletedAt?: string | null;
+};
+export type UserListRow = PointsBalances & RegistrationStageFields & Omit<UsersList['users'][number], keyof RegistrationStageFields>;
+export type UserDetail = PointsBalances & RegistrationStageFields & Omit<JsonDates<NonNullable<Awaited<ReturnType<typeof adminUserDetail>>>>, keyof RegistrationStageFields>;
 
 export type UserOption = { id: string; name: string };
 /** Public tier metadata is intentionally sparse unless the matching read scope is present. */

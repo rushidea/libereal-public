@@ -63,6 +63,8 @@ model User {
   sex            Int?     // 微信 OAuth 性别：0=未知, 1=男, 2=女
   displayAvatarUrl String? // 用户上传的展示头像（社区贡献时显示）
   emailVerified  DateTime?
+  registrationStage  String    @default("formal") // email_verified | formal
+  profileCompletedAt DateTime?
   legalAcceptedAt  DateTime?
   legalAcceptedIds String?   // JSON: string[] document ids accepted at registration
   legalAcceptedSnapshot String? // JSON: accepted document ids, versions, and acceptance time
@@ -1303,6 +1305,7 @@ model Product {
   spec            String?
   salesUnit       String?  // 当前 price 对应的销售单位，例如瓶、盒、箱
   target          String?
+  aliases         String?  // 靶点或抗体别名，逗号分隔，用于搜索和展示
   host            String?
   applications    String   @default("[]") // JSON array
   reactivity      String   @default("[]") // JSON array

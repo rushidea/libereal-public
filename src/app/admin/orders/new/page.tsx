@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -58,6 +58,41 @@ function finitePositiveOrZero(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
+function buildInitialDraftLines(
+  cartItems: Array<{ isQuickOrder?: boolean; product?: unknown; quantity: number }>,
+): DraftOrderLine[] {
+  const productCartItems = cartItems.filter((item) => !item.isQuickOrder);
+  return productCartItems.map((raw) => {
+    const item = raw as unknown as {
+      product: {
+        id: string;
+        name: string;
+        brand: string;
+        catalogNumber: string;
+        spec?: string | null;
+        price?: number | null;
+        promotionalPrice?: number | null;
+      };
+      quantity: number;
+    };
+    const resolvedPrice = finitePositiveOrZero(item.product.promotionalPrice) ?? finitePositiveOrZero(item.product.price);
+    return {
+      productId: item.product.id,
+      name: item.product.name,
+      brand: item.product.brand,
+      catalogNumber: item.product.catalogNumber,
+      spec: item.product.spec ?? null,
+      price: resolvedPrice ?? 0,
+      quantity: Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1,
+      shippedQty: 0,
+      leadTime: null,
+      status: 'pending',
+      cartKey: item.product.id,
+      needsPriceResolution: resolvedPrice === null,
+    };
+  });
+}
+
 export default function NewOrderPage() {
   const { data: session } = useSession();
   const router = useRouter();
@@ -72,8 +107,8 @@ export default function NewOrderPage() {
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const [customerSearch, setCustomerSearch] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('');
-  const [draftLines, setDraftLines] = useState<DraftOrderLine[]>([]);
-  const [cartInitialized, setCartInitialized] = useState(false);
+  const [draftLines, setDraftLines] = useState<DraftOrderLine[]>(() => buildInitialDraftLines(cartItems));
+  const priceResolvedRef = useRef(false);
   const [showPicker, setShowPicker] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -103,84 +138,52 @@ export default function NewOrderPage() {
     };
   }, [customerSearch]);
 
-  // One-time safe import of non-quick cart items, re-pricing masked prices via catalog API
+  // Resolve real prices for any cart items whose price was masked
   useEffect(() => {
-    if (cartInitialized) return;
-    setCartInitialized(true);
-    const productCartItems = cartItems.filter((item) => !item.isQuickOrder);
-    if (productCartItems.length === 0) return;
-
-    const initial: DraftOrderLine[] = productCartItems.map((raw) => {
-      const item = raw as unknown as {
-        product: {
-          id: string;
-          name: string;
-          brand: string;
-          catalogNumber: string;
-          spec?: string | null;
-          price?: number | null;
-          promotionalPrice?: number | null;
-        };
-        quantity: number;
-      };
-      const resolvedPrice = finitePositiveOrZero(item.product.promotionalPrice) ?? finitePositiveOrZero(item.product.price);
-      return {
-        productId: item.product.id,
-        name: item.product.name,
-        brand: item.product.brand,
-        catalogNumber: item.product.catalogNumber,
-        spec: item.product.spec ?? null,
-        price: resolvedPrice ?? 0,
-        quantity: Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1,
-        shippedQty: 0,
-        leadTime: null,
-        status: 'pending',
-        cartKey: item.product.id,
-        needsPriceResolution: resolvedPrice === null,
-      };
+    if (priceResolvedRef.current) return;
+    const maskedItems = draftLines.filter((line) => line.needsPriceResolution);
+    if (maskedItems.length === 0) return;
+    priceResolvedRef.current = true;
+    let active = true;
+    void Promise.all(
+      maskedItems.map(async (line) => {
+        try {
+          const res = await fetch(`/api/admin/orders/catalog?q=${encodeURIComponent(line.catalogNumber || line.name)}&limit=10`);
+          if (!res.ok) return null;
+          const data = (await res.json()) as {
+            products?: Array<{
+              id: string;
+              price: number;
+              promotionalPrice?: number | null;
+              variants?: Array<{ id: string; spec: string; price: number; promotionalPrice?: number | null }>;
+            }>;
+          };
+          const matchedProduct = data.products?.find((p) => p.id === line.productId) ?? data.products?.[0];
+          if (!matchedProduct) return null;
+          const matchedVariant = line.spec
+            ? matchedProduct.variants?.find((v) => v.spec === line.spec)
+            : undefined;
+          const unitPrice = matchedVariant
+            ? (finitePositiveOrZero(matchedVariant.promotionalPrice) ?? finitePositiveOrZero(matchedVariant.price) ?? 0)
+            : (finitePositiveOrZero(matchedProduct.promotionalPrice) ?? finitePositiveOrZero(matchedProduct.price) ?? 0);
+          return { productId: line.productId, variantId: matchedVariant?.id ?? null, unitPrice };
+        } catch {
+          return null;
+        }
+      }),
+    ).then((resolved) => {
+      if (!active) return;
+      const byProductId = new Map(resolved.filter((r): r is NonNullable<typeof r> => r !== null).map((r) => [r.productId, r]));
+      if (byProductId.size === 0) return;
+      setDraftLines((prev) => prev.map((line) => {
+        const hit = line.needsPriceResolution ? byProductId.get(line.productId) : undefined;
+        return hit ? { ...line, price: hit.unitPrice, variantId: hit.variantId ?? line.variantId, needsPriceResolution: false } : line;
+      }));
     });
-
-    setDraftLines(initial);
-
-    // Resolve real prices for any cart items whose price was masked
-    const maskedItems = initial.filter((line) => line.needsPriceResolution);
-    if (maskedItems.length > 0) {
-      void Promise.all(
-        maskedItems.map(async (line) => {
-          try {
-            const res = await fetch(`/api/admin/orders/catalog?q=${encodeURIComponent(line.catalogNumber || line.name)}&limit=10`);
-            if (!res.ok) return null;
-            const data = (await res.json()) as {
-              products?: Array<{
-                id: string;
-                price: number;
-                promotionalPrice?: number | null;
-                variants?: Array<{ id: string; spec: string; price: number; promotionalPrice?: number | null }>;
-              }>;
-            };
-            const matchedProduct = data.products?.find((p) => p.id === line.productId) ?? data.products?.[0];
-            if (!matchedProduct) return null;
-            const matchedVariant = line.spec
-              ? matchedProduct.variants?.find((v) => v.spec === line.spec)
-              : undefined;
-            const unitPrice = matchedVariant
-              ? (finitePositiveOrZero(matchedVariant.promotionalPrice) ?? finitePositiveOrZero(matchedVariant.price) ?? 0)
-              : (finitePositiveOrZero(matchedProduct.promotionalPrice) ?? finitePositiveOrZero(matchedProduct.price) ?? 0);
-            return { productId: line.productId, variantId: matchedVariant?.id ?? null, unitPrice };
-          } catch {
-            return null;
-          }
-        }),
-      ).then((resolved) => {
-        const byProductId = new Map(resolved.filter((r): r is NonNullable<typeof r> => r !== null).map((r) => [r.productId, r]));
-        if (byProductId.size === 0) return;
-        setDraftLines((prev) => prev.map((line) => {
-          const hit = line.needsPriceResolution ? byProductId.get(line.productId) : undefined;
-          return hit ? { ...line, price: hit.unitPrice, variantId: hit.variantId ?? line.variantId, needsPriceResolution: false } : line;
-        }));
-      });
-    }
-  }, [cartInitialized, cartItems]);
+    return () => {
+      active = false;
+    };
+  }, [draftLines]);
 
   useEffect(() => {
     if (!showCustomerDropdown) return;

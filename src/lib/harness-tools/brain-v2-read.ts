@@ -1,0 +1,476 @@
+import type { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { listLetterContacts, type LetterContact } from '@/lib/business-letter-contacts';
+import { orderItemView } from '@/lib/commerce-records';
+import { evaluatePostDeliveryCredit } from '@/lib/customer-credit';
+import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
+import { jsonObject } from '@/lib/order-catalog-repricing';
+import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
+import { prisma } from '@/lib/prisma';
+import { previewPurchaseDraftRequirements, purchaseWorkspace } from '@/lib/purchase-orders';
+import { loadPurchaseLines, loadPurchaseOrderSource } from '@/lib/purchase-source';
+import { recordedSupplierOffers, supplierQuoteReviewView } from '@/lib/supplier-quote-review';
+import { readMonitorFinanceSummary } from './business-finance';
+import { previewMerchantApprovalForHarness } from './business-order-pricing';
+import { previewInquiryQuoteForHarness } from './inquiry-tools-service';
+import { brainV2BrandId, brainV2Id, brainV2PageNumber, brainV2Pagination, brainV2QueryText, BrainV2Error } from './brain-v2-route';
+import { brainV2Privacy } from './brain-v2-redaction';
+
+type Db = Prisma.TransactionClient;
+type Page = { page: number; limit: number };
+const workflowLimit = 500;
+const relatedLimit = 2_000;
+const matchLimit = 100;
+const searchVariantLimit = 10;
+const recent = [{ createdAt: 'desc' }, { id: 'asc' }] as const;
+const variantsByCatalogNumber = [{ catalogNumber: 'asc' }, { id: 'asc' }] as const;
+const optionalSearch = { q: brainV2QueryText.optional() };
+
+export const brainV2SearchQuery = z.strictObject({ ...brainV2Pagination, q: brainV2QueryText });
+export const brainV2DetailQuery = z.strictObject(brainV2Pagination);
+export const brainV2CatalogQuery = z.strictObject({
+  ...brainV2Pagination, ...optionalSearch, brand: brainV2QueryText.optional(),
+  brandId: brainV2BrandId.optional(), catalogNumber: brainV2QueryText.optional(), productId: brainV2Id.optional(),
+  variantQ: brainV2QueryText.optional(), variantPage: brainV2PageNumber(1_000).optional(), variantLimit: brainV2PageNumber(100).optional(),
+}).refine(input => Boolean(input.productId) || input.variantQ === undefined
+  && input.variantPage === undefined && input.variantLimit === undefined);
+export const brainV2SuppliersQuery = z.strictObject({
+  ...brainV2Pagination, ...optionalSearch, brandId: brainV2BrandId.optional(),
+  brand: brainV2QueryText.optional(), company: brainV2QueryText.optional(),
+});
+
+function take(page: Page) {
+  return { take: page.limit + 1, skip: (page.page - 1) * page.limit };
+}
+
+function resultPage<T>(rows: T[], page: Page, offsetApplied = true) {
+  const start = offsetApplied ? 0 : (page.page - 1) * page.limit;
+  return { page: page.page, limit: page.limit, rows: rows.slice(start, start + page.limit), hasMore: rows.length > start + page.limit };
+}
+
+function bounded(counts: number[], maximum: number) {
+  if (counts.some(count => count > maximum)) throw new BrainV2Error(422, 'BRAIN_V2_SOURCE_LIMIT');
+}
+
+const customerSelect = {
+  id: true, name: true, email: true, phone: true, institution: true, department: true,
+  institutionType: true, institutionName: true, institutionUnit: true, institutionFacility: true,
+  school: true, college: true, major: true, piLab: true, affiliatedLab: true,
+  advisorName: true, advisorPhone: true, tier: true, discountRate: true, brandDiscounts: true,
+  researchGroupMembership: { select: { group: { select: { id: true, name: true, status: true } } } },
+} satisfies Prisma.UserSelect;
+const organizationSelect = { id: true, name: true, status: true } satisfies Prisma.OrganizationSelect;
+const brandSelect = { id: true, name: true, isActive: true, defaultDiscountRate: true } satisfies Prisma.BrandSelect;
+const productSelect = {
+  id: true, catalogNumber: true, name: true, brand: true, subBrand: true, brandRecordId: true,
+  category: true, subcategory: true, spec: true, salesUnit: true, price: true, originalPrice: true, promotionalPrice: true,
+  pricingMode: true, leadTime: true, inStock: true, stockQuantity: true, costPrice: true,
+  description: true, brandRecord: { select: brandSelect },
+} satisfies Prisma.ProductSelect;
+const publicProductSelect = {
+  id: true, catalogNumber: true, name: true, brand: true, category: true, spec: true, salesUnit: true,
+  price: true, originalPrice: true, promotionalPrice: true, pricingMode: true,
+} satisfies Prisma.ProductSelect;
+const variantSelect = {
+  id: true, catalogNumber: true, spec: true, salesUnit: true, packageType: true,
+  baseQuantity: true, price: true, originalPrice: true, promotionalPrice: true, costPrice: true,
+} satisfies Prisma.ProductVariantSelect;
+
+function customerSearch(contains: string): Prisma.UserWhereInput {
+  const match = { contains };
+  return { OR: [
+    { id: match }, { name: match }, { email: match }, { phone: match }, { institution: match }, { department: match },
+    { institutionName: match }, { institutionUnit: match }, { institutionFacility: match }, { school: match },
+    { college: match }, { piLab: match }, { affiliatedLab: match }, { advisorName: match },
+    { researchGroupMembership: { group: { name: match } } },
+  ] };
+}
+
+function productSearch(contains: string): Prisma.ProductWhereInput {
+  const match = { contains };
+  return { OR: [
+    { id: match }, { name: match }, { brand: match }, { subBrand: match }, { catalogNumber: match },
+    { brandRecord: { name: match } }, { variants: { some: { catalogNumber: match } } },
+  ] };
+}
+
+export function brainV2ContactVersion(contact?: Pick<LetterContact, 'id' | 'revision'>) {
+  return pricingContentHash({ subject: 'supplier_contact', id: contact?.id ?? null, revision: contact?.revision ?? 0 });
+}
+
+function contactResult(contact: LetterContact) {
+  return { ...contact, ...brainV2Privacy('business_sensitive', 'supplier_contact'), expectedVersion: brainV2ContactVersion(contact) };
+}
+
+export function readBrainV2Search(input: z.infer<typeof brainV2SearchQuery>) {
+  return prisma.$transaction(async tx => {
+    const match = { contains: input.q };
+    const user = customerSearch(input.q);
+    const [inquiries, orders, products, suppliers] = await Promise.all([
+      tx.inquiry.findMany({ ...take(input), orderBy: [...recent], where: { OR: [
+        { id: match }, { name: match }, { email: match }, { phone: match }, { institution: match }, { department: match },
+        { user }, { organization: { name: match } },
+        { inquiryItems: { some: { OR: [{ catalogNumber: match }, { name: match }, { metadata: match }] } } },
+      ] }, select: { id: true, name: true, email: true, phone: true, institution: true, department: true,
+        status: true, ownerScope: true, subtotal: true, createdAt: true, archivedAt: true,
+        organization: { select: organizationSelect }, user: { select: customerSelect },
+      } }),
+      tx.order.findMany({ ...take(input), orderBy: [...recent], where: { OR: [
+        { id: match }, { inquiryId: match }, { email: match }, { customer: user }, { organization: { name: match } },
+        { researchGroup: { name: match } }, { addressSnapshot: { OR: [{ name: match }, { institution: match }, { phone: match }] } },
+        { orderItems: { some: { OR: [{ catalogNumber: match }, { name: match }, { brand: match }] } } },
+        { purchaseOrders: { some: { id: match } } },
+      ] }, select: { id: true, inquiryId: true, email: true, status: true, ownerScope: true, total: true, createdAt: true,
+        archivedAt: true, addressSnapshot: true, organization: { select: organizationSelect },
+        researchGroup: { select: { id: true, name: true } }, customer: { select: customerSelect },
+      } }),
+      tx.product.findMany({ ...take(input), where: { deletedAt: null, ...productSearch(input.q) },
+        orderBy: [{ brand: 'asc' }, { catalogNumber: 'asc' }, { id: 'asc' }], select: {
+          ...publicProductSelect,
+          variants: { where: { catalogNumber: match }, take: searchVariantLimit + 1, orderBy: [...variantsByCatalogNumber],
+            select: { id: true, catalogNumber: true, spec: true, price: true, salesUnit: true } },
+        } }),
+      listLetterContacts(input.q, { page: input.page, limit: input.limit }, tx),
+    ]);
+    return {
+      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'supplier_contact', 'catalog'),
+      inquiries: resultPage(inquiries.map(row => ({ ...row, ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution') })), input),
+      orders: resultPage(orders.map(row => ({ ...row, ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution') })), input),
+      products: resultPage(products.map(row => {
+        const variantsHasMore = row.variants.length > searchVariantLimit;
+        const variantQuery = new URLSearchParams({ productId: row.id, variantQ: input.q, variantPage: '2', variantLimit: String(searchVariantLimit) });
+        return { ...row, ...brainV2Privacy('public', 'catalog'), variants: row.variants.slice(0, searchVariantLimit), variantsHasMore,
+          variantsNextUrl: variantsHasMore ? '/api/internal/harness/v2/read/catalog?' + variantQuery.toString() : null };
+      }), input),
+      suppliers: { page: input.page, limit: input.limit, rows: suppliers.contacts.map(contactResult), hasMore: suppliers.hasMore },
+    };
+  });
+}
+
+async function brandsByFilter(tx: Db, filter: { brandId?: string; brand?: string }) {
+  if (!filter.brand && !filter.brandId) return undefined;
+  const rows = await tx.brand.findMany({
+    where: { id: filter.brandId, name: filter.brand ? { contains: filter.brand } : undefined },
+    select: { id: true }, take: matchLimit + 1, orderBy: { id: 'asc' },
+  });
+  bounded([rows.length], matchLimit);
+  return rows.map(row => row.id);
+}
+
+export function readBrainV2Suppliers(input: z.infer<typeof brainV2SuppliersQuery>) {
+  return prisma.$transaction(async tx => {
+    const brandIds = await brandsByFilter(tx, input);
+    const { contacts, hasMore } = await listLetterContacts(input.q, { page: input.page, limit: input.limit, brandIds, company: input.company }, tx);
+    return {
+      ...brainV2Privacy('business_sensitive', 'supplier_contact'),
+      createExpectedVersion: brainV2ContactVersion(),
+      contacts: { page: input.page, limit: input.limit, rows: contacts.map(contactResult), hasMore },
+    };
+  });
+}
+
+type CatalogBrand = { id: string; name: string };
+async function suppliersForBrands(tx: Db, brands: CatalogBrand[]) {
+  const byBrand = new Map<string, ReturnType<typeof contactResult>[]>();
+  if (!brands.length) return { byBrand, hasMore: false };
+  const { contacts, hasMore } = await listLetterContacts('', { brandIds: brands.map(brand => brand.id), limit: matchLimit }, tx);
+  for (const contact of contacts) {
+    const view = contactResult(contact);
+    for (const id of contact.brandIds) {
+      const current = byBrand.get(id) ?? [];
+      current.push(view);
+      byBrand.set(id, current);
+    }
+  }
+  return { byBrand, hasMore };
+}
+
+async function skuInventory(tx: Db, productIds: string[], variantIds?: string[]) {
+  if (!productIds.length) return new Map<string, number>();
+  const rows = await tx.inventoryAccount.findMany({
+    where: { productId: { in: productIds }, ...(variantIds && { OR: [{ variantId: null }, { variantId: { in: variantIds } }] }) },
+    select: { productId: true, variantId: true, availableQuantity: true },
+    take: relatedLimit + 1, orderBy: { id: 'desc' },
+  });
+  bounded([rows.length], relatedLimit);
+  return new Map(rows.map(row => [row.productId + '/' + (row.variantId ?? ''), row.availableQuantity]));
+}
+
+function sellable(stock: Map<string, number>, productId: string, fallback: number | null, variantId?: string | null) {
+  const availableQuantity = stock.get(productId + '/' + (variantId ?? '')) ?? stock.get(productId + '/') ?? fallback;
+  return { availableQuantity, unlimited: availableQuantity !== null && availableQuantity < 0,
+    inStock: availableQuantity === null ? null : availableQuantity !== 0 };
+}
+
+export function readBrainV2Catalog(input: z.infer<typeof brainV2CatalogQuery>) {
+  return prisma.$transaction(async tx => {
+    const rows = await tx.product.findMany({ ...take(input), where: {
+      deletedAt: null, brandRecordId: input.brandId, id: input.productId,
+      AND: [
+        ...(input.q ? [productSearch(input.q)] : []),
+        ...(input.brand ? [{ OR: [{ brand: { contains: input.brand } }, { brandRecord: { name: { contains: input.brand } } }] }] : []),
+        ...(input.catalogNumber ? [{ OR: [{ catalogNumber: input.catalogNumber }, { variants: { some: { catalogNumber: input.catalogNumber } } }] }] : []),
+      ],
+    }, orderBy: [{ brand: 'asc' }, { catalogNumber: 'asc' }, { id: 'asc' }], select: productSelect });
+    const page = resultPage(rows, input);
+    const productIds = page.rows.map(row => row.id);
+    const brandNames = [...new Set(page.rows.map(row => row.brandRecord?.name ?? row.brand))];
+    const variantPage = input.productId ? { page: input.variantPage ?? 1, limit: input.variantLimit ?? 25 } : undefined;
+    const [variants, registeredBrands, historical] = await Promise.all([
+      tx.productVariant.findMany({
+        where: { productId: { in: productIds }, catalogNumber: input.variantQ ? { contains: input.variantQ } : undefined },
+        select: { ...variantSelect, productId: true }, ...(variantPage ? take(variantPage) : { take: relatedLimit + 1 }),
+        orderBy: [...variantsByCatalogNumber],
+      }),
+      tx.brand.findMany({ where: { name: { in: brandNames } }, select: brandSelect }),
+      tx.$queryRaw<Array<{ brand: string }>>`
+        SELECT DISTINCT n.value AS brand FROM json_each(${JSON.stringify(brandNames)}) n
+        WHERE EXISTS (
+          SELECT 1 FROM OrderItem oi
+          LEFT JOIN Product p ON p.id = oi.productId LEFT JOIN Brand b ON b.id = p.brandRecordId
+          WHERE lower(COALESCE(NULLIF(TRIM(oi.brand), ''), b.name, p.brand)) = lower(n.value)
+            AND (EXISTS (SELECT 1 FROM PurchaseRequirement r JOIN PurchaseActivity a
+              ON a.purchaseOrderId = r.purchaseOrderId AND a.orderId = r.orderId
+              WHERE r.orderItemId = oi.id AND a.action = 'register_order')
+              OR EXISTS (SELECT 1 FROM PurchaseReplacementLine r JOIN PurchaseActivity a
+              ON a.purchaseOrderId = r.purchaseOrderId AND a.orderId = r.orderId
+              WHERE r.orderItemId = oi.id AND a.action = 'register_order'))
+        )`,
+    ]);
+    bounded([variants.length], relatedLimit);
+    const stock = await skuInventory(tx, productIds, variantPage ? variants.map(row => row.id) : undefined);
+    const variantsByProduct = Map.groupBy(variants, row => row.productId);
+    const brands = new Map(registeredBrands.map(brand => [brand.name, brand]));
+    const matched = await suppliersForBrands(tx, registeredBrands);
+    const purchasedBrands = new Set(historical.map(row => row.brand));
+    return {
+      ...brainV2Privacy('business_sensitive', 'catalog', 'commercial_pricing', 'inventory', 'supplier_contact', 'procurement'),
+      products: { ...page, rows: page.rows.map(row => {
+        const brand = row.brandRecord ?? brands.get(row.brand) ?? null;
+        const matches = variantsByProduct.get(row.id) ?? [];
+        const pagedVariants = variantPage ? resultPage(matches, variantPage) : null;
+        return { ...row, brandRecord: brand, stock: sellable(stock, row.id, row.stockQuantity),
+          variants: (pagedVariants?.rows ?? matches).map(variant => ({
+            ...variant, stock: sellable(stock, row.id, row.stockQuantity, variant.id),
+          })),
+          ...(pagedVariants && { variantsPage: pagedVariants.page, variantsLimit: pagedVariants.limit, variantsHasMore: pagedVariants.hasMore }),
+          hasHistoricalPurchase: purchasedBrands.has(brand?.name ?? row.brand),
+          matchedSuppliers: brand ? matched.byBrand.get(brand.id) ?? [] : [],
+          matchedSuppliersHasMore: matched.hasMore,
+        };
+      }) },
+    };
+  });
+}
+
+export async function brainV2InquiryPreview(tx: Db, id: string) {
+  const row = await tx.inquiry.findUnique({ where: { id }, select: {
+    id: true, email: true, userId: true, name: true, phone: true, institution: true, department: true,
+    address: true, organizationId: true, ownerScope: true,
+  } });
+  if (!row) throw new BrainV2Error(404, 'INQUIRY_NOT_FOUND');
+  const counts = await Promise.all([
+    tx.inquiryItem.count({ where: { inquiryId: id } }), tx.quote.count({ where: { inquiryId: id } }),
+    tx.inquiryFeedback.count({ where: { inquiryId: id } }),
+  ]);
+  bounded(counts, workflowLimit);
+  bounded([await tx.quoteItem.count({ where: { quote: { inquiryId: id } } })], relatedLimit);
+  const preview = await previewInquiryQuoteForHarness(id, undefined, tx, { includePricingEvidence: true });
+  const priceInputs = preview.pricingEvidence?.map(({ inquiryItemId, snapshot }) => ({
+    inquiryItemId, inputs: snapshot?.discountInputsHash, steps: snapshot?.steps,
+  }));
+  const expectedVersion = pricingContentHash({ subject: 'inquiry_publish', row, version: preview.inquiryVersion,
+    previewHash: preview.data.previewHash, priceInputs });
+  return { row, preview, expectedVersion };
+}
+
+export function readBrainV2Inquiry(id: string, page: Page) {
+  return prisma.$transaction(async tx => {
+    const { preview, expectedVersion } = await brainV2InquiryPreview(tx, id);
+    const now = new Date();
+    const [inquiry, lines, quotes, quoteLines, feedback, supplierReview, writtenOffers] = await Promise.all([
+      tx.inquiry.findUniqueOrThrow({ where: { id }, include: { user: { select: customerSelect }, organization: { select: organizationSelect } } }),
+      tx.inquiryItem.findMany({ ...take(page), where: { inquiryId: id }, orderBy: { position: 'asc' } }),
+      tx.quote.findMany({ ...take(page), where: { inquiryId: id }, orderBy: { version: 'desc' } }),
+      tx.quoteItem.findMany({ ...take(page), where: { quote: { inquiryId: id } }, orderBy: [{ quote: { version: 'desc' } }, { position: 'asc' }] }),
+      tx.inquiryFeedback.findMany({ ...take(page), where: { inquiryId: id }, orderBy: [...recent] }),
+      supplierQuoteReviewView(tx, id),
+      recordedSupplierOffers(tx, id, now),
+    ]);
+    const pricing = new Map(preview.data.lines.map(line => [line.inquiryItemId, line]));
+    const pricingBasis = new Map(preview.pricingEvidence?.map(line => [line.inquiryItemId, line.snapshot]));
+    return {
+      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'inquiry_feedback', 'supplier_quote'),
+      inquiry, expectedVersion,
+      lines: resultPage(lines.map(line => ({ ...line, currentPricing: pricing.get(line.id) ?? null, pricingBasis: pricingBasis.get(line.id) ?? null })), page),
+      quotes: resultPage(quotes, page), quoteLines: resultPage(quoteLines, page), customerFeedback: resultPage(feedback, page),
+      supplierWrittenQuotes: resultPage(writtenOffers, page, false), supplierQuoteReview: resultPage(supplierReview, page, false),
+      pricing: { subtotal: preview.data.pricedSubtotal, missingReasons: resultPage(preview.data.missingInfo, page, false),
+        lineReview: { errors: resultPage(preview.data.lineReview.errors, page, false), warnings: resultPage(preview.data.lineReview.warnings, page, false) },
+        catalogRepricingDraft: preview.data.catalogRepricingDraft },
+      availableActions: [{ action: 'inquiry.publish_quote', enabled: preview.data.readyToDraft && !preview.data.lineReview.warnings.length, expectedVersion }],
+    };
+  }, { timeout: 15_000 });
+}
+
+export async function brainV2OrderBounds(tx: Db, id: string) {
+  const counts = await Promise.all([
+    tx.orderItem.count({ where: { orderId: id } }), tx.orderAdjustment.count({ where: { orderId: id } }),
+    tx.paymentAttempt.count({ where: { orderId: id } }), tx.purchaseOrder.count({ where: { orderId: id } }),
+    tx.purchaseActivity.count({ where: { orderId: id } }), tx.purchaseReplacementLine.count({ where: { orderId: id } }),
+    tx.orderStatusHistory.count({ where: { orderId: id } }), tx.shipmentItem.count({ where: { shipment: { orderId: id } } }),
+    tx.fulfillmentParcelLine.count({ where: { parcel: { orderId: id } } }),
+    tx.creditTransaction.count({ where: { orderId: id } }), tx.financeInvoicePlan.count({ where: { orderId: id } }),
+    tx.financeInvoiceAllocation.count({ where: { plan: { orderId: id } } }), tx.financeEvent.count({ where: { orderId: id } }),
+    tx.afterSaleEvent.count({ where: { case: { orderId: id } } }), tx.customerCashPosting.count({ where: { orderId: id } }),
+  ]);
+  bounded(counts, workflowLimit);
+}
+
+export async function brainV2OrderAcceptance(tx: Db, id: string) {
+  const context = await previewMerchantApprovalForHarness(id, { pilotOrderIds: [] }, {}, null, tx);
+  const order = await tx.order.findUniqueOrThrow({ where: { id }, include: ORDER_APPROVAL_INCLUDE });
+  const approval = await merchantOrderApprovalPreview(tx, order);
+  let paymentEventId: string | null = null;
+  const alipay = normalizeOrderPaymentMethod(order.paymentMethod) === 'alipay';
+  if (alipay && approval?.action === 'accept_order') {
+    const paid = order.paymentAttempts.filter(row => row.provider === 'alipay' && row.status === 'paid'
+      && row.paidAt && order.paidAt && row.tradeNo && Math.round(row.amount * 100) === Math.round(order.total * 100));
+    const events = await tx.orderEvent.findMany({ where: { orderId: id, type: 'payment_received' },
+      take: workflowLimit + 1, select: { id: true, metadata: true }, orderBy: { id: 'asc' } });
+    bounded([events.length], workflowLimit);
+    if (paid.length === 1) {
+      paymentEventId = events.find(event => {
+        const metadata = jsonObject(event.metadata);
+        return metadata.outTradeNo === paid[0].outTradeNo && metadata.tradeNo === paid[0].tradeNo;
+      })?.id ?? null;
+    }
+  }
+  const blockers = [...context.data.blockers];
+  if (alipay && approval?.action === 'accept_order' && !paymentEventId) blockers.push('ALIPAY_PAYMENT_EVIDENCE_REQUIRED');
+  return { expectedVersion: pricingContentHash({ context: context.objectVersion, paymentEventId }),
+    allowed: blockers.length === 0 && approval?.action === 'accept_order',
+    approvalVersion: approval?.version, blockers };
+}
+
+export async function brainV2PurchaseContext(tx: Db, id: string) {
+  const order = await tx.order.findUnique({ where: { id }, select: { id: true, status: true, archivedAt: true, updatedAt: true } });
+  if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+  const [workspace, orderLines] = await Promise.all([
+    purchaseWorkspace(tx, id),
+    tx.orderItem.findMany({ where: { orderId: id }, orderBy: { position: 'asc' }, include: {
+      inventoryReservation: { select: { quantity: true, fulfilledQuantity: true, releasedQuantity: true, supplierBackorderQty: true,
+        account: { select: { actualQuantity: true } },
+        batchAllocations: { select: { quantity: true, fulfilledQuantity: true, releasedQuantity: true }, take: workflowLimit + 1 } } },
+    } }),
+  ]);
+  bounded(orderLines.map(line => line.inventoryReservation?.batchAllocations.length ?? 0), workflowLimit);
+  const products = await tx.product.findMany({ where: { id: { in: orderLines.flatMap(line => line.productId ? [line.productId] : []) } },
+    select: { id: true, stockQuantity: true, brand: true, brandRecordId: true } });
+  const byProduct = new Map(products.map(product => [product.id, product]));
+  const stock = await skuInventory(tx, products.map(product => product.id));
+  const requirements = new Map(workspace.lines.map(row => [row.orderItemId, row]));
+  const demand = new Map(workspace.customerRemaining.map(row => [row.orderItemId, row.quantity]));
+  const unprepared = new Map((await previewPurchaseDraftRequirements(tx, workspace)).map(row => [row.orderItemId, row]));
+  const unpreparedSources = unprepared.size ? await loadPurchaseLines(tx, await loadPurchaseOrderSource(tx, id)) : [];
+  const sources = new Map(unpreparedSources.map(source => [source.orderItemId, source]));
+  const base = { order, startVersion: workspace.startReview.version,
+    manualActivities: workspace.activities.filter(row => row.action === 'harness_manual_in_progress').map(row => row.id) };
+  const lines = orderLines.map(line => {
+    const { inventoryReservation, ...item } = line;
+    const view = orderItemView(item);
+    const product = item.productId ? byProduct.get(item.productId) : null;
+    const inventory = sellable(stock, item.productId ?? '', product?.stockQuantity ?? null, view.variantId);
+    const remainingQuantity = demand.get(item.id) ?? 0;
+    const activeQuantity = (reservation: { quantity: number; fulfilledQuantity: number; releasedQuantity: number }) =>
+      Math.max(0, reservation.quantity - reservation.fulfilledQuantity - reservation.releasedQuantity);
+    const heldQuantity = !inventoryReservation ? 0
+      : inventoryReservation.account.actualQuantity < 0
+        ? inventoryReservation.batchAllocations.reduce((sum, row) => sum + activeQuantity(row), 0)
+        : Math.max(0, activeQuantity(inventoryReservation) - inventoryReservation.supplierBackorderQty);
+    const physicallyAvailable = Math.max(0, inventory.availableQuantity ?? 0) + heldQuantity;
+    const shortageQuantity = Math.max(0, remainingQuantity - physicallyAvailable);
+    const requirement = requirements.get(item.id) ?? null;
+    const purchase = workspace.orders.find(row => row.id === requirement?.purchaseOrderId);
+    const supplierQuote = requirement?.source.written ?? sources.get(item.id)?.written ?? null;
+    const canCreatePurchase = workspace.eligibility.eligible && !order.archivedAt
+      && ['confirmed', 'partially_shipped'].includes(order.status) && shortageQuantity > 0
+      && shortageQuantity === remainingQuantity && Boolean(requirement || unprepared.has(item.id))
+      && !requirement?.purchaseOrderId && !purchase && supplierQuote?.taxBasis === 'included' && Date.parse(supplierQuote.validUntil) > Date.now();
+    const expectedVersion = pricingContentHash({ subject: 'purchase_line', ...base, item, inventory,
+      remainingQuantity, heldQuantity, requirement, supplierQuote, currentPurchase: purchase?.version ?? null });
+    return { item: view, brandName: product?.brand ?? item.brand, brandId: product?.brandRecordId ?? null, inventory,
+      remainingQuantity, heldQuantity, shortageQuantity, requirement, supplierQuote, expectedVersion, canCreatePurchase };
+  });
+  const expectedVersion = pricingContentHash({ subject: 'manual_purchase', ...base, lines: lines.map(line => line.expectedVersion),
+    purchases: workspace.orders.map(row => row.version) });
+  return { workspace, order, lines, expectedVersion };
+}
+
+export function readBrainV2Order(id: string, page: Page) {
+  return prisma.$transaction(async tx => {
+    const order = await tx.order.findUnique({ where: { id }, include: {
+      customer: { select: customerSelect }, organization: { select: organizationSelect },
+      researchGroup: { select: { id: true, name: true, status: true } }, addressSnapshot: true, receivable: true,
+      inquiry: { select: { id: true, ownerScope: true, organizationId: true, name: true, institution: true, phone: true, address: true } },
+    } });
+    if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
+    await brainV2OrderBounds(tx, id);
+    const [purchase, acceptance, credit, payments, creditEntries, adjustments, statusHistory, shipments, parcels, parcelLines,
+      afterSales, saleEvents, finance, financialEvents, cashPostings, invoicePlans, invoiceAllocations] = await Promise.all([
+      brainV2PurchaseContext(tx, id),
+      brainV2OrderAcceptance(tx, id),
+      evaluatePostDeliveryCredit(tx, { userId: order.customerId, email: order.email, total: order.total, paymentMethod: order.paymentMethod }),
+      tx.paymentAttempt.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.creditTransaction.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.orderAdjustment.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.orderStatusHistory.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.shipment.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent], include: { items: { orderBy: { id: 'asc' } } } }),
+      tx.fulfillmentParcel.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.fulfillmentParcelLine.findMany({ ...take(page), where: { parcel: { orderId: id } }, orderBy: [{ parcel: { createdAt: 'desc' } }, { id: 'asc' }] }),
+      tx.afterSaleCase.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.afterSaleEvent.findMany({ ...take(page), where: { case: { orderId: id } }, orderBy: [...recent] }),
+      readMonitorFinanceSummary(tx, id),
+      tx.financeEvent.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.customerCashPosting.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.financeInvoicePlan.findMany({ ...take(page), where: { orderId: id }, orderBy: [...recent] }),
+      tx.financeInvoiceAllocation.findMany({ ...take(page), where: { plan: { orderId: id } },
+        orderBy: [{ invoice: { createdAt: 'desc' } }, { id: 'asc' }], include: { invoice: true } }),
+    ]);
+    const brandNames = [...new Set(purchase.lines.flatMap(line => line.brandName ? [line.brandName] : []))];
+    const brands = await tx.brand.findMany({ where: { OR: [{ name: { in: brandNames } },
+      { id: { in: purchase.lines.flatMap(line => line.brandId ? [line.brandId] : []) } }] }, select: brandSelect });
+    const suppliers = await suppliersForBrands(tx, brands);
+    const { inquiry, ...base } = order;
+    const recipient = order.addressSnapshot ?? (inquiry?.ownerScope === order.ownerScope &&
+      inquiry.organizationId === order.organizationId ? inquiry : null);
+    return {
+      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'inventory',
+        'order_payment', 'procurement', 'supplier_contact', 'supplier_quote', 'fulfillment', 'finance', 'after_sales'),
+      order: base, recipient, expectedVersion: acceptance.expectedVersion,
+      lines: resultPage(purchase.lines, page, false),
+      payment: { method: order.paymentMethod, paidAt: order.paidAt, attempts: resultPage(payments, page),
+        credit, creditTransactions: resultPage(creditEntries, page) },
+      adjustments: resultPage(adjustments, page), statusHistory: resultPage(statusHistory, page),
+      procurement: {
+        eligibility: purchase.workspace.eligibility, continuation: purchase.workspace.continuation,
+        requirements: resultPage(purchase.workspace.lines, page, false),
+        purchaseOrders: resultPage(purchase.workspace.orders.map(({ ledger, ...row }) => ({ ...row, activityCount: ledger.length })), page, false),
+        activities: resultPage([...purchase.workspace.activities].reverse(), page, false),
+        matchedSuppliers: brands.map(brand => ({ brand, contacts: suppliers.byBrand.get(brand.id) ?? [] })),
+        matchedSuppliersHasMore: suppliers.hasMore,
+      },
+      fulfillment: { shipments: resultPage(shipments, page), parcels: resultPage(parcels, page), parcelLines: resultPage(parcelLines, page) },
+      finance: { ...finance, events: resultPage(financialEvents, page), cashPostings: resultPage(cashPostings, page),
+        invoicePlans: resultPage(invoicePlans, page), invoiceAllocations: resultPage(invoiceAllocations, page) },
+      afterSales: { cases: resultPage(afterSales, page), events: resultPage(saleEvents, page) },
+      availableActions: [
+        { action: 'order.accept', enabled: acceptance.allowed, blockers: acceptance.blockers, expectedVersion: acceptance.expectedVersion },
+        { action: 'purchase.create_order', enabled: purchase.lines.some(line => line.canCreatePurchase) },
+        { action: 'purchase.record_offline_or_manual', enabled: purchase.workspace.eligibility.eligible && !order.archivedAt
+          && ['confirmed', 'partially_shipped'].includes(order.status), expectedVersion: purchase.expectedVersion },
+      ],
+    };
+  }, { timeout: 15_000 });
+}

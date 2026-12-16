@@ -66,6 +66,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   if (normalizeOrderPaymentMethod(order.paymentMethod) !== 'alipay') return NextResponse.json({ error: '订单付款方式不匹配' }, { status: 409 });
   if (order.paidAt) return NextResponse.json({ error: '订单已付款' }, { status: 409 });
+  if (order.total <= 0) return NextResponse.json({ error: '订单应付金额为 0，无需支付宝付款' }, { status: 409 });
   if (order._count.paymentAttempts > 0) return NextResponse.json({ error: '已有到账正在核对，请等待处理结果', code: 'PAYMENT_RECONCILIATION_REQUIRED' }, { status: 409 });
   if (await pendingOrderRepricing(prisma, id)) return NextResponse.json({ error: '原订单价格正在复核，请确认新价后再付款', code: 'QUOTE_REPRICE_REQUIRED' }, { status: 409 });
   if (!canPayOrderWithAlipay(order)) {

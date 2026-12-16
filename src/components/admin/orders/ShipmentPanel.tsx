@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { adminErrorMessage } from '@/components/admin/workbench/admin-error-messages';
 import { useAdminMfaAction } from '@/components/admin/workbench';
 import { useToast } from '@/context/ToastContext';
@@ -302,13 +302,28 @@ function FefoSuggestions({ suggestions, prefill }: { suggestions: ShipmentSugges
   );
 }
 
-export function ShipmentPanel({ order, orderItems, fetchData, canWriteOrders }: ShipmentPanelProps) {
+function syncDrafts(
+  drafts: Record<string, ShipmentDraft>,
+  shippableItems: ShipmentPanelOrderItem[],
+): Record<string, ShipmentDraft> {
+  const next: Record<string, ShipmentDraft> = {};
+  let changed = Object.keys(drafts).length !== shippableItems.length;
+  for (const item of shippableItems) {
+    const id = item.id!;
+    next[id] = draftFor(item, drafts[id]);
+    if (next[id] !== drafts[id]) changed = true;
+  }
+  return changed ? next : drafts;
+}
+
+function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: ShipmentPanelProps) {
   const { show } = useToast();
   const { runWithMfa, mfaDialog, mfaPending } = useAdminMfaAction();
   const batchRefreshNotice = '库存批次信息已更新，请重新确认批次分配后再提交。';
   const [carrier, setCarrier] = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');
   const [drafts, setDrafts] = useState<Record<string, ShipmentDraft>>({});
+  const [prevOrderItems, setPrevOrderItems] = useState(orderItems);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [refreshRequired, setRefreshRequired] = useState(false);
@@ -317,31 +332,14 @@ export function ShipmentPanel({ order, orderItems, fetchData, canWriteOrders }: 
 
   const shippableItems = useMemo(() => orderItems.filter((item) => item.id && remainingQuantity(item) > 0), [orderItems]);
 
-  useEffect(() => {
-    setCarrier('');
-    setTrackingNumber('');
-    setDrafts({});
-    setFormError('');
-    setRefreshRequired(false);
-    submissionKeyRef.current = null;
-  }, [order.id]);
-
   // Derive the visible and submittable drafts from the same current snapshot.
   // Persist pruned drafts so a later refresh cannot resurrect a removed batch.
-  const currentDrafts = useMemo(() => {
-    const next: Record<string, ShipmentDraft> = {};
-    let changed = Object.keys(drafts).length !== shippableItems.length;
-    for (const item of shippableItems) {
-      const id = item.id!;
-      next[id] = draftFor(item, drafts[id]);
-      if (next[id] !== drafts[id]) changed = true;
-    }
-    return changed ? next : drafts;
-  }, [drafts, shippableItems]);
-
-  useEffect(() => {
-    if (currentDrafts !== drafts) setDrafts(currentDrafts);
-  }, [currentDrafts, drafts]);
+  if (prevOrderItems !== orderItems) {
+    setPrevOrderItems(orderItems);
+    const pruned = syncDrafts(drafts, shippableItems);
+    if (pruned !== drafts) setDrafts(pruned);
+  }
+  const currentDrafts = useMemo(() => syncDrafts(drafts, shippableItems), [drafts, shippableItems]);
 
   const getDraft = (item: ShipmentPanelOrderItem) => currentDrafts[item.id!];
   const batchRefreshRequired = Object.values(currentDrafts).some(draft => draft.quantity > 0 && draft.needsBatchReview);
@@ -653,6 +651,10 @@ export function ShipmentPanel({ order, orderItems, fetchData, canWriteOrders }: 
       {mfaDialog}
     </section>
   );
+}
+
+export function ShipmentPanel(props: ShipmentPanelProps) {
+  return <ShipmentPanelInner key={props.order.id} {...props} />;
 }
 
 export default ShipmentPanel;

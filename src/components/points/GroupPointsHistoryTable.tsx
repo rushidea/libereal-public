@@ -26,7 +26,7 @@ export type GroupPointsLog = {
 function formatGroupExpiryLabel(log: GroupPointsLog): string {
   if (log.walletType === 'cash_wallet') return '永不过期';
   if (log.expiredAt) return `${new Date(log.expiredAt).toLocaleDateString('zh-CN')} · 已过期`;
-  if (log.type === 'order_rebate_pending') return '收到回款且确认收货满 30 天过投诉期后自动解冻入账';
+  if (log.type === 'order_rebate_pending') return '确认收货满 30 天后自动入账';
   if (log.expiresAt) return new Date(log.expiresAt).toLocaleDateString('zh-CN');
   return '—';
 }

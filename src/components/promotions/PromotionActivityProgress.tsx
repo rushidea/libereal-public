@@ -68,7 +68,7 @@ function ActivityAddonOptions({ rule, remainingQuota, hasSelection }: { rule: Ad
     <div id={`promotion-activity-options-${rule.id}`} className={`mt-3 rounded-xl border p-3 sm:p-4 ${uiSurfaces.border} ${uiSurfaces.bgContainer}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className={`text-sm font-semibold ${uiSurfaces.titleText}`}>{hasSelection && remainingQuota === 0 ? '已选换购商品' : '可选换购商品'}</p>
+          <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>{hasSelection && remainingQuota === 0 ? '已选换购商品' : '可选换购商品'}</p>
           <p className={`mt-0.5 text-xs ${uiSurfaces.textSecondary}`}>活动价 {formatPrice(rule.addonPrice)} / 件{remainingQuota > 0 ? ` · 还可选择 ${remainingQuota} 件` : ' · 可展开修改'}</p>
         </div>
         <div className="flex items-center gap-2">
@@ -114,7 +114,7 @@ function ActivityAddonOptions({ rule, remainingQuota, hasSelection }: { rule: Ad
               </div>
               <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
                 <div className="text-right">
-                  <p className="text-sm font-semibold tabular-nums text-[var(--brand-color-primary)]">{formatPrice(rule.addonPrice)}</p>
+                  <p className="text-sm font-medium tabular-nums text-[var(--brand-color-primary)]">{formatPrice(rule.addonPrice)}</p>
                   <p className={`text-xs tabular-nums line-through ${uiSurfaces.textQuaternary}`}>原价 {formatPrice(getEffectiveProductPrice(product))}</p>
                 </div>
                 <button
@@ -135,7 +135,7 @@ function ActivityAddonOptions({ rule, remainingQuota, hasSelection }: { rule: Ad
                         ? `按 ${formatPrice(rule.addonPrice)} 换购 ${product.catalogNumber}`
                         : `${product.catalogNumber} 换购额度已用完`
                       : `${product.catalogNumber} 暂时缺货`}
-                  className={`${selected ? uiSurfaces.buttonSecondary : uiSurfaces.buttonPrimary} min-h-10 shrink-0 px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-60`}
+                  className={`${selected ? uiSurfaces.buttonSecondary : uiSurfaces.buttonPrimary} min-h-11 shrink-0 px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-60`}
                 >
                   {selected ? '取消换购' : product.inStock && remainingQuota > 0 ? '加入换购' : product.inStock ? '额度已用完' : '暂时缺货'}
                 </button>
@@ -176,7 +176,7 @@ export default function PromotionActivityProgress({ primaryProducts, rules = CAR
     <>
       <section id="promotion-activity-status" aria-label="本单活动进度" className={`mb-8 overflow-hidden rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
         <div className="border-b px-5 py-3 sm:px-6">
-          <p className={`text-xs font-semibold uppercase tracking-[0.14em] ${uiSurfaces.textInteractive}`}>活动进度</p>
+          <h2 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>活动进度</h2>
         </div>
         <div className="space-y-4 px-5 py-5 sm:px-6">
           {views.map(({ rule, view }) => {
@@ -191,13 +191,13 @@ export default function PromotionActivityProgress({ primaryProducts, rules = CAR
               <div key={rule.id} className={`rounded-xl border p-4 ${uiSurfaces.border} ${uiSurfaces.bgContainer}`}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>{rule.name}</h3>
+                    <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>{rule.name}</h3>
                     <p className={`mt-1 text-xs leading-5 ${uiSurfaces.textSecondary}`}>{rule.description}</p>
                   </div>
                   <span className={`${uiSurfaces.badgeInfo} shrink-0 px-2 py-0.5 text-xs`}>加购价 {formatPrice(rule.addonPrice)} / 件</span>
                 </div>
                 <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--brand-color-bg-muted)]" role="progressbar" aria-label={`${rule.name}活动进度`} aria-valuemin={0} aria-valuemax={thresholdQuantity} aria-valuenow={Math.min(currentQuantity, thresholdQuantity)}>
-                  <div className="h-full rounded-full bg-[var(--brand-color-primary)] transition-[width]" style={{ width: `${progress}%` }} />
+                  <div className="h-full rounded-full bg-[var(--brand-color-primary)] motion-safe:transition-[width]" style={{ width: `${progress}%` }} />
                 </div>
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span aria-live="polite" className={currentQuantity >= thresholdQuantity ? 'font-medium text-emerald-700' : uiSurfaces.textSecondary}>
@@ -227,9 +227,9 @@ export default function PromotionActivityProgress({ primaryProducts, rules = CAR
             <p className={`truncate text-[11px] ${uiSurfaces.textSecondary}`}>活动条件与加购价实时核对</p>
           </div>
           {mobileAction.href.startsWith('#') ? (
-            <a href={mobileAction.href} className={`${uiSurfaces.buttonPrimary} mr-16 min-h-10 shrink-0 px-4 py-2 text-xs ${uiSurfaces.focusRing}`}>{mobileAction.label}</a>
+            <a href={mobileAction.href} className={`${uiSurfaces.buttonPrimary} mr-16 min-h-11 shrink-0 px-4 py-2 text-xs ${uiSurfaces.focusRing}`}>{mobileAction.label}</a>
           ) : (
-            <Link href={mobileAction.href} className={`${uiSurfaces.buttonPrimary} mr-16 min-h-10 shrink-0 px-4 py-2 text-xs ${uiSurfaces.focusRing}`}>{mobileAction.label}</Link>
+            <Link href={mobileAction.href} className={`${uiSurfaces.buttonPrimary} mr-16 min-h-11 shrink-0 px-4 py-2 text-xs ${uiSurfaces.focusRing}`}>{mobileAction.label}</Link>
           )}
         </div>
       </nav>

@@ -12,6 +12,7 @@ import {
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 import { attachDisplayPrice, attachDisplayPrices, attachVariantsDisplayPrice, resolveIsFormalMember } from '@/lib/product-display';
 import { getProductDisplayPrice } from '@/lib/product-pricing';
+import { getSafeProductDocumentUrl } from '@/lib/product-detail-content';
 import { getProductImageUrl } from '@/lib/productImage';
 import JsonLd from '@/components/JsonLd';
 import { buildBreadcrumbListJsonLd, buildProductJsonLd } from '@/lib/seo/json-ld';
@@ -49,6 +50,7 @@ const productDetailSelect = {
   spec: true,
   salesUnit: true,
   target: true,
+  aliases: true,
   host: true,
   applications: true,
   reactivity: true,
@@ -79,6 +81,15 @@ const productDetailSelect = {
   storageBuffer: true,
   expiryDate: true,
   lotNumber: true,
+  attributes: {
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    select: { id: true, key: true, label: true, value: true, unit: true, sortOrder: true },
+  },
+  documents: {
+    where: { type: { in: ['datasheet', 'manual'] } },
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    select: { id: true, type: true, title: true, url: true, language: true, sortOrder: true },
+  },
   // costPrice: false — admin only
 } satisfies Prisma.ProductSelect;
 
@@ -347,6 +358,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     type: product.type ?? undefined,
     spec: product.spec ?? undefined,
     target: product.target ?? undefined,
+    aliases: product.aliases ?? undefined,
     host: product.host ?? undefined,
     applications: JSON.parse(product.applications),
     reactivity: JSON.parse(product.reactivity),
@@ -365,7 +377,10 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     concentration: product.concentration ?? undefined,
     cofaUrl: product.cofaUrl ?? undefined,
     sdsUrl: product.sdsUrl ?? undefined,
+    casNumber: product.casNumber ?? undefined,
     pmids: JSON.parse(product.pmids),
+    attributes: product.attributes,
+    documents: product.documents?.filter(({ url }) => getSafeProductDocumentUrl(url) !== null),
     originalPrice: product.originalPrice ?? undefined,
     promotionalPrice: product.promotionalPrice ?? undefined,
     promotion: product.promotion,

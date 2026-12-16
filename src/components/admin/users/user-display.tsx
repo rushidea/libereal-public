@@ -37,6 +37,7 @@ export function UserStatusBadges({ user }: { user: UserListRow }) {
       <UserBadge tone={approval === 'approved' ? 'success' : approval === 'rejected' ? 'error' : 'warning'}>
         {userLabel(approvalLabels, approval)}
       </UserBadge>
+      {user.registrationStage === 'email_verified' && <UserBadge tone="warning">待完善资料</UserBadge>}
       {user.isFrozen && <UserBadge tone="warning">临时冻结</UserBadge>}
       {user.deactivatedAt && <UserBadge tone="error">已停用</UserBadge>}
       {user.isBlacklisted && <UserBadge tone="warning">账户限制</UserBadge>}

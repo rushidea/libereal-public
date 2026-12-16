@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
+import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { parseBluePointsToCents, formatBluePointsFromCents, formatYuanFromCents } from '@/lib/points';
 import { type DualPointsDraft, CheckoutPaymentFields, useCheckoutPointsBalance } from '@/components/checkout/CheckoutPaymentFields';
@@ -68,14 +69,23 @@ function SettlementForm({
   const [coupons, setCoupons] = useState<CouponOption[]>([]);
   const [dualDraft, setDualDraft] = useState<DualPointsDraft | null>(null);
   const [preview, setPreview] = useState<{ key: string; total: number; applied?: string }>();
-  const requestedCashWalletCents = parseBluePointsToCents(dualDraft?.blue || '0');
+  const isPlatformPayment = isThirdPartyPaymentMethod(paymentMethod);
+  const requestedCashWalletCents = isPlatformPayment ? 0 : parseBluePointsToCents(dualDraft?.blue || '0');
   const requestedRebatePoints = Number(dualDraft?.green || 0);
   const invalid = requestedCashWalletCents === null || !Number.isSafeInteger(requestedRebatePoints) || requestedRebatePoints < 0;
   const groupId = groupPoints > 0
     ? (pointsBalance?.group?.usable ? pointsBalance.group.id : initialGroupId ?? undefined)
     : undefined;
+  const walletSource = dualDraft?.walletSource ?? (dualDraft?.useGroupWallets ? 'group' : 'personal');
   const body = JSON.stringify(dualDraft
-    ? { pointsMode: 'dual_wallet', requestedCashWalletCents, requestedRebatePoints, useGroupWallets: dualDraft.useGroupWallets, couponCode }
+    ? {
+        pointsMode: 'dual_wallet',
+        requestedCashWalletCents,
+        requestedRebatePoints,
+        walletSource,
+        useGroupWallets: walletSource === 'group',
+        couponCode,
+      }
     : { personalPoints, groupPoints, groupId, couponCode });
   const key = orderId + ':' + body;
   const previewTotal = preview?.key === key && !invalid ? preview.total : null;

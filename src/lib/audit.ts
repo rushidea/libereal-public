@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 type AuditClient = Prisma.TransactionClient | typeof prisma;
 
 export type AuditEntry = {
+  id?: string;
   actorId?: string | null;
   actorEmail?: string | null;
   action: string;
@@ -23,6 +24,7 @@ function serialize(value: unknown): string | null {
 export async function writeAuditLog(entry: AuditEntry, client: AuditClient = prisma) {
   return client.auditLog.create({
     data: {
+      ...(entry.id ? { id: entry.id } : {}),
       actorId: entry.actorId ?? null,
       actorEmail: entry.actorEmail ?? null,
       action: entry.action,

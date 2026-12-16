@@ -28,7 +28,7 @@ describe('HomeResourceServices', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders the asymmetric bento layout with real counts and support quick links', () => {
+  it('renders the asymmetric bento layout without inventory counts and with support quick links', () => {
     mockMatchMedia();
     const { container } = render(<HomeResourceServices />);
 
@@ -37,9 +37,7 @@ describe('HomeResourceServices', () => {
     expect(screen.getByRole('heading', { name: '公共分析工具' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '技术支持' })).toBeInTheDocument();
 
-    expect(screen.getByText(`${protocolSummaries.length} 篇指南`)).toBeInTheDocument();
-    expect(screen.getByText(`${expectedToolCount} 个开源/免费工具`)).toBeInTheDocument();
-    expect(screen.getByText('4 项站内在线工具')).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/篇指南|个开源\/免费工具|项站内在线工具/);
 
     expect(screen.getByRole('link', { name: /计算工具/ })).toHaveAttribute('href', '/support?tab=calculators');
     expect(screen.getByRole('link', { name: /荧光光谱/ })).toHaveAttribute('href', '/support?tab=spectra');
@@ -247,8 +245,10 @@ describe('HomeResourceServices', () => {
     fireEvent.click(cellFlowTab);
     expect(cellFlowTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: '图像空间' })).toBeInTheDocument();
-    expect(screen.getByText(`${cellFlowTools.length} 个开源/免费工具`)).toBeInTheDocument();
+    const cellFlowPages = Math.ceil(cellFlowTools.length / 4);
+    expect(screen.getByText(`1 / ${cellFlowPages}`)).toBeInTheDocument();
     expect(screen.getByText(cellFlowTools[0].label)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/篇指南|个开源\/免费工具|项站内在线工具/);
 
     // Ensure non-empty unique count matches 99 and ko-fi is excluded globally
     expect(expectedToolCount).toBe(99);

@@ -4,7 +4,7 @@ import type { FixedPriceRuleConfig, StackDiscountRuleConfig } from '@/lib/cart-p
 import { solvePromotionPlan } from '@/lib/promotion-plan-solver';
 import { calculateUnifiedPromotionPricing } from '@/lib/unified-promotion-pricing';
 import type { BoundPromotion } from '@/data/promotion-calculation';
-import type { CandidateCartLine } from '@/lib/promotion-candidate-enumerator';
+import { enumeratePromotionCandidates, type CandidateCartLine } from '@/lib/promotion-candidate-enumerator';
 
 const now = new Date('2030-01-05T00:00:00Z');
 const recordMilliseconds = (name: string, start: number) => {
@@ -104,4 +104,97 @@ it.each([17, 20])('handles a synthetic seventeen-product topology and %i units w
   const result = solvePromotionPlan(cart(lines), candidates);
   expect(result.totalCents).toBe(units === 20 ? 16300 : 14900);
   recordMilliseconds(`seventeen-products-${units}-units-forty-one-rules`, start);
+});
+
+it('skips a wide qualified-main cart when the benefit group is absent', () => {
+  const lines = Array.from({ length: 12 }, (_, i) => {
+    const id = `candidate-${i}`;
+    return { id, sourceLineId: id, productId: id, variantId: null, quantity: i === 0 ? 40 : 1,
+      unitPriceCents: 1000, basePriceCents: 1000 };
+  });
+  const offer: BoundPromotion = {
+    id: 'missing-benefit', name: 'Synthetic', version: 1, status: 'active', startsAt: new Date('2030-01-01'), endsAt: new Date('2030-02-01'),
+    definition: { schemaVersion: 1, template: 'addon', repeat: true, maxApplications: null, partialBenefit: true,
+      groups: [{ key: 'main', role: 'qualifier', unit: 'item', quantity: 2 },
+        { key: 'benefit', role: 'benefit', unit: 'item', quantity: 1 }],
+      benefit: { kind: 'fixed-price', unitPriceCents: 100 } },
+    bindings: [...lines.map(({ productId }) => ({ productId, variantId: null, groupKey: 'main' })),
+      { productId: 'absent-benefit', variantId: null, groupKey: 'benefit' }],
+  };
+  expect(enumeratePromotionCandidates(lines, [offer], now).candidates).toEqual([]);
+});
+
+it('prices all fifty-five two-unit allocations without repeatedly scanning off-cart bindings', () => {
+  const lines = Array.from({ length: 10 }, (_, i) => {
+    const id = `candidate-${i}`;
+    return { id, productId: id, variantId: null, quantity: 100, unitPriceCents: 1000, basePriceCents: 1000 };
+  });
+  const offer: BoundPromotion = {
+    id: 'limited-offer', name: 'Synthetic', version: 1, status: 'active', startsAt: new Date('2030-01-01'), endsAt: new Date('2030-02-01'),
+    definition: { schemaVersion: 1, template: 'direct-price', repeat: true, maxApplications: 1, partialBenefit: false,
+      groups: [{ key: 'benefit', role: 'benefit', unit: 'item', quantity: 2 }],
+      benefit: { kind: 'fixed-price', unitPriceCents: 500 } },
+    bindings: [...lines.map(({ productId }) => ({ productId, variantId: null, groupKey: 'benefit' })),
+      ...Array.from({ length: 1700 }, (_, index) => ({ productId: `absent-${index}`, variantId: null, groupKey: 'benefit' }))],
+  };
+  const { cart, candidates } = enumeratePromotionCandidates(lines, [offer], now);
+  expect(candidates).toHaveLength(55);
+  for (const { lines: claims } of candidates) {
+    expect(claims.flatMap(({ priceBands }) => priceBands ?? [])
+      .filter(({ source }) => source === 'promotion').reduce((sum, band) => sum + band.quantity, 0)).toBe(2);
+  }
+  expect(solvePromotionPlan(cart, candidates).totalCents).toBe(999000);
+});
+
+
+it.each([[450, 1], [455, 126]])('visits only the distinct ways to apportion a %i-cent group', (target, count) => {
+  const lines = Array.from({ length: 9 }, (_, i) => ({ id: `sku-${i}`, productId: `sku-${i}`, variantId: null,
+    quantity: 1, unitPriceCents: 100, basePriceCents: 100 }));
+  const group: BoundPromotion = {
+    id: 'group-price', name: 'Synthetic', version: 1, status: 'active', startsAt: new Date('2030-01-01'), endsAt: new Date('2030-02-01'),
+    definition: { schemaVersion: 1, template: 'bundle', repeat: false, maxApplications: null, partialBenefit: false,
+      groups: [{ key: 'main', role: 'qualifier-and-benefit', unit: 'item', quantity: 9 }],
+      benefit: { kind: 'group-price', groupPriceCents: target } },
+    bindings: lines.map(({ productId }) => ({ productId, variantId: null, groupKey: 'main' })),
+  };
+  const { candidates } = enumeratePromotionCandidates(lines, [group], now);
+  expect(candidates).toHaveLength(count);
+  expect(new Set(candidates.map(({ allocationId }) => allocationId)).size).toBe(count);
+  for (const candidate of candidates) {
+    expect(candidate.lines.reduce((sum, line) => sum + line.totalAfterCents!, 0)).toBe(target);
+    expect(candidate.lines.filter(({ totalAfterCents }) => totalAfterCents === 51)).toHaveLength(target - 450);
+  }
+});
+
+it('avoids scanning unused same-SKU quantities when one package can apply', () => {
+  const line = { id: 'sku', productId: 'sku', variantId: null, quantity: 50000, unitPriceCents: 100, basePriceCents: 100 };
+  const offer: BoundPromotion = {
+    id: 'one-package', name: 'Synthetic', version: 1, status: 'active', startsAt: new Date('2030-01-01'), endsAt: new Date('2030-02-01'),
+    definition: { schemaVersion: 1, template: 'same-sku-gift', repeat: false, maxApplications: null, partialBenefit: false, freeQuantity: 1,
+      groups: [{ key: 'main', role: 'qualifier-and-benefit', unit: 'item', quantity: 2 }],
+      benefit: { kind: 'gift' } },
+    bindings: [{ productId: 'sku', variantId: null, groupKey: 'main' }],
+  };
+  const { candidates } = enumeratePromotionCandidates([line], [offer], now);
+  expect(candidates).toHaveLength(1);
+  expect(candidates[0].lines[0].priceBands).toEqual([
+    { unitCents: 0, quantity: 1, source: 'promotion' },
+    { unitCents: 100, quantity: 49999, source: 'ordinary' },
+  ]);
+});
+
+
+it('does not permute a free-unit batch whose prices already determine the order', () => {
+  const lines = Array.from({ length: 9 }, (_, i) => ({ id: `sku-${i}`, productId: `sku-${i}`, variantId: null,
+    quantity: 1, unitPriceCents: 100 + i, basePriceCents: 100 + i }));
+  const offer: BoundPromotion = {
+    id: 'free-unit', name: 'Synthetic', version: 1, status: 'active', startsAt: new Date('2030-01-01'), endsAt: new Date('2030-02-01'),
+    definition: { schemaVersion: 1, template: 'buy-n-get-m', repeat: false, maxApplications: null, partialBenefit: false, freeQuantity: 1,
+      groups: [{ key: 'main', role: 'qualifier-and-benefit', unit: 'item', quantity: 9 }],
+      benefit: { kind: 'gift' } },
+    bindings: lines.map(({ productId }) => ({ productId, variantId: null, groupKey: 'main' })),
+  };
+  const { candidates } = enumeratePromotionCandidates(lines, [offer], now);
+  expect(candidates).toHaveLength(1);
+  expect(candidates[0].lines.map(({ totalAfterCents }) => totalAfterCents)).toEqual([0, 101, 102, 103, 104, 105, 106, 107, 108]);
 });

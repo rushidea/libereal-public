@@ -52,7 +52,19 @@ export default function BusinessLetterContacts({ onSelect, onChanged, canSelect 
 
   useEffect(() => {
     let active = true;
-    void load('')
+    void fetch('/api/admin/business-letter-contacts?q=', { cache: 'no-store' })
+      .then(async (response) => {
+        if (!active) return;
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(adminErrorMessage(data?.error, { status: response.status, fallback: '通讯录加载失败' }));
+        }
+        setContacts(data?.contacts ?? []);
+        setBrands(data?.brands ?? []);
+        setHasMore(Boolean(data?.hasMore));
+        setCanManage(Boolean(data?.canManage));
+        setLoaded(true);
+      })
       .catch((e) => {
         if (active) setError(e instanceof Error ? e.message : '通讯录加载失败');
       })
@@ -62,7 +74,7 @@ export default function BusinessLetterContacts({ onSelect, onChanged, canSelect 
     return () => {
       active = false;
     };
-  }, [load]);
+  }, []);
 
   async function operation(fn: () => Promise<void>) {
     if (busy) return;

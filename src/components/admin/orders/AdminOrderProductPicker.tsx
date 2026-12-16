@@ -77,13 +77,18 @@ export function AdminOrderProductPicker({
   const [error, setError] = useState('');
   const [selectedVariantByProduct, setSelectedVariantByProduct] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed) {
+  const handleQueryChange = (nextValue: string) => {
+    setQuery(nextValue);
+    if (!nextValue.trim()) {
       setResults([]);
       setError('');
-      return;
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
@@ -143,7 +148,7 @@ export function AdminOrderProductPicker({
           <input
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => handleQueryChange(event.target.value)}
             placeholder={placeholder}
             aria-label="搜索订单商品目录"
             className={`w-full ps-9 pe-9 ${uiSurfaces.input} ${workbenchControl}`}
@@ -152,7 +157,7 @@ export function AdminOrderProductPicker({
             <button
               type="button"
               aria-label="清空商品搜索"
-              onClick={() => setQuery('')}
+              onClick={() => handleQueryChange('')}
               className={`absolute inset-y-0 end-0 flex min-w-10 items-center justify-center ${uiSurfaces.textSecondary}`}
             >
               <X size={15} />

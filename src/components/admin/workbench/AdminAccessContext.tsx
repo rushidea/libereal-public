@@ -110,7 +110,13 @@ function useStandaloneAdminAccess(enabled: boolean): AdminAccessValue {
 
   useEffect(() => {
     if (!enabled) return;
-    void reload();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void reload();
+    });
+    return () => {
+      active = false;
+    };
   }, [enabled, reload]);
 
   const permissions = useMemo(

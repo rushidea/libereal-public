@@ -13,6 +13,7 @@ const baseUserSelect = {
   institutionUnit: true, institutionFacility: true, school: true, college: true,
   major: true, building: true, piLab: true, affiliatedLab: true,
   approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true,
+  registrationStage: true, profileCompletedAt: true,
   deactivatedAt: true, deactivatedReason: true, tier: true, tierBelowSince: true, tierEvaluatedAt: true,
   points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true,
   sourceTemplateId: true, createdAt: true, updatedAt: true,

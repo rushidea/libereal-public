@@ -67,7 +67,8 @@ export default function ProductHighlights() {
                 <Link
                   key={p.id}
                   href={`/products/${encodeURIComponent(p.catalogNumber)}?brand=${encodeURIComponent(p.brand)}`}
-                  className={`group grid min-h-32 grid-cols-[7.25rem_minmax(0,1fr)] overflow-hidden rounded-brand motion-safe:transition-shadow hover:shadow-md sm:flex sm:h-full sm:flex-col ${uiSurfaces.panel} ${uiSurfaces.focusRing} ${hotProductVisibilityClass(index)}`}
+                  data-light-tier="card"
+                  className={`group grid min-h-32 grid-cols-[7.25rem_minmax(0,1fr)] overflow-hidden rounded-brand motion-safe:transition-shadow hover:shadow-md sm:flex sm:h-full sm:flex-col ${uiSurfaces.panel} ${uiSurfaces.lightCard} ${uiSurfaces.focusRing} ${hotProductVisibilityClass(index)}`}
                 >
                 <div
                   className={`relative min-h-32 w-full flex-shrink-0 overflow-hidden bg-gradient-to-br sm:aspect-[4/3] sm:min-h-0 ${getCategoryGradient(p.category)}`}
@@ -78,7 +79,7 @@ export default function ProductHighlights() {
                       alt={imageAlt}
                       fill
                       sizes="(max-width: 639px) 116px, (max-width: 1024px) 50vw, 25vw"
-                      className="object-cover object-center motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]"
+                      className={`object-cover object-center ${uiSurfaces.lightMedia} motion-safe:group-hover:scale-[1.015]`}
                     />
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center">
