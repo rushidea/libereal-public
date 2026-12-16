@@ -1,5 +1,6 @@
 import type { ResearchDeepDiveMethodExtras, ResearchDeepDiveSharedFinding } from './research-deep-dive-public';
 import snapshot from './research-trends-b06.generated.json';
+import { laterTopicTimelines, type ResearchProgressTimelineItem } from './research-trends-later-timelines';
 
 export type B06Section = { section_id: string; title: string; body: string; source_ids: string[] };
 export type B06Method = {
@@ -35,17 +36,23 @@ export type B06Topic = {
   overview: string;
   sections: B06Section[];
   methods: B06Method[];
+  timeline?: ResearchProgressTimelineItem[];
   shared_findings?: ResearchDeepDiveSharedFinding[];
   references: B06Reference[];
 };
 
-export const b06Snapshot = snapshot as {
+const rawB06Snapshot = snapshot as {
   schema_version: string;
   batch_id: 'B06';
   title: string;
   publication_status: 'snapshot_ready';
   frontend_status: 'snapshot_ready';
   topics: B06Topic[];
+};
+
+export const b06Snapshot = {
+  ...rawB06Snapshot,
+  topics: rawB06Snapshot.topics.map((topic) => ({ ...topic, timeline: laterTopicTimelines[topic.topic_id] ?? topic.timeline })),
 };
 
 export const b06TopicRoutes = [

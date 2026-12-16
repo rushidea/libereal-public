@@ -342,14 +342,13 @@ html.dark body {
 }
 
 .research-topic-hero-image {
-  opacity: 0.26;
-  mix-blend-mode: multiply;
+  opacity: 0.28;
+  filter: brightness(1.06) contrast(1.05);
 }
 
 html.dark .research-topic-hero-image {
-  opacity: 0.24;
-  filter: invert(1) hue-rotate(155deg) saturate(0.62) contrast(1.08);
-  mix-blend-mode: screen;
+  opacity: 0.30;
+  filter: invert(1) hue-rotate(155deg) saturate(0.75) brightness(0.96) contrast(1.18);
 }
 
 html.dark .research-topic-hero-art--integrated .research-topic-hero-image {
@@ -365,7 +364,7 @@ html.dark .research-topic-hero-art--integrated .research-topic-hero-image {
   }
 
   .research-topic-hero-image {
-    opacity: 0.9;
+    opacity: 0.94;
   }
 
   .research-topic-hero-art--integrated {
@@ -384,7 +383,7 @@ html.dark .research-topic-hero-art--integrated .research-topic-hero-image {
   }
 
   html.dark .research-topic-hero-image {
-    opacity: 0.56;
+    opacity: 0.82;
   }
 
   html.dark .research-topic-hero-art--integrated .research-topic-hero-image {
