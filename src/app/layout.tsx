@@ -12,6 +12,7 @@ import ThemeInit from "@/components/ThemeInit";
 import KnocketWidget from "@/components/KnocketWidget";
 import ViewportDebug from "@/components/ViewportDebug";
 import ForcedAckOverlay from "@/components/ForcedAckOverlay";
+import ProfileCompletionGate from "@/components/ProfileCompletionGate";
 import JsonLd from "@/components/JsonLd";
 import { buildSearchEngineOtherMeta } from "@/lib/seo/crawlers";
 import { buildOrganizationJsonLd, buildWebSiteJsonLd } from "@/lib/seo/json-ld";
@@ -19,6 +20,8 @@ import {
   SITE_BRAND_NAME,
   SITE_DEFAULT_DESCRIPTION,
   SITE_DISPLAY_NAME,
+  SITE_HOME_DESCRIPTION,
+  SITE_HOME_TITLE,
   SITE_LEGAL_NAME,
 } from "@/lib/seo/site-identity";
 import { getCanonicalSiteOrigin } from "@/lib/site-url";
@@ -29,7 +32,7 @@ const SITE_URL = getCanonicalSiteOrigin();
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: SITE_DISPLAY_NAME,
+    default: SITE_HOME_TITLE,
     template: '%s | LIBEREAL',
   },
   description: SITE_DEFAULT_DESCRIPTION,
@@ -61,8 +64,8 @@ export const metadata: Metadata = {
     locale: "zh_CN",
     url: SITE_URL,
     siteName: SITE_DISPLAY_NAME,
-    title: SITE_DISPLAY_NAME,
-    description: SITE_DEFAULT_DESCRIPTION,
+    title: SITE_HOME_TITLE,
+    description: SITE_HOME_DESCRIPTION,
     images: [
       {
         url: "/og-image.jpg",
@@ -74,8 +77,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: SITE_DISPLAY_NAME,
-    description: SITE_DEFAULT_DESCRIPTION,
+    title: SITE_HOME_TITLE,
+    description: SITE_HOME_DESCRIPTION,
     images: ["/og-image.jpg"],
   },
   robots: {
@@ -133,6 +136,7 @@ export default function RootLayout({
                 <CompareProvider>
                   <WishlistProvider>
                     <CartSync />
+                    <ProfileCompletionGate />
                     <ForcedAckOverlay />
                     <ErrorBoundaryProvider>{children}</ErrorBoundaryProvider>
                   </WishlistProvider>
@@ -140,8 +144,8 @@ export default function RootLayout({
               </CartProvider>
             </ToastProvider>
           </ThemeProvider>
+          <KnocketWidget />
         </Providers>
-        <KnocketWidget />
         <ViewportDebug />
       </body>
     </html>

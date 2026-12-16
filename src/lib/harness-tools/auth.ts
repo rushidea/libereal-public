@@ -6,6 +6,7 @@ import { LOCALHOST_MONITOR_URL, SUPERVISOR_STAGING_ORIGIN } from './supervisor-g
 
 export const BRAIN_WRITE_SCOPES = ['harness.brain.write.l2', 'harness.brain.write.l3'] as const;
 export const BRAIN_V2_SCOPES = ['harness.brain.v2.read', 'harness.brain.v2.execute'] as const;
+export const KNOCKET_SCOPES = ['harness.knocket.read', 'harness.knocket.poll', 'harness.knocket.reply'] as const;
 export const HARNESS_TOOL_SCOPES = [
   'inquiry.read',
   'inquiry.supervisor.read',
@@ -32,11 +33,13 @@ export const HARNESS_TOOL_SCOPES = [
   'finance.action.preview',
   'after_sale.read',
   'after_sale.action.preview',
+  ...KNOCKET_SCOPES,
 ] as const;
 
 export type HarnessToolScope = (typeof HARNESS_TOOL_SCOPES)[number];
 export type BrainWriteScope = typeof BRAIN_WRITE_SCOPES[number];
 export type BrainV2Scope = typeof BRAIN_V2_SCOPES[number];
+export type KnocketScope = (typeof KNOCKET_SCOPES)[number];
 
 export type HarnessErrorClass =
   | 'unauthorized'
@@ -269,7 +272,8 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     const monitorWorkspace = client.scopes.includes('supervisor.workspace.verify');
     const monitorBusiness = client.scopes.includes('supervisor.business.read');
     const brainWrite = client.scopes.some(scope => BRAIN_WRITE_SCOPES.some(writeScope => scope === writeScope));
-    const brain = client.scopes.includes('harness.brain.read') || brainWrite;
+    const knocketClient = client.scopes.some(scope => KNOCKET_SCOPES.some(knocketScope => scope === knocketScope));
+    const brain = client.scopes.includes('harness.brain.read') || brainWrite || knocketClient;
     const brainV2 = client.scopes.some(scope => BRAIN_V2_SCOPES.some(v2Scope => scope === v2Scope));
     let writePolicy: BrainWritePolicy | undefined;
     let v2Policy: BrainV2Policy | undefined;
@@ -279,8 +283,9 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       if (execute) fields.push('brainV2');
       if (Object.keys(client).some(key => !fields.includes(key)) || obj.environment !== 'staging'
         || !validBrainExpiry(client.expiresAt) || !nonemptyList(allowedRegions, isMonitorRegion)
-        || !nonemptyList(client.scopes, (scope): scope is BrainV2Scope | 'harness.brain.read' =>
-          scope === 'harness.brain.read' || BRAIN_V2_SCOPES.some(v2Scope => scope === v2Scope))) return null;
+        || !nonemptyList(client.scopes, (scope): scope is BrainV2Scope | 'harness.brain.read' | KnocketScope =>
+          scope === 'harness.brain.read' || BRAIN_V2_SCOPES.some(v2Scope => scope === v2Scope)
+          || KNOCKET_SCOPES.some(knocketScope => scope === knocketScope))) return null;
       if (execute) {
         if (allowedRegions.length !== 1) return null;
         const policy = parseBrainV2Policy(client.brainV2);
@@ -292,8 +297,9 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       if (brainWrite) fields.push('brainWrite');
       if (Object.keys(client).some(key => !fields.includes(key)) || obj.environment !== 'staging'
         || !validBrainExpiry(client.expiresAt) || !nonemptyList(allowedRegions, isMonitorRegion)
-        || !nonemptyList(client.scopes, (scope): scope is BrainWriteScope | 'harness.brain.read' =>
-          scope === 'harness.brain.read' || BRAIN_WRITE_SCOPES.some(writeScope => scope === writeScope))) return null;
+        || !nonemptyList(client.scopes, (scope): scope is BrainWriteScope | 'harness.brain.read' | KnocketScope =>
+          scope === 'harness.brain.read' || BRAIN_WRITE_SCOPES.some(writeScope => scope === writeScope)
+          || KNOCKET_SCOPES.some(knocketScope => scope === knocketScope))) return null;
       if (brainWrite) {
         if (allowedRegions.length !== 1) return null;
         const policy = parseBrainWritePolicy(client.brainWrite);
@@ -607,7 +613,7 @@ export function authorizeHarnessEventRequest(req: HarnessRequest): HarnessEventA
   return authorizeHarnessPrincipal(req, 'events.read');
 }
 
-export function authorizeMonitorMachine(req: HarnessRequest, scope: MonitorScope | 'harness.brain.read' | BrainWriteScope | BrainV2Scope) {
+export function authorizeMonitorMachine(req: HarnessRequest, scope: MonitorScope | 'harness.brain.read' | BrainWriteScope | BrainV2Scope | KnocketScope) {
   if (req.headers.get('cookie') !== null || req.headers.get('authorization') !== null) {
     return { ok: false, response: harnessError(403, 'forbidden', 'MONITOR_MACHINE_ONLY', '此入口仅接受专用机器身份') } as const;
   }

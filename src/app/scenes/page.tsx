@@ -5,7 +5,6 @@ import {
   ArrowRight,
   BookOpen,
   Compass,
-  ExternalLink,
   Library,
   PackageCheck,
   Route,
@@ -15,10 +14,10 @@ import {
 import AdaptiveHeaderWithProductSearch from '@/components/AdaptiveHeaderWithProductSearch';
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import PublicToolsDirectory from '@/components/scenes/PublicToolsDirectory';
 import SiteFooter from '@/components/SiteFooter';
-import { scenes, type SceneDefinition, type SceneResource } from '@/data/scenes';
+import { scenes, type SceneDefinition } from '@/data/scenes';
 import { getSceneTheme } from '@/lib/scene-theme';
-import { getToolFaviconSrc } from '@/lib/tool-favicon';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { canonicalSiteUrl } from '@/lib/site-url';
 
@@ -83,157 +82,12 @@ const quickLinks = [
 
 const featuredSceneSlugs = ['western-blot', 'elisa', 'flow-cytometry', 'molecular-biology'] as const;
 
-function isExternalHref(href: string) {
-  return href.startsWith('http://') || href.startsWith('https://');
-}
-
-function getToolIconSrc(tool: SceneResource) {
-  return getToolFaviconSrc(tool.href, tool.iconUrl);
-}
-
 function sceneBySlug(slug: string) {
   return scenes.find((scene) => scene.slug === slug);
 }
 
 function getSceneImage(scene: SceneDefinition) {
   return getSceneTheme(scene.slug).heroIllustration ?? getSceneTheme(scene.slug).heroImage;
-}
-
-const siteRecommendedTools: Array<SceneResource & { sceneTitle: string }> = [
-  {
-    label: 'Mole',
-    href: 'https://mole.fit/?atp=libereal',
-    description: '原生 macOS 系统工具，集清理、卸载、优化、磁盘分析与系统监控于一体。',
-    category: '本站推荐工具',
-    iconUrl: '/images/tool-favicons/mole.fit.png',
-    sceneTitle: '本站推荐',
-  },
-];
-
-function getUniqueTools() {
-  const seen = new Set<string>();
-  const fromScenes = scenes.flatMap((scene) =>
-    (scene.analysisSoftware ?? []).flatMap((tool) => {
-      const key = `${tool.label}-${tool.href}`;
-      if (seen.has(key)) return [];
-      seen.add(key);
-      return [{ ...tool, sceneTitle: tool.contextLabel ?? scene.title }];
-    }),
-  );
-  const recommended = siteRecommendedTools.filter((tool) => {
-    const key = `${tool.label}-${tool.href}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  return [...fromScenes, ...recommended];
-}
-
-type ToolLayoutGroup = {
-  title: string;
-  categories: readonly string[];
-};
-
-const toolLayoutGroups: ToolLayoutGroup[] = [
-  {
-    title: '抗体验证与选型',
-    categories: ['抗体验证与选型', '蛋白表达与抗体验证', '抗原和表位资源', '免疫数据资源', '细胞 marker 参考'],
-  },
-  {
-    title: '细胞图谱与流式分析',
-    categories: ['公共细胞图谱', '单细胞分析', '细胞注释', 'FCS 数据分析', '流式数据参考', '流式数据资源'],
-  },
-  {
-    title: '图像与空间分析',
-    categories: [
-      '图像与 ROI',
-      '图像分析',
-      '图像定量',
-      '图像数据',
-      '图像数据管理',
-      '图像查看',
-      '组织图像',
-      '组织图像分析',
-      '通用图像分析',
-      '三维影像',
-      '细胞图像分析',
-      '类器官分析',
-      '空间组学分析',
-    ],
-  },
-  {
-    title: '序列、引物与基因编辑',
-    categories: ['序列查询', '引物检查', '引物设计', '克隆构建', 'RNA 调控与靶标', '基因编辑', 'sgRNA 设计', '脱靶评估', '编辑结果分析'],
-  },
-  {
-    title: '蛋白结构、设计与分子发现',
-    categories: [
-      '蛋白结构与相互作用',
-      '冷冻电镜数据与分析',
-      '蛋白设计与工程',
-      '化合物与生物活性数据',
-      'AI 分子建模与化学信息学',
-      '分子对接与虚拟筛选',
-    ],
-  },
-  {
-    title: '蛋白质组与公共数据',
-    categories: [
-      '蛋白数据库',
-      '公共数据归档',
-      '质谱数据分析',
-      '靶向质谱验证',
-      'EV 数据库',
-      'EV 规范与记录',
-    ],
-  },
-  {
-    title: '实验参考与计算工具',
-    categories: ['实验参考', '条带定量', '站内计算器'],
-  },
-  {
-    title: '其他资源',
-    categories: ['本站推荐工具', '项目支持'],
-  },
-];
-
-type ToolGroup = {
-  title: string;
-  items: Array<SceneResource & { sceneTitle: string }>;
-};
-
-function groupToolsForLayout(tools: Array<SceneResource & { sceneTitle: string }>) {
-  const assigned = new Set<string>();
-  const groups = toolLayoutGroups.map((group) => ({
-    title: group.title,
-    items: tools.filter((tool) => {
-      const key = `${tool.label}-${tool.href}`;
-      const category = tool.category ?? '公共资源';
-      if (assigned.has(key) || !group.categories.includes(category)) return false;
-      assigned.add(key);
-      return true;
-    }),
-  }));
-
-  const remaining = tools.filter((tool) => !assigned.has(`${tool.label}-${tool.href}`));
-  if (remaining.length > 0) {
-    groups.push({ title: '其他公共资源', items: remaining });
-  }
-
-  return groups.filter((group) => group.items.length > 0);
-}
-
-function balanceToolColumns(groups: ToolGroup[]) {
-  const columns: [ToolGroup[], ToolGroup[]] = [[], []];
-  const estimatedHeights: [number, number] = [0, 0];
-
-  for (const group of groups) {
-    const target = estimatedHeights[0] <= estimatedHeights[1] ? 0 : 1;
-    columns[target].push(group);
-    estimatedHeights[target] += Math.ceil(group.items.length / 2) + 1;
-  }
-
-  return columns;
 }
 
 function SceneCard({ scene }: { scene: SceneDefinition }) {
@@ -314,57 +168,7 @@ function FeaturedSceneCard({ scene }: { scene: SceneDefinition }) {
   );
 }
 
-function ToolCard({ tool }: { tool: SceneResource & { sceneTitle: string } }) {
-  const external = isExternalHref(tool.href);
-  const iconSrc = getToolIconSrc(tool);
-  return (
-    <Link
-      href={tool.href}
-      target={external ? '_blank' : undefined}
-      rel={external ? 'noreferrer' : undefined}
-      className="group block min-w-0 rounded-xl border border-slate-200 bg-white/85 p-3 shadow-sm transition hover:border-brand-100 hover:bg-white hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-300/70 dark:bg-slate-100/58 dark:hover:border-slate-400/70 dark:hover:bg-slate-50/80"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 gap-2.5">
-          <span className="mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg border border-slate-100 bg-white shadow-sm">
-            {iconSrc ? (
-              <img src={iconSrc} alt="" className="h-4 w-4 rounded-sm" loading="lazy" />
-            ) : (
-              <Wrench className="h-3.5 w-3.5 text-brand-500" />
-            )}
-          </span>
-          <span className="min-w-0 break-words">
-            <span className={`block whitespace-normal break-words text-sm font-semibold ${uiSurfaces.titleText}`}>{tool.label}</span>
-            <span className={`mt-1 block whitespace-normal break-words text-xs leading-relaxed ${uiSurfaces.mutedText}`}>{tool.description}</span>
-          </span>
-        </div>
-        {external ? (
-          <ExternalLink className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-gray-400 transition group-hover:text-brand-600" />
-        ) : (
-          <ArrowRight className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-gray-400 transition group-hover:text-brand-600" />
-        )}
-      </div>
-      <p className="mt-2 whitespace-normal break-words text-xs font-medium text-gray-400 dark:text-slate-500">{tool.sceneTitle}</p>
-    </Link>
-  );
-}
-
-function ToolGroupCard({ group }: { group: ToolGroup }) {
-  return (
-    <div className="rounded-2xl border border-white/70 bg-white/60 p-3 dark:border-slate-300/70 dark:bg-slate-100/48">
-      <h3 className={`mb-3 text-sm font-semibold ${uiSurfaces.titleText}`}>{group.title}</h3>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {group.items.map((tool) => (
-          <ToolCard key={`${tool.label}-${tool.href}`} tool={tool} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default function ScenesIndexPage() {
-  const tools = getUniqueTools();
-  const toolColumns = balanceToolColumns(groupToolsForLayout(tools));
   const featuredScenes = featuredSceneSlugs.map(sceneBySlug).filter((scene): scene is SceneDefinition => Boolean(scene));
 
   return (
@@ -457,17 +261,8 @@ export default function ScenesIndexPage() {
         </section>
 
         <section id="public-tools" className={`mt-8 scroll-mt-site-header rounded-3xl p-4 sm:p-5 ${uiSurfaces.panel}`}>
-          <HomeSectionHeader title="公共工具与分析软件" className="mb-5 sm:mb-5" />
-
-          <div className="grid items-start gap-3 lg:grid-cols-2">
-            {toolColumns.map((column, columnIndex) => (
-              <div key={columnIndex} className="grid items-start gap-3">
-                {column.map((group) => (
-                  <ToolGroupCard key={group.title} group={group} />
-                ))}
-              </div>
-            ))}
-          </div>
+          <HomeSectionHeader title="公共工具与分析软件" className="mb-4 sm:mb-5" />
+          <PublicToolsDirectory />
         </section>
       </main>
       <SiteFooter />

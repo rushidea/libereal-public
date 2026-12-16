@@ -50,6 +50,8 @@ interface UserType {
   approvalStatus?: string;
   isBlacklisted?: boolean;
   isFrozen?: boolean;
+  registrationStage?: string;
+  profileCompletedAt?: string | null;
   identity?: string;
   creditAccount?: {
     baseLimit: number;
@@ -152,9 +154,15 @@ export const userTableColumn = {
 } as const;
 
 function StatusBadges({ user }: { user: UserType }) {
-  const quiet = !user.isNewUser && user.approvalStatus !== 'rejected' && !user.isBlacklisted && !user.isFrozen;
+  const incompleteProfile = user.registrationStage === 'email_verified';
+  const quiet = !incompleteProfile && !user.isNewUser && user.approvalStatus !== 'rejected' && !user.isBlacklisted && !user.isFrozen;
   return (
     <div className="flex min-w-0 flex-wrap gap-1">
+      {incompleteProfile && (
+        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800" title="仅完成邮箱验证，尚未完善手机与机构资料">
+          待完善资料
+        </span>
+      )}
       {Boolean(user.isNewUser) && (
         <span className="inline-flex items-center gap-1 rounded bg-green-100 px-1.5 py-0.5 text-xs text-green-700">
           <Shield className="h-3 w-3" /> 待审核

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { rateLimitAsync } from '@/lib/rateLimit';
 import { requireActiveSession } from '@/lib/session';
+import { incompleteRegistrationResponse, isRegistrationFormal } from '@/lib/registration-stage';
 import {
   acceptOrganizationInvitation,
   organizationRbacErrorStatus,
@@ -12,6 +13,7 @@ type RouteParams = { params: Promise<{ id: string }> };
 export async function POST(_request: Request, { params }: RouteParams) {
   const user = await requireActiveSession();
   if (user instanceof NextResponse) return user;
+  if (!isRegistrationFormal(user)) return incompleteRegistrationResponse();
   const limit = await rateLimitAsync(`organization:invitation-accept:${user.id}`);
   if (!limit.allowed) {
     return NextResponse.json(

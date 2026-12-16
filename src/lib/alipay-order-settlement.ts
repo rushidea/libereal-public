@@ -9,6 +9,7 @@ import { AUTO_CLOSEABLE_ORDER_STATUSES } from '@/lib/order-domain';
 import { alipayCancellationRequest } from '@/lib/order-payment-review';
 import { alipayReceiptWhere, settlePaymentPoints } from '@/lib/payment-concurrency';
 import { POINTS_SETTLEMENT_BUSY_ERROR } from '@/lib/points-checkout-service';
+import { creditOrderPendingRebatePoints } from '@/lib/points-dual-wallet-service';
 import { readPurchaseActivities, type PurchaseActor } from '@/lib/purchase-activity';
 import { purchaseReceiptAllocations } from '@/lib/purchase-receipts';
 import { PurchaseError } from '@/lib/purchase-terms';
@@ -40,6 +41,14 @@ export async function recordAlipayOrderReceipt(
   } });
   await writeAuditLog({ actorId: actor?.id, actorEmail: actor?.email, action: 'payment.alipay_paid', resource: 'payments',
     targetType: 'Order', targetId: orderId, after: { outTradeNo, tradeNo, amount } }, tx);
+
+  const ord = await tx.order.findUnique({
+    where: { id: orderId },
+    select: { customerId: true, rebatePointsPolicyVersion: true, rebatePointsEarned: true },
+  });
+  if (ord?.rebatePointsPolicyVersion && ord.customerId && (ord.rebatePointsEarned ?? 0) > 0) {
+    await creditOrderPendingRebatePoints(tx, { orderId, userId: ord.customerId });
+  }
 }
 
 export async function recordAlipayPointsPending(tx: Db, orderId: string, outTradeNo: string, pointsSettlementError: string | null) {

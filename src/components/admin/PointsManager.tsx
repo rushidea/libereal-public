@@ -3,10 +3,11 @@ import type React from 'react';
 
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Minus, Equal, Search, Package, Edit2, X, FileText, Sigma, Users, Undo2 } from 'lucide-react';
-import { POINTS_LOG_TYPE_LABELS, POINTS_LOG_TYPE_COLORS, PRODUCT_CATEGORY_LABELS, PRODUCT_CATEGORY_COLORS, ProductCategory, PointsLogType } from '@/lib/points';
+import { formatPoints, formatYuanFromCents, POINTS_LOG_TYPE_LABELS, POINTS_LOG_TYPE_COLORS, PRODUCT_CATEGORY_LABELS, PRODUCT_CATEGORY_COLORS, ProductCategory, PointsLogType, type WalletType } from '@/lib/points';
 import PointsInjectPanel from '@/components/admin/PointsInjectPanel';
 import ResearchGroupsManager from '@/components/admin/ResearchGroupsManager';
 import { adminSurfaceClasses } from '@/lib/admin-surfaces';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import { isAdminMfaStepUpResponse, useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
 
 interface PointsLog {
@@ -14,6 +15,8 @@ interface PointsLog {
   userId: string;
   delta: number;
   type: string;
+  walletType?: string | null;
+  expiresAt?: string | null;
   reason: string | null;
   relatedId: string | null;
   undoOfId: string | null;
@@ -22,6 +25,28 @@ interface PointsLog {
   createdAt: string;
   userName: string | null;
   userEmail: string;
+}
+
+const ADMIN_WALLET_BADGES: Record<Exclude<WalletType, 'all'>, { label: string; badgeClass: string }> = {
+  rebate_points: { label: 'Green Point', badgeClass: 'bg-green-100 text-green-800' },
+  cash_wallet: { label: 'Blue Point', badgeClass: 'bg-blue-100 text-blue-800' },
+  legacy: { label: '历史积分', badgeClass: 'bg-gray-100 text-gray-700' },
+};
+
+function getWalletBadge(walletType?: string | null) {
+  if (walletType === 'rebate_points') return ADMIN_WALLET_BADGES.rebate_points;
+  if (walletType === 'cash_wallet') return ADMIN_WALLET_BADGES.cash_wallet;
+  return ADMIN_WALLET_BADGES.legacy;
+}
+
+function formatAdminLogDelta(delta: number, walletType?: string | null): string {
+  const prefix = delta > 0 ? '+' : '';
+  const unit = walletType === 'rebate_points'
+    ? ' Green Point'
+    : walletType === 'cash_wallet'
+      ? ' Blue Point'
+      : '';
+  return `${prefix}${formatPoints(delta)}${unit}`;
 }
 
 interface Redemption {
@@ -79,10 +104,28 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
   const [adjustMessage, setAdjustMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Adjust user search state
-  const [userMatches, setUserMatches] = useState<{ id: string; name: string | null; email: string; points: number; tier: string | null }[]>([]);
+  const [userMatches, setUserMatches] = useState<{
+    id: string;
+    name: string | null;
+    email: string;
+    points: number;
+    rebatePoints: number;
+    pendingRebatePoints: number;
+    cashWalletCents: number;
+    tier: string | null;
+  }[]>([]);
   const [userSearching, setUserSearching] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
-  const [selectedUser, setSelectedUser] = useState<{ id: string; name: string | null; email: string; points: number; tier: string | null } | null>(null);
+  const [selectedUser, setSelectedUser] = useState<{
+    id: string;
+    name: string | null;
+    email: string;
+    points: number;
+    rebatePoints: number;
+    pendingRebatePoints: number;
+    cashWalletCents: number;
+    tier: string | null;
+  } | null>(null);
 
   // Batch mode state
   const [batchMode, setBatchMode] = useState(false);
@@ -121,6 +164,8 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
   // Logs state
   const [logs, setLogs] = useState<PointsLog[]>([]);
   const [logsFilter, setLogsFilter] = useState('');
+  const [walletFilter, setWalletFilter] = useState<WalletType>('all');
+  const [logsMessage, setLogsMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Redemptions state
   const [redemptions, setRedemptions] = useState<Redemption[]>([]);
@@ -136,6 +181,7 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
     try {
       const params = new URLSearchParams();
       if (logsFilter) params.set('userId', logsFilter);
+      if (walletFilter !== 'all') params.set('walletType', walletFilter);
       params.set('limit', '100');
       const res = await fetch(`/api/admin/points/logs?${params}`);
       if (res.ok) {
@@ -145,7 +191,7 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
     } finally {
       setLoading(false);
     }
-  }, [logsFilter]);
+  }, [logsFilter, walletFilter]);
 
   const fetchRedemptions = useCallback(async () => {
     setLoading(true);
@@ -208,7 +254,14 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
   }, [adjustUserId, tab, selectedUser]);
 
   async function submitBatchAdjust(
-    body: { emails: string[]; mode: 'add' | 'subtract' | 'set'; amount: number; reason: string; stepUpToken?: string },
+    body: {
+      emails: string[];
+      mode: 'add' | 'subtract' | 'set';
+      amount: number;
+      reason: string;
+      walletType: 'rebate_points';
+      stepUpToken?: string;
+    },
     allowMfaStepUp = true,
   ) {
     setLoading(true);
@@ -227,7 +280,7 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
         setBatchResult(data);
         setAdjustMessage({
           type: data.failedCount === 0 ? 'success' : 'error',
-          text: `批量完成：成功 ${data.succeededCount} 个，失败 ${data.failedCount} 个`,
+          text: `批量消费返利积分（Green Point）调整完成：成功 ${data.succeededCount} 个，失败 ${data.failedCount} 个`,
         });
       } else {
         setAdjustMessage({ type: 'error', text: data.error || '操作失败' });
@@ -240,7 +293,14 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
   }
 
   async function submitSingleAdjust(
-    body: { userId: string; reason?: string; delta?: number; setTo?: number; stepUpToken?: string },
+    body: {
+      userId: string;
+      reason?: string;
+      delta?: number;
+      setTo?: number;
+      walletType: 'rebate_points';
+      stepUpToken?: string;
+    },
     allowMfaStepUp = true,
   ) {
     setLoading(true);
@@ -258,14 +318,13 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
       if (res.ok) {
         setAdjustMessage({
           type: 'success',
-          text: `调整成功：${data.oldPoints} → ${data.newPoints}（${data.delta > 0 ? '+' : ''}${data.delta}）`,
+          text: `消费返利积分（Green Point）调整成功：${formatPoints(data.oldPoints)} → ${formatPoints(data.newPoints)}（${data.delta > 0 ? '+' : ''}${formatPoints(data.delta)} Green Point）`,
         });
         setAdjustAmount('');
         setAdjustReason('');
-        setAdjustUserId('');
-        setSelectedUser(null);
         setUserMatches([]);
         setShowUserDropdown(false);
+        setSelectedUser((prev) => (prev && prev.id === body.userId ? { ...prev, rebatePoints: data.newPoints } : prev));
       } else {
         setAdjustMessage({ type: 'error', text: data.error || '操作失败' });
       }
@@ -296,7 +355,7 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
         return;
       }
 
-      await submitBatchAdjust({ emails, mode: adjustMode, amount, reason: adjustReason.trim() });
+      await submitBatchAdjust({ emails, mode: adjustMode, amount, reason: adjustReason.trim(), walletType: 'rebate_points' });
       return;
     }
 
@@ -313,7 +372,11 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
       return;
     }
 
-    const body: { userId: string; reason?: string; delta?: number; setTo?: number } = { userId: adjustUserId.trim(), reason: adjustReason.trim() || undefined };
+    const body: { userId: string; reason?: string; delta?: number; setTo?: number; walletType: 'rebate_points' } = {
+      userId: adjustUserId.trim(),
+      reason: adjustReason.trim() || undefined,
+      walletType: 'rebate_points',
+    };
     if (adjustMode === 'add') body.delta = amount;
     else if (adjustMode === 'subtract') body.delta = -amount;
     else body.setTo = amount;
@@ -322,6 +385,7 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
 
   async function submitUndo(logId: string, stepUpToken?: string, allowMfaStepUp = true) {
     setLoading(true);
+    setLogsMessage(null);
     try {
       const res = await fetch('/api/admin/points/undo', {
         method: 'POST',
@@ -334,16 +398,19 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
         return;
       }
       if (res.ok) {
-        setAdjustMessage({
-          type: 'success',
-          text: `撤销成功：${data.userEmail || '用户'} ${data.oldPoints} → ${data.newPoints}（${data.delta > 0 ? '+' : ''}${data.delta}）`,
-        });
+        const walletHint = data.walletType === 'rebate_points' ? '（消费返利积分 Green Point）' : '（历史积分）';
+        const msg = `撤销成功${walletHint}：${data.userEmail || '用户'} ${formatPoints(data.oldPoints)} → ${formatPoints(data.newPoints)}（${data.delta > 0 ? '+' : ''}${formatPoints(data.delta)}）`;
+        setAdjustMessage({ type: 'success', text: msg });
+        setLogsMessage({ type: 'success', text: msg });
         await fetchLogs();
       } else {
-        setAdjustMessage({ type: 'error', text: data.error || '撤销失败' });
+        const errMsg = data.error || '撤销失败';
+        setAdjustMessage({ type: 'error', text: errMsg });
+        setLogsMessage({ type: 'error', text: errMsg });
       }
     } catch {
       setAdjustMessage({ type: 'error', text: '网络错误' });
+      setLogsMessage({ type: 'error', text: '网络错误' });
     } finally {
       setLoading(false);
     }
@@ -412,8 +479,8 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
       {/* Sub-tabs */}
       <div className="flex items-center gap-2 flex-wrap">
         {[
-          { key: 'adjust' as const, label: '积分调整', icon: Equal },
-          { key: 'inject' as const, label: '积分注入', icon: Plus },
+          { key: 'adjust' as const, label: '消费返利积分（Green Point）', icon: Equal },
+          { key: 'inject' as const, label: '蓝色积分注入（Blue Point）', icon: Plus },
           { key: 'groups' as const, label: '课题组', icon: Users },
           { key: 'logs' as const, label: '积分日志', icon: FileText },
           { key: 'redemptions' as const, label: '兑换订单', icon: Package },
@@ -424,10 +491,10 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
             <button
               key={item.key}
               onClick={() => setTab(item.key)}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 ${
+              className={`min-h-11 sm:min-h-9 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 ${
                 tab === item.key
                   ? 'bg-brand-600 text-white'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  : uiSurfaces.buttonSecondary
               }`}
             >
               <Icon className="w-3.5 h-3.5" /> {item.label}
@@ -445,9 +512,9 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
       {/* Adjust Tab */}
       {tab === 'adjust' && (
         <div className={`${adminSurfaceClasses.panel} p-5`}>
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h3 className="min-w-0 font-semibold text-gray-800 flex items-center gap-2">
-              <Sigma className="w-4 h-4 text-brand-600" /> 积分调整
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <h3 className={`min-w-0 font-semibold flex items-center gap-2 ${uiSurfaces.titleText}`}>
+              <Sigma className="w-4 h-4 text-brand-600" /> 消费返利积分调整（Green Point）
             </h3>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -467,6 +534,9 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
               </button>
             </div>
           </div>
+          <p className={`mb-4 rounded-lg px-3 py-2 text-xs ${uiSurfaces.statusInfo}`}>
+            本模块调整用户的消费返利积分（Green Point，100 积分 = ¥1.00）；蓝色积分（Blue Point）请切换至「蓝色积分注入（Blue Point）」操作。
+          </p>
           <div className="space-y-3 max-w-2xl">
             {batchMode ? (
               <div>
@@ -495,16 +565,31 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
                 {batchResult && (batchResult.succeeded.length > 0 || batchResult.failed.length > 0) && (
                   <div className="mt-3 border border-gray-200 rounded-lg overflow-hidden">
                     {batchResult.succeeded.length > 0 && (
-                      <div className="bg-green-50 border-b border-green-200 px-3 py-2">
-                        <p className="text-sm font-medium text-green-800">
+                      <div className={`border-b border-green-200 px-3 py-2 ${uiSurfaces.statusSuccess}`}>
+                        <p className="text-sm font-medium">
                           ✓ 成功 {batchResult.succeededCount} 个
                         </p>
-                        <div className="mt-1 space-y-0.5 max-h-32 overflow-y-auto">
-                          {batchResult.succeeded.map((s) => (
-                            <p key={s.email} className="text-xs text-green-700">
-                              {s.email} ({s.userName || '-'}): {s.oldPoints} → {s.newPoints} ({s.delta > 0 ? '+' : ''}{s.delta})
-                            </p>
-                          ))}
+                        <div className="mt-2 overflow-x-auto max-h-40 overflow-y-auto">
+                          <table className="w-full text-xs tabular-nums">
+                            <thead>
+                              <tr className="border-b border-green-200 text-left">
+                                <th className="py-1 pr-3 font-medium">用户</th>
+                                <th className="py-1 px-2 text-right font-medium">原 Green Point</th>
+                                <th className="py-1 px-2 text-right font-medium">新 Green Point</th>
+                                <th className="py-1 pl-2 text-right font-medium">变动</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {batchResult.succeeded.map((s) => (
+                                <tr key={s.email} className="border-b border-green-100 last:border-0">
+                                  <td className="py-1 pr-3">{s.email} ({s.userName || '-'})</td>
+                                  <td className="py-1 px-2 text-right">{formatPoints(s.oldPoints)}</td>
+                                  <td className="py-1 px-2 text-right font-semibold">{formatPoints(s.newPoints)}</td>
+                                  <td className="py-1 pl-2 text-right">{s.delta > 0 ? '+' : ''}{formatPoints(s.delta)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
                         </div>
                       </div>
                     )}
@@ -569,9 +654,15 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
                           <p className="text-sm font-medium text-gray-800 truncate">{u.name || u.email}</p>
                           <p className="text-xs text-gray-500 truncate">{u.email}</p>
                         </div>
-                        <div className="text-right flex-shrink-0">
-                          <p className="text-sm font-semibold text-brand-600">{u.points.toLocaleString('zh-CN')}</p>
-                          <p className="text-xs text-gray-400">{u.tier || 'standard'}</p>
+                        <div className="text-right flex-shrink-0 tabular-nums">
+                          <p className="text-sm font-semibold text-brand-600">
+                            {formatPoints(u.rebatePoints ?? 0)} Green Point（折合 {formatYuanFromCents(u.rebatePoints ?? 0)}）
+                          </p>
+                          <p className="text-xs text-gray-500">
+                            Blue Point：{formatPoints(u.cashWalletCents ?? 0)}
+                            {(u.pendingRebatePoints ?? 0) > 0 ? ` · 待结算 ${formatPoints(u.pendingRebatePoints ?? 0)}` : ''}
+                            {` · ${u.tier || 'standard'}`}
+                          </p>
                         </div>
                       </div>
                     </button>
@@ -592,9 +683,21 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
                     <p className="text-xs text-gray-500 truncate">{selectedUser.email}</p>
                   </div>
                 </div>
-                <div className="text-right flex-shrink-0">
-                  <p className="text-xs text-gray-500">当前积分</p>
-                  <p className="text-lg font-bold text-brand-600">{selectedUser.points.toLocaleString('zh-CN')}</p>
+                <div className="text-right flex-shrink-0 tabular-nums">
+                  <p className="text-xs text-gray-600">消费返利积分（Green Point）</p>
+                  <p className="text-lg font-bold text-brand-600">
+                    {formatPoints(selectedUser.rebatePoints ?? 0)}
+                    <span className="ml-1.5 text-xs font-normal text-gray-500">
+                      （折合 {formatYuanFromCents(selectedUser.rebatePoints ?? 0)}）
+                    </span>
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    蓝色积分（Blue Point）：{formatPoints(selectedUser.cashWalletCents ?? 0)}
+                    {(selectedUser.pendingRebatePoints ?? 0) > 0
+                      ? ` · 待结算 ${formatPoints(selectedUser.pendingRebatePoints ?? 0)}`
+                      : ''}
+                    {selectedUser.points > 0 ? ` · 历史积分 ${formatPoints(selectedUser.points)}` : ''}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -633,17 +736,22 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
               })}
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                {adjustMode === 'set' ? '目标积分' : '积分数量'}
+              <label className={`block text-sm font-medium mb-1 ${uiSurfaces.text}`}>
+                {adjustMode === 'set' ? '目标消费返利积分（Green Point）数量' : '消费返利积分（Green Point）数量'}
               </label>
               <input
                 type="number"
                 min={adjustMode === 'set' ? 0 : 1}
                 value={adjustAmount}
                 onChange={e => setAdjustAmount(e.target.value)}
-                placeholder="请输入正整数"
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                placeholder="请输入整数（100 积分 = ¥1.00）"
+                className={`w-full px-3 py-2 min-h-11 text-sm tabular-nums ${adminSurfaceClasses.input}`}
               />
+              <p className={`mt-1 text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
+                {Number.isSafeInteger(Number(adjustAmount)) && Number(adjustAmount) >= 0 && adjustAmount.trim() !== ''
+                  ? `100 积分 = ¥1.00，折合 ${formatYuanFromCents(Number(adjustAmount))}`
+                  : '100 积分 = ¥1.00'}
+              </p>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -708,32 +816,49 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
       {tab === 'logs' && (
         <div className={`${adminSurfaceClasses.panel} overflow-hidden`}>
           <div className="grid grid-cols-1 gap-3 p-4 border-b border-gray-200 sm:flex sm:items-center">
-            <h3 className="min-w-0 font-semibold text-gray-800 flex items-center gap-2">
+            <h3 className={`min-w-0 font-semibold flex items-center gap-2 ${uiSurfaces.titleText}`}>
               <FileText className="w-4 h-4 text-brand-600" /> 积分日志（{logs.length}）
             </h3>
-            <div className="relative min-w-0 sm:ml-auto sm:w-64 sm:flex-none">
+            <select
+              aria-label="钱包筛选"
+              value={walletFilter}
+              onChange={e => setWalletFilter(e.target.value as WalletType)}
+              className={`min-h-11 sm:min-h-9 sm:ml-auto px-3 py-1.5 text-sm ${adminSurfaceClasses.input}`}
+            >
+              <option value="all">全部钱包</option>
+              <option value="rebate_points">消费返利积分（Green Point）</option>
+              <option value="cash_wallet">蓝色积分（Blue Point）</option>
+              <option value="legacy">历史积分</option>
+            </select>
+            <div className="relative min-w-0 sm:w-56 sm:flex-none">
               <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={logsFilter}
                 onChange={e => setLogsFilter(e.target.value)}
                 placeholder="按用户 ID 过滤"
-                className="w-full pl-9 pr-3 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className={`w-full pl-9 pr-3 py-1.5 min-h-11 sm:min-h-9 text-sm ${adminSurfaceClasses.input}`}
               />
             </div>
             <button
               onClick={fetchLogs}
-              className="justify-self-start px-3 py-1.5 text-sm text-gray-600 hover:text-gray-800 sm:justify-self-auto"
+              className="min-h-11 sm:min-h-9 justify-self-start px-3 py-1.5 text-sm text-gray-600 hover:text-gray-800 sm:justify-self-auto"
             >
               刷新
             </button>
           </div>
+          {logsMessage && (
+            <div className={`mx-4 mt-3 p-3 rounded-lg text-sm tabular-nums ${logsMessage.type === 'success' ? uiSurfaces.statusSuccess : uiSurfaces.statusError}`}>
+              {logsMessage.text}
+            </div>
+          )}
           <div className="overflow-x-auto max-h-[500px]">
-            <table className="w-full min-w-[860px] text-sm">
+            <table className="w-full min-w-[960px] text-sm">
               <thead className="bg-gray-50 sticky top-0">
                 <tr className="border-b border-gray-200">
                   <th className="text-left px-4 py-2 font-semibold text-gray-700">时间</th>
                   <th className="text-left px-4 py-2 font-semibold text-gray-700">用户</th>
+                  <th className="text-left px-4 py-2 font-semibold text-gray-700">钱包</th>
                   <th className="text-left px-4 py-2 font-semibold text-gray-700">类型</th>
                   <th className="text-right px-4 py-2 font-semibold text-gray-700">变动</th>
                   <th className="text-left px-4 py-2 font-semibold text-gray-700">原因</th>
@@ -743,28 +868,35 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
               </thead>
               <tbody>
                 {logs.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-500">暂无日志</td></tr>
-                ) : logs.map(log => (
+                  <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-500">暂无日志</td></tr>
+                ) : logs.map(log => {
+                  const walletBadge = getWalletBadge(log.walletType);
+                  return (
                   <tr key={log.id} className="border-b border-gray-100 hover:bg-gray-50">
-                    <td className="px-4 py-2 text-gray-600 text-xs whitespace-nowrap">
+                    <td className="px-4 py-2 text-gray-600 text-xs whitespace-nowrap tabular-nums">
                       {new Date(log.createdAt).toLocaleString('zh-CN')}
                     </td>
                     <td className="px-4 py-2">
                       <div className="text-gray-900 text-xs font-medium">{log.userName || '(已删除)'}</div>
                       <div className="text-gray-500 text-xs">{log.userEmail}</div>
                     </td>
-                    <td className="px-4 py-2">
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      <span className={`px-2 py-0.5 rounded text-xs font-medium ${walletBadge.badgeClass}`}>
+                        {walletBadge.label}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2 whitespace-nowrap">
                       <span className={`px-2 py-0.5 rounded text-xs font-medium ${POINTS_LOG_TYPE_COLORS[log.type as PointsLogType] || 'bg-gray-100 text-gray-700'}`}>
                         {POINTS_LOG_TYPE_LABELS[log.type as PointsLogType] || log.type}
                       </span>
                     </td>
-                    <td className={`px-4 py-2 text-right font-mono font-semibold ${log.delta > 0 ? 'text-green-600' : 'text-red-600'}`}>
-                      {log.delta > 0 ? '+' : ''}{log.delta}
+                    <td className={`px-4 py-2 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${log.delta > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                      {formatAdminLogDelta(log.delta, log.walletType)}
                     </td>
                     <td className="px-4 py-2 text-gray-600 text-xs">{log.reason || '-'}</td>
                     <td className="px-4 py-2 text-gray-500 text-xs">{log.adminEmail || '-'}</td>
                     <td className="px-4 py-2 text-right">
-                      {log.type === 'admin_adjust' && (log.isUndone ? (
+                      {log.type === 'admin_adjust' && log.walletType !== 'cash_wallet' && (log.isUndone ? (
                         <span className="text-xs text-gray-400">已撤销</span>
                       ) : (
                         <button
@@ -778,7 +910,8 @@ export default function PointsManager({ defaultTab = 'adjust' as PointsTab }: { 
                       ))}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -28,6 +28,9 @@ import { PROMOTION_RULES } from '@/lib/cart-promotions/rules';
 import { getRuleLifecycle } from '@/lib/cart-promotions/lifecycle';
 import type { AddonRuleConfig } from '@/lib/cart-promotions/types';
 import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
+import { productCanonicalPath } from '@/lib/seo/public-urls';
+import { formatPoints } from '@/lib/points';
+import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 
 interface ProductDetailClientProps {
   product: Product;
@@ -117,13 +120,13 @@ export default function ProductDetailClient({ product, variants, related }: Prod
   const selectedCartKey = getProductCartKey(selectedVariant);
   const selectedOptionIndex = allVariants.findIndex((variant) => getProductCartKey(variant) === selectedCartKey);
   const inCart = isInCart(selectedCartKey);
-  // 方案③：展示价由服务端预计算（displayPrice）；非正式会员的变体无价格时回退到主商品展示价
+  // A missing server display price must not borrow another SKU’s price.
   const selectedDisplay =
     selectedVariant.displayPrice ??
-    product.displayPrice ??
     { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false };
   const selectedPrice = selectedDisplay.salePrice;
   const selectedHasPrice = selectedDisplay.hasPrice;
+  const selectedPointsBadge = selectedVariant.pointsBadge ?? product.pointsBadge ?? null;
   const inventory = getProductFulfillmentPresentation(selectedVariant);
 
   const selectedPromotionViews = useMemo(() => {
@@ -150,6 +153,12 @@ export default function ProductDetailClient({ product, variants, related }: Prod
   }, [router]);
 
   const handleVariantChange = (variant: Product) => {
+    if (!variant.variantId && variant.catalogNumber !== product.catalogNumber) {
+      // Keep the old route's body intact until the server supplies this SKU's
+      // price, metadata and JSON-LD. Packaging rows remain on the parent PDP.
+      router.replace(productCanonicalPath(variant.catalogNumber, variant.brand));
+      return;
+    }
     setSelectedVariant(variant);
   };
 
@@ -637,6 +646,20 @@ export default function ProductDetailClient({ product, variants, related }: Prod
                       节省 {formatPrice(selectedDisplay.strikethroughPrice - selectedPrice)}
                     </p>
                   ) : null}
+                  {selectedPointsBadge && (
+                    <div
+                      data-testid="product-points-badge"
+                      className={`mt-2.5 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border px-3 py-1 text-xs font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[selectedPointsBadge.badgeGroup]}`}
+                    >
+                      <span>{selectedPointsBadge.badgeLabel}</span>
+                      {selectedPointsBadge.maxRedemptionCapPct > 0 && (
+                        <span>最高抵扣{selectedPointsBadge.maxRedemptionCapPct}%</span>
+                      )}
+                      {selectedPointsBadge.estimatedRebatePoints > 0 && (
+                        <span>预计获得 {formatPoints(selectedPointsBadge.estimatedRebatePoints)} Green Point</span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {selectedPromotionViews.length > 0 && (

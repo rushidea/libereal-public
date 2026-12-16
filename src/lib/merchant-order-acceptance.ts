@@ -6,6 +6,7 @@ import { reserveOrderInventory } from '@/lib/inventory';
 import { verifyMerchantOrderAcceptance } from '@/lib/order-approval';
 import { assertOrderPricingResolved } from '@/lib/order-catalog-repricing';
 import { ORDER_STATUS_LABELS } from '@/lib/order-domain';
+import { creditOrderPendingRebatePoints } from '@/lib/points-dual-wallet-service';
 import { prepareOrderPurchases } from '@/lib/purchase-orders';
 
 /** Commit the same merchant acceptance from either authorized entry point. */
@@ -36,6 +37,9 @@ export async function acceptMerchantOrder(tx: Prisma.TransactionClient, input: {
   if (isPostDeliveryPaymentMethod(acceptance.order.paymentMethod)) await reserveOrderCredit(tx, orderId, actor.id);
   await reserveOrderInventory(tx, orderId, actor.id);
   await prepareOrderPurchases(tx, orderId, actor);
+  if (acceptance.order.rebatePointsPolicyVersion && acceptance.order.customerId && (acceptance.order.rebatePointsEarned ?? 0) > 0) {
+    await creditOrderPendingRebatePoints(tx, { orderId, userId: acceptance.order.customerId });
+  }
   await tx.notification.create({
     data: {
       email: acceptance.order.email, role: 'customer', type: 'order_status_changed',

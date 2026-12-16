@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { acceptMerchantOrder } from '@/lib/merchant-order-acceptance';
+import { prepareOrderPurchases } from '@/lib/purchase-orders';
 import { purchaseObject } from '@/lib/purchase-activity';
 import { prisma } from '@/lib/prisma';
 import { assertOrderPricingResolved, closeOrderRepricing, jsonObject } from '@/lib/order-catalog-repricing';
@@ -8,16 +8,22 @@ import { authorizeAdminOrderMutation, consumeAdminOrderStepUp, extractStepUpToke
 import type { Prisma } from '@prisma/client';
 import { orderItemView, toOrderItemCreates } from '@/lib/commerce-records';
 import { customerShipmentFields, requirePhysicalStatus } from '@/lib/fulfillment-legacy';
-import { releaseOrderReceivableOnCancellation } from '@/lib/customer-credit';
+import { releaseOrderReceivableOnCancellation, reserveOrderCredit } from '@/lib/customer-credit';
 import { orderStatusRequiresFinanceWrite, receivableOccupiesCredit } from '@/lib/order-finance-access';
 import { alipayCancellationPending, recordOrderChangeDuringAlipayReview } from '@/lib/order-payment-review';
 import { alipayReceiptWhere } from '@/lib/payment-concurrency';
 import { assertOrderTransition, calculateOrderAmounts, isAutoCloseableOrderStatus, isInactiveOrderStatus, ORDER_STATUS_LABELS, requiresPaidAlipayRefund } from '@/lib/order-domain';
 import { restoreRedeemedOrderCoupons } from '@/lib/coupon-service';
-import { releaseOrderInventory } from '@/lib/inventory';
+import { releaseOrderInventory, reserveOrderInventory } from '@/lib/inventory';
 import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { refundOrderPointsProportionally, requirePointsRefund, POINTS_REFUND_FAILED } from '@/lib/points-checkout-service';
+import {
+  creditOrderPendingRebatePoints,
+  defaultRebateExpiryAt,
+  reverseAllOrderDualWalletLinesOnCancel,
+  settlePendingRebatePoints,
+} from '@/lib/points-dual-wallet-service';
 import { customerCanReadOrder } from '@/lib/customer-order-access';
 import { requireOrganizationPermission } from '@/lib/organization-service';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
@@ -25,7 +31,7 @@ import { writeAuditLog } from '@/lib/audit';
 import { commerceLineRefFromRecord, reviewCommerceLinesWithCatalog } from '@/lib/commerce-line-catalog';
 import { decideCommerceLineReview, type CommerceLineFinding } from '@/lib/commerce-line-review';
 import { ownerPrepaySettlementViews } from '@/lib/order-prepay-settlement';
-import { customerOrderStatusMetadata, getLatestAlipayAttempt, merchantOrderApprovalPreview, ORDER_APPROVAL_INCLUDE, orderApprovalConflict } from '@/lib/order-approval';
+import { customerOrderStatusMetadata, getLatestAlipayAttempt, merchantOrderApprovalPreview, ORDER_APPROVAL_INCLUDE, orderApprovalConflict, verifyMerchantOrderAcceptance } from '@/lib/order-approval';
 
 const customerEventLabels: Record<string,string> = {
   order_created: '订单已提交', items_updated: '订单商品已更新', status_changed: '订单状态已更新',
@@ -239,6 +245,9 @@ export async function PATCH(
       if (normalizedEffectivePaymentMethod === 'alipay' && (order.paidAt || order.paymentAttempts.length > 0)) {
         return NextResponse.json({ error: 'ORDER_ITEMS_LOCKED' }, { status: 409 });
       }
+      if (order.rebatePointsPolicyVersion != null) {
+        return NextResponse.json({ error: 'DUAL_WALLET_ORDER_ITEMS_LOCKED' }, { status: 409 });
+      }
       const items = body.items;
       if (!Array.isArray(items)) {
         return NextResponse.json({ error: 'items must be an array' }, { status: 400 });
@@ -284,17 +293,12 @@ export async function PATCH(
       const result = await prisma.$transaction(async (tx) => {
         if ((body.status === 'cancelled' || body.status === 'closed')
           && await recordOrderChangeDuringAlipayReview(tx, id, user, body.status, body.reason)) return { blocked: true } as const;
-        if (body.items !== undefined || accepting && body.paymentMethod !== undefined) {
-          await assertOrderPricingResolved(tx, id, prospectiveItems);
-        }
-        if (accepting) {
-          if (body.items !== undefined || body.paymentMethod !== undefined) throw new Error('ORDER_APPROVAL_SAVE_CHANGES_FIRST');
-          const accepted = await acceptMerchantOrder(tx, {
-            orderId: id, approvalVersion: body.approvalVersion, actor: user, reason: body.reason || null,
-          });
-          return { blocked: false, confirmedInquiryId: accepted.inquiryId } as const;
+        if (accepting || body.items !== undefined) await assertOrderPricingResolved(tx, id, prospectiveItems);
+        if (accepting && (body.items !== undefined || body.paymentMethod !== undefined)) {
+          throw new Error('ORDER_APPROVAL_SAVE_CHANGES_FIRST');
         }
         await requirePhysicalStatus(tx, id, order.status, body.status);
+        const acceptance = accepting ? await verifyMerchantOrderAcceptance(tx, id, body.approvalVersion) : null;
         if ((body.status === 'cancelled' || body.status === 'closed') && body.status !== order.status) {
           const inactive = await tx.order.updateMany({
             where: { id, status: order.status, ...(body.status === 'cancelled' || normalizedEffectivePaymentMethod === 'alipay' ? { paidAt: null } : {}),
@@ -319,7 +323,7 @@ export async function PATCH(
               : null,
           }] : []),
         ];
-        await tx.order.update({ where: { id }, data: {
+        await tx.order.update({ where: { id, ...(acceptance ? { status: 'pending', archivedAt: null } : {}) }, data: {
           ...updateData,
           ...(body.status && body.status !== order.status ? {
             statusHistory: {
@@ -329,6 +333,7 @@ export async function PATCH(
                 actorId: user.id,
                 actorEmail: user.email,
                 reason: body.reason || null,
+                ...(acceptance ? { metadata: acceptance.metadata } : {}),
               },
             },
           } : {}),
@@ -346,21 +351,56 @@ export async function PATCH(
             metadata: { confirmWarnings: true, warnings: confirmedLineWarnings },
           }, tx);
         }
+        if (acceptance) {
+          if (isPostDeliveryPaymentMethod(acceptance.order.paymentMethod)) await reserveOrderCredit(tx, id, user.id);
+          await reserveOrderInventory(tx, id, user.id);
+          await prepareOrderPurchases(tx, id, user);
+          if (order.rebatePointsPolicyVersion && order.customerId && (order.rebatePointsEarned ?? 0) > 0) {
+            await creditOrderPendingRebatePoints(tx, { orderId: id, userId: order.customerId });
+          }
+          await tx.notification.create({
+            data: {
+              email: acceptance.order.email, role: 'customer', type: 'order_status_changed',
+              title: '订单状态更新', content: `订单 ${id} 状态已更新为：${ORDER_STATUS_LABELS.confirmed}`,
+              linkUrl: '/account/orders', metadata: JSON.stringify({ orderId: id, status: 'confirmed' }),
+            },
+          });
+        }
+        if (body.status === 'completed' && order.status !== 'completed') {
+          if (order.rebatePointsPolicyVersion && order.customerId && (order.rebatePointsEarned ?? 0) > 0) {
+            await settlePendingRebatePoints(tx, {
+              orderId: id,
+              userId: order.customerId,
+              expiresAt: defaultRebateExpiryAt(),
+            });
+          }
+        }
         if (isInactiveOrderStatus(body.status) && !isInactiveOrderStatus(order.status)) {
           await closeOrderRepricing(tx, id, { id: user.id, email: user.email });
           if (isPostDeliveryPaymentMethod(effectivePaymentMethod)) await releaseOrderReceivableOnCancellation(tx, id, user.id);
           await releaseOrderInventory(tx, id, user.id);
           await restoreRedeemedOrderCoupons(tx, id);
-          const originalPaidYuan = Math.round((order.total + (order.pointsDiscount || 0)) * 100) / 100;
-          requirePointsRefund(await refundOrderPointsProportionally(tx, {
+          const cancelReason = body.status === 'closed' ? '订单关闭退回积分' : '订单取消退回积分';
+          const dualRev = await reverseAllOrderDualWalletLinesOnCancel(tx, {
             orderId: id,
-            refundYuan: originalPaidYuan,
-            originalPaidYuan,
             actorUserId: user.id,
-            reason: body.status === 'closed' ? '订单关闭退回积分' : '订单取消退回积分',
-          }));
+            reason: cancelReason,
+          });
+          if (!dualRev.ok) {
+            throw new Error(POINTS_REFUND_FAILED, { cause: dualRev.error });
+          }
+          if (!dualRev.handled) {
+            const originalPaidYuan = Math.round((order.total + (order.pointsDiscount || 0)) * 100) / 100;
+            requirePointsRefund(await refundOrderPointsProportionally(tx, {
+              orderId: id,
+              refundYuan: originalPaidYuan,
+              originalPaidYuan,
+              actorUserId: user.id,
+              reason: cancelReason,
+            }));
+          }
         }
-        return { blocked: false, confirmedInquiryId: null } as const;
+        return { blocked: false, confirmedInquiryId: acceptance?.order.inquiryId ?? null } as const;
       }, { isolationLevel: 'Serializable' });
       if (result.blocked) return NextResponse.json(alipayCancellationPending, { status: 409 });
       confirmedInquiryId = result.confirmedInquiryId;

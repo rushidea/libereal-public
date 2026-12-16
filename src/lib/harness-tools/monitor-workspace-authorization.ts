@@ -6,16 +6,15 @@ import { prisma } from '@/lib/prisma';
 import { getPublicSiteOrigin } from '@/lib/site-url';
 import {
   authorizeMonitorMachine, findUntrustedAuthField, isMonitorId, isMonitorRegion, loadHarnessToolsConfig, sha256Hex,
-  type BrainV2Scope, type BrainWriteScope, type HarnessClientConfig, type MonitorRegion, type MonitorScope,
+  type BrainV2Scope, type BrainWriteScope, type HarnessClientConfig, type KnocketScope, type MonitorRegion, type MonitorScope,
 } from './auth';
 import { LOCALHOST_MONITOR_URL, monitorAudience, SUPERVISOR_PAIRING_CHALLENGE, SUPERVISOR_STAGING_ORIGIN } from './supervisor-grant';
 import { aggregateResources, allowedWorkspaceResources, verifiedWorkspacePayload, WORKSPACE_TTL_MS } from './workspace-snapshot';
+import { boundedText, MonitorFailure, monitorFail } from './monitor-request';
+
+export { boundedText, MonitorFailure, monitorFail } from './monitor-request';
 
 export const monitorHeaders = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' };
-export class MonitorFailure extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code); }
-}
-export function monitorFail(status: number, code: string): never { throw new MonitorFailure(status, code); }
 export function monitorError(error: unknown) {
   const known = error instanceof MonitorFailure;
   return NextResponse.json({ error: known ? error.code : 'monitor_authority_unavailable' },
@@ -48,28 +47,6 @@ export function pairParameters(params: URLSearchParams) {
     || !isMonitorRegion(region) || !audience) monitorFail(400, 'invalid_monitor_pair');
   return { clientId, challenge, region, audience };
 }
-export async function boundedText(request: NextRequest, limit: number, { preserveBom = false } = {}) {
-  const declared = request.headers.get('content-length');
-  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit)) monitorFail(413, 'monitor_request_too_large');
-  const reader = request.body?.getReader();
-  if (!reader) monitorFail(400, 'invalid_monitor_request');
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > limit) { await reader.cancel(); monitorFail(413, 'monitor_request_too_large'); }
-      chunks.push(value);
-    }
-    if (declared !== null && Number(declared) !== size) monitorFail(400, 'invalid_monitor_request');
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: preserveBom }).decode(Buffer.concat(chunks));
-  } catch (error) {
-    if (error instanceof MonitorFailure) throw error;
-    return monitorFail(400, 'invalid_monitor_request');
-  } finally { reader.releaseLock(); }
-}
 export async function monitorForm(request: NextRequest) {
   stagingRequest(request);
   if (request.headers.get('origin') !== SUPERVISOR_STAGING_ORIGIN
@@ -98,7 +75,7 @@ export function monitorPeer(clientId: string, scope: MonitorScope, region: Monit
     || !peer.supervisorActorId || !peer.allowedRegions?.includes(region)) monitorFail(403, 'monitor_client_forbidden');
   return { peer, globalInquiryIds: config.pilotInquiryIds };
 }
-export function machineIdentity(request: NextRequest, scope: MonitorScope | 'harness.brain.read' | BrainWriteScope | BrainV2Scope, extraHeaders: readonly string[] = []) {
+export function machineIdentity(request: NextRequest, scope: MonitorScope | 'harness.brain.read' | BrainWriteScope | BrainV2Scope | KnocketScope, extraHeaders: readonly string[] = []) {
   stagingRequest(request);
   const allowed = ['x-libereal-harness-token', 'x-libereal-harness-client-id', 'x-libereal-harness-env', ...extraHeaders];
   for (const name of request.headers.keys()) {

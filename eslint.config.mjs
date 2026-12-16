@@ -49,7 +49,7 @@ const eslintConfig = defineConfig([
       "src/app/login/wechat-mini/page.tsx",
       "src/app/order/page.tsx",
       "src/app/payments/alipay/return/page.tsx",
-      "src/app/products/catalog/page.tsx",
+      "src/app/products/catalog/ProductsCatalogClient.tsx",
       "src/app/register/link/RegisterLinkClient.tsx",
       "src/components/ForcedAckOverlay.tsx",
       "src/components/account/InquiriesPanel.tsx",

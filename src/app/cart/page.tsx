@@ -20,6 +20,9 @@ import { hasMisbrandedEligibleAddonMain } from '@/lib/cart-promotions/service';
 import { usePromotionPreview, type CartPromotionPreview } from '@/components/promotions/usePromotionPreview';
 import CartPromotionPanel from '@/components/promotions/CartPromotionPanel';
 import { groupCartPricedItems } from '@/lib/cart-promotions/cart-grouping';
+import { formatPoints } from '@/lib/points';
+import { calculateEstimatedRebatePoints } from '@/lib/points-tier-engine';
+import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 
 type DisplayRow = {
   priced: boolean;
@@ -237,6 +240,26 @@ export default function CartPage() {
                   return <div key={getCartItemKey(item)} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">
                     <div className="min-w-0 flex-1 basis-40"><Link href={`/products/${item.product.id}`} className={`block break-words font-medium hover:text-brand-600 ${uiSurfaces.titleText}`}>{item.product.name}</Link>
                       <p className={`break-words text-xs ${uiSurfaces.textSecondary}`}>{item.product.catalogNumber}{item.product.spec ? ` · ${item.product.spec}` : ''}</p>
+                      {item.product.pointsBadge && (() => {
+                        const badge = item.product.pointsBadge;
+                        const estLinePoints =
+                          typeof badge.estimatedRebatePoints === 'number' && badge.estimatedRebatePoints > 0
+                            ? badge.estimatedRebatePoints * item.quantity
+                            : badge.rebatePct > 0
+                              ? calculateEstimatedRebatePoints(Math.round((lineTotal ?? 0) * 100), badge.rebatePct / 100)
+                              : 0;
+                        return (
+                          <div className="mt-1 flex flex-wrap gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[badge.badgeGroup]}`}
+                            >
+                              {badge.badgeLabel}
+                              {badge.maxRedemptionCapPct > 0 ? ` · 最高抵扣${badge.maxRedemptionCapPct}%` : ''}
+                              {estLinePoints > 0 ? ` · 预计获得 ${formatPoints(estLinePoints)} Green Point` : ''}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       {otherQualifications.map((line) => <p key={line.id} className={`text-xs ${uiSurfaces.textSecondary}`}>同时满足 {line.name} 条件</p>)}
                       {row.labels.map((label) => <p key={label} className={`text-xs ${uiSurfaces.textSecondary}`}>{label}</p>)}
                     </div>

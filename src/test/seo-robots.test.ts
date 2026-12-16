@@ -40,7 +40,7 @@ describe('robots.txt for Bing and Sogou', () => {
     expect(body).toContain('Sitemap: https://libereal.cn/sitemap.xml');
     const published = readFileSync(join(process.cwd(), 'public/robots.txt'), 'utf8');
     expect(published).toBe(body);
-    expect(body).toContain('Host: https://libereal.cn');
+    expect(body).not.toMatch(/^Host:/m);
   });
 
   it('serves the generated robots.txt as plain text', async () => {
