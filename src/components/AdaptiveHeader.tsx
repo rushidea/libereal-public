@@ -332,6 +332,10 @@ export default function AdaptiveHeader({
     };
   }, [showNav, showProductNav, menuOpen, isMobileWidth, headerHidden]);
 
+  const activeL1Category = productCategories[l1Index ?? 0];
+  const activeL1Name = activeL1Category?.name ?? '';
+  const activeL2Item = l2Index !== null ? activeL1Category?.sub[l2Index] : undefined;
+
   return (
     <>
       <header
@@ -720,36 +724,33 @@ export default function AdaptiveHeader({
                 </>
               )}
 
-              {l2Index !== null && productCategories[l1Index ?? 0]?.sub[l2Index] && (() => {
-                const l2Item = productCategories[l1Index ?? 0].sub[l2Index];
-                const l1Name = productCategories[l1Index ?? 0].name;
-                return (
-                  <>
+              {activeL2Item && (
+                <>
                     <span className={uiSurfaces.mutedText}>—</span>
                     <div
                       className="relative flex-shrink-0"
                       onMouseEnter={openL3Menu}
                       onMouseLeave={closeL3Menu}
                     >
-                      <Link href={`/products?cat=${encodeURIComponent(l1Name)}&sub=${encodeURIComponent(l2Item.name)}`}
+                      <Link href={`/products?cat=${encodeURIComponent(activeL1Name)}&sub=${encodeURIComponent(activeL2Item.name)}`}
                         onClick={(event) => {
                           closeAllProductMenus();
                           if (!onL2Click || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                           event.preventDefault();
-                          onL2Click(productCategories[l1Index ?? 0], l2Index);
+                          onL2Click(productCategories[l1Index ?? 0], l2Index!);
                         }}
                         className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
-                        {l2Item.name}
-                        {l2Item.child && l2Item.child.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL3Open ? 'rotate-180' : ''}`} />}
+                        {activeL2Item.name}
+                        {activeL2Item.child && activeL2Item.child.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL3Open ? 'rotate-180' : ''}`} />}
                       </Link>
-                      {l2Item.child && l2Item.child.length > 0 && (
+                      {activeL2Item.child && activeL2Item.child.length > 0 && (
                         <div
                           data-nav-submenu
                           data-nav-open={hoverL3Open ? 'true' : 'false'}
                           className={`absolute top-full left-0 pt-1 z-[70] transition-all duration-200 ${hoverL3Open ? 'opacity-100 visible pointer-events-auto' : 'opacity-0 invisible pointer-events-none'}`}
                         >
                           <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-48 overflow-y-auto py-2 ${popupSurface}`}>
-                            {l2Item.child.map((child) => (
+                            {activeL2Item.child.map((child) => (
                               <button
                                 key={child}
                                 onClick={() => { closeAllProductMenus(); onL3Click?.(child); }}
@@ -768,9 +769,8 @@ export default function AdaptiveHeader({
                         <span className={`flex-shrink-0 text-sm font-medium ${headerInteractiveActive}`}>{l3Type}</span>
                       </>
                     )}
-                  </>
-                );
-              })()}
+                </>
+              )}
             </div>
             </div>
           )}

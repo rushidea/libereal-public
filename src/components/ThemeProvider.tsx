@@ -114,6 +114,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } catch {
       // localStorage may be unavailable or blocked
     }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setThemeState(initial);
     syncBackground(initial, { animate: false });
     setMounted(true);

@@ -645,7 +645,7 @@ describe('Harness public customer service routes', () => {
     const product = {
       id: 'sample-1', catalogNumber: 'DEMO-1', name: 'Sample product', brand: 'Sample', subBrand: null,
       category: 'Supplies', spec: '1 unit', host: null, target: null, hazardous: false, leadTime: '3 days',
-      price: 15, originalPrice: null, promotionalPrice: null, promotion: false,
+      pricingMode: 'fixed', price: 15, originalPrice: null, promotionalPrice: null, promotion: false,
       inStock: true, stockQuantity: 999, costPrice: 1, minimumSalePrice: 3,
       matchedSuppliers: ['synthetic-hidden'], hasHistoricalPurchase: true,
       imageUrl: null, subcategory: null, applications: [], reactivity: [],
