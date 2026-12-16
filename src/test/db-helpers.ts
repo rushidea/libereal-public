@@ -464,6 +464,7 @@ export function getTestDb(): Database.Database {
       spec TEXT,
       salesUnit TEXT,
       target TEXT,
+      aliases TEXT,
       host TEXT,
       applications TEXT NOT NULL DEFAULT '[]',
       reactivity TEXT NOT NULL DEFAULT '[]',

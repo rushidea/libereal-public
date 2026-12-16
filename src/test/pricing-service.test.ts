@@ -468,4 +468,11 @@ describe('pricing service', () => {
     expect(result.verifiedItems[0].stockQuantity).toBe(1);
     expect(getVerifiedInventoryError(result.verifiedItems[0])).toBe('INSUFFICIENT_STOCK');
   });
+
+  it('derives the catalog matcher name and pack from the verified SKU', async () => {
+    getTestDb().prepare('UPDATE Product SET name = ?, spec = ? WHERE id = ?').run('SYNTH-NAME', 'SYNTH-PACK', 'product_1');
+    const result = await verifyAndPriceItems([{ productId: 'product_1', name: 'SYNTH-WRONG', spec: 'SYNTH-OTHER',
+      price: 8.17, quantity: 1 }], { allowClientFallback: false, strictQuantity: true });
+    expect(result.verifiedItems[0]).toMatchObject({ source: 'db', name: 'SYNTH-NAME', spec: 'SYNTH-PACK' });
+  });
 });

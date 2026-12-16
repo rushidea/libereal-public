@@ -137,7 +137,7 @@ export default function ProductCard({
   const displayBrand = getDisplayBrand(product);
 
   return (
-    <div className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-md hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel}`}>
+    <div data-light-tier="card" className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-md hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.lightCard}`}>
       <Link
         href={`/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`}
         className={`relative block aspect-[4/3] overflow-hidden bg-gradient-to-br ${categoryGradient}`}
@@ -148,7 +148,7 @@ export default function ProductCard({
             alt={imageAlt}
             fill
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-            className="object-cover object-center motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]"
+            className={`object-cover object-center ${uiSurfaces.lightMedia} motion-safe:group-hover:scale-[1.015]`}
           />
         ) : (
           <div className="absolute inset-0 flex items-center justify-center">

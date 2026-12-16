@@ -76,7 +76,7 @@ it.each([true, false])('edits a loaded long-term promotion with the checkbox lef
     return { ok: true, json: async () => ({ promotions: [activity], actorId: 'admin' }) };
   }));
   render(<PromotionsPage />);
-  expect(await screen.findByText(/长期有效（售完即止）/)).toBeInTheDocument();
+  expect(await screen.findByText(/ · 售完即止 · 优先级/)).toBeInTheDocument();
   expect(screen.queryByText(/2099|2100/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '编辑' }));
   const checkbox = screen.getByRole('checkbox', { name: longTermLabel });

@@ -46,4 +46,17 @@ describe('MobileSiteMenu', () => {
     expect(screen.getByText('抗体验证与选型')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '前往公共工具与分析软件' })).toHaveAttribute('href', '/scenes#public-tools');
   });
+
+  it('links to all three product groups and expands them separately', () => {
+    render(<MobileSiteMenu isOpen onClose={vi.fn()} onQuickOrder={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '产品中心' }));
+
+    expect(screen.getByRole('link', { name: '产品目录' })).toHaveAttribute('href', '/products');
+    expect(screen.getByRole('link', { name: '品牌中心' })).toHaveAttribute('href', '/brands');
+    expect(screen.getByRole('link', { name: '促销产品' })).toHaveAttribute('href', '/promotions');
+    fireEvent.click(screen.getByRole('button', { name: '展开促销产品' }));
+    expect(screen.getByRole('button', { name: '收起促销产品' })).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '收起促销产品' }));
+    expect(screen.getByRole('button', { name: '展开促销产品' })).toHaveAttribute('aria-expanded', 'false');
+  });
 });

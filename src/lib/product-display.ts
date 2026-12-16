@@ -10,6 +10,8 @@
  */
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { hasValidPromoPrice } from '@/lib/cart-promotions/matching';
+import { optionalCatalogReferenceCents } from '@/lib/promotion-catalog-pricing';
 import { isMissingRegistrationStageColumnError } from '@/lib/registration-stage';
 import {
   getProductDisplayPrice,
@@ -61,7 +63,7 @@ type PriceCarryingFields = {
 export type DisplayProduct<T extends PriceCarryingFields> = Omit<
   T,
   'price' | 'originalPrice' | 'promotionalPrice'
-> & { displayPrice: ProductDisplayPrice };
+> & { displayPrice: ProductDisplayPrice; hasProductPromotionalPrice?: boolean; catalogReferenceCents?: number };
 
 /** 多规格商品的最低价（复刻原前端卡片逻辑：单规格用其价、多规格取最低） */
 function lowestVariantPrice(variants: Array<{ price?: number | null }>): number | null | undefined {
@@ -91,7 +93,9 @@ export function attachDisplayPrice<
       : product;
   const displayPrice = getProductDisplayPrice(priceSource, { isFormalMember });
   const { price, originalPrice, promotionalPrice, ...rest } = product;
-  return { ...(rest as T), displayPrice };
+  const catalogReference = displayPrice.hasPrice && hasValidPromoPrice(price) && optionalCatalogReferenceCents(originalPrice);
+  return { ...(rest as T), displayPrice, ...(catalogReference ? { catalogReferenceCents: catalogReference } : {}),
+    ...(hasValidPromoPrice(promotionalPrice) ? { hasProductPromotionalPrice: true } : {}) };
 }
 
 /**
@@ -114,7 +118,7 @@ export function sanitizeProductsWithVariants<
     variants?: Array<{ price?: number | null; originalPrice?: number | null; promotionalPrice?: number | null }>;
   },
 >(products: T[], isFormalMember: boolean) {
-  return attachDisplayPrices(products, isFormalMember).map((product) => {
+  return attachDisplayPrices(products, isFormalMember).map((product, index) => {
     if (!product.variants?.length) return product;
     const { variants, ...rest } = product;
     return {
@@ -123,6 +127,7 @@ export function sanitizeProductsWithVariants<
       variants: attachVariantsDisplayPrice(
         variants,
         isFormalMember,
+        products[index].promotionalPrice,
       ) as NonNullable<T['variants']>,
     };
   });
@@ -137,6 +142,8 @@ export function sanitizeProductsWithVariants<
  */
 export function attachVariantsDisplayPrice<
   T extends {
+    id?: string;
+    productId?: string;
     price?: number | null;
     originalPrice?: number | null;
     promotionalPrice?: number | null;
@@ -144,17 +151,23 @@ export function attachVariantsDisplayPrice<
 >(
   variants: T[],
   isFormalMember: boolean,
-): Array<Omit<T, 'price' | 'originalPrice' | 'promotionalPrice'> & { displayPrice?: ProductDisplayPrice }> {
+  parentPromotionalPrice?: number | null,
+): Array<Omit<T, 'price' | 'originalPrice' | 'promotionalPrice'> & { displayPrice?: ProductDisplayPrice; hasProductPromotionalPrice?: boolean; catalogReferenceCents?: number }> {
   return variants.map((variant) => {
     const { price, originalPrice, promotionalPrice, ...rest } = variant;
-    const base = rest as Omit<T, 'price' | 'originalPrice' | 'promotionalPrice'>;
-    if (!isFormalMember || price == null || price <= 0) {
+    const independent = variant.productId && !variant.id;
+    const promotionalPrices = [promotionalPrice, independent ? undefined : parentPromotionalPrice].filter(hasValidPromoPrice);
+    const base = { ...rest, ...(promotionalPrices.length ? { hasProductPromotionalPrice: true } : {}) };
+    if (!isFormalMember || !hasValidPromoPrice(price)) {
       return base;
     }
+    const salePrice = Math.min(price, ...promotionalPrices);
+    const catalogReference = optionalCatalogReferenceCents(originalPrice);
     return {
       ...base,
-      price,
-      displayPrice: { salePrice: price, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      price: salePrice,
+      ...(catalogReference ? { catalogReferenceCents: catalogReference } : {}),
+      displayPrice: { salePrice, showGuestDiscount: false, isPromo: promotionalPrices.length > 0 && salePrice < price, hasPrice: true },
     };
   });
 }

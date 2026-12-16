@@ -2,8 +2,7 @@ import { promotionSkuKey } from '@/data/promotion-foundation';
 import type { QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
 import type { UnifiedLegacySourceLine } from './service';
 import type { AddonRuleConfig, GiftRuleConfig } from './types';
-import { isEligibleMainProduct } from './detect';
-import { isAddonProduct, isGiftProduct } from './matching';
+import { hasValidPromoPrice, isAddonProduct, isEligibleMainProduct, isGiftProduct, normalizePromoSpec } from './matching';
 
 type Rule = AddonRuleConfig | GiftRuleConfig;
 type Claims = QualifiedPlanCandidate['lines'];
@@ -20,13 +19,12 @@ const bySku = (left: Claims[number], right: Claims[number]) => {
 
 export function thresholdRulePotential(line: UnifiedLegacySourceLine, rule: Rule) {
   const unmarked = !line.isQuickOrder && !line.promoMark;
-  const main = unmarked && (rule.type === 'addon' ? isEligibleMainProduct(rule, line.product)
-    : (!rule.eligibleBrand || line.product.brand === rule.eligibleBrand)
-      && (!rule.eligibleTerms?.length || rule.eligibleTerms.some((term) => line.product.catalogNumber.startsWith(term))));
+  const priced = Number.isSafeInteger(line.unitPriceCents) && (line.unitPriceCents ?? 0) > 0 && hasValidPromoPrice(line.product.price);
+  const main = unmarked && priced && isEligibleMainProduct(rule, line.product);
   const eligible = !line.isQuickOrder && (!line.promoMark || line.promoMark.ruleId === rule.id)
     && (rule.type === 'addon' ? isAddonProduct(rule, line.product) : isGiftProduct(rule, line.product));
   const auto = rule.type === 'gift' || (rule.sharedQuotaMode !== 'selection' && !rule.addonOptions?.length);
-  const benefit = eligible && (Boolean(line.promoMark) || (auto && line.product.serverVerified !== false && Number.isFinite(line.product.price)
+  const benefit = eligible && (Boolean(line.promoMark) || (priced && auto && line.product.serverVerified !== false
     && (line.product.price ?? 0) > 0 && (line.product.price ?? 0) >= (rule.type === 'gift' ? 0 : rule.addonPrice)));
   return { main, benefit };
 }
@@ -70,9 +68,9 @@ function minimumDecimal(first: number, last: number) {
 
 function giftContribution(line: UnifiedLegacySourceLine, rule: GiftRuleConfig) {
   if (!rule.specGifts?.length) return line.quantity;
-  const specification = (line.product.spec ?? line.product.catalogNumber).toLowerCase().replace(/\s/g, '');
-  const match = rule.specGifts.find((item) => item.spec.toLowerCase().replace(/\s/g, '') === specification)
-    ?? rule.specGifts.find((item) => specification.includes(item.spec.toLowerCase().replace(/\s/g, '')));
+  const specification = normalizePromoSpec(line.product.spec ?? line.product.catalogNumber);
+  const match = rule.specGifts.find((item) => normalizePromoSpec(item.spec) === specification)
+    ?? rule.specGifts.find((item) => specification.includes(normalizePromoSpec(item.spec)));
   return match ? Math.floor(line.quantity / match.minQuantity) * match.giftQuantity : 0;
 }
 

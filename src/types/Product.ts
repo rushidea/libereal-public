@@ -2,6 +2,14 @@ import type { ProductDisplayPrice } from '@/lib/product-pricing';
 import type { StorefrontPointsBadgeView } from '@/lib/storefront-points-badge';
 
 export interface ProductVariant {
+  /** A package represented by a separate Product row uses its own productId and no variant id. */
+  productId?: string;
+  name?: string;
+  category?: string | null;
+  subcategory?: string | null;
+  pricingMode?: string;
+  hasProductPromotionalPrice?: boolean;
+  catalogReferenceCents?: number | null;
   /** ProductVariant 表主键；有值时加购需写入 cart.variantId 以便计价。 */
   id?: string;
   catalogNumber: string;
@@ -22,7 +30,28 @@ export interface ProductVariant {
   pointsBadge?: StorefrontPointsBadgeView | null;
 }
 
+export interface ProductAttributeItem {
+  id: string;
+  key: string;
+  label: string;
+  value: string;
+  unit?: string | null;
+  sortOrder?: number;
+}
+
+export interface ProductDocumentItem {
+  id: string;
+  type: string;
+  title: string;
+  url: string;
+  language?: string | null;
+  sortOrder?: number;
+}
+
 export interface Product {
+  pricingMode?: string;
+  hasProductPromotionalPrice?: boolean;
+  catalogReferenceCents?: number | null;
   id: string;
   variantId?: string;
   name: string;
@@ -35,6 +64,7 @@ export interface Product {
   type?: string;
   spec?: string;
   target?: string;
+  aliases?: string;
   host?: string;
   applications?: string[];
   reactivity?: string[];
@@ -49,6 +79,7 @@ export interface Product {
   promotion?: boolean;
   subBrand?: string;
   imageUrl?: string;
+  casNumber?: string;
   hazardous?: boolean;
   variants?: ProductVariant[];
   /** 服务端预计算的展示价（salePrice/strikethroughPrice/showGuestDiscount/hasPrice） */
@@ -76,6 +107,8 @@ export interface Product {
   cofaUrl?: string;
   sdsUrl?: string;
   pmids?: string[];
+  attributes?: ProductAttributeItem[];
+  documents?: ProductDocumentItem[];
   /** 是否有库存（精确数字，-1 = 无限）*/
   stockQuantity?: number;
 }

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { calculatePrice, type PromotionCandidate } from '@/lib/price-engine';
+import { usesProtectedBrandPricing } from '@/lib/pricing';
 import { lookupBrandDiscountRate } from '@/lib/discount-brand-catalog';
 import { parsePromotionDefinition, promotionSkuKey, validatePromotionBindings, type PromotionSkuBinding } from '@/data/promotion-foundation';
 import type { BoundPromotion } from '@/data/promotion-calculation';
@@ -10,8 +11,11 @@ import { buildUnifiedLegacyPromotionCandidates, type UnifiedLegacyRuleEvidence, 
 import { legacyRuleCanonicalHash } from '@/lib/legacy-rule-version';
 import { PROMOTION_RULES } from '@/lib/cart-promotions/rules';
 import { getRuleLifecycle } from '@/lib/cart-promotions/lifecycle';
+import { optionalCatalogReferenceCents } from '@/lib/promotion-catalog-pricing';
 import { lookupFixedPrice } from '@/lib/cart-promotions/strategies/fixed-price';
-import { isAddonProduct } from '@/lib/cart-promotions/matching';
+import { catalogOfferTargetCents } from '@/lib/cart-promotions/strategies/stack-discount';
+import type { StackDiscountRuleConfig } from '@/lib/cart-promotions/types';
+import { hasValidPromoPrice, isAddonProduct, matchesCatalogRule } from '@/lib/cart-promotions/matching';
 import type { CartPricingView } from '@/lib/cart-promotions/cart-pricing-view';
 import { parsePromotionPreference } from '@/lib/cart-promotions/promotion-preference';
 import { selectCartPromotionPlan } from '@/lib/cart-promotions/unified-cart-pricing-view';
@@ -26,7 +30,8 @@ const variantSourceSelect = {
   minimumSalePrice: true, inventoryAccounts: { select: { availableQuantity: true }, take: 1 },
 } as const satisfies Prisma.ProductVariantSelect;
 const productSourceSelect = {
-  id: true, catalogNumber: true, name: true, brand: true, subBrand: true, category: true, subcategory: true,
+  spec: true,
+  id: true, catalogNumber: true, name: true, brand: true, brandRecordId: true, subBrand: true, category: true, subcategory: true,
   deletedAt: true, pricingMode: true, inStock: true, stockQuantity: true, leadTime: true, hazardous: true,
   price: true, originalPrice: true, promotionalPrice: true, minimumSalePrice: true,
   variants: { select: variantSourceSelect },
@@ -67,6 +72,7 @@ export type UnifiedPricingIdentity = {
   catalogNumber: string; name: string; brand: string; category: string | null; subcategory: string | null;
   deletedAt: string | null; pricingMode: string; available: boolean; stockQuantity: number | null; leadTime: string | null; spec: string | null;
   referencePriceApplied?: boolean;
+  hasProductPromotionalPrice?: boolean;
 };
 type ResolvedSourceLine = { identity: UnifiedPricingIdentity; product: ProductSource; variant: VariantSource | null };
 export type UnifiedPricingEvidence = {
@@ -188,7 +194,9 @@ async function resolveSources(client: UnifiedPricingClient, lines: UnifiedPricin
     const identity: UnifiedPricingIdentity = { id: JSON.stringify([product.id, variant?.id ?? null]), productId: product.id, variantId: variant?.id ?? null,
       quantity: input.quantity, catalogNumber: variant?.catalogNumber ?? product.catalogNumber, name: product.name, brand: product.brand,
       category: product.category ?? null, subcategory: product.subcategory ?? null, deletedAt: product.deletedAt instanceof Date ? product.deletedAt.toISOString() : product.deletedAt ?? null,
-      pricingMode: product.pricingMode, available: product.inStock, stockQuantity, leadTime: product.leadTime ?? null, spec: variant?.spec ?? null };
+      pricingMode: product.pricingMode, available: product.inStock, stockQuantity, leadTime: product.leadTime ?? null,
+      spec: (variant ? variant.spec : product.spec) ?? null,
+      ...(hasValidPromoPrice(product.promotionalPrice) || hasValidPromoPrice(variant?.promotionalPrice) ? { hasProductPromotionalPrice: true } : {}) };
     return { identity, product, variant };
   });
   return resolved;
@@ -197,6 +205,35 @@ async function resolveSources(client: UnifiedPricingClient, lines: UnifiedPricin
 /** Resolve client-supplied SKU selectors to transaction-read identity and safety metadata. */
 export async function resolveUnifiedPricingIdentities(client: UnifiedPricingClient, request: { lines: UnifiedPricingRequestLine[] }): Promise<{ items: UnifiedPricingIdentity[] }> {
   return { items: (await resolveSources(client, request.lines)).map(({ identity }) => identity) };
+}
+
+/** Legacy cart fallback receives applicable public targets, never a source price floor or a member price. */
+export async function resolveCartCatalogOfferTargets(client: UnifiedPricingClient,
+  resolved: Array<{ id: string; productId: string; variantId: string | null }>, now: Date, showVariantPrices: boolean) {
+  const rules = PROMOTION_RULES.filter((rule): rule is StackDiscountRuleConfig => rule.type === 'stack-discount'
+    && rule.discountBasis === 'catalog-price' && getRuleLifecycle(rule, now) === 'active');
+  const selected = resolved.filter((line) => line.productId && (!line.variantId || showVariantPrices));
+  const targets: Record<string, Record<string, number>> = {};
+  if (!rules.length || !selected.length) return targets;
+  const sources = await resolveSources(client, selected.map((line) => ({ ...line, quantity: 1 })));
+  const restricted = new Map<string, boolean>();
+  for (const [index, { identity, product, variant }] of sources.entries()) {
+    if (identity.deletedAt || product.hazardous || identity.pricingMode === 'inquiry') continue;
+    const matching = rules.filter((rule) => matchesCatalogRule(identity, rule));
+    if (!matching.length) continue;
+    const key = JSON.stringify([product.brandRecordId, product.brand]);
+    if (!restricted.has(key)) restricted.set(key, await usesProtectedBrandPricing(client, product));
+    if (restricted.get(key)) continue;
+    const ordinary = optionalCatalogReferenceCents(variant ? variant.price : product.price);
+    if (!ordinary) continue;
+    const reference = optionalCatalogReferenceCents(variant ? variant.originalPrice : product.originalPrice);
+    const minimum = optionalCatalogReferenceCents(variant?.minimumSalePrice ?? product.minimumSalePrice);
+    for (const rule of matching) {
+      const target = catalogOfferTargetCents(rule.discountRate, reference, minimum);
+      if (target !== null && target < ordinary) (targets[selected[index].id] ??= {})[rule.id] = target;
+    }
+  }
+  return targets;
 }
 function validPrice(n: unknown): n is number { return typeof n === 'number' && Number.isFinite(n) && n > 0; }
 function cents(n: number): number { const result = Math.round((n + Number.EPSILON) * 100); if (!Number.isSafeInteger(result) || result <= 0) throw new Error('INVALID_PROMOTION_PLAN_CART'); return result; }
@@ -320,13 +357,11 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
       referencePriceApplied = true;
     }
     const basePrice = referencePriceApplied ? product.originalPrice : variant ? variant.price : product.price;
-    const hasBasePrice = validPrice(basePrice);
+    const hasBasePrice = hasValidPromoPrice(basePrice);
     const promotions: PromotionCandidate[] = [];
     const matchingMirrors = mirroredPriceRules.filter((rule) => rule.type === 'fixed-price'
-      && (!rule.brand || rule.brand === product.brand) && (rule.exactTerms?.includes(identity.catalogNumber)
-        || rule.terms.some((term) => identity.catalogNumber.startsWith(term)))
-      && lookupFixedPrice(rule, { quantity: identity.quantity, product: { id: identity.productId, brand: identity.brand,
-        catalogNumber: identity.catalogNumber, name: identity.name, spec: identity.spec, price: null } }) === product.promotionalPrice);
+      && matchesCatalogRule(identity, rule)
+      && lookupFixedPrice(rule, { product: identity }) === product.promotionalPrice);
     for (const rule of matchingMirrors) lockedActivities.add(`legacy-cart:${rule.id}`);
     if (!referencePriceApplied && !matchingMirrors.length && validPrice(product.promotionalPrice)) promotions.push({ id: 'product-promotional-price', name: '商品促销价', type: 'fixed_price', value: product.promotionalPrice, priority: 0, exclusive: true });
     if (variant && validPrice(variant.promotionalPrice)) promotions.push({ id: `variant-promotional-price:${variant.id}`, name: '规格促销价', type: 'fixed_price', value: variant.promotionalPrice, priority: 0, exclusive: true });
@@ -386,7 +421,7 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     const minimumSalePrice = isPromoLine ? undefined : (variant?.minimumSalePrice ?? product.minimumSalePrice);
     if (!isPromoLine && skuCampaigns.some((campaign) => campaign.status === 'active' && campaign.startsAt <= now && campaign.endsAt > now && campaign.definition.priceBasis === 'catalog')
       && !validPrice(catalogReference)) throw new Error('PROMOTION_CATALOG_PRICE_REQUIRED');
-    const catalogReferenceCents = catalogReference == null ? null : validPrice(catalogReference) ? cents(catalogReference) : null;
+    const catalogReferenceCents = optionalCatalogReferenceCents(catalogReference);
     const ordinary = hasBasePrice ? calculatePrice({ basePrice, tier: !isPromoLine && eligibleUser ? user.tier : undefined,
       personalDiscountRate: !isPromoLine && eligibleUser ? user.discountRate : null, brandDiscountRate: isPromoLine ? null : brandRate,
       promotions: isPromoLine ? [] : promotions, minimumSalePrice }).finalPrice : null;
@@ -428,6 +463,9 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
       unitPriceCents: ordinary.unitPriceCents,
       product: { id: identity.productId, variantId: identity.variantId ?? undefined, brand: identity.brand,
         catalogNumber: identity.catalogNumber, name: identity.name, spec: identity.spec,
+        category: identity.category ?? undefined, subcategory: identity.subcategory ?? undefined,
+        hasProductPromotionalPrice: identity.hasProductPromotionalPrice,
+        catalogReferenceCents: ordinary.catalogReferenceCents, minimumUnitCents: ordinary.minimumUnitCents,
         price: ordinary.unitPriceCents === null ? null : ordinary.unitPriceCents / 100, serverVerified: true },
       isQuickOrder: false, promoMark: requested.promoMark ?? null };
   });
@@ -466,7 +504,10 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
       const source = legacySourceLines.find((line) => line.id === entry.sourceLineId);
       if (!source || source.productId !== entry.productId || source.variantId !== entry.variantId
         || ('brand' in entry && (source.product.brand !== entry.brand || source.product.catalogNumber !== entry.catalogNumber
-          || source.product.name !== entry.name))) throw new Error('INVALID_PROMOTION_CANDIDATE');
+          || source.product.name !== entry.name || (entry.category !== undefined && entry.category !== source.product.category)
+          || (entry.subcategory !== undefined && entry.subcategory !== source.product.subcategory)
+          || (entry.spec !== undefined && entry.spec !== source.product.spec)
+          || (entry.hasProductPromotionalPrice !== undefined && entry.hasProductPromotionalPrice !== Boolean(source.product.hasProductPromotionalPrice))))) throw new Error('INVALID_PROMOTION_CANDIDATE');
       const next = (used.get(entry.sourceLineId) ?? 0) + entry.quantity;
       if (!Number.isSafeInteger(next) || next > source.quantity) throw new Error('INVALID_PROMOTION_CANDIDATE');
       used.set(entry.sourceLineId, next);

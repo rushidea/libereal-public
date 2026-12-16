@@ -5,12 +5,15 @@ import { auth } from '@/lib/auth';
 import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
 import { usesProtectedBrandPricing } from '@/lib/pricing';
-import { createUnifiedPricingSnapshot, resolveUnifiedPricingIdentities, type UnifiedPricingRequestLine } from '@/lib/unified-pricing-snapshot';
+import { createUnifiedPricingSnapshot, resolveCartCatalogOfferTargets, resolveUnifiedPricingIdentities, type UnifiedPricingRequestLine } from '@/lib/unified-pricing-snapshot';
 import { promotionSkuKey, sameSkuAddonPriceLabel, sameSkuAddonUnitPrice } from '@/data/promotion-foundation';
 import { allocateUnifiedBandsToSources } from '@/lib/unified-price-band-sources';
 import { unifiedPromotionRuntimeEnabled } from '@/lib/unified-promotion-config';
 import { getPromotionQualificationViews } from '@/lib/cart-promotions/qualification';
-import { CART_ADDON_RULES } from '@/lib/cart-promotions/rules';
+import { CART_ADDON_RULES, PROMOTION_RULES } from '@/lib/cart-promotions/rules';
+import { getRuleLifecycle } from '@/lib/cart-promotions/lifecycle';
+import { resolveIsFormalMember } from '@/lib/product-display';
+import { hasValidPromoPrice } from '@/lib/cart-promotions/matching';
 import type { CartLine } from '@/lib/cart-promotions/types';
 import type { CartLinePromotion } from '@/lib/cart-promotions/cart-pricing-view';
 import { INVALID_PROMOTION_PREFERENCE, parsePromotionPreference, PROMOTION_PREFERENCE_UNAVAILABLE } from '@/lib/cart-promotions/promotion-preference';
@@ -73,7 +76,7 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
           const variant = item.variantId ? product.variants.find((entry) => entry.id === item.variantId) : null;
           if (item.variantId && !variant) throw new Error('INVALID_PROMOTION_VARIANT');
           const base = variant ? variant.price : product.price;
-          if (typeof base !== 'number' || !Number.isFinite(base) || base <= 0) uncertain.add(item.id);
+          if (!hasValidPromoPrice(base)) uncertain.add(item.id);
         }
         const now = new Date();
         const optional = new Set(uncertain);
@@ -143,6 +146,8 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
           if (selected && selected.quantity > identity.quantity) throw new Error('INVALID_PROMOTION_CANDIDATE');
           const base = { id: String(index), product: { id: identity.productId, variantId: identity.variantId ?? undefined,
             brand: identity.brand, catalogNumber: identity.catalogNumber, name: identity.name, spec: identity.spec,
+            category: identity.category ?? undefined, subcategory: identity.subcategory ?? undefined,
+            hasProductPromotionalPrice: identity.hasProductPromotionalPrice,
             price: snapshot.evidence.ordinaryUnitPricesCents[localIndex] == null ? null : snapshot.evidence.ordinaryUnitPricesCents[localIndex]! / 100,
             serverVerified: true } };
           const cartQuotaMark = explicitMark && CART_ADDON_RULES.some((rule) =>
@@ -164,6 +169,7 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
         });
         const names = new Map([...snapshot.evidence.promotions.map((rule) => [rule.id, rule.name] as const),
           ...snapshot.evidence.legacyCartPromotions.map((rule) => [rule.id, rule.name] as const)]);
+        const databaseCampaigns = new Set(snapshot.evidence.promotions.map((promotion) => promotion.id));
         const sameSkuPrices = new Map(snapshot.evidence.campaigns.map((rule) => [rule.id, sameSkuAddonUnitPrice(rule.definition)]));
         const sameSkuPriceMatches = new Map<string, boolean>();
         for (const line of snapshot.pricing.lines) {
@@ -181,6 +187,7 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
           const message = sameSkuPrice == null ? '活动已应用' : sameSkuPriceMatches.get(id)
             ? `同款加价购 · ${sameSkuAddonPriceLabel(sameSkuPrice)}` : '同款加价购';
           return { id: `activity-${index}`, name: names.get(id) ?? '促销活动',
+            ...(databaseCampaigns.has(id) ? { campaignId: id } : {}),
             version: 0, qualified: true, groups: [], discountedQuantity: 0, discountCents: 0, message };
         });
         const qualifications = getPromotionQualificationViews([...qualificationLines.values()], CART_ADDON_RULES, now).map((view) => {
@@ -227,6 +234,15 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
       && campaign.bindings.some((binding) => binding.productId === item.productId && binding.variantId === item.variantId)));
     if (catalogApplies) return NextResponse.json({ error: '购物车活动暂时不可用，请稍后重试', code: 'PROMOTION_UNIFIED_RUNTIME_REQUIRED' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    const now = new Date();
+    if (PROMOTION_RULES.some((rule) => rule.type === 'stack-discount' && rule.discountBasis === 'catalog-price' && getRuleLifecycle(rule, now) === 'active')) {
+      const showVariantPrices = data.resolved.some((line) => line.variantId) && await resolveIsFormalMember();
+      const catalogOfferTargets = await resolveCartCatalogOfferTargets(dependencies.client, data.resolved, now, showVariantPrices);
+      if (!foundationEnabled() || !data.campaigns.length) return NextResponse.json({ enabled: false, catalogOfferTargets },
+        { headers: { 'Cache-Control': 'no-store' } });
+      if (Object.keys(catalogOfferTargets).length) return NextResponse.json({ error: '购物车活动暂时不可用，请稍后重试', code: 'PROMOTION_UNIFIED_RUNTIME_REQUIRED' },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    }
     if (!foundationEnabled()) return NextResponse.json({ enabled: false }, { headers: { 'Cache-Control': 'no-store' } });
     return NextResponse.json({ enabled: true, ...data }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
