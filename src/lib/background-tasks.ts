@@ -13,18 +13,17 @@ export const BACKGROUND_TASK_TYPES = [
   'news.update',
   'security.mfa_cleanup',
   'points.settle_pending_rebate',
-  'aiops.run',
 ] as const;
 
-const generalTypes = BACKGROUND_TASK_TYPES.filter(type => type !== 'aiops.run');
+export type BackgroundTaskType = typeof BACKGROUND_TASK_TYPES[number];
+export type BackgroundTaskStatus = 'pending' | 'running' | 'succeeded' | 'failed';
+
+const generalTypes: BackgroundTaskType[] = [...BACKGROUND_TASK_TYPES];
 const externalTypes = new Set<string>(['email.send', 'sms.send', 'order.reminder']);
 
 export function canRetryGeneralTask(type: string) {
   return generalTypes.some(candidate => candidate === type) && !externalTypes.has(type);
 }
-
-export type BackgroundTaskType = typeof BACKGROUND_TASK_TYPES[number];
-export type BackgroundTaskStatus = 'pending' | 'running' | 'succeeded' | 'failed';
 
 type TaskClient = Prisma.TransactionClient | typeof prisma;
 
