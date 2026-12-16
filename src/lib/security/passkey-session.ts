@@ -5,6 +5,7 @@ const PASSKEY_VERIFIED_TOKEN_TTL_MS = 2 * 60 * 1000;
 
 export interface PasskeyVerifiedLogin {
   userId: string;
+  sessionVersion: number;
   email: string;
   name: string | null;
   challengeId: string;
@@ -58,6 +59,7 @@ export async function consumePasskeyVerifiedToken(
   const valid = input.challengeId === challengeId &&
     input.challengeTokenHash === createHash('sha256').update(challengeToken).digest('hex') &&
     Boolean(input.userId) &&
+    Number.isSafeInteger(input.sessionVersion) &&
     Boolean(input.email) &&
     Boolean(input.challengeTokenHash) &&
     typeof input.mfaVerifiedAt === 'number';

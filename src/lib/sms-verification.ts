@@ -32,22 +32,35 @@ export function getSmsVerificationIdentifier(phone: string, purpose: SmsVerifica
   return `${SMS_IDENTIFIER_PREFIX}:${purpose}:${phone}`;
 }
 
+// A reset SMS is valid only for the account and verified contact state at issuance.
+export type ResetContact = { id: string; email: string; phoneVerifiedAt: Date | null; emailVerified: Date | null };
+
+function verificationHash(phone: string, code: string, purpose: SmsVerificationPurpose, contact?: ResetContact) {
+  const token = hashSmsCode(phone, code, purpose);
+  if (purpose !== 'reset-password') return token;
+  if (!contact?.phoneVerifiedAt) throw new Error('Verified reset contact required');
+  return crypto.createHmac('sha256', token)
+    .update(JSON.stringify([contact.id, contact.email, contact.phoneVerifiedAt, contact.emailVerified])).digest('hex');
+}
+
 export async function storeSmsVerificationCode(
   phone: string,
   code: string,
   purpose: SmsVerificationPurpose,
+  contact?: ResetContact,
 ): Promise<void> {
   const identifier = getSmsVerificationIdentifier(phone, purpose);
-  await getEphemeralStore().set(`verification:${identifier}`, hashSmsCode(phone, code, purpose), SMS_CODE_TTL_MS);
+  await getEphemeralStore().set(`verification:${identifier}`, verificationHash(phone, code, purpose, contact), SMS_CODE_TTL_MS);
 }
 
 export async function verifySmsCode(
   phone: string,
   code: string,
   purpose: SmsVerificationPurpose,
+  contact?: ResetContact,
 ): Promise<boolean> {
   const identifier = getSmsVerificationIdentifier(phone, purpose);
-  const token = hashSmsCode(phone, code.trim(), purpose);
+  const token = verificationHash(phone, code.trim(), purpose, contact);
   if (await getEphemeralStore().compareAndDelete(`verification:${identifier}`, token)) return true;
   const legacy = await prisma.verificationToken.findFirst({ where: { identifier, token, expires: { gt: new Date() } } });
   if (!legacy) return false;

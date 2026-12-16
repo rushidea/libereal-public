@@ -182,7 +182,7 @@ beforeEach(async () => {
   seedUser(db, buyer);
   await prisma.creditAccount.create({ data: { userId: buyer.id, baseLimit: 10000, paymentTermDays: 30 } });
   await prisma.product.create({
-    data: { id: productId, name: '合成商品', catalogNumber: 'TEST-B3-SKU', brand: '合成品牌', price: 100, stockQuantity: -1 },
+    data: { id: productId, name: '合成商品', catalogNumber: 'TEST-B3-SKU', brand: '合成品牌', price: 100, stockQuantity: 0 },
   });
   await prisma.$transaction(tx => receiveInventoryBatch(tx, { productId, batchNumber: oldLot, quantity: 10, actorId: operator.id }));
   await prisma.order.create({
@@ -743,7 +743,10 @@ describe('procurement-bound fulfillment parcels', () => {
 
   it('accepts two one-unit receipts against an unlimited account without moving another reservation', async () => {
     await prisma.inventoryBatch.deleteMany({ where: { batchNumber: oldLot } });
-    await prisma.inventoryAccount.update({ where: { id: (await inventory()).id }, data: { actualQuantity: -1, availableQuantity: -1 } });
+    await prisma.inventoryAccount.update({
+      where: { id: (await inventory()).id },
+      data: { stockMode: 'supplier_sync', supplierStatus: 'in_stock', supplierQuantity: null, actualQuantity: 0, availableQuantity: 0 },
+    });
     await prisma.product.update({ where: { id: productId }, data: { stockQuantity: -1 } });
     const other = await prisma.order.create({ data: { id: 'test-unrelated-inventory-order', email: buyer.email, status: 'confirmed', subtotal: 200, total: 200,
       orderItems: { create: { id: 'test-unrelated-inventory-item', position:0, productId, name: '合成商品', unitPrice: 100, quantity: 2 } } } });
@@ -753,7 +756,10 @@ describe('procurement-bound fulfillment parcels', () => {
     const first = await dispatch(dispatchInput('unlimited-a','supplier_to_libereal',[{ purchaseOrderId: relay, orderItemId: relayLineId, quantity: 1 }]));
     const second = await dispatch(dispatchInput('unlimited-b','supplier_to_libereal',[{ purchaseOrderId: relay, orderItemId: relayLineId, quantity: 1 }]));
     await event(first.id,eventInput('unlimited-receipt-a','warehouse_receipt',[{ parcelLineId: first.lines[0].id, quantity: 1, batchNumber: receivedLotA }]));
-    expect(await inventory()).toMatchObject({ actualQuantity: -1, availableQuantity: -1, reservedQuantity: 5 });
+    expect(await inventory()).toMatchObject({
+      stockMode: 'supplier_sync', supplierStatus: 'in_stock', supplierQuantity: null,
+      actualQuantity: 1, availableQuantity: 0, reservedQuantity: 1,
+    });
     expect(await prisma.inventoryReservation.findUnique({ where:{ orderItemId: relayLineId } })).toMatchObject({ releasedQuantity: 1, status: 'active' });
     await event(second.id,eventInput('unlimited-receipt-b','warehouse_receipt',[{ parcelLineId: second.lines[0].id, quantity: 1, batchNumber: receivedLotB }]));
     expect(await batch(receivedLotB)).toMatchObject({ quantity:1,reservedQuantity:1 });

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { couponScopeWriteData, unrestrictedCouponUpdateNeedsReapproval } from '@/lib/coupon-service';
-import { requireAdmin } from '@/lib/session';
+import { authorizePricingWriteRequest, ensurePricingWriteSession } from '@/lib/admin-pricing-write-auth';
 
 /**
  * 优惠券二次授权审批（落地 5 安全红线）：
@@ -15,14 +15,18 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const user = await requireAdmin('pricing.write');
-  if (user instanceof NextResponse) return user;
+  const preliminary = await ensurePricingWriteSession();
+  if (preliminary instanceof NextResponse) return preliminary;
 
   const { id } = await params;
   const body = await request.json().catch(() => ({}));
+  const auth = await authorizePricingWriteRequest(request, body);
+  if (auth instanceof NextResponse) return auth;
+
+  const user = auth.admin;
   const { action, type } = body as { action?: string; type?: string };
   if (action === 'update') {
-    return updateCouponTemplate(id, body);
+    return updateCouponTemplate(id, body, auth.consume);
   }
   if (action !== 'approve' && action !== 'reject') {
     return NextResponse.json({ error: 'action 必须是 approve、reject 或 update' }, { status: 400 });
@@ -45,6 +49,9 @@ export async function PATCH(
         // 已核销的券不可驳回（核销记录与订单绑定，避免审计链路断裂）
         return NextResponse.json({ error: '该券已使用，不可驳回' }, { status: 400 });
       }
+      const consumeErr = await auth.consume();
+      if (consumeErr) return consumeErr;
+
       await prisma.couponInstance.update({
         where: { id },
         data: {
@@ -59,6 +66,10 @@ export async function PATCH(
 
     const coupon = await prisma.coupon.findUnique({ where: { id } });
     if (!coupon) return NextResponse.json({ error: '券模板不存在' }, { status: 404 });
+
+    const consumeErr = await auth.consume();
+    if (consumeErr) return consumeErr;
+
     await prisma.coupon.update({
       where: { id },
       data: {
@@ -75,16 +86,20 @@ export async function PATCH(
 }
 
 /** 编辑券模板。不改 type / stackable。无门槛券的敏感字段变更会撤回模板授权。权限：pricing.write。 */
-async function updateCouponTemplate(id: string, body: {
-  name?: unknown;
-  threshold?: unknown;
-  discount?: unknown;
-  validDays?: unknown;
-  maxUses?: unknown;
-  description?: unknown;
-  scopeType?: unknown;
-  scopeTargets?: unknown;
-}) {
+async function updateCouponTemplate(
+  id: string,
+  body: {
+    name?: unknown;
+    threshold?: unknown;
+    discount?: unknown;
+    validDays?: unknown;
+    maxUses?: unknown;
+    description?: unknown;
+    scopeType?: unknown;
+    scopeTargets?: unknown;
+  },
+  consumeStepUp: () => Promise<NextResponse | null>,
+) {
   try {
     const coupon = await prisma.coupon.findUnique({ where: { id } });
     if (!coupon) return NextResponse.json({ error: '券模板不存在' }, { status: 404 });
@@ -134,6 +149,9 @@ async function updateCouponTemplate(id: string, body: {
       scopeType: scope.scopeType,
       scopeTargets: scope.scopeTargets,
     });
+
+    const consumeErr = await consumeStepUp();
+    if (consumeErr) return consumeErr;
 
     const updated = await prisma.coupon.update({
       where: { id },

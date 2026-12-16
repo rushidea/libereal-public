@@ -74,7 +74,6 @@ export default function PromotionHero({
   variant = 'campaign',
   tone = 'brand',
   title,
-  eyebrow,
   description,
   subtitle,
   period,
@@ -91,19 +90,19 @@ export default function PromotionHero({
 
   if (variant === 'brand') {
     return (
-      <section data-promotion-hero-brand className={`border-b ${toneClasses.border} ${toneClasses.panel}`}>
+      <section data-promotion-hero-brand data-light-tier="hero" className={`border-b ${toneClasses.border} ${toneClasses.panel} ${uiSurfaces.lightHero}`}>
         <div className="mx-auto grid max-w-7xl gap-6 px-4 pb-8 pt-6 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:pb-10">
           <div>
             {logo ? (
               <div className="mb-4 flex items-center gap-3">
                 <Image src={logo.src} alt={logo.alt} width={56} height={56} className="h-12 w-12" priority />
                 <div>
-                  <p className={`text-sm font-semibold uppercase tracking-[0.12em] ${toneClasses.accent}`}>{logo.name}</p>
+                  <p className={`text-sm font-medium ${toneClasses.accent}`}>{logo.name}</p>
                   <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>{logo.description}</p>
                 </div>
               </div>
             ) : null}
-            <h1 className={`max-w-[14ch] text-3xl font-semibold leading-[1.1] sm:text-4xl lg:text-5xl ${uiSurfaces.titleText}`}>{title}</h1>
+            <h1 className={`max-w-[14ch] text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>{title}</h1>
             <p className={`mt-3 max-w-xl text-sm leading-6 ${uiSurfaces.mutedText}`}>{description}</p>
             {period ? <p className={`mt-2 text-[11px] leading-4 ${uiSurfaces.mutedText}`}>活动日期：{period}</p> : null}
             <div className="mt-5 flex flex-wrap gap-2">
@@ -112,8 +111,8 @@ export default function PromotionHero({
                   key={action.href}
                   href={action.href}
                   className={action.variant === 'secondary'
-                    ? `promotion-hero-brand-action inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 active:translate-y-0 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing} ${toneClasses.border} ${toneClasses.accent}`
-                    : `inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold shadow-sm motion-safe:transition-[transform,background-color] motion-safe:hover:-translate-y-0.5 hover:bg-brand-800 active:translate-y-0 ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+                    ? `promotion-hero-brand-action inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 active:translate-y-0 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing} ${toneClasses.border} ${toneClasses.accent}`
+                    : `inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium shadow-sm motion-safe:transition-[transform,background-color] motion-safe:hover:-translate-y-0.5 hover:bg-brand-800 active:translate-y-0 ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
                 >
                   {action.label}
                   {action.showArrow ? <ArrowRight size={16} /> : null}
@@ -124,11 +123,10 @@ export default function PromotionHero({
           </div>
           <div className="relative mx-auto w-full max-w-[380px] lg:justify-self-end">
             <div className="absolute inset-8 rounded-full bg-sky-200/70 blur-3xl dark:bg-slate-400/35" />
-            <Image src={image} alt={imageAlt} width={460} height={460} className="relative w-full rounded-full shadow-xl" priority />
+            <Image src={image} alt={imageAlt} width={460} height={460} className={`relative w-full rounded-full shadow-xl ${uiSurfaces.lightMediaHero}`} priority />
             {badge ? (
               <div className="absolute bottom-4 left-4 rounded-lg border border-white/70 bg-white/90 px-4 py-3 shadow-lg backdrop-blur dark:border-slate-300 dark:bg-slate-200/90 sm:bottom-8 sm:left-8">
-                <p className={`text-[11px] font-semibold uppercase tracking-[0.18em] ${toneClasses.accent}`}>{badge.eyebrow}</p>
-                <p className={`mt-1 text-sm font-medium ${uiSurfaces.titleText}`}>{badge.label}</p>
+                <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>{badge.label}</p>
               </div>
             ) : null}
           </div>
@@ -138,10 +136,10 @@ export default function PromotionHero({
   }
 
   return (
-    <section className={`relative mb-6 overflow-hidden rounded-lg border shadow-sm lg:mb-10 ${toneClasses.border} ${toneClasses.panel}`}>
+    <section data-light-tier="hero" className={`relative mb-6 overflow-hidden rounded-lg border shadow-sm lg:mb-10 ${toneClasses.border} ${toneClasses.panel} ${uiSurfaces.lightHero}`}>
       <div className="relative z-10 grid lg:min-h-[360px] lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="relative order-1 h-[220px] min-h-0 overflow-hidden sm:h-[300px] lg:order-2 lg:h-auto">
-          <Image src={image} alt={imageAlt} fill priority className="object-cover object-center lg:object-right" sizes="(max-width: 1024px) 100vw, 67vw" />
+          <Image src={image} alt={imageAlt} fill priority className={`object-cover object-center lg:object-right ${uiSurfaces.lightMediaHero}`} sizes="(max-width: 1024px) 100vw, 67vw" />
           <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 hidden w-[38%] bg-[linear-gradient(90deg,rgba(255,255,255,0.88)_0%,rgba(255,255,255,0.32)_48%,rgba(255,255,255,0)_100%)] lg:block dark:bg-[linear-gradient(90deg,rgba(15,23,42,0.82)_0%,rgba(15,23,42,0.25)_48%,rgba(15,23,42,0)_100%)]" />
           {imageDisclaimer ? (
             <p className="absolute bottom-3 right-3 max-w-[calc(100%_-_1.5rem)] rounded-md bg-black/45 px-2.5 py-1.5 text-right text-[11px] leading-4 text-white shadow-sm backdrop-blur-md sm:bottom-4 sm:right-4">
@@ -150,15 +148,14 @@ export default function PromotionHero({
           ) : null}
           {imageTitle ? (
             <div className="absolute bottom-4 left-4 rounded-lg border border-white/70 bg-white/90 px-4 py-3 shadow-lg backdrop-blur dark:border-slate-300 dark:bg-slate-200/90">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-blue-700 dark:text-blue-900">{imageTitle.brand}</p>
+              <p className="text-[11px] font-medium text-blue-700 dark:text-blue-900">{imageTitle.brand}</p>
               <p className="mt-1 text-sm font-medium text-slate-900 dark:text-slate-950">{imageTitle.headline}</p>
             </div>
           ) : null}
         </div>
         <div className={`relative order-2 flex min-w-0 flex-col justify-center border-t border-[var(--surface-border)] p-5 pt-6 sm:p-7 sm:pt-8 lg:order-1 lg:border-r lg:border-t-0 lg:p-8 lg:pr-6 ${toneClasses.panel}`}>
           <div className="hero-enter relative z-10 space-y-3" style={{ '--hero-delay': 1 } as React.CSSProperties}>
-            <p className={`text-[11px] font-semibold uppercase tracking-[0.18em] ${toneClasses.accent} dark:!text-[#7dd3fc]`}>{eyebrow}</p>
-            <h1 className={`max-w-[18ch] text-3xl font-bold leading-[1.1] tracking-tight sm:text-4xl ${uiSurfaces.titleText}`}>{title}</h1>
+            <h1 className={`max-w-[18ch] text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>{title}</h1>
             <p className={`max-w-md text-sm leading-6 ${uiSurfaces.text}`}>{description}</p>
             {subtitle && subtitle !== description ? <p className={`text-xs font-medium leading-5 ${uiSurfaces.textSecondary}`}>{subtitle}</p> : null}
             {period ? <p className={`text-[11px] leading-4 ${uiSurfaces.mutedText}`}>活动日期：{period}</p> : null}
@@ -168,7 +165,7 @@ export default function PromotionHero({
                   <a
                     key={action.href}
                     href={action.href}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold shadow-sm motion-safe:transition motion-safe:hover:-translate-y-0.5 active:translate-y-0 ${action.variant === 'secondary' ? `${uiSurfaces.buttonSecondary} ${toneClasses.accent}` : uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium shadow-sm motion-safe:transition motion-safe:hover:-translate-y-0.5 active:translate-y-0 ${action.variant === 'secondary' ? `${uiSurfaces.buttonSecondary} ${toneClasses.accent}` : uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
                   >
                     {action.label}
                     {action.showArrow ? <ArrowRight size={14} aria-hidden="true" /> : null}

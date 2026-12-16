@@ -37,6 +37,7 @@ describe('POST /api/admin/points/adjust', () => {
     db.exec('DELETE FROM User');
     seedAdmin(db);
     seedUser(db, { id: 'user_1', email: 'user1@test.com', name: 'User 1', points: 100, tier: 'standard' });
+    db.prepare('UPDATE User SET rebate_points = 100 WHERE id = ?').run('user_1');
   });
 
   function makeRequest(body: object): NextRequest {
@@ -56,13 +57,14 @@ describe('POST /api/admin/points/adjust', () => {
     expect(json.newPoints).toBe(150);
 
     const db = getTestDb();
-    const user = db.prepare('SELECT points, tier FROM User WHERE id = ?').get('user_1') as { points: number; tier: string };
-    expect(user.points).toBe(150);
+    const user = db.prepare('SELECT rebate_points AS rebatePoints, tier FROM User WHERE id = ?').get('user_1') as { rebatePoints: number; tier: string };
+    expect(user.rebatePoints).toBe(150);
 
-    const logs = db.prepare('SELECT * FROM PointsLog WHERE userId = ?').all('user_1') as Array<{ delta: number; type: string; adminEmail: string }>;
+    const logs = db.prepare('SELECT delta, type, wallet_type AS walletType, adminEmail FROM PointsLog WHERE userId = ?').all('user_1') as Array<{ delta: number; type: string; walletType: string; adminEmail: string }>;
     expect(logs).toHaveLength(1);
     expect(logs[0].delta).toBe(50);
     expect(logs[0].type).toBe('admin_adjust');
+    expect(logs[0].walletType).toBe('rebate_points');
     expect(logs[0].adminEmail).toBe('admin@test.com');
     const audit = db.prepare('SELECT action, resource, targetId FROM AuditLog WHERE targetId = ?').get('user_1');
     expect(audit).toEqual({ action: 'points.adjusted', resource: 'points', targetId: 'user_1' });
@@ -74,7 +76,7 @@ describe('POST /api/admin/points/adjust', () => {
 
     expect(res.status).toBe(200);
     expect(json).toMatchObject({ success: true, oldPoints: 100, newPoints: 250, delta: 150, userEmail: 'user1@test.com' });
-    expect(getTestDb().prepare('SELECT points FROM User WHERE id = ?').get('user_1')).toEqual({ points: 250 });
+    expect(getTestDb().prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('user_1')).toEqual({ rebatePoints: 250 });
   });
 
   it('allows setting a balance to zero but rejects an invalid target', async () => {
@@ -112,10 +114,10 @@ describe('POST /api/admin/points/adjust', () => {
   });
 
   it('rejects a delta that would push the final balance above the maximum', async () => {
-    getTestDb().prepare('UPDATE User SET points = ? WHERE id = ?').run(500000, 'user_1');
+    getTestDb().prepare('UPDATE User SET rebate_points = ? WHERE id = ?').run(500000, 'user_1');
     const res = await POST(makeRequest({ userId: 'user_1', delta: 1000000, reason: '超过余额上限' }) as NextRequest);
     expect(res.status).toBe(400);
-    expect(getTestDb().prepare('SELECT points FROM User WHERE id = ?').get('user_1')).toEqual({ points: 500000 });
+    expect(getTestDb().prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('user_1')).toEqual({ rebatePoints: 500000 });
   });
 
   it('returns 400 when resulting balance is negative', async () => {

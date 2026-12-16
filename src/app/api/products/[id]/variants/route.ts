@@ -25,6 +25,7 @@ export async function GET(
       orderBy: {
         catalogNumber: 'asc',
       },
+      omit: { costPrice: true, minimumSalePrice: true },
     });
 
     const variants = rows.filter((row) => isCstCatalogSizeSibling(id, row.catalogNumber));

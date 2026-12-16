@@ -231,6 +231,7 @@ function AccountSettings() {
   }, [currentEmailCountdown]);
 
   const phoneChanged = profile.tel.trim() !== originalPhone;
+  const showPhoneVerification = phoneChanged || Boolean(originalPhone && !profile.phoneVerified);
   const currentAvatar = profile.displayAvatarUrl || profile.avatar;
   const canChangePhoneByDate =
     !profile.phoneLastChangedAt ||
@@ -296,7 +297,7 @@ function AccountSettings() {
           body: JSON.stringify({
             name: profile.name,
             phone: profile.tel,
-            smsCode: phoneChanged ? phoneSmsCode : undefined,
+            smsCode: showPhoneVerification && phoneSmsCode ? phoneSmsCode : undefined,
             wechatNickname: profile.wechatNickname,
             displayAvatarUrl: profile.displayAvatarUrl,
           }),
@@ -632,24 +633,27 @@ function AccountSettings() {
                   <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                   <input
                     value={profile.tel}
-                    onChange={e => setProfile(profile => ({...profile, tel: e.target.value }))}
+                    onChange={e => {
+                      setPhoneSmsCode('');
+                      setProfile(profile => ({ ...profile, tel: e.target.value }));
+                    }}
                     className="w-full pl-10 pr-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                   />
                 </div>
                 <p className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
                   {profile.phoneVerified ? '手机号已验证。' : '手机号尚未验证。'}手机号一年内只能更改一次。
                 </p>
-                {phoneChanged && (
+                {showPhoneVerification && (
                   <div className="mt-2 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
-                    {!canChangePhoneByDate ? (
+                    {phoneChanged && !canChangePhoneByDate ? (
                       <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)]">当前账号一年内已更改过手机号，暂不能再次更改。</p>
                     ) : (
                       <div className="flex gap-2">
                         <div className="relative min-w-0 flex-1">
-                          <label className="sr-only" htmlFor="settings-phone-code">新手机号验证码</label>
+                          <label className="sr-only" htmlFor="settings-phone-code">{phoneChanged ? '新手机号验证码' : '当前手机号验证码'}</label>
                       <OtpCodeInput id="settings-phone-code" value={phoneSmsCode} onChange={setPhoneSmsCode} maxLength={6} pattern={null} className="min-w-0 flex-1 tabular-nums" />
                         </div>
-                        <LoadingButton onClick={handleSendPhoneSms} loading={phoneSmsSending} loadingLabel="正在发送验证码" disabled={phoneSmsCountdown > 0} className={`shrink-0 tabular-nums ${uiSurfaces.buttonSecondary}`}>{phoneSmsCountdown > 0 ? `${phoneSmsCountdown}s` : '获取验证码'}</LoadingButton>
+                        <LoadingButton aria-label="获取手机号验证码" onClick={handleSendPhoneSms} loading={phoneSmsSending} loadingLabel="正在发送验证码" disabled={phoneSmsCountdown > 0} className={`shrink-0 tabular-nums ${uiSurfaces.buttonSecondary}`}>{phoneSmsCountdown > 0 ? `${phoneSmsCountdown}s` : '获取验证码'}</LoadingButton>
                       </div>
                     )}
                   </div>

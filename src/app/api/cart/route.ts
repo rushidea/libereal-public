@@ -28,13 +28,12 @@ function sanitizeCartItems(items: unknown[], isFormalMember: boolean): unknown[]
 
 export async function GET(req: NextRequest) {
   const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ items: [] });
-  }
+  const userId = cartOwner(req, session?.user?.id);
+  if (typeof userId !== 'string') return userId;
 
   try {
     const cart = await prisma.cart.findUnique({
-      where: { userId: session.user.id },
+      where: { userId },
     });
     if (!cart) return NextResponse.json({ items: [] });
     const items = JSON.parse(cart.items);
@@ -42,23 +41,31 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ items: sanitizeCartItems(items, isFormalMember) });
   } catch (err) {
     console.error('[cart GET] error:', err);
-    return NextResponse.json({ items: [] });
+    return NextResponse.json({ error: '购物车读取失败，请重试' }, { status: 500 });
   }
+}
+
+/** A stale tab may now send another user's session cookie. It must keep its local edits. */
+function cartOwner(req: NextRequest, userId: string | null | undefined) {
+  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (req.headers.get('X-Cart-Owner') !== userId) {
+    return NextResponse.json({ error: '购物车登录身份已变化，请刷新后重试', code: 'CART_SESSION_CHANGED' }, { status: 409 });
+  }
+  return userId;
 }
 
 export async function PUT(req: NextRequest) {
   const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const userId = cartOwner(req, session?.user?.id);
+  if (typeof userId !== 'string') return userId;
 
   try {
     const user = await prisma.user.findUnique({
-      where: { id: session.user.id as string },
+      where: { id: userId },
       select: { role: true },
     });
     const forcedAckBlock = await assertNoPendingForcedAck(
-      session.user.id as string,
+      userId,
       user?.role,
     );
     if (forcedAckBlock) return forcedAckBlock;
@@ -69,9 +76,9 @@ export async function PUT(req: NextRequest) {
     }
 
     await prisma.cart.upsert({
-      where: { userId: session.user.id },
+      where: { userId },
       update: { items: JSON.stringify(items) },
-      create: { userId: session.user.id, items: JSON.stringify(items) },
+      create: { userId, items: JSON.stringify(items) },
     });
 
     return NextResponse.json({ success: true });

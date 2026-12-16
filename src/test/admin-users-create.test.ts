@@ -147,7 +147,7 @@ describe('POST /api/admin/users create', () => {
     expect(thawed.isFrozen).toBe(0);
   });
 
-  it('sets customer tier with pricing.write and does not require customers.write', async () => {
+  it('requires pricing.write alone for batch tier assignment', async () => {
     seedUser(getTestDb(), { id: 'u_tier', email: 'tier-target@example.com', tier: 'standard' });
     requireAdmin.mockImplementation(async (permission?: string) => {
       if (permission === 'pricing.write') {
@@ -178,6 +178,7 @@ describe('POST /api/admin/users create', () => {
       tier: 'tier-2',
     }) as unknown as Request);
     expect(allowed.status).toBe(200);
+    expect(requireAdmin).not.toHaveBeenCalledWith('customers.write');
     expect((getTestDb().prepare('SELECT tier FROM User WHERE id = ?').get('u_tier') as { tier: string }).tier).toBe('tier-2');
   });
 

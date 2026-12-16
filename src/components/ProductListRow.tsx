@@ -8,7 +8,7 @@ import type { Product, ProductVariant } from '@/types/Product';
 import { useCart } from '@/context/CartContext';
 import { StatusDot } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
+import { cardFulfillment, variantFulfillment } from '@/lib/product-fulfillment';
 import VariantSelectModal from '@/components/VariantSelectModal';
 
 type ProductListRowProps = {
@@ -28,6 +28,7 @@ function formatPrice(price: number) {
 function toCartProduct(product: Product, variant: ProductVariant): Product {
   return {
     ...product,
+    ...variantFulfillment(product, variant),
     variantId: variant.id,
     catalogNumber: variant.catalogNumber,
     price: variant.price,
@@ -60,16 +61,10 @@ export default function ProductListRow({
   const listPrice = priceDisplay?.strikethroughPrice;
   const hasPrice = Boolean(priceDisplay?.hasPrice);
   const inCart = isInCart(product.id);
-  const fulfillmentProduct = singleVariant
-    ? {
-        ...product,
-        inStock: singleVariant.inStock ?? product.inStock,
-        stockQuantity: singleVariant.stockQuantity ?? product.stockQuantity,
-        leadTime: singleVariant.leadTime ?? product.leadTime,
-        salesUnit: singleVariant.salesUnit ?? product.salesUnit,
-      }
-    : product;
-  const fulfillment = getProductFulfillmentPresentation(fulfillmentProduct);
+  const fulfillment = cardFulfillment(product);
+  const soldOut = hasMultipleVariants
+    ? variants.every(v => (v.inStock ?? product.inStock) === false)
+    : fulfillment.tone === 'error';
 
   const handleQuoteRequest = (variant?: ProductVariant) => {
     const chosen = variant ?? singleVariant;
@@ -163,7 +158,7 @@ export default function ProductListRow({
           ) : <button
             type="button"
             onClick={handleCart}
-            disabled={product.hazardous}
+            disabled={product.hazardous || (hasPrice && !inCart && soldOut)}
             className={`min-h-[44px] shrink-0 text-[length:var(--type-card-button)] ${inCart ? uiSurfaces.buttonSecondary : `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}`}
           >
             {inCart ? <><Check size={14} strokeWidth={2.5} />已加入</> : <>{hasPrice ? '订购' : '询价'}<ArrowRight size={14} className="opacity-70" /></>}

@@ -7,6 +7,7 @@ import type { OrderCreditReviewSummary } from '@/lib/credit-summary';
 import type { MerchantOrderApprovalPreview } from '@/lib/order-approval';
 
 const authMock = vi.hoisted(() => vi.fn());
+const mfaPresenceMock = vi.hoisted(() => vi.fn(() => ({ hasTotp: false, hasPasskey: false })));
 const tierFixture = vi.hoisted(() => [
   { level: 1, min: 0, name: '璞玉', creditLimit: 5000, discountRate: 0.995 },
   { level: 2, min: 40000, name: '岫岩玉', creditLimit: 10000, discountRate: 0.99 },
@@ -37,7 +38,7 @@ vi.mock('@/lib/organization-service', async (importOriginal) => {
 });
 
 vi.mock('@/lib/security/mfa-service', () => ({
-  getMfaAuthenticatorPresence: () => ({ hasTotp: false, hasPasskey: false }),
+  getMfaAuthenticatorPresence: () => mfaPresenceMock(),
   createMfaStepUpChallenge: vi.fn(),
   verifyMfaStepUpChallenge: vi.fn(),
 }));
@@ -156,6 +157,7 @@ describe('B2 Direction 2 over-credit manual review & credit entry flow', () => {
     seedAdmin(db);
     seedUser(db, { id: buyerUser.id, email: buyerUser.email, name: 'Realgent', tier: '璞玉', role: 'customer' });
     delete process.env.MFA_ADMIN_REQUIRED;
+    mfaPresenceMock.mockReset().mockReturnValue({ hasTotp: false, hasPasskey: false });
   });
 
   afterEach(() => {
@@ -381,6 +383,7 @@ describe('B2 Direction 2 over-credit manual review & credit entry flow', () => {
 
   it('consumes a single-use stepUpToken once for credit adjustment when MFA is required and rejects replay', async () => {
     process.env.MFA_ADMIN_REQUIRED = 'true';
+    mfaPresenceMock.mockReturnValue({ hasTotp: true, hasPasskey: true });
     asUser(adminUser, 'sess-admin-mfa');
 
     // Without token or MFA-verified session -> 403 Admin MFA required
@@ -626,6 +629,7 @@ describe('B2 Direction 2 over-credit manual review & credit entry flow', () => {
       const secondOrder = db.prepare('SELECT id FROM "Order" WHERE inquiryId = ?').get('INQ-CREDIT-2') as { id: string };
 
       asUser(adminUser, 'sess-order-mfa');
+      mfaPresenceMock.mockReturnValue({ hasTotp: true, hasPasskey: true });
       const secondVersion = acceptanceVersion(await readAdminOrderDetail(secondOrder.id));
       const unauthPatch = await customerOrAdminOrderPATCH(
         new NextRequest(`http://localhost:3000/api/orders/${secondOrder.id}`, {
@@ -698,6 +702,8 @@ describe('B2 Direction 2 over-credit manual review & credit entry flow', () => {
       );
       expect(shipRes.status).toBe(201);
 
+      db.prepare(`UPDATE "Order" SET status = 'completed' WHERE id = ?`).run(secondOrder.id);
+      db.prepare(`UPDATE AccountReceivable SET status = 'paid', paidAt = CURRENT_TIMESTAMP WHERE orderId = ?`).run(secondOrder.id);
       await issueToken('tok-archive-1');
       const archiveRes = await adminOrdersArchivePATCH(
         new NextRequest('http://localhost:3000/api/admin/orders/archive', {

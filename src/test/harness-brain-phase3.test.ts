@@ -168,7 +168,15 @@ const persistedCounter = async () => JSON.parse((await prisma.userAuthenticator.
 
 describe('Harness Brain phase 3 write routes', () => {
   beforeAll(() => {
-    getTestDb().exec(readFileSync(new URL('../../prisma/migrations/20260807100000_add_unified_authenticator_tables/migration.sql', import.meta.url), 'utf8'));
+    const db = getTestDb();
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_authenticators'").get()) {
+      db.exec(
+        readFileSync(new URL('../../prisma/migrations/20260807100000_add_unified_authenticator_tables/migration.sql', import.meta.url), 'utf8')
+          .replaceAll('CREATE TABLE "', 'CREATE TABLE IF NOT EXISTS "')
+          .replaceAll('CREATE UNIQUE INDEX "', 'CREATE UNIQUE INDEX IF NOT EXISTS "')
+          .replaceAll('CREATE INDEX "', 'CREATE INDEX IF NOT EXISTS "'),
+      );
+    }
   });
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'] });

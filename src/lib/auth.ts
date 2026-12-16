@@ -30,16 +30,27 @@ import {
 import { consumeWechatMiniLoginToken, WECHAT_MINI_LOGIN_PROVIDER_ID } from "./wechat-mini-auth";
 import { isMfaPhase1Enabled } from './security/mfa-config';
 import { clearMfaChallengeCookie, readMfaChallengeCookie, setMfaChallengeCookie } from './security/mfa-cookie';
-import { createMfaLoginChallenge, isUserMfaEnabled, verifyMfaLoginChallenge } from './security/mfa-service';
+import { createMfaLoginChallenge, isUserMfaEnabled, readMfaLoginChallengeContext, verifyMfaLoginChallenge } from './security/mfa-service';
 import { getRequestIp } from './security/mfa-rate-limit';
 import { consumePasskeyVerifiedToken } from './security/passkey-session';
 import { recordSecurityEvent } from './security/security-events';
 import { isSecuritySessionActive, registerSecuritySession, revokeSecuritySession } from './security/security-session-service';
 import { createGoogleOAuthFetch } from './google-oauth-fetch';
+import { isUserDeactivated } from './user-status';
 
 const googleOAuthFetch = createGoogleOAuthFetch(process.env.GOOGLE_OAUTH_PROXY_URL?.trim());
 
 const DB_PATH = getDatabasePath();
+
+function activeSessionVersion(userId: string): number | undefined {
+  const db = new Database(DB_PATH, { readonly: true });
+  try {
+    return db.prepare('SELECT sessionVersion FROM User WHERE id = ? AND deactivatedAt IS NULL')
+      .pluck().get(userId) as number | undefined;
+  } finally {
+    db.close();
+  }
+}
 
 class FrozenAccountError extends CredentialsSignin {
   code = 'account-frozen';
@@ -69,6 +80,7 @@ async function maybeMfaRedirect(
   userId: string,
   provider: 'credentials' | 'google' | 'wechat' | 'wechat-mini',
   callbackUrl?: string,
+  authorizedVersion?: number,
 ) {
   try {
     if (!isMfaPhase1Enabled() || !isUserMfaEnabled(userId)) return true;
@@ -79,6 +91,9 @@ async function maybeMfaRedirect(
     if (account?.role === 'admin') return true;
     const ip = await getRequestIp();
     const challenge = await createMfaLoginChallenge(userId, provider, ip);
+    if (authorizedVersion !== undefined && activeSessionVersion(userId) !== authorizedVersion) {
+      return '/login?error=MfaUnavailable';
+    }
     await setMfaChallengeCookie(challenge.id, challenge.token);
     const params = new URLSearchParams({
       challengeId: challenge.id,
@@ -138,7 +153,7 @@ function unauthenticatedSession(expires: Date | string) {
   };
 }
 
-async function getCurrentAuthToken(): Promise<{ id?: string; email?: string; sessionId?: string } | null> {
+async function getCurrentAuthToken(): Promise<{ id?: string; email?: string; sessionId?: string; sessionVersion?: number } | null> {
   if (!AUTH_SECRET) return null;
   try {
     const cookieStore = await cookies();
@@ -152,6 +167,7 @@ async function getCurrentAuthToken(): Promise<{ id?: string; email?: string; ses
           id: typeof token.id === 'string' ? token.id : undefined,
           email: typeof token.email === 'string' ? token.email : undefined,
           sessionId: typeof token.sessionId === 'string' ? token.sessionId : undefined,
+          sessionVersion: typeof token.sessionVersion === 'number' ? token.sessionVersion : undefined,
         };
       }
     }
@@ -183,10 +199,12 @@ function oauthEmailTakenByOtherUser(
   return !!conflict;
 }
 
+type OAuthUser = { id: string; email: string; sessionVersion: number };
+
 async function resolveLinkingUserId(
   db: Database.Database,
   provider: 'google' | 'wechat',
-): Promise<{ userId: string; callbackUrl?: string } | undefined> {
+): Promise<{ userId: string; sessionVersion: number; callbackUrl?: string } | null | undefined> {
   const currentToken = await getCurrentAuthToken();
   const sessionActive = currentToken?.id && currentToken.sessionId
     ? await sessionHasActiveServerRecord(currentToken.id, currentToken.sessionId)
@@ -198,9 +216,13 @@ async function resolveLinkingUserId(
   const linkIntent = await consumeAccountLinkIntentForSession(provider, session);
   if (!linkIntent) return undefined;
 
-  const intentUser = db.prepare('SELECT id FROM User WHERE id = ?').get(linkIntent.userId) as { id: string } | undefined;
-  if (!intentUser) return undefined;
-  return { userId: intentUser.id, callbackUrl: linkIntent.callbackUrl };
+  const intentUser = db.prepare('SELECT id, sessionVersion, deactivatedAt FROM User WHERE id = ?')
+    .get(linkIntent.userId) as { id: string; sessionVersion: number; deactivatedAt: string | null } | undefined;
+  if (!intentUser || intentUser.deactivatedAt != null || currentToken?.id !== intentUser.id ||
+      intentUser.sessionVersion !== (currentToken.sessionVersion ?? 0)) {
+    return null;
+  }
+  return { userId: intentUser.id, sessionVersion: intentUser.sessionVersion, callbackUrl: linkIntent.callbackUrl };
 }
 
 async function redirectWithPendingOAuth(
@@ -338,7 +360,7 @@ function createWeChatProviderConfig(
 function insertAccount(db: Database.Database, userId: string, account: OAuthAccount) {
   const normalized = normalizeWeChatOAuthAccount(account);
   db.prepare(`
-    INSERT OR IGNORE INTO Account (
+    INSERT INTO Account (
       id, userId, type, provider, providerAccountId,
       refresh_token, access_token, expires_at, token_type, scope, id_token, session_state
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -356,6 +378,39 @@ function insertAccount(db: Database.Database, userId: string, account: OAuthAcco
     normalized.id_token ?? null,
     normalized.session_state ?? null
   );
+}
+
+function linkOAuthAccount(
+  db: Database.Database,
+  target: { userId: string; sessionVersion: number },
+  account: OAuthAccount,
+  googleEmail?: string,
+): OAuthUser | false | string {
+  // Hold the SQLite write lock from the final version check through the link.
+  return db.transaction(() => {
+    const currentUser = db.prepare(`
+      SELECT id, email, sessionVersion FROM User
+      WHERE id = ? AND sessionVersion = ? AND deactivatedAt IS NULL
+    `).get(target.userId, target.sessionVersion) as OAuthUser | undefined;
+    if (!currentUser) return false as const;
+
+    const provider = googleEmail ? 'google' : 'wechat';
+    const owner = db.prepare('SELECT userId FROM Account WHERE provider = ? AND providerAccountId = ?')
+      .get(provider, account.providerAccountId) as { userId: string } | undefined;
+    if ((owner && owner.userId !== currentUser.id) ||
+        (!owner && googleEmail && oauthEmailTakenByOtherUser(db, currentUser.id, googleEmail))) {
+      return `/account/settings?${linkConflictParam(provider)}`;
+    }
+    if (!owner) {
+      insertAccount(db, currentUser.id, account);
+      if (googleEmail) {
+        db.prepare('UPDATE User SET googleEmail = ?, updatedAt = ? WHERE id = ?')
+          .run(googleEmail, new Date().toISOString(), currentUser.id);
+      }
+    }
+    if (googleEmail) ensureAdminRoleInDb(db, currentUser.id, googleEmail);
+    return currentUser;
+  }).immediate();
 }
 
 async function verifyTurnstile(token: string): Promise<boolean> {
@@ -467,7 +522,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           const challengeCookieToken = await readMfaChallengeCookie(challengeId);
           const passkeyLogin = await consumePasskeyVerifiedToken(passkeyToken, challengeId, challengeCookieToken ?? '');
           if (!passkeyLogin) throw new MfaVerifyError();
+          const sessionVersion = activeSessionVersion(passkeyLogin.userId);
+          if (sessionVersion === undefined || sessionVersion !== passkeyLogin.sessionVersion) throw new MfaVerifyError();
           return {
+            sessionVersion,
             id: passkeyLogin.userId,
             email: passkeyLogin.email,
             name: passkeyLogin.name,
@@ -479,6 +537,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         const token = await readMfaChallengeCookie(challengeId);
         if (!token) return null;
+        const context = readMfaLoginChallengeContext(challengeId, token);
+        const sessionVersion = context && activeSessionVersion(context.userId);
+        if (sessionVersion == null) {
+          await clearMfaChallengeCookie(challengeId);
+          throw new MfaVerifyError();
+        }
         const ip = await getRequestIp();
         const result = await verifyMfaLoginChallenge(challengeId, token, {
           code: code || undefined,
@@ -489,7 +553,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           throw new MfaVerifyError();
         }
         await clearMfaChallengeCookie(challengeId);
+        if (result.login.userId !== context?.userId) throw new MfaVerifyError();
         return {
+          sessionVersion,
           id: result.login.userId,
           email: result.login.email,
           name: result.login.name,
@@ -511,10 +577,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const email = normalizeEmail(credentials.email as string);
         const db = new Database(DB_PATH, { readonly: true });
         const user = db.prepare(
-          'SELECT id, email, password, name, role FROM User WHERE lower(email) = ?'
-        ).get(email) as { id: string; email: string; password: string | null; name: string | null; role: string | null } | undefined;
+          'SELECT id, email, password, name, role, sessionVersion, deactivatedAt FROM User WHERE lower(email) = ?'
+        ).get(email) as { id: string; email: string; password: string | null; name: string | null; role: string | null; sessionVersion: number; deactivatedAt: string | null } | undefined;
         db.close();
-        if (!user || !user.password) return null;
+        if (!user || user.deactivatedAt != null || !user.password) return null;
         const valid = await bcrypt.compare(credentials.password as string, user.password);
         if (!valid) {
           recordLoginFailure({ userId: user.id, reason: 'invalid_password' });
@@ -556,6 +622,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           id: user.id,
           email: user.email,
           name: user.name,
+          sessionVersion: user.sessionVersion,
           mfaRequired: isUserMfaEnabled(user.id),
         };
       },
@@ -654,11 +721,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (account?.provider === 'mfa-verify') return true;
 
       if (account?.provider === 'credentials' && (user as { mfaRequired?: boolean }).mfaRequired) {
-        return maybeMfaRedirect(user.id as string, 'credentials', await resolveAuthReturnPath());
+        return maybeMfaRedirect(user.id as string, 'credentials', await resolveAuthReturnPath(), (user as { sessionVersion?: number }).sessionVersion);
       }
 
       if (account?.provider === WECHAT_MINI_LOGIN_PROVIDER_ID) {
-        return maybeMfaRedirect(user.id as string, 'wechat-mini', await resolveAuthReturnPath());
+        return maybeMfaRedirect(user.id as string, 'wechat-mini', await resolveAuthReturnPath(), (user as { sessionVersion?: number }).sessionVersion);
       }
 
       if (account?.provider === 'google') {
@@ -673,42 +740,33 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const db = new Database(DB_PATH);
         try {
           const linked = db.prepare(`
-            SELECT User.id, User.email
+            SELECT User.id, User.email, User.sessionVersion
             FROM Account
             JOIN User ON User.id = Account.userId
             WHERE Account.provider = ? AND Account.providerAccountId = ?
-          `).get('google', providerAccountId) as { id: string; email: string } | undefined;
+          `).get('google', providerAccountId) as OAuthUser | undefined;
 
           const linkTarget = await resolveLinkingUserId(db, 'google');
-          const currentUser = linkTarget
-            ? db.prepare('SELECT id, email FROM User WHERE id = ?').get(linkTarget.userId) as { id: string; email: string } | undefined
-            : undefined;
-
-          if (currentUser) {
-            if (linked && linked.id !== currentUser.id) {
-              return `/account/settings?${linkConflictParam('google')}`;
-            }
-            if (!linked) {
-              if (oauthEmailTakenByOtherUser(db, currentUser.id, googleEmail)) {
-                return `/account/settings?${linkConflictParam('google')}`;
-              }
-              insertAccount(db, currentUser.id, account);
-              db.prepare('UPDATE User SET googleEmail = ?, updatedAt = ? WHERE id = ?').run(googleEmail, new Date().toISOString(), currentUser.id);
-            }
-            ensureAdminRoleInDb(db, currentUser.id, googleEmail);
+          if (linkTarget === null) return false;
+          if (linkTarget) {
+            const currentUser = linkOAuthAccount(db, linkTarget, account, googleEmail);
+            if (typeof currentUser !== 'object') return currentUser;
             user.email = currentUser.email;
             user.id = currentUser.id;
+            (user as { sessionVersion?: number }).sessionVersion = currentUser.sessionVersion;
             await clearAccountLinkIntentCookie();
-            const mfaRedirect = await maybeMfaRedirect(currentUser.id, 'google', await resolveAuthReturnPath(linkTarget?.callbackUrl));
+            const mfaRedirect = await maybeMfaRedirect(currentUser.id, 'google', await resolveAuthReturnPath(linkTarget.callbackUrl), currentUser.sessionVersion);
             if (!shouldIssueSessionForProviderLink(mfaRedirect)) return mfaRedirect;
             return true;
           }
 
           if (linked) {
+            if (isUserDeactivated(db, linked.id)) return '/login?error=AccountDeactivated';
             ensureAdminRoleInDb(db, linked.id, googleEmail);
             user.email = linked.email;
             user.id = linked.id;
-            return maybeMfaRedirect(linked.id, 'google', await resolveAuthReturnPath());
+            (user as { sessionVersion?: number }).sessionVersion = linked.sessionVersion;
+            return maybeMfaRedirect(linked.id, 'google', await resolveAuthReturnPath(), linked.sessionVersion);
           }
 
           const googleReturnPath = await resolveAuthReturnPath();
@@ -734,36 +792,32 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       const db = new Database(DB_PATH);
       try {
         const linked = db.prepare(`
-          SELECT User.id, User.email
+          SELECT User.id, User.email, User.sessionVersion
           FROM Account
           JOIN User ON User.id = Account.userId
           WHERE Account.provider = ? AND Account.providerAccountId = ?
-        `).get('wechat', providerAccountId) as { id: string; email: string } | undefined;
+        `).get('wechat', providerAccountId) as OAuthUser | undefined;
 
         const linkTarget = await resolveLinkingUserId(db, 'wechat');
-        const currentUser = linkTarget
-          ? db.prepare('SELECT id, email FROM User WHERE id = ?').get(linkTarget.userId) as { id: string; email: string } | undefined
-          : undefined;
-
-        if (currentUser) {
-          if (linked && linked.id !== currentUser.id) {
-            return `/account/settings?${linkConflictParam('wechat')}`;
-          }
-          if (!linked) {
-            insertAccount(db, currentUser.id, account);
-          }
+        if (linkTarget === null) return false;
+        if (linkTarget) {
+          const currentUser = linkOAuthAccount(db, linkTarget, account);
+          if (typeof currentUser !== 'object') return currentUser;
           user.email = currentUser.email;
           user.id = currentUser.id;
+          (user as { sessionVersion?: number }).sessionVersion = currentUser.sessionVersion;
           await clearAccountLinkIntentCookie();
-          const mfaRedirect = await maybeMfaRedirect(currentUser.id, 'wechat', await resolveAuthReturnPath(linkTarget?.callbackUrl));
+          const mfaRedirect = await maybeMfaRedirect(currentUser.id, 'wechat', await resolveAuthReturnPath(linkTarget.callbackUrl), currentUser.sessionVersion);
           if (!shouldIssueSessionForProviderLink(mfaRedirect)) return mfaRedirect;
           return true;
         }
 
         if (linked) {
+          if (isUserDeactivated(db, linked.id)) return '/login?error=AccountDeactivated';
           user.email = linked.email;
           user.id = linked.id;
-          return maybeMfaRedirect(linked.id, 'wechat', await resolveAuthReturnPath());
+          (user as { sessionVersion?: number }).sessionVersion = linked.sessionVersion;
+          return maybeMfaRedirect(linked.id, 'wechat', await resolveAuthReturnPath(), linked.sessionVersion);
         }
 
         const wechatReturnPath = await resolveAuthReturnPath();
@@ -789,6 +843,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (user) {
         token.email = user.email || getWeChatEmail(account?.providerAccountId) || undefined;
         token.picture = user.image || undefined;
+        const authorizedVersion = (user as { sessionVersion?: number }).sessionVersion;
+        token.sessionVersion = authorizedVersion;
         const mfaUser = user as { mfaVerifiedAt?: number; mfaMethod?: 'totp' | 'recovery' | 'passkey' };
         if (account?.provider === 'mfa-verify' && mfaUser.mfaVerifiedAt && mfaUser.mfaMethod) {
           token.authLevel = 'mfa_verified';
@@ -809,34 +865,36 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
            try {
              const db = new Database(DB_PATH, { readonly: true });
              const dbUser = db.prepare(`
-               SELECT User.id, User.email
+               SELECT User.id, User.email, User.sessionVersion
                FROM Account
                JOIN User ON User.id = Account.userId
                WHERE Account.provider = ? AND Account.providerAccountId = ?
-             `).get(WECHAT_WEB_PROVIDER_ID, account.providerAccountId) as { id: string; email: string } | undefined;
+             `).get(WECHAT_WEB_PROVIDER_ID, account.providerAccountId) as OAuthUser | undefined;
              db.close();
              if (dbUser) {
                token.id = dbUser.id;
                token.email = dbUser.email;
+               token.sessionVersion = authorizedVersion ?? dbUser.sessionVersion;
              }
            } catch {}
         } else if (account?.provider === 'google') {
            try {
              const db = new Database(DB_PATH, { readonly: true });
              const linked = db.prepare(`
-               SELECT User.id, User.email
+               SELECT User.id, User.email, User.sessionVersion
                FROM Account
                JOIN User ON User.id = Account.userId
                WHERE Account.provider = ? AND Account.providerAccountId = ?
-             `).get('google', account.providerAccountId) as { id: string; email: string } | undefined;
+             `).get('google', account.providerAccountId) as OAuthUser | undefined;
              const normalizedEmail = token.email ? normalizeEmail(token.email) : '';
              const dbUser = linked ?? (normalizedEmail ? db.prepare(
-               'SELECT id, email FROM User WHERE lower(email) = ? OR lower(googleEmail) = ?'
-             ).get(normalizedEmail, normalizedEmail) as { id: string; email: string } | undefined : undefined);
+               'SELECT id, email, sessionVersion FROM User WHERE lower(email) = ? OR lower(googleEmail) = ?'
+             ).get(normalizedEmail, normalizedEmail) as OAuthUser | undefined : undefined);
              db.close();
              if (dbUser) {
                token.id = dbUser.id;
                token.email = dbUser.email;
+               token.sessionVersion = authorizedVersion ?? dbUser.sessionVersion;
              }
            } catch {}
         } else {
@@ -853,9 +911,26 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       }
       if (user && typeof token.id === 'string' && typeof token.sessionId === 'string') {
         try {
+          // A revocation may have committed after the provider authorized this login.
+          const currentVersion = activeSessionVersion(token.id);
+          token.sessionVersion ??= currentVersion;
+          if (currentVersion === undefined || token.sessionVersion !== currentVersion) {
+            token.sessionId = undefined;
+            return token;
+          }
           const expiresAt = typeof token.exp === 'number' ? new Date(token.exp * 1000) : null;
-          await registerSecuritySession({ userId: token.id, sessionId: token.sessionId, expiresAt });
+          const registered = await registerSecuritySession({
+            userId: token.id,
+            sessionId: token.sessionId,
+            expiresAt,
+            expectedSessionVersion: typeof token.sessionVersion === 'number' ? token.sessionVersion : undefined,
+          });
+          if (!registered) {
+            token.sessionId = undefined;
+            return token;
+          }
         } catch (error) {
+          token.sessionId = undefined;
           console.error('[auth.session] security session registration failed:', error instanceof Error ? error.message : 'unknown');
         }
       }
@@ -880,22 +955,39 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // Fetch real role and avatar from DB, fallback to email lookup
         try {
           const db = new Database(DB_PATH, { readonly: true });
-          let roleUser = db.prepare('SELECT role, avatar, displayAvatarUrl FROM User WHERE id = ?').get(token.id as string) as { role: string; avatar: string | null; displayAvatarUrl: string | null } | undefined;
+          let roleUser = db.prepare('SELECT id, role, avatar, displayAvatarUrl, sessionVersion, deactivatedAt FROM User WHERE id = ?').get(token.id as string) as { id: string; role: string; avatar: string | null; displayAvatarUrl: string | null; sessionVersion: number; deactivatedAt: string | null } | undefined;
 
           if (!roleUser && token.email) {
-             const normalizedEmail = normalizeEmail(token.email as string);
-             roleUser = db.prepare('SELECT role, avatar, displayAvatarUrl FROM User WHERE lower(email) = ?').get(normalizedEmail) as { role: string; avatar: string | null; displayAvatarUrl: string | null } | undefined;
-             if (roleUser) {
-                const idUser = db.prepare('SELECT id FROM User WHERE lower(email) = ?').get(normalizedEmail) as { id: string } | undefined;
-                if (idUser) session.user.id = idUser.id;
-             }
+            const normalizedEmail = normalizeEmail(token.email as string);
+            roleUser = db.prepare('SELECT id, role, avatar, displayAvatarUrl, sessionVersion, deactivatedAt FROM User WHERE lower(email) = ?').get(normalizedEmail) as { id: string; role: string; avatar: string | null; displayAvatarUrl: string | null; sessionVersion: number; deactivatedAt: string | null } | undefined;
+            if (roleUser) {
+              session.user.id = roleUser.id;
+            }
           }
+          const tokenVersion = typeof token.sessionVersion === 'number' ? token.sessionVersion : 0;
+          if (!roleUser || roleUser.deactivatedAt != null || roleUser.sessionVersion !== tokenVersion) {
+            db.close();
+            return unauthenticatedSession(session.expires);
+          }
+          const resolvedUserId = roleUser.id;
           if (roleUser?.displayAvatarUrl || roleUser?.avatar) {
             session.user.image = roleUser.displayAvatarUrl || roleUser.avatar;
+          }
+          let dbRegistrationStage: string | null | undefined;
+          try {
+            const stageRow = db.prepare('SELECT registrationStage FROM User WHERE id = ?').get(resolvedUserId) as { registrationStage?: string | null } | undefined;
+            dbRegistrationStage = stageRow?.registrationStage;
+          } catch {
+            dbRegistrationStage = undefined;
           }
           db.close();
           const resolvedRole = resolveSessionRole(roleUser?.role, token.email as string | undefined);
           (session.user).role = resolvedRole;
+          session.user.registrationStage = resolvedRole === 'admin'
+            ? 'formal'
+            : dbRegistrationStage === 'email_verified'
+              ? 'email_verified'
+              : 'formal';
           if (resolvedRole === 'admin' && session.user.id && isAdminEmail(token.email as string)) {
             try {
               const writeDb = new Database(DB_PATH);
@@ -904,7 +996,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             } catch {}
           }
         } catch {
-          (session.user).role = resolveSessionRole(undefined, token.email as string | undefined);
+          return unauthenticatedSession(session.expires);
         }
       }
       return session;

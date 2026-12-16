@@ -41,8 +41,8 @@ describe('product SEO category landings', () => {
   it('builds catalog links using the existing cat and sub URL parameters', () => {
     expect(productCategoryCatalogHref({ category: '一抗', subcategory: 'WB抗体' }))
       .toBe('/products/catalog?cat=%E4%B8%80%E6%8A%97&sub=WB%E6%8A%97%E4%BD%93');
-    expect(productCategoryCatalogHref({ category: '材料合成', subcategory: '细胞培养器皿', productType: '细胞培养板' }))
-      .toBe('/products/catalog?cat=%E6%9D%90%E6%96%99%E5%90%88%E6%88%90&sub=%E7%BB%86%E8%83%9E%E5%9F%B9%E5%85%BB%E5%99%A8%E7%9A%BF&type=%E7%BB%86%E8%83%9E%E5%9F%B9%E5%85%BB%E6%9D%BF');
+    expect(productCategoryCatalogHref({ category: '合成材料', subcategory: '细胞培养器皿', productType: '细胞培养板' }))
+      .toBe('/products/catalog?cat=%E5%90%88%E6%88%90%E6%9D%90%E6%96%99&sub=%E7%BB%86%E8%83%9E%E5%9F%B9%E5%85%BB%E5%99%A8%E7%9A%BF&type=%E7%BB%86%E8%83%9E%E5%9F%B9%E5%85%BB%E6%9D%BF');
     expect(productCategoryCatalogHref({ category: 'ELISA试剂盒' }))
       .toBe('/products/catalog?cat=ELISA%E8%AF%95%E5%89%82%E7%9B%92');
   });

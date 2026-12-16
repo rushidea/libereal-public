@@ -54,10 +54,12 @@ export default function ResearchDeepDiveToc({
   items,
   showMobile = true,
   hasSiteHeader = true,
+  showMobileBackToTop = false,
 }: {
   items: readonly DeepDiveTocItem[];
   showMobile?: boolean;
   hasSiteHeader?: boolean;
+  showMobileBackToTop?: boolean;
 }) {
   const [activeId, setActiveId] = useState(items[0]?.id ?? 'page-top');
   const mobileRef = useRef<HTMLDetailsElement>(null);
@@ -142,7 +144,7 @@ export default function ResearchDeepDiveToc({
           </summary>
           <nav className={`max-h-[50dvh] overflow-y-auto overscroll-contain border-t px-2 py-2 ${uiSurfaces.border}`} aria-label="移动端页面目录">
             <TocLinks items={items} activeId={activeId} onNavigate={navigate} />
-            {topLink}
+            {showMobileBackToTop && topLink}
           </nav>
         </details>
       )}

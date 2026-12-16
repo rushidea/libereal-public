@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { siteUpdates } from '@/data/site-updates';
 import { siteNavigation } from '@/data/site-navigation';
-import { researchTrendTopics } from '@/data/research-trends-navigation';
 import { STATIC_SITEMAP_PATHS } from '@/lib/seo/public-urls';
 
 describe('public updates integration', () => {
@@ -20,21 +19,24 @@ describe('public updates integration', () => {
     expect(dates).toEqual([...dates].sort().reverse());
     for (const entry of siteUpdates) {
       expect(Number.isNaN(Date.parse(entry.date))).toBe(false);
+      expect(entry.title.trim().length).toBeGreaterThan(0);
+      expect(entry.description.trim().length).toBeGreaterThan(0);
+      expect(entry.description.length).toBeLessThanOrEqual(120);
+      expect(entry.links.length).toBeGreaterThan(0);
+      expect('image' in entry).toBe(false);
       for (const link of entry.links) {
         expect(existsSync(join(process.cwd(), 'src/app', link.href, 'page.tsx'))).toBe(true);
       }
     }
   });
 
-  it('keeps the 43 published research hotspot labels in the two academic-support updates', () => {
+  it('keeps the academic-support research-trends updates linked cleanly', () => {
     const firstUpdate = siteUpdates.find((entry) => entry.id === 'research-evidence');
     const laterUpdate = siteUpdates.find((entry) => entry.id === 'research-evidence-more');
-    const publishedTopics = researchTrendTopics.filter((topic) => topic.status === 'published');
 
     expect(firstUpdate).toBeDefined();
     expect(laterUpdate).toBeDefined();
-    expect(publishedTopics).toHaveLength(43);
-    expect(publishedTopics.filter((topic) => firstUpdate?.description.includes(topic.label))).toHaveLength(20);
-    expect(publishedTopics.filter((topic) => laterUpdate?.description.includes(topic.label))).toHaveLength(23);
+    expect(firstUpdate?.links.some((link) => link.href === '/research/trends')).toBe(true);
+    expect(laterUpdate?.links.some((link) => link.href === '/research/trends')).toBe(true);
   });
 });

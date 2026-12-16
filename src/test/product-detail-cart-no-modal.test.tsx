@@ -4,6 +4,7 @@ import ProductDetailClient from '@/app/products/[id]/ProductDetailClient';
 import type { Product } from '@/types/Product';
 
 const addItem = vi.fn();
+const addQuickOrderItem = vi.fn();
 const removeItem = vi.fn();
 const isInCart = vi.fn(() => false);
 const cart = vi.hoisted(() => ({ items: [] as unknown[] }));
@@ -23,7 +24,7 @@ vi.mock('@/context/CartContext', async () => {
       addItem,
       removeItem,
       isInCart,
-      addQuickOrderItem: vi.fn(),
+      addQuickOrderItem,
       items: cart.items,
       totalItems: 0,
       updateQuantity: vi.fn(),
@@ -51,6 +52,7 @@ describe('ProductDetailClient add to cart', () => {
   afterEach(() => {
     cleanup();
     addItem.mockReset();
+    addQuickOrderItem.mockReset();
     removeItem.mockReset();
     isInCart.mockReset();
     isInCart.mockReturnValue(false);
@@ -167,6 +169,8 @@ describe('ProductDetailClient add to cart', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /加入购物车/ }));
     expect(addItem).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'p-parent',
+      variantId: 'v-variant',
       catalogNumber: 'SAMPLE-PRODUCT-2B',
       spec: '500 mL',
       price: 90,
@@ -322,8 +326,111 @@ describe('ProductDetailClient add to cart', () => {
       />,
     );
 
-    expect(screen.getByText('暂时缺货')).toBeInTheDocument();
-    expect(screen.getByText('预计 2-3 周')).toBeInTheDocument();
+    const overview = screen.getByRole('region', { name: '核心概览' });
+    const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    expect(within(overview).getByText('暂时缺货')).toBeInTheDocument();
+    expect(within(overview).getByText('预计 2-3 周')).toBeInTheDocument();
+    expect(within(aside).getByText('暂时缺货')).toBeInTheDocument();
+    expect(within(aside).getByText('预计 2-3 周')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '缺货' })).toBeDisabled();
+  });
+
+  it('uses the sole package id without showing duplicate options', () => {
+    const product: Product = {
+      id: 'parent', brand: 'Sample', catalogNumber: 'PARENT', name: 'Sample', price: 40, spec: '50 mL', inStock: true,
+      displayPrice: { salePrice: 40, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+    render(<ProductDetailClient product={product} related={[]}
+      variants={[{ ...product, id: 'package-id', variantId: 'package-id', catalogNumber: 'PACKAGE' }]} />);
+    expect(screen.queryByText('选择规格')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '加入购物车' }));
+    expect(addItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'parent', variantId: 'package-id', catalogNumber: 'PACKAGE' }));
+  });
+
+  it('keeps a size sibling’s own product ID', () => {
+    const product: Product = {
+      id: 'size-small', brand: 'SynBio', catalogNumber: 'SYN-100T', name: '合成商品', spec: '10 mL', inStock: true,
+      displayPrice: { salePrice: 100, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+    render(<ProductDetailClient product={product} related={[]}
+      variants={[{ ...product, id: 'size-large', catalogNumber: 'SYN-100L', spec: '100 mL' }]} />);
+    fireEvent.click(screen.getByRole('radio', { name: /100 mL/ }));
+    expect(router.replace).toHaveBeenCalledWith('/products/SYN-100L?brand=SynBio');
+  });
+
+  it('sends an inquiry-mode product directly to inquiry, even with a configured price and no stock', () => {
+    const product: Product = {
+      id: 'quote-id', catalogNumber: 'INQUIRY-1', brand: 'Sample', name: 'Sample inquiry item', spec: '50 mL',
+      pricingMode: 'inquiry', inStock: false, displayPrice: { salePrice: 987.65, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+    render(<ProductDetailClient product={product} variants={[]} related={[]} />);
+    expect(screen.getByText('需询价')).toBeInTheDocument();
+    expect(screen.queryByText(/987\.65/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '加入购物车' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '提交询价' }));
+    expect(addItem).not.toHaveBeenCalled();
+    expect(addQuickOrderItem).toHaveBeenCalledWith({ name: product.name, brand: product.brand, catalogNumber: product.catalogNumber, quantity: 1, unit: '50 mL' });
+    expect(router.push).toHaveBeenCalledWith('/inquiry');
+  });
+
+  it('桌面端状态胶囊置于右侧示意上方、参考文档置底并在价格栏显示当前活动', () => {
+    render(
+      <ProductDetailClient
+        product={{
+          id: 'p-promo-layout',
+          brand: 'Sample',
+          catalogNumber: 'PROMO-001',
+          name: '合成特价一抗',
+          category: '一抗',
+          price: 100,
+          displayPrice: {
+            salePrice: 50,
+            strikethroughPrice: 100,
+            showGuestDiscount: false,
+            isPromo: true,
+            hasPrice: true,
+          },
+          inStock: true,
+          stockQuantity: 20,
+          cofaUrl: 'https://example.com/coa.pdf',
+        }}
+        variants={[]}
+        related={[]}
+      />,
+    );
+
+    const overview = screen.getByRole('region', { name: '核心概览' });
+    const mobileOverviewBar = overview.querySelector('.md\\:hidden .libereal-badge')?.parentElement;
+    expect(mobileOverviewBar).not.toBeNull();
+    expect(mobileOverviewBar!).toHaveClass('md:hidden');
+
+    const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    expect(aside.className).toContain('md:top-[calc(var(--site-header-visible-height,0px)+0.5rem)]');
+    const sidebarScroll = aside.querySelector('[data-product-sidebar-scroll]');
+    expect(sidebarScroll).not.toBeNull();
+    expect(sidebarScroll!).toHaveClass('md:overflow-y-auto', 'md:overscroll-contain');
+    const desktopStatusBar = aside.querySelector('[data-product-status-bar]');
+    const desktopFigure = aside.querySelector('figure');
+    expect(desktopStatusBar).toBeInTheDocument();
+    expect(desktopStatusBar).toHaveClass('hidden', 'md:flex');
+    expect(within(desktopStatusBar as HTMLElement).getByText('现货')).toBeInTheDocument();
+    expect(within(desktopStatusBar as HTMLElement).getByText('促销中')).toBeInTheDocument();
+    expect(desktopFigure).not.toBeNull();
+    expect(
+      desktopStatusBar!.compareDocumentPosition(desktopFigure!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const promoNotice = within(aside).getByRole('region', { name: '当前活动' });
+    expect(within(promoNotice).getByText('限时活动价')).toBeInTheDocument();
+    expect(within(promoNotice).getByRole('link', { name: /查看活动专区/ })).toHaveAttribute('href', '/promotions');
+
+    expect(within(aside).queryByRole('heading', { name: '参考文档' })).toBeNull();
+    const docsSection = document.getElementById('sec-docs');
+    expect(docsSection).not.toBeNull();
+    expect(within(docsSection!).getByRole('heading', { name: '参考文档' })).toBeInTheDocument();
+    expect(within(docsSection!).getByRole('link', { name: 'CoA 分析证书' })).toHaveAttribute(
+      'href',
+      'https://example.com/coa.pdf',
+    );
   });
 });

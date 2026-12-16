@@ -1,17 +1,26 @@
 'use client';
 
 import { useState } from 'react';
+import { workbenchControl, workbenchPrimaryHover } from '@/components/admin/workbench/workbench-styles';
 import type { purchaseWorkspace } from '@/lib/purchase-orders';
 import type { PurchaseTerms } from '@/lib/purchase-terms';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import DocumentDigestField from './DocumentDigestField';
 
 export type Workspace = Awaited<ReturnType<typeof purchaseWorkspace>>;
 export type Line = Workspace['lines'][number];
 export type Purchase = Workspace['orders'][number];
 export const money = (v: number | undefined) => v == null ? '待核实' : new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'}).format(v/100);
-export const field = 'rounded border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-950';
-export const button = 'rounded border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50';
-export const primary = 'rounded bg-slate-900 px-3 py-1.5 text-sm text-white hover:bg-slate-700 disabled:opacity-50';
+export const field = `${uiSurfaces.input} ${workbenchControl} min-w-0 rounded-[var(--brand-border-radius)] px-3 py-2 text-sm tabular-nums`;
+export const button = `${uiSurfaces.buttonSecondary} ${workbenchControl} rounded-[var(--brand-border-radius)] px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50`;
+export const primary = `${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} rounded-[var(--brand-border-radius)] px-3.5 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50`;
+export const workbenchCard = `rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.panel} ${uiSurfaces.text}`;
+export const workbenchSubtleBox = `rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] p-3 text-sm ${uiSurfaces.text}`;
+export const workbenchWarningBox = 'rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-sm text-[var(--brand-color-warning-text)]';
+export const workbenchErrorBox = 'rounded-[var(--brand-border-radius)] border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-3 text-sm text-[var(--brand-color-error-text)]';
+export const workbenchSuccessBox = 'rounded-[var(--brand-border-radius)] border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] p-3 text-sm text-[var(--brand-color-success-text)]';
+export const workbenchPreviewBox = `rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-4 text-sm ${uiSurfaces.text}`;
+export const workbenchPreBox = `overflow-auto whitespace-pre-wrap break-all rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-container)] p-2.5 text-xs ${uiSurfaces.text}`;
 export const statuses = { draft:'待独立批准',approved:'采购已批准',ordered:'已登记供应商订购',on_hold:'供货变化待处理',superseded:'草稿已归并' };
 export const actionNames = { approve:'批准采购单',approve_lead_time:'单独批准超长订货周期',register_order:'登记供应商订购结果',record_payment:'登记实际付款',
   review_payment_time:'补核原银行付款时间',
@@ -45,9 +54,9 @@ const localDate = (iso?:string) => {
 
 export function LineDetails({line}:{line:Pick<Line,'source'|'terms'>}) {
   const {source,terms} = line;
-  return <div className="space-y-1 text-sm">
-    <strong>{source.name} · {source.quantity} {source.unit ?? '件'}</strong>
-    <p>{[source.brand,source.catalogNumber,source.spec].filter(Boolean).join(' · ')}</p>
+  return <div className={`space-y-1 text-sm tabular-nums ${uiSurfaces.text}`}>
+    <strong className={uiSurfaces.titleText}>{source.name} · {source.quantity} {source.unit ?? '件'}</strong>
+    <p className={uiSurfaces.textSecondary}>{[source.brand,source.catalogNumber,source.spec].filter(Boolean).join(' · ')}</p>
     <p>供货方 {terms.supplier || '待核实'}　收款方 {terms.payee || '待核实'}</p>
     <p>采购单价 {money(terms.unitPriceCents)}　行应付 {money(terms.linePayableCents)}　{terms.taxBasis === 'included' ? '单价含税' : terms.taxBasis === 'excluded' ? '单价未税' : '税费口径待核实'}</p>
     <p>付款条件　{terms.paymentTerms || '待供应商确认'}</p>
@@ -111,21 +120,21 @@ export default function PurchaseLineForm({line,enabled,busy,save}:{line:Line;ena
   const [terms,setTerms]=useState(line.terms);
   const [checkedEvidence,setCheckedEvidence]=useState(false);
   const written=line.source.written;
-  return <article className="space-y-3 rounded border border-slate-200 p-4">
-    <div className="flex flex-wrap items-center justify-between gap-2"><strong>{line.source.name} · {line.source.quantity} {line.source.unit ?? '件'}</strong>
-      <span className="text-xs text-slate-600">经办人 {line.ownerId}</span></div>
-    <p className="text-sm">{[line.source.brand,line.source.catalogNumber,line.source.spec].filter(Boolean).join(' · ')}</p>
-    {line.availableQuantity !== line.source.quantity && <p className="text-sm">客户订单行当前未发货 {line.availableQuantity} {line.source.unit ?? '件'}</p>}
-    {written && <div className="rounded bg-slate-50 p-3 text-sm">
+  return <article className={`space-y-3 ${workbenchCard}`}>
+    <div className="flex flex-wrap items-center justify-between gap-2"><strong className={uiSurfaces.titleText}>{line.source.name} · {line.source.quantity} {line.source.unit ?? '件'}</strong>
+      <span className={`text-xs ${uiSurfaces.textSecondary}`}>经办人 {line.ownerId}</span></div>
+    <p className={`text-sm ${uiSurfaces.textSecondary}`}>{[line.source.brand,line.source.catalogNumber,line.source.spec].filter(Boolean).join(' · ')}</p>
+    {line.availableQuantity !== line.source.quantity && <p className="text-sm tabular-nums">客户订单行当前未发货 {line.availableQuantity} {line.source.unit ?? '件'}</p>}
+    {written && <div className={`space-y-1 tabular-nums ${workbenchSubtleBox}`}>
       <p>原供应商回复　{written.supplier} · {money(written.unitPriceCents)}</p><p>{written.conditions}</p>
       <p>{written.leadTime}</p><p>依据　{written.channel} · {written.reference}</p>
     </div>}
-    {line.missing.length>0 && <p className="text-sm text-amber-800">待补　{line.missing.join('、')}</p>}
-    {line.purchaseOrderId && <p className="break-all text-xs">采购单 {line.purchaseOrderId}</p>}
-    {enabled && <details><summary className="cursor-pointer text-sm font-medium">编辑本行采购资料</summary>
-      <form className="mt-3 space-y-3" onSubmit={async e=>{e.preventDefault();await save(line,terms,checkedEvidence);}}>
+    {line.missing.length>0 && <p className={workbenchWarningBox}>待补　{line.missing.join('、')}</p>}
+    {line.purchaseOrderId && <p className={`break-all text-xs tabular-nums ${uiSurfaces.textSecondary}`}>采购单 {line.purchaseOrderId}</p>}
+    {enabled && <details><summary className={`cursor-pointer text-sm font-medium ${uiSurfaces.textInteractive}`}>编辑本行采购资料</summary>
+      <form className="mt-3 space-y-3 border-t border-[var(--brand-color-hairline)] pt-3" onSubmit={async e=>{e.preventDefault();await save(line,terms,checkedEvidence);}}>
         <PurchaseLineFields line={line} values={terms} onChange={newTerms => { setTerms(newTerms); setCheckedEvidence(false); }}/>
-        <label className="flex gap-2 text-sm"><input type="checkbox" checked={checkedEvidence} onChange={e => setCheckedEvidence(e.target.checked)}/>
+        <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={checkedEvidence} onChange={e => setCheckedEvidence(e.target.checked)}/>
           我已核对本行供货方、收款方、付款条件和交期的书面原件
         </label>
         <button disabled={busy} className={button}>保存本行资料</button>

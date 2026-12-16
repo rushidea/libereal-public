@@ -1,3 +1,4 @@
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession, requireAdmin } from '@/lib/session';
@@ -23,6 +24,7 @@ import {
   buildDualWalletPreviewLines,
   parseDualWalletCheckoutIntent,
   toCustomerSafeDualWalletSummary,
+  validateDualWalletPaymentCompatibility,
 } from '@/lib/points-dual-wallet-checkout';
 import { commitOrderDualWalletAllocation, previewDualWalletCheckout } from '@/lib/points-dual-wallet-service';
 import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
@@ -39,6 +41,7 @@ import { quoteIsExpired, quoteValidUntilPassed } from '@/lib/quote-expiry';
 import { settleExpiredQuotes } from '@/lib/quote-expiry-settle';
 import { assertBrandDiscountPricesCurrent, discountPricingFailure } from '@/lib/pricing';
 import { jsonObject } from '@/lib/order-catalog-repricing';
+import { CustomerUnavailableProductError } from '@/lib/product-visibility';
 
 class InquiryAcceptRejected extends Error {
   code: 'INQUIRY_DECLINED' | 'INQUIRY_CLOSED' | 'INQUIRY_ARCHIVED' | 'INQUIRY_NOT_ACCEPTABLE';
@@ -50,8 +53,19 @@ class InquiryAcceptRejected extends Error {
   }
 }
 
+class CommerceAccountBlocked extends Error {
+  readonly code: 'ACCOUNT_DEACTIVATED' | 'ACCOUNT_FROZEN' | 'ACCOUNT_BLOCKED';
+
+  constructor(code: CommerceAccountBlocked['code'], message: string) {
+    super(message);
+    this.name = 'CommerceAccountBlocked';
+    this.code = code;
+  }
+}
+
 interface OrderItem {
   productId?: string | null;
+  catalogNumber?: string | null;
   name: string;
   price: number;
   quantity: number;
@@ -79,13 +93,13 @@ export async function POST(
   try {
     const body = await req.json() as Record<string, unknown>;
     const { itemIndices, quantities, quoteId, quoteVersion, acceptanceAttemptId, paymentMethod, personalPoints, groupPoints, groupId,
-      pointsMode, requestedRebatePoints, requestedCashWalletCents, useGroupWallets } = body as {
+      pointsMode, requestedRebatePoints, requestedCashWalletCents, walletSource, useGroupWallets } = body as {
       itemIndices?: unknown; quantities?: unknown; quoteId?: unknown; quoteVersion?: unknown; acceptanceAttemptId?: unknown;
       paymentMethod?: unknown; personalPoints?: unknown; groupPoints?: unknown; groupId?: unknown;
-      pointsMode?: unknown; requestedRebatePoints?: unknown; requestedCashWalletCents?: unknown; useGroupWallets?: unknown;
+      pointsMode?: unknown; requestedRebatePoints?: unknown; requestedCashWalletCents?: unknown; walletSource?: unknown; useGroupWallets?: unknown;
     };
     const dualIntent = parseDualWalletCheckoutIntent({
-      pointsMode, requestedRebatePoints, requestedCashWalletCents, useGroupWallets, personalPoints, groupPoints,
+      pointsMode, requestedRebatePoints, requestedCashWalletCents, walletSource, useGroupWallets, personalPoints, groupPoints,
     });
     if (!dualIntent.ok) {
       return NextResponse.json({ error: dualIntent.error }, { status: 400 });
@@ -112,12 +126,34 @@ export async function POST(
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { id: true, role: true, email: true, emailVerified: true },
+      select: {
+        id: true,
+        role: true,
+        email: true,
+        emailVerified: true,
+        isFrozen: true,
+        deactivatedAt: true,
+        isBlacklisted: true,
+        approvalStatus: true,
+      },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
     const isAdmin = user.role === 'admin';
+    // A stale or mocked session must not let a deactivated customer accept a
+    // quote. Administrators can still accept on behalf of a customer.
+    if (!isAdmin) {
+      if (user.deactivatedAt) {
+        return NextResponse.json({ error: '账户已停用，暂时无法接受报价或提交订单。', code: 'ACCOUNT_DEACTIVATED' }, { status: 403 });
+      }
+      if (user.isFrozen) {
+        return NextResponse.json({ error: '账户已冻结，暂时无法接受报价或提交订单。', code: 'ACCOUNT_FROZEN' }, { status: 403 });
+      }
+      if (user.isBlacklisted || user.approvalStatus === 'rejected') {
+        return NextResponse.json({ error: '账户当前无法接受报价或提交订单。', code: 'ACCOUNT_BLOCKED' }, { status: 403 });
+      }
+    }
     // 管理员代客接受报价不能代扣客户积分。未传或 0 仍可接受。不新增权限。
     // 代接受生成且尚未支付的订单，由客户本人在付款前调用 POST /api/orders/:orderId/prepay-settlement 选择积分和优惠券。管理员不能代选。
     // 已过期报价（status 为 expired，或 sent 且 validUntil 已到）不能接受，返回 QUOTE_EXPIRED，并把询价标为 quote_expired。不新增权限。
@@ -213,6 +249,7 @@ export async function POST(
 
         orderItems.push({
           productId: item.productId || null,
+          catalogNumber: item.catalogNumber,
           name: item.name,
           price: item.unitPrice,
           quantity: qty,
@@ -254,6 +291,12 @@ export async function POST(
       }
       if (dualIntent.mode === 'dual_wallet' && !normalizedPayment) {
         return NextResponse.json({ error: '请选择有效的付款方式' }, { status: 400 });
+      }
+      if (dualIntent.mode === 'dual_wallet') {
+        const paymentCompat = validateDualWalletPaymentCompatibility(normalizedPayment, dualIntent.requestedCashWalletCents);
+        if (!paymentCompat.ok) {
+          return NextResponse.json({ error: paymentCompat.error, code: paymentCompat.code }, { status: 400 });
+        }
       }
       if (dualIntent.mode === 'dual_wallet' && !pointsUserId) {
         return NextResponse.json({ error: '订单缺少客户，不能使用双钱包结算' }, { status: 400 });
@@ -300,6 +343,7 @@ export async function POST(
           lines: dualLines,
           requestedRebatePoints: dualIntent.requestedRebatePoints,
           requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+          walletSource: dualIntent.walletSource,
           useGroupWallets: dualIntent.useGroupWallets,
         });
         if (!preview.ok) {
@@ -343,7 +387,8 @@ export async function POST(
       const orderAdjustmentTotal = dualPreview ? dualPreview.amounts.adjustmentTotal : (settled?.amounts.adjustmentTotal ?? 0);
       const orderAdjustments = dualPreview?.adjustments ?? settled?.adjustments ?? [];
 
-      const orderStatus = initialOrderStatus(orderPaymentMethod);
+      const fullyCoveredByPoints = orderTotal <= 0;
+      const orderStatus = fullyCoveredByPoints ? 'pending' : initialOrderStatus(orderPaymentMethod);
       const pointsAudit = {
         ...quoteAcceptancePointsAudit(orderTotal),
         pointsRedeemed: dualPreview
@@ -352,6 +397,7 @@ export async function POST(
       };
       const { orderId, allOrdered, creditReviewRequired, creditReviewSummary } = await withAllocatedInquiryOrderNumber(prisma, id, async (tx, orderId, inquiryOrderSeq) => {
         let allOrdered = false;
+        if (isAdmin || inquiry.userId !== user.id) await assertCustomerNotDeactivated(tx, inquiry.userId, inquiry.email);
         const current = await tx.quote.findFirst({ where: { inquiryId: id }, orderBy: { version: 'desc' }, include: { items: true } });
         if (current && (current.status === 'expired' || quoteValidUntilPassed(current.validUntil))) {
           throw new Error('QUOTE_EXPIRED');
@@ -359,10 +405,37 @@ export async function POST(
         if (!current || current.id !== quote.id || current.version !== quote.version || current.status !== 'sent') {
           throw new Error('QUOTE_CONFLICT');
         }
+        const currentItems = new Map(current.items.map((item) => [item.id, item]));
+        if (accepted.some(({ quoteItemId }, index) => {
+          const item = currentItems.get(quoteItemId);
+          const snapshot = orderItems[index];
+          return !item || (item.productId || null) !== snapshot.productId || item.catalogNumber !== snapshot.catalogNumber
+            || (item.metadata || null) !== snapshot.metadata;
+        })) throw new Error('QUOTE_CONFLICT');
         const currentInquiry = await tx.inquiry.findUnique({
           where: { id },
           select: { status: true, archivedAt: true },
         });
+        if (!isAdmin) {
+          const currentUser = await tx.user.findUnique({
+            where: { id: user.id },
+            select: {
+              isFrozen: true,
+              deactivatedAt: true,
+              isBlacklisted: true,
+              approvalStatus: true,
+            },
+          });
+          if (!currentUser || currentUser.deactivatedAt) {
+            throw new CommerceAccountBlocked('ACCOUNT_DEACTIVATED', '账户已停用，暂时无法接受报价或提交订单。');
+          }
+          if (currentUser.isFrozen) {
+            throw new CommerceAccountBlocked('ACCOUNT_FROZEN', '账户已冻结，暂时无法接受报价或提交订单。');
+          }
+          if (currentUser.isBlacklisted || currentUser.approvalStatus === 'rejected') {
+            throw new CommerceAccountBlocked('ACCOUNT_BLOCKED', '账户当前无法接受报价或提交订单。');
+          }
+        }
         const blocked = currentInquiry
           ? inquiryQuoteAcceptBlock(currentInquiry)
           : { code: 'INQUIRY_NOT_ACCEPTABLE' as const, error: '当前询价不能确认报价' };
@@ -383,7 +456,8 @@ export async function POST(
             lines: dualPreview.lines,
             requestedRebatePoints: dualIntent.mode === 'dual_wallet' ? dualIntent.requestedRebatePoints : 0,
             requestedCashWalletCents: dualIntent.mode === 'dual_wallet' ? dualIntent.requestedCashWalletCents : 0,
-            useGroupWallets: dualIntent.mode === 'dual_wallet' ? dualIntent.useGroupWallets : true,
+            walletSource: dualIntent.mode === 'dual_wallet' ? dualIntent.walletSource : 'personal',
+            useGroupWallets: dualIntent.mode === 'dual_wallet' ? dualIntent.useGroupWallets : false,
           });
           if (!recheck.ok) {
             throw new Error(`POINTS_PRECHECK:${recheck.error}`);
@@ -407,8 +481,10 @@ export async function POST(
         } else if (settled?.pointsBreakdown && pointsUserId) {
           await assertCheckoutPointsAvailable(tx, pointsUserId, settled.amountsBeforePoints.total, settled.intent);
         }
-        await assertQuoteAcceptanceStock(tx, orderItems.map((item) => ({
+        const identities = await assertQuoteAcceptanceStock(tx, orderItems.map((item) => ({
           productId: item.productId ?? null,
+          catalogNumber: item.catalogNumber,
+          name: item.name,
           quantity: item.quantity,
           metadata: item.metadata ?? null,
         })));
@@ -455,7 +531,7 @@ export async function POST(
           total: orderTotal,
           status: orderStatus,
           ...(scopedAttemptId ? { checkoutAttemptId: scopedAttemptId, checkoutRequestFingerprint: fingerprint } : {}),
-          autoCloseAt: orderAutoCloseAt(orderPaymentMethod),
+          autoCloseAt: fullyCoveredByPoints ? null : orderAutoCloseAt(orderPaymentMethod),
           paymentMethod: orderPaymentMethod,
           pointsPersonal: settled?.pointsBreakdown?.personalPoints ?? 0,
           pointsGroup: settled?.pointsBreakdown?.groupPoints ?? 0,
@@ -472,7 +548,8 @@ export async function POST(
             },
           } : {}),
           orderItems: {
-            create: toOrderItemCreates(orderItems as unknown as Array<Record<string, unknown>>),
+            create: toOrderItemCreates(orderItems.map((item, index) => ({ ...item, ...identities[index] })))
+              .map((item, index) => ({ ...item, inventoryExempt: identities[index].inventoryExempt })),
           },
           statusHistory: {
             create: {
@@ -520,7 +597,7 @@ export async function POST(
             orderItems: { orderBy: { position: 'asc' }, select: { id: true, position: true } },
           },
         } : {}) });
-        await reserveOrderInventory(tx, created.id, session.user.id as string, '询价转订单预占规格库存', { variantLinesOnly: true });
+        await reserveOrderInventory(tx, created.id, session.user.id as string, '询价转订单预占库存', { catalogLinesOnly: true });
         if (txDualPreview && pointsUserId) {
           const lineIdToOrderItemId = new Map(
             (created as typeof created & { orderItems: Array<{ id: string; position: number }> }).orderItems.map(
@@ -598,6 +675,11 @@ export async function POST(
     } catch (e) {
       const discountError = discountPricingFailure(e);
       if (discountError) return NextResponse.json({ error: discountError, code: 'QUOTE_VERSION_CONFLICT' }, { status: 409 });
+      if (e instanceof AmbiguousCheckoutCustomerError) return e.response();
+      if (e instanceof DeactivatedCustomerError) return e.response();
+      if (e instanceof CustomerUnavailableProductError) {
+        return NextResponse.json({ error: `${e.customerMessage}，无法确认报价。`, catalogNumber: e.catalogNumber }, { status: 400 });
+      }
       if (isVariantStockInsufficientError(e)) {
         return NextResponse.json({ error: VARIANT_STOCK_INSUFFICIENT_MESSAGE, code: VARIANT_STOCK_INSUFFICIENT }, { status: 400 });
       }
@@ -605,7 +687,7 @@ export async function POST(
         const message = e.message.replace(/^POINTS_(PRECHECK|APPLY):/, '');
         return NextResponse.json({ error: message }, { status: 400 });
       }
-      if (e instanceof Error && e.message === 'INSUFFICIENT_STOCK') {
+      if (e instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(e.message)) {
         return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
       }
       if (e instanceof Error && e.message === 'CREDIT_ACCOUNT_SUSPENDED') {
@@ -619,6 +701,9 @@ export async function POST(
       }
       if (e instanceof InquiryAcceptRejected) {
         return NextResponse.json({ error: e.message, code: e.code }, { status: 409 });
+      }
+      if (e instanceof CommerceAccountBlocked) {
+        return NextResponse.json({ error: e.message, code: e.code }, { status: 403 });
       }
       if (e instanceof Error && e.message === 'QUOTE_EXPIRED') {
         await settleExpiredQuotes(prisma, [id]);

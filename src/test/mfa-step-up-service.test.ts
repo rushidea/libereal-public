@@ -11,6 +11,8 @@ import { testDatabasePath } from './test-database-path';
 
 function createSchema(db: Database.Database): void {
   db.exec(`
+    CREATE TABLE User (id TEXT PRIMARY KEY, deactivatedAt DATETIME);
+    INSERT INTO User(id) VALUES ('user-1');
     CREATE TABLE MfaSetting (
       id TEXT PRIMARY KEY,
       userId TEXT NOT NULL UNIQUE,

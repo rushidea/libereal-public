@@ -5,7 +5,8 @@ import { useSession } from 'next-auth/react';
 import { useAccountConfirmation, useAccountNotice } from '@/components/account/AccountRecordState';
 import { EmptyState, InputAffix, KeyValueList, LoadingButton, StatusDot } from '@/components/ui';
 import { Coins, Users, Plus, Trash2 } from 'lucide-react';
-import { formatPoints, formatYuanFromCents } from '@/lib/points';
+import { pointsDisplayText } from '@/components/points/PointsHistoryTable';
+import { formatBluePointsFromCents, parseBluePointsToCents, formatPoints, formatYuanFromCents } from '@/lib/points';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { CheckoutDualWalletBalance } from '@/components/checkout/CheckoutPaymentFields';
 
@@ -36,6 +37,7 @@ type Props = {
 export default function PointsTopupSection({ balance, onBalanceChange }: Props) {
   const [targetType, setTargetType] = useState<'personal' | 'group'>('personal');
   const [points, setPoints] = useState('');
+  const cents = parseBluePointsToCents(points);
   const [error, setError] = useState('');
   const [groupName, setGroupName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
@@ -81,9 +83,8 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
 
   async function handleTopup() {
     setError('');
-    const cents = Math.round(Number(points) * 100);
-    if (!Number.isFinite(cents) || cents <= 0 || Math.abs(Number(points) * 100 - cents) > 1e-6) {
-      setError('请输入有效的充值金额（最多两位小数）');
+    if (!cents) {
+      setError('请输入正数，最多保留两位小数。');
       return;
     }
     const amountYuan = cents / 100;
@@ -212,16 +213,16 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
       <div className="grid sm:grid-cols-2 gap-4">
         <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-4`}>
           <div className={`mb-1 flex items-center gap-2 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
-            <Coins className="w-4 h-4" /> 个人双钱包与历史积分
+            <Coins className="w-4 h-4" /> 个人积分
           </div>
           {balance?.dualWallet ? (
             <div className="space-y-1.5">
               <div className={`text-[length:var(--type-section)] font-medium tabular-nums ${uiSurfaces.titleText}`}>
-                现金钱包 {formatYuanFromCents(balance.dualWallet.personal.cashWalletCents)}
+                蓝色积分 {formatBluePointsFromCents(balance.dualWallet.personal.cashWalletCents)} 蓝分
               </div>
               <KeyValueList className="tabular-nums" items={[
-                { label: '可用返利', value: `${formatPoints(balance.dualWallet.personal.rebatePoints)} 积分` },
-                { label: '待结算', value: `${formatPoints(balance.dualWallet.personal.pendingRebatePoints)} 积分` },
+                { label: '可用绿色积分', value: `${formatPoints(balance.dualWallet.personal.rebatePoints)} 绿分` },
+                { label: '待解冻绿色积分', value: `${formatPoints(balance.dualWallet.personal.pendingRebatePoints)} 绿分` },
               ]} />
               {(balance.personalPoints ?? 0) > 0 && (
                 <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.mutedText}`}>
@@ -240,17 +241,17 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
         </div>
         <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-4`}>
           <div className={`mb-1 flex items-center gap-2 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
-            <Users className="w-4 h-4" /> 课题组钱包与积分
+            <Users className="w-4 h-4" /> 课题组积分
           </div>
           {balance?.group ? (
             <>
               {balance.dualWallet?.group ? (
                 <div className="space-y-1">
                   <div className={`text-[length:var(--type-section)] font-medium tabular-nums ${uiSurfaces.titleText}`}>
-                    {groupUsable ? formatYuanFromCents(balance.dualWallet.group.cashWalletCents) : '—'}
+                    {groupUsable ? `蓝色积分 ${formatBluePointsFromCents(balance.dualWallet.group.cashWalletCents)} 蓝分` : '—'}
                   </div>
                   <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.mutedText}`}>
-                    {groupUsable ? `可用返利 ${formatPoints(balance.dualWallet.group.rebatePoints)} 积分` : '待审核通过后可用'}
+                    {groupUsable ? `可用绿色积分 ${formatPoints(balance.dualWallet.group.rebatePoints)} 绿分` : '待审核通过后可用'}
                     {balance.group.points > 0 ? ` · 历史 ${formatPoints(balance.group.points)}` : ''}
                   </p>
                 </div>
@@ -273,7 +274,7 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
       </div>
 
       <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-5`}>
-        <h3 className={`mb-3 font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>支付宝现金钱包充值</h3>
+        <h3 className={`mb-3 font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>购买蓝色积分（1 蓝分 = 1 元，保留两位小数）</h3>
         <div className="mb-3 flex flex-wrap gap-2">
           <button
             type="button"
@@ -282,7 +283,7 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
               targetType === 'personal' ? `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!` : uiSurfaces.button
             } min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
           >
-            充到个人现金钱包
+            个人账户
           </button>
           <button
             type="button"
@@ -292,29 +293,29 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
               targetType === 'group' ? `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!` : uiSurfaces.button
             } min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
           >
-            充到课题组现金钱包
+            课题组账户
           </button>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 max-w-md">
           <InputAffix
-            label="现金钱包充值金额（元）"
-            prefix="¥"
+            label="购买蓝色积分"
+            suffix="蓝分"
             type="number"
             min={0.01}
             step="0.01"
             value={points}
             onChange={(e) => setPoints(e.target.value)}
-            placeholder="充值金额（元）"
+            placeholder="输入蓝色积分（如 1.11）"
             className="flex-1 tabular-nums"
           />
-          <LoadingButton onClick={handleTopup} loading={loading} className={`self-end ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>
-            去支付
+          <LoadingButton onClick={handleTopup} loading={loading} disabled={!cents} className={`self-end ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>
+            支付宝支付 {formatYuanFromCents(cents ?? 0)}
           </LoadingButton>
         </div>
         <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)] mt-2">
-          1 元 = ¥1.00 计入现金充值钱包；下单全额可用、不受毛利档位比例限制且永不过期。
+          1 蓝分 = 1 元，保留两位小数。下单可全额抵扣，永不过期。
         </p>
-        {error && <p role="alert" className="mt-2 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{error}</p>}
+        {error && <p role="alert" className="mt-2 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{pointsDisplayText(error)}</p>}
       </div>
 
       <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-5`}>

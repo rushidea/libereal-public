@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 
 export const VARIANT_REMOVAL_BLOCKED = 'VARIANT_REMOVAL_BLOCKED';
 
-export const VARIANT_REMOVAL_REASONS = ['inventory', 'order', 'inquiry', 'quote', 'cart'] as const;
+export const VARIANT_REMOVAL_REASONS = ['inventory', 'order', 'inquiry', 'quote', 'cart', 'priceHistory', 'priceBreak'] as const;
 
 export type VariantRemovalReason = (typeof VARIANT_REMOVAL_REASONS)[number];
 
@@ -12,6 +12,8 @@ const REASON_LABEL: Record<VariantRemovalReason, string> = {
   inquiry: '询价',
   quote: '报价',
   cart: '购物车',
+  priceHistory: '价格历史',
+  priceBreak: '价格阶梯',
 };
 
 export type VariantRemovalCandidate = {
@@ -39,6 +41,8 @@ export type VariantPromotionMembership = {
 
 export type VariantRemovalEvidence = {
   inventoryVariantIds: Iterable<string | null | undefined>;
+  priceHistoryVariantIds?: Iterable<string | null | undefined>;
+  priceBreakVariantIds?: Iterable<string | null | undefined>;
   orderMetadata: Iterable<string | null | undefined>;
   inquiryMetadata: Iterable<string | null | undefined>;
   quoteMetadata: Iterable<string | null | undefined>;
@@ -76,6 +80,9 @@ function removalAdvice(blocked: BlockedVariantRemoval[]): string {
   const pronoun = blocked.length > 1 ? '这些规格' : '该规格';
   const promotionNames = [...new Set(blocked.flatMap((item) => item.promotionNames ?? []))];
   const hasOtherReason = blocked.some((item) => item.reasons.length > 0);
+  if (blocked.some(({ reasons }) => reasons.includes('priceHistory') || reasons.includes('priceBreak'))) {
+    return `${pronoun}不能删除，请使用「停用规格」保留历史价格记录。`;
+  }
   if (promotionNames.length > 0 && !hasOtherReason) {
     const source = promotionNames.length > 1 ? '这些促销' : '促销';
     return `${pronoun}不能删除，请先从${source}中移除${pronoun}后再保存。`;
@@ -122,7 +129,9 @@ export function variantIdsReferencedByCart(itemsJson: string | null | undefined)
   const ids = new Set<string>();
   for (const raw of parsed) {
     if (!raw || typeof raw !== 'object') continue;
-    const product = (raw as { product?: unknown }).product;
+    const item = raw as { product?: unknown; isQuickOrder?: unknown; variantId?: unknown };
+    if (item.isQuickOrder === true) addId(ids, item.variantId);
+    const product = item.product;
     if (!product || typeof product !== 'object') continue;
     const record = product as { variantId?: unknown; id?: unknown; variants?: unknown };
     addId(ids, record.variantId);
@@ -176,6 +185,12 @@ export function findBlockedVariantRemovals(
 
   for (const variantId of evidence.inventoryVariantIds) {
     noteReason(reasonsById, removedIds, variantId ?? null, 'inventory');
+  }
+  for (const variantId of evidence.priceHistoryVariantIds ?? []) {
+    noteReason(reasonsById, removedIds, variantId ?? null, 'priceHistory');
+  }
+  for (const variantId of evidence.priceBreakVariantIds ?? []) {
+    noteReason(reasonsById, removedIds, variantId ?? null, 'priceBreak');
   }
   for (const metadata of evidence.orderMetadata) {
     noteReason(reasonsById, removedIds, variantIdFromItemMetadata(metadata), 'order');
@@ -232,6 +247,8 @@ export async function assertVariantsCanBeRemoved(
     where: { variantId: { in: ids } },
     select: { variantId: true },
   });
+  const prices = await tx.productPrice.findMany({ where: { variantId: { in: ids } }, select: { variantId: true }, distinct: ['variantId'] });
+  const breaks = await tx.productPriceBreak.findMany({ where: { variantId: { in: ids } }, select: { variantId: true }, distinct: ['variantId'] });
   const orderItems = await tx.orderItem.findMany({
     where: { OR: containsAny(ids, 'metadata') },
     select: { metadata: true },
@@ -258,6 +275,8 @@ export async function assertVariantsCanBeRemoved(
 
   const blocked = findBlockedVariantRemovals(removed, {
     inventoryVariantIds: accounts.map((account) => account.variantId),
+    priceHistoryVariantIds: prices.map((price) => price.variantId),
+    priceBreakVariantIds: breaks.map((price) => price.variantId),
     orderMetadata: orderItems.map((item) => item.metadata),
     inquiryMetadata: inquiryItems.map((item) => item.metadata),
     quoteMetadata: quoteItems.map((item) => item.metadata),

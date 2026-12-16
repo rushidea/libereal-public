@@ -156,12 +156,23 @@ async function seedInboundParcel(id: string) {
 
 beforeAll(() => {
   const db = getTestDb();
-  db.exec(readFileSync('prisma/migrations/20260806090000_add_mfa_security_tables/migration.sql', 'utf8'));
+  const idempotentSql = (sql: string) => sql
+    .replaceAll('CREATE TABLE "', 'CREATE TABLE IF NOT EXISTS "')
+    .replaceAll('CREATE UNIQUE INDEX "', 'CREATE UNIQUE INDEX IF NOT EXISTS "')
+    .replaceAll('CREATE INDEX "', 'CREATE INDEX IF NOT EXISTS "');
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='MfaSetting'").get()) {
+    db.exec(idempotentSql(readFileSync('prisma/migrations/20260806090000_add_mfa_security_tables/migration.sql', 'utf8')));
+  }
   // The shared fixture already creates organizations; the customer list also queries memberships.
-  const rbac = readFileSync('prisma/migrations/20260808090000_add_organization_rbac_tables/migration.sql', 'utf8');
-  db.exec(rbac.replace('CREATE TABLE "organizations"', 'CREATE TABLE IF NOT EXISTS "organizations"'));
-  db.exec(readFileSync('prisma/migrations/20260808110000_update_organization_membership_lifecycle/migration.sql', 'utf8'));
-  db.exec(readFileSync('prisma/migrations/20260809130000_add_member_permission_overrides/migration.sql', 'utf8'));
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_roles'").get()) {
+    db.exec(idempotentSql(readFileSync('prisma/migrations/20260808090000_add_organization_rbac_tables/migration.sql', 'utf8')));
+  }
+  const memberCols = db.prepare('PRAGMA table_info("organization_members")').all() as Array<{ name: string }>;
+  const lifecycleSql = readFileSync('prisma/migrations/20260808110000_update_organization_membership_lifecycle/migration.sql', 'utf8');
+  db.exec(memberCols.some(c => c.name === 'pending_role_key') ? lifecycleSql.replace(/ALTER TABLE[\s\S]*?;/, '') : lifecycleSql);
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_member_permissions'").get()) {
+    db.exec(idempotentSql(readFileSync('prisma/migrations/20260809130000_add_member_permission_overrides/migration.sql', 'utf8')));
+  }
 });
 afterAll(() => { closeTestDb(); });
 

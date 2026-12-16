@@ -121,7 +121,7 @@ function cartRows(): CartItem[] {
 }
 
 function placeInCart(...items: CartItem[]) {
-  localStorage.setItem('libereal_guest_cart', JSON.stringify(items));
+  localStorage.setItem('libereal_guest_cart_v2', JSON.stringify(items));
 }
 
 function openDesktopCart() {

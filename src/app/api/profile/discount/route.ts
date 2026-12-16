@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getUserDisplayDiscount, TIER_DISCOUNT_RATES } from '@/lib/discount';
+import { REGISTRATION_STAGES } from '@/lib/registration-stage';
 
 export async function GET() {
   const session = await auth();
@@ -12,15 +13,17 @@ export async function GET() {
   try {
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { discountRate: true, brandDiscounts: true, tier: true, points: true, isFrozen: true },
+      select: { discountRate: true, brandDiscounts: true, tier: true, points: true, isFrozen: true, registrationStage: true },
     });
 
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    // 冻结账户不展示会员折扣信息，统一按目录价（1.0）
-    if (user.isFrozen) {
+    const incompleteProfile = user.registrationStage === REGISTRATION_STAGES.EMAIL_VERIFIED;
+
+    // 冻结账户或待完善资料的非正式账户不展示会员折扣信息，统一按目录价（1.0）
+    if (user.isFrozen || incompleteProfile) {
       return NextResponse.json({
         discountRate: null,
         brandDiscounts: null,
@@ -28,7 +31,8 @@ export async function GET() {
         tierRate: 1,
         displayRate: 1,
         hasPersonalDiscount: false,
-        frozen: true,
+        frozen: Boolean(user.isFrozen),
+        incompleteProfile,
       });
     }
 
@@ -42,6 +46,7 @@ export async function GET() {
       displayRate: getUserDisplayDiscount(user),
       hasPersonalDiscount: user.discountRate != null,
       frozen: false,
+      incompleteProfile: false,
     });
   } catch (err) {
     console.error('[profile/discount GET]', err);

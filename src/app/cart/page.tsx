@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useCart, getCartItemKey, type ProductCartItem } from '@/context/CartContext';
 import Link from 'next/link';
-import { ShoppingCart, Plus, Minus, Trash2, Package, CheckCircle, Zap, History, Save, X, Clock, Loader2 } from 'lucide-react';
+import { ShoppingCart, Plus, Minus, Trash2, Package, CheckCircle, Zap, History, Save, Clock, Loader2 } from 'lucide-react';
 import SiteFooter from '@/components/SiteFooter';
 import WhyChooseUs from '@/components/WhyChooseUs';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -12,7 +12,7 @@ import Breadcrumb from '@/components/Breadcrumb';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useCartItemRemoval } from '@/components/CartPopover';
-import { ConfirmDialog, EmptyState, KeyValueList, NumberTicker } from '@/components/ui';
+import { ConfirmDialog, EmptyState, KeyValueList, Modal, NumberTicker } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { QuickOrderItem } from '@/context/CartContext';
 import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
@@ -23,6 +23,8 @@ import { usePromotionPreview, type CartPromotionPreview } from '@/components/pro
 import CartPromotionPanel from '@/components/promotions/CartPromotionPanel';
 import { groupCartPricedItems } from '@/lib/cart-promotions/cart-grouping';
 import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
+import { formatPoints } from '@/lib/points';
+import { calculateEstimatedRebatePoints } from '@/lib/points-tier-engine';
 
 type ClearCartIntent = Pick<ReturnType<typeof useCart>, 'items' | 'promotionViewerKey' | 'promotionQuoteGeneration'>;
 
@@ -96,8 +98,8 @@ export default function CartPage() {
   const router = useRouter();
   const { data: session } = useSession();
   const [touchState, setTouchState] = useState<{ id: string; startX: number } | null>(null);  const [swipedId, setSwipedId] = useState<string | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
-  const [history, setHistory] = useState<ReturnType<typeof getCartHistory>>([]);
+  const [historyDialog, setHistoryDialog] = useState<{ owner: string | null; records: ReturnType<typeof getCartHistory> } | null>(null);
+  const history = promotionIdentityReady && historyDialog?.owner === promotionViewerKey ? historyDialog.records : null;
 
   const productItems = items.filter(i => !i.isQuickOrder) as ProductCartItem[];
   const quickItems = items.filter(i => i.isQuickOrder) as QuickOrderItem[];
@@ -169,11 +171,24 @@ export default function CartPage() {
       <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
         <AdaptiveHeader showNav={true} />
         <div className="flex-1 flex flex-col items-center justify-center px-4 pb-20">
-          <EmptyState
-            title="购物车是空的"
-            icon={<ShoppingCart className="h-5 w-5" />}
-            primaryAction={{ label: '浏览产品', onClick: () => router.push('/products') }}
-          />
+          {!promotionIdentityReady ? (
+            <div className="space-y-4 text-center">
+              <p role={promotionIdentityError ? 'alert' : 'status'} className={`text-[length:var(--type-body)] ${promotionIdentityError ? uiSurfaces.statusError : uiSurfaces.textSecondary}`}>
+                {promotionIdentityError ? '无法确认登录身份，请重新登录后查看购物车' : '正在核对购物车身份…'}
+              </p>
+              {promotionIdentityError && (
+                <Link href="/login?callbackUrl=/cart" className={`inline-flex min-h-[44px] items-center ${uiSurfaces.primaryButton}`}>
+                  重新登录
+                </Link>
+              )}
+            </div>
+          ) : (
+            <EmptyState
+              title="购物车是空的"
+              icon={<ShoppingCart className="h-5 w-5" />}
+              primaryAction={{ label: '浏览产品', onClick: () => router.push('/products') }}
+            />
+          )}
         </div>
         <MobileBottomNav />
         <SiteFooter />
@@ -259,16 +274,26 @@ export default function CartPage() {
                   return <div key={getCartItemKey(item)} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-[length:var(--type-body)]">
                     <div className="min-w-0 flex-1 basis-40"><Link href={`/products/${item.product.id}`} className={`block break-words font-medium ${uiSurfaces.textInteractiveHover} ${uiSurfaces.titleText}`}>{item.product.name}</Link>
                       <p className={`break-words text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{item.product.catalogNumber}{item.product.spec ? ` · ${item.product.spec}` : ''}</p>
-                      {item.product.pointsBadge && (
-                        <div className="mt-1 flex flex-wrap gap-1.5">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[item.product.pointsBadge.badgeGroup]}`}
-                          >
-                            {item.product.pointsBadge.badgeLabel}
-                            {item.product.pointsBadge.rebatePct > 0 ? ` · 返 ${item.product.pointsBadge.rebatePct}%` : ''}
-                          </span>
-                        </div>
-                      )}
+                      {item.product.pointsBadge && (() => {
+                        const badge = item.product.pointsBadge;
+                        const estLinePoints =
+                          typeof badge.estimatedRebatePoints === 'number' && badge.estimatedRebatePoints > 0
+                            ? badge.estimatedRebatePoints * item.quantity
+                            : badge.rebatePct > 0
+                              ? calculateEstimatedRebatePoints(Math.round((lineTotal ?? 0) * 100), badge.rebatePct / 100)
+                              : 0;
+                        return (
+                          <div className="mt-1 flex flex-wrap gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[badge.badgeGroup]}`}
+                            >
+                              {badge.badgeLabel}
+                              {badge.maxRedemptionCapPct > 0 ? ` · 最高抵扣${badge.maxRedemptionCapPct}%` : ''}
+                              {estLinePoints > 0 ? ` · 预计获得 ${formatPoints(estLinePoints)} Green Point` : ''}
+                            </span>
+                          </div>
+                        );
+                      })()}
                       {otherQualifications.map((line) => <p key={line.id} className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>同时满足 {line.name} 条件</p>)}
                       {row.labels.map((label) => <p key={label} className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>{label}</p>)}
                     </div>
@@ -433,8 +458,7 @@ export default function CartPage() {
               <div className="mt-5 pt-4 border-t border-gray-200 space-y-2">
                 <button
                   onClick={() => {
-                    setHistory(getCartHistory());
-                    setShowHistory(true);
+                    setHistoryDialog({ owner: promotionViewerKey, records: getCartHistory() });
                   }}
                   className={`${uiSurfaces.linkButton} w-full py-2.5`}
                 >
@@ -483,18 +507,9 @@ export default function CartPage() {
 
       <WhyChooseUs />
 
-      {showHistory && (
-        <div className="fixed inset-0 z-site-overlay flex justify-center overflow-y-auto bg-black/50 px-4 pb-4 pt-[calc(var(--site-header-height)+var(--site-header-gap))]" onClick={() => setShowHistory(false)}>
-          <div className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-xl bg-white shadow-[var(--shadow-panel)] dark:bg-slate-100" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-              <h3 className="font-medium text-gray-900 flex items-center gap-2">
-                <History className="w-5 h-5 text-brand-500" /> 购物车历史
-              </h3>
-              <button onClick={() => setShowHistory(false)} className="p-1 hover:bg-gray-100 rounded-lg transition-colors">
-                <X className="w-5 h-5 text-[var(--brand-color-text-secondary)]" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto">
+      {history && (
+        <Modal open title="购物车历史" onClose={() => setHistoryDialog(null)} className="max-w-md">
+          <div className="max-h-[60dvh] overflow-y-auto">
               {history.length === 0 ? (
                 <div className="text-center text-gray-600 py-12 text-[length:var(--type-body)]">暂无保存的历史记录</div>
               ) : (
@@ -504,7 +519,7 @@ export default function CartPage() {
                       key={idx}
                       onClick={() => {
                         restoreFromHistory(idx);
-                        setShowHistory(false);
+                        setHistoryDialog(null);
                         router.push('/cart');
                       }}
                       className="w-full text-left px-5 py-4 hover:bg-gray-50 transition-colors"
@@ -520,9 +535,8 @@ export default function CartPage() {
                   ))}
                 </div>
               )}
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
       <MobileBottomNav />
       <SiteFooter />

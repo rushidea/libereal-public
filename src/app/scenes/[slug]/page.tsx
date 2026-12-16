@@ -22,6 +22,7 @@ import { buildBreadcrumbListJsonLd } from '@/lib/seo/json-ld';
 import { getSceneTheme } from '@/lib/scene-theme';
 import { getSceneUiCopy } from '@/lib/scene-ui-copy';
 import { canonicalSiteUrl } from '@/lib/site-url';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const heroIconsBySlug: Record<string, Array<typeof Package>> = {
   elisa: [Package, LineChart, Wrench],
@@ -160,7 +161,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
           </Link>
         </div>
 
-        <section className={`relative mb-6 overflow-hidden rounded-[var(--brand-border-radius)] border shadow-sm ${theme.heroBorder}`}>
+        <section data-light-tier="hero" className={`relative mb-6 overflow-hidden rounded-[var(--brand-border-radius)] border shadow-sm ${theme.heroBorder} ${uiSurfaces.lightHero}`}>
           {theme.heroIllustration ? (
             <div className="relative z-10 grid gap-0 lg:grid-cols-[1.1fr_0.9fr]">
               <div className="relative min-h-[320px] lg:min-h-[360px]">
@@ -171,7 +172,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
                     : `${scene.title}实验场景示意图`}
                   fill
                   priority
-                  className="object-cover"
+                  className={`object-cover ${uiSurfaces.lightMediaHero}`}
                   sizes="(max-width: 1024px) 100vw, 55vw"
                 />
                 <div className="relative z-10 flex min-h-[320px] flex-col justify-start p-4 sm:min-h-[360px] sm:p-5">
@@ -188,7 +189,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
 
               <div className={`relative border-t border-[var(--brand-color-border)]/80 p-5 sm:p-6 backdrop-blur-[1px] lg:border-l lg:border-t-0 ${theme.heroAsideBg}`}>
                 <div
-                  className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat"
+                  className={`pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat ${uiSurfaces.lightMediaHero}`}
                   style={{ backgroundImage: `url(${theme.heroImage})` }}
                   aria-hidden
                 />
@@ -203,7 +204,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
           ) : (
             <>
               <div
-                className="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat"
+                className={`pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat ${uiSurfaces.lightMediaHero}`}
                 style={{ backgroundImage: `url(${theme.heroImage})` }}
                 aria-hidden
               />

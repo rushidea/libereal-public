@@ -18,7 +18,7 @@ import {
   getProductImageUrl,
 } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
+import { cardFulfillment, variantFulfillment } from '@/lib/product-fulfillment';
 import VariantSelectModal from '@/components/VariantSelectModal';
 
 interface ProductCardProps {
@@ -34,6 +34,7 @@ interface ProductCardProps {
 function toCartProduct(product: Product, variant: ProductVariant): Product {
   return {
     ...product,
+    ...variantFulfillment(product, variant),
     variantId: variant.id,
     catalogNumber: variant.catalogNumber,
     price: variant.price,
@@ -88,16 +89,10 @@ export default function ProductCard({
   const displayCatalogNumber = singleVariant?.catalogNumber ?? product.catalogNumber;
   const displaySpec = singleVariant?.spec ?? (hasMultipleVariants ? undefined : product.spec);
   const displayOriginalPrice = priceDisplay?.strikethroughPrice;
-  const fulfillmentProduct = singleVariant
-    ? {
-        ...product,
-        inStock: singleVariant.inStock ?? product.inStock,
-        stockQuantity: singleVariant.stockQuantity ?? product.stockQuantity,
-        leadTime: singleVariant.leadTime ?? product.leadTime,
-        salesUnit: singleVariant.salesUnit ?? product.salesUnit,
-      }
-    : product;
-  const fulfillment = getProductFulfillmentPresentation(fulfillmentProduct);
+  const fulfillment = cardFulfillment(product);
+  const soldOut = hasMultipleVariants
+    ? variants.every(v => (v.inStock ?? product.inStock) === false)
+    : fulfillment.tone === 'error';
 
   const needsQuote = !hasDisplayPrice && !product.hazardous;
   const inQuickOrder = needsQuote && isInCart;
@@ -146,7 +141,7 @@ export default function ProductCard({
     .filter((tag): tag is string => Boolean(tag));
 
   return (
-    <div className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-[var(--shadow-panel)] hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel}`}>
+    <div data-light-tier="card" className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-[var(--shadow-panel)] hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.lightCard}`}>
       <Link
         href={`/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`}
         className={`relative block aspect-[4/3] overflow-hidden bg-gradient-to-br ${categoryGradient}`}
@@ -157,7 +152,7 @@ export default function ProductCard({
             alt={imageAlt}
             fill
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-            className="object-cover object-center motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]"
+            className={`object-cover object-center ${uiSurfaces.lightMedia} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]`}
           />
         ) : (
           <div className="absolute inset-0 flex items-center justify-center">
@@ -329,13 +324,13 @@ export default function ProductCard({
                 }
                 handleAddToCart();
               }}
-              disabled={!product.inStock || product.hazardous}
+              disabled={(!needsQuote && !isInCart && soldOut) || product.hazardous}
               className={`flex h-[44px] min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-[var(--brand-border-radius-pill)] px-2 text-[length:var(--type-card-button)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:h-[36px] ${promotionAction ? 'shrink-0' : 'flex-1'} ${uiSurfaces.focusRing} ${
                 isInCart || inQuickOrder
                   ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-active)]'
                 : needsQuote
                     ? 'bg-amber-800 text-white hover:bg-amber-900'
-                    : product.inStock
+                    : !soldOut
                       ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] hover:bg-[var(--brand-color-primary-active)]'
                       : 'cursor-not-allowed bg-[var(--brand-color-bg-disabled)] text-[var(--brand-color-text-placeholder)]'
               }`}

@@ -9,6 +9,7 @@ type AlipayPayableOrder = {
   paidAt?: Date | string | null;
   paymentMethod?: string | null;
   status?: string | null;
+  total?: number | null;
 };
 
 export type AlipayPaymentStatus = 'pending' | 'processing' | 'paid' | 'expired' | 'closed' | 'failed' | 'reconciliation';
@@ -62,6 +63,7 @@ export function formatAlipayTimeExpire(createdAt: Date | string): string {
 
 export function canPayOrderWithAlipay(order: AlipayPayableOrder, now = new Date()): boolean {
   if (normalizeOrderPaymentMethod(order.paymentMethod) !== 'alipay' || order.paidAt) return false;
+  if (order.total != null && order.total <= 0) return false;
   if (order.status && !(ALIPAY_PAYABLE_ORDER_STATUSES as readonly string[]).includes(order.status)) return false;
   return now.getTime() < getAlipayPaymentExpiresAt(order.createdAt).getTime();
 }

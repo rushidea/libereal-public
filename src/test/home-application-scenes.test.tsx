@@ -129,7 +129,7 @@ describe('homepage application scenes', () => {
     const firstImage = visibleImages(container)[0].getAttribute('src');
     expect(screen.queryByRole('button', { name: /自动切换场景/ })).toBeNull();
     expect(visibleImages(container)[0].closest('a')).toHaveClass('motion-safe:transition-colors');
-    expect(visibleImages(container)[0]).toHaveClass('motion-safe:transition-transform');
+    expect(visibleImages(container)[0]).toHaveClass('libereal-light-media', 'motion-safe:group-hover:scale-[1.02]');
 
     act(() => { vi.advanceTimersByTime(10_000); });
     expect(visibleImages(container)[0]).toHaveAttribute('src', firstImage);

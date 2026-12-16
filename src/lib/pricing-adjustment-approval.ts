@@ -1,5 +1,4 @@
 import { createHash } from 'crypto';
-import type { PriceAdjustmentRequest } from '@/lib/pricing-adjustment-rules';
 
 function canonical(value: unknown): string {
   if (value instanceof Date) return JSON.stringify(value.toISOString());
@@ -13,7 +12,7 @@ function canonical(value: unknown): string {
 }
 
 /** Bind confirmation to the complete preview, not just its query or first page. */
-export function priceAdjustmentApprovalHash(request: PriceAdjustmentRequest, plan: unknown): string {
+export function priceAdjustmentApprovalHash(request: Record<string, unknown>, plan: unknown): string {
   const content = Object.fromEntries(Object.entries(request).filter(([key]) => key !== 'stepUpToken' && key !== 'approvalHash'));
   return pricingContentHash({ version: 1, request: content, plan });
 }

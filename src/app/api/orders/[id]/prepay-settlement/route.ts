@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { AmbiguousCheckoutCustomerError } from '@/lib/checkout-account';
 import { requireActiveSession } from '@/lib/session';
 import {
   applyOrderPrepaySettlement,
@@ -42,6 +43,7 @@ export async function POST(
     );
     return NextResponse.json(result);
   } catch (error) {
+    if (error instanceof AmbiguousCheckoutCustomerError) return error.response();
     if (error instanceof PrepaySettlementError) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
     }

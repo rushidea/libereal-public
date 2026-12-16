@@ -29,12 +29,12 @@ describe('mergeProductPackageOptions', () => {
     ]);
   });
 
-  it('returns empty when only one distinct package option exists', () => {
+  it('preserves the package id when it is the only distinct option', () => {
     const merged = mergeProductPackageOptions(
       { catalogNumber: 'X-1', spec: '500mL', price: 55 },
       [{ id: 'v-1', catalogNumber: 'X-1', spec: '500mL', price: 55 }],
     );
-    expect(merged).toEqual([]);
+    expect(merged).toEqual([{ id: 'v-1', catalogNumber: 'X-1', spec: '500mL', price: 55 }]);
   });
 });
 

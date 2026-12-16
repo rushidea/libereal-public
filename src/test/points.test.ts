@@ -5,6 +5,10 @@ import {
   validatePointsDelta,
   validatePointsTarget,
   formatPoints,
+  formatBluePointsFromCents,
+  parseBluePointsToCents,
+  formatWalletDelta,
+  WALLET_TYPE_LABELS,
   POINTS_LOG_TYPE_LABELS,
   PRODUCT_CATEGORY_LABELS,
 } from '@/lib/points';
@@ -107,6 +111,7 @@ describe('POINTS_LOG_TYPE_LABELS completeness', () => {
       [
         'admin_adjust',
         'admin_inject',
+        'admin_inject_reverse',
         'admin_undo',
         'cash_topup_alipay',
         'legacy_points_migrate_cash',
@@ -141,5 +146,33 @@ describe('PRODUCT_CATEGORY_LABELS completeness', () => {
     expect(Object.keys(PRODUCT_CATEGORY_LABELS).sort()).toEqual(
       ['digital', 'physical', 'tool'],
     );
+  });
+});
+
+describe('dual-points formatting and parsing', () => {
+  it('formats Blue Points to 2 decimals without money symbols', () => {
+    expect(formatBluePointsFromCents(111)).toBe('1.11');
+    expect(formatBluePointsFromCents(100000)).toBe('1,000.00');
+    expect(formatBluePointsFromCents(0)).toBe('0.00');
+    expect(formatBluePointsFromCents(-250)).toBe('-2.50');
+    expect(formatWalletDelta(111, 'cash_wallet')).toBe('+1.11 蓝分');
+    expect(formatWalletDelta(-250, 'cash_wallet')).toBe('-2.50 蓝分');
+    expect(formatWalletDelta(500, 'rebate_points')).toBe('+500 绿分');
+    expect(WALLET_TYPE_LABELS).toEqual({
+      all: '全部积分',
+      cash_wallet: '蓝色积分',
+      rebate_points: '绿色积分',
+      legacy: '历史积分',
+    });
+  });
+
+  it('parses decimal Blue Points with up to 2 decimal places into exact integer cents', () => {
+    expect(parseBluePointsToCents('1.11')).toBe(111);
+    expect(parseBluePointsToCents('100')).toBe(10000);
+    expect(parseBluePointsToCents(0.05)).toBe(5);
+    expect(parseBluePointsToCents('0.00')).toBe(0);
+    expect(parseBluePointsToCents('1.234')).toBeNull();
+    expect(parseBluePointsToCents('-1.00')).toBeNull();
+    expect(parseBluePointsToCents('abc')).toBeNull();
   });
 });

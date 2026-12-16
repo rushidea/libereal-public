@@ -138,21 +138,19 @@ describe('GET /api/admin/users/[id]', () => {
     seedUser(db, { id: 'u1', email: 'u1@test.com' });
   });
 
-  it('returns customer users by default', async () => {
-    const res = await GET(new NextRequest('http://localhost:3000/api/admin/users') as NextRequest);
-    const json = await res.json();
+  it('returns only the requested customer and omits credential and pricing internals', async () => {
+    getTestDb().prepare("UPDATE User SET password = ?, brandDiscounts = ? WHERE id = 'u1'").run('private', '{}');
+    const res = await GET(new NextRequest('http://localhost:3000/api/admin/users/u1'), { params: Promise.resolve({ id: 'u1' }) });
     expect(res.status).toBe(200);
-    // 1 customer (u1) + admin... wait, GET filters by role='customer' by default
-    expect(json.users.length).toBe(1);
-    expect(json.users[0].email).toBe('u1@test.com');
+    const json = await res.json();
+    expect(json.user).toMatchObject({ id: 'u1', email: 'u1@test.com' });
+    expect(json.user).not.toHaveProperty('password');
+    expect(json.user).not.toHaveProperty('brandDiscounts');
+    expect(json).not.toHaveProperty('users');
   });
 
-  it('returns brandDiscounts parsed to object', async () => {
-    const db = getTestDb();
-    db.prepare('UPDATE User SET brandDiscounts = ? WHERE id = ?').run('{"CST":0.85}', 'u1');
-
-    const res = await GET(new NextRequest('http://localhost:3000/api/admin/users') as NextRequest);
-    const json = await res.json();
-    expect(json.users[0].brandDiscounts).toEqual({ CST: 0.85 });
+  it('returns 404 for missing users', async () => {
+    expect((await GET(new NextRequest('http://localhost/api/admin/users/missing'),
+      { params: Promise.resolve({ id: 'missing' }) })).status).toBe(404);
   });
 });

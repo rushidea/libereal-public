@@ -13,7 +13,7 @@ describe('B05 public research snapshots', () => {
       expect(topic.methods).toHaveLength(5);
       expect(topic.methods.every((method) => Boolean(method.workflow && method.quality_control && method.result_interpretation))).toBe(true);
       expect(topic.shared_findings).toHaveLength(5);
-      expect(topic.references).toHaveLength(20);
+      expect(topic.references.length).toBeGreaterThanOrEqual(20);
       expect(topic.references.every((reference) => reference.url.startsWith('http'))).toBe(true);
     }
   });

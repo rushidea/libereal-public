@@ -1,18 +1,24 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/session';
 import type { Prisma } from '@prisma/client';
 import { alignBrandDiscountsPayload } from '@/lib/discount-brand-align';
+import { authorizePricingWriteRequest, ensurePricingWriteSession } from '@/lib/admin-pricing-write-auth';
 
 export async function POST(request: Request) {
-  const user = await requireAdmin('pricing.write');
-  if (user instanceof NextResponse) return user;
+  const preliminary = await ensurePricingWriteSession();
+  if (preliminary instanceof NextResponse) return preliminary;
 
   try {
-    const body = await request.json();
-    const { templateId, userIds } = body;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: '请求内容格式无效' }, { status: 400 });
+    }
+    const auth = await authorizePricingWriteRequest(request, body);
+    if (auth instanceof NextResponse) return auth;
 
-    if (!templateId) {
+    const { templateId, userIds } = body as { templateId?: unknown; userIds?: unknown };
+
+    if (!templateId || typeof templateId !== 'string') {
       return NextResponse.json({ error: '缺少模板ID' }, { status: 400 });
     }
     if (!Array.isArray(userIds) || userIds.length === 0) {
@@ -25,6 +31,8 @@ export async function POST(request: Request) {
     }
 
     const { serialized, result } = await alignBrandDiscountsPayload(prisma, template.brandDiscounts);
+    const consumeErr = await auth.consume();
+    if (consumeErr) return consumeErr;
 
     const updateData: Prisma.UserUpdateInput = {
       discountRate: template.discountRate,

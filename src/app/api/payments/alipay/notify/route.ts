@@ -23,7 +23,11 @@ const TERMINAL_ATTEMPT_STATUSES = [
 ];
 
 function isInsufficientInventoryError(error: unknown): boolean {
-  return error instanceof Error && error.message === 'INSUFFICIENT_AVAILABLE_INVENTORY';
+  return error instanceof Error && [
+    'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK', 'INSUFFICIENT_STOCK',
+    'INVENTORY_CATALOG_UNRESOLVED', 'INVENTORY_PRODUCT_NOT_FOUND', 'INVENTORY_VARIANT_NOT_FOUND', 'INSUFFICIENT_ACTUAL_INVENTORY',
+    'INVENTORY_RESERVATION_MISMATCH', 'INVENTORY_NEGATIVE_BATCH_RESIDUAL', 'INVENTORY_OPENING_BATCH_CONFLICT', 'INVALID_INVENTORY_QUANTITY',
+  ].includes(error.message);
 }
 
 function isTerminalAttemptStatus(status: string | null | undefined): boolean {
@@ -417,12 +421,12 @@ export async function POST(req: Request) {
           return;
         }
         // 在写入已付款之前预占。库存不足会抛出并回滚，订单不会变成可履约的已付款订单。
-        // 已有预占会跳过，确认订单时再次预占不会重复占用。
+        // 已有预占会复核可履约数量，失效批次必须重新分配，避免重复占用。
         const shouldReserve = !latestAttempt.order.paidAt && !isInactiveOrderStatus(latestAttempt.order.status);
         if (shouldReserve) {
           await tx.$executeRawUnsafe('SAVEPOINT alipay_inventory_reservation');
           try {
-            await reserveOrderInventory(tx, latestAttempt.order.id, null, '支付宝收款预占库存');
+            await reserveOrderInventory(tx, latestAttempt.order.id, null, '支付宝收款预占库存', { catalogLinesOnly: true });
           } catch (error) {
             await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT alipay_inventory_reservation');
             await tx.$executeRawUnsafe('RELEASE SAVEPOINT alipay_inventory_reservation');

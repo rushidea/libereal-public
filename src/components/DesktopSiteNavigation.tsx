@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Atom,
   Archive,
+  ArrowUpRight,
   BookOpen,
   Boxes,
   ChartNoAxesCombined,
@@ -44,7 +45,7 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type DesktopSiteNavigationProps = {
   activeNavId: SiteNavigationId | null;
-  onActiveNavChange: (id: SiteNavigationId | null) => void;
+  onActiveNavChange: (id: SiteNavigationId | null, hover?: boolean) => void;
   onQuickOrder: () => void;
 };
 
@@ -106,6 +107,29 @@ function closeAfter(onActiveNavChange: (id: SiteNavigationId | null) => void) {
 }
 
 const NAV_VIEWPORT_GUTTER = 12;
+
+export function useNavigationHoverIntent() {
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelHover = useCallback(() => {
+    if (hoverTimer.current !== null) {
+      clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+  }, []);
+
+  const scheduleHover = useCallback((onIntent: () => void) => {
+    cancelHover();
+    hoverTimer.current = setTimeout(() => {
+      hoverTimer.current = null;
+      onIntent();
+    }, 120);
+  }, [cancelHover]);
+
+  useEffect(() => cancelHover, [cancelHover]);
+
+  return { cancelHover, scheduleHover };
+}
 
 function placeCascadeSubmenu(trigger: HTMLDivElement) {
   const menu = trigger.querySelector<HTMLElement>(':scope > [data-nav-submenu]');
@@ -249,7 +273,7 @@ function CascadeDropdown({
 
   return (
     <div data-header-popup className={`w-[min(15rem,calc(100vw-2rem))] p-2 ${popupSurface}`}>
-      <p className={`px-3 pb-2 text-[11px] font-semibold ${headerMutedText}`}>{label}</p>
+      <p className={`px-3 pb-2 text-[11px] font-medium ${headerMutedText}`}>{label}</p>
       <div className="space-y-0.5">
         {links.map((link) => (
           <CascadeMenuItem key={link.id} link={link} onClose={onClose} onQuickOrder={onQuickOrder} />
@@ -277,7 +301,7 @@ function DeepCascadeDropdown({
     <div data-header-popup className={`w-[min(62rem,calc(100vw-2rem))] overflow-hidden ${popupSurface}`}>
       <div className="grid max-h-[calc(100vh-8rem)] grid-cols-[12rem_18rem_minmax(0,1fr)] divide-x divide-[var(--brand-color-border-secondary)]">
         <div className="min-w-0 overflow-y-auto p-2">
-          <p className={`px-2 pb-1 text-[11px] font-semibold ${headerMutedText}`}>研究工具</p>
+          <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>研究工具</p>
           <div className="space-y-0.5">
             {links.map((link) => {
               const isDeepLink = link.id === deepLink.id;
@@ -311,7 +335,7 @@ function DeepCascadeDropdown({
         </div>
 
         <div className="min-w-0 overflow-y-auto p-2">
-          <p className={`px-2 pb-1 text-[11px] font-semibold ${headerMutedText}`}>{deepLink.label}</p>
+          <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{deepLink.label}</p>
           <div className="space-y-0.5">
             {deepLink.children?.map((category) => (
               <button
@@ -329,7 +353,7 @@ function DeepCascadeDropdown({
         </div>
 
         <div className="min-w-0 overflow-y-auto p-2">
-          <p className={`px-2 pb-1 text-[11px] font-semibold ${headerMutedText}`}>{activeCategory?.label ?? '选择工具分类'}</p>
+          <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{activeCategory?.label ?? '选择工具分类'}</p>
           <div className="space-y-0.5">
             {activeCategory?.children?.map((tool) => (
               <LinkItem
@@ -386,12 +410,19 @@ function ProductPromotionBrowser({
   onClose: () => void;
   onQuickOrder: () => void;
 }) {
+  const { cancelHover, scheduleHover } = useNavigationHoverIntent();
   const activeBrand = brands.find((brand) => brand.id === activeBrandId) ?? brands[0];
+  const selectBrand = (id: string) => {
+    cancelHover();
+    onBrandChange(id);
+  };
+
+  if (!activeBrand) return null;
 
   return (
     <div className="max-h-[calc(100vh-10rem)] overflow-y-auto p-3">
       <div className={`border-b pb-2 ${popupSection}`}>
-        <p className={`px-2 pb-1 text-[11px] font-semibold ${headerMutedText}`}>促销品牌</p>
+        <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>促销品牌</p>
         <div className="flex flex-wrap gap-1" role="tablist" aria-label="促销品牌">
           {brands.map((brand) => (
             <button
@@ -399,9 +430,10 @@ function ProductPromotionBrowser({
               type="button"
               role="tab"
               aria-selected={activeBrand?.id === brand.id}
-              onClick={() => onBrandChange(brand.id)}
-              onMouseEnter={() => onBrandChange(brand.id)}
-              onFocus={() => onBrandChange(brand.id)}
+              onClick={() => selectBrand(brand.id)}
+              onMouseEnter={() => scheduleHover(() => onBrandChange(brand.id))}
+              onMouseLeave={cancelHover}
+              onFocus={() => selectBrand(brand.id)}
               className={`rounded-[var(--brand-border-radius)] px-2.5 py-1.5 text-xs transition-colors ${activeBrand?.id === brand.id ? `bg-[var(--brand-color-primary-bg)] ${headerInteractiveActive}` : popupItem}`}
             >
               {brand.label}
@@ -410,28 +442,26 @@ function ProductPromotionBrowser({
         </div>
       </div>
 
-      {activeBrand ? (
-        <section className="pt-3">
-          <Link
-            href={activeBrand.href ?? '/promotions'}
-            onClick={onClose}
-            className={`mb-2 inline-flex rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-semibold ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}
-          >
-            {activeBrand.label}
-          </Link>
-          <div className="grid gap-1 sm:grid-cols-2">
-            {activeBrand.children?.map((activity) => (
-              <LinkItem
-                key={activity.id}
-                link={activity}
-                onClose={onClose}
-                onQuickOrder={onQuickOrder}
-                className={`rounded-[var(--brand-border-radius)] px-3 py-2 text-sm ${popupItem}`}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <section className="pt-3">
+        <Link
+          href={activeBrand.href ?? '/promotions'}
+          onClick={onClose}
+          className={`mb-2 inline-flex rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}
+        >
+          {activeBrand.label}
+        </Link>
+        <div className="grid gap-1 sm:grid-cols-2">
+          {activeBrand.children?.map((activity) => (
+            <LinkItem
+              key={activity.id}
+              link={activity}
+              onClose={onClose}
+              onQuickOrder={onQuickOrder}
+              className={`rounded-[var(--brand-border-radius)] px-3 py-2 text-sm ${popupItem}`}
+            />
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
@@ -439,8 +469,6 @@ function ProductPromotionBrowser({
 function ProductDropdown({
   onClose,
   onQuickOrder,
-  activeTabId,
-  onTabChange,
   activeCategoryId,
   onCategoryChange,
   activeSubcategoryId,
@@ -450,8 +478,6 @@ function ProductDropdown({
 }: {
   onClose: () => void;
   onQuickOrder: () => void;
-  activeTabId: string | null;
-  onTabChange: (id: string) => void;
   activeCategoryId: string | null;
   onCategoryChange: (id: string) => void;
   activeSubcategoryId: string | null;
@@ -459,9 +485,11 @@ function ProductDropdown({
   activePromotionBrandId: string | null;
   onPromotionBrandChange: (id: string) => void;
 }) {
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const { cancelHover, scheduleHover } = useNavigationHoverIntent();
   const tabs = siteNavigationById.products.groups;
   const catalogTab = tabs.find((group) => group.id === 'product-catalog') ?? tabs[0];
-  const activeTab = tabs.find((group) => group.id === activeTabId) ?? tabs[0];
+  const activeTab = tabs.find((group) => group.id === activeTabId) ?? catalogTab;
   const activeCategory = catalogTab?.links.find((link) => link.id === activeCategoryId) ?? catalogTab?.links[0];
   const activeSubcategory = activeCategory?.children?.find((link) => link.id === activeSubcategoryId) ?? activeCategory?.children?.[0];
   const productMenuFooterLinks = siteNavigationById.products.footerLinks.filter(
@@ -471,28 +499,35 @@ function ProductDropdown({
   return (
     <div data-header-popup className={`w-[min(62rem,calc(100vw-2rem))] overflow-hidden ${popupSurface}`}>
       <div className={`border-b p-2 ${popupSection}`}>
-        <div className="flex flex-wrap gap-1" role="tablist" aria-label="产品中心">
-          {tabs.map((group) => (
-            <button
-              key={group.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab.id === group.id}
-              onClick={() => onTabChange(group.id)}
-              onMouseEnter={() => onTabChange(group.id)}
-              onFocus={() => onTabChange(group.id)}
-              className={`rounded-[var(--brand-border-radius)] px-3 py-1.5 text-sm transition-colors ${activeTab.id === group.id ? `bg-[var(--brand-color-primary-bg)] ${headerInteractiveActive}` : popupItem}`}
-            >
-              {group.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap gap-6" role="group" aria-label="产品中心分组">
+          {tabs.map((group) => {
+            const active = activeTab.id === group.id;
+            const href = siteNavigationById.products.footerLinks.find((link) => link.id === group.id)?.href;
+            if (!href) return null;
+
+            return (
+              <Link
+                key={group.id}
+                href={href}
+                aria-current={active ? 'true' : undefined}
+                onClick={() => { cancelHover(); onClose(); }}
+                onMouseEnter={() => scheduleHover(() => setActiveTabId(group.id))}
+                onMouseLeave={cancelHover}
+                onFocus={() => { cancelHover(); setActiveTabId(group.id); }}
+                className={`inline-flex items-center gap-1 rounded-[var(--brand-border-radius)] px-3.5 py-2 text-[length:var(--type-button)] transition-colors ${active ? `bg-[var(--brand-color-primary-bg)] font-medium ${headerInteractiveActive} ${uiSurfaces.focusRing}` : popupItem}`}
+              >
+                {group.label}
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </Link>
+            );
+          })}
         </div>
       </div>
 
       {activeTab.id === 'product-catalog' ? (
         <div className="grid min-h-72 grid-cols-[10rem_minmax(0,14rem)_minmax(0,1fr)] divide-x divide-[var(--brand-color-border-secondary)]">
           <div className="max-h-[calc(100vh-10rem)] overflow-y-auto p-2">
-            <p className={`px-2 pb-1 text-[11px] font-semibold ${headerMutedText}`}>产品分类</p>
+            <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>产品分类</p>
             {catalogTab?.links.map((link) => (
               <Link
                 key={link.id}
@@ -514,7 +549,7 @@ function ProductDropdown({
             ))}
           </div>
           <div className="max-h-[calc(100vh-10rem)] overflow-y-auto p-2">
-            <p className={`px-2 pb-1 text-[11px] font-semibold ${headerMutedText}`}>{activeCategory?.label ?? '产品分类'}</p>
+            <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{activeCategory?.label ?? '产品分类'}</p>
             {activeCategory?.children?.map((link) => (
               <Link
                 key={link.id}
@@ -530,7 +565,7 @@ function ProductDropdown({
             ))}
           </div>
           <div className="max-h-[calc(100vh-10rem)] overflow-y-auto p-2">
-            <p className={`px-2 pb-1 text-[11px] font-semibold ${headerMutedText}`}>{activeSubcategory?.label ?? '选择子分类'}</p>
+            <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{activeSubcategory?.label ?? '选择子分类'}</p>
             {activeSubcategory?.children?.map((link) => (
               <LinkItem
                 key={link.id}
@@ -597,7 +632,7 @@ function AcademicDropdown({
   return (
     <div data-header-popup className={`max-h-[calc(100vh-6rem)] w-[min(62rem,calc(100vw-2rem))] overflow-y-auto p-3 ${popupSurface}`}>
       <div className={`border-b pb-2 ${popupSection}`}>
-        <p className={`px-2 pb-1 text-[11px] font-semibold ${headerMutedText}`}>学术支持</p>
+        <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>学术支持</p>
         <div className="flex flex-wrap gap-1" role="tablist" aria-label="学术支持">
           {links.map((link) => (
             <button
@@ -617,7 +652,7 @@ function AcademicDropdown({
       </div>
       {activeLink && isResearchTrend ? (
         <section className="pt-3">
-          <Link href={activeLink.href ?? '/research/trends'} onClick={onClose} className={`mb-2 inline-flex rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-semibold ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>{activeLink.label}</Link>
+          <Link href={activeLink.href ?? '/research/trends'} onClick={onClose} className={`mb-2 inline-flex rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>{activeLink.label}</Link>
           <div className="grid min-h-56 grid-cols-[12rem_14rem_minmax(0,1fr)] divide-x divide-[var(--brand-color-border-secondary)]">
             <div className="min-w-0 pr-3">
               {activeLink.children?.map((link) => (
@@ -634,7 +669,7 @@ function AcademicDropdown({
               ))}
             </div>
             <div className="min-w-0 px-3">
-              <p className={`px-2 pb-1 text-[11px] font-semibold ${headerMutedText}`}>{group?.label ?? '研究主题'}</p>
+              <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{group?.label ?? '研究主题'}</p>
               {group?.children?.map((link) => (
                 <button
                   key={link.id}
@@ -649,7 +684,7 @@ function AcademicDropdown({
               ))}
             </div>
             <div className="min-w-0 pl-3">
-              <p className={`px-2 pb-1 text-[11px] font-semibold ${headerMutedText}`}>{section?.label ?? '研究专题'}</p>
+              <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{section?.label ?? '研究专题'}</p>
               {section?.children?.map((link) => (
                 <Link
                   key={link.id}
@@ -666,7 +701,7 @@ function AcademicDropdown({
         </section>
       ) : activeLink ? (
         <section className="pt-3">
-          <Link href={activeLink.href ?? '/academic-support'} onClick={onClose} className={`mb-2 inline-flex rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-semibold ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>{activeLink.label}</Link>
+          <Link href={activeLink.href ?? '/academic-support'} onClick={onClose} className={`mb-2 inline-flex rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>{activeLink.label}</Link>
           <div className="space-y-0.5">
             {activeLink.children?.map((link) => (
               <LinkItem key={link.id} link={link} onClose={onClose} onQuickOrder={onQuickOrder} className={`block rounded-[var(--brand-border-radius)] px-2 py-2 text-sm ${popupItem}`} />
@@ -699,7 +734,6 @@ export default function DesktopSiteNavigation({ activeNavId, onActiveNavChange, 
     return () => window.removeEventListener('resize', place);
   }, [activeNavId]);
 
-  const [activeProductTabId, setActiveProductTabId] = useState<string | null>(null);
   const [activeProductCategoryId, setActiveProductCategoryId] = useState<string | null>(null);
   const [activeProductSubcategoryId, setActiveProductSubcategoryId] = useState<string | null>(null);
   const [activePromotionBrandId, setActivePromotionBrandId] = useState<string | null>(null);
@@ -717,8 +751,8 @@ export default function DesktopSiteNavigation({ activeNavId, onActiveNavChange, 
             <div
               key={item.id}
               className="relative flex h-9 items-center"
-              onMouseEnter={() => onActiveNavChange(item.id)}
-              onMouseLeave={() => onActiveNavChange(null)}
+              onMouseEnter={() => onActiveNavChange(item.id, true)}
+              onMouseLeave={() => onActiveNavChange(null, true)}
               onFocusCapture={() => onActiveNavChange(item.id)}
               onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) close(); }}
             >
@@ -739,12 +773,10 @@ export default function DesktopSiteNavigation({ activeNavId, onActiveNavChange, 
                 style={useViewportCenteredDropdown ? { top: 'calc(var(--site-header-height) - 0.375rem)' } : undefined}
                 className={`${useViewportCenteredDropdown ? 'fixed left-1/2' : 'absolute left-1/2 top-full -translate-x-1/2'} z-[70] pt-1 transition-all duration-200 ${open ? 'visible pointer-events-auto opacity-100' : 'invisible pointer-events-none opacity-0'}`}
               >
-                {item.id === 'products' ? (
+                {item.id === 'products' ? open && (
                   <ProductDropdown
                     onClose={close}
                     onQuickOrder={onQuickOrder}
-                    activeTabId={activeProductTabId}
-                    onTabChange={setActiveProductTabId}
                     activeCategoryId={activeProductCategoryId}
                     onCategoryChange={setActiveProductCategoryId}
                     activeSubcategoryId={activeProductSubcategoryId}

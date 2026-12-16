@@ -3,8 +3,12 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
-import { button, field, money, primary } from '@/components/admin/purchases/PurchaseLineForm';
+import { AdminPageHeader, AdminStatCards, type AdminStatCard } from '@/components/admin/workbench';
+import {
+  button, field, money, primary, workbenchCard, workbenchErrorBox, workbenchPreBox, workbenchPreviewBox, workbenchSubtleBox, workbenchSuccessBox, workbenchWarningBox,
+} from '@/components/admin/purchases/PurchaseLineForm';
 import { afterSaleActions, afterSaleLabel, type AfterSaleAction } from '@/lib/after-sale-options';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import AfterSaleForm, { issueName, type Desk, type FormInput } from './AfterSaleForm';
 
 type Case = Desk['cases'][number];
@@ -79,18 +83,21 @@ function Details({value}:{value:Record<string,unknown>|null}) {
   }),...(transfer&&{totalCents:transfer.totalCents,allocatedBeforeCents:transfer.allocatedBeforeCents,
     unallocatedAfterCents:transfer.unallocatedAfterCents,allocationReference:transfer.allocationReference}),
     ...(typeof value.reissueScope==='string'&&{reissueScope:value.reissueScope==='other_plan'?'另一个实际开票安排':'本案书面约定的重开'})};
-  return <dl className="grid gap-1 text-sm sm:grid-cols-[max-content_1fr]">{Object.entries(visible).filter(([key,v])=>displayFields[key]&&v!=null&&typeof v!=='object').map(([key,v])=>
-    <div key={key} className="contents"><dt className="text-slate-600">{key==='quantity'&&value.remedy==='refund'?'案件总件数':displayFields[key]}</dt>
+  return <dl className="grid gap-1 text-sm tabular-nums sm:grid-cols-[max-content_1fr]">{Object.entries(visible).filter(([key,v])=>displayFields[key]&&v!=null&&typeof v!=='object').map(([key,v])=>
+    <div key={key} className="contents"><dt className={uiSurfaces.textSecondary}>{key==='quantity'&&value.remedy==='refund'?'案件总件数':displayFields[key]}</dt>
       <dd className="break-words">{key.endsWith('Cents')?money(Number(v)):String(v)}</dd></div>)}
-    {sources.length>1&&<><dt className="text-slate-600">实际前序分摊</dt><dd><ul className="space-y-1">{sources.map(source=>
+    {sources.length>1&&<><dt className={uiSurfaces.textSecondary}>实际前序分摊</dt><dd><ul className="space-y-1">{sources.map(source=>
       <li key={source.reviewId??source.parentAllocationId}>{source.number??source.parentAllocationId}{source.planReference?' · '+source.planReference:''}
         {' · '+money(source.amountCents)+' · 红冲回执 '+source.receiptId}</li>
     )}</ul></dd></>}</dl>;
 }
 
+type QueueFilter = 'all' | 'unclaimed' | 'active' | 'unassigned';
+
 export default function AfterSalesManager({initialOrder,initialLoss=''}:{initialOrder:string;initialLoss?:string}) {
   const [query,setQuery]=useState(initialOrder);const [view,setView]=useState<Desk|null>(null);
   const [rows,setRows]=useState<QueueCase[]>([]);const [sources,setSources]=useState<Source[]>([]);
+  const [queueFilter,setQueueFilter]=useState<QueueFilter>('all');
   const [rights,setRights]=useState<string[]>([]);const [form,setForm]=useState<Choice|null>(null);
   const [pending,setPending]=useState<Confirmation|null>(null);const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');const [message,setMessage]=useState('');const generation=useRef(0);
@@ -128,7 +135,7 @@ export default function AfterSalesManager({initialOrder,initialLoss=''}:{initial
     } catch(err){if(seq===generation.current)setError(err instanceof Error?err.message:'预览失败');}
     finally {if(seq===generation.current)setBusy(false);}
   }
-  async function confirm(item:Confirmation,token:string) {
+  async function submitConfirm(item:Confirmation,token:string) {
     if(item!==currentPreview.current || item.generation!==generation.current || currentId.current!==item.input.orderId)return;
     setBusy(true);setError('');
     try {
@@ -141,38 +148,101 @@ export default function AfterSalesManager({initialOrder,initialLoss=''}:{initial
     finally {if(item.generation===generation.current)setBusy(false);}
   }
   const selected=view?.cases.find(row=>row.id===form?.caseId);
-  return <main className="mx-auto max-w-5xl space-y-5 p-4 text-slate-900 md:p-6"><h1 className="text-2xl font-semibold">订单售后</h1>
-    <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();void load('',query.trim());}}>
-      <label className="grid gap-1 text-sm">订单、商品或售后单号<input className={field} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+  const unclaimedCount=rows.filter(row=>!row.ownerId).length;
+  const activeCount=rows.filter(row=>Boolean(row.ownerId)&&row.customerState!=='closed').length;
+  const statCards:AdminStatCard[]=[
+    {id:'all',label:'售后案件',value:rows.length,active:queueFilter==='all'},
+    {id:'unclaimed',label:'待认领案件',value:unclaimedCount,active:queueFilter==='unclaimed',tone:'warning'},
+    {id:'active',label:'跟进中案件',value:activeCount,active:queueFilter==='active',tone:'info'},
+    {id:'unassigned',label:'待接手履约异常',value:sources.length,active:queueFilter==='unassigned',tone:'error'},
+  ];
+  const filteredRows=rows.filter(row=>{
+    if(queueFilter==='unclaimed')return !row.ownerId;
+    if(queueFilter==='active')return Boolean(row.ownerId)&&row.customerState!=='closed';
+    return true;
+  });
+
+  return <div className={`space-y-5 ${uiSurfaces.text}`}>
+    <AdminPageHeader
+      title="订单售后"
+      description="集中处理客户售后申请、履约短失接续、退换货、发票红冲重开与退款审批。"
+      secondaryActions={view?<>
+        <button className={button} type="button" disabled={busy} onClick={()=>{setQueueFilter('all');void load('',query.trim());}}>返回售后队列</button>
+        <Link className={button} href={'/admin/orders?orderId='+encodeURIComponent(view.order.id)}>打开原单</Link>
+        <button className={button} type="button" disabled={busy} onClick={()=>void load(view.order.id)}>刷新本单</button>
+      </>:undefined}
+    />
+    <form className={`flex flex-wrap items-end gap-2 rounded-[var(--brand-border-radius-lg)] p-3 ${uiSurfaces.toolbar}`} onSubmit={e=>{e.preventDefault();setQueueFilter('all');void load('',query.trim());}}>
+      <label className={`grid min-w-0 flex-1 gap-1 text-sm sm:max-w-sm ${uiSurfaces.textSecondary}`}>订单、商品或售后单号<input className={field} value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <button className={button} disabled={busy}>检索</button>
       <button className={button} type="button" disabled={busy||!query.trim()} onClick={()=>void load(query.trim())}>打开原订单</button>
-      <button className={button} type="button" disabled={busy} onClick={()=>{setQuery('');void load('');}}>待处理</button>
-      {view&&<button className={button} type="button" disabled={busy} onClick={()=>void load(view.order.id)}>刷新本单</button>}</form>
-    {busy&&<p role="status">正在核对…</p>}{error&&<p role="alert" className="text-red-700">{error}</p>}{message&&<p role="status" className="text-green-800">{message}</p>}
-    {!view&&!busy&&<><section className="space-y-2"><h2 className="font-semibold">售后记录</h2>
-      {rows.length===0?<p className="text-sm text-slate-600">没有符合条件的售后记录。</p>:rows.map(row=>
-        <div key={row.id} className="flex flex-wrap items-center gap-3 border-b py-2 text-sm"><button className="font-medium underline" onClick={()=>void load(row.orderId)}>{row.orderId}</button>
-          <span>{row.item.name} × {row.quantity}</span><span>{issueName(row.issue)}</span><span>{afterSaleLabel(row.customerState)}</span><span>{afterSaleLabel(row.supplierState)}</span></div>)}</section>
-      {sources.length>0&&<section><h2 className="font-semibold">尚待接手的履约异常</h2>{sources.map(row=><p key={row.id} className="flex flex-wrap items-center gap-3 border-b py-2 text-sm">
-        <button className="underline" onClick={()=>void load(row.orderId,'',row.id)}>{row.orderId} · {row.name}</button>{row.remaining} 件 · {row.reference}</p>)}</section>}</>}
-    {view&&<><section className="space-y-2 rounded border p-4"><h2 className="font-semibold">原订单 {view.order.id}</h2>
+      <button className={button} type="button" disabled={busy} onClick={()=>{setQuery('');setQueueFilter('all');void load('');}}>待处理</button>
+    </form>
+    {busy&&<p role="status" className={`text-sm ${uiSurfaces.textSecondary}`}>正在核对…</p>}
+    {error&&<p role="alert" className={workbenchErrorBox}>{error}</p>}
+    {message&&<p role="status" className={workbenchSuccessBox}>{message}</p>}
+    {!view&&!busy&&<div className="space-y-4">
+      <AdminStatCards cards={statCards} label="售后队列统计" onSelect={next=>setQueueFilter((next as QueueFilter|null)??'all')}/>
+      {queueFilter!=='unassigned'&&<section className="space-y-2"><h2 className={`font-semibold ${uiSurfaces.titleText}`}>售后记录</h2>
+        {filteredRows.length===0?<p className={`text-sm ${uiSurfaces.textSecondary}`}>没有符合条件的售后记录。</p>:
+          <div className={`overflow-hidden rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
+            <div className="dv-admin-scroll" role="region" aria-label="售后记录表格，可横向滚动" tabIndex={0}>
+              <table className="w-full min-w-[680px] text-left text-sm tabular-nums">
+                <thead className={`bg-[var(--brand-color-bg-subtle)] text-xs ${uiSurfaces.textSecondary}`}>
+                  <tr>
+                    <th scope="col" className="dv-sticky-col px-3 py-2.5">客户订单</th>
+                    <th scope="col" className="px-3 py-2.5">商品与数量</th>
+                    <th scope="col" className="px-3 py-2.5">问题类别</th>
+                    <th scope="col" className="px-3 py-2.5">客户侧状态</th>
+                    <th scope="col" className="px-3 py-2.5">供应商侧状态</th>
+                    <th scope="col" className="px-3 py-2.5">经办人</th>
+                  </tr>
+                </thead>
+                <tbody>{filteredRows.map(row=>
+                  <tr key={row.id} className="border-t border-[var(--brand-color-hairline)] hover:bg-[var(--surface-hover)]">
+                    <th scope="row" className="dv-sticky-col px-3 py-2 text-left">
+                      <button type="button" className={`min-h-[44px] text-left font-medium underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`} onClick={()=>void load(row.orderId)}>{row.orderId}</button>
+                    </th>
+                    <td className="px-3 py-2">{row.item.name} × {row.quantity}</td>
+                    <td className="px-3 py-2"><span className={uiSurfaces.badge}>{issueName(row.issue)}</span></td>
+                    <td className="px-3 py-2"><span className={row.customerState==='closed'?uiSurfaces.badgeSuccess:uiSurfaces.badgeInfo}>{afterSaleLabel(row.customerState)}</span></td>
+                    <td className="px-3 py-2"><span className={uiSurfaces.badgeWarning}>{afterSaleLabel(row.supplierState)}</span></td>
+                    <td className={`px-3 py-2 ${uiSurfaces.textSecondary}`}>{row.ownerId??'待认领'}</td>
+                  </tr>)}</tbody>
+              </table>
+            </div>
+          </div>}</section>}
+      {sources.length>0&&<section className={`space-y-3 ${workbenchCard}`}><h2 className={`font-semibold ${uiSurfaces.titleText}`}>尚待接手的履约异常</h2>
+        <div className="space-y-2">{sources.map(row=><div key={row.id} className={`flex flex-wrap items-center gap-3 ${workbenchWarningBox}`}>
+          <button type="button" className={`min-h-11 font-medium underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`} onClick={()=>void load(row.orderId,'',row.id)}>{row.orderId} · {row.name}</button>
+          <span className="tabular-nums">{row.remaining} 件 · {row.reference}</span>
+        </div>)}</div></section>}
+    </div>}
+    {view&&<><section className={`space-y-2 tabular-nums ${workbenchCard}`}><h2 className={`font-semibold ${uiSurfaces.titleText}`}>原订单 {view.order.id}</h2>
       <p className="text-sm">{view.order.acceptedAt?'Libereal 接单于 '+date(view.order.acceptedAt):'原接单记录待核对'}</p>
       {view.lines.map(line=><p key={line.id} className="text-sm">{line.name} · {line.catalogNumber||line.id} · {line.quantity} 件 · 原行单价 {money(Math.round(line.unitPrice*100))}</p>)}
-      <div className="flex flex-wrap items-center gap-3">{rights.includes('orders.write')&&<button className={button} disabled={busy} onClick={()=>choose({action:'open'})}>登记本单售后</button>}
-        {rights.includes('purchases.read')&&<Link className="text-sm underline" href={'/admin/purchases?orderId='+encodeURIComponent(view.order.id)}>本单采购</Link>}
-        {rights.includes('finance.read')&&<Link className="text-sm underline" href={'/admin/finance?orderId='+encodeURIComponent(view.order.id)}>本单票款</Link>}</div></section>
-      {view.shortfalls.length>0&&<section className="space-y-2"><h2 className="font-semibold">原履约记录</h2>{view.shortfalls.map(loss=>
-        <div key={loss.resolutionId} className="rounded border p-3 text-sm"><p>{loss.reference} · {loss.quantity} 件 · 已关联售后 {loss.claimed} 件</p>
+      <div className="flex flex-wrap items-center gap-3 pt-1">{rights.includes('orders.write')&&<button className={button} disabled={busy} onClick={()=>choose({action:'open'})}>登记本单售后</button>}
+        {rights.includes('purchases.read')&&<Link className={`text-sm underline ${uiSurfaces.textInteractive}`} href={'/admin/purchases?orderId='+encodeURIComponent(view.order.id)}>本单采购</Link>}
+        {rights.includes('finance.read')&&<Link className={`text-sm underline ${uiSurfaces.textInteractive}`} href={'/admin/finance?orderId='+encodeURIComponent(view.order.id)}>本单票款</Link>}</div></section>
+      {view.shortfalls.length>0&&<section className="space-y-2"><h2 className={`font-semibold ${uiSurfaces.titleText}`}>原履约记录</h2>{view.shortfalls.map(loss=>
+        <div key={loss.resolutionId} className={`space-y-2 tabular-nums ${workbenchSubtleBox}`}><p>{loss.reference} · {loss.quantity} 件 · 已关联售后 {loss.claimed} 件</p>
           {loss.approved.map(right=><p key={right.id}>原补发批准 {right.id} · 可发 {right.available} 件 · 已发 {right.dispatched} 件 · {right.ambiguous?'待核对本包裹归属':'客户已签收 '+right.customerReceived+' 件'}</p>)}
           {rights.includes('orders.write')&&loss.claimed<loss.quantity&&<button className={button} onClick={()=>choose({action:'open',chosenLoss:loss.resolutionId})}>接续这条履约记录</button>}</div>)}</section>}
-      {view.cases.map(row=><section key={row.id} className="space-y-2 rounded border p-4"><h2 className="font-semibold">{issueName(row.issue)} · {view.lines.find(l=>l.id===row.orderItemId)?.name} × {row.quantity}</h2>
-        <p className="text-sm">{row.report}</p><p className="text-sm">客户侧 {afterSaleLabel(row.customerState)} · 供应商侧 {afterSaleLabel(row.supplierState)} · 经办 {row.ownerId??'待接手'}</p>
-        <p className="text-sm">原凭据 {row.reference} · {date(row.reportedAt)}{row.relatedCents!=null&&' · 关联 '+money(row.relatedCents)}</p>
+      {view.cases.map(row=><section key={row.id} className={`space-y-2 tabular-nums ${workbenchCard}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className={`font-semibold ${uiSurfaces.titleText}`}>{issueName(row.issue)} · {view.lines.find(l=>l.id===row.orderItemId)?.name} × {row.quantity}</h2>
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            <span className={row.customerState==='closed'?uiSurfaces.badgeSuccess:uiSurfaces.badgeInfo}>客户侧 {afterSaleLabel(row.customerState)}</span>
+            <span className={uiSurfaces.badgeWarning}>供应商侧 {afterSaleLabel(row.supplierState)}</span>
+          </div>
+        </div>
+        <p className="text-sm">{row.report}</p><p className={`text-sm ${uiSurfaces.textSecondary}`}>客户侧 {afterSaleLabel(row.customerState)} · 供应商侧 {afterSaleLabel(row.supplierState)} · 经办 {row.ownerId??'待接手'}</p>
+        <p className={`text-sm ${uiSurfaces.textSecondary}`}>原凭据 {row.reference} · {date(row.reportedAt)}{row.relatedCents!=null&&' · 关联 '+money(row.relatedCents)}</p>
         {(row.originalParcelShares??[]).map(part=><p key={part.evidenceEventId??part.parcelLineId} className="text-sm">
           原包裹 {view.deliveries.find(line=>line.id===part.parcelLineId)?.reference??part.parcelLineId}
           {' · 本案 '+part.quantity+' 件 · '+(part.evidenceEventId?'已核对签收及份额':'待凭原件核对份额')}
         </p>)}
-        {row.invoiceReissue&&<div className="text-sm">
+        {row.invoiceReissue&&<div className={workbenchSubtleBox}>
           <p>有效已签发 {money(row.invoiceReissue.issuedCents)} · 已核回填 {money(row.invoiceReissue.recordedCents)}
             {' · 更正待核 '+money(row.invoiceReissue.pendingCents)+' · 已作废 '+money(row.invoiceReissue.voidedCents)}</p>
           {row.invoiceReissue.pendingReceipts.map(receipt=><p key={receipt.allocationId}>
@@ -184,20 +254,20 @@ export default function AfterSalesManager({initialOrder,initialLoss=''}:{initial
           {part.supplier??'原采购 '+part.purchaseOrderId}{part.reference&&' · '+part.reference} · {part.quantity} 件 · {afterSaleLabel(part.state)}
           {' · 经办 '+(part.ownerId??'待接手')}{part.lastReference&&' · 凭据 '+part.lastReference}
         </p>)}
-        {row.events.some(event=>event.action==='approve_exchange')&&<Link className="text-sm underline"
+        {row.events.some(event=>event.action==='approve_exchange')&&<Link className={`text-sm underline ${uiSurfaces.textInteractive}`}
           href={'/admin/orders?orderId='+encodeURIComponent(view.order.id)}>打开原单物流，登记已准售后换货</Link>}
-        <details><summary className="cursor-pointer text-sm">办理记录（{row.events.length}）</summary>{row.events.map(event=><div className="my-2 border-l-2 pl-3 text-sm" key={event.id}>
+        <details><summary className={`cursor-pointer text-sm ${uiSurfaces.textInteractive}`}>办理记录（{row.events.length}）</summary>{row.events.map(event=><div className="my-2 border-l-2 border-[var(--brand-color-border)] pl-3 text-sm" key={event.id}>
           <p>{afterSaleActions[event.action as AfterSaleAction]??event.action} · {date(event.occurredAt)} · {event.actorId}</p>{event.reference&&<p>{event.reference}</p>}
           {event.operation&&<Details value={event.operation}/>}</div>)}</details>
         <div className="flex flex-wrap gap-2">{permitted(row,rights,view).map(action=><button key={action} className={button} disabled={busy} onClick={()=>choose({action,caseId:row.id})}>{afterSaleActions[action]}</button>)}</div></section>)}
       {form&&<div hidden={!!pending}><AfterSaleForm key={[form.action,form.caseId,form.chosenLoss].join('/')} view={view} current={selected} action={form.action} chosenLoss={form.chosenLoss}
         busy={busy} onPreview={preview} onCancel={()=>choose(null)}/></div>}
-      {pending&&<section aria-label="售后办理预览" className="space-y-3 rounded border border-slate-300 bg-slate-50 p-4"><h2 className="font-semibold">{afterSaleActions[pending.input.action]} · 确认预览</h2>
+      {pending&&<section aria-label="售后办理预览" className={`space-y-3 tabular-nums ${workbenchPreviewBox}`}><h2 className={`font-semibold ${uiSurfaces.titleText}`}>{afterSaleActions[pending.input.action]} · 确认预览</h2>
         <p>订单 {pending.input.orderId} · {String((pending.snapshot.item as {name?:string})?.name??'')} × {String(pending.snapshot.scopeQuantity)}</p>
         <p className="text-sm">客户侧 {afterSaleLabel(String(pending.snapshot.nextState))} · 供应商侧 {afterSaleLabel(String(pending.snapshot.nextSupplierState))}</p>
         <Details value={pending.snapshot.operation as Record<string,unknown>|null}/><p className="text-sm">凭据 {String((pending.snapshot.proof as {reference?:string})?.reference??'')}</p>
-        <details><summary className="cursor-pointer">完整内容与版本</summary><pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(pending.snapshot,null,2)}</pre></details>
-        <div className="flex gap-2"><button className={primary} disabled={busy} onClick={()=>void begin(async token=>confirm(pending,token))}>确认{afterSaleActions[pending.input.action]}</button>
+        <details><summary className={`cursor-pointer ${uiSurfaces.textInteractive}`}>完整内容与版本</summary><pre className={`max-h-72 ${workbenchPreBox}`}>{JSON.stringify(pending.snapshot,null,2)}</pre></details>
+        <div className="flex gap-2"><button className={primary} disabled={busy} onClick={()=>void begin(async token=>submitConfirm(pending,token))}>确认{afterSaleActions[pending.input.action]}</button>
           <button className={button} disabled={busy} onClick={()=>{currentPreview.current=null;setPending(null);}}>返回修改</button></div></section>}</>}
-    {dialog}</main>;
+    {dialog}</div>;
 }

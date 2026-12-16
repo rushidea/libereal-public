@@ -37,10 +37,13 @@ vi.mock('@/lib/mail', () => ({
 import { prisma } from '@/lib/prisma';
 import type { PointsTierPolicy } from '@/lib/points-tier-engine';
 import { setPointsTierPolicyForTest } from '@/lib/points-tier-policy';
+import { finishCustomerReceivable } from '@/lib/customer-credit';
+import { settleEligiblePendingRebatePoints } from '@/lib/points-dual-wallet-service';
 import { POST as topupPOST } from '@/app/api/points/topup/route';
 import { GET as balanceGET } from '@/app/api/points/balance/route';
 import { GET as logsGET } from '@/app/api/points/logs/route';
 import { POST as alipayNotifyPOST } from '@/app/api/payments/alipay/notify/route';
+import { POST as alipayPOST } from '@/app/api/orders/[id]/alipay/route';
 import { POST as pricingPreviewPOST } from '@/app/api/orders/pricing-preview/route';
 import { POST as ordersPOST } from '@/app/api/orders/route';
 import { GET as adminOrderGET, PATCH as adminOrderPATCH } from '@/app/api/admin/orders/[id]/route';
@@ -205,7 +208,7 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
         name: 'Synthetic Lab',
         status: 'active',
         rebatePoints: 30000,
-        cashWalletCents: 30000,
+        cashWalletCents: 60000,
       },
     });
     await prisma.researchGroupMember.create({
@@ -245,6 +248,7 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
       ],
       paymentMethod: 'bank_transfer',
       pointsMode: 'dual_wallet',
+      walletSource: 'group',
       requestedRebatePoints: 25000,
       requestedCashWalletCents: 60000,
     };
@@ -255,17 +259,20 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
     expect(previewRes.status).toBe(200);
     const previewJson = await previewRes.json();
 
+    expect(previewJson.dualWallet.walletSource).toBe('group');
     expect(previewJson.dualWallet.totals).toEqual({
       linePayableCents: 200000,
+      maxOrderRebateRedeemPoints: 22000,
       redeemedRebatePoints: 22000,
-      personalRebatePointsUsed: 15000,
-      groupRebatePointsUsed: 7000,
+      personalRebatePointsUsed: 0,
+      groupRebatePointsUsed: 22000,
       cashWalletCentsUsed: 60000,
-      personalCashWalletCentsUsed: 50000,
-      groupCashWalletCentsUsed: 10000,
+      personalCashWalletCentsUsed: 0,
+      groupCashWalletCentsUsed: 60000,
       externalCashPaidCents: 118000,
       earnedRebatePoints: 9960,
     });
+    expect(previewJson.dualWallet.lines.map((l: { maxRebateRedeemPoints: number }) => l.maxRebateRedeemPoints)).toEqual([2000, 20000]);
     expect(previewJson.total).toBe(1180);
 
     // Must never leak cost or internal margin bps/tiers to storefront caller
@@ -323,8 +330,8 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
 
     const afterConfirmUser = await prisma.user.findUniqueOrThrow({ where: { id: 'buyer-e2e' } });
     expect(afterConfirmUser.pendingRebatePoints).toBe(9960);
-    expect(afterConfirmUser.rebatePoints).toBe(0);
-    expect(afterConfirmUser.cashWalletCents).toBe(0);
+    expect(afterConfirmUser.rebatePoints).toBe(15000);
+    expect(afterConfirmUser.cashWalletCents).toBe(50000);
 
     // Admin processes partial line return on T2 line -> refunds 2000 redeemed pts & claws back 1960 pending rebate
     const t2Item = afterCreateOrder.orderItems[0];
@@ -347,7 +354,7 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
     const afterReturnUser = await prisma.user.findUniqueOrThrow({ where: { id: 'buyer-e2e' } });
     expect(afterReturnUser.pendingRebatePoints).toBe(8000);
 
-    // Ship and deliver order, then complete -> settles net 8000 pending points into spendable rebatePoints with expiresAt
+    // Ship and deliver order, then complete -> stays pending on Day 0 (requires 30 days post-receipt with no open after-sales)
     const shipRes = await shipmentPOST(
       jsonReq(`https://libereal.cn/api/admin/orders/${orderId}/shipments`, {
         method: 'logistics',
@@ -373,11 +380,38 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
     );
     expect(completeRes.status).toBe(200);
 
+    const day0User = await prisma.user.findUniqueOrThrow({ where: { id: 'buyer-e2e' } });
+    const day0Group = await prisma.researchGroup.findUniqueOrThrow({ where: { id: 'grp-e2e' } });
+    expect(day0User.pendingRebatePoints).toBe(8000);
+    expect(day0User.rebatePoints).toBe(15000);
+    expect(day0Group.rebatePoints).toBe(8000 + refundJson.refundGroupRebatePoints);
+
+    const day0Batch = await settleEligiblePendingRebatePoints(new Date());
+    expect(day0Batch.settledOrders).toBe(0);
+
+    // Day 31 WITHOUT payment still blocked by unpaid / open receivable gate
+    const day31Unpaid = await settleEligiblePendingRebatePoints(new Date(Date.now() + 31 * 86_400_000));
+    expect(day31Unpaid.settledOrders).toBe(0);
+
+    // Receive bank-transfer payment -> skips legacy order_credit and settles after 30 days post-receipt
+    const receivable = await prisma.accountReceivable.findUniqueOrThrow({ where: { orderId } });
+    await prisma.$transaction((tx) =>
+      finishCustomerReceivable(tx, receivable, new Date()),
+    );
+
+    const day0AfterPay = await settleEligiblePendingRebatePoints(new Date());
+    expect(day0AfterPay.settledOrders).toBe(0);
+
+    const day31Batch = await settleEligiblePendingRebatePoints(new Date(Date.now() + 31 * 86_400_000));
+    expect(day31Batch).toMatchObject({ settledOrders: 1, settledPoints: 8000 });
+
     const finalUser = await prisma.user.findUniqueOrThrow({ where: { id: 'buyer-e2e' } });
     const finalGroup = await prisma.researchGroup.findUniqueOrThrow({ where: { id: 'grp-e2e' } });
     expect(finalUser.pendingRebatePoints).toBe(0);
-    expect(finalUser.rebatePoints).toBe(8000 + refundJson.refundPersonalRebatePoints);
-    expect(finalGroup.rebatePoints).toBe(23000 + refundJson.refundGroupRebatePoints);
+    expect(finalUser.rebatePoints).toBe(15000 + 8000 + refundJson.refundPersonalRebatePoints);
+    expect(finalUser.cashWalletCents).toBe(50000);
+    expect(finalGroup.rebatePoints).toBe(8000 + refundJson.refundGroupRebatePoints);
+    expect(finalGroup.cashWalletCents).toBe(0);
 
     const settledLog = await prisma.pointsLog.findFirstOrThrow({
       where: { userId: 'buyer-e2e', relatedId: orderId, type: 'order_rebate_settled' },
@@ -422,13 +456,18 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
         items: [{ productId: prod.id, catalogNumber: prod.catalogNumber, brand: prod.brand, name: prod.name, price: 1000, quantity: 1 }],
         paymentMethod: 'bank_transfer',
         pointsMode: 'dual_wallet',
-        requestedRebatePoints: 20000, // caps at 20000 -> 10000 personal + 10000 group
-        requestedCashWalletCents: 40000, // 20000 personal + 20000 group
+        walletSource: 'personal',
+        requestedRebatePoints: 20000, // caps at personal 10000 without touching group
+        requestedCashWalletCents: 40000, // caps at personal 20000 without touching group
         acceptedLegalIds: [],
       }),
     );
     expect(createRes.status).toBe(200);
     const { orderId } = await createRes.json();
+
+    const midGroup = await prisma.researchGroup.findUniqueOrThrow({ where: { id: 'grp-cancel' } });
+    expect(midGroup.rebatePoints).toBe(15000);
+    expect(midGroup.cashWalletCents).toBe(30000);
 
     asAdmin();
     const cancelRes = await adminOrderPATCH(
@@ -443,6 +482,84 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
     expect(restoredUser.cashWalletCents).toBe(20000);
     expect(restoredGroup.rebatePoints).toBe(15000);
     expect(restoredGroup.cashWalletCents).toBe(30000);
+  });
+
+  it('blocks third-party payment with Blue Points while allowing Green Points, and skips Alipay at zero payable', async () => {
+    await prisma.user.update({
+      where: { id: 'buyer-e2e' },
+      data: { rebatePoints: 20000, cashWalletCents: 100000 },
+    });
+    const prod = await prisma.product.create({
+      data: {
+        id: 'prod-3p',
+        name: 'Synthetic 3P Product',
+        catalogNumber: 'SYN-3P',
+        brand: 'Synthetic Brand',
+        price: 1000,
+        costPrice: 600,
+        costTaxBasis: 'included',
+      },
+    });
+
+    const badPreview = await pricingPreviewPOST(
+      jsonReq('https://libereal.cn/api/orders/pricing-preview', {
+        items: [{ productId: prod.id, catalogNumber: prod.catalogNumber, brand: prod.brand, name: prod.name, price: 1000, quantity: 1 }],
+        paymentMethod: 'rjmart',
+        pointsMode: 'dual_wallet',
+        requestedCashWalletCents: 100,
+      }),
+    );
+    expect(badPreview.status).toBe(400);
+    expect(await badPreview.json()).toMatchObject({ code: 'BLUE_POINTS_THIRD_PARTY_FORBIDDEN' });
+
+    const badOrder = await ordersPOST(
+      jsonReq('https://libereal.cn/api/orders', {
+        items: [{ productId: prod.id, catalogNumber: prod.catalogNumber, brand: prod.brand, name: prod.name, price: 1000, quantity: 1 }],
+        paymentMethod: 'casmart',
+        pointsMode: 'dual_wallet',
+        requestedCashWalletCents: 100,
+        acceptedLegalIds: [],
+      }),
+    );
+    expect(badOrder.status).toBe(400);
+    expect(await badOrder.json()).toMatchObject({ code: 'BLUE_POINTS_THIRD_PARTY_FORBIDDEN' });
+
+    // Green Points remain allowed with third-party platforms
+    const greenPreview = await pricingPreviewPOST(
+      jsonReq('https://libereal.cn/api/orders/pricing-preview', {
+        items: [{ productId: prod.id, catalogNumber: prod.catalogNumber, brand: prod.brand, name: prod.name, price: 1000, quantity: 1 }],
+        paymentMethod: 'rjmart',
+        pointsMode: 'dual_wallet',
+        requestedRebatePoints: 5000,
+        requestedCashWalletCents: 0,
+      }),
+    );
+    expect(greenPreview.status).toBe(200);
+    expect((await greenPreview.json()).total).toBe(950);
+
+    // Full Blue Points coverage with Alipay creates a pending order with autoCloseAt=null and blocks /alipay
+    const fullOrderRes = await ordersPOST(
+      jsonReq('https://libereal.cn/api/orders', {
+        items: [{ productId: prod.id, catalogNumber: prod.catalogNumber, brand: prod.brand, name: prod.name, price: 1000, quantity: 1 }],
+        paymentMethod: 'alipay',
+        pointsMode: 'dual_wallet',
+        requestedRebatePoints: 0,
+        requestedCashWalletCents: 100000,
+        acceptedLegalIds: [],
+      }),
+    );
+    expect(fullOrderRes.status).toBe(200);
+    const fullOrderJson = await fullOrderRes.json();
+    const zeroOrder = await prisma.order.findUniqueOrThrow({ where: { id: fullOrderJson.orderId } });
+    expect(zeroOrder.total).toBe(0);
+    expect(zeroOrder.status).toBe('pending');
+    expect(zeroOrder.autoCloseAt).toBeNull();
+
+    const alipayRes = await alipayPOST(
+      new Request(`https://libereal.cn/api/orders/${zeroOrder.id}/alipay`, { method: 'POST' }),
+      { params: Promise.resolve({ id: zeroOrder.id }) },
+    );
+    expect(alipayRes.status).toBe(409);
   });
 
   it('rejects mixing legacy and dual-wallet checkout params and legacy refund payloads on dual-wallet orders', async () => {

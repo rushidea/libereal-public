@@ -1,3 +1,4 @@
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { prepareOrderPurchases } from '@/lib/purchase-orders';
 import { prisma } from '@/lib/prisma';
@@ -8,6 +9,8 @@ import { reserveOrderCredit } from '@/lib/customer-credit';
 import { reserveOrderInventory } from '@/lib/inventory';
 import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
 import { canEnterOrderQuoteFlow, orderQuoteStatusRejectionMessage, UNPAID_ORDER_QUOTE_CONFIRM_REJECTION } from '@/lib/order-domain';
+import { resolveQuoteLines } from '@/lib/quote-acceptance-guards';
+import { CustomerUnavailableProductError } from '@/lib/product-visibility';
 import {
   merchantAcceptanceMetadata,
   merchantOrderQuoteAction,
@@ -22,7 +25,7 @@ const CONFIRMATION_CONFLICTS = [
   'CREDIT_ACCOUNT_SUSPENDED',
   'CREDIT_USER_NOT_FOUND',
   'RECEIVABLE_NOT_FOUND',
-  'INSUFFICIENT_AVAILABLE_INVENTORY',
+  'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK',
 ];
 
 export async function POST(
@@ -57,13 +60,13 @@ export async function POST(
         throw new Error('ORDER_APPROVAL_CHANGED');
       }
 
+      await assertCustomerNotDeactivated(tx, current.customerId, current.email);
       await assertOrderPricingResolved(tx, id);
       // Legacy clients can still send a quote. A state change can never turn that
       // request into acceptance without the applicable preview.
       const preview = shouldConfirm || body?.action !== undefined || body?.approvalVersion !== undefined
         ? await verifyMerchantOrderApproval(tx, current, action, body?.approvalVersion) : null;
       if (!shouldConfirm && current.quoteSent) return;
-
       const claimed = await tx.order.updateMany({
         where: { id, status: current.status, archivedAt: null },
         data: {
@@ -74,6 +77,16 @@ export async function POST(
       });
       if (claimed.count !== 1) throw new Error('ORDER_APPROVAL_CHANGED');
 
+      // An unpaid quote must also retain its catalog identity for the later payment callback.
+      const items = await tx.orderItem.findMany({ where: { orderId: id } });
+      const identities = await resolveQuoteLines(tx, items);
+      for (const [index, item] of items.entries()) {
+        const { productId, metadata, inventoryExempt } = identities[index];
+        if (productId !== item.productId || metadata !== item.metadata || inventoryExempt !== item.inventoryExempt) {
+          await tx.orderItem.update({ where: { id: item.id }, data: { productId, metadata, inventoryExempt } });
+        }
+      }
+
       if (preview?.action === 'accept_order') {
         await tx.orderStatusHistory.create({
           data: {
@@ -82,7 +95,7 @@ export async function POST(
           },
         });
         if (isPostDeliveryPaymentMethod(current.paymentMethod)) await reserveOrderCredit(tx, id, user.id);
-        await reserveOrderInventory(tx, id, user.id);
+        await reserveOrderInventory(tx, id, user.id, '报价确认预占库存', { catalogLinesOnly: true });
         await prepareOrderPurchases(tx, id, user);
       }
       const title = shouldConfirm ? '订单确认' : '报价通知';
@@ -103,11 +116,19 @@ export async function POST(
 
     return NextResponse.json({ success: true });
   } catch (err) {
+    if (err instanceof AmbiguousCheckoutCustomerError) return err.response();
+    if (err instanceof DeactivatedCustomerError) return err.response();
     console.error('[orders/[id]/quote POST] error:', err);
     const conflict = orderApprovalConflict(err);
     if (conflict) return NextResponse.json(conflict, { status: 409 });
     const message = err instanceof Error ? err.message : '';
+    if (message === 'INVALID_ORDER_TRANSITION' || message === 'INVALID_ORDER_STATUS') {
+      return NextResponse.json({ error: '订单状态已变化，不能确认报价。' }, { status: 409 });
+    }
     if (CONFIRMATION_CONFLICTS.includes(message)) return NextResponse.json({ error: message }, { status: 409 });
+    if (err instanceof CustomerUnavailableProductError) {
+      return NextResponse.json({ error: '报价商品不可用或规格不明确，无法确认报价。' }, { status: 409 });
+    }
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

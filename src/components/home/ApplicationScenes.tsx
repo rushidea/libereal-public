@@ -57,10 +57,11 @@ function SceneCard({ scene, featured }: { scene: HomeSceneCard; featured: boolea
   const theme = getSceneTheme(scene.slug);
   return (
     <Link href={`/scenes/${scene.slug}`}
-      className={`group scene-card-enter flex min-w-0 overflow-hidden rounded-brand-lg border border-[var(--surface-border)] ${uiSurfaces.panel} motion-safe:transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${featured ? 'flex-col lg:row-span-2' : 'flex-row'}`}>
+      data-light-tier="card"
+      className={`group scene-card-enter flex min-w-0 overflow-hidden rounded-brand-lg border border-[var(--surface-border)] ${uiSurfaces.panel} ${uiSurfaces.lightCard} shadow-sm motion-safe:transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.focusRing} ${featured ? 'flex-col lg:row-span-2' : 'flex-row'}`}>
       <div className={`relative shrink-0 overflow-hidden bg-[var(--brand-color-bg-elevated)] dark:bg-[var(--brand-color-bg-layout)] ${featured ? 'aspect-[16/10] w-full' : 'min-h-[136px] w-2/5'}`}>
         <Image src={theme.heroIllustration ?? theme.heroImage} alt={`${scene.title} 应用场景`} fill loading="eager" sizes={SCENE_IMAGE_SIZES}
-          className="object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:group-hover:scale-[1.02]" />
+          className={`object-cover ${uiSurfaces.lightMedia} motion-safe:group-hover:scale-[1.02]`} />
       </div>
       <div className={`flex min-w-0 flex-1 flex-col p-4 sm:p-5 ${featured ? 'gap-2' : 'justify-center gap-1.5'}`}>
         <p className={`text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>{scene.eyebrow}</p>

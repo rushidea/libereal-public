@@ -5,8 +5,8 @@ import { useSession } from 'next-auth/react';
 import { useSearchParams } from 'next/navigation';
 import { Coins, Filter, Package, FileText, AlertCircle, Info, Wallet } from 'lucide-react';
 import {
+  formatBluePointsFromCents,
   formatPoints,
-  formatYuanFromCents,
   WALLET_TYPE_LABELS,
   type WalletType,
 } from '@/lib/points';
@@ -262,37 +262,37 @@ function PointsPageContent() {
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className={`rounded-brand px-4 py-3 ${uiSurfaces.panel}`}>
-                  <div className="text-[length:var(--type-meta)]">现金充值余额</div>
+                  <div className="text-[length:var(--type-meta)]">蓝色积分</div>
                   <div className="mt-1 text-[length:var(--type-display)] font-medium tabular-nums">
-                    {formatYuanFromCents(pointsBalance.dualWallet.personal.cashWalletCents)}
+                    {formatBluePointsFromCents(pointsBalance.dualWallet.personal.cashWalletCents)} 蓝分
                   </div>
                   <div className="mt-1 text-[length:var(--type-meta)]">无比例限制 · 永不过期</div>
                 </div>
                 <div className={`rounded-brand px-4 py-3 ${uiSurfaces.panel}`}>
-                  <div className="text-[length:var(--type-meta)]">可用消费返利积分</div>
+                  <div className="text-[length:var(--type-meta)]">可用绿色积分</div>
                   <div className="mt-1 text-[length:var(--type-display)] font-medium tabular-nums">
-                    {formatPoints(pointsBalance.dualWallet.personal.rebatePoints)} 积分
+                    {formatPoints(pointsBalance.dualWallet.personal.rebatePoints)} 绿分
                   </div>
-                  <div className="mt-1 text-[length:var(--type-meta)]">100 积分 = ¥1 · 次年底清零</div>
+                  <div className="mt-1 text-[length:var(--type-meta)]">100 绿色积分 = 1 元 · 次年底清零</div>
                 </div>
                 <div className={`rounded-brand px-4 py-3 ${uiSurfaces.panel}`}>
-                  <div className="text-[length:var(--type-meta)]">待结算返利</div>
+                  <div className="text-[length:var(--type-meta)]">待解冻绿色积分</div>
                   <div className="mt-1 text-[length:var(--type-display)] font-medium tabular-nums">
-                    {formatPoints(pointsBalance.dualWallet.personal.pendingRebatePoints)} 积分
+                    {formatPoints(pointsBalance.dualWallet.personal.pendingRebatePoints)} 绿分
                   </div>
-                  <div className="mt-1 text-[length:var(--type-meta)]">确认收货后转入可用余额</div>
+                  <div className="mt-1 text-[length:var(--type-meta)]">确认收货满 30 天后自动入账</div>
                 </div>
               </div>
               {currentPoints > 0 && (
                 <p className="text-[length:var(--type-meta)] mt-3 tabular-nums">
-                  历史积分账户余额：{formatPoints(currentPoints)} 积分（1 积分 = ¥1.00，结账可选历史积分模式）
+                  历史积分账户余额：{formatPoints(currentPoints)} 积分（1 积分 = 1 元，结账可选历史积分模式）
                 </p>
               )}
               {pointsBalance.dualWallet.group && (
                 <p className="text-[length:var(--type-meta)] mt-2 tabular-nums">
                   {pointsBalance.dualWallet.group.status === 'pending'
                     ? `课题组「${pointsBalance.dualWallet.group.name}」待审核`
-                    : `课题组「${pointsBalance.dualWallet.group.name}」：现金钱包 ${formatYuanFromCents(pointsBalance.dualWallet.group.cashWalletCents)} · 可用返利 ${formatPoints(pointsBalance.dualWallet.group.rebatePoints)} 积分`}
+                    : `课题组「${pointsBalance.dualWallet.group.name}」：蓝色积分 ${formatBluePointsFromCents(pointsBalance.dualWallet.group.cashWalletCents)} 蓝分 · 可用绿色积分 ${formatPoints(pointsBalance.dualWallet.group.rebatePoints)} 绿分`}
                 </p>
               )}
             </>

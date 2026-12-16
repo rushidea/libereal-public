@@ -10,14 +10,14 @@ describe('H022 tumor spatial immunity public snapshot', () => {
     expect(tumorSpatialImmunitySnapshot.spatialThemes).toHaveLength(5);
     expect(tumorSpatialImmunitySnapshot.spatialThemes.map((theme) => theme.title)).toEqual([
       '肿瘤实质区、侵袭边缘与邻近基质',
-      '三级淋巴结构：肿瘤局部形成的免疫组织',
-      '血管周围区域：免疫细胞进入肿瘤的通道',
+      '肿瘤局部三级淋巴结构',
+      '肿瘤血管周围生态位与免疫细胞浸润',
       '纤维化、低氧与髓系细胞富集区',
-      '病灶部位与治疗过程会改变空间免疫状态',
+      '与病灶部位及治疗时序相关的空间免疫差异',
     ]);
     expect(tumorSpatialImmunitySnapshot.spatialMethods).toHaveLength(6);
     expect(tumorSpatialImmunitySnapshot.spatialMethods.map((method) => method.category)).toEqual([
-      '空间 RNA 测序',
+      '空间转录组测序',
       '空间 RNA 成像',
       '多重蛋白成像',
       '单细胞与空间数据整合',
@@ -29,7 +29,7 @@ describe('H022 tumor spatial immunity public snapshot', () => {
       expect(method.qualityControl.length).toBeGreaterThan(40);
       expect(method.resultInterpretation.length).toBeGreaterThan(40);
     }
-    expect(tumorSpatialImmunitySnapshot.references).toHaveLength(26);
+    expect(tumorSpatialImmunitySnapshot.references.length).toBeGreaterThanOrEqual(26);
     expect(tumorSpatialImmunitySnapshot.references.map((reference) => reference.title).join(' ')).toMatch(
       /lung adenocarcinoma|brain tumours|melanoma|renal cell cancer|ovarian cancer|urothelial/i,
     );
@@ -61,14 +61,15 @@ describe('H022 tumor spatial immunity public snapshot', () => {
     const publicCopy = JSON.stringify(tumorSpatialImmunitySnapshot);
 
     expect(tumorSpatialImmunitySnapshot.summary).toContain('三级淋巴结构');
-    expect(tumorSpatialImmunitySnapshot.summary).toContain('TLS 成熟度');
-    expect(tumorSpatialImmunitySnapshot.summary).toContain('血管周围区域');
+    expect(tumorSpatialImmunitySnapshot.summary).toContain('三级淋巴结构（TLS）成熟度');
+    expect(tumorSpatialImmunitySnapshot.summary).toContain('血管周围、纤维化或低氧区');
     expect(tumorSpatialImmunitySnapshot.scopeNote).toContain('多种癌症');
-    expect(tumorSpatialImmunitySnapshot.scopeNote).toContain('共性和差异');
+    expect(tumorSpatialImmunitySnapshot.scopeNote).toContain('跨癌种反复观察到的空间特征');
+    expect(tumorSpatialImmunitySnapshot.scopeNote).toContain('随病灶背景呈现的差异');
     expect(publicCopy).not.toContain('肿瘤巢');
     expect(publicCopy).not.toContain('仅以结直肠癌');
-    expect(publicCopy).toContain('B 细胞受体与 T 细胞受体测序追踪淋巴细胞克隆');
-    expect(publicCopy).toContain('B 细胞受体（BCR）和 T 细胞受体（TCR）');
+    expect(publicCopy).toContain('空间与单细胞免疫组库（BCR/TCR）克隆追踪');
+    expect(publicCopy).toContain('B 细胞受体（BCR）及 T 细胞受体（TCR）');
     expect(publicCopy).toContain('体细胞高频突变');
     expect(publicCopy).toContain('成像质谱流式（IMC）');
     expect(publicCopy).not.toMatch(

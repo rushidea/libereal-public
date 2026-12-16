@@ -7,19 +7,19 @@ const PENDING_REGISTRATION_TTL_MS = 15 * 60 * 1000;
 
 export type VerifiedRegistrationProfile = {
   name: string;
-  phone: string;
+  phone?: string;
   institution?: string | null;
-  fullInstitution: string;
+  fullInstitution?: string;
   institutionType?: string;
   institutionName?: string;
   institutionUnit?: string;
   department?: string;
   institutionFacility?: string;
-  school: string;
-  college: string;
-  major: string;
-  building: string;
-  piLab: string;
+  school?: string;
+  college?: string;
+  major?: string;
+  building?: string;
+  piLab?: string;
   affiliatedLab?: string | null;
   acceptedLegalIds: string[];
   legalAcceptedAt?: string;

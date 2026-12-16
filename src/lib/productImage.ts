@@ -13,6 +13,7 @@ export const CATEGORY_IMAGES: Record<string, string> = {
   '分子生物学': '/images/categories/molecular-biology-v3.png',
   '化学试剂': '/images/categories/chemical-reagents-v2.png',
   '细胞生物学': '/images/categories/cell-biology-v3.png',
+  '合成材料': '/images/categories/materials-synthesis-v2.png',
   '材料合成': '/images/categories/materials-synthesis-v2.png',
   '仪器设备': '/images/categories/instruments-v2.png',
   '抗体偶联试剂盒': '/images/categories/antibody-conjugation-v2.png',
@@ -87,6 +88,7 @@ export const SUBCATEGORY_IMAGES: Record<string, string> = {
   '常规化学试剂': '/images/categories/subcategories/general-chemical-reagents-v1.png',
   '标准品': '/images/categories/standard-reference-v1.png',
   '实验用药品': '/images/categories/subcategories/laboratory-pharmaceuticals-v1.png',
+  '分子探针': '/images/categories/subcategories/general-chemical-reagents-v1.png',
   // 细胞生物学
   '细胞培养试剂': '/images/categories/subcategories/cell-culture-reagents-v1.png',
   '蛋白表达系统': '/images/categories/subcategories/cell-culture-reagents-v1.png',
@@ -347,7 +349,7 @@ export const SUBCATEGORY_IMAGES: Record<string, string> = {
 const materialSynthesisItems = [
   ...new Set(
     productCategories
-      .find(({ name }) => name === '材料合成')
+      .find(({ name }) => name === '合成材料')
       ?.sub.flatMap(({ child }) => child ?? []) ?? [],
   ),
 ];
@@ -376,6 +378,7 @@ export const CATEGORY_GRADIENTS: Record<string, string> = {
   '分子生物学': 'from-brand-600/20 via-blue-500/10 to-slate-100',
   '化学试剂': 'from-lime-600/20 via-green-500/10 to-slate-100',
   '细胞生物学': 'from-fuchsia-600/20 via-purple-500/10 to-slate-100',
+  '合成材料': 'from-stone-600/20 via-neutral-500/10 to-slate-100',
   '材料合成': 'from-stone-600/20 via-neutral-500/10 to-slate-100',
   '仪器设备': 'from-slate-600/20 via-gray-500/10 to-slate-100',
   '抗体偶联试剂盒': 'from-indigo-600/20 via-violet-500/10 to-slate-100',
@@ -428,7 +431,7 @@ export function getProductImageUrl(product: Pick<Product, 'imageUrl' | 'category
     return CATEGORY_IMAGES[product.category];
   }
   if (
-    product.category === '材料合成' &&
+    (product.category === '合成材料' || product.category === '材料合成') &&
     product.subcategory &&
     MATERIAL_SYNTHESIS_ITEM_IMAGES[product.subcategory]
   ) {

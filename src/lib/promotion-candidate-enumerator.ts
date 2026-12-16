@@ -2,6 +2,7 @@ import { calculateBoundPromotions, type BoundPromotion, type PromotionPricingLin
 import { promotionSkuKey, sameSkuAddonUnitPrice, validatePromotionBindings } from '@/data/promotion-foundation';
 import type { PromotionPlanLine, QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
 import { catalogPercentageCents } from '@/lib/promotion-catalog-pricing';
+import { forEachPromotionOrder, type GroupPriceTie } from '@/lib/promotion-candidate-orders';
 
 /** This input is server-verified; no client-supplied price may reach this boundary. */
 export type CandidateCartLine = Omit<PromotionPricingLine, 'unitPriceCents' | 'basePriceCents'> & {
@@ -18,6 +19,7 @@ export type CandidateCartLine = Omit<PromotionPricingLine, 'unitPriceCents' | 'b
 export type EnumeratedCandidates = { cart: PromotionPlanLine[]; candidates: QualifiedPlanCandidate[] };
 
 type CandidatePriceBand = NonNullable<QualifiedPlanCandidate['lines'][number]['priceBands']>[number];
+type Charge = (units?: number) => void;
 
 /** Split an exact aggregate into integer-cent per-unit bands without inventing an average price. */
 function appendPriceBand(bands: CandidatePriceBand[], totalCents: number, quantity: number,
@@ -56,13 +58,9 @@ function additiveDirectPrice(definition: BoundPromotion['definition']) {
 }
 
 /** Evaluate trusted sources separately, then claim their complete real SKU. */
-function enumerateSourceCandidates(lines: CandidateCartLine[], campaigns: BoundPromotion[], now: Date, maxWork: number, disableDirectPriceFastPath: boolean): EnumeratedCandidates {
-  if (lines.length > 2000 || campaigns.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-  let work = lines.length;
-  const charge = (entries: number) => {
-    work += entries;
-    if (work >= maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
-  };
+function enumerateSourceCandidates(lines: CandidateCartLine[], campaigns: BoundPromotion[], now: Date,
+  charge: Charge, disableDirectPriceFastPath: boolean): EnumeratedCandidates {
+  charge(lines.length);
   const ids = new Set<string>();
   const grouped = new Map<string, CandidateCartLine[]>();
   for (const line of lines) {
@@ -94,16 +92,26 @@ function enumerateSourceCandidates(lines: CandidateCartLine[], campaigns: BoundP
   const virtualCampaigns = campaigns.map((campaign) => {
     if (campaign.bindings.length > 2000 || campaign.definition.groups.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
     charge(campaign.bindings.length + campaign.definition.groups.length + 1);
-    const bindings = campaign.bindings.flatMap((binding) => (indicesBySku.get(promotionSkuKey(binding)) ?? [])
-      .map((index) => ({ productId: virtual[index].productId, variantId: null, groupKey: binding.groupKey })));
-    const groupKeys = new Set(bindings.map((binding) => binding.groupKey));
+    if (campaign.status === 'active' && campaign.startsAt <= now && campaign.endsAt > now) {
+      validatePromotionBindings(campaign.definition, campaign.bindings);
+    }
+    const bindings: BoundPromotion['bindings'] = [];
+    const groupKeys = new Set<string>();
+    for (const binding of campaign.bindings) {
+      const indices = indicesBySku.get(promotionSkuKey(binding));
+      if (!indices?.length) continue;
+      if (bindings.length + indices.length > 2000) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+      charge(indices.length);
+      for (const index of indices) bindings.push({ productId: virtual[index].productId, variantId: null, groupKey: binding.groupKey });
+      groupKeys.add(binding.groupKey);
+    }
     for (const group of campaign.definition.groups) if (!groupKeys.has(group.key)) {
+      charge();
       bindings.push({ productId: `__pricing_missing_${campaign.id}_${group.key}`, variantId: null, groupKey: group.key });
     }
-    charge(bindings.length);
     return { ...campaign, bindings };
   });
-  const generated = enumeratePromotionCandidates(virtual, virtualCampaigns, now, maxWork - work, disableDirectPriceFastPath).candidates;
+  const generated = enumerateSkuCandidates(virtual, virtualCampaigns, now, charge, disableDirectPriceFastPath).candidates;
   const candidates: QualifiedPlanCandidate[] = [];
   const atoms = new Map<string, QualifiedPlanCandidate[]>();
   const ordinary = generated.filter((candidate) => {
@@ -188,10 +196,19 @@ function enumerateSourceCandidates(lines: CandidateCartLine[], campaigns: BoundP
  */
 export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaigns: BoundPromotion[], now: Date, maxWork = 100000, disableDirectPriceFastPath = false): EnumeratedCandidates {
   if (!Number.isSafeInteger(maxWork) || maxWork < 1 || !Number.isFinite(now.getTime())) throw new Error('INVALID_PROMOTION_ENUMERATION');
-  if (lines.some((line) => line.sourceLineId !== undefined)) return enumerateSourceCandidates(lines, campaigns, now, maxWork, disableDirectPriceFastPath);
   if (lines.length > 2000 || campaigns.length > 200) throw new Error('PROMOTION_ENUMERATION_LIMIT');
   let work = 0;
-  const charge = (units = 1) => { work += units; if (!Number.isSafeInteger(work) || work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT'); };
+  const charge: Charge = (units = 1) => {
+    work += units;
+    if (!Number.isSafeInteger(work) || work > maxWork) throw new Error('PROMOTION_ENUMERATION_LIMIT');
+  };
+  return lines.some((line) => line.sourceLineId !== undefined)
+    ? enumerateSourceCandidates(lines, campaigns, now, charge, disableDirectPriceFastPath)
+    : enumerateSkuCandidates(lines, campaigns, now, charge, disableDirectPriceFastPath);
+}
+
+function enumerateSkuCandidates(lines: CandidateCartLine[], campaigns: BoundPromotion[], now: Date,
+  charge: Charge, disableDirectPriceFastPath: boolean): EnumeratedCandidates {
   const cartMap = new Map<string, CandidateCartLine>();
   for (const line of lines) {
     if (!line.productId || (line.variantId !== null && !line.variantId) || !Number.isSafeInteger(line.quantity) || line.quantity <= 0
@@ -245,10 +262,16 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
     charge(1 + campaign.bindings.length + campaign.definition.groups.length);
     validatePromotionBindings(campaign.definition, campaign.bindings);
     const sameSkuPrice = sameSkuAddonUnitPrice(campaign.definition);
-    const bound = new Set(campaign.bindings.map(promotionSkuKey));
     const bindingsBySku = new Map(campaign.bindings.map((binding) => [promotionSkuKey(binding), binding]));
-    let relevant = normalized.filter((line) => bound.has(promotionSkuKey(line)));
+    let relevant = [...bindingsBySku.keys()].filter((key) => cartMap.has(key)).sort()
+      .map((key) => cartMap.get(key)!);
     if (!relevant.length) continue;
+    const groupedLines = () => relevant.map((line) => ({
+      quantity: line.quantity,
+      groupKey: bindingsBySku.get(promotionSkuKey(line))!.groupKey,
+      sameSkuKey: line.sameSkuGroupKey ?? promotionSkuKey(line),
+      unitPriceCents: line.unitPriceCents,
+    }));
     if (campaign.definition.priceBasis === 'catalog') {
       const definition = campaign.definition;
       if (definition.benefit.kind !== 'percentage') throw new Error('PROMOTION_CATALOG_RULE_UNSUPPORTED');
@@ -268,8 +291,8 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
       if (!catalogCoveredSkus) throw new Error('PROMOTION_CATALOG_PRICE_REQUIRED');
       const counts = new Array<number>(relevant.length).fill(0);
       const unique = new Map<string, QualifiedPlanCandidate>();
-      const quantitiesForOrder = (ordered: number[]): Map<number, number> => {
-        const remaining = new Map(ordered.map((index) => [index, counts[index]]));
+      const quantitiesForOrder = (ordered: number[], selectedCounts: readonly number[]): Map<number, number> => {
+        const remaining = new Map(ordered.map((index) => [index, selectedCounts[index]]));
         const allocations = new Map<number, number>();
         const indicesForGroup = (groupKey: string) => ordered.filter((index) => bindingsBySku.get(promotionSkuKey(relevant[index]))?.groupKey === groupKey);
         const availableTotal = (indices: number[]) => indices.reduce((sum, index) => sum + (remaining.get(index) ?? 0), 0);
@@ -331,9 +354,9 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
         }
         return benefitedQuantity ? allocations : new Map();
       };
-      const evaluateOrder = (ordered: number[]) => {
+      const evaluateOrder = (ordered: number[], selectedCounts: readonly number[] = counts) => {
         charge(1 + definition.groups.length * ordered.length);
-        const allocated = quantitiesForOrder(ordered);
+        const allocated = quantitiesForOrder(ordered, selectedCounts);
         const claims: QualifiedPlanCandidate['lines'] = [];
         let missingCoverage = false;
         for (const [index, quantity] of allocated) {
@@ -363,16 +386,6 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
         const allocationId = JSON.stringify(claims);
         unique.set(allocationId, { promotionId: campaign.id, allocationId, qualified: true, lines: claims });
       };
-      const permutations = (indices: number[], ordered: number[]) => {
-        charge();
-        if (!indices.length) { if (ordered.length) evaluateOrder(ordered); return; }
-        for (let i = 0; i < indices.length; i++) permutations([...indices.slice(0, i), ...indices.slice(i + 1)], [...ordered, indices[i]]);
-      };
-      const vectors = (index: number) => {
-        charge();
-        if (index === relevant.length) { permutations(counts.flatMap((count, i) => count ? [i] : []), []); return; }
-        for (let count = 0; count <= relevant[index].quantity; count++) { counts[index] = count; vectors(index + 1); }
-      };
       if (additiveDirectPrice(definition)) {
         relevant.forEach((line, index) => {
           counts[index] = line.quantity;
@@ -385,7 +398,7 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
       }
       if (definition.template === 'direct-price' && !definition.repeat && definition.groups[0].quantity === 1) {
         for (let index = 0; index < relevant.length; index++) { counts[index] = 1; evaluateOrder([index]); }
-      } else vectors(0);
+      } else forEachPromotionOrder(definition, groupedLines(), charge, evaluateOrder);
       candidates.push(...unique.values());
       continue;
     }
@@ -410,34 +423,50 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
         legacyOverridePrices.set(i, price);
       }
     }
+    const singleDirect = campaign.definition.template === 'direct-price' && !campaign.definition.repeat
+      && campaign.definition.groups.length === 1 && campaign.definition.groups[0].quantity === 1;
+    if (!hasLegacyOverride && !singleDirect) {
+      for (const line of relevant) {
+        if (!Number.isSafeInteger(line.quantity * Math.max(line.unitPriceCents!, line.basePriceCents!))) {
+          throw new Error('INVALID_PROMOTION_AMOUNT');
+        }
+      }
+    }
+    const relevantBindings = relevant.map((line) => bindingsBySku.get(promotionSkuKey(line))!);
+    const coveredGroups = new Set(relevantBindings.map(({ groupKey }) => groupKey));
+    // Full bindings were already validated. Keep one witness for each absent
+    // group so the shared evaluator can still validate the projected bindings.
+    for (const binding of campaign.bindings) {
+      if (coveredGroups.has(binding.groupKey)) continue;
+      relevantBindings.push(binding);
+      coveredGroups.add(binding.groupKey);
+    }
     const unique = new Map<string, QualifiedPlanCandidate>();
     const counts = new Array<number>(relevant.length).fill(0);
-    const evaluateOrder = (ordered: number[]) => {
-      const singleDirect = campaign.definition.template === 'direct-price' && !campaign.definition.repeat
-        && campaign.definition.groups.length === 1 && campaign.definition.groups[0].quantity === 1 && ordered.length === 1;
-      const evaluationBindings = singleDirect
-        ? [bindingsBySku.get(promotionSkuKey(relevant[ordered[0]]))!]
-        : campaign.bindings;
-      charge(1 + evaluationBindings.length + campaign.definition.groups.length * ordered.length);
+    const evaluateOrder = (ordered: number[], selectedCounts: readonly number[] = counts, traceTie = false) => {
+      const evaluationBindings = singleDirect ? [relevantBindings[ordered[0]]] : relevantBindings;
+      const lineWork = campaign.definition.groups.length * ordered.length;
+      charge(1 + evaluationBindings.length + lineWork + (traceTie ? ordered.length : 0));
       const idToLine = new Map<string, CandidateCartLine>();
       const idToIndex = new Map<string, number>();
       const current = ordered.map((index, rank) => {
         const id = String(rank).padStart(6, '0');
         const line = relevant[index]; idToLine.set(id, line); idToIndex.set(id, index);
-        return { ...line, id, quantity: counts[index], unitPriceCents: line.unitPriceCents!, basePriceCents: line.basePriceCents! };
+        return { ...line, id, quantity: selectedCounts[index], unitPriceCents: line.unitPriceCents!, basePriceCents: line.basePriceCents! };
       });
       let result: ReturnType<typeof calculateBoundPromotions> | null = null;
+      let tie: GroupPriceTie | undefined;
       const allocationsById = new Map<string, number>();
       if (hasLegacyOverride) {
         const group = campaign.definition.groups[0];
-        const selectedCount = ordered.reduce((sum, index) => sum + counts[index], 0);
+        const selectedCount = ordered.reduce((sum, index) => sum + selectedCounts[index], 0);
         const cap = BigInt(campaign.definition.repeat ? campaign.definition.maxApplications ?? selectedCount : 1) * BigInt(group.quantity);
         let quota = Number(cap < BigInt(selectedCount) ? cap : BigInt(selectedCount));
         if (!campaign.definition.partialBenefit) quota = Math.min(quota, Math.floor(selectedCount / group.quantity) * group.quantity);
         let hasSaving = false;
         for (let rank = 0; rank < ordered.length && quota > 0; rank++) {
           const index = ordered[rank];
-          const quantity = Math.min(quota, counts[index]);
+          const quantity = Math.min(quota, selectedCounts[index]);
           if (!quantity) continue;
           quota -= quantity;
           const line = relevant[index];
@@ -449,7 +478,13 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
         }
         if (!hasSaving) return;
       } else {
-        result = calculateBoundPromotions(current, [{ ...campaign, bindings: evaluationBindings }], now, { reserveFreeUnitsInPriceOrder: true, exactMoneyAllocation: true });
+        result = calculateBoundPromotions(current, [{ ...campaign, bindings: evaluationBindings }], now, {
+          reserveFreeUnitsInPriceOrder: true,
+          exactMoneyAllocation: true,
+          onExactGroupPriceTie: traceTie ? (lineIds, winners) => {
+            tie = { indices: lineIds.map((id) => idToIndex.get(id)!), winners };
+          } : undefined,
+        });
         if (!Object.hasOwn(result.appliedRules, campaign.id) || result.discountCents <= 0) return;
         for (const [id, entries] of Object.entries(result.lineAllocations)) {
           allocationsById.set(id, entries.reduce((sum, entry) => sum + entry.quantity, 0));
@@ -528,20 +563,8 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
       }).sort((a, b) => promotionSkuKey(a) < promotionSkuKey(b) ? -1 : promotionSkuKey(a) > promotionSkuKey(b) ? 1 : 0);
       const allocationId = JSON.stringify(claims);
       unique.set(allocationId, { promotionId: campaign.id, allocationId, qualified: true, lines: claims });
+      return tie;
     };
-    const permutations = (indices: number[], ordered: number[]) => {
-      charge();
-      if (!indices.length) { if (ordered.length) evaluateOrder(ordered); return; }
-      for (let i = 0; i < indices.length; i++) permutations([...indices.slice(0, i), ...indices.slice(i + 1)], [...ordered, indices[i]]);
-    };
-    const vectors = (index: number) => {
-      charge();
-      if (index === relevant.length) { permutations(counts.flatMap((count, i) => count ? [i] : []), []); return; }
-      for (let count = 0; count <= relevant[index].quantity; count++) { counts[index] = count; vectors(index + 1); }
-    };
-    // A non-repeating direct-price rule for one unit can select at most one
-    // SKU. Enumerating every permutation would add no legal alternatives and
-    // can exhaust the budget for a simple multi-SKU activity.
     if (additiveDirectPrice(campaign.definition)
       && !overlapsAnotherCampaign && !disableDirectPriceFastPath) {
       for (let i = 0; i < relevant.length; i++) counts[i] = relevant[i].quantity;
@@ -577,10 +600,9 @@ export function enumeratePromotionCandidates(lines: CandidateCartLine[], campaig
       if (rawSaving > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('INVALID_PROMOTION_AMOUNT');
       if (rawSaving > BigInt(0)) candidates.push(...direct);
       continue;
-    } else if (campaign.definition.template === 'direct-price' && !campaign.definition.repeat
-      && campaign.definition.groups.length === 1 && campaign.definition.groups[0].quantity === 1) {
+    } else if (singleDirect) {
       for (let i = 0; i < relevant.length; i++) { counts[i] = 1; evaluateOrder([i]); counts[i] = 0; }
-    } else vectors(0);
+    } else forEachPromotionOrder(campaign.definition, groupedLines(), charge, evaluateOrder);
     candidates.push(...unique.values());
   }
   return { cart, candidates };

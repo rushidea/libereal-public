@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, staging-main]
+    branches: [main]
   pull_request:
-    branches: [main, staging-main, codex/aiops-v1-current-staging]
+    branches: [main, codex/aiops-v1-current-staging]
 
 env:
   AUTH_SECRET: ci-dummy-auth-secret-for-github-actions
