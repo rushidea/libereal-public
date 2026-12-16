@@ -5,9 +5,8 @@ import { NextResponse } from 'next/server';
 import { LOCALHOST_MONITOR_URL, SUPERVISOR_STAGING_ORIGIN } from './supervisor-grant';
 
 export const BRAIN_WRITE_SCOPES = ['harness.brain.write.l2', 'harness.brain.write.l3'] as const;
+export const BRAIN_V2_SCOPES = ['harness.brain.v2.read', 'harness.brain.v2.execute'] as const;
 export const KNOCKET_SCOPES = ['harness.knocket.read', 'harness.knocket.poll', 'harness.knocket.reply'] as const;
-export type KnocketScope = (typeof KNOCKET_SCOPES)[number];
-
 export const HARNESS_TOOL_SCOPES = [
   'inquiry.read',
   'inquiry.supervisor.read',
@@ -19,6 +18,7 @@ export const HARNESS_TOOL_SCOPES = [
   'events.read',
   'harness.brain.read',
   ...BRAIN_WRITE_SCOPES,
+  ...BRAIN_V2_SCOPES,
   'pricing.read',
   'pricing.impact.preview',
   'order.read',
@@ -38,6 +38,8 @@ export const HARNESS_TOOL_SCOPES = [
 
 export type HarnessToolScope = (typeof HARNESS_TOOL_SCOPES)[number];
 export type BrainWriteScope = typeof BRAIN_WRITE_SCOPES[number];
+export type BrainV2Scope = typeof BRAIN_V2_SCOPES[number];
+export type KnocketScope = (typeof KNOCKET_SCOPES)[number];
 
 export type HarnessErrorClass =
   | 'unauthorized'
@@ -90,6 +92,7 @@ export interface HarnessClientConfig {
   pilotOrderIds?: string[];
   pilotAfterSaleCaseIds?: string[];
   brainWrite?: BrainWritePolicy;
+  brainV2?: BrainV2Policy;
   expiresAt?: string;
   revoked?: boolean;
 }
@@ -137,6 +140,13 @@ type BrainWritePolicy = {
   orderIds?: string[];
   afterSaleCaseIds?: string[];
   approval?: BrainApprovalPolicy;
+};
+type BrainV2Policy = {
+  actorId: string;
+  inquiryIds?: string[];
+  orderIds?: string[];
+  supplierContactIds?: string[];
+  supplierCreate?: boolean;
 };
 export type BrainWriteTarget = { subjectKind: 'inquiry' | 'order'; subjectId: string; afterSaleCaseId?: string };
 
@@ -201,6 +211,19 @@ function parseBrainWritePolicy(value: unknown): BrainWritePolicy | null {
   return policy;
 }
 
+function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
+  if (!configFields(value, ['actorId', 'inquiryIds', 'orderIds', 'supplierContactIds', 'supplierCreate'])
+    || !isMonitorId(value.actorId)) return null;
+  if (value.supplierCreate !== undefined && typeof value.supplierCreate !== 'boolean') return null;
+  const policy: BrainV2Policy = { actorId: value.actorId, supplierCreate: value.supplierCreate };
+  for (const field of ['inquiryIds', 'orderIds', 'supplierContactIds'] as const) {
+    if (value[field] === undefined) continue;
+    if (!nonemptyList(value[field], isMonitorId)) return null;
+    policy[field] = value[field];
+  }
+  return policy.inquiryIds || policy.orderIds || policy.supplierContactIds || policy.supplierCreate ? policy : null;
+}
+
 export function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
@@ -251,8 +274,25 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     const brainWrite = client.scopes.some(scope => BRAIN_WRITE_SCOPES.some(writeScope => scope === writeScope));
     const knocketClient = client.scopes.some(scope => KNOCKET_SCOPES.some(knocketScope => scope === knocketScope));
     const brain = client.scopes.includes('harness.brain.read') || brainWrite || knocketClient;
+    const brainV2 = client.scopes.some(scope => BRAIN_V2_SCOPES.some(v2Scope => scope === v2Scope));
     let writePolicy: BrainWritePolicy | undefined;
-    if (brain) {
+    let v2Policy: BrainV2Policy | undefined;
+    if (brainV2) {
+      const fields = ['clientId', 'tokenSha256', 'scopes', 'expiresAt', 'revoked', 'allowedRegions'];
+      const execute = client.scopes.includes('harness.brain.v2.execute');
+      if (execute) fields.push('brainV2');
+      if (Object.keys(client).some(key => !fields.includes(key)) || obj.environment !== 'staging'
+        || !validBrainExpiry(client.expiresAt) || !nonemptyList(allowedRegions, isMonitorRegion)
+        || !nonemptyList(client.scopes, (scope): scope is BrainV2Scope | 'harness.brain.read' | KnocketScope =>
+          scope === 'harness.brain.read' || BRAIN_V2_SCOPES.some(v2Scope => scope === v2Scope)
+          || KNOCKET_SCOPES.some(knocketScope => scope === knocketScope))) return null;
+      if (execute) {
+        if (allowedRegions.length !== 1) return null;
+        const policy = parseBrainV2Policy(client.brainV2);
+        if (!policy) return null;
+        v2Policy = policy;
+      }
+    } else if (brain) {
       const fields = ['clientId', 'tokenSha256', 'scopes', 'expiresAt', 'revoked', 'allowedRegions'];
       if (brainWrite) fields.push('brainWrite');
       if (Object.keys(client).some(key => !fields.includes(key)) || obj.environment !== 'staging'
@@ -308,6 +348,7 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       ...(pilotOrderIds !== undefined ? { pilotOrderIds } : {}),
       ...(pilotAfterSaleCaseIds !== undefined ? { pilotAfterSaleCaseIds } : {}),
       ...(writePolicy ? { brainWrite: writePolicy } : {}),
+      ...(v2Policy ? { brainV2: v2Policy } : {}),
       ...(client.expiresAt !== undefined ? { expiresAt: client.expiresAt } : {}),
       ...(client.revoked !== undefined ? { revoked: client.revoked } : {}),
     });
@@ -319,11 +360,17 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
   }
   // Orders and inquiries have no region column. The write allowlists assign each object to one region.
   const writeRegions = new Map<string, MonitorRegion>();
-  for (const { brainWrite, allowedRegions } of clients) {
-    if (!brainWrite || !allowedRegions) continue;
+  for (const { brainWrite, brainV2, allowedRegions } of clients) {
+    if ((!brainWrite && !brainV2) || !allowedRegions) continue;
     const region = allowedRegions[0];
-    for (const field of ['inquiryIds', 'orderIds', 'afterSaleCaseIds'] as const) {
-      for (const id of brainWrite[field] ?? []) {
+    const allowlists = {
+      inquiryIds: brainWrite?.inquiryIds ?? brainV2?.inquiryIds,
+      orderIds: brainWrite?.orderIds ?? brainV2?.orderIds,
+      afterSaleCaseIds: brainWrite?.afterSaleCaseIds,
+      supplierContactIds: brainV2?.supplierContactIds,
+    };
+    for (const [field, ids] of Object.entries(allowlists)) {
+      for (const id of ids ?? []) {
         const key = field + ':' + id;
         const existing = writeRegions.get(key);
         if (existing && existing !== region) return null;
@@ -566,7 +613,7 @@ export function authorizeHarnessEventRequest(req: HarnessRequest): HarnessEventA
   return authorizeHarnessPrincipal(req, 'events.read');
 }
 
-export function authorizeMonitorMachine(req: HarnessRequest, scope: MonitorScope | 'harness.brain.read' | BrainWriteScope | KnocketScope) {
+export function authorizeMonitorMachine(req: HarnessRequest, scope: MonitorScope | 'harness.brain.read' | BrainWriteScope | BrainV2Scope | KnocketScope) {
   if (req.headers.get('cookie') !== null || req.headers.get('authorization') !== null) {
     return { ok: false, response: harnessError(403, 'forbidden', 'MONITOR_MACHINE_ONLY', '此入口仅接受专用机器身份') } as const;
   }
