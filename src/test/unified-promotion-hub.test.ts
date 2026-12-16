@@ -318,6 +318,20 @@ describe('registered promotion hubs', () => {
     expect(listParams('domain=private%27&type=broken&pageSize=80&page=-2')).toMatchObject({ domain: '', type: '', page: 1, pageSize: 48 });
   });
 
+  it('uses secure category artwork for blocked campaign, preview and direct-add image sources', async () => {
+    product('SYNTH-IMAGE', { category: '化学试剂' });
+    db.prepare('UPDATE Product SET imageUrl = ? WHERE id = ?').run('http://images.example.invalid/item.png', 'SYNTH-IMAGE');
+    const same: PromotionDefinition = { ...direct, template: 'same-sku-gift', freeQuantity: 1,
+      groups: [{ key: 'same', role: 'qualifier-and-benefit', quantity: 2, unit: '瓶' }] };
+    rule('SYNTH-IMAGE-OFFER', [['SYNTH-IMAGE', 'same']], { definition: same });
+    const result = await queryUnifiedPromotionHub(client, hubA, listParams('view=promos&spotlight=1'), false, NOW);
+    const card = result.promotions.items[0];
+    expect(card.imageUrl).toBe('/images/categories/chemical-reagents-v2.png');
+    expect(card.mainPreview[0]?.imageUrl).toBe(card.imageUrl);
+    expect(card.directAdd?.product.imageUrl).toBe(card.imageUrl);
+    expect(JSON.stringify(result)).not.toContain('http://');
+  });
+
   it('keeps spotlight pure same-sku-1yuan with image and directAdd metadata, and diversifies domain recommendations', async () => {
     product('IMG-SERUM', { category: '化学试剂' });
     product('IMG-PCR', { category: '化学试剂' });

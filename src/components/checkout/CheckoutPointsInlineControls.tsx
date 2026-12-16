@@ -299,7 +299,7 @@ export default function CheckoutPointsInlineControls({
                               className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] tabular-nums ${POINTS_BADGE_TONE_CLASSES[line.badgeGroup]}`}
                             >
                               {line.badgeLabel}
-                              {line.maxRedemptionCapPct > 0 ? ` · 最高抵 ${line.maxRedemptionCapPct}%` : ''}
+                              {line.maxRedemptionCapPct > 0 ? ` · 最高抵扣${line.maxRedemptionCapPct}%` : ''}
                             </span>
                           </div>
                           <span className="shrink-0 tabular-nums text-[var(--brand-color-text)]">

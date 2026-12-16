@@ -6,8 +6,8 @@ describe('B07 public research snapshots', () => {
   it('contains seven frontend-ready topics with complete public evidence fields', () => {
     expect(b07Snapshot.batch_id).toBe('B07');
     expect(b07Snapshot.publication_status).toBe('snapshot_ready');
-    expect(b07Snapshot.source_record_count).toBe(156);
-    expect(b07Snapshot.unique_publication_count).toBe(148);
+    expect(b07Snapshot.source_record_count).toBe(171);
+    expect(b07Snapshot.unique_publication_count).toBe(162);
     expect(b07Snapshot.topics).toHaveLength(7);
     expect(b07Snapshot.topics.map((topic) => topic.topic_id)).toEqual(['H003', 'H004', 'H008', 'H009', 'H010', 'H011', 'H012']);
     for (const topic of b07Snapshot.topics) {

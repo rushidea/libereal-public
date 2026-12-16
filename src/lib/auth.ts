@@ -969,12 +969,25 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             db.close();
             return unauthenticatedSession(session.expires);
           }
+          const resolvedUserId = roleUser.id;
           if (roleUser?.displayAvatarUrl || roleUser?.avatar) {
             session.user.image = roleUser.displayAvatarUrl || roleUser.avatar;
+          }
+          let dbRegistrationStage: string | null | undefined;
+          try {
+            const stageRow = db.prepare('SELECT registrationStage FROM User WHERE id = ?').get(resolvedUserId) as { registrationStage?: string | null } | undefined;
+            dbRegistrationStage = stageRow?.registrationStage;
+          } catch {
+            dbRegistrationStage = undefined;
           }
           db.close();
           const resolvedRole = resolveSessionRole(roleUser?.role, token.email as string | undefined);
           (session.user).role = resolvedRole;
+          session.user.registrationStage = resolvedRole === 'admin'
+            ? 'formal'
+            : dbRegistrationStage === 'email_verified'
+              ? 'email_verified'
+              : 'formal';
           if (resolvedRole === 'admin' && session.user.id && isAdminEmail(token.email as string)) {
             try {
               const writeDb = new Database(DB_PATH);

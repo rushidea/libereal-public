@@ -9,6 +9,8 @@ import { canReorderFromOrderStatus } from '@/lib/order-domain';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 import { variantIdFromItemMetadata } from '@/lib/variant-removal-guard';
+import { assertFormalRegistration } from '@/lib/registration-stage';
+import { isFormalMemberUser } from '@/lib/product-pricing';
 
 const reorderSelect = { ...PRODUCT_LIST_SELECT, inventoryAccounts: productPool };
 type ProductRow = Prisma.ProductGetPayload<{ select: typeof reorderSelect }>;
@@ -57,6 +59,8 @@ export async function POST(
 ) {
   const user = await requireActiveSession();
   if (user instanceof NextResponse) return user;
+  const incompleteBlock = await assertFormalRegistration(user.id);
+  if (incompleteBlock) return incompleteBlock;
 
   const { id } = await params;
   const order = await prisma.order.findUnique({
@@ -83,7 +87,7 @@ export async function POST(
 
   const current = await prisma.user.findUnique({
     where: { id: user.id },
-    select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, deactivatedAt: true },
+    select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, deactivatedAt: true, registrationStage: true },
   });
   if (!current) return NextResponse.json({ error: '用户不存在' }, { status: 404 });
   if (current.deactivatedAt) return NextResponse.json({ error: '账户已停用，暂时无法再次下单。', code: 'ACCOUNT_DEACTIVATED' }, { status: 403 });
@@ -117,7 +121,7 @@ export async function POST(
       })
     : [];
 
-  const isFormalMember = current.approvalStatus === 'approved' && !current.isNewUser && !current.isFrozen && !current.isBlacklisted;
+  const isFormalMember = isFormalMemberUser(current);
 
   const unavailable: string[] = [];
   const cartItems = order.orderItems.map((item) => {

@@ -157,12 +157,14 @@ export type InventoryAccountDrawerProps = {
   onChanged: () => void;
 };
 
-export function InventoryAccountDrawer({ accountId, canWrite, onClose, onChanged }: InventoryAccountDrawerProps) {
+function InventoryAccountDrawerInner({ accountId, canWrite, onClose, onChanged }: InventoryAccountDrawerProps) {
   const [account, setAccount] = useState<InventoryAccount | null>(null);
-  const [detailStatus, setDetailStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [detailError, setDetailError] = useState('');
   const [activeTab, setActiveTab] = useState('batches');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [detailResult, setDetailResult] = useState<{ key: string; status: 'ready' | 'error'; error: string } | null>(null);
+  const detailKey = `${accountId}:${refreshKey}`;
+  const detailStatus: 'loading' | 'ready' | 'error' = detailResult?.key === detailKey ? detailResult.status : 'loading';
+  const detailError = detailResult?.key === detailKey ? detailResult.error : '';
   const [inlineError, setInlineError] = useState('');
   const [inlineNotice, setInlineNotice] = useState('');
   const [batchDrafts, setBatchDrafts] = useState<Record<string, BatchDraft>>({});
@@ -180,43 +182,45 @@ export function InventoryAccountDrawer({ accountId, canWrite, onClose, onChanged
   const [ledgerType, setLedgerType] = useState('');
   const [ledgerOrderId, setLedgerOrderId] = useState('');
   const [ledgerOrderDraft, setLedgerOrderDraft] = useState('');
-  const [ledgerStatus, setLedgerStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const [ledgerError, setLedgerError] = useState('');
+  const [ledgerStatusResult, setLedgerStatusResult] = useState<{ key: string; status: 'ready' | 'error'; error: string } | null>(null);
+  const ledgerKey = `${accountId}:${ledgerPage}:${ledgerPageSize}:${ledgerType}:${ledgerOrderId.trim()}:${refreshKey}`;
+  const ledgerStatus: 'idle' | 'loading' | 'ready' | 'error' = activeTab !== 'ledger'
+    ? 'idle'
+    : ledgerStatusResult?.key === ledgerKey
+      ? ledgerStatusResult.status
+      : 'loading';
+  const ledgerError = activeTab === 'ledger' && ledgerStatusResult?.key === ledgerKey ? ledgerStatusResult.error : '';
   const activeBatchIds = useMemo(() => new Set(account?.batches.map((batch) => batch.id) ?? []), [account]);
-
-  useEffect(() => {
-    setAccount(null); setDetailStatus('loading'); setDetailError(''); setActiveTab('batches');
-    setInlineError(''); setInlineNotice(''); setBatchDrafts({}); setSelectedBatchId('');
-    setAdjustment({ actualQuantity: '', inboundQuantity: '', reason: '' });
-    setLedger({ page: 1, pageSize: 20, total: 0, transactions: [] });
-    setLedgerPage(1); setLedgerType(''); setLedgerOrderId(''); setLedgerOrderDraft(''); setLedgerStatus('idle'); setLedgerError('');
-  }, [accountId]);
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    setDetailStatus('loading'); setDetailError('');
     void fetch(`/api/admin/inventory?accountId=${encodeURIComponent(accountId)}`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         const data = await response.json().catch(() => null) as { account?: InventoryAccount; error?: unknown } | null;
         if (!active) return;
         if (!response.ok || !data?.account) {
-          setDetailStatus('error'); setDetailError(errorText(data?.error, response.status, '库存账户加载失败，请重试。')); return;
+          setDetailResult({ key: detailKey, status: 'error', error: errorText(data?.error, response.status, '库存账户加载失败，请重试。') });
+          return;
         }
         const loadedAccount = data.account;
-        setAccount(loadedAccount); setDetailStatus('ready'); setDetailError('');
+        setAccount(loadedAccount);
+        setDetailResult({ key: detailKey, status: 'ready', error: '' });
         setBatchDrafts(Object.fromEntries(loadedAccount.batches.map((batch) => [batch.id, emptyDraft(batch)])));
         setSelectedBatchId(loadedAccount.batches[0]?.id ?? '');
       })
-      .catch(() => { if (active && !controller.signal.aborted) { setDetailStatus('error'); setDetailError('库存账户加载失败，请检查网络后重试。'); } });
+      .catch(() => {
+        if (active && !controller.signal.aborted) {
+          setDetailResult({ key: detailKey, status: 'error', error: '库存账户加载失败，请检查网络后重试。' });
+        }
+      });
     return () => { active = false; controller.abort(); };
-  }, [accountId, refreshKey]);
+  }, [accountId, detailKey]);
 
   useEffect(() => {
     if (activeTab !== 'ledger') return;
     const controller = new AbortController();
     let active = true;
-    setLedgerStatus('loading'); setLedgerError('');
     const params = new URLSearchParams({ accountId, page: String(ledgerPage), pageSize: String(ledgerPageSize) });
     if (ledgerType) params.set('type', ledgerType);
     if (ledgerOrderId.trim()) params.set('orderId', ledgerOrderId.trim());
@@ -224,13 +228,21 @@ export function InventoryAccountDrawer({ accountId, canWrite, onClose, onChanged
       .then(async (response) => {
         const data = await response.json().catch(() => null) as LedgerResponse & { error?: unknown } | null;
         if (!active) return;
-        if (!response.ok || !data) { const message = errorText(data?.error, response.status, '台账流水加载失败，请重试。'); setLedgerStatus('error'); setLedgerError(message); return; }
-        setLedgerStatus('ready'); setLedgerError('');
+        if (!response.ok || !data) {
+          const message = errorText(data?.error, response.status, '台账流水加载失败，请重试。');
+          setLedgerStatusResult({ key: ledgerKey, status: 'error', error: message });
+          return;
+        }
+        setLedgerStatusResult({ key: ledgerKey, status: 'ready', error: '' });
         setLedger({ page: data.page ?? ledgerPage, pageSize: data.pageSize ?? ledgerPageSize, total: data.total ?? 0, transactions: data.transactions ?? [] });
       })
-      .catch(() => { if (active && !controller.signal.aborted) { setLedgerStatus('error'); setLedgerError('台账流水加载失败，请检查网络后重试。'); } });
+      .catch(() => {
+        if (active && !controller.signal.aborted) {
+          setLedgerStatusResult({ key: ledgerKey, status: 'error', error: '台账流水加载失败，请检查网络后重试。' });
+        }
+      });
     return () => { active = false; controller.abort(); };
-  }, [accountId, activeTab, ledgerPage, ledgerPageSize, ledgerType, ledgerOrderId, refreshKey]);
+  }, [accountId, activeTab, ledgerKey, ledgerPage, ledgerPageSize, ledgerType, ledgerOrderId]);
 
   function resetAfterSuccess(message: string) {
     setPendingBatchAction(undefined); setAdjustmentConfirm(false); setInlineError(''); setInlineNotice(message);
@@ -371,6 +383,10 @@ export function InventoryAccountDrawer({ accountId, canWrite, onClose, onChanged
       {mfaDialog}
     </>
   );
+}
+
+export function InventoryAccountDrawer(props: InventoryAccountDrawerProps) {
+  return <InventoryAccountDrawerInner key={props.accountId} {...props} />;
 }
 
 export default InventoryAccountDrawer;

@@ -205,8 +205,13 @@ export default function AdminDiscountsApplyPage() {
   }, []);
 
   useEffect(() => {
-    void fetchUsers(1, DEFAULT_PAGE_SIZE, DEFAULT_FORM);
-    return () => searchControllerRef.current?.abort();
+    const timer = window.setTimeout(() => {
+      void fetchUsers(1, DEFAULT_PAGE_SIZE, DEFAULT_FORM);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      searchControllerRef.current?.abort();
+    };
   }, [fetchUsers]);
 
   const templateNameById = useMemo(

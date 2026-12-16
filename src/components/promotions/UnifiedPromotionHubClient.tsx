@@ -224,7 +224,7 @@ function HubForViewer({ hub, ready, identityError }: { hub: HubConfig; ready: bo
         <h2 id="promotion-spotlight">热门产品 + 1元多得一件</h2>
         {oneYuanTotal > 3 && <button type="button" className={styles.chip} aria-expanded={showAllOneYuan}
           onClick={() => setShowAllOneYuan(!showAllOneYuan)}>
-          {showAllOneYuan ? '收起部分 ↑' : `查看全部 ${oneYuanTotal} 项 →`}
+          {showAllOneYuan ? '收起部分 ↑' : '查看全部 →'}
         </button>}
       </div>
       {spotlight.loading && <p className={styles.state} role="status">正在加载 1 元加购活动…</p>}
@@ -264,10 +264,10 @@ function HubForViewer({ hub, ready, identityError }: { hub: HubConfig; ready: bo
         </section>}
         <div className={styles.filters} aria-label="产品子分类" style={{ marginBlockStart: '18px' }}>
           <button type="button" className={`${styles.chip} ${styles.subPill}`} aria-pressed={!filters.subcategory}
-            onClick={() => narrow({ subcategory: '' })}>全部{activeFacet ? `（${activeFacet.count}）` : ''}</button>
-          {activeFacet?.subcategories.map(({ name, count }) => <button type="button" key={name}
+            onClick={() => narrow({ subcategory: '' })}>全部</button>
+          {activeFacet?.subcategories.map(({ name }) => <button type="button" key={name}
             className={`${styles.chip} ${styles.subPill}`} aria-pressed={filters.subcategory === name}
-            onClick={() => narrow({ subcategory: name })}>{name}（{count}）</button>)}
+            onClick={() => narrow({ subcategory: name })}>{name}</button>)}
         </div>
         {results.data && <section className={styles.section} aria-label="当前分类活动明细">
           {results.data.promotions.items.length
@@ -279,8 +279,7 @@ function HubForViewer({ hub, ready, identityError }: { hub: HubConfig; ready: bo
     </section>}
 
     {atProducts && <section className={styles.section} aria-labelledby="promotion-group-by-product">
-      <div className={styles.sectionRow}><h2 id="promotion-group-by-product">按货号看优惠</h2>
-        {results.data && <span className={styles.meta}>{results.data.products.total} 款商品</span>}</div>
+      <div className={styles.sectionRow}><h2 id="promotion-group-by-product">按货号看优惠</h2></div>
       {results.loading && <p className={styles.state} role="status">正在搜索活动商品…</p>}
       {results.error && <HubRequestError error={results.error} retry={results.retry} />}
       {results.data && (results.data.products.items.length ? <>

@@ -157,6 +157,7 @@ export interface StorefrontPointsBadge {
   badgeLabel: string;
   maxRedemptionCapPct: number;
   rebatePct: number;
+  estimatedRebatePoints: number;
 }
 
 export interface DualWalletCheckoutAllocation {
@@ -225,6 +226,11 @@ function scaledFloor(cents: number, rate: number): number {
   // Convert rate to integer micro-units (1e-6) to avoid binary float boundary underflow (e.g. 88000 * 0.05).
   const microRate = Math.round(rate * 1_000_000);
   return Math.floor((cents * microRate) / 1_000_000);
+}
+
+/** Computes estimated Green Point (100 points = 1 CNY = 100 cents) using integer micro-unit flooring. */
+export function calculateEstimatedRebatePoints(cents: number, rebateRate: number): number {
+  return scaledFloor(cents, rebateRate);
 }
 
 /** Validates policy invariants before evaluating prices or orders. */
@@ -446,7 +452,10 @@ export function evaluateCartMarginTiers(
 
 /** Public storefront badge projection: strictly strips cost and margin bps. */
 export function toStorefrontPointsBadge(
-  evaluated: Pick<EvaluatedLineTier, 'lineId' | 'badgeGroup' | 'badgeLabel' | 'redemptionCapRate' | 'rebateRate'>,
+  evaluated: Pick<
+    EvaluatedLineTier,
+    'lineId' | 'badgeGroup' | 'badgeLabel' | 'redemptionCapRate' | 'rebateRate' | 'linePayableCents'
+  > & { earnedRebatePoints?: number },
 ): StorefrontPointsBadge {
   return {
     lineId: evaluated.lineId,
@@ -454,6 +463,8 @@ export function toStorefrontPointsBadge(
     badgeLabel: evaluated.badgeLabel,
     maxRedemptionCapPct: Math.round(evaluated.redemptionCapRate * 10000) / 100,
     rebatePct: Math.round(evaluated.rebateRate * 10000) / 100,
+    estimatedRebatePoints:
+      evaluated.earnedRebatePoints ?? scaledFloor(evaluated.linePayableCents, evaluated.rebateRate),
   };
 }
 

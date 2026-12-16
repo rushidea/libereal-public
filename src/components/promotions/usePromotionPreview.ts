@@ -13,6 +13,7 @@ import { parsePromotionPreference } from '@/lib/cart-promotions/promotion-prefer
 export type AddonQualification = PromotionQualificationView & { name: string; options: Array<{ catalogNumber: string; price: number; quantity: number }> };
 
 type BindingResponse = Partial<CartPricingView> & { enabled: boolean; unified?: boolean; lineTotals?: Array<number | null>; lineBands?: Array<Array<{ quantity: number; unitPriceCents: number }> | null>; ordinaryLineTotals?: Array<number | null>; total?: number; statuses?: PromotionStatus[]; qualifications?: AddonQualification[];
+  catalogOfferTargets?: Record<string, Record<string, number>>;
   campaigns?: BoundPromotion[]; resolved?: Array<{ id: string; productId: string; variantId: string | null }> };
 export type CartPromotionPreview = PromoComputation & {
   loading: boolean;
@@ -136,7 +137,12 @@ export function usePromotionPreview(items: ProductCartItem[], viewerKey?: string
   const viewKey = JSON.stringify([requestKey, state.revision]);
   if (preference && (!state.data?.enabled || !state.data.unified || !Array.isArray(state.data.linePromotions)
     || state.data.linePromotions.length !== items.length || !Array.isArray(state.data.appliedGroups) || !Array.isArray(state.data.alternativePlans))) return { ...empty, issues: [{ ruleId: 'load', message: '所选优惠方案暂时无法核验，请重新加载或恢复默认方案' }] };
-  if (!state.data?.enabled) return { ...computePromoAdjustments(toCartLines(items.filter((item) => isPricedProduct(item.product)))), loading: false, retry, viewKey };
+  if (!state.data?.enabled) {
+    const priced = items.flatMap((item, index) => isPricedProduct(item.product)
+      ? [{ item, targets: state.data?.catalogOfferTargets?.[index] }] : []);
+    const lines = toCartLines(priced.map(({ item }) => item), priced.map(({ targets }) => targets));
+    return { ...computePromoAdjustments(lines), loading: false, retry, viewKey };
+  }
   if (state.data.unified) {
     const { lineTotals, lineBands, ordinaryLineTotals, total, statuses, qualifications, linePromotions, appliedGroups, alternativePlans } = state.data;
     if (!Array.isArray(lineTotals) || !Array.isArray(lineBands) || !Array.isArray(ordinaryLineTotals) || lineTotals.length !== items.length

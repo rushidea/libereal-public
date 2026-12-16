@@ -62,7 +62,7 @@ export const productSeoCategories: ProductSeoCategory[] = [
     catalogFilters: [
       { category: '一抗', subcategory: 'WB抗体' },
       { category: '样本制备和检测试剂盒', subcategory: 'WB辅助试剂' },
-      { category: '材料合成', subcategory: '过滤与分离耗材' },
+      { category: '合成材料', subcategory: '过滤与分离耗材' },
     ],
     relatedSlugs: ['antibodies', 'elisa-kits'],
     relatedBrands: ['Thermo Fisher', 'CST', 'Biosharp'],
@@ -78,7 +78,7 @@ export const productSeoCategories: ProductSeoCategory[] = [
     selectionTitle: '细胞培养板选型要点',
     selection: ['按培养规模与读数方式比较 6、12、24、48 或 96 孔板等板型；实际可选规格以目录产品为准。', '核对是否需要组织培养处理、低吸附表面或特定材质。', '确认无菌状态、单独包装方式及适配的培养设备。'],
     catalogFilters: [
-      { category: '材料合成', subcategory: '细胞培养器皿', productType: '细胞培养板' },
+      { category: '合成材料', subcategory: '细胞培养器皿', productType: '细胞培养板' },
     ],
     relatedSlugs: ['cell-culture-flasks', 'elisa-kits'],
     relatedBrands: ['Thermo Fisher', 'Biosharp', 'Labselect'],
@@ -92,7 +92,7 @@ export const productSeoCategories: ProductSeoCategory[] = [
     selectionTitle: '细胞培养瓶选型要点',
     selection: ['按细胞数量和培养规模比较 T25、T75、T175 等培养面积标识；具体可选规格以产品目录为准。', '根据培养箱和操作流程确认透气盖或密封盖等瓶盖配置。', '核对表面处理、无菌状态、材质和包装信息。'],
     catalogFilters: [
-      { category: '材料合成', subcategory: '细胞培养器皿', productType: '细胞培养瓶' },
+      { category: '合成材料', subcategory: '细胞培养器皿', productType: '细胞培养瓶' },
     ],
     relatedSlugs: ['cell-culture-plates'],
     relatedBrands: ['Thermo Fisher', 'Biosharp', 'Labselect'],

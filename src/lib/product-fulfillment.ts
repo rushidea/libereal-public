@@ -25,7 +25,7 @@ export function getProductFulfillmentPresentation(
     };
   }
   if ((decision && !decision.own) || (quantity != null && quantity < 0)) {
-    return { label: '厂家有货', detail: lead ? `预计 ${lead}` : '', tone: 'success' };
+    return { label: '有货', detail: lead ? `预计 ${lead}` : '', tone: 'success' };
   }
   if (quantity != null && quantity > 0 && quantity <= 5) {
     return {

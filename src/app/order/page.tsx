@@ -24,7 +24,7 @@ import { clearCheckoutAttempt, getOrCreateCheckoutAttempt } from '@/lib/checkout
 import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
 import type { CheckoutDualWalletBalance } from '@/components/checkout/CheckoutPaymentFields';
 import CheckoutPointsInlineControls from '@/components/checkout/CheckoutPointsInlineControls';
-import { parseBluePointsToCents, formatYuanFromCents } from '@/lib/points';
+import { formatPoints, parseBluePointsToCents, formatYuanFromCents } from '@/lib/points';
 import type { CustomerSafeDualWalletSummary } from '@/lib/points-dual-wallet-checkout';
 import type { DualWalletSource } from '@/lib/points-tier-engine';
 
@@ -929,8 +929,8 @@ export default function OrderCheckoutPage() {
             />
             {pricingPreview?.dualWallet && dualWalletEarnedPoints > 0 && (
               <div className="flex justify-between items-center pt-1 text-sm tabular-nums">
-                <span className="text-[var(--brand-color-text-secondary)]">预计获得绿色积分</span>
-                <span className="font-medium text-[var(--brand-color-text-interactive)]">+{dualWalletEarnedPoints} 绿分</span>
+                <span className="text-[var(--brand-color-text-secondary)]">预计获得 Green Point</span>
+                <span className="font-medium text-[var(--brand-color-text-interactive)]">+{formatPoints(dualWalletEarnedPoints)} Green Point</span>
               </div>
             )}
             {(pricingPreview?.promotionAdjustments.length ?? 0) > 0 && (

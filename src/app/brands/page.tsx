@@ -92,7 +92,6 @@ function BrandsPageContent() {
             </div>
             <div>
               <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-gray-900">品牌中心</h1>
-              <p className="text-sm text-gray-500">目录中有 {brands.length} 个品牌</p>
             </div>
           </div>
 

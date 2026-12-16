@@ -1,4 +1,4 @@
-import { uniqueCanonicalSubcategory } from '@/data/category-aliases';
+import { canonicalizeCategoryName, uniqueCanonicalSubcategory } from '@/data/category-aliases';
 import { productCategories, type Category } from '@/data/categories';
 
 export const UNCATEGORIZED_CATEGORY = '新产品';
@@ -224,7 +224,8 @@ export function isCanonicalPlacement(placement: {
 }
 
 export function remapExistingPlacement(input: ProductClassifyInput): ProductClassifyHit | null {
-  const category = input.category?.trim() || '';
+  const rawCategory = input.category?.trim() || '';
+  const category = canonicalizeCategoryName(rawCategory);
   const subcategory = input.subcategory?.trim() || '';
   if (!subcategory) return null;
   const index = taxonomyIndex();
@@ -232,15 +233,15 @@ export function remapExistingPlacement(input: ProductClassifyInput): ProductClas
   const l3Hits = index.l3ByName.get(subcategory) ?? [];
   const scopedL3 = category ? l3Hits.filter((item) => item.category === category) : l3Hits;
   const uniqueL3 = scopedL3.length === 1 ? scopedL3[0] : (l3Hits.length === 1 ? l3Hits[0] : null);
-  if (uniqueL3 && (uniqueL3.subcategory !== subcategory || uniqueL3.category !== category || (input.type || null) !== uniqueL3.type)) {
+  if (uniqueL3 && (uniqueL3.subcategory !== subcategory || uniqueL3.category !== category || rawCategory !== category || (input.type || null) !== uniqueL3.type)) {
     return hit(uniqueL3.category, uniqueL3.subcategory, 'alias-l3', 0.86, uniqueL3.type);
   }
 
   if (!category || category === UNCATEGORIZED_CATEGORY) return null;
   if (!index.l1.has(category)) return null;
-  if (index.l1.get(category)?.has(subcategory)) return null;
-  const mapped = uniqueCanonicalSubcategory(subcategory);
+  const mapped = index.l1.get(category)?.has(subcategory) ? subcategory : uniqueCanonicalSubcategory(subcategory);
   if (!mapped || !index.l1.get(category)?.has(mapped)) return null;
+  if (mapped === subcategory && rawCategory === category) return null;
   const children = index.l2Children.get(`${category}\t${mapped}`);
   const type = input.type?.trim() || null;
   const nextType = type && children && children.size > 0 && !children.has(type) ? null : type;
@@ -329,25 +330,25 @@ const PRECISION_RULES: PrecisionRule[] = [
   },
   (text) => {
     if (/吸头/.test(text) && /低吸附/.test(text)) {
-      return hit('材料合成', '移液与液体处理', 'tip-low-retention', 0.88, '低吸附吸头');
+      return hit('合成材料', '移液与液体处理', 'tip-low-retention', 0.88, '低吸附吸头');
     }
     if (/试剂瓶/.test(text)) {
-      return hit('材料合成', '样品瓶与容器', 'reagent-bottle', 0.84, '试剂瓶/滴瓶');
+      return hit('合成材料', '样品瓶与容器', 'reagent-bottle', 0.84, '试剂瓶/滴瓶');
     }
     if (/pcr\s*板|pcr板/i.test(text)) {
-      return hit('材料合成', '微孔板与反应板', 'pcr-plate', 0.86, '96 孔 PCR/qPCR 板');
+      return hit('合成材料', '微孔板与反应板', 'pcr-plate', 0.86, '96 孔 PCR/qPCR 板');
     }
     if (/平盖薄壁管/.test(text)) {
-      return hit('材料合成', '微孔板与反应板', 'pcr-tube', 0.86, 'PCR 平盖薄壁管');
+      return hit('合成材料', '微孔板与反应板', 'pcr-tube', 0.86, 'PCR 平盖薄壁管');
     }
     if (/针头式滤器|针头过滤器/.test(text)) {
-      return hit('材料合成', '过滤与分离耗材', 'syringe-filter', 0.86, '针头过滤器');
+      return hit('合成材料', '过滤与分离耗材', 'syringe-filter', 0.86, '针头过滤器');
     }
     if (/滤纸/.test(text)) {
-      return hit('材料合成', '过滤与分离耗材', 'filter-paper', 0.82, '滤膜/滤器');
+      return hit('合成材料', '过滤与分离耗材', 'filter-paper', 0.82, '滤膜/滤器');
     }
     if (/侵袭小室/.test(text)) {
-      return hit('材料合成', '细胞培养器皿', 'invasion-chamber', 0.86, '细胞培养小室');
+      return hit('合成材料', '细胞培养器皿', 'invasion-chamber', 0.86, '细胞培养小室');
     }
     return null;
   },
@@ -569,6 +570,9 @@ const PRECISION_RULES: PrecisionRule[] = [
     return null;
   },
   (text) => {
+    if (/荧光探针|molecular\s+probe|voltage\s+sensitive\s+probe|clickable.*probe/i.test(text) && !/pcr|探针法|反转录|预混液|elisa|偶联试剂盒/i.test(text)) {
+      return hit('化学试剂', '分子探针', 'chemical-molecular-probe', 0.86, '荧光探针/染料');
+    }
     if (/分析纯|优级纯|化学纯|acs\s*reagent|色谱纯/i.test(text)) {
       return hit('化学试剂', '常规化学试剂', 'chemical-grade', 0.84);
     }
@@ -739,7 +743,7 @@ export function applyClassifyFallback(
   fallback?: { category?: string; subcategory?: string },
 ): ProductClassifyHit | null {
   if (result.ok) return result;
-  const category = fallback?.category?.trim() || '';
+  const category = canonicalizeCategoryName(fallback?.category?.trim() || '');
   if (!category || category === UNCATEGORIZED_CATEGORY) return null;
   const subcategory = fallback?.subcategory?.trim() || '';
   const mapped = subcategory && uniqueCanonicalSubcategory(subcategory);

@@ -1,22 +1,29 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PointsPage from '@/app/account/points/page';
 import OrderPage from '@/app/order/page';
+import ProductDetailClient from '@/app/products/[id]/ProductDetailClient';
 import PointsHistoryTable from '@/components/points/PointsHistoryTable';
 import { computeStorefrontPointsBadge } from '@/lib/storefront-points-badge';
 import { DEFAULT_PUBLIC_POINTS_TIER_POLICY, type PointsTierPolicy } from '@/lib/points-tier-engine';
+import type { Product } from '@/types/Product';
 
 const cart = vi.hoisted(() => ({
   items: [] as unknown[],
   syncFromDb: vi.fn(async () => {}),
   syncToDb: vi.fn(async () => {}),
   removeItem: vi.fn(),
+  addItem: vi.fn(),
+  isInCart: vi.fn(() => false),
 }));
 const routerPush = vi.hoisted(() => vi.fn());
 
 vi.mock('@/context/CartContext', () => ({
   useCart: () => cart,
-  getCartItemKey: (item: { product: { id: string } }) => item.product.id,
+  getCartItemKey: (item: { product: { id: string; variantId?: string } }) =>
+    item.product.variantId ? `${item.product.id}:${item.product.variantId}` : item.product.id,
+  getProductCartKey: (product: { id: string; variantId?: string }) =>
+    product.variantId ? `${product.id}:${product.variantId}` : product.id,
 }));
 vi.mock('@/context/CustomerNotificationsContext', () => ({ useMarkNotificationModuleRead: () => {} }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams('tab=topup'), useRouter: () => ({ push: routerPush, replace: vi.fn() }) }));
@@ -109,9 +116,80 @@ describe('Dual-wallet UI integration & badges', () => {
       badgeLabel: '尊享高返 / 积分畅抵',
       maxRedemptionCapPct: 15,
       rebatePct: 8,
+      estimatedRebatePoints: 8000,
     });
     expect(badge).not.toHaveProperty('costPrice');
     expect(badge).not.toHaveProperty('realTimeMarginBps');
+
+    const decimalPriceBadge = computeStorefrontPointsBadge({
+      salePriceYuan: 1355,
+      costPriceYuan: 1084, // 20% margin -> T4
+      costTaxBasis: 'included',
+      policy: {
+        ...SYNTHETIC_UI_POLICY,
+        tiers: SYNTHETIC_UI_POLICY.tiers.map((t) =>
+          t.id === 'T4' ? { ...t, rebateRate: 0.035, redemptionCapRate: 0.08 } : t,
+        ),
+      },
+    });
+    expect(decimalPriceBadge).toEqual({
+      badgeGroup: 'value',
+      badgeLabel: '超值积分',
+      maxRedemptionCapPct: 8,
+      rebatePct: 3.5,
+      estimatedRebatePoints: 4742,
+    });
+  });
+
+  it('ProductDetailClient displays Green Point estimate instead of rebate percentage and updates across variants', () => {
+    const product: Product = {
+      id: 'prod-syn-value',
+      brand: 'Synthetic Lab',
+      catalogNumber: 'SYN-VAL-01',
+      name: 'Synthetic Probe Kit',
+      price: 1355,
+      displayPrice: { salePrice: 1355, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      spec: '100 tests',
+      inStock: true,
+      pointsBadge: {
+        badgeGroup: 'value',
+        badgeLabel: '超值积分',
+        maxRedemptionCapPct: 8,
+        rebatePct: 3.5,
+        estimatedRebatePoints: 4742,
+      },
+    };
+    const largerVariant: Product = {
+      ...product,
+      id: 'prod-syn-value-500',
+      variantId: 'var-500',
+      catalogNumber: 'SYN-VAL-02',
+      price: 2500,
+      displayPrice: { salePrice: 2500, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      spec: '500 tests',
+      pointsBadge: {
+        badgeGroup: 'vip',
+        badgeLabel: '尊享高返 / 积分畅抵',
+        maxRedemptionCapPct: 15,
+        rebatePct: 8,
+        estimatedRebatePoints: 20000,
+      },
+    };
+
+    render(<ProductDetailClient product={product} variants={[largerVariant]} related={[]} />);
+
+    const badge = screen.getByTestId('product-points-badge');
+    expect(badge).toHaveTextContent('超值积分');
+    expect(badge).toHaveTextContent('最高抵扣8%');
+    expect(badge).toHaveTextContent('预计获得 4,742 Green Point');
+    expect(within(badge).queryByText(/实付返利/)).toBeNull();
+    expect(within(badge).queryByText(/3\.5%/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('radio', { name: /500 tests/ }));
+    const switchedBadge = screen.getByTestId('product-points-badge');
+    expect(switchedBadge).toHaveTextContent('尊享高返 / 积分畅抵');
+    expect(switchedBadge).toHaveTextContent('最高抵扣15%');
+    expect(switchedBadge).toHaveTextContent('预计获得 20,000 Green Point');
   });
 
   it('OrderPage moves dual-wallet into settlement, keeps defaults unchecked, blocks third-party mixing, and submits cleanly', async () => {
@@ -215,6 +293,7 @@ describe('Dual-wallet UI integration & badges', () => {
                   badgeLabel: '尊享高返 / 积分畅抵',
                   maxRedemptionCapPct: 15,
                   rebatePct: 8,
+                  estimatedRebatePoints: earned,
                 },
               ],
             },
@@ -296,7 +375,9 @@ describe('Dual-wallet UI integration & badges', () => {
       expect(screen.getByText('应付总额').parentElement).toHaveTextContent('¥830.00');
     });
     expect(screen.getByText(/尊享高返 \/ 积分畅抵/)).toBeInTheDocument();
-    expect(screen.getByText(/\+6640 绿分/)).toBeInTheDocument();
+    expect(screen.getByText(/最高抵扣15%/)).toBeInTheDocument();
+    expect(screen.getByText(/\+6,640 Green Point/)).toBeInTheDocument();
+    expect(screen.queryByText(/返 8%/)).toBeNull();
 
     // Select a non-alipay payment method to submit straight to /api/orders
     fireEvent.click(screen.getByLabelText('对公转账'));

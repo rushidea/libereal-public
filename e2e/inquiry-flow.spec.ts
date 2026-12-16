@@ -173,7 +173,7 @@ test.describe('Guest cart inquiry', () => {
     };
 
     await page.addInitScript((item) => {
-      localStorage.setItem('libereal_guest_cart', JSON.stringify([item]));
+      localStorage.setItem('libereal_guest_cart_v2', JSON.stringify([item]));
     }, guestItem);
 
     await page.goto('/cart');

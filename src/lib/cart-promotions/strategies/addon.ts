@@ -14,7 +14,7 @@ import type {
   RuleEvaluation,
   RuleStrategy,
 } from '../types';
-import { isAddonProduct, isEligibleMainProduct } from '../matching';
+import { hasValidPromoPrice, isAddonProduct, isEligibleMainProduct } from '../matching';
 
 function selectedOption(config: AddonRuleConfig, item: CartLine) {
   return config.addonOptions?.find((option) => option.catalogNumber === item.product.catalogNumber
@@ -28,7 +28,7 @@ function mainProductCount(items: CartLine[], config: AddonRuleConfig): number {
       (i) =>
         !i.isQuickOrder &&
         !i.promoMark &&
-        isEligibleMainProduct(config, i.product),
+        hasValidPromoPrice(i.product.price) && isEligibleMainProduct(config, i.product),
     )
     .reduce((sum, i) => sum + i.quantity, 0);
 }
@@ -110,7 +110,7 @@ export const addonStrategy: RuleStrategy<AddonRuleConfig> = {
           description: config.description,
           amount: Math.round(amount * 100) / 100,
           catalogNumber: item.product.catalogNumber,
-          meta: { qty: quantity, original, addonPrice, name: item.product.name },
+          meta: { ...(config.promoCode ? { promoCode: config.promoCode } : {}), qty: quantity, original, addonPrice, name: item.product.name },
         });
       }
     }
@@ -135,8 +135,7 @@ export const addonStrategy: RuleStrategy<AddonRuleConfig> = {
               (i) =>
                 !i.isQuickOrder &&
                 !i.promoMark &&
-                i.product.brand === config.eligibleBrand &&
-                config.eligibleTerms.some((t) => i.product.catalogNumber.startsWith(t)),
+                hasValidPromoPrice(i.product.price) && isEligibleMainProduct(config, i.product),
             )
             .map((i) => i.product.catalogNumber)
         : undefined,

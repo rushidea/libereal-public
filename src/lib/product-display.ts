@@ -10,6 +10,9 @@
  */
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { hasValidPromoPrice } from '@/lib/cart-promotions/matching';
+import { optionalCatalogReferenceCents } from '@/lib/promotion-catalog-pricing';
+import { isMissingRegistrationStageColumnError } from '@/lib/registration-stage';
 import {
   getProductDisplayPrice,
   isFormalMemberUser,
@@ -21,16 +24,33 @@ export async function resolveIsFormalMember(): Promise<boolean> {
   const session = await auth();
   const userId = session?.user?.id as string | undefined;
   if (!userId) return false;
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      approvalStatus: true,
-      isNewUser: true,
-      isFrozen: true,
-      isBlacklisted: true,
-    },
-  });
-  return isFormalMemberUser(user);
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        approvalStatus: true,
+        isNewUser: true,
+        isFrozen: true,
+        isBlacklisted: true,
+        registrationStage: true,
+      },
+    });
+    return isFormalMemberUser(user);
+  } catch (error) {
+    if (!isMissingRegistrationStageColumnError(error)) {
+      throw error;
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        approvalStatus: true,
+        isNewUser: true,
+        isFrozen: true,
+        isBlacklisted: true,
+      },
+    });
+    return isFormalMemberUser(user);
+  }
 }
 
 type PriceCarryingFields = {
@@ -44,15 +64,7 @@ type PriceCarryingFields = {
 export type DisplayProduct<T extends PriceCarryingFields> = Omit<
   T,
   'price' | 'originalPrice' | 'promotionalPrice'
-> & { displayPrice: ProductDisplayPrice };
-
-function withoutRawPrices<T extends PriceCarryingFields>(product: T): Omit<T, 'price' | 'originalPrice' | 'promotionalPrice'> {
-  const visible = { ...product };
-  delete visible.price;
-  delete visible.originalPrice;
-  delete visible.promotionalPrice;
-  return visible;
-}
+> & { displayPrice: ProductDisplayPrice; hasProductPromotionalPrice?: boolean; catalogReferenceCents?: number };
 
 /** 多规格商品的最低价（复刻原前端卡片逻辑：单规格用其价、多规格取最低） */
 function lowestVariantPrice(variants: Array<{ price?: number | null; pricingMode?: string | null }>): number | null | undefined {
@@ -84,7 +96,14 @@ export function attachDisplayPrice<
   const displayPrice = product.pricingMode === 'inquiry'
     ? { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false }
     : getProductDisplayPrice(priceSource, { isFormalMember });
-  return { ...withoutRawPrices(product), displayPrice };
+  const { price, originalPrice, promotionalPrice, ...rest } = product;
+  const catalogReference = displayPrice.hasPrice && hasValidPromoPrice(price) && optionalCatalogReferenceCents(originalPrice);
+  return {
+    ...(rest as T),
+    displayPrice,
+    ...(catalogReference ? { catalogReferenceCents: catalogReference } : {}),
+    ...(product.pricingMode !== 'inquiry' && hasValidPromoPrice(promotionalPrice) ? { hasProductPromotionalPrice: true } : {}),
+  };
 }
 
 /**
@@ -107,7 +126,7 @@ export function sanitizeProductsWithVariants<
     variants?: Array<{ price?: number | null; originalPrice?: number | null; promotionalPrice?: number | null; pricingMode?: string | null }>;
   },
 >(products: T[], isFormalMember: boolean) {
-  return attachDisplayPrices(products, isFormalMember).map((product) => {
+  return attachDisplayPrices(products, isFormalMember).map((product, index) => {
     if (!product.variants?.length) return product;
     const { variants, ...rest } = product;
     return {
@@ -116,6 +135,7 @@ export function sanitizeProductsWithVariants<
       variants: attachVariantsDisplayPrice(
         variants,
         isFormalMember && product.pricingMode !== 'inquiry',
+        products[index].promotionalPrice,
       ) as NonNullable<T['variants']>,
     };
   });
@@ -130,6 +150,8 @@ export function sanitizeProductsWithVariants<
  */
 export function attachVariantsDisplayPrice<
   T extends {
+    id?: string;
+    productId?: string;
     price?: number | null;
     originalPrice?: number | null;
     promotionalPrice?: number | null;
@@ -138,17 +160,24 @@ export function attachVariantsDisplayPrice<
 >(
   variants: T[],
   isFormalMember: boolean,
-): Array<Omit<T, 'price' | 'originalPrice' | 'promotionalPrice'> & { displayPrice?: ProductDisplayPrice }> {
+  parentPromotionalPrice?: number | null,
+): Array<Omit<T, 'price' | 'originalPrice' | 'promotionalPrice'> & { displayPrice?: ProductDisplayPrice; hasProductPromotionalPrice?: boolean; catalogReferenceCents?: number }> {
   return variants.map((variant) => {
-    const { price } = variant;
-    const base = withoutRawPrices(variant);
-    if (!isFormalMember || variant.pricingMode === 'inquiry' || price == null || price <= 0) {
+    const { price, originalPrice, promotionalPrice, ...rest } = variant;
+    const independent = variant.productId && !variant.id;
+    const promotionalPrices = [promotionalPrice, independent ? undefined : parentPromotionalPrice].filter(hasValidPromoPrice);
+    const isInquiryVariant = variant.pricingMode === 'inquiry';
+    const base = { ...rest, ...(!isInquiryVariant && promotionalPrices.length ? { hasProductPromotionalPrice: true } : {}) };
+    if (!isFormalMember || isInquiryVariant || !hasValidPromoPrice(price)) {
       return base;
     }
+    const salePrice = Math.min(price, ...promotionalPrices);
+    const catalogReference = optionalCatalogReferenceCents(originalPrice);
     return {
       ...base,
-      price,
-      displayPrice: { salePrice: price, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      price: salePrice,
+      ...(catalogReference ? { catalogReferenceCents: catalogReference } : {}),
+      displayPrice: { salePrice, showGuestDiscount: false, isPromo: promotionalPrices.length > 0 && salePrice < price, hasPrice: true },
     };
   });
 }

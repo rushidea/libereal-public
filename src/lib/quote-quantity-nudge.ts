@@ -34,6 +34,7 @@ export const QUOTE_QUANTITY_KIND_BY_CATEGORY: Readonly<Record<string, QuoteQuant
   化学试剂: 'reagent',
   细胞生物学: 'reagent',
   抗体偶联试剂盒: 'reagent',
+  合成材料: 'consumable',
   材料合成: 'consumable',
 };
 
