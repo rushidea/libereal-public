@@ -352,10 +352,10 @@
   --brand-color-neutral-bg: color-mix(in srgb, var(--brand-color-bg-container) 82%, var(--brand-color-bg-layout));
   --brand-color-neutral-border: #71839a;
   /* Base state colors are for fills and accents; *-text is for surface text. */
-  --brand-color-success-text: #84c4a7;
-  --brand-color-warning-text: #e8c35e;
-  --brand-color-error-text: #e89590;
-  --brand-color-info-text: #84c4a7;
+  --brand-color-success-text: #a7f3d0;
+  --brand-color-warning-text: #fde68a;
+  --brand-color-error-text: #fecaca;
+  --brand-color-info-text: #a7f3d0;
   --brand-color-header-nav-source: #a7f3d0;
   --brand-color-header-nav: color-mix(in srgb, var(--brand-color-header-nav-source) 28%, #ffffff);
   --brand-color-header-nav-hover: color-mix(in srgb, var(--brand-color-header-nav-source) 12%, #ffffff);
