@@ -9,6 +9,7 @@ import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
 import { X, Package, SlidersHorizontal, GitCompare } from 'lucide-react';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
 import { useCart } from '@/context/CartContext';
 import { useCompare } from '@/context/CompareContext';
 import SiteFooter from '@/components/SiteFooter';
@@ -19,6 +20,7 @@ import ProductCard from '@/components/ProductCard';
 import ProductListGroup from '@/components/ProductListGroup';
 import { ProductGridSkeleton } from '@/components/Skeleton';
 import { groupProductsForListView } from '@/lib/product-list-groups';
+import { buildProductCatalogBreadcrumbItems } from '@/lib/product-breadcrumbs';
 import { productCategories } from '@/data/categories';
 import { EmptyState, SegmentedControl } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -156,10 +158,7 @@ function ProductsContent() {
   const filters = useMemo(() => productSearchParamsFromUrl(new URLSearchParams(locationQuery)), [locationQuery]);
   const { category: cat = '', subcategory: sub = '', keyword: query = '' } = filters;
   const currentCat = productCategories.find((category) => category.name === cat);
-  const l1Index = currentCat ? productCategories.indexOf(currentCat) : null;
-  const l2Index = l1Index === null || l1Index < 0
-    ? -1
-    : productCategories[l1Index].sub.findIndex(({ name }) => name === sub);
+  const l2Index = currentCat ? currentCat.sub.findIndex(({ name }) => name === sub) : -1;
 
   const { addItem, removeItem, isInCart: contextIsInCart } = useCart();
   const { compareList } = useCompare();
@@ -169,8 +168,6 @@ function ProductsContent() {
   const [jumpValue, setJumpValue] = useState('');
   const [showQuickOrder, setShowQuickOrder] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [hoverL2Open, setHoverL2Open] = useState(Boolean(cat));
   const filterDialogRef = useRef<HTMLDivElement>(null);
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   useModalFocus(sidebarOpen, filterDialogRef, closeSidebar);
@@ -268,17 +265,7 @@ function ProductsContent() {
     return () => window.removeEventListener('resize', updatePageSize);
   }, []);
 
-  useEffect(() => {
-    const handler = (event: MouseEvent) => {
-      if (!document.getElementById('products-nav')?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener('click', handler);
-    return () => document.removeEventListener('click', handler);
-  }, []);
-
   const navigateCategory = (category: string | null, subcategory?: string, push = true) => {
-    setMenuOpen(false);
-    setHoverL2Open(Boolean(category));
     navigateCategoryUrl(category, subcategory, push);
   };
 
@@ -421,29 +408,23 @@ function ProductsContent() {
   return (
     <>
       <AdaptiveHeader
-        showNav={false}
+        showNav
         onSearch={(q) => editCatalogUrl((params) => setParam(params, 'q', q))}
         showQuickOrder
         onQuickOrderToggle={() => setShowQuickOrder(true)}
-        showProductNav
-        productCategories={productCategories}
-        onL1Click={(index) => navigateCategory(productCategories[index].name)}
-        onL2Click={(category, index) => navigateCategory(category.name, category.sub[index].name)}
-        onL3Click={(value) => {
-          setMenuOpen(false);
-          editCatalogUrl((params) => setParam(params, 'type', value));
-        }}
-        l1Index={l1Index}
-        l2Index={l2Index === -1 ? null : l2Index}
-        l3Type={selectedValues(filters, 'type').length === 1 ? selectedValues(filters, 'type')[0] : ''}
-        menuOpen={menuOpen}
-        onMenuOpenChange={setMenuOpen}
-        hoverL2Open={hoverL2Open}
-        onHoverL2OpenChange={setHoverL2Open}
       />
 
       <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
         <main className="mx-auto w-full max-w-[92rem] flex-1 px-4 pb-12">
+        <Breadcrumb
+          items={buildProductCatalogBreadcrumbItems({
+            cat,
+            sub,
+            type: selectedValues(filters, 'type').length === 1 ? selectedValues(filters, 'type')[0] : undefined,
+            query,
+            promotion: Boolean(filters.promotion),
+          })}
+        />
 
         <section className={`mb-6 rounded-[1.25rem] p-4 sm:p-5 ${uiSurfaces.toolbar}`}>
           <div className="mb-4 flex min-w-0 flex-wrap items-start justify-between gap-2">

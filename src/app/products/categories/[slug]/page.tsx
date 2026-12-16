@@ -9,6 +9,7 @@ import { getProductSeoCategory, productCategoryCatalogHref, productSeoCategories
 import { brandPageHref } from '@/data/brands';
 import JsonLd from '@/components/JsonLd';
 import { buildBreadcrumbListJsonLd } from '@/lib/seo/json-ld';
+import { buildProductsHomeBreadcrumbItems } from '@/lib/product-breadcrumbs';
 import { canonicalSiteUrl } from '@/lib/site-url';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -34,6 +35,7 @@ export default async function ProductSeoCategoryPage({ params }: CategoryPagePro
   const category = getProductSeoCategory(slug);
   if (!category) notFound();
 
+  const productCenterDropdown = buildProductsHomeBreadcrumbItems()[1]?.dropdownItems;
   const relatedCategories = category.relatedSlugs
     .map((relatedSlug) => getProductSeoCategory(relatedSlug))
     .filter((related): related is NonNullable<typeof related> => Boolean(related));
@@ -51,7 +53,7 @@ export default async function ProductSeoCategoryPage({ params }: CategoryPagePro
           <Breadcrumb
             items={[
               { label: '首页', href: '/' },
-              { label: '产品中心', href: '/products' },
+              { label: '产品中心', href: '/products', dropdownItems: productCenterDropdown },
               { label: '产品分类', href: '/products/categories' },
               { label: category.heading },
             ]}

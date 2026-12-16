@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Bell, Menu, Plus, Search, X, User, ChevronDown, ChevronRight, LogOut, Package, Sun, Moon, Sunset, ArrowLeft, Shield } from 'lucide-react';
+import { Bell, Menu, Plus, Search, X, User, ChevronDown, LogOut, Package, Sun, Moon, Sunset, Shield } from 'lucide-react';
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useTheme } from './ThemeProvider';
@@ -24,7 +24,6 @@ const headerMutedText = 'text-[var(--brand-color-text-secondary)] dark:text-[var
 const headerPrimaryText = 'text-[var(--brand-color-text)] dark:text-[var(--brand-color-header-nav)]';
 const headerInteractiveText = 'text-[var(--brand-color-text-interactive)]';
 const headerInteractiveHover = 'hover:text-[var(--brand-color-text-interactive-hover)]';
-const headerInteractiveActive = 'text-[var(--brand-color-text-interactive-active)]';
 const headerIconText = `${headerMutedText} pointer-events-none`;
 const headerInteractiveIcon = `${headerInteractiveText} pointer-events-none`;
 const headerAction = `cursor-pointer select-none touch-manipulation rounded-[var(--brand-border-radius)] ${uiSurfaces.focusRing} active:bg-[var(--brand-color-bg-active)]`;
@@ -39,18 +38,6 @@ interface AdaptiveHeaderProps {
   showQuickOrder?: boolean;
   onQuickOrderToggle?: () => void;
   isAdmin?: boolean;
-  showProductNav?: boolean;
-  productCategories?: Array<{ name: string; sub: Array<{ name: string; child?: string[] }> }>;
-  onL1Click?: (index: number) => void;
-  onL2Click?: (l1: { name: string; sub: Array<{ name: string; child?: string[] }> }, l2Index: number) => void;
-  onL3Click?: (child: string) => void;
-  l1Index?: number | null;
-  l2Index?: number | null;
-  l3Type?: string;
-  menuOpen?: boolean;
-  onMenuOpenChange?: (open: boolean) => void;
-  hoverL2Open?: boolean;
-  onHoverL2OpenChange?: (open: boolean) => void;
 }
 
 export default function AdaptiveHeader({
@@ -60,18 +47,6 @@ export default function AdaptiveHeader({
   showQuickOrder = false,
   onQuickOrderToggle,
   isAdmin = false,
-  showProductNav = false,
-  productCategories = [],
-  onL1Click,
-  onL2Click,
-  onL3Click,
-  l1Index = null,
-  l2Index = null,
-  l3Type = '',
-  menuOpen = false,
-  onMenuOpenChange,
-  hoverL2Open = false,
-  onHoverL2OpenChange,
 }: AdaptiveHeaderProps) {
   const router = useRouter();
   const { data: session } = useSession();
@@ -84,15 +59,11 @@ export default function AdaptiveHeader({
   const [mobileSearchExpanded, setMobileSearchExpanded] = useState(false);
   const [isMobileWidth, setIsMobileWidth] = useState(false);
   const [searchDraft, setSearchDraft] = useState('');
-  const l3Scope = `${l1Index ?? ''}-${l2Index ?? ''}-${l3Type}`;
-  const [openL3Scope, setOpenL3Scope] = useState<string | null>(null);
-  const hoverL3Open = openL3Scope === l3Scope;
   const [activeNavId, setActiveNavId] = useState<SiteNavigationId | null>(null);
   const [mobileSiteMenuOpen, setMobileSiteMenuOpen] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
   const [headerScrolled, setHeaderScrolled] = useState(false);
   const { cancelHover, scheduleHover } = useNavigationHoverIntent();
-  const pointerMovedAfterNavRef = useRef(false);
 
   const changeActiveNav = useCallback((id: SiteNavigationId | null, hover = false) => {
     if (hover) {
@@ -162,83 +133,6 @@ export default function AdaptiveHeader({
   const userRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const menuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const l2CloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const l3CloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearProductMenuTimers = useCallback(() => {
-    if (menuCloseTimerRef.current) {
-      clearTimeout(menuCloseTimerRef.current);
-      menuCloseTimerRef.current = null;
-    }
-    if (l2CloseTimerRef.current) {
-      clearTimeout(l2CloseTimerRef.current);
-      l2CloseTimerRef.current = null;
-    }
-    if (l3CloseTimerRef.current) {
-      clearTimeout(l3CloseTimerRef.current);
-      l3CloseTimerRef.current = null;
-    }
-  }, []);
-
-  const closeAllProductMenus = useCallback(() => {
-    clearProductMenuTimers();
-    onMenuOpenChange?.(false);
-    onHoverL2OpenChange?.(false);
-    setOpenL3Scope(null);
-  }, [clearProductMenuTimers, onMenuOpenChange, onHoverL2OpenChange]);
-
-  const openProductMenu = () => {
-    if (!pointerMovedAfterNavRef.current) return;
-    if (menuCloseTimerRef.current) {
-      clearTimeout(menuCloseTimerRef.current);
-      menuCloseTimerRef.current = null;
-    }
-    onMenuOpenChange?.(true);
-  };
-
-  const closeProductMenu = () => {
-    menuCloseTimerRef.current = setTimeout(() => onMenuOpenChange?.(false), 150);
-  };
-
-  const openL2Menu = () => {
-    if (!pointerMovedAfterNavRef.current) return;
-    if (l2CloseTimerRef.current) {
-      clearTimeout(l2CloseTimerRef.current);
-      l2CloseTimerRef.current = null;
-    }
-    onHoverL2OpenChange?.(true);
-  };
-
-  const closeL2Menu = () => {
-    l2CloseTimerRef.current = setTimeout(() => onHoverL2OpenChange?.(false), 150);
-  };
-
-  const openL3Menu = () => {
-    if (!pointerMovedAfterNavRef.current) return;
-    if (l3CloseTimerRef.current) clearTimeout(l3CloseTimerRef.current);
-    setOpenL3Scope(l3Scope);
-  };
-
-  const closeL3Menu = () => {
-    l3CloseTimerRef.current = setTimeout(() => setOpenL3Scope(null), 150);
-  };
-
-  useEffect(() => {
-    return clearProductMenuTimers;
-  }, [clearProductMenuTimers]);
-
-  useEffect(() => {
-    pointerMovedAfterNavRef.current = false;
-    clearProductMenuTimers();
-    onMenuOpenChange?.(false);
-    onHoverL2OpenChange?.(false);
-    const unlockHover = () => {
-      pointerMovedAfterNavRef.current = true;
-    };
-    window.addEventListener('pointermove', unlockHover, { passive: true, once: true });
-    return () => window.removeEventListener('pointermove', unlockHover);
-  }, [clearProductMenuTimers, l1Index, l2Index, l3Type, onHoverL2OpenChange, onMenuOpenChange, showProductNav]);
 
   useEffect(() => {
     if (!session?.user) return;
@@ -254,9 +148,6 @@ export default function AdaptiveHeader({
       if (!(target instanceof Element) || !target.closest('[data-site-nav]')) {
         changeActiveNav(null);
       }
-      if (!(target instanceof Element) || !target.closest('#products-nav')) {
-        closeAllProductMenus();
-      }
       if (showUserMenu && userRef.current && !userRef.current.contains(e.target as Node)) {
         setShowUserMenu(false);
       }
@@ -266,7 +157,7 @@ export default function AdaptiveHeader({
     };
     document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
-  }, [changeActiveNav, closeAllProductMenus, showUserMenu, showNotifMenu]);
+  }, [changeActiveNav, showUserMenu, showNotifMenu]);
 
   useEffect(() => {
     if (mobileSearchExpanded && searchInputRef.current) {
@@ -278,14 +169,13 @@ export default function AdaptiveHeader({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !(e.target instanceof Element && e.target.closest('[aria-modal="true"]'))) {
         changeActiveNav(null);
-        closeAllProductMenus();
         setShowUserMenu(false);
         setShowNotifMenu(false);
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [changeActiveNav, closeAllProductMenus]);
+  }, [changeActiveNav]);
 
   const unreadBadge = formatBadgeCount(unreadCount);
   const name = session?.user?.name ?? session?.user?.email ?? '用户';
@@ -331,11 +221,7 @@ export default function AdaptiveHeader({
       observer.disconnect();
       window.removeEventListener('resize', syncHeight);
     };
-  }, [showNav, showProductNav, menuOpen, isMobileWidth, headerHidden]);
-
-  const activeL1Category = productCategories[l1Index ?? 0];
-  const activeL1Name = activeL1Category?.name ?? '';
-  const activeL2Item = l2Index !== null ? activeL1Category?.sub[l2Index] : undefined;
+  }, [showNav, isMobileWidth, headerHidden]);
 
   return (
     <>
@@ -654,131 +540,6 @@ export default function AdaptiveHeader({
               onActiveNavChange={changeActiveNav}
               onQuickOrder={handleQuickOrderClick}
             />
-          )}
-
-          {showProductNav && productCategories.length > 0 && (
-            <div id="products-nav" className="hidden border-t border-[var(--brand-color-primary-border)] lg:block">
-              <div className="max-w-6xl mx-auto px-4 flex items-center flex-wrap py-1.5 gap-x-3 gap-y-1">
-              <Link href="/" className={`flex flex-shrink-0 items-center gap-1.5 text-[length:var(--type-body)] ${headerMutedText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>
-                <ArrowLeft size={14} /> 返回主页
-              </Link>
-
-              <span className={uiSurfaces.mutedText}>—</span>
-
-              <div
-                className="relative flex-shrink-0"
-                onMouseEnter={openProductMenu}
-                onMouseLeave={closeProductMenu}
-              >
-                <Link href="/products" onClick={closeAllProductMenus} className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-[length:var(--type-body)] font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
-                  产品中心
-                  <ChevronDown size={14} className={`transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
-                </Link>
-                <div
-                  data-nav-dropdown
-                  data-nav-open={menuOpen ? 'true' : 'false'}
-                  className={`absolute top-full left-0 pt-1 z-[70] transition-all duration-200 ${menuOpen ? 'opacity-100 visible pointer-events-auto' : 'opacity-0 invisible pointer-events-none'}`}
-                >
-                  <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-48 overflow-y-auto py-2 ${popupSurface}`}>
-                    {productCategories.map((c, i) => (
-                      <button key={c.name} onClick={() => { closeAllProductMenus(); onL1Click?.(i); }}
-                        className={`flex w-full items-center justify-between px-4 py-2 text-left text-[length:var(--type-body)] ${popupItem}`}>
-                        {c.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {l1Index !== null && productCategories[l1Index] && (
-                <>
-                  <span className={uiSurfaces.mutedText}>—</span>
-                  <div
-                    className="relative flex-shrink-0"
-                    onMouseEnter={openL2Menu}
-                    onMouseLeave={closeL2Menu}
-                  >
-                    <Link href={`/products?cat=${encodeURIComponent(productCategories[l1Index].name)}`}
-                      onClick={(event) => {
-                        closeAllProductMenus();
-                        if (!onL1Click || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                        event.preventDefault();
-                        onL1Click(l1Index);
-                      }}
-                      className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-[length:var(--type-body)] font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
-                      {productCategories[l1Index].name}
-                      {productCategories[l1Index].sub.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL2Open ? 'rotate-180' : ''}`} />}
-                    </Link>
-                    {productCategories[l1Index].sub.length > 0 && (
-                      <div
-                        data-nav-submenu
-                        data-nav-open={hoverL2Open ? 'true' : 'false'}
-                        className={`absolute top-full left-0 pt-1 z-[70] transition-all duration-200 ${hoverL2Open ? 'opacity-100 visible pointer-events-auto' : 'opacity-0 invisible pointer-events-none'}`}
-                      >
-                        <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-56 overflow-y-auto py-2 ${popupSurface}`}>
-                          {productCategories[l1Index].sub.map((s, j) => (
-                            <button key={s.name} onClick={() => { closeAllProductMenus(); onL2Click?.(productCategories[l1Index], j); }}
-                              className={`flex w-full items-center justify-between px-4 py-2 text-left text-[length:var(--type-body)] ${popupItem}`}>
-                              {s.name}
-                              {s.child && <ChevronRight size={12} className={headerMutedText} />}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-
-              {activeL2Item && (
-                <>
-                    <span className={uiSurfaces.mutedText}>—</span>
-                    <div
-                      className="relative flex-shrink-0"
-                      onMouseEnter={openL3Menu}
-                      onMouseLeave={closeL3Menu}
-                    >
-                      <Link href={`/products?cat=${encodeURIComponent(activeL1Name)}&sub=${encodeURIComponent(activeL2Item.name)}`}
-                        onClick={(event) => {
-                          closeAllProductMenus();
-                          if (!onL2Click || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                          event.preventDefault();
-                          onL2Click(productCategories[l1Index ?? 0], l2Index!);
-                        }}
-                        className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-[length:var(--type-body)] font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
-                        {activeL2Item.name}
-                        {activeL2Item.child && activeL2Item.child.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL3Open ? 'rotate-180' : ''}`} />}
-                      </Link>
-                      {activeL2Item.child && activeL2Item.child.length > 0 && (
-                        <div
-                          data-nav-submenu
-                          data-nav-open={hoverL3Open ? 'true' : 'false'}
-                          className={`absolute top-full left-0 pt-1 z-[70] transition-all duration-200 ${hoverL3Open ? 'opacity-100 visible pointer-events-auto' : 'opacity-0 invisible pointer-events-none'}`}
-                        >
-                          <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-48 overflow-y-auto py-2 ${popupSurface}`}>
-                            {activeL2Item.child.map((child) => (
-                              <button
-                                key={child}
-                                onClick={() => { closeAllProductMenus(); onL3Click?.(child); }}
-                                className={`w-full px-4 py-2 text-left text-[length:var(--type-body)] ${popupItem} ${l3Type === child ? `bg-[var(--brand-color-primary-bg)] font-medium ${headerInteractiveActive}` : ''}`}
-                              >
-                                {child}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    {l3Type && (
-                      <>
-                        <span className={uiSurfaces.mutedText}>—</span>
-                        <span className={`flex-shrink-0 text-[length:var(--type-body)] font-medium ${headerInteractiveActive}`}>{l3Type}</span>
-                      </>
-                    )}
-                </>
-              )}
-            </div>
-            </div>
           )}
         </div>
       </header>
