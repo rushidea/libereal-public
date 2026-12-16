@@ -2,7 +2,6 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { Package, ShoppingCart, Check, Info, GitCompare, Heart, AlertTriangle, Flame } from 'lucide-react';
 import { Product, ProductVariant } from '@/types/Product';
 import { useCompare } from '@/context/CompareContext';
@@ -11,11 +10,11 @@ import { useCart } from '@/context/CartContext';
 import { useOptionalToast } from '@/context/ToastContext';
 import { StatusDot, TagOverflow } from '@/components/ui';
 import { useRouter } from 'next/navigation';
+import ProductImage from '@/components/ProductImage';
 import {
   getCategoryGradient,
   getDisplayBrand,
   getProductImageAlt,
-  getProductImageUrl,
 } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { cardFulfillment, variantFulfillment } from '@/lib/product-fulfillment';
@@ -133,7 +132,6 @@ export default function ProductCard({
   const imageProduct = imageSubcategoryOverride
     ? { ...product, subcategory: imageSubcategoryOverride }
     : product;
-  const imageUrl = getProductImageUrl(imageProduct);
   const imageAlt = getProductImageAlt(imageProduct);
   const categoryGradient = getCategoryGradient(product.category);
   const displayBrand = getDisplayBrand(product);
@@ -146,19 +144,17 @@ export default function ProductCard({
         href={`/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`}
         className={`relative block aspect-[4/3] overflow-hidden bg-gradient-to-br ${categoryGradient}`}
       >
-        {imageUrl ? (
-          <Image
-            src={imageUrl}
-            alt={imageAlt}
-            fill
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-            className={`object-cover object-center ${uiSurfaces.lightMedia} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]`}
-          />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <Package className="h-10 w-10 text-white/40" />
-          </div>
-        )}
+        <ProductImage
+          product={imageProduct}
+          alt={imageAlt}
+          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+          className={`object-cover object-center ${uiSurfaces.lightMedia} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]`}
+          fallback={
+            <div className="absolute inset-0 flex items-center justify-center">
+              <Package className="h-10 w-10 text-white/40" />
+            </div>
+          }
+        />
 
         {product.hazardous ? (
           <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-[var(--brand-border-radius-pill)] bg-red-600/92 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium text-white">

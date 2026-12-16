@@ -14,6 +14,7 @@ import { attachDisplayPrice, attachDisplayPrices, attachVariantsDisplayPrice, re
 import { getProductDisplayPrice } from '@/lib/product-pricing';
 import { getSafeProductDocumentUrl } from '@/lib/product-detail-content';
 import { getProductImageUrl } from '@/lib/productImage';
+import { getProductReferenceImages } from '@/lib/product-reference-images';
 import JsonLd from '@/components/JsonLd';
 import { buildBreadcrumbListJsonLd, buildProductJsonLd } from '@/lib/seo/json-ld';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
@@ -501,6 +502,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   const guestDisplayPrice = getProductDisplayPrice(parsedProduct, { isFormalMember: false });
   const includesBasePackage = mergeProductPackageOptions(product, productVariants).some((option) => !option.id);
   const canonicalPath = productCanonicalPath(product.catalogNumber, product.brand);
+  const referenceImages = getProductReferenceImages(product.imageUrl);
   const productImage = getProductImageUrl({
     imageUrl: product.imageUrl ?? undefined,
     category: product.category ?? undefined,
@@ -526,6 +528,12 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         data={buildBreadcrumbListJsonLd([
           { name: '首页', path: '/' },
           { name: '产品中心', path: '/products' },
+          ...(product.category
+            ? [{ name: product.category, path: `/products/catalog?cat=${encodeURIComponent(product.category)}` }]
+            : []),
+          ...(product.category && product.subcategory
+            ? [{ name: product.subcategory, path: `/products/catalog?cat=${encodeURIComponent(product.category)}&sub=${encodeURIComponent(product.subcategory)}` }]
+            : []),
           { name: product.name },
         ])}
       />
@@ -534,6 +542,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         product={displayProduct}
         variants={displayVariants as Product[]}
         related={displayRelated as Product[]}
+        referenceImages={referenceImages}
         includesBasePackage={includesBasePackage}
       />
     </>

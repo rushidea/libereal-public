@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, useCallback, useEffect, useMemo, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef, useTransition, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { getProductCartKey, useCart } from '@/context/CartContext';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   Package, ShoppingCart, Check,
-  Tag, AlertTriangle,
+  Tag, AlertTriangle, ZoomIn, X, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 
 import SiteFooter from '@/components/SiteFooter';
@@ -19,6 +19,7 @@ import { Product } from '@/types/Product';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import { buildProductDetailBreadcrumbItems } from '@/lib/product-breadcrumbs';
+import ProductImage from '@/components/ProductImage';
 import { getProductImageAlt, getProductImageUrl } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getEffectiveProductPrice } from '@/lib/product-pricing';
@@ -46,10 +47,43 @@ import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 const mobileImageMask = 'linear-gradient(to bottom, #000 0%, #000 56%, rgba(0, 0, 0, 0.35) 82%, transparent 100%)';
 const inventoryBadge = { success: uiSurfaces.badgeSuccess, warning: uiSurfaces.badgeWarning, error: uiSurfaces.badgeError };
 
+const PHYSICAL_PRODUCT_CATEGORIES = new Set(['材料合成', '合成材料', '仪器设备']);
+const PHYSICAL_PRODUCT_SUBCATEGORY_RE = /耗材|仪器|设备|器皿|移液|容器|手套|冻存|离心管|微孔板|比色皿|载玻片/;
+const VALIDATION_IMAGE_CATEGORIES = new Set([
+  '一抗', '二抗', 'Western Blot', '抗体偶联试剂盒',
+  'ELISA试剂盒', '生化和细胞检测试剂盒', '样本制备和检测试剂盒',
+  '检测试剂盒', '蛋白和细胞系', '细胞生物学', '生化试剂',
+]);
+
+function getReferenceImagesPresentation(product: Pick<Product, 'category' | 'subcategory' | 'brand'>) {
+  const category = product.category ?? '';
+  const subcategory = product.subcategory ?? '';
+  if (PHYSICAL_PRODUCT_CATEGORIES.has(category) || PHYSICAL_PRODUCT_SUBCATEGORY_RE.test(subcategory)) {
+    return {
+      heading: '产品图',
+      navLabel: '产品图片',
+      caption: `产品图由 ${product.brand} 提供，仅供外观及规格参考。`,
+    };
+  }
+  if (VALIDATION_IMAGE_CATEGORIES.has(category)) {
+    return {
+      heading: '实验验证图',
+      navLabel: '实验验证图',
+      caption: `参考图由 ${product.brand} 提供，仅供外观及实验效果参考。`,
+    };
+  }
+  return {
+    heading: '产品参考图',
+    navLabel: '产品参考图',
+    caption: `参考图由 ${product.brand} 提供，仅供外观及规格参考。`,
+  };
+}
+
 interface ProductDetailClientProps {
   product: Product;
   variants: Product[];
   related: Product[];
+  referenceImages?: string[];
   includesBasePackage?: boolean;
 }
 
@@ -60,12 +94,25 @@ function variantLabel(v: Product): string {
   return getVariantOptionCopy(v).title;
 }
 
-export default function ProductDetailClient({ product, variants, related, includesBasePackage }: ProductDetailClientProps) {
+export default function ProductDetailClient({
+  product,
+  variants,
+  related,
+  referenceImages = [],
+  includesBasePackage,
+}: ProductDetailClientProps) {
   const { addItem, addQuickOrderItem, removeItem, isInCart, items } = useCart();
   const router = useRouter();
+  const [isChangingVariant, startVariantTransition] = useTransition();
+  const variantNavigationRef = useRef(false);
+
+  useEffect(() => {
+    if (!isChangingVariant) variantNavigationRef.current = false;
+  }, [isChangingVariant]);
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [searchQuery, setSearchQuery] = useState('');
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const packagingVariants = variants.filter((variant) => Boolean(variant.variantId));
   const showBasePackage = includesBasePackage ?? mergeProductPackageOptions(
@@ -131,10 +178,14 @@ export default function ProductDetailClient({ product, variants, related, includ
   }, [router]);
 
   const handleVariantChange = (variant: Product) => {
+    if (variantNavigationRef.current) return;
     if (!variant.variantId && variant.catalogNumber !== product.catalogNumber) {
       // Keep the old route's body intact until the server supplies this SKU's
       // price, metadata and JSON-LD. Packaging rows remain on the parent PDP.
-      router.replace(productCanonicalPath(variant.catalogNumber, variant.brand));
+      variantNavigationRef.current = true;
+      startVariantTransition(() => {
+        router.replace(productCanonicalPath(variant.catalogNumber, variant.brand));
+      });
       return;
     }
     setSelectedVariant(variant);
@@ -171,6 +222,21 @@ export default function ProductDetailClient({ product, variants, related, includ
     return acquireKnocketSuppression();
   }, [hasVariants]);
 
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setLightboxIndex(null);
+      } else if (event.key === 'ArrowLeft' && referenceImages.length > 1) {
+        setLightboxIndex((prev) => (prev === null ? null : (prev - 1 + referenceImages.length) % referenceImages.length));
+      } else if (event.key === 'ArrowRight' && referenceImages.length > 1) {
+        setLightboxIndex((prev) => (prev === null ? null : (prev + 1) % referenceImages.length));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightboxIndex, referenceImages.length]);
+
   const handleToggleCart = () => {
     const cartProduct = selectedVariant.variantId ? { ...selectedVariant, id: product.id } : selectedVariant;
     if (requiresInquiry) {
@@ -190,7 +256,10 @@ export default function ProductDetailClient({ product, variants, related, includ
     addItem(cartProduct);
   };
 
-  const imageUrl = getProductImageUrl(product);
+  const bannerProduct = referenceImages.length > 0
+    ? { category: product.category, subcategory: product.subcategory }
+    : product;
+  const imageUrl = getProductImageUrl(bannerProduct);
   const imageCaption = `${product.subcategory || product.category || '产品'} · 品类示意`;
   const brandLabel = [...new Set([product.subBrand, selectedVariant.brand].filter(Boolean))].join(' · ');
   const quickSpecs = buildProductQuickSpecs(product, selectedVariant);
@@ -208,12 +277,14 @@ export default function ProductDetailClient({ product, variants, related, includ
   if (cofa) documentLinks.push({ id: 'coa', label: 'CoA 分析证书', href: cofa });
   if (sds) documentLinks.push({ id: 'sds', label: 'SDS 安全数据表', href: sds });
 
+  const referenceImagesPresentation = getReferenceImagesPresentation(product);
   const hasSpecs = Boolean(categorized.specs) || categorized.extraSpecGroups.length > 0;
   const hasUsage = Boolean(categorized.usage) || legacyUsageGroups.length > 0;
   const sectionLinks = (
     detailCopy.profile === 'physical'
       ? [
           { href: '#sec-specs', label: '产品规格', present: hasSpecs },
+          { href: '#sec-verify', label: referenceImagesPresentation.navLabel, present: referenceImages.length > 0 },
           { href: '#sec-usage', label: detailCopy.usageNavLabel, present: hasUsage },
           { href: '#sec-storage', label: '储存与运输', present: Boolean(storageGroup) },
           { href: '#sec-background', label: detailCopy.backgroundNavLabel, present: Boolean(categorized.background) },
@@ -221,12 +292,69 @@ export default function ProductDetailClient({ product, variants, related, includ
         ]
       : [
           { href: '#sec-usage', label: detailCopy.usageNavLabel, present: hasUsage },
+          { href: '#sec-verify', label: referenceImagesPresentation.navLabel, present: referenceImages.length > 0 },
           { href: '#sec-specs', label: '产品规格', present: hasSpecs },
           { href: '#sec-storage', label: '储存与运输', present: Boolean(storageGroup) },
           { href: '#sec-background', label: detailCopy.backgroundNavLabel, present: Boolean(categorized.background) },
           { href: '#sec-docs', label: '参考文档', present: documentLinks.length > 0 },
         ]
   ).filter(({ present }) => present);
+
+  const specsSectionsNode = (
+    <>
+      {categorized.specs && <ProductSpecsSection group={categorized.specs} id="sec-specs" />}
+      {categorized.extraSpecGroups.map((group, index) => (
+        <ProductSpecsSection key={group.name} group={group} id={!categorized.specs && index === 0 ? 'sec-specs' : undefined} />
+      ))}
+    </>
+  );
+
+  const usageSectionNode = (
+    <ProductUsageSection
+      group={categorized.usage}
+      fallbackGroups={legacyUsageGroups}
+      heading={detailCopy.usageHeading}
+      subtitle={detailCopy.usageSubtitle ?? null}
+    />
+  );
+
+  const referenceImagesNode = referenceImages.length > 0 ? (
+    <section id="sec-verify" aria-labelledby="product-verify-heading" className={`scroll-mt-28 rounded-2xl p-5 ${uiSurfaces.panel}`}>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="product-verify-heading" className={`text-base font-medium leading-snug ${uiSurfaces.titleText}`}>{referenceImagesPresentation.heading}</h2>
+        {referenceImages.length > 1 && (
+          <span className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>共 {referenceImages.length} 张</span>
+        )}
+      </div>
+      <div className={`grid gap-3 ${referenceImages.length > 1 ? 'sm:grid-cols-2' : ''}`}>
+        {referenceImages.map((src, idx) => (
+          <button
+            key={src}
+            type="button"
+            onClick={() => setLightboxIndex(idx)}
+            className={`group flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3 transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.focusRing}`}
+            aria-label={`查看大图：${getProductImageAlt(product)} 参考图 ${idx + 1}`}
+          >
+            <Image
+              src={src}
+              alt={`${getProductImageAlt(product)} 参考图 ${idx + 1}`}
+              width={1200}
+              height={900}
+              unoptimized
+              className={`mx-auto h-auto w-auto max-w-full rounded-lg object-contain ${referenceImages.length === 1 ? 'max-h-[420px]' : 'max-h-[320px]'}`}
+            />
+            <span className={`mt-2 inline-flex items-center gap-1 text-xs font-medium ${uiSurfaces.textInteractive}`}>
+              <ZoomIn aria-hidden="true" className="size-3.5" />
+              {referenceImages.length > 1 ? `参考图 ${idx + 1} · 点击查看大图` : '点击查看大图'}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className={`mt-2.5 text-xs ${uiSurfaces.textSecondary}`}>
+        {referenceImagesPresentation.caption}
+      </p>
+    </section>
+  ) : null;
 
   const breadcrumbItems = useMemo(
     () => buildProductDetailBreadcrumbItems({
@@ -257,10 +385,9 @@ export default function ProductDetailClient({ product, variants, related, includ
                 className="pointer-events-none absolute inset-x-0 top-0 h-[152px] overflow-hidden md:hidden"
                 style={{ maskImage: mobileImageMask, WebkitMaskImage: mobileImageMask }}
               >
-                <Image
-                  src={imageUrl}
+                <ProductImage
+                  product={bannerProduct}
                   alt=""
-                  fill
                   sizes="(max-width: 767px) 100vw, 1px"
                   className="object-cover object-[center_52%] opacity-[0.92] dark:opacity-[0.78] dark:brightness-[0.86] dark:contrast-[1.04]"
                 />
@@ -364,10 +491,9 @@ export default function ProductDetailClient({ product, variants, related, includ
               </div>
               {imageUrl && (
                 <figure className="relative hidden aspect-[16/9] max-h-[185px] w-full overflow-hidden border-b border-[var(--brand-color-border)]/70 bg-slate-50 md:block dark:bg-slate-800/40 [@media(max-height:540px)]:max-h-[96px]">
-                  <Image
-                    src={imageUrl}
+                  <ProductImage
+                    product={bannerProduct}
                     alt=""
-                    fill
                     sizes="(min-width: 1280px) 400px, (min-width: 768px) 34vw, 1px"
                     className="object-cover object-center"
                   />
@@ -563,29 +689,15 @@ export default function ProductDetailClient({ product, variants, related, includ
           <div className="min-w-0 space-y-4 md:col-start-1 md:row-start-2">
             {detailCopy.profile === 'physical' ? (
               <>
-                {categorized.specs && <ProductSpecsSection group={categorized.specs} id="sec-specs" />}
-                {categorized.extraSpecGroups.map((group, index) => (
-                  <ProductSpecsSection key={group.name} group={group} id={!categorized.specs && index === 0 ? 'sec-specs' : undefined} />
-                ))}
-                <ProductUsageSection
-                  group={categorized.usage}
-                  fallbackGroups={legacyUsageGroups}
-                  heading={detailCopy.usageHeading}
-                  subtitle={detailCopy.usageSubtitle ?? null}
-                />
+                {specsSectionsNode}
+                {referenceImagesNode}
+                {usageSectionNode}
               </>
             ) : (
               <>
-                <ProductUsageSection
-                  group={categorized.usage}
-                  fallbackGroups={legacyUsageGroups}
-                  heading={detailCopy.usageHeading}
-                  subtitle={detailCopy.usageSubtitle ?? null}
-                />
-                {categorized.specs && <ProductSpecsSection group={categorized.specs} id="sec-specs" />}
-                {categorized.extraSpecGroups.map((group, index) => (
-                  <ProductSpecsSection key={group.name} group={group} id={!categorized.specs && index === 0 ? 'sec-specs' : undefined} />
-                ))}
+                {usageSectionNode}
+                {referenceImagesNode}
+                {specsSectionsNode}
               </>
             )}
             {storageGroup && <ProductSpecsSection group={storageGroup} id="sec-storage" />}
@@ -645,16 +757,12 @@ export default function ProductDetailClient({ product, variants, related, includ
                 <Link key={p.id} href={`/products/${encodeURIComponent(p.catalogNumber)}?brand=${encodeURIComponent(p.brand)}`} className="group">
                   <div className={`rounded-[var(--brand-border-radius-lg)] p-4 transition-all hover:-translate-y-0.5 hover:shadow-[var(--shadow-panel)] ${uiSurfaces.panel}`}>
                     <div className="relative mb-3 flex h-20 w-full items-center justify-center overflow-hidden rounded-xl border border-white/50 bg-white/60 backdrop-blur-sm dark:border-slate-300/70 dark:bg-slate-100/58">
-                      {getProductImageUrl(p) ? (
-                        <Image
-                          src={getProductImageUrl(p)!}
-                          alt={getProductImageAlt(p)}
-                          fill
-                          className="object-cover"
-                        />
-                      ) : (
-                        <Package className="w-8 h-8 text-[var(--brand-color-text-secondary)]" />
-                      )}
+                      <ProductImage
+                        product={p}
+                        alt={getProductImageAlt(p)}
+                        className="object-cover"
+                        fallback={<Package className="w-8 h-8 text-[var(--brand-color-text-secondary)]" />}
+                      />
                     </div>
                     <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary} mb-1`}>{p.brand}</p>
                     <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.text} line-clamp-2 mb-2 group-hover:text-[var(--brand-color-text-interactive-hover)] transition-colors`}>
@@ -677,6 +785,74 @@ export default function ProductDetailClient({ product, variants, related, includ
 
       <SiteFooter />
       <MobileBottomNav />
+
+      {lightboxIndex !== null && referenceImages[lightboxIndex] ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${product.name} 参考图预览`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxIndex(null)}
+        >
+          <div
+            className="relative flex max-h-[90vh] max-w-5xl flex-col items-center rounded-2xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-modal)] p-3 sm:p-4 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxIndex(null)}
+              className="absolute right-3 top-3 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-900/80 text-white transition hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              aria-label="关闭大图"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            {referenceImages.length > 1 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxIndex((prev) =>
+                      prev === null ? null : (prev - 1 + referenceImages.length) % referenceImages.length,
+                    )
+                  }
+                  className="absolute left-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/75 text-white transition hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  aria-label="上一张参考图"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLightboxIndex((prev) => (prev === null ? null : (prev + 1) % referenceImages.length))
+                  }
+                  className="absolute right-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/75 text-white transition hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  aria-label="下一张参考图"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </>
+            ) : null}
+
+            <Image
+              src={referenceImages[lightboxIndex]}
+              alt={`${getProductImageAlt(product)} 参考图 ${lightboxIndex + 1}`}
+              width={1200}
+              height={900}
+              unoptimized
+              className="max-h-[78vh] h-auto w-auto max-w-full rounded-lg object-contain"
+            />
+            <div className={`mt-2.5 flex items-center gap-3 text-xs ${uiSurfaces.textSecondary}`}>
+              <span className={`font-medium ${uiSurfaces.titleText}`}>{product.name}</span>
+              <span>
+                {referenceImages.length > 1
+                  ? `${lightboxIndex + 1} / ${referenceImages.length}`
+                  : `${product.brand} 参考图`}
+              </span>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
