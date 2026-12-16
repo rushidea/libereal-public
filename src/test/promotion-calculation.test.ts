@@ -67,6 +67,53 @@ describe('绑定规则共享计价', () => {
     expect(result.discountCents).toBe(49799);
     expect(Object.values(result.lineDiscounts).reduce((sum, amount) => sum + amount, 0)).toBe(result.discountCents);
   });
+  it('整组换购10元10包或63元9瓶不可拆单享受优惠，完整一组后按整组价计算', () => {
+    const packAddon: BoundPromotion = {
+      ...campaign,
+      id: 'whole-10-packs',
+      definition: {
+        schemaVersion: 1,
+        template: 'addon',
+        repeat: true,
+        maxApplications: 10,
+        partialBenefit: false,
+        groups: [
+          { key: 'main', role: 'qualifier', unit: '件', quantity: 1 },
+          { key: 'addon', role: 'benefit', unit: '件', quantity: 10 },
+        ],
+        benefit: { kind: 'group-price', groupPriceCents: 1000 },
+      },
+    };
+    const packMain: PromotionPricingLine = { ...main, quantity: 1, unitPriceCents: 35090, basePriceCents: 35090 };
+    const packLine = (qty: number): PromotionPricingLine => ({
+      ...addon, variantId: 'roll', quantity: qty, unitPriceCents: 2340, basePriceCents: 2340,
+    });
+    expect(calculate([packMain, packLine(1)], [packAddon]).discountCents).toBe(0);
+    expect(calculate([packMain, packLine(9)], [packAddon]).discountCents).toBe(0);
+    const full10 = calculate([packMain, packLine(10)], [packAddon]);
+    expect(full10.discountCents).toBe(2340 * 10 - 1000);
+    const full11 = calculate([packMain, packLine(11)], [packAddon]);
+    expect(full11.discountCents).toBe(2340 * 10 - 1000);
+
+    const bottleAddon: BoundPromotion = {
+      ...packAddon,
+      id: 'whole-9-bottles',
+      definition: {
+        ...packAddon.definition,
+        maxApplications: null,
+        groups: [
+          { key: 'main', role: 'qualifier', unit: '件', quantity: 1 },
+          { key: 'addon', role: 'benefit', unit: '件', quantity: 9 },
+        ],
+        benefit: { kind: 'group-price', groupPriceCents: 6300 },
+      },
+    };
+    const bottleLine = (qty: number): PromotionPricingLine => ({
+      ...addon, variantId: 'roll', quantity: qty, unitPriceCents: 1950, basePriceCents: 1950,
+    });
+    expect(calculate([packMain, bottleLine(8)], [bottleAddon]).discountCents).toBe(0);
+    expect(calculate([packMain, bottleLine(9)], [bottleAddon]).discountCents).toBe(1950 * 9 - 6300);
+  });
   it('活动价不会高于已有普通成交价', () => {
     expect(calculate([main, { ...addon, unitPriceCents: 4000 }]).discountCents).toBe(0);
   });

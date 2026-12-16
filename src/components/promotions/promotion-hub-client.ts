@@ -45,13 +45,19 @@ export function formatHubPeriod({ startsAt, endsAt }: Pick<HubCampaignCard, 'sta
 }
 
 export function describeBenefit(definition: PromotionDefinition) {
-  const { benefit } = definition;
+  const { benefit, template, groups } = definition;
   switch (benefit.kind) {
     case 'gift': return '赠品';
     case 'fixed-price': return `活动价 ¥${benefit.unitPriceCents / 100}/件`;
     case 'amount-off': return `减 ¥${benefit.amountCents / 100}`;
     case 'percentage': return `${benefit.basisPoints / 1000} 折`;
-    case 'group-price': return `组合价 ¥${benefit.groupPriceCents / 100}`;
+    case 'group-price': {
+      const benefitGroup = groups.find((group) => group.role === 'benefit');
+      if (template === 'addon' && benefitGroup && benefitGroup.quantity > 1) {
+        return `整组换购 ¥${benefit.groupPriceCents / 100}（${benefitGroup.quantity}${benefitGroup.unit}）`;
+      }
+      return `组合价 ¥${benefit.groupPriceCents / 100}`;
+    }
   }
 }
 
