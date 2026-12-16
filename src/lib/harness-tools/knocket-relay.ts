@@ -68,33 +68,58 @@ export function authorizeKnocketOpenAi(req: Request) {
   return null;
 }
 
-const messageSchema = z.strictObject({
-  role: z.enum(['system', 'user', 'assistant']),
+const unboundedTextPartSchema = z.object({ type: z.literal('text'), text: z.string() });
+const boundedTextPartSchema = z.object({ type: z.literal('text'), text: z.string().max(4000) });
+
+const systemMessageSchema = z.object({
+  role: z.enum(['system', 'developer']),
+  content: z.union([z.string(), z.array(unboundedTextPartSchema)]).nullish(),
+});
+
+const userMessageSchema = z.object({
+  role: z.literal('user'),
   content: z.union([
     z.string().max(4000),
-    z.array(z.strictObject({ type: z.literal('text'), text: z.string().max(4000) })),
+    z.array(boundedTextPartSchema),
   ]).transform(value => typeof value === 'string' ? value : value.map(part => part.text).join(''))
     .pipe(z.string().max(4000)),
 });
 
-export const knocketChatCompletionSchema = z.strictObject({
+const assistantMessageSchema = z.object({
+  role: z.literal('assistant'),
+  content: z.union([
+    z.string().max(4000),
+    z.array(boundedTextPartSchema),
+  ]).nullish().transform(value => value == null ? '' : typeof value === 'string' ? value : value.map(part => part.text).join(''))
+    .pipe(z.string().max(4000)),
+});
+
+const messageSchema = z.union([systemMessageSchema, userMessageSchema, assistantMessageSchema]);
+
+export const knocketChatCompletionSchema = z.object({
   model: z.string().min(1).max(128),
-  messages: z.array(messageSchema).min(1).max(30)
+  messages: z.array(messageSchema).min(1).max(60)
+    .transform(messages => messages.filter(
+      (message): message is { role: 'user' | 'assistant'; content: string } =>
+        message.role === 'user' || message.role === 'assistant',
+    ))
+    .refine(messages => messages.length >= 1 && messages.length <= 30)
     .refine(messages => messages.reduce((length, { content }) => length + content.length, 0) <= 24_000)
-    .transform(messages => messages.filter(message => message.role !== 'system'))
     .refine(messages => {
       const last = messages.at(-1);
       return last?.role === 'user' && last.content.trim().length > 0;
     }),
-  stream: z.boolean().optional(),
-  user: z.string().max(128).optional(),
-  max_tokens: z.number().int().positive().optional(),
-  temperature: z.number().min(0).max(2).optional(),
-  top_p: z.number().min(0).max(1).optional(),
-  presence_penalty: z.number().min(-2).max(2).optional(),
-  frequency_penalty: z.number().min(-2).max(2).optional(),
-  n: z.number().int().min(1).max(128).optional(),
-  stop: z.union([z.string().max(4000), z.array(z.string().max(4000)).max(4)]).nullable().optional(),
+  stream: z.boolean().nullish(),
+  stream_options: z.object({ include_usage: z.boolean().optional() }).nullish(),
+  user: z.string().max(128).nullish(),
+  max_tokens: z.number().int().positive().nullish(),
+  max_completion_tokens: z.number().int().positive().nullish(),
+  temperature: z.number().min(0).max(2).nullish(),
+  top_p: z.number().min(0).max(1).nullish(),
+  presence_penalty: z.number().min(-2).max(2).nullish(),
+  frequency_penalty: z.number().min(-2).max(2).nullish(),
+  n: z.number().int().min(1).max(128).nullish(),
+  stop: z.union([z.string().max(4000), z.array(z.string().max(4000)).max(4)]).nullish(),
 });
 
 export function hasKnocketToolFields(input: unknown) {

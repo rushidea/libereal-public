@@ -300,6 +300,57 @@ describe('Knocket OpenAI endpoints', () => {
     ]);
   });
 
+  it.each([false, true])('accepts OpenAI JS v6 SDK fields and long system/developer prompts with stream=%s', async stream => {
+    const claim = workerClaim();
+    const responsePromise = sendChat({
+      model: 'libereal-cs-v1',
+      stream,
+      stream_options: stream ? { include_usage: true } : null,
+      max_completion_tokens: 512,
+      max_tokens: null,
+      temperature: null,
+      response_format: { type: 'text' },
+      reasoning_effort: 'low',
+      seed: 42,
+      store: false,
+      parallel_tool_calls: false,
+      metadata: { source: 'knocket-console' },
+      messages: [
+        { role: 'system', name: 'knocket_persona', content: 'S'.repeat(6500) },
+        { role: 'developer', content: [{ type: 'text', text: 'D'.repeat(5000) }] },
+        { role: 'user', name: 'visitor', content: 'First question' },
+        { role: 'assistant', content: null },
+        { role: 'user', content: 'How do I place an order?' },
+      ],
+    });
+    const job = await claim;
+    expect(job.messages).toEqual([
+      { role: 'user', content: 'First question' },
+      { role: 'assistant', content: '' },
+      { role: 'user', content: 'How do I place an order?' },
+    ]);
+    expect((await sendReply(job, 'Public answer')).status).toBe(200);
+    const result = await responsePromise;
+    expect(result.status).toBe(200);
+    if (!stream) {
+      expect(await result.json()).toMatchObject({
+        object: 'chat.completion',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Public answer' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+      });
+      return;
+    }
+    expect(result.headers.get('x-accel-buffering')).toBe('no');
+    const frames = (await result.text()).split('\n\n').filter(Boolean);
+    expect(frames.pop()).toBe('data: [DONE]');
+    const chunks = frames.map(frame => JSON.parse(frame.slice('data: '.length)));
+    expect(chunks.at(-1)).toMatchObject({
+      object: 'chat.completion.chunk',
+      choices: [],
+      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    });
+  });
+
   it('falls back in less than 500ms without a live worker heartbeat', async () => {
     const start = performance.now();
     const response = await sendChat();
