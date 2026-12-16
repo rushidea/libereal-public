@@ -880,22 +880,38 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // Fetch real role and avatar from DB, fallback to email lookup
         try {
           const db = new Database(DB_PATH, { readonly: true });
-          let roleUser = db.prepare('SELECT role, avatar, displayAvatarUrl FROM User WHERE id = ?').get(token.id as string) as { role: string; avatar: string | null; displayAvatarUrl: string | null } | undefined;
+          let resolvedUserId = token.id as string;
+          let roleUser = db.prepare('SELECT role, avatar, displayAvatarUrl FROM User WHERE id = ?').get(resolvedUserId) as { role: string; avatar: string | null; displayAvatarUrl: string | null } | undefined;
 
           if (!roleUser && token.email) {
              const normalizedEmail = normalizeEmail(token.email as string);
              roleUser = db.prepare('SELECT role, avatar, displayAvatarUrl FROM User WHERE lower(email) = ?').get(normalizedEmail) as { role: string; avatar: string | null; displayAvatarUrl: string | null } | undefined;
              if (roleUser) {
                 const idUser = db.prepare('SELECT id FROM User WHERE lower(email) = ?').get(normalizedEmail) as { id: string } | undefined;
-                if (idUser) session.user.id = idUser.id;
+                if (idUser) {
+                  session.user.id = idUser.id;
+                  resolvedUserId = idUser.id;
+                }
              }
           }
           if (roleUser?.displayAvatarUrl || roleUser?.avatar) {
             session.user.image = roleUser.displayAvatarUrl || roleUser.avatar;
           }
+          let dbRegistrationStage: string | null | undefined;
+          try {
+            const stageRow = db.prepare('SELECT registrationStage FROM User WHERE id = ?').get(resolvedUserId) as { registrationStage?: string | null } | undefined;
+            dbRegistrationStage = stageRow?.registrationStage;
+          } catch {
+            dbRegistrationStage = undefined;
+          }
           db.close();
           const resolvedRole = resolveSessionRole(roleUser?.role, token.email as string | undefined);
           (session.user).role = resolvedRole;
+          session.user.registrationStage = resolvedRole === 'admin'
+            ? 'formal'
+            : dbRegistrationStage === 'email_verified'
+              ? 'email_verified'
+              : 'formal';
           if (resolvedRole === 'admin' && session.user.id && isAdminEmail(token.email as string)) {
             try {
               const writeDb = new Database(DB_PATH);
@@ -905,6 +921,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           }
         } catch {
           (session.user).role = resolveSessionRole(undefined, token.email as string | undefined);
+          session.user.registrationStage = 'formal';
         }
       }
       return session;

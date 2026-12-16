@@ -22,6 +22,7 @@ import { clearCheckoutAttempt, getOrCreateCheckoutAttempt } from '@/lib/checkout
 import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
 import type { CheckoutDualWalletBalance } from '@/components/checkout/CheckoutPaymentFields';
 import type { CustomerSafeDualWalletSummary } from '@/lib/points-dual-wallet-checkout';
+import { formatPoints } from '@/lib/points';
 import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 
 interface Address {
@@ -861,8 +862,8 @@ export default function OrderCheckoutPage() {
                 )}
                 {dualWalletEarnedPoints > 0 && (
                   <div className="flex justify-between items-center text-sm tabular-nums">
-                    <span className="text-gray-700 dark:text-slate-800">预计实付获返积分</span>
-                    <span className="font-medium text-emerald-700 dark:text-emerald-800">+{dualWalletEarnedPoints} 积分</span>
+                    <span className="text-gray-700 dark:text-slate-800">预计获得 Green Point</span>
+                    <span className="font-medium text-emerald-700 dark:text-emerald-800">+{formatPoints(dualWalletEarnedPoints)} Green Point</span>
                   </div>
                 )}
               </>
@@ -1235,21 +1236,25 @@ export default function OrderCheckoutPage() {
                   </div>
                   {dualBadges.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2">
-                      {dualBadges.map((badge) => (
-                        <span
-                          key={badge.lineId}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[badge.badgeGroup]}`}
-                        >
-                          {badge.badgeLabel}
-                          {badge.maxRedemptionCapPct > 0 ? ` · 最高抵 ${badge.maxRedemptionCapPct}%` : ''}
-                          {badge.rebatePct > 0 ? ` · 返 ${badge.rebatePct}%` : ''}
-                        </span>
-                      ))}
+                      {dualBadges.map((badge) => {
+                        const matchedLine = pricingPreview?.dualWallet?.lines.find((line) => line.lineId === badge.lineId);
+                        const lineEarned = matchedLine ? matchedLine.earnedRebatePoints : (badge.estimatedRebatePoints ?? 0);
+                        return (
+                          <span
+                            key={badge.lineId}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[badge.badgeGroup]}`}
+                          >
+                            {badge.badgeLabel}
+                            {badge.maxRedemptionCapPct > 0 ? ` · 最高抵扣${badge.maxRedemptionCapPct}%` : ''}
+                            {lineEarned > 0 ? ` · 预计获得 ${formatPoints(lineEarned)} Green Point` : ''}
+                          </span>
+                        );
+                      })}
                     </div>
                   )}
                   {pricingPreview?.dualWallet && (
                     <p className="text-sm tabular-nums text-brand-700 dark:text-brand-800">
-                      预计实付获返 <span className="font-medium">{pricingPreview.dualWallet.totals.earnedRebatePoints}</span> 积分
+                      预计获得 <span className="font-medium">{formatPoints(pricingPreview.dualWallet.totals.earnedRebatePoints)}</span> Green Point
                       {pricingPreview.dualWallet.totals.redeemedRebatePoints + pricingPreview.dualWallet.totals.cashWalletCentsUsed > 0
                         ? ` · 合计双钱包抵扣 ${formatPrice((pricingPreview.dualWallet.totals.redeemedRebatePoints + pricingPreview.dualWallet.totals.cashWalletCentsUsed) / 100)}`
                         : ''}
