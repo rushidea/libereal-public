@@ -8,6 +8,7 @@ import { requireActiveSession } from '@/lib/session';
 import { sendAdminOperationalEmail } from '@/lib/mail';
 import { toInquiryItemCreates } from '@/lib/commerce-records';
 import { assertNoPendingForcedAck } from '@/lib/notification-ack';
+import { incompleteRegistrationResponse, isRegistrationFormal } from '@/lib/registration-stage';
 import { resolveRecordOwnership } from '@/lib/organization-record-access';
 import { organizationRbacErrorStatus, OrganizationRbacError } from '@/lib/organization-service';
 import { buildCheckoutRequestFingerprint, isUniqueConstraintError, validCheckoutAttemptId } from '@/lib/checkout-idempotency';
@@ -73,7 +74,10 @@ export async function POST(req: NextRequest) {
 
     // Commerce restrictions are checked before an existing keyed request can replay.
     if (sessionUserId) {
-      const actor = await prisma.user.findUnique({ where: { id: sessionUserId }, select: { isFrozen: true, isBlacklisted: true, approvalStatus: true, creditAccount: { select: { status: true } } } });
+      const actor = await prisma.user.findUnique({ where: { id: sessionUserId }, select: { role: true, registrationStage: true, isFrozen: true, isBlacklisted: true, approvalStatus: true, creditAccount: { select: { status: true } } } });
+      if (actor && !isRegistrationFormal(actor)) {
+        return incompleteRegistrationResponse();
+      }
       if (actor?.isFrozen || actor?.isBlacklisted || actor?.approvalStatus === 'rejected' || actor?.creditAccount?.status === 'paused' || actor?.creditAccount?.status === 'overdue_hold') {
         return NextResponse.json({ error: '账户当前无法提交采购订单或询价。' }, { status: 403 });
       }
