@@ -70,7 +70,7 @@ describe('Wave 4 system, access, and analytics routes', () => {
   it('tasks GET excludes aiops.* tasks and gates canRetry and mailReviewVersion on manage/inquiries permissions', async () => {
     const failed = await enqueueBackgroundTask('search.index_update', { scope: 'test' });
     await prisma.backgroundTask.update({ where: { id: failed.id }, data: { status: 'failed' } });
-    await enqueueBackgroundTask('aiops.run', { action: 'reconcile' });
+    await prisma.backgroundTask.create({ data: { type: 'aiops.run', payload: JSON.stringify({ action: 'reconcile' }) } });
     await prisma.backgroundTask.create({
       data: {
         type: SUPPLIER_MAIL_HEADER_TASK,
