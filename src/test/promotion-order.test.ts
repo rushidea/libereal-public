@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoundPromotion } from '@/data/promotion-calculation';
 const mocks = vi.hoisted(() => ({ enabled: true, campaigns: [] as BoundPromotion[] }));
-vi.mock('@/lib/promotion-repository', () => ({ foundationEnabled: () => mocks.enabled,
+vi.mock('@/lib/promotion-repository', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/promotion-repository')>(), foundationEnabled: () => mocks.enabled,
   withPromotionRepository: (action: (repository: unknown) => unknown) => action({ activeForProducts: () => mocks.campaigns }) }));
 import { assertPromotionVersions, computeOrderPromotions } from '@/lib/promotion-order';
 const campaign: BoundPromotion = { id: 'rule', name: '50元加购', version: 3, status: 'active', startsAt: new Date('2026-01-01'), endsAt: new Date('2027-01-01'),

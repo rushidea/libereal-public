@@ -22,7 +22,7 @@ export async function GET() {
   }
 
   const user = await prisma.user.findUnique({
-    where: { id: pending.targetUserId },
+    where: { id: pending.targetUserId, deactivatedAt: null },
     select: { email: true },
   });
 
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     }
 
     const user = await prisma.user.findUnique({
-      where: { id: pending.targetUserId },
+      where: { id: pending.targetUserId, deactivatedAt: null },
       select: { id: true, email: true, password: true },
     });
 

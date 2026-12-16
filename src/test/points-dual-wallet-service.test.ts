@@ -251,16 +251,47 @@ describe('points-dual-wallet-service (SQLite integration)', () => {
       data: { id: 'p-t7', name: 'Synthetic High T7', catalogNumber: 'SYN-T7', brand: 'Synthetic', price: 1000, costPrice: 600 },
     });
 
-    const preview = await prisma.$transaction((tx) =>
+    const personalPreview = await prisma.$transaction((tx) =>
       previewDualWalletCheckout(tx, {
         userId: 'u1',
         policy: TEST_POLICY,
+        walletSource: 'personal',
         lines: [
           { lineId: 'L_T2', productId: pT2.id, quantity: 1, linePayableCents: 100000 }, // 8% T2, cap 2000
           { lineId: 'L_T7', productId: pT7.id, quantity: 1, linePayableCents: 100000 }, // 40% T7, cap 20000
         ],
-        requestedRebatePoints: 25000, // caps at 22000 -> personal 15000 + group 7000
-        requestedCashWalletCents: 60000, // personal 50000 + group 10000
+        requestedRebatePoints: 25000, // caps at personal 15000 (never draws group)
+        requestedCashWalletCents: 60000, // caps at personal 50000 (never draws group)
+      }),
+    );
+    expect(personalPreview.ok).toBe(true);
+    if (personalPreview.ok) {
+      expect(personalPreview.groupId).toBeNull();
+      expect(personalPreview.allocation.totals).toEqual({
+        linePayableCents: 200000,
+        maxOrderRebateRedeemPoints: 22000,
+        redeemedRebatePoints: 15000,
+        personalRebatePointsUsed: 15000,
+        groupRebatePointsUsed: 0,
+        cashWalletCentsUsed: 50000,
+        personalCashWalletCentsUsed: 50000,
+        groupCashWalletCentsUsed: 0,
+        externalCashPaidCents: 135000,
+        earnedRebatePoints: 10500,
+      });
+    }
+
+    const preview = await prisma.$transaction((tx) =>
+      previewDualWalletCheckout(tx, {
+        userId: 'u1',
+        policy: TEST_POLICY,
+        walletSource: 'group',
+        lines: [
+          { lineId: 'L_T2', productId: pT2.id, quantity: 1, linePayableCents: 100000 }, // 8% T2, cap 2000
+          { lineId: 'L_T7', productId: pT7.id, quantity: 1, linePayableCents: 100000 }, // 40% T7, cap 20000
+        ],
+        requestedRebatePoints: 25000, // caps at order max 22000 from group
+        requestedCashWalletCents: 60000, // caps at group balance 30000
       }),
     );
     expect(preview.ok).toBe(true);
@@ -268,13 +299,14 @@ describe('points-dual-wallet-service (SQLite integration)', () => {
 
     expect(preview.allocation.totals).toEqual({
       linePayableCents: 200000,
+      maxOrderRebateRedeemPoints: 22000,
       redeemedRebatePoints: 22000,
-      personalRebatePointsUsed: 15000,
-      groupRebatePointsUsed: 7000,
-      cashWalletCentsUsed: 60000,
-      personalCashWalletCentsUsed: 50000,
-      groupCashWalletCentsUsed: 10000,
-      externalCashPaidCents: 118000,
+      personalRebatePointsUsed: 0,
+      groupRebatePointsUsed: 22000,
+      cashWalletCentsUsed: 30000,
+      personalCashWalletCentsUsed: 0,
+      groupCashWalletCentsUsed: 30000,
+      externalCashPaidCents: 148000,
       earnedRebatePoints: 9960, // L_T7: (100000-20000)*10% = 8000; L_T2: (100000-2000)*2% = 1960
     });
 
@@ -284,7 +316,7 @@ describe('points-dual-wallet-service (SQLite integration)', () => {
         customerId: 'u1',
         email: 'buyer@synthetic.test',
         subtotal: 2000,
-        total: 1180,
+        total: 1480,
         status: 'confirmed',
         orderItems: {
           create: [
@@ -327,7 +359,7 @@ describe('points-dual-wallet-service (SQLite integration)', () => {
     expect(credit1).toEqual({ creditedPoints: 9960 });
     expect(credit2).toEqual({ creditedPoints: 0 });
 
-    // Partial return of L_T2 before settlement claws back 1960 pending rebate and refunds 2000 redeemed rebate (personal/group)
+    // Partial return of L_T2 before settlement claws back 1960 pending rebate and refunds 2000 redeemed rebate (to group)
     const retT2 = await prisma.$transaction((tx) =>
       reverseOrderLineDualWalletOnReturn(tx, { orderId: order.id, orderItemId: 'oi-t2', returnQuantity: 1 }),
     );
@@ -360,13 +392,13 @@ describe('points-dual-wallet-service (SQLite integration)', () => {
     expect(retT7.ok).toBe(true);
     if (retT7.ok) {
       expect(retT7.reversal.refundRedeemedRebatePoints).toBe(20000);
-      expect(retT7.reversal.refundCashWalletCents).toBe(60000);
+      expect(retT7.reversal.refundCashWalletCents).toBe(30000);
     }
 
-    // Returning both lines must conserve original personal & group totals exactly
+    // Returning both lines must conserve original personal & group totals exactly without cross-wallet leakage
     const finalOrder = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
     expect(finalOrder.rebatePointsRefunded).toBe(22000);
-    expect(finalOrder.cashWalletCentsRefunded).toBe(60000);
+    expect(finalOrder.cashWalletCentsRefunded).toBe(30000);
     expect(finalOrder.rebatePointsClawedBack).toBe(9960);
 
     const finalBal = await prisma.$transaction((tx) => getDualWalletBalance(tx, 'u1'));
@@ -377,18 +409,16 @@ describe('points-dual-wallet-service (SQLite integration)', () => {
     expect(finalBal?.group?.cashWalletCents).toBe(30000);
   });
 
-  it('conserves exact 50/50 personal + group split across multi-line returns and offsets clawback shortfall from cash', async () => {
-    // 1 personal point + 1 group point (and 1 personal cent + 1 group cent) across 2 identical lines:
-    // cumulative order-level split guarantees 1 personal + 1 group total (never 2 + 0).
+  it('rejects mixed personal + group allocation on commit and conserves group balances across multi-line returns', async () => {
     await prisma.user.update({
       where: { id: 'u1' },
-      data: { rebatePoints: 1, cashWalletCents: 1 },
+      data: { rebatePoints: 100, cashWalletCents: 100 },
     });
     await seedActiveGroup({
       groupId: 'g-split',
       userId: 'u1',
-      rebatePoints: 1,
-      cashWalletCents: 1,
+      rebatePoints: 2,
+      cashWalletCents: 2,
     });
 
     const order = await prisma.order.create({
@@ -408,53 +438,35 @@ describe('points-dual-wallet-service (SQLite integration)', () => {
       },
     });
 
-    const manualAlloc = {
+    const makeLine = (lineId: string, quantity: number, earnedRebatePoints: number) => ({
+      lineId,
+      quantity,
+      linePayableCents: 30000,
+      resolvedUnitCostCents: 18000,
+      promoGroupId: null,
+      tier: 'T7' as const,
+      priority: 7,
+      realTimeMarginBps: 4000,
+      rebateRate: 0.1,
+      redemptionCapRate: 0.2,
+      maxRebateRedeemPoints: 6000,
+      badgeGroup: 'vip' as const,
+      badgeLabel: '尊享高返 / 积分畅抵',
+      redeemedRebatePoints: 1,
+      cashWalletCentsAllocated: 1,
+      externalCashPaidCents: 29998,
+      rebateBasisCents: 29999,
+      earnedRebatePoints,
+    });
+
+    const mixedAlloc = {
       policyVersion: TEST_POLICY.version,
-      lines: [
-        {
-          lineId: 'S1',
-          quantity: 3,
-          linePayableCents: 30000,
-          resolvedUnitCostCents: 18000,
-          promoGroupId: null,
-          tier: 'T7' as const,
-          priority: 7,
-          realTimeMarginBps: 4000,
-          rebateRate: 0.1,
-          redemptionCapRate: 0.2,
-          maxRebateRedeemPoints: 6000,
-          badgeGroup: 'vip' as const,
-          badgeLabel: '尊享高返 / 积分畅抵',
-          redeemedRebatePoints: 1,
-          cashWalletCentsAllocated: 1,
-          externalCashPaidCents: 29998,
-          rebateBasisCents: 29999,
-          earnedRebatePoints: 2999,
-        },
-        {
-          lineId: 'S2',
-          quantity: 1,
-          linePayableCents: 30000,
-          resolvedUnitCostCents: 18000,
-          promoGroupId: null,
-          tier: 'T7' as const,
-          priority: 7,
-          realTimeMarginBps: 4000,
-          rebateRate: 0.1,
-          redemptionCapRate: 0.2,
-          maxRebateRedeemPoints: 6000,
-          badgeGroup: 'vip' as const,
-          badgeLabel: '尊享高返 / 积分畅抵',
-          redeemedRebatePoints: 1,
-          cashWalletCentsAllocated: 1,
-          externalCashPaidCents: 29998,
-          rebateBasisCents: 29999,
-          earnedRebatePoints: 3000,
-        },
-      ],
+      walletSource: 'personal' as const,
+      lines: [makeLine('S1', 3, 2999), makeLine('S2', 1, 3000)],
       storefrontBadges: [],
       totals: {
         linePayableCents: 60000,
+        maxOrderRebateRedeemPoints: 12000,
         redeemedRebatePoints: 2,
         personalRebatePointsUsed: 1,
         groupRebatePointsUsed: 1,
@@ -466,12 +478,45 @@ describe('points-dual-wallet-service (SQLite integration)', () => {
       },
     };
 
+    const rejectedMixed = await prisma.$transaction((tx) =>
+      commitOrderDualWalletAllocation(tx, {
+        orderId: order.id,
+        userId: 'u1',
+        groupId: 'g-split',
+        allocation: mixedAlloc,
+        lineIdToOrderItemId: new Map([
+          ['S1', 'oi-s1'],
+          ['S2', 'oi-s2'],
+        ]),
+      }),
+    );
+    expect(rejectedMixed).toEqual({ ok: false, error: '个人积分与课题组积分不可混用' });
+
+    const groupAlloc = {
+      policyVersion: TEST_POLICY.version,
+      walletSource: 'group' as const,
+      lines: [makeLine('S1', 3, 2999), makeLine('S2', 1, 3000)],
+      storefrontBadges: [],
+      totals: {
+        linePayableCents: 60000,
+        maxOrderRebateRedeemPoints: 12000,
+        redeemedRebatePoints: 2,
+        personalRebatePointsUsed: 0,
+        groupRebatePointsUsed: 2,
+        cashWalletCentsUsed: 2,
+        personalCashWalletCentsUsed: 0,
+        groupCashWalletCentsUsed: 2,
+        externalCashPaidCents: 59996,
+        earnedRebatePoints: 5999,
+      },
+    };
+
     const commit = await prisma.$transaction((tx) =>
       commitOrderDualWalletAllocation(tx, {
         orderId: order.id,
         userId: 'u1',
         groupId: 'g-split',
-        allocation: manualAlloc,
+        allocation: groupAlloc,
         lineIdToOrderItemId: new Map([
           ['S1', 'oi-s1'],
           ['S2', 'oi-s2'],
@@ -517,13 +562,12 @@ describe('points-dual-wallet-service (SQLite integration)', () => {
       expect(rS2.reversal.netExternalCashRefundCents).toBe(29998 - 2500);
     }
 
-    // Group must receive back its exact 1 rebate point and 1 cash wallet cent (not swallowed by personal rounding)
+    // Group must receive back its exact 2 rebate points and 2 cash wallet cents; personal stays untouched
     const grp = await prisma.researchGroup.findUniqueOrThrow({ where: { id: 'g-split' } });
-    expect(grp.rebatePoints).toBe(1);
-    expect(grp.cashWalletCents).toBe(1);
+    expect(grp.rebatePoints).toBe(2);
+    expect(grp.cashWalletCents).toBe(2);
 
     const user = await prisma.user.findUniqueOrThrow({ where: { id: 'u1' } });
-    // After spendable drained to 0, the 1 refunded personal rebate point from split allocation is restored
-    expect(user.cashWalletCents).toBe(1);
+    expect(user.cashWalletCents).toBe(100);
   });
 });

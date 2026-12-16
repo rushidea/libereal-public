@@ -39,7 +39,7 @@ function metadataObject(metadata: string | null | undefined): Record<string, unk
 
 function metadataVariantId(metadata: string | null | undefined): string | null {
   const value = metadataObject(metadata)?.variantId;
-  return typeof value === 'string' && value.trim() ? value : null;
+  return typeof value === 'string' ? value.trim() || null : null;
 }
 
 // 发布报价。权限：管理员 inquiries.write。不要求 pricing.write，也不额外要求 MFA。
@@ -91,10 +91,19 @@ export async function POST(
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: 'items must be a non-empty array' }, { status: 400 });
     }
+    const inquiryItemsById = new Map(inquiry.inquiryItems.map((item) => [item.id, item]));
+    const selectedItems = (items as Array<Record<string, unknown>>).map((item, index) => {
+      const inquiryItemId = typeof item.inquiryItemId === 'string' ? item.inquiryItemId.trim() : '';
+      const source = inquiryItemId ? inquiryItemsById.get(inquiryItemId) : inquiry.inquiryItems[index];
+      return { item, source, inquiryItemId };
+    });
+    if (selectedItems.some(({ inquiryItemId, source }) => inquiryItemId && !source)) {
+      return NextResponse.json({ error: '报价行对应的询价商品不存在，请刷新后重试。' }, { status: 400 });
+    }
     // 权限仍是 inquiries.write。单价和数量先做规则核对：硬错误直接拒绝，软警告需 confirmWarnings 后才发布。
     const sourceInquiryItems = catalogLines
       ? catalogLines.map((line) => inquiry.inquiryItems.find((item) => item.id === line.inquiryItemId))
-      : inquiry.inquiryItems;
+      : selectedItems.map(({ source }) => source);
     const quotedLines = (items as Array<Record<string, unknown>>).map((item, index) => {
       const inquiryItem = sourceInquiryItems[index];
       return {
@@ -111,13 +120,6 @@ export async function POST(
       const invalidLines = decideCommerceLineReview(preliminaryReview, false);
       if (!invalidLines.ok) return NextResponse.json(invalidLines.body, { status: invalidLines.status });
     }
-    const manualAdjustments = Object.fromEntries(items
-      .filter((item: Record<string, unknown>) => (typeof item.catalogNumber === 'string' || typeof item.productId === 'string') && Number.isFinite(Number(item.price ?? item.unitPrice)))
-      .map((item: Record<string, unknown>) => [String(item.catalogNumber ?? item.productId), {
-        type: 'fixed_price' as const,
-        value: Number(item.price ?? item.unitPrice),
-        reason: '管理员人工报价',
-      }]));
     const sourceVariantIds = sourceInquiryItems.map(item => metadataVariantId(item?.metadata)).filter((value): value is string => Boolean(value));
     const sourceProductIds = sourceInquiryItems.map(item => item?.productId).filter((value): value is string => Boolean(value));
     const [sourceVariants, sourceProducts] = await Promise.all([
@@ -126,31 +128,48 @@ export async function POST(
     ]);
     const knownVariants = new Set(sourceVariants.map(item => item.id));
     const knownProducts = new Set(sourceProducts.map(item => item.id));
-    const priced = await verifyAndPriceItems(items.map((item: Record<string, unknown>, position: number) => ({
-      inquiryItemId: sourceInquiryItems[position]?.id,
-      productId: typeof item.productId === 'string' ? item.productId : sourceInquiryItems[position]?.productId,
-      variantId: catalogDraft ? metadataVariantId(typeof item.metadata === 'string' ? item.metadata : sourceInquiryItems[position]?.metadata)
-        : (knownVariants.has(metadataVariantId(sourceInquiryItems[position]?.metadata) ?? '')
-          || knownProducts.has(sourceInquiryItems[position]?.productId ?? '')) ? metadataVariantId(sourceInquiryItems[position]?.metadata) : undefined,
-      catalogNumber: typeof item.catalogNumber === 'string' ? item.catalogNumber : sourceInquiryItems[position]?.catalogNumber,
-      brand: typeof item.brand === 'string' && item.brand.trim()
-        ? item.brand.trim()
-        : metadataBrand(sourceInquiryItems[position]?.metadata),
-      name: String(item.name ?? sourceInquiryItems[position]?.name ?? 'Unknown'),
-      price: Number(item.price ?? item.unitPrice),
-      quantity: Number(quotedLines[position].quantity),
-    })), { inquiryId: id, userId: inquiry.userId, customerEmail: inquiry.email, manualAdjustments, allowManualAdjustment: true, requireDiscountPriority: Boolean(catalogDraft) });
+    const pricingItems = (items as Array<Record<string, unknown>>).map((item, position: number) => {
+      const inquiryItem = sourceInquiryItems[position];
+      const explicitVariantId = typeof item.variantId === 'string' ? item.variantId.trim() : '';
+      const inheritedVariantId = metadataVariantId(typeof item.metadata === 'string' ? item.metadata : inquiryItem?.metadata);
+      return {
+        inquiryItemId: inquiryItem?.id,
+        productId: typeof item.productId === 'string' ? item.productId : inquiryItem?.productId,
+        variantId: catalogDraft
+          ? (explicitVariantId || inheritedVariantId)
+          : (explicitVariantId
+            || ((knownVariants.has(inheritedVariantId ?? '') || knownProducts.has(inquiryItem?.productId ?? ''))
+              ? inheritedVariantId
+              : undefined)),
+        catalogNumber: typeof item.catalogNumber === 'string' ? item.catalogNumber : inquiryItem?.catalogNumber,
+        brand: typeof item.brand === 'string' && item.brand.trim()
+          ? item.brand.trim()
+          : metadataBrand(inquiryItem?.metadata),
+        name: String(item.name ?? inquiryItem?.name ?? 'Unknown'),
+        price: Number(item.price ?? item.unitPrice),
+        quantity: Number(quotedLines[position].quantity),
+      };
+    });
+    const manualAdjustments = Object.fromEntries(pricingItems.flatMap((item) => {
+      const key = item.variantId || item.catalogNumber || item.productId;
+      return key && Number.isFinite(item.price) ? [[key, {
+        type: 'fixed_price' as const,
+        value: item.price,
+        reason: '管理员人工报价',
+      }]] as const : [];
+    }));
+    const priced = await verifyAndPriceItems(pricingItems, {
+      inquiryId: id, userId: inquiry.userId, customerEmail: inquiry.email, manualAdjustments, allowManualAdjustment: true, requireDiscountPriority: Boolean(catalogDraft),
+    });
     const lineReview = await reviewCommerceLinesWithCatalog(priced.verifiedItems.map((pricedItem, index) => {
       const item = items[index] as Record<string, unknown>;
-      const inquiryItem = sourceInquiryItems[index];
       return {
         index,
-        productId: pricedItem.productId ?? (typeof item.productId === 'string' ? item.productId : inquiryItem?.productId),
-        variantId: pricedItem.variantId
-          ?? (typeof item.variantId === 'string' ? item.variantId : metadataVariantId(inquiryItem?.metadata)),
-        name: String(item.name ?? inquiryItem?.name ?? pricedItem.name),
+        productId: pricedItem.productId,
+        variantId: pricedItem.variantId,
+        name: pricedItem.name,
         spec: pricedItem.spec ?? (typeof item.spec === 'string' ? item.spec : null),
-        catalogNumber: pricedItem.catalogNumber ?? (typeof item.catalogNumber === 'string' ? item.catalogNumber : inquiryItem?.catalogNumber),
+        catalogNumber: pricedItem.catalogNumber,
         unitPrice: pricedItem.unitPrice,
         quantity: pricedItem.quantity,
       };
@@ -172,15 +191,18 @@ export async function POST(
       const inquiryItem = sourceInquiryItems[position];
       const requestConstraint = readExplicitQuantityConstraint(item);
       const inquiryConstraint = readExplicitQuantityConstraint(metadataObject(inquiryItem?.metadata));
-      const variantId = pricedItem.variantId
-        || (typeof item.variantId === 'string' ? item.variantId : metadataVariantId(inquiryItem?.metadata));
+      const variantId = pricedItem.variantId;
+      const metadata = {
+        ...metadataObject(inquiryItem?.metadata),
+        ...(variantId ? { variantId, ...(pricedItem.spec ? { spec: pricedItem.spec } : {}) } : {}),
+      };
       const variantConstraint = packageConstraintFromVariant(variantId ? variantsById.get(variantId) : null);
       return {
         inquiryItemId: inquiryItem?.id ?? null,
         position,
-        productId: pricedItem.productId ?? (typeof item.productId === 'string' ? item.productId : inquiryItem?.productId),
-        catalogNumber: pricedItem.catalogNumber ?? (typeof item.catalogNumber === 'string' ? item.catalogNumber : inquiryItem?.catalogNumber),
-        name: String(item.name ?? inquiryItem?.name ?? 'Unknown'),
+        productId: pricedItem.productId,
+        catalogNumber: pricedItem.catalogNumber,
+        name: pricedItem.name,
         unitPrice: pricedItem.unitPrice,
         quantity: pricedItem.quantity,
         lineTotal: pricedItem.lineTotal,
@@ -189,7 +211,7 @@ export async function POST(
         available: item.available !== false,
         notes: typeof jsonObject(pricedItem.pricingSnapshot).customerSupplyConditions === 'string'
           ? jsonObject(pricedItem.pricingSnapshot).customerSupplyConditions as string : typeof item.notes === 'string' ? item.notes : null,
-        metadata: mergeQuoteConstraintMetadata(catalogDraft && typeof item.metadata === 'string' ? item.metadata : inquiryItem?.metadata, {
+        metadata: mergeQuoteConstraintMetadata(catalogDraft && typeof item.metadata === 'string' ? item.metadata : JSON.stringify(metadata), {
           minQuantity: requestConstraint.minQuantity ?? inquiryConstraint.minQuantity ?? variantConstraint.minQuantity,
           quantityStep: requestConstraint.quantityStep ?? inquiryConstraint.quantityStep ?? variantConstraint.quantityStep,
         }, pricedItem.quantity),

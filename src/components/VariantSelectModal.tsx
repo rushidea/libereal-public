@@ -98,23 +98,33 @@ export default function VariantSelectModal({
             // 方案③：变体价由服务端按用户态下发；非正式会员的变体无 price/displayPrice → 显示"登录查看"
             const display = variant.displayPrice;
             const priceHidden = display === undefined && variant.price === undefined;
+            const outOfStock = mode === 'cart' && (variant.inStock ?? product.inStock) === false;
             return (
               <label
                 key={key}
                 data-selected={active}
-                className="dv-selection-card relative flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left focus-within:ring-2 focus-within:ring-[var(--brand-color-focus-ring-readable)]"
+                aria-disabled={outOfStock || undefined}
+                className={`dv-selection-card relative flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-3 text-left focus-within:ring-2 focus-within:ring-[var(--brand-color-focus-ring-readable)] ${
+                  outOfStock ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'
+                }`}
               >
                 <input
                   type="radio"
                   name={variantGroup}
                   value={key}
                   checked={active}
-                  onChange={() => setSelectedKey(key)}
+                  disabled={outOfStock}
+                  onChange={() => {
+                    if (!outOfStock) setSelectedKey(key);
+                  }}
                   className="sr-only"
                 />
                 <span className="min-w-0">
                   <span className={`block break-words text-[length:var(--type-card-body)] font-medium ${uiSurfaces.titleText}`}>{title}</span>
-                  <span className={`mt-0.5 ${uiSurfaces.inlineCode} text-[length:var(--type-meta)]`}>{variant.catalogNumber}</span>
+                  <span className={`mt-0.5 ${uiSurfaces.inlineCode} text-[length:var(--type-meta)]`}>
+                    {variant.catalogNumber}
+                    {(variant.inStock ?? product.inStock) === false ? ' · 暂时缺货' : ''}
+                  </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   <span className="text-right text-[length:var(--type-card-body)] font-medium tabular-nums text-brand-700">

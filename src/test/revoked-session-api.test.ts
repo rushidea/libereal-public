@@ -48,6 +48,7 @@ function seedActiveSession() {
     phone: SECRET_PHONE,
     institution: SECRET_INSTITUTION,
   });
+  db.prepare('UPDATE User SET rebate_points = 1000 WHERE id = ?').run(USER_ID);
   db.prepare(`
     INSERT INTO user_sessions (id, user_id, session_id, created_at, last_seen_at, expires_at, revoked_at)
     VALUES ('us-issued', ?, ?, datetime('now'), datetime('now'), datetime('now', '+7 days'), NULL)
@@ -62,7 +63,7 @@ function seedActiveSession() {
   `).run(USER_ID, SECRET_PHONE, SECRET_ADDRESS);
 }
 
-async function issueSessionCookie() {
+async function issueSessionCookie(sessionVersion?: number) {
   const jwt = await encode({
     secret: authEnv.secret,
     salt: SESSION_COOKIE,
@@ -72,6 +73,7 @@ async function issueSessionCookie() {
       email: USER_EMAIL,
       name: 'Revoked User',
       sessionId: SESSION_ID,
+      sessionVersion,
       authLevel: 'primary_verified',
     },
   });
@@ -148,6 +150,16 @@ describe('revoked server sessions on auth()-only APIs', () => {
     expect(redeemBody.newPoints).toBe(900);
   });
 
+  it.each([undefined, 0])('rejects JWT version %s after revocation even with an active server row', async version => {
+    await issueSessionCookie(version);
+    expect((await profileGET(profileRequest())).status).toBe(200);
+    getTestDb().prepare('UPDATE User SET sessionVersion=sessionVersion+1 WHERE id=?').run(USER_ID);
+    expect((await profileGET(profileRequest())).status).toBe(401);
+    expect((await redeemPOST(redeemRequest())).status).toBe(401);
+    await issueSessionCookie(1);
+    expect((await profileGET(profileRequest())).status).toBe(200);
+  });
+
   it('rejects redeem, profile, and address reads after that session is revoked', async () => {
     getTestDb().prepare(`UPDATE user_sessions SET revoked_at = datetime('now') WHERE session_id = ?`).run(SESSION_ID);
 
@@ -175,5 +187,17 @@ describe('revoked server sessions on auth()-only APIs', () => {
     const profile = await profileGET(profileRequest());
     expect(profile.status).toBe(200);
     expect(await profile.json()).toEqual({ profile: null });
+  });
+
+  it('preserves frozen access but rejects the same active session after deactivation', async () => {
+    getTestDb().prepare('UPDATE User SET isFrozen = 1 WHERE id = ?').run(USER_ID);
+    const frozenProfile = await profileGET(profileRequest());
+    expect(frozenProfile.status).toBe(200);
+    expect((await frozenProfile.json()).profile.phone).toBe(SECRET_PHONE);
+
+    getTestDb().prepare('UPDATE User SET deactivatedAt = ? WHERE id = ?').run(new Date(0).toISOString(), USER_ID);
+    const deactivatedProfile = await profileGET(profileRequest());
+    expect(deactivatedProfile.status).toBe(401);
+    expect(JSON.stringify(await deactivatedProfile.json())).not.toContain(SECRET_PHONE);
   });
 });

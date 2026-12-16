@@ -2,7 +2,6 @@
 
 import {
   POINTS_LOG_TYPE_LABELS,
-  POINTS_LOG_TYPE_COLORS,
   WALLET_TYPE_LABELS,
   type PointsLogType,
   type WalletType,
@@ -22,6 +21,11 @@ export interface PointsLog {
   createdAt: string;
 }
 
+// Historical ledger descriptions can predate the current account names.
+export function pointsDisplayText(value: string | null | undefined) {
+  return value?.replace(/现金(?:充值)?钱包/g, '蓝色积分').replace(/(?:消费)?返利(?:待结算)?积分/g, '绿色积分');
+}
+
 function formatExpiryLabel(log: PointsLog): string {
   if (log.walletType === 'cash_wallet') return '永不过期';
   if (log.expiredAt) {
@@ -30,7 +34,7 @@ function formatExpiryLabel(log: PointsLog): string {
   if (log.expiresAt) {
     return new Date(log.expiresAt).toLocaleDateString('zh-CN');
   }
-  if (log.type === 'order_rebate_pending') return '确认收货后起算';
+  if (log.type === 'order_rebate_pending') return '确认收货满 30 天后自动入账';
   return '—';
 }
 
@@ -50,7 +54,7 @@ export default function PointsHistoryTable({ logs }: { logs: PointsLog[] }) {
           <thead className={uiSurfaces.toolbar}>
             <tr className="border-b border-[var(--surface-border)]">
               <th className={`px-4 py-3 text-left font-medium ${uiSurfaces.text}`}>时间</th>
-              <th className={`px-4 py-3 text-left font-medium ${uiSurfaces.text}`}>钱包</th>
+              <th className={`px-4 py-3 text-left font-medium ${uiSurfaces.text}`}>积分账户</th>
               <th className={`px-4 py-3 text-left font-medium ${uiSurfaces.text}`}>类型</th>
               <th className={`px-4 py-3 text-right font-medium ${uiSurfaces.text}`}>变动</th>
               <th className={`px-4 py-3 text-left font-medium ${uiSurfaces.text}`}>有效期</th>
@@ -72,18 +76,18 @@ export default function PointsHistoryTable({ logs }: { logs: PointsLog[] }) {
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${POINTS_LOG_TYPE_COLORS[log.type as PointsLogType] || 'bg-gray-100 text-gray-700'}`}>
+                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${uiSurfaces.semantic.badge.default}`}>
                       {POINTS_LOG_TYPE_LABELS[log.type as PointsLogType] || log.type}
                     </span>
                   </td>
-                  <td className={`px-4 py-3 text-right font-mono font-medium tabular-nums ${log.delta > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  <td className={`px-4 py-3 text-right font-mono font-medium tabular-nums ${log.delta > 0 ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
                     {formatWalletDelta(log.delta, log.walletType)}
                   </td>
                   <td className={`whitespace-nowrap px-4 py-3 text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
                     {formatExpiryLabel(log)}
                   </td>
                   <td className={`px-4 py-3 text-xs ${uiSurfaces.textSecondary}`}>
-                    {log.reason || (log.adminEmail ? `by ${log.adminEmail}` : '-')}
+                    {pointsDisplayText(log.reason) || (log.adminEmail ? `by ${log.adminEmail}` : '-')}
                   </td>
                 </tr>
               );

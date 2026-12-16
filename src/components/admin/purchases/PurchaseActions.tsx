@@ -7,9 +7,22 @@ import type { PurchaseTerms } from '@/lib/purchase-terms';
 import { incidentLineTotals, incidentQuantityKey, type IncidentQuantity } from '@/lib/purchase-incident-scope';
 import type { CustomerDecisionDocument, DecisionCoverage, DecisionDocumentInput, LegacyDecisionLocation } from '@/lib/purchase-decision-documents';
 import type { ShortfallDecision } from '@/lib/purchase-shortfalls';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import DocumentDigestField from './DocumentDigestField';
 import type { PurchaseRequest } from './PurchaseManager';
-import { actionNames, button, cents, field, LineDetails, money, primary, PurchaseLineFields, statuses, type Line, type Purchase, type Workspace } from './PurchaseLineForm';
+import {
+  actionNames, button, cents, field, LineDetails, money, primary, PurchaseLineFields, statuses,
+  workbenchCard, workbenchPreBox, workbenchPreviewBox, workbenchSubtleBox, workbenchWarningBox,
+  type Line, type Purchase, type Workspace,
+} from './PurchaseLineForm';
+
+const statusBadge: Record<Purchase['status'], string> = {
+  draft: uiSurfaces.badgeWarning,
+  approved: uiSurfaces.badgeInfo,
+  ordered: uiSurfaces.badgeSuccess,
+  on_hold: uiSurfaces.badgeError,
+  superseded: uiSurfaces.badge,
+};
 
 type Action = PurchaseActionInput['action'];
 type Preview = Awaited<ReturnType<typeof previewPurchaseAction>>;
@@ -34,7 +47,7 @@ function IncidentQuantityFields({ title, quantities, values, lineName, onChange 
   onChange: (values: QuantityDraft) => void;
 }) {
   if (!quantities.length) return null;
-  return <fieldset className="grid gap-2 rounded border p-3">
+  return <fieldset className="grid gap-2 rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-3">
     <legend>{title}</legend>
     {quantities.map(row => {
       const key = incidentQuantityKey(row);
@@ -83,7 +96,7 @@ function DecisionDocumentFields({ label, rowLabel, row, coverage, restore, legac
           {coverage.map((entry,index) => {
             const known = choices.find(({subject}) => scopeKey(subject) === scopeKey(entry));
             const update = (change: Partial<DecisionCoverage>) => setCoverage(coverage.map((saved,slot) => slot === index ? { ...saved, ...change } : saved));
-            return <fieldset key={index} className="grid gap-1 rounded border p-2">
+            return <fieldset key={index} className="grid gap-1 rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-2">
               {known ? <legend>{known.name} · {entry.purchaseOrderId}</legend> : <>
                 <label className="grid gap-1">客户订单编号<input className={field} required value={entry.orderId}
                   onChange={event => update({ orderId: event.target.value })}/></label>
@@ -98,7 +111,7 @@ function DecisionDocumentFields({ label, rowLabel, row, coverage, restore, legac
                 <input className={field} type="number" min={1} max={known?.subject.quantity} step={1} required value={entry.quantity || ''}
                   onChange={event => update({ quantity: Number(event.target.value) })}/>
               </label>
-              <button type="button" className="justify-self-start underline" onClick={() => setCoverage(coverage.filter((_,slot) => slot !== index))}>移除此范围</button>
+              <button type="button" className={`min-h-9 justify-self-start underline ${uiSurfaces.textInteractive}`} onClick={() => setCoverage(coverage.filter((_,slot) => slot !== index))}>移除此范围</button>
             </fieldset>;
           })}
           {candidates.length > 0 && <label className="grid gap-1">{current.shortfallId ? '添加原件列明的物流短失' : '添加该原件覆盖的本订单采购行'}
@@ -120,7 +133,7 @@ function DecisionDocumentFields({ label, rowLabel, row, coverage, restore, legac
       }])}>补记{label}的旧批准原件行</button>
       {legacy?.map((entry,index) => {
         const update = (change: Partial<LegacyDecisionLocation>) => saveLegacy(legacy.map((saved,slot) => slot === index ? {...saved,...change} : saved));
-        return <fieldset key={index} className="grid gap-1 rounded border p-2">
+        return <fieldset key={index} className="grid gap-1 rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-2">
           <legend>按原件核对旧批准占用的行和数量</legend>
           <label>旧批准编号<input className={field} required value={entry.activityId}
             onChange={event => update({ activityId:event.target.value })}/></label>
@@ -130,7 +143,7 @@ function DecisionDocumentFields({ label, rowLabel, row, coverage, restore, legac
             onChange={event => update({ row:Number(event.target.value) })}/></label>
           <label>旧批准该行已用数量<input className={field} type="number" min={1} step={1} required value={entry.quantity || ''}
             onChange={event => update({ quantity:Number(event.target.value) })}/></label>
-          <button type="button" className="justify-self-start underline" onClick={() => saveLegacy(legacy.filter((_,slot) => slot !== index))}>移除这条旧批准定位</button>
+          <button type="button" className={`min-h-9 justify-self-start underline ${uiSurfaces.textInteractive}`} onClick={() => saveLegacy(legacy.filter((_,slot) => slot !== index))}>移除这条旧批准定位</button>
         </fieldset>;
       })}
     </details>}
@@ -170,7 +183,7 @@ function DispositionFields({ line, quantity, losses, resends, shortfall, value, 
   const limit = Math.min(incidentLimit ?? Infinity,shortfall ? selectedResend?.available ?? selectedLoss?.available ?? 0 : quantity);
   const exactChoices = choices.filter(({subject}) => Boolean(subject.shortfallId) === shortfall);
 
-  return <fieldset className="grid gap-2 rounded border p-3">
+  return <fieldset className="grid gap-2 rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-3">
     <legend>{source.name} · 原数量 {source.quantity} · 尚未供货 {quantity}</legend>
     {shortfall && <label className="grid gap-1 text-sm">已核实的物流短失
       <select className={field} value={value.revisesResendApprovalId ?? value.shortfallId ?? ''}
@@ -437,16 +450,16 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
   const op = pending?.preview.snapshot.operation;
   const hasRefundReview = po.ledger.some(row => (row.action === 'resolve_change' || row.action === 'resolve_order_exception')
     && (row.detail.snapshot as { operation?: { refund?: { status?: string } } } | undefined)?.operation?.refund?.status === 'pending_review');
-  return <article className="space-y-3 rounded border border-slate-200 p-4">
-    <div className="flex flex-wrap justify-between gap-2"><strong>{po.lines[0]?.terms.supplier}</strong>
-      <span>{supplierCancelled ? '供方整笔取消' : po.status === 'on_hold' && !po.incidents.length ? '采购暂停' : statuses[po.status]}</span></div>
-    <p className="break-all text-xs text-slate-600">{po.id} · 第 {po.revision} 版</p>
+  return <article className={`space-y-3 tabular-nums ${workbenchCard}`}>
+    <div className="flex flex-wrap items-center justify-between gap-2"><strong className={uiSurfaces.titleText}>{po.lines[0]?.terms.supplier}</strong>
+      <span className={supplierCancelled || po.status === 'on_hold' ? uiSurfaces.badgeError : (statusBadge[po.status] ?? uiSurfaces.badge)}>{supplierCancelled ? '供方整笔取消' : po.status === 'on_hold' && !po.incidents.length ? '采购暂停' : statuses[po.status]}</span></div>
+    <p className={`break-all text-xs ${uiSurfaces.textSecondary}`}>{po.id} · 第 {po.revision} 版</p>
     {po.lines[0]?.fromPurchaseOrderId && <p className="break-all text-sm">替代采购 · 原采购单 {po.lines[0].fromPurchaseOrderId}</p>}
-    {stockSourceNeedsReview && <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">
+    {stockSourceNeedsReview && <p className={workbenchWarningBox}>
       原库存归属待核。请通过登记供货变化，按原采购行和书面授权留下核对人及发现的问题。
     </p>}
     <p className="text-sm">{po.remainingScope || po.dueCents === null ? '原合同应付' : '本单应付'} <strong>{money(po.totalCents)}</strong>　已登记实际付款 {money(po.paidCents)}</p>
-    {po.disputedPaidCents > 0 && <p className="text-sm text-amber-900">已登记付款中 {money(po.disputedPaidCents)} 归属待核。</p>}
+    {po.disputedPaidCents > 0 && <p className={workbenchWarningBox}>已登记付款中 {money(po.disputedPaidCents)} 归属待核。</p>}
     {po.remainingScope && <p className="text-sm">核准的剩余商品应付 {money(po.remainingScope.totalCents)} · 经核实冲抵 {money(po.remainingScope.appliedPaidCents)} · 尚未付 {money(po.dueCents ?? undefined)}</p>}
     {po.paymentCorrections?.map(change => <p key={change.id} className="text-sm">已记实付归属更正 {money(change.operation.amountCents)}
       {' · 原采购单 ' + change.operation.source.purchaseOrderId + ' · 目标采购单 ' + change.targetPurchaseOrderId}
@@ -458,19 +471,19 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
       const correction = issue.incoming && issue.original.sourcePaymentId;
       const confirmOwn = recordedProof(issue);
       const attachExisting = !correction && (issue.original.sourcePaymentId || matchingOld(issue).length > 0);
-      return <section key={issue.id} className="space-y-1 rounded bg-slate-50 p-2 text-sm">
+      return <section key={issue.id} className={`space-y-1 ${workbenchSubtleBox}`}>
         <p>{issue.awaitingTarget ? '目标采购单待核对' : issue.pending ? '付款待核对'
           : issue.postingId ? '本次付款核对已办' : '已记录未冲本单的原因'} · {money(issue.original.amountCents)}
           {' · 流水 ' + proof.bankTrace + ' · 收款方 ' + proof.payee + ' · 原经办人 ' + issue.ownerId}</p>
         {issue.canRoute && <p>现跟进人 {issue.currentOwnerId}</p>}
         {issue.currentPosting && <p>当前记账采购单 {issue.currentPosting.purchaseOrderId} · 原实付记录 {issue.currentPosting.id}</p>}
         <p>{proof.reference} · 实际付款 {new Date(proof.occurredAt).toLocaleString('zh-CN')} · {decision?.operation.description ?? issue.original.description}</p>
-        {target && target.purchaseOrderId !== po.id && <Link className="underline" href={'/admin/purchases?orderId=' + encodeURIComponent(target.orderId)}>
+        {target && target.purchaseOrderId !== po.id && <Link className={`underline ${uiSurfaces.textInteractive}`} href={'/admin/purchases?orderId=' + encodeURIComponent(target.orderId)}>
           目标采购单 {target.purchaseOrderId}
         </Link>}
         {issue.incoming && <p>转交自采购单 {issue.purchaseOrderId}</p>}
         {issue.reviewHistory.length > 0 && <details>
-          <summary className="cursor-pointer">查看归属核对记录</summary>
+          <summary className={`cursor-pointer ${uiSurfaces.textInteractive}`}>查看归属核对记录</summary>
           {issue.reviewHistory.map(row => <p key={row.id}>{row.operation.reference} · 经办人 {row.actorId}
             {row.operation.target && ' · 目标采购单 ' + row.operation.target.purchaseOrderId}</p>)}
         </details>}
@@ -489,18 +502,18 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
         }}>{actionNames.approve_payment_attribution}</button>}
       </section>;
     })}
-    {waitingForDeliveryDecision && <p className="text-sm text-amber-900">相关实发份额待客户书面处理。请在原包裹核对结果后继续付款办理。</p>}
-    {unlinkedShortfalls.map(row=><div key={row.key} className="space-y-1 rounded bg-amber-50 p-2 text-sm text-amber-900">
+    {waitingForDeliveryDecision && <p className={workbenchWarningBox}>相关实发份额待客户书面处理。请在原包裹核对结果后继续付款办理。</p>}
+    {unlinkedShortfalls.map(row=><div key={row.key} className={`space-y-1 ${workbenchWarningBox}`}>
       <p>已核实误发短失待采购接续 · {row.reference} · {row.quantity} 件</p>
       {!pending && permit('write') && <button type="button" className={button} disabled={busy} onClick={()=>{
         choose('report_change');setShortfallHandoffKey(row.key);setChangeKind('other');
       }}>接续已核实的误发短失</button>}
     </div>)}
-    {po.needsRemainingReview && <p className="text-sm text-amber-900">{openExceptions.length
+    {po.needsRemainingReview && <p className={workbenchWarningBox}>{openExceptions.length
       ? '核对实际承诺后，再逐行核准原单剩余应付。'
       : '原单剩余应付待独立核准。供货协调结果可据实登记。'}</p>}
     {po.incidents.map(issue => <section key={issue.id} aria-label={'供货事项 '+issue.reference}
-      className="space-y-1 rounded bg-amber-50 p-2 text-sm text-amber-900">
+      className={`space-y-1 ${workbenchWarningBox}`}>
       <p>供货事项待办理 · {issue.reference} · 登记人 {issue.reportedBy}</p>
       <p>{issue.description}</p>
       {issue.responsibility && <p>待核对环节 {issue.responsibility}</p>}
@@ -520,15 +533,15 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
       </div>}
     </section>)}
     {po.incidentHistory.some(issue=>issue.status==='duplicate' || issue.status==='no_impact') && <details className="text-sm">
-      <summary className="cursor-pointer">已核对的补充通知</summary>
+      <summary className={`cursor-pointer ${uiSurfaces.textInteractive}`}>已核对的补充通知</summary>
       {po.incidentHistory.filter(issue=>issue.status==='duplicate' || issue.status==='no_impact').map(issue=><p key={issue.id}>
         {issue.reference} · {issue.linkedTo ? '补充原事项 '+(po.incidentHistory.find(row=>row.id===issue.linkedTo)?.reference ?? issue.linkedTo) : '无新增影响'}
         {' · '+issue.factReview?.actorId+' · '+issue.factReview?.reference}
       </p>)}
     </details>}
     {supplierCancelled && !closed && <p className="text-sm">如仍需交付，请凭双方书面回复登记供货变化，另建采购并独立批准。</p>}
-    {po.needsLegacyReview && <p className="text-sm text-amber-900">继续登记前须复核原批准、书证和已付凭据。</p>}
-    {po.needsFundingReapproval && <p className="text-sm text-amber-900">客户付款条件已变化。后续动作需重新核准，已实际发生的订购按原有效期补录。</p>}
+    {po.needsLegacyReview && <p className={workbenchWarningBox}>继续登记前须复核原批准、书证和已付凭据。</p>}
+    {po.needsFundingReapproval && <p className={workbenchWarningBox}>客户付款条件已变化。后续动作需重新核准，已实际发生的订购按原有效期补录。</p>}
     {cancellation && <p className="text-sm">客户订单{cancellation.status === 'closed' ? '关闭' : '取消'}时间 {new Date(cancellation.occurredAt).toLocaleString('zh-CN')}</p>}
     {po.orderReceipt && <p className="text-sm">{po.orderReceipt.exception ? '已核对的异常订购' : '供应商实际订购'} {po.orderReceipt.occurredAt
       ? new Date(po.orderReceipt.occurredAt).toLocaleString('zh-CN') : '时间待核实'}　登记时间 {new Date(po.orderReceipt.registeredAt).toLocaleString('zh-CN')}
@@ -536,26 +549,26 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
     {po.orderReceipt && po.orderReceipt.lines.length > 0 && <ul className="text-sm">
       {po.orderReceipt.lines.map(line => <li key={line.orderItemId}>{line.name} · 实际订购 {line.quantity} {line.unit ?? '件'} · {money(line.payableCents)}</li>)}
     </ul>}
-    {po.commitmentExceptions.map(exception => <p key={exception.id} className="rounded bg-amber-50 p-2 text-sm text-amber-900">
+    {po.commitmentExceptions.map(exception => <p key={exception.id} className={workbenchWarningBox}>
       实际承诺 {exception.reference} · {new Date(exception.occurredAt).toLocaleString('zh-CN')} · 责任人 {exception.actorId}
       {' · '}{exception.resolution === 'payable_verified' ? '已核对原合同应付' : exception.resolution === 'supplier_cancelled' ? '供方取消结果已核对' : '承诺异常待处理'}
       {exception.resolutionActorId && ` · 核对人 ${exception.resolutionActorId}`}
     </p>)}
-    {hasRefundReview && <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">原付款的退款安排待财务核对。</p>}
-    <details><summary className="cursor-pointer text-sm">查看采购条款和操作记录</summary><div className="mt-3 space-y-3">
+    {hasRefundReview && <p className={workbenchWarningBox}>原付款的退款安排待财务核对。</p>}
+    <details><summary className={`cursor-pointer text-sm ${uiSurfaces.textInteractive}`}>查看采购条款和操作记录</summary><div className="mt-3 space-y-3">
       {po.lines.map(line => <LineDetails key={line.orderItemId} line={line}/>)}
-      <ol className="space-y-1 text-xs text-slate-700">{po.ledger.map(entry => <li key={entry.id}>
+      <ol className={`space-y-1 text-xs ${uiSurfaces.textSecondary}`}>{po.ledger.map(entry => <li key={entry.id}>
         {new Date(entry.createdAt).toLocaleString('zh-CN')} · {actionNames[entry.action as keyof typeof actionNames] ?? entry.action} · {entry.actorId}
         {entry.amountCents != null && ` · ${money(entry.amountCents)}`}
-        <details><summary className="cursor-pointer">查看当时记录</summary><p>操作记录编号 {entry.id}</p>
-          <pre className="overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2">{JSON.stringify(entry.detail, null, 2)}</pre></details>
+        <details><summary className={`cursor-pointer ${uiSurfaces.textInteractive}`}>查看当时记录</summary><p>操作记录编号 {entry.id}</p>
+          <pre className={workbenchPreBox}>{JSON.stringify(entry.detail, null, 2)}</pre></details>
       </li>)}</ol></div></details>
     {!pending && <div className="flex flex-wrap gap-2">{choices.map(choice =>
       <button type="button" key={choice} className={button} disabled={busy} onClick={()=>choose(choice)}>
         {choice === 'register_order' && po.status === 'on_hold' ? '补录暂停前实际订购'
           : choice === 'record_payment' && stillHeld ? '补录暂停前实际付款' : actionNames[choice]}
       </button>)}</div>}
-    {action && !pending && <form key={action+'-'+(incidentId ?? '')} className="grid gap-3 border-t pt-3" onSubmit={event => {
+    {action && !pending && <form key={action+'-'+(incidentId ?? '')} className="grid gap-3 border-t border-[var(--brand-color-hairline)] pt-3" onSubmit={event => {
       event.preventDefault();
       void preview(new FormData(event.currentTarget));
     }}>
@@ -569,7 +582,7 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
         <DocumentDigestField name="referenceSha256" label="实际订购凭据摘要" required/>
       </>}
       {action === 'reapprove_purchase' && <>
-        {legacyFiles.map(sha256 => <fieldset key={sha256} className="space-y-3 rounded border p-3">
+        {legacyFiles.map(sha256 => <fieldset key={sha256} className="space-y-3 rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-3">
           <legend>核对原供货文件</legend>
           <p className="text-sm">原件出处 {po.documentReviewLines.find(row => row.sha256 === sha256)?.reference}</p>
           <p className="text-sm">按原件标明本单采用的报价行。原件列有多项报价时，即使本单只采用一项，也请填写该项的原件行号。</p>
@@ -614,7 +627,7 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
         <DocumentDigestField name="referenceSha256" label="原采购授权书证摘要" required/>
         {po.paidCents > 0 && <>{inputField('paymentReference', '已付款凭证的档案出处')}
           <DocumentDigestField name="paymentSha256" label="已付款凭证摘要" required/></>}
-        {po.lines.map(line => <div key={line.orderItemId} className="space-y-3 rounded border p-3">
+        {po.lines.map(line => <div key={line.orderItemId} className="space-y-3 rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-3">
           <LineDetails line={line}/><PurchaseLineFields line={line} values={archiveTerms(line)} lockedTerms={line.terms}
             onChange={terms => setRevisions(current => ({ ...current, [line.orderItemId]: terms }))}/>
         </div>)}
@@ -625,7 +638,7 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
         {inputField('description', '核对原授权、付款及本次接续结果')}
       </>}
       {action === 'approve_remaining' && <>
-        {po.remaining.map(line => <div key={line.orderItemId} className="space-y-2 rounded border p-3">
+        {po.remaining.map(line => <div key={line.orderItemId} className="space-y-2 rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-3">
           <p className="text-sm">{lineFor(line.orderItemId).source.name} · 剩余 {line.quantity} {lineFor(line.orderItemId).source.unit ?? '件'}</p>
           {inputField(`payable-${line.orderItemId}`, '本行核实应付（元）')}
         </div>)}
@@ -785,7 +798,7 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
             ? (line.fromPurchaseOrderId && quotable.some(row=>row.orderItemId===line.orderItemId) ? actedOn.get(line.orderItemId) ?? line.source.quantity : 0)
             : (handled.find(row => row.orderItemId === line.orderItemId)?.quantity ?? 0);
           if (!quantity) return [];
-          return [<fieldset key={line.orderItemId} className="space-y-2 rounded border p-3">
+          return [<fieldset key={line.orderItemId} className="space-y-2 rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-3">
             <legend>{line.source.name} · 书面决定范围 {quantity}</legend>
             <LineDecisionDocuments value={coordinationDocuments[line.orderItemId] ?? {}} customerOnly={revisingReplacement || (withdrawingReplacement && !continueWithEvidence)}
               current={{ orderId,purchaseOrderId:po.id,orderItemId:line.orderItemId,quantity }} choices={orderedSubjects}
@@ -803,7 +816,7 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
         {split.map(({line,quantity})=>{
           const id = line.orderItemId;
           const buyerFile = retainedBuyerFiles[id];
-          return <fieldset key={id+'-retained-'+quantity} className="space-y-3 rounded border p-3">
+          return <fieldset key={id+'-retained-'+quantity} className="space-y-3 rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-3">
           <legend>{line.source.name} · 留存 {quantity} · 原供货及付款组的书面新报价</legend>
           <PurchaseLineFields line={{source:{...line.source,quantity}}} values={retainedTerms[line.orderItemId] ?? newQuote(line.terms)}
             lockedTerms={{supplier:line.terms.supplier,payee:line.terms.payee,paymentTerms:line.terms.paymentTerms,currency:line.terms.currency}}
@@ -860,8 +873,8 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
       <div className="flex gap-2"><button className={primary} disabled={busy}>查看完整预览</button>
         <button type="button" className={button} onClick={() => setAction(null)}>收起</button></div>
     </form>}
-    {pending && op && <section aria-label="操作预览" className="space-y-3 rounded border border-slate-300 bg-slate-50 p-4">
-      <h3 className="font-semibold">{actionNames[op.action]} · 操作预览</h3>
+    {pending && op && <section aria-label="操作预览" className={`space-y-3 tabular-nums ${workbenchPreviewBox}`}>
+      <h3 className={`font-semibold ${uiSurfaces.titleText}`}>{actionNames[op.action]} · 操作预览</h3>
       <p className="text-sm">客户订单 {orderId}　采购单 {po.id}</p>
       {op.action === 'register_order' && op.execution && <p className="text-sm font-medium">原合同明细</p>}
       {pending.preview.snapshot.lines.map(line => <LineDetails key={line.orderItemId} line={line}/>)}
@@ -892,7 +905,7 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
       {op.action === 'reapprove_purchase' && <div className="space-y-1 text-sm">
         <p>原批准 {op.originalApprovalId} · 现行约定预付 {money(op.fundingPlan?.requiredPrepayCents)}{op.fundingPlan?.balanceTerms && ` · ${op.fundingPlan.balanceTerms}`}</p>
         {op.payments.map(payment => <p key={payment.id}>已付 {money(payment.amountCents ?? undefined)} · {payment.reference}</p>)}
-        {op.documentScopes.map(line => <div key={line.orderItemId} className="rounded border p-2">
+        {op.documentScopes.map(line => <div key={line.orderItemId} className="rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-2">
           <p>{line.terms.sourceDocumentKind === 'multiple_items' ? `原件第 ${line.terms.sourceDocumentRow} 行` : '原件单项报价'}</p>
           <LineDetails line={line}/>
         </div>)}
@@ -1000,8 +1013,8 @@ export default function PurchaseActions({ orderId, orderStatus, cancellation, po
         </div>)}
         {op.refund && <p>原单已付 {money(op.refund.paidCents)} · 退款待核对 · {op.refund.followup}</p>}
       </>}
-      <details><summary className="cursor-pointer text-xs">查看本次完整版本依据</summary>
-        <pre className="overflow-auto whitespace-pre-wrap break-all text-xs">{JSON.stringify(pending.preview.snapshot, null, 2)}</pre></details>
+      <details><summary className={`cursor-pointer text-xs ${uiSurfaces.textInteractive}`}>查看本次完整版本依据</summary>
+        <pre className={workbenchPreBox}>{JSON.stringify(pending.preview.snapshot, null, 2)}</pre></details>
       <div className="flex gap-2"><button type="button" disabled={busy} className={primary} onClick={async () => {
         const result = await request({ ...pending.input, stage: 'confirm', actionHash: pending.preview.actionHash });
         if (result) { setPending(null); setAction(null); }

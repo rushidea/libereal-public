@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { orderItemView } from '@/lib/commerce-records';
-import { fulfillmentStatus } from '@/lib/order-domain';
+import { assertOrderFullyShipped, fulfillmentStatus } from '@/lib/order-domain';
 import { confirmedCustomerDelivery, customerShipmentRows } from '@/lib/fulfillment-accounting';
 import { purchaseOperation, readPurchaseActivities } from '@/lib/purchase-activity';
 import { purchaseWorkspace } from '@/lib/purchase-orders';
@@ -16,6 +16,7 @@ export const customerShipmentFields = {
 export async function requirePhysicalStatus(tx: Db, orderId: string, from: string, to: unknown) {
   if (from === to || !['shipped','partially_shipped','completed'].includes(String(to))) return;
   const items = await tx.orderItem.findMany({ where: { orderId }, select: { id: true, quantity: true, shippedQty: true } });
+  if (to === 'completed') assertOrderFullyShipped(items);
   const shipments = await customerShipmentRows(tx, orderId);
   if (!items.length || items.some(item => shipments.filter(row => row.orderItemId === item.id)
     .reduce((sum, row) => sum + row.effectiveQuantity, 0) !== item.shippedQty)) {

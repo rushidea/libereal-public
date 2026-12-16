@@ -1,3 +1,4 @@
+import { decideFulfillment, effectivePool, productPool, variantPool } from './inventory/fulfillment-decision';
 import { prisma } from '@/lib/prisma';
 import { PROMOTION_RULES } from '@/lib/cart-promotions/rules';
 import { promotionEngine } from '@/lib/cart-promotions/engine';
@@ -9,10 +10,14 @@ import { CONFIRMED_TIER_DISCOUNT_RATES } from '@/lib/discount';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { requiresWrittenSupplierQuote, SUPPLIER_WRITTEN_QUOTE_REQUIRED } from '@/lib/supplier-quote-policy';
 import { readApprovedSupplierQuote } from '@/lib/supplier-quote-review';
+import { CustomerUnavailableProductError, isStorefrontProductVisible } from '@/lib/product-visibility';
 import { isMissingRegistrationStageColumnError, REGISTRATION_STAGES } from '@/lib/registration-stage';
+
+export { CustomerUnavailableProductError } from '@/lib/product-visibility';
 
 const pricingVariantSelect = {
   id: true,
+  isActive: true,
   catalogNumber: true,
   spec: true,
   price: true,
@@ -20,7 +25,7 @@ const pricingVariantSelect = {
   promotionalPrice: true,
   minimumSalePrice: true,
   productId: true,
-  inventoryAccounts: { select: { availableQuantity: true }, take: 1 },
+  inventoryAccounts: variantPool,
 } satisfies Prisma.ProductVariantSelect;
 
 export const AMBIGUOUS_PRODUCT_CATALOG_NUMBER = 'AMBIGUOUS_PRODUCT_CATALOG_NUMBER';
@@ -76,7 +81,7 @@ export interface VerifiedItem {
   promotionIdentity?: import('@/lib/coupon-scope').CouponPromotionIdentity;
   promotionPricingEvidence?: CouponPromotionPricingEvidence;
   pricingAt?: string;
-  /** Product.deletedAt 非空。优惠券不算入范围，计价本身不因下架改价。 */
+  /** 已下架或软删除的商品不参与优惠券范围。 */
   delisted?: boolean;
   available?: boolean | null;
   leadTime?: string | null;
@@ -191,6 +196,8 @@ export interface PricingContext {
   strictQuantity?: boolean;
   /** Inquiry submission may preserve unresolved lines without pricing them. */
   allowQuoteRequired?: boolean;
+  /** New storefront purchases require an offered product and an active package. */
+  requireCatalogAvailability?: boolean;
 }
 
 export function discountPricingFailure(error: unknown): string | null {
@@ -269,18 +276,6 @@ export async function assertBrandDiscountPricesCurrent(
     } catch { throw new Error('BRAND_DISCOUNT_PRICE_DRIFT'); }
   }
   return canonical;
-}
-
-export class CustomerUnavailableProductError extends Error {
-  catalogNumber: string;
-  productName: string;
-
-  constructor(catalogNumber: string, productName: string) {
-    super(`Product ${catalogNumber} is unavailable to customers`);
-    this.name = 'CustomerUnavailableProductError';
-    this.catalogNumber = catalogNumber;
-    this.productName = productName;
-  }
 }
 
 /** Compare every pricing-relevant Promotion binding and value inside the checkout transaction. */
@@ -469,9 +464,11 @@ const pricingProductSelect = {
   category: true,
   subcategory: true,
   deletedAt: true,
+  isListed: true,
   inStock: true,
   leadTime: true,
   stockQuantity: true,
+  inventoryAccounts: productPool,
   promotionLinks: { include: { promotion: true } },
 } satisfies Prisma.ProductSelect;
 
@@ -601,7 +598,10 @@ export async function verifyAndPriceItems(
       const directProduct = item.variantId ? null : await findPricingProduct(db, item);
       const variant = item.variantId
         ? await db.productVariant.findUnique({ where: { id: item.variantId }, select: pricingVariantSelect }).catch(() => null)
-        : directProduct ? null : await db.productVariant.findFirst({ where: { catalogNumber: lookupKey }, select: pricingVariantSelect }).catch(() => null);
+        : directProduct ? null : await db.productVariant.findFirst({
+          where: { catalogNumber: lookupKey, ...(item.brand ? { product: { brand: item.brand } } : {}) },
+          select: pricingVariantSelect,
+        }).catch(() => null);
       if (item.variantId && !variant) throw new Error('PRODUCT_VARIANT_NOT_FOUND');
       const product = directProduct || await db.product.findFirst({
         where: variant
@@ -638,18 +638,32 @@ export async function verifyAndPriceItems(
       }
       if (supplierQuoteRequired && !supplierQuote && !context.allowQuoteRequired) throw new Error(SUPPLIER_WRITTEN_QUOTE_REQUIRED);
       if (product) {
-        available = product.inStock;
+        matchedDelisted = product.deletedAt != null || !product.isListed;
+        if (context.requireCatalogAvailability && !isStorefrontProductVisible(product)) {
+          throw new CustomerUnavailableProductError(product.catalogNumber, product.name);
+        }
+        if (context.requireCatalogAvailability && variant?.isActive === false) {
+          throw new CustomerUnavailableProductError(variant.catalogNumber, product.name, true);
+        }
+        matchedProductId = product.id;
+        matchedCatalog = variant?.catalogNumber ?? product.catalogNumber;
+        matchedBrand = product.brand;
         leadTime = product.leadTime;
-        // 规格已有库存账户时，可售量以该账户为准（-1 仍是不限库存）。没有规格账户才用商品 stockQuantity。
-        // 货期/leadTime 只是快照，不作为期货或超卖开关。
-        const variantAvailable = variant?.inventoryAccounts?.[0]?.availableQuantity;
-        stockQuantity = variantAvailable ?? product.stockQuantity;
+        const account = variant?.inventoryAccounts?.[0] ?? product.inventoryAccounts?.[0];
+        if (account) {
+          const decision = decideFulfillment(effectivePool(account));
+          available = decision.inStock;
+          stockQuantity = decision.capacity;
+          if (!decision.own) leadTime = account.supplierLeadTime ?? leadTime;
+        } else {
+          available = product.inStock;
+          stockQuantity = product.stockQuantity < 0 ? null : product.stockQuantity;
+        }
         matchedVariantId = variant?.id || null;
         matchedSpec = variant ? variant.spec : product.spec;
         matchedName = product.name;
         matchedCategory = product.category;
         matchedSubcategory = product.subcategory;
-        matchedDelisted = product.deletedAt != null;
         promotionEvidence = promotionPricingEvidence(product, variant, now);
       }
       const adjustmentKey = variant?.id || variant?.catalogNumber || product?.catalogNumber || item.catalogNumber || item.productId || undefined;
@@ -717,9 +731,8 @@ export async function verifyAndPriceItems(
             exclusive: link.promotion.exclusive,
           }));
         const syntheticPromotionIds = new Set<string>();
-        // P0-1 统一前后台价格源：前台 getEffectiveProductPrice 用 promotionalPrice（>0 即生效），
-        // 服务端同样将其纳入促销候选（fixed_price），与会员/品牌折扣、Promotion 表促销统一「取最低成交价」。
-        if (!referenceApplies && product.promotionalPrice != null && product.promotionalPrice > 0) {
+        // 固定促销价只适用于自身包装，主商品单价不能参与整箱等独立规格的比价。
+        if (!referenceApplies && !variant && product.promotionalPrice != null && product.promotionalPrice > 0) {
           syntheticPromotionIds.add('product-promotional-price');
           promotions.push({
             id: 'product-promotional-price',
@@ -777,9 +790,6 @@ export async function verifyAndPriceItems(
         if (supplierQuote && result.finalPrice !== supplierQuote.reply.customerUnitPrice) throw new Error('SUPPLIER_QUOTE_CUSTOMER_PRICE_CHANGED');
         if (supplierQuote) leadTime = supplierQuote.reply.leadTime;
         unitPrice = result.finalPrice;
-        matchedCatalog = variant?.catalogNumber || product.catalogNumber;
-        matchedProductId = product.id;
-        matchedBrand = product.brand;
         pricingSnapshot = JSON.stringify({
           calculatedAt: now.toISOString(), productId: product.id, variantId: variant?.id || null,
           catalogNumber: matchedCatalog, ...result, referencePriceApplied: referenceApplies,
@@ -834,7 +844,7 @@ export async function verifyAndPriceItems(
     if (!quoteRequired) verifiedSubtotal += lineTotal;
 
     verifiedItems.push({
-      productId: matchedProductId || item.productId || null,
+      productId: matchedProductId ?? (context.requireCatalogAvailability && context.allowQuoteRequired ? null : item.productId || null),
       catalogNumber: matchedCatalog || item.catalogNumber || item.productId || null,
       brand: matchedBrand || item.brand || null,
       name: matchedName ?? item.name,

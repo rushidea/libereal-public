@@ -45,6 +45,12 @@ async function scheduleRecurringTasks(now: Date): Promise<void> {
     maxAttempts: 3,
     dedupeKey: `mfa-cleanup:${mfaCleanupBucket}`,
   });
+  const settleRebateBucket = Math.floor(now.getTime() / (60 * 60 * 1000));
+  await enqueueBackgroundTask('points.settle_pending_rebate', {}, {
+    priority: -15,
+    maxAttempts: 3,
+    dedupeKey: `points-settle-rebate:${settleRebateBucket}`,
+  });
 }
 
 async function run(): Promise<void> {

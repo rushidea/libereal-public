@@ -556,5 +556,5 @@ export async function fetchDynamicProductFilters(params: ProductSearchParams): P
 }
 
 export function invalidateProductFilters(): void {
-  revalidateTag('product-filters', 'max');
+  revalidateTag('product-filters', { expire: 0 });
 }

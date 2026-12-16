@@ -119,4 +119,33 @@ describe('order payment guards', () => {
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toEqual({ error: 'ORDER_ITEMS_LOCKED' });
   });
+
+  it('locks the payment method after the order is confirmed', async () => {
+    mocks.orderFindUnique.mockResolvedValue(order({
+      status: 'confirmed',
+      paymentMethod: 'bank_transfer',
+    }));
+
+    const response = await PATCH(request({ paymentMethod: 'rjmart' }), {
+      params: Promise.resolve({ id: 'order-1' }),
+    });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ error: 'PAYMENT_METHOD_LOCKED' });
+  });
+
+  it('locks the payment method when an open receivable exists', async () => {
+    mocks.orderFindUnique.mockResolvedValue(order({
+      status: 'pending',
+      paymentMethod: 'bank_transfer',
+      receivable: { id: 'ar-1', status: 'open' },
+    }));
+
+    const response = await PATCH(request({ paymentMethod: 'casmart' }), {
+      params: Promise.resolve({ id: 'order-1' }),
+    });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ error: 'PAYMENT_METHOD_LOCKED' });
+  });
 });

@@ -1,24 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/session';
-import { consumeSecurityStepUpGrant } from '@/lib/security/security-step-up';
+import { readAdminPointsMutation } from '@/lib/admin-points-step-up';
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  let body: { action?: string; name?: string; email?: string; userId?: string; status?: string; stepUpToken?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: '请求内容格式无效' }, { status: 400 });
-  }
-  const stepUpToken = typeof body.stepUpToken === 'string' ? body.stepUpToken.trim() : undefined;
-  const admin = await requireAdmin('points.write', { token: stepUpToken, action: 'admin_sensitive' });
-  if (admin instanceof NextResponse) return admin;
-  if (stepUpToken && (!admin.sessionId || !(await consumeSecurityStepUpGrant(stepUpToken, { userId: admin.id, sessionId: admin.sessionId, action: 'admin_sensitive' })))) {
-    return NextResponse.json({ error: '安全验证已失效，请重新验证' }, { status: 403 });
-  }
+  const mutation = await readAdminPointsMutation(req);
+  if (mutation instanceof NextResponse) return mutation;
+  const { admin, body } = mutation;
 
   const { id } = await params;
+  try {
+    return await patchGroup(id, body, admin.email);
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error) {
+      if (error.code === 'P2025') {
+        return NextResponse.json({ error: '课题组或成员状态已改变，请刷新后重试' }, { status: 409 });
+      }
+      if (error.code === 'P2002') {
+        return NextResponse.json({ error: '该用户已加入其他课题组' }, { status: 409 });
+      }
+    }
+    console.error('[admin/research-groups PATCH]', error);
+    return NextResponse.json({ error: '更新课题组失败，请稍后重试' }, { status: 500 });
+  }
+}
 
+async function patchGroup(id: string, body: Record<string, unknown>, adminEmail: string | null | undefined) {
   const group = await prisma.researchGroup.findUnique({ where: { id } });
   if (!group) return NextResponse.json({ error: '课题组不存在' }, { status: 404 });
 
@@ -29,13 +35,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     const now = new Date();
     const updated = await prisma.researchGroup.update({
-      where: { id },
+      where: { id, status: 'pending' },
       data: {
         status: 'active',
         locked: true,
         lockedAt: now,
         reviewedAt: now,
-        reviewedByEmail: admin.email || 'admin',
+        reviewedByEmail: adminEmail || 'admin',
       },
       select: {
         id: true,
@@ -56,7 +62,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (group.status !== 'pending') {
       return NextResponse.json({ error: '仅待审核课题组可拒绝' }, { status: 409 });
     }
-    await prisma.researchGroup.delete({ where: { id } });
+    await prisma.researchGroup.delete({ where: { id, status: 'pending' } });
     return NextResponse.json({ ok: true, discarded: true });
   }
 
@@ -69,7 +75,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return NextResponse.json({ error: '名称无效' }, { status: 400 });
     }
     const updated = await prisma.researchGroup.update({
-      where: { id },
+      where: { id, locked: false },
       data: { name },
       select: { id: true, name: true, points: true, status: true, locked: true },
     });
@@ -82,7 +88,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     const status = body.status === 'archived' ? 'archived' : 'active';
     const updated = await prisma.researchGroup.update({
-      where: { id },
+      where: { id, status: group.status },
       data: { status },
       select: { id: true, name: true, points: true, status: true, locked: true },
     });

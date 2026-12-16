@@ -100,6 +100,10 @@ export async function requireAdminStepUp(user: SessionUser, options?: { allowSta
     return NextResponse.json({ error: 'Admin MFA required', redirect: '/account/security' }, { status: 403 });
   }
 
+  return requireAdminBinding(user, allowStagingTestWindow);
+}
+
+async function requireAdminBinding(user: SessionUser, allowStagingTestWindow = true): Promise<SessionUser | NextResponse> {
   try {
     const policy = await getAdminMfaPolicy(user.id, user.email, true);
     if (!policy.satisfied) {
@@ -123,12 +127,13 @@ export async function requireAdmin(permission?: AdminPermissionKey, stepUp?: { t
   }
   if (permission && !stepUp?.skipStepUp && await requiresAdminMfaForPermission(permission)) {
     const hasGrant = Boolean(stepUp?.token && stepUp.action && user.sessionId && await hasSecurityStepUpGrant(stepUp.token, { userId: user.id, sessionId: user.sessionId, action: stepUp.action }));
-    if (!hasGrant) {
-      const required = stepUp?.action && stepUp.action !== 'admin_sensitive'
+    // A fresh grant replaces only the recency check, never authenticator enrollment.
+    const required = hasGrant
+      ? await requireAdminBinding(user, !stepUp?.action || stepUp.action === 'admin_sensitive')
+      : stepUp?.action && stepUp.action !== 'admin_sensitive'
         ? await requireAdminStepUp(user, { allowStagingTestWindow: false })
         : await requireAdminStepUp(user);
-      if (required instanceof NextResponse) return required;
-    }
+    if (required instanceof NextResponse) return required;
   }
   if (permission) {
     const permissions = await getAdminPermissions(user);

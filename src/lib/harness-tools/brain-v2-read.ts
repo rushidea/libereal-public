@@ -360,7 +360,7 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
   const [workspace, orderLines] = await Promise.all([
     purchaseWorkspace(tx, id),
     tx.orderItem.findMany({ where: { orderId: id }, orderBy: { position: 'asc' }, include: {
-      inventoryReservation: { select: { quantity: true, fulfilledQuantity: true, releasedQuantity: true,
+      inventoryReservation: { select: { quantity: true, fulfilledQuantity: true, releasedQuantity: true, supplierBackorderQty: true,
         account: { select: { actualQuantity: true } },
         batchAllocations: { select: { quantity: true, fulfilledQuantity: true, releasedQuantity: true }, take: workflowLimit + 1 } } },
     } }),
@@ -385,8 +385,10 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
     const remainingQuantity = demand.get(item.id) ?? 0;
     const activeQuantity = (reservation: { quantity: number; fulfilledQuantity: number; releasedQuantity: number }) =>
       Math.max(0, reservation.quantity - reservation.fulfilledQuantity - reservation.releasedQuantity);
-    const heldQuantity = !inventoryReservation ? 0 : inventoryReservation.account.actualQuantity >= 0 ? activeQuantity(inventoryReservation)
-      : inventoryReservation.batchAllocations.reduce((sum, row) => sum + activeQuantity(row), 0);
+    const heldQuantity = !inventoryReservation ? 0
+      : inventoryReservation.account.actualQuantity < 0
+        ? inventoryReservation.batchAllocations.reduce((sum, row) => sum + activeQuantity(row), 0)
+        : Math.max(0, activeQuantity(inventoryReservation) - inventoryReservation.supplierBackorderQty);
     const physicallyAvailable = Math.max(0, inventory.availableQuantity ?? 0) + heldQuantity;
     const shortageQuantity = Math.max(0, remainingQuantity - physicallyAvailable);
     const requirement = requirements.get(item.id) ?? null;

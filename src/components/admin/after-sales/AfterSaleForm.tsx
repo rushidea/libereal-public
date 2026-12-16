@@ -2,10 +2,11 @@
 
 import { useState, type FormEvent } from 'react';
 import DocumentDigestField from '@/components/admin/purchases/DocumentDigestField';
-import { button, field, primary, money } from '@/components/admin/purchases/PurchaseLineForm';
+import { button, field, primary, money, workbenchCard, workbenchErrorBox, workbenchSubtleBox } from '@/components/admin/purchases/PurchaseLineForm';
 import { afterSaleActions, afterSaleChannels, afterSaleIssues, afterSaleRemedies, hasChoice, type AfterSaleAction } from '@/lib/after-sale-options';
 import type { afterSaleInvoiceChoices, afterSaleReissueViews } from '@/lib/after-sale-invoices';
 import type { afterSaleAdminView } from '@/lib/after-sale-workspace';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import type { refundTerms, refundPosition } from '@/lib/after-sale-refunds';
 
 type AdminDesk = ReturnType<typeof afterSaleAdminView>;
@@ -155,8 +156,8 @@ export default function AfterSaleForm({view,current,action,chosenLoss,busy,onPre
     } catch(err) {setError(err instanceof Error?err.message:'暂时无法预览');}
   }
   const approved=Object.fromEntries((linked?.approved??[]).map(a=>[a.id,a.id+' · 已准 '+a.quantity+' 件，已发 '+a.dispatched+' 件']));
-  return <form onSubmit={submit} className="space-y-4 rounded border border-slate-300 bg-white p-4">
-    <h3 className="font-semibold">{afterSaleActions[action]}</h3>
+  return <form onSubmit={submit} className={`space-y-4 tabular-nums ${workbenchCard}`}>
+    <h3 className={`font-semibold ${uiSurfaces.titleText}`}>{afterSaleActions[action]}</h3>
     <div className="grid gap-3 sm:grid-cols-2">
       {action==='open'&&<><Select name="orderItemId" label="原订单商品" initial={lineId} options={Object.fromEntries(view.lines.map(l=>[l.id,l.name+' · '+l.quantity+' 件']))} onChange={v=>{setLine(v);setLoss('');}}/>
         <Select name="channel" label="需求来源" initial={channel} options={{email:afterSaleChannels.email,koncket:afterSaleChannels.koncket,handoff:afterSaleChannels.handoff,fulfillment:afterSaleChannels.fulfillment}} onChange={setChannel}/>
@@ -293,15 +294,15 @@ export default function AfterSaleForm({view,current,action,chosenLoss,busy,onPre
           <Input name="allocationReference" label="本行分摊依据（分摊时填写）" required={false}/></>}
         <Input name="recipient" label="回执所列收款人"/><Input name="destination" label="回执所列去向标识"/><Select name="method" label="实际渠道" options={methodLabels}/></>}
     </div>
-    {draft && ['prepare_refund','approve_refund','refund_result','stop_refund'].includes(action)&&<section className="rounded bg-slate-50 p-3 text-sm">
-      <h4 className="font-medium">原退款条件与票款记录</h4><p>客户同意 {money(draft.terms.amountCents)}，收款人 {draft.terms.recipient} · {draft.terms.destination}</p>
+    {draft && ['prepare_refund','approve_refund','refund_result','stop_refund'].includes(action)&&<section className={`space-y-1 tabular-nums ${workbenchSubtleBox}`}>
+      <h4 className={`font-medium ${uiSurfaces.titleText}`}>原退款条件与票款记录</h4><p>客户同意 {money(draft.terms.amountCents)}，收款人 {draft.terms.recipient} · {draft.terms.destination}</p>
       <p>{draft.position.independentReceipt?'已核实独立交易到账':'已核实订单实收'} {money(draft.position.paidCents)}，其他售后占用 {money(draft.position.usedCents)}，本案已实际退款 {money(draft.position.recordedCents)}</p></section>}
     <label className="grid gap-1 text-sm">{action==='open'?'实际问题和客户要求':'办理说明'}<textarea className={field} name="note" rows={2} maxLength={2000} required/></label>
-    {original?<p className="break-all rounded bg-slate-50 p-2 text-sm">原履约凭据 {original.reference} · 第 {original.documentRow} 行 · {original.occurredAt}<br/>{original.sha256}</p>
-      :receipt?<p className="break-all rounded bg-slate-50 p-2 text-sm">原票回执 {receipt.reference} · {new Date(receipt.occurredAt).toLocaleString('zh-CN')}<br/>{receipt.sha256}</p>
+    {original?<p className={`break-all ${workbenchSubtleBox}`}>原履约凭据 {original.reference} · 第 {original.documentRow} 行 · {original.occurredAt}<br/>{original.sha256}</p>
+      :receipt?<p className={`break-all ${workbenchSubtleBox}`}>原票回执 {receipt.reference} · {new Date(receipt.occurredAt).toLocaleString('zh-CN')}<br/>{receipt.sha256}</p>
       :<div className="grid gap-3 sm:grid-cols-2"><Input name="occurredAt" label="凭据实际发生时间" type="datetime-local"/><Input name="reference" label="凭据名称或档案出处"/>
         <Input name="documentRow" label="凭据行号" type="number" value={1}/><DocumentDigestField name="sha256" label="原件 SHA-256" required/></div>}
-    {error&&<p role="alert" className="text-red-700">{error}</p>}
+    {error&&<p role="alert" className={workbenchErrorBox}>{error}</p>}
     <div className="flex gap-2"><button className={primary} disabled={busy}>预览本次内容</button><button type="button" className={button} onClick={onCancel}>返回</button></div>
   </form>;
 }

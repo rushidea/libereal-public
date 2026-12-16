@@ -14,7 +14,8 @@ describe('checkout payment fields', () => {
         onPersonalPointsChange={() => {}}
         groupPoints={0}
         onGroupPointsChange={() => {}}
-        pointsBalance={{ personalPoints: 20, group: null }}
+        pointsBalance={{ personalPoints: 20, group: null, dualWallet: { policyVersion: 'test', pointsPerYuan: 100, group: null,
+          personal: { cashWalletCents: 111, rebatePoints: 50, pendingRebatePoints: 10, legacyPoints: 20 } } }}
         pointsDiscount={0}
       />,
     );
@@ -25,6 +26,7 @@ describe('checkout payment fields', () => {
     expect(screen.getByRole('radio', { name: '支付宝' })).toBeChecked();
     expect(screen.getByRole('heading', { name: '积分抵扣' })).toBeInTheDocument();
     expect(screen.getByLabelText('个人积分')).toBeInTheDocument();
+    expect(screen.getByText(/可用 1.11 蓝分/)).toBeVisible();
   });
 
   it('hides points controls when an admin quote form turns the section off', () => {

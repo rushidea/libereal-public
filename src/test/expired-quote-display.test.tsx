@@ -1,8 +1,7 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import InquiriesPanel from '@/components/account/InquiriesPanel';
 import AdminInquiriesPage from '@/app/admin/inquiries/page';
-import ArchivedInquiriesPage from '@/app/admin/inquiries/archived/page';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -42,6 +41,7 @@ const expiredInquiry = {
 describe('expired quote display', () => {
   afterEach(() => {
     cleanup();
+    window.history.replaceState({}, '', '/');
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -70,15 +70,18 @@ describe('expired quote display', () => {
       json: async () => [expiredInquiry],
     })));
     const { unmount } = render(<AdminInquiriesPage />);
-    expect(await screen.findByText('已过期')).toBeInTheDocument();
-    expect(screen.getByText(/过期客户/)).toBeInTheDocument();
+    const activeRow = await screen.findByTestId('inquiry-row-inq-expired');
+    expect(within(activeRow).getByText('已过期')).toBeInTheDocument();
+    expect(within(activeRow).getByText(/过期客户/)).toBeInTheDocument();
     unmount();
 
+    window.history.replaceState({}, '', '/admin/inquiries?tab=archived');
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
       ok: true,
       json: async () => ({ inquiries: [{ ...expiredInquiry, status: 'quote_expired', archivedAt: '2026-10-02T00:00:00.000Z' }] }),
     })));
-    render(<ArchivedInquiriesPage />);
-    expect(await screen.findByText('已过期')).toBeInTheDocument();
+    render(<AdminInquiriesPage />);
+    const archivedRow = await screen.findByTestId('inquiry-row-inq-expired');
+    expect(within(archivedRow).getByText('已过期')).toBeInTheDocument();
   });
 });

@@ -1,3 +1,4 @@
+import { DEFAULT_TIER } from '@/lib/discount';
 import { generateId } from '@/lib/id';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
@@ -137,6 +138,7 @@ export async function POST(req: NextRequest) {
     // Check duplicate email before consuming any email OTP so already-registered users don't burn codes.
     const existing = await findUserByEmailCaseInsensitive(normalizedEmail);
     if (existing) {
+      if (existing.deactivatedAt != null) return NextResponse.json({ error: '该邮箱已注册，请联系管理员' }, { status: 409 });
       if (pending?.mode === 'register' && userHasPassword(existing.password)) {
         if (!emailVerifiedByGoogle) {
           const emailVerified = await consumeRegistrationEmailCode(normalizedEmail, String(emailCode));
@@ -262,8 +264,10 @@ export async function POST(req: NextRequest) {
         registrationStage: REGISTRATION_STAGES.EMAIL_VERIFIED,
         profileCompletedAt: null,
         role: 'customer',
+        isNewUser: true,
+        approvalStatus: 'pending',
         points: 0,
-        tier: 'standard',
+        tier: DEFAULT_TIER.name,
         legalAcceptedAt,
         legalAcceptedIds: JSON.stringify(requiredLegalIds),
         legalAcceptedSnapshot: JSON.stringify(legalAcceptedSnapshot),

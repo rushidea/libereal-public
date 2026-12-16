@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { Coins, Filter, Package, FileText, AlertCircle, Info, Wallet } from 'lucide-react';
 import {
   formatPoints,
-  formatYuanFromCents,
+  formatBluePointsFromCents,
   WALLET_TYPE_LABELS,
   type WalletType,
 } from '@/lib/points';
@@ -57,10 +57,10 @@ interface Redemption {
 }
 
 const REDEMPTION_STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  pending: { label: '待处理', color: 'bg-amber-100 text-amber-700' },
-  shipped: { label: '已发货', color: 'bg-blue-100 text-blue-700' },
-  completed: { label: '已完成', color: 'bg-green-100 text-green-700' },
-  cancelled: { label: '已取消', color: 'bg-gray-100 text-gray-700' },
+  pending: { label: '待处理', color: uiSurfaces.semantic.badge.warning },
+  shipped: { label: '已发货', color: uiSurfaces.semantic.badge.info },
+  completed: { label: '已完成', color: uiSurfaces.semantic.badge.success },
+  cancelled: { label: '已取消', color: uiSurfaces.semantic.badge.default },
 };
 
 function MyPointsPage() {
@@ -241,7 +241,7 @@ function MyPointsPage() {
       <AdaptiveHeader />
 
       <main className="flex-1 max-w-6xl mx-auto w-full px-4 pb-8">
-        <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2 text-sm text-amber-800">
+        <div className={`mb-4 p-3 ${uiSurfaces.statusWarning} rounded-xl flex items-start gap-2 text-sm`}>
           <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <p>
             <span className="font-medium">温馨提示：</span>
@@ -250,54 +250,54 @@ function MyPointsPage() {
         </div>
 
         {topupNotice && (
-          <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-800">
+          <div className={`mb-4 p-3 ${uiSurfaces.statusSuccess} rounded-xl text-sm`}>
             {topupNotice}
           </div>
         )}
 
-        <div className="bg-emerald-600 rounded-2xl shadow-lg p-6 mb-6 text-white">
+        <div className={`rounded-2xl p-6 mb-6 tabular-nums ${uiSurfaces.panelStrong}`}>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div className="flex items-center gap-3">
               <Coins className="w-6 h-6" />
-              <span className="text-sm opacity-90">我的双钱包与积分账户</span>
+              <span className="text-sm opacity-90">我的积分账户</span>
             </div>
             <span className="text-xs opacity-85">当前等级：{currentTier}</span>
           </div>
           {pointsBalance?.dualWallet ? (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="rounded-xl bg-white/15 px-4 py-3">
-                  <div className="text-xs opacity-85">现金充值余额</div>
+                <div className={`rounded-xl ${uiSurfaces.toolbar} px-4 py-3`}>
+                  <div className="text-xs opacity-85">蓝色积分</div>
                   <div className="mt-1 text-2xl font-medium tabular-nums">
-                    {formatYuanFromCents(pointsBalance.dualWallet.personal.cashWalletCents)}
+                    {formatBluePointsFromCents(pointsBalance.dualWallet.personal.cashWalletCents)} 蓝分
                   </div>
                   <div className="mt-1 text-xs opacity-80">无比例限制 · 永不过期</div>
                 </div>
-                <div className="rounded-xl bg-white/15 px-4 py-3">
-                  <div className="text-xs opacity-85">可用消费返利积分</div>
+                <div className={`rounded-xl ${uiSurfaces.toolbar} px-4 py-3`}>
+                  <div className="text-xs opacity-85">可用绿色积分</div>
                   <div className="mt-1 text-2xl font-medium tabular-nums">
-                    {formatPoints(pointsBalance.dualWallet.personal.rebatePoints)} 积分
+                    {formatPoints(pointsBalance.dualWallet.personal.rebatePoints)} 绿分
                   </div>
-                  <div className="mt-1 text-xs opacity-80">100 积分 = ¥1 · 次年底清零</div>
+                  <div className="mt-1 text-xs opacity-80">100 绿色积分 = 1 元 · 次年底清零</div>
                 </div>
-                <div className="rounded-xl bg-white/15 px-4 py-3">
-                  <div className="text-xs opacity-85">待结算返利</div>
+                <div className={`rounded-xl ${uiSurfaces.toolbar} px-4 py-3`}>
+                  <div className="text-xs opacity-85">待解冻绿色积分</div>
                   <div className="mt-1 text-2xl font-medium tabular-nums">
-                    {formatPoints(pointsBalance.dualWallet.personal.pendingRebatePoints)} 积分
+                    {formatPoints(pointsBalance.dualWallet.personal.pendingRebatePoints)} 绿分
                   </div>
-                  <div className="mt-1 text-xs opacity-80">确认收货后转入可用余额</div>
+                  <div className="mt-1 text-xs opacity-80">确认收货满 30 天后自动入账</div>
                 </div>
               </div>
               {currentPoints > 0 && (
                 <p className="text-xs opacity-90 mt-3 tabular-nums">
-                  历史积分账户余额：{formatPoints(currentPoints)} 积分（1 积分 = ¥1.00，结账可选历史积分模式）
+                  历史积分账户余额：{formatPoints(currentPoints)} 积分（1 积分 = 1 元，结账可选历史积分模式）
                 </p>
               )}
               {pointsBalance.dualWallet.group && (
                 <p className="text-xs opacity-90 mt-2 tabular-nums">
                   {pointsBalance.dualWallet.group.status === 'pending'
                     ? `课题组「${pointsBalance.dualWallet.group.name}」待审核`
-                    : `课题组「${pointsBalance.dualWallet.group.name}」：现金钱包 ${formatYuanFromCents(pointsBalance.dualWallet.group.cashWalletCents)} · 可用返利 ${formatPoints(pointsBalance.dualWallet.group.rebatePoints)} 积分`}
+                    : `课题组「${pointsBalance.dualWallet.group.name}」：蓝色积分 ${formatBluePointsFromCents(pointsBalance.dualWallet.group.cashWalletCents)} 蓝分 · 可用绿色积分 ${formatPoints(pointsBalance.dualWallet.group.rebatePoints)} 绿分`}
                 </p>
               )}
             </>
@@ -318,7 +318,7 @@ function MyPointsPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-2 mb-6 bg-white/60 backdrop-blur-md rounded-xl p-1.5 w-fit flex-wrap">
+        <div className={`flex items-center gap-2 mb-6 ${uiSurfaces.panel} rounded-xl p-1.5 w-fit flex-wrap`}>
           {[
             { key: 'shop' as const, label: '积分商城', icon: Package },
             { key: 'topup' as const, label: '充值与课题组', icon: Wallet },
@@ -330,9 +330,9 @@ function MyPointsPage() {
               <button
                 key={t.key}
                 onClick={() => switchTab(t.key)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors ${
- tab === t.key ? 'bg-white text-emerald-600 shadow-sm' : 'text-gray-600 hover:text-gray-800'
- }`}
+                className={`min-h-11 px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-1.5 transition-colors motion-reduce:transition-none ${
+                  tab === t.key ? uiSurfaces.buttonPrimary : uiSurfaces.button
+                }`}
               >
                 <Icon className="w-3.5 h-3.5" /> {t.label}
               </button>
@@ -347,8 +347,8 @@ function MyPointsPage() {
         {tab === 'shop' && (
           <div>
             <div className="flex items-center gap-2 mb-4 flex-wrap">
-              <Filter className="w-4 h-4 text-gray-500" />
-              <span className="text-sm text-gray-600">分类：</span>
+              <Filter className={`w-4 h-4 ${uiSurfaces.textSecondary}`} />
+              <span className={`text-sm ${uiSurfaces.textSecondary}`}>分类：</span>
               {[
                 { value: 'all', label: '全部' },
                 { value: 'tool', label: '实用工具' },
@@ -358,11 +358,9 @@ function MyPointsPage() {
                 <button
                   key={f.value}
                   onClick={() => setCategoryFilter(f.value)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
- categoryFilter === f.value
- ? 'bg-emerald-500 text-white'
- : 'bg-white/60 text-gray-600 hover:bg-white'
- }`}
+                  className={`min-h-11 px-3 py-1 rounded-full text-xs font-medium transition-colors motion-reduce:transition-none ${
+                    categoryFilter === f.value ? uiSurfaces.buttonPrimary : uiSurfaces.button
+                  }`}
                 >
                   {f.label}
                 </button>
@@ -370,11 +368,11 @@ function MyPointsPage() {
             </div>
 
             {loadingProducts ? (
-              <div className="text-center py-12 text-gray-500">加载中...</div>
+              <div className={`text-center py-12 ${uiSurfaces.textSecondary}`}>加载中...</div>
             ) : products.length === 0 ? (
-              <div className="bg-white/60 backdrop-blur-md rounded-2xl p-12 text-center border border-white/50">
-                <Package className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-                <p className="text-gray-500">暂无商品，敬请期待</p>
+              <div className={`${uiSurfaces.panel} rounded-2xl p-12 text-center`}>
+                <Package className={`w-12 h-12 ${uiSurfaces.textSecondary} mx-auto mb-4`} />
+                <p className={`${uiSurfaces.textSecondary}`}>暂无商品，敬请期待</p>
               </div>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -404,10 +402,10 @@ function MyPointsPage() {
                   key={wt}
                   type="button"
                   onClick={() => setWalletFilter(wt)}
-                  className={`min-h-[44px] rounded-full border px-4 py-2 text-xs font-medium transition-colors ${
+                  className={`min-h-11 rounded-full border px-4 py-2 text-xs font-medium transition-colors motion-reduce:transition-none ${
                     walletFilter === wt
-                      ? 'border-emerald-600 bg-emerald-600 text-white'
-                      : `${uiSurfaces.border} bg-white/75 text-gray-700 hover:bg-white`
+                      ? uiSurfaces.buttonPrimary
+                      : uiSurfaces.button
                   }`}
                 >
                   {WALLET_TYPE_LABELS[wt]}
@@ -415,7 +413,7 @@ function MyPointsPage() {
               ))}
             </div>
             {loadingLogs ? (
-              <div className="text-center py-12 text-gray-500">加载中...</div>
+              <div className={`text-center py-12 ${uiSurfaces.textSecondary}`}>加载中...</div>
             ) : (
               <>
                 <section className="space-y-3">
@@ -436,14 +434,14 @@ function MyPointsPage() {
         {tab === 'redemptions' && (
           <div>
             {loadingRedemptions ? (
-              <div className="text-center py-12 text-gray-500">加载中...</div>
+              <div className={`text-center py-12 ${uiSurfaces.textSecondary}`}>加载中...</div>
             ) : redemptions.length === 0 ? (
-              <div className="bg-white/60 backdrop-blur-md rounded-2xl p-12 text-center border border-white/50">
-                <Package className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-                <p className="text-gray-500">暂无兑换记录</p>
+              <div className={`${uiSurfaces.panel} rounded-2xl p-12 text-center`}>
+                <Package className={`w-12 h-12 ${uiSurfaces.textSecondary} mx-auto mb-4`} />
+                <p className={`${uiSurfaces.textSecondary}`}>暂无兑换记录</p>
                 <button
                   onClick={() => switchTab('shop')}
-                  className="mt-3 text-sm text-emerald-600 hover:text-emerald-700"
+                  className={`mt-3 text-sm min-h-11 ${uiSurfaces.textInteractive}`}
                 >
                   去积分商城逛逛 →
                 </button>
@@ -454,33 +452,33 @@ function MyPointsPage() {
                   const statusInfo = REDEMPTION_STATUS_LABELS[r.status] || REDEMPTION_STATUS_LABELS.pending;
                   const shipping = r.shippingInfo ? JSON.parse(r.shippingInfo) : null;
                   return (
-                    <div key={r.id} className="bg-white/70 backdrop-blur-md rounded-2xl border border-white/50 p-4">
+                    <div key={r.id} className={`${uiSurfaces.panel} rounded-2xl p-4`}>
                       <div className="flex items-start justify-between mb-2">
                         <div>
-                          <h3 className="font-bold text-gray-900">
+                          <h3 className={`font-medium ${uiSurfaces.titleText}`}>
                             {r.productName}
-                            {r.variantName && <span className="ml-1.5 text-xs font-normal text-violet-600 bg-violet-50 px-1.5 py-0.5 rounded">{r.variantName}</span>}
+                            {r.variantName && <span className={`ml-1.5 text-xs font-normal ${uiSurfaces.semantic.badge.info} px-1.5 py-0.5 rounded`}>{r.variantName}</span>}
                           </h3>
-                          <p className="text-xs text-gray-500 mt-0.5">
+                          <p className={`text-xs ${uiSurfaces.textSecondary} mt-0.5`}>
                             {new Date(r.createdAt).toLocaleString('zh-CN')}
                           </p>
                         </div>
                         <div className="text-right">
-                          <div className="text-lg font-bold text-violet-600">-{formatPoints(r.pointsCost)}</div>
+                          <div className={`text-lg font-medium tabular-nums ${uiSurfaces.textInteractive}`}>-{formatPoints(r.pointsCost)}</div>
                           <span className={`text-xs px-2 py-0.5 rounded font-medium ${statusInfo.color}`}>
                             {statusInfo.label}
                           </span>
                         </div>
                       </div>
                       {shipping && (
-                        <div className="mt-2 pt-2 border-t border-gray-100 text-xs text-gray-600">
-                          <p><span className="text-gray-500">收件人：</span>{shipping.name} · {shipping.phone}</p>
-                          <p className="text-gray-500 mt-0.5">{shipping.address}</p>
+                        <div className={`mt-2 pt-2 border-t ${uiSurfaces.border} text-xs ${uiSurfaces.textSecondary}`}>
+                          <p><span className={`${uiSurfaces.textSecondary}`}>收件人：</span>{shipping.name} · {shipping.phone}</p>
+                          <p className={`${uiSurfaces.textSecondary} mt-0.5`}>{shipping.address}</p>
                         </div>
                       )}
                       {r.trackingNumber && (
-                        <p className="text-xs text-gray-600 mt-1">
-                          <span className="text-gray-500">物流：</span>{r.trackingNumber}
+                        <p className={`text-xs ${uiSurfaces.textSecondary} mt-1`}>
+                          <span className={`${uiSurfaces.textSecondary}`}>物流：</span>{r.trackingNumber}
                         </p>
                       )}
                     </div>
@@ -502,7 +500,7 @@ function MyPointsPage() {
       )}
 
       {redeemError && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-4 py-2 flex items-center gap-2">
+        <div className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-50 ${uiSurfaces.statusError} text-sm rounded-lg px-4 py-2 flex items-center gap-2`}>
           <AlertCircle className="w-4 h-4" />
           {redeemError}
         </div>

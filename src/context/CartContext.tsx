@@ -15,6 +15,9 @@ import { parsePromotionPreference } from '@/lib/cart-promotions/promotion-prefer
 export interface QuickOrderItem {
   isQuickOrder: true;
   quickId: string;
+  productId?: string;
+  variantId?: string;
+  spec?: string;
   name: string;
   brand: string;
   catalogNumber: string;
@@ -84,7 +87,8 @@ function resolveCartProductOwner(product: Product): Product {
   return { ...product, id: owner, name: selected.name ?? product.name,
     ...(selected.category !== undefined ? { category: selected.category ?? undefined } : {}),
     ...(selected.subcategory !== undefined ? { subcategory: selected.subcategory ?? undefined } : {}),
-    pricingMode: selected.pricingMode ?? product.pricingMode, hasProductPromotionalPrice: selected.hasProductPromotionalPrice,
+    pricingMode: selected.pricingMode ? (selected.pricingMode === 'inquiry' ? 'inquiry' : 'fixed') : product.pricingMode,
+    hasProductPromotionalPrice: selected.hasProductPromotionalPrice,
     catalogReferenceCents: selected.catalogReferenceCents, originalPrice: undefined, promotionalPrice: undefined };
 }
 

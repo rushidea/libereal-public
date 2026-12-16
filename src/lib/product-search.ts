@@ -1,3 +1,4 @@
+import { productPool, storefrontStock, variantPool, type Pool } from '@/lib/inventory/fulfillment-decision';
 import type { Prisma } from '@prisma/client';
 import { getDbBrandQueryValues } from '@/data/brands';
 import { getCategoryQueryValues, getSubcategoryQueryValues } from '@/data/category-aliases';
@@ -25,10 +26,11 @@ import {
   type StorageTempBucket,
 } from '@/lib/product-facet-profiles';
 import { mergeProductPackageOptions } from '@/lib/product-variants';
+import { getSearchIndexVersion } from '@/lib/product-search-index-version';
 export type { ProductSearchParams, ProductSearchPagination, ProductSearchSort } from '@/lib/product-search-contract';
 export { productSearchParamsFromUrl } from '@/lib/product-search-contract';
 
-export type ProductSearchVariant = {
+export type ProductSearchVariant = Partial<Pool> & {
   productId?: string;
   promotionalPrice?: number | null;
   originalPrice?: number | null;
@@ -36,9 +38,14 @@ export type ProductSearchVariant = {
   catalogNumber: string;
   spec: string | null;
   price: number;
+  pricingMode?: string;
+  salesUnit?: string | null;
+  inStock?: boolean;
+  stockQuantity?: number;
+  leadTime?: string | null;
 };
 
-export type ProductSearchItem = Omit<Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>, 'applications' | 'reactivity'> & {
+export type ProductSearchItem = Partial<Pool> & Omit<Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>, 'applications' | 'reactivity'> & {
   applications: string[];
   reactivity: string[];
   variants?: ProductSearchVariant[];
@@ -432,15 +439,40 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
             catalogNumber: { in: bases.flatMap((base) => [`${base}T`, `${base}S`, `${base}L`]) },
             ...STOREFRONT_HIDDEN_HAZARDOUS,
           },
-          select: { id: true, name: true, brand: true, category: true, subcategory: true, pricingMode: true,
-            catalogNumber: true, spec: true, price: true, originalPrice: true, promotionalPrice: true },
+          select: {
+            id: true,
+            name: true,
+            brand: true,
+            category: true,
+            subcategory: true,
+            pricingMode: true,
+            catalogNumber: true,
+            spec: true,
+            price: true,
+            originalPrice: true,
+            promotionalPrice: true,
+            inStock: true,
+            stockQuantity: true,
+            leadTime: true,
+            inventoryAccounts: productPool,
+          },
           orderBy: { catalogNumber: 'asc' },
         })
       : Promise.resolve([]),
     deduplicated.length
       ? prisma.productVariant.findMany({
-          where: { productId: { in: deduplicated.map((row) => row.id) } },
-          select: { id: true, productId: true, catalogNumber: true, spec: true, price: true, originalPrice: true, promotionalPrice: true },
+          where: { productId: { in: deduplicated.map((row) => row.id) }, isActive: true },
+          select: {
+            id: true,
+            productId: true,
+            catalogNumber: true,
+            spec: true,
+            price: true,
+            originalPrice: true,
+            promotionalPrice: true,
+            salesUnit: true,
+            inventoryAccounts: variantPool,
+          },
           orderBy: [{ price: 'asc' }, { catalogNumber: 'asc' }],
         })
       : Promise.resolve([]),
@@ -449,13 +481,16 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
   const packageByProductId = new Map<string, ProductSearchVariant[]>();
   for (const variant of packageVariants) {
     const list = packageByProductId.get(variant.productId) ?? [];
+    const account = variant.inventoryAccounts?.[0];
     list.push({
       id: variant.id,
       catalogNumber: variant.catalogNumber,
       spec: variant.spec,
       price: variant.price,
+      salesUnit: variant.salesUnit,
       promotionalPrice: variant.promotionalPrice,
       originalPrice: variant.originalPrice,
+      ...(account ? storefrontStock(account) : {}),
     });
     packageByProductId.set(variant.productId, list);
   }
@@ -466,7 +501,11 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
       const byId = new Map(packageList.map((variant) => [variant.id, variant]));
       const merged = mergeProductPackageOptions(row, packageList).map((option) => {
         const source = option.id ? byId.get(option.id) : row;
-        return { ...option, originalPrice: source?.originalPrice, promotionalPrice: source?.promotionalPrice };
+        return {
+          ...option,
+          ...(source?.originalPrice != null ? { originalPrice: source.originalPrice } : {}),
+          ...(source?.promotionalPrice != null ? { promotionalPrice: source.promotionalPrice } : {}),
+        };
       });
       return {
         ...row,
@@ -485,7 +524,13 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
       applications: safeParseStringArray(row.applications),
       reactivity: safeParseStringArray(row.reactivity),
       ...(matching.length > 1
-        ? { variants: matching.map(({ id, ...fields }) => ({ productId: id, ...fields })) }
+        ? {
+          variants: matching.map(({ id, inventoryAccounts, ...fields }) => ({
+            productId: id,
+            ...fields,
+            ...(inventoryAccounts?.[0] ? storefrontStock(inventoryAccounts[0]) : {}),
+          })),
+        }
         : {}),
     };
   });
@@ -499,11 +544,14 @@ export class ProductSearchService {
     const maxLimit = options.maxLimit || (scope === 'admin' ? 1000 : 100);
     const page = Math.max(Math.floor(params.page && Number.isFinite(params.page) ? params.page : 1), 1);
     const limit = Math.min(Math.max(Math.floor(params.limit && Number.isFinite(params.limit) ? params.limit : 12), 1), maxLimit);
-    const cacheKey = scope === 'storefront' && isRedisEphemeralStoreConfigured()
-      ? `product-search:v2:${createHash('sha256').update(JSON.stringify({ ...params, page, limit })).digest('hex')}`
-      : null;
-    if (cacheKey) {
+    let cacheKey: string | undefined;
+    if (scope === 'storefront' && isRedisEphemeralStoreConfigured()) {
       try {
+        const version = await getSearchIndexVersion();
+        const hash = createHash('sha256').update(JSON.stringify({
+          ...params, page, limit, extraWhere: options.extraWhere, deduplicateVariants: options.deduplicateVariants !== false,
+        })).digest('hex');
+        cacheKey = `product-search:${version}:${hash}`;
         const cached = await getEphemeralStore().get(cacheKey);
         if (cached) return JSON.parse(cached) as ProductSearchResult<ProductSearchItem>;
       } catch (error) {
@@ -524,10 +572,13 @@ export class ProductSearchService {
       };
     }
 
-    const [rows, total] = await Promise.all([
-      prisma.product.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: searchOrder(params.sort), select: PRODUCT_LIST_SELECT }),
+    const [rawRows, total] = await Promise.all([
+      prisma.product.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: searchOrder(params.sort), select: { ...PRODUCT_LIST_SELECT, inventoryAccounts: productPool } }),
       prisma.product.count({ where }),
     ]);
+    const rows = rawRows.map(({ inventoryAccounts, ...row }) => ({
+      ...row, ...(inventoryAccounts?.[0] ? storefrontStock(inventoryAccounts[0]) : {}),
+    }));
     const products = options.deduplicateVariants === false
       ? rows.map((row) => ({ ...row, applications: safeParseStringArray(row.applications), reactivity: safeParseStringArray(row.reactivity) }))
       : await attachVariants(rows);

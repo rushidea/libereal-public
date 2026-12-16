@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ challengeId: challenge.challengeId });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
-    if (message === 'PASSKEY_LOGIN_USER_NOT_FOUND') return NextResponse.json({ error: '该邮箱未设置 Passkey' }, { status: 404 });
+    if (message === 'PASSKEY_LOGIN_USER_NOT_FOUND' || message === 'MFA_USER_DEACTIVATED') return NextResponse.json({ error: '该邮箱未设置 Passkey' }, { status: 404 });
     if (message === 'MFA_CHALLENGE_RATE_LIMITED') return NextResponse.json({ error: '通行密钥登录请求过于频繁，请稍后再试' }, { status: 429 });
     console.error('[passkey.login.start] failed:', message || 'unknown');
     return NextResponse.json({ error: '通行密钥登录暂时不可用' }, { status: 503 });
