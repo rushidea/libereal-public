@@ -348,7 +348,7 @@ export default function CheckoutPointsInlineControls({
                   -{formatBluePointsFromCents(cashWalletCentsUsed)} 蓝分（-{formatYuanFromCents(cashWalletCentsUsed)}）
                 </span>
               ) : (
-                `可用 ${formatBluePointsFromCents(availableCashCents)} 蓝分 · 永不过期`
+                `可用 ${formatBluePointsFromCents(availableCashCents)} 蓝分`
               )}
             </span>
           </div>

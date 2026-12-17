@@ -347,7 +347,7 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(screen.getByTestId('blue-points-calculator-box')).toBeVisible();
     expect(screen.getByRole('radio', { name: /锐竞/ })).toBeDisabled();
     expect(screen.getByRole('radio', { name: /喀斯玛/ })).toBeDisabled();
-    expect(document.body).not.toHaveTextContent(/现金钱包|返利积分|¥200\.00/);
+    expect(document.body).not.toHaveTextContent(/现金钱包|返利积分|¥200\.00|永不过期/);
     expect(screen.getByText(/可用 200.00 蓝分/)).toBeVisible();
 
     fireEvent.change(screen.getByLabelText('使用蓝色积分'), { target: { value: '1.111' } });
