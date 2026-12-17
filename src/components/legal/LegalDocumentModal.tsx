@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { ExternalLink, X } from 'lucide-react';
 import type { LegalDocumentPublic } from '@/data/legal-documents';
@@ -28,13 +29,16 @@ export default function LegalDocumentModal({
   onConfirm,
 }: LegalDocumentModalProps) {
   if (!open || !document) return null;
-  return (
+  if (typeof globalThis.document === 'undefined') return null;
+
+  return createPortal(
     <LegalDocumentModalBody
       key={document.id}
       document={document}
       onCancel={onCancel}
       onConfirm={onConfirm}
-    />
+    />,
+    globalThis.document.body,
   );
 }
 
@@ -72,8 +76,13 @@ function LegalDocumentModalBody({
         onCancel();
       }
     };
+    const prevOverflow = globalThis.document.body.style.overflow;
+    globalThis.document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      globalThis.document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [onCancel]);
 
   const structuredContent = getLegalDocumentContent(document.id);
@@ -82,7 +91,7 @@ function LegalDocumentModalBody({
     : (document.downloadUrl ?? '#');
 
   return (
-    <div className="fixed inset-0 z-site-overlay flex items-end justify-center p-3 sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-site-overlay flex items-end justify-center p-3 sm:items-center sm:p-4 lg:p-6">
       <button
         type="button"
         className={`absolute inset-0 ${uiSurfaces.modalBackdrop}`}
@@ -93,7 +102,7 @@ function LegalDocumentModalBody({
         role="dialog"
         aria-modal="true"
         aria-labelledby="legal-doc-modal-title"
-        className={`relative flex max-h-[90vh] w-full max-w-2xl flex-col rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.modal} p-5 sm:p-6`}
+        className={`relative flex max-h-[88dvh] w-[calc(100vw-1.5rem)] flex-col rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.modal} p-4 sm:max-h-[85dvh] sm:w-[88vw] sm:max-w-3xl sm:p-6 lg:w-[80vw] lg:max-w-4xl lg:p-7 xl:max-w-5xl`}
       >
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -102,6 +111,9 @@ function LegalDocumentModalBody({
             </h2>
             <div className={`mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs ${uiSurfaces.mutedText}`}>
               {structuredContent ? <span>{structuredContent.updatedDate}</span> : <span>版本：{document.version}</span>}
+              <span className="text-[var(--brand-color-error-text)] font-medium">
+                标红内容为重要条款，请向下滑动阅读至底部后确认
+              </span>
               <Link
                 href={fullPageHref}
                 target="_blank"
@@ -123,25 +135,11 @@ function LegalDocumentModalBody({
           </button>
         </div>
 
-        <div className="mb-3 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--brand-color-error-text)]">
-          <p className="font-medium">
-            {structuredContent?.summaryLead
-              ?? '重要提示：请仔细阅读以下文件及重点条款后再确认同意。'}
-          </p>
-          {structuredContent?.keyHighlights?.length ? (
-            <ul className="mt-1.5 list-disc pl-4 space-y-0.5">
-              {structuredContent.keyHighlights.map((item, idx) => (
-                <li key={idx}>{item}</li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-
         <div
           ref={scrollContainerRef}
           data-testid="legal-modal-scroll-body"
           onScroll={checkScrollPosition}
-          className="max-h-[55vh] flex-1 overflow-y-auto rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:p-5"
+          className="min-h-0 flex-1 overflow-y-auto rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:p-6"
         >
           {structuredContent ? (
             <LegalContentRenderer content={structuredContent} />
