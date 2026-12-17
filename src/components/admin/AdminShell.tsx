@@ -10,21 +10,50 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 const ADMIN_SIDEBAR_COLLAPSED_KEY = 'admin-sidebar-collapsed';
 const SIDEBAR_COLLAPSED_EVENT = 'admin-sidebar-collapsed-change';
 
+let sidebarCollapsedState: boolean | null = null;
+
 function subscribeSidebarCollapsed(onStoreChange: () => void) {
   if (typeof window === 'undefined') return () => {};
-  window.addEventListener('storage', onStoreChange);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === ADMIN_SIDEBAR_COLLAPSED_KEY || event.key === null) {
+      sidebarCollapsedState = null;
+      onStoreChange();
+    }
+  };
+  window.addEventListener('storage', onStorage);
   window.addEventListener(SIDEBAR_COLLAPSED_EVENT, onStoreChange);
   return () => {
-    window.removeEventListener('storage', onStoreChange);
+    window.removeEventListener('storage', onStorage);
     window.removeEventListener(SIDEBAR_COLLAPSED_EVENT, onStoreChange);
   };
 }
 
 function getSidebarCollapsedSnapshot(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (sidebarCollapsedState === null) {
+    try {
+      sidebarCollapsedState = typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
+        ? localStorage.getItem(ADMIN_SIDEBAR_COLLAPSED_KEY) === 'true'
+        : false;
+    } catch {
+      sidebarCollapsedState = false;
+    }
+  }
+  return sidebarCollapsedState;
+}
+
+function toggleSidebarCollapsedSnapshot() {
+  const next = !getSidebarCollapsedSnapshot();
+  sidebarCollapsedState = next;
   try {
-    return localStorage.getItem(ADMIN_SIDEBAR_COLLAPSED_KEY) === 'true';
+    if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+      localStorage.setItem(ADMIN_SIDEBAR_COLLAPSED_KEY, String(next));
+    }
   } catch {
-    return false;
+    // ignore storage quota errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SIDEBAR_COLLAPSED_EVENT));
   }
 }
 
@@ -33,13 +62,7 @@ function AdminShellContent({ children }: { children: React.ReactNode }) {
   const { mfaRequired } = useAdminAccess();
 
   const toggleSidebar = () => {
-    const next = !getSidebarCollapsedSnapshot();
-    try {
-      localStorage.setItem(ADMIN_SIDEBAR_COLLAPSED_KEY, String(next));
-    } catch {
-      // ignore storage quota errors
-    }
-    window.dispatchEvent(new Event(SIDEBAR_COLLAPSED_EVENT));
+    toggleSidebarCollapsedSnapshot();
   };
 
   return (

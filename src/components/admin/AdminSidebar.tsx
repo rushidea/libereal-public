@@ -106,25 +106,47 @@ const DEFAULT_COLLAPSED_SECTIONS: Record<string, boolean> = Object.fromEntries(
   NAV_SECTIONS.filter((section) => section.defaultCollapsed).map((section) => [section.id, true]),
 );
 
-let cachedSectionsRaw: string | null | undefined;
-let cachedSectionsValue: Record<string, boolean> = DEFAULT_COLLAPSED_SECTIONS;
+let collapsedSectionsState: Record<string, boolean> | null = null;
 
 function subscribeCollapsedSections(onStoreChange: () => void) {
   if (typeof window === 'undefined') return () => {};
-  window.addEventListener('storage', onStoreChange);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === ADMIN_SIDEBAR_SECTIONS_KEY || event.key === null) {
+      collapsedSectionsState = null;
+      onStoreChange();
+    }
+  };
+  window.addEventListener('storage', onStorage);
   window.addEventListener(ADMIN_SIDEBAR_SECTIONS_EVENT, onStoreChange);
   return () => {
-    window.removeEventListener('storage', onStoreChange);
+    window.removeEventListener('storage', onStorage);
     window.removeEventListener(ADMIN_SIDEBAR_SECTIONS_EVENT, onStoreChange);
   };
 }
 
-function setCollapsedSectionsSnapshot(next: Record<string, boolean>) {
+function readInitialCollapsedSections(): Record<string, boolean> {
   try {
-    const serialized = JSON.stringify(next);
-    localStorage.setItem(ADMIN_SIDEBAR_SECTIONS_KEY, serialized);
-    cachedSectionsRaw = serialized;
-    cachedSectionsValue = next;
+    const raw = typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
+      ? localStorage.getItem(ADMIN_SIDEBAR_SECTIONS_KEY)
+      : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return { ...DEFAULT_COLLAPSED_SECTIONS, ...(parsed as Record<string, boolean>) };
+      }
+    }
+  } catch {
+    // ignore invalid storage payload
+  }
+  return DEFAULT_COLLAPSED_SECTIONS;
+}
+
+function setCollapsedSectionsSnapshot(next: Record<string, boolean>) {
+  collapsedSectionsState = next;
+  try {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+      localStorage.setItem(ADMIN_SIDEBAR_SECTIONS_KEY, JSON.stringify(next));
+    }
   } catch {
     // ignore storage quota errors
   }
@@ -134,24 +156,11 @@ function setCollapsedSectionsSnapshot(next: Record<string, boolean>) {
 }
 
 function getCollapsedSectionsSnapshot(): Record<string, boolean> {
-  try {
-    const raw = localStorage.getItem(ADMIN_SIDEBAR_SECTIONS_KEY);
-    if (raw === cachedSectionsRaw) return cachedSectionsValue;
-    if (!raw) {
-      cachedSectionsRaw = raw;
-      cachedSectionsValue = DEFAULT_COLLAPSED_SECTIONS;
-      return cachedSectionsValue;
-    }
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      cachedSectionsRaw = raw;
-      cachedSectionsValue = { ...DEFAULT_COLLAPSED_SECTIONS, ...(parsed as Record<string, boolean>) };
-      return cachedSectionsValue;
-    }
-  } catch {
-    // ignore invalid storage payload
+  if (typeof window === 'undefined') return DEFAULT_COLLAPSED_SECTIONS;
+  if (collapsedSectionsState === null) {
+    collapsedSectionsState = readInitialCollapsedSections();
   }
-  return DEFAULT_COLLAPSED_SECTIONS;
+  return collapsedSectionsState;
 }
 
 function isActive(pathname: string, item: NavItem): boolean {
