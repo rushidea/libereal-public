@@ -10,6 +10,8 @@ import { StatusDot } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { cardFulfillment, variantFulfillment } from '@/lib/product-fulfillment';
 import VariantSelectModal from '@/components/VariantSelectModal';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 type ProductListRowProps = {
   product: Product;
@@ -122,6 +124,7 @@ export default function ProductListRow({
             {displaySpec ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{displaySpec}</span> : null}
             {hasMultipleVariants ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>多规格</span> : null}
             {showDiscount ? <span className={`${uiSurfaces.badgeSuccess} min-h-0 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums tracking-wide`}>省 {discountPct}%</span> : null}
+            <PriceTraceCode itemKey={`row:${displayCatalog || product.id}`} />
           </div>
           {showFulfillment ? (
             <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--type-card-meta)]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
@@ -132,19 +135,22 @@ export default function ProductListRow({
         </div>
 
         <div className={`${isPromotionDensity ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:contents' : 'flex items-center justify-between gap-5 sm:justify-end sm:gap-6'}`}>
-          <div className={`${isPromotionDensity ? 'text-left lg:text-right' : 'text-left sm:text-right'}`}>
-            {!hasPrice ? (
-              <p className={`text-[length:var(--type-card-body)] font-medium ${uiSurfaces.textSecondary}`}>询价</p>
-            ) : (
-              <>
-                {promotionAction ? <p className={`mb-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>原价参考</p> : null}
-                <p className={`text-[length:var(--type-card-title)] font-medium tabular-nums tracking-tight ${uiSurfaces.textInteractive}`}>
-                  {formatPrice(effectivePrice)}
-                  {hasMultipleVariants ? <span className={`ml-1 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textSecondary}`}>起</span> : null}
-                </p>
-                {showDiscount ? <p className={`mt-0.5 text-[length:var(--type-card-meta)] tabular-nums line-through ${uiSurfaces.textSecondary}`}>{formatPrice(listPrice!)}</p> : null}
-              </>
-            )}
+          <div className={`relative isolate overflow-hidden rounded px-1.5 py-0.5 ${isPromotionDensity ? 'text-left lg:text-right' : 'text-left sm:text-right'}`}>
+            <PriceTraceSurface itemKey={`row:${displayCatalog || product.id}`} />
+            <div className="relative z-10">
+              {!hasPrice ? (
+                <p className={`text-[length:var(--type-card-body)] font-medium ${uiSurfaces.textSecondary}`}>询价</p>
+              ) : (
+                <>
+                  {promotionAction ? <p className={`mb-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>原价参考</p> : null}
+                  <p className={`text-[length:var(--type-card-title)] font-medium tabular-nums tracking-tight ${uiSurfaces.textInteractive}`}>
+                    {formatPrice(effectivePrice)}
+                    {hasMultipleVariants ? <span className={`ml-1 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textSecondary}`}>起</span> : null}
+                  </p>
+                  {showDiscount ? <p className={`mt-0.5 text-[length:var(--type-card-meta)] tabular-nums line-through ${uiSurfaces.textSecondary}`}>{formatPrice(listPrice!)}</p> : null}
+                </>
+              )}
+            </div>
           </div>
 
           {promotionAction ? (

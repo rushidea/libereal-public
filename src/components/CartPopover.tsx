@@ -13,6 +13,8 @@ import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing
 import { CART_ADDON_RULES } from '@/lib/cart-promotions/rules';
 import { canIncreasePromotionItem } from '@/lib/cart-promotions/detect';
 import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 const cartIconButtonClass = `inline-flex h-11 w-11 items-center justify-center rounded-[var(--brand-border-radius)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`;
 const quantityButtonClass = `inline-flex h-11 w-11 items-center justify-center rounded-[var(--brand-border-radius-sm)] ${uiSurfaces.textInteractive} transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`;
@@ -252,10 +254,16 @@ export default function CartPopover() {
                       <div key={getCartItemKey(i)} className="px-4 py-3 flex items-start gap-3">
                         <div className="flex-1 min-w-0">
                           <p className={`truncate text-[length:var(--type-card-title-compact)] font-medium ${uiSurfaces.text}`}>{i.product.name}</p>
-                          <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{i.product.brand} · {i.product.catalogNumber}</p>
+                          <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
+                            {i.product.brand} · {i.product.catalogNumber}
+                            <PriceTraceCode itemKey={`popover:${i.product.catalogNumber || i.product.id}`} separator=" · " />
+                          </p>
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                            <span className={`text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
-                              {promotion.loading ? '正在核价' : promotion.issues.length ? '价格待确认' : unpriced ? '待报价' : formatPrice(lineTotal)}
+                            <span className={`relative isolate -mx-1 inline-block overflow-hidden rounded px-1 text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
+                              <PriceTraceSurface itemKey={`popover:${i.product.catalogNumber || i.product.id}`} />
+                              <span className="relative z-10">
+                                {promotion.loading ? '正在核价' : promotion.issues.length ? '价格待确认' : unpriced ? '待报价' : formatPrice(lineTotal)}
+                              </span>
                             </span>
                             <div className="flex items-center gap-1">
                               <button type="button" aria-label="减少数量" onClick={() => decrementWithUndo(i, optionStep(i))} className={quantityButtonClass}><Minus size={12} /></button>

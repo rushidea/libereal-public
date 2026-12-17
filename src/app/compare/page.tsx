@@ -8,6 +8,8 @@ import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { EmptyState } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 export default function ComparePage() {
   const { compareList, removeFromCompare, clearCompare } = useCompare();
@@ -84,24 +86,30 @@ export default function ComparePage() {
                           <X className="w-4 h-4" />
                         </button>
                         <p className="font-medium text-[var(--brand-color-text)] text-[length:var(--type-body)]">{product.name}</p>
-                        <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-1">{product.brand} · {product.catalogNumber}</p>
-                        <p className={`mt-2 font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
-                          {(() => {
-                            // 方案③：展示价由服务端预计算（displayPrice），前端只渲染
-                            const display = product.displayPrice ?? { salePrice: 0, strikethroughPrice: undefined, showGuestDiscount: false, isPromo: false, hasPrice: false };
-                            if (!display.hasPrice) return '待报价';
-                            return (
-                              <>
-                                ¥{display.salePrice.toLocaleString('zh-CN')}
-                                {display.strikethroughPrice ? (
-                                  <span className="ml-1.5 text-[length:var(--type-meta)] font-normal text-[var(--brand-color-text-secondary)] line-through">
-                                    ¥{display.strikethroughPrice.toLocaleString('zh-CN')}
-                                  </span>
-                                ) : null}
-                              </>
-                            );
-                          })()}
+                        <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-1">
+                          {product.brand} · {product.catalogNumber}
+                          <PriceTraceCode itemKey={`compare:${product.catalogNumber || product.id}`} separator=" · " />
                         </p>
+                        <div className="relative isolate -mx-1 mt-2 overflow-hidden rounded px-1 py-0.5">
+                          <PriceTraceSurface itemKey={`compare:${product.catalogNumber || product.id}`} />
+                          <p className={`relative z-10 font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
+                            {(() => {
+                              // 方案③：展示价由服务端预计算（displayPrice），前端只渲染
+                              const display = product.displayPrice ?? { salePrice: 0, strikethroughPrice: undefined, showGuestDiscount: false, isPromo: false, hasPrice: false };
+                              if (!display.hasPrice) return '待报价';
+                              return (
+                                <>
+                                  ¥{display.salePrice.toLocaleString('zh-CN')}
+                                  {display.strikethroughPrice ? (
+                                    <span className="ml-1.5 text-[length:var(--type-meta)] font-normal text-[var(--brand-color-text-secondary)] line-through">
+                                      ¥{display.strikethroughPrice.toLocaleString('zh-CN')}
+                                    </span>
+                                  ) : null}
+                                </>
+                              );
+                            })()}
+                          </p>
+                        </div>
                       </div>
                     </th>
                   ))}

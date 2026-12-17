@@ -13,6 +13,8 @@ import OrderPrepaySettlement from '@/components/account/OrderPrepaySettlement';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import { displayedOrderStatus, ORDER_STATUS_LABELS, ORDER_STATUSES } from '@/lib/order-domain';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 type OrderItem = {
   productId?: string;
@@ -235,13 +237,21 @@ export default function OrdersPanel() {
                                       </div>
                                       <div className="flex-1">
                                         <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{item.name || '未知产品'}</p>
-                                        {item.productId && <p className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>SKU: {item.productId}</p>}
+                                        {item.productId ? (
+                                          <p className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
+                                            SKU: {item.productId}
+                                            <PriceTraceCode itemKey={`acct-order-item:${order.id}:${item.productId}`} separator=" · " />
+                                          </p>
+                                        ) : (
+                                          <PriceTraceCode itemKey={`acct-order-item:${order.id}:${i}`} />
+                                        )}
                                       </div>
                                     </div>
                                     <div className="grid grid-cols-3 gap-3 text-[length:var(--type-body)]">
-                                      <div>
-                                        <p className={`mb-1 text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>单价</p>
-                                        <p className={`tabular-nums font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(item.price)}</p>
+                                      <div className="relative isolate -mx-1 overflow-hidden rounded px-1">
+                                        <PriceTraceSurface itemKey={`acct-order-unit:${order.id}:${item.productId || i}`} />
+                                        <p className={`relative z-10 mb-1 text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>单价</p>
+                                        <p className={`relative z-10 tabular-nums font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(item.price)}</p>
                                       </div>
                                       <div>
                                         <p className={`mb-1 text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>数量</p>
@@ -256,7 +266,10 @@ export default function OrdersPanel() {
                                       </div>
                                     </div>
                                     <div className="mt-2 text-right">
-                                      <p className={`tabular-nums text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>小计：{formatPrice((item.price || 0) * qty)}</p>
+                                      <div className="relative isolate -mx-1 inline-block overflow-hidden rounded px-1">
+                                        <PriceTraceSurface itemKey={`acct-order-sub:${order.id}:${item.productId || i}`} />
+                                        <p className={`relative z-10 tabular-nums text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>小计：{formatPrice((item.price || 0) * qty)}</p>
+                                      </div>
                                     </div>
                                   </div>
                                 );
@@ -267,9 +280,13 @@ export default function OrdersPanel() {
                             </div>
                           </div>
 
-                          <div className={`flex items-center justify-between border-t pt-4 ${uiSurfaces.border}`}>
-                            <span className={`font-medium ${uiSurfaces.titleText}`}>订单总计</span>
-                            <span className={`tabular-nums text-[length:var(--type-section)] font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(order.subtotal)}</span>
+                          <div className={`relative isolate -mx-1 flex items-center justify-between overflow-hidden rounded-lg border-t px-1 pt-4 ${uiSurfaces.border}`}>
+                            <PriceTraceSurface itemKey={`acct-order-total:${order.id}`} />
+                            <span className={`relative z-10 font-medium ${uiSurfaces.titleText}`}>
+                              订单总计
+                              <PriceTraceCode itemKey={`acct-order-total:${order.id}`} separator=" · " />
+                            </span>
+                            <span className={`relative z-10 tabular-nums text-[length:var(--type-section)] font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(order.subtotal)}</span>
                           </div>
                           {order.paymentMethod && (
                             <div className={`text-right text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>

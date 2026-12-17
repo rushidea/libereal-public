@@ -23,6 +23,8 @@ import { KeyValueList, LoadingButton, Modal, StepIndicator } from '@/components/
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { clearCheckoutAttempt, getOrCreateCheckoutAttempt } from '@/lib/checkout-attempt';
 import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 import type { CheckoutDualWalletBalance } from '@/components/checkout/CheckoutPaymentFields';
 import CheckoutPointsInlineControls from '@/components/checkout/CheckoutPointsInlineControls';
 import { formatPoints, parseBluePointsToCents, formatYuanFromCents } from '@/lib/points';
@@ -763,6 +765,7 @@ export default function OrderCheckoutPage() {
                       <p className="mt-0.5 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700">
                         {product.brand} · {product.catalogNumber}
                         {product.spec && <span className="ml-1">· {product.spec}</span>}
+                        <PriceTraceCode itemKey={`order:${product.catalogNumber || product.id}`} separator=" · " />
                       </p>
                       {(() => {
                         const fulfillment = getFulfillmentStatus(product);
@@ -774,37 +777,40 @@ export default function OrderCheckoutPage() {
                         );
                       })()}
                     </div>
-                    <div className="shrink-0 text-right">
-                      {!previewItem || !pricingConfirmed ? <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">价格待确认</p> : promotionDiscount > 0 && item.quantity === 1 ? (
-                        <p className={`${uiSurfaces.textInteractive} font-medium tabular-nums`}>
-                          <span className="mr-1 text-gray-500 line-through dark:text-slate-600">{formatPrice(prePromotionUnitPrice)}</span>
-                          <span className="mr-1 text-[length:var(--type-body)] font-normal text-gray-600 dark:text-slate-700">活动价</span>
-                          {formatPrice(finalLineTotal)}
-                        </p>
-                      ) : (
-                        <>
+                    <div className="relative isolate -mx-1.5 shrink-0 overflow-hidden rounded px-1.5 py-0.5 text-right">
+                      <PriceTraceSurface itemKey={`order:${product.catalogNumber || product.id}`} />
+                      <div className="relative z-10">
+                        {!previewItem || !pricingConfirmed ? <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">价格待确认</p> : promotionDiscount > 0 && item.quantity === 1 ? (
                           <p className={`${uiSurfaces.textInteractive} font-medium tabular-nums`}>
+                            <span className="mr-1 text-gray-500 line-through dark:text-slate-600">{formatPrice(prePromotionUnitPrice)}</span>
+                            <span className="mr-1 text-[length:var(--type-body)] font-normal text-gray-600 dark:text-slate-700">活动价</span>
                             {formatPrice(finalLineTotal)}
                           </p>
-                          {item.quantity > 1 && (previewItem?.priceTiers?.length ?? 0) > 1 ? (
-                            <div className="mt-0.5 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700 tabular-nums">
-                              {previewItem!.priceTiers!.map((tier) => (
-                                <p key={tier.unitPrice}>{formatPrice(tier.unitPrice)} × {tier.quantity}</p>
-                              ))}
-                            </div>
-                          ) : item.quantity > 1 && (
-                            <p className="mt-0.5 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700 tabular-nums">
-                              {promotionDiscount > 0 && (
-                                <span className="mr-1 text-gray-500 line-through dark:text-slate-600">
-                                  {formatPrice(prePromotionUnitPrice)}
-                                </span>
-                              )}
-                              {promotionDiscount > 0 && <span className="mr-1">活动价</span>}
-                              {formatPrice(finalUnitPrice)} × {item.quantity}
+                        ) : (
+                          <>
+                            <p className={`${uiSurfaces.textInteractive} font-medium tabular-nums`}>
+                              {formatPrice(finalLineTotal)}
                             </p>
-                          )}
-                        </>
-                      )}
+                            {item.quantity > 1 && (previewItem?.priceTiers?.length ?? 0) > 1 ? (
+                              <div className="mt-0.5 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700 tabular-nums">
+                                {previewItem!.priceTiers!.map((tier) => (
+                                  <p key={tier.unitPrice}>{formatPrice(tier.unitPrice)} × {tier.quantity}</p>
+                                ))}
+                              </div>
+                            ) : item.quantity > 1 && (
+                              <p className="mt-0.5 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700 tabular-nums">
+                                {promotionDiscount > 0 && (
+                                  <span className="mr-1 text-gray-500 line-through dark:text-slate-600">
+                                    {formatPrice(prePromotionUnitPrice)}
+                                  </span>
+                                )}
+                                {promotionDiscount > 0 && <span className="mr-1">活动价</span>}
+                                {formatPrice(finalUnitPrice)} × {item.quantity}
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                   {promotionDiscount > 0 && (
@@ -953,8 +959,15 @@ export default function OrderCheckoutPage() {
             <KeyValueList
               className={`border-t pt-3 tabular-nums ${uiSurfaces.border}`}
               items={[{
-                label: '应付总额',
-                value: <span className={`text-[length:var(--type-section-mobile)] font-medium ${uiSurfaces.textInteractive}`}>{pricingConfirmed ? formatYuanFromCents(Math.round(total * 100)) : '待确认'}</span>,
+                label: <>应付总额<PriceTraceCode itemKey="order:summary" separator=" · " /></>,
+                value: (
+                  <span className={`relative isolate -mx-1 inline-block overflow-hidden rounded px-1 py-0.5 text-[length:var(--type-section-mobile)] font-medium ${uiSurfaces.textInteractive}`}>
+                    <PriceTraceSurface itemKey="order:summary" guardTamper />
+                    <span className="relative z-10">
+                      {pricingConfirmed ? formatYuanFromCents(Math.round(total * 100)) : '待确认'}
+                    </span>
+                  </span>
+                ),
               }]}
             />
           </div>
