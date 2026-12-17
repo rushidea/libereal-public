@@ -177,7 +177,7 @@ describe('ProductsCatalogClient 紧凑工具栏', () => {
     setUrl('/products/catalog?cat=%E4%B8%80%E6%8A%97');
     render(<ProductsCatalogClient />);
 
-    const heading = await screen.findByRole('heading', { level: 1, name: '一抗' });
+    const heading = await screen.findByRole('heading', { level: 1, name: '一抗 - 产品目录' });
     expect(heading).toHaveClass('sr-only');
     await screen.findByText('当前筛选条件下暂无匹配产品');
 
@@ -194,7 +194,7 @@ describe('ProductsCatalogClient 紧凑工具栏', () => {
     await act(async () => {
       setUrl('/products/catalog?cat=%E4%B8%80%E6%8A%97&sub=%E5%8D%95%E6%8A%97%E5%92%8C%E9%87%8D%E7%BB%84%E6%8A%97%E4%BD%93');
     });
-    const subHeading = await screen.findByRole('heading', { level: 1, name: '单抗和重组抗体' });
+    const subHeading = await screen.findByRole('heading', { level: 1, name: '单抗和重组抗体 - 产品目录' });
     expect(subHeading).toHaveClass('sr-only');
     expect(screen.queryByRole('button', { name: /移除筛选：子分类：/ })).toBeNull();
     await waitFor(() => expect(screen.getByText('当前筛选条件下暂无匹配产品')).toBeInTheDocument());

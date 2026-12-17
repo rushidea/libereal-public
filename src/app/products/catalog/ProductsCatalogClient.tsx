@@ -365,7 +365,7 @@ function ProductsContent() {
     }),
   })) ?? [];
 
-  const catalogTitle = query ? `搜索 "${query}"` : sub || cat || (filters.promotion ? '促销产品' : '产品目录');
+  const catalogTitle = query ? `搜索 "${query}"` : filters.promotion ? '促销产品' : sub ? `${sub} - 产品目录` : cat ? `${cat} - 产品目录` : '产品目录';
   const listGroups = useMemo(() => groupProductsForListView(pageProducts, sub || cat || '产品列表'), [pageProducts, sub, cat]);
   const addToCart = (product: Product) => { addItem(product); };
   const isInCart = (id: string) => contextIsInCart(id);
