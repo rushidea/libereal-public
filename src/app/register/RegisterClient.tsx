@@ -17,7 +17,7 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { signInWithWeChat } from '@/lib/wechat-sign-in';
 import { appendAuthCallbackUrl, sanitizeAuthCallbackUrl, withAuthCallback } from '@/lib/auth-callback-url';
-import { PASSWORD_MIN_LENGTH } from '@/lib/password-policy';
+import { isPasswordMinLength, PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT_MESSAGE } from '@/lib/password-policy';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type OAuthContext = {
@@ -114,11 +114,11 @@ function RegisterForm() {
   }, [isWeChatPending, oauth, oauthContext?.provider]);
 
   const passwordChecks = useMemo(() => ({
-    length: form.password.length >= PASSWORD_MIN_LENGTH,
+    length: isPasswordMinLength(form.password),
     uppercase: /[A-Z]/.test(form.password),
     lowercase: /[a-z]/.test(form.password),
     digit: /\d/.test(form.password),
-    special: /[!@#$%^&*()_+=\-]/.test(form.password),
+    special: /[^A-Za-z0-9\s]/.test(form.password),
   }), [form.password]);
 
   const passwordStrength = useMemo(() => {
@@ -128,12 +128,40 @@ function RegisterForm() {
     return { level: 'strong', text: '强', color: 'bg-[var(--brand-color-success)]' };
   }, [passwordChecks]);
 
-  const isPasswordValid = Object.values(passwordChecks).every(Boolean);
+  const isPasswordValid = isPasswordMinLength(form.password);
   const doPasswordsMatch = form.confirmPassword.length > 0 && form.password === form.confirmPassword;
   const legalAccepted =
     requiredLegalIds.length === 0 || requiredLegalIds.every((id) => acceptedLegalIds.includes(id));
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim());
   const emailCodeValid = isGoogleVerifiedEmail || /^\d{6}$/.test(form.emailCode.trim());
+  const hasInteracted = Boolean(
+    form.name
+    || form.email
+    || form.emailCode
+    || form.password
+    || form.confirmPassword
+    || acceptedLegalIds.length > 0,
+  );
+  const submitBlockReason = useMemo(() => {
+    if (!hasInteracted) return '';
+    if (!form.name.trim()) return '请填写姓名';
+    if (!emailValid) return '请输入有效的邮箱地址';
+    if (!emailCodeValid) return '请输入 6 位邮箱验证码';
+    if (!isPasswordValid) return PASSWORD_TOO_SHORT_MESSAGE;
+    if (!doPasswordsMatch) return '请再次输入一致的密码';
+    if (!turnstileToken) return '请先完成人机验证';
+    if (!legalAccepted) return '请先阅读并勾选全部协议';
+    return '';
+  }, [
+    doPasswordsMatch,
+    emailCodeValid,
+    emailValid,
+    form.name,
+    hasInteracted,
+    isPasswordValid,
+    legalAccepted,
+    turnstileToken,
+  ]);
   const canSubmit = Boolean(
     form.name.trim()
     && emailValid
@@ -181,7 +209,7 @@ function RegisterForm() {
     setError('');
 
     if (!isPasswordValid) {
-      setError('密码不符合要求，请检查密码强度');
+      setError(PASSWORD_TOO_SHORT_MESSAGE);
       return;
     }
 
@@ -301,12 +329,9 @@ function RegisterForm() {
             />
 
             <div className="text-center mb-6">
-              <h1 className={`text-[22px] font-medium leading-[1.2] tracking-[-0.02em] libereal-heading-balance ${uiSurfaces.titleText} mb-1.5`}>
+              <h1 className={`text-[22px] font-medium leading-[1.2] tracking-[-0.02em] libereal-heading-balance ${uiSurfaces.titleText}`}>
                 创建账户
               </h1>
-              <p className={`text-sm ${uiSurfaces.mutedText}`}>
-                第一步只需验证邮箱并设置密码，登录后再补充手机号与机构资料
-              </p>
             </div>
 
             {error && (
@@ -449,7 +474,7 @@ function RegisterForm() {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    placeholder="至少 8 个字符，包含大小写、数字和符号"
+                    placeholder={`至少 ${PASSWORD_MIN_LENGTH} 位（建议包含大小写、数字和符号）`}
                     value={form.password}
                     onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))}
                     className={`${uiSurfaces.input} w-full pl-10 pr-12 py-2.5 text-sm`}
@@ -473,7 +498,7 @@ function RegisterForm() {
                     </div>
                     <div className="grid grid-cols-2 gap-1 text-xs">
                       <div className={`flex items-center gap-1 ${passwordChecks.length ? uiSurfaces.statusSuccess : uiSurfaces.mutedText}`}>
-                        {passwordChecks.length ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} {PASSWORD_MIN_LENGTH}位以上
+                        {passwordChecks.length ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} {PASSWORD_MIN_LENGTH}位以上（必填）
                       </div>
                       <div className={`flex items-center gap-1 ${passwordChecks.uppercase ? uiSurfaces.statusSuccess : uiSurfaces.mutedText}`}>
                         {passwordChecks.uppercase ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} 大写字母
@@ -485,7 +510,7 @@ function RegisterForm() {
                         {passwordChecks.digit ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} 数字
                       </div>
                       <div className={`flex items-center gap-1 ${passwordChecks.special ? uiSurfaces.statusSuccess : uiSurfaces.mutedText}`}>
-                        {passwordChecks.special ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} 符号 (!@#$%^&*...)
+                        {passwordChecks.special ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />} 符号（建议）
                       </div>
                     </div>
                   </div>
@@ -526,6 +551,7 @@ function RegisterForm() {
               <div className="mt-4">
                 <TurnstileWidget
                   onVerify={(token) => setTurnstileToken(token)}
+                  onExpire={() => setTurnstileToken('')}
                   theme="auto"
                 />
               </div>
@@ -550,8 +576,8 @@ function RegisterForm() {
                   </>
                 ) : '下一步：完善机构资料'}
               </button>
-              {!canSubmit && form.password.length > 0 && !isPasswordValid && (
-                <p className={`text-xs text-center mt-1 ${uiSurfaces.mutedText}`}>请确保密码满足所有要求</p>
+              {!canSubmit && submitBlockReason && (
+                <p className={`text-xs text-center mt-1.5 ${uiSurfaces.mutedText}`}>{submitBlockReason}</p>
               )}
             </form>
 
