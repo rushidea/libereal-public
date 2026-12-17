@@ -120,4 +120,28 @@ describe('RegisterClient stage 1 validation & copy', () => {
     await waitFor(() => expect(screen.getByText('密码长度至少为 8 位')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: '下一步：完善机构资料' })).toBeDisabled();
   });
+
+  it('does not prefill WeChat nickname into the real-name input on unlinked WeChat registration', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/auth/register/oauth-context') {
+          return Response.json({
+            pending: {
+              provider: 'wechat',
+              oauthEmail: null,
+              oauthName: '💗',
+              oauthImage: null,
+              emailVerifiedByProvider: false,
+            },
+          });
+        }
+        return Response.json({});
+      }),
+    );
+
+    render(<RegisterClient />);
+    await waitFor(() => expect(screen.getByText(/请填写真实姓名并验证邮箱/)).toBeInTheDocument());
+    expect(screen.getByPlaceholderText('张三')).toHaveValue('');
+  });
 });

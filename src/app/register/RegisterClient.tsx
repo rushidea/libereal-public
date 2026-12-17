@@ -84,7 +84,9 @@ function RegisterForm() {
         setOauthContext(pending);
         setForm((prev) => ({
           ...prev,
-          name: prev.name.trim() ? prev.name : (pending.oauthName ?? ''),
+          name: prev.name.trim()
+            ? prev.name
+            : (pending.provider === 'wechat' ? '' : (pending.oauthName ?? '')),
           email: pending.emailVerifiedByProvider && pending.oauthEmail
             ? pending.oauthEmail
             : (prev.email.trim() ? prev.email : (pending.oauthEmail ?? '')),
@@ -105,7 +107,7 @@ function RegisterForm() {
 
   const notice = useMemo(() => {
     if (isWeChatPending) {
-      return '该微信尚未绑定账户。请先完成基础注册并验证邮箱（已带入微信昵称供参考）；若该邮箱已注册，提交后将引导您输入密码绑定微信。';
+      return '该微信尚未绑定账户。请填写真实姓名并验证邮箱（提交后将自动绑定当前微信）；若该邮箱已注册，提交后将引导您输入密码绑定微信。';
     }
     if (oauthContext?.provider === 'google' || oauth === 'google') {
       return '该 Google 账号尚未注册，已自动带入您的 Google 邮箱与姓名。设置密码并同意协议后即可继续完善机构资料；若该邮箱已注册，提交后将引导绑定。';

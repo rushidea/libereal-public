@@ -29,7 +29,8 @@ export function brandMatchKey(value: string): string {
 export function formatBrandDiscountKey(brand: string, subBrand?: string | null): string {
   const b = normalizeBrandToken(brand);
   const s = subBrand ? normalizeBrandToken(subBrand) : '';
-  return s ? `${b} > ${s}` : b;
+  if (!s || brandMatchKey(s) === brandMatchKey(b)) return b;
+  return `${b} > ${s}`;
 }
 
 export async function loadCatalogBrandKeys(
@@ -53,19 +54,24 @@ export async function loadCatalogBrandKeys(
   const seen = new Set<string>();
   for (const row of brands) {
     const key = normalizeBrandToken(row.brand);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
+    const matchKey = brandMatchKey(key);
+    if (!key || seen.has(matchKey)) continue;
+    seen.add(matchKey);
     keys.push(key);
   }
 
   const composite = pairs
-    .filter((row) => row.subBrand && String(row.subBrand).trim())
+    .filter((row) => {
+      const sub = row.subBrand ? normalizeBrandToken(String(row.subBrand)) : '';
+      return sub !== '' && brandMatchKey(row.brand) !== brandMatchKey(sub);
+    })
     .map((row) => formatBrandDiscountKey(row.brand, row.subBrand))
     .sort((a, b) => a.localeCompare(b, 'en'));
 
   for (const key of composite) {
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const matchKey = brandMatchKey(key);
+    if (seen.has(matchKey)) continue;
+    seen.add(matchKey);
     keys.push(key);
   }
 
@@ -123,6 +129,12 @@ export function resolveCatalogBrandKey(
     const right = token.slice(sepIdx + sep.length);
     const leftResolved = resolveCatalogBrandKey(left, catalogKeys, index) ?? left;
     const rightNorm = normalizeBrandToken(right);
+    if (
+      !leftResolved.includes(sep)
+      && (brandMatchKey(leftResolved) === brandMatchKey(rightNorm) || brandMatchKey(left) === brandMatchKey(rightNorm))
+    ) {
+      return resolveCatalogBrandKey(leftResolved, catalogKeys, index);
+    }
     const compositeCandidates = catalogKeys.filter((k) => k.startsWith(`${leftResolved} > `));
     for (const candidate of compositeCandidates) {
       const sub = candidate.slice(leftResolved.length + sep.length);
@@ -222,6 +234,14 @@ export function lookupBrandDiscountRate(
   if (dbName !== brand && brandMap[dbName] != null) return brandMap[dbName];
   for (const [k, v] of Object.entries(brandMap)) {
     if (!k.includes(' > ') && brandMatchKey(k) === brandMatchKey(dbName)) return v;
+  }
+  if (subBrand && brandMatchKey(subBrand) === brandMatchKey(brand)) {
+    const legacySelfKey = `${normalizeBrandToken(brand)} > ${normalizeBrandToken(subBrand)}`;
+    if (brandMap[legacySelfKey] != null) return brandMap[legacySelfKey];
+    const legacyFold = brandMatchKey(legacySelfKey);
+    for (const [k, v] of Object.entries(brandMap)) {
+      if (brandMatchKey(k) === legacyFold) return v;
+    }
   }
 
   return null;
