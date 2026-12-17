@@ -616,51 +616,42 @@ export default function ProductDetailClient({
                 </div>
 
                 {selectedPromotionViews.length > 0 && (
-                  <section aria-label="促销活动" className="relative isolate mb-4 overflow-hidden rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 tabular-nums">
-                    <PriceTraceSurface itemKey={`pdp-promo:${selectedVariant.catalogNumber || product.id}`} />
-                    <div className="relative z-10">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-info-text)]">促销活动</h3>
-                          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-[var(--brand-color-text-secondary)]">
-                            <span>加入购物车后，系统会实时核对活动条件</span>
-                            <PriceTraceCode itemKey={`pdp-promo:${selectedVariant.catalogNumber || product.id}`} separator="·" />
-                          </p>
-                        </div>
-                        <Tag className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-color-info-text)]" />
+                  <section aria-label="促销活动" className="mb-4 rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 tabular-nums">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-info-text)]">促销活动</h3>
+                        <p className="mt-1 text-xs text-[var(--brand-color-text-secondary)]">加入购物车后，系统会实时核对活动条件</p>
                       </div>
-                      <div className="mt-3 space-y-3">
-                        {selectedPromotionViews.map(({ rule, view }) => {
-                          const qualification = view?.qualification;
-                          const currentQuantity = qualification?.currentQuantity ?? 0;
-                          const thresholdQuantity = qualification?.thresholdQuantity ?? rule.minQuantity;
-                          const remainingQuantity = Math.max(0, thresholdQuantity - currentQuantity);
-                          const progress = qualification?.progressPercent ?? 0;
-                          const message = currentQuantity >= thresholdQuantity
-                            ? qualification && qualification.remainingQuota > 0
-                              ? `当前购物车已满足 ${currentQuantity}/${thresholdQuantity} 件，可选择付费加购商品`
-                              : '本次活动加购额度已用完'
-                            : currentQuantity > 0
-                              ? `当前购物车已计入 ${currentQuantity}/${thresholdQuantity} 件 · 还差 ${remainingQuantity} 件`
-                              : `再加入 ${thresholdQuantity} 件，满足活动条件后可选择付费加购商品`;
-                          return (
-                            <div key={rule.id}>
-                              <p className="flex flex-wrap items-center gap-x-1.5 text-sm font-medium text-[var(--brand-color-text)]">
-                                <span>{rule.name}</span>
-                                <PriceTraceCode itemKey={`pdp-promo-rule:${rule.id}`} separator="·" />
-                              </p>
-                              <p className="mt-1 text-xs leading-5 text-[var(--brand-color-text-secondary)]">{rule.description}</p>
-                              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--brand-color-bg-container)]" role="progressbar" aria-label={`${rule.name}活动进度`} aria-valuemin={0} aria-valuemax={thresholdQuantity} aria-valuenow={Math.min(currentQuantity, thresholdQuantity)}>
-                                <div className="h-full rounded-full bg-[var(--brand-color-primary)] motion-safe:transition-[width]" style={{ width: `${progress}%` }} />
-                              </div>
-                              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--brand-color-text-secondary)]">
-                                <span>{message}</span>
-                                <span className="shrink-0 font-medium">付费加购价 {formatPrice(rule.addonPrice)}</span>
-                              </div>
+                      <Tag className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-color-info-text)]" />
+                    </div>
+                    <div className="mt-3 space-y-3">
+                      {selectedPromotionViews.map(({ rule, view }) => {
+                        const qualification = view?.qualification;
+                        const currentQuantity = qualification?.currentQuantity ?? 0;
+                        const thresholdQuantity = qualification?.thresholdQuantity ?? rule.minQuantity;
+                        const remainingQuantity = Math.max(0, thresholdQuantity - currentQuantity);
+                        const progress = qualification?.progressPercent ?? 0;
+                        const message = currentQuantity >= thresholdQuantity
+                          ? qualification && qualification.remainingQuota > 0
+                            ? `当前购物车已满足 ${currentQuantity}/${thresholdQuantity} 件，可选择付费加购商品`
+                            : '本次活动加购额度已用完'
+                          : currentQuantity > 0
+                            ? `当前购物车已计入 ${currentQuantity}/${thresholdQuantity} 件 · 还差 ${remainingQuantity} 件`
+                            : `再加入 ${thresholdQuantity} 件，满足活动条件后可选择付费加购商品`;
+                        return (
+                          <div key={rule.id}>
+                            <p className="text-sm font-medium text-[var(--brand-color-text)]">{rule.name}</p>
+                            <p className="mt-1 text-xs leading-5 text-[var(--brand-color-text-secondary)]">{rule.description}</p>
+                            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--brand-color-bg-container)]" role="progressbar" aria-label={`${rule.name}活动进度`} aria-valuemin={0} aria-valuemax={thresholdQuantity} aria-valuenow={Math.min(currentQuantity, thresholdQuantity)}>
+                              <div className="h-full rounded-full bg-[var(--brand-color-primary)] motion-safe:transition-[width]" style={{ width: `${progress}%` }} />
                             </div>
-                          );
-                        })}
-                      </div>
+                            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--brand-color-text-secondary)]">
+                              <span>{message}</span>
+                              <span className="shrink-0 font-medium">付费加购价 {formatPrice(rule.addonPrice)}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </section>
                 )}
@@ -668,26 +659,20 @@ export default function ProductDetailClient({
                 {selectedDisplay.isPromo && selectedPromotionViews.length === 0 && (
                   <section
                     aria-label="当前活动"
-                    className="relative isolate mb-4 overflow-hidden rounded-xl border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] p-3.5"
+                    className="mb-4 rounded-xl border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] p-3.5"
                   >
-                    <PriceTraceSurface itemKey={`pdp-promo-single:${selectedVariant.catalogNumber || product.id}`} />
-                    <div className="relative z-10">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className={`flex flex-wrap items-center gap-x-1.5 text-sm font-medium ${uiSurfaces.titleText}`}>
-                          <span>限时活动价</span>
-                          <PriceTraceCode itemKey={`pdp-promo-single:${selectedVariant.catalogNumber || product.id}`} separator="·" />
-                        </h3>
-                        <Link
-                          href="/promotions"
-                          className={`shrink-0 text-xs font-medium hover:underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
-                        >
-                          查看活动专区 <span aria-hidden="true">→</span>
-                        </Link>
-                      </div>
-                      <p className={`mt-1 text-xs leading-5 ${uiSurfaces.textSecondary}`}>
-                        当前展示价已含单品促销优惠，加入购物车直接按此价结算。
-                      </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>限时活动价</h3>
+                      <Link
+                        href="/promotions"
+                        className={`shrink-0 text-xs font-medium hover:underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                      >
+                        查看活动专区 <span aria-hidden="true">→</span>
+                      </Link>
                     </div>
+                    <p className={`mt-1 text-xs leading-5 ${uiSurfaces.textSecondary}`}>
+                      当前展示价已含单品促销优惠，加入购物车直接按此价结算。
+                    </p>
                   </section>
                 )}
 
