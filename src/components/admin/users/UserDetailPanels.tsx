@@ -34,8 +34,8 @@ export type StatusActionKind = 'approve' | 'pending' | 'reject' | 'freeze' | 'un
 function Panel({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
     <section className={`space-y-3 rounded-xl p-4 ${uiSurfaces.panel}`}>
-      <h3 className={`font-semibold ${uiSurfaces.titleText}`}>{title}</h3>
-      {description && <p className={`text-sm leading-6 ${uiSurfaces.textSecondary}`}>{description}</p>}
+      <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>{title}</h3>
+      {description && <p className={`text-xs leading-5 ${uiSurfaces.textSecondary}`}>{description}</p>}
       {children}
     </section>
   );
@@ -50,7 +50,6 @@ function DetailValue({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-const approvalActions = { pending: 'pending', approved: 'approve', rejected: 'reject' } as const;
 const identityOptions = [...CUSTOMER_IDENTITY_OPTIONS, ...INTERNAL_IDENTITY_OPTIONS];
 
 function UserPoints({ user }: { user: UserDetail }) {
@@ -70,24 +69,30 @@ function UserPoints({ user }: { user: UserDetail }) {
       setAmount('');
     }
   }
-  return <Panel title="积分账户">
-    <div className="space-y-2 text-sm tabular-nums">
-      <p>绿色积分 · 可用 {saved ?? user.rebatePoints ?? 0} 绿分 · 待解冻 {user.pendingRebatePoints ?? 0} 绿分</p>
-      <p>蓝色积分 · {formatBluePointsFromCents(user.cashWalletCents ?? 0)} 蓝分，请前往
-        <Link className={`inline-flex min-h-11 items-center ${uiSurfaces.textInteractive}`} href="/admin/points/inject">蓝色积分注入</Link>管理。
-      </p>
-      {canWrite && <div className="flex flex-wrap items-end gap-2">
-        <label>绿色积分目标余额
-          <input className={userInputClass} type="number" min="0" step="1" value={amount} disabled={saving}
-            onChange={event => setAmount(event.target.value)} />
-        </label>
-        <button type="button" className={userButtonClass} disabled={saving || !amount} onClick={() => void save()}>设置绿色积分</button>
-      </div>}
-      {error && <p role="alert" className={uiSurfaces.statusError}>{error}</p>}
-      {saved !== undefined && <p role="status">已更新为 {saved} 绿分</p>}
-      {mfaDialog}
-    </div>
-  </Panel>;
+  return (
+    <Panel title="积分账户">
+      <div className="space-y-2 text-sm tabular-nums">
+        <p>绿色积分 · 可用 {saved ?? user.rebatePoints ?? 0} 绿分 · 待解冻 {user.pendingRebatePoints ?? 0} 绿分</p>
+        <p>蓝色积分 · {formatBluePointsFromCents(user.cashWalletCents ?? 0)} 蓝分，请前往
+          <Link className={`inline-flex min-h-11 md:min-h-8 items-center ${uiSurfaces.textInteractive}`} href="/admin/points/inject">蓝色积分注入</Link>管理。
+        </p>
+        {canWrite && (
+          <div className="flex flex-wrap items-end gap-2">
+            <label>绿色积分目标余额
+              <input
+                className={userInputClass} type="number" min="0" step="1" value={amount} disabled={saving}
+                onChange={event => setAmount(event.target.value)}
+              />
+            </label>
+            <button type="button" className={userButtonClass} disabled={saving || !amount} onClick={() => void save()}>设置绿色积分</button>
+          </div>
+        )}
+        {error && <p role="alert" className={uiSurfaces.statusError}>{error}</p>}
+        {saved !== undefined && <p role="status">已更新为 {saved} 绿分</p>}
+        {mfaDialog}
+      </div>
+    </Panel>
+  );
 }
 
 export function ProfileTab({
@@ -108,9 +113,10 @@ export function ProfileTab({
 }) {
   const approval = user.approvalStatus || (user.isNewUser ? 'pending' : 'approved');
   const isAdmin = user.role === 'admin';
+  const approvalLabel = userLabel(approvalLabels, approval);
+
   return (
     <div className="space-y-4" data-testid="user-detail-profile-tab">
-      <UserPoints key={user.id} user={user} />
       <Panel title="基本资料">
         <fieldset disabled={busy || !canEditProfile} className="grid gap-3 sm:grid-cols-2">
           <UserField label="姓名"><input className={userInputClass} value={draft.name} onChange={event => onChange('name', event.target.value)} /></UserField>
@@ -138,37 +144,76 @@ export function ProfileTab({
         )}
       </Panel>
 
-      <Panel title="审批与账户状态">
-        <UserStatusBadges user={user} />
-        {canEditStatus && (
-          <div className="space-y-3">
-            <UserField label="审批状态">
-              <select
-                className={userInputClass} value={approval} disabled={busy}
-                onChange={event => onStatusAction(approvalActions[event.target.value as keyof typeof approvalActions])}
-              >
-                {!Object.hasOwn(approvalActions, approval) && <option value={approval} disabled>{approval}</option>}
-                {Object.entries(approvalLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </UserField>
+      <Panel title="审批与账号管控">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`text-xs ${uiSurfaces.textSecondary}`}>当前审批状态：</span>
+            <UserBadge tone={approval === 'approved' ? 'success' : approval === 'rejected' ? 'error' : 'warning'}>
+              {approvalLabel}
+            </UserBadge>
+          </div>
+          {canEditStatus && (
             <div className="flex flex-wrap gap-2">
+              {approval !== 'approved' && (
+                <button type="button" className={userPrimaryClass} disabled={busy} onClick={() => onStatusAction('approve')}>
+                  通过审核
+                </button>
+              )}
+              {approval !== 'pending' && (
+                <button type="button" className={userButtonClass} disabled={busy} onClick={() => onStatusAction('pending')}>
+                  设为待审核
+                </button>
+              )}
+              {approval !== 'rejected' && (
+                <button type="button" className={`${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`} disabled={busy} onClick={() => onStatusAction('reject')}>
+                  拒绝审核
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <UserStatusBadges user={user} />
+
+        {canEditStatus && (
+          <div className={`space-y-3 border-t pt-3 ${uiSurfaces.border}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className={`text-xs font-medium ${uiSurfaces.titleText}`}>临时冻结</p>
+                <p className={`text-xs ${uiSurfaces.textSecondary}`}>可正常登录查看历史记录，但暂停折扣价、下单和询价功能。</p>
+              </div>
               <button type="button" className={userButtonClass} disabled={busy} onClick={() => onStatusAction(user.isFrozen ? 'unfreeze' : 'freeze')}>
                 {user.isFrozen ? '解除冻结' : '冻结账户'}
               </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className={`text-xs font-medium ${uiSurfaces.titleText}`}>账户限制</p>
+                <p className={`text-xs ${uiSurfaces.textSecondary}`}>风控标记状态，用于限制高风险业务操作。</p>
+              </div>
               <button type="button" className={userButtonClass} disabled={busy} onClick={() => onStatusAction(user.isBlacklisted ? 'unblacklist' : 'blacklist')}>
                 {user.isBlacklisted ? '解除账户限制' : '限制账户'}
               </button>
-              {user.id !== actorId && (
+            </div>
+
+            {user.id !== actorId && (
+              <div className={`flex flex-wrap items-center justify-between gap-2 border-t pt-3 ${uiSurfaces.border}`}>
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[var(--brand-color-error-text)]">危险操作 · 停用账号</p>
+                  <p className={`text-xs ${uiSurfaces.textSecondary}`}>禁止登录并立即撤销现有会话，历史订单、积分与授信记录保留。</p>
+                </div>
                 <button
-                  type="button" className={user.deactivatedAt ? userButtonClass : `${uiSurfaces.buttonDanger} min-h-11`} disabled={busy}
+                  type="button" className={user.deactivatedAt ? userButtonClass : `${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`} disabled={busy}
                   onClick={() => onStatusAction(user.deactivatedAt ? 'reactivate' : 'deactivate')}
                 >
                   {user.deactivatedAt ? '重新启用' : '停用账户'}
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         )}
+
         {user.deactivatedAt && (
           <p className={`text-sm ${uiSurfaces.textSecondary}`}>
             停用时间 {formatUserDate(user.deactivatedAt)}{user.deactivatedReason && ` · ${user.deactivatedReason}`}
@@ -248,6 +293,8 @@ export function TierTab({
         )}
       </Panel>
 
+      <UserPoints key={user.id} user={user} />
+
       <RetentionStatus user={user} />
 
       <Panel title="等级策略">
@@ -318,7 +365,6 @@ export function CreditTab({ user, draft, canEdit, canReadCredit, busy, asOf, onC
             <DetailValue label="人工解锁时间" value={formatUserDate(account.manuallyUnlockedAt)} />
           </dl>
         ) : <p className={`text-sm ${uiSurfaces.textSecondary}`}>尚未建立授信账户。</p>}
-        <UserBadge tone={user.isFrozen ? 'warning' : 'default'}>{user.isFrozen ? '账户临时冻结' : '账户未冻结'}</UserBadge>
       </Panel>
 
       {canEdit && (

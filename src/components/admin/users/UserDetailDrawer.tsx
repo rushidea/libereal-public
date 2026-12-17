@@ -12,29 +12,19 @@ import { useToast } from '@/context/ToastContext';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { validateNewPasswordLengthRange } from '@/lib/password-policy';
 import { CreditTab, OrganizationTab, ProfileTab, TierTab, type CreditDraft, type ProfileDraft, type StatusActionKind } from './UserDetailPanels';
-import { userErrorMessage, userMutation, usersJson } from './users-api';
+import { roleLabels, UserBadge, userLabel, UserStatusBadges } from './user-display';
+import { userErrorMessage, userMutation, usersJson, userStatusActionConfigs } from './users-api';
 import type { TierRecalculation, UserDetail, UsersMeta } from './types';
 
 const tabLabels = {
-  profile: '基本信息与审批',
-  tier: '等级与24月消费·保级',
-  credit: '账期授信与冻结',
-  organization: '组织·模板·操作审计',
+  profile: '资料与审批',
+  tier: '等级与积分',
+  credit: '账期与授信',
+  organization: '组织与审计',
 };
 
 const accountActions = {
-  approve: { title: '通过账号审核？', message: '账号审核已通过。', body: { approvalStatus: 'approved' } },
-  pending: { title: '将账号设为待审核？', message: '账号已设为待审核。', body: { approvalStatus: 'pending' } },
-  reject: { title: '拒绝账号审核？', message: '账号审核已拒绝。', body: { approvalStatus: 'rejected' } },
-  freeze: { title: '冻结账户？', description: '暂停折扣价格、下单和询价功能。', message: '账户已临时冻结。', body: { isFrozen: true } },
-  unfreeze: { title: '解除账户冻结？', message: '账户冻结已解除。', body: { isFrozen: false } },
-  blacklist: { title: '限制账户？', message: '账户限制已生效。', body: { isBlacklisted: true } },
-  unblacklist: { title: '解除账户限制？', message: '账户限制已解除。', body: { isBlacklisted: false } },
-  deactivate: {
-    title: '停用账户？', description: '停用会阻止登录并撤销现有会话。订单、积分、授信和审计记录会保留。',
-    message: '账户已停用。', body: { deactivated: true },
-  },
-  reactivate: { title: '重新启用账户？', message: '账户已重新启用。', body: { deactivated: false } },
+  ...userStatusActionConfigs,
   promote: {
     title: '设为管理员？', description: '确认目标账户后，可在权限管理中分配后台角色。',
     confirmLabel: '继续设置', message: '管理员身份已设置。', body: { role: 'admin' },
@@ -192,6 +182,8 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
   const canWritePricing = permissions.includes('pricing.write') && (user?.role !== 'admin' || canManageRoles);
   const canWriteStatus = canWriteCustomers && user?.role !== 'admin';
   const canPromote = canWriteStatus && canManageRoles && !user?.isFrozen && !user?.isBlacklisted && !user?.deactivatedAt;
+  const approval = user ? (user.approvalStatus || (user.isNewUser ? 'pending' : 'approved')) : undefined;
+  const showQuickApproval = Boolean(user && canWriteStatus && approval === 'pending' && !user.deactivatedAt);
 
   function fail(message: string) {
     setError(message);
@@ -311,7 +303,17 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
     <>
       <AdminDrawer
         open width="xl" title={user?.name || user?.email || '用户详情'}
-        subtitle={user ? `${user.email} · ${user.id}` : undefined}
+        subtitle={user ? `${user.email} · ${userLabel(roleLabels, user.role)} · ${user.id}` : undefined}
+        headerExtra={showQuickApproval ? (
+          <>
+            <button type="button" className={`${uiSurfaces.buttonPrimary} px-3 text-xs`} disabled={busy} onClick={() => setAction('approve')}>
+              通过审核
+            </button>
+            <button type="button" className={`${uiSurfaces.buttonDanger} px-3 text-xs`} disabled={busy} onClick={() => setAction('reject')}>
+              拒绝
+            </button>
+          </>
+        ) : undefined}
         tabs={(Object.keys(tabLabels) as Array<keyof typeof tabLabels>).map(id => ({
           id, label: tabLabels[id], content: content?.[id],
         }))}
@@ -332,6 +334,19 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
           <p role="alert" className={`flex items-start gap-2 ${uiSurfaces.statusError}`}>
             <AlertCircle size={16} className="shrink-0" aria-hidden="true" />{error}
           </p>
+        )}
+        {user && (
+          <div className={`flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 ${uiSurfaces.toolbar}`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <UserStatusBadges user={user} />
+              <UserBadge tone={user.role === 'admin' ? 'info' : 'default'}>{userLabel(roleLabels, user.role)}</UserBadge>
+            </div>
+            {user.deactivatedAt && (
+              <span className={`text-xs ${uiSurfaces.textSecondary}`}>
+                已停用{user.deactivatedReason ? ` · ${user.deactivatedReason}` : ''}
+              </span>
+            )}
+          </div>
         )}
       </AdminDrawer>
       {confirmation && (

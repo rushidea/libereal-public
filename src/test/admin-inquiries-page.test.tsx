@@ -169,7 +169,7 @@ describe('admin inquiries page', () => {
     expect(screen.getByText(/隐藏客户/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: '全选当前筛选结果' }));
-    fireEvent.change(screen.getByPlaceholderText('搜索询价单...'), { target: { value: '可见客户' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索询价单' }), { target: { value: '可见客户' } });
 
     await waitFor(() => expect(screen.queryByText(/隐藏客户/)).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /批量归档 \(1\)/ }));
@@ -748,5 +748,33 @@ describe('archived inquiries tab and redirect', () => {
         action: 'unarchive',
       });
     });
+  });
+
+  it('renders header-inline view tabs, single-row status strip including 全部, and explicit row action buttons', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/inquiries') {
+        return Response.json([visibleInquiry, hiddenInquiry]);
+      }
+      if (url.endsWith('/feedback')) return Response.json({ feedbacks: [] });
+      if (url.endsWith('/supplier-quote')) return Response.json({ entries: [] });
+      return Response.json({});
+    }));
+
+    render(<AdminInquiriesPage />);
+    const pendingRow = await screen.findByTestId('inquiry-row-inq_visible');
+    const quotedRow = screen.getByTestId('inquiry-row-inq_hidden');
+
+    const tablist = screen.getByRole('tablist', { name: '询价视图切换' });
+    expect(within(tablist).getByRole('tab', { name: '活跃询价' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(tablist).getByRole('tab', { name: '已归档' })).toHaveAttribute('aria-selected', 'false');
+
+    const statusStrip = screen.getByRole('group', { name: '询价状态筛选' });
+    expect(within(statusStrip).getByRole('button', { name: /全部/ })).toHaveTextContent('2');
+
+    const quoteBtn = within(pendingRow).getByRole('button', { name: '报价' });
+    expect(within(quotedRow).getByRole('button', { name: '展开' })).toBeVisible();
+    fireEvent.click(quoteBtn);
+    await waitFor(() => expect(pendingRow).toHaveAttribute('aria-expanded', 'true'));
+    expect(within(pendingRow).getByRole('button', { name: '收起' })).toBeVisible();
   });
 });

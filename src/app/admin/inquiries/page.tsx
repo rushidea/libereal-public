@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Archive, Check, Clock, MessageSquare, RotateCcw, XCircle } from 'lucide-react';
+import { Archive, ChevronDown, ChevronRight, MessageSquare, RotateCcw } from 'lucide-react';
 import { AdminSelectionCheckbox, useAdminBatchAction } from '@/components/admin/AdminBatchToolbar';
 import { AdminInquiryTimelineWorkspace } from '@/components/admin/AdminInquiryTimelineWorkspace';
 import {
@@ -15,7 +15,7 @@ import {
   adminErrorMessage,
   type AdminStatCard,
 } from '@/components/admin/workbench';
-import { workbenchControl, workbenchSelected } from '@/components/admin/workbench/workbench-styles';
+import { workbenchCompactControl, workbenchControl, workbenchSelected } from '@/components/admin/workbench/workbench-styles';
 import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { useToast } from '@/context/ToastContext';
 import type { AdminInquiryRecord } from '@/lib/admin-inquiry-timeline';
@@ -30,14 +30,38 @@ const TAB_ITEMS: readonly { id: InquiriesTab; label: string }[] = [
 ];
 
 const GRID_COLUMNS_CLASS =
-  'xl:grid xl:grid-cols-[44px_minmax(0,1.55fr)_minmax(0,1.35fr)_minmax(0,1fr)_5.25rem_6.5rem_4.75rem_auto] xl:items-center xl:gap-2.5';
+  'xl:grid xl:grid-cols-[36px_minmax(0,1.25fr)_minmax(0,1.35fr)_minmax(0,1fr)_5.75rem_7.25rem_5.5rem_118px] xl:items-center xl:gap-2.5';
 
-const STATUS_META: Record<string, { label: string; color: string; tone?: AdminStatCard['tone'] }> = {
-  pending_quote: { label: '待报价', color: 'border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]', tone: 'warning' },
-  quote_sent: { label: '已发报价', color: 'border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]', tone: 'info' },
-  quote_expired: { label: '已过期', color: 'border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]', tone: 'warning' },
-  declined: { label: '已放弃', color: 'border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] text-[var(--brand-color-text-secondary)]' },
-  closed: { label: '已关闭', color: 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]', tone: 'success' },
+const STATUS_META: Record<string, { label: string; dot: string; text: string; tone?: AdminStatCard['tone'] }> = {
+  pending_quote: {
+    label: '待报价',
+    dot: 'bg-[var(--brand-color-warning)]',
+    text: 'text-[var(--brand-color-warning-text)]',
+    tone: 'warning',
+  },
+  quote_sent: {
+    label: '已发报价',
+    dot: 'bg-[var(--brand-color-info)]',
+    text: 'text-[var(--brand-color-info-text)]',
+    tone: 'info',
+  },
+  quote_expired: {
+    label: '已过期',
+    dot: 'bg-[var(--brand-color-warning)]',
+    text: 'text-[var(--brand-color-warning-text)]',
+    tone: 'warning',
+  },
+  declined: {
+    label: '已放弃',
+    dot: 'bg-[var(--brand-color-text-quaternary)]',
+    text: uiSurfaces.textSecondary,
+  },
+  closed: {
+    label: '已关闭',
+    dot: 'bg-[var(--brand-color-success)]',
+    text: 'text-[var(--brand-color-success-text)]',
+    tone: 'success',
+  },
 };
 
 type InquiryConfirmState = {
@@ -248,13 +272,23 @@ function InquiriesWorkbench() {
     });
   };
 
-  const statCards: AdminStatCard[] = Object.entries(STATUS_META).map(([key, meta]) => ({
-    id: key,
-    label: meta.label,
-    value: statusCounts[key] ?? 0,
-    active: statusFilter === key,
-    tone: meta.tone,
-  }));
+  const statCards: AdminStatCard[] = [
+    {
+      id: 'all',
+      label: '全部',
+      value: inquiries.length,
+      active: !statusFilter,
+    },
+    ...Object.entries(STATUS_META).map(([key, meta]) => ({
+      id: key,
+      label: meta.label,
+      value: statusCounts[key] ?? 0,
+      active: statusFilter === key,
+      tone: meta.tone,
+    })),
+  ];
+
+  const hasActiveFilters = Boolean(search || statusFilter || inquiryDateFrom || inquiryDateTo);
 
   if (loading) {
     return (
@@ -265,36 +299,36 @@ function InquiriesWorkbench() {
   }
 
   return (
-    <div className="space-y-5 pb-14 min-w-0">
+    <div className="min-w-0 space-y-3 pb-14">
       <AdminPageHeader
-        title={<span className="inline-flex items-center gap-2"><MessageSquare className="h-6 w-6 text-[var(--brand-color-primary)]" />询价管理</span>}
-        description="统一跟进活跃询价与已归档记录，支持行内报价提交、价格预警确认与时间线协同。"
+        title={<span className="inline-flex items-center gap-2"><MessageSquare className="h-5 w-5 text-[var(--brand-color-primary)]" />询价管理</span>}
+        titleExtra={(
+          <div role="tablist" aria-label="询价视图切换" className={`inline-flex items-center gap-1 rounded-[var(--brand-border-radius-lg)] p-1 ${uiSurfaces.toolbar}`}>
+            {TAB_ITEMS.map((item) => {
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => switchTab(item.id)}
+                  className={`rounded-[var(--brand-border-radius)] px-3 text-[13px] font-medium ${uiSurfaces.ghostPill} ${workbenchCompactControl} ${active ? workbenchSelected : ''}`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       />
-
-      <div role="tablist" aria-label="询价视图切换" className={`flex flex-wrap gap-2 rounded-[var(--brand-border-radius-lg)] p-2 ${uiSurfaces.toolbar}`}>
-        {TAB_ITEMS.map((item) => {
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => switchTab(item.id)}
-              className={`rounded-[var(--brand-border-radius)] px-4 text-sm font-medium ${uiSurfaces.ghostPill} ${workbenchControl} ${active ? workbenchSelected : ''}`}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
 
       {!archivedTab && (
         <AdminStatCards
           label="询价状态筛选"
           cards={statCards}
           onSelect={(nextStatus) => {
-            setStatusFilter(nextStatus ?? '');
+            setStatusFilter(!nextStatus || nextStatus === 'all' ? '' : nextStatus);
             setPage(1);
           }}
         />
@@ -303,7 +337,8 @@ function InquiriesWorkbench() {
       <AdminFilterBar
         value={search}
         resetKey={resetKey}
-        placeholder={archivedTab ? '搜索已归档询价单（单号、客户、机构）...' : '搜索询价单...'}
+        hasActiveFilters={hasActiveFilters}
+        placeholder={archivedTab ? '搜索已归档询价单（单号、客户、机构）...' : '搜索单号、客户姓名、邮箱或机构'}
         searchLabel="搜索询价单"
         onSearch={(text) => {
           setSearch(text);
@@ -319,14 +354,14 @@ function InquiriesWorkbench() {
         }}
       >
         {!archivedTab && (
-          <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
             <span>从</span>
             <input
               type="date"
               aria-label="询价开始日期"
               value={inquiryDateFrom}
               onChange={(e) => { setInquiryDateFrom(e.target.value); setPage(1); }}
-              className={`px-2 py-1.5 text-sm ${uiSurfaces.input} ${workbenchControl}`}
+              className={`px-2 py-1 text-[13px] ${uiSurfaces.input} ${workbenchControl}`}
             />
             <span>至</span>
             <input
@@ -334,7 +369,7 @@ function InquiriesWorkbench() {
               aria-label="询价结束日期"
               value={inquiryDateTo}
               onChange={(e) => { setInquiryDateTo(e.target.value); setPage(1); }}
-              className={`px-2 py-1.5 text-sm ${uiSurfaces.input} ${workbenchControl}`}
+              className={`px-2 py-1 text-[13px] ${uiSurfaces.input} ${workbenchControl}`}
             />
           </div>
         )}
@@ -343,15 +378,15 @@ function InquiriesWorkbench() {
       {loadError && (
         <div className="flex flex-wrap items-center gap-3" role="alert">
           <p className={uiSurfaces.statusError}>{loadError}</p>
-          <button type="button" onClick={() => void fetchData()} className={`min-h-[44px] text-[length:var(--type-button)] ${uiSurfaces.button}`}>
+          <button type="button" onClick={() => void fetchData()} className={`min-h-[44px] md:min-h-9 text-[length:var(--type-button)] ${uiSurfaces.button}`}>
             重试
           </button>
         </div>
       )}
       {actionError && <p role="alert" className={uiSurfaces.statusError}>{actionError}</p>}
 
-      <div className={`overflow-hidden rounded-[var(--brand-border-radius-lg)] min-w-0 ${uiSurfaces.panel}`}>
-        <div className={`flex items-center gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3 text-sm font-semibold text-[var(--text-title)] min-w-0 ${GRID_COLUMNS_CLASS}`}>
+      <div className={`min-w-0 overflow-hidden rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
+        <div className={`sticky top-0 z-10 flex items-center gap-3 border-b border-[var(--border-subtle)] px-3.5 py-2.5 text-xs font-medium ${uiSurfaces.textSecondary} ${uiSurfaces.toolbar} min-w-0 ${GRID_COLUMNS_CLASS}`}>
           <div className="min-w-0">
             <AdminSelectionCheckbox
               label="全选当前筛选结果"
@@ -362,13 +397,13 @@ function InquiriesWorkbench() {
             />
             <span aria-hidden="true" className="text-[length:var(--type-meta)] text-[var(--text-secondary)] xl:hidden">全选本页</span>
           </div>
-          <span className="hidden xl:block min-w-0">编号</span>
-          <span className="hidden xl:block min-w-0">客户</span>
-          <span className="hidden xl:block min-w-0">机构</span>
-          <span className="hidden xl:block min-w-0">金额</span>
-          <span className="hidden xl:block min-w-0">状态</span>
-          <span className="hidden xl:block min-w-0">{archivedTab ? '归档时间' : '提交时间'}</span>
-          <span className="hidden xl:block min-w-0">操作</span>
+          <span className="hidden min-w-0 xl:block">编号</span>
+          <span className="hidden min-w-0 xl:block">客户</span>
+          <span className="hidden min-w-0 xl:block">机构</span>
+          <span className="hidden min-w-0 xl:block">金额</span>
+          <span className="hidden min-w-0 xl:block">状态</span>
+          <span className="hidden min-w-0 xl:block">{archivedTab ? '归档时间' : '提交时间'}</span>
+          <span className="hidden min-w-0 text-right xl:block">操作</span>
         </div>
 
         <div>
@@ -478,12 +513,20 @@ function InquiryRow({
   onUnarchive: () => void;
 }) {
   const shownStatus = effectiveInquiryStatus(inquiry.status, inquiry.activeQuote);
+  const statusMeta = STATUS_META[shownStatus] ?? {
+    label: shownStatus,
+    dot: 'bg-[var(--brand-color-success)]',
+    text: 'text-[var(--brand-color-success-text)]',
+  };
   const pendingFeedbackCount = inquiry.feedbackSummary?.pendingCount ?? 0;
   const rawDate = archivedTab && inquiry.archivedAt ? inquiry.archivedAt : inquiry.createdAt;
   const parsedDate = rawDate ? new Date(rawDate) : null;
   const dateLabel = parsedDate && !Number.isNaN(parsedDate.getTime())
     ? parsedDate.toLocaleDateString('zh-CN')
     : '—';
+  const primaryActionLabel = archivedTab
+    ? (isExpanded ? '收起' : '查看')
+    : (isExpanded ? '收起' : shownStatus === 'pending_quote' ? '报价' : '展开');
 
   return (
     <div className="min-w-0">
@@ -502,7 +545,7 @@ function InquiryRow({
             onToggleExpand();
           }
         }}
-        className={`cursor-pointer border-b border-[var(--border-subtle)] px-4 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+        className={`cursor-pointer border-b border-[var(--border-subtle)] px-3.5 py-2.5 text-[13px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
           isExpanded ? 'bg-[var(--surface-active)]/50' : 'hover:bg-[var(--surface-hover)]'
         }`}
       >
@@ -516,21 +559,24 @@ function InquiryRow({
             />
           </div>
 
-          <div className="col-start-2 row-start-1 min-w-0 xl:col-start-2 xl:row-start-1">
+          <div className="col-start-2 row-start-1 flex min-w-0 items-center gap-1.5 xl:col-start-2 xl:row-start-1">
+            {isExpanded
+              ? <ChevronDown className={`h-3.5 w-3.5 shrink-0 ${uiSurfaces.textInteractive}`} aria-hidden="true" />
+              : <ChevronRight className={`h-3.5 w-3.5 shrink-0 ${uiSurfaces.mutedText}`} aria-hidden="true" />}
             <InquiryIdDisplay id={inquiry.id} size="compact" className="text-[var(--text-title)]" />
           </div>
 
           <div className="col-start-2 col-span-2 row-start-2 min-w-0 xl:col-span-1 xl:col-start-3 xl:row-start-1">
-            <div className="break-words break-all font-medium text-[var(--text-title)]">
+            <div className="truncate font-medium text-[var(--text-title)]" title={`${inquiry.name}（${inquiry.email}）`}>
               {inquiry.name}（{inquiry.email}）
             </div>
           </div>
 
-          <div className="col-start-2 col-span-2 row-start-3 min-w-0 break-words text-[var(--text-secondary)] xl:col-span-1 xl:col-start-4 xl:row-start-1">
+          <div className="col-start-2 col-span-2 row-start-3 min-w-0 truncate text-[var(--text-secondary)] xl:col-span-1 xl:col-start-4 xl:row-start-1" title={inquiry.institution}>
             {inquiry.institution}
           </div>
 
-          <div className="col-start-2 row-start-4 min-w-0 font-semibold tabular-nums text-[var(--text-title)] xl:col-start-5 xl:row-start-1">
+          <div className="col-start-2 row-start-4 min-w-0 font-medium tabular-nums text-[var(--text-title)] xl:col-start-5 xl:row-start-1">
             {inquiry.hasUnresolvedPricing
               ? '待报价确认'
               : `¥${inquiry.subtotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`}
@@ -538,18 +584,14 @@ function InquiryRow({
 
           <div className="col-start-2 col-span-2 row-start-5 min-w-0 xl:col-span-1 xl:col-start-6 xl:row-start-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
-                STATUS_META[shownStatus]?.color ?? 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
-              }`}>
-                {shownStatus === 'closed' || shownStatus === 'declined' ? <XCircle className="h-3 w-3" /> :
-                 shownStatus === 'pending_quote' || shownStatus === 'quote_expired' ? <Clock className="h-3 w-3" /> :
-                 <Check className="h-3 w-3" />}
-                {STATUS_META[shownStatus]?.label ?? shownStatus}
+              <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${statusMeta.text}`}>
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusMeta.dot}`} aria-hidden="true" />
+                <span>{statusMeta.label}</span>
               </span>
               {pendingFeedbackCount > 0 && (
                 <span
                   data-testid={`pending-feedback-badge-${inquiry.id}`}
-                  className="inline-flex items-center rounded-full border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-2 py-0.5 text-xs font-medium text-[var(--brand-color-warning-text)]"
+                  className="inline-flex items-center rounded-full border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--brand-color-warning-text)] tabular-nums"
                 >
                   待处理反馈 {pendingFeedbackCount}
                 </span>
@@ -557,20 +599,28 @@ function InquiryRow({
             </div>
           </div>
 
-          <div className="col-start-3 row-start-4 min-w-0 justify-self-end text-xs text-[var(--text-secondary)] xl:col-start-7 xl:row-start-1 xl:justify-self-start">
+          <div className="col-start-3 row-start-4 min-w-0 justify-self-end text-xs tabular-nums text-[var(--text-secondary)] xl:col-start-7 xl:row-start-1 xl:justify-self-start">
             {dateLabel}
           </div>
 
           <div
-            className="col-start-3 row-start-1 min-w-0 justify-self-end xl:col-start-8 xl:row-start-1 xl:justify-self-start"
+            className="col-start-3 row-start-1 flex min-w-0 items-center justify-end gap-1 xl:col-start-8 xl:row-start-1"
             onClick={(e) => e.stopPropagation()}
           >
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className={`${!archivedTab && shownStatus === 'pending_quote' && !isExpanded ? uiSurfaces.buttonPrimary : uiSurfaces.button} ${workbenchCompactControl} px-2.5 text-xs`}
+            >
+              {primaryActionLabel}
+            </button>
+
             {archivedTab ? (
               <button
                 type="button"
                 onClick={onUnarchive}
                 disabled={selectionDisabled}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs ${uiSurfaces.button} ${workbenchControl}`}
+                className={`inline-flex items-center gap-1 px-2 text-xs ${uiSurfaces.buttonGhost} ${workbenchCompactControl}`}
                 title="还原此询价单"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -581,7 +631,7 @@ function InquiryRow({
                 type="button"
                 onClick={onArchive}
                 disabled={selectionDisabled}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-purple-600 hover:bg-purple-50 hover:text-purple-700 disabled:opacity-60"
+                className={`inline-flex items-center justify-center rounded-[var(--brand-border-radius)] px-2 ${uiSurfaces.buttonGhost} ${workbenchCompactControl}`}
                 title="归档"
                 aria-label="归档"
               >

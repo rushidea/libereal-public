@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@/lib/auth', () => ({
   auth: vi.fn().mockResolvedValue({
@@ -98,5 +98,34 @@ describe('admin sidebar inquiry badge refresh', () => {
     await waitFor(() => {
       expect(screen.queryAllByTestId('admin-nav-badge-inquiries')).toHaveLength(0);
     });
+  });
+
+  it('groups navigation into 5 sections with system collapsed by default and integrated collapse toggle', async () => {
+    const onToggleCollapse = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/admin/access')) {
+        return Response.json({
+          permissions: ['admin.access', 'orders.read', 'inquiries.read', 'customers.read', 'products.read', 'content.read', 'audit.read'],
+        });
+      }
+      if (url.includes('/api/admin/analytics')) {
+        return Response.json({ todo: { orders: 0, inquiries: 0, users: 0, community: 0, organizations: 0 } });
+      }
+      return new Response(null, { status: 404 });
+    }));
+
+    render(<AdminSidebar onToggleCollapse={onToggleCollapse} />);
+    const nav = screen.getByRole('navigation', { name: '后台导航' });
+    const systemToggle = await within(nav).findByRole('button', { name: /内容与系统/ });
+    expect(systemToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(nav).queryByRole('link', { name: '消息管理' })).not.toBeInTheDocument();
+
+    fireEvent.click(systemToggle);
+    expect(systemToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(within(nav).getByRole('link', { name: '消息管理' })).toBeVisible();
+
+    fireEvent.click(within(nav).getByRole('button', { name: '收起左侧栏' }));
+    expect(onToggleCollapse).toHaveBeenCalledOnce();
   });
 });
