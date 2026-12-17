@@ -422,9 +422,20 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     if (!isPromoLine && skuCampaigns.some((campaign) => campaign.status === 'active' && campaign.startsAt <= now && campaign.endsAt > now && campaign.definition.priceBasis === 'catalog')
       && !validPrice(catalogReference)) throw new Error('PROMOTION_CATALOG_PRICE_REQUIRED');
     const catalogReferenceCents = optionalCatalogReferenceCents(catalogReference);
-    const ordinary = hasBasePrice ? calculatePrice({ basePrice, tier: !isPromoLine && eligibleUser ? user.tier : undefined,
-      personalDiscountRate: !isPromoLine && eligibleUser ? user.discountRate : null, brandDiscountRate: isPromoLine ? null : brandRate,
-      promotions: isPromoLine ? [] : promotions, minimumSalePrice }).finalPrice : null;
+    const promoOnlyPrice = !hasBasePrice && !referencePriceApplied && !matchingMirrors.length && !isPromoLine
+      ? (variant
+          ? (hasValidPromoPrice(variant.promotionalPrice) ? variant.promotionalPrice : null)
+          : (hasValidPromoPrice(product.promotionalPrice) ? product.promotionalPrice : null))
+      : null;
+    const ordinary = hasBasePrice
+      ? calculatePrice({ basePrice, tier: !isPromoLine && eligibleUser ? user.tier : undefined,
+        personalDiscountRate: !isPromoLine && eligibleUser ? user.discountRate : null, brandDiscountRate: isPromoLine ? null : brandRate,
+        promotions: isPromoLine ? [] : promotions, minimumSalePrice }).finalPrice
+      : promoOnlyPrice !== null
+        ? calculatePrice({ basePrice: promoOnlyPrice, tier: undefined,
+          personalDiscountRate: null, brandDiscountRate: null,
+          promotions: [], minimumSalePrice }).finalPrice
+        : null;
     const ordinaryCents = ordinary == null ? null : cents(ordinary);
     ordinaryUnitPricesCents.push(ordinaryCents);
     if (referencePriceApplied) identity.referencePriceApplied = true;
@@ -438,7 +449,7 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     }
     return { id: key, sourceLineId: String(index), databasePromotionEligible: !isPromoLine,
       productId: product.id, variantId: variant?.id ?? null, quantity: requested.quantity, unitPriceCents: ordinaryCents,
-      basePriceCents: hasBasePrice ? cents(basePrice) : null, ...(catalogReferenceCents === null ? {} : { catalogReferenceCents }),
+      basePriceCents: hasBasePrice ? cents(basePrice) : promoOnlyPrice !== null ? cents(promoOnlyPrice) : null, ...(catalogReferenceCents === null ? {} : { catalogReferenceCents }),
       ...(validPrice(minimumSalePrice) ? { minimumUnitCents: cents(minimumSalePrice) } : {}),
       ...(Object.keys(legacyPromotionUnitPriceOverridesCents).length ? { legacyPromotionUnitPriceOverridesCents } : {}) };
   });

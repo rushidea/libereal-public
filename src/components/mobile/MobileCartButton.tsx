@@ -3,12 +3,16 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ShoppingCart, Plus, Minus, Trash2 } from 'lucide-react';
-import { getCartItemKey, useCart } from '@/context/CartContext';
+import { getCartItemKey, useCart, type ProductCartItem } from '@/context/CartContext';
 import { useCartItemRemoval } from '@/components/CartPopover';
 import type { UndoToastOptions } from '@/context/ToastContext';
 import { EmptyState, NumberTicker, UndoToast } from '@/components/ui';
 import { formatBadgeCount } from '@/lib/design-vocabulary';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
+import { CART_ADDON_RULES } from '@/lib/cart-promotions/rules';
+import { canIncreasePromotionItem } from '@/lib/cart-promotions/detect';
+import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
 import BottomPopup from './BottomPopup';
 
 type MobileCartButtonProps = {
@@ -17,7 +21,17 @@ type MobileCartButtonProps = {
 
 export default function MobileCartButton({ active = false }: MobileCartButtonProps) {
   const cart = useCart();
-  const { items, totalItems, updateQuantity } = cart;
+  const {
+    items,
+    totalItems,
+    updateQuantity,
+    promotionPreference,
+    promotionViewerKey,
+    promotionIdentityReady = true,
+    promotionIdentityError = false,
+    promotionQuoteGeneration,
+  } = cart;
+  const productItems = items.filter((item): item is ProductCartItem => !item.isQuickOrder);
   const nextUndoId = useRef(0);
   const [undoToasts, setUndoToasts] = useState<(UndoToastOptions & { id: number; deadline: number })[]>([]);
   const { removeWithUndo, decrementWithUndo } = useCartItemRemoval(cart, (options) => {
@@ -26,6 +40,23 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
   });
   const badge = formatBadgeCount(totalItems);
   const [open, setOpen] = useState(false);
+  const promotion = usePromotionPreview(productItems, promotionViewerKey, {
+    enabled: open,
+    promotionPreference,
+    viewerReady: promotionIdentityReady,
+    identityError: promotionIdentityError,
+    quoteGeneration: promotionQuoteGeneration,
+  });
+  const pricedItems = productItems.filter((item, index) => (
+    promotion.serverLineTotals
+      ? promotion.serverLineTotals[index] !== null
+      : isPricedProduct(item.product)
+  ));
+  const selectedQualification = (item: ProductCartItem) => promotion.qualifications?.find((view) => view.ruleId === item.addon?.ruleId);
+  const optionStep = (item: ProductCartItem) =>
+    selectedQualification(item)?.options?.find((option) => option.catalogNumber === item.product.catalogNumber)?.quantity
+    ?? CART_ADDON_RULES.find((rule) => rule.id === item.addon?.ruleId)?.addonOptions?.find((option) => option.catalogNumber === item.product.catalogNumber)?.quantity
+    ?? 1;
 
   const dismissUndo = (id: number) => setUndoToasts((previous) => previous.filter((entry) => entry.id !== id));
 
@@ -112,8 +143,11 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
                 } else {
                   const i = item;
                   const itemKey = getCartItemKey(i);
-                  // 方案③：展示价由服务端预计算（displayPrice），前端只渲染
-                  const display = i.product.displayPrice ?? { salePrice: 0, hasPrice: false };
+                  // 展示价优先以服务端购物车核价结果为准（与 /cart、CartPopover 保持一致）
+                  const salePrice = getEffectiveProductPrice(i.product);
+                  const index = promotion.serverLineTotals ? productItems.indexOf(i) : pricedItems.indexOf(i);
+                  const lineTotal = promotion.serverLineTotals?.[index] ?? (salePrice * i.quantity - (promotion.lineDiscounts[String(index)] ?? 0));
+                  const unpriced = promotion.serverLineTotals ? promotion.serverLineTotals[index] === null : salePrice <= 0;
                   return (
                     <div key={itemKey} className="flex items-start gap-3 px-4 py-3">
                       <div className="min-w-0 flex-1">
@@ -121,12 +155,12 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
                         <p className="mt-0.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">{i.product.brand} · {i.product.catalogNumber}</p>
                         <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
                           <span className="text-[length:var(--type-card-title-compact)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
-                            {display.hasPrice ? formatPrice(display.salePrice * i.quantity) : '待报价'}
+                            {promotion.loading ? '正在核价' : promotion.issues.length ? '价格待确认' : unpriced ? '待报价' : formatPrice(lineTotal)}
                           </span>
                           <div className="flex items-center gap-1">
-                            <button type="button" aria-label="减少数量" onClick={() => decrementWithUndo(i)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Minus size={14} /></button>
+                            <button type="button" aria-label="减少数量" onClick={() => decrementWithUndo(i, optionStep(i))} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Minus size={14} /></button>
                             <span className="w-8 text-center tabular-nums text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text)]">{i.quantity}</span>
-                            <button type="button" aria-label="增加数量" onClick={() => updateQuantity(itemKey, i.quantity + 1)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}><Plus size={14} /></button>
+                            <button disabled={promotion.loading || promotion.issues.length > 0 || (promotion.serverLineTotals ? Boolean(i.addon && !selectedQualification(i)?.canChooseAddon) : promotion.statuses === undefined && !canIncreasePromotionItem(i, promotion.evals))} type="button" aria-label="增加数量" onClick={() => updateQuantity(itemKey, i.quantity + optionStep(i), Boolean(promotion.serverLineTotals && selectedQualification(i)?.canChooseAddon))} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 disabled:opacity-50 ${uiSurfaces.focusRing}`}><Plus size={14} /></button>
                             <button type="button" aria-label="移除商品" onClick={() => removeWithUndo(i)} className={`${uiSurfaces.buttonGhost} ${uiSurfaces.mobilePopupDangerControl} h-11 w-11 min-h-[44px] min-w-[44px] p-0 hover:border-[var(--brand-color-error-border)] hover:bg-[var(--brand-color-error-bg)] ${uiSurfaces.focusRing}`}><Trash2 size={16} /></button>
                           </div>
                         </div>

@@ -15,6 +15,7 @@ export const PRODUCT_LIST_SELECT = {
   id: true,
   catalogNumber: true,
   brand: true,
+  brandRecordId: true,
   subBrand: true,
   name: true,
   category: true,

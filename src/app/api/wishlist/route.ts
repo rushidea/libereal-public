@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { attachDisplayPrice, resolveIsFormalMember } from '@/lib/product-display';
+import { attachDisplayPrice, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 
 export async function GET() {
@@ -25,6 +25,7 @@ export async function GET() {
             catalogNumber: true,
             name: true,
             brand: true,
+            brandRecordId: true,
             price: true,
             pricingMode: true,
             originalPrice: true,
@@ -47,6 +48,7 @@ export async function GET() {
       catalogNumber: w.product.catalogNumber,
       name: w.product.name,
       brand: w.product.brand,
+      brandRecordId: w.product.brandRecordId,
       price: w.product.price,
       pricingMode: w.product.pricingMode,
       originalPrice: w.product.originalPrice,
@@ -59,9 +61,12 @@ export async function GET() {
     }));
 
     // 方案③：按请求者状态计算展示价，剥离原始价
-    const isFormalMember = await resolveIsFormalMember();
+    const [isFormalMember, protectedBrands] = await Promise.all([
+      resolveIsFormalMember(),
+      resolveProtectedBrandPolicySet(),
+    ]);
 
-    return NextResponse.json(flat.map((item) => attachDisplayPrice(item, isFormalMember)));
+    return NextResponse.json(flat.map((item) => attachDisplayPrice(item, isFormalMember, protectedBrands)));
   } catch (err) {
     console.error('[wishlist GET] error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

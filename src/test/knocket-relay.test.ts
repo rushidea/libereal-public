@@ -19,6 +19,7 @@ import { ProductSearchService } from '@/lib/product-search';
 
 vi.mock('@/lib/product-search', () => ({ ProductSearchService: { search: vi.fn() } }));
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
+vi.mock('@/lib/prisma', () => ({ prisma: { brand: { findMany: vi.fn(async () => []) } } }));
 vi.mock('@/data/help-faqs', () => ({
   helpFaqs: [{ q: 'Sample shipping', a: 'Sample support ships this week.' }],
 }));
@@ -643,7 +644,7 @@ describe('Harness public customer service routes', () => {
 
   it('queries storefront search and projects only public product, price and variant fields', async () => {
     const product = {
-      id: 'sample-1', catalogNumber: 'DEMO-1', name: 'Sample product', brand: 'Sample', subBrand: null,
+      id: 'sample-1', catalogNumber: 'DEMO-1', name: 'Sample product', brand: 'Sample', brandRecordId: null, subBrand: null,
       category: 'Supplies', spec: '1 unit', host: null, target: null, hazardous: false, leadTime: '3 days',
       pricingMode: 'fixed', price: 15, originalPrice: null, promotionalPrice: null, promotion: false,
       inStock: true, stockQuantity: 999, costPrice: 1, minimumSalePrice: 3,

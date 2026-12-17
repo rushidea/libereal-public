@@ -8,6 +8,7 @@ const db = vi.hoisted(() => ({
   product: { findUnique: vi.fn(), findMany: vi.fn() },
   productVariant: { findMany: vi.fn() },
   user: { findUnique: vi.fn() },
+  brand: { findMany: vi.fn() },
 }));
 const session = vi.hoisted(() => ({ auth: vi.fn() }));
 vi.mock('@/lib/prisma', () => ({ prisma: db }));
@@ -34,6 +35,7 @@ describe('standalone product route identity', () => {
       where.catalogNumber === record.catalogNumber ? [record] : []
     ));
     db.productVariant.findMany.mockResolvedValue([]);
+    db.brand.findMany.mockResolvedValue([]);
     session.auth.mockResolvedValue(null);
   });
 
@@ -59,7 +61,20 @@ describe('standalone product route identity', () => {
 
   it('keeps an unknown-price route free of fabricated offers', async () => {
     db.product.findMany.mockImplementation(async ({ where }) => (
-      where.catalogNumber === record.catalogNumber ? [{ ...record, price: 0, originalPrice: null, pricingMode: 'inquiry' }] : []
+      where.catalogNumber === record.catalogNumber ? [{ ...record, price: 0, originalPrice: null, promotionalPrice: 80, pricingMode: 'inquiry' }] : []
+    ));
+    const tree = await ProductDetailPage(route());
+    const children = tree.props.children as ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { hasPrice: boolean } } }>[];
+    const productLd = children.find((child) => child.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data!;
+    const client = children.find((child) => child.type === ProductDetailClient)!;
+    expect(productLd).not.toHaveProperty('offers');
+    expect(client.props.product?.displayPrice?.hasPrice).toBe(false);
+  });
+
+  it('hides direct-purchase prices and offers for protected brands', async () => {
+    db.brand.findMany.mockResolvedValue([{ id: 'brand-protected', name: record.brand }]);
+    db.product.findMany.mockImplementation(async ({ where }) => (
+      where.catalogNumber === record.catalogNumber ? [{ ...record, brandRecordId: 'brand-protected', price: 100, pricingMode: 'fixed' }] : []
     ));
     const tree = await ProductDetailPage(route());
     const children = tree.props.children as ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { hasPrice: boolean } } }>[];

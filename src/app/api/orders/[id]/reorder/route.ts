@@ -4,13 +4,13 @@ import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
 import { productPool, storefrontStock, variantPool } from '@/lib/inventory/fulfillment-decision';
 import { PRODUCT_LIST_SELECT } from '@/lib/prisma-selects';
-import { getProductDisplayPrice } from '@/lib/product-pricing';
+import { getProductDisplayPrice, isFormalMemberUser } from '@/lib/product-pricing';
+import { isProtectedBrandProduct, resolveProtectedBrandPolicySet, type ProtectedBrandPolicySet } from '@/lib/product-display';
 import { canReorderFromOrderStatus } from '@/lib/order-domain';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 import { variantIdFromItemMetadata } from '@/lib/variant-removal-guard';
 import { assertFormalRegistration } from '@/lib/registration-stage';
-import { isFormalMemberUser } from '@/lib/product-pricing';
 
 const reorderSelect = { ...PRODUCT_LIST_SELECT, inventoryAccounts: productPool };
 type ProductRow = Prisma.ProductGetPayload<{ select: typeof reorderSelect }>;
@@ -29,12 +29,14 @@ function toCartProduct(
   variant: { id: string; catalogNumber: string; spec: string; price: number; originalPrice: number | null; promotionalPrice: number | null;
     inventoryAccounts: ProductRow['inventoryAccounts'] } | null,
   isFormalMember: boolean,
+  protectedBrands?: ProtectedBrandPolicySet | null,
 ) {
-  const { price, originalPrice, promotionalPrice, applications, reactivity, inventoryAccounts, ...rest } = product;
+  const { price, originalPrice, promotionalPrice, brandRecordId: _brandRecordId, applications, reactivity, inventoryAccounts, ...rest } = product;
   const account = variant?.inventoryAccounts?.[0] ?? inventoryAccounts?.[0];
   const selectedPrice = variant?.price ?? price;
   const selectedOriginalPrice = variant?.originalPrice ?? originalPrice;
   const selectedPromotionalPrice = variant?.promotionalPrice ?? promotionalPrice;
+  const requiresInquiry = product.pricingMode === 'inquiry' || isProtectedBrandProduct(product, protectedBrands);
 
   return {
     ...rest,
@@ -44,8 +46,9 @@ function toCartProduct(
     applications: parseJsonArray(applications),
     reactivity: parseJsonArray(reactivity),
     ...(variant ? { variantId: variant.id } : {}),
-    displayPrice: product.pricingMode === 'inquiry' ? { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false } : getProductDisplayPrice({
+    displayPrice: requiresInquiry ? { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false } : getProductDisplayPrice({
       brand: product.brand,
+      pricingMode: product.pricingMode,
       price: selectedPrice,
       originalPrice: selectedOriginalPrice,
       promotionalPrice: selectedPromotionalPrice,
@@ -122,6 +125,7 @@ export async function POST(
     : [];
 
   const isFormalMember = isFormalMemberUser(current);
+  const protectedBrands = await resolveProtectedBrandPolicySet();
 
   const unavailable: string[] = [];
   const cartItems = order.orderItems.map((item) => {
@@ -139,7 +143,7 @@ export async function POST(
       return null;
     }
     return {
-      product: toCartProduct(product, variant, isFormalMember),
+      product: toCartProduct(product, variant, isFormalMember, protectedBrands),
       quantity: Math.min(Math.max(item.quantity, 1), 999),
     };
   });

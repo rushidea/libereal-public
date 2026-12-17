@@ -9,7 +9,7 @@ import {
   HOT_PRODUCT_TEST_NAMES,
   isHotProductEligible,
 } from '@/lib/hot-products';
-import { attachDisplayPrices, resolveIsFormalMember } from '@/lib/product-display';
+import { attachDisplayPrices, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
 
 type ProductListRow = Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>;
 
@@ -74,11 +74,14 @@ export async function GET(req: NextRequest) {
       finalProducts = [...finalProducts, ...fallback.filter(isHotProductEligible)];
     }
 
-    const isFormalMember = await resolveIsFormalMember();
+    const [isFormalMember, protectedBrands] = await Promise.all([
+      resolveIsFormalMember(),
+      resolveProtectedBrandPolicySet(),
+    ]);
 
     return NextResponse.json({
       // 方案③：服务端按请求者状态算展示价，剥离 price/originalPrice/promotionalPrice
-      products: attachDisplayPrices(finalProducts.map((product) => parseProduct(product)), isFormalMember),
+      products: attachDisplayPrices(finalProducts.map((product) => parseProduct(product)), isFormalMember, protectedBrands),
     });
   } catch (err) {
     console.error('[products/hot GET] error:', err);

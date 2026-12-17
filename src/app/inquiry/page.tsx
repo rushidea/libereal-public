@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
-import { useCart, QuickOrderItem } from '@/context/CartContext';
+import { useCart, getCartItemKey, QuickOrderItem, type ProductCartItem } from '@/context/CartContext';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { FileText, Send, CheckCircle, Package, Building2, User as UserIcon, Phone, Mail, MapPin, MessageSquare, CreditCard, ChevronRight, Minus, Plus, X } from 'lucide-react';
@@ -13,6 +13,7 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { CharCounter, KeyValueList, LoadingButton, StepIndicator } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { isPricedProduct } from '@/lib/product-pricing';
+import { usePromotionPreview } from '@/components/promotions/usePromotionPreview';
 import OrganizationContextSelect from '@/components/account/OrganizationContextSelect';
 import InquiryAuthGate from '@/components/inquiry/InquiryAuthGate';
 import { clearCheckoutAttempt, getOrCreateCheckoutAttempt } from '@/lib/checkout-attempt';
@@ -69,7 +70,16 @@ function InquirySteps({ step }: { step: Step }) {
 }
 
 export default function InquiryPage() {
-  const { items, removeItem, updateQuantity } = useCart();
+  const {
+    items,
+    removeItem,
+    updateQuantity,
+    promotionPreference,
+    promotionViewerKey,
+    promotionIdentityReady = true,
+    promotionIdentityError = false,
+    promotionQuoteGeneration,
+  } = useCart();
   const { data: session, status } = useSession();
   const user = session?.user ?? null;
   const router = useRouter();
@@ -102,12 +112,30 @@ export default function InquiryPage() {
   const [showAuthGate, setShowAuthGate] = useState(false);
   const [draftLeadTimes, setDraftLeadTimes] = useState<Record<number, string>>({});
 
-  const productItems = useMemo(
-    () => items.filter(i => !i.isQuickOrder && !isPricedProduct(i.product)),
+  const allProductItems = useMemo(
+    () => items.filter((item): item is ProductCartItem => !item.isQuickOrder),
     [items],
   );
+  const promotion = usePromotionPreview(allProductItems, promotionViewerKey, {
+    enabled: allProductItems.length > 0,
+    promotionPreference,
+    viewerReady: promotionIdentityReady,
+    identityError: promotionIdentityError,
+    quoteGeneration: promotionQuoteGeneration,
+  });
+  const serverPricingPending =
+    allProductItems.length > 0 && !promotionIdentityError && (!promotionIdentityReady || promotion.loading);
+  const serverPricingFailed =
+    allProductItems.length > 0 && (promotionIdentityError || (!promotion.loading && promotion.issues.length > 0));
+  const productItems = useMemo(() => {
+    if (allProductItems.length === 0 || serverPricingPending || serverPricingFailed) return [];
+    if (promotion.serverLineTotals) {
+      return allProductItems.filter((_, index) => promotion.serverLineTotals![index] === null);
+    }
+    return allProductItems.filter(i => !isPricedProduct(i.product));
+  }, [allProductItems, promotion.serverLineTotals, serverPricingFailed, serverPricingPending]);
   const quickOrderItems = useMemo(
-    () => items.filter(i => i.isQuickOrder),
+    () => items.filter((item): item is QuickOrderItem => Boolean(item.isQuickOrder)),
     [items],
   );
   const unpricedItems = useMemo(() => [...productItems, ...quickOrderItems], [productItems, quickOrderItems]);
@@ -148,10 +176,10 @@ export default function InquiryPage() {
   }, []);
 
   useEffect(() => {
-    if (unpricedItems.length === 0 && step === 'confirm' && status === 'authenticated' && hydrated) {
+    if (unpricedItems.length === 0 && !serverPricingPending && !serverPricingFailed && step === 'confirm' && status === 'authenticated' && hydrated) {
       router.replace('/cart');
     }
-  }, [unpricedItems.length, step, status, router, hydrated]);
+  }, [unpricedItems.length, serverPricingPending, serverPricingFailed, step, status, router, hydrated]);
 
   useEffect(() => {
     setEditStates((prev) => unpricedItems.map((item, index) => ({
@@ -253,7 +281,7 @@ export default function InquiryPage() {
       </div>
     );
   }
-  if (unpricedItems.length === 0 && step === 'confirm' && status === 'authenticated') {
+  if (unpricedItems.length === 0 && !serverPricingPending && !serverPricingFailed && step === 'confirm' && status === 'authenticated') {
     return null;
   }
 
@@ -272,7 +300,7 @@ export default function InquiryPage() {
           unit: item.product.salesUnit || '单位',
           maxLeadTime: editState.maxLeadTime,
           isQuickOrder: false,
-          itemId: item.product.id,
+          itemId: getCartItemKey(item),
         };
       } else {
         const qItem = item as QuickOrderItem;
@@ -411,7 +439,7 @@ export default function InquiryPage() {
     setStep('success');
     unpricedItems.forEach(item => {
       if ('product' in item) {
-        removeItem(item.product.id);
+        removeItem(getCartItemKey(item));
       } else {
         removeItem((item as QuickOrderItem).quickId);
       }
@@ -471,13 +499,45 @@ export default function InquiryPage() {
           {status !== 'authenticated' && <div className="mb-4"><InquiryAuthGate variant="banner" /></div>}
 
           <div className={`mb-6 rounded-[1.15rem] p-5 ${uiSurfaces.panelStrong}`}>
+            {serverPricingPending ? (
+              <div role="status" className="py-6 text-center text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
+                正在核对商品价格与询价范围…
+              </div>
+            ) : serverPricingFailed ? (
+              <div role="alert" className="space-y-3 py-4 text-center">
+                <p className={`text-[length:var(--type-body)] ${uiSurfaces.statusError}`}>
+                  {promotionIdentityError ? '无法确认登录身份，请重新登录后重试' : (promotion.issues[0]?.message || '价格核验暂时不可用，请重试')}
+                </p>
+                <div className="flex items-center justify-center gap-3">
+                  {!promotionIdentityError && (
+                    <button
+                      type="button"
+                      onClick={() => promotion.retry()}
+                      className={`${uiSurfaces.buttonSecondary} min-h-[44px] px-4 ${uiSurfaces.focusRing}`}
+                    >
+                      重试核价
+                    </button>
+                  )}
+                  <Link href="/cart" className={`${uiSurfaces.buttonGhost} min-h-[44px] px-4 ${uiSurfaces.focusRing}`}>
+                    返回购物车
+                  </Link>
+                </div>
+              </div>
+            ) : unpricedItems.length === 0 ? (
+              <div className="space-y-3 py-4 text-center">
+                <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">暂无需要询价的商品</p>
+                <Link href="/cart" className={`${uiSurfaces.buttonSecondary} inline-flex min-h-[44px] items-center px-4 ${uiSurfaces.focusRing}`}>
+                  返回购物车
+                </Link>
+              </div>
+            ) : (
             <div className="space-y-4">
               {unpricedItems.map((item, idx) => {
                 const itemName = 'product' in item ? (item as { product: { name: string } }).product.name : (item as QuickOrderItem).name;
                 const itemBrand = 'product' in item ? (item as { product: { brand: string } }).product.brand : (item as QuickOrderItem).brand;
                 const itemCatalog = 'product' in item ? (item as { product: { catalogNumber: string } }).product.catalogNumber : (item as QuickOrderItem).catalogNumber;
                 const itemSpec = 'product' in item ? ((item as { product: { spec: string | null } }).product.spec || '单位') : (item as QuickOrderItem).unit;
-                const itemId = 'product' in item ? item.product.id : item.quickId;
+                const itemId = 'product' in item ? getCartItemKey(item) : item.quickId;
                 const currentEdit = editStates[idx] || { quantity: 1, maxLeadTime: '' };
                 const setQuantity = (quantity: number) => {
                   const nextQuantity = Math.max(1, quantity);
@@ -561,11 +621,13 @@ export default function InquiryPage() {
                 );
               })}
             </div>
+            )}
           </div>
 
           <button
             onClick={handleConfirmItems}
-            className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! w-full py-4 text-[length:var(--type-card-title)]`}
+            disabled={serverPricingPending || serverPricingFailed || unpricedItems.length === 0}
+            className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! disabled:opacity-50 w-full py-4 text-[length:var(--type-card-title)]`}
           >
             下一步：填写询价信息
             <ChevronRight className="w-5 h-5" />

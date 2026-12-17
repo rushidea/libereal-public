@@ -13,7 +13,11 @@ vi.mock('@/lib/prisma', () => ({
 }));
 
 vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
-vi.mock('@/lib/product-display', () => ({ attachDisplayPrices: (items: unknown[]) => items, resolveIsFormalMember: async () => false }));
+vi.mock('@/lib/product-display', () => ({
+  attachDisplayPrices: (items: unknown[]) => items,
+  resolveIsFormalMember: async () => false,
+  resolveProtectedBrandPolicySet: async () => ({ ids: new Set(), names: new Set() }),
+}));
 
 import { GET } from '@/app/api/products/hot/route';
 import { isHotProductEligible } from '@/lib/hot-products';

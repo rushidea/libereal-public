@@ -37,6 +37,8 @@ export async function getFeaturedProductsForHome(limit: number = 10) {
     hazardous: boolean | null;
     spec: string | null;
     price: number;
+    pricingMode: string;
+    brandRecordId: string | null;
     promotionalPrice: number | null;
     promotion: boolean | null;
     originalPrice: number | null;
@@ -61,6 +63,8 @@ export async function getFeaturedProductsForHome(limit: number = 10) {
         hazardous: true,
         spec: true,
         price: true,
+        pricingMode: true,
+        brandRecordId: true,
         promotionalPrice: true,
         promotion: true,
         originalPrice: true,
@@ -96,6 +100,8 @@ export async function getFeaturedProductsForHome(limit: number = 10) {
           hazardous: true,
           spec: true,
           price: true,
+          pricingMode: true,
+          brandRecordId: true,
           promotionalPrice: true,
           promotion: true,
           originalPrice: true,
@@ -116,6 +122,8 @@ export async function getFeaturedProductsForHome(limit: number = 10) {
     brand: p.brand ?? '',
     name: p.name,
     price: p.price,
+    pricingMode: p.pricingMode === 'inquiry' ? ('inquiry' as const) : ('fixed' as const),
+    brandRecordId: p.brandRecordId,
     inStock: p.inStock ?? false,
     category: p.category ?? undefined,
     subcategory: p.subcategory ?? undefined,
