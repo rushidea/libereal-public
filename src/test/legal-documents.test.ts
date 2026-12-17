@@ -1,8 +1,32 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  count: vi.fn(),
+  createMany: vi.fn(),
+  updateMany: vi.fn(),
+}));
+
+vi.mock('@/lib/prisma', () => ({
+  prisma: {
+    legalDocument: {
+      count: mocks.count,
+      createMany: mocks.createMany,
+      updateMany: mocks.updateMany,
+    },
+  },
+}));
+
 import { LEGAL_DOCUMENT_SEEDS } from '@/data/legal-documents';
-import { validateAcceptedLegalIds } from '@/lib/legal-documents';
+import { ensureLegalDocumentsSeeded, validateAcceptedLegalIds } from '@/lib/legal-documents';
 
 describe('validateAcceptedLegalIds', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.count.mockResolvedValue(LEGAL_DOCUMENT_SEEDS.length);
+    mocks.createMany.mockResolvedValue({ count: LEGAL_DOCUMENT_SEEDS.length });
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+  });
+
   it('accepts when all required ids are present', () => {
     const result = validateAcceptedLegalIds(['a', 'b'], ['a', 'b']);
     expect(result.ok).toBe(true);
@@ -33,5 +57,41 @@ describe('validateAcceptedLegalIds', () => {
     expect(openPlatformDoc?.published).toBe(false);
     expect(openPlatformDoc?.showOnLegalPage).toBe(false);
     expect(openPlatformDoc?.showOnOpenPlatform).toBe(false);
+  });
+
+  it('syncs legacy legal document versions idempotently on first call when rows already exist', async () => {
+    await ensureLegalDocumentsSeeded();
+    await ensureLegalDocumentsSeeded();
+
+    expect(mocks.createMany).not.toHaveBeenCalled();
+    expect(mocks.updateMany).toHaveBeenCalledTimes(4);
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: 'site-privacy', version: '2025-01-01' },
+      data: { version: '2026-12-17' },
+    });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ['site-terms', 'site-sales-terms'] },
+        version: { in: ['2026-07-17', '2026-07-17.3'] },
+      },
+      data: { version: '2026-12-17' },
+    });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: 'supplier-agreement', showOnOpenPlatform: false },
+      data: { showOnOpenPlatform: true },
+    });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'open-platform',
+        version: '2026-06-30',
+        description: '厂家/品牌方入驻开放平台的合作协议。',
+      },
+      data: {
+        published: false,
+        showOnLegalPage: false,
+        showOnOpenPlatform: false,
+        description: '待法务修订（当前自营采购模式暂不对外展示）。',
+      },
+    });
   });
 });
