@@ -37,7 +37,7 @@ beforeEach(() => {
   const path = join(folder, 'test.sqlite');
   db = new Database(path);
   db.exec(`
-    CREATE TABLE Brand (id TEXT PRIMARY KEY, name TEXT UNIQUE, defaultDiscountRate REAL, supplierQuoteRequiredAbove REAL);
+    CREATE TABLE Brand (id TEXT PRIMARY KEY, name TEXT UNIQUE, isActive INTEGER NOT NULL DEFAULT 1, defaultDiscountRate REAL, supplierQuoteRequiredAbove REAL);
     CREATE TABLE Product (id TEXT PRIMARY KEY, catalogNumber TEXT, name TEXT, brand TEXT, brandRecordId TEXT, category TEXT, subcategory TEXT,
       spec TEXT, salesUnit TEXT, imageUrl TEXT, pricingMode TEXT, inStock INTEGER, stockQuantity INTEGER, hazardous INTEGER, deletedAt TEXT,
       price REAL, originalPrice REAL, promotionalPrice REAL);
@@ -64,12 +64,12 @@ afterEach(async () => {
 });
 
 function product(id: string, options: { brand?: string; brandRecordId?: string; category?: string; subcategory?: string;
-  stock?: number; pricingMode?: string; hazardous?: boolean; deleted?: boolean } = {}) {
+  stock?: number; pricingMode?: string; hazardous?: boolean; deleted?: boolean; price?: number; originalPrice?: number | null; promotionalPrice?: number | null } = {}) {
   db.prepare(`INSERT INTO Product (id,catalogNumber,name,brand,brandRecordId,category,subcategory,spec,salesUnit,imageUrl,pricingMode,
     inStock,stockQuantity,hazardous,deletedAt,price,originalPrice,promotionalPrice) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(id, `SYN-${id}`, `Synthetic ${id}`, options.brand ?? 'BrandA', options.brandRecordId ?? null, options.category ?? null,
       options.subcategory ?? null, '2mL', '盒', null, options.pricingMode ?? 'fixed', 1, options.stock ?? 8, Number(options.hazardous ?? false),
-      options.deleted ? NOW.toISOString() : null, 27.45, 50, null);
+      options.deleted ? NOW.toISOString() : null, options.price ?? 27.45, options.originalPrice === undefined ? 50 : options.originalPrice, options.promotionalPrice ?? null);
 }
 
 function rule(id: string, links: Array<[productId: string, group: string, variantId?: string]>, options: { status?: string;
@@ -239,17 +239,28 @@ describe('registered promotion hubs', () => {
     }
   });
 
-  it('uses stock accounts and no raw prices, protecting inquiry and brand-policy prices for every audience', async () => {
-    db.prepare('INSERT INTO Brand VALUES (?, ?, ?, ?)').run('brand-protected', 'BrandB', 0.8, null);
-    product('PLAIN', { stock: 12 }); product('POLICY', { brand: 'BrandB', brandRecordId: 'brand-protected' });
-    product('LEGACY-BRAND', { brand: 'BrandB' });
+  it('uses stock accounts and no raw prices, pricing default-discount and promo SKUs while protecting inquiry and gated items', async () => {
+    db.prepare('INSERT INTO Brand (id, name, isActive, defaultDiscountRate, supplierQuoteRequiredAbove) VALUES (?, ?, ?, ?, ?)')
+      .run('brand-default', 'BrandB', 1, 0.8, null);
+    db.prepare('INSERT INTO Brand (id, name, isActive, defaultDiscountRate, supplierQuoteRequiredAbove) VALUES (?, ?, ?, ?, ?)')
+      .run('brand-gated', 'BrandGated', 1, 0.8, 40);
+    db.prepare('INSERT INTO Brand (id, name, isActive, defaultDiscountRate, supplierQuoteRequiredAbove) VALUES (?, ?, ?, ?, ?)')
+      .run('brand-inactive', 'BrandInactive', 0, 0.8, null);
+    product('PLAIN', { stock: 12 });
+    product('POLICY', { brand: 'BrandB', brandRecordId: 'brand-default', price: 0, originalPrice: 50 });
+    product('LEGACY-BRAND', { brand: 'BrandB', price: 0, originalPrice: 50 });
+    product('PROMO-POLICY', { brand: 'BrandB', brandRecordId: 'brand-default', price: 0, originalPrice: 50, promotionalPrice: 30 });
+    product('UNPRICED-POLICY', { brand: 'BrandB', brandRecordId: 'brand-default', price: 0, originalPrice: 0 });
+    product('GATED', { brand: 'BrandGated', brandRecordId: 'brand-gated', price: 40, originalPrice: 50 });
+    product('INACTIVE', { brand: 'BrandInactive', brandRecordId: 'brand-inactive', price: 40, originalPrice: 50 });
     product('INQUIRY', { pricingMode: 'inquiry' });
     db.prepare('INSERT INTO InventoryAccount VALUES (?,?,?,?)').run('account', 'PLAIN', null, 0);
     db.prepare('INSERT INTO ProductVariant VALUES (?,?,?,?,?,?,?,?)').run('plain-variant', 'PLAIN', 'SYN-VARIANT', '2mL', '盒', 17.23, 28, null);
     db.prepare('INSERT INTO ProductVariant VALUES (?,?,?,?,?,?,?,?)').run('fallback-variant', 'PLAIN', 'SYN-FALLBACK', '3mL', '盒', 18.12, 32, null);
     db.prepare('INSERT INTO InventoryAccount VALUES (?,?,?,?)').run('variant-stock', 'PLAIN', 'plain-variant', 7);
     rule('visible', [['PLAIN', 'main'], ['PLAIN', 'main', 'plain-variant'], ['PLAIN', 'main', 'fallback-variant'],
-      ['POLICY', 'benefit'], ['INQUIRY', 'benefit'], ['LEGACY-BRAND', 'benefit']], { definition: addon });
+      ['POLICY', 'benefit'], ['INQUIRY', 'benefit'], ['LEGACY-BRAND', 'benefit'],
+      ['PROMO-POLICY', 'benefit'], ['UNPRICED-POLICY', 'benefit'], ['GATED', 'benefit'], ['INACTIVE', 'benefit']], { definition: addon });
     const visitor = await getUnifiedPromotionHubDetail(client, hubA, 'visible', detailParams(), false, NOW);
     const member = await getUnifiedPromotionHubDetail(client, hubA, 'visible', detailParams(), true, NOW);
     expect(visitor?.main.items.find(({ variantId }) => variantId === null)).toMatchObject({ inStock: false, canAdd: false });
@@ -257,13 +268,24 @@ describe('registered promotion hubs', () => {
     expect(visitor?.main.items.find(({ variantId }) => variantId === 'fallback-variant')).toMatchObject({ inStock: false, displayPrice: null });
     expect(member?.main.items.find(({ variantId }) => variantId === 'plain-variant')?.displayPrice).toMatchObject({ salePrice: 17.23 });
     for (const result of [visitor, member]) {
-      expect(result?.benefit.items).toEqual(expect.arrayContaining([expect.objectContaining({ productId: 'POLICY', displayPrice: null, requiresInquiry: true, canAdd: false }),
+      expect(result?.benefit.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ productId: 'POLICY', requiresInquiry: false, canAdd: true,
+          displayPrice: expect.objectContaining({ salePrice: 40, strikethroughPrice: 50, isPromo: false, hasPrice: true }) }),
+        expect.objectContaining({ productId: 'LEGACY-BRAND', requiresInquiry: false, canAdd: true,
+          displayPrice: expect.objectContaining({ salePrice: 40, strikethroughPrice: 50, isPromo: false, hasPrice: true }) }),
+        expect.objectContaining({ productId: 'PROMO-POLICY', requiresInquiry: false, canAdd: true,
+          displayPrice: expect.objectContaining({ salePrice: 30, strikethroughPrice: 50, isPromo: true, hasPrice: true }) }),
+        expect.objectContaining({ productId: 'UNPRICED-POLICY', displayPrice: null, requiresInquiry: true, canAdd: false }),
+        expect.objectContaining({ productId: 'GATED', displayPrice: null, requiresInquiry: true, canAdd: false }),
+        expect.objectContaining({ productId: 'INACTIVE', displayPrice: null, requiresInquiry: true, canAdd: false }),
         expect.objectContaining({ productId: 'INQUIRY', displayPrice: null, requiresInquiry: true, canAdd: false }),
-        expect.objectContaining({ productId: 'LEGACY-BRAND', displayPrice: null, requiresInquiry: true, canAdd: false })]));
+      ]));
       for (const sku of [...result!.main.items, ...result!.benefit.items]) {
         expect(sku).not.toHaveProperty('price');
         expect(sku).not.toHaveProperty('originalPrice');
         expect(sku).not.toHaveProperty('protectedPricing');
+        expect(sku).not.toHaveProperty('brandPolicyId');
+        expect(sku).not.toHaveProperty('brandDefaultDiscountRate');
       }
     }
     const request = new Request('https://example.test/api/promotions/hub/visible?hub=synthetic-a');

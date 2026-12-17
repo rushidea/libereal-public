@@ -37,6 +37,25 @@ describe('pricing service', () => {
     await prisma.product.update({ where: { id: 'product_1' }, data: { originalPrice: 200 } });
     await expect(prisma.$transaction((tx) => assertBrandDiscountPricesCurrent(tx, verifiedItems, { userId: 'user_1' }))).rejects.toThrow('BRAND_DISCOUNT_PRICE_DRIFT');
   });
+  it('lets promotional prices win for direct-purchase default-discount SKUs while enforcing supplier quote gates', async () => {
+    await prisma.brand.create({ data: { id: 'brand_promo', name: 'CST', defaultDiscountRate: 0.7 } });
+    await prisma.product.update({ where: { id: 'product_1' }, data: { originalPrice: 100, promotionalPrice: null, minimumSalePrice: null } });
+    const line = [{ productId: 'product_1', name: '测试', price: 1, quantity: 1 }];
+    expect((await verifyAndPriceItems(line, { userId: 'user_1' })).verifiedItems[0]).toMatchObject({ unitPrice: 70 });
+
+    await prisma.product.update({ where: { id: 'product_1' }, data: { promotionalPrice: 50 } });
+    const promoResult = await verifyAndPriceItems(line, { userId: 'user_1' });
+    expect(promoResult.verifiedItems[0]).toMatchObject({ unitPrice: 50 });
+    expect(JSON.parse(promoResult.verifiedItems[0].pricingSnapshot)).toMatchObject({
+      discountPolicy: 'brand_priority', appliedSource: 'promotion:product-promotional-price',
+    });
+    await prisma.$transaction((tx) => assertBrandDiscountPricesCurrent(tx, promoResult.verifiedItems, { userId: 'user_1' }));
+    await prisma.product.update({ where: { id: 'product_1' }, data: { promotionalPrice: 45 } });
+    await expect(prisma.$transaction((tx) => assertBrandDiscountPricesCurrent(tx, promoResult.verifiedItems, { userId: 'user_1' }))).rejects.toThrow('BRAND_DISCOUNT_PRICE_DRIFT');
+
+    await prisma.brand.update({ where: { id: 'brand_promo' }, data: { supplierQuoteRequiredAbove: 80 } });
+    await expect(verifyAndPriceItems(line, { userId: 'user_1' })).rejects.toThrow('SUPPLIER_WRITTEN_QUOTE_REQUIRED');
+  });
   it('does not borrow a parent product catalogue price for a specification lacking its own price', async () => {
     await confirmBrand();
     await prisma.productVariant.create({ data: { id: 'variant_catalog', productId: 'product_1', catalogNumber: 'CAT-V', spec: '2 ml', price: 500 } });

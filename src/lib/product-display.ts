@@ -14,6 +14,11 @@ import { hasValidPromoPrice } from '@/lib/cart-promotions/matching';
 import { optionalCatalogReferenceCents } from '@/lib/promotion-catalog-pricing';
 import { isMissingRegistrationStageColumnError } from '@/lib/registration-stage';
 import {
+  computeBrandDefaultPrice,
+  requiresBrandQuoteForProduct,
+  type BrandPricingPolicy,
+} from '@/lib/supplier-quote-policy';
+import {
   getProductDisplayPrice,
   isFormalMemberUser,
   type ProductDisplayPrice,
@@ -56,32 +61,78 @@ export async function resolveIsFormalMember(): Promise<boolean> {
 export type ProtectedBrandPolicySet = {
   ids: ReadonlySet<string>;
   names: ReadonlySet<string>;
+  byId?: ReadonlyMap<string, BrandPricingPolicy>;
+  byName?: ReadonlyMap<string, BrandPricingPolicy>;
 };
 
 export async function resolveProtectedBrandPolicySet(): Promise<ProtectedBrandPolicySet> {
   if (!prisma.brand?.findMany) {
-    return { ids: new Set(), names: new Set() };
+    return { ids: new Set(), names: new Set(), byId: new Map(), byName: new Map() };
   }
   const rows = await prisma.brand.findMany({
     where: {
       OR: [
+        { isActive: false },
         { defaultDiscountRate: { not: null } },
         { supplierQuoteRequiredAbove: { not: null } },
       ],
     },
-    select: { id: true, name: true },
+    select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true },
   });
+  const byId = new Map<string, BrandPricingPolicy>();
+  const byName = new Map<string, BrandPricingPolicy>();
+  for (const row of rows as Array<{
+    id: string;
+    name: string;
+    isActive?: boolean | null;
+    defaultDiscountRate?: number | null;
+    supplierQuoteRequiredAbove?: number | null;
+  }>) {
+    if ('isActive' in row || 'defaultDiscountRate' in row || 'supplierQuoteRequiredAbove' in row) {
+      const policy: BrandPricingPolicy = {
+        id: row.id,
+        name: row.name,
+        isActive: row.isActive ?? true,
+        defaultDiscountRate: row.defaultDiscountRate ?? null,
+        supplierQuoteRequiredAbove: row.supplierQuoteRequiredAbove ?? null,
+      };
+      if (row.id) byId.set(row.id, policy);
+      if (row.name) byName.set(row.name, policy);
+    }
+  }
   return {
     ids: new Set(rows.map((row) => row.id)),
     names: new Set(rows.map((row) => row.name)),
+    byId,
+    byName,
   };
 }
 
-export function isProtectedBrandProduct(
+export function resolveBrandDisplayPolicy(
   product: { brand?: string | null; brandRecordId?: string | null },
+  protectedBrands?: ProtectedBrandPolicySet | null,
+): BrandPricingPolicy | null {
+  if (!protectedBrands) return null;
+  if (product.brandRecordId) {
+    const byId = protectedBrands.byId?.get(product.brandRecordId);
+    if (byId) return byId;
+  }
+  if (product.brand) {
+    const byName = protectedBrands.byName?.get(product.brand);
+    if (byName) return byName;
+  }
+  return null;
+}
+
+export function isProtectedBrandProduct(
+  product: { brand?: string | null; brandRecordId?: string | null; originalPrice?: number | null; promotionalPrice?: number | null },
   protectedBrands?: ProtectedBrandPolicySet | null,
 ): boolean {
   if (!protectedBrands) return false;
+  const policy = resolveBrandDisplayPolicy(product, protectedBrands);
+  if (policy) {
+    return requiresBrandQuoteForProduct(policy, product.originalPrice, product.promotionalPrice);
+  }
   if (product.brandRecordId) return protectedBrands.ids.has(product.brandRecordId);
   return Boolean(product.brand && protectedBrands.names.has(product.brand));
 }
@@ -102,12 +153,17 @@ export type DisplayProduct<T extends PriceCarryingFields> = Omit<
 
 /** 多规格商品的最低价（复刻原前端卡片逻辑：单规格用其价、多规格取最低） */
 function lowestVariantPrice(
-  variants: Array<{ price?: number | null; promotionalPrice?: number | null; pricingMode?: string | null }>,
+  variants: Array<{ price?: number | null; originalPrice?: number | null; promotionalPrice?: number | null; pricingMode?: string | null }>,
+  brandPolicy?: BrandPricingPolicy | null,
 ): number | null | undefined {
   const prices = variants
-    .filter((variant) => variant.pricingMode !== 'inquiry')
+    .filter((variant) => variant.pricingMode !== 'inquiry'
+      && !requiresBrandQuoteForProduct(brandPolicy, variant.originalPrice, variant.promotionalPrice))
     .map((variant) => {
-      const price = Number(variant.price);
+      const brandDefault = brandPolicy?.defaultDiscountRate != null
+        ? computeBrandDefaultPrice(variant.originalPrice, brandPolicy.defaultDiscountRate)
+        : null;
+      const price = Number(brandDefault ?? variant.price);
       const promo = Number(variant.promotionalPrice);
       const hasPrice = Number.isFinite(price) && price > 0;
       const hasPromo = Number.isFinite(promo) && promo > 0;
@@ -124,24 +180,44 @@ function lowestVariantPrice(
  * 返回值只含 displayPrice + 非价格字段。
  */
 export function attachDisplayPrice<
-  T extends PriceCarryingFields & { variants?: Array<{ price?: number | null; promotionalPrice?: number | null; pricingMode?: string | null }> },
+  T extends PriceCarryingFields & { variants?: Array<{ price?: number | null; originalPrice?: number | null; promotionalPrice?: number | null; pricingMode?: string | null }> },
 >(product: T, isFormalMember: boolean, protectedBrands?: ProtectedBrandPolicySet | null): DisplayProduct<T> {
   const variants = product.variants;
-  const requiresInquiry = product.pricingMode === 'inquiry' || isProtectedBrandProduct(product, protectedBrands);
-  const priceSource =
-    Array.isArray(variants) && variants.length > 0
-      ? {
-          ...product,
-          price: lowestVariantPrice(variants) ?? product.price,
-          originalPrice: null,
-          promotionalPrice: null,
-        }
-      : product;
+  const brandPolicy = resolveBrandDisplayPolicy(product, protectedBrands);
+  const hasVariants = Array.isArray(variants) && variants.length > 0;
+  const variantFloor = hasVariants ? lowestVariantPrice(variants, brandPolicy) : undefined;
+  const singleRequiresInquiry = product.pricingMode === 'inquiry' || isProtectedBrandProduct(product, protectedBrands);
+  const variantsRequireInquiry = !brandPolicy
+    ? isProtectedBrandProduct(product, protectedBrands)
+    : variantFloor == null && isProtectedBrandProduct(product, protectedBrands);
+  const requiresInquiry = hasVariants
+    ? (product.pricingMode === 'inquiry' || variantsRequireInquiry)
+    : singleRequiresInquiry;
+  const brandDefaultPrice = !hasVariants && !requiresInquiry && brandPolicy?.defaultDiscountRate != null
+    ? computeBrandDefaultPrice(product.originalPrice, brandPolicy.defaultDiscountRate)
+    : null;
+  const effectiveSinglePrice = brandDefaultPrice ?? product.price;
+  const effectiveSinglePromo = brandDefaultPrice != null && hasValidPromoPrice(product.promotionalPrice) && product.promotionalPrice! >= brandDefaultPrice
+    ? null
+    : product.promotionalPrice;
+  const priceSource = hasVariants
+    ? {
+        ...product,
+        price: variantFloor ?? (requiresInquiry ? 0 : product.price),
+        originalPrice: null,
+        promotionalPrice: null,
+      }
+    : {
+        ...product,
+        price: effectiveSinglePrice,
+        promotionalPrice: effectiveSinglePromo,
+      };
   const displayPrice = requiresInquiry
     ? { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false }
     : getProductDisplayPrice(priceSource, { isFormalMember });
   const { price, originalPrice, promotionalPrice, brandRecordId: _brandRecordId, ...rest } = product;
-  const catalogReference = !requiresInquiry && displayPrice.hasPrice && hasValidPromoPrice(price) && optionalCatalogReferenceCents(originalPrice);
+  const baseForCatalogRef = hasValidPromoPrice(priceSource.price) ? priceSource.price : price;
+  const catalogReference = !requiresInquiry && displayPrice.hasPrice && hasValidPromoPrice(baseForCatalogRef) && optionalCatalogReferenceCents(originalPrice);
   return {
     ...(rest as Omit<T, 'price' | 'originalPrice' | 'promotionalPrice' | 'brandRecordId'>),
     displayPrice,
@@ -174,15 +250,18 @@ export function sanitizeProductsWithVariants<
   return attachDisplayPrices(products, isFormalMember, protectedBrands).map((product, index) => {
     if (!product.variants?.length) return product;
     const { variants, ...rest } = product;
-    const requiresInquiry = products[index].pricingMode === 'inquiry' || isProtectedBrandProduct(products[index], protectedBrands);
+    const sourceProduct = products[index];
+    const brandPolicy = resolveBrandDisplayPolicy(sourceProduct, protectedBrands);
+    const legacyBlanketInquiry = !brandPolicy && isProtectedBrandProduct(sourceProduct, protectedBrands);
+    const parentInquiryOnly = sourceProduct.pricingMode === 'inquiry' || legacyBlanketInquiry;
     return {
       ...rest,
       // 变体处理函数会保留非价格字段，这里把类型还原为商品的变体类型
       variants: attachVariantsDisplayPrice(
         variants,
-        isFormalMember && !requiresInquiry,
-        requiresInquiry ? null : products[index].promotionalPrice,
-        { inquiryOnly: requiresInquiry },
+        isFormalMember && !parentInquiryOnly,
+        parentInquiryOnly ? null : sourceProduct.promotionalPrice,
+        { inquiryOnly: parentInquiryOnly, brandPolicy },
       ) as NonNullable<T['variants']>,
     };
   });
@@ -208,11 +287,15 @@ export function attachVariantsDisplayPrice<
   variants: T[],
   isFormalMember: boolean,
   parentPromotionalPrice?: number | null,
-  options?: { inquiryOnly?: boolean },
+  options?: { inquiryOnly?: boolean; brandPolicy?: BrandPricingPolicy | null },
 ): Array<Omit<T, 'price' | 'originalPrice' | 'promotionalPrice'> & { displayPrice?: ProductDisplayPrice; hasProductPromotionalPrice?: boolean; catalogReferenceCents?: number }> {
   return variants.map((variant) => {
     const { price, originalPrice, promotionalPrice, ...rest } = variant;
-    const isInquiryVariant = Boolean(options?.inquiryOnly || variant.pricingMode === 'inquiry');
+    const isInquiryVariant = Boolean(
+      options?.inquiryOnly
+      || variant.pricingMode === 'inquiry'
+      || requiresBrandQuoteForProduct(options?.brandPolicy, originalPrice, promotionalPrice),
+    );
     if (isInquiryVariant) {
       return {
         ...rest,
@@ -226,13 +309,17 @@ export function attachVariantsDisplayPrice<
       return base;
     }
     const catalogReference = optionalCatalogReferenceCents(originalPrice);
-    if (hasValidPromoPrice(price)) {
-      const salePrice = Math.min(price, ...promotionalPrices);
+    const brandDefaultPrice = options?.brandPolicy?.defaultDiscountRate != null
+      ? computeBrandDefaultPrice(originalPrice, options.brandPolicy.defaultDiscountRate)
+      : null;
+    const effectivePrice = brandDefaultPrice ?? price;
+    if (hasValidPromoPrice(effectivePrice)) {
+      const salePrice = Math.min(effectivePrice, ...promotionalPrices);
       return {
         ...base,
         price: salePrice,
         ...(catalogReference ? { catalogReferenceCents: catalogReference } : {}),
-        displayPrice: { salePrice, showGuestDiscount: false, isPromo: promotionalPrices.length > 0 && salePrice < price, hasPrice: true },
+        displayPrice: { salePrice, showGuestDiscount: false, isPromo: promotionalPrices.length > 0 && salePrice < effectivePrice, hasPrice: true },
       };
     }
     if (hasValidPromoPrice(promotionalPrice)) {

@@ -10,8 +10,8 @@ import {
   usesCatalogPrefixVariantFallback,
 } from '@/lib/product-variant-lookup';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
-import { attachDisplayPrice, attachDisplayPrices, attachVariantsDisplayPrice, isProtectedBrandProduct, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
-import { getProductDisplayPrice } from '@/lib/product-pricing';
+import { attachDisplayPrice, attachDisplayPrices, attachVariantsDisplayPrice, isProtectedBrandProduct, resolveBrandDisplayPolicy, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
+import { computeBrandDefaultPrice } from '@/lib/supplier-quote-policy';
 import { getSafeProductDocumentUrl } from '@/lib/product-detail-content';
 import { getProductImageUrl } from '@/lib/productImage';
 import { getProductReferenceImages } from '@/lib/product-reference-images';
@@ -468,10 +468,16 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   // 变体走 attachVariantsDisplayPrice：非正式会员的变体不携带任何价格（变体无 originalPrice，计算访客价会退化为会员价）。
   const isFormalMember = await resolveIsFormalMember();
   const protectedBrands = await resolveProtectedBrandPolicySet();
+  const brandPolicy = resolveBrandDisplayPolicy(product, protectedBrands);
   const productInquiryOnly = product.pricingMode === 'inquiry' || isProtectedBrandProduct(product, protectedBrands);
   const effectivePricingMode = productInquiryOnly ? 'inquiry' : product.pricingMode;
+  const brandDefaultPrice = !productInquiryOnly && brandPolicy?.defaultDiscountRate != null
+    ? computeBrandDefaultPrice(product.originalPrice, brandPolicy.defaultDiscountRate)
+    : null;
   const baseProductPrice =
-    product.promotionalPrice && product.promotionalPrice > 0 ? product.promotionalPrice : product.price;
+    product.promotionalPrice && product.promotionalPrice > 0
+      ? product.promotionalPrice
+      : (brandDefaultPrice ?? product.price);
   const rawDisplayProduct = attachDisplayPrice({ ...parsedProduct, brandRecordId: product.brandRecordId }, isFormalMember, protectedBrands);
   const displayProduct = {
     ...rawDisplayProduct,
@@ -484,7 +490,14 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
       pricingMode: effectivePricingMode,
     }),
   };
-  const rawDisplayVariants = attachVariantsDisplayPrice(relatedVariants, isFormalMember && !productInquiryOnly, undefined, { inquiryOnly: productInquiryOnly });
+  const legacyBlanketInquiry = productInquiryOnly && !brandPolicy;
+  const variantInquiryOnly = product.pricingMode === 'inquiry' || legacyBlanketInquiry;
+  const rawDisplayVariants = attachVariantsDisplayPrice(
+    relatedVariants,
+    isFormalMember && !variantInquiryOnly,
+    undefined,
+    { inquiryOnly: variantInquiryOnly, brandPolicy },
+  );
   const displayVariants = rawDisplayVariants.map((variant) => {
     const meta = variantCostMetaMap.get(variant.variantId ?? variant.id);
     return {
@@ -507,7 +520,11 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     isFormalMember,
     protectedBrands,
   );
-  const guestDisplayPrice = getProductDisplayPrice({ ...parsedProduct, pricingMode: effectivePricingMode }, { isFormalMember: false });
+  const guestDisplayPrice = attachDisplayPrice(
+    { ...parsedProduct, brandRecordId: product.brandRecordId, pricingMode: effectivePricingMode },
+    false,
+    protectedBrands,
+  ).displayPrice;
   const includesBasePackage = mergeProductPackageOptions(product, productVariants).some((option) => !option.id);
   const canonicalPath = productCanonicalPath(product.catalogNumber, product.brand);
   const referenceImages = getProductReferenceImages(product.imageUrl);

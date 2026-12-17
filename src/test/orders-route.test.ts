@@ -163,7 +163,7 @@ describe('POST /api/orders', () => {
         pricingMode TEXT NOT NULL DEFAULT 'fixed', originalPrice REAL, category TEXT, subcategory TEXT, inStock BOOLEAN NOT NULL DEFAULT 1, isListed BOOLEAN NOT NULL DEFAULT 1,
         promotionalPrice REAL, promotion BOOLEAN NOT NULL DEFAULT 0, costPrice REAL, minimumSalePrice REAL, subBrand TEXT, leadTime TEXT,
         hazardous BOOLEAN NOT NULL DEFAULT 0, stockQuantity INTEGER NOT NULL DEFAULT -1, deletedAt DATETIME, brandRecordId TEXT);
-      CREATE TABLE Brand (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, defaultDiscountRate REAL, supplierQuoteRequiredAbove REAL);
+      CREATE TABLE Brand (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, isActive BOOLEAN NOT NULL DEFAULT 1, defaultDiscountRate REAL, supplierQuoteRequiredAbove REAL);
       CREATE TABLE PromotionCatalogSelection (promotionId TEXT PRIMARY KEY, selectorsJson TEXT NOT NULL, frozenJson TEXT);
       CREATE TABLE ProductVariant (id TEXT PRIMARY KEY, productId TEXT NOT NULL, catalogNumber TEXT NOT NULL, spec TEXT NOT NULL,
         price REAL NOT NULL, isActive BOOLEAN NOT NULL DEFAULT 1, originalPrice REAL, promotionalPrice REAL, costPrice REAL, minimumSalePrice REAL);
@@ -312,9 +312,12 @@ describe('POST /api/orders', () => {
   });
 
   it.each([
-    { defaultDiscountRate: null, supplierQuoteRequiredAbove: null, status: 200 },
-    { defaultDiscountRate: 0.9, supplierQuoteRequiredAbove: null, status: 409 },
-    { defaultDiscountRate: null, supplierQuoteRequiredAbove: 100, status: 409 },
+    { isActive: true, defaultDiscountRate: null, supplierQuoteRequiredAbove: null, status: 200 },
+    { isActive: true, defaultDiscountRate: 0.9, supplierQuoteRequiredAbove: null, status: 200 },
+    { isActive: true, defaultDiscountRate: 0.9, supplierQuoteRequiredAbove: 100, status: 200 },
+    { isActive: false, defaultDiscountRate: 0.9, supplierQuoteRequiredAbove: null, status: 409 },
+    { isActive: true, defaultDiscountRate: null, supplierQuoteRequiredAbove: 50, status: 409 },
+    { isActive: true, defaultDiscountRate: 0.9, supplierQuoteRequiredAbove: 50, status: 409 },
   ])('uses the real brand-policy guard for a split unified promotion ($status)', async ({ status, ...brandPolicy }) => {
     const { assertBrandDiscountPricesCurrent } = await vi.importActual<typeof import('@/lib/pricing')>('@/lib/pricing');
     mocks.assertBrandDiscountPricesCurrent.mockImplementation(assertBrandDiscountPricesCurrent);
@@ -323,7 +326,7 @@ describe('POST /api/orders', () => {
       user: { findUnique: mocks.userFindUnique },
       order: { create: mocks.orderCreate },
       product: {
-        findUnique: vi.fn().mockResolvedValue({ brand: 'BrandX', brandRecordId: null }),
+        findUnique: vi.fn().mockResolvedValue({ brand: 'BrandX', brandRecordId: null, originalPrice: 100, promotionalPrice: null }),
         findMany: mocks.transactionProducts,
       },
       productVariant: { findMany: mocks.transactionVariants },
