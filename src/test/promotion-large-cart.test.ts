@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { buildUnifiedLegacyPromotionCandidates } from '@/lib/cart-promotions/service';
 import type { FixedPriceRuleConfig, StackDiscountRuleConfig } from '@/lib/cart-promotions/types';
-import { solvePromotionPlan } from '@/lib/promotion-plan-solver';
+import { solvePromotionPlanWithAssignments } from '@/lib/promotion-plan-solver';
 import { calculateUnifiedPromotionPricing } from '@/lib/unified-promotion-pricing';
 import type { BoundPromotion } from '@/data/promotion-calculation';
 import { enumeratePromotionCandidates, type CandidateCartLine } from '@/lib/promotion-candidate-enumerator';
@@ -22,7 +22,7 @@ it.each([['fixed', fixed, 500], ['stack', stack, 700]] as const)('prices 15 inde
   const lines = Array.from({ length: 15 }, (_, i) => source(i));
   const start = performance.now();
   const { candidates } = buildUnifiedLegacyPromotionCandidates(lines, now, [rule]);
-  const result = solvePromotionPlan(cart(lines), candidates);
+  const result = solvePromotionPlanWithAssignments(cart(lines), candidates);
   expect(result.totalCents).toBe(15 * unit);
   expect(result.promotionIds).toEqual([`legacy-cart:${rule.id}`]);
   recordMilliseconds(_name, start);
@@ -32,7 +32,7 @@ it('prices a 500-unit eligible cart with the exact fixed offer', () => {
   const lines = [source(0, 500)];
   const start = performance.now();
   const { candidates } = buildUnifiedLegacyPromotionCandidates(lines, now, [fixed]);
-  expect(solvePromotionPlan(cart(lines), candidates).totalCents).toBe(250000);
+  expect(solvePromotionPlanWithAssignments(cart(lines), candidates).totalCents).toBe(250000);
   recordMilliseconds('500-units', start);
 });
 
@@ -61,7 +61,7 @@ it('prices four main products and ten two-unit add-ons within one shared cart qu
   const lines = [...mains, ...addons];
   const start = performance.now();
   const { candidates } = buildUnifiedLegacyPromotionCandidates(lines, now, rules);
-  expect(solvePromotionPlan(cart(lines), candidates).totalCents).toBe(30000);
+  expect(solvePromotionPlanWithAssignments(cart(lines), candidates).totalCents).toBe(30000);
   recordMilliseconds('four-main-ten-addons', start);
 });
 
@@ -71,7 +71,7 @@ it('prices fifteen fixed and fifteen stack items together under competing activi
   const stackRule = { ...stack, terms: ['STACK-'] };
   const start = performance.now();
   const { candidates } = buildUnifiedLegacyPromotionCandidates(lines, now, [fixedRule, stackRule]);
-  expect(solvePromotionPlan(cart(lines), candidates).totalCents).toBe(15 * 500 + 15 * 700);
+  expect(solvePromotionPlanWithAssignments(cart(lines), candidates).totalCents).toBe(15 * 500 + 15 * 700);
   recordMilliseconds('mixed-fifteen-fixed-fifteen-stack', start);
 });
 
@@ -101,7 +101,7 @@ it.each([17, 20])('handles a synthetic seventeen-product topology and %i units w
   expect(lines.reduce((sum, line) => sum + line.quantity, 0)).toBe(units);
   const start = performance.now();
   const { candidates } = buildUnifiedLegacyPromotionCandidates(lines, now, active);
-  const result = solvePromotionPlan(cart(lines), candidates);
+  const result = solvePromotionPlanWithAssignments(cart(lines), candidates);
   expect(result.totalCents).toBe(units === 20 ? 16300 : 14900);
   recordMilliseconds(`seventeen-products-${units}-units-forty-one-rules`, start);
 });
@@ -143,7 +143,7 @@ it('prices all fifty-five two-unit allocations without repeatedly scanning off-c
     expect(claims.flatMap(({ priceBands }) => priceBands ?? [])
       .filter(({ source }) => source === 'promotion').reduce((sum, band) => sum + band.quantity, 0)).toBe(2);
   }
-  expect(solvePromotionPlan(cart, candidates).totalCents).toBe(999000);
+  expect(solvePromotionPlanWithAssignments(cart, candidates).totalCents).toBe(999000);
 });
 
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { solvePromotionPlan, solvePromotionPlanWithAssignments } from '@/lib/promotion-plan-solver';
+import { solvePromotionPlanWithAssignments } from '@/lib/promotion-plan-solver';
 import { promotionEngine } from '@/lib/cart-promotions/engine';
 import { buildUnifiedLegacyPromotionCandidates, enumerateLegacyAddonCandidates, enumerateLegacyGiftCandidates, canonicalLegacyRule, enumerateLegacyBundleCandidates, enumerateLegacyBuyNCandidates, enumerateLegacyStackCandidates, hasExceededSelectionAddonQuota, hasMisbrandedEligibleAddonMain, validateAddonPromotionLines, validatePromoMarks } from '@/lib/cart-promotions/service';
 import type { AddonRuleConfig, CartLine, GiftRuleConfig, BundleRuleConfig, BuyNGetMRuleConfig, StackDiscountRuleConfig } from '@/lib/cart-promotions/types';
@@ -123,7 +123,7 @@ describe('legacy selectable addon candidates', () => {
   const mainOne = { ...main, quantity: 1 }; const mainTwo = { ...mainOne, id: 'm2', productId: 'm2', product: { ...mainOne.product, id: 'm2' } };
   const selectedA = { ...a, promoMark: { ...a.promoMark, ruleId: 'ga' } }; const selectedB = { ...b, promoMark: { ...b.promoMark, ruleId: 'gb' } };
   const grouped = buildUnifiedLegacyPromotionCandidates([mainOne, mainTwo, selectedA, selectedB], new Date(), [groupA, groupB]);
-  const solution = solvePromotionPlan([mainOne, mainTwo, selectedA, selectedB].map((line) => ({ productId: line.productId, variantId: line.variantId, quantity: line.quantity, totalCents: line.quantity * line.unitPriceCents })), grouped.candidates);
+  const solution = solvePromotionPlanWithAssignments([mainOne, mainTwo, selectedA, selectedB].map((line) => ({ productId: line.productId, variantId: line.variantId, quantity: line.quantity, totalCents: line.quantity * line.unitPriceCents })), grouped.candidates);
   expect(solution.promotionIds.sort()).toEqual(['legacy-cart:ga', 'legacy-cart:gb']);
   const witnessed = grouped.candidates.find((entry) => entry.promotionId === 'legacy-cart:ga')!.sharedQuota!;
   expect(witnessed.groupId).toBe('shared');
@@ -134,7 +134,7 @@ describe('legacy selectable addon candidates', () => {
   const autoB = { ...groupB, id: 'auto-b', addonOptions: undefined, addonTerms: ['OPT-B'], addonPrice: 2 };
   const rawA = { ...a, promoMark: null }; const rawB = { ...b, promoMark: null };
   const automatic = buildUnifiedLegacyPromotionCandidates([mainOne, mainTwo, rawA, rawB], new Date(), [autoA, autoB]);
-  const autoPlan = solvePromotionPlan([mainOne, mainTwo, rawA, rawB].map((line) => ({ productId: line.productId, variantId: line.variantId, quantity: line.quantity, totalCents: line.quantity * line.unitPriceCents })), automatic.candidates);
+  const autoPlan = solvePromotionPlanWithAssignments([mainOne, mainTwo, rawA, rawB].map((line) => ({ productId: line.productId, variantId: line.variantId, quantity: line.quantity, totalCents: line.quantity * line.unitPriceCents })), automatic.candidates);
   expect(autoPlan.promotionIds.sort()).toEqual(['legacy-cart:auto-a', 'legacy-cart:auto-b']);
   const noSavings = { ...autoA, id: 'baseline-a', addonPrice: 3 };
   const discount = { ...autoB, id: 'baseline-b', addonPrice: 2 };
@@ -142,7 +142,7 @@ describe('legacy selectable addon candidates', () => {
   const backgroundCart = [mainOne, markedNoSavings, rawB];
   const background = buildUnifiedLegacyPromotionCandidates(backgroundCart, new Date(), [noSavings, discount]);
   expect(background.candidates.some((candidate) => candidate.sharedQuota?.baselineSelections.some((entry) => entry.sourceLineId === 'a'))).toBe(true);
-  const backgroundPlan = solvePromotionPlan(backgroundCart.map((line) => ({ productId: line.productId, variantId: line.variantId,
+  const backgroundPlan = solvePromotionPlanWithAssignments(backgroundCart.map((line) => ({ productId: line.productId, variantId: line.variantId,
     quantity: line.quantity, totalCents: line.quantity * line.unitPriceCents })), background.candidates);
   expect(backgroundPlan.promotionIds).toHaveLength(0);
   expect(backgroundPlan.totalCents).toBe(1000);
@@ -161,7 +161,7 @@ describe('legacy selectable addon candidates', () => {
   const crossCart = [x, y, rawA, rawB];
   const crossCandidates = [...enumerateLegacyAddonCandidates(crossCart, ruleX, new Date(), 100000, true),
     ...enumerateLegacyAddonCandidates(crossCart, ruleY, new Date(), 100000, true)];
-  const crossPlan = solvePromotionPlan(crossCart.map((line) => ({ productId: line.productId, variantId: line.variantId,
+  const crossPlan = solvePromotionPlanWithAssignments(crossCart.map((line) => ({ productId: line.productId, variantId: line.variantId,
     quantity: line.quantity, totalCents: line.quantity * line.unitPriceCents })), crossCandidates);
   expect(crossPlan.promotionIds).toHaveLength(1);
 
@@ -188,7 +188,7 @@ describe('per-source trusted prices for one SKU', () => {
    { sourceLineId: 'm', quantity: 1, unitCents: 8000, source: 'ordinary' },
    { sourceLineId: 'g', quantity: 1, unitCents: 0, source: 'promotion' },
   ]) });
-  expect(solvePromotionPlan([{ productId: 'p', variantId: null, quantity: 2, totalCents: null,
+  expect(solvePromotionPlanWithAssignments([{ productId: 'p', variantId: null, quantity: 2, totalCents: null,
    ordinaryBands: [{ sourceLineId: 'm', quantity: 1, unitCents: 8000 }, { sourceLineId: 'g', quantity: 1, unitCents: null }] }], [giftCandidate]).totalCents).toBe(8000);
 
 

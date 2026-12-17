@@ -42,14 +42,7 @@ export type QualifiedPlanCandidate = {
     totalAfterCents?: number; zeroPriceAuthorized?: boolean;
     priceBands?: Array<{ unitCents: number; quantity: number; source: 'ordinary' | 'promotion'; sourceLineId?: string }> }>;
 };
-export type PromotionPlan = { totalCents: number; promotionIds: string[]; allocationIds: string[] };
-
 /** Exact bounded search over actual payable totals, never a fabricated missing-price baseline. */
-export function solvePromotionPlan(cart: PromotionPlanLine[], candidates: QualifiedPlanCandidate[], maxNodes = 250000): PromotionPlan {
-  const { totalCents, promotionIds, allocationIds } = solvePromotionPlanWithAssignments(cart, candidates, maxNodes);
-  return { totalCents, promotionIds, allocationIds };
-}
-
 export function solvePromotionPlanWithAssignments(cart: PromotionPlanLine[], candidates: QualifiedPlanCandidate[],
   maxNodes = 250000, optionalCoverage?: ReadonlySet<string>) {
   if (!Number.isSafeInteger(maxNodes) || maxNodes < 1) throw new Error('INVALID_PROMOTION_SOLVER_BUDGET');

@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import QuoteConvertPanel from '@/components/account/QuoteConvertPanel';
+import { QuoteAcceptancePreview, QuoteQuantityEditor } from '@/components/account/QuoteQuantityEditor';
+import { QuoteQuantityNudgeNotice } from '@/components/account/QuoteQuantityNudge';
+import LegalConsentModal from '@/components/legal/LegalConsentModal';
 import { validateAcceptedQuantity } from '@/lib/quote-acceptance';
 import { quoteView, type QuoteRecord } from '@/lib/quote-records';
 import {
@@ -150,27 +153,62 @@ describe('quote view taxonomy', () => {
   });
 });
 
-describe('QuoteConvertPanel quantity nudge', () => {
+function QuoteNudgeHarness() {
+  const items = [
+    { id: 'reagent', name: 'PBS 缓冲液', catalogNumber: 'RG-1', price: 10, quantity: 1, category: '化学试剂' },
+    { id: 'consumable', name: '吸头', catalogNumber: 'CS-1', price: 2, quantity: 1, category: '材料合成' },
+    { id: 'instrument', name: '离心机', catalogNumber: 'IN-1', price: 100, quantity: 1, category: '仪器设备' },
+    { id: 'blank', name: '未分类', catalogNumber: 'XX-1', price: 3, quantity: 1 },
+  ];
+  const [quantities, setQuantities] = useState<number[]>(() => items.map((item) => item.quantity));
+  const [preview, setPreview] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
+  const lines = items.map((item, index) => ({ item, index, quantity: quantities[index] ?? item.quantity }));
+  const nudges = findQuoteQuantityNudges(lines.map((entry) => ({
+    key: entry.item.id,
+    name: entry.item.name,
+    catalogNumber: entry.item.catalogNumber,
+    quantity: entry.quantity,
+    category: entry.item.category,
+  })));
+  return (
+    <div>
+      {lines.map((entry) => (
+        <QuoteQuantityEditor
+          key={entry.item.id}
+          quotedQuantity={entry.item.quantity}
+          orderedQty={0}
+          value={entry.quantity}
+          onChange={(quantity) => setQuantities((current) => current.map((val, idx) => (idx === entry.index ? quantity : val)))}
+          className="w-24 rounded border px-2 py-1"
+        />
+      ))}
+      <button type="button" data-testid="quote-convert-submit" onClick={() => setPreview(true)}>提交订单</button>
+      {preview && (
+        <div>
+          <QuoteQuantityNudgeNotice nudges={nudges} />
+          <QuoteAcceptancePreview lines={lines.map((entry) => ({
+            name: entry.item.name,
+            quotedQuantity: entry.item.quantity,
+            quantity: entry.quantity,
+            unitPrice: entry.item.price,
+          }))} />
+          <button type="button" onClick={() => setPreview(false)}>取消</button>
+          <button type="button" onClick={() => { setPreview(false); setLegalOpen(true); }}>确认提交</button>
+        </div>
+      )}
+      <LegalConsentModal open={legalOpen} onClose={() => setLegalOpen(false)} onConfirm={() => setLegalOpen(false)} />
+    </div>
+  );
+}
+
+describe('QuoteQuantityNudgeNotice and QuoteQuantityEditor integration', () => {
   afterEach(() => {
     cleanup();
   });
 
   function panel() {
-    return render(
-      <QuoteConvertPanel
-        inquiryId="inq-1"
-        quote={{
-          id: 'q1',
-          version: 1,
-          items: [
-            { id: 'reagent', name: 'PBS 缓冲液', catalogNumber: 'RG-1', price: 10, quantity: 1, category: '化学试剂' },
-            { id: 'consumable', name: '吸头', catalogNumber: 'CS-1', price: 2, quantity: 1, category: '材料合成' },
-            { id: 'instrument', name: '离心机', catalogNumber: 'IN-1', price: 100, quantity: 1, category: '仪器设备' },
-            { id: 'blank', name: '未分类', catalogNumber: 'XX-1', price: 3, quantity: 1 },
-          ],
-        }}
-      />,
-    );
+    return render(<QuoteNudgeHarness />);
   }
 
   function setQuantity(index: number, quantity: number) {

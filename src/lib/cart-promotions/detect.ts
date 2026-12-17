@@ -1,16 +1,13 @@
 /**
- * 购物车促销检测（兼容层 + 统一入口）。
+ * 购物车促销检测与规则资格适配层。
  *
  * 所有检测/计算均委托给规则引擎（engine.ts + strategies/*），
- * 此处保留旧函数签名（detectAddonEligibility / calcAddonDiscount 等），
- * 供既有调用方（结算页、购物车标记）零改动使用。
- *
- * 统一入口：evaluateCartPromotions(items) 返回全部规则评估结果（含赠品/组合折扣）。
+ * 为购物车、商品详情页与加购校验提供状态转换与资格判断。
  */
 import type { CartItem, ProductCartItem } from '@/context/CartContext';
-import { CART_ADDON_RULES, PROMOTION_RULES, type AddonPromotionRule } from './rules';
+import { CART_ADDON_RULES, type AddonPromotionRule } from './rules';
 import { promotionEngine } from './engine';
-import type { CartLine, RuleConfig, RuleEvaluation } from './types';
+import type { CartLine, RuleEvaluation } from './types';
 import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
 import { hasValidPromoPrice } from './matching';
 import { getRuleLifecycle } from './lifecycle';
@@ -110,55 +107,4 @@ export function detectAddonEligibility(
     remainingQuota: (ev.details?.remainingQuota as number) ?? 0,
     shortfall: (ev.details?.shortfall as number) ?? 0,
   }));
-}
-
-/**
- * 兼容旧签名：换购优惠金额与明细（内部走引擎 adjustments）。
- */
-export function calcAddonDiscount(
-  items: CartItem[],
-  eligibility: AddonEligibility[],
-): {
-  addonDiscount: number;
-  lines: { catalogNumber: string; name: string; qty: number; original: number; discount: number }[];
-} {
-  const rules: RuleConfig[] = eligibility.map((e) => e.rule);
-  const evals = promotionEngine.evaluateAll(toCartLines(items), rules);
-  return summarizeAdjustments(evals);
-}
-
-/** 从评估结果汇总优惠明细（通用，供 /order 页渲染「优惠明细」区） */
-export function summarizeAdjustments(
-  evaluations: RuleEvaluation[],
-): {
-  addonDiscount: number;
-  lines: { catalogNumber: string; name: string; qty: number; original: number; discount: number }[];
-} {
-  const lines: { catalogNumber: string; name: string; qty: number; original: number; discount: number }[] = [];
-  let total = 0;
-  for (const adj of promotionEngine.dedupeAdjustments(evaluations)) {
-    const qty = (adj.meta?.qty as number) ?? 0;
-    const original = (adj.meta?.original as number) ?? 0;
-    lines.push({
-      catalogNumber: adj.catalogNumber ?? '',
-      name: (adj.meta?.name as string) ?? adj.name,
-      qty,
-      original,
-      discount: adj.amount,
-    });
-    total += adj.amount;
-  }
-  return { addonDiscount: Math.round(total * 100) / 100, lines };
-}
-
-/**
- * 统一入口：评估购物车命中的所有营销规则（换购/赠品/组合折扣）。
- * 返回按活动类型分类的评估结果，供结算确认页渲染活动提示 + 优惠明细。
- */
-export function evaluateCartPromotions(
-  items: CartItem[],
-  rules: RuleConfig[] = PROMOTION_RULES,
-  now: Date = new Date(),
-): RuleEvaluation[] {
-  return promotionEngine.evaluateAll(toCartLines(items), rules, now);
 }

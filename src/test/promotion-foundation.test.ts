@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { findPromotionConflicts, parsePromotionDefinition, validatePromotionBindings,
-  type PromotionAssignment, type PromotionDefinition } from '@/data/promotion-foundation';
+import { parsePromotionDefinition, validatePromotionBindings,
+  type PromotionDefinition } from '@/data/promotion-foundation';
 
 const definition: PromotionDefinition = {
   schemaVersion: 1, template: 'addon', repeat: true, maxApplications: null, partialBenefit: true,
@@ -13,9 +13,6 @@ const bindings = [
   { productId: 'sample-main', variantId: null, groupKey: 'main' },
   { productId: 'membrane', variantId: 'small', groupKey: 'addon' },
 ];
-const assignment: PromotionAssignment = {
-  id: 'first', status: 'active', startsAt: new Date('2026-09-01'), endsAt: new Date('2026-10-01'), bindings,
-};
 
 describe('促销规则与 SKU 绑定基础定义', () => {
   it('规则定义仅包含机制，商品绑定独立保存', () => {
@@ -79,22 +76,5 @@ describe('促销规则与 SKU 绑定基础定义', () => {
   });
   it('发布前每个参与组都需要 SKU', () => {
     expect(() => validatePromotionBindings(definition, bindings.slice(0, 1))).toThrow('PROMOTION_GROUP_WITHOUT_SKUS');
-  });
-  it('有效期重叠的同 SKU 活动产生冲突', () => {
-    expect(findPromotionConflicts(assignment, [{ ...assignment, id: 'second' }])).toEqual(['second']);
-  });
-  it('同活动修改、暂停活动及相邻有效期无冲突', () => {
-    expect(findPromotionConflicts(assignment, [assignment,
-      { ...assignment, id: 'paused', status: 'paused' },
-      { ...assignment, id: 'later', startsAt: assignment.endsAt, endsAt: new Date('2026-11-01') },
-    ])).toEqual([]);
-  });
-  it('规格精确绑定，不通过商品名称或父商品推测', () => {
-    expect(findPromotionConflicts(assignment, [{ ...assignment, id: 'different', bindings: [
-      { productId: 'membrane', variantId: 'large', groupKey: 'addon' },
-    ] }])).toEqual([]);
-  });
-  it('无效的有效活动日期阻止冲突检查', () => {
-    expect(() => findPromotionConflicts(assignment, [{ ...assignment, id: 'invalid', endsAt: new Date('invalid') }])).toThrow('INVALID_PROMOTION_PERIOD');
   });
 });

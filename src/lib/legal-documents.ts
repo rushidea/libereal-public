@@ -100,29 +100,6 @@ export async function listAllLegalDocumentsAdmin() {
   return docs;
 }
 
-export async function updateLegalDocument(
-  id: string,
-  patch: Partial<{
-    published: boolean;
-    requireRegister: boolean;
-    requireCheckout: boolean;
-    showOnLegalPage: boolean;
-    showOnOpenPlatform: boolean;
-    sortOrder: number;
-    description: string | null;
-  }>,
-) {
-  return prisma.legalDocument.update({
-    where: { id },
-    data: patch,
-  });
-}
-
-export async function getRequiredLegalDocumentIds(context: 'register' | 'checkout') {
-  const consent = await getRequiredLegalConsent(context);
-  return consent.requiredIds;
-}
-
 export type LegalAcceptanceSnapshot = {
   acceptedAt: string;
   documents: Array<{ id: string; version: string }>;
@@ -140,14 +117,6 @@ export async function getRequiredLegalConsent(
       documents: docs.map((doc) => ({ id: doc.id, version: doc.version })),
     } satisfies LegalAcceptanceSnapshot,
   };
-}
-
-export async function getRequiredLegalDocumentSnapshot(
-  context: 'register' | 'checkout',
-  acceptedAt = new Date(),
-): Promise<LegalAcceptanceSnapshot> {
-  const consent = await getRequiredLegalConsent(context, acceptedAt);
-  return consent.snapshot;
 }
 
 export function validateAcceptedLegalIds(
