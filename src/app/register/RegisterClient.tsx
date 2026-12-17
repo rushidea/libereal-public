@@ -530,6 +530,10 @@ function RegisterForm() {
                 />
               </div>
 
+              <p className={`mt-3 text-xs leading-relaxed ${uiSurfaces.mutedText}`}>
+                本网站仅面向高校、科研院所及企业实验室采购人员（不向 18 岁以下未成年人提供服务）。请勿提交患者临床隐私、人类遗传资源或涉密科研数据。
+              </p>
+
               <LegalConsentChecklist
                 context="register"
                 acceptedIds={acceptedLegalIds}

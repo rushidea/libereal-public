@@ -2,7 +2,6 @@
 
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Suspense, useEffect, useState } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, Users, X } from 'lucide-react';
@@ -492,7 +491,7 @@ function ProtocolsContent() {
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {filteredCommunity.map((recipe) => {
                     const content = recipe.content;
-                    const displayName = recipe.wechatNickname || recipe.authorName || '匿名用户';
+                    const displayName = '匿名科研用户';
                     const link =
                       recipe.type === 'protocol'
                         ? `/protocols/user/${recipe.id}`
@@ -531,18 +530,7 @@ function ProtocolsContent() {
                         <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--brand-color-hairline)] pt-3">
                           <div className="flex min-w-0 items-center gap-2">
                             <div className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--brand-color-primary-bg)] text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
-                              {recipe.displayAvatarUrl ? (
-                                <Image
-                                  src={recipe.displayAvatarUrl}
-                                  alt={displayName}
-                                  width={24}
-                                  height={24}
-                                  className="h-full w-full object-cover"
-                                  suppressHydrationWarning
-                                />
-                              ) : (
-                                displayName.charAt(0).toUpperCase()
-                              )}
+                              匿
                             </div>
                             <span className={`truncate text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                               {displayName}

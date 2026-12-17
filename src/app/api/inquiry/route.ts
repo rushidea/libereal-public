@@ -32,7 +32,7 @@ type InquiryBody = {
 export async function POST(req: NextRequest) {
   const ip = getTrustedClientIp(req);
 
-  const { allowed, remaining, resetIn } = await rateLimitAsyncWithWindow(`inquiry:${ip}`, INQUIRY_IP_LIMIT_PER_WINDOW, INQUIRY_IP_WINDOW_MS);
+  const { allowed, resetIn } = await rateLimitAsyncWithWindow(`inquiry:${ip}`, INQUIRY_IP_LIMIT_PER_WINDOW, INQUIRY_IP_WINDOW_MS);
   if (!allowed) {
     return NextResponse.json(
       { error: '请求过于频繁，请稍后再试。', retryAfter: Math.ceil(resetIn / 1000) },
@@ -279,15 +279,18 @@ export async function POST(req: NextRequest) {
 
     sendAdminOperationalEmail({
       subject: 'LIBEREAL · 新询价单',
-      message: `新询价单 ${id}，客户：${name}（${institution || email}）`,
+      message: `新询价单 ${id}（${itemsArray.length} 项），请登录管理后台查看详情。`,
       path: '/admin/inquiries',
     });
 
-    console.log(`=== New Inquiry #${id} ===`);
-    console.log(`IP: ${ip} | UserId: ${sessionUserId ?? 'anonymous'} | Remaining: ${remaining} | Status: ${initialStatus}`);
-    console.log(`From: ${name} <${email}> | ${phone} | ${institution}`);
-    console.log(`Items: ${itemsArray.length}`);
-    console.log('============================');
+    console.log(
+      JSON.stringify({
+        event: 'inquiry_created',
+        id,
+        status: initialStatus,
+        itemsCount: itemsArray.length,
+      }),
+    );
 
     return NextResponse.json({ success: true, id, message: 'Inquiry received', status: initialStatus });
   } catch (err) {

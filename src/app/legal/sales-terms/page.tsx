@@ -28,7 +28,7 @@ export default function SalesTermsPage() {
           </Link>
         </div>
         <h1 className="text-[var(--brand-color-text)] mb-2 text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">销售条款与条件</h1>
-        <p className="mb-8 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">更新日期：2026年7月17日</p>
+        <p className="mb-8 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">更新日期：2026年12月17日</p>
 
         <article className={`${uiSurfaces.panel} space-y-8 p-4 [overflow-wrap:anywhere] [&_p]:leading-[1.75] [&_strong]:font-medium sm:space-y-10 sm:p-8`}>
 
@@ -63,7 +63,7 @@ export default function SalesTermsPage() {
           <section>
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">三、支付条款</h2>
             <HangingList className="!text-[length:var(--type-body)] leading-[1.75]" items={[
-              <><strong>支付宝预付：</strong>采购方应在订单创建后 24 小时内完成付款。逾期未付且订单尚未成立或尚未进入履行的，订单可以自动失效或取消，采购方无需支付未发生的货款。</>,
+              <><strong>支付宝预付：</strong>采购方应在订单创建后 24 小时内完成付款。逾期未付且订单尚未成立或尚未进入履行的，订单可以自动失效或取消，采购方无需支付未发生的货款。本站不提供在线现金充值或预付储值卡销售；历史留存账户余额仍可在结算页正常抵扣订单金额。</>,
               <>支付宝付款完成后，订单取消、退货和退款按合同约定、法定解除权及本站售后程序处理。已付款订单不得通过普通状态变更跳过退款审核。</>,
               <><strong>交货后付款：</strong>对公转账、锐竞和喀斯玛采用授信采购。订单确认时占用授信额度，全部交货后开始计算账期，默认账期为 30 天；订单或书面协议另有约定的，从其约定。</>,
               <>采购方内部报销、经费审批、发票流转、项目结题、人员变动或第三方采购平台处理延迟，不构成延期付款或拒绝付款的免责事由。</>,
@@ -145,7 +145,7 @@ export default function SalesTermsPage() {
           <section>
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">十、隐私与数据保护</h2>
             <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] leading-relaxed">
-              我们按照《个人信息保护法》和《网络安全法》处理您的个人信息。您的订单信息、联系方式及交易记录仅用于订单处理和客户服务，不会提供给第三方用于商业目的。了解更多，请阅读我们的《隐私政策》。
+              我们按照《个人信息保护法》《网络安全法》及《网络数据安全管理条例》处理您的个人信息。您的订单信息、联系方式及交易记录仅用于订单处理、交付开票和客户服务，不会向无关第三方出售或提供。了解完整处理清单、保存期限与申诉删除渠道，请阅读我们的<Link href="/privacy" className={`${uiSurfaces.textInteractive} underline underline-offset-2`}>《隐私政策》</Link>。
             </p>
           </section>
 

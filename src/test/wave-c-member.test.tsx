@@ -334,6 +334,14 @@ describe('组织操作目标边界', () => {
     expect(screen.getByRole('button', { name: '添加成员' })).toBeEnabled();
   });
 
+  it('hides online Alipay cash top-up by default and shows offline corporate transfer guidance', () => {
+    const onBalanceChange = vi.fn();
+    render(<PointsTopupSection balance={groupBalance('synthetic-group')} onBalanceChange={onBalanceChange} />);
+    expect(screen.getByText('预付充值说明')).toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton', { name: '购买蓝色积分' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /支付宝支付/ })).toBeNull();
+  });
+
   it('never reads the payment redirect from a response after the viewer changes', async () => {
     const topup = deferred();
     const redirect = vi.fn(() => '/synthetic-payment-page');
@@ -346,12 +354,12 @@ describe('组织操作目标边界', () => {
     });
     const onBalanceChange = vi.fn();
     const balance = groupBalance('synthetic-group');
-    const view = render(<PointsTopupSection balance={balance} onBalanceChange={onBalanceChange} />);
+    const view = render(<PointsTopupSection balance={balance} onBalanceChange={onBalanceChange} topupEnabled />);
     fireEvent.change(screen.getByRole('spinbutton', { name: '购买蓝色积分' }), { target: { value: '12.34' } });
     fireEvent.click(screen.getByRole('button', { name: '支付宝支付 ¥12.34' }));
     expect(mocks.fetch).toHaveBeenCalledWith('/api/points/topup', expect.objectContaining({ method: 'POST' }));
     mocks.viewer = 'synthetic-member-b';
-    view.rerender(<PointsTopupSection balance={null} onBalanceChange={onBalanceChange} />);
+    view.rerender(<PointsTopupSection balance={null} onBalanceChange={onBalanceChange} topupEnabled />);
     await act(async () => { topup.resolve(); });
     expect(redirect).not.toHaveBeenCalled();
     expect(onBalanceChange).not.toHaveBeenCalled();

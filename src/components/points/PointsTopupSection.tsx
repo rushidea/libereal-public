@@ -32,9 +32,10 @@ export type PointsBalanceView = {
 type Props = {
   balance: PointsBalanceView | null;
   onBalanceChange: () => void;
+  topupEnabled?: boolean;
 };
 
-export default function PointsTopupSection({ balance, onBalanceChange }: Props) {
+export default function PointsTopupSection({ balance, onBalanceChange, topupEnabled = false }: Props) {
   const [targetType, setTargetType] = useState<'personal' | 'group'>('personal');
   const [points, setPoints] = useState('');
   const cents = parseBluePointsToCents(points);
@@ -273,50 +274,61 @@ export default function PointsTopupSection({ balance, onBalanceChange }: Props) 
         </div>
       </div>
 
-      <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-5`}>
-        <h3 className={`mb-3 font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>购买蓝色积分（1 蓝分 = 1 元，保留两位小数）</h3>
-        <div className="mb-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setTargetType('personal')} aria-pressed={targetType === 'personal'}
-            className={`min-h-[44px] px-3 py-1.5 rounded-lg text-[length:var(--type-body)] font-medium ${
-              targetType === 'personal' ? `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!` : uiSurfaces.button
-            } min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
-          >
-            个人账户
-          </button>
-          <button
-            type="button"
-            onClick={() => setTargetType('group')} aria-pressed={targetType === 'group'}
-            disabled={!groupUsable}
-            className={`min-h-[44px] px-3 py-1.5 rounded-lg text-[length:var(--type-body)] font-medium disabled:opacity-40 ${
-              targetType === 'group' ? `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!` : uiSurfaces.button
-            } min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
-          >
-            课题组账户
-          </button>
+      {topupEnabled ? (
+        <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-5`}>
+          <h3 className={`mb-3 font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>购买蓝色积分（1 蓝分 = 1 元，保留两位小数）</h3>
+          <div className="mb-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setTargetType('personal')} aria-pressed={targetType === 'personal'}
+              className={`min-h-[44px] px-3 py-1.5 rounded-lg text-[length:var(--type-body)] font-medium ${
+                targetType === 'personal' ? `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!` : uiSurfaces.button
+              } min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
+            >
+              个人账户
+            </button>
+            <button
+              type="button"
+              onClick={() => setTargetType('group')} aria-pressed={targetType === 'group'}
+              disabled={!groupUsable}
+              className={`min-h-[44px] px-3 py-1.5 rounded-lg text-[length:var(--type-body)] font-medium disabled:opacity-40 ${
+                targetType === 'group' ? `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!` : uiSurfaces.button
+              } min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
+            >
+              课题组账户
+            </button>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2 max-w-md">
+            <InputAffix
+              label="购买蓝色积分"
+              suffix="蓝分"
+              type="number"
+              min={0.01}
+              step="0.01"
+              value={points}
+              onChange={(e) => setPoints(e.target.value)}
+              placeholder="输入蓝色积分（如 1.11）"
+              className="flex-1 tabular-nums"
+            />
+            <LoadingButton onClick={handleTopup} loading={loading} disabled={!cents} className={`self-end ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>
+              支付宝支付 {formatYuanFromCents(cents ?? 0)}
+            </LoadingButton>
+          </div>
+          <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)] mt-2">
+            1 蓝分 = 1 元，保留两位小数。下单可全额抵扣，永不过期。
+          </p>
+          {error && <p role="alert" className="mt-2 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{pointsDisplayText(error)}</p>}
         </div>
-        <div className="flex flex-col sm:flex-row gap-2 max-w-md">
-          <InputAffix
-            label="购买蓝色积分"
-            suffix="蓝分"
-            type="number"
-            min={0.01}
-            step="0.01"
-            value={points}
-            onChange={(e) => setPoints(e.target.value)}
-            placeholder="输入蓝色积分（如 1.11）"
-            className="flex-1 tabular-nums"
-          />
-          <LoadingButton onClick={handleTopup} loading={loading} disabled={!cents} className={`self-end ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>
-            支付宝支付 {formatYuanFromCents(cents ?? 0)}
-          </LoadingButton>
+      ) : (
+        <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-5`}>
+          <h3 className={`mb-2 font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>预付充值说明</h3>
+          <p className={`text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
+            在线现金充值通道已关闭。采购订单可直接在结算页使用支付宝即时支付；已有钱包与课题组余额仍可在订单结算时正常抵扣。如需对公预付款，请联系商务（
+            <a href="mailto:sales@libereal.cn" className={`${uiSurfaces.textInteractive} hover:underline`}>sales@libereal.cn</a>
+            ）办理线下对公转账。
+          </p>
         </div>
-        <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)] mt-2">
-          1 蓝分 = 1 元，保留两位小数。下单可全额抵扣，永不过期。
-        </p>
-        {error && <p role="alert" className="mt-2 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{pointsDisplayText(error)}</p>}
-      </div>
+      )}
 
       <div className={`${uiSurfaces.panel} rounded-brand border-[var(--surface-border)] p-5`}>
         <h3 className={`mb-3 flex items-center gap-2 font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
