@@ -456,7 +456,7 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
     // Reject Blue Points on third-party orders in confirm-items & prepay-settlement while allowing Green Points
     // (covered in dedicated test below after fresh inquiry setup)
 
-    // Admin cannot overwrite items directly on a dual-wallet order (preserves allocation snapshots)
+    // Admin CAN reprice items on an unpaid/pending dual-wallet order and re-allocate snapshots/wallets cleanly
     asUser(admin);
     const editItemsAttempt = await orderPATCH(
       new NextRequest(`http://localhost:3000/api/orders/${orderId}`, {
@@ -468,8 +468,36 @@ describe('Dual-wallet quote confirm-items & prepay-settlement', () => {
       }),
       { params: Promise.resolve({ id: orderId }) },
     );
-    expect(editItemsAttempt.status).toBe(409);
-    expect(await editItemsAttempt.json()).toMatchObject({ error: 'DUAL_WALLET_ORDER_ITEMS_LOCKED' });
+    expect(editItemsAttempt.status, await editItemsAttempt.clone().text()).toBe(200);
+    const repricedOrder = await prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: { orderItems: true, adjustments: true },
+    });
+    // At ¥500 on T5 (10% cap = 5000 pts), excess 1000 pts are refunded -> total = ¥450
+    expect(repricedOrder.subtotal).toBe(500);
+    expect(repricedOrder.total).toBe(450);
+    expect(repricedOrder.rebatePointsUsed).toBe(5000);
+    expect(repricedOrder.orderItems[0].unitPrice).toBe(500);
+    expect(repricedOrder.orderItems[0].rebatePointsAllocated).toBe(5000);
+    expect(repricedOrder.rebatePointsEarned).toBe(repricedOrder.orderItems[0].rebatePointsEarned);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).rebatePoints).toBe(1000);
+
+    // Lowering price further to ¥420 (margin 9.5% -> T2, 2% cap = 840 pts) refunds another 4160 green points
+    const lowerAgain = await orderPATCH(
+      new NextRequest(`http://localhost:3000/api/orders/${orderId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [{ catalogNumber: 'SYN-Q-T5', name: 'Synthetic Quote Product', quantity: 1, unitPrice: 420 }],
+        }),
+      }),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(lowerAgain.status).toBe(200);
+    const loweredOrder = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    expect(loweredOrder.rebatePointsUsed).toBe(840);
+    expect(loweredOrder.total).toBe(411.6);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).rebatePoints).toBe(5160);
   });
 
   it('blocks org co-member from spending another user’s dual wallet when confirming their org inquiry', async () => {

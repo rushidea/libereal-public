@@ -69,6 +69,8 @@ type Order = {
   status: string;
   creditReviewPending?: boolean;
   paymentMethod?: string;
+  invoiceTitle?: string | null;
+  invoiceTaxId?: string | null;
   paidAt?: string | null;
   payment?: AlipayPaymentSummary | null;
   adjustments: Array<{ id: string; label: string; amount: number; reason?: string | null }>;
@@ -481,8 +483,16 @@ function OrdersContent({ viewer }: { viewer: string }) {
                                 </div>
                               </div>
                               {selectedOrder.paymentMethod && (
-                                <div className="text-right text-[length:var(--type-body)] text-gray-600">
-                                  付款方式：<span className="font-medium text-orange-600">{translatePaymentMethod(selectedOrder.paymentMethod)}</span>
+                                <div className="space-y-1 text-right text-[length:var(--type-body)] text-gray-600">
+                                  <div>
+                                    付款方式：<span className="font-medium text-orange-600">{translatePaymentMethod(selectedOrder.paymentMethod)}</span>
+                                  </div>
+                                  {selectedOrder.invoiceTitle && (
+                                    <div>发票抬头：<span className="text-gray-800 dark:text-slate-900">{selectedOrder.invoiceTitle}</span></div>
+                                  )}
+                                  {selectedOrder.invoiceTaxId && (
+                                    <div>组织机构代码：<span className="font-mono tabular-nums text-gray-800 dark:text-slate-900">{selectedOrder.invoiceTaxId}</span></div>
+                                  )}
                                 </div>
                               )}
                               {selectedOrder.status === 'pending' && selectedOrder.creditReviewPending && (
@@ -568,9 +578,15 @@ function OrdersContent({ viewer }: { viewer: string }) {
                         </div>
                       )}
                       {selectedOrder.paymentMethod && (
-                        <div>
-                          <p className="text-[length:var(--type-meta)] text-gray-500 mb-1">付款方式</p>
+                        <div className="space-y-1">
+                          <p className="text-[length:var(--type-meta)] text-gray-500">付款方式</p>
                           <p className="text-orange-600 font-medium">{translatePaymentMethod(selectedOrder.paymentMethod)}</p>
+                          {selectedOrder.invoiceTitle && (
+                            <p className="text-[length:var(--type-meta)] text-gray-700 dark:text-slate-900">发票抬头：{selectedOrder.invoiceTitle}</p>
+                          )}
+                          {selectedOrder.invoiceTaxId && (
+                            <p className="font-mono text-[length:var(--type-meta)] tabular-nums text-gray-700 dark:text-slate-900">组织机构代码：{selectedOrder.invoiceTaxId}</p>
+                          )}
                         </div>
                       )}
                       {selectedOrder.status === 'pending' && selectedOrder.creditReviewPending && (

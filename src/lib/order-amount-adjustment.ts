@@ -14,6 +14,12 @@ const AMOUNT_LOCKED_STATUSES = new Set([
   'partially_shipped',
 ]);
 
+const PROTECTED_ADJUSTMENT_TYPES = new Set([
+  'points_redeem',
+  'rebate_points_redeem',
+  'cash_wallet_redeem',
+]);
+
 export type OrderAmountChange =
   | { op: 'create'; type: string; label: string; amount: number; reason: string | null }
   | { op: 'delete'; adjustmentId: string };
@@ -62,6 +68,9 @@ export async function applyOrderAmountAdjustment(
     ? order.adjustments.find((item) => item.id === deleteId) ?? null
     : null;
   if (deleteId && !removed) throw new Error('ADJUSTMENT_NOT_FOUND');
+  if (removed && PROTECTED_ADJUSTMENT_TYPES.has(removed.type)) {
+    throw new Error('ORDER_AMOUNT_LOCKED');
+  }
 
   const nextAdjustments = removed
     ? order.adjustments.filter((item) => item.id !== removed.id)

@@ -380,11 +380,18 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(screen.getByText(/\+6,640 Green Point/)).toBeInTheDocument();
     expect(screen.queryByText(/返 8%/)).toBeNull();
 
-    // Select a non-alipay payment method to submit straight to /api/orders
+    // Select a non-alipay payment method and verify corporate invoice validation before filling fields
     fireEvent.click(screen.getByLabelText('对公转账'));
+    expect(screen.getByText(/请仔细核对发票抬头与组织机构代码/)).toBeVisible();
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /确认下单/ })).toBeEnabled();
     });
+    fireEvent.click(screen.getByRole('button', { name: /确认下单/ }));
+    expect((await screen.findAllByText('选择对公转账时请填写发票抬头'))[0]).toBeVisible();
+    expect(screen.queryByRole('button', { name: '同意并确认提交' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/发票抬头/), { target: { value: '合成测试大学' } });
+    fireEvent.change(screen.getByLabelText(/组织机构代码/), { target: { value: '91110000000000001X' } });
     fireEvent.click(screen.getByRole('button', { name: /确认下单/ }));
     const confirmModalBtn = await screen.findByRole('button', { name: '同意并确认提交' });
     fireEvent.click(confirmModalBtn);
@@ -393,6 +400,9 @@ describe('Dual-wallet UI integration & badges', () => {
       expect(orderPayloads).toHaveLength(1);
     });
     expect(orderPayloads[0]).toMatchObject({
+      paymentMethod: 'bank_transfer',
+      invoiceTitle: '合成测试大学',
+      invoiceTaxId: '91110000000000001X',
       pointsMode: 'dual_wallet',
       walletSource: 'personal',
       requestedCashWalletCents: 12000,

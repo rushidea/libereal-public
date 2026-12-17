@@ -715,7 +715,7 @@ describe('credit summary helpers and admin credit UI', () => {
     fireEvent.click(within(reviewSection).getByRole('button', { name: '收起调额面板' }));
     expect(within(reviewSection).queryByText(/授信额度与账期调整/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('button', { name: '核对接单明细' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: '确认接单' })[0]!);
     const acceptancePanel = within((await screen.findAllByRole('region', { name: '订单确认明细' }))[0]!);
     expect(acceptancePanel.getByText(/测试抗体.*× 1/)).toBeInTheDocument();
     expect(acceptancePanel.getByText(/账期 30 天/)).toBeInTheDocument();
@@ -734,7 +734,7 @@ describe('credit summary helpers and admin credit UI', () => {
     });
     expect(alertSpy).not.toHaveBeenCalledWith('CREDIT_LIMIT_EXCEEDED');
 
-    fireEvent.click(screen.getAllByRole('button', { name: '核对接单并通知客户' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: '确认接单并通知客户' })[0]!);
     const notifyPanel = within((await screen.findAllByRole('region', { name: '订单确认明细' }))[0]!);
     expect(notifyPanel.getByText(/订单合计.*13,230/)).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([, opts]) => opts?.method === 'POST')).toBe(false);

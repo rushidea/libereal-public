@@ -391,7 +391,14 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
       const currentAttempt = acceptanceAttemptsRef.current[inquiryId];
       const normalizedLegalIds = [...new Set(acceptedLegalIds)].sort();
       const groupId = settlement.groupId ?? '';
-      const paymentFingerprint = JSON.stringify({ method: settlement.paymentMethod, personalPoints: settlement.personalPoints, groupPoints: settlement.groupPoints, groupId });
+      const paymentFingerprint = JSON.stringify({
+        method: settlement.paymentMethod,
+        invoiceTitle: settlement.invoiceTitle ?? '',
+        invoiceTaxId: settlement.invoiceTaxId ?? '',
+        personalPoints: settlement.personalPoints,
+        groupPoints: settlement.groupPoints,
+        groupId,
+      });
       const matches = currentAttempt
         && currentAttempt.quoteId === quoteId && currentAttempt.quoteVersion === quoteVersion
         && JSON.stringify(currentAttempt.itemIndices) === JSON.stringify(itemIndices)
@@ -417,6 +424,8 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
           acceptanceAttemptId: attemptId,
           acceptedLegalIds,
           paymentMethod: settlement.paymentMethod || undefined,
+          invoiceTitle: settlement.invoiceTitle || undefined,
+          invoiceTaxId: settlement.invoiceTaxId || undefined,
           personalPoints: settlement.personalPoints,
           groupPoints: settlement.groupPoints,
           groupId: settlement.groupId,

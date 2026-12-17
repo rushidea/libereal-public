@@ -566,6 +566,8 @@ model Order {
   total           Float    @default(0)
   status          String   @default("pending")  // unpaid | pending | confirmed | partially_shipped | shipped | completed | cancelled | closed
   paymentMethod   String?
+  invoiceTitle    String?  @map("invoice_title")
+  invoiceTaxId    String?  @map("invoice_tax_id")
   legalAcceptedIds String?  // JSON: string[] consent document ids at order placement
   legalAcceptedSnapshot String? // JSON: accepted document ids, versions, and acceptance time
 

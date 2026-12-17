@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { Archive, Ban, Check, Clock, Edit3, ExternalLink, Package, Plus, RotateCcw, Save, ShieldAlert, Trash2, Truck } from 'lucide-react';
 import { isAdminMfaStepUpResponse } from '@/components/admin/AdminMfaStepUpDialog';
@@ -18,6 +18,7 @@ import { commerceLineWarningPrompt } from '@/lib/commerce-line-review';
 import { CREDIT_STATUS_LABELS, isOrderCreditReviewSummary } from '@/lib/credit-summary';
 import type { MerchantOrderApprovalPreview } from '@/lib/order-approval';
 import { canTransitionOrder, displayedOrderStatus, isOrderStatus } from '@/lib/order-domain';
+import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { formatBluePointsFromCents } from '@/lib/points';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { AdminOrderProductPicker, type PickedOrderCatalogLine } from './AdminOrderProductPicker';
@@ -142,6 +143,14 @@ function OrderDetailContent({
   const [adjReason, setAdjReason] = useState('');
   const [savingAdjustment, setSavingAdjustment] = useState(false);
 
+  // Corporate invoice editing
+  const [editingInvoice, setEditingInvoice] = useState(false);
+  const [invoiceTitleInput, setInvoiceTitleInput] = useState('');
+  const [invoiceTaxIdInput, setInvoiceTaxIdInput] = useState('');
+  const [savingInvoice, setSavingInvoice] = useState(false);
+
+  const approvalSectionRef = useRef<HTMLDivElement>(null);
+
   const canWriteOrders = !permissions || permissions.includes('orders.write');
   const canWriteFinance = !permissions || permissions.includes('finance.write');
   const canAdjustAmount = !permissions || permissions.includes('orders.write') || permissions.includes('finance.write');
@@ -167,7 +176,7 @@ function OrderDetailContent({
   const showCreditReviewPanel = Boolean(
     detailCreditReview && (detailCreditReview.needsReview || detailCreditReview.flaggedAtSubmission),
   );
-  const editingTerms = pendingEdits > 0 || addingToOrder || creditEditorOpen || pointsRefundLoading || savingAddress || savingAdjustment;
+  const editingTerms = pendingEdits > 0 || addingToOrder || creditEditorOpen || pointsRefundLoading || savingAddress || savingAdjustment || savingInvoice;
 
   const currentItemsSubtotal = orderItems.reduce(
     (sum, item) => sum + Number(item.price ?? 0) * Number(item.quantity ?? 1),
@@ -177,8 +186,12 @@ function OrderDetailContent({
     ? order.adjustmentTotal
     : (order.adjustments ?? []).reduce((sum, adj) => sum + adj.amount, 0);
   const pointsDiscount = order.pointsDiscount || 0;
+  const hasPointsAdjustmentRow = (order.adjustments ?? []).some((adj) =>
+    ['points_redeem', 'rebate_points_redeem', 'cash_wallet_redeem'].includes(adj.type),
+  );
+  const effectivePointsDiscountForPreview = hasPointsAdjustmentRow ? 0 : pointsDiscount;
   const displayedGrandTotal = unsavedItems
-    ? Math.max(0, Math.round((currentItemsSubtotal + adjustmentTotal - pointsDiscount) * 100) / 100)
+    ? Math.max(0, Math.round((currentItemsSubtotal + adjustmentTotal - effectivePointsDiscountForPreview) * 100) / 100)
     : order.total;
 
   async function persistItems(items: AdminOrderItem[], options: { confirmed?: boolean; stepUpToken?: string } = {}) {
@@ -351,6 +364,49 @@ function OrderDetailContent({
     }
   }
 
+  async function saveInvoiceInfo(stepUpToken?: string) {
+    if (!order) return;
+    const invoiceCheck = validateCorporateInvoiceInput({
+      paymentMethod: order.paymentMethod,
+      invoiceTitle: invoiceTitleInput,
+      invoiceTaxId: invoiceTaxIdInput,
+      required: true,
+    });
+    if (!invoiceCheck.ok) {
+      setActionError(invoiceCheck.error);
+      return;
+    }
+    setSavingInvoice(true);
+    setActionError('');
+    try {
+      const res = await fetch(`/api/orders/${order.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          invoiceTitle: invoiceCheck.invoiceTitle,
+          invoiceTaxId: invoiceCheck.invoiceTaxId,
+          ...(stepUpToken ? { stepUpToken } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({})) as { error?: string; requiredPermission?: string };
+      if (!res.ok) {
+        if (!stepUpToken && isAdminMfaStepUpResponse(res.status, data.error)) {
+          await beginMfaStepUp((grantToken) => saveInvoiceInfo(grantToken));
+          return;
+        }
+        setActionError(orderActionErrorMessage(data));
+        return;
+      }
+      setEditingInvoice(false);
+      show('开票信息已更新', 'success');
+      await fetchData();
+    } catch {
+      setActionError('保存开票信息失败，请稍后重试。');
+    } finally {
+      setSavingInvoice(false);
+    }
+  }
+
   async function openOrderApproval(via: OrderApprovalIntent['via']) {
     if (!order) return;
     setActionError('');
@@ -369,6 +425,14 @@ function OrderDetailContent({
       return;
     }
     setApproval({ via, preview: order.approvalPreview });
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        const target = approvalSectionRef.current;
+        if (target && typeof target.scrollIntoView === 'function') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      });
+    }
   }
 
   async function submitOrderApproval(intent: OrderApprovalIntent, stepUpToken?: string) {
@@ -635,7 +699,7 @@ function OrderDetailContent({
                           order.status === s ? ORDER_STATUS_CONFIG[s].color : `${uiSurfaces.buttonSecondary}`
                         }`}
                       >
-                        {s === 'confirmed' && order.status !== s ? '核对接单明细' : ORDER_STATUS_CONFIG[s].label}
+                        {s === 'confirmed' && order.status !== s ? '确认接单' : ORDER_STATUS_CONFIG[s].label}
                       </button>
                     ))}
                   </div>
@@ -649,20 +713,22 @@ function OrderDetailContent({
                     onClick={() => void openOrderApproval('quote')}
                     className={`w-full text-sm font-medium ${uiSurfaces.buttonPrimary} ${workbenchControl}`}
                   >
-                    {order.approvalPreview.action === 'accept_order' ? '核对接单并通知客户' : '核对并发送报价'}
+                    {order.approvalPreview.action === 'accept_order' ? '确认接单并通知客户' : '核对并发送报价'}
                   </button>
                 )}
 
-                {approval && (
-                  <MerchantOrderApproval
-                    intent={approval}
-                    stale={approval.preview.version !== order.approvalPreview?.version}
-                    submitting={submittingApproval}
-                    disabled={editingTerms || unsavedItems || !canWriteOrders}
-                    onConfirm={() => void submitOrderApproval(approval)}
-                    onClose={() => setApproval(null)}
-                  />
-                )}
+                <div ref={approvalSectionRef}>
+                  {approval && (
+                    <MerchantOrderApproval
+                      intent={approval}
+                      stale={approval.preview.version !== order.approvalPreview?.version}
+                      submitting={submittingApproval}
+                      disabled={editingTerms || unsavedItems || !canWriteOrders}
+                      onConfirm={() => void submitOrderApproval(approval)}
+                      onClose={() => setApproval(null)}
+                    />
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -829,6 +895,83 @@ function OrderDetailContent({
                       </select>
                     </label>
                     {lockReason && <p className="mt-1 text-xs text-[var(--text-secondary)]">{lockReason}</p>}
+                  </div>
+                )}
+                {(normalizeOrderPaymentMethod(order.paymentMethod) === 'bank_transfer' || order.invoiceTitle || order.invoiceTaxId) && (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-[var(--text-secondary)]">对公转账开票信息</span>
+                      {canWriteOrders
+                        && !archivedTab
+                        && !['completed', 'cancelled', 'closed'].includes(order.status)
+                        && normalizeOrderPaymentMethod(order.paymentMethod) === 'bank_transfer'
+                        && !editingInvoice && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInvoiceTitleInput(order.invoiceTitle || '');
+                            setInvoiceTaxIdInput(order.invoiceTaxId || '');
+                            setEditingInvoice(true);
+                          }}
+                          className={`inline-flex items-center gap-1 text-xs font-medium ${uiSurfaces.textInteractive}`}
+                        >
+                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                          编辑开票信息
+                        </button>
+                      )}
+                    </div>
+                    {editingInvoice ? (
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <label className="text-xs text-[var(--text-secondary)]">
+                          发票抬头
+                          <input
+                            type="text"
+                            value={invoiceTitleInput}
+                            onChange={(e) => setInvoiceTitleInput(e.target.value)}
+                            className={`mt-1 w-full px-2.5 py-1.5 text-sm ${uiSurfaces.input}`}
+                          />
+                        </label>
+                        <label className="text-xs text-[var(--text-secondary)]">
+                          组织机构代码
+                          <input
+                            type="text"
+                            value={invoiceTaxIdInput}
+                            onChange={(e) => setInvoiceTaxIdInput(e.target.value)}
+                            className={`mt-1 w-full px-2.5 py-1.5 font-mono text-sm uppercase ${uiSurfaces.input}`}
+                          />
+                        </label>
+                        <div className="flex gap-2 sm:col-span-2">
+                          <button
+                            type="button"
+                            disabled={savingInvoice}
+                            onClick={() => void saveInvoiceInfo()}
+                            className={`inline-flex items-center gap-1 px-3 ${uiSurfaces.buttonPrimary} ${workbenchControl}`}
+                          >
+                            <Save className="h-3.5 w-3.5" />
+                            {savingInvoice ? '保存中…' : '保存开票信息'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingInvoice}
+                            onClick={() => setEditingInvoice(false)}
+                            className={`px-3 ${uiSurfaces.buttonGhost} ${workbenchControl}`}
+                          >
+                            取消
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-1.5 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+                        <div>
+                          <p className="text-xs text-[var(--text-secondary)]">发票抬头</p>
+                          <p className="text-[var(--text-title)]">{order.invoiceTitle || '未填写'}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-[var(--text-secondary)]">组织机构代码</p>
+                          <p className="font-mono tabular-nums text-[var(--text-title)]">{order.invoiceTaxId || '未填写'}</p>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1219,7 +1362,7 @@ function OrderDetailContent({
                   </dt>
                   <dd className="flex items-center gap-2 font-medium text-[var(--text-title)]">
                     <span>{adj.amount >= 0 ? `+${formatCurrency(adj.amount)}` : formatCurrency(adj.amount)}</span>
-                    {canAdjustAmount && !archivedTab && !['completed', 'cancelled', 'closed'].includes(order.status) && (
+                    {canAdjustAmount && !archivedTab && !['completed', 'cancelled', 'closed'].includes(order.status) && !['points_redeem', 'rebate_points_redeem', 'cash_wallet_redeem'].includes(adj.type) && (
                       <button
                         type="button"
                         disabled={savingAdjustment}
