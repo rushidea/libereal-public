@@ -16,7 +16,6 @@ import { GET as archivedGET } from '@/app/api/admin/inquiries/archived/route';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getTestDb, closeTestDb, seedAdmin, seedUser, clearAllTables } from './db-helpers';
-import { calculateOrderPoints } from '@/lib/points';
 
 function seedInquiry(db: ReturnType<typeof getTestDb>, inquiry: {
   id: string;
@@ -687,9 +686,10 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
     expect(confirmation.action).toBe('partial_accept');
     expect(JSON.parse(confirmation.details).items[0]).toMatchObject({ quotedQuantity: 2, orderedQuantity: 1, quantity: 1 });
     const event = db.prepare('SELECT metadata FROM OrderEvent').get() as { metadata: string };
-    const metadata = JSON.parse(event.metadata) as { pointsBasisAmount: number; earnablePoints: number; pointsRedeemed: number };
+    const metadata = JSON.parse(event.metadata) as { pointsBasisAmount: number; pointsMode: string; earnablePoints: number; pointsRedeemed: number };
     expect(metadata.pointsBasisAmount).toBe(1000);
-    expect(metadata.earnablePoints).toBe(calculateOrderPoints(1000));
+    expect(metadata.pointsMode).toBe('legacy_none');
+    expect(metadata.earnablePoints).toBe(0);
     expect(metadata.pointsRedeemed).toBe(0);
   });
 

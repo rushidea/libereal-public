@@ -389,12 +389,22 @@ export async function POST(
 
       const fullyCoveredByPoints = orderTotal <= 0;
       const orderStatus = fullyCoveredByPoints ? 'pending' : initialOrderStatus(orderPaymentMethod);
-      const pointsAudit = {
-        ...quoteAcceptancePointsAudit(orderTotal),
-        pointsRedeemed: dualPreview
-          ? dualPreview.allocation.totals.redeemedRebatePoints
-          : (settled?.pointsBreakdown?.personalPoints ?? 0) + (settled?.pointsBreakdown?.groupPoints ?? 0),
-      };
+      const legacyPointsRedeemed =
+        (settled?.pointsBreakdown?.personalPoints ?? 0) + (settled?.pointsBreakdown?.groupPoints ?? 0);
+      const basePointsAudit = quoteAcceptancePointsAudit(
+        orderTotal,
+        dualPreview
+          ? {
+              policyVersion: dualPreview.allocation.policyVersion,
+              earnedRebatePoints: dualPreview.allocation.totals.earnedRebatePoints,
+              redeemedRebatePoints: dualPreview.allocation.totals.redeemedRebatePoints,
+              cashWalletCentsUsed: dualPreview.allocation.totals.cashWalletCentsUsed,
+            }
+          : null,
+      );
+      const pointsAudit = dualPreview
+        ? basePointsAudit
+        : { ...basePointsAudit, pointsRedeemed: legacyPointsRedeemed };
       const { orderId, allOrdered, creditReviewRequired, creditReviewSummary } = await withAllocatedInquiryOrderNumber(prisma, id, async (tx, orderId, inquiryOrderSeq) => {
         let allOrdered = false;
         if (isAdmin || inquiry.userId !== user.id) await assertCustomerNotDeactivated(tx, inquiry.userId, inquiry.email);
