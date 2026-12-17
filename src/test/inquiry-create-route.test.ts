@@ -11,6 +11,14 @@ import { getTestDb, closeTestDb, seedUser, clearAllTables } from './db-helpers';
 
 const authMock = auth as unknown as Mock;
 const beforeInquiryTransaction = vi.hoisted(() => vi.fn());
+const sendAdminOperationalEmailMock = vi.hoisted(() =>
+  vi.fn(async () => ({ ok: true, provider: 'console' as const, skipped: true })),
+);
+
+vi.mock('@/lib/mail', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/mail')>();
+  return { ...actual, sendAdminOperationalEmail: sendAdminOperationalEmailMock };
+});
 
 vi.mock('@/data/inquiry-order-number', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/data/inquiry-order-number')>();
@@ -334,5 +342,46 @@ describe('POST /api/inquiry', () => {
     const row = db.prepare('SELECT productId, unitPrice, metadata FROM InquiryItem').get() as { metadata: string };
     expect(row).toMatchObject({ productId: 'prod_1', unitPrice: null });
     expect(JSON.parse(row.metadata)).toMatchObject({ variantId: 'priced-pack' });
+  });
+
+  it('does not log or email plaintext customer PII on inquiry creation', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'pii_check_user', email: 'buyer@test.com', role: 'customer' });
+    authMock.mockResolvedValue({
+      user: { id: 'pii_check_user', email: 'buyer@test.com', name: 'PII User', role: 'customer', sessionId: 'pii-session' },
+    });
+    sendAdminOperationalEmailMock.mockClear();
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    try {
+      const response = await inquiryPOST(
+        makeReq(
+          validBody({
+            name: '王五测试客户',
+            email: 'wangwu-secret@lab.example',
+            phone: '13912349876',
+            institution: '保密生物实验室',
+          }),
+          '10.0.15.99',
+        ),
+      );
+      expect(response.status).toBe(200);
+
+      expect(sendAdminOperationalEmailMock).toHaveBeenCalledTimes(1);
+      const emailPayload = JSON.stringify(sendAdminOperationalEmailMock.mock.calls);
+      expect(emailPayload).not.toContain('王五测试客户');
+      expect(emailPayload).not.toContain('wangwu-secret@lab.example');
+      expect(emailPayload).not.toContain('13912349876');
+      expect(emailPayload).not.toContain('保密生物实验室');
+
+      const logOutput = logSpy.mock.calls.flat().join('\n');
+      expect(logOutput).not.toContain('王五测试客户');
+      expect(logOutput).not.toContain('wangwu-secret@lab.example');
+      expect(logOutput).not.toContain('13912349876');
+      expect(logOutput).not.toContain('保密生物实验室');
+      expect(logOutput).toContain('inquiry_created');
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });

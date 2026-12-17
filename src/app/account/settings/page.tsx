@@ -838,8 +838,8 @@ function AccountSettings() {
           </div>
 
           <div className="libereal-panel rounded-brand-lg p-4 mb-6">
-            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">社区展示信息</h2>
-            <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-4">当您贡献实验方案或配方被批准公开时，以下信息将显示在贡献者处。</p>
+            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">个人展示信息</h2>
+            <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-4">仅用于您本人账户内展示昵称与头像；提交公开的科研经验或配方经管理员审核后仅以匿名形式发布，不会对外展示您的姓名、微信昵称或头像。</p>
             <div className="space-y-4">
               <div>
                 <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">微信昵称</label>
@@ -879,7 +879,7 @@ function AccountSettings() {
               disabled={saving}
               className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] rounded-xl font-medium hover:bg-[var(--brand-color-primary-active)]! disabled:opacity-50 transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]"
             >
-              {saving ? '保存中...' : saved ? <><CheckCircle size={16} /> 已保存</> : '保存社区信息'}
+              {saving ? '保存中...' : saved ? <><CheckCircle size={16} /> 已保存</> : '保存个人展示信息'}
             </button>
           </div>
 
@@ -969,6 +969,24 @@ function AccountSettings() {
               <LoadingButton onClick={() => void handlePasswordChange()} loading={passwordSaving} loadingLabel="正在修改密码" className={`mt-6 w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>修改密码</LoadingButton>
           </div>
           )}
+
+          <div className="libereal-panel rounded-brand-lg p-4 mt-6">
+            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 flex items-center gap-2 libereal-heading-balance">
+              <Mail size={16} className="text-[var(--brand-color-text-secondary)]" />
+              账号注销与个人信息删除
+            </h2>
+            <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] leading-relaxed mb-4">
+              在无未完成订单及未结清对公账款的前提下，您可发邮件至{' '}
+              <span className="font-medium text-[var(--brand-color-text)]">legal@libereal.cn</span>{' '}
+              申请注销账号并删除或匿名化处理您的账户个人资料；我们将在核验身份后 15 个工作日内完成处理。依据《电子商务法》及国家财税规定，已成交订单、合同快照及发票档案需自交易完成之日起依法保存不少于 3 年，到期后统一删除或彻底匿名化。
+            </p>
+            <a
+              href="mailto:legal@libereal.cn?subject=%E8%B4%A6%E5%8F%B7%E6%B3%A8%E9%94%80%E4%B8%8E%E4%B8%AA%E4%BA%BA%E4%BF%A1%E6%81%AF%E5%88%A0%E9%99%A4%E7%94%B3%E8%AF%B7"
+              className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-brand px-4 py-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+            >
+              发送账号注销 / 删除申请邮件（legal@libereal.cn）
+            </a>
+          </div>
             </div>
           </div>
         </div>

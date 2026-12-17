@@ -1,7 +1,32 @@
-import { describe, expect, it } from 'vitest';
-import { validateAcceptedLegalIds } from '@/lib/legal-documents';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  count: vi.fn(),
+  createMany: vi.fn(),
+  updateMany: vi.fn(),
+}));
+
+vi.mock('@/lib/prisma', () => ({
+  prisma: {
+    legalDocument: {
+      count: mocks.count,
+      createMany: mocks.createMany,
+      updateMany: mocks.updateMany,
+    },
+  },
+}));
+
+import { LEGAL_DOCUMENT_SEEDS } from '@/data/legal-documents';
+import { ensureLegalDocumentsSeeded, validateAcceptedLegalIds } from '@/lib/legal-documents';
 
 describe('validateAcceptedLegalIds', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.count.mockResolvedValue(LEGAL_DOCUMENT_SEEDS.length);
+    mocks.createMany.mockResolvedValue({ count: LEGAL_DOCUMENT_SEEDS.length });
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+  });
+
   it('accepts when all required ids are present', () => {
     const result = validateAcceptedLegalIds(['a', 'b'], ['a', 'b']);
     expect(result.ok).toBe(true);
@@ -16,5 +41,57 @@ describe('validateAcceptedLegalIds', () => {
   it('rejects non-array input', () => {
     const result = validateAcceptedLegalIds(null, ['a']);
     expect(result.ok).toBe(false);
+  });
+
+  it('keeps compliance versions updated and hides unrevised open-platform contract seed', () => {
+    const byId = new Map(LEGAL_DOCUMENT_SEEDS.map((doc) => [doc.id, doc]));
+    expect(byId.get('site-privacy')?.version).toBe('2026-12-17');
+    expect(byId.get('site-terms')?.version).toBe('2026-12-17');
+    expect(byId.get('site-sales-terms')?.version).toBe('2026-12-17');
+
+    const supplierDoc = byId.get('supplier-agreement');
+    expect(supplierDoc?.published).toBe(true);
+    expect(supplierDoc?.showOnOpenPlatform).toBe(true);
+
+    const openPlatformDoc = byId.get('open-platform');
+    expect(openPlatformDoc?.published).toBe(false);
+    expect(openPlatformDoc?.showOnLegalPage).toBe(false);
+    expect(openPlatformDoc?.showOnOpenPlatform).toBe(false);
+  });
+
+  it('syncs legacy legal document versions idempotently on first call when rows already exist', async () => {
+    await ensureLegalDocumentsSeeded();
+    await ensureLegalDocumentsSeeded();
+
+    expect(mocks.createMany).not.toHaveBeenCalled();
+    expect(mocks.updateMany).toHaveBeenCalledTimes(4);
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: 'site-privacy', version: '2025-01-01' },
+      data: { version: '2026-12-17' },
+    });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ['site-terms', 'site-sales-terms'] },
+        version: { in: ['2026-07-17', '2026-07-17.3'] },
+      },
+      data: { version: '2026-12-17' },
+    });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: 'supplier-agreement', showOnOpenPlatform: false },
+      data: { showOnOpenPlatform: true },
+    });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'open-platform',
+        version: '2026-06-30',
+        description: '厂家/品牌方入驻开放平台的合作协议。',
+      },
+      data: {
+        published: false,
+        showOnLegalPage: false,
+        showOnOpenPlatform: false,
+        description: '待法务修订（当前自营采购模式暂不对外展示）。',
+      },
+    });
   });
 });

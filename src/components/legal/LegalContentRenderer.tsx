@@ -115,6 +115,40 @@ export default function LegalContentRenderer({
                   </div>
                 );
               }
+              if (block.type === 'table') {
+                return (
+                  <div
+                    key={blockIdx}
+                    className="overflow-x-auto rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)]"
+                  >
+                    <table className="w-full border-collapse text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)]">
+                          {block.headers.map((header, headerIdx) => (
+                            <th key={headerIdx} className={`px-3 py-2 font-medium ${uiSurfaces.titleText}`}>
+                              {header}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--brand-color-border)]">
+                        {block.rows.map((row, rowIdx) => (
+                          <tr key={rowIdx}>
+                            {row.map((cell, cellIdx) => (
+                              <td
+                                key={cellIdx}
+                                className={`px-3 py-2 align-top leading-relaxed ${uiSurfaces.textSecondary}`}
+                              >
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              }
               return (
                 <div
                   key={blockIdx}

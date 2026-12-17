@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
@@ -44,6 +44,7 @@ describe('Alipay points top-up redirect', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv('AUTH_URL', 'https://libereal.cn');
+    vi.stubEnv('CASH_WALLET_TOPUP_ENABLED', 'true');
     mocks.requireActiveSession.mockResolvedValue(owner);
     mocks.topupFindUnique.mockResolvedValue(pendingTopup);
     mocks.getAlipaySdk.mockReturnValue({
@@ -129,5 +130,19 @@ describe('Alipay points top-up redirect', () => {
     expect(response.status).toBe(400);
     expect(mocks.topupFindUnique).not.toHaveBeenCalled();
     expect(mocks.pageExecute).not.toHaveBeenCalled();
+  });
+
+  it('returns 403 when cash wallet top-up is disabled by default', async () => {
+    vi.stubEnv('CASH_WALLET_TOPUP_ENABLED', '');
+
+    const response = await redirectToAlipay(redirectRequest('PTTEST001'));
+
+    expect(response.status).toBe(403);
+    expect(mocks.topupFindUnique).not.toHaveBeenCalled();
+    expect(mocks.pageExecute).not.toHaveBeenCalled();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 });

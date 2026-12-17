@@ -119,6 +119,7 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('CASH_WALLET_TOPUP_ENABLED', 'true');
     clearAllTables(getTestDb());
     seedAdmin(getTestDb());
     seedUser(getTestDb(), {
@@ -134,10 +135,19 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
 
   afterEach(() => {
     setPointsTierPolicyForTest(null);
+    vi.unstubAllEnvs();
   });
 
   afterAll(() => {
     closeTestDb();
+  });
+
+  it('rejects POST /api/points/topup with 403 when CASH_WALLET_TOPUP_ENABLED is unset', async () => {
+    vi.stubEnv('CASH_WALLET_TOPUP_ENABLED', '');
+    const res = await topupPOST(
+      jsonReq('https://libereal.cn/api/points/topup', { amountYuan: 100, targetType: 'personal' }),
+    );
+    expect(res.status).toBe(403);
   });
 
   it('completes cash topup -> Alipay notify (idempotent) -> balance & wallet-filtered logs E2E', async () => {

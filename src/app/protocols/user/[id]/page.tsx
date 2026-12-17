@@ -2,7 +2,6 @@
 
 import { RelativeTime } from '@/components/ui/RelativeTime';
 import { useEffect, useState } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
@@ -83,7 +82,7 @@ export default function UserProtocolDetailPage() {
   }
 
   const content = recipe.content as ProtocolContent;
-  const displayName = recipe.wechatNickname || recipe.authorName || '匿名用户';
+  const displayName = '匿名科研用户';
   const parsed = parseProtocolSteps(content.steps || []);
   const dotClass = DIFFICULTY_DOT_CLASS[content.difficulty] ?? 'bg-[var(--brand-color-neutral)]';
   const tips = (content.tips || []).filter((t) => t.trim());
@@ -153,18 +152,7 @@ export default function UserProtocolDetailPage() {
 
             <div className="mt-5 flex items-center gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--brand-color-primary-bg)] text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
-                {recipe.displayAvatarUrl ? (
-                  <Image
-                    src={recipe.displayAvatarUrl}
-                    alt={displayName}
-                    width={32}
-                    height={32}
-                    className="h-full w-full object-cover"
-                    suppressHydrationWarning
-                  />
-                ) : (
-                  displayName.charAt(0).toUpperCase()
-                )}
+                匿
               </div>
               <div className="min-w-0 flex-1">
                 <p className={`text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>

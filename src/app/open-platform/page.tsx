@@ -3,54 +3,52 @@ import OpenPlatformLegalDownloads from '@/components/legal/OpenPlatformLegalDown
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { ClipboardCheck, Plug, Truck, Award, Mail, Zap, Shield, Users, Package } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export default function OpenPlatformPage() {
   return (
-    <div className="min-h-screen flex flex-col libereal-service-page">
+    <div className={`min-h-screen flex flex-col ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader showNav={true} />
 
-      <main className="flex-1 max-w-6xl mx-auto w-full px-4 pb-10">
-        <section className="relative py-12 sm:py-16 mb-8">
-          <div className="absolute inset-0 overflow-hidden pointer-events-none">
-            <div className="absolute -top-24 -right-24 w-96 h-96 bg-brand-200/20 rounded-full blur-3xl" />
-            <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-purple-200/20 rounded-full blur-3xl" />
-          </div>
-
-          <div className="relative text-center">
-            <h1 className="text-2xl font-bold text-gray-900 leading-relaxed mb-4">
-              面向试剂厂家/品牌方/授权供应商的直供入驻平台
+      <main className="flex-1 max-w-5xl mx-auto w-full px-4 pb-12">
+        <section className="py-12 sm:py-16">
+          <div className="text-center max-w-3xl mx-auto">
+            <h1 className={`text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] ${uiSurfaces.titleText} libereal-heading-balance mb-4`}>
+              厂家直供合作与供应链采购对接
             </h1>
-            <p className="text-gray-500 text-sm sm:text-base">
-              支持产品数据上架、库存/价格信息同步、询价履约协同，携手优质供应伙伴共建高质量生物试剂供应链。
+            <p className={`text-[length:var(--type-body)] leading-relaxed ${uiSurfaces.textSecondary}`}>
+              LIBEREAL 为南京天放生物科技有限公司自营科研试剂与仪器采购网站，不设第三方商家自助开店或交易撮合摊位。我们直接面向试剂原厂、品牌方及授权供应商开展正规自营采购合作，共建高质量生物科研供应链。
             </p>
           </div>
         </section>
 
         <section className="mb-6">
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-3xl p-6 sm:p-8 shadow-xl shadow-black/5">
+          <div className={`${uiSurfaces.panel} rounded-brand-lg p-6 sm:p-8`}>
             <div className="flex items-center gap-4 mb-6">
-              <div className="w-14 h-14 bg-gradient-to-br from-amber-500 to-orange-500 rounded-2xl flex items-center justify-center shadow-lg shadow-orange-200/50">
-                <Truck size={26} className="text-white" />
+              <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
+                <Truck size={22} />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-gray-900">厂家直供与品牌入驻</h2>
-                <p className="text-sm text-gray-500">源头合作，规范上架</p>
+                <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
+                  厂家与品牌直供采购
+                </h2>
+                <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>自营直采，合规审核</p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[
-                { icon: Zap, title: '直连供货', desc: '面向试剂厂家、品牌方与授权供应商建立直接供货合作' },
-                { icon: Shield, title: '资质核验', desc: '入驻前核验企业、品牌授权、生产或经营资质等材料' },
-                { icon: Package, title: '规范上架', desc: '协助整理产品目录、规格型号、包装单位与图文资料' },
-                { icon: Award, title: '国产品牌支持', desc: '欢迎国产与初创品牌入驻，完善品类覆盖与供应能力' },
+                { icon: Zap, title: '直采供货', desc: '面向试剂厂家、品牌方与一级授权商建立长期自营采购合作' },
+                { icon: Shield, title: '资质核验', desc: '合作前核验企业执照、品牌授权链路、生产及经营许可等资质材料' },
+                { icon: Package, title: '目录建档', desc: '由运营团队协同整理产品货号、规格型号、包装单位与技术资料' },
+                { icon: Award, title: '国产新锐支持', desc: '支持优质国产科研试剂与耗材品牌进入机构自营采购目录' },
               ].map((item, i) => (
-                <div key={i} className="bg-gradient-to-br from-gray-50/80 to-white/60 backdrop-blur-sm rounded-2xl p-5 border border-white/60 hover:shadow-lg transition-shadow">
-                  <div className="w-10 h-10 bg-amber-100/70 backdrop-blur-sm rounded-xl flex items-center justify-center mb-3">
-                    <item.icon size={20} className="text-amber-600" />
+                <div key={i} className="bg-[var(--brand-color-bg-subtle)] rounded-brand p-5 border border-[var(--brand-color-border)]">
+                  <div className="w-9 h-9 bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)] rounded-lg flex items-center justify-center mb-3">
+                    <item.icon size={18} />
                   </div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-1">{item.title}</h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">{item.desc}</p>
+                  <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText} mb-1`}>{item.title}</h3>
+                  <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary} leading-relaxed`}>{item.desc}</p>
                 </div>
               ))}
             </div>
@@ -58,29 +56,31 @@ export default function OpenPlatformPage() {
         </section>
 
         <section className="mb-6">
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-3xl p-6 sm:p-8 shadow-xl shadow-black/5">
+          <div className={`${uiSurfaces.panel} rounded-brand-lg p-6 sm:p-8`}>
             <div className="flex items-center gap-4 mb-6">
-              <div className="w-14 h-14 bg-gradient-to-br from-blue-500 to-cyan-500 rounded-2xl flex items-center justify-center shadow-lg shadow-blue-200/50">
-                <Plug size={26} className="text-white" />
+              <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
+                <Plug size={22} />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-gray-900">供应商数据对接</h2>
-                <p className="text-sm text-gray-500">按合作方案完成资料上架与信息同步</p>
+                <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
+                  供应链目录信息协同
+                </h2>
+                <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>按书面采购协议开展商品参数维护与供货同步</p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {[
-                { icon: Package, title: '产品目录', desc: '按合作方案对接产品目录、品牌、分类、图片与说明资料' },
-                { icon: Shield, title: '规格参数', desc: '同步货号、规格、包装、应用场景、保存条件等关键字段' },
-                { icon: Zap, title: '库存与价格', desc: '按约定同步库存状态、供货周期、价格体系与调价信息' },
+                { icon: Package, title: '产品目录', desc: '按合作方案核对商品目录、品牌分类、说明书及技术图谱资料' },
+                { icon: Shield, title: '规格参数', desc: '统一货号、纯度规格、包装规格、适用场景与储运温控条件' },
+                { icon: Zap, title: '供货周期', desc: '同步现货状态、期货周期、供应价格及批次质检报告（CoA）' },
               ].map((item, i) => (
-                <div key={i} className="bg-gradient-to-br from-blue-50/60 to-white/60 backdrop-blur-sm rounded-2xl p-5 border border-white/60 hover:shadow-lg transition-shadow">
-                  <div className="w-10 h-10 bg-blue-100/70 backdrop-blur-sm rounded-xl flex items-center justify-center mb-3">
-                    <item.icon size={20} className="text-blue-600" />
+                <div key={i} className="bg-[var(--brand-color-bg-subtle)] rounded-brand p-5 border border-[var(--brand-color-border)]">
+                  <div className="w-9 h-9 bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)] rounded-lg flex items-center justify-center mb-3">
+                    <item.icon size={18} />
                   </div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-1">{item.title}</h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">{item.desc}</p>
+                  <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText} mb-1`}>{item.title}</h3>
+                  <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary} leading-relaxed`}>{item.desc}</p>
                 </div>
               ))}
             </div>
@@ -88,55 +88,60 @@ export default function OpenPlatformPage() {
         </section>
 
         <section className="mb-6">
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-3xl p-6 sm:p-8 shadow-xl shadow-black/5">
-            <div className="flex items-center gap-4 mb-6">
-              <div className="w-14 h-14 bg-gradient-to-br from-purple-500 to-violet-500 rounded-2xl flex items-center justify-center shadow-lg shadow-purple-200/50">
-                <ClipboardCheck size={26} className="text-white" />
+          <div className={`${uiSurfaces.panel} rounded-brand-lg p-6 sm:p-8`}>
+            <div className="flex items-center gap-4 mb-5">
+              <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
+                <ClipboardCheck size={22} />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-gray-900">询价履约协同</h2>
-                <p className="text-sm text-gray-500">围绕报价、交期与售后形成稳定协作</p>
+                <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
+                  询价履约协同
+                </h2>
+                <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>围绕报价、交期与售后质量跟踪形成稳定配合</p>
               </div>
             </div>
 
-            <p className="text-sm text-gray-600 leading-relaxed mb-4">
-              入驻后，平台将根据合作品类与供货方式建立协同流程，帮助供应商更高效地处理询价、报价、交期确认、发货跟踪与售后支持。
+            <p className={`text-[length:var(--type-body)] ${uiSurfaces.textSecondary} leading-relaxed mb-4`}>
+              达成自营采购合作后，双方依据书面供应商协议及采购订单约定开展报价确认、冷链发货衔接、质检档案交付与售后配合。
             </p>
 
             <div className="flex flex-wrap gap-2">
-              <span className="text-xs bg-purple-100/70 backdrop-blur-sm text-purple-700 px-3 py-1.5 rounded-full border border-purple-200/50">询价响应</span>
-              <span className="text-xs bg-purple-100/70 backdrop-blur-sm text-purple-700 px-3 py-1.5 rounded-full border border-purple-200/50">报价确认</span>
-              <span className="text-xs bg-purple-100/70 backdrop-blur-sm text-purple-700 px-3 py-1.5 rounded-full border border-purple-200/50">交期同步</span>
-              <span className="text-xs bg-purple-100/70 backdrop-blur-sm text-purple-700 px-3 py-1.5 rounded-full border border-purple-200/50">售后协同</span>
+              {['询价报价确认', '货期与批次同步', '冷链温控履约', '质量追溯协同'].map((label) => (
+                <span key={label} className={`text-[length:var(--type-meta)] px-3 py-1 rounded-full border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] ${uiSurfaces.textSecondary}`}>
+                  {label}
+                </span>
+              ))}
             </div>
           </div>
         </section>
 
-        <section className="mb-8">
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-3xl p-6 sm:p-8 shadow-xl shadow-black/5">
+        <section className="mb-6">
+          <div className={`${uiSurfaces.panel} rounded-brand-lg p-6 sm:p-8`}>
             <div className="flex items-center gap-4 mb-6">
-              <div className="w-14 h-14 bg-gradient-to-br from-emerald-500 to-green-500 rounded-2xl flex items-center justify-center shadow-lg shadow-green-200/50">
-                <Award size={26} className="text-white" />
+              <div className="libereal-icon-tile w-12 h-12 shrink-0 flex items-center justify-center rounded-brand bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]">
+                <Users size={22} />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-gray-900">入驻支持</h2>
-                <p className="text-sm text-gray-500">从资料准备到持续运营协同推进</p>
+                <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
+                  合作接入流程
+                </h2>
+                <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>资质预审 → 协议签署 → 目录对接 → 采购结算</p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[
-                { icon: Users, title: '入驻沟通', desc: '确认合作主体、授权范围、供货品类与基础结算方式' },
-                { icon: Package, title: '目录整理', desc: '协助梳理产品资料，提升上架效率与信息完整度' },
-                { icon: Shield, title: '资质归档', desc: '沉淀授权、经营许可、质检或合规资料，便于后续履约' },
-                { icon: Zap, title: '持续运营', desc: '围绕新品、价格、库存与交期变化保持定期同步' },
+                { icon: Users, title: '商务对接', desc: '确认合作主体资格、授权范围、供货品类与对公结算条款' },
+                { icon: Package, title: '目录核校', desc: '梳理标准化商品参数表、规格单位与安全技术说明书' },
+                { icon: Shield, title: '资质归档', desc: '留存生产/经营许可、授权证明及产品质检报告备案' },
+                { icon: Zap, title: '定期对账', desc: '按书面采购订单与月结/现结约定核对发票及对公付款' },
               ].map((item, i) => (
-                <div key={i} className="bg-gradient-to-br from-green-50/60 to-white/60 backdrop-blur-sm rounded-2xl p-5 border border-white/60 hover:shadow-lg transition-shadow">
-                  <div className="w-10 h-10 bg-green-100/70 backdrop-blur-sm rounded-xl flex items-center justify-center mb-3">
-                    <item.icon size={20} className="text-green-600" />
+                <div key={i} className="bg-[var(--brand-color-bg-subtle)] rounded-brand p-5 border border-[var(--brand-color-border)]">
+                  <div className="w-9 h-9 bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)] rounded-lg flex items-center justify-center mb-3">
+                    <item.icon size={18} />
                   </div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-1">{item.title}</h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">{item.desc}</p>
+                  <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText} mb-1`}>{item.title}</h3>
+                  <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary} leading-relaxed`}>{item.desc}</p>
                 </div>
               ))}
             </div>
@@ -146,16 +151,19 @@ export default function OpenPlatformPage() {
         <OpenPlatformLegalDownloads />
 
         <section>
-          <div className="bg-gradient-to-br from-brand-600 to-emerald-600 rounded-3xl p-8 text-white shadow-xl shadow-brand-200/20">
-            <h2 className="text-xl font-bold mb-4">申请厂家入驻 / 发送合作邮件</h2>
-            <p className="text-brand-100 text-sm mb-6">
-              请将公司简介、产品目录、品牌授权或相关资质文件发送至 sales@libereal.cn，商务合作团队将尽快与您沟通入驻与对接方案。
+          <div className={`${uiSurfaces.panelStrong} rounded-brand-lg p-6 sm:p-8`}>
+            <h2 className={`text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance mb-3`}>
+              申请成为合作供应商
+            </h2>
+            <p className={`text-[length:var(--type-body)] ${uiSurfaces.textSecondary} leading-relaxed mb-5`}>
+              请将公司营业执照、产品目录、品牌授权链路或相关生产经营资质发送至 sales@libereal.cn，采购合作团队将在核实后与您对接。
             </p>
-            <a href="mailto:sales@libereal.cn" className="inline-flex items-center gap-3 text-sm hover:text-brand-200 transition-colors">
-              <div className="w-10 h-10 bg-white/20 backdrop-blur-sm rounded-xl flex items-center justify-center">
-                <Mail size={18} />
-              </div>
-              <span>sales@libereal.cn</span>
+            <a
+              href="mailto:sales@libereal.cn"
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-brand px-4 py-2 text-[length:var(--type-body)] font-medium ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+            >
+              <Mail size={16} />
+              <span>发送合作资料至 sales@libereal.cn</span>
             </a>
           </div>
         </section>

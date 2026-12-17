@@ -27,13 +27,13 @@ export default function CookiesPage() {
           </Link>
         </div>
         <h1 className="text-[var(--brand-color-text)] mb-2 text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">Cookie 政策</h1>
-        <p className="mb-8 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">更新日期：2025年1月1日</p>
+        <p className="mb-8 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">更新日期：2026年12月17日</p>
 
         <article className={`${uiSurfaces.panel} space-y-8 p-4 [overflow-wrap:anywhere] [&_p]:leading-[1.75] [&_strong]:font-medium sm:space-y-10 sm:p-8`}>
           <section>
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">什么是 Cookie？</h2>
             <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] leading-relaxed">
-              Cookie 是您访问网站时浏览器存储在您设备上的小型文本文件。它们被广泛用于确保网站正常运作、提升用户体验，以及提供网站分析功能。
+              Cookie 是您访问网站时浏览器存储在您设备上的小型文本文件。LIBEREAL 仅使用维持站点正常登录、采购车状态与安全防刷所需的 Cookie 及浏览器本地存储，不部署广告营销追踪 Cookie。
             </p>
           </section>
 
@@ -41,10 +41,8 @@ export default function CookiesPage() {
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">我们使用的 Cookie 类型</h2>
             <div className="space-y-3">
               {[
-                { name: '必要 Cookie', desc: '维持网站核心功能所必需，包括用户登录状态、购物车、session 安全等。此类 Cookie 无法关闭。', required: true },
-                { name: '功能 Cookie', desc: '记住您的偏好设置，如语言选择、显示参数等。可通过浏览器设置关闭。', required: false },
-                { name: '分析 Cookie', desc: '帮助我们了解访客如何与网站互动，以便改进用户体验。数据匿名化处理。', required: false },
-                { name: '营销 Cookie', desc: '用于展示相关广告。不在中国大陆地区使用。', required: false },
+                { name: '必要 Cookie', desc: '维持网站核心功能所必需，包括用户登录会话（Session）、购物车状态、CSRF 及人机安全验证。此类 Cookie 无法关闭。', required: true },
+                { name: '功能本地存储', desc: '记住您的日夜主题模式与界面筛选偏好，不用于跨站追踪或个人画像。可通过浏览器设置随时清除。', required: false },
               ].map(c => (
                 <div key={c.name} className="bg-[var(--brand-color-bg-subtle)] rounded-lg p-4">
                   <div className="flex items-center gap-2 mb-1">
@@ -55,6 +53,9 @@ export default function CookiesPage() {
                 </div>
               ))}
             </div>
+            <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] leading-relaxed mt-3">
+              声明：LIBEREAL 不在网站中使用 Google Analytics，也不使用用于个性化广告或跨站追踪的营销 Cookie。
+            </p>
           </section>
 
           <section>
@@ -73,9 +74,9 @@ export default function CookiesPage() {
           </section>
 
           <section>
-            <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">第三方 Cookie</h2>
+            <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">第三方安全与验证技术</h2>
             <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] leading-relaxed">
-              部分服务由第三方提供（如 Google Analytics），其 Cookie 由相应第三方管理。我们已要求合作方遵循适用数据保护法律。
+              当您触发人机安全验证（Cloudflare Turnstile）、在线客服支持（Knocket）或选择面向海外及具备访问条件用户的 Google 账号登录功能时，相应服务仅在必要限度内生成验证令牌或会话标识，不用作商业广告追踪。
             </p>
           </section>
 
