@@ -459,6 +459,7 @@ export async function finishCustomerReceivable(tx: Tx, receivable: { id: string;
       await settlePendingRebatePointsIfEligible(tx, { orderId, userId: order.customerId, now: bookedAt });
     }
   } else {
+    // 历史兼容兜底：仅用于双钱包策略上线前、未写入 rebatePointsPolicyVersion 的旧订单。
     const existingPoints = await tx.pointsLog.findFirst({ where: { userId: receivable.userId, relatedId: orderId, type: 'order_credit' } });
     const earned = calculateOrderPoints(receivable.amount);
     if (!existingPoints && earned > 0) {

@@ -60,9 +60,34 @@ describe('quote acceptance quantity rules', () => {
     expect(packageConstraintFromVariant({ packageType: null, baseQuantity: 6 })).toEqual({ minQuantity: null, quantityStep: null });
   });
 
-  it('bases earnable points on the accepted amount', () => {
-    expect(quoteAcceptancePointsAudit(1000).earnablePoints).toBe(1);
-    expect(quoteAcceptancePointsAudit(2000).earnablePoints).toBe(2);
-    expect(quoteAcceptancePointsAudit(1000).pointsRedeemed).toBe(0);
+  it('records dual-wallet points allocation instead of obsolete per-1000 estimates', () => {
+    expect(quoteAcceptancePointsAudit(1000)).toEqual({
+      pointsBasisAmount: 1000,
+      pointsMode: 'legacy_none',
+      policyVersion: null,
+      earnablePoints: 0,
+      earnedRebatePoints: 0,
+      pointsRedeemed: 0,
+      redeemedRebatePoints: 0,
+      cashWalletCentsUsed: 0,
+    });
+
+    expect(
+      quoteAcceptancePointsAudit(1000, {
+        policyVersion: 'dual-wallet-v1',
+        earnedRebatePoints: 250,
+        redeemedRebatePoints: 100,
+        cashWalletCentsUsed: 5000,
+      }),
+    ).toEqual({
+      pointsBasisAmount: 1000,
+      pointsMode: 'dual_wallet',
+      policyVersion: 'dual-wallet-v1',
+      earnablePoints: 250,
+      earnedRebatePoints: 250,
+      pointsRedeemed: 100,
+      redeemedRebatePoints: 100,
+      cashWalletCentsUsed: 5000,
+    });
   });
 });

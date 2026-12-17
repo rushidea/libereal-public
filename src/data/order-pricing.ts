@@ -2,6 +2,7 @@ export type PricingStage =
   | 'base'
   | 'variant'
   | 'tier_discount'
+  | 'brand_default_discount'
   | 'brand_discount'
   | 'promotion'
   | 'manual_adjustment'
@@ -28,6 +29,7 @@ export const PRICING_STAGE_LABELS: Record<PricingStage, string> = {
   base: '基础价格',
   variant: '规格价格',
   tier_discount: '额外折扣',
+  brand_default_discount: '品牌默认折扣',
   brand_discount: '品牌专属折扣',
   promotion: '活动价格',
   manual_adjustment: '人工报价调整',

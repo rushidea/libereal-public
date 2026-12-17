@@ -3,7 +3,6 @@ import { checkoutCustomer } from '@/lib/checkout-account';
 import { creditLimitForAccount } from '@/lib/customer-credit';
 import { TIERS } from '@/lib/discount';
 import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
-import { calculateOrderPoints } from '@/lib/points';
 import { assertVariantCheckoutStock, variantIdFromOrderLine } from '@/lib/inventory';
 import { assertCatalogLinesAvailable } from '@/lib/product-visibility';
 import { inquiryItemStoredBrand } from '@/lib/commerce-records';
@@ -72,11 +71,39 @@ export async function assertQuoteAcceptanceCredit(
   if (used + input.total > limit) throw new Error('CREDIT_LIMIT_EXCEEDED');
 }
 
-/** 回款积分按接受后的订单金额计算，不按报价原数量。接受时不抵扣积分。 */
-export function quoteAcceptancePointsAudit(total: number) {
+export type QuoteAcceptanceDualWalletAudit = {
+  policyVersion?: string | null;
+  earnedRebatePoints: number;
+  redeemedRebatePoints: number;
+  cashWalletCentsUsed: number;
+};
+
+/** 报价转订单积分审计：仅记录当前双钱包积分结果，不再按旧版千分比预估回款积分。 */
+export function quoteAcceptancePointsAudit(
+  total: number,
+  dualWallet?: QuoteAcceptanceDualWalletAudit | null,
+) {
+  if (dualWallet) {
+    return {
+      pointsBasisAmount: total,
+      pointsMode: 'dual_wallet' as const,
+      policyVersion: dualWallet.policyVersion ?? null,
+      earnablePoints: dualWallet.earnedRebatePoints,
+      earnedRebatePoints: dualWallet.earnedRebatePoints,
+      pointsRedeemed: dualWallet.redeemedRebatePoints,
+      redeemedRebatePoints: dualWallet.redeemedRebatePoints,
+      cashWalletCentsUsed: dualWallet.cashWalletCentsUsed,
+    };
+  }
+
   return {
     pointsBasisAmount: total,
-    earnablePoints: calculateOrderPoints(total),
+    pointsMode: 'legacy_none' as const,
+    policyVersion: null,
+    earnablePoints: 0,
+    earnedRebatePoints: 0,
     pointsRedeemed: 0,
+    redeemedRebatePoints: 0,
+    cashWalletCentsUsed: 0,
   };
 }
