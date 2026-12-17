@@ -119,7 +119,7 @@ describe('LegalConsentChecklist', () => {
     // Single scroll pane renders clauses directly without a separate top summary box.
     expect(screen.queryByText(/以下标红条款涉及您的个人信息收集范围/)).not.toBeInTheDocument();
     expect(screen.getByText(/标红内容为重要条款/)).toBeInTheDocument();
-    expect(screen.getByText(/保留至您注销账户后 24 个月/).closest('li')).toHaveClass('text-[var(--brand-color-error-text)]');
+    expect(screen.getByText(/留存网络日志不少于 6 个月（180 天）/).closest('li')).toHaveClass('text-[var(--brand-color-error-text)]');
 
     const confirmBtn = screen.getByRole('button', { name: /我已阅读并同意《隐私政策》/ }) as HTMLButtonElement;
     expect(confirmBtn.disabled).toBe(true);
