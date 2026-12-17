@@ -172,7 +172,9 @@ describe('Wave A shared controls', () => {
     expect(busy).toHaveAttribute('aria-busy', 'true');
     expect(busy).toHaveClass('dv-loading-btn');
     expect(busy.querySelector('.dv-loading-label')).toHaveTextContent('保存选项');
+    expect(busy.querySelector('.dv-loading-label')).toHaveClass('inline-flex', 'items-center', 'justify-center', 'gap-2');
     expect(busy.querySelector('.dv-loading-spinner')).toBeInTheDocument();
+    expect(busy.querySelector('.dv-loading-spinner')).toHaveClass('inline-flex', 'items-center', 'justify-center', 'gap-2');
     fireEvent.click(busy);
     expect(click).not.toHaveBeenCalled();
     rerender(<LoadingButton onClick={click}>保存选项</LoadingButton>);
