@@ -905,6 +905,19 @@ export function getTestDb(): Database.Database {
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS organization_approval_requests (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      member_id TEXT,
+      requester_user_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      payload TEXT NOT NULL DEFAULT '{}',
+      reviewed_by_user_id TEXT,
+      reviewed_at DATETIME,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE IF NOT EXISTS MfaChallenge (
       id TEXT PRIMARY KEY, userId TEXT NOT NULL, challengeHash TEXT NOT NULL UNIQUE,
       purpose TEXT NOT NULL, provider TEXT NOT NULL, expiresAt DATETIME NOT NULL,
@@ -1203,6 +1216,7 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM Brand;
     DELETE FROM "Order";
     DELETE FROM Inquiry;
+    DELETE FROM organization_approval_requests;
     DELETE FROM organization_members;
     DELETE FROM organizations;
     DELETE FROM Cart;

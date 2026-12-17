@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { listLetterContacts, type LetterContact } from '@/lib/business-letter-contacts';
 import { orderItemView } from '@/lib/commerce-records';
-import { evaluatePostDeliveryCredit } from '@/lib/customer-credit';
+import { isAdminEmail } from '@/lib/auth-helpers';
+import { userSearch } from '@/lib/admin-user-query';
+import { creditLimitForAccount, evaluatePostDeliveryCredit, retentionProgress, spend24mByUser } from '@/lib/customer-credit';
 import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
@@ -28,6 +30,15 @@ const variantsByCatalogNumber = [{ catalogNumber: 'asc' }, { id: 'asc' }] as con
 const optionalSearch = { q: brainV2QueryText.optional() };
 
 export const brainV2SearchQuery = z.strictObject({ ...brainV2Pagination, q: brainV2QueryText });
+export const brainV2UsersQuery = z.strictObject({
+  ...brainV2Pagination,
+  q: z.string().trim().max(120).default(''),
+  approvalStatus: z.enum(['all', 'pending', 'approved', 'rejected']).default('all'),
+  registrationStage: z.enum(['all', 'email_verified', 'formal']).default('all'),
+  frozen: z.enum(['all', 'true', 'false']).default('all'),
+  deactivated: z.enum(['all', 'active', 'deactivated']).default('active'),
+  overdue: z.enum(['all', 'true', 'false']).default('all'),
+});
 export const brainV2DetailQuery = z.strictObject(brainV2Pagination);
 export const brainV2CatalogQuery = z.strictObject({
   ...brainV2Pagination, ...optionalSearch, brand: brainV2QueryText.optional(),
@@ -471,6 +482,228 @@ export function readBrainV2Order(id: string, page: Page) {
         { action: 'purchase.record_offline_or_manual', enabled: purchase.workspace.eligibility.eligible && !order.archivedAt
           && ['confirmed', 'partially_shipped'].includes(order.status), expectedVersion: purchase.expectedVersion },
       ],
+    };
+  }, { timeout: 15_000 });
+}
+
+const brainUserCreditSelect = {
+  id: true, baseLimit: true, overrideLimit: true, temporaryLimit: true, temporaryUntil: true,
+  usedAmount: true, status: true, statusSource: true, paymentTermDays: true,
+} as const;
+
+export const brainV2UserSelect = {
+  id: true, name: true, email: true, role: true, phone: true, identity: true,
+  institution: true, department: true, institutionType: true, institutionName: true,
+  institutionUnit: true, institutionFacility: true, school: true, college: true,
+  major: true, building: true, piLab: true, affiliatedLab: true,
+  approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true,
+  registrationStage: true, profileCompletedAt: true,
+  deactivatedAt: true, deactivatedReason: true,
+  tier: true, tierBelowSince: true, tierEvaluatedAt: true,
+  points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true,
+  sourceTemplateId: true, createdAt: true, updatedAt: true,
+  creditAccount: { select: brainUserCreditSelect },
+  ownedOrganizations: { where: { status: 'active' }, select: organizationSelect, orderBy: { id: 'asc' } },
+  organizationMemberships: {
+    where: { status: 'active' }, orderBy: { organizationId: 'asc' },
+    select: { organization: { select: organizationSelect } },
+  },
+  researchGroupMembership: { select: { group: { select: { id: true, name: true } } } },
+} satisfies Prisma.UserSelect;
+
+type BrainUserRow = Prisma.UserGetPayload<{ select: typeof brainV2UserSelect }>;
+
+export function brainV2UserVersion(user: Pick<
+  BrainUserRow,
+  'id' | 'role' | 'email' | 'approvalStatus' | 'registrationStage' | 'isFrozen' | 'isBlacklisted' | 'deactivatedAt' | 'updatedAt'
+>) {
+  return pricingContentHash({
+    subject: 'user',
+    id: user.id,
+    role: user.role,
+    email: user.email,
+    approvalStatus: user.approvalStatus,
+    registrationStage: user.registrationStage,
+    isFrozen: user.isFrozen,
+    isBlacklisted: user.isBlacklisted,
+    deactivatedAt: user.deactivatedAt?.toISOString() ?? null,
+    updatedAt: user.updatedAt.toISOString(),
+  });
+}
+
+function userReviewState(user: Pick<
+  BrainUserRow,
+  'role' | 'email' | 'approvalStatus' | 'registrationStage' | 'isFrozen' | 'isBlacklisted' | 'deactivatedAt'
+>, expectedVersion: string) {
+  const isEditableCustomer = user.role === 'customer' && !isAdminEmail(user.email);
+  const blockers: string[] = [];
+  if (!isEditableCustomer) blockers.push('ADMIN_USER_FORBIDDEN');
+  if (user.deactivatedAt) blockers.push('USER_DEACTIVATED');
+  if (user.registrationStage === 'email_verified') blockers.push('PROFILE_INCOMPLETE_APPROVAL_BLOCKED');
+
+  const canApprove = isEditableCustomer && !user.deactivatedAt && user.registrationStage !== 'email_verified' && user.approvalStatus !== 'approved';
+  const canReject = isEditableCustomer && !user.deactivatedAt && user.approvalStatus !== 'rejected';
+  const canFreeze = isEditableCustomer && !user.deactivatedAt;
+
+  return {
+    reviewSummary: {
+      isEditableCustomer,
+      canApprove,
+      canReject,
+      canFreeze,
+      blockers,
+    },
+    availableActions: [
+      { action: 'user.approve', enabled: canApprove, expectedVersion, blockers: user.registrationStage === 'email_verified' ? ['PROFILE_INCOMPLETE_APPROVAL_BLOCKED'] : blockers },
+      { action: 'user.reject', enabled: canReject, expectedVersion, blockers: isEditableCustomer && !user.deactivatedAt ? [] : blockers },
+      { action: 'user.set_freeze', enabled: canFreeze, expectedVersion, targetFrozen: !user.isFrozen, blockers: isEditableCustomer && !user.deactivatedAt ? [] : blockers },
+    ],
+  };
+}
+
+async function enrichBrainUsers(tx: Db, rows: BrainUserRow[], now: Date) {
+  if (!rows.length) return [];
+  const ids = rows.map(row => row.id);
+  const overdueWhere = { OR: [{ status: 'overdue' }, { status: 'open', dueAt: { lt: now } }] };
+  const [spend24m, overdueGroups, orgRequests, redemptions] = await Promise.all([
+    spend24mByUser(tx, ids, now),
+    tx.accountReceivable.groupBy({
+      by: ['userId'],
+      where: { userId: { in: ids }, ...overdueWhere },
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
+    tx.organizationApprovalRequest.groupBy({
+      by: ['requesterUserId'],
+      where: { requesterUserId: { in: ids }, status: 'pending' },
+      _count: { _all: true },
+    }),
+    tx.pointsRedemption.groupBy({
+      by: ['userId'],
+      where: { userId: { in: ids }, status: 'pending' },
+      _count: { _all: true },
+    }),
+  ]);
+  const overdueMap = new Map(overdueGroups.map(row => [row.userId, { count: row._count._all, amount: row._sum.amount ?? 0 }]));
+  const orgReqMap = new Map(orgRequests.map(row => [row.requesterUserId, row._count._all]));
+  const redemptionMap = new Map(redemptions.map(row => [row.userId, row._count._all]));
+
+  return rows.map(({ creditAccount, ownedOrganizations, organizationMemberships, researchGroupMembership, ...row }) => {
+    const expectedVersion = brainV2UserVersion(row);
+    const { reviewSummary, availableActions } = userReviewState(row, expectedVersion);
+    const limit = creditAccount ? creditLimitForAccount(creditAccount, now) : null;
+    const overdue = overdueMap.get(row.id) ?? { count: 0, amount: 0 };
+    return {
+      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution'),
+      ...row,
+      deactivated: row.deactivatedAt !== null,
+      expectedVersion,
+      spend24m: spend24m.get(row.id) ?? 0,
+      ...retentionProgress(row.tierBelowSince, row.tierEvaluatedAt ?? now),
+      organization: ownedOrganizations[0] ?? organizationMemberships[0]?.organization ?? null,
+      isOrganizationLeader: ownedOrganizations.length > 0,
+      researchGroup: researchGroupMembership?.group ?? null,
+      overdueReceivableCount: overdue.count,
+      overdueReceivableAmount: overdue.amount,
+      pendingOrgApprovalCount: orgReqMap.get(row.id) ?? 0,
+      pendingRedemptionCount: redemptionMap.get(row.id) ?? 0,
+      creditAccount: creditAccount && limit !== null ? {
+        ...creditAccount,
+        limit,
+        effectiveLimit: limit,
+        availableAmount: limit - creditAccount.usedAmount,
+        overdueBalance: overdue.amount,
+      } : null,
+      reviewSummary,
+      availableActions,
+    };
+  });
+}
+
+export function readBrainV2Users(input: z.infer<typeof brainV2UsersQuery>) {
+  return prisma.$transaction(async tx => {
+    const now = new Date();
+    const overdueWhere = { OR: [{ status: 'overdue' }, { status: 'open', dueAt: { lt: now } }] };
+    const and: Prisma.UserWhereInput[] = [{ role: 'customer' }];
+    if (input.q) {
+      and.push({
+        OR: [
+          userSearch(input.q),
+          { organizationMemberships: { some: { status: 'active', organization: { name: { contains: input.q } } } } },
+          { ownedOrganizations: { some: { status: 'active', name: { contains: input.q } } } },
+        ],
+      });
+    }
+    if (input.approvalStatus !== 'all') and.push({ approvalStatus: input.approvalStatus });
+    if (input.registrationStage !== 'all') and.push({ registrationStage: input.registrationStage });
+    if (input.frozen === 'true' || input.frozen === 'false') and.push({ isFrozen: input.frozen === 'true' });
+    if (input.deactivated === 'active') and.push({ deactivatedAt: null });
+    else if (input.deactivated === 'deactivated') and.push({ deactivatedAt: { not: null } });
+    if (input.overdue === 'true') and.push({ receivables: { some: overdueWhere } });
+    else if (input.overdue === 'false') and.push({ receivables: { none: overdueWhere } });
+
+    const where: Prisma.UserWhereInput = { AND: and };
+    const [rows, total, pendingFormal, pendingProfile, frozen, overdueCredit, activeTotal] = await Promise.all([
+      tx.user.findMany({ ...take(input), where, select: brainV2UserSelect, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] }),
+      tx.user.count({ where }),
+      tx.user.count({ where: { role: 'customer', deactivatedAt: null, approvalStatus: 'pending', registrationStage: 'formal' } }),
+      tx.user.count({ where: { role: 'customer', deactivatedAt: null, approvalStatus: 'pending', registrationStage: 'email_verified' } }),
+      tx.user.count({ where: { role: 'customer', deactivatedAt: null, isFrozen: true } }),
+      tx.user.count({ where: { role: 'customer', deactivatedAt: null, receivables: { some: overdueWhere } } }),
+      tx.user.count({ where: { role: 'customer', deactivatedAt: null } }),
+    ]);
+    const page = resultPage(rows, input);
+    const enriched = await enrichBrainUsers(tx, page.rows, now);
+    return {
+      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution'),
+      summary: { pendingFormal, pendingProfile, frozen, overdueCredit, activeTotal },
+      users: { page: page.page, limit: page.limit, total, rows: enriched, hasMore: page.hasMore },
+    };
+  }, { timeout: 15_000 });
+}
+
+export function readBrainV2UserDetail(id: string, page: Page) {
+  return prisma.$transaction(async tx => {
+    const row = await tx.user.findUnique({ where: { id }, select: brainV2UserSelect });
+    if (!row) throw new BrainV2Error(404, 'USER_NOT_FOUND');
+    if (row.role !== 'customer' || isAdminEmail(row.email)) throw new BrainV2Error(403, 'ADMIN_USER_FORBIDDEN');
+    const now = new Date();
+    const [[user], inquiryCount, orderCount, inquiries, orders, receivables, redemptions, auditLogs] = await Promise.all([
+      enrichBrainUsers(tx, [row], now),
+      tx.inquiry.count({ where: { userId: id } }),
+      tx.order.count({ where: { customerId: id } }),
+      tx.inquiry.findMany({ ...take(page), where: { userId: id }, orderBy: [...recent], select: { id: true, status: true, createdAt: true } }),
+      tx.order.findMany({ ...take(page), where: { customerId: id }, orderBy: [...recent], select: { id: true, status: true, total: true, createdAt: true, paidAt: true } }),
+      tx.accountReceivable.findMany({
+        ...take(page),
+        where: { userId: id, status: { in: ['open', 'overdue'] } },
+        orderBy: { dueAt: 'asc' },
+        select: { id: true, orderId: true, amount: true, status: true, dueAt: true },
+      }),
+      tx.pointsRedemption.findMany({
+        ...take(page),
+        where: { userId: id },
+        orderBy: [...recent],
+        select: { id: true, productName: true, pointsCost: true, status: true, createdAt: true },
+      }),
+      tx.auditLog.findMany({
+        ...take(page),
+        where: { targetType: 'User', targetId: id },
+        orderBy: [...recent],
+        select: { id: true, actorId: true, action: true, resource: true, createdAt: true },
+      }),
+    ]);
+    return {
+      ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution'),
+      user,
+      expectedVersion: user.expectedVersion,
+      availableActions: user.availableActions,
+      counts: { inquiries: inquiryCount, orders: orderCount },
+      inquiries: resultPage(inquiries, page),
+      orders: resultPage(orders, page),
+      receivables: resultPage(receivables, page),
+      redemptions: resultPage(redemptions, page),
+      auditLogs: resultPage(auditLogs, page),
     };
   }, { timeout: 15_000 });
 }
