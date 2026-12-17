@@ -20,7 +20,7 @@ type UsersTableProps = {
 
 const checkbox = `size-5 shrink-0 rounded accent-[var(--brand-color-primary)] disabled:opacity-50 ${uiSurfaces.focusRing}`;
 const columnClass = 'min-w-0 space-y-1 md:px-3 md:py-4';
-const columns = ['用户', '账号状态', '等级与24月消费', '账期授信', '组织与模板', '积分与活跃'];
+const columns = ['用户', '账号状态', '等级与24月消费', '账期授信', '组织与模板', '积分与活跃', '操作'];
 
 function ShortText({ value, className = '' }: { value: string | null | undefined; className?: string }) {
   const text = value?.trim() || '—';
@@ -49,7 +49,7 @@ export function UsersTable({ users, canSelect, canReadCredit, canReadSpend, sele
 
   return (
     <div className={`min-w-0 overflow-x-auto rounded-xl ${uiSurfaces.panel} ${uiSurfaces.focusRing}`} tabIndex={0} role="region" aria-label="用户列表" aria-busy={loading}>
-      <table role="table" aria-label="用户" className={`w-full text-left text-sm max-md:block md:min-w-[58rem] md:table-fixed ${uiSurfaces.text}`}>
+      <table role="table" aria-label="用户" className={`w-full text-left text-sm max-md:block md:min-w-[64rem] md:table-fixed ${uiSurfaces.text}`}>
         <thead role="rowgroup" className={`text-xs font-medium ${uiSurfaces.textSecondary} ${uiSurfaces.toolbar} ${canSelect ? 'max-md:block' : 'max-md:sr-only'}`}>
           <tr role="row" className="max-md:block">
             {canSelect && (
@@ -78,6 +78,8 @@ export function UsersTable({ users, canSelect, canReadCredit, canReadSpend, sele
             const account = user.creditAccount;
             const creditTone = account?.status === 'paused' || account?.status === 'overdue_hold' ? 'error' : account?.status === 'credit_limited' ? 'warning' : 'default';
             const template = user.sourceTemplateName ?? (user.sourceTemplateId ? '模板已不可用' : '未分配模板');
+            const approval = user.approvalStatus || (user.isNewUser ? 'pending' : 'approved');
+            const readyToReview = approval === 'pending' && user.registrationStage !== 'email_verified' && !user.deactivatedAt;
             return (
               <tr role="row" key={user.id} className={`relative align-top max-md:grid max-md:grid-cols-2 max-md:gap-3 max-md:p-4 ${isSelected ? 'bg-[var(--surface-active)]' : ''}`}>
                 {canSelect && (
@@ -96,6 +98,8 @@ export function UsersTable({ users, canSelect, canReadCredit, canReadSpend, sele
                   <ShortText value={user.email} className={secondary} />
                   {user.phone && <ShortText value={user.phone} className={`${secondary} tabular-nums`} />}
                   {institution && <ShortText value={institution} className={secondary} />}
+                  {user.piLab && <ShortText value={`PI：${user.piLab}`} className={secondary} />}
+                  <ShortText value={`注册 ${formatUserDate(user.createdAt, false)}`} className={`${secondary} tabular-nums`} />
                   <UserBadge tone={user.role === 'admin' ? 'info' : 'default'}>
                     <span title={role} className="max-w-full truncate">{role}</span>
                   </UserBadge>
@@ -129,6 +133,16 @@ export function UsersTable({ users, canSelect, canReadCredit, canReadSpend, sele
                   <div className="tabular-nums">蓝色积分 · {formatBluePointsFromCents(user.cashWalletCents ?? 0)} 蓝分</div>
                   <div className={secondary}>最近活跃</div>
                   <ShortText value={formatUserDate(user.lastLoginAt)} className={`${secondary} tabular-nums`} />
+                </UserCell>
+                <UserCell label="操作">
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => onOpen(user.id)}
+                    className={`${readyToReview ? uiSurfaces.buttonPrimary : uiSurfaces.button} min-h-11 whitespace-nowrap`}
+                  >
+                    {readyToReview ? '查看并审核' : '查看资料'}
+                  </button>
                 </UserCell>
               </tr>
             );

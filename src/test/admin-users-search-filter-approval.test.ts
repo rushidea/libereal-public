@@ -182,6 +182,25 @@ describe('POST /api/admin/users/batch', () => {
     expect(notifs[0].title).toMatch(/审核通过/);
   });
 
+  it('blocks batch approval when any selected user has not completed stage-2 profile while still allowing reject', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'u2', email: 'u2@test.com', name: 'Incomplete User' });
+    db.prepare('UPDATE User SET approvalStatus = ?, isNewUser = 1, registrationStage = ? WHERE id = ?')
+      .run('pending', 'email_verified', 'u2');
+
+    const blocked = await batchPOST(makeReq({ userIds: ['u1', 'u2'], action: 'approve' }) as NextRequest);
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({ code: 'PROFILE_INCOMPLETE_APPROVAL_BLOCKED' });
+
+    const u1AfterBlock = db.prepare('SELECT approvalStatus FROM User WHERE id = ?').get('u1') as { approvalStatus: string };
+    expect(u1AfterBlock.approvalStatus).toBe('pending');
+
+    const rejected = await batchPOST(makeReq({ userIds: ['u2'], action: 'reject' }) as NextRequest);
+    expect(rejected.status).toBe(200);
+    const u2AfterReject = db.prepare('SELECT approvalStatus FROM User WHERE id = ?').get('u2') as { approvalStatus: string };
+    expect(u2AfterReject.approvalStatus).toBe('rejected');
+  });
+
   it('rejects user: sets approvalStatus=rejected, sends notification', async () => {
     const res = await batchPOST(makeReq({ userIds: ['u1'], action: 'reject' }) as NextRequest);
     expect(res.status).toBe(200);

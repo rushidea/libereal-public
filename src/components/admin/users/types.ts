@@ -12,11 +12,22 @@ type PointsBalances = {
 type RegistrationStageFields = {
   registrationStage?: string;
   profileCompletedAt?: string | null;
+  emailVerified?: string | null;
+  phoneVerifiedAt?: string | null;
+  legalAcceptedAt?: string | null;
+  group?: { id: string; name: string; status?: string } | null;
+  groupRole?: string | null;
+};
+type OrgCreationGrantField = {
+  organizationCreationGrant?: {
+    grantedAt: string;
+    grantedBy: { id: string; name: string | null; email: string } | null;
+  } | null;
 };
 export type UserListRow = PointsBalances & RegistrationStageFields & Omit<UsersList['users'][number], keyof RegistrationStageFields>;
-export type UserDetail = PointsBalances & RegistrationStageFields & Omit<JsonDates<NonNullable<Awaited<ReturnType<typeof adminUserDetail>>>>, keyof RegistrationStageFields>;
+export type UserDetail = PointsBalances & RegistrationStageFields & OrgCreationGrantField & Omit<JsonDates<NonNullable<Awaited<ReturnType<typeof adminUserDetail>>>>, keyof RegistrationStageFields | keyof OrgCreationGrantField>;
 
-export type UserOption = { id: string; name: string };
+export type UserOption = { id: string; name: string; status?: string };
 /** Public tier metadata is intentionally sparse unless the matching read scope is present. */
 export type UserTierOption = {
   level: number;

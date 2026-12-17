@@ -341,4 +341,49 @@ describe('admin users workbench', () => {
     }
     expect(db.prepare("SELECT count(*) FROM AuditLog WHERE action='customer.tier_recalculated'").pluck().get()).toBe(2);
   });
+
+  it('tracks readyForReview vs pendingProfile stats, filters by registrationStage, exposes org grant and group role, and blocks incomplete approval', async () => {
+    const db = getTestDb();
+    db.exec(`
+      UPDATE User SET registrationStage='email_verified', approvalStatus='pending', isNewUser=1 WHERE id='v';
+      UPDATE User SET emailVerified='2026-12-01T00:00:00Z', phoneVerifiedAt='2026-12-01T01:00:00Z', legalAcceptedAt='2026-12-01T00:00:00Z' WHERE id='u';
+      INSERT INTO ResearchGroup(id,name,status,updatedAt) VALUES('rg-pending','Pending Lab','pending',CURRENT_TIMESTAMP);
+      INSERT INTO ResearchGroupMember(id,groupId,userId,role) VALUES('rgm-u','rg-pending','u','owner');
+      INSERT INTO organization_creation_grants(id,user_id,granted_by_user_id,updated_at) VALUES('ocg-u','u','op',CURRENT_TIMESTAMP);
+    `);
+
+    scoped(['customers.read', 'organizations.read']);
+    const formalOnly = await (await list(new Request(`${url}?approvalStatus=pending&registrationStage=formal`))).json();
+    expect(formalOnly.stats).toMatchObject({ pendingApproval: 2, readyForReview: 1, pendingProfile: 1 });
+    expect(formalOnly.users.map((item: { id: string }) => item.id)).toEqual(['u']);
+    expect(formalOnly.users[0]).toMatchObject({
+      emailVerified: expect.any(String),
+      phoneVerifiedAt: expect.any(String),
+      legalAcceptedAt: expect.any(String),
+      group: { id: 'rg-pending', name: 'Pending Lab', status: 'pending' },
+      groupRole: 'owner',
+    });
+
+    const stage1Only = await (await list(new Request(`${url}?approvalStatus=pending&registrationStage=email_verified`))).json();
+    expect(stage1Only.users.map((item: { id: string }) => item.id)).toEqual(['v']);
+
+    const uDetail = await (await detail(new NextRequest(url), context)).json();
+    expect(uDetail.user.organizationCreationGrant).toMatchObject({
+      grantedAt: expect.any(String),
+      grantedBy: { id: 'op', email: 'op@example.test' },
+    });
+
+    readOnly();
+    const uRedactedOrgDetail = await (await detail(new NextRequest(url), context)).json();
+    expect(uRedactedOrgDetail.user.organizationCreationGrant).toBeNull();
+
+    scoped(['customers.read', 'customers.write']);
+    const blockedApprove = await edit(req({ approvalStatus: 'approved' }), { params: Promise.resolve({ id: 'v' }) });
+    expect(blockedApprove.status).toBe(409);
+    expect(await blockedApprove.json()).toMatchObject({ code: 'PROFILE_INCOMPLETE_APPROVAL_BLOCKED' });
+
+    const allowedReject = await edit(req({ approvalStatus: 'rejected' }), { params: Promise.resolve({ id: 'v' }) });
+    expect(allowedReject.status).toBe(200);
+    expect(db.prepare("SELECT approvalStatus FROM User WHERE id='v'").pluck().get()).toBe('rejected');
+  });
 });

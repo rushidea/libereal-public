@@ -127,7 +127,7 @@ export async function POST(req: NextRequest) {
         type: 'inquiry_received',
         title: '新用户注册',
         content: `新用户注册：${user.name || user.email}（${user.email}），手机：${normalizedPhone}，机构：${fullInstitution}${institutionProfile.affiliatedLab ? `，依托实验室：${institutionProfile.affiliatedLab}` : ''}`,
-        linkUrl: '/admin/users',
+        linkUrl: `/admin/users?approvalStatus=pending&registrationStage=formal&userId=${encodeURIComponent(user.id)}`,
         metadata: JSON.stringify({ userId: user.id }),
       },
     });

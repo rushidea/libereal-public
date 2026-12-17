@@ -18,7 +18,14 @@ import { userErrorMessage, usersJson } from '@/components/admin/users/users-api'
 import type { UsersList, UsersMeta } from '@/components/admin/users/types';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-const allStatuses = { approvalStatus: 'all', frozen: 'all', deactivated: 'all', creditStatus: 'all', inRetention: 'all' };
+const allStatuses = {
+  approvalStatus: 'all',
+  registrationStage: 'all',
+  frozen: 'all',
+  deactivated: 'all',
+  creditStatus: 'all',
+  inRetention: 'all',
+};
 const emptyFilters = { q: '', tier: 'all', ...allStatuses, organizationId: 'all', sourceTemplateId: 'all', role: 'all' };
 const emptyMeta: UsersMeta = { tiers: [], templates: [], organizations: [], groups: [] };
 
@@ -29,7 +36,8 @@ type ListResult = { key: string; url?: string; data?: UsersList; error?: string;
 
 const cards = [
   { id: 'total', label: '全部用户', filter: {} },
-  { id: 'pendingApproval', label: '待审核', filter: { approvalStatus: 'pending' }, tone: 'warning' },
+  { id: 'readyForReview', label: '待审核', filter: { approvalStatus: 'pending', registrationStage: 'formal', deactivated: 'active' }, tone: 'warning' },
+  { id: 'pendingProfile', label: '待完善资料', filter: { approvalStatus: 'pending', registrationStage: 'email_verified', deactivated: 'active' }, tone: 'warning' },
   { id: 'frozen', label: '临时冻结', filter: { frozen: 'true' }, tone: 'warning' },
   { id: 'deactivated', label: '已停用', filter: { deactivated: 'deactivated' }, tone: 'error' },
   { id: 'overdueCredit', label: '账期逾期', filter: { creditStatus: 'overdue' }, tone: 'error' },
@@ -59,9 +67,22 @@ export default function AdminUsersPage() {
   return <UsersWorkbench key={session.user.id} actorId={session.user.id} />;
 }
 
+function initialUserFilters(): Filters {
+  const approval = userListQueryParam('approvalStatus');
+  const stage = userListQueryParam('registrationStage');
+  const deactivated = userListQueryParam('deactivated');
+  return {
+    ...emptyFilters,
+    q: userListQueryParam('q'),
+    approvalStatus: ['pending', 'approved', 'rejected'].includes(approval) ? approval : 'all',
+    registrationStage: ['formal', 'email_verified'].includes(stage) ? stage : 'all',
+    deactivated: ['active', 'deactivated'].includes(deactivated) ? deactivated : 'all',
+  };
+}
+
 function UsersWorkbench({ actorId }: { actorId: string }) {
   const [query, setQuery] = useState<Query>(() => ({
-    filters: { ...emptyFilters, q: userListQueryParam('q') },
+    filters: initialUserFilters(),
     page: 1,
     pageSize: 25,
   }));
@@ -76,8 +97,10 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
   const [permissionError, setPermissionError] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [drawer, setDrawer] = useState<{ id: string; tab?: 'profile' | 'tier' | 'credit' | 'organization' } | undefined>(() => {
-    const targetId = userListQueryParam('creditUserId');
-    return targetId ? { id: targetId, tab: 'credit' } : undefined;
+    const creditUserId = userListQueryParam('creditUserId');
+    if (creditUserId) return { id: creditUserId, tab: 'credit' };
+    const userId = userListQueryParam('userId');
+    return userId ? { id: userId, tab: 'profile' } : undefined;
   });
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -188,6 +211,7 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
   });
   const groups = [
     filter('approvalStatus', '审批状态', withAll('全部审批状态', approvalLabels)),
+    filter('registrationStage', '资料状态', withAll('全部资料状态', { formal: '已完善资料', email_verified: '待完善资料' })),
     filter('tier', '等级', withAll('全部等级', Object.fromEntries(metadata.tiers.map(tier => [tier.name, tier.name]))), !meta),
     filter('frozen', '冻结状态', withAll('全部冻结状态', { true: '临时冻结', false: '未冻结' })),
     filter('deactivated', '停用状态', withAll('全部停用状态', { active: '未停用', deactivated: '已停用' })),
@@ -212,9 +236,10 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
 
       <AdminStatCards cards={cards.filter(card => canReadCredit || card.id !== 'overdueCredit').map(card => {
         const target = { ...allStatuses, ...card.filter };
+        const statValue = list?.data?.stats[card.id] ?? (card.id === 'readyForReview' ? list?.data?.stats.pendingApproval : undefined) ?? '—';
         return {
           id: card.id, label: card.label, tone: card.tone,
-          value: list?.data?.stats[card.id] ?? '—',
+          value: statValue,
           active: (Object.keys(allStatuses) as StatusFilter[]).every(field => target[field] === filters[field]),
         };
       })} onSelect={selectStat} label="用户统计筛选" />
@@ -283,7 +308,7 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
       {drawer && (
         <UserDetailDrawer
           key={`${drawer.id}:${drawer.tab ?? 'profile'}`} userId={drawer.id} initialTab={drawer.tab} meta={metadata} permissions={permissions} actorId={actorId} revision={revision}
-          onClose={() => setDrawer(undefined)} onChanged={refresh}
+          onClose={() => setDrawer(undefined)} onChanged={refresh} onMetaChanged={() => setMetaRevision(value => value + 1)}
         />
       )}
 

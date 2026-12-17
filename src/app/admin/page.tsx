@@ -180,7 +180,7 @@ function AdminDashboardContent() {
       [
         { key: 'orders', label: '待处理订单', count: todo?.orders ?? 0, overdue: todo?.overdueOrders ?? 0, href: '/admin/orders', permission: 'orders.read' as const, icon: <ShoppingCart className="h-5 w-5" /> },
         { key: 'inquiries', label: '待报价询价', count: todo?.inquiries ?? 0, overdue: todo?.overdueInquiries ?? 0, href: '/admin/inquiries', permission: 'inquiries.read' as const, icon: <MessageSquare className="h-5 w-5" /> },
-        { key: 'users', label: '待审核用户', count: todo?.users ?? 0, overdue: 0, href: '/admin/users', permission: 'customers.read' as const, icon: <Users className="h-5 w-5" /> },
+        { key: 'users', label: '待审核用户', count: todo?.users ?? 0, overdue: 0, href: '/admin/users?approvalStatus=pending&registrationStage=formal&deactivated=active', permission: 'customers.read' as const, icon: <Users className="h-5 w-5" /> },
         { key: 'community', label: '待审社区', count: todo?.community ?? 0, overdue: 0, href: '/admin/community', permission: 'content.read' as const, icon: <FlaskConical className="h-5 w-5" /> },
         { key: 'organizations', label: '待审组织', count: todo?.organizations ?? 0, overdue: 0, href: '/admin/organizations', permission: 'organizations.read' as const, icon: <Building2 className="h-5 w-5" /> },
       ].filter((item) => can(item.permission)),
