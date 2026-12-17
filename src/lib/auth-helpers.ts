@@ -111,7 +111,9 @@ export function wechatProfileUpdates(
     }
   }
   if (profile.name?.trim()) {
-    updates.name = profile.name.trim();
+    if (!existing.name?.trim()) {
+      updates.name = profile.name.trim();
+    }
     if (!existing.wechatNickname?.trim()) {
       updates.wechatNickname = profile.name.trim();
     }

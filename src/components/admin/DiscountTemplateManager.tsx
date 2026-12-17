@@ -69,16 +69,13 @@ function parseRateText(raw: number | string | null | undefined): string {
   return Number.isFinite(num) ? String(num) : '';
 }
 
-function brandDiscountCount(json: string): number {
-  if (!json) return 0;
-  try {
-    const parsed = JSON.parse(json) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? Object.keys(parsed).length
-      : 0;
-  } catch {
-    return 0;
+function brandDiscountCount(json: string, catalogBrands: string[] = []): number {
+  const parsed = parseBrandDiscountsJson(json);
+  if (!parsed) return 0;
+  if (catalogBrands.length > 0) {
+    return Object.keys(alignBrandDiscounts(parsed, catalogBrands).aligned).length;
   }
+  return Object.keys(parsed).length;
 }
 
 function TemplateEditDrawer({
@@ -473,7 +470,7 @@ export default function DiscountTemplateManager() {
     void fetchTemplates();
   };
 
-  const withBrandsCount = templates.filter((t) => brandDiscountCount(t.brandDiscounts) > 0).length;
+  const withBrandsCount = templates.filter((t) => brandDiscountCount(t.brandDiscounts, catalogBrands) > 0).length;
   const unifiedOnlyCount = templates.length - withBrandsCount;
   const statCards: AdminStatCard[] = [
     { id: 'all', label: '全部模板', value: templates.length, active: statFilter === 'all' },
@@ -484,7 +481,7 @@ export default function DiscountTemplateManager() {
   const filteredTemplates = useMemo(() => {
     const q = search.trim().toLowerCase();
     return templates.filter((t) => {
-      const brandCount = brandDiscountCount(t.brandDiscounts);
+      const brandCount = brandDiscountCount(t.brandDiscounts, catalogBrands);
       if (statFilter === 'withBrands' && brandCount === 0) return false;
       if (statFilter === 'unifiedOnly' && brandCount > 0) return false;
       if (!q) return true;
@@ -494,7 +491,7 @@ export default function DiscountTemplateManager() {
         || (t.brandDiscounts ?? '').toLowerCase().includes(q)
       );
     });
-  }, [templates, search, statFilter]);
+  }, [templates, search, statFilter, catalogBrands]);
 
   return (
     <>
@@ -580,7 +577,7 @@ export default function DiscountTemplateManager() {
             <div className="space-y-2.5">
               {filteredTemplates.map((t) => {
                 const fold = formatFoldLabel(t.discountRate);
-                const brandCount = brandDiscountCount(t.brandDiscounts);
+                const brandCount = brandDiscountCount(t.brandDiscounts, catalogBrands);
                 return (
                   <div
                     key={t.id ?? t.name}

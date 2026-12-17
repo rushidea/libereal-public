@@ -132,7 +132,7 @@ function listFixture(users: UserListRow[] = [userFixture()], overrides: ListOver
     total: users.length,
     page: 1,
     pageSize: 25,
-    stats: { total: 1201, pendingApproval: 17, frozen: 23, deactivated: 5, overdueCredit: 11, inRetention: 8 },
+    stats: { total: 1201, pendingApproval: 17, readyForReview: 12, pendingProfile: 5, frozen: 23, deactivated: 5, overdueCredit: 11, inRetention: 8 },
     ...overrides,
   } as UsersList;
 }
@@ -201,16 +201,16 @@ afterEach(() => {
 });
 
 describe('admin users workbench list contract', () => {
-  it('renders all six server stats and starts with the minimal default list query', async () => {
+  it('renders all server stats and starts with the minimal default list query', async () => {
     const { requests } = installApi({ lists: new Map([['page=1&pageSize=25', listFixture([userFixture()])]]) });
     render(<AdminUsersPage />);
 
     await waitForUser('Alex Chen');
     const cards = screen.getByRole('group', { name: '用户统计筛选' });
     for (const [label, value] of [
-      ['全部用户', 1201], ['待审核', 17], ['临时冻结', 23], ['已停用', 5], ['账期逾期', 11], ['保级观察中', 8],
+      ['全部用户', 1201], ['待审核', 12], ['待完善资料', 5], ['临时冻结', 23], ['已停用', 5], ['账期逾期', 11], ['保级观察中', 8],
     ] as const) {
-      const card = within(cards).getByRole('button', { name: new RegExp(label) });
+      const card = within(cards).getByRole('button', { name: new RegExp(`^${label}`) });
       expect(card).toHaveTextContent(value.toLocaleString('zh-CN'));
     }
     expect(lastListRequest(requests)?.url.toString()).toBe('http://localhost/api/admin/users?page=1&pageSize=25');
@@ -227,11 +227,13 @@ describe('admin users workbench list contract', () => {
     const href = window.location.href;
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     for (const [label, expected] of [
-      ['待审核', { approvalStatus: 'pending' }], ['临时冻结', { frozen: 'true' }],
+      ['待审核', { approvalStatus: 'pending', registrationStage: 'formal', deactivated: 'active' }],
+      ['待完善资料', { approvalStatus: 'pending', registrationStage: 'email_verified', deactivated: 'active' }],
+      ['临时冻结', { frozen: 'true' }],
       ['已停用', { deactivated: 'deactivated' }], ['账期逾期', { creditStatus: 'overdue' }],
       ['保级观察中', { inRetention: 'true' }], ['全部用户', {}],
     ] as const) {
-      const card = within(cards).getByRole('button', { name: new RegExp(label) });
+      const card = within(cards).getByRole('button', { name: new RegExp(`^${label}`) });
       fireEvent.click(card);
       await waitFor(() => expect(Object.fromEntries(lastListRequest(requests).url.searchParams)).toEqual({ page: '1', pageSize: '25', ...expected }));
       expect(card).toHaveAttribute('aria-pressed', 'true');
@@ -266,6 +268,7 @@ describe('admin users workbench list contract', () => {
 
     const select = (label: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name: label }), { target: { value } });
     select('审批状态', 'pending');
+    select('资料状态', 'formal');
     select('等级', 'plus');
     select('冻结状态', 'true');
     select('停用状态', 'deactivated');
@@ -281,6 +284,7 @@ describe('admin users workbench list contract', () => {
     expect(url.searchParams.get('pageSize')).toBe('25');
     expect(url.searchParams.get('q')).toBeNull();
     expect(url.searchParams.get('approvalStatus')).toBe('pending');
+    expect(url.searchParams.get('registrationStage')).toBe('formal');
     expect(url.searchParams.get('tier')).toBe('plus');
     expect(url.searchParams.get('frozen')).toBe('true');
     expect(url.searchParams.get('deactivated')).toBe('deactivated');
@@ -392,7 +396,7 @@ describe('admin users workbench list contract', () => {
   it('redacts finance-only list values for customers.read and hides finance filters', async () => {
     const row = userFixture({ spend24m: null, creditAccount: null, overdueBalance: null });
     const redacted = listFixture([row], {
-      stats: { total: 1201, pendingApproval: 17, frozen: 23, deactivated: 5, overdueCredit: null, inRetention: 8 },
+      stats: { total: 1201, pendingApproval: 17, readyForReview: 12, pendingProfile: 5, frozen: 23, deactivated: 5, overdueCredit: null, inRetention: 8 },
     });
     installApi({
       permissions: ['customers.read'],
@@ -413,7 +417,7 @@ describe('admin users workbench list contract', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Alex Chen' });
     await waitFor(() => expect(screen.getByTestId('user-detail-profile-tab')).toBeVisible());
     fireEvent.click(within(drawer).getAllByRole('tab')[1]);
-    expect(drawer).not.toHaveTextContent('800');
+    expect(within(drawer).getByTestId('user-detail-tier-tab')).not.toHaveTextContent('800');
     fireEvent.click(within(drawer).getAllByRole('tab')[2]);
     expect(within(drawer).getAllByText('授信与应收信息需要财务读取权限。')).toHaveLength(2);
   });
@@ -906,5 +910,114 @@ describe('admin user detail drawer', () => {
     const clearTemplate = screen.getByRole('dialog', { name: '清除价格模板？' });
     fireEvent.click(within(clearTemplate).getByRole('button', { name: '清除模板' }));
     await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname.endsWith('/user-alex') && method === 'PATCH' && body.sourceTemplateId === null)).toBe(true));
+  });
+
+  it('shows 查看并审核 vs 查看资料 buttons, auto-opens from query params, guards incomplete approval, and wires org/research-group controls', async () => {
+    const mutations: RequestRecord[] = [];
+    const formalPending = userFixture({ id: 'user-formal', name: 'Formal Pending', approvalStatus: 'pending', registrationStage: 'formal', isNewUser: true, piLab: 'Li Lab' });
+    const stage1Pending = userFixture({ id: 'user-stage1', name: 'Stage1 Pending', approvalStatus: 'pending', registrationStage: 'email_verified', isNewUser: true, phone: null, institutionName: null, institutionUnit: null, piLab: null });
+
+    window.history.replaceState({}, '', '/admin/users?approvalStatus=pending&registrationStage=formal&deactivated=active&userId=user-formal');
+    installApi({
+      permissions: ['customers.read', 'customers.write', 'organizations.read', 'organizations.write', 'points.write'],
+      meta: { ...meta, groups: [{ id: 'group-a', name: 'A 研究组', status: 'active' }] },
+      lists: new Map([
+        ['page=1&pageSize=25&approvalStatus=pending&registrationStage=formal&deactivated=active', listFixture([formalPending])],
+        ['page=1&pageSize=25', listFixture([formalPending, stage1Pending])],
+      ]),
+      detail: detailFixture({
+        id: 'user-formal',
+        name: 'Formal Pending',
+        approvalStatus: 'pending',
+        registrationStage: 'formal',
+        isNewUser: true,
+        emailVerified: '2026-12-16T08:00:00.000Z',
+        phoneVerifiedAt: '2026-12-16T08:05:00.000Z',
+        legalAcceptedAt: '2026-12-16T08:00:00.000Z',
+        profileCompletedAt: '2026-12-16T08:05:00.000Z',
+        group: null,
+        groupRole: null,
+        organizationCreationGrant: null,
+      }),
+      onMutation: (request) => {
+        mutations.push(request);
+        return jsonResponse({ ok: true, user: detailFixture({ id: 'user-formal', name: 'Formal Pending' }) });
+      },
+    });
+
+    render(<AdminUsersPage />);
+    expect(await screen.findByRole('button', { name: '查看并审核' })).toBeInTheDocument();
+    const autoDrawer = await screen.findByRole('dialog', { name: 'Formal Pending' });
+    await waitFor(() => expect(screen.getByTestId('user-detail-profile-tab')).toBeVisible());
+    expect(within(autoDrawer).getByRole('button', { name: '审核通过' })).toBeEnabled();
+    expect(within(autoDrawer).getByRole('button', { name: '拒绝审核' })).toBeEnabled();
+
+    fireEvent.click(within(autoDrawer).getByRole('button', { name: '审核通过' }));
+    const approveDialog = screen.getByRole('dialog', { name: '通过账号审核？' });
+    fireEvent.click(within(approveDialog).getByRole('button', { name: '确认操作' }));
+    await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname === '/api/admin/users/user-formal' && method === 'PATCH' && body.approvalStatus === 'approved')).toBe(true));
+
+    fireEvent.click(within(autoDrawer).getAllByRole('tab')[3]);
+    expect(within(autoDrawer).getByText('未授权创建组织')).toBeVisible();
+    const grantBtn = within(autoDrawer).getByRole('button', { name: '授权创建组织' });
+    await waitFor(() => expect(grantBtn).toBeEnabled());
+    fireEvent.click(grantBtn);
+    const grantDialog = await screen.findByRole('dialog', { name: '授权创建组织？' });
+    fireEvent.click(within(grantDialog).getByRole('button', { name: '确认授权' }));
+    await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname === '/api/admin/organizations' && method === 'PATCH' && body.userId === 'user-formal' && body.allowed === true)).toBe(true));
+
+    const newGroupInput = within(autoDrawer).getByRole('textbox', { name: '为该用户新建研究组（设为负责人）' });
+    await waitFor(() => expect(newGroupInput).toBeEnabled());
+    fireEvent.change(newGroupInput, { target: { value: 'New PI Group' } });
+    fireEvent.click(within(autoDrawer).getByRole('button', { name: '设为负责人并创建' }));
+    const createGroupDialog = await screen.findByRole('dialog', { name: '创建研究组「New PI Group」？' });
+    fireEvent.click(within(createGroupDialog).getByRole('button', { name: '确认创建' }));
+    await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname === '/api/admin/research-groups' && method === 'POST' && body.name === 'New PI Group' && body.ownerUserId === 'user-formal')).toBe(true));
+
+    const joinSelect = within(autoDrawer).getByRole('combobox', { name: '加入已有研究组（设为成员）' });
+    await waitFor(() => expect(joinSelect).toBeEnabled());
+    fireEvent.change(joinSelect, { target: { value: 'group-a' } });
+    fireEvent.click(within(autoDrawer).getByRole('button', { name: '加入研究组' }));
+    const joinDialog = await screen.findByRole('dialog', { name: '加入研究组「A 研究组」？' });
+    fireEvent.click(within(joinDialog).getByRole('button', { name: '确认加入' }));
+    await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname === '/api/admin/research-groups/group-a' && method === 'PATCH' && body.action === 'add_member' && body.userId === 'user-formal')).toBe(true));
+
+    cleanup();
+    window.history.replaceState({}, '', '/admin/users');
+    await openDrawer({
+      permissions: ['customers.read', 'customers.write', 'organizations.read', 'organizations.write', 'points.write'],
+      lists: new Map([['page=1&pageSize=25', listFixture([stage1Pending])]]),
+      detail: detailFixture({
+        id: 'user-stage1',
+        name: 'Stage1 Pending',
+        approvalStatus: 'pending',
+        registrationStage: 'email_verified',
+        isNewUser: true,
+        phone: null,
+        institutionName: null,
+        institutionUnit: null,
+        piLab: null,
+        group: { id: 'group-pending', name: 'Pending Group', status: 'pending' },
+        groupRole: 'owner',
+        organizationCreationGrant: { grantedAt: '2026-12-16T09:00:00.000Z', grantedBy: { id: 'op', name: 'Admin', email: 'op@example.test' } },
+      }),
+      onMutation: (request) => {
+        mutations.push(request);
+        return jsonResponse({ ok: true });
+      },
+    });
+    expect(screen.getByRole('button', { name: '查看资料' })).toBeInTheDocument();
+    const stage1Drawer = screen.getByRole('dialog', { name: 'Stage1 Pending' });
+    expect(within(stage1Drawer).getByText(/尚未提交手机号与机构资料/)).toBeVisible();
+    expect(within(stage1Drawer).getByRole('button', { name: '审核通过' })).toBeDisabled();
+    expect(within(stage1Drawer).getByRole('button', { name: '拒绝审核' })).toBeEnabled();
+
+    fireEvent.click(within(stage1Drawer).getAllByRole('tab')[3]);
+    expect(within(stage1Drawer).getByText('已授权创建组织')).toBeVisible();
+    expect(within(stage1Drawer).getByRole('button', { name: '撤销创建授权' })).toBeEnabled();
+    fireEvent.click(within(stage1Drawer).getByRole('button', { name: '通过建组审核' }));
+    const approveGroupDialog = screen.getByRole('dialog', { name: '通过研究组「Pending Group」审核？' });
+    fireEvent.click(within(approveGroupDialog).getByRole('button', { name: '确认通过' }));
+    await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname === '/api/admin/research-groups/group-pending' && method === 'PATCH' && body.action === 'approve')).toBe(true));
   });
 });

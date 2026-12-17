@@ -169,7 +169,15 @@ export async function readSiteAnalytics(sections: ReturnType<typeof analyticsSec
     // 只统计仍待报价的询价。已发报价，或员工已在「提交报价」里记过完整报价的，不再计入。
     hasInquiries ? countAdminInquiryTodos(undefined, db) : 0,
     hasInquiries ? countAdminInquiryTodos(slaThreshold, db) : 0,
-    hasCustomers ? db.user.count({ where: { isNewUser: true } }) : 0,
+    hasCustomers
+      ? db.user.count({
+          where: {
+            approvalStatus: 'pending',
+            registrationStage: 'formal',
+            deactivatedAt: null,
+          },
+        })
+      : 0,
     hasContent ? db.userCreatedRecipe.count({ where: { status: 'pending' } }) : 0,
     hasOrganizations ? db.organization.count({ where: { status: 'pending' } }) : 0,
     hasOrders

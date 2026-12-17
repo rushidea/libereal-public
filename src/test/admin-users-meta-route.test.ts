@@ -38,7 +38,7 @@ describe('GET /api/admin/users/meta', () => {
     expect(body.tiers[0]).toEqual({ level: 0, name: 'standard', min: 0, discountRate: 1, creditLimit: 0 });
     expect(body.templates).toEqual([{ id: 'meta-template', name: 'Private template' }]);
     expect(body.organizations).toEqual([{ id: 'meta-org', name: 'Synthetic organization' }]);
-    expect(body.groups).toEqual([{ id: 'meta-group', name: 'Synthetic group' }]);
+    expect(body.groups).toEqual([{ id: 'meta-group', name: 'Synthetic group', status: 'pending' }]);
     expect(requireAdmin).toHaveBeenCalledWith('customers.read');
     expect(getAdminPermissions).toHaveBeenCalledWith(admin);
   });

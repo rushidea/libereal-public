@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAdminPermissions, requireAdmin } from '@/lib/session';
+import { consumeSecurityStepUpGrant } from '@/lib/security/security-step-up';
 import { writeAuditLog } from '@/lib/audit';
 import {
   listOrganizationCreationAccess,
@@ -38,7 +39,10 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const admin = await requireAdmin('organizations.write');
+  const headerToken = request.headers.get('x-step-up-token')?.trim() || undefined;
+  const admin = headerToken
+    ? await requireAdmin('organizations.write', { token: headerToken, action: 'admin_sensitive' })
+    : await requireAdmin('organizations.write');
   if (admin instanceof NextResponse) return admin;
 
   let body: unknown;
@@ -46,6 +50,19 @@ export async function PATCH(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: '请求格式无效' }, { status: 400 });
+  }
+  const bodyToken = typeof body === 'object' && body !== null && 'stepUpToken' in body && typeof body.stepUpToken === 'string'
+    ? body.stepUpToken.trim() || undefined
+    : undefined;
+  const stepUpToken = headerToken || bodyToken;
+  if (stepUpToken) {
+    if (!admin.sessionId || !(await consumeSecurityStepUpGrant(stepUpToken, {
+      userId: admin.id,
+      sessionId: admin.sessionId,
+      action: 'admin_sensitive',
+    }))) {
+      return NextResponse.json({ error: '安全验证已失效，请重新验证' }, { status: 403 });
+    }
   }
   const targetUserId = typeof body === 'object' && body !== null && 'userId' in body && typeof body.userId === 'string'
     ? body.userId

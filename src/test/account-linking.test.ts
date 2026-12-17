@@ -106,7 +106,20 @@ describe('account linking helpers', () => {
     );
     expect(custom).toEqual({
       avatar: 'https://thirdwx.qlogo.cn/a/0',
+    });
+
+    const blankName = wechatProfileUpdates(
+      {
+        name: '   ',
+        wechatNickname: null,
+        displayAvatarUrl: null,
+        sex: null,
+      },
+      { name: 'Alice', image: null, sex: null },
+    );
+    expect(blankName).toEqual({
       name: 'Alice',
+      wechatNickname: 'Alice',
     });
   });
 });

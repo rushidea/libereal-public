@@ -14,7 +14,10 @@ export function userMutation<T extends object = Record<string, unknown>>(
 ) {
   return usersJson<T>(url, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(stepUpToken ? { 'x-step-up-token': stepUpToken } : {}),
+    },
     body: JSON.stringify({ ...body, ...(stepUpToken ? { stepUpToken } : {}) }),
   });
 }

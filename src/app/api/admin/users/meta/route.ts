@@ -15,7 +15,8 @@ export async function GET() {
   const options = { select: { id: true, name: true }, orderBy: { name: 'asc' } } as const;
   const [templates, organizations, groups] = await Promise.all([
     prisma.discountTemplate.findMany(options),
-    prisma.organization.findMany(options), prisma.researchGroup.findMany(options),
+    prisma.organization.findMany(options),
+    prisma.researchGroup.findMany({ select: { id: true, name: true, status: true }, orderBy: { name: 'asc' } }),
   ]);
   const tiers = TIERS.map(({ level, name, min, discountRate, creditLimit }) => ({
     level,

@@ -643,15 +643,15 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         let loginUserId: string | null = null;
         if (account?.provider === 'google') {
           const linked = account.providerAccountId ? db.prepare(`
-            SELECT User.id
+            SELECT User.id, User.name
             FROM Account
             JOIN User ON User.id = Account.userId
             WHERE Account.provider = ? AND Account.providerAccountId = ?
-          `).get('google', account.providerAccountId) as { id: string } | undefined : undefined;
+          `).get('google', account.providerAccountId) as { id: string; name: string | null } | undefined : undefined;
           const normalizedSignInEmail = normalizeEmail(signInEmail);
           const existing = linked ?? db.prepare(
-            'SELECT id FROM User WHERE lower(email) = ? OR lower(googleEmail) = ?'
-          ).get(normalizedSignInEmail, normalizedSignInEmail) as { id: string } | undefined;
+            'SELECT id, name FROM User WHERE lower(email) = ? OR lower(googleEmail) = ?'
+          ).get(normalizedSignInEmail, normalizedSignInEmail) as { id: string; name: string | null } | undefined;
           if (existing) {
             loginUserId = existing.id;
             ensureAdminRoleInDb(db, existing.id, normalizedSignInEmail);
@@ -661,7 +661,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
               updates.push('avatar = ?');
               params.push(user.image);
             }
-            if (user.name) {
+            if (user.name && !existing.name?.trim()) {
               updates.push('name = ?');
               params.push(user.name);
             }
@@ -865,15 +865,18 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
            try {
              const db = new Database(DB_PATH, { readonly: true });
              const dbUser = db.prepare(`
-               SELECT User.id, User.email, User.sessionVersion
+               SELECT User.id, User.email, User.name, User.sessionVersion
                FROM Account
                JOIN User ON User.id = Account.userId
                WHERE Account.provider = ? AND Account.providerAccountId = ?
-             `).get(WECHAT_WEB_PROVIDER_ID, account.providerAccountId) as OAuthUser | undefined;
+             `).get(WECHAT_WEB_PROVIDER_ID, account.providerAccountId) as (OAuthUser & { name?: string | null }) | undefined;
              db.close();
              if (dbUser) {
                token.id = dbUser.id;
                token.email = dbUser.email;
+               if (dbUser.name?.trim()) {
+                 token.name = dbUser.name;
+               }
                token.sessionVersion = authorizedVersion ?? dbUser.sessionVersion;
              }
            } catch {}
@@ -881,19 +884,22 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
            try {
              const db = new Database(DB_PATH, { readonly: true });
              const linked = db.prepare(`
-               SELECT User.id, User.email, User.sessionVersion
+               SELECT User.id, User.email, User.name, User.sessionVersion
                FROM Account
                JOIN User ON User.id = Account.userId
                WHERE Account.provider = ? AND Account.providerAccountId = ?
-             `).get('google', account.providerAccountId) as OAuthUser | undefined;
+             `).get('google', account.providerAccountId) as (OAuthUser & { name?: string | null }) | undefined;
              const normalizedEmail = token.email ? normalizeEmail(token.email) : '';
              const dbUser = linked ?? (normalizedEmail ? db.prepare(
-               'SELECT id, email, sessionVersion FROM User WHERE lower(email) = ? OR lower(googleEmail) = ?'
-             ).get(normalizedEmail, normalizedEmail) as OAuthUser | undefined : undefined);
+               'SELECT id, email, name, sessionVersion FROM User WHERE lower(email) = ? OR lower(googleEmail) = ?'
+             ).get(normalizedEmail, normalizedEmail) as (OAuthUser & { name?: string | null }) | undefined : undefined);
              db.close();
              if (dbUser) {
                token.id = dbUser.id;
                token.email = dbUser.email;
+               if (dbUser.name?.trim()) {
+                 token.name = dbUser.name;
+               }
                token.sessionVersion = authorizedVersion ?? dbUser.sessionVersion;
              }
            } catch {}
@@ -955,11 +961,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // Fetch real role and avatar from DB, fallback to email lookup
         try {
           const db = new Database(DB_PATH, { readonly: true });
-          let roleUser = db.prepare('SELECT id, role, avatar, displayAvatarUrl, sessionVersion, deactivatedAt FROM User WHERE id = ?').get(token.id as string) as { id: string; role: string; avatar: string | null; displayAvatarUrl: string | null; sessionVersion: number; deactivatedAt: string | null } | undefined;
+          let roleUser = db.prepare('SELECT id, name, role, avatar, displayAvatarUrl, sessionVersion, deactivatedAt FROM User WHERE id = ?').get(token.id as string) as { id: string; name: string | null; role: string; avatar: string | null; displayAvatarUrl: string | null; sessionVersion: number; deactivatedAt: string | null } | undefined;
 
           if (!roleUser && token.email) {
             const normalizedEmail = normalizeEmail(token.email as string);
-            roleUser = db.prepare('SELECT id, role, avatar, displayAvatarUrl, sessionVersion, deactivatedAt FROM User WHERE lower(email) = ?').get(normalizedEmail) as { id: string; role: string; avatar: string | null; displayAvatarUrl: string | null; sessionVersion: number; deactivatedAt: string | null } | undefined;
+            roleUser = db.prepare('SELECT id, name, role, avatar, displayAvatarUrl, sessionVersion, deactivatedAt FROM User WHERE lower(email) = ?').get(normalizedEmail) as { id: string; name: string | null; role: string; avatar: string | null; displayAvatarUrl: string | null; sessionVersion: number; deactivatedAt: string | null } | undefined;
             if (roleUser) {
               session.user.id = roleUser.id;
             }
@@ -970,6 +976,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             return unauthenticatedSession(session.expires);
           }
           const resolvedUserId = roleUser.id;
+          if (roleUser.name?.trim()) {
+            session.user.name = roleUser.name;
+          }
           if (roleUser?.displayAvatarUrl || roleUser?.avatar) {
             session.user.image = roleUser.displayAvatarUrl || roleUser.avatar;
           }
