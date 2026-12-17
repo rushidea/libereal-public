@@ -42,12 +42,21 @@ export async function POST(req: Request) {
       where: { id: { in: ids } },
       select: {
         id: true, email: true, role: true, isFrozen: true, points: true, deactivatedAt: true,
-        approvalStatus: true, isNewUser: true, sourceTemplateId: true, tier: true, tierBelowSince: true,
+        approvalStatus: true, isNewUser: true, registrationStage: true, sourceTemplateId: true, tier: true, tierBelowSince: true,
       },
     });
     if (targets.length !== ids.length) return NextResponse.json({ error: ADMIN_USER_DELETE_ERRORS.missing }, { status: 404 });
     if (targets.some(u => u.role === 'admin' || isAdminEmail(u.email))) {
       return NextResponse.json({ error: action === 'deactivate' ? ADMIN_USER_DELETE_ERRORS.admin : '不能批量修改管理员账户' }, { status: 403 });
+    }
+    if (action === 'approve' && targets.some(u => u.registrationStage === 'email_verified')) {
+      return NextResponse.json(
+        {
+          error: '所选用户中包含尚未完成手机号与机构资料填写的账号，暂不可批量审核通过',
+          code: 'PROFILE_INCOMPLETE_APPROVAL_BLOCKED',
+        },
+        { status: 409 },
+      );
     }
     const now = new Date();
     let data: Prisma.UserUpdateManyMutationInput;

@@ -128,11 +128,12 @@ describe('POST /api/auth/register/complete', () => {
     expect(user.profileCompletedAt).toBeTruthy();
 
     const notifs = getTestDb()
-      .prepare("SELECT title, content FROM Notification WHERE email = 'admin'")
-      .all() as Array<{ title: string; content: string }>;
+      .prepare("SELECT title, content, linkUrl FROM Notification WHERE email = 'admin'")
+      .all() as Array<{ title: string; content: string; linkUrl: string }>;
     expect(notifs).toHaveLength(1);
     expect(notifs[0].title).toBe('新用户注册');
     expect(notifs[0].content).toContain('13800001111');
+    expect(notifs[0].linkUrl).toBe('/admin/users?approvalStatus=pending&registrationStage=formal&userId=usr_stage1');
   });
 
   it('rejects repeat submission once user is already formal (409)', async () => {

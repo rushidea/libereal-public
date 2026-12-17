@@ -120,6 +120,7 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       isBlacklisted: true,
       isFrozen: true,
       isNewUser: true,
+      registrationStage: true,
       tier: true,
     } as const;
     const targetUser = await prisma.user.findUnique({ where: { id: userId }, select });
@@ -200,6 +201,19 @@ export async function updateAdminUser(req: NextRequest, pathId?: string) {
       }
     }
     if (deactivated && userId === user.id) return NextResponse.json({ error: '不能停用当前登录账号' }, { status: 403 });
+    if (
+      targetUser.role !== 'admin'
+      && approvalChanges.approvalStatus === 'approved'
+      && targetUser.registrationStage === 'email_verified'
+    ) {
+      return NextResponse.json(
+        {
+          error: '该用户尚未完成手机号与机构资料填写，暂不可审核通过',
+          code: 'PROFILE_INCOMPLETE_APPROVAL_BLOCKED',
+        },
+        { status: 409 },
+      );
+    }
 
     // ---- 先完成全部校验，再统一写入 ----
     const updateData: Prisma.UserUpdateManyMutationInput = {};

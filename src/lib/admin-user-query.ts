@@ -14,6 +14,7 @@ const baseUserSelect = {
   major: true, building: true, piLab: true, affiliatedLab: true,
   approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true,
   registrationStage: true, profileCompletedAt: true,
+  emailVerified: true, phoneVerifiedAt: true, legalAcceptedAt: true,
   deactivatedAt: true, deactivatedReason: true, tier: true, tierBelowSince: true, tierEvaluatedAt: true,
   points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true,
   sourceTemplateId: true, createdAt: true, updatedAt: true,
@@ -22,7 +23,7 @@ const baseUserSelect = {
     where: { status: 'active' }, orderBy: { organizationId: 'asc' },
     select: { organization: { select: organizationSelect } },
   },
-  researchGroupMembership: { select: { group: { select: { id: true, name: true } } } },
+  researchGroupMembership: { select: { role: true, group: { select: { id: true, name: true, status: true } } } },
   securitySessions: { select: { lastSeenAt: true }, orderBy: { lastSeenAt: 'desc' }, take: 1 },
 } satisfies Prisma.UserSelect;
 
@@ -55,6 +56,7 @@ export function adminUserReadAccess(permissions: readonly string[]) {
   return {
     canReadFinance: permissions.includes('finance.read'),
     canReadSpend: permissions.some(p => p === 'finance.read' || p === 'orders.read' || p === 'pricing.read'),
+    canReadOrganizations: permissions.includes('organizations.read') || permissions.includes('organizations.write'),
   };
 }
 
@@ -68,7 +70,7 @@ function filters(params: URLSearchParams, now: Date, canReadFinance: boolean): P
     { organizationMemberships: { some: { status: 'active', organization: { name: { contains: q } } } } },
     { ownedOrganizations: { some: { status: 'active', name: { contains: q } } } },
   ] });
-  for (const field of ['approvalStatus', 'tier', 'role', 'sourceTemplateId'] as const) {
+  for (const field of ['approvalStatus', 'tier', 'role', 'sourceTemplateId', 'registrationStage'] as const) {
     const value = params.get(field) || (field === 'role' && params.get('userType'));
     if (value && value !== 'all') and.push({ [field]: value });
   }
@@ -102,12 +104,16 @@ async function directoryStats(now: Date, canReadFinance: boolean) {
   const overdueCreditCount = canReadFinance
     ? count({ receivables: { some: overdue(now) } })
     : Promise.resolve(null);
-  const [total, pendingApproval, frozen, deactivated, overdueCredit, inRetention] = await Promise.all([
-    count({}), count({ approvalStatus: 'pending' }), count({ isFrozen: true }),
+  const [total, pendingApproval, readyForReview, pendingProfile, frozen, deactivated, overdueCredit, inRetention] = await Promise.all([
+    count({}),
+    count({ approvalStatus: 'pending' }),
+    count({ approvalStatus: 'pending', registrationStage: 'formal', deactivatedAt: null }),
+    count({ approvalStatus: 'pending', registrationStage: 'email_verified', deactivatedAt: null }),
+    count({ isFrozen: true }),
     count({ deactivatedAt: { not: null } }), overdueCreditCount,
     count({ tierBelowSince: { not: null } }),
   ]);
-  return { total, pendingApproval, frozen, deactivated, overdueCredit, inRetention };
+  return { total, pendingApproval, readyForReview, pendingProfile, frozen, deactivated, overdueCredit, inRetention };
 }
 
 async function enrich(rows: UserRow[], now: Date, options: AdminUserQueryOptions) {
@@ -133,7 +139,9 @@ async function enrich(rows: UserRow[], now: Date, options: AdminUserQueryOptions
       ...retentionProgress(row.tierBelowSince, row.tierEvaluatedAt ?? now),
       sourceTemplateName: row.sourceTemplateId ? names.get(row.sourceTemplateId) ?? null : null,
       organization: ownedOrganizations[0] ?? organizationMemberships[0]?.organization ?? null,
-      isOrganizationLeader: ownedOrganizations.length > 0, group: researchGroupMembership?.group ?? null,
+      isOrganizationLeader: ownedOrganizations.length > 0,
+      group: researchGroupMembership?.group ?? null,
+      groupRole: researchGroupMembership?.role ?? null,
       lastLoginAt: securitySessions[0]?.lastSeenAt ?? null, overdueBalance,
       creditAccount: canReadFinance && creditAccount && limit !== null ? {
         ...creditAccount, limit, effectiveLimit: limit, used: creditAccount.usedAmount,
@@ -161,20 +169,29 @@ export async function listAdminUsers(params: URLSearchParams, options: AdminUser
 }
 
 export async function adminUserDetail(id: string, options: AdminUserQueryOptions = adminUserReadAccess([])) {
-  const { canReadFinance, canReadSpend } = options;
+  const { canReadFinance, canReadSpend, canReadOrganizations } = options;
   const row: UserRow | null = await prisma.user.findUnique({ where: { id }, select: userSelect(canReadFinance) });
   if (!row) return null;
   const now = new Date();
   const receivablesQuery = canReadFinance
     ? prisma.accountReceivable.findMany({ where: { userId: id, status: { in: ['open', 'overdue'] } }, orderBy: { dueAt: 'asc' } })
     : Promise.resolve([]);
+  const orgGrantQuery = canReadOrganizations
+    ? prisma.organizationCreationGrant.findUnique({
+      where: { userId: id },
+      select: {
+        createdAt: true,
+        grantedBy: { select: { id: true, name: true, email: true } },
+      },
+    })
+    : Promise.resolve(null);
   const auditWhere: Prisma.AuditLogWhereInput = canReadFinance && row.creditAccount
     ? { OR: [
       { targetType: 'User', targetId: id },
       { targetType: 'CreditAccount', targetId: row.creditAccount.id },
     ] }
     : { targetType: 'User', targetId: id };
-  const [[user], tierHistoryRows, receivables, auditLogs] = await Promise.all([
+  const [[user], tierHistoryRows, receivables, auditLogs, orgGrant] = await Promise.all([
     enrich([row], now, options),
     prisma.userTierHistory.findMany({ where: { userId: id }, orderBy: { createdAt: 'desc' }, take: 50 }),
     receivablesQuery,
@@ -184,6 +201,7 @@ export async function adminUserDetail(id: string, options: AdminUserQueryOptions
       // Historical snapshots and free-text metadata may contain sensitive fields.
       select: { id: true, actorId: true, action: true, resource: true, createdAt: true },
     }),
+    orgGrantQuery,
   ]);
   const organizations = new Map(row.ownedOrganizations.map(org => [org.id, { ...org, isLeader: true }]));
   for (const { organization } of row.organizationMemberships) {
@@ -192,5 +210,12 @@ export async function adminUserDetail(id: string, options: AdminUserQueryOptions
   const tierHistory = tierHistoryRows.map(history => ({
     ...history, rollingSpend: canReadSpend ? history.rollingSpend : null,
   }));
-  return { ...user, organizations: [...organizations.values()], tierHistory, receivables, auditLogs };
+  return {
+    ...user,
+    organizations: [...organizations.values()],
+    organizationCreationGrant: orgGrant ? { grantedAt: orgGrant.createdAt, grantedBy: orgGrant.grantedBy } : null,
+    tierHistory,
+    receivables,
+    auditLogs,
+  };
 }

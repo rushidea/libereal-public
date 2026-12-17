@@ -207,8 +207,12 @@ export function UsersTable({
                       </>
                     )}
                   </div>
-                  {institution && (
-                    <ShortText value={institution} title={institution} className={`text-[11px] ${uiSurfaces.mutedText}`} />
+                  {(institution || user.piLab) && (
+                    <ShortText
+                      value={[institution, user.piLab ? `PI:${user.piLab}` : ''].filter(Boolean).join(' · ')}
+                      title={institution || `PI：${user.piLab}`}
+                      className={`text-[11px] ${uiSurfaces.mutedText}`}
+                    />
                   )}
                 </th>
 
@@ -270,8 +274,8 @@ export function UsersTable({
                     {pointsSummary}
                   </div>
                   <ShortText
-                    value={user.lastLoginAt ? formatCompactDate(user.lastLoginAt) : '暂无活跃'}
-                    title={user.lastLoginAt ? `最近活跃：${formatUserDate(user.lastLoginAt)}` : '暂无活跃记录'}
+                    value={user.lastLoginAt ? formatCompactDate(user.lastLoginAt) : `注册 ${formatCompactDate(user.createdAt)}`}
+                    title={user.lastLoginAt ? `最近活跃：${formatUserDate(user.lastLoginAt)}` : `注册时间：${formatUserDate(user.createdAt)}`}
                     className={`${secondary} tabular-nums`}
                   />
                 </UserCell>
@@ -349,8 +353,9 @@ export function UsersTable({
                               <>
                                 <button
                                   type="button" role="menuitem"
+                                  disabled={user.registrationStage === 'email_verified'}
                                   onClick={() => { setOpenMenuUserId(null); onQuickAction(user, 'approve'); }}
-                                  className={`flex w-full items-center rounded-[var(--brand-border-radius-sm)] px-2.5 py-2 text-left text-[var(--brand-color-success-text)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+                                  className={`flex w-full items-center rounded-[var(--brand-border-radius-sm)] px-2.5 py-2 text-left text-[var(--brand-color-success-text)] hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-50 ${uiSurfaces.focusRing}`}
                                 >
                                   通过审核
                                 </button>

@@ -50,7 +50,12 @@ function DetailValue({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
+const groupStatusLabels: Record<string, string> = { pending: '待审核', active: '已生效', archived: '已归档' };
 const identityOptions = [...CUSTOMER_IDENTITY_OPTIONS, ...INTERNAL_IDENTITY_OPTIONS];
+
+function reviewValue(value: string | null | undefined) {
+  return value?.trim() || '未填写';
+}
 
 function UserPoints({ user }: { user: UserDetail }) {
   const { canWrite } = useAdminPointsPermissions();
@@ -113,11 +118,133 @@ export function ProfileTab({
 }) {
   const approval = user.approvalStatus || (user.isNewUser ? 'pending' : 'approved');
   const isAdmin = user.role === 'admin';
+  const isIncompleteProfile = user.registrationStage === 'email_verified';
   const approvalLabel = userLabel(approvalLabels, approval);
+
+  const reviewItems: Array<{ label: string; value: ReactNode }> = [
+    { label: '姓名', value: reviewValue(user.name) },
+    { label: '身份', value: reviewValue(user.identity) },
+    {
+      label: '邮箱与验证',
+      value: `${reviewValue(user.email)}（${user.emailVerified ? `已验证 · ${formatUserDate(user.emailVerified)}` : '未验证'}）`,
+    },
+    {
+      label: '手机号与验证',
+      value: `${reviewValue(user.phone)}（${user.phoneVerifiedAt ? `已验证 · ${formatUserDate(user.phoneVerifiedAt)}` : '未验证'}）`,
+    },
+    { label: '机构类型', value: reviewValue(user.institutionType) },
+    { label: '机构名称', value: reviewValue(user.institutionName || user.school || user.institution) },
+    { label: '组织单元', value: reviewValue(user.institutionUnit || user.college) },
+    { label: '部门 / 学系', value: reviewValue(user.department || user.major) },
+    { label: '具体单元', value: reviewValue(user.institutionFacility || user.building) },
+    { label: 'PI 实验室', value: reviewValue(user.piLab) },
+    { label: '依托实验室', value: reviewValue(user.affiliatedLab) },
+    { label: '注册时间', value: formatUserDate(user.createdAt) },
+    { label: '资料完善时间', value: isIncompleteProfile ? '尚未完善' : formatUserDate(user.profileCompletedAt) },
+    { label: '协议签署时间', value: formatUserDate(user.legalAcceptedAt) },
+  ];
 
   return (
     <div className="space-y-4" data-testid="user-detail-profile-tab">
-      <Panel title="基本资料">
+      <Panel title="注册资料与审核">
+        <UserStatusBadges user={user} />
+        {isIncompleteProfile ? (
+          <p role="note" className={`rounded-lg px-3 py-2 text-sm leading-6 ${uiSurfaces.statusWarning}`}>
+            该用户仅完成第 1 步邮箱验证，尚未提交手机号与机构资料，暂不可审核通过（用户下次登录将自动前往完善资料页）。
+          </p>
+        ) : approval === 'pending' ? (
+          <p role="note" className={`rounded-lg px-3 py-2 text-sm leading-6 ${uiSurfaces.statusInfo}`}>
+            该用户已完成邮箱与手机验证并提交机构资料，请核对以下信息后决定是否通过。
+          </p>
+        ) : null}
+
+        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label="注册资料核验摘要">
+          {reviewItems.map(item => (
+            <DetailValue key={item.label} label={item.label} value={item.value} />
+          ))}
+        </dl>
+
+        {canEditStatus && (
+          <div className={`space-y-3 border-t pt-3 ${uiSurfaces.border}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`text-xs ${uiSurfaces.textSecondary}`}>当前审批状态：</span>
+                <UserBadge tone={approval === 'approved' ? 'success' : approval === 'rejected' ? 'error' : 'warning'}>
+                  {approvalLabel}
+                </UserBadge>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {approval !== 'approved' && (
+                  <button
+                    type="button"
+                    className={userPrimaryClass}
+                    disabled={busy || isIncompleteProfile}
+                    title={isIncompleteProfile ? '该用户尚未完成手机号与机构资料填写，暂不可审核通过' : undefined}
+                    onClick={() => onStatusAction('approve')}
+                  >
+                    通过审核
+                  </button>
+                )}
+                {approval !== 'pending' && (
+                  <button type="button" className={userButtonClass} disabled={busy} onClick={() => onStatusAction('pending')}>
+                    设为待审核
+                  </button>
+                )}
+                {approval !== 'rejected' && (
+                  <button type="button" className={`${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`} disabled={busy} onClick={() => onStatusAction('reject')}>
+                    拒绝审核
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className={`space-y-3 border-t pt-3 ${uiSurfaces.border}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className={`text-xs font-medium ${uiSurfaces.titleText}`}>临时冻结</p>
+                  <p className={`text-xs ${uiSurfaces.textSecondary}`}>可正常登录查看历史记录，但暂停折扣价、下单和询价功能。</p>
+                </div>
+                <button type="button" className={userButtonClass} disabled={busy} onClick={() => onStatusAction(user.isFrozen ? 'unfreeze' : 'freeze')}>
+                  {user.isFrozen ? '解除冻结' : '冻结账户'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className={`text-xs font-medium ${uiSurfaces.titleText}`}>账户限制</p>
+                  <p className={`text-xs ${uiSurfaces.textSecondary}`}>风控标记状态，用于限制高风险业务操作。</p>
+                </div>
+                <button type="button" className={userButtonClass} disabled={busy} onClick={() => onStatusAction(user.isBlacklisted ? 'unblacklist' : 'blacklist')}>
+                  {user.isBlacklisted ? '解除账户限制' : '限制账户'}
+                </button>
+              </div>
+
+              {user.id !== actorId && (
+                <div className={`flex flex-wrap items-center justify-between gap-2 border-t pt-3 ${uiSurfaces.border}`}>
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-[var(--brand-color-error-text)]">危险操作 · 停用账号</p>
+                    <p className={`text-xs ${uiSurfaces.textSecondary}`}>禁止登录并立即撤销现有会话，历史订单、积分与授信记录保留。</p>
+                  </div>
+                  <button
+                    type="button" className={user.deactivatedAt ? userButtonClass : `${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`} disabled={busy}
+                    onClick={() => onStatusAction(user.deactivatedAt ? 'reactivate' : 'deactivate')}
+                  >
+                    {user.deactivatedAt ? '重新启用' : '停用账户'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {user.deactivatedAt && (
+          <p className={`text-sm ${uiSurfaces.textSecondary}`}>
+            停用时间 {formatUserDate(user.deactivatedAt)}{user.deactivatedReason && ` · ${user.deactivatedReason}`}
+          </p>
+        )}
+      </Panel>
+
+      <Panel title="编辑基本资料">
         <fieldset disabled={busy || !canEditProfile} className="grid gap-3 sm:grid-cols-2">
           <UserField label="姓名"><input className={userInputClass} value={draft.name} onChange={event => onChange('name', event.target.value)} /></UserField>
           <UserField label="邮箱"><input type="email" maxLength={254} className={userInputClass} value={draft.email} onChange={event => onChange('email', event.target.value)} /></UserField>
@@ -141,83 +268,6 @@ export function ProfileTab({
         </fieldset>
         {canEditProfile && (
           <button type="button" data-testid="user-detail-save-profile" className={userPrimaryClass} onClick={onSave} disabled={busy}>保存基本资料</button>
-        )}
-      </Panel>
-
-      <Panel title="审批与账号管控">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={`text-xs ${uiSurfaces.textSecondary}`}>当前审批状态：</span>
-            <UserBadge tone={approval === 'approved' ? 'success' : approval === 'rejected' ? 'error' : 'warning'}>
-              {approvalLabel}
-            </UserBadge>
-          </div>
-          {canEditStatus && (
-            <div className="flex flex-wrap gap-2">
-              {approval !== 'approved' && (
-                <button type="button" className={userPrimaryClass} disabled={busy} onClick={() => onStatusAction('approve')}>
-                  通过审核
-                </button>
-              )}
-              {approval !== 'pending' && (
-                <button type="button" className={userButtonClass} disabled={busy} onClick={() => onStatusAction('pending')}>
-                  设为待审核
-                </button>
-              )}
-              {approval !== 'rejected' && (
-                <button type="button" className={`${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`} disabled={busy} onClick={() => onStatusAction('reject')}>
-                  拒绝审核
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        <UserStatusBadges user={user} />
-
-        {canEditStatus && (
-          <div className={`space-y-3 border-t pt-3 ${uiSurfaces.border}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className={`text-xs font-medium ${uiSurfaces.titleText}`}>临时冻结</p>
-                <p className={`text-xs ${uiSurfaces.textSecondary}`}>可正常登录查看历史记录，但暂停折扣价、下单和询价功能。</p>
-              </div>
-              <button type="button" className={userButtonClass} disabled={busy} onClick={() => onStatusAction(user.isFrozen ? 'unfreeze' : 'freeze')}>
-                {user.isFrozen ? '解除冻结' : '冻结账户'}
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className={`text-xs font-medium ${uiSurfaces.titleText}`}>账户限制</p>
-                <p className={`text-xs ${uiSurfaces.textSecondary}`}>风控标记状态，用于限制高风险业务操作。</p>
-              </div>
-              <button type="button" className={userButtonClass} disabled={busy} onClick={() => onStatusAction(user.isBlacklisted ? 'unblacklist' : 'blacklist')}>
-                {user.isBlacklisted ? '解除账户限制' : '限制账户'}
-              </button>
-            </div>
-
-            {user.id !== actorId && (
-              <div className={`flex flex-wrap items-center justify-between gap-2 border-t pt-3 ${uiSurfaces.border}`}>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-[var(--brand-color-error-text)]">危险操作 · 停用账号</p>
-                  <p className={`text-xs ${uiSurfaces.textSecondary}`}>禁止登录并立即撤销现有会话，历史订单、积分与授信记录保留。</p>
-                </div>
-                <button
-                  type="button" className={user.deactivatedAt ? userButtonClass : `${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`} disabled={busy}
-                  onClick={() => onStatusAction(user.deactivatedAt ? 'reactivate' : 'deactivate')}
-                >
-                  {user.deactivatedAt ? '重新启用' : '停用账户'}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {user.deactivatedAt && (
-          <p className={`text-sm ${uiSurfaces.textSecondary}`}>
-            停用时间 {formatUserDate(user.deactivatedAt)}{user.deactivatedReason && ` · ${user.deactivatedReason}`}
-          </p>
         )}
       </Panel>
 
@@ -421,26 +471,106 @@ export function CreditTab({ user, draft, canEdit, canReadCredit, busy, asOf, onC
   );
 }
 
-export function OrganizationTab({ user, meta, canEdit, templateDraft, busy, onTemplateChange, onSaveTemplate, onClearTemplate }: {
+export function OrganizationTab({
+  user,
+  meta,
+  canEdit,
+  canReadOrganizations,
+  canWriteOrganizations,
+  canWritePoints,
+  templateDraft,
+  busy,
+  onTemplateChange,
+  onSaveTemplate,
+  onClearTemplate,
+  onOrgCreationGrant,
+  onCreateResearchGroup,
+  onJoinResearchGroup,
+  onApproveResearchGroup,
+  onRejectResearchGroup,
+  onRemoveResearchGroupMember,
+}: {
   user: UserDetail;
   meta: UsersMeta;
   canEdit: boolean;
+  canReadOrganizations: boolean;
+  canWriteOrganizations: boolean;
+  canWritePoints: boolean;
   templateDraft: string;
   busy: boolean;
   onTemplateChange: (value: string) => void;
   onSaveTemplate: () => void;
   onClearTemplate: () => void;
+  onOrgCreationGrant: (allowed: boolean) => void;
+  onCreateResearchGroup: (name: string) => void;
+  onJoinResearchGroup: (groupId: string) => void;
+  onApproveResearchGroup: (groupId: string) => void;
+  onRejectResearchGroup: (groupId: string) => void;
+  onRemoveResearchGroupMember: (groupId: string) => void;
 }) {
+  const [newGroupName, setNewGroupName] = useState('');
+  const [selectedGroupId, setSelectedGroupId] = useState('');
   const organizations = user.organizations ?? (user.organization ? [{ ...user.organization, isLeader: user.isOrganizationLeader }] : []);
   const templateName = user.sourceTemplateName || (user.sourceTemplateId ? '模板已不可用' : '未分配模板');
   const selectedTemplate = meta.templates.some(template => template.id === templateDraft);
+  const activeGroups = meta.groups.filter(group => !group.status || group.status === 'active');
+  const effectiveSelectedGroupId = activeGroups.some(group => group.id === selectedGroupId) ? selectedGroupId : '';
+  const orgGrant = user.organizationCreationGrant;
+  const groupStatus = user.group?.status ?? 'active';
+  const isGroupOwner = user.groupRole === 'owner';
+
   return (
     <div className="space-y-4" data-testid="user-detail-organization-tab">
-      <Panel title="组织与研究组">
-        <dl className="grid grid-cols-2 gap-3">
-          <DetailValue label="研究组" value={user.group?.name || '未加入研究组'} />
-          <DetailValue label="历史积分" value={user.pointsBalance.toLocaleString('zh-CN')} />
-        </dl>
+      <Panel title="组织与创建授权" description="组织用于团队采购协作、成员角色分工与订单审批。">
+        <div className={`space-y-2 rounded-lg border p-3 ${uiSurfaces.border}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`text-xs ${uiSurfaces.textSecondary}`}>创建组织权限</span>
+                {!canReadOrganizations ? (
+                  <UserBadge tone="default">需要组织查看权限</UserBadge>
+                ) : orgGrant ? (
+                  <UserBadge tone="success">已授权创建组织</UserBadge>
+                ) : (
+                  <UserBadge tone="default">未授权创建组织</UserBadge>
+                )}
+              </div>
+              {canReadOrganizations && orgGrant && (
+                <p className={`text-xs ${uiSurfaces.textSecondary}`}>
+                  授权时间 {formatUserDate(orgGrant.grantedAt)}
+                  {orgGrant.grantedBy && ` · 操作人 ${orgGrant.grantedBy.name || orgGrant.grantedBy.email}`}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {canWriteOrganizations && user.role !== 'admin' && (
+                orgGrant ? (
+                  <button
+                    type="button"
+                    className={`${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`}
+                    disabled={busy}
+                    onClick={() => onOrgCreationGrant(false)}
+                  >
+                    撤销创建授权
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={userPrimaryClass}
+                    disabled={busy}
+                    onClick={() => onOrgCreationGrant(true)}
+                  >
+                    授权创建组织
+                  </button>
+                )
+              )}
+              <Link href="/admin/organizations" className={`inline-flex min-h-11 md:min-h-9 items-center ${uiSurfaces.linkButton}`}>
+                前往组织审核
+              </Link>
+            </div>
+          </div>
+        </div>
+
         {organizations.length > 0 ? (
           <ul aria-label="有效组织成员关系" className={`divide-y ${uiSurfaces.border}`}>
             {organizations.map(organization => (
@@ -452,6 +582,130 @@ export function OrganizationTab({ user, meta, canEdit, templateDraft, busy, onTe
           </ul>
         ) : <p className={`text-sm ${uiSurfaces.textSecondary}`}>暂无有效组织成员关系。</p>}
       </Panel>
+
+      <Panel title="研究组（课题组）与积分池" description="课题组用于共享蓝色与绿色积分池，一人仅可属于一个课题组。">
+        <dl className="grid grid-cols-2 gap-3">
+          <DetailValue
+            label="当前研究组"
+            value={user.group ? (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <span>{user.group.name}</span>
+                <UserBadge tone={groupStatus === 'pending' ? 'warning' : groupStatus === 'archived' ? 'default' : 'success'}>
+                  {userLabel(groupStatusLabels, groupStatus)}
+                </UserBadge>
+                {user.groupRole && (
+                  <UserBadge tone={isGroupOwner ? 'info' : 'default'}>
+                    {isGroupOwner ? '负责人' : '成员'}
+                  </UserBadge>
+                )}
+              </span>
+            ) : '未加入研究组'}
+          />
+          <DetailValue label="历史积分" value={user.pointsBalance.toLocaleString('zh-CN')} />
+        </dl>
+
+        {user.group && groupStatus === 'pending' && canWritePoints && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={userPrimaryClass}
+              disabled={busy}
+              onClick={() => onApproveResearchGroup(user.group!.id)}
+            >
+              通过建组审核
+            </button>
+            <button
+              type="button"
+              className={`${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`}
+              disabled={busy}
+              onClick={() => onRejectResearchGroup(user.group!.id)}
+            >
+              拒绝建组申请
+            </button>
+          </div>
+        )}
+
+        {user.group && groupStatus === 'active' && canWritePoints && (
+          isGroupOwner ? (
+            <p className={`text-xs ${uiSurfaces.textSecondary}`}>该用户为研究组负责人，不可直接移出；如需调整请前往全部研究组管理页面。</p>
+          ) : (
+            <div>
+              <button
+                type="button"
+                className={`${uiSurfaces.buttonDanger} min-h-11 md:min-h-9`}
+                disabled={busy}
+                onClick={() => onRemoveResearchGroupMember(user.group!.id)}
+              >
+                移出研究组
+              </button>
+            </div>
+          )
+        )}
+
+        {!user.group && canWritePoints && user.role !== 'admin' && !user.deactivatedAt && (
+          <div className={`space-y-3 border-t pt-3 ${uiSurfaces.border}`}>
+            <div className="flex flex-wrap items-end gap-2">
+              <UserField label="为该用户新建研究组（设为负责人）">
+                <input
+                  className={userInputClass}
+                  maxLength={80}
+                  placeholder="输入研究组 / 课题组名称"
+                  value={newGroupName}
+                  disabled={busy}
+                  onChange={event => setNewGroupName(event.target.value)}
+                />
+              </UserField>
+              <button
+                type="button"
+                className={userPrimaryClass}
+                disabled={busy || !newGroupName.trim()}
+                onClick={() => {
+                  const trimmed = newGroupName.trim();
+                  if (!trimmed) return;
+                  onCreateResearchGroup(trimmed);
+                  setNewGroupName('');
+                }}
+              >
+                设为负责人并创建
+              </button>
+            </div>
+            {activeGroups.length > 0 && (
+              <div className="flex flex-wrap items-end gap-2">
+                <UserField label="加入已有研究组（设为成员）">
+                  <select
+                    className={userInputClass}
+                    value={effectiveSelectedGroupId}
+                    disabled={busy}
+                    onChange={event => setSelectedGroupId(event.target.value)}
+                  >
+                    <option value="">选择研究组</option>
+                    {activeGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+                  </select>
+                </UserField>
+                <button
+                  type="button"
+                  className={userButtonClass}
+                  disabled={busy || !effectiveSelectedGroupId}
+                  onClick={() => {
+                    if (!effectiveSelectedGroupId) return;
+                    onJoinResearchGroup(effectiveSelectedGroupId);
+                    setSelectedGroupId('');
+                  }}
+                >
+                  加入研究组
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div>
+          <Link href="/admin/points/groups" className={`inline-flex min-h-11 md:min-h-9 items-center ${uiSurfaces.linkButton}`}>
+            管理全部研究组
+          </Link>
+        </div>
+      </Panel>
+
       <Panel title="价格模板">
         <p className={`break-words text-sm ${uiSurfaces.text}`}>{templateName}</p>
         {canEdit && (

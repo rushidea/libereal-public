@@ -39,6 +39,15 @@ const accountActions = {
 
 type AccountAction = keyof typeof accountActions;
 
+type OrgGroupConfirmAction =
+  | { kind: 'grantOrgCreate' }
+  | { kind: 'revokeOrgCreate' }
+  | { kind: 'createGroup'; name: string }
+  | { kind: 'joinGroup'; groupId: string; groupName: string }
+  | { kind: 'approveGroup'; groupId: string; groupName: string }
+  | { kind: 'rejectGroup'; groupId: string; groupName: string }
+  | { kind: 'removeGroupMember'; groupId: string; groupName: string };
+
 function stringValue(value: unknown) {
   return typeof value === 'string' ? value : value == null ? '' : String(value);
 }
@@ -130,14 +139,16 @@ export type UserDetailDrawerProps = {
   initialTab?: keyof typeof tabLabels;
   onClose: () => void;
   onChanged: () => void;
+  onMetaChanged?: () => void;
 };
 
-export function UserDetailDrawer({ userId, meta, permissions, actorId, revision, initialTab, onClose, onChanged }: UserDetailDrawerProps) {
+export function UserDetailDrawer({ userId, meta, permissions, actorId, revision, initialTab, onClose, onChanged, onMetaChanged }: UserDetailDrawerProps) {
   const [tab, setTab] = useState<keyof typeof tabLabels>(initialTab ?? 'profile');
   const [received, setReceived] = useState<DetailResponse>();
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState('');
   const [action, setAction] = useState<AccountAction>();
+  const [orgAction, setOrgAction] = useState<OrgGroupConfirmAction>();
   const [recalculation, setRecalculation] = useState<TierRecalculation | null>(null);
   const [profileEdits, setProfileEdits] = useState<Partial<ProfileDraft>>({});
   const [creditEdits, setCreditEdits] = useState<Partial<CreditDraft>>({});
@@ -182,7 +193,11 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
   const canWritePricing = permissions.includes('pricing.write') && (user?.role !== 'admin' || canManageRoles);
   const canWriteStatus = canWriteCustomers && user?.role !== 'admin';
   const canPromote = canWriteStatus && canManageRoles && !user?.isFrozen && !user?.isBlacklisted && !user?.deactivatedAt;
+  const canReadOrganizations = permissions.includes('organizations.read') || permissions.includes('organizations.write');
+  const canWriteOrganizations = permissions.includes('organizations.write');
+  const canWritePoints = permissions.includes('points.write');
   const approval = user ? (user.approvalStatus || (user.isNewUser ? 'pending' : 'approved')) : undefined;
+  const isIncompleteProfile = user?.registrationStage === 'email_verified';
   const showQuickApproval = Boolean(user && canWriteStatus && approval === 'pending' && !user.deactivatedAt);
 
   function fail(message: string) {
@@ -257,10 +272,75 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
     if (busy || !action || !user) return;
     setAction(undefined);
     if (action === 'promote' ? !canPromote : action === 'clearTemplate' ? !canWritePricing : !canWriteStatus) return;
+    if (action === 'approve' && user.registrationStage === 'email_verified') {
+      fail('该用户尚未完成手机号与机构资料填写，暂不可审核通过。');
+      return;
+    }
     if (action === 'deactivate' && (user.id === actorId || !reason)) return;
     const { body, message } = accountActions[action];
     const saved = await mutate('PATCH', url, { ...body, ...(action === 'deactivate' ? { deactivatedReason: reason } : {}) }, message);
     if (saved && action === 'clearTemplate') setTemplateEdit(undefined);
+  }
+
+  function orgConfirmMeta(current: OrgGroupConfirmAction) {
+    switch (current.kind) {
+      case 'grantOrgCreate':
+        return { title: '授权创建组织？', description: '授权后，该用户可在个人中心申请创建采购组织。', confirmLabel: '确认授权', tone: 'default' as const };
+      case 'revokeOrgCreate':
+        return { title: '撤销组织创建授权？', description: '撤销后，该用户将无法再新建组织，已有组织成员身份不受影响。', confirmLabel: '确认撤销', tone: 'danger' as const };
+      case 'createGroup':
+        return { title: `创建研究组「${current.name}」？`, description: '创建后立即生效，并将该用户设为研究组负责人。', confirmLabel: '确认创建', tone: 'default' as const };
+      case 'joinGroup':
+        return { title: `加入研究组「${current.groupName}」？`, description: '将该用户设为该研究组成员，可共享课题组积分池。', confirmLabel: '确认加入', tone: 'default' as const };
+      case 'approveGroup':
+        return { title: `通过研究组「${current.groupName}」审核？`, description: '审核通过后课题组立即生效并锁定名称。', confirmLabel: '确认通过', tone: 'default' as const };
+      case 'rejectGroup':
+        return { title: `拒绝研究组「${current.groupName}」申请？`, description: '拒绝后课题组将被归档，不会投入使用。', confirmLabel: '确认拒绝', tone: 'danger' as const };
+      case 'removeGroupMember':
+        return { title: `移出研究组「${current.groupName}」？`, description: '移出后该用户将不再共享该课题组积分池。', confirmLabel: '确认移出', tone: 'danger' as const };
+    }
+  }
+
+  async function performOrgAction() {
+    if (busy || !orgAction || !user) return;
+    const current = orgAction;
+    setOrgAction(undefined);
+    switch (current.kind) {
+      case 'grantOrgCreate':
+        if (!canWriteOrganizations) return;
+        await mutate('PATCH', '/api/admin/organizations', { userId: user.id, allowed: true }, '已授权该用户创建组织。');
+        return;
+      case 'revokeOrgCreate':
+        if (!canWriteOrganizations) return;
+        await mutate('PATCH', '/api/admin/organizations', { userId: user.id, allowed: false }, '已撤销该用户的组织创建授权。');
+        return;
+      case 'createGroup': {
+        if (!canWritePoints) return;
+        const created = await mutate('POST', '/api/admin/research-groups', { name: current.name, ownerUserId: user.id }, `已为用户创建研究组「${current.name}」。`);
+        if (created) onMetaChanged?.();
+        return;
+      }
+      case 'joinGroup':
+        if (!canWritePoints) return;
+        await mutate('PATCH', `/api/admin/research-groups/${encodeURIComponent(current.groupId)}`, { action: 'add_member', userId: user.id }, `已将用户加入研究组「${current.groupName}」。`);
+        return;
+      case 'approveGroup': {
+        if (!canWritePoints) return;
+        const approved = await mutate('PATCH', `/api/admin/research-groups/${encodeURIComponent(current.groupId)}`, { action: 'approve' }, `研究组「${current.groupName}」已审核通过。`);
+        if (approved) onMetaChanged?.();
+        return;
+      }
+      case 'rejectGroup': {
+        if (!canWritePoints) return;
+        const rejected = await mutate('PATCH', `/api/admin/research-groups/${encodeURIComponent(current.groupId)}`, { action: 'reject' }, `已拒绝研究组「${current.groupName}」申请。`);
+        if (rejected) onMetaChanged?.();
+        return;
+      }
+      case 'removeGroupMember':
+        if (!canWritePoints) return;
+        await mutate('PATCH', `/api/admin/research-groups/${encodeURIComponent(current.groupId)}`, { action: 'remove_member', userId: user.id }, `已将用户移出研究组「${current.groupName}」。`);
+        return;
+    }
   }
 
   const content: Record<keyof typeof tabLabels, ReactNode> | undefined = user && profile && credit ? {
@@ -291,13 +371,31 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
     ),
     organization: (
       <OrganizationTab
-        user={user} meta={meta} canEdit={canWritePricing} templateDraft={template} busy={busy}
+        user={user}
+        meta={meta}
+        canEdit={canWritePricing}
+        canReadOrganizations={canReadOrganizations}
+        canWriteOrganizations={canWriteOrganizations}
+        canWritePoints={canWritePoints}
+        templateDraft={template}
+        busy={busy}
         onTemplateChange={value => setTemplateEdit(value === (user.sourceTemplateId ?? '') ? undefined : value)}
-        onSaveTemplate={() => void saveTemplate()} onClearTemplate={() => setAction('clearTemplate')}
+        onSaveTemplate={() => void saveTemplate()}
+        onClearTemplate={() => setAction('clearTemplate')}
+        onOrgCreationGrant={allowed => setOrgAction({ kind: allowed ? 'grantOrgCreate' : 'revokeOrgCreate' })}
+        onCreateResearchGroup={name => setOrgAction({ kind: 'createGroup', name })}
+        onJoinResearchGroup={groupId => {
+          const groupName = meta.groups.find(group => group.id === groupId)?.name ?? groupId;
+          setOrgAction({ kind: 'joinGroup', groupId, groupName });
+        }}
+        onApproveResearchGroup={groupId => setOrgAction({ kind: 'approveGroup', groupId, groupName: user.group?.name ?? groupId })}
+        onRejectResearchGroup={groupId => setOrgAction({ kind: 'rejectGroup', groupId, groupName: user.group?.name ?? groupId })}
+        onRemoveResearchGroupMember={groupId => setOrgAction({ kind: 'removeGroupMember', groupId, groupName: user.group?.name ?? groupId })}
       />
     ),
   } : undefined;
   const confirmation = action ? accountActions[action] : undefined;
+  const orgConfirmation = orgAction ? orgConfirmMeta(orgAction) : undefined;
 
   return (
     <>
@@ -306,7 +404,13 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
         subtitle={user ? `${user.email} · ${userLabel(roleLabels, user.role)} · ${user.id}` : undefined}
         headerExtra={showQuickApproval ? (
           <>
-            <button type="button" className={`${uiSurfaces.buttonPrimary} px-3 text-xs`} disabled={busy} onClick={() => setAction('approve')}>
+            <button
+              type="button"
+              className={`${uiSurfaces.buttonPrimary} px-3 text-xs`}
+              disabled={busy || isIncompleteProfile}
+              title={isIncompleteProfile ? '该用户尚未完成手机号与机构资料填写，暂不可审核通过' : undefined}
+              onClick={() => setAction('approve')}
+            >
               通过审核
             </button>
             <button type="button" className={`${uiSurfaces.buttonDanger} px-3 text-xs`} disabled={busy} onClick={() => setAction('reject')}>
@@ -357,6 +461,17 @@ export function UserDetailDrawer({ userId, meta, permissions, actorId, revision,
           tone={action === 'deactivate' || action === 'reject' || action === 'clearTemplate' ? 'danger' : 'default'}
           reason={action === 'deactivate' ? { label: '停用原因' } : undefined}
           loading={busy} onCancel={() => setAction(undefined)} onConfirm={reason => void performAccountAction(reason)}
+        />
+      )}
+      {orgConfirmation && (
+        <AdminConfirmDialog
+          open title={orgConfirmation.title}
+          description={orgConfirmation.description}
+          confirmLabel={orgConfirmation.confirmLabel}
+          tone={orgConfirmation.tone}
+          loading={busy}
+          onCancel={() => setOrgAction(undefined)}
+          onConfirm={() => void performOrgAction()}
         />
       )}
       {mfaDialog && <WorkbenchPortal>{mfaDialog}</WorkbenchPortal>}
