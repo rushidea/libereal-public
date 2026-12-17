@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Archive, Ban, Check, Clock, Edit3, ExternalLink, Package, Plus, RotateCcw, Save, ShieldAlert, Trash2 } from 'lucide-react';
+import { Archive, Ban, Check, Clock, Edit3, ExternalLink, Package, Plus, RotateCcw, Save, ShieldAlert, Trash2, Truck } from 'lucide-react';
 import { isAdminMfaStepUpResponse } from '@/components/admin/AdminMfaStepUpDialog';
 import { CatalogRepricingFinance } from '@/components/admin/CatalogRepricingFinance';
 import CustomerCreditEditor from '@/components/admin/CustomerCreditEditor';
 import FulfillmentPanel from '@/components/admin/fulfillment/FulfillmentPanel';
 import { AdminDrawer } from '@/components/admin/workbench';
-import { workbenchControl, workbenchDanger } from '@/components/admin/workbench/workbench-styles';
+import { workbenchCompactControl, workbenchControl, workbenchDanger, workbenchSelected } from '@/components/admin/workbench/workbench-styles';
 import ShipmentPanel from '@/components/admin/orders/ShipmentPanel';
 import AlipayPaymentStatusView from '@/components/payment/AlipayPaymentStatus';
 import { useToast } from '@/context/ToastContext';
@@ -60,6 +60,8 @@ const ADJUSTMENT_TYPE_LABELS: Record<string, string> = {
   manual: '其他调整',
 };
 
+export type OrderDrawerTab = 'overview' | 'logistics' | 'timeline';
+
 export type OrderDetailDrawerProps = {
   order: AdminOrderRecord | null;
   detailError: string;
@@ -67,6 +69,8 @@ export type OrderDetailDrawerProps = {
   permissions: string[] | null;
   orderItems: AdminOrderItem[];
   setOrderItems: (items: AdminOrderItem[]) => void;
+  activeTab?: OrderDrawerTab;
+  onTabChange?: (tab: OrderDrawerTab) => void;
   onClose: () => void;
   onRetryDetail: () => void;
   fetchData: () => Promise<boolean | void>;
@@ -79,7 +83,7 @@ export type OrderDetailDrawerProps = {
 };
 
 export function OrderDetailDrawer(props: OrderDetailDrawerProps) {
-  return <OrderDetailContent key={props.order?.id} {...props} />;
+  return <OrderDetailContent key={props.order?.id ?? 'empty'} {...props} />;
 }
 
 function OrderDetailContent({
@@ -89,6 +93,8 @@ function OrderDetailContent({
   permissions,
   orderItems,
   setOrderItems,
+  activeTab: controlledTab,
+  onTabChange,
   onClose,
   onRetryDetail,
   fetchData,
@@ -100,6 +106,12 @@ function OrderDetailContent({
   onRestoreOrder,
 }: OrderDetailDrawerProps) {
   const { show } = useToast();
+  const [uncontrolledTab, setUncontrolledTab] = useState<OrderDrawerTab>('overview');
+  const activeTab = controlledTab ?? uncontrolledTab;
+  const setActiveTab = (tab: OrderDrawerTab) => {
+    setUncontrolledTab(tab);
+    onTabChange?.(tab);
+  };
   const [actionError, setActionError] = useState('');
   const [approval, setApproval] = useState<OrderApprovalIntent | null>(null);
   const [submittingApproval, setSubmittingApproval] = useState(false);
@@ -547,9 +559,157 @@ function OrderDetailContent({
       ) : !order.detailLoaded ? (
         <div className={`px-3 py-8 text-sm ${uiSurfaces.textSecondary}`}>正在加载订单详情</div>
       ) : (
-        <div className="space-y-5">
-          {/* Recipient & address & payment */}
-          <section className={`space-y-3 rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.toolbar}`}>
+        <div className="space-y-4">
+          {/* Compact header actions & status strip */}
+          <div className={`space-y-3 rounded-[var(--brand-border-radius-lg)] p-3.5 ${uiSurfaces.toolbar}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {(() => {
+                  const cfg = ORDER_STATUS_CONFIG[displayedStatus];
+                  const Icon = cfg?.icon;
+                  return (
+                    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${cfg?.color || uiSurfaces.badge}`}>
+                      {Icon && <Icon className="h-3 w-3" aria-hidden="true" />}
+                      {cfg?.label || displayedStatus}
+                    </span>
+                  );
+                })()}
+                {(order.acceptedAt || acceptanceNeedsVerification) && (
+                  <span className={`text-xs ${uiSurfaces.textSecondary}`}>
+                    当前订单状态 {ORDER_STATUS_CONFIG[displayedStatus]?.label ?? displayedStatus}
+                  </span>
+                )}
+                {order.acceptedAt && (
+                  <span className={`inline-flex items-center gap-1.5 text-xs ${uiSurfaces.badgeSuccess}`}>
+                    <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>Libereal 已接单</span>
+                    <span>·</span>
+                    <span>接单时间 {new Date(order.acceptedAt).toLocaleString('zh-CN')}</span>
+                  </span>
+                )}
+                {!order.acceptedAt && order.quoteSent && (
+                  <span className={`inline-flex items-center gap-1.5 text-xs ${uiSurfaces.badgeInfo}`}>
+                    <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>报价已发送</span>
+                    {displayedStatus === 'unpaid' && <span>· 等待客户付款</span>}
+                    {displayedStatus === 'pending' && <span>· 等待 Libereal 接单</span>}
+                  </span>
+                )}
+                {acceptanceNeedsVerification && (
+                  <span className={uiSurfaces.badgeWarning}>平台接单记录待核实</span>
+                )}
+              </div>
+              <div className={`text-sm font-medium tabular-nums ${uiSurfaces.titleText}`}>
+                {formatCurrency(displayedGrandTotal)}
+              </div>
+            </div>
+
+            {!archivedTab && (
+              <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                <div className="space-y-1.5">
+                  <p className={`text-xs ${uiSurfaces.textSecondary}`}>状态更新</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.keys(ORDER_STATUS_CONFIG).filter((s) => (
+                      s !== 'partially_shipped'
+                      && s !== 'shipped'
+                      && (order.status === s
+                        || (isOrderStatus(order.status) && isOrderStatus(s) && canTransitionOrder(order.status, s)
+                          && canApplyOrderStatus(permissions, order, s)
+                          && (s !== 'confirmed' || order.approvalPreview?.action === 'accept_order')
+                          && (s !== 'completed' || order.status === 'shipped')
+                          && !(s === 'closed' && normalizeOrderPaymentMethod(order.paymentMethod) === 'alipay' && order.paidAt)))
+                    )).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        disabled={order.status === s}
+                        onClick={async () => {
+                          if (s === 'confirmed') {
+                            await openOrderApproval('status');
+                            return;
+                          }
+                          setActionError('');
+                          setActionError(await updateOrderStatus(order.id, s, setActionError) || '');
+                        }}
+                        className={`rounded-[var(--brand-border-radius)] px-2.5 text-xs font-medium ${workbenchCompactControl} ${
+                          order.status === s ? ORDER_STATUS_CONFIG[s].color : `${uiSurfaces.buttonSecondary}`
+                        }`}
+                      >
+                        {s === 'confirmed' && order.status !== s ? '核对接单明细' : ORDER_STATUS_CONFIG[s].label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {actionError && <p className={uiSurfaces.statusError} role="alert">{actionError}</p>}
+
+                {canWriteOrders && order.approvalPreview && (order.approvalPreview.action === 'accept_order' || !order.quoteSent) && (
+                  <button
+                    type="button"
+                    onClick={() => void openOrderApproval('quote')}
+                    className={`w-full text-sm font-medium ${uiSurfaces.buttonPrimary} ${workbenchControl}`}
+                  >
+                    {order.approvalPreview.action === 'accept_order' ? '核对接单并通知客户' : '核对并发送报价'}
+                  </button>
+                )}
+
+                {approval && (
+                  <MerchantOrderApproval
+                    intent={approval}
+                    stale={approval.preview.version !== order.approvalPreview?.version}
+                    submitting={submittingApproval}
+                    disabled={editingTerms || unsavedItems || !canWriteOrders}
+                    onConfirm={() => void submitOrderApproval(approval)}
+                    onClose={() => setApproval(null)}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Drawer Tabs */}
+          {(() => {
+            const logisticsCount = Math.max(order.logisticsSummary?.parcelCount ?? 0, order.shipments?.length ?? 0);
+            const hasLogisticsException = order.logisticsSummary?.hasException ?? false;
+            const timelineCount = order.events?.length ?? 0;
+            const drawerTabs: Array<{ id: OrderDrawerTab; label: string; count?: number; warn?: boolean }> = [
+              { id: 'overview', label: '概览与明细' },
+              { id: 'logistics', label: '发货与物流', count: logisticsCount, warn: hasLogisticsException },
+              { id: 'timeline', label: '流转与关联', count: timelineCount },
+            ];
+            return (
+              <div role="tablist" aria-label="订单详情分区" className={`flex flex-wrap gap-1.5 rounded-[var(--brand-border-radius-lg)] p-1.5 ${uiSurfaces.toolbar}`}>
+                {drawerTabs.map((item) => {
+                  const selected = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setActiveTab(item.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-[var(--brand-border-radius)] px-3 text-[13px] font-medium transition-colors ${uiSurfaces.focusRing} ${workbenchControl} ${
+                        selected ? workbenchSelected : `${uiSurfaces.text} hover:bg-[var(--surface-hover)]`
+                      }`}
+                    >
+                      {item.id === 'logistics' && <Truck className="h-3.5 w-3.5" aria-hidden="true" />}
+                      <span>{item.label}</span>
+                      {typeof item.count === 'number' && item.count > 0 && (
+                        <span className={`tabular-nums ${item.warn ? uiSurfaces.badgeError : uiSurfaces.badge}`}>
+                          {item.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
+          {activeTab === 'overview' && (
+            <div className="space-y-4">
+              {/* Recipient & address & payment */}
+              <section className={`space-y-3 rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.toolbar}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className={`text-sm font-semibold ${uiSurfaces.titleText}`}>客户与收货信息</h3>
               {canWriteOrders && !archivedTab && !['completed', 'cancelled', 'closed'].includes(order.status) && !editingAddress && (
@@ -875,44 +1035,6 @@ function OrderDetailContent({
             </div>
           )}
 
-          {/* Status transition buttons */}
-          {!archivedTab && (
-            <div className="space-y-2">
-              <p className="text-xs text-[var(--text-secondary)]">状态更新</p>
-              <div className="flex flex-wrap gap-2">
-                {Object.keys(ORDER_STATUS_CONFIG).filter((s) => (
-                  s !== 'partially_shipped'
-                  && s !== 'shipped'
-                  && (order.status === s
-                    || (isOrderStatus(order.status) && isOrderStatus(s) && canTransitionOrder(order.status, s)
-                      && canApplyOrderStatus(permissions, order, s)
-                      && (s !== 'confirmed' || order.approvalPreview?.action === 'accept_order')
-                      && (s !== 'completed' || order.status === 'shipped')
-                      && !(s === 'closed' && normalizeOrderPaymentMethod(order.paymentMethod) === 'alipay' && order.paidAt)))
-                )).map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    disabled={order.status === s}
-                    onClick={async () => {
-                      if (s === 'confirmed') {
-                        await openOrderApproval('status');
-                        return;
-                      }
-                      setActionError('');
-                      setActionError(await updateOrderStatus(order.id, s, setActionError) || '');
-                    }}
-                    className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                      order.status === s ? ORDER_STATUS_CONFIG[s].color : 'border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text)] hover:bg-[var(--brand-color-bg-hover)]'
-                    }`}
-                  >
-                    {s === 'confirmed' && order.status !== s ? '核对接单明细' : ORDER_STATUS_CONFIG[s].label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* Line items section (explicit save, no blur auto-submit, delete & catalog picker) */}
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1201,120 +1323,86 @@ function OrderDetailContent({
             )}
           </section>
 
-          {/* Shipments & Fulfillment */}
-          {!archivedTab && (
-            <>
-              <ShipmentPanel order={order} orderItems={orderItems} fetchData={fetchData} canWriteOrders={canWriteOrders} />
-              {['confirmed', 'partially_shipped', 'shipped', 'completed', 'cancelled', 'closed'].includes(order.status) && (
-                <FulfillmentPanel
-                  key={order.id}
-                  orderId={order.id}
-                  canWrite={permissions?.includes('orders.write') === true}
-                  stepUp={beginMfaStepUp}
-                  onUpdated={async () => { await fetchData(); }}
-                />
-              )}
-            </>
-          )}
-
-          {/* Cross module links */}
-          <div className="flex flex-wrap gap-3 text-sm">
-            {permissions?.includes('orders.read') && (
-              <Link href={`/admin/after-sales?orderId=${encodeURIComponent(order.id)}`} className={`font-medium underline ${uiSurfaces.textInteractive}`}>
-                查看本单售后
-              </Link>
-            )}
-            {permissions?.includes('finance.read') && (
-              <Link href={`/admin/finance?orderId=${encodeURIComponent(order.id)}`} className={`font-medium underline ${uiSurfaces.textInteractive}`}>
-                查看本单票款
-              </Link>
-            )}
-            {permissions?.includes('purchases.read') && ['confirmed', 'partially_shipped', 'shipped', 'completed'].includes(order.status) && (
-              <Link href={`/admin/purchases?orderId=${encodeURIComponent(order.id)}`} className={`font-medium underline ${uiSurfaces.textInteractive}`}>
-                查看本单采购
-              </Link>
-            )}
-          </div>
-
-          {/* Acceptance / Approval CTA & Preview */}
-          {!archivedTab && (
-            <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
-              {actionError && <p className="rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3 py-2 text-sm text-[var(--brand-color-error-text)]" role="alert">{actionError}</p>}
-              {(order.acceptedAt || acceptanceNeedsVerification) && (
-                <p className="text-sm text-[var(--text-title)]">
-                  当前订单状态 {ORDER_STATUS_CONFIG[displayedStatus]?.label ?? displayedStatus}
-                </p>
-              )}
-              {order.acceptedAt ? (
-                <div className="flex items-center gap-2 rounded-lg border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] p-3 text-[var(--brand-color-success-text)]">
-                  <Check className="h-5 w-5" />
-                  <div>
-                    <p className="text-sm font-medium">Libereal 已接单</p>
-                    <p className="text-xs">接单时间 {new Date(order.acceptedAt).toLocaleString('zh-CN')}</p>
-                  </div>
-                </div>
-              ) : order.quoteSent ? (
-                <div className="flex items-center gap-2 rounded-lg border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 text-[var(--brand-color-info-text)]">
-                  <Clock className="h-5 w-5" />
-                  <div>
-                    <p className="text-sm font-medium">报价已发送</p>
-                    {displayedStatus === 'unpaid' && <p className="text-xs">等待客户付款</p>}
-                    {displayedStatus === 'pending' && <p className="text-xs">等待 Libereal 接单</p>}
-                    {order.quoteSentAt && <p className="text-xs">发送时间 {new Date(order.quoteSentAt).toLocaleString('zh-CN')}</p>}
-                  </div>
-                </div>
-              ) : null}
-              {acceptanceNeedsVerification && (
-                <p className="rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-sm text-[var(--brand-color-warning-text)]">平台接单记录待核实</p>
-              )}
-              {canWriteOrders && order.approvalPreview && (order.approvalPreview.action === 'accept_order' || !order.quoteSent) && (
-                <button
-                  type="button"
-                  onClick={() => void openOrderApproval('quote')}
-                  className={`w-full py-2.5 text-sm font-medium ${uiSurfaces.buttonPrimary}`}
-                >
-                  {order.approvalPreview.action === 'accept_order' ? '核对接单并通知客户' : '核对并发送报价'}
-                </button>
-              )}
-              {approval && (
-                <MerchantOrderApproval
-                  intent={approval}
-                  stale={approval.preview.version !== order.approvalPreview?.version}
-                  submitting={submittingApproval}
-                  disabled={editingTerms || unsavedItems || !canWriteOrders}
-                  onConfirm={() => void submitOrderApproval(approval)}
-                  onClose={() => setApproval(null)}
-                />
-              )}
-            </div>
-          )}
-
-          {/* Event Timeline */}
-          {order.events && order.events.length > 0 && (
-            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-4">
-              <p className="text-xs font-medium text-[var(--text-secondary)]">操作日志</p>
-              <div className="space-y-2">
-                {order.events.map((event) => (
-                  <div key={event.id} className="rounded-lg border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 text-xs">
-                    <div className="mb-1 flex flex-col justify-between gap-1 text-[var(--brand-color-info-text)] sm:flex-row">
-                      <span className="break-all font-medium">{event.actorEmail || event.type}</span>
-                      <span className="whitespace-nowrap">{new Date(event.createdAt).toLocaleString('zh-CN')}</span>
-                    </div>
-                    {event.message && (
-                      <div className="break-words text-[var(--brand-color-text)]">
-                        {event.type === 'organization_order_approved' ? '客户单位已通过当时版本的内部审核。' : event.message}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {order.notes && (
             <div>
               <p className="mb-1 text-xs text-[var(--text-secondary)]">备注</p>
               <p className="rounded-lg bg-[var(--surface-panel-muted)] p-3 text-sm text-[var(--text-title)]">{order.notes}</p>
+            </div>
+          )}
+            </div>
+          )}
+
+          {activeTab === 'logistics' && (
+            <div className="space-y-4">
+              {archivedTab ? (
+                <section aria-label="已归档发货记录" className={`space-y-2 rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.panel}`}>
+                  <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>历史发货记录</h3>
+                  {order.shipments?.length ? (
+                    <ShipmentPanel order={order} orderItems={orderItems} fetchData={fetchData} canWriteOrders={false} />
+                  ) : (
+                    <p className={`text-sm ${uiSurfaces.textSecondary}`}>该已归档订单暂无发货记录。</p>
+                  )}
+                </section>
+              ) : (
+                <>
+                  <ShipmentPanel order={order} orderItems={orderItems} fetchData={fetchData} canWriteOrders={canWriteOrders} />
+                  {['confirmed', 'partially_shipped', 'shipped', 'completed', 'cancelled', 'closed'].includes(order.status) && (
+                    <FulfillmentPanel
+                      key={order.id}
+                      orderId={order.id}
+                      canWrite={permissions?.includes('orders.write') === true}
+                      stepUp={beginMfaStepUp}
+                      onUpdated={async () => { await fetchData(); }}
+                      defaultOpen
+                    />
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'timeline' && (
+            <div className="space-y-4">
+              <div className={`flex flex-wrap gap-3 rounded-[var(--brand-border-radius-lg)] p-3.5 text-sm ${uiSurfaces.toolbar}`}>
+                {permissions?.includes('orders.read') && (
+                  <Link href={`/admin/after-sales?orderId=${encodeURIComponent(order.id)}`} className={`font-medium underline ${uiSurfaces.textInteractive}`}>
+                    查看本单售后
+                  </Link>
+                )}
+                {permissions?.includes('finance.read') && (
+                  <Link href={`/admin/finance?orderId=${encodeURIComponent(order.id)}`} className={`font-medium underline ${uiSurfaces.textInteractive}`}>
+                    查看本单票款
+                  </Link>
+                )}
+                {permissions?.includes('purchases.read') && ['confirmed', 'partially_shipped', 'shipped', 'completed'].includes(order.status) && (
+                  <Link href={`/admin/purchases?orderId=${encodeURIComponent(order.id)}`} className={`font-medium underline ${uiSurfaces.textInteractive}`}>
+                    查看本单采购
+                  </Link>
+                )}
+              </div>
+
+              {order.events && order.events.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-[var(--text-secondary)]">操作日志</p>
+                  <div className="space-y-2">
+                    {order.events.map((event) => (
+                      <div key={event.id} className="rounded-lg border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] p-3 text-xs">
+                        <div className="mb-1 flex flex-col justify-between gap-1 text-[var(--brand-color-info-text)] sm:flex-row">
+                          <span className="break-all font-medium">{event.actorEmail || event.type}</span>
+                          <span className="whitespace-nowrap tabular-nums">{new Date(event.createdAt).toLocaleString('zh-CN')}</span>
+                        </div>
+                        {event.message && (
+                          <div className="break-words text-[var(--brand-color-text)]">
+                            {event.type === 'organization_order_approved' ? '客户单位已通过当时版本的内部审核。' : event.message}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className={`text-sm ${uiSurfaces.textSecondary}`}>暂无操作日志。</p>
+              )}
             </div>
           )}
         </div>

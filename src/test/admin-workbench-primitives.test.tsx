@@ -64,6 +64,30 @@ describe('AdminStatCards', () => {
     fireEvent.click(screen.getByRole('button', { name: /全部/ }));
     expect(screen.getByRole('button', { name: /全部/ })).toHaveAttribute('aria-pressed', 'true');
   });
+
+  it('defaults to single-row strip layout and supports cards variant', () => {
+    const { rerender } = render(
+      <AdminStatCards
+        cards={[
+          { id: 'total', label: '全部', value: 12 },
+          { id: 'zero', label: '逾期', value: 0, tone: 'error' },
+        ]}
+        onSelect={vi.fn()}
+      />,
+    );
+    const group = screen.getByRole('group', { name: '统计筛选' });
+    expect(group).toHaveClass('overflow-x-auto');
+    expect(group).not.toHaveClass('grid');
+
+    rerender(
+      <AdminStatCards
+        variant="cards"
+        cards={[{ id: 'total', label: '全部', value: 12 }]}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('group', { name: '统计筛选' })).toHaveClass('grid');
+  });
 });
 
 describe('AdminFilterBar', () => {
@@ -133,6 +157,40 @@ describe('AdminFilterBar', () => {
     expect(screen.getByRole('button', { name: '高级筛选' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '重置筛选' }));
     expect(reset).toHaveBeenCalledOnce();
+  });
+
+  it('collapses advanced filters into popover with active count, chips, and Escape close', () => {
+    const onAdvChange = vi.fn();
+    const onChipRemove = vi.fn();
+    const options = [{ value: 'all', label: '全部' }, { value: 'pending', label: '待审核' }];
+    render(
+      <AdminFilterBar
+        value=""
+        onSearch={vi.fn()}
+        hasActiveFilters
+        advancedGroups={[
+          { id: 'approval', label: '审批状态', value: 'pending', options, onChange: onAdvChange },
+        ]}
+        activeFilterChips={[
+          { id: 'approval', label: '审批状态：待审核', onRemove: onChipRemove },
+        ]}
+        onReset={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByRole('button', { name: /更多筛选/ });
+    expect(trigger).toHaveTextContent('1');
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: '更多筛选' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: '审批状态' }), { target: { value: 'all' } });
+    expect(onAdvChange).toHaveBeenCalledWith('all');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: '更多筛选' })).not.toBeInTheDocument();
+
+    const chipsRegion = screen.getByRole('region', { name: '已生效筛选' });
+    expect(chipsRegion).toHaveTextContent('审批状态：待审核');
+    fireEvent.click(within(chipsRegion).getByRole('button', { name: '移除筛选：审批状态：待审核' }));
+    expect(onChipRemove).toHaveBeenCalledOnce();
   });
 });
 

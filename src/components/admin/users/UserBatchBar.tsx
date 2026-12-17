@@ -1,15 +1,17 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
 import {
   AdminConfirmDialog,
   AdminStickyBatchBar,
   useAdminMfaAction,
 } from '@/components/admin/workbench';
+import { workbenchControl } from '@/components/admin/workbench/workbench-styles';
 import { useToast } from '@/context/ToastContext';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { userErrorMessage, userMutation } from './users-api';
-import type { UsersMeta } from './types';
+import type { UserListRow, UsersMeta } from './types';
 
 type BatchAction =
   | 'approve'
@@ -36,6 +38,7 @@ type BatchResponse = {
 
 export type UserBatchBarProps = {
   selectedIds: readonly string[];
+  selectedUsers?: readonly UserListRow[];
   meta: UsersMeta;
   canWriteCustomers: boolean;
   canWritePricing: boolean;
@@ -81,6 +84,7 @@ function optionLabel(action: BatchAction) {
 
 export function UserBatchBar({
   selectedIds,
+  selectedUsers,
   meta,
   canWriteCustomers,
   canWritePricing,
@@ -94,6 +98,26 @@ export function UserBatchBar({
   const { show } = useToast();
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [error, setError] = useState('');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (moreRef.current && !moreRef.current.contains(event.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMoreOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [moreOpen]);
 
   if (!canWriteCustomers && !canWritePricing) return null;
 
@@ -117,6 +141,7 @@ export function UserBatchBar({
 
   function beginAction(action: BatchAction) {
     if (actionDisabled(action)) return;
+    setMoreOpen(false);
     setError('');
     const options = optionsFor(action);
     setPending({ action, optionId: options[0]?.value ?? '', userIds: [...selectedIds] });
@@ -181,14 +206,54 @@ export function UserBatchBar({
   const pendingNeedsReason = pending?.action === 'deactivate';
   const pendingNeedsOption = pending?.action === 'assign_template' || pending?.action === 'setTier';
 
-  const actions = [...customerActions, ...pricingActions].map((action) => ({
+  const hasPendingApproval = !selectedUsers
+    || selectedUsers.some((user) => (user.approvalStatus || (user.isNewUser ? 'pending' : 'approved')) === 'pending');
+  const hasFrozen = Boolean(selectedUsers?.some((user) => user.isFrozen));
+
+  const primaryActionIds: BatchAction[] = [
+    ...(hasPendingApproval ? ['approve' as const] : []),
+    'setTier',
+    'assign_template',
+    hasFrozen ? 'unfreeze' : 'freeze',
+  ];
+
+  const primaryActions = primaryActionIds.map((action) => ({
     id: action,
     label: actionLabels[action],
     onClick: () => beginAction(action),
-    variant: action === 'deactivate' ? 'danger' as const : 'default' as const,
+    variant: 'default' as const,
     disabled: actionDisabled(action),
     permissionHint: permissionHint(action),
   }));
+
+  const overflowCustomerActions: BatchAction[] = [
+    ...(!hasPendingApproval ? ['approve' as const] : []),
+    'reject',
+    hasFrozen ? 'freeze' : 'unfreeze',
+    'reactivate',
+  ];
+  const overflowPricingActions: BatchAction[] = ['clear_template'];
+  const overflowDangerActions: BatchAction[] = ['deactivate'];
+
+  const renderOverflowItem = (action: BatchAction, danger = false) => {
+    const hint = permissionHint(action);
+    const itemDisabled = actionDisabled(action);
+    return (
+      <button
+        key={action}
+        type="button"
+        role="menuitem"
+        disabled={itemDisabled}
+        onClick={() => beginAction(action)}
+        className={`flex w-full items-center justify-between gap-2 rounded-[var(--brand-border-radius-sm)] px-2.5 py-2 text-left text-xs transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-50 ${
+          danger ? 'text-[var(--brand-color-error-text)]' : uiSurfaces.text
+        } ${uiSurfaces.focusRing}`}
+      >
+        <span>{actionLabels[action]}</span>
+        {hint && <span className={`text-[11px] ${uiSurfaces.mutedText}`}>{hint}</span>}
+      </button>
+    );
+  };
 
   return (
     <>
@@ -199,12 +264,40 @@ export function UserBatchBar({
       )}
       <AdminStickyBatchBar
         selectedCount={selectedIds.length}
-        actions={actions}
+        actions={primaryActions}
         onSelectAll={onSelectAll}
         onClearSelection={onClearSelection}
         allSelected={allSelected}
         selectAllLabel="全选本页"
-      />
+      >
+        <div ref={moreRef} className="relative">
+          <button
+            type="button"
+            disabled={disabled || mfaPending || !selectedIds.length}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
+            className={`inline-flex items-center gap-1.5 ${uiSurfaces.button} ${workbenchControl}`}
+          >
+            <span>更多批量操作</span>
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+
+          {moreOpen && (
+            <div
+              role="menu"
+              aria-label="更多批量操作"
+              className={`libereal-popover-enter absolute bottom-full end-0 z-30 mb-2 w-60 rounded-[var(--brand-border-radius-lg)] p-1.5 ${uiSurfaces.modal}`}
+            >
+              {overflowCustomerActions.map((action) => renderOverflowItem(action))}
+              <div className={`my-1 border-t ${uiSurfaces.border}`} />
+              {overflowPricingActions.map((action) => renderOverflowItem(action))}
+              <div className={`my-1 border-t ${uiSurfaces.border}`} />
+              {overflowDangerActions.map((action) => renderOverflowItem(action, true))}
+            </div>
+          )}
+        </div>
+      </AdminStickyBatchBar>
       <AdminConfirmDialog
         open={pending != null}
         title={pending ? actionLabels[pending.action] : ''}

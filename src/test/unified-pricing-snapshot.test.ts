@@ -60,7 +60,7 @@ function createSyntheticPrisma() {
       FOREIGN KEY (productId) REFERENCES Product(id) ON DELETE CASCADE
     );
     CREATE TABLE Promotion (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, value REAL NOT NULL, ruleDefinition TEXT, ruleVersion INTEGER NOT NULL DEFAULT 1,
+      id TEXT PRIMARY KEY, code TEXT UNIQUE, name TEXT NOT NULL, type TEXT NOT NULL, value REAL NOT NULL, ruleDefinition TEXT, ruleVersion INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL DEFAULT 'draft', startsAt DATETIME NOT NULL, endsAt DATETIME NOT NULL, priority INTEGER NOT NULL DEFAULT 0,
       exclusive BOOLEAN NOT NULL DEFAULT 1, createdBy TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP

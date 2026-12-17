@@ -135,7 +135,7 @@ describe('admin active orders page', () => {
       expect(fetchMock.mock.calls.map(([url]) => String(url)).some((url) => url.includes('status=shipped'))).toBe(true);
     });
 
-    fireEvent.change(screen.getByPlaceholderText('搜索订单...'), { target: { value: '清华' } });
+    fireEvent.change(screen.getByPlaceholderText(/搜索订单/), { target: { value: '清华' } });
     await waitFor(() => {
       expect(fetchMock.mock.calls.map(([url]) => String(url)).some((url) => url.includes('q=%E6%B8%85%E5%8D%8E'))).toBe(true);
     });
@@ -175,7 +175,7 @@ describe('admin active orders page', () => {
 
     render(<AdminOrdersPage />);
 
-    expect(await screen.findByPlaceholderText('搜索订单...')).toHaveValue('o1');
+    expect(await screen.findByPlaceholderText(/搜索订单/)).toHaveValue('o1');
     expect((await screen.findAllByText('o1')).length).toBeGreaterThan(0);
     const listCalls = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api/admin/orders?'));
     expect(listCalls).toHaveLength(1);
@@ -293,5 +293,80 @@ describe('admin active orders page', () => {
     expect(heading.className).toContain('text-[var(--brand-color-text)]');
     expect(creditSection.innerHTML).not.toContain('bg-white/80');
     expect(creditSection.innerHTML).not.toContain('bg-amber-50');
+  });
+
+  it('auto-opens the logistics tab when orderId and section=logistics query parameters are provided', async () => {
+    navigation.search = 'orderId=o1&section=logistics';
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/admin/orders/o1') {
+        return Response.json({
+          order: {
+            ...listOrder,
+            status: 'confirmed',
+            items: [{ id: 'item-1', name: '产品A', price: 10, quantity: 1 }],
+            events: [],
+            shipments: [{ id: 'ship-1', method: 'logistics', carrier: '顺丰', trackingNumber: 'SF-DEEP-1', items: [] }],
+          },
+        });
+      }
+      if (url === '/api/admin/orders/o1/fulfillment') {
+        return Response.json({
+          workspace: {
+            order: { id: 'o1', status: 'confirmed', orderItems: [{ id: 'item-1', name: '产品A' }] },
+            parcels: [],
+            unmatched: [],
+            purchases: [],
+            freeResends: [],
+            receipts: [],
+            exchangeApprovals: [],
+            inventoryChoices: [],
+            legacyInventory: [],
+            legacyShipments: [],
+            legacyBackfill: { history: [], lines: [] },
+            feedSource: null,
+          },
+          capabilities: { warehouse: false, shortfall: false },
+        });
+      }
+      return Response.json(listResponse(url));
+    }));
+
+    render(<AdminOrdersPage />);
+    const logisticsTab = await screen.findByRole('tab', { name: /发货与物流/ });
+    expect(logisticsTab).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText(/顺丰 · SF-DEEP-1/)).toBeInTheDocument();
+  });
+
+  it('searches orders directly by tracking number from the carrier notices tab', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/admin/fulfillment/notices') {
+        return Response.json({
+          notices: [{
+            id: 'notice-1',
+            carrier: '顺丰',
+            trackingNumber: 'SF99887766',
+            source: 'carrier/sf',
+            reference: 'REF-SF-9988',
+            occurredAt: '2026-12-17T08:00:00.000Z',
+            description: '已揽收发出',
+          }],
+          next: null,
+        });
+      }
+      return Response.json(listResponse(url));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AdminOrdersPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: /待核物流/ }));
+    expect((await screen.findAllByText('SF99887766')).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getAllByRole('button', { name: '按运单查订单' })[0]);
+    expect(await screen.findByPlaceholderText(/搜索订单/)).toHaveValue('SF99887766');
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('q=SF99887766'))).toBe(true);
+    });
   });
 });

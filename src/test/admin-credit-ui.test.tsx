@@ -383,8 +383,10 @@ describe('credit summary helpers and admin credit UI', () => {
     expect(within(creditPanel).getAllByText('¥5,000.00').length).toBeGreaterThan(0);
     expect(within(creditPanel).getByRole('button', { name: '保存授信调整' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: '基本信息与审批' }));
+    fireEvent.click(screen.getByRole('tab', { name: '资料与审批' }));
     expect(screen.getByRole('button', { name: '保存基本资料' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: '等级与积分' }));
     expect(screen.getByRole('link', { name: '蓝色积分注入' })).toHaveAttribute('href', '/admin/points/inject');
     fireEvent.change(await screen.findByLabelText('绿色积分目标余额'), { target: { value: '120' } });
     fireEvent.click(screen.getByRole('button', { name: '设置绿色积分' }));
@@ -394,7 +396,7 @@ describe('credit summary helpers and admin credit UI', () => {
       walletType: 'rebate_points', userId: 'usr_row_1', setTo: 120, reason: '管理员设置绿色积分余额',
     });
 
-    fireEvent.click(screen.getByRole('tab', { name: '账期授信与冻结' }));
+    fireEvent.click(screen.getByRole('tab', { name: '账期与授信' }));
     currentDetail = {
       ...initialDetail,
       creditAccount: {
@@ -563,9 +565,9 @@ describe('credit summary helpers and admin credit UI', () => {
     const table = container.querySelector('table');
     expect(table).not.toBeNull();
     expect(table?.className).not.toContain('min-w-[1240px]');
-    expect(table).toHaveTextContent('蓝色积分 · 1.11 蓝分');
-    expect(table).toHaveTextContent('绿色积分 · 可用 50 绿分 · 待解冻 10 绿分');
-    for (const heading of ['用户', '账号状态', '等级与24月消费', '账期授信', '组织与模板', '积分与活跃']) {
+    expect(table).toHaveTextContent('绿 50 (+10待) · 蓝 1.11');
+    expect(within(table!).getByTitle('绿色积分：可用 50 绿分 · 待解冻 10 绿分；蓝色积分：1.11 蓝分')).toBeInTheDocument();
+    for (const heading of ['用户', '账号状态', '等级与24月消费', '账期授信', '组织与模板', '积分与活跃', '操作']) {
       expect(within(table!).getByRole('columnheader', { name: heading })).toBeInTheDocument();
     }
 

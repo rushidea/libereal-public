@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
-import { AdminPageHeader, AdminStatCards, type AdminStatCard } from '@/components/admin/workbench';
+import { AdminFilterBar, AdminPageHeader, AdminStatCards, type AdminStatCard } from '@/components/admin/workbench';
+import { workbenchCompactControl, workbenchControl, workbenchSelected } from '@/components/admin/workbench/workbench-styles';
 import {
-  button, field, money, workbenchCard, workbenchErrorBox, workbenchSubtleBox, workbenchSuccessBox, workbenchWarningBox,
+  button, money, workbenchCard, workbenchErrorBox, workbenchSubtleBox, workbenchSuccessBox, workbenchWarningBox,
 } from '@/components/admin/purchases/PurchaseLineForm';
 import type { FinanceInput } from '@/lib/finance-actions';
 import type { FinanceWorkspace } from '@/lib/finance-workspace';
@@ -127,9 +128,12 @@ export default function FinanceManager({ initialOrder }: { initialOrder: string 
     return true;
   });
 
-  return <div className={`space-y-5 ${uiSurfaces.text}`}>
+  return <div className={`space-y-3 ${uiSurfaces.text}`}>
     <AdminPageHeader
       title="票款与对账"
+      titleExtra={loaded && !view ? (
+        <span className={`tabular-nums ${uiSurfaces.badge}`}>共 {filteredList.length} 单</span>
+      ) : undefined}
       description="核验客户回款与授信核销、安排销项/进项发票、跟进供方差异与到期追票。"
       secondaryActions={view ? <>
         <button type="button" className={button} disabled={busy} onClick={() => { setStatFilter('all'); void load('', { search: query, attention: attentionOnly }); }}>返回票款列表</button>
@@ -138,27 +142,48 @@ export default function FinanceManager({ initialOrder }: { initialOrder: string 
         <button type="button" className={button} disabled={busy} onClick={() => void load(view.orderId)}>刷新原单</button>
       </> : undefined}
     />
-    <form className={`flex flex-wrap items-end gap-2 rounded-[var(--brand-border-radius-lg)] p-3 ${uiSurfaces.toolbar}`} onSubmit={event => {
-      event.preventDefault(); setStatFilter('all'); void load('', { search: query, attention: attentionOnly });
-    }}>
-      <label className={`grid min-w-0 flex-1 gap-1 text-sm sm:max-w-sm ${uiSurfaces.textSecondary}`}>订单、客户邮箱、采购单或发票号<input className={field} value={query} onChange={e => setQuery(e.target.value)}/></label>
-      <button className={button} disabled={busy}>查找</button>
-      <button type="button" className={button} disabled={busy} onClick={() => {
-        setQuery(''); setStatFilter('all'); void load('', { attention: view ? true : !attentionOnly });
-      }}>{attentionOnly && !view ? '查看全部票款' : '供方差异与到期追票'}</button>
-    </form>
+    <AdminFilterBar
+      value={query}
+      searchLabel="订单、客户邮箱、采购单或发票号"
+      placeholder="订单、客户邮箱、采购单或发票号"
+      hasActiveFilters={Boolean(query || statFilter !== 'all' || attentionOnly)}
+      onSearch={(nextQuery) => {
+        setQuery(nextQuery);
+        setStatFilter('all');
+        void load('', { search: nextQuery, attention: attentionOnly });
+      }}
+      onReset={query || statFilter !== 'all' || attentionOnly ? () => {
+        setQuery('');
+        setStatFilter('all');
+        void load('', { search: '', attention: false });
+      } : undefined}
+    >
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setQuery('');
+          setStatFilter('all');
+          void load('', { attention: view ? true : !attentionOnly });
+        }}
+        className={`px-3 text-[13px] font-medium ${uiSurfaces.ghostPill} ${workbenchControl} ${attentionOnly && !view ? workbenchSelected : ''}`}
+      >
+        {attentionOnly && !view ? '查看全部票款' : '供方差异与到期追票'}
+      </button>
+    </AdminFilterBar>
     {error && <p role="alert" className={workbenchErrorBox}>{error}</p>}
     {message && <p role="status" className={workbenchSuccessBox}>{message}</p>}
     {busy && <p role="status" className={`text-sm ${uiSurfaces.textSecondary}`}>正在核对账务记录…</p>}
-    {loaded && !view && <section className="space-y-4">
+    {loaded && !view && <section className="space-y-3">
       <AdminStatCards cards={statCards} label="票款订单状态统计" onSelect={next => setStatFilter((next as FinanceFilter | null) ?? 'all')}/>
       {filteredList.length ? <div className={`overflow-hidden rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
-        <div className="dv-admin-scroll" role="region" aria-label="票款表格，可横向滚动" tabIndex={0}><table className="w-full min-w-[600px] text-left text-[length:var(--type-body)] tabular-nums">
-          <thead className={`bg-[var(--brand-color-bg-subtle)] text-xs ${uiSurfaces.textSecondary}`}><tr><th scope="col" className="dv-sticky-col px-3 py-2.5">客户订单</th><th scope="col" className="px-3 py-2.5">履约状态</th><th scope="col" className="px-3 py-2.5">订单金额</th><th scope="col" className="px-3 py-2.5">应收</th>{attentionOnly && <th scope="col" className="px-3 py-2.5">待办</th>}</tr></thead><tbody>{filteredList.map(row =>
-            <tr key={row.id} className="border-t border-[var(--brand-color-hairline)] hover:bg-[var(--surface-hover)]"><th scope="row" className="dv-sticky-col px-3 py-2 text-left"><button type="button" className={`min-h-[44px] w-[clamp(5.5rem,30vw,12rem)] break-all rounded-brand text-left text-[length:var(--type-button)] font-medium underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`} onClick={() => void load(row.id)}>{row.id}</button></th>
-              <td className="px-3 py-2"><span className={uiSurfaces.badge}>{orderLabel(row.status)}</span></td><td className="px-3 py-2">{money(Math.round(row.amount * 100))}</td><td className="px-3 py-2"><span className={arBadge(row.receivableStatus)}>{arLabel[row.receivableStatus ?? ''] ?? '另按订单核对'}</span></td>
+        <div className="dv-admin-scroll" role="region" aria-label="票款表格，可横向滚动" tabIndex={0}><table className="w-full min-w-[600px] text-left text-[13px] tabular-nums">
+          <thead className={`bg-[var(--brand-color-bg-subtle)] text-xs ${uiSurfaces.textSecondary}`}><tr><th scope="col" className="dv-sticky-col px-3 py-2.5 font-medium">客户订单</th><th scope="col" className="px-3 py-2.5 font-medium">履约状态</th><th scope="col" className="px-3 py-2.5 text-right font-medium">订单金额</th><th scope="col" className="px-3 py-2.5 font-medium">应收</th>{attentionOnly && <th scope="col" className="px-3 py-2.5 font-medium">待办</th>}<th scope="col" className="px-3 py-2.5 text-right font-medium">操作</th></tr></thead><tbody>{filteredList.map(row =>
+            <tr key={row.id} className="border-t border-[var(--brand-color-hairline)] hover:bg-[var(--surface-hover)]"><th scope="row" className="dv-sticky-col px-3 py-2 text-left font-normal"><button type="button" className={`min-h-9 w-[clamp(5.5rem,30vw,12rem)] break-all rounded-brand text-left font-mono text-xs font-medium underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`} onClick={() => void load(row.id)}>{row.id}</button></th>
+              <td className="px-3 py-2"><span className={uiSurfaces.badge}>{orderLabel(row.status)}</span></td><td className="px-3 py-2 text-right font-medium">{money(Math.round(row.amount * 100))}</td><td className="px-3 py-2"><span className={arBadge(row.receivableStatus)}>{arLabel[row.receivableStatus ?? ''] ?? '另按订单核对'}</span></td>
               {attentionOnly && <td className="px-3 py-2 text-[var(--brand-color-warning-text)]">{row.attention?.supplierDifferences ? `供方差异 ${row.attention.supplierDifferences} 项` : ''}
-                {row.attention?.invoiceFollowups ? ` 到期追票 ${row.attention.invoiceFollowups} 项` : ''}</td>}</tr>)}</tbody></table></div>
+                {row.attention?.invoiceFollowups ? ` 到期追票 ${row.attention.invoiceFollowups} 项` : ''}</td>}
+              <td className="px-3 py-2 text-right"><button type="button" disabled={busy} className={`px-2.5 text-xs ${uiSurfaces.buttonSecondary} ${workbenchCompactControl}`} onClick={() => void load(row.id)}>核对票款</button></td></tr>)}</tbody></table></div>
       </div> : <p className={`text-sm ${uiSurfaces.textSecondary}`}>{attentionOnly ? '没有待跟进的供方差异或到期追票。' : '未找到对应票款记录。'}</p>}
     </section>}
     {view && <><section className={`space-y-3 tabular-nums ${workbenchCard}`}>

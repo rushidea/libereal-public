@@ -628,7 +628,7 @@ export function getTestDb(): Database.Database {
       FOREIGN KEY (variantId) REFERENCES ProductVariant(id) ON DELETE CASCADE ON UPDATE CASCADE
     );
     CREATE TABLE IF NOT EXISTS Promotion (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, value REAL NOT NULL,
+      id TEXT PRIMARY KEY, code TEXT UNIQUE, name TEXT NOT NULL, type TEXT NOT NULL, value REAL NOT NULL,
       ruleDefinition TEXT, ruleVersion INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL DEFAULT 'draft', startsAt DATETIME NOT NULL, endsAt DATETIME NOT NULL,
       priority INTEGER NOT NULL DEFAULT 0, exclusive INTEGER NOT NULL DEFAULT 1, createdBy TEXT,

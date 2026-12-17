@@ -1,47 +1,74 @@
 'use client';
 
-import { PanelLeftClose, PanelLeftOpen, ShieldAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ShieldAlert } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import { AdminAccessProvider, useAdminAccess } from '@/components/admin/workbench/AdminAccessContext';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const ADMIN_SIDEBAR_COLLAPSED_KEY = 'admin-sidebar-collapsed';
+const SIDEBAR_COLLAPSED_EVENT = 'admin-sidebar-collapsed-change';
+
+let sidebarCollapsedState: boolean | null = null;
+
+function subscribeSidebarCollapsed(onStoreChange: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === ADMIN_SIDEBAR_COLLAPSED_KEY || event.key === null) {
+      sidebarCollapsedState = null;
+      onStoreChange();
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(SIDEBAR_COLLAPSED_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(SIDEBAR_COLLAPSED_EVENT, onStoreChange);
+  };
+}
+
+function getSidebarCollapsedSnapshot(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (sidebarCollapsedState === null) {
+    try {
+      sidebarCollapsedState = typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function'
+        ? localStorage.getItem(ADMIN_SIDEBAR_COLLAPSED_KEY) === 'true'
+        : false;
+    } catch {
+      sidebarCollapsedState = false;
+    }
+  }
+  return sidebarCollapsedState;
+}
+
+function toggleSidebarCollapsedSnapshot() {
+  const next = !getSidebarCollapsedSnapshot();
+  sidebarCollapsedState = next;
+  try {
+    if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+      localStorage.setItem(ADMIN_SIDEBAR_COLLAPSED_KEY, String(next));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SIDEBAR_COLLAPSED_EVENT));
+  }
+}
 
 function AdminShellContent({ children }: { children: React.ReactNode }) {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const sidebarCollapsed = useSyncExternalStore(subscribeSidebarCollapsed, getSidebarCollapsedSnapshot, () => false);
   const { mfaRequired } = useAdminAccess();
 
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    setSidebarCollapsed(localStorage.getItem(ADMIN_SIDEBAR_COLLAPSED_KEY) === 'true');
-  }, []);
-  /* eslint-enable react-hooks/set-state-in-effect */
-
   const toggleSidebar = () => {
-    setSidebarCollapsed((current) => {
-      const next = !current;
-      localStorage.setItem(ADMIN_SIDEBAR_COLLAPSED_KEY, String(next));
-      return next;
-    });
+    toggleSidebarCollapsedSnapshot();
   };
 
   return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:gap-6">
-      <AdminSidebar collapsed={sidebarCollapsed} />
+    <div className="flex flex-col gap-3 lg:flex-row lg:gap-4">
+      <AdminSidebar collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} />
       <div className="min-w-0 flex-1">
-        <div className="mb-3 hidden justify-end lg:flex">
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            className={`inline-flex h-10 w-10 items-center justify-center rounded-full ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.toolbar} ${uiSurfaces.focusRing} transition`}
-            title={sidebarCollapsed ? '展开左侧栏' : '收起左侧栏'}
-            aria-label={sidebarCollapsed ? '展开左侧栏' : '收起左侧栏'}
-          >
-            {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-          </button>
-        </div>
         {mfaRequired && (
           <div className={`mb-4 flex items-start gap-3 rounded-xl px-4 py-3 text-sm ${uiSurfaces.statusWarning}`} role="alert">
             <ShieldAlert size={18} className="mt-0.5 shrink-0" />

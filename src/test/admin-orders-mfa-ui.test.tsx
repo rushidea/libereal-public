@@ -417,6 +417,7 @@ describe('Admin orders MFA step-up flow', () => {
     expect((await screen.findAllByText(/已退个人 50 分/)).length).toBeGreaterThan(0);
 
     // Shipment creation
+    fireEvent.click(screen.getByRole('tab', { name: /发货与物流/ }));
     fireEvent.change(screen.getAllByPlaceholderText('物流公司')[0], { target: { value: '顺丰' } });
     fireEvent.change(screen.getAllByPlaceholderText('运单号')[0], { target: { value: 'SF001' } });
     fireEvent.change(screen.getAllByDisplayValue('0')[0], { target: { value: '1' } });

@@ -633,7 +633,7 @@ describe('supplier purchasing page', () => {
 
     expect(await screen.findByText('未找到可以查看的采购记录。')).toBeInTheDocument();
     fill('客户订单号或采购单号', orderId);
-    fireEvent.click(screen.getByRole('button', { name: '查找' }));
+    fireEvent.keyDown(screen.getByLabelText('客户订单号或采购单号'), { key: 'Enter' });
     fireEvent.click(await screen.findByRole('button', { name: orderId }));
 
     expect(await screen.findByRole('heading', { name: `客户订单 ${orderId}` })).toBeInTheDocument();

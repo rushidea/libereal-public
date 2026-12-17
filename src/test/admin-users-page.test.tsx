@@ -267,16 +267,19 @@ describe('admin users workbench list contract', () => {
     await waitForUser('Alex Chen');
 
     const select = (label: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name: label }), { target: { value } });
-    select('审批状态', 'pending');
-    select('资料状态', 'formal');
     select('等级', 'plus');
-    select('冻结状态', 'true');
-    select('停用状态', 'deactivated');
-    select('账期状态', 'overdue');
     select('所属组织', 'org-lab');
-    select('价格模板', 'tpl-lab');
-    select('用户角色', 'customer');
-    select('保级状态', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /更多筛选/ }));
+    const advancedDialog = await screen.findByRole('dialog', { name: '更多筛选' });
+    const selectAdvanced = (label: string, value: string) => fireEvent.change(within(advancedDialog).getByRole('combobox', { name: label }), { target: { value } });
+    selectAdvanced('审批状态', 'pending');
+    selectAdvanced('资料状态', 'formal');
+    selectAdvanced('冻结状态', 'true');
+    selectAdvanced('停用状态', 'deactivated');
+    selectAdvanced('账期状态', 'overdue');
+    selectAdvanced('价格模板', 'tpl-lab');
+    selectAdvanced('用户角色', 'customer');
+    selectAdvanced('保级状态', 'true');
 
     await waitFor(() => expect(lastListRequest(requests)?.url.searchParams.get('approvalStatus')).toBe('pending'));
     const url = lastListRequest(requests)!.url;
@@ -319,7 +322,9 @@ describe('admin users workbench list contract', () => {
     expect(screen.getByRole('checkbox', { name: '选择 Page Four' })).not.toBeChecked();
     expect(lastListRequest(requests)?.url.searchParams.get('page')).toBe('2');
 
-    fireEvent.change(screen.getByRole('combobox', { name: '审批状态' }), { target: { value: 'pending' } });
+    fireEvent.click(screen.getByRole('button', { name: /更多筛选/ }));
+    const advancedDialog = await screen.findByRole('dialog', { name: '更多筛选' });
+    fireEvent.change(within(advancedDialog).getByRole('combobox', { name: '审批状态' }), { target: { value: 'pending' } });
     await waitForUser('Filtered Two');
     expect(screen.queryByRole('checkbox', { name: '选择 Page Three' })).not.toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: '选择 Filtered Two' })).not.toBeChecked();
@@ -428,7 +433,8 @@ describe('admin users workbench list contract', () => {
 
     await waitForUser('Alex Chen');
     expect(within(screen.getByRole('group', { name: '用户统计筛选' })).getByRole('button', { name: /账期逾期/ })).toHaveTextContent('11');
-    expect(screen.getByRole('combobox', { name: '账期状态' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /更多筛选/ }));
+    expect(within(await screen.findByRole('dialog', { name: '更多筛选' })).getByRole('combobox', { name: '账期状态' })).toBeEnabled();
     const list = screen.getByRole('region', { name: '用户列表' });
     expect(list).toHaveTextContent('1,200');
     expect(list).toHaveTextContent('正常');
@@ -508,7 +514,8 @@ describe('admin users workbench list contract', () => {
     await waitForUser('Alex Chen');
     fireEvent.click(screen.getByRole('checkbox', { name: '选择本页用户' }));
     const batch = screen.getByRole('region', { name: '批量操作' });
-    fireEvent.click(within(batch).getByRole('button', { name: /停用|批量停用/ }));
+    fireEvent.click(within(batch).getByRole('button', { name: '更多批量操作' }));
+    fireEvent.click(within(batch).getByRole('menuitem', { name: '批量停用' }));
 
     const confirmation = screen.getByRole('dialog', { name: /停用/ });
     const reason = within(confirmation).getByRole('textbox', { name: /停用原因/ });
@@ -565,16 +572,21 @@ describe('admin users workbench list contract', () => {
     render(<AdminUsersPage />);
     await waitForUser('Alex Chen');
     const actions = [
-      { label: '批量分配模板', choice: { label: '折扣模板', value: 'tpl-lab' }, body: { action: 'assign_template', sourceTemplateId: 'tpl-lab' } },
-      { label: '批量清除模板', body: { action: 'clear_template' } },
-      { label: '批量调等级', choice: { label: '客户等级', value: 'plus' }, body: { action: 'setTier', tier: 'plus' } },
+      { label: '批量分配模板', overflow: false, choice: { label: '折扣模板', value: 'tpl-lab' }, body: { action: 'assign_template', sourceTemplateId: 'tpl-lab' } },
+      { label: '批量清除模板', overflow: true, body: { action: 'clear_template' } },
+      { label: '批量调等级', overflow: false, choice: { label: '客户等级', value: 'plus' }, body: { action: 'setTier', tier: 'plus' } },
     ];
-    for (const { label, choice, body } of actions) {
+    for (const { label, overflow, choice, body } of actions) {
       const selectAll = screen.getByRole('checkbox', { name: '选择本页用户' });
       await waitFor(() => expect(selectAll).toBeEnabled());
       fireEvent.click(selectAll);
       const batch = screen.getByRole('region', { name: '批量操作' });
-      fireEvent.click(within(batch).getByRole('button', { name: label }));
+      if (overflow) {
+        fireEvent.click(within(batch).getByRole('button', { name: '更多批量操作' }));
+        fireEvent.click(within(batch).getByRole('menuitem', { name: label }));
+      } else {
+        fireEvent.click(within(batch).getByRole('button', { name: label }));
+      }
       const dialog = screen.getByRole('dialog', { name: label });
       if (choice) fireEvent.change(within(dialog).getByRole('combobox', { name: choice.label }), { target: { value: choice.value } });
       fireEvent.click(within(dialog).getByRole('button', { name: `确认${label}` }));
@@ -702,7 +714,7 @@ describe('admin user detail drawer', () => {
     const tabs = within(drawer).getAllByRole('tab');
     expect(tabs).toHaveLength(4);
     expect(tabs.map(tab => tab.textContent)).toEqual([
-      '基本信息与审批', '等级与24月消费·保级', '账期授信与冻结', '组织·模板·操作审计',
+      '资料与审批', '等级与积分', '账期与授信', '组织与审计',
     ]);
 
     fireEvent.click(tabs[1]);
@@ -788,7 +800,11 @@ describe('admin user detail drawer', () => {
     });
     render(<AdminUsersPage />);
     await waitForUser('Alex Chen');
-    fireEvent.change(screen.getByRole('combobox', { name: '账期状态' }), { target: { value: 'normal' } });
+    fireEvent.click(screen.getByRole('button', { name: /更多筛选/ }));
+    const filterDialog = await screen.findByRole('dialog', { name: '更多筛选' });
+    const filter = within(filterDialog).getByRole('combobox', { name: '账期状态' });
+    fireEvent.change(filter, { target: { value: 'normal' } });
+    fireEvent.click(within(filterDialog).getByRole('button', { name: '完成' }));
     const next = screen.getByRole('button', { name: '下一页' });
     await waitFor(() => expect(next).toBeEnabled());
     fireEvent.click(next);
@@ -796,11 +812,10 @@ describe('admin user detail drawer', () => {
     await waitFor(() => expect(row).toBeEnabled());
     fireEvent.click(row);
     const drawer = await screen.findByRole('dialog', { name: 'Alex Chen' });
-    const filter = screen.getByRole('combobox', { name: '账期状态' });
-    fireEvent.change(within(drawer).getByRole('combobox', { name: '审批状态' }), { target: { value: 'pending' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '设为待审核' }));
     const approval = screen.getByRole('dialog', { name: '将账号设为待审核？' });
     fireEvent.click(within(approval).getByRole('button', { name: '确认操作' }));
-    await waitFor(() => expect(within(drawer).getByRole('combobox', { name: '审批状态' })).toHaveValue('pending'));
+    await waitFor(() => expect(within(drawer).getAllByRole('button', { name: '通过审核' }).length).toBeGreaterThan(0));
 
     fireEvent.click(within(drawer).getByRole('button', { name: '停用账户' }));
     const stop = screen.getByRole('dialog', { name: '停用账户？' });
@@ -817,7 +832,7 @@ describe('admin user detail drawer', () => {
     ]);
     expect(Object.fromEntries(lastListRequest(requests).url.searchParams)).toEqual({ page: '2', pageSize: '25', creditStatus: 'normal' });
     expect(screen.getByRole('dialog', { name: 'Alex Chen' })).toBe(drawer);
-    expect(screen.getByRole('combobox', { name: '账期状态' })).toBe(filter);
+    expect(screen.getByRole('region', { name: '已生效筛选' })).toHaveTextContent('账期状态：正常');
   });
 
   it('patches tier, renders the flat recalculation result and history, then patches credit through shared MFA', async () => {
@@ -912,7 +927,7 @@ describe('admin user detail drawer', () => {
     await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname.endsWith('/user-alex') && method === 'PATCH' && body.sourceTemplateId === null)).toBe(true));
   });
 
-  it('shows 查看并审核 vs 查看资料 buttons, auto-opens from query params, guards incomplete approval, and wires org/research-group controls', async () => {
+  it('shows 审核 vs 详情 buttons, auto-opens from query params, guards incomplete approval, and wires org/research-group controls', async () => {
     const mutations: RequestRecord[] = [];
     const formalPending = userFixture({ id: 'user-formal', name: 'Formal Pending', approvalStatus: 'pending', registrationStage: 'formal', isNewUser: true, piLab: 'Li Lab' });
     const stage1Pending = userFixture({ id: 'user-stage1', name: 'Stage1 Pending', approvalStatus: 'pending', registrationStage: 'email_verified', isNewUser: true, phone: null, institutionName: null, institutionUnit: null, piLab: null });
@@ -946,13 +961,13 @@ describe('admin user detail drawer', () => {
     });
 
     render(<AdminUsersPage />);
-    expect(await screen.findByRole('button', { name: '查看并审核' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '审核' })).toBeInTheDocument();
     const autoDrawer = await screen.findByRole('dialog', { name: 'Formal Pending' });
     await waitFor(() => expect(screen.getByTestId('user-detail-profile-tab')).toBeVisible());
-    expect(within(autoDrawer).getByRole('button', { name: '审核通过' })).toBeEnabled();
+    expect(within(autoDrawer).getAllByRole('button', { name: '通过审核' })[0]).toBeEnabled();
     expect(within(autoDrawer).getByRole('button', { name: '拒绝审核' })).toBeEnabled();
 
-    fireEvent.click(within(autoDrawer).getByRole('button', { name: '审核通过' }));
+    fireEvent.click(within(autoDrawer).getAllByRole('button', { name: '通过审核' })[0]);
     const approveDialog = screen.getByRole('dialog', { name: '通过账号审核？' });
     fireEvent.click(within(approveDialog).getByRole('button', { name: '确认操作' }));
     await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname === '/api/admin/users/user-formal' && method === 'PATCH' && body.approvalStatus === 'approved')).toBe(true));
@@ -1006,10 +1021,12 @@ describe('admin user detail drawer', () => {
         return jsonResponse({ ok: true });
       },
     });
-    expect(screen.getByRole('button', { name: '查看资料' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '详情' })).toBeInTheDocument();
     const stage1Drawer = screen.getByRole('dialog', { name: 'Stage1 Pending' });
     expect(within(stage1Drawer).getByText(/尚未提交手机号与机构资料/)).toBeVisible();
-    expect(within(stage1Drawer).getByRole('button', { name: '审核通过' })).toBeDisabled();
+    for (const approveBtn of within(stage1Drawer).getAllByRole('button', { name: '通过审核' })) {
+      expect(approveBtn).toBeDisabled();
+    }
     expect(within(stage1Drawer).getByRole('button', { name: '拒绝审核' })).toBeEnabled();
 
     fireEvent.click(within(stage1Drawer).getAllByRole('tab')[3]);
@@ -1019,5 +1036,43 @@ describe('admin user detail drawer', () => {
     const approveGroupDialog = screen.getByRole('dialog', { name: '通过研究组「Pending Group」审核？' });
     fireEvent.click(within(approveGroupDialog).getByRole('button', { name: '确认通过' }));
     await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname === '/api/admin/research-groups/group-pending' && method === 'PATCH' && body.action === 'approve')).toBe(true));
+  });
+
+  it('exposes contextual row actions, grouped overflow menu, and top-bar drawer approval actions', async () => {
+    const pendingRow = userFixture({ id: 'user-pending', name: 'Pending Scholar', approvalStatus: 'pending', isNewUser: true, registrationStage: 'formal' });
+    const approvedRow = userFixture({ id: 'user-approved', name: 'Approved Scholar', approvalStatus: 'approved', isNewUser: false });
+    const mutations: RequestRecord[] = [];
+    installApi({
+      lists: new Map([['page=1&pageSize=25', listFixture([pendingRow, approvedRow])]]),
+      detail: detailFixture(pendingRow),
+      onMutation: (request) => {
+        mutations.push(request);
+        return jsonResponse({ user: detailFixture({ ...pendingRow, approvalStatus: 'approved', isNewUser: false }) });
+      },
+    });
+
+    render(<AdminUsersPage />);
+    await waitForUser('Pending Scholar');
+
+    const pendingTr = screen.getByRole('button', { name: 'Pending Scholar' }).closest('tr')!;
+    const approvedTr = screen.getByRole('button', { name: 'Approved Scholar' }).closest('tr')!;
+    expect(within(pendingTr).getByRole('button', { name: '审核' })).toBeVisible();
+    expect(within(approvedTr).getByRole('button', { name: '详情' })).toBeVisible();
+
+    fireEvent.click(within(pendingTr).getByRole('button', { name: '更多操作' }));
+    const rowMenu = within(pendingTr).getByRole('menu');
+    fireEvent.click(within(rowMenu).getByRole('menuitem', { name: '临时冻结' }));
+    const freezeDialog = screen.getByRole('dialog', { name: /冻结账户/ });
+    fireEvent.click(within(freezeDialog).getByRole('button', { name: '确认操作' }));
+    await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname.endsWith('/user-pending') && method === 'PATCH' && body.isFrozen === true)).toBe(true));
+
+    await waitFor(() => expect(within(pendingTr).getByRole('button', { name: '审核' })).toBeEnabled());
+    fireEvent.click(within(pendingTr).getByRole('button', { name: '审核' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Pending Scholar' });
+    await waitFor(() => expect(screen.getByTestId('user-detail-profile-tab')).toBeVisible());
+    fireEvent.click(within(drawer).getAllByRole('button', { name: '通过审核' })[0]);
+    const approveDialog = screen.getByRole('dialog', { name: '通过账号审核？' });
+    fireEvent.click(within(approveDialog).getByRole('button', { name: '确认操作' }));
+    await waitFor(() => expect(mutations.some(({ url, method, body }) => url.pathname.endsWith('/user-pending') && method === 'PATCH' && body.approvalStatus === 'approved')).toBe(true));
   });
 });

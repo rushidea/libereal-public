@@ -7,15 +7,17 @@ import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import CreateUserModal from '@/components/admin/CreateUserModal';
 import {
-  AdminFilterBar, AdminPageHeader, AdminPagination, AdminStatCards,
-  type AdminFilterGroup, type AdminStatCard,
+  AdminConfirmDialog, AdminFilterBar, AdminPageHeader, AdminPagination, AdminStatCards,
+  useAdminMfaAction,
+  type AdminActiveFilterChip, type AdminFilterGroup, type AdminStatCard,
 } from '@/components/admin/workbench';
 import { UserBatchBar } from '@/components/admin/users/UserBatchBar';
 import { UserDetailDrawer } from '@/components/admin/users/UserDetailDrawer';
-import { UsersTable } from '@/components/admin/users/UsersTable';
+import { UsersTable, type UserDetailTab, type UserQuickAction } from '@/components/admin/users/UsersTable';
 import { approvalLabels, roleLabels } from '@/components/admin/users/user-display';
-import { userErrorMessage, usersJson } from '@/components/admin/users/users-api';
-import type { UsersList, UsersMeta } from '@/components/admin/users/types';
+import { userErrorMessage, userMutation, usersJson, userStatusActionConfigs } from '@/components/admin/users/users-api';
+import type { UserListRow, UsersList, UsersMeta } from '@/components/admin/users/types';
+import { useToast } from '@/context/ToastContext';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const allStatuses = {
@@ -31,6 +33,7 @@ const emptyMeta: UsersMeta = { tiers: [], templates: [], organizations: [], grou
 
 type StatusFilter = keyof typeof allStatuses;
 type Filters = typeof emptyFilters;
+type FilterKey = Exclude<keyof Filters, 'q'>;
 type Query = { filters: Filters; page: number; pageSize: number };
 type ListResult = { key: string; url?: string; data?: UsersList; error?: string; denied?: boolean };
 
@@ -96,20 +99,24 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
   const [permissions, setPermissions] = useState<string[]>([]);
   const [permissionError, setPermissionError] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [drawer, setDrawer] = useState<{ id: string; tab?: 'profile' | 'tier' | 'credit' | 'organization' } | undefined>(() => {
+  const [drawer, setDrawer] = useState<{ id: string; tab?: UserDetailTab } | undefined>(() => {
     const creditUserId = userListQueryParam('creditUserId');
     if (creditUserId) return { id: creditUserId, tab: 'credit' };
     const userId = userListQueryParam('userId');
     return userId ? { id: userId, tab: 'profile' } : undefined;
   });
   const [createOpen, setCreateOpen] = useState(false);
+  const [quickAction, setQuickAction] = useState<{ user: UserListRow; action: UserQuickAction }>();
+  const [quickActionError, setQuickActionError] = useState('');
+  const { runWithMfa, mfaDialog, mfaPending } = useAdminMfaAction();
+  const { show } = useToast();
 
   const listUrl = usersListUrl(query);
   const requestKey = `${listUrl}:${revision}`;
   const loading = list?.key !== requestKey;
   const listError = loading ? undefined : list?.error;
   const dataCurrent = list?.url === listUrl;
-  const actionsDisabled = loading || !!listError || !dataCurrent;
+  const actionsDisabled = loading || !!listError || !dataCurrent || mfaPending;
   const rows = list?.data?.users ?? [];
   const canWriteCustomers = permissions.includes('customers.write');
   const canWritePricing = permissions.includes('pricing.write');
@@ -118,6 +125,7 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
     ? rows.filter(user => user.role !== 'admin' && user.id !== actorId).map(user => user.id)
     : [];
   const selectedIds = selectableIds.filter(id => selected.has(id));
+  const selectedUsers = rows.filter(user => selectedIds.includes(user.id));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -203,34 +211,89 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
     });
   }
 
+  async function performQuickAction(reason: string) {
+    if (!quickAction || mfaPending) return;
+    const { user, action } = quickAction;
+    if (action === 'deactivate' && !reason.trim()) return;
+    setQuickAction(undefined);
+    setQuickActionError('');
+    if (action === 'approve' && user.registrationStage === 'email_verified') {
+      const message = '该用户尚未完成手机号与机构资料填写，暂不可审核通过。';
+      setQuickActionError(message);
+      show(message, 'error');
+      return;
+    }
+    const config = userStatusActionConfigs[action];
+    const endpoint = `/api/admin/users/${encodeURIComponent(user.id)}`;
+    const body = { ...config.body, ...(action === 'deactivate' ? { deactivatedReason: reason.trim() } : {}) };
+    try {
+      const result = await runWithMfa((stepUpToken) => userMutation(endpoint, 'PATCH', body, stepUpToken));
+      if (result.kind === 'cancelled' || result.kind === 'busy') return;
+      if (result.kind === 'authenticator-required') {
+        setQuickActionError(result.message);
+        return;
+      }
+      if (!result.response.ok) {
+        const message = userErrorMessage(result.response, '用户操作失败，请重试。');
+        setQuickActionError(message);
+        show(message, 'error');
+        return;
+      }
+      show(config.message, 'success');
+      refresh();
+    } catch {
+      const message = '用户操作失败，请检查网络后重试。';
+      setQuickActionError(message);
+      show(message, 'error');
+    }
+  }
+
   const selectAll = () => setSelected(new Set(selectableIds));
   const allSelected = selectableIds.length > 0 && selectedIds.length === selectableIds.length;
   const metadata = meta ?? emptyMeta;
-  const filter = (id: Exclude<keyof Filters, 'q'>, label: string, options: AdminFilterGroup['options'], disabled = false): AdminFilterGroup => ({
+  const filter = (id: FilterKey, label: string, options: AdminFilterGroup['options'], disabled = false): AdminFilterGroup => ({
     id, label, options, disabled, value: filters[id], onChange: value => updateFilters({ [id]: value }),
   });
-  const groups = [
-    filter('approvalStatus', '审批状态', withAll('全部审批状态', approvalLabels)),
-    filter('registrationStage', '资料状态', withAll('全部资料状态', { formal: '已完善资料', email_verified: '待完善资料' })),
-    filter('tier', '等级', withAll('全部等级', Object.fromEntries(metadata.tiers.map(tier => [tier.name, tier.name]))), !meta),
-    filter('frozen', '冻结状态', withAll('全部冻结状态', { true: '临时冻结', false: '未冻结' })),
-    filter('deactivated', '停用状态', withAll('全部停用状态', { active: '未停用', deactivated: '已停用' })),
-    ...(canReadCredit ? [filter('creditStatus', '账期状态', withAll('全部账期状态', { normal: '正常', suspended: '已暂停', overdue: '逾期' }))] : []),
-    filter('organizationId', '所属组织', withAll('全部组织', Object.fromEntries(metadata.organizations.map(org => [org.id, org.name]))), !meta),
-    filter('sourceTemplateId', '价格模板', withAll('全部模板', Object.fromEntries(metadata.templates.map(template => [template.id, template.name]))), !meta),
-    filter('role', '用户角色', withAll('全部角色', roleLabels)),
-    filter('inRetention', '保级状态', withAll('全部保级状态', { true: '保级观察中' })),
+
+  const primaryGroups: AdminFilterGroup[] = [
+    filter('tier', '等级', withAll('全部', Object.fromEntries(metadata.tiers.map(tier => [tier.name, tier.name]))), !meta),
+    filter('organizationId', '所属组织', withAll('全部', Object.fromEntries(metadata.organizations.map(org => [org.id, org.name]))), !meta),
   ];
 
+  const advancedGroups: AdminFilterGroup[] = [
+    filter('approvalStatus', '审批状态', withAll('全部', approvalLabels)),
+    filter('registrationStage', '资料状态', withAll('全部', { formal: '已完善资料', email_verified: '待完善资料' })),
+    filter('frozen', '冻结状态', withAll('全部', { true: '临时冻结', false: '未冻结' })),
+    filter('deactivated', '停用状态', withAll('全部', { active: '未停用', deactivated: '已停用' })),
+    ...(canReadCredit ? [filter('creditStatus', '账期状态', withAll('全部', { normal: '正常', suspended: '已暂停', overdue: '逾期' }))] : []),
+    filter('sourceTemplateId', '价格模板', withAll('全部', Object.fromEntries(metadata.templates.map(template => [template.id, template.name]))), !meta),
+    filter('role', '用户角色', withAll('全部', roleLabels)),
+    filter('inRetention', '保级状态', withAll('全部', { true: '保级观察中' })),
+  ];
+
+  const activeFilterChips: AdminActiveFilterChip[] = [...primaryGroups, ...advancedGroups]
+    .filter((group) => group.value !== 'all' && group.value !== '')
+    .map((group) => {
+      const optionLabel = group.options.find((option) => option.value === group.value)?.label ?? group.value;
+      return {
+        id: group.id,
+        label: `${group.label}：${optionLabel}`,
+        onRemove: () => updateFilters({ [group.id]: 'all' } as Partial<Filters>),
+      };
+    });
+
+  const hasActiveFilters = Boolean(filters.q) || activeFilterChips.length > 0;
+  const quickActionConfig = quickAction ? userStatusActionConfigs[quickAction.action] : undefined;
+
   return (
-    <div className={`min-w-0 space-y-4 ${selectedIds.length > 0 ? 'pb-32 sm:pb-24' : ''}`}>
+    <div className={`min-w-0 space-y-3 ${selectedIds.length > 0 ? 'pb-32 sm:pb-24' : ''}`}>
       <AdminPageHeader
         title="用户管理"
         primaryAction={canWriteCustomers ? {
-          label: <><Plus size={16} aria-hidden="true" />创建用户</>, onClick: () => setCreateOpen(true),
+          label: <><Plus size={15} aria-hidden="true" />创建用户</>, onClick: () => setCreateOpen(true),
         } : undefined}
         secondaryActions={permissions.includes('pricing.read') ? (
-          <Link href="/admin/discounts" className={uiSurfaces.button}>管理折扣模板</Link>
+          <Link href="/admin/discounts" className={`${uiSurfaces.buttonGhost} text-[13px]`}>折扣模板</Link>
         ) : undefined}
       />
 
@@ -249,7 +312,10 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
         placeholder="搜索姓名、邮箱、电话、机构、组织或用户 ID"
         value={filters.q}
         onSearch={value => updateFilters({ q: value.trim() })}
-        groups={groups}
+        groups={primaryGroups}
+        advancedGroups={advancedGroups}
+        activeFilterChips={activeFilterChips}
+        hasActiveFilters={hasActiveFilters}
         resetKey={resetKey}
         onReset={() => {
           setResetKey(value => value + 1);
@@ -268,19 +334,26 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
           {listError} <button type="button" className={uiSurfaces.linkButton} onClick={refresh}>重试加载列表</button>
         </div>
       )}
+      {quickActionError && <p role="alert" className={uiSurfaces.statusError}>{quickActionError}</p>}
 
       <UsersTable
         users={rows}
         canSelect={canWriteCustomers || canWritePricing}
         canReadCredit={canReadCredit}
         canReadSpend={canReadCredit || permissions.includes('orders.read') || permissions.includes('pricing.read')}
+        canWriteCustomers={canWriteCustomers}
+        actorId={actorId}
         selectableIds={selectableIds}
         selected={selected}
         loading={loading}
         disabled={actionsDisabled}
         onToggle={toggleUser}
         onTogglePage={allSelected ? clearSelection : selectAll}
-        onOpen={id => setDrawer({ id })}
+        onOpen={(id, tab) => setDrawer({ id, tab })}
+        onQuickAction={(user, action) => {
+          setQuickActionError('');
+          setQuickAction({ user, action });
+        }}
       />
 
       <AdminPagination
@@ -295,6 +368,7 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
 
       <UserBatchBar
         selectedIds={selectedIds}
+        selectedUsers={selectedUsers}
         meta={metadata}
         canWriteCustomers={canWriteCustomers}
         canWritePricing={canWritePricing}
@@ -318,6 +392,21 @@ function UsersWorkbench({ actorId }: { actorId: string }) {
           tiers={metadata.tiers} canWritePricing={canWritePricing} canManageRoles={permissions.includes('roles.manage')}
         />
       )}
+
+      {quickAction && quickActionConfig && (
+        <AdminConfirmDialog
+          open
+          title={`${quickActionConfig.title.replace(/？$/, '')} · ${quickAction.user.name || quickAction.user.email}`}
+          description={'description' in quickActionConfig ? quickActionConfig.description : undefined}
+          confirmLabel="确认操作"
+          tone={quickAction.action === 'deactivate' || quickAction.action === 'reject' ? 'danger' : 'default'}
+          reason={quickAction.action === 'deactivate' ? { label: '停用原因', placeholder: '请说明停用原因' } : undefined}
+          loading={mfaPending}
+          onCancel={() => setQuickAction(undefined)}
+          onConfirm={(reason) => { void performQuickAction(reason); }}
+        />
+      )}
+      {mfaDialog}
     </div>
   );
 }

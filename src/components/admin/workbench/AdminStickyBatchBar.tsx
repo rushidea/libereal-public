@@ -1,6 +1,6 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { WorkbenchPortal } from './workbench-dialog';
 import { workbenchControl, workbenchDanger } from './workbench-styles';
@@ -21,6 +21,7 @@ export type AdminStickyBatchBarProps = {
   onClearSelection: () => void;
   allSelected?: boolean;
   selectAllLabel?: string;
+  children?: ReactNode;
 };
 
 export function AdminStickyBatchBar({
@@ -30,6 +31,7 @@ export function AdminStickyBatchBar({
   onClearSelection,
   allSelected = false,
   selectAllLabel = '全选',
+  children,
 }: AdminStickyBatchBarProps) {
   const id = useId();
   if (selectedCount <= 0) return null;
@@ -72,6 +74,7 @@ export function AdminStickyBatchBar({
               )}
             </div>
           ))}
+          {children}
         </div>
       </section>
     </WorkbenchPortal>

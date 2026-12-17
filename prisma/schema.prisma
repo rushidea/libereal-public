@@ -1570,6 +1570,7 @@ model ProductPriceBreak {
 
 model Promotion {
   id          String   @id @default(cuid())
+  code        String?  @unique
   name        String
   type        String   // fixed_price | discount_rate | amount_off
   value       Float

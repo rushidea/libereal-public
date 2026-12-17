@@ -78,9 +78,8 @@ describe('AdminOrganizationsPage', () => {
 
     try {
       const { container } = render(<AdminOrganizationsPage />);
-      expect(await screen.findByText('合成科研实验室')).toBeInTheDocument();
-      expect(screen.getByText('细胞平台中心')).toBeInTheDocument();
-      expect(screen.getByText('授权用户 · grant@example.test')).toBeInTheDocument();
+      expect((await screen.findAllByText('合成科研实验室')).length).toBeGreaterThan(0);
+      expect(screen.getAllByText('细胞平台中心').length).toBeGreaterThan(0);
 
       // Ensure no legacy hardcoded light utility classes leaked into DOM
       expect(container.innerHTML).not.toMatch(/\b(bg-white|bg-brand-100|bg-amber-100|bg-red-50|text-red-700|text-amber-800|bg-brand-600)\b/);
@@ -89,20 +88,20 @@ describe('AdminOrganizationsPage', () => {
       const statsGroup = screen.getByRole('group', { name: '组织审核状态统计' });
       fireEvent.click(within(statsGroup).getByRole('button', { name: /资料待复核/ }));
       expect(screen.queryByText('合成科研实验室')).not.toBeInTheDocument();
-      expect(screen.getByText('细胞平台中心')).toBeInTheDocument();
+      expect(screen.getAllByText('细胞平台中心').length).toBeGreaterThan(0);
 
       // Clear stat filter by clicking again, then search by pendingName
       fireEvent.click(within(statsGroup).getByRole('button', { name: /资料待复核/ }));
-      expect(screen.getByText('合成科研实验室')).toBeInTheDocument();
+      expect(screen.getAllByText('合成科研实验室').length).toBeGreaterThan(0);
 
       fireEvent.change(screen.getByLabelText('搜索待审核组织'), { target: { value: '细胞工程中心' } });
       await waitFor(() => {
         expect(screen.queryByText('合成科研实验室')).not.toBeInTheDocument();
       });
-      expect(screen.getByText('细胞平台中心')).toBeInTheDocument();
+      expect(screen.getAllByText('细胞平台中心').length).toBeGreaterThan(0);
 
       // Clicking reject must open confirm dialog before sending PATCH
-      fireEvent.click(screen.getByRole('button', { name: '拒绝修改' }));
+      fireEvent.click(screen.getAllByRole('button', { name: '拒绝修改' })[0]);
       const rejectDialog = await screen.findByRole('dialog', { name: '确认拒绝组织名称变更' });
       expect(within(rejectDialog).getByText(/细胞平台中心/)).toBeInTheDocument();
       expect(requests.filter((entry) => entry.method === 'PATCH')).toHaveLength(0);
@@ -111,7 +110,7 @@ describe('AdminOrganizationsPage', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
       // Confirm reject -> dispatches PATCH + ADMIN_TODO_REFRESH_EVENT
-      fireEvent.click(screen.getByRole('button', { name: '拒绝修改' }));
+      fireEvent.click(screen.getAllByRole('button', { name: '拒绝修改' })[0]);
       const confirmDialog = await screen.findByRole('dialog', { name: '确认拒绝组织名称变更' });
       await act(async () => {
         fireEvent.click(within(confirmDialog).getByRole('button', { name: '确认拒绝修改' }));
@@ -121,7 +120,9 @@ describe('AdminOrganizationsPage', () => {
       expect(refreshListener).toHaveBeenCalledTimes(1);
       expect(requests.some((entry) => entry.url === '/api/admin/organizations/org-reapproval-2' && entry.method === 'PATCH')).toBe(true);
 
-      // Revoke grant must also go through AdminConfirmDialog
+      // Switch to creation grants tab & revoke grant through AdminConfirmDialog
+      fireEvent.click(screen.getByRole('tab', { name: /创建权限授权/ }));
+      expect(await screen.findByText('授权用户 · grant@example.test')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: '撤销授权' }));
       const revokeDialog = await screen.findByRole('dialog', { name: '确认撤销组织创建授权' });
       await act(async () => {
@@ -142,8 +143,8 @@ describe('AdminOrganizationsPage', () => {
     })));
 
     render(<AdminOrganizationsPage />);
-    expect(await screen.findByText('合成科研实验室')).toBeInTheDocument();
-    expect(screen.getByText('仅查看权限')).toBeInTheDocument();
+    expect((await screen.findAllByText('合成科研实验室')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('仅查看权限').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: '通过' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '拒绝' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('搜索组织创建授权账号')).not.toBeInTheDocument();

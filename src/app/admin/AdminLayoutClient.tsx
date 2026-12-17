@@ -7,7 +7,7 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader isAdmin />
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-1 lg:pb-6">
+      <main className="mx-auto w-full max-w-[1640px] flex-1 px-3 pb-24 pt-2 sm:px-5 lg:pb-6">
         <AdminShell>{children}</AdminShell>
       </main>
     </div>

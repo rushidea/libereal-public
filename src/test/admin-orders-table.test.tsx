@@ -53,10 +53,26 @@ describe('admin orders desktop table', () => {
   });
 
   it('gives customer and institution columns the remaining width and shows the full text', async () => {
+    const ordersWithLogistics = [
+      {
+        ...orders[0],
+        logisticsSummary: {
+          parcelCount: 2,
+          shipmentCount: 1,
+          latestCarrier: '顺丰',
+          latestTrackingNumber: 'SF123456',
+          latestRoute: 'supplier_to_customer',
+          latestStatus: 'in_transit',
+          hasException: false,
+        },
+      },
+      orders[1],
+    ];
+
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       json: async () => ({
-        orders,
+        orders: ordersWithLogistics,
         page: 1,
         pageSize: 20,
         total: orders.length,
@@ -68,7 +84,7 @@ describe('admin orders desktop table', () => {
     render(<AdminOrdersPage />);
 
     const table = await screen.findByRole('table');
-    expect(table).toHaveClass('w-full', 'min-w-[52rem]', 'table-fixed');
+    expect(table).toHaveClass('w-full', 'min-w-[62rem]', 'table-fixed');
     expect(table.className).not.toContain('min-w-[1000px]');
     expect(table.parentElement).toHaveClass('dv-admin-scroll');
     expect(within(table).getByRole('columnheader', { name: '订单号' })).toHaveClass('dv-sticky-col');
@@ -77,11 +93,11 @@ describe('admin orders desktop table', () => {
     expect(columns).toHaveLength(8);
     expect(columns[1]).toHaveClass('w-[9rem]');
     expect(columns[2]).toHaveClass('w-auto');
-    expect(columns[3]).toHaveClass('w-auto');
-    expect(columns[4]).toHaveClass('w-[8.5rem]');
-    expect(columns[5]).toHaveClass('w-[8rem]');
+    expect(columns[3]).toHaveClass('w-[8.5rem]');
+    expect(columns[4]).toHaveClass('w-[7.5rem]');
+    expect(columns[5]).toHaveClass('w-[12.5rem]');
     expect(columns[6]).toHaveClass('w-[6rem]');
-    expect(columns[7]).toHaveClass('w-[4rem]');
+    expect(columns[7]).toHaveClass('w-[7rem]');
     expect(table.innerHTML).not.toContain('w-[22%]');
     expect(table.innerHTML).not.toContain('w-[20%]');
 
@@ -100,6 +116,8 @@ describe('admin orders desktop table', () => {
     expect(email).toHaveClass('break-all');
     expect(institution).toHaveClass('break-words');
     expect(department).toHaveClass('break-words');
+    expect(within(table).getByText('顺丰 · SF123456')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: '查看订单 ORD-20261015-001 发货与物流' })).toBeInTheDocument();
 
     const shortRow = within(table).getByText('李明').closest('tr');
     expect(shortRow).not.toBeNull();
@@ -107,8 +125,7 @@ describe('admin orders desktop table', () => {
     expect(within(shortRow as HTMLElement).getByRole('rowheader', { name: 'ORD-20261015-002' })).toHaveClass('dv-sticky-col');
     expect(shortCells[1]).toHaveTextContent('李明');
     expect(shortCells[1]).toHaveTextContent('liming@example.test');
-    expect(shortCells[2]).toHaveTextContent('-');
-    expect(shortCells[2].querySelector('[title]')).toBeNull();
+    expect(shortCells[1]).toHaveTextContent('-');
     expect(within(table).getByText('ORD-20261015-001')).not.toHaveClass('truncate');
     expect(within(table).getByText('¥1,280.50')).toHaveClass('whitespace-nowrap');
     expect(within(table).getByText('待确认')).toBeInTheDocument();
