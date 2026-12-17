@@ -466,10 +466,8 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
 
   // 方案③：服务端按请求者状态计算展示价，剥离 price/originalPrice/promotionalPrice 原始价。
   // 变体走 attachVariantsDisplayPrice：非正式会员的变体不携带任何价格（变体无 originalPrice，计算访客价会退化为会员价）。
-  const [isFormalMember, protectedBrands] = await Promise.all([
-    resolveIsFormalMember(),
-    resolveProtectedBrandPolicySet(),
-  ]);
+  const isFormalMember = await resolveIsFormalMember();
+  const protectedBrands = await resolveProtectedBrandPolicySet();
   const productInquiryOnly = product.pricingMode === 'inquiry' || isProtectedBrandProduct(product, protectedBrands);
   const effectivePricingMode = productInquiryOnly ? 'inquiry' : product.pricingMode;
   const baseProductPrice =
