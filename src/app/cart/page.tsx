@@ -307,9 +307,9 @@ export default function CartPage() {
                       <span className={`relative z-10 font-medium ${pricingUnavailable ? uiSurfaces.textSecondary : uiSurfaces.textInteractive}`}>{serverBands && serverBands.length > 1 ? '多档价格' : <>{lineDiscount > 0 ? (item.addon ? '加购价 ' : '活动价 ') : item.addon ? '原价 ' : ''}{formatPrice(salePrice)}</>}</span>
                     </div>
                     <div className={`flex items-center rounded-lg border ${uiSurfaces.border}`}><button aria-label="减少数量" disabled={pricingUnavailable} onClick={() => decrementWithUndo(item, optionStep(item))} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.focusRing}`}><Minus className="h-3.5 w-3.5" /></button><span className="min-w-8 text-center tabular-nums">{item.quantity}</span><button aria-label="增加数量" disabled={pricingUnavailable || !canIncreasePromotionItem(item, promotion.evals)} onClick={() => updateQuantity(getCartItemKey(item), item.quantity + optionStep(item), Boolean(promotion.serverLineTotals && selectedQualification(item)?.canChooseAddon))} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center disabled:opacity-40 ${uiSurfaces.focusRing}`}><Plus className="h-3.5 w-3.5" /></button></div>
-                    <span className={`relative isolate -mx-1 inline-block overflow-hidden rounded px-1 py-0.5 font-medium tabular-nums ${pricingUnavailable ? uiSurfaces.textSecondary : uiSurfaces.textInteractive}`}>
+                    <span className="relative isolate -mx-1 inline-block overflow-hidden rounded px-1 py-0.5">
                       <PriceTraceSurface itemKey={`cart-line:${item.product.catalogNumber || item.product.id}`} />
-                      <span className="relative z-10">{formatPrice(lineTotal ?? 0)}</span>
+                      <span className={`relative z-10 font-medium tabular-nums ${pricingUnavailable ? uiSurfaces.textSecondary : uiSurfaces.textInteractive}`}>{formatPrice(lineTotal ?? 0)}</span>
                     </span>
                     <button aria-label={`移除 ${item.product.name}`} onClick={() => removeWithUndo(item)} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`}><Trash2 className="h-4 w-4" /></button>
                   </div>;
@@ -425,9 +425,9 @@ export default function CartPage() {
                     items={[{
                       label: <><NumberTicker value={pricedItems.reduce((sum, item) => sum + item.quantity, 0)} /> 件商品<PriceTraceCode itemKey="cart:summary" separator=" · " /></>,
                       value: (
-                        <span className={`relative isolate -mx-1 inline-block overflow-hidden rounded px-1 py-0.5 text-[length:var(--type-card-title)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
+                        <span className="relative isolate -mx-1 inline-block overflow-hidden rounded px-1 py-0.5">
                           <PriceTraceSurface itemKey="cart:summary" guardTamper />
-                          <span className="relative z-10">
+                          <span className={`relative z-10 text-[length:var(--type-card-title)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
                             {promotion.loading ? <span role="status" className="inline-flex items-center gap-2"><Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />计算中…</span> : pricingUnavailable ? '待确认' : formatPrice(estimatedTotal)}
                           </span>
                         </span>

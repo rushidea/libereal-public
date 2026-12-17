@@ -567,10 +567,10 @@ export default function ProductDetailClient({
                   </div>
                 )}
 
-                <p className={`mb-1.5 flex flex-wrap items-center gap-x-1.5 font-mono text-[11px] tabular-nums ${uiSurfaces.textSecondary}`}>
-                  <span>{selectedVariant.catalogNumber}</span>
-                  <PriceTraceCode itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`} separator="·" />
-                </p>
+                <PriceTraceCode
+                  itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`}
+                  className="mb-1.5 inline-block"
+                />
 
                 {/* Price */}
                 <div className="relative isolate -mx-2 mb-4 overflow-hidden rounded-xl px-2 py-1 tabular-nums">
