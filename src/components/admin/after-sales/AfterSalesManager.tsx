@@ -255,7 +255,7 @@ export default function AfterSalesManager({initialOrder,initialLoss=''}:{initial
           {' · 经办 '+(part.ownerId??'待接手')}{part.lastReference&&' · 凭据 '+part.lastReference}
         </p>)}
         {row.events.some(event=>event.action==='approve_exchange')&&<Link className={`text-sm underline ${uiSurfaces.textInteractive}`}
-          href={'/admin/orders?orderId='+encodeURIComponent(view.order.id)}>打开原单物流，登记已准售后换货</Link>}
+          href={'/admin/orders?orderId='+encodeURIComponent(view.order.id)+'&section=logistics'}>打开原单物流，登记已准售后换货</Link>}
         <details><summary className={`cursor-pointer text-sm ${uiSurfaces.textInteractive}`}>办理记录（{row.events.length}）</summary>{row.events.map(event=><div className="my-2 border-l-2 border-[var(--brand-color-border)] pl-3 text-sm" key={event.id}>
           <p>{afterSaleActions[event.action as AfterSaleAction]??event.action} · {date(event.occurredAt)} · {event.actorId}</p>{event.reference&&<p>{event.reference}</p>}
           {event.operation&&<Details value={event.operation}/>}</div>)}</details>

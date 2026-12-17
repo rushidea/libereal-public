@@ -70,6 +70,16 @@ export interface AdminOrderItem {
   };
 }
 
+export interface AdminOrderLogisticsSummary {
+  parcelCount: number;
+  shipmentCount: number;
+  latestCarrier: string | null;
+  latestTrackingNumber: string | null;
+  latestRoute: string | null;
+  latestStatus: string | null;
+  hasException: boolean;
+}
+
 export interface AdminOrderRecord {
   cashWalletCentsUsed?: number;
   cashWalletCentsRefunded?: number;
@@ -116,6 +126,7 @@ export interface AdminOrderRecord {
   detailLoaded?: boolean;
   pendingCatalogRepricing?: { inquiryId: string; quoteId: string; orderId: string; proposalHash: string } | null;
   creditReview?: OrderCreditReviewBadge | OrderCreditReviewSummary | null;
+  logisticsSummary?: AdminOrderLogisticsSummary | null;
 }
 
 export type BeginAdminMfaStepUp = (action: (grantToken: string) => Promise<void>) => Promise<void>;
@@ -259,6 +270,12 @@ export function hasUnsavedOrderItems(saved: AdminOrderItem[], draft: AdminOrderI
 export function withOrderDetail(summary: AdminOrderRecord, detail: Partial<AdminOrderRecord>): AdminOrderRecord {
   return {
     ...summary,
+    id: detail.id ?? summary.id,
+    email: detail.email ?? summary.email,
+    createdAt: detail.createdAt ?? summary.createdAt,
+    archivedAt: detail.archivedAt === undefined ? summary.archivedAt : detail.archivedAt,
+    receivable: detail.receivable === undefined ? summary.receivable : detail.receivable,
+    logisticsSummary: detail.logisticsSummary === undefined ? summary.logisticsSummary : detail.logisticsSummary,
     cashWalletCentsUsed: detail.cashWalletCentsUsed ?? summary.cashWalletCentsUsed,
     cashWalletCentsRefunded: detail.cashWalletCentsRefunded ?? summary.cashWalletCentsRefunded,
     rebatePointsUsed: detail.rebatePointsUsed ?? summary.rebatePointsUsed,

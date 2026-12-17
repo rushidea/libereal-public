@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Plus, X } from 'lucide-react';
 import {
   AdminConfirmDialog,
+  AdminDrawer,
   AdminFilterBar,
   AdminPageHeader,
   AdminStatCards,
@@ -108,6 +109,7 @@ export default function PromotionsPage() {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const createRequestRef = useRef<{ digest: string; key: string; actorId: string } | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [editVersion, setEditVersion] = useState<number | null>(null);
   const [legacy, setLegacy] = useState<{ type: string; value: string } | null>(null);
@@ -365,6 +367,7 @@ export default function PromotionsPage() {
         createRequestRef.current = null;
       }
       reset();
+      setEditorOpen(false);
       setMessage('草稿保存成功');
       await load();
     } catch (failure) {
@@ -420,6 +423,14 @@ export default function PromotionsPage() {
     }
   };
 
+  const openCreate = () => {
+    if (!canWrite) return;
+    reset();
+    setError('');
+    setAuthenticatorHref(null);
+    setEditorOpen(true);
+  };
+
   const edit = (promotion: ManagedPromotion) => {
     if (!canWrite) return;
     const openEnded = isOpenEndedPromotionEnd(promotion.endsAt);
@@ -472,6 +483,7 @@ export default function PromotionsPage() {
     }
     setError('');
     setMessage('');
+    setEditorOpen(true);
   };
 
   const add = (product: SearchProduct, variant: SearchProduct['variants'][number] | null) => {
@@ -648,10 +660,12 @@ export default function PromotionsPage() {
   return (
     <>
       {mfaDialog}
-      <div className={`space-y-6 ${uiSurfaces.titleText}`}>
+      <div className={`space-y-3 ${uiSurfaces.titleText}`}>
         <AdminPageHeader
           title="促销活动"
+          titleExtra={<span className={`tabular-nums ${uiSurfaces.badge}`}>共 {promotions.length} 场活动</span>}
           description="配置满数量加价购、同款买赠、多组组合、单品活动价与买赠规则，并试算或控制上下线。"
+          primaryAction={canWrite ? { label: '+ 新建促销活动', onClick: openCreate } : undefined}
         />
 
         {!canWrite && (
@@ -660,7 +674,7 @@ export default function PromotionsPage() {
           </div>
         )}
 
-        {error && (
+        {!editorOpen && !trial && error && (
           <p role="alert" className={uiSurfaces.statusError}>
             {error}
             {authenticatorHref && (
@@ -678,11 +692,154 @@ export default function PromotionsPage() {
           onSelect={(next) => setStatusFilter((next as StatusFilter | null) ?? 'all')}
         />
 
-        <section className={`space-y-4 rounded-[var(--brand-border-radius-lg)] p-4 sm:p-5 ${uiSurfaces.panel}`}>
+        <AdminFilterBar
+          value={listSearch}
+          onSearch={setListSearch}
+          searchLabel="搜索促销活动"
+          placeholder="搜索活动名称或参与商品货号"
+          hasActiveFilters={Boolean(listSearch || statusFilter !== 'all')}
+          onReset={listSearch || statusFilter !== 'all' ? () => { setListSearch(''); setStatusFilter('all'); } : undefined}
+        />
+
+        {loading ? (
+          <p role="status" className={uiSurfaces.textSecondary}>正在加载活动</p>
+        ) : !filteredPromotions.length ? (
+          <p className={`rounded-[var(--brand-border-radius-lg)] p-8 text-center text-sm ${uiSurfaces.panel} ${uiSurfaces.textSecondary}`}>
+            暂无活动
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {filteredPromotions.map((promotion) => (
+              <div key={promotion.id} className={`space-y-2 rounded-[var(--brand-border-radius-lg)] p-3.5 ${uiSurfaces.panel}`}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className={`text-base font-medium ${uiSurfaces.titleText}`}>{promotion.name}</h2>
+                    <span className={statusBadgeClass(promotion.status)}>{statuses[promotion.status] ?? promotion.status}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {promotion.ruleDefinition && (promotion.ruleDefinition.priceBasis !== 'catalog' || unifiedPricingEnabled) && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        className={`${uiSurfaces.buttonSecondary} ${workbenchControl} text-xs`}
+                        onClick={() => { void openTrial(promotion); }}
+                      >
+                        试算活动
+                      </button>
+                    )}
+                    {canWrite && promotion.status !== 'active' && promotion.status !== 'ended' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={saving || mfaPending}
+                          className={`${uiSurfaces.buttonSecondary} ${workbenchControl} text-xs`}
+                          onClick={() => edit(promotion)}
+                        >
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving || mfaPending}
+                          className={`${uiSurfaces.primaryButton} ${workbenchControl} ${workbenchPrimaryHover} text-xs`}
+                          onClick={() => { void setStatus(promotion.id, 'active', promotion.ruleVersion); }}
+                        >
+                          发布活动
+                        </button>
+                      </>
+                    )}
+                    {canWrite && promotion.status === 'active' && (
+                      <button
+                        type="button"
+                        disabled={saving || mfaPending}
+                        className={`${uiSurfaces.buttonSecondary} ${workbenchControl} text-xs`}
+                        onClick={() => { void setStatus(promotion.id, 'paused', promotion.ruleVersion); }}
+                      >
+                        暂停活动
+                      </button>
+                    )}
+                    {canWrite && promotion.status !== 'ended' && (
+                      <button
+                        type="button"
+                        disabled={saving || mfaPending}
+                        className={`${uiSurfaces.buttonDanger} ${workbenchControl} text-xs`}
+                        onClick={() => setEndingTarget(promotion)}
+                      >
+                        结束活动
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {promotion.ruleDefinition?.template === 'same-sku-gift' && promotion.ruleDefinition.benefit.kind === 'fixed-price' && (
+                  <p className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
+                    同款加价购 · {sameSkuAddonPriceLabel(promotion.ruleDefinition.benefit.unitPriceCents)}
+                  </p>
+                )}
+                <p className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
+                  {new Date(promotion.startsAt).toLocaleString('zh-CN')}
+                  {isOpenEndedPromotionEnd(promotion.endsAt)
+                    ? ` · ${OPEN_ENDED_PROMOTION_LABEL}`
+                    : ` 至 ${new Date(promotion.endsAt).toLocaleString('zh-CN')}`}
+                  {' · 优先级 '}{promotion.priority}
+                </p>
+                <details className="text-xs">
+                  <summary className={`cursor-pointer py-1 font-medium ${uiSurfaces.textInteractive}`}>参与商品（{promotion.products.length}）</summary>
+                  <div className="mt-1 space-y-0.5 pl-2">
+                    {promotion.products.map((entry) => (
+                      <p key={promotionSkuKey(entry)} className={`py-0.5 tabular-nums ${uiSurfaces.textSecondary}`}>
+                        {entry.variant?.catalogNumber ?? entry.product.catalogNumber} · {entry.product.name}
+                      </p>
+                    ))}
+                  </div>
+                </details>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <AdminDrawer
+        open={editorOpen}
+        onClose={() => { if (!saving && !mfaPending) setEditorOpen(false); }}
+        title={editing ? '编辑活动' : '新建活动'}
+        subtitle="时间使用当前浏览器时区；结束时刻不包含在活动内。"
+        width="xl"
+        footer={(
+          <>
+            <button
+              type="button"
+              disabled={saving || mfaPending}
+              className={`${uiSurfaces.buttonSecondary} ${workbenchControl}`}
+              onClick={() => {
+                if (editing) reset();
+                setEditorOpen(false);
+              }}
+            >
+              {editing ? '取消编辑' : '关闭'}
+            </button>
+            <button
+              type="button"
+              className={`${uiSurfaces.primaryButton} ${workbenchControl} ${workbenchPrimaryHover}`}
+              disabled={!canWrite || saving || mfaPending || !bindings.length || (!editing && !capabilityKnown)}
+              onClick={() => { void save(); }}
+            >
+              {saving ? '保存中' : '保存草稿'}
+            </button>
+          </>
+        )}
+      >
+        <div className="space-y-4">
+          {error && (
+            <p role="alert" className={uiSurfaces.statusError}>
+              {error}
+              {authenticatorHref && (
+                <Link href={authenticatorHref} className={`ml-2 font-medium underline ${uiSurfaces.textInteractive}`}>
+                  前往绑定验证器
+                </Link>
+              )}
+            </p>
+          )}
           <fieldset disabled={saving || mfaPending || !canWrite} className="space-y-4">
-            <h2 className={`text-xl font-semibold ${uiSurfaces.titleText}`}>{editing ? '编辑活动' : '新建活动'}</h2>
-            <p className={`text-sm ${uiSurfaces.textSecondary}`}>时间使用当前浏览器时区；结束时刻不包含在活动内。</p>
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-2">
               <label className="space-y-1 text-sm">活动名称<input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} /></label>
               {legacy ? (
                 <label className="space-y-1 text-sm">
@@ -707,7 +864,7 @@ export default function PromotionsPage() {
               )}
               <label className="space-y-1 text-sm">开始时间<input className={inputClass} type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></label>
               <label className="space-y-1 text-sm">结束时间<input className={inputClass} type="datetime-local" disabled={longTerm} value={longTerm ? '' : endsAt} onChange={(event) => setEndsAt(event.target.value)} /></label>
-              <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={longTerm} onChange={(event) => setLongTerm(event.target.checked)} />长期有效（售完即止，无固定截止时间）</label>
+              <label className="flex min-h-11 items-center gap-2 text-sm md:col-span-2"><input type="checkbox" checked={longTerm} onChange={(event) => setLongTerm(event.target.checked)} />长期有效（售完即止，无固定截止时间）</label>
               <label className="space-y-1 text-sm">规则优先级<input className={inputClass} type="number" min="-1000" max="1000" value={priority} onChange={(event) => setPriority(Number(event.target.value))} /></label>
               {!legacy && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={definition.repeat} onChange={(event) => setDefinition({ ...definition, repeat: event.target.checked })} />每达到一次条件重复享受</label>}
             </div>
@@ -744,7 +901,7 @@ export default function PromotionsPage() {
             )}
 
             {!legacy && (
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-sm">
                   优惠方式
                   <select
@@ -853,7 +1010,7 @@ export default function PromotionsPage() {
               </div>
             )}
 
-            <div className="grid gap-3 sm:grid-cols-[14rem_1fr]">
+            <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
               {!legacy && (
                 <label className="space-y-1 text-sm">
                   绑定到商品组
@@ -976,35 +1133,29 @@ export default function PromotionsPage() {
                 );
               })}
             </div>
-
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className={`${uiSurfaces.primaryButton} ${workbenchControl} ${workbenchPrimaryHover}`}
-                disabled={!canWrite || saving || mfaPending || !bindings.length || (!editing && !capabilityKnown)}
-                onClick={() => { void save(); }}
-              >
-                {saving ? '保存中' : '保存草稿'}
-              </button>
-              {editing && (
-                <button
-                  type="button"
-                  className={`${uiSurfaces.buttonSecondary} ${workbenchControl}`}
-                  onClick={reset}
-                >
-                  取消编辑
-                </button>
-              )}
-            </div>
           </fieldset>
-        </section>
+        </div>
+      </AdminDrawer>
 
+      <AdminDrawer
+        open={Boolean(trial)}
+        onClose={() => setTrial(null)}
+        title={trial ? `活动试算 · ${trial.name}` : '活动试算'}
+        subtitle={unifiedPricingEnabled ? '按当前时间模拟本活动已生效及非会员价格，实际结算按客户身份和结算时间计算。' : undefined}
+        width="lg"
+        footer={(
+          <>
+            <button type="button" className={`${uiSurfaces.buttonSecondary} ${workbenchControl}`} onClick={() => setTrial(null)}>
+              关闭试算
+            </button>
+            <button type="button" className={`${uiSurfaces.primaryButton} ${workbenchControl} ${workbenchPrimaryHover}`} disabled={saving} onClick={() => { void preview(); }}>
+              计算优惠
+            </button>
+          </>
+        )}
+      >
         {trial && (
-          <section className={`space-y-3 rounded-[var(--brand-border-radius-lg)] p-4 sm:p-5 ${uiSurfaces.panel}`}>
-            <h2 className={`text-xl font-semibold ${uiSurfaces.titleText}`}>活动试算 · {trial.name}</h2>
-            {unifiedPricingEnabled && (
-              <p className={`text-sm ${uiSurfaces.textSecondary}`}>按当前时间模拟本活动已生效及非会员价格，实际结算按客户身份和结算时间计算。</p>
-            )}
+          <div className="space-y-3">
             {trial.products.map((entry) => (
               <label key={promotionSkuKey(entry)} className="grid items-center gap-2 text-sm sm:grid-cols-[1fr_8rem]">
                 <span>{entry.variant?.catalogNumber ?? entry.product.catalogNumber} · {entry.product.name}</span>
@@ -1018,133 +1169,10 @@ export default function PromotionsPage() {
                 />
               </label>
             ))}
-            <div className="flex flex-wrap gap-3">
-              <button type="button" className={`${uiSurfaces.primaryButton} ${workbenchControl} ${workbenchPrimaryHover}`} disabled={saving} onClick={() => { void preview(); }}>
-                计算优惠
-              </button>
-              <button type="button" className={`${uiSurfaces.buttonSecondary} ${workbenchControl}`} onClick={() => setTrial(null)}>
-                关闭试算
-              </button>
-            </div>
             {trialResult && <p role="status" className={`tabular-nums ${uiSurfaces.statusInfo}`}>{trialResult}</p>}
-          </section>
+          </div>
         )}
-
-        <section className="space-y-3">
-          <h2 className={`text-xl font-semibold ${uiSurfaces.titleText}`}>活动记录</h2>
-
-          <AdminFilterBar
-            value={listSearch}
-            onSearch={setListSearch}
-            searchLabel="搜索促销活动"
-            placeholder="搜索活动名称或参与商品货号"
-            groups={[
-              {
-                id: 'status',
-                label: '活动状态',
-                variant: 'pills',
-                value: statusFilter,
-                onChange: (next) => setStatusFilter(next as StatusFilter),
-                options: [
-                  { value: 'all', label: '全部' },
-                  { value: 'active', label: '生效中' },
-                  { value: 'draft', label: '草稿' },
-                  { value: 'paused', label: '已暂停' },
-                  { value: 'ended', label: '已结束' },
-                ],
-              },
-            ]}
-            onReset={listSearch || statusFilter !== 'all' ? () => { setListSearch(''); setStatusFilter('all'); } : undefined}
-          />
-
-          {loading ? (
-            <p role="status" className={uiSurfaces.textSecondary}>正在加载活动</p>
-          ) : !filteredPromotions.length ? (
-            <p className={uiSurfaces.textSecondary}>暂无活动</p>
-          ) : (
-            filteredPromotions.map((promotion) => (
-              <div key={promotion.id} className={`space-y-2 rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.panel}`}>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className={`text-lg font-medium ${uiSurfaces.titleText}`}>{promotion.name}</h3>
-                  <span className={statusBadgeClass(promotion.status)}>{statuses[promotion.status] ?? promotion.status}</span>
-                </div>
-                {promotion.ruleDefinition?.template === 'same-sku-gift' && promotion.ruleDefinition.benefit.kind === 'fixed-price' && (
-                  <p className={`text-sm tabular-nums ${uiSurfaces.textSecondary}`}>
-                    同款加价购 · {sameSkuAddonPriceLabel(promotion.ruleDefinition.benefit.unitPriceCents)}
-                  </p>
-                )}
-                <p className={`text-sm tabular-nums ${uiSurfaces.textSecondary}`}>
-                  {new Date(promotion.startsAt).toLocaleString('zh-CN')}
-                  {isOpenEndedPromotionEnd(promotion.endsAt)
-                    ? ` · ${OPEN_ENDED_PROMOTION_LABEL}`
-                    : ` 至 ${new Date(promotion.endsAt).toLocaleString('zh-CN')}`}
-                  {' · 优先级 '}{promotion.priority}
-                </p>
-                <details className="text-sm">
-                  <summary className="cursor-pointer py-2">参与商品（{promotion.products.length}）</summary>
-                  {promotion.products.map((entry) => (
-                    <p key={promotionSkuKey(entry)} className="py-1 tabular-nums">
-                      {entry.variant?.catalogNumber ?? entry.product.catalogNumber} · {entry.product.name}
-                    </p>
-                  ))}
-                </details>
-                <div className="flex flex-wrap gap-2">
-                  {promotion.ruleDefinition && (promotion.ruleDefinition.priceBasis !== 'catalog' || unifiedPricingEnabled) && (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      className={`${uiSurfaces.buttonSecondary} ${workbenchControl}`}
-                      onClick={() => { void openTrial(promotion); }}
-                    >
-                      试算活动
-                    </button>
-                  )}
-                  {canWrite && promotion.status !== 'active' && promotion.status !== 'ended' && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={saving || mfaPending}
-                        className={`${uiSurfaces.buttonSecondary} ${workbenchControl}`}
-                        onClick={() => edit(promotion)}
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving || mfaPending}
-                        className={`${uiSurfaces.primaryButton} ${workbenchControl} ${workbenchPrimaryHover}`}
-                        onClick={() => { void setStatus(promotion.id, 'active', promotion.ruleVersion); }}
-                      >
-                        发布活动
-                      </button>
-                    </>
-                  )}
-                  {canWrite && promotion.status === 'active' && (
-                    <button
-                      type="button"
-                      disabled={saving || mfaPending}
-                      className={`${uiSurfaces.buttonSecondary} ${workbenchControl}`}
-                      onClick={() => { void setStatus(promotion.id, 'paused', promotion.ruleVersion); }}
-                    >
-                      暂停活动
-                    </button>
-                  )}
-                  {canWrite && promotion.status !== 'ended' && (
-                    <button
-                      type="button"
-                      disabled={saving || mfaPending}
-                      className={`${uiSurfaces.buttonDanger} ${workbenchControl}`}
-                      onClick={() => setEndingTarget(promotion)}
-                    >
-                      结束活动
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </section>
-      </div>
+      </AdminDrawer>
 
       <AdminConfirmDialog
         open={Boolean(endingTarget)}

@@ -63,12 +63,12 @@ describe('AdminCouponsPage workbench', () => {
     }));
 
     render(<AdminCouponsPage />);
-    expect(await screen.findByText('立减 50 无门槛')).toBeInTheDocument();
+    expect((await screen.findAllByText('立减 50 无门槛')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('待二次授权').length).toBeGreaterThan(0);
-    expect(screen.getByText('自动生效')).toBeInTheDocument();
+    expect(screen.getAllByText('自动生效').length).toBeGreaterThan(0);
 
     // Approve unrestricted coupon via AdminConfirmDialog
-    fireEvent.click(screen.getByRole('button', { name: '授权通过' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '授权通过' })[0]);
     await screen.findByText('确认授权启用无门槛券？');
     fireEvent.click(screen.getByRole('button', { name: '确认授权' }));
 
@@ -79,7 +79,7 @@ describe('AdminCouponsPage workbench', () => {
     });
 
     // Issue coupon from active coupon row via AdminDrawer + MFA replay
-    fireEvent.click(screen.getByRole('button', { name: '发券' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '发券' })[0]);
     await screen.findByText(/发放优惠券 · 满 200 减 20/);
     fireEvent.change(screen.getByLabelText('发放张数（1 ~ 100）'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: '确认发放' }));
@@ -105,9 +105,10 @@ describe('AdminCouponsPage workbench', () => {
     }));
 
     render(<AdminCouponsPage />);
-    expect(await screen.findByText('立减 50 无门槛')).toBeInTheDocument();
+    expect((await screen.findAllByText('立减 50 无门槛')).length).toBeGreaterThan(0);
     expect(screen.getByText(/定价只读权限/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '创建券模板' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ 新建券模板' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '授权通过' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '发券' })).not.toBeInTheDocument();
   });

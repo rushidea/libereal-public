@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ClipboardList, Wallet } from 'lucide-react';
+import { Wallet } from 'lucide-react';
 import { useAdminBatchAction } from '@/components/admin/AdminBatchToolbar';
 import { isAdminMfaStepUpResponse, useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
 import CarrierNoticeQueue from '@/components/admin/fulfillment/CarrierNoticeQueue';
@@ -13,10 +13,11 @@ import {
   AdminPagination,
   AdminStatCards,
   AdminStickyBatchBar,
+  type AdminActiveFilterChip,
   type AdminStatCard,
 } from '@/components/admin/workbench';
 import { workbenchControl, workbenchSelected } from '@/components/admin/workbench/workbench-styles';
-import { OrderDetailDrawer } from '@/components/admin/orders/OrderDetailDrawer';
+import { OrderDetailDrawer, type OrderDrawerTab } from '@/components/admin/orders/OrderDetailDrawer';
 import { OrdersTable } from '@/components/admin/orders/OrdersTable';
 import {
   chineseOrFallback,
@@ -33,11 +34,12 @@ import { useToast } from '@/context/ToastContext';
 import { ADMIN_ORDER_LIST_PAGE_SIZE, toAdminOrderListSearchParams } from '@/data/admin-order-list-query';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-type OrdersTab = 'active' | 'receivable' | 'archived';
+type OrdersTab = 'active' | 'receivable' | 'notices' | 'archived';
 
 const TAB_ITEMS: readonly { id: OrdersTab; label: string }[] = [
   { id: 'active', label: '活跃订单' },
   { id: 'receivable', label: '待收款 / 账期' },
+  { id: 'notices', label: '待核物流' },
   { id: 'archived', label: '已归档' },
 ];
 
@@ -58,8 +60,12 @@ function OrdersWorkbench() {
   const viewParam = searchParams?.get('view') ?? '';
   const urlTab: OrdersTab = tabParam === 'archived'
     ? 'archived'
-    : (viewParam === 'receivable' || tabParam === 'receivable' ? 'receivable' : 'active');
+    : tabParam === 'notices'
+      ? 'notices'
+      : (viewParam === 'receivable' || tabParam === 'receivable' ? 'receivable' : 'active');
   const initialSearch = searchParams?.get('search') || searchParams?.get('q') || '';
+  const deepOrderId = searchParams?.get('orderId')?.trim() || '';
+  const deepSection: OrderDrawerTab = searchParams?.get('section') === 'logistics' ? 'logistics' : 'overview';
 
   const [tab, setTab] = useState<OrdersTab>(urlTab);
   const [orders, setOrders] = useState<AdminOrderRecord[]>([]);
@@ -70,6 +76,7 @@ function OrdersWorkbench() {
   const [listError, setListError] = useState('');
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [receivableSummary, setReceivableSummary] = useState<{ count: number; amount: number } | null>(null);
+  const [noticeCount, setNoticeCount] = useState<number | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(ADMIN_ORDER_LIST_PAGE_SIZE);
@@ -80,6 +87,7 @@ function OrdersWorkbench() {
   const [dateTo, setDateTo] = useState('');
   const [loadedOrderScope, setLoadedOrderScope] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<AdminOrderRecord | null>(null);
+  const [drawerTab, setDrawerTab] = useState<OrderDrawerTab>(deepSection);
   const [orderItems, setOrderItems] = useState<AdminOrderItem[]>([]);
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [detailError, setDetailError] = useState('');
@@ -92,6 +100,7 @@ function OrdersWorkbench() {
   const selectedIdRef = useRef<string | null>(null);
   const listRequestRef = useRef(0);
   const detailRequestRef = useRef(0);
+  const deepLinkedOrderRef = useRef<string>('');
 
   useEffect(() => {
     setTab(urlTab);
@@ -119,6 +128,7 @@ function OrdersWorkbench() {
   }, [selectedOrder]);
 
   const receivableView = tab === 'receivable';
+  const noticesTab = tab === 'notices';
   const archivedTab = tab === 'archived';
   const query = { page, pageSize, status: statusFilter, dateFrom, dateTo, receivableOpen: receivableView };
   const requestedOrderScope = archivedTab
@@ -129,6 +139,7 @@ function OrdersWorkbench() {
     const seq = ++detailRequestRef.current;
     setDetailError('');
     if (summary) {
+      selectedIdRef.current = orderId;
       setSelectedOrder({ ...summary, items: [], detailLoaded: false });
       setOrderItems([]);
     }
@@ -155,7 +166,31 @@ function OrdersWorkbench() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!deepOrderId || deepLinkedOrderRef.current === `${deepOrderId}:${deepSection}`) return;
+    deepLinkedOrderRef.current = `${deepOrderId}:${deepSection}`;
+    const placeholder: AdminOrderRecord = {
+      id: deepOrderId,
+      name: deepOrderId,
+      email: '',
+      phone: '',
+      institution: '',
+      items: [],
+      subtotal: 0,
+      total: 0,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    setDrawerTab(deepSection);
+    void loadOrderDetail(deepOrderId, placeholder);
+  }, [deepOrderId, deepSection, loadOrderDetail]);
+
   const fetchData = useCallback(async () => {
+    if (noticesTab) {
+      setInitialLoading(false);
+      setOrdersRefreshing(false);
+      return true;
+    }
     const seq = ++listRequestRef.current;
     setOrdersRefreshing(true);
     try {
@@ -199,7 +234,7 @@ function OrdersWorkbench() {
         setOrdersRefreshing(false);
       }
     }
-  }, [archivedTab, loadOrderDetail, requestedOrderScope]);
+  }, [archivedTab, loadOrderDetail, noticesTab, requestedOrderScope]);
 
   const latestOrderRefresh = useRef(fetchData);
   useEffect(() => {
@@ -265,16 +300,21 @@ function OrdersWorkbench() {
     setSelectedOrders(new Set());
     setListError('');
     if (nextTab === 'archived') router.push('/admin/orders?tab=archived');
+    else if (nextTab === 'notices') router.push('/admin/orders?tab=notices');
     else if (nextTab === 'receivable') router.push('/admin/orders?view=receivable');
     else router.push('/admin/orders');
   }
 
-  function openOrder(order: AdminOrderRecord) {
-    if (selectedOrder?.id === order.id) {
+  function openOrder(order: AdminOrderRecord, targetTab: OrderDrawerTab = 'overview') {
+    if (selectedOrder?.id === order.id && drawerTab === targetTab) {
       detailRequestRef.current += 1;
       setSelectedOrder(null);
       setOrderItems([]);
       setDetailError('');
+      return;
+    }
+    setDrawerTab(targetTab);
+    if (selectedOrder?.id === order.id) {
       return;
     }
     selectedIdRef.current = order.id;
@@ -391,6 +431,22 @@ function OrdersWorkbench() {
     tone: key === 'cancelled' ? 'error' : key === 'unpaid' || key === 'pending' ? 'warning' : key === 'completed' ? 'success' : 'default',
   }));
 
+  const activeFilterChips: AdminActiveFilterChip[] = [];
+  if (statusFilter) {
+    activeFilterChips.push({
+      id: 'status',
+      label: `状态：${ORDER_STATUS_CONFIG[statusFilter]?.label ?? statusFilter}`,
+      onRemove: () => { setStatusFilter(''); setPage(1); },
+    });
+  }
+  if (dateFrom || dateTo) {
+    activeFilterChips.push({
+      id: 'date',
+      label: `下单日期：${dateFrom || '最早'} ~ ${dateTo || '至今'}`,
+      onRemove: () => { setDateFrom(''); setDateTo(''); setPage(1); },
+    });
+  }
+
   const canWriteOrders = permissions === null || permissions.includes('orders.write');
 
   if (initialLoading) {
@@ -402,17 +458,20 @@ function OrdersWorkbench() {
   }
 
   return (
-    <div className="space-y-5 pb-14">
+    <div className="space-y-3 pb-14">
       <AdminPageHeader
-        title={<span className="inline-flex items-center gap-2"><ClipboardList className="h-6 w-6 text-[var(--brand-color-primary)]" />订单管理</span>}
-        description="统一处理活跃订单、待收款账期订单与已归档记录，支持明细编辑、费用调整与多方式发货。"
+        title="订单管理"
+        titleExtra={!noticesTab ? (
+          <span className={`tabular-nums ${uiSurfaces.badge}`}>
+            共 {displayTotal.toLocaleString('zh-CN')} 单
+          </span>
+        ) : undefined}
+        description="统一处理订单履约、物流运单追踪、待核物流通知与账期回款。"
         primaryAction={canWriteOrders ? { label: '+ 代客下单', href: '/admin/orders/new' } : undefined}
       />
 
-      <CarrierNoticeQueue />
-
-      {/* Unified Tabs: Active | Receivable | Archived */}
-      <div role="tablist" aria-label="订单视图切换" className={`flex flex-wrap gap-2 rounded-[var(--brand-border-radius-lg)] p-2 ${uiSurfaces.toolbar}`}>
+      {/* Unified Tabs: Active | Receivable | Notices | Archived */}
+      <div role="tablist" aria-label="订单视图切换" className={`flex flex-wrap gap-1.5 rounded-[var(--brand-border-radius-lg)] p-1.5 ${uiSurfaces.toolbar}`}>
         {TAB_ITEMS.map((item) => {
           const active = tab === item.id;
           return (
@@ -422,150 +481,172 @@ function OrdersWorkbench() {
               role="tab"
               aria-selected={active}
               onClick={() => switchTab(item.id)}
-              className={`rounded-[var(--brand-border-radius)] px-4 text-sm font-medium ${uiSurfaces.ghostPill} ${workbenchControl} ${active ? workbenchSelected : ''}`}
+              className={`inline-flex items-center gap-1.5 rounded-[var(--brand-border-radius)] px-3 text-[13px] font-medium ${uiSurfaces.ghostPill} ${workbenchControl} ${active ? workbenchSelected : ''}`}
             >
-              {item.label}
+              <span>{item.label}</span>
+              {item.id === 'notices' && noticeCount !== null && noticeCount > 0 && (
+                <span className={`tabular-nums ${uiSurfaces.badgeWarning}`}>{noticeCount}</span>
+              )}
             </button>
           );
         })}
       </div>
 
-      {receivableView && (
-        <div className="flex flex-wrap items-center gap-3 rounded-[var(--brand-border-radius-lg)] border border-[var(--focus-ring)] bg-[var(--surface-active)]/40 px-4 py-3">
-          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--text-title)]">
-            <Wallet className="h-4 w-4 text-[var(--brand-color-primary)]" /> 待收款视图
-          </span>
-          <span className="text-sm text-[var(--text-secondary)]">
-            共 <strong className="text-[var(--text-title)]">{receivableSummary?.count ?? 0}</strong> 笔待回款
-          </span>
-          <span className="text-sm text-[var(--text-secondary)]">
-            金额 <strong className="text-[var(--text-title)]">{formatCurrency(receivableSummary?.amount ?? 0)}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => switchTab('active')}
-            className={`ml-auto text-xs font-medium ${uiSurfaces.textInteractive}`}
-          >
-            退出待收款视图
-          </button>
-        </div>
-      )}
-
-      {!archivedTab && (
-        <AdminStatCards
-          label="订单状态筛选"
-          cards={statCards}
-          onSelect={(nextStatus) => {
-            setStatusFilter(nextStatus ?? '');
+      {noticesTab ? (
+        <CarrierNoticeQueue
+          embedded
+          onCountLoaded={setNoticeCount}
+          onSearchTracking={(trackingNumber) => {
+            setTab('active');
+            setSearch(trackingNumber);
+            setStatusFilter('');
             setPage(1);
+            setResetKey((k) => k + 1);
+            router.push('/admin/orders?search=' + encodeURIComponent(trackingNumber));
           }}
         />
-      )}
+      ) : (
+        <>
+          {receivableView && (
+            <div className="flex flex-wrap items-center gap-3 rounded-[var(--brand-border-radius-lg)] border border-[var(--focus-ring)] bg-[var(--surface-active)]/40 px-4 py-2.5 text-sm">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-title)]">
+                <Wallet className="h-4 w-4 text-[var(--brand-color-primary)]" /> 待收款视图
+              </span>
+              <span className="text-[var(--text-secondary)]">
+                共 <strong className="font-medium tabular-nums text-[var(--text-title)]">{receivableSummary?.count ?? 0}</strong> 笔待回款
+              </span>
+              <span className="text-[var(--text-secondary)]">
+                金额 <strong className="font-medium tabular-nums text-[var(--text-title)]">{formatCurrency(receivableSummary?.amount ?? 0)}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => switchTab('active')}
+                className={`ml-auto text-xs font-medium ${uiSurfaces.textInteractive}`}
+              >
+                退出待收款视图
+              </button>
+            </div>
+          )}
 
-      <AdminFilterBar
-        value={search}
-        resetKey={resetKey}
-        placeholder={archivedTab ? '搜索已归档订单（订单号、客户、机构）...' : '搜索订单...'}
-        searchLabel="搜索订单"
-        onSearch={(text) => {
-          setSearch(text);
-          setPage(1);
-        }}
-        onReset={!archivedTab ? () => {
-          setSearch('');
-          setStatusFilter('');
-          setDateFrom('');
-          setDateTo('');
-          setPage(1);
-          setResetKey((k) => k + 1);
-        } : undefined}
-      >
-        {!archivedTab && (
-          <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
-            <span>从</span>
-            <input
-              type="date"
-              aria-label="下单开始日期"
-              value={dateFrom}
-              onChange={(e) => { setDateFrom(e.target.value); setPage(1); }}
-              className={`px-2 py-1.5 text-sm ${uiSurfaces.input} ${workbenchControl}`}
+          {!archivedTab && (
+            <AdminStatCards
+              label="订单状态筛选"
+              cards={statCards}
+              onSelect={(nextStatus) => {
+                setStatusFilter(nextStatus ?? '');
+                setPage(1);
+              }}
             />
-            <span>至</span>
-            <input
-              type="date"
-              aria-label="下单结束日期"
-              value={dateTo}
-              onChange={(e) => { setDateTo(e.target.value); setPage(1); }}
-              className={`px-2 py-1.5 text-sm ${uiSurfaces.input} ${workbenchControl}`}
-            />
-          </div>
-        )}
-      </AdminFilterBar>
+          )}
 
-      {loadError && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-sm text-[var(--brand-color-error-text)]">
-          <span>{loadError}</span>
-          <button type="button" onClick={() => void fetchData()} className="font-medium underline">重试</button>
-        </div>
+          <AdminFilterBar
+            value={search}
+            resetKey={resetKey}
+            placeholder={archivedTab ? '搜索已归档订单（订单号、客户、机构）...' : '搜索订单号、运单号、客户或机构...'}
+            searchLabel="搜索订单"
+            hasActiveFilters={Boolean(search || statusFilter || dateFrom || dateTo)}
+            activeFilterChips={activeFilterChips}
+            onSearch={(text) => {
+              setSearch(text);
+              setPage(1);
+            }}
+            onReset={!archivedTab ? () => {
+              setSearch('');
+              setStatusFilter('');
+              setDateFrom('');
+              setDateTo('');
+              setPage(1);
+              setResetKey((k) => k + 1);
+            } : undefined}
+          >
+            {!archivedTab && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                <span>下单</span>
+                <input
+                  type="date"
+                  aria-label="下单开始日期"
+                  value={dateFrom}
+                  onChange={(e) => { setDateFrom(e.target.value); setPage(1); }}
+                  className={`px-2 py-1 text-[13px] ${uiSurfaces.input} ${workbenchControl}`}
+                />
+                <span>至</span>
+                <input
+                  type="date"
+                  aria-label="下单结束日期"
+                  value={dateTo}
+                  onChange={(e) => { setDateTo(e.target.value); setPage(1); }}
+                  className={`px-2 py-1 text-[13px] ${uiSurfaces.input} ${workbenchControl}`}
+                />
+              </div>
+            )}
+          </AdminFilterBar>
+
+          {loadError && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-sm text-[var(--brand-color-error-text)]">
+              <span>{loadError}</span>
+              <button type="button" onClick={() => void fetchData()} className="font-medium underline">重试</button>
+            </div>
+          )}
+          {listError && <p role="alert" className="rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-sm text-[var(--brand-color-error-text)]">{listError}</p>}
+
+          <OrdersTable
+            orders={paginatedOrders}
+            archivedTab={archivedTab}
+            selectedOrderId={selectedOrder?.id ?? null}
+            selectedIds={visibleSelectedIds}
+            pageSelected={pageSelected}
+            selectionDisabled={selectionDisabled}
+            onSelectPage={selectPage}
+            onSelectOrder={selectOrder}
+            onOpenOrder={openOrder}
+            onArchiveOrders={archiveOrders}
+            onDeleteOrders={deleteOrders}
+            onRestoreOrders={restoreOrders}
+          />
+
+          <AdminPagination
+            page={page}
+            pageSize={pageSize}
+            total={displayTotal}
+            pageSizeOptions={[20, 50, 100]}
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize, nextPage) => {
+              setPageSize(nextSize);
+              setPage(nextPage);
+            }}
+            disabled={ordersRefreshing}
+          />
+
+          <AdminStickyBatchBar
+            selectedCount={visibleSelectedIds.length}
+            allSelected={pageSelected}
+            onSelectAll={() => selectPage(true)}
+            onClearSelection={() => setSelectedOrders(new Set())}
+            actions={archivedTab ? [
+              {
+                id: 'restore',
+                label: '批量还原',
+                disabled: selectionDisabled,
+                onClick: () => restoreOrders(visibleSelectedIds),
+              },
+            ] : [
+              {
+                id: 'archive',
+                label: '批量归档',
+                disabled: selectionDisabled,
+                onClick: () => archiveOrders(visibleSelectedIds),
+              },
+              {
+                id: 'withdraw',
+                label: '取消并归档',
+                variant: 'danger',
+                disabled: selectionDisabled,
+                onClick: () => deleteOrders(visibleSelectedIds),
+              },
+            ]}
+          />
+        </>
       )}
-      {listError && <p role="alert" className="rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-sm text-[var(--brand-color-error-text)]">{listError}</p>}
-
-      <OrdersTable
-        orders={paginatedOrders}
-        archivedTab={archivedTab}
-        selectedOrderId={selectedOrder?.id ?? null}
-        selectedIds={visibleSelectedIds}
-        pageSelected={pageSelected}
-        selectionDisabled={selectionDisabled}
-        onSelectPage={selectPage}
-        onSelectOrder={selectOrder}
-        onOpenOrder={openOrder}
-        onArchiveOrders={archiveOrders}
-        onDeleteOrders={deleteOrders}
-        onRestoreOrders={restoreOrders}
-      />
-
-      <AdminPagination
-        page={page}
-        pageSize={pageSize}
-        total={displayTotal}
-        pageSizeOptions={[20, 50, 100]}
-        onPageChange={setPage}
-        onPageSizeChange={(nextSize, nextPage) => {
-          setPageSize(nextSize);
-          setPage(nextPage);
-        }}
-        disabled={ordersRefreshing}
-      />
-
-      <AdminStickyBatchBar
-        selectedCount={visibleSelectedIds.length}
-        allSelected={pageSelected}
-        onSelectAll={() => selectPage(true)}
-        onClearSelection={() => setSelectedOrders(new Set())}
-        actions={archivedTab ? [
-          {
-            id: 'restore',
-            label: '批量还原',
-            disabled: selectionDisabled,
-            onClick: () => restoreOrders(visibleSelectedIds),
-          },
-        ] : [
-          {
-            id: 'archive',
-            label: '批量归档',
-            disabled: selectionDisabled,
-            onClick: () => archiveOrders(visibleSelectedIds),
-          },
-          {
-            id: 'withdraw',
-            label: '取消并归档',
-            variant: 'danger',
-            disabled: selectionDisabled,
-            onClick: () => deleteOrders(visibleSelectedIds),
-          },
-        ]}
-      />
 
       <OrderDetailDrawer
         order={selectedOrder}
@@ -574,6 +655,8 @@ function OrdersWorkbench() {
         permissions={permissions}
         orderItems={orderItems}
         setOrderItems={setOrderItems}
+        activeTab={drawerTab}
+        onTabChange={setDrawerTab}
         onClose={() => {
           detailRequestRef.current += 1;
           setSelectedOrder(null);

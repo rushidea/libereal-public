@@ -210,9 +210,10 @@ export default function AdminOrganizationsPage() {
   ) : undefined;
 
   return (
-    <div className={`space-y-5 ${uiSurfaces.text}`}>
+    <div className={`space-y-3 ${uiSurfaces.text}`}>
       <AdminPageHeader
         title="组织审核"
+        titleExtra={<span className={`tabular-nums ${uiSurfaces.badge}`}>待审 {organizations.length} 条</span>}
         description="审核组织创建申请与资料变更，并管理指定账号的组织创建授权。"
         secondaryActions={
           <button
@@ -232,7 +233,7 @@ export default function AdminOrganizationsPage() {
         label="组织审核状态统计"
         onSelect={(selected) => {
           if (selected === 'grants') {
-            setShowOnlyGrants((current) => !current);
+            setShowOnlyGrants(true);
             return;
           }
           setShowOnlyGrants(false);
@@ -240,108 +241,134 @@ export default function AdminOrganizationsPage() {
         }}
       />
 
+      <div role="tablist" aria-label="组织管理分区" className={`flex flex-wrap gap-1.5 rounded-[var(--brand-border-radius-lg)] p-1.5 ${uiSurfaces.toolbar}`}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!showOnlyGrants}
+          onClick={() => setShowOnlyGrants(false)}
+          className={`inline-flex items-center gap-1.5 rounded-[var(--brand-border-radius)] px-3 text-[13px] font-medium ${uiSurfaces.ghostPill} ${workbenchControl} ${!showOnlyGrants ? workbenchSelected : ''}`}
+        >
+          <span>待审核组织</span>
+          {organizations.length > 0 && (
+            <span className={`tabular-nums ${uiSurfaces.badgeWarning}`}>{organizations.length}</span>
+          )}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={showOnlyGrants}
+          onClick={() => setShowOnlyGrants(true)}
+          className={`inline-flex items-center gap-1.5 rounded-[var(--brand-border-radius)] px-3 text-[13px] font-medium ${uiSurfaces.ghostPill} ${workbenchControl} ${showOnlyGrants ? workbenchSelected : ''}`}
+        >
+          <span>创建权限授权</span>
+          <span className={`tabular-nums ${uiSurfaces.badge}`}>{creationGrants.length}</span>
+        </button>
+      </div>
+
       {error && <div className={workbenchErrorBox} role="alert">{error}</div>}
       {notice && <div className={workbenchSuccessBox} role="status">{notice}</div>}
 
-      <section className={`rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.panel}`}>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>组织创建权限</h2>
-            <p className={`mt-1 text-sm ${uiSurfaces.textSecondary}`}>默认关闭，仅对指定账号开放组织创建入口；组织提交后仍需平台审核。</p>
-          </div>
-          <div className="flex min-w-0 flex-col gap-2 sm:items-end">
-            <span className={`tabular-nums ${creationGrants.length > 0 ? uiSurfaces.badgeSuccess : uiSurfaces.badgeWarning}`}>
-              {creationGrants.length > 0 ? `已授权 ${creationGrants.length} 个账号` : '暂无授权账号'}
-            </span>
-            {canManageCreation && (
-              <>
-                <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-                  <input
-                    value={creationSearch}
-                    onChange={(event) => {
-                      setCreationSearch(event.target.value);
-                      setSelectedCreationUserId('');
-                    }}
-                    placeholder="搜索邮箱、姓名或用户编号"
-                    disabled={creationSaving}
-                    className={`w-full min-w-0 px-3 text-sm sm:w-72 ${uiSurfaces.input} ${workbenchControl}`}
-                    aria-label="搜索组织创建授权账号"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void updateCreationAccess(selectedCreationUserId, true, selectedCandidate?.email)}
-                    disabled={creationSaving || !selectedCreationUserId}
-                    className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} text-xs`}
-                  >
-                    {creationSaving ? '保存中…' : '授权创建'}
-                  </button>
-                </div>
-                {creationSearch.trim().length >= 2 && (
-                  <div className={`mt-2 w-full max-w-xl rounded-[var(--brand-border-radius)] p-2 ${uiSurfaces.toolbar}`}>
-                    {availableCandidates.length > 0 ? (
-                      <div className="space-y-1">
-                        {availableCandidates.map((candidate) => (
-                          <button
-                            key={candidate.id}
-                            type="button"
-                            onClick={() => setSelectedCreationUserId(candidate.id)}
-                            className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-[var(--brand-border-radius)] px-3 py-2 text-left text-sm ${
-                              selectedCreationUserId === candidate.id ? workbenchSelected : `${uiSurfaces.text} hover:bg-[var(--surface-hover)]`
-                            } ${uiSurfaces.focusRing}`}
-                          >
-                            <span className="min-w-0 truncate">{candidate.name ? `${candidate.name} · ` : ''}{candidate.email}</span>
-                            <span className={`shrink-0 text-xs ${uiSurfaces.textSecondary}`}>选择</span>
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className={`px-3 py-2 text-sm ${uiSurfaces.textSecondary}`}>没有匹配的用户。</p>
-                    )}
+      {showOnlyGrants ? (
+        <section className={`rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.panel}`}>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <h2 className={`text-base font-medium ${uiSurfaces.titleText}`}>组织创建权限</h2>
+              <p className={`mt-1 text-sm ${uiSurfaces.textSecondary}`}>默认关闭，仅对指定账号开放组织创建入口；组织提交后仍需平台审核。</p>
+            </div>
+            <div className="flex min-w-0 flex-col gap-2 sm:items-end">
+              <span className={`tabular-nums ${creationGrants.length > 0 ? uiSurfaces.badgeSuccess : uiSurfaces.badgeWarning}`}>
+                {creationGrants.length > 0 ? `已授权 ${creationGrants.length} 个账号` : '暂无授权账号'}
+              </span>
+              {canManageCreation && (
+                <>
+                  <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                    <input
+                      value={creationSearch}
+                      onChange={(event) => {
+                        setCreationSearch(event.target.value);
+                        setSelectedCreationUserId('');
+                      }}
+                      placeholder="搜索邮箱、姓名或用户编号"
+                      disabled={creationSaving}
+                      className={`w-full min-w-0 px-3 text-sm sm:w-72 ${uiSurfaces.input} ${workbenchControl}`}
+                      aria-label="搜索组织创建授权账号"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void updateCreationAccess(selectedCreationUserId, true, selectedCandidate?.email)}
+                      disabled={creationSaving || !selectedCreationUserId}
+                      className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} text-xs`}
+                    >
+                      {creationSaving ? '保存中…' : '授权创建'}
+                    </button>
                   </div>
-                )}
-                {selectedCreationUserId && (
-                  <p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>
-                    已选择：{selectedCandidate?.email || selectedCreationUserId}
-                  </p>
-                )}
-              </>
-            )}
+                  {creationSearch.trim().length >= 2 && (
+                    <div className={`mt-2 w-full max-w-xl rounded-[var(--brand-border-radius)] p-2 ${uiSurfaces.toolbar}`}>
+                      {availableCandidates.length > 0 ? (
+                        <div className="space-y-1">
+                          {availableCandidates.map((candidate) => (
+                            <button
+                              key={candidate.id}
+                              type="button"
+                              onClick={() => setSelectedCreationUserId(candidate.id)}
+                              className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-[var(--brand-border-radius)] px-3 py-2 text-left text-sm ${
+                                selectedCreationUserId === candidate.id ? workbenchSelected : `${uiSurfaces.text} hover:bg-[var(--surface-hover)]`
+                              } ${uiSurfaces.focusRing}`}
+                            >
+                              <span className="min-w-0 truncate">{candidate.name ? `${candidate.name} · ` : ''}{candidate.email}</span>
+                              <span className={`shrink-0 text-xs ${uiSurfaces.textSecondary}`}>选择</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className={`px-3 py-2 text-sm ${uiSurfaces.textSecondary}`}>没有匹配的用户。</p>
+                      )}
+                    </div>
+                  )}
+                  {selectedCreationUserId && (
+                    <p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>
+                      已选择：{selectedCandidate?.email || selectedCreationUserId}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
           </div>
-        </div>
-        {creationGrants.length > 0 && (
-          <div className="mt-4 space-y-2 border-t border-[var(--brand-color-hairline)] pt-4">
-            {creationGrants.map((grant) => (
-              <div key={grant.userId} className={`flex flex-wrap items-center justify-between gap-2 rounded-[var(--brand-border-radius)] px-3 py-2 text-sm ${uiSurfaces.toolbar}`}>
-                <div className="min-w-0 space-y-0.5">
-                  <div className={uiSurfaces.titleText}>{grant.name ? `${grant.name} · ` : ''}{grant.email}</div>
-                  <div className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
-                    授权于 {new Date(grant.grantedAt).toLocaleString('zh-CN')}
-                    {grant.grantedBy ? ` · 操作人 ${grant.grantedBy.email}` : ''}
+          {creationGrants.length > 0 && (
+            <div className="mt-4 space-y-2 border-t border-[var(--brand-color-hairline)] pt-4">
+              {creationGrants.map((grant) => (
+                <div key={grant.userId} className={`flex flex-wrap items-center justify-between gap-2 rounded-[var(--brand-border-radius)] px-3 py-2 text-sm ${uiSurfaces.toolbar}`}>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className={uiSurfaces.titleText}>{grant.name ? `${grant.name} · ` : ''}{grant.email}</div>
+                    <div className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
+                      授权于 {new Date(grant.grantedAt).toLocaleString('zh-CN')}
+                      {grant.grantedBy ? ` · 操作人 ${grant.grantedBy.email}` : ''}
+                    </div>
                   </div>
+                  {canManageCreation && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmation({ kind: 'revoke_grant', grant })}
+                      disabled={creationSaving}
+                      className={`${uiSurfaces.buttonDanger} ${workbenchControl} text-xs`}
+                    >
+                      撤销授权
+                    </button>
+                  )}
                 </div>
-                {canManageCreation && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmation({ kind: 'revoke_grant', grant })}
-                    disabled={creationSaving}
-                    className={`${uiSurfaces.buttonDanger} ${workbenchControl} text-xs`}
-                  >
-                    撤销授权
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {!showOnlyGrants && (
-        <section className="space-y-4">
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="space-y-3">
           <AdminFilterBar
             value={searchQuery}
             onSearch={setSearchQuery}
             searchLabel="搜索待审核组织"
             placeholder="搜索组织名称、拟修改名称或所有者"
+            hasActiveFilters={Boolean(normalizedQuery || statusFilter !== 'all')}
             groups={[{
               id: 'status',
               label: '审核类型',
@@ -367,61 +394,134 @@ export default function AdminOrganizationsPage() {
           ) : filteredOrganizations.length === 0 ? (
             <div className={`rounded-[var(--brand-border-radius-lg)] p-6 text-sm ${uiSurfaces.panel} ${uiSurfaces.textSecondary}`}>没有符合筛选条件的待审核组织。</div>
           ) : (
-            <div className="space-y-3">
-              {filteredOrganizations.map((organization) => {
-                const processing = processingId === organization.id;
-                const isReapproval = organization.status === 'pending_reapproval';
-                return (
-                  <section key={organization.id} className={`rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.panel}`}>
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>{organization.name}</h2>
-                          <span className={isReapproval ? uiSurfaces.badgeInfo : uiSurfaces.badgeWarning}>
-                            {statusLabel(organization.status)}
-                          </span>
+            <>
+              <div className={`hidden overflow-hidden rounded-[var(--brand-border-radius-lg)] lg:block ${uiSurfaces.panel}`}>
+                <div className="dv-admin-scroll" role="region" aria-label="组织审核表格">
+                  <table className="w-full text-left text-[13px] tabular-nums">
+                    <thead className={`border-b border-[var(--border-subtle)] ${uiSurfaces.toolbar} text-xs ${uiSurfaces.textSecondary}`}>
+                      <tr>
+                        <th scope="col" className="px-4 py-2.5 font-medium">组织名称</th>
+                        <th scope="col" className="px-3 py-2.5 font-medium">申请状态</th>
+                        <th scope="col" className="px-3 py-2.5 font-medium">所有者</th>
+                        <th scope="col" className="px-3 py-2.5 font-medium">成员与提交时间</th>
+                        <th scope="col" className="px-4 py-2.5 text-right font-medium">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {filteredOrganizations.map((organization) => {
+                        const processing = processingId === organization.id;
+                        const isReapproval = organization.status === 'pending_reapproval';
+                        return (
+                          <tr key={organization.id} className="hover:bg-[var(--surface-hover)]">
+                            <td className="px-4 py-2.5 align-top">
+                              <div className={`font-medium ${uiSurfaces.titleText}`}>{organization.name}</div>
+                              {isReapproval && organization.pendingName && (
+                                <div className={`mt-0.5 text-xs ${uiSurfaces.text}`}>拟修改名称：{organization.pendingName}</div>
+                              )}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                              <span className={isReapproval ? uiSurfaces.badgeInfo : uiSurfaces.badgeWarning}>
+                                {statusLabel(organization.status)}
+                              </span>
+                            </td>
+                            <td className={`px-3 py-2.5 align-top ${uiSurfaces.textSecondary}`}>
+                              {organization.owner.name || '未设置'} · {organization.owner.email}
+                            </td>
+                            <td className={`whitespace-nowrap px-3 py-2.5 align-top text-xs ${uiSurfaces.textSecondary}`}>
+                              {organization.memberCount} 人 · {new Date(organization.createdAt).toLocaleString('zh-CN')}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right align-top">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {canManageCreation ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={processing || confirmBusy}
+                                      onClick={() => setConfirmation({ kind: 'review', organization, action: 'approve' })}
+                                      className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} text-xs`}
+                                    >
+                                      <Check size={14} aria-hidden="true" />
+                                      通过
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={processing || confirmBusy}
+                                      onClick={() => setConfirmation({ kind: 'review', organization, action: 'reject' })}
+                                      className={`${uiSurfaces.buttonSecondary} ${workbenchControl} text-xs`}
+                                    >
+                                      <X size={14} aria-hidden="true" />
+                                      {isReapproval ? '拒绝修改' : '拒绝'}
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className={uiSurfaces.badge}>仅查看权限</span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 lg:hidden">
+                {filteredOrganizations.map((organization) => {
+                  const processing = processingId === organization.id;
+                  const isReapproval = organization.status === 'pending_reapproval';
+                  return (
+                    <section key={organization.id} className={`rounded-[var(--brand-border-radius-lg)] p-3.5 ${uiSurfaces.panel}`}>
+                      <div className="flex flex-col gap-3">
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className={`text-sm font-medium ${uiSurfaces.titleText}`}>{organization.name}</h2>
+                            <span className={isReapproval ? uiSurfaces.badgeInfo : uiSurfaces.badgeWarning}>
+                              {statusLabel(organization.status)}
+                            </span>
+                          </div>
+                          {isReapproval && organization.pendingName && (
+                            <p className={`text-xs ${uiSurfaces.text}`}>拟修改名称：{organization.pendingName}</p>
+                          )}
+                          <p className={`text-xs ${uiSurfaces.textSecondary}`}>
+                            所有者：{organization.owner.name || '未设置'} · {organization.owner.email}
+                          </p>
+                          <p className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
+                            创建于 {new Date(organization.createdAt).toLocaleString('zh-CN')} · 当前成员 {organization.memberCount} 人
+                          </p>
                         </div>
-                        {isReapproval && organization.pendingName && (
-                          <p className={`text-sm ${uiSurfaces.text}`}>拟修改名称：{organization.pendingName}</p>
-                        )}
-                        <p className={`text-sm ${uiSurfaces.textSecondary}`}>
-                          所有者：{organization.owner.name || '未设置'} · {organization.owner.email}
-                        </p>
-                        <p className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
-                          创建于 {new Date(organization.createdAt).toLocaleString('zh-CN')} · 当前成员 {organization.memberCount} 人
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {canManageCreation ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={processing || confirmBusy}
+                                onClick={() => setConfirmation({ kind: 'review', organization, action: 'approve' })}
+                                className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} text-xs`}
+                              >
+                                <Check size={14} aria-hidden="true" />
+                                通过
+                              </button>
+                              <button
+                                type="button"
+                                disabled={processing || confirmBusy}
+                                onClick={() => setConfirmation({ kind: 'review', organization, action: 'reject' })}
+                                className={`${uiSurfaces.buttonSecondary} ${workbenchControl} text-xs`}
+                              >
+                                <X size={14} aria-hidden="true" />
+                                {isReapproval ? '拒绝修改' : '拒绝'}
+                              </button>
+                            </>
+                          ) : (
+                            <span className={uiSurfaces.badge}>仅查看权限</span>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        {canManageCreation ? (
-                          <>
-                            <button
-                              type="button"
-                              disabled={processing || confirmBusy}
-                              onClick={() => setConfirmation({ kind: 'review', organization, action: 'approve' })}
-                              className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} text-sm`}
-                            >
-                              <Check size={15} aria-hidden="true" />
-                              通过
-                            </button>
-                            <button
-                              type="button"
-                              disabled={processing || confirmBusy}
-                              onClick={() => setConfirmation({ kind: 'review', organization, action: 'reject' })}
-                              className={`${uiSurfaces.buttonSecondary} ${workbenchControl} text-sm`}
-                            >
-                              <X size={15} aria-hidden="true" />
-                              {isReapproval ? '拒绝修改' : '拒绝'}
-                            </button>
-                          </>
-                        ) : (
-                          <span className={uiSurfaces.badge}>仅查看权限</span>
-                        )}
-                      </div>
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
+                    </section>
+                  );
+                })}
+              </div>
+            </>
           )}
         </section>
       )}

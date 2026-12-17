@@ -1,8 +1,10 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
+import { Copy } from 'lucide-react';
 import { adminErrorMessage } from '@/components/admin/workbench/admin-error-messages';
 import { useAdminMfaAction } from '@/components/admin/workbench';
+import { workbenchControl, workbenchCompactControl } from '@/components/admin/workbench/workbench-styles';
 import { useToast } from '@/context/ToastContext';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -447,34 +449,52 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
     item.inventoryAccountId || positiveInteger(item.supplierBackorderQty) || batchSuggestions(item).length
   ));
 
+  function copyTracking(value: string) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(value).then(() => show('已复制运单号', 'success')).catch(() => {});
+    }
+  }
+
   return (
-    <section aria-label="发货记录" className="pt-4 border-t border-gray-200 space-y-3">
+    <section aria-label="发货记录" className="space-y-3 border-t border-[var(--border-subtle)] pt-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-gray-600 font-medium">发货记录</p>
-        {order.shipments?.length ? <span className="text-xs text-gray-500">共 {order.shipments.length} 单</span> : null}
+        <p className={`text-xs font-medium ${uiSurfaces.textSecondary}`}>发货记录</p>
+        {order.shipments?.length ? <span className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>共 {order.shipments.length} 单</span> : null}
       </div>
       {order.shipments?.length ? order.shipments.map((shipment) => (
-        <div key={shipment.id} className="text-sm text-[var(--brand-color-text)] rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2 space-y-1">
-          <div>
-            {shipmentMethodLabel(shipment.method)} · {shipment.carrier || '物流'} · {shipment.trackingNumber || '-'}
-            {shipment.shippedAt && <span className="ml-2 text-xs text-gray-500">{new Date(shipment.shippedAt).toLocaleString('zh-CN')}</span>}
+        <div key={shipment.id} className={`space-y-1 rounded-[var(--brand-border-radius)] border border-[var(--border-subtle)] px-3 py-2 text-sm tabular-nums ${uiSurfaces.toolbar} ${uiSurfaces.text}`}>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span>
+              {shipmentMethodLabel(shipment.method)} · {shipment.carrier || '物流'} · {shipment.trackingNumber || '-'}
+            </span>
+            {shipment.trackingNumber && (
+              <button
+                type="button"
+                onClick={() => copyTracking(shipment.trackingNumber!)}
+                aria-label={`复制运单号 ${shipment.trackingNumber}`}
+                className={`rounded p-0.5 hover:bg-[var(--surface-hover)] ${uiSurfaces.textSecondary}`}
+              >
+                <Copy className="h-3 w-3" aria-hidden="true" />
+              </button>
+            )}
+            {shipment.shippedAt && <span className={`ml-auto text-xs ${uiSurfaces.textSecondary}`}>{new Date(shipment.shippedAt).toLocaleString('zh-CN')}</span>}
           </div>
-          {shipment.pickupPoint && <div className="text-xs text-gray-500">自提点：{shipment.pickupPoint}</div>}
+          {shipment.pickupPoint && <div className={`text-xs ${uiSurfaces.textSecondary}`}>自提点：{shipment.pickupPoint}</div>}
           {shipment.items?.map((historyItem, index) => {
             const item = orderItems.find((candidate) => candidate.id === historyItem.orderItemId);
             const batches = historyBatchNumbers(historyItem);
             return (
-              <div key={`${shipment.id}-${historyItem.orderItemId || index}`} className="text-xs text-gray-600">
+              <div key={`${shipment.id}-${historyItem.orderItemId || index}`} className={`text-xs ${uiSurfaces.textSecondary}`}>
                 {historyItemLabel(item, historyItem)} × {historyItem.quantity ?? '-'}
                 {batches.length ? <span className="ml-2">批次：{batches.join('、')}</span> : null}
               </div>
             );
           })}
         </div>
-      )) : <p className="text-sm text-gray-500">暂未发货</p>}
+      )) : <p className={`text-sm ${uiSurfaces.textSecondary}`}>暂未发货</p>}
 
       {readOnlyFulfillment.map((item, index) => (
-        <div key={item.id ?? index} className={`space-y-2 rounded-lg p-3 ${uiSurfaces.panel}`}>
+        <div key={item.id ?? index} className={`space-y-2 rounded-[var(--brand-border-radius)] p-3 ${uiSurfaces.panel}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <span className={`font-medium ${uiSurfaces.titleText}`}>{item.name || '未知产品'}</span>
@@ -490,31 +510,31 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
       ))}
 
       {canShip && (
-        <fieldset disabled={submitting || mfaPending} className="rounded-lg border border-gray-200 p-3 space-y-3" aria-label="创建发货单">
-          {formError && <p role="alert" className={`rounded-lg p-3 text-sm ${uiSurfaces.statusError}`}>{formError}</p>}
+        <fieldset disabled={submitting || mfaPending} className={`space-y-3 rounded-[var(--brand-border-radius-lg)] border border-[var(--border-subtle)] p-3 ${uiSurfaces.panel}`} aria-label="创建发货单">
+          {formError && <p role="alert" className={uiSurfaces.statusError}>{formError}</p>}
           {refreshRequired && (
-            <button type="button" className={uiSurfaces.button} onClick={async () => {
+            <button type="button" className={`${uiSurfaces.button} ${workbenchCompactControl}`} onClick={async () => {
               setSubmitting(true);
               await refreshOrder();
               setSubmitting(false);
             }}>重试刷新订单</button>
           )}
           {batchRefreshRequired && (
-            <div role="alert" className={`flex flex-wrap items-center justify-between gap-2 rounded-lg p-3 text-sm ${uiSurfaces.statusWarning}`}>
+            <div role="alert" className={`flex flex-wrap items-center justify-between gap-2 ${uiSurfaces.statusWarning}`}>
               <span>{batchRefreshNotice}</span>
-              <button type="button" className={uiSurfaces.button} onClick={confirmBatches}>
+              <button type="button" className={`${uiSurfaces.button} ${workbenchCompactControl}`} onClick={confirmBatches}>
                 我已重新确认批次
               </button>
             </div>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="text-xs text-gray-600">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className={`text-xs ${uiSurfaces.textSecondary}`}>
               <span className="mb-1 block">物流公司</span>
-              <input aria-label="物流公司" value={carrier} onChange={(event) => setCarrier(event.target.value)} placeholder="物流公司" className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-900" />
+              <input aria-label="物流公司" value={carrier} onChange={(event) => setCarrier(event.target.value)} placeholder="物流公司" className={`w-full px-3 py-1.5 text-sm ${uiSurfaces.input} ${workbenchCompactControl}`} />
             </label>
-            <label className="text-xs text-gray-600">
+            <label className={`text-xs ${uiSurfaces.textSecondary}`}>
               <span className="mb-1 block">运单号</span>
-              <input aria-label="运单号" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} placeholder="运单号" className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-900" />
+              <input aria-label="运单号" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} placeholder="运单号" className={`w-full px-3 py-1.5 text-sm font-mono ${uiSurfaces.input} ${workbenchCompactControl}`} />
             </label>
           </div>
           <div className="space-y-3">
@@ -529,12 +549,12 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
               const invalidAllocation = allocated > draft.quantity || (!automaticWithoutLots && allocated < ownRequired);
               const directQuantity = Math.max(0, draft.quantity - Math.max(allocated, ownRequired));
               return (
-                <div key={item.id} className="rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3 space-y-2">
+                <div key={item.id} className={`space-y-2 rounded-[var(--brand-border-radius)] border border-[var(--border-subtle)] p-3 ${uiSurfaces.toolbar}`}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-800 break-words">{item.name || '未知产品'}</p>
-                      {itemDetails(item) && <p className="text-xs text-gray-500 break-words">{itemDetails(item)}</p>}
-                      <p className="text-xs text-gray-500">待发货 {remaining}</p>
+                      <p className={`break-words text-sm font-medium ${uiSurfaces.titleText}`}>{item.name || '未知产品'}</p>
+                      {itemDetails(item) && <p className={`break-words text-xs ${uiSurfaces.textSecondary}`}>{itemDetails(item)}</p>}
+                      <p className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>待发货 {remaining}</p>
                     </div>
                     <SupplierBackorderBadge item={item} />
                   </div>
@@ -543,14 +563,14 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
                   ) : (
                     <p className={`text-xs ${uiSurfaces.textSecondary}`}>暂无建议批次。默认按订单的库存预占发货。</p>
                   )}
-                  <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-                    <label className="text-xs text-gray-600">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                    <label className={`text-xs ${uiSurfaces.textSecondary}`}>
                       <span className="mb-1 block">发货数量</span>
                       <input aria-label={`${itemLabel(item)} 发货数量`} type="number" min="0" max={remaining} value={draft.quantity}
                         onChange={(event) => updateDraft(item, (current) => ({ ...current, quantity: Math.min(remaining, Math.max(0, Number(event.target.value) || 0)) }))}
-                        className="w-full px-2 py-1.5 border border-gray-200 rounded text-sm text-gray-900" />
+                        className={`w-full px-2.5 py-1.5 text-sm tabular-nums ${uiSurfaces.input}`} />
                     </label>
-                    {hasBatchContext && <label className="text-xs text-gray-600">
+                    {hasBatchContext && <label className={`text-xs ${uiSurfaces.textSecondary}`}>
                       <span className="mb-1 block">批次策略</span>
                       <select aria-label={`${itemLabel(item)} 批次策略`} value={draft.mode}
                         onChange={(event) => updateDraft(item, (current) => {
@@ -563,7 +583,7 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
                               ? clipSuggestions(suggestions, ownShipmentQuantity(item, current.quantity)) : current.allocations,
                           };
                         }, true)}
-                        className="w-full px-2 py-1.5 border border-gray-200 rounded text-sm text-gray-900">
+                        className={`w-full px-2.5 py-1.5 text-sm ${uiSurfaces.input}`}>
                         <option value="fefo">默认 FEFO</option>
                         <option value="single">指定单一批次</option>
                         <option value="custom">自定义批次分配</option>
@@ -573,21 +593,21 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
                   {draft.mode === 'single' && (
                     <div className="space-y-2">
                       {suggestions.length > 0 && (
-                        <label className="block text-xs text-gray-600">
+                        <label className={`block text-xs ${uiSurfaces.textSecondary}`}>
                           <span className="mb-1 block">单一批次建议</span>
                           <select aria-label={`${itemLabel(item)} 单一批次`} value={suggestions.some((suggestion) => suggestion.batchId === draft.singleBatchId) ? draft.singleBatchId : ''}
                             onChange={(event) => updateDraft(item, (current) => ({ ...current, singleBatchId: event.target.value }), true)}
-                            className="w-full px-2 py-1.5 border border-gray-200 rounded text-sm text-gray-900">
+                            className={`w-full px-2.5 py-1.5 text-sm ${uiSurfaces.input}`}>
                             <option value="">请选择批次</option>
                             {suggestions.map((suggestion) => <option key={suggestion.batchId} value={suggestion.batchId}>{suggestion.batchNumber || suggestion.batchId} · {suggestion.quantity}</option>)}
                           </select>
                         </label>
                       )}
-                      <label className="block text-xs text-gray-600">
+                      <label className={`block text-xs ${uiSurfaces.textSecondary}`}>
                         <span className="mb-1 block">单一批次 ID（可手动填写）</span>
                         <input aria-label={`${itemLabel(item)} 单一批次 ID`} value={draft.singleBatchId}
                           onChange={(event) => updateDraft(item, (current) => ({ ...current, singleBatchId: event.target.value }), true)}
-                          placeholder="输入实际发出的批次 ID" className="w-full px-2 py-1.5 border border-gray-200 rounded text-sm text-gray-900" />
+                          placeholder="输入实际发出的批次 ID" className={`w-full px-2.5 py-1.5 text-sm ${uiSurfaces.input}`} />
                       </label>
                     </div>
                   )}
@@ -597,7 +617,7 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
                         const allocation = draft.allocations.find((candidate) => candidate.batchId === suggestion.batchId);
                         const value = allocation?.quantity ?? 0;
                         return (
-                          <label key={suggestion.batchId} className="grid grid-cols-[minmax(0,1fr)_88px] items-center gap-2 text-xs text-gray-600">
+                          <label key={suggestion.batchId} className={`grid grid-cols-[minmax(0,1fr)_88px] items-center gap-2 text-xs ${uiSurfaces.textSecondary}`}>
                             <span>批次 {suggestion.batchNumber || suggestion.batchId} · {expiryLabel(suggestion.expiryDate)}（建议 {suggestion.quantity} 件）</span>
                             <input aria-label={`${itemDetails(item) ? `${itemLabel(item)} ` : ''}批次 ${suggestion.batchNumber || suggestion.batchId} 分配数量`} type="number" min="0" max={draft.quantity} value={value}
                               onChange={(event) => updateDraft(item, (current) => {
@@ -607,29 +627,29 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
                                   : [...current.allocations, { batchId: suggestion.batchId, quantity }];
                                 return { ...current, allocations };
                               }, true)}
-                              className="px-2 py-1 border border-gray-200 rounded text-sm text-gray-900" />
+                              className={`px-2 py-1 text-sm tabular-nums ${uiSurfaces.input}`} />
                           </label>
                         );
                       })}
                     </div>
                   )}
                   {draft.mode === 'custom' && (
-                    <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_88px] items-end gap-2">
-                      <label className="text-xs text-gray-600">
+                    <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_88px]">
+                      <label className={`text-xs ${uiSurfaces.textSecondary}`}>
                         <span className="mb-1 block">新增批次 ID（可选）</span>
                         <input aria-label={`${itemLabel(item)} 自定义批次 ID`} value={draft.manualBatchId}
                           onChange={(event) => updateDraft(item, (current) => ({ ...current, manualBatchId: event.target.value }), true)}
-                          placeholder="输入实际发出的批次 ID" className="w-full px-2 py-1 border border-gray-200 rounded text-sm text-gray-900" />
+                          placeholder="输入实际发出的批次 ID" className={`w-full px-2 py-1 text-sm ${uiSurfaces.input}`} />
                       </label>
-                      <label className="text-xs text-gray-600">
+                      <label className={`text-xs ${uiSurfaces.textSecondary}`}>
                         <span className="mb-1 block">新增批次数量</span>
                         <input aria-label={`${itemLabel(item)} 自定义批次数量`} type="number" min="0" value={draft.manualBatchQuantity}
                           onChange={(event) => updateDraft(item, (current) => ({ ...current, manualBatchQuantity: Math.max(0, Number(event.target.value) || 0) }), true)}
-                          className="w-full px-2 py-1 border border-gray-200 rounded text-sm text-gray-900" />
+                          className={`w-full px-2 py-1 text-sm tabular-nums ${uiSurfaces.input}`} />
                       </label>
                     </div>
                   )}
-                  <p className={`text-xs ${invalidAllocation ? 'text-[var(--brand-color-warning-text)]' : uiSurfaces.textSecondary}`}>
+                  <p className={`text-xs tabular-nums ${invalidAllocation ? 'text-[var(--brand-color-warning-text)]' : uiSurfaces.textSecondary}`}>
                     批次分配合计 {allocated} / 发货 {draft.quantity}
                     {invalidAllocation && allocated < ownRequired && ` · 需覆盖自有现货 ${ownRequired} 件`}
                     {!invalidAllocation && directQuantity > 0 && ` · 厂家直发 ${directQuantity} 件`}
@@ -638,12 +658,16 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
               );
             })}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+          <div className={`flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
             <span>本单发货 {totalShipmentQuantity} 件 · 批次分配 {totalBatchQuantity} 件</span>
             <span>默认按 FEFO 建议填写，可切换单一批次或自定义分配</span>
           </div>
-          <button type="button" onClick={submit} disabled={submitting || mfaPending || refreshRequired || batchRefreshRequired || !carrier.trim() || !trackingNumber.trim()}
-            className="w-full py-2 rounded-lg bg-brand-600 text-white text-sm font-medium disabled:opacity-50">
+          <button
+            type="button"
+            onClick={submit}
+            disabled={submitting || mfaPending || refreshRequired || batchRefreshRequired || !carrier.trim() || !trackingNumber.trim()}
+            className={`w-full text-sm font-medium disabled:opacity-50 ${uiSurfaces.buttonPrimary} ${workbenchControl}`}
+          >
             {submitting ? '提交中' : '创建发货单'}
           </button>
         </fieldset>

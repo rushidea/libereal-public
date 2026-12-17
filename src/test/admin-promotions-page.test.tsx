@@ -40,6 +40,7 @@ it('creates a long-term promotion using the UTC sentinel and retains a typed dat
   }));
   render(<PromotionsPage />);
   await screen.findByText('暂无活动');
+  fireEvent.click(screen.getByRole('button', { name: '+ 新建促销活动' }));
   fireEvent.change(screen.getByLabelText('活动名称'), { target: { value: 'Sample offer' } });
   fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2030-01-01T00:00' } });
   const endInput = screen.getByLabelText('结束时间');
@@ -60,7 +61,9 @@ it('creates a long-term promotion using the UTC sentinel and retains a typed dat
     endsAt: '2099-12-31T23:59:59.000Z',
   })));
   await screen.findByText('草稿保存成功');
-  expect(checkbox).not.toBeChecked();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '+ 新建促销活动' }));
+  expect(screen.getByRole('checkbox', { name: longTermLabel })).not.toBeChecked();
 });
 
 it.each([true, false])('edits a loaded long-term promotion with the checkbox left %s', async (keepOpenEnded) => {
@@ -124,6 +127,7 @@ it('preserves an all-variants selector when a benefit change is rejected', async
     return { ok: true, json: async () => ({ promotions: [], actorId: 'admin' }) };
   }));
   render(<PromotionsPage />);
+  fireEvent.click(screen.getByRole('button', { name: '+ 新建促销活动' }));
   fireEvent.change(screen.getByLabelText('活动名称'), { target: { value: 'Sample offer' } });
   fireEvent.change(screen.getByLabelText('规则模板'), { target: { value: 'direct-price' } });
   fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2030-01-01T00:00' } });
@@ -180,6 +184,7 @@ it('reuses the same create key after an uncertain request failure', async () => 
     return { ok: true, json: async () => ({ promotions: [], idempotencyEnabled: true, actorId: 'admin' }) };
   }));
   render(<PromotionsPage />);
+  fireEvent.click(screen.getByRole('button', { name: '+ 新建促销活动' }));
   fireEvent.change(screen.getByLabelText('活动名称'), { target: { value: 'Sample offer' } });
   fireEvent.change(screen.getByLabelText('规则模板'), { target: { value: 'direct-price' } });
   fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2030-01-01T00:00' } });
@@ -207,6 +212,7 @@ it('never retries an uncertain keyed create without its key after the capability
   }));
   render(<PromotionsPage />);
   await screen.findByText('Existing');
+  fireEvent.click(screen.getByRole('button', { name: '+ 新建促销活动' }));
   fireEvent.change(screen.getByLabelText('活动名称'), { target: { value: 'Sample offer' } });
   fireEvent.change(screen.getByLabelText('规则模板'), { target: { value: 'direct-price' } });
   fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2030-01-01T00:00' } });
@@ -235,6 +241,7 @@ it('reuses a pending create key after remount when the body is identical', async
     return { ok: true, json: async () => ({ promotions: [], idempotencyEnabled: true, actorId: 'admin' }) };
   }));
   const fill = async () => {
+    fireEvent.click(screen.getByRole('button', { name: '+ 新建促销活动' }));
     fireEvent.change(screen.getByLabelText('活动名称'), { target: { value: 'Sample offer' } });
     fireEvent.change(screen.getByLabelText('规则模板'), { target: { value: 'direct-price' } });
     fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2030-01-01T00:00' } });
@@ -259,6 +266,7 @@ it('allows a corrected request after a definitive validation failure', async () 
     return { ok: true, json: async () => ({ promotions: [], idempotencyEnabled: true, actorId: 'admin' }) };
   }));
   render(<PromotionsPage />);
+  fireEvent.click(screen.getByRole('button', { name: '+ 新建促销活动' }));
   fireEvent.change(screen.getByLabelText('活动名称'), { target: { value: 'Sample offer' } });
   fireEvent.change(screen.getByLabelText('规则模板'), { target: { value: 'direct-price' } });
   fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '2030-01-01T00:00' } });
@@ -285,6 +293,7 @@ it('retries the failed search page instead of skipping it', async () => {
     return { ok: true, json: async () => ({ promotions: [], actorId: 'admin' }) };
   }));
   render(<PromotionsPage />);
+  fireEvent.click(screen.getByRole('button', { name: '+ 新建促销活动' }));
   fireEvent.change(screen.getByLabelText('搜索货号或商品名称'), { target: { value: 'ABC' } });
   await screen.findByText(/ABC0 · Sample 0/);
   fireEvent.click(screen.getByRole('button', { name: '加载更多商品' }));
@@ -328,5 +337,6 @@ it('requires confirmation before ending an activity and disables writes in read-
   await screen.findByText('Endable Activity');
   expect(screen.getByText(/定价只读权限/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '结束活动' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: '+ 新建促销活动' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
 });

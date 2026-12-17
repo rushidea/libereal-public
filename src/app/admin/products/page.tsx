@@ -12,7 +12,7 @@ import type {
 } from '@/components/admin/products/types';
 import {
   AdminConfirmDialog, AdminFilterBar, AdminPageHeader, AdminPagination, AdminStatCards, AdminStickyBatchBar,
-  adminErrorMessage, useAdminMfaAction, type AdminFilterGroup, type AdminStatCard,
+  adminErrorMessage, useAdminMfaAction, type AdminActiveFilterChip, type AdminFilterGroup, type AdminStatCard,
 } from '@/components/admin/workbench';
 import { useToast } from '@/context/ToastContext';
 import { canReadProductCostPrice } from '@/lib/admin-permissions';
@@ -234,12 +234,14 @@ function ProductsWorkbench({ initialSearch }: { initialSearch: string }) {
       id: 'category', label: '一级分类', value: filters.category, options: taxonomyOptions('全部分类', meta.categories.map(({ name }) => name)),
       onChange: (category) => updateFilters({ category, subcategory: '' }),
     },
+    { id: 'listing', label: '上架状态', value: filters.listing, options: options([['all', '全部商品'], ['listed', '在架'], ['unlisted', '下架'], ['trash', '回收站']]), onChange: (listing) => updateFilters({ listing }) },
+  ];
+  const advancedGroups: AdminFilterGroup[] = [
     {
       id: 'subcategory', label: '二级分类', value: filters.subcategory, disabled: !filters.category,
       options: taxonomyOptions('全部二级分类', meta.categories.find(({ name }) => name === filters.category)?.sub.map(({ name }) => name) ?? []),
       onChange: (subcategory) => updateFilters({ subcategory }),
     },
-    { id: 'listing', label: '上架状态', value: filters.listing, options: options([['all', '全部商品'], ['listed', '在架'], ['unlisted', '下架'], ['trash', '回收站']]), onChange: (listing) => updateFilters({ listing }) },
     { id: 'hazardous', label: '危化', value: filters.hazardous, options: options([['all', '全部'], ['true', '危化'], ['false', '非危化']]), onChange: (hazardous) => updateFilters({ hazardous }) },
     { id: 'pricingMode', label: '定价模式', value: filters.pricingMode, options: options([['all', '全部'], ['fixed', '固定价'], ['inquiry', '仅询价']]), onChange: (pricingMode) => updateFilters({ pricingMode }) },
     {
@@ -251,6 +253,24 @@ function ProductsWorkbench({ initialSearch }: { initialSearch: string }) {
       options: options([['all', '全部'], ['true', '有规格'], ['false', '无规格']]),
     },
   ];
+  const activeFilterChips: AdminActiveFilterChip[] = [];
+  if (filters.brand) activeFilterChips.push({ id: 'brand', label: `品牌：${filters.brand}`, onRemove: () => updateFilters({ brand: '' }) });
+  if (filters.category) activeFilterChips.push({ id: 'category', label: `分类：${filters.category}${filters.subcategory ? ` / ${filters.subcategory}` : ''}`, onRemove: () => updateFilters({ category: '', subcategory: '' }) });
+  if (filters.listing !== 'all') {
+    const listingLabels: Record<string, string> = { listed: '在架', unlisted: '下架', trash: '回收站' };
+    activeFilterChips.push({ id: 'listing', label: `状态：${listingLabels[filters.listing] ?? filters.listing}`, onRemove: () => updateFilters({ listing: 'all' }) });
+  }
+  if (filters.hazardous !== 'all') activeFilterChips.push({ id: 'hazardous', label: filters.hazardous === 'true' ? '危化：是' : '危化：否', onRemove: () => updateFilters({ hazardous: 'all' }) });
+  if (filters.pricingMode !== 'all') activeFilterChips.push({ id: 'pricingMode', label: filters.pricingMode === 'fixed' ? '定价：固定价' : '定价：仅询价', onRemove: () => updateFilters({ pricingMode: 'all' }) });
+  if (filters.missing !== 'none') {
+    const missingLabels: Record<string, string> = { originalPrice: '缺目录价', price: '缺日常售价', category: '缺分类', any: '任一缺项' };
+    activeFilterChips.push({ id: 'missing', label: `缺项：${missingLabels[filters.missing] ?? filters.missing}`, onRemove: () => updateFilters({ missing: 'none' }) });
+  }
+  if (filters.hasVariants !== 'all') activeFilterChips.push({ id: 'hasVariants', label: filters.hasVariants === 'true' ? '规格：有规格' : '规格：无规格', onRemove: () => updateFilters({ hasVariants: 'all' }) });
+  const hasActiveFilters = Boolean(
+    filters.search || filters.brand || filters.category || filters.subcategory || filters.listing !== 'all'
+    || filters.hazardous !== 'all' || filters.pricingMode !== 'all' || filters.missing !== 'none' || filters.hasVariants !== 'all'
+  );
   const stats = list?.stats ?? response?.data?.stats;
   const statCards: AdminStatCard[] = [
     { id: 'all', label: '全部', value: stats?.totalProducts ?? '—', active: filters.listing === 'all' && filters.hazardous === 'all' && filters.missing === 'none' },
@@ -266,9 +286,12 @@ function ProductsWorkbench({ initialSearch }: { initialSearch: string }) {
   const confirmingDelete = confirmation?.action === 'soft_delete';
 
   return (
-    <div className="space-y-5 pb-20">
+    <div className="space-y-3 pb-20">
       <AdminPageHeader
         title="商品库"
+        titleExtra={typeof stats?.totalProducts === 'number' ? (
+          <span className={`tabular-nums ${uiSurfaces.badge}`}>共 {stats.totalProducts.toLocaleString('zh-CN')} 件</span>
+        ) : undefined}
         primaryAction={canWrite ? { label: '新增商品', disabled: !canWritePrices, onClick: () => setEditor({ mode: 'create' }) } : undefined}
         secondaryActions={(
           <>
@@ -281,7 +304,11 @@ function ProductsWorkbench({ initialSearch }: { initialSearch: string }) {
       <AdminFilterBar
         value={filters.search} onSearch={(search) => updateFilters({ search })} resetKey={resetKey}
         searchLabel="搜索商品" placeholder="名称、货号、规格货号、品牌或 CAS 号"
-        groups={groups} onReset={() => { updateFilters(emptyFilters); setResetKey((value) => value + 1); }}
+        groups={groups}
+        advancedGroups={advancedGroups}
+        activeFilterChips={activeFilterChips}
+        hasActiveFilters={hasActiveFilters}
+        onReset={() => { updateFilters(emptyFilters); setResetKey((value) => value + 1); }}
         sort={{
           label: '排序', value: filters.sort, onChange: (sort) => updateFilters({ sort }),
           options: options([['updated', '最近更新'], ['newest', '最新创建'], ['price-asc', '售价从低到高'], ['price-desc', '售价从高到低'], ['catalog', '按货号']]),

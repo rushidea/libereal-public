@@ -26,6 +26,7 @@ import { orderAutoCloseAt } from '@/lib/order-auto-close';
 import { initialOrderStatus } from '@/lib/order-domain';
 import { isOrderIdUniqueConflict, ORDER_NUMBER_BUSY_ERROR, withAllocatedOrderNumber } from '@/data/order-number';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
+import type { AdminOrderLogisticsSummary } from '@/components/admin/orders/order-types';
 import {
   adminOrderStatusCounts,
   buildAdminActiveOrderCountWhere,
@@ -52,7 +53,68 @@ const orderListSelect = {
     take: 1,
     select: { status: true, outTradeNo: true, tradeNo: true, notifiedAt: true, paidAt: true },
   },
+  shipments: {
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, method: true, status: true, carrier: true, trackingNumber: true, shippedAt: true, deliveredAt: true },
+  },
+  fulfillmentParcels: {
+    orderBy: { dispatchedAt: 'desc' },
+    select: { id: true, shipmentId: true, route: true, status: true, carrier: true, trackingNumber: true, dispatchedAt: true },
+  },
 } satisfies Prisma.OrderSelect;
+
+type OrderListShipmentRow = {
+  id: string;
+  method: string;
+  status: string;
+  carrier: string | null;
+  trackingNumber: string | null;
+  shippedAt: Date | null;
+  deliveredAt: Date | null;
+};
+
+type OrderListParcelRow = {
+  id: string;
+  shipmentId: string | null;
+  route: string;
+  status: string;
+  carrier: string | null;
+  trackingNumber: string | null;
+  dispatchedAt: Date;
+};
+
+function buildOrderLogisticsSummary(
+  shipments: readonly OrderListShipmentRow[] | undefined,
+  parcels: readonly OrderListParcelRow[] | undefined,
+): AdminOrderLogisticsSummary {
+  const safeShipments = Array.isArray(shipments) ? shipments : [];
+  const safeParcels = Array.isArray(parcels) ? parcels : [];
+  const shipmentById = new Map(safeShipments.map((s) => [s.id, s]));
+  const linkedShipmentIds = new Set(
+    safeParcels.map((p) => p.shipmentId).filter((id): id is string => Boolean(id)),
+  );
+  const unlinkedShipments = safeShipments.filter((s) => !linkedShipmentIds.has(s.id));
+  const topParcel = safeParcels[0] ?? null;
+  const topShipment = unlinkedShipments[0] ?? null;
+  const topParcelTs = topParcel?.dispatchedAt ? new Date(topParcel.dispatchedAt).getTime() : 0;
+  const topShipmentTs = topShipment?.shippedAt ? new Date(topShipment.shippedAt).getTime() : 0;
+  const useParcel = Boolean(topParcel) && (!topShipment || topParcelTs >= topShipmentTs);
+  const linkedShipment = topParcel?.shipmentId ? shipmentById.get(topParcel.shipmentId) : undefined;
+
+  return {
+    parcelCount: safeParcels.length + unlinkedShipments.length,
+    shipmentCount: safeShipments.length,
+    latestCarrier: useParcel
+      ? (topParcel?.carrier || linkedShipment?.carrier || null)
+      : (topShipment?.carrier || null),
+    latestTrackingNumber: useParcel
+      ? (topParcel?.trackingNumber || linkedShipment?.trackingNumber || null)
+      : (topShipment?.trackingNumber || null),
+    latestRoute: useParcel ? (topParcel?.route ?? null) : (topShipment?.method ?? null),
+    latestStatus: useParcel ? (topParcel?.status ?? null) : (topShipment?.status ?? null),
+    hasException: safeParcels.some((p) => p.status === 'exception' || p.status === 'shortfall'),
+  };
+}
 
 const receivableSelect = {
   id: true,
@@ -189,7 +251,7 @@ export async function GET(req: NextRequest) {
     const creditUserByEmail = new Map(creditUsers.map((u) => [u.email.toLowerCase(), u]));
 
     const enriched = orders.map((order) => {
-      const { paymentAttempts, addressSnapshot, customerId, ...rest } = order;
+      const { paymentAttempts, addressSnapshot, customerId, shipments, fulfillmentParcels, ...rest } = order;
       const raw = 'receivable' in rest ? rest.receivable as Prisma.AccountReceivableGetPayload<{ select: typeof receivableSelect }> | null : null;
       const cashPostings = 'cashPostings' in rest
         ? rest.cashPostings as Prisma.CustomerCashPostingGetPayload<{ select: typeof receivableCashAmounts }>[] : [];
@@ -197,6 +259,7 @@ export async function GET(req: NextRequest) {
       const summary = { ...rest };
       if ('receivable' in summary) delete summary.receivable;
       if ('cashPostings' in summary) delete summary.cashPostings;
+      const logisticsSummary = buildOrderLogisticsSummary(shipments, fulfillmentParcels);
 
       let creditReview: OrderCreditReviewBadge | null = null;
       if (order.status === 'pending' && isPostDeliveryPaymentMethod(order.paymentMethod)) {
@@ -235,6 +298,7 @@ export async function GET(req: NextRequest) {
         phone: addressSnapshot?.phone || null,
         payment: getAlipayPaymentSummary(order, paymentAttempts[0]),
         creditReview,
+        logisticsSummary,
       };
     });
 

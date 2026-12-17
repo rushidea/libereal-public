@@ -112,6 +112,7 @@ export default function AdminCouponsPage() {
   const [statFilter, setStatFilter] = useState<StatFilter>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | 'threshold' | 'unrestricted'>('all');
 
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [type, setType] = useState<'threshold' | 'unrestricted'>('threshold');
@@ -228,6 +229,13 @@ export default function AdminCouponsPage() {
     setProducts([]);
   };
 
+  const openCreate = () => {
+    reset();
+    setError('');
+    setAuthenticatorHref(null);
+    setDrawerOpen(true);
+  };
+
   const edit = (row: CouponRow) => {
     if (!canWrite) return;
     const scope = parseCouponScope(row.scopeType, row.scopeTargets);
@@ -246,6 +254,7 @@ export default function AdminCouponsPage() {
     setError('');
     setAuthenticatorHref(null);
     setMessage('');
+    setDrawerOpen(true);
   };
 
   const scopePayload = () => {
@@ -302,6 +311,7 @@ export default function AdminCouponsPage() {
       }
       setMessage(result.response.data.message || '券模板已保存');
       reset();
+      setDrawerOpen(false);
       await load();
     } catch {
       setError('保存券模板时发生网络错误，请稍后重试');
@@ -474,10 +484,12 @@ export default function AdminCouponsPage() {
   return (
     <>
       {mfaDialog}
-      <div className="space-y-5">
+      <div className="space-y-3">
         <AdminPageHeader
           title="优惠券"
+          titleExtra={<span className={`tabular-nums ${uiSurfaces.badge}`}>共 {coupons.length} 个模板</span>}
           description="创建和编辑券模板，完成无门槛券二次授权并向客户发放券码。"
+          primaryAction={canWrite ? { label: '+ 新建券模板', onClick: openCreate } : undefined}
         />
 
         {!canWrite && (
@@ -492,7 +504,7 @@ export default function AdminCouponsPage() {
           onSelect={(next) => setStatFilter((next as StatFilter | null) ?? 'all')}
         />
 
-        {error && (
+        {!drawerOpen && error && (
           <p role="alert" className={uiSurfaces.statusError}>
             {error}
             {authenticatorHref && (
@@ -518,10 +530,257 @@ export default function AdminCouponsPage() {
           </div>
         )}
 
-        <section className={`space-y-4 rounded-[var(--brand-border-radius-lg)] p-4 sm:p-5 ${uiSurfaces.panel}`}>
-          <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>
-            {editing ? '编辑券模板' : '新建券模板'}
-          </h2>
+        <AdminFilterBar
+          value={listSearch}
+          onSearch={setListSearch}
+          searchLabel="搜索券模板"
+          placeholder="搜索券名称、说明或适用范围"
+          hasActiveFilters={Boolean(listSearch || statFilter !== 'all' || typeFilter !== 'all')}
+          groups={[
+            {
+              id: 'type',
+              label: '券类型',
+              variant: 'pills',
+              value: typeFilter,
+              onChange: (next) => setTypeFilter(next as 'all' | 'threshold' | 'unrestricted'),
+              options: [
+                { value: 'all', label: '全部类型' },
+                { value: 'threshold', label: '满减券' },
+                { value: 'unrestricted', label: '无门槛券' },
+              ],
+            },
+          ]}
+          onReset={listSearch || statFilter !== 'all' || typeFilter !== 'all'
+            ? () => { setListSearch(''); setStatFilter('all'); setTypeFilter('all'); }
+            : undefined}
+        />
+
+        <section className={`overflow-hidden rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
+          <div className={`flex items-center justify-between border-b px-4 py-2.5 ${uiSurfaces.border}`}>
+            <div className="flex items-center gap-2">
+              <Ticket className={`h-4 w-4 ${uiSurfaces.textInteractive}`} aria-hidden="true" />
+              <h2 className={`text-sm font-medium ${uiSurfaces.titleText}`}>券模板列表</h2>
+            </div>
+            <span className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
+              当前显示 {filteredCoupons.length} / {coupons.length}
+            </span>
+          </div>
+
+          {loading ? (
+            <p role="status" className={`px-4 py-6 text-sm ${uiSurfaces.textSecondary}`}>加载中…</p>
+          ) : filteredCoupons.length === 0 ? (
+            <p className={`px-4 py-6 text-sm ${uiSurfaces.mutedText}`}>
+              {coupons.length === 0 ? '还没有券模板' : '没有符合条件的券模板'}
+            </p>
+          ) : (
+            <>
+              {/* Desktop high-density table */}
+              <div className="hidden overflow-x-auto lg:block" role="region" aria-label="券模板表格">
+                <table className="w-full text-left text-[13px] tabular-nums">
+                  <thead className={`border-b border-[var(--border-subtle)] ${uiSurfaces.toolbar} text-xs ${uiSurfaces.textSecondary}`}>
+                    <tr>
+                      <th scope="col" className="px-4 py-2.5 font-medium">券名称与说明</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">类型与优惠</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">适用范围</th>
+                      <th scope="col" className="px-3 py-2.5 text-right font-medium">发放进度</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">审批状态</th>
+                      {canWrite && <th scope="col" className="px-4 py-2.5 text-right font-medium">操作</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {filteredCoupons.map((coupon) => {
+                      const badge = approvalBadge(coupon.approvalStatus);
+                      const canApproveOrReject = canWrite && coupon.approvalStatus === 'pending';
+                      const canIssue = canWrite && (coupon.approvalStatus === 'auto' || coupon.approvalStatus === 'approved');
+                      return (
+                        <tr key={coupon.id} className="hover:bg-[var(--surface-hover)]">
+                          <td className="px-4 py-2.5 align-top">
+                            <div className={`font-medium ${uiSurfaces.titleText}`}>{coupon.name}</div>
+                            {coupon.description && <div className={`mt-0.5 text-xs ${uiSurfaces.textSecondary}`}>{coupon.description}</div>}
+                          </td>
+                          <td className={`whitespace-nowrap px-3 py-2.5 align-top ${uiSurfaces.text}`}>
+                            {coupon.type === 'unrestricted' ? `无门槛 · 减 ¥${coupon.discount}` : `满 ¥${coupon.threshold} 减 ¥${coupon.discount}`}
+                          </td>
+                          <td className={`px-3 py-2.5 align-top ${uiSurfaces.textSecondary}`}>{scopeSummary(coupon)}</td>
+                          <td className={`whitespace-nowrap px-3 py-2.5 text-right align-top ${uiSurfaces.text}`}>
+                            已发 {coupon._count?.instances ?? 0}{coupon.maxUses > 0 ? ` / ${coupon.maxUses}` : ''}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                            <span className={badge.className}>{badge.label}</span>
+                          </td>
+                          {canWrite && (
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right align-top">
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                {canApproveOrReject && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={approvalBusy || mfaPending}
+                                      className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} gap-1 text-xs`}
+                                      onClick={() => setApprovalConfirm({ coupon, action: 'approve' })}
+                                    >
+                                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                      授权通过
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={approvalBusy || mfaPending}
+                                      className={`${uiSurfaces.buttonDanger} ${workbenchControl} ${workbenchDanger} gap-1 text-xs`}
+                                      onClick={() => setApprovalConfirm({ coupon, action: 'reject' })}
+                                    >
+                                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                      驳回
+                                    </button>
+                                  </>
+                                )}
+                                {canIssue && (
+                                  <button
+                                    type="button"
+                                    disabled={issueBusy || mfaPending}
+                                    className={`${uiSurfaces.buttonSecondary} ${workbenchControl} gap-1 text-xs`}
+                                    onClick={() => {
+                                      setIssueTarget(coupon);
+                                      setIssueUserId('');
+                                      setIssueCount('1');
+                                      setIssueError('');
+                                    }}
+                                  >
+                                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                                    发券
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className={`${uiSurfaces.button} ${workbenchControl} text-xs`}
+                                  onClick={() => edit(coupon)}
+                                >
+                                  编辑
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile compact cards */}
+              <ul className="divide-y divide-[var(--border-subtle)] lg:hidden">
+                {filteredCoupons.map((coupon) => {
+                  const badge = approvalBadge(coupon.approvalStatus);
+                  const canApproveOrReject = canWrite && coupon.approvalStatus === 'pending';
+                  const canIssue = canWrite && (coupon.approvalStatus === 'auto' || coupon.approvalStatus === 'approved');
+                  return (
+                    <li key={coupon.id} className="space-y-2 px-4 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className={`font-medium ${uiSurfaces.titleText}`}>{coupon.name}</span>
+                        <span className={badge.className}>{badge.label}</span>
+                      </div>
+                      <p className={`text-xs tabular-nums ${uiSurfaces.mutedText}`}>
+                        {coupon.type === 'unrestricted' ? `无门槛 · 减 ¥${coupon.discount}` : `满 ¥${coupon.threshold} 减 ¥${coupon.discount}`}
+                        {' · '}{scopeSummary(coupon)}
+                        {coupon._count ? ` · 已发 ${coupon._count.instances}` : ''}
+                        {coupon.maxUses > 0 ? ` / 上限 ${coupon.maxUses}` : ''}
+                      </p>
+                      {coupon.description && <p className={`text-xs ${uiSurfaces.textSecondary}`}>{coupon.description}</p>}
+                      {canWrite && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {canApproveOrReject && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={approvalBusy || mfaPending}
+                                className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} gap-1 text-xs`}
+                                onClick={() => setApprovalConfirm({ coupon, action: 'approve' })}
+                              >
+                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                                授权通过
+                              </button>
+                              <button
+                                type="button"
+                                disabled={approvalBusy || mfaPending}
+                                className={`${uiSurfaces.buttonDanger} ${workbenchControl} ${workbenchDanger} gap-1 text-xs`}
+                                onClick={() => setApprovalConfirm({ coupon, action: 'reject' })}
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                驳回
+                              </button>
+                            </>
+                          )}
+                          {canIssue && (
+                            <button
+                              type="button"
+                              disabled={issueBusy || mfaPending}
+                              className={`${uiSurfaces.buttonSecondary} ${workbenchControl} gap-1 text-xs`}
+                              onClick={() => {
+                                setIssueTarget(coupon);
+                                setIssueUserId('');
+                                setIssueCount('1');
+                                setIssueError('');
+                              }}
+                            >
+                              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                              发券
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={`${uiSurfaces.button} ${workbenchControl} text-xs`}
+                            onClick={() => edit(coupon)}
+                          >
+                            编辑
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </section>
+      </div>
+
+      <AdminDrawer
+        open={drawerOpen}
+        onClose={() => { if (!saving && !mfaPending) { setDrawerOpen(false); reset(); } }}
+        title={editing ? '编辑券模板' : '新建券模板'}
+        subtitle={previewLabel}
+        width="lg"
+        footer={canWrite ? (
+          <>
+            <button
+              type="button"
+              disabled={saving || mfaPending}
+              onClick={() => { setDrawerOpen(false); reset(); }}
+              className={`${uiSurfaces.button} ${workbenchControl}`}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={saving || mfaPending}
+              onClick={() => void save()}
+              className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover}`}
+            >
+              {saving ? '保存中…' : editing ? '保存修改' : '创建券模板'}
+            </button>
+          </>
+        ) : undefined}
+      >
+        <div className="space-y-4">
+          {error && (
+            <p role="alert" className={uiSurfaces.statusError}>
+              {error}
+              {authenticatorHref && (
+                <Link href={authenticatorHref} className={`ml-2 font-medium underline ${uiSurfaces.textInteractive}`}>
+                  前往绑定验证器
+                </Link>
+              )}
+            </p>
+          )}
           <fieldset disabled={!canWrite || saving || mfaPending} className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-sm">
@@ -659,151 +918,9 @@ export default function AdminCouponsPage() {
                 </div>
               )}
             </fieldset>
-
-            {canWrite && (
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={saving || mfaPending}
-                  onClick={() => void save()}
-                  className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover}`}
-                >
-                  {saving ? '保存中…' : editing ? '保存修改' : '创建券模板'}
-                </button>
-                {editing && (
-                  <button
-                    type="button"
-                    onClick={reset}
-                    className={`${uiSurfaces.button} ${workbenchControl}`}
-                  >
-                    取消编辑
-                  </button>
-                )}
-              </div>
-            )}
           </fieldset>
-        </section>
-
-        <AdminFilterBar
-          value={listSearch}
-          onSearch={setListSearch}
-          searchLabel="搜索券模板"
-          placeholder="搜索券名称、说明或适用范围"
-          groups={[
-            {
-              id: 'type',
-              label: '券类型',
-              variant: 'pills',
-              value: typeFilter,
-              onChange: (next) => setTypeFilter(next as 'all' | 'threshold' | 'unrestricted'),
-              options: [
-                { value: 'all', label: '全部类型' },
-                { value: 'threshold', label: '满减券' },
-                { value: 'unrestricted', label: '无门槛券' },
-              ],
-            },
-          ]}
-          onReset={listSearch || statFilter !== 'all' || typeFilter !== 'all'
-            ? () => { setListSearch(''); setStatFilter('all'); setTypeFilter('all'); }
-            : undefined}
-        />
-
-        <section className={`rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel}`}>
-          <div className={`flex items-center justify-between border-b px-4 py-3 ${uiSurfaces.border}`}>
-            <div className="flex items-center gap-2">
-              <Ticket className={`h-4 w-4 ${uiSurfaces.textInteractive}`} aria-hidden="true" />
-              <h2 className={`text-base font-semibold ${uiSurfaces.titleText}`}>券模板列表</h2>
-            </div>
-            <span className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
-              当前显示 {filteredCoupons.length} / {coupons.length}
-            </span>
-          </div>
-
-          {loading ? (
-            <p role="status" className={`px-4 py-6 text-sm ${uiSurfaces.textSecondary}`}>加载中…</p>
-          ) : filteredCoupons.length === 0 ? (
-            <p className={`px-4 py-6 text-sm ${uiSurfaces.mutedText}`}>
-              {coupons.length === 0 ? '还没有券模板' : '没有符合条件的券模板'}
-            </p>
-          ) : (
-            <ul>
-              {filteredCoupons.map((coupon) => {
-                const badge = approvalBadge(coupon.approvalStatus);
-                const canApproveOrReject = canWrite && coupon.approvalStatus === 'pending';
-                const canIssue = canWrite && (coupon.approvalStatus === 'auto' || coupon.approvalStatus === 'approved');
-                return (
-                  <li key={coupon.id} className={`flex flex-col gap-3 border-b px-4 py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between ${uiSurfaces.border}`}>
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className={`font-medium ${uiSurfaces.titleText}`}>{coupon.name}</p>
-                        <span className={badge.className}>{badge.label}</span>
-                      </div>
-                      <p className={`text-sm tabular-nums ${uiSurfaces.mutedText}`}>
-                        {coupon.type === 'unrestricted' ? `无门槛 · 减 ¥${coupon.discount}` : `满 ¥${coupon.threshold} 减 ¥${coupon.discount}`}
-                        {' · '}{scopeSummary(coupon)}
-                        {coupon._count ? ` · 已发放 ${coupon._count.instances}` : ''}
-                        {coupon.maxUses > 0 ? ` / 上限 ${coupon.maxUses}` : ''}
-                      </p>
-                      {coupon.description && (
-                        <p className={`text-xs ${uiSurfaces.textSecondary}`}>{coupon.description}</p>
-                      )}
-                    </div>
-                    {canWrite && (
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        {canApproveOrReject && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={approvalBusy || mfaPending}
-                              className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} gap-1`}
-                              onClick={() => setApprovalConfirm({ coupon, action: 'approve' })}
-                            >
-                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                              授权通过
-                            </button>
-                            <button
-                              type="button"
-                              disabled={approvalBusy || mfaPending}
-                              className={`${uiSurfaces.buttonDanger} ${workbenchControl} ${workbenchDanger} gap-1`}
-                              onClick={() => setApprovalConfirm({ coupon, action: 'reject' })}
-                            >
-                              <X className="h-3.5 w-3.5" aria-hidden="true" />
-                              驳回
-                            </button>
-                          </>
-                        )}
-                        {canIssue && (
-                          <button
-                            type="button"
-                            disabled={issueBusy || mfaPending}
-                            className={`${uiSurfaces.buttonSecondary} ${workbenchControl} gap-1`}
-                            onClick={() => {
-                              setIssueTarget(coupon);
-                              setIssueUserId('');
-                              setIssueCount('1');
-                              setIssueError('');
-                            }}
-                          >
-                            <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                            发券
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className={`${uiSurfaces.button} ${workbenchControl}`}
-                          onClick={() => edit(coupon)}
-                        >
-                          编辑
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      </div>
+        </div>
+      </AdminDrawer>
 
       <AdminConfirmDialog
         open={Boolean(approvalConfirm)}

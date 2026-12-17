@@ -1,8 +1,9 @@
 'use client';
 
-import { Archive, Ban, RotateCcw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Archive, Ban, RotateCcw, ShieldAlert, Truck } from 'lucide-react';
 import { AdminSelectionCheckbox } from '@/components/admin/AdminBatchToolbar';
-import { workbenchControl, workbenchDanger } from '@/components/admin/workbench/workbench-styles';
+import type { OrderDrawerTab } from '@/components/admin/orders/OrderDetailDrawer';
+import { workbenchCompactControl, workbenchControl, workbenchDanger } from '@/components/admin/workbench/workbench-styles';
 import AlipayPaymentStatusView from '@/components/payment/AlipayPaymentStatus';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import { displayedOrderStatus } from '@/lib/order-domain';
@@ -18,11 +19,67 @@ export type OrdersTableProps = {
   selectionDisabled: boolean;
   onSelectPage: (checked: boolean) => void;
   onSelectOrder: (orderId: string, checked: boolean) => void;
-  onOpenOrder: (order: AdminOrderRecord) => void;
+  onOpenOrder: (order: AdminOrderRecord, tab?: OrderDrawerTab) => void;
   onArchiveOrders: (orderIds: string[]) => void;
   onDeleteOrders: (orderIds: string[]) => void;
   onRestoreOrders: (orderIds: string[]) => void;
 };
+
+const LOGISTICS_STATUS_LABELS: Record<string, string> = {
+  dispatched: '已发出',
+  in_transit: '运输中',
+  partially_received: '部分签收',
+  delivered: '已签收',
+  exception: '物流异常',
+  shortfall: '短失核实',
+  shipped: '已发货',
+  pending: '待发',
+};
+
+function logisticsBadgeClass(status: string | null | undefined, hasException: boolean): string {
+  if (hasException || status === 'exception' || status === 'shortfall') return uiSurfaces.badgeError;
+  if (status === 'delivered') return uiSurfaces.badgeSuccess;
+  if (status === 'partially_received') return uiSurfaces.badgeWarning;
+  return uiSurfaces.badgeInfo;
+}
+
+function renderLogisticsCell(order: AdminOrderRecord) {
+  const summary = order.logisticsSummary;
+  if (summary && summary.parcelCount > 0) {
+    const statusLabel = summary.hasException
+      ? '物流异常'
+      : summary.latestStatus
+        ? (LOGISTICS_STATUS_LABELS[summary.latestStatus] ?? summary.latestStatus)
+        : '已发运';
+    return (
+      <div className="space-y-1 text-left">
+        <div className="flex flex-wrap items-center gap-1">
+          <span className={logisticsBadgeClass(summary.latestStatus, summary.hasException)}>
+            {summary.hasException && <AlertTriangle className="mr-0.5 inline h-3 w-3" aria-hidden="true" />}
+            {statusLabel}
+          </span>
+          {summary.parcelCount > 1 && (
+            <span className={uiSurfaces.badge}>{summary.parcelCount} 包裹</span>
+          )}
+        </div>
+        {(summary.latestCarrier || summary.latestTrackingNumber) && (
+          <div className={`break-all text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
+            {[summary.latestCarrier, summary.latestTrackingNumber].filter(Boolean).join(' · ')}
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (['cancelled', 'closed'].includes(order.status)) {
+    return <span className={`text-xs ${uiSurfaces.mutedText}`}>—</span>;
+  }
+  return (
+    <span className={`inline-flex items-center gap-1 text-xs ${uiSurfaces.textSecondary}`}>
+      <Truck className="h-3.5 w-3.5" aria-hidden="true" />
+      待发货
+    </span>
+  );
+}
 
 export function OrdersTable({
   orders,
@@ -43,7 +100,7 @@ export function OrdersTable({
   return (
     <div className="space-y-3">
       {/* Mobile cards */}
-      <div className="space-y-3 lg:hidden">
+      <div className="space-y-2.5 lg:hidden">
         {orders.map((order) => {
           const displayed = displayedOrderStatus(order);
           const status = ORDER_STATUS_CONFIG[displayed];
@@ -53,7 +110,7 @@ export function OrdersTable({
           return (
             <article
               key={order.id}
-              className={`rounded-[var(--brand-border-radius-lg)] border p-4 transition-colors ${
+              className={`rounded-[var(--brand-border-radius-lg)] border p-3.5 transition-colors ${
                 isOpen
                   ? 'border-[var(--focus-ring)] bg-[var(--surface-active)]/40'
                   : 'border-[var(--border-subtle)] bg-[var(--surface-panel)]'
@@ -69,7 +126,7 @@ export function OrdersTable({
                   />
                   <button
                     type="button"
-                    onClick={() => onOpenOrder(order)}
+                    onClick={() => onOpenOrder(order, 'overview')}
                     className={`min-w-0 text-left ${uiSurfaces.focusRing}`}
                   >
                     <p className={`break-all font-mono text-xs font-medium ${uiSurfaces.titleText}`}>{order.id}</p>
@@ -80,7 +137,7 @@ export function OrdersTable({
                   </button>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className={`text-sm font-semibold tabular-nums ${uiSurfaces.titleText}`}>{formatCurrency(order.total)}</p>
+                  <p className={`text-sm font-medium tabular-nums ${uiSurfaces.titleText}`}>{formatCurrency(order.total)}</p>
                   <span className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${status?.color || 'border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] text-[var(--brand-color-text-secondary)]'}`}>
                     {StatusIcon && <StatusIcon className="h-3 w-3" />}
                     {status?.label || order.status}
@@ -88,8 +145,25 @@ export function OrdersTable({
                 </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-xs">
-                <span className={uiSurfaces.textSecondary}>
+              <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenOrder(order, 'logistics')}
+                  className={`min-w-0 rounded-[var(--brand-border-radius)] py-1 text-left ${uiSurfaces.focusRing}`}
+                >
+                  {renderLogisticsCell(order)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenOrder(order, 'logistics')}
+                  className={`shrink-0 px-2.5 text-xs ${uiSurfaces.buttonSecondary} ${workbenchControl}`}
+                >
+                  物流
+                </button>
+              </div>
+
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2 text-xs">
+                <span className={`tabular-nums ${uiSurfaces.textSecondary}`}>
                   {archivedTab && order.archivedAt
                     ? `归档于 ${new Date(order.archivedAt).toLocaleDateString('zh-CN')}`
                     : new Date(order.createdAt).toLocaleDateString('zh-CN')}
@@ -142,19 +216,19 @@ export function OrdersTable({
         )}
       </div>
 
-      {/* Desktop table */}
+      {/* Desktop high-density table */}
       <div className={`hidden overflow-hidden rounded-[var(--brand-border-radius-lg)] lg:block ${uiSurfaces.panel}`}>
         <div className="dv-admin-scroll" role="region" aria-label="订单表格，可横向滚动" tabIndex={0}>
-          <table className="w-full min-w-[52rem] table-fixed border-separate border-spacing-0 text-[length:var(--type-body)] tabular-nums">
+          <table className="w-full min-w-[62rem] table-fixed border-separate border-spacing-0 text-[13px] tabular-nums">
             <colgroup>
               <col className="w-[44px]" />
               <col className="w-[9rem]" />
               <col className="w-auto" />
-              <col className="w-auto" />
               <col className="w-[8.5rem]" />
-              <col className="w-[8rem]" />
+              <col className="w-[7.5rem]" />
+              <col className="w-[12.5rem]" />
               <col className="w-[6rem]" />
-              <col className="w-[4rem]" />
+              <col className="w-[7rem]" />
             </colgroup>
             <thead>
               <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-panel-muted)]">
@@ -167,13 +241,13 @@ export function OrdersTable({
                     onChange={onSelectPage}
                   />
                 </th>
-                <th scope="col" className="dv-sticky-col dv-sticky-after-select whitespace-nowrap px-3 py-3 text-left font-medium">订单号</th>
-                <th className="px-3 py-3 text-left font-semibold text-[var(--text-title)]">客户</th>
-                <th className="px-3 py-3 text-left font-semibold text-[var(--text-title)]">机构与方式</th>
-                <th className="whitespace-nowrap px-3 py-3 text-left font-semibold text-[var(--text-title)]">金额</th>
-                <th className="whitespace-nowrap px-3 py-3 text-left font-semibold text-[var(--text-title)]">状态</th>
-                <th className="whitespace-nowrap px-3 py-3 text-left font-semibold text-[var(--text-title)]">{archivedTab ? '归档时间' : '下单时间'}</th>
-                <th className="whitespace-nowrap px-3 py-3 text-left font-semibold text-[var(--text-title)]">操作</th>
+                <th scope="col" className="dv-sticky-col dv-sticky-after-select whitespace-nowrap px-3 py-2.5 text-left font-medium text-[var(--text-secondary)]">订单号</th>
+                <th scope="col" className="px-3 py-2.5 text-left font-medium text-[var(--text-secondary)]">客户与机构</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right font-medium text-[var(--text-secondary)]">金额与方式</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-[var(--text-secondary)]">状态</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-[var(--text-secondary)]">发货与物流</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-left font-medium text-[var(--text-secondary)]">{archivedTab ? '归档时间' : '下单时间'}</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right font-medium text-[var(--text-secondary)]">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -184,12 +258,13 @@ export function OrdersTable({
                 const StatusIcon = statusCfg?.icon;
                 const isSelected = selectedSet.has(order.id);
                 const dateValue = archivedTab && order.archivedAt ? order.archivedAt : order.createdAt;
+                const paymentLabel = order.paymentMethod ? formatOrderPaymentMethod(order.paymentMethod) : '';
 
                 return (
                   <tr
                     key={order.id}
                     aria-selected={isSelected}
-                    onClick={() => onOpenOrder(order)}
+                    onClick={() => onOpenOrder(order, 'overview')}
                     className={`cursor-pointer border-b border-[var(--border-subtle)] transition-colors ${
                       isOpen ? 'bg-[var(--surface-active)]/50' : 'hover:bg-[var(--surface-hover)]'
                     }`}
@@ -202,21 +277,22 @@ export function OrdersTable({
                         onChange={(checked) => onSelectOrder(order.id, checked)}
                       />
                     </td>
-                    <th scope="row" className="dv-sticky-col dv-sticky-after-select px-3 py-3 text-left align-top font-normal">
-                      <div className="break-all font-mono text-[length:var(--type-meta)] text-[var(--text-title)]" title={order.id}>
+                    <th scope="row" className="dv-sticky-col dv-sticky-after-select px-3 py-2 text-left align-top font-normal">
+                      <div className="break-all font-mono text-xs text-[var(--text-title)]" title={order.id}>
                         {order.id}
                       </div>
                     </th>
-                    <td className="min-w-0 px-3 py-3 align-top">
+                    <td className="min-w-0 px-3 py-2 align-top">
                       <div className="break-words font-medium text-[var(--text-title)]" title={order.name || order.email}>
                         {order.name || order.email}
                       </div>
                       <div className="break-all text-xs text-[var(--text-secondary)]" title={order.email}>
                         {order.email}
                       </div>
-                    </td>
-                    <td className="min-w-0 px-3 py-3 align-top">
-                      <div className="break-words text-[var(--text-title)]" title={order.institution || undefined}>
+                      <div
+                        className="mt-0.5 break-words text-xs text-[var(--text-secondary)]"
+                        title={order.institution || undefined}
+                      >
                         {order.institution || '-'}
                       </div>
                       {(order.userDepartment || order.department) && (
@@ -224,17 +300,19 @@ export function OrdersTable({
                           {order.userDepartment || order.department}
                         </div>
                       )}
-                      {order.paymentMethod && formatOrderPaymentMethod(order.paymentMethod) && (
-                        <div className="break-words text-xs text-[var(--text-secondary)]">
-                          {formatOrderPaymentMethod(order.paymentMethod)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right align-top">
+                      <div className="whitespace-nowrap font-medium text-[var(--text-title)]">
+                        {formatCurrency(order.total)}
+                      </div>
+                      {paymentLabel && (
+                        <div className="mt-0.5 whitespace-nowrap text-xs text-[var(--text-secondary)]">
+                          {paymentLabel}
                         </div>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 align-top font-semibold text-[var(--text-title)]">
-                      {formatCurrency(order.total)}
-                    </td>
-                    <td className="px-3 py-3 align-top">
-                      <div className="flex flex-col items-start gap-1.5">
+                    <td className="px-3 py-2 align-top">
+                      <div className="flex flex-col items-start gap-1">
                         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${statusCfg?.color || 'border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-neutral-bg)] text-[var(--brand-color-text-secondary)]'}`}>
                           {StatusIcon && <StatusIcon className="h-3 w-3" />}
                           {statusCfg?.label || order.status}
@@ -261,18 +339,35 @@ export function OrdersTable({
                         {order.payment && <AlipayPaymentStatusView payment={order.payment} compact />}
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 align-top text-xs text-[var(--text-secondary)]">
+                    <td className="px-3 py-2 align-top" onClick={(event) => event.stopPropagation()}>
+                      <button
+                        type="button"
+                        aria-label={`查看订单 ${order.id} 发货与物流`}
+                        onClick={() => onOpenOrder(order, 'logistics')}
+                        className={`w-full rounded-[var(--brand-border-radius)] p-1 text-left transition-colors hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+                      >
+                        {renderLogisticsCell(order)}
+                      </button>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 align-top text-xs text-[var(--text-secondary)]">
                       {dateValue ? new Date(dateValue).toLocaleDateString('zh-CN') : '—'}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-3 align-top" onClick={(event) => event.stopPropagation()}>
-                      <div className="flex items-center gap-2">
+                    <td className="whitespace-nowrap px-3 py-2 text-right align-top" onClick={(event) => event.stopPropagation()}>
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onOpenOrder(order, 'overview')}
+                          className={`px-2 text-xs ${uiSurfaces.buttonGhost} ${workbenchCompactControl}`}
+                        >
+                          详情
+                        </button>
                         {archivedTab ? (
                           <button
                             type="button"
                             disabled={selectionDisabled}
                             onClick={() => onRestoreOrders([order.id])}
                             title="还原订单"
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs ${uiSurfaces.button} ${workbenchControl}`}
+                            className={`inline-flex items-center gap-1 px-2 text-xs ${uiSurfaces.button} ${workbenchCompactControl}`}
                           >
                             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                             还原
@@ -285,7 +380,7 @@ export function OrdersTable({
                               onClick={() => onArchiveOrders([order.id])}
                               title="归档"
                               aria-label="归档"
-                              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-purple-600 hover:bg-purple-50 hover:text-purple-700 dark:text-purple-300 dark:hover:bg-purple-950/60 dark:hover:text-purple-200 disabled:opacity-50"
+                              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md text-purple-600 hover:bg-purple-50 hover:text-purple-700 disabled:opacity-50 dark:text-purple-300 dark:hover:bg-purple-950/60 dark:hover:text-purple-200"
                             >
                               <Archive className="h-4 w-4" aria-hidden="true" />
                             </button>
@@ -295,7 +390,7 @@ export function OrdersTable({
                               onClick={() => onDeleteOrders([order.id])}
                               title="取消并归档"
                               aria-label="取消并归档"
-                              className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-[var(--brand-color-error-text)] hover:bg-[var(--brand-color-error-bg)] disabled:opacity-50"
+                              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md text-[var(--brand-color-error-text)] hover:bg-[var(--brand-color-error-bg)] disabled:opacity-50"
                             >
                               <Ban className="h-4 w-4" aria-hidden="true" />
                             </button>
