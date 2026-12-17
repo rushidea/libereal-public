@@ -83,4 +83,42 @@ describe('standalone product route identity', () => {
     expect(productLd).not.toHaveProperty('offers');
     expect(client.props.product?.displayPrice?.hasPrice).toBe(false);
   });
+
+  it('shows brand default discount and promo offers while hiding supplier-quote-gated products', async () => {
+    db.brand.findMany.mockResolvedValue([{
+      id: 'brand-default', name: record.brand, isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: null,
+    }]);
+    db.product.findMany.mockImplementation(async ({ where }) => (
+      where.catalogNumber === record.catalogNumber
+        ? [{ ...record, brandRecordId: 'brand-default', price: 0, originalPrice: 100, promotionalPrice: null, pricingMode: 'fixed' }]
+        : []
+    ));
+    let tree = await ProductDetailPage(route());
+    let children = tree.props.children as ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { salePrice: number; hasPrice: boolean; isPromo: boolean } } }>[];
+    expect(children.find((child) => child.type === ProductDetailClient)!.props.product?.displayPrice)
+      .toMatchObject({ salePrice: 70, hasPrice: true, isPromo: false });
+    expect(children.find((child) => child.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data?.offers)
+      .toMatchObject({ price: 70 });
+
+    db.product.findMany.mockImplementation(async ({ where }) => (
+      where.catalogNumber === record.catalogNumber
+        ? [{ ...record, brandRecordId: 'brand-default', price: 70, originalPrice: 100, promotionalPrice: 50, pricingMode: 'fixed' }]
+        : []
+    ));
+    tree = await ProductDetailPage(route());
+    children = tree.props.children as ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { salePrice: number; hasPrice: boolean; isPromo: boolean } } }>[];
+    expect(children.find((child) => child.type === ProductDetailClient)!.props.product?.displayPrice)
+      .toMatchObject({ salePrice: 50, hasPrice: true, isPromo: true });
+    expect(children.find((child) => child.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data?.offers)
+      .toMatchObject({ price: 50 });
+
+    db.brand.findMany.mockResolvedValue([{
+      id: 'brand-default', name: record.brand, isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: 50,
+    }]);
+    tree = await ProductDetailPage(route());
+    children = tree.props.children as typeof children;
+    expect(children.find((child) => child.type === ProductDetailClient)!.props.product?.displayPrice?.hasPrice).toBe(false);
+    expect(children.find((child) => child.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data)
+      .not.toHaveProperty('offers');
+  });
 });

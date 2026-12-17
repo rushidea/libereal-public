@@ -95,12 +95,51 @@ export function calculatePrice(input: PriceCalculationInput): PriceCalculationRe
     if (!selected) throw new Error('BRAND_DEFAULT_DISCOUNT_REQUIRED');
     if (!validRate(selected.rate)) throw new Error('INVALID_DISCOUNT_RATE');
     price = money(undiscounted * selected.rate);
+    appliedSource = selected.source;
+    let minimumPriceApplied = false;
     steps.push({ stage: selected.stage, source: selected.source, before: undiscounted, after: price, applied: true, reason: selected.reason });
+    if (!input.manualAdjustment && input.promotions?.length) {
+      const promotionPrices = input.promotions.map((promotion) => ({ promotion, price: adjustedPrice(undiscounted, promotion) }));
+      promotionPrices.sort((a, b) => a.price - b.price || b.promotion.priority - a.promotion.priority || a.promotion.id.localeCompare(b.promotion.id));
+      const selectedPromotion = promotionPrices[0];
+      if (selectedPromotion) {
+        const promoFloored = validPrice(input.minimumSalePrice) && selectedPromotion.price < input.minimumSalePrice;
+        const effectivePromoPrice = promoFloored ? money(input.minimumSalePrice!) : selectedPromotion.price;
+        const applied = effectivePromoPrice < price;
+        steps.push({
+          stage: 'promotion',
+          source: `promotion:${selectedPromotion.promotion.id}`,
+          before: price,
+          after: applied ? effectivePromoPrice : price,
+          applied,
+          reason: applied
+            ? `活动“${selectedPromotion.promotion.name}”低于品牌/客户折扣价，采用促销价`
+            : `品牌/客户折扣价低于活动“${selectedPromotion.promotion.name}”`,
+        });
+        if (applied) {
+          price = selectedPromotion.price;
+          appliedSource = `promotion:${selectedPromotion.promotion.id}`;
+          if (promoFloored) {
+            const beforeMinimum = price;
+            price = money(input.minimumSalePrice!);
+            minimumPriceApplied = true;
+            steps.push({
+              stage: 'minimum_price',
+              source: 'minimum_sale_price',
+              before: beforeMinimum,
+              after: price,
+              applied: true,
+              reason: '成交价格不得低于最低成交价',
+            });
+          }
+        }
+      }
+    }
     // An existing catalogue-draft publish submits its already reviewed price.
     // It may confirm that exact price, but cannot override the priority policy.
     if (input.manualAdjustment && (input.manualAdjustment.type !== 'fixed_price'
       || money(input.manualAdjustment.value) !== price)) throw new Error('MANUAL_ADJUSTMENT_REQUIRES_QUOTE_REVIEW');
-    return { finalPrice: price, currency: input.currency || 'CNY', appliedSource: selected.source, minimumPriceApplied: false, steps };
+    return { finalPrice: price, currency: input.currency || 'CNY', appliedSource, minimumPriceApplied, steps };
   }
   const tierRate = validRate(input.personalDiscountRate)
     ? input.personalDiscountRate

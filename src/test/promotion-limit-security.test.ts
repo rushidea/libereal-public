@@ -89,6 +89,49 @@ it.each(['inquiry', 'protected'] as const)('leaves %s product for quotation with
   }
 });
 
+it('prices default-discount brand SKUs directly while keeping supplier-quote threshold SKUs pending quotation', async () => {
+  const products = [
+    { id: 'brand-ok', catalogNumber: 'OK-1', name: 'Default Discount SKU', price: 0, originalPrice: 100, promotionalPrice: null,
+      minimumSalePrice: null, pricingMode: 'fixed', brand: 'BrandDefault', brandRecordId: 'brand-default', subBrand: null,
+      category: null, subcategory: null, deletedAt: null, hazardous: false, inStock: true, stockQuantity: 10, leadTime: null,
+      variants: [], promotionLinks: [] },
+    { id: 'brand-promo', catalogNumber: 'PR-1', name: 'Promo SKU', price: 70, originalPrice: 100, promotionalPrice: 50,
+      minimumSalePrice: null, pricingMode: 'fixed', brand: 'BrandDefault', brandRecordId: 'brand-default', subBrand: null,
+      category: null, subcategory: null, deletedAt: null, hazardous: false, inStock: true, stockQuantity: 10, leadTime: null,
+      variants: [], promotionLinks: [] },
+    { id: 'brand-high', catalogNumber: 'HI-1', name: 'Quote Threshold SKU', price: 7000, originalPrice: 10000, promotionalPrice: null,
+      minimumSalePrice: null, pricingMode: 'fixed', brand: 'BrandGated', brandRecordId: 'brand-gated', subBrand: null,
+      category: null, subcategory: null, deletedAt: null, hazardous: false, inStock: true, stockQuantity: 10, leadTime: null,
+      variants: [], promotionLinks: [] },
+  ];
+  const brands = new Map([
+    ['brand-default', { id: 'brand-default', name: 'BrandDefault', isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: null }],
+    ['brand-gated', { id: 'brand-gated', name: 'BrandGated', isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: 5000 }],
+  ]);
+  const tx = {
+    product: { findMany: async () => products },
+    brand: {
+      findUnique: async ({ where }: { where: { id?: string; name?: string } }) =>
+        (where.id ? brands.get(where.id) : [...brands.values()].find((b) => b.name === where.name)) ?? null,
+      findMany: async () => [...brands.values()],
+    },
+    promotion: { findMany: async () => [] },
+    user: { findUnique: async () => null },
+    $queryRaw: async () => [],
+  };
+  const { POST } = await import('@/app/api/promotions/cart/route');
+  const request = new Request('https://example.test/api/promotions/cart', {
+    method: 'POST',
+    body: JSON.stringify(products.map((product) => ({ productId: product.id, quantity: 1 }))),
+  });
+  const response = await POST.forTest(request as never, {
+    client: { $transaction: async (fn: (value: typeof tx) => unknown) => fn(tx) } as never,
+    userId: async () => null,
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ lineTotals: [7000, 5000, null], total: 12000 });
+});
+
 it('rejects an overbroad synthetic lookup with coded 409 before pricing or any database access', async () => {
   const { POST } = await import('@/app/api/promotions/cart/route');
   const rows = Array.from({ length: 201 }, (_, i) => ({ id: `synthetic-${i}`, variants: [], promotionLinks: [] }));

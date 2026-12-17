@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { calculatePrice, type PromotionCandidate } from '@/lib/price-engine';
-import { usesProtectedBrandPricing } from '@/lib/pricing';
-import { lookupBrandDiscountRate } from '@/lib/discount-brand-catalog';
+import { resolveBrandPricingPolicy } from '@/lib/pricing';
+import { computeBrandDefaultPrice, requiresBrandQuoteForProduct, requiresWrittenSupplierQuote, type BrandPricingPolicy } from '@/lib/supplier-quote-policy';
+import { explicitBrandDiscount, lookupBrandDiscountRate } from '@/lib/discount-brand-catalog';
 import { parsePromotionDefinition, promotionSkuKey, validatePromotionBindings, type PromotionSkuBinding } from '@/data/promotion-foundation';
 import type { BoundPromotion } from '@/data/promotion-calculation';
 import { prepareUnifiedPromotionPricing, type calculateUnifiedPromotionPricing } from '@/lib/unified-promotion-pricing';
@@ -82,6 +83,7 @@ export type UnifiedPricingEvidence = {
   items: UnifiedPricingIdentity[];
   products: Array<{ id: string; pricingMode: string; price: number | null; promotionalPrice: number | null; minimumSalePrice: number | null; originalPrice: number | null; brand: string; subBrand: string | null; variants: unknown[]; promotionLinks: unknown[] }>;
   user: unknown;
+  brandPolicies: Array<{ id: string; name: string; isActive: boolean; defaultDiscountRate: number | null; supplierQuoteRequiredAbove: number | null }>;
   promotions: Array<{ id: string; name: string; type: string; value: number; status: string; startsAt: string; endsAt: string; priority: number; exclusive: boolean; ruleDefinition: string | null; ruleVersion: number; bindings: Array<{ bindingId: string; productId: string; variantId: string | null; groupKey: string }> }>;
   campaigns: BoundPromotion[];
   legacyCartPromotions: Array<Omit<UnifiedLegacyRuleEvidence, 'canonicalConfig'> & { versionHash: string }>;
@@ -216,17 +218,25 @@ export async function resolveCartCatalogOfferTargets(client: UnifiedPricingClien
   const targets: Record<string, Record<string, number>> = {};
   if (!rules.length || !selected.length) return targets;
   const sources = await resolveSources(client, selected.map((line) => ({ ...line, quantity: 1 })));
-  const restricted = new Map<string, boolean>();
+  const policies = new Map<string, BrandPricingPolicy | null>();
   for (const [index, { identity, product, variant }] of sources.entries()) {
     if (identity.deletedAt || product.hazardous || identity.pricingMode === 'inquiry') continue;
     const matching = rules.filter((rule) => matchesCatalogRule(identity, rule));
     if (!matching.length) continue;
     const key = JSON.stringify([product.brandRecordId, product.brand]);
-    if (!restricted.has(key)) restricted.set(key, await usesProtectedBrandPricing(client, product));
-    if (restricted.get(key)) continue;
-    const ordinary = optionalCatalogReferenceCents(variant ? variant.price : product.price);
+    if (!policies.has(key)) policies.set(key, await resolveBrandPricingPolicy(client, product));
+    const policy = policies.get(key);
+    const referenceRaw = variant ? variant.originalPrice : product.originalPrice;
+    const promoRaw = variant ? variant.promotionalPrice : product.promotionalPrice;
+    if (requiresBrandQuoteForProduct(policy, referenceRaw, promoRaw)) continue;
+    const brandDefault = policy?.defaultDiscountRate != null ? computeBrandDefaultPrice(referenceRaw, policy.defaultDiscountRate) : null;
+    const ordinaryRaw = policy?.defaultDiscountRate != null
+      ? (brandDefault ?? (variant ? variant.price : product.price))
+      : (variant ? variant.price : product.price);
+    const ordinary = optionalCatalogReferenceCents(ordinaryRaw)
+      ?? (hasValidPromoPrice(promoRaw) ? optionalCatalogReferenceCents(promoRaw) : null);
     if (!ordinary) continue;
-    const reference = optionalCatalogReferenceCents(variant ? variant.originalPrice : product.originalPrice);
+    const reference = optionalCatalogReferenceCents(referenceRaw);
     const minimum = optionalCatalogReferenceCents(variant?.minimumSalePrice ?? product.minimumSalePrice);
     for (const rule of matching) {
       const target = catalogOfferTargetCents(rule.discountRate, reference, minimum);
@@ -310,9 +320,19 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     requestedQuantityBySku.set(identity.id, next);
   }
   const products = [...new Map(resolvedSources.map(({ product }) => [product.id, product])).values()];
-  const [user] = await Promise.all([
+  const brandIds = [...new Set(products.map((product) => product.brandRecordId).filter((id): id is string => Boolean(id)))];
+  const brandNames = [...new Set(products.filter((product) => !product.brandRecordId && product.brand).map((product) => product.brand))];
+  const [user, brandRows] = await Promise.all([
     request.userId ? client.user.findUnique({ where: { id: request.userId }, select: { tier: true, discountRate: true, brandDiscounts: true, isFrozen: true } }) : Promise.resolve(null),
+    (brandIds.length || brandNames.length) && client.brand?.findMany
+      ? client.brand.findMany({
+        where: { OR: [...(brandIds.length ? [{ id: { in: brandIds } }] : []), ...(brandNames.length ? [{ name: { in: brandNames } }] : [])] },
+        select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true },
+      })
+      : Promise.resolve([]),
   ]);
+  const brandById = new Map(brandRows.map((row) => [row.id, row]));
+  const brandByName = new Map(brandRows.map((row) => [row.name, row]));
   if (request.userId && !user) throw new Error('UNIFIED_PRICING_USER_NOT_FOUND');
   const promotionIds = await activePromotionIdsForProducts(client, products.map(({ id }) => id), now);
   const promotionRows = promotionIds.length ? await client.promotion.findMany({ where: { id: { in: promotionIds }, status: 'active' }, take: 201,
@@ -340,8 +360,17 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     const { identity, product, variant } = resolvedSources[index];
     const key = identity.id;
     if (product.pricingMode === 'inquiry') throw new Error('PRODUCT_REQUIRES_INQUIRY');
+    const brandPolicy = product.brandRecordId
+      ? brandById.get(product.brandRecordId) ?? null
+      : brandByName.get(product.brand) ?? null;
+    if (brandPolicy && brandPolicy.isActive === false) throw new Error('BRAND_NOT_ACTIVE');
+    const cataloguePrice = variant ? variant.originalPrice : product.originalPrice;
+    if (requiresWrittenSupplierQuote(cataloguePrice, brandPolicy?.supplierQuoteRequiredAbove)) {
+      throw new Error('SUPPLIER_WRITTEN_QUOTE_REQUIRED');
+    }
+    const usesBrandPriority = brandPolicy?.defaultDiscountRate != null;
     const promotionLinks = promotionLinksByProduct.get(product.id) ?? [];
-    const referenceLinks = referencePromotionId ? promotionLinks.filter((link) => link.promotionId === referencePromotionId
+    const referenceLinks = !usesBrandPriority && referencePromotionId ? promotionLinks.filter((link) => link.promotionId === referencePromotionId
       && (link.variantId == null || link.variantId === (variant?.id ?? null))
       && promotionById.get(link.promotionId)?.status === 'active'
       && new Date(promotionById.get(link.promotionId)!.startsAt) <= now && new Date(promotionById.get(link.promotionId)!.endsAt) > now) : [];
@@ -358,6 +387,7 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     }
     const basePrice = referencePriceApplied ? product.originalPrice : variant ? variant.price : product.price;
     const hasBasePrice = hasValidPromoPrice(basePrice);
+    const hasCataloguePrice = validPrice(cataloguePrice);
     const promotions: PromotionCandidate[] = [];
     const matchingMirrors = mirroredPriceRules.filter((rule) => rule.type === 'fixed-price'
       && matchesCatalogRule(identity, rule)
@@ -368,7 +398,11 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     const eligibleUser = user && !user.isFrozen;
     let brandRate: number | null = null;
     if (eligibleUser && user.brandDiscounts) {
-      try { brandRate = lookupBrandDiscountRate(JSON.parse(user.brandDiscounts), product.brand, product.subBrand) ?? null; } catch { throw new Error('INVALID_USER_BRAND_DISCOUNTS'); }
+      if (usesBrandPriority) {
+        brandRate = explicitBrandDiscount(user.brandDiscounts, product.brand, product.subBrand, true);
+      } else {
+        try { brandRate = lookupBrandDiscountRate(JSON.parse(user.brandDiscounts), product.brand, product.subBrand) ?? null; } catch { throw new Error('INVALID_USER_BRAND_DISCOUNTS'); }
+      }
     }
     const skuCampaigns: BoundPromotion[] = [];
     for (const link of promotionLinks) {
@@ -422,20 +456,49 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     if (!isPromoLine && skuCampaigns.some((campaign) => campaign.status === 'active' && campaign.startsAt <= now && campaign.endsAt > now && campaign.definition.priceBasis === 'catalog')
       && !validPrice(catalogReference)) throw new Error('PROMOTION_CATALOG_PRICE_REQUIRED');
     const catalogReferenceCents = optionalCatalogReferenceCents(catalogReference);
-    const promoOnlyPrice = !hasBasePrice && !referencePriceApplied && !matchingMirrors.length && !isPromoLine
+    const promoOnlyPrice = (!hasBasePrice || (usesBrandPriority && !hasCataloguePrice)) && !referencePriceApplied && !matchingMirrors.length && !isPromoLine
       ? (variant
           ? (hasValidPromoPrice(variant.promotionalPrice) ? variant.promotionalPrice : null)
           : (hasValidPromoPrice(product.promotionalPrice) ? product.promotionalPrice : null))
       : null;
-    const ordinary = hasBasePrice
-      ? calculatePrice({ basePrice, tier: !isPromoLine && eligibleUser ? user.tier : undefined,
+    let ordinary: number | null = null;
+    let effectiveBasePriceCents: number | null = null;
+    if (usesBrandPriority) {
+      if (isPromoLine) {
+        const promoBase = hasCataloguePrice
+          ? computeBrandDefaultPrice(cataloguePrice, brandPolicy!.defaultDiscountRate)
+          : hasBasePrice ? basePrice : null;
+        if (promoBase != null && validPrice(promoBase)) {
+          ordinary = calculatePrice({ basePrice: promoBase, tier: undefined, personalDiscountRate: null, brandDiscountRate: null, promotions: [] }).finalPrice;
+          effectiveBasePriceCents = cents(promoBase);
+        }
+      } else if (hasCataloguePrice) {
+        ordinary = calculatePrice({
+          discountPolicy: 'brand_priority',
+          basePrice: cataloguePrice!,
+          brandDefaultDiscountRate: brandPolicy!.defaultDiscountRate,
+          tier: eligibleUser ? user.tier : undefined,
+          personalDiscountRate: eligibleUser ? user.discountRate : null,
+          brandDiscountRate: brandRate,
+          promotions,
+          minimumSalePrice,
+        }).finalPrice;
+        effectiveBasePriceCents = cents(cataloguePrice!);
+      } else if (promoOnlyPrice !== null) {
+        ordinary = calculatePrice({ basePrice: promoOnlyPrice, tier: undefined, personalDiscountRate: null, brandDiscountRate: null, promotions: [], minimumSalePrice }).finalPrice;
+        effectiveBasePriceCents = cents(promoOnlyPrice);
+      }
+    } else if (hasBasePrice) {
+      ordinary = calculatePrice({ basePrice, tier: !isPromoLine && eligibleUser ? user.tier : undefined,
         personalDiscountRate: !isPromoLine && eligibleUser ? user.discountRate : null, brandDiscountRate: isPromoLine ? null : brandRate,
-        promotions: isPromoLine ? [] : promotions, minimumSalePrice }).finalPrice
-      : promoOnlyPrice !== null
-        ? calculatePrice({ basePrice: promoOnlyPrice, tier: undefined,
-          personalDiscountRate: null, brandDiscountRate: null,
-          promotions: [], minimumSalePrice }).finalPrice
-        : null;
+        promotions: isPromoLine ? [] : promotions, minimumSalePrice }).finalPrice;
+      effectiveBasePriceCents = cents(basePrice);
+    } else if (promoOnlyPrice !== null) {
+      ordinary = calculatePrice({ basePrice: promoOnlyPrice, tier: undefined,
+        personalDiscountRate: null, brandDiscountRate: null,
+        promotions: [], minimumSalePrice }).finalPrice;
+      effectiveBasePriceCents = cents(promoOnlyPrice);
+    }
     const ordinaryCents = ordinary == null ? null : cents(ordinary);
     ordinaryUnitPricesCents.push(ordinaryCents);
     if (referencePriceApplied) identity.referencePriceApplied = true;
@@ -449,7 +512,7 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
     }
     return { id: key, sourceLineId: String(index), databasePromotionEligible: !isPromoLine,
       productId: product.id, variantId: variant?.id ?? null, quantity: requested.quantity, unitPriceCents: ordinaryCents,
-      basePriceCents: hasBasePrice ? cents(basePrice) : promoOnlyPrice !== null ? cents(promoOnlyPrice) : null, ...(catalogReferenceCents === null ? {} : { catalogReferenceCents }),
+      basePriceCents: effectiveBasePriceCents, ...(catalogReferenceCents === null ? {} : { catalogReferenceCents }),
       ...(validPrice(minimumSalePrice) ? { minimumUnitCents: cents(minimumSalePrice) } : {}),
       ...(Object.keys(legacyPromotionUnitPriceOverridesCents).length ? { legacyPromotionUnitPriceOverridesCents } : {}) };
   });
@@ -556,6 +619,10 @@ export async function createUnifiedPricingSnapshot(client: UnifiedPricingClient,
       variants: p.variants.map((v) => ({ id: v.id, price: v.price, promotionalPrice: v.promotionalPrice, minimumSalePrice: v.minimumSalePrice, originalPrice: v.originalPrice })).sort((a, b) => a.id.localeCompare(b.id)),
       promotionLinks: (promotionLinksByProduct.get(p.id) ?? []).sort((a, b) => a.id.localeCompare(b.id)) })).sort((a, b) => a.id.localeCompare(b.id)),
     user: user ? { tier: user.tier, discountRate: user.discountRate, brandDiscounts: user.brandDiscounts, isFrozen: user.isFrozen } : null,
+    brandPolicies: [...new Map(brandRows.map((row) => [row.id, {
+      id: row.id, name: row.name, isActive: row.isActive,
+      defaultDiscountRate: row.defaultDiscountRate, supplierQuoteRequiredAbove: row.supplierQuoteRequiredAbove,
+    }])).values()].sort((a, b) => a.id.localeCompare(b.id)),
     items: resolvedSources.map(({ identity }) => identity),
     promotions: promotionRows.map((p) => ({ id: p.id, name: p.name, type: p.type, value: p.value, status: p.status,
       startsAt: new Date(p.startsAt).toISOString(), endsAt: new Date(p.endsAt).toISOString(), priority: p.priority, exclusive: p.exclusive,
