@@ -52,7 +52,6 @@ vi.mock('@/lib/coupon-service', () => ({
 vi.mock('@/lib/customer-credit', () => ({
   releaseOrderReceivableOnCancellation: mocks.releaseOrderReceivableOnCancellation,
   reserveOrderCredit: vi.fn(),
-  settleOrderReceivable: vi.fn(),
 }));
 vi.mock('@/lib/points-checkout-service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/points-checkout-service')>();

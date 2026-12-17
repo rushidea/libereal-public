@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildPointsRedeemBreakdown,
   calculateCumulativePointsRefund,
-  calculateProportionalPointsRefund,
   normalizePointsIntent,
-  splitProportionalRefund,
 } from '@/lib/points-checkout';
 
 describe('points checkout', () => {
@@ -50,21 +48,6 @@ describe('points checkout', () => {
         membershipGroupId: 'g1',
       }).ok,
     ).toBe(false);
-  });
-
-  it('splits proportional refund preferring personal remainder', () => {
-    expect(calculateProportionalPointsRefund({
-      originalPoints: 100,
-      refundYuan: 50,
-      originalPaidYuan: 100,
-    })).toBe(50);
-
-    expect(splitProportionalRefund({
-      personalPoints: 60,
-      groupPoints: 40,
-      refundYuan: 50,
-      originalPaidYuan: 100,
-    })).toEqual({ personal: 30, group: 20 });
   });
 
   it('returns the rest of the original points once cumulative cash reaches the payable amount', () => {

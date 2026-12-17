@@ -158,18 +158,3 @@ export function validatePromotionBindings(definition: PromotionDefinition, bindi
   }
   if ([...groups].some((key) => !boundGroups.has(key))) throw new Error('PROMOTION_GROUP_WITHOUT_SKUS');
 }
-
-/** 发布事务中调用；时间采用左闭右开区间，活动交接时刻可以相同。 */
-export function findPromotionConflicts(candidate: PromotionAssignment, existing: PromotionAssignment[]): string[] {
-  if (!Number.isFinite(candidate.startsAt.getTime()) || !Number.isFinite(candidate.endsAt.getTime())
-    || candidate.startsAt >= candidate.endsAt) throw new Error('INVALID_PROMOTION_PERIOD');
-  if (candidate.status !== 'active') return [];
-  if (existing.some((entry) => entry.status === 'active'
-    && (!Number.isFinite(entry.startsAt.getTime()) || !Number.isFinite(entry.endsAt.getTime())
-      || entry.startsAt >= entry.endsAt))) throw new Error('INVALID_PROMOTION_PERIOD');
-  const skus = new Set(candidate.bindings.map(promotionSkuKey));
-  return existing.filter((entry) => entry.id !== candidate.id && entry.status === 'active'
-    && entry.startsAt < candidate.endsAt && entry.endsAt > candidate.startsAt
-    && entry.bindings.some((binding) => skus.has(promotionSkuKey(binding))))
-    .map((entry) => entry.id);
-}

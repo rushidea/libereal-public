@@ -7,16 +7,20 @@ import {
   creditStatusForOverdueReceivables,
   effectiveCreditLimit,
   ensureCreditAccount,
+  finishCustomerReceivable,
   overdueDaysFromDueAt,
   recalculateUserTier,
   releaseOrderReceivableOnCancellation,
   reserveOrderCredit,
   retentionProgress,
-  settleOrderReceivable,
   tierWindowStart,
-  startOrderReceivableTerm,
   syncUnsettledReceivableAmount,
 } from '@/lib/customer-credit';
+import { postVerifiedCustomerCash } from '@/lib/customer-cash';
+import { orderApprovalTerms } from '@/lib/order-approval';
+import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
+import { addPurchaseActivity } from '@/lib/purchase-activity';
+import { loadPurchaseOrderSource } from '@/lib/purchase-source';
 import { AmbiguousCheckoutCustomerError } from '@/lib/checkout-account';
 import { getTierByRollingSpend } from '@/lib/discount';
 const tierFixture = vi.hoisted(() => [{ level: 1, min: 0, name: 'Sample tier', creditLimit: 5000, discountRate: 0.9 }, { level: 2, min: 1000, name: 'Sample plus', creditLimit: 8000, discountRate: 0.85 }]);
@@ -29,6 +33,67 @@ function seedOrder(id: string, email: string, subtotal: number, customerId: stri
     INSERT INTO "Order" (id, email, customerId, subtotal, total, status, shippingMethod, operationLogs, createdAt, updatedAt)
     VALUES (?, ?, ?, ?, ?, 'pending', 'logistics', '[]', datetime('now'), datetime('now'))
   `).run(id, email, customerId, subtotal, subtotal);
+}
+
+async function settleViaVerifiedCash(orderId: string, actorId = 'finance_1') {
+  return prisma.$transaction(async (tx) => {
+    await tx.order.update({ where: { id: orderId }, data: { status: 'confirmed' } });
+    const order = await loadPurchaseOrderSource(tx, orderId);
+    const amountCents = Math.round(order.total * 100);
+    const occurredAt = new Date().toISOString();
+    const trace = `bank-${orderId}-${Date.now()}`;
+    const actor = { id: actorId, email: `${actorId}@test.com` };
+    await addPurchaseActivity(tx, {
+      orderId,
+      actor,
+      action: 'verify_acceptance',
+      detail: { snapshot: { operation: { termsVersion: pricingContentHash(orderApprovalTerms(order)), originalActor: 'admin_1', occurredAt } } },
+    });
+    const bankReceiptId = await addPurchaseActivity(tx, {
+      orderId,
+      actor,
+      action: 'verify_bank_receipt',
+      detail: {
+        snapshot: {
+          operation: {
+            bank: {
+              owner: `customer:${order.customerId}`,
+              bankTrace: trace,
+              receivingAccount: 'SYNTHETIC-ACCOUNT',
+              payer: 'Buyer',
+              documentKind: 'single_receipt',
+              statementRow: 1,
+              occurredAt,
+              receiptTotalCents: amountCents,
+              reference: trace,
+              sha256: 'a'.repeat(64),
+              description: 'test bank proof',
+            },
+          },
+        },
+      },
+    });
+    const allocId = await addPurchaseActivity(tx, {
+      orderId,
+      actor,
+      action: 'record_customer_receipt',
+      amountCents,
+      detail: {
+        snapshot: {
+          operation: {
+            bankReceiptId,
+            receiptKind: 'bank_receipt',
+            allocationReference: `alloc-${trace}`,
+            amountCents,
+            transactionReference: trace,
+            occurredAt,
+            receiptTotalCents: amountCents,
+          },
+        },
+      },
+    });
+    await postVerifiedCustomerCash(tx, orderId, { bankAllocationId: allocId }, actorId);
+  });
 }
 
 describe('membership and customer credit', () => {
@@ -136,7 +201,7 @@ describe('membership and customer credit', () => {
     expect(creditLimitForAccount({ baseLimit: 20000, overrideLimit: null, temporaryLimit: 0, temporaryUntil: null, status: 'credit_limited' })).toBe(5000);
   });
 
-  it('reserves credit on confirmation, starts the term on delivery and releases it on payment', async () => {
+  it('reserves credit on confirmation, starts the term on merchant acceptance and releases it on payment', async () => {
     seedOrder('order_1', 'buyer@test.com', 4000);
     await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_1', 'admin_1'));
     const reserved = await prisma.creditAccount.findUniqueOrThrow({ where: { userId: 'user_1' } });
@@ -149,18 +214,30 @@ describe('membership and customer credit', () => {
       paymentTermDaysSnapshot: 30,
     });
 
-    const startedAt = new Date('2026-07-17T00:00:00.000Z');
-    await prisma.$transaction((tx) => startOrderReceivableTerm(tx, 'order_1', startedAt));
-    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({
-      termStartedAt: startedAt,
-      dueAt: new Date('2026-08-16T00:00:00.000Z'),
-    });
-
-    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_1', 'finance_1'));
+    await settleViaVerifiedCash('order_1', 'finance_1');
     const settled = await prisma.creditAccount.findUniqueOrThrow({ where: { userId: 'user_1' } });
     expect(settled.usedAmount).toBe(0);
     expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({ status: 'paid' });
     expect(await prisma.user.findUnique({ where: { id: 'user_1' }, select: { points: true } })).toEqual({ points: 4 });
+
+    const startedAt = new Date('2026-07-17T00:00:00.000Z');
+    seedOrder('order_accepted', 'buyer@test.com', 1000);
+    await prisma.order.update({ where: { id: 'order_accepted' }, data: { status: 'confirmed' } });
+    await prisma.orderStatusHistory.create({
+      data: {
+        orderId: 'order_accepted',
+        fromStatus: 'pending',
+        toStatus: 'confirmed',
+        actorId: 'admin_1',
+        createdAt: startedAt,
+        metadata: JSON.stringify({ actorType: 'libereal_admin', action: 'accept_order', version: 2 }),
+      },
+    });
+    await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_accepted', 'admin_1'));
+    expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_accepted' } })).toMatchObject({
+      termStartedAt: startedAt,
+      dueAt: new Date('2026-08-16T00:00:00.000Z'),
+    });
   });
 
   it('rejects an email-only reserve when multiple active accounts share the normalized email', async () => {
@@ -263,7 +340,7 @@ describe('membership and customer credit', () => {
     await prisma.accountReceivable.update({ where: { orderId: 'order_new' }, data: { dueAt: dueNew, termStartedAt: dueNew } });
     await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { status: 'overdue_hold', statusSource: 'system' } });
 
-    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_old', 'finance_1'));
+    await settleViaVerifiedCash('order_old', 'finance_1');
     expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({
       status: 'credit_limited',
       statusSource: 'system',
@@ -271,7 +348,7 @@ describe('membership and customer credit', () => {
     });
 
     await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { status: 'overdue_hold', statusSource: 'manual' } });
-    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_new', 'finance_1'));
+    await settleViaVerifiedCash('order_new', 'finance_1');
     expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({
       status: 'overdue_hold',
       statusSource: 'manual',
@@ -286,7 +363,7 @@ describe('membership and customer credit', () => {
     await prisma.accountReceivable.update({ where: { orderId: 'order_1' }, data: { dueAt, termStartedAt: dueAt } });
     await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { status: 'credit_limited', statusSource: 'system' } });
 
-    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_1', 'finance_1'));
+    await settleViaVerifiedCash('order_1', 'finance_1');
     expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({
       status: 'active',
       statusSource: 'system',
@@ -295,7 +372,7 @@ describe('membership and customer credit', () => {
 
     seedOrder('order_2', 'buyer@test.com', 1000);
     await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { status: 'paused', statusSource: 'manual', usedAmount: 1000 } });
-    await prisma.accountReceivable.create({
+    const manualAr = await prisma.accountReceivable.create({
       data: {
         orderId: 'order_2',
         userId: 'user_1',
@@ -306,11 +383,11 @@ describe('membership and customer credit', () => {
         paymentTermDaysSnapshot: 30,
       },
     });
-    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_2', 'finance_1'));
+    await prisma.$transaction((tx) => finishCustomerReceivable(tx, manualAr, new Date(), 'finance_1'));
     expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({
       status: 'paused',
       statusSource: 'manual',
-      usedAmount: 0,
+      usedAmount: 1000,
     });
   });
 
@@ -346,7 +423,10 @@ describe('membership and customer credit', () => {
     await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_1', 'admin_1'));
     await prisma.creditAccount.update({ where: { userId: 'user_1' }, data: { usedAmount: 4500 } });
 
-    await prisma.$transaction((tx) => syncUnsettledReceivableAmount(tx, 'order_1', 3000, 'admin_1'));
+    await prisma.$transaction(async (tx) => {
+      await syncUnsettledReceivableAmount(tx, 'order_1', 3000, 'admin_1');
+      await tx.order.update({ where: { id: 'order_1' }, data: { total: 3000 } });
+    });
     expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_1' } })).toMatchObject({
       status: 'open',
       amount: 3000,
@@ -359,7 +439,7 @@ describe('membership and customer credit', () => {
       actorId: 'admin_1',
     });
 
-    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_1', 'finance_1'));
+    await settleViaVerifiedCash('order_1', 'finance_1');
     expect(await prisma.creditAccount.findUnique({ where: { userId: 'user_1' } })).toMatchObject({ usedAmount: 500 });
     expect(await prisma.creditTransaction.findFirst({
       where: { orderId: 'order_1', type: 'release' },
@@ -400,7 +480,7 @@ describe('membership and customer credit', () => {
 
     seedOrder('order_2', 'buyer@test.com', 1000);
     await prisma.$transaction((tx) => reserveOrderCredit(tx, 'order_2', 'admin_1'));
-    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'order_2', 'finance_1'));
+    await settleViaVerifiedCash('order_2', 'finance_1');
     await expect(prisma.$transaction((tx) => syncUnsettledReceivableAmount(tx, 'order_2', 800, 'admin_1')))
       .rejects.toThrow('ORDER_AMOUNT_LOCKED');
     expect(await prisma.accountReceivable.findUnique({ where: { orderId: 'order_2' } })).toMatchObject({ status: 'paid', amount: 1000 });

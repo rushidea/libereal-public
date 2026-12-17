@@ -3,7 +3,6 @@ import { NextRequest } from 'next/server';
 import { clearAllTables, getTestDb } from './db-helpers';
 
 vi.mock('@/lib/legal-documents', () => ({
-  getRequiredLegalDocumentIds: vi.fn().mockResolvedValue(['site-privacy', 'site-terms']),
   getRequiredLegalConsent: vi.fn().mockResolvedValue({
     requiredIds: ['site-privacy', 'site-terms'],
     snapshot: {
@@ -13,13 +12,6 @@ vi.mock('@/lib/legal-documents', () => ({
         { id: 'site-terms', version: '2026-07-17' },
       ],
     },
-  }),
-  getRequiredLegalDocumentSnapshot: vi.fn().mockResolvedValue({
-    acceptedAt: '2026-07-17T00:00:00.000Z',
-    documents: [
-      { id: 'site-privacy', version: '2025-01-01' },
-      { id: 'site-terms', version: '2026-07-17' },
-    ],
   }),
   validateAcceptedLegalIds: vi.fn((accepted: unknown, required: string[]) => {
     const values = Array.isArray(accepted) ? accepted : [];

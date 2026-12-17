@@ -1,13 +1,13 @@
 import { expect, it, vi } from 'vitest';
 vi.mock('@/lib/ephemeral-store', () => ({ getEphemeralStore: () => ({ increment: async () => 1 }) }));
 vi.mock('@/lib/auth', () => ({ auth: async () => null }));
-import { solvePromotionPlan, type QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
+import { solvePromotionPlanWithAssignments, type QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
 
 it('does not accept an unauthorized free offer to cover a missing price', () => {
   const cart = [{ productId: 'synthetic', variantId: null, quantity: 1, totalCents: null }];
   const forged: QualifiedPlanCandidate = { promotionId: 'forged', qualified: true,
     lines: [{ productId: 'synthetic', variantId: null, quantity: 1, totalAfterCents: 0 }] };
-  expect(() => solvePromotionPlan(cart, [forged])).toThrow('INVALID_PROMOTION_CANDIDATE');
+  expect(() => solvePromotionPlanWithAssignments(cart, [forged])).toThrow('INVALID_PROMOTION_CANDIDATE');
 });
 
 it('fails closed when a shared quota is already occupied', () => {
@@ -20,7 +20,7 @@ it('fails closed when a shared quota is already occupied', () => {
       qualifiers: [{ sourceLineId: 'main', productId: 'main', variantId: null, brand: 'Synthetic', catalogNumber: 'MAIN', name: 'main', quantity: 1 }],
       selections: [{ sourceLineId: 'addon', productId: 'addon', variantId: null, quantity: 1, perSelection: 1 }],
       baselineSelections: [{ sourceLineId: 'already', productId: 'already', variantId: null, quantity: 1, perSelection: 1 }] } };
-  expect(solvePromotionPlan(cart, [candidate])).toEqual({ totalCents: 300, promotionIds: [], allocationIds: [] });
+  expect(solvePromotionPlanWithAssignments(cart, [candidate])).toMatchObject({ totalCents: 300, promotionIds: [], allocationIds: [] });
 });
 
 it('cannot use a raw database offer to undercut the verified minimum price', async () => {
@@ -46,7 +46,7 @@ it('does not apply a database promotion to an ineligible unpriced source', async
     bindings: [{ productId: 'synthetic', variantId: null, groupKey: 'main' }] };
   const { cart, candidates } = enumeratePromotionCandidates([line], [campaign], new Date('2030-01-05'));
   expect(candidates).toHaveLength(0);
-  expect(() => solvePromotionPlan(cart, candidates)).toThrow('PROMOTION_PRICE_COVERAGE_REQUIRED');
+  expect(() => solvePromotionPlanWithAssignments(cart, candidates)).toThrow('PROMOTION_PRICE_COVERAGE_REQUIRED');
 });
 
 
@@ -56,7 +56,7 @@ it('preserves the solver limit code and HTTP 409 when the injected calculation e
     const cart = [{ productId: 'synthetic', variantId: null, quantity: 1, totalCents: 100 }];
     const offers: QualifiedPlanCandidate[] = [{ promotionId: 'offer', qualified: true,
       lines: [{ productId: 'synthetic', variantId: null, quantity: 1, totalAfterCents: 50 }] }];
-    return solvePromotionPlan(cart, offers, 1);
+    return solvePromotionPlanWithAssignments(cart, offers, 1);
   } };
   const request = new Request('https://example.test/api/promotions/cart', { method: 'POST',
     body: JSON.stringify([{ productId: 'synthetic', quantity: 1 }]) });
@@ -194,7 +194,7 @@ it.each(['missing addon price', 'addon below offer', 'unverified main', 'unverif
     if (error) expect(['ADDON_PRICE_INVALID', 'PROMOTION_SKU_PRICE_MISMATCH', 'ADDON_PRODUCT_INVALID']).toContain((error as Error).message);
     else {
       const cart = [main, addon].map((line) => ({ productId: line.productId, variantId: null, quantity: 1, totalCents: 300 }));
-      expect(solvePromotionPlan(cart, candidates!).totalCents).toBe(600);
+      expect(solvePromotionPlanWithAssignments(cart, candidates!).totalCents).toBe(600);
     }
   },
 );
@@ -208,7 +208,7 @@ it('recognizes an exact main-product term for cart-wide addon qualification', as
     sharedQuotaGroup: 'group', sharedQuotaMode: 'item' as const, sharedQuotaBasis: 'cart' as const };
   const { candidates } = buildUnifiedLegacyPromotionCandidates(lines, new Date('2030-01-05'), [rule]);
   const cart = lines.map((line) => ({ productId: line.productId, variantId: null, quantity: 1, totalCents: 300 }));
-  expect(solvePromotionPlan(cart, candidates).totalCents).toBe(400);
+  expect(solvePromotionPlanWithAssignments(cart, candidates).totalCents).toBe(400);
 });
 
 it('rejects a genuinely over-budget range of distinct allocations with HTTP 409', async () => {

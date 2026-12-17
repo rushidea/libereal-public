@@ -233,7 +233,6 @@ describe('admin active orders page', () => {
       }
     }
     expect(readFileSync(resolve(process.cwd(), 'src/components/admin/AdminInquiryTimelineWorkspace.tsx'), 'utf8')).not.toMatch(/\b(?:confirm|alert|prompt)\s*\(/);
-    expect(readFileSync(resolve(process.cwd(), 'src/components/admin/ProductSearchOverlayForOrder.tsx'), 'utf8')).not.toMatch(/\b(?:confirm|alert|prompt)\s*\(/);
     expect(source).toContain('AdminConfirmDialog');
     expect(typesSource).toContain('adminErrorMessage');
   });

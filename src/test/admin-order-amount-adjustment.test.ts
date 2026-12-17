@@ -3,7 +3,11 @@ import { NextRequest } from 'next/server';
 import { ADMIN_ROLE_DEFINITIONS, type AdminRoleKey } from '@/lib/admin-permissions';
 import { prisma } from '@/lib/prisma';
 import { applyOrderAmountAdjustment } from '@/lib/order-amount-adjustment';
-import { settleOrderReceivable } from '@/lib/customer-credit';
+import { postVerifiedCustomerCash } from '@/lib/customer-cash';
+import { orderApprovalTerms } from '@/lib/order-approval';
+import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
+import { addPurchaseActivity } from '@/lib/purchase-activity';
+import { loadPurchaseOrderSource } from '@/lib/purchase-source';
 import { clearAllTables, closeTestDb, getTestDb, seedAdmin, seedUser } from './db-helpers';
 
 vi.mock('@/lib/auth', () => ({
@@ -94,6 +98,9 @@ describe('admin order amount adjustments', () => {
 
   it('updates the open receivable and occupied credit inside the same transaction, then settles on the new amount', async () => {
     seedCreditOrder({ usedAmount: 4500 });
+    await prisma.creditTransaction.create({
+      data: { userId: 'user_1', orderId: 'o1', type: 'reserve', amount: 4000, balanceAfter: 4500, actorId: 'admin_test_id' },
+    });
     const res = await postAdjustment('o1', { type: 'discount', label: '议价', amount: -1000, reason: '客户议价' });
     expect(res.status).toBe(201);
     await expect(res.json()).resolves.toMatchObject({ total: 3000 });
@@ -131,7 +138,62 @@ describe('admin order amount adjustments', () => {
     expect(JSON.parse(audit.beforeData)).toMatchObject({ total: 4000, receivableAmount: 4000, usedAmount: 4500 });
     expect(JSON.parse(audit.afterData)).toMatchObject({ total: 3000, receivableAmount: 3000, usedAmount: 3500 });
 
-    await prisma.$transaction((tx) => settleOrderReceivable(tx, 'o1', 'admin_test_id'));
+    await prisma.$transaction(async (tx) => {
+      const order = await loadPurchaseOrderSource(tx, 'o1');
+      const amountCents = Math.round(order.total * 100);
+      const occurredAt = new Date().toISOString();
+      const actor = { id: 'admin_test_id', email: 'admin@test.com' };
+      await addPurchaseActivity(tx, {
+        orderId: 'o1',
+        actor,
+        action: 'verify_acceptance',
+        detail: { snapshot: { operation: { termsVersion: pricingContentHash(orderApprovalTerms(order)), originalActor: 'admin_test_id', occurredAt } } },
+      });
+      const bankReceiptId = await addPurchaseActivity(tx, {
+        orderId: 'o1',
+        actor,
+        action: 'verify_bank_receipt',
+        detail: {
+          snapshot: {
+            operation: {
+              bank: {
+                owner: 'customer:user_1',
+                bankTrace: 'bank-o1',
+                receivingAccount: 'SYNTHETIC-ACCOUNT',
+                payer: 'Buyer',
+                documentKind: 'single_receipt',
+                statementRow: 1,
+                occurredAt,
+                receiptTotalCents: amountCents,
+                reference: 'bank-o1',
+                sha256: 'b'.repeat(64),
+                description: 'test bank proof',
+              },
+            },
+          },
+        },
+      });
+      const allocId = await addPurchaseActivity(tx, {
+        orderId: 'o1',
+        actor,
+        action: 'record_customer_receipt',
+        amountCents,
+        detail: {
+          snapshot: {
+            operation: {
+              bankReceiptId,
+              receiptKind: 'bank_receipt',
+              allocationReference: 'alloc-o1',
+              amountCents,
+              transactionReference: 'bank-o1',
+              occurredAt,
+              receiptTotalCents: amountCents,
+            },
+          },
+        },
+      });
+      await postVerifiedCustomerCash(tx, 'o1', { bankAllocationId: allocId }, 'admin_test_id');
+    });
     expect(db.prepare('SELECT usedAmount FROM CreditAccount WHERE userId = ?').get('user_1')).toEqual({ usedAmount: 500 });
     expect(db.prepare('SELECT points FROM User WHERE id = ?').get('user_1')).toEqual({ points: 3 });
     expect(db.prepare(`SELECT amount FROM CreditTransaction WHERE orderId = ? AND type = 'release'`).get('o1')).toEqual({ amount: -3000 });

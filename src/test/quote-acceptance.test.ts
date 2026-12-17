@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  QUOTE_ACCEPTANCE_RULES,
   lineTotalForAcceptedQuantity,
   mergeQuoteConstraintMetadata,
   packageConstraintFromVariant,
@@ -11,10 +10,6 @@ import { quoteAcceptancePointsAudit } from '@/lib/quote-acceptance-guards';
 
 describe('quote acceptance quantity rules', () => {
   it('reuses the quoted unit price and allows quantities above the quote', () => {
-    expect(QUOTE_ACCEPTANCE_RULES.exceedQuotedQuantity).toBe(true);
-    expect(QUOTE_ACCEPTANCE_RULES.orderedQtyCappedAtQuotedQuantity).toBe(true);
-    expect(QUOTE_ACCEPTANCE_RULES.unitPrice).toBe('quoted-unit-price');
-    expect(QUOTE_ACCEPTANCE_RULES.pointsRedeemedAtAcceptance).toBe(false);
     expect(validateAcceptedQuantity({ quotedQuantity: 2, orderedQty: 0, requested: 1 })).toEqual({ ok: true, quantity: 1 });
     expect(validateAcceptedQuantity({ quotedQuantity: 2, orderedQty: 0, requested: 5 })).toEqual({ ok: true, quantity: 5 });
     expect(lineTotalForAcceptedQuantity(150, 5)).toBe(750);

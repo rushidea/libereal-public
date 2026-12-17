@@ -21,7 +21,7 @@ export function pointsToYuan(points: number): number {
   return Math.round(points * POINTS_YUAN_RATE * 100) / 100;
 }
 
-export function yuanToPoints(yuan: number): number {
+function yuanToPoints(yuan: number): number {
   return Math.floor(yuan / POINTS_YUAN_RATE);
 }
 
@@ -101,17 +101,6 @@ export function buildPointsRedeemBreakdown(args: {
       payableAfterPoints: Math.max(0, payableAfterPoints),
     },
   };
-}
-
-/** 单次退款相对原抵扣的应退积分（向下取整）。多次退款不要把剩余积分当作 originalPoints。 */
-export function calculateProportionalPointsRefund(args: {
-  originalPoints: number;
-  refundYuan: number;
-  originalPaidYuan: number;
-}): number {
-  if (args.originalPoints <= 0 || args.originalPaidYuan <= 0 || args.refundYuan <= 0) return 0;
-  const ratio = Math.min(1, args.refundYuan / args.originalPaidYuan);
-  return Math.min(args.originalPoints, Math.floor(args.originalPoints * ratio));
 }
 
 function toCents(yuan: number): number | null {
@@ -209,26 +198,4 @@ export function calculateCumulativePointsRefund(args: {
     group += Math.min(short, remainingGroup - group);
   }
   return finish(personal, group, nextCents);
-}
-
-export function splitProportionalRefund(args: {
-  personalPoints: number;
-  groupPoints: number;
-  refundYuan: number;
-  originalPaidYuan: number;
-}): { personal: number; group: number } {
-  const total = args.personalPoints + args.groupPoints;
-  if (total <= 0) return { personal: 0, group: 0 };
-  const totalRefund = calculateProportionalPointsRefund({
-    originalPoints: total,
-    refundYuan: args.refundYuan,
-    originalPaidYuan: args.originalPaidYuan,
-  });
-  // 按原抵扣比例拆分，余数优先退个人
-  const personal = Math.min(
-    args.personalPoints,
-    Math.round((totalRefund * args.personalPoints) / total),
-  );
-  const group = Math.min(args.groupPoints, totalRefund - personal);
-  return { personal, group };
 }

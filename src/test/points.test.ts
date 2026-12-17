@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateOrderPoints,
-  canRedeem,
   validatePointsDelta,
   validatePointsTarget,
   formatPoints,
@@ -31,22 +30,6 @@ describe('calculateOrderPoints', () => {
 
   it('handles large orders', () => {
     expect(calculateOrderPoints(99_999, 0.001, true)).toBe(99);
-  });
-});
-
-describe('canRedeem', () => {
-  it('returns true when user has enough points', () => {
-    expect(canRedeem(100, 50)).toBe(true);
-    expect(canRedeem(50, 50)).toBe(true); // 正好等于
-  });
-
-  it('returns false when user has insufficient points', () => {
-    expect(canRedeem(40, 50)).toBe(false);
-  });
-
-  it('returns false when cost is zero or negative', () => {
-    expect(canRedeem(100, 0)).toBe(false);
-    expect(canRedeem(100, -10)).toBe(false);
   });
 });
 

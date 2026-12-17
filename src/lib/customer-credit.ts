@@ -364,17 +364,6 @@ export async function syncUnsettledReceivableAmount(
   return { adjusted: true, amount: nextAmount, usedAmount, status: receivable.status };
 }
 
-export async function startOrderReceivableTerm(tx: Tx, orderId: string, startedAt = new Date()) {
-  const receivable = await tx.accountReceivable.findUnique({ where: { orderId } });
-  if (!receivable) throw new Error('RECEIVABLE_NOT_FOUND');
-  if (receivable.status === 'paid' || receivable.status === 'cancelled' || receivable.termStartedAt) return receivable;
-  const dueAt = new Date(startedAt.getTime() + receivable.paymentTermDaysSnapshot * 86400000);
-  return tx.accountReceivable.update({
-    where: { id: receivable.id },
-    data: { termStartedAt: startedAt, dueAt },
-  });
-}
-
 export async function releaseOrderReceivableOnCancellation(tx: Tx, orderId: string, actorId?: string | null) {
   const order = await tx.order.findUnique({ where: { id: orderId }, select: {
     id: true, customerId: true, paidAt: true, receivable: true,
@@ -405,23 +394,6 @@ export async function releaseOrderReceivableOnCancellation(tx: Tx, orderId: stri
     } });
   }
   return tx.accountReceivable.update({ where: { id: receivable.id }, data: { status: 'cancelled' } });
-}
-
-export async function settleOrderReceivable(tx: Tx, orderId: string, actorId?: string | null) {
-  const receivable = await tx.accountReceivable.findUnique({ where: { orderId } });
-  if (!receivable) throw new Error('RECEIVABLE_NOT_FOUND');
-  if (receivable.status === 'paid') return receivable;
-  const account = await tx.creditAccount.findUnique({ where: { userId: receivable.userId } });
-  if (!account) throw new Error('CREDIT_ACCOUNT_NOT_FOUND');
-  if (!isUnsettledReceivableStatus(receivable.status) || await hasCustomerCash(tx, orderId)) {
-    throw new Error('VERIFIED_RECEIPTS_REQUIRED');
-  }
-  const paidAt = new Date();
-  const usedAmount = roundCents(account.usedAmount - receivable.amount);
-  if (usedAmount < 0) throw new Error('CREDIT_USED_INVALID');
-  await tx.creditAccount.update({ where: { id: account.id }, data: { usedAmount } });
-  await tx.creditTransaction.create({ data: { userId: receivable.userId, orderId, type: 'release', amount: -receivable.amount, balanceAfter: usedAmount, actorId } });
-  return finishCustomerReceivable(tx, receivable, paidAt, actorId);
 }
 
 export async function refreshCreditRestrictions(tx: Tx, userId: string, now: Date) {

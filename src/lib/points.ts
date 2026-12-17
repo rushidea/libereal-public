@@ -45,30 +45,6 @@ export const POINTS_LOG_TYPE_LABELS: Record<PointsLogType, string> = {
   legacy_points_migrate_rebate: '历史积分转绿色积分',
 };
 
-export const POINTS_LOG_TYPE_COLORS: Record<PointsLogType, string> = {
-  admin_adjust: 'bg-amber-100 text-amber-700',
-  order_credit: 'bg-green-100 text-green-700',
-  redemption: 'bg-purple-100 text-purple-700',
-  redemption_refund: 'bg-fuchsia-100 text-fuchsia-700',
-  admin_undo: 'bg-rose-100 text-rose-700',
-  order_redeem: 'bg-blue-100 text-blue-700',
-  order_redeem_refund: 'bg-sky-100 text-sky-700',
-  topup_alipay: 'bg-emerald-100 text-emerald-700',
-  admin_inject: 'bg-indigo-100 text-indigo-700',
-  admin_inject_reverse: 'bg-rose-100 text-rose-700',
-  topup_cash_wallet: 'bg-emerald-100 text-emerald-700',
-  cash_topup_alipay: 'bg-emerald-100 text-emerald-700',
-  order_cash_wallet_redeem: 'bg-teal-100 text-teal-800',
-  order_cash_wallet_pay: 'bg-teal-100 text-teal-800',
-  order_cash_wallet_refund: 'bg-cyan-100 text-cyan-800',
-  order_rebate_pending: 'bg-amber-100 text-amber-800',
-  order_rebate_settled: 'bg-green-100 text-green-800',
-  order_rebate_clawback: 'bg-rose-100 text-rose-700',
-  order_rebate_expire: 'bg-slate-200 text-slate-700',
-  legacy_points_migrate_cash: 'bg-emerald-50 text-emerald-700',
-  legacy_points_migrate_rebate: 'bg-indigo-50 text-indigo-700',
-};
-
 export type WalletType = 'all' | 'cash_wallet' | 'rebate_points' | 'legacy';
 
 export const WALLET_TYPE_LABELS: Record<WalletType, string> = {
@@ -122,10 +98,6 @@ export function calculateOrderPoints(amount: number, _pointsPerYuan = 0.001, act
   if (!active) return 0;
   if (amount <= 0) return 0;
   return Math.floor(amount / 1000);
-}
-
-export function canRedeem(userPoints: number, cost: number): boolean {
-  return userPoints >= cost && cost > 0;
 }
 
 export function validatePointsDelta(delta: number): { valid: boolean; error?: string } {

@@ -24,7 +24,6 @@ import { POST as ordersPOST } from '@/app/api/orders/route';
 import { POST as inquiryPOST } from '@/app/api/inquiry/route';
 import { GET as couponsGET } from '@/app/api/coupons/route';
 import { PUT as profilePUT } from '@/app/api/profile/route';
-import { GET as discountGET } from '@/app/api/profile/discount/route';
 
 describe('registration stage gates and eligibility', () => {
   beforeAll(() => {
@@ -102,7 +101,7 @@ describe('registration stage gates and eligibility', () => {
     expect(await assertFormalRegistration('usr_admin')).toBeNull();
   });
 
-  it('blocks orders, inquiries, coupons, profile updates and discounts for email_verified users', async () => {
+  it('blocks orders, inquiries, coupons and profile updates for email_verified users', async () => {
     const incompleteSessionUser = {
       id: 'usr_incomplete',
       email: 'incomplete@test.com',
@@ -150,19 +149,9 @@ describe('registration stage gates and eligibility', () => {
     }));
     expect(profilePutRes.status).toBe(403);
     expect(await profilePutRes.json()).toMatchObject({ code: 'PROFILE_INCOMPLETE' });
-
-    const discountRes = await discountGET();
-    expect(discountRes.status).toBe(200);
-    expect(await discountRes.json()).toMatchObject({
-      displayRate: 1,
-      tierRate: 1,
-      discountRate: null,
-      hasPersonalDiscount: false,
-      incompleteProfile: true,
-    });
   });
 
-  it('allows formal user to read discounts and coupons normally', async () => {
+  it('allows formal user to read coupons normally', async () => {
     const formalSessionUser = {
       id: 'usr_formal',
       email: 'formal@test.com',
@@ -172,14 +161,6 @@ describe('registration stage gates and eligibility', () => {
     };
     mocks.auth.mockResolvedValue({ user: formalSessionUser });
     mocks.requireActiveSession.mockResolvedValue(formalSessionUser);
-
-    const discountRes = await discountGET();
-    expect(discountRes.status).toBe(200);
-    expect(await discountRes.json()).toMatchObject({
-      discountRate: 0.7,
-      displayRate: 0.7,
-      incompleteProfile: false,
-    });
 
     const couponsRes = await couponsGET();
     expect(couponsRes.status).toBe(200);
