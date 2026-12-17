@@ -23,6 +23,8 @@ import InquiryFeedbackSection from '@/components/account/InquiryFeedbackSection'
 import { AccountInquiryId, AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
 import { useAccountRecord } from '@/components/account/useAccountRecord';
 import { isInquiryRecord } from '@/lib/account-record-view';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 function translatePaymentMethod(method: string): string {
@@ -391,7 +393,14 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
                         <tr key={i} className="hover:bg-gray-50/30 dark:hover:bg-gray-700/20">
                           <td className="px-4 py-3">
                             <div className="font-medium text-gray-800 dark:text-slate-900">{name}</div>
-                            {(item.spec || item.unit) && <div className="mt-0.5 text-[length:var(--type-meta)] text-gray-500">规格：{item.spec || '-'} · 单位：{item.unit || '-'}</div>}
+                            {(item.spec || item.unit) ? (
+                              <div className="mt-0.5 text-[length:var(--type-meta)] text-gray-500">
+                                规格：{item.spec || '-'} · 单位：{item.unit || '-'}
+                                <PriceTraceCode itemKey={`acct-inq-item:${inquiry.id}:${catalogNumber}`} separator=" · " />
+                              </div>
+                            ) : (
+                              <PriceTraceCode itemKey={`acct-inq-item:${inquiry.id}:${catalogNumber}`} className="mt-0.5 inline-block" />
+                            )}
                             {item.isQuickOrder && (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[length:var(--type-meta)] bg-orange-100 dark:bg-orange-500/30 text-orange-600 dark:text-orange-500 mt-0.5">快捷订单</span>
                             )}
@@ -402,11 +411,16 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
                             <span className="tabular-nums inline-flex items-center justify-center w-8 h-6 bg-gray-100 dark:bg-gray-700/50 rounded text-gray-700 font-medium text-[length:var(--type-meta)]">× {qty}</span>
                           </td>
                           <td className="px-4 py-3 text-center">
-                            {price != null && price > 0 ? (
-                              <span className={`tabular-nums ${uiSurfaces.textInteractive} font-medium`}>{formatPrice(price)}</span>
-                            ) : (
-                              <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">待报价</span>
-                            )}
+                            <div className="relative isolate -mx-1 overflow-hidden rounded px-1 py-0.5">
+                              <PriceTraceSurface itemKey={`acct-inq-unit:${inquiry.id}:${catalogNumber}`} />
+                              <div className="relative z-10">
+                                {price != null && price > 0 ? (
+                                  <span className={`tabular-nums ${uiSurfaces.textInteractive} font-medium`}>{formatPrice(price)}</span>
+                                ) : (
+                                  <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">待报价</span>
+                                )}
+                              </div>
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-center text-[length:var(--type-meta)]">
                             <span className="text-gray-500">
@@ -422,7 +436,12 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
                             )}
                           </td>
                           <td className="px-4 py-3 text-right font-medium text-gray-800 dark:text-slate-900">
-                            {price != null && price > 0 ? formatPrice(price * qty) : '待报价'}
+                            <div className="relative isolate -mx-1 inline-block overflow-hidden rounded px-1 py-0.5">
+                              <PriceTraceSurface itemKey={`acct-inq-sub:${inquiry.id}:${catalogNumber}`} />
+                              <span className="relative z-10 tabular-nums">
+                                {price != null && price > 0 ? formatPrice(price * qty) : '待报价'}
+                              </span>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -430,9 +449,13 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
                   </tbody>
                 </table>
               </div>
-              <div className="border-t border-gray-100 bg-brand-50/30 px-5 py-4 dark:border-slate-400 dark:bg-slate-200/30">
-                  <div className="flex justify-between items-center">
-                    <span className="text-[length:var(--type-body)] text-gray-500">{inquiry.activeQuote ? '报价合计' : inquiry.hasUnresolvedPricing ? '最终应付金额' : '询价单合计'}</span>
+              <div className="relative isolate overflow-hidden border-t border-gray-100 bg-brand-50/30 px-5 py-4 dark:border-slate-400 dark:bg-slate-200/30">
+                  <PriceTraceSurface itemKey={`acct-inq-total:${inquiry.id}`} guardTamper />
+                  <div className="relative z-10 flex justify-between items-center">
+                    <span className="text-[length:var(--type-body)] text-gray-500">
+                      {inquiry.activeQuote ? '报价合计' : inquiry.hasUnresolvedPricing ? '最终应付金额' : '询价单合计'}
+                      <PriceTraceCode itemKey={`acct-inq-total:${inquiry.id}`} separator=" · " />
+                    </span>
                   <div className="flex items-center gap-3">
                     <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">({parsedItems.length} 项)</span>
                     <span className={`tabular-nums text-[length:var(--type-section)] font-medium ${uiSurfaces.textInteractive}`}>{inquiry.activeQuote ? formatPrice(inquiry.activeQuote.subtotal) : inquiry.hasUnresolvedPricing ? '待报价确认' : formatPrice(inquiry.subtotal)}</span>

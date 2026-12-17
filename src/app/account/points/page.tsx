@@ -246,7 +246,7 @@ function PointsPageContent() {
 
         {showTopupNotice && (
           <div role="status" className={`mb-4 rounded-brand p-3 ${uiSurfaces.statusSuccess}`}>
-            充值请求已提交，到账后积分将自动入账。
+            已返回账户钱包页；在线现金充值通道已关闭，历史余额可继续在订单结算页使用。
           </div>
         )}
 
@@ -316,7 +316,7 @@ function PointsPageContent() {
         <div className="flex items-center gap-2 mb-6 bg-white/60 backdrop-blur-md rounded-brand p-1.5 w-fit flex-wrap">
           {[
             { key: 'shop' as const, label: '积分商城', icon: Package },
-            { key: 'topup' as const, label: '充值与课题组', icon: Wallet },
+            { key: 'topup' as const, label: '钱包与课题组', icon: Wallet },
             { key: 'history' as const, label: '积分历史', icon: FileText },
             { key: 'redemptions' as const, label: '兑换记录', icon: Coins },
           ].map(t => {

@@ -31,5 +31,34 @@ describe('generic product pricing helpers', () => {
   expect(protectedView.displayPrice).toEqual({ salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false });
   expect(protectedView.variants?.[0]).toMatchObject({ displayPrice: { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false } });
  });
+ it('displays brand default discount and promo prices for priced SKUs while hiding quote-gated and unpriced SKUs', () => {
+  const policySet = {
+   ids: new Set(['brand-default', 'brand-gated', 'brand-inactive']),
+   names: new Set(['Default Brand', 'Gated Brand', 'Inactive Brand']),
+   byId: new Map([
+    ['brand-default', { id: 'brand-default', name: 'Default Brand', isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: null }],
+    ['brand-gated', { id: 'brand-gated', name: 'Gated Brand', isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: 80 }],
+    ['brand-inactive', { id: 'brand-inactive', name: 'Inactive Brand', isActive: false, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: null }],
+   ]),
+   byName: new Map([
+    ['Default Brand', { id: 'brand-default', name: 'Default Brand', isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: null }],
+    ['Gated Brand', { id: 'brand-gated', name: 'Gated Brand', isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: 80 }],
+    ['Inactive Brand', { id: 'brand-inactive', name: 'Inactive Brand', isActive: false, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: null }],
+   ]),
+  };
+  const items = sanitizeProductsWithVariants([
+   { id: 'd1', brand: 'Default Brand', brandRecordId: 'brand-default', pricingMode: 'fixed', price: 0, originalPrice: 100, promotionalPrice: null },
+   { id: 'd2', brand: 'Default Brand', brandRecordId: 'brand-default', pricingMode: 'fixed', price: 70, originalPrice: 100, promotionalPrice: 50 },
+   { id: 'd3', brand: 'Default Brand', brandRecordId: 'brand-default', pricingMode: 'fixed', price: 0, originalPrice: 0, promotionalPrice: null },
+   { id: 'g1', brand: 'Gated Brand', brandRecordId: 'brand-gated', pricingMode: 'fixed', price: 70, originalPrice: 100, promotionalPrice: 50 },
+   { id: 'i1', brand: 'Inactive Brand', brandRecordId: 'brand-inactive', pricingMode: 'fixed', price: 70, originalPrice: 100, promotionalPrice: 50 },
+  ], false, policySet);
+  expect(items[0].displayPrice).toMatchObject({ salePrice: 70, strikethroughPrice: 100, isPromo: false, hasPrice: true });
+  expect(items[0].catalogReferenceCents).toBe(10000);
+  expect(items[1].displayPrice).toMatchObject({ salePrice: 50, strikethroughPrice: 100, isPromo: true, hasPrice: true });
+  expect(items[2].displayPrice).toEqual({ salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false });
+  expect(items[3].displayPrice).toEqual({ salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false });
+  expect(items[4].displayPrice).toEqual({ salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false });
+ });
 });
 describe('formal member eligibility', () => { it('requires approval and no disqualifying status', () => { expect(isFormalMemberUser({ approvalStatus: 'approved', isNewUser: false, isFrozen: false, isBlacklisted: false })).toBe(true); expect(isFormalMemberUser({ approvalStatus: 'approved', isNewUser: true })).toBe(false); }); });

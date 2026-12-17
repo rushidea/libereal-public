@@ -23,6 +23,8 @@ import ProductImage from '@/components/ProductImage';
 import { getProductImageAlt, getProductImageUrl } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getEffectiveProductPrice } from '@/lib/product-pricing';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 import {
   buildProductLegacyUsageGroups,
   buildProductQuickSpecs,
@@ -424,7 +426,10 @@ export default function ProductDetailClient({
               </h1>
               <div className={`mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-sm ${uiSurfaces.textSecondary}`}>
                 <span className="[overflow-wrap:anywhere]">{brandLabel}</span>
-                <ProductCatalogNumber key={selectedVariant.catalogNumber} catalogNumber={selectedVariant.catalogNumber} />
+                <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                  <ProductCatalogNumber key={selectedVariant.catalogNumber} catalogNumber={selectedVariant.catalogNumber} />
+                  <PriceTraceCode itemKey={`pdp:${selectedVariant.catalogNumber || product.id}`} separator="·" />
+                </span>
               </div>
               <ProductAliases aliases={product.aliases} />
               {product.description && (
@@ -532,10 +537,20 @@ export default function ProductDetailClient({
                             <div className="flex flex-col items-center">
                               <span>{title}</span>
                               {subtitle ? (
-                                <span className={`text-xs ${isSelected ? 'text-[var(--brand-color-primary-text)]/90' : uiSurfaces.mutedText}`}>
-                                  {subtitle}
+                                <span className={`inline-flex flex-wrap items-center justify-center gap-x-1 text-xs ${isSelected ? 'text-[var(--brand-color-primary-text)]/90' : uiSurfaces.mutedText}`}>
+                                  <span>{subtitle}</span>
+                                  <PriceTraceCode
+                                    itemKey={`pdp-opt:${v.catalogNumber || optionKey}`}
+                                    separator="·"
+                                    className={isSelected ? '!text-[var(--brand-color-primary-text)]/75' : ''}
+                                  />
                                 </span>
-                              ) : null}
+                              ) : (
+                                <PriceTraceCode
+                                  itemKey={`pdp-opt:${v.catalogNumber || optionKey}`}
+                                  className={isSelected ? 'mt-0.5 !text-[var(--brand-color-primary-text)]/75' : 'mt-0.5'}
+                                />
+                              )}
                               <span className="mt-1">
                                 {(() => {
                                   // 非正式会员的变体无价格 → "登录查看"
@@ -552,44 +567,52 @@ export default function ProductDetailClient({
                   </div>
                 )}
 
+                <PriceTraceCode
+                  itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`}
+                  className="mb-1.5 inline-block"
+                />
+
                 {/* Price */}
-                <div className="mb-4 tabular-nums">
-                  <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-                    {!selectedHasPrice ? (
-                      <span className="text-2xl font-medium text-[var(--brand-color-warning-text)]">{requiresInquiry ? '需询价' : '待报价'}</span>
-                    ) : (
-                      <>
-                        <span className={`text-2xl font-medium ${selectedDisplay.showGuestDiscount || selectedVariant.promotion ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
-                          {formatPrice(selectedPrice)}
-                        </span>
-                        {selectedDisplay.strikethroughPrice ? (
-                          <span className="text-sm text-[var(--brand-color-text-secondary)] line-through">
-                            {formatPrice(selectedDisplay.strikethroughPrice)}
+                <div className="relative isolate -mx-2 mb-4 overflow-hidden rounded-xl px-2 py-1 tabular-nums">
+                  <PriceTraceSurface itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`} guardTamper />
+                  <div className="relative z-10">
+                    <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
+                      {!selectedHasPrice ? (
+                        <span className="text-2xl font-medium text-[var(--brand-color-warning-text)]">{requiresInquiry ? '需询价' : '待报价'}</span>
+                      ) : (
+                        <>
+                          <span className={`text-2xl font-medium ${selectedDisplay.showGuestDiscount || selectedVariant.promotion ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
+                            {formatPrice(selectedPrice)}
                           </span>
-                        ) : null}
-                        {selectedVariant.salesUnit ? <span className="text-xs text-[var(--brand-color-text-secondary)]">/{selectedVariant.salesUnit}</span> : null}
-                      </>
-                    )}
-                  </div>
-                  {selectedHasPrice && selectedDisplay.strikethroughPrice && selectedDisplay.strikethroughPrice > selectedPrice ? (
-                    <p className="text-xs text-[var(--brand-color-text-secondary)]">
-                      节省 {formatPrice(selectedDisplay.strikethroughPrice - selectedPrice)}
-                    </p>
-                  ) : null}
-                  {selectedPointsBadge && (
-                    <div
-                      data-testid="product-points-badge"
-                      className={`mt-2.5 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border px-3 py-1 text-xs font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[selectedPointsBadge.badgeGroup]}`}
-                    >
-                      <span>{selectedPointsBadge.badgeLabel}</span>
-                      {selectedPointsBadge.maxRedemptionCapPct > 0 && (
-                        <span>最高抵扣{selectedPointsBadge.maxRedemptionCapPct}%</span>
-                      )}
-                      {selectedPointsBadge.estimatedRebatePoints > 0 && (
-                        <span>预计获得 {formatPoints(selectedPointsBadge.estimatedRebatePoints)} Green Point</span>
+                          {selectedDisplay.strikethroughPrice ? (
+                            <span className="text-sm text-[var(--brand-color-text-secondary)] line-through">
+                              {formatPrice(selectedDisplay.strikethroughPrice)}
+                            </span>
+                          ) : null}
+                          {selectedVariant.salesUnit ? <span className="text-xs text-[var(--brand-color-text-secondary)]">/{selectedVariant.salesUnit}</span> : null}
+                        </>
                       )}
                     </div>
-                  )}
+                    {selectedHasPrice && selectedDisplay.strikethroughPrice && selectedDisplay.strikethroughPrice > selectedPrice ? (
+                      <p className="text-xs text-[var(--brand-color-text-secondary)]">
+                        节省 {formatPrice(selectedDisplay.strikethroughPrice - selectedPrice)}
+                      </p>
+                    ) : null}
+                    {selectedPointsBadge && (
+                      <div
+                        data-testid="product-points-badge"
+                        className={`mt-2.5 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border px-3 py-1 text-xs font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[selectedPointsBadge.badgeGroup]}`}
+                      >
+                        <span>{selectedPointsBadge.badgeLabel}</span>
+                        {selectedPointsBadge.maxRedemptionCapPct > 0 && (
+                          <span>最高抵扣{selectedPointsBadge.maxRedemptionCapPct}%</span>
+                        )}
+                        {selectedPointsBadge.estimatedRebatePoints > 0 && (
+                          <span>预计获得 {formatPoints(selectedPointsBadge.estimatedRebatePoints)} Green Point</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {selectedPromotionViews.length > 0 && (
@@ -765,15 +788,22 @@ export default function ProductDetailClient({
                       />
                     </div>
                     <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary} mb-1`}>{p.brand}</p>
-                    <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.text} line-clamp-2 mb-2 group-hover:text-[var(--brand-color-text-interactive-hover)] transition-colors`}>
+                    <p className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.text} line-clamp-2 mb-1 group-hover:text-[var(--brand-color-text-interactive-hover)] transition-colors`}>
                       {p.name}
                     </p>
-                    <p className={`text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.text}`}>
-                      {(() => {
-                        const display = p.displayPrice;
-                        return display?.hasPrice ? formatPrice(display.salePrice) : '待报价';
-                      })()}
+                    <p className={`mb-2 flex flex-wrap items-center gap-x-1.5 font-mono text-[11px] ${uiSurfaces.textSecondary}`}>
+                      <span>{p.catalogNumber}</span>
+                      <PriceTraceCode itemKey={`related:${p.catalogNumber || p.id}`} separator="·" />
                     </p>
+                    <div className="relative isolate -mx-1 -my-0.5 overflow-hidden rounded px-1 py-0.5">
+                      <PriceTraceSurface itemKey={`related:${p.catalogNumber || p.id}`} />
+                      <p className={`relative z-10 text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.text}`}>
+                        {(() => {
+                          const display = p.displayPrice;
+                          return display?.hasPrice ? formatPrice(display.salePrice) : '待报价';
+                        })()}
+                      </p>
+                    </div>
                   </div>
                 </Link>
               ))}

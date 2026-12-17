@@ -33,7 +33,7 @@ export default async function LegalPage() {
           </Link>
         </div>
         <h1 className="text-[var(--brand-color-text)] mb-2 text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">法律声明</h1>
-        <p className="mb-8 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">更新日期:2026年7月17日</p>
+        <p className="mb-8 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">更新日期：2026年12月17日</p>
 
         <article className={`${uiSurfaces.panel} space-y-8 p-4 [overflow-wrap:anywhere] [&_p]:leading-[1.75] [&_strong]:font-medium sm:space-y-10 sm:p-8`}>
 
@@ -89,7 +89,12 @@ export default async function LegalPage() {
             </p>
           </section>
 
-          <LegalDocumentDownloads documents={documents} title="商事文书下载" />
+          <section>
+            <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-4">
+              LIBEREAL 为南京天放生物科技有限公司自营科研采购网站，以下商事文书仅作自营供应链采购与 B2B 客户框架合作签署参照。
+            </p>
+            <LegalDocumentDownloads documents={documents} title="商事文书下载" />
+          </section>
 
         </article>
         <a href="#page-top" className={`${uiSurfaces.linkButton} ${uiSurfaces.focusRing} mt-6 inline-flex min-h-[44px] items-center`}>

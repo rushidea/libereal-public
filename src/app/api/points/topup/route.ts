@@ -3,6 +3,10 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getAlipaySdk } from '@/lib/alipay';
 import { getDualWalletBalance } from '@/lib/points-dual-wallet-service';
+import {
+  CASH_WALLET_TOPUP_DISABLED_MESSAGE,
+  isCashWalletTopupEnabled,
+} from '@/lib/points-topup-policy';
 
 /**
  * 创建支付宝现金充值单（个人或课题组现金钱包，人民币实付金额精确到分，永不过期）。
@@ -12,6 +16,10 @@ export async function POST(req: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  if (!isCashWalletTopupEnabled()) {
+    return NextResponse.json({ error: CASH_WALLET_TOPUP_DISABLED_MESSAGE }, { status: 403 });
   }
 
   const client = getAlipaySdk();

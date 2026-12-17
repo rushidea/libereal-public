@@ -163,7 +163,7 @@ function PersonalProtocols({ viewerId }: { viewerId: string }) {
             <div>
               <h2 className={`text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>我的实验方案</h2>
               <p className={`mt-0.5 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
-                创建、编辑并分享您的实验方案
+                创建、编辑并分享您的实验方案。公开页面仅在管理员审核通过后匿名展示（不公开姓名、微信号或头像），请勿提交患者隐私、临床数据、人类遗传资源或涉密研究信息。
               </p>
             </div>
           </div>
@@ -431,7 +431,7 @@ function PersonalRecipes({ viewerId }: { viewerId: string }) {
             <div>
               <h2 className={`text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>我的配方</h2>
               <p className={`mt-0.5 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
-                创建、编辑并分享您的缓冲液/试剂配方
+                创建、编辑并分享您的缓冲液/试剂配方。公开页面仅在管理员审核通过后匿名展示（不公开姓名、微信号或头像），请勿提交患者隐私、临床数据、人类遗传资源或涉密研究信息。
               </p>
             </div>
           </div>

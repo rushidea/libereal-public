@@ -107,6 +107,7 @@ model User {
   reviewedOrganizationApprovals OrganizationApprovalRequest[] @relation("OrganizationApprovalReviewer")
   organizationCreationGrant OrganizationCreationGrant? @relation("OrganizationCreationUser")
   grantedOrganizationCreationAccess OrganizationCreationGrant[] @relation("OrganizationCreationGrantor")
+  priceTraceEntries PriceTraceEntry[]
 
   @@index([role, tierEvaluatedAt])
   @@index([createdAt, id])
@@ -2350,4 +2351,55 @@ model PricingAdjustmentItem {
   @@unique([batchId, rowIndex])
   @@index([batchId, status])
   @@index([productId, variantId])
+}
+
+model PriceTraceAnchor {
+  id                   String            @id @default(cuid())
+  anchorDate           String            @unique
+  fromSeq              Int
+  toSeq                Int
+  entryCount           Int
+  merkleRoot           String
+  prevAnchorHash       String
+  anchorHash           String            @unique
+  keyVersion           Int               @default(1)
+  externalProofType    String            @default("local")
+  externalProofPayload String?
+  status               String            @default("sealed")
+  createdAt            DateTime          @default(now())
+  entries              PriceTraceEntry[]
+
+  @@index([createdAt])
+}
+
+model PriceTraceEntry {
+  id                String            @id @default(cuid())
+  seq               Int               @unique
+  masterCode        String            @unique
+  userId            String?
+  userEmailSnapshot String?
+  userNameSnapshot  String?
+  sessionId         String?
+  organizationId    String?
+  isFormalMember    Boolean           @default(false)
+  routePath         String
+  resourceType      String
+  resourceId        String?
+  priceFingerprint  String?
+  ip                String?
+  userAgentHash     String?
+  prevHash          String
+  recordHash        String            @unique
+  keyVersion        Int               @default(1)
+  anchorId          String?
+  expiresAt         DateTime
+  createdAt         DateTime          @default(now())
+  user              User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  anchor            PriceTraceAnchor? @relation(fields: [anchorId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([userId, resourceType, resourceId, expiresAt])
+  @@index([resourceType, resourceId])
+  @@index([anchorId])
+  @@index([createdAt])
 }

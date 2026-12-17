@@ -8,7 +8,12 @@ import { explicitBrandDiscount } from '@/lib/discount-brand-catalog';
 import type { Prisma } from '@prisma/client';
 import { CONFIRMED_TIER_DISCOUNT_RATES } from '@/lib/discount';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
-import { requiresWrittenSupplierQuote, SUPPLIER_WRITTEN_QUOTE_REQUIRED } from '@/lib/supplier-quote-policy';
+import {
+  requiresBrandQuoteForProduct,
+  requiresWrittenSupplierQuote,
+  SUPPLIER_WRITTEN_QUOTE_REQUIRED,
+  type BrandPricingPolicy,
+} from '@/lib/supplier-quote-policy';
 import { readApprovedSupplierQuote } from '@/lib/supplier-quote-review';
 import { CustomerUnavailableProductError, isStorefrontProductVisible } from '@/lib/product-visibility';
 import { isMissingRegistrationStageColumnError, REGISTRATION_STAGES } from '@/lib/registration-stage';
@@ -221,15 +226,28 @@ export function discountPricingFailure(error: unknown): string | null {
   return error instanceof Error ? messages[error.message] ?? null : null;
 }
 
-/** Look up policy from the stored product brand, including legacy products without a brand ID. */
-export async function usesProtectedBrandPricing(
-  tx: Prisma.TransactionClient, product: { brand: string; brandRecordId: string | null },
-): Promise<boolean> {
-  const brand = await tx.brand.findUnique({
+export async function resolveBrandPricingPolicy(
+  tx: { brand?: { findUnique?: Prisma.TransactionClient['brand']['findUnique'] } },
+  product: { brand: string; brandRecordId: string | null },
+): Promise<BrandPricingPolicy | null> {
+  if (!tx.brand?.findUnique) return null;
+  return tx.brand.findUnique({
     where: product.brandRecordId ? { id: product.brandRecordId } : { name: product.brand },
-    select: { defaultDiscountRate: true, supplierQuoteRequiredAbove: true },
+    select: { id: true, name: true, isActive: true, defaultDiscountRate: true, supplierQuoteRequiredAbove: true },
   });
-  return brand?.defaultDiscountRate != null || brand?.supplierQuoteRequiredAbove != null;
+}
+
+/** Determine whether a brand policy requires inquiry/quote review for a product or SKU. */
+export async function usesProtectedBrandPricing(
+  tx: Prisma.TransactionClient,
+  product: { brand: string; brandRecordId: string | null; originalPrice?: number | null; promotionalPrice?: number | null },
+): Promise<boolean> {
+  const brand = await resolveBrandPricingPolicy(tx, product);
+  if (!brand) return false;
+  if (product.originalPrice !== undefined || product.promotionalPrice !== undefined) {
+    return requiresBrandQuoteForProduct(brand, product.originalPrice, product.promotionalPrice);
+  }
+  return brand.isActive === false || brand.defaultDiscountRate != null || brand.supplierQuoteRequiredAbove != null;
 }
 
 /** Check active brand policies inside the order/quote transaction, including a newly activated policy. */
@@ -242,12 +260,29 @@ export async function assertBrandDiscountPricesCurrent(
     if (item.source !== 'db' || !item.productId || item.quoteRequired) continue;
     const expected = JSON.parse(item.pricingSnapshot) as Record<string, unknown>;
     if (context.inquiryId && expected.inquiryId && context.inquiryId !== expected.inquiryId) throw new Error('BRAND_DISCOUNT_PRICE_DRIFT');
-    const product = await tx.product.findUnique({ where: { id: item.productId }, select: { brand: true, brandRecordId: true } });
-    const usesBrandPolicy = product !== null && await usesProtectedBrandPricing(tx, product);
-    if (usesBrandPolicy && typeof expected.unifiedPricingEvidenceHash === 'string') {
-      // Unified bands describe a promotion plan. A brand-policy price or a
-      // quantity-bound supplier reply must be verified on the original quote.
-      throw new Error('PROMOTION_REQUIRES_QUOTE_REVIEW');
+    const product = await tx.product.findUnique({
+      where: { id: item.productId },
+      select: { brand: true, brandRecordId: true, originalPrice: true, promotionalPrice: true },
+    });
+    const brandPolicy = product !== null ? await resolveBrandPricingPolicy(tx, product) : null;
+    const variant = item.variantId && tx.productVariant?.findUnique
+      ? await tx.productVariant.findUnique({ where: { id: item.variantId }, select: { originalPrice: true, promotionalPrice: true } })
+      : null;
+    const cataloguePrice = variant ? variant.originalPrice : product?.originalPrice;
+    const promoPrice = variant ? variant.promotionalPrice : product?.promotionalPrice;
+    const usesBrandPolicy = brandPolicy !== null && (brandPolicy.isActive === false
+      || brandPolicy.defaultDiscountRate != null
+      || brandPolicy.supplierQuoteRequiredAbove != null);
+    if (typeof expected.unifiedPricingEvidenceHash === 'string') {
+      if (brandPolicy !== null && (brandPolicy.isActive === false
+        || requiresWrittenSupplierQuote(cataloguePrice, brandPolicy.supplierQuoteRequiredAbove))) {
+        // Inactive brands and quantity/price-gated supplier replies cannot bypass quote verification.
+        throw new Error('PROMOTION_REQUIRES_QUOTE_REVIEW');
+      }
+      if (brandPolicy?.defaultDiscountRate != null && requiresBrandQuoteForProduct(brandPolicy, cataloguePrice, promoPrice)) {
+        throw new Error('BRAND_DISCOUNT_PRICE_DRIFT');
+      }
+      continue;
     }
     if (!usesBrandPolicy && expected.discountPolicy !== 'brand_priority' && expected.discountPolicy !== 'supplier_written_reply') continue;
     try {
@@ -256,7 +291,9 @@ export async function assertBrandDiscountPricesCurrent(
         inquiryItemId: typeof expected.inquiryItemId === 'string' ? expected.inquiryItemId : undefined,
         name: item.name, price: item.unitPrice, quantity: item.quantity,
       }], { ...context, inquiryId: context.inquiryId ?? (typeof expected.inquiryId === 'string' ? expected.inquiryId : undefined),
-        db: tx, requireDiscountPriority: true, allowClientFallback: false });
+        db: tx,
+        requireDiscountPriority: Boolean(context.requireDiscountPriority || expected.discountPolicy === 'supplier_written_reply' || context.inquiryId || !brandPolicy?.defaultDiscountRate),
+        allowClientFallback: false });
       const actual = current.verifiedItems[0];
       const snapshot = JSON.parse(actual.pricingSnapshot) as Record<string, unknown>;
       if (actual.unitPrice !== item.unitPrice || !expected.discountInputsHash
@@ -624,15 +661,22 @@ export async function verifyAndPriceItems(
       }) : null;
       const discountPriority = Boolean(context.requireDiscountPriority || brandPolicy?.defaultDiscountRate != null || brandPolicy?.supplierQuoteRequiredAbove != null);
       const cataloguePrice = variant ? variant.originalPrice : product?.originalPrice;
+      const promoPrice = variant ? variant.promotionalPrice : product?.promotionalPrice;
       const supplierQuoteRequired = Boolean(product && requiresWrittenSupplierQuote(cataloguePrice, brandPolicy?.supplierQuoteRequiredAbove));
       const supplierQuote = supplierQuoteRequired && product && typeof cataloguePrice === 'number' && cataloguePrice > 0 ? await readApprovedSupplierQuote(db, {
         inquiryId: context.inquiryId, inquiryItemId: item.inquiryItemId, productId: product.id,
         variantId: variant?.id, quantity: qty, userId: user?.id ?? context.userId, customerEmail: context.customerEmail,
       }) : null;
       if (product && discountPriority && brandPolicy && !brandPolicy.isActive) throw new Error('BRAND_NOT_ACTIVE');
-      if (product && discountPriority && item.promoMark) throw new Error('PROMOTION_REQUIRES_QUOTE_REVIEW');
+      const strictQuoteOnlyPolicy = Boolean(context.requireDiscountPriority || supplierQuoteRequired);
+      if (product && strictQuoteOnlyPolicy && item.promoMark) throw new Error('PROMOTION_REQUIRES_QUOTE_REVIEW');
+      const hasValidCataloguePrice = typeof cataloguePrice === 'number' && Number.isFinite(cataloguePrice) && cataloguePrice > 0;
+      const hasBrandPromoOnlyFallback = Boolean(
+        !context.requireDiscountPriority && !supplierQuoteRequired && brandPolicy?.defaultDiscountRate != null
+        && !item.promoMark && typeof promoPrice === 'number' && Number.isFinite(promoPrice) && promoPrice > 0,
+      );
       if (product && (discountPriority || brandPolicy?.supplierQuoteRequiredAbove != null)
-        && !(typeof cataloguePrice === 'number' && Number.isFinite(cataloguePrice) && cataloguePrice > 0)) {
+        && !hasValidCataloguePrice && !hasBrandPromoOnlyFallback) {
         if (!context.allowQuoteRequired) throw new Error('BRAND_CATALOG_PRICE_REQUIRED');
         quoteRequired = true;
       }
@@ -720,14 +764,17 @@ export async function verifyAndPriceItems(
       }
       const isPromoLine = Boolean(item.promoMark);
       const hasRegularBase = variant ? variant.price > 0 : Boolean(product && product.price > 0);
-      const promoOnlyPrice = !quoteRequired && product && !discountPriority && !referenceApplies && !isPromoLine && !hasRegularBase
+      const promoOnlyPrice = !quoteRequired && product && !referenceApplies && !isPromoLine
+        && (!discountPriority || hasBrandPromoOnlyFallback)
+        && (!hasRegularBase || (discountPriority && hasBrandPromoOnlyFallback))
         ? (variant
             ? (typeof variant.promotionalPrice === 'number' && Number.isFinite(variant.promotionalPrice) && variant.promotionalPrice > 0 ? variant.promotionalPrice : null)
             : (typeof product.promotionalPrice === 'number' && Number.isFinite(product.promotionalPrice) && product.promotionalPrice > 0 ? product.promotionalPrice : null))
         : null;
       if (!quoteRequired && product && (discountPriority || referenceApplies || hasRegularBase || promoOnlyPrice !== null)) {
         const activeDatabasePromotionIds = new Set(activePromotionLinks.map((link) => link.promotion.id));
-        const promotions: PromotionCandidate[] = activePromotionLinks.map((link) => ({
+        const allowPromotions = !supplierQuote && !context.requireDiscountPriority;
+        const promotions: PromotionCandidate[] = allowPromotions ? activePromotionLinks.map((link) => ({
             id: link.promotion.id,
             name: link.promotion.name,
             type: referenceApplies && link === configuredReferenceLink ? 'fixed_price' : link.promotion.type as PromotionCandidate['type'],
@@ -736,10 +783,10 @@ export async function verifyAndPriceItems(
               : link.promotion.value,
             priority: link.promotion.priority,
             exclusive: link.promotion.exclusive,
-          }));
+          })) : [];
         const syntheticPromotionIds = new Set<string>();
         // 固定促销价只适用于自身包装，主商品单价不能参与整箱等独立规格的比价。
-        if (!referenceApplies && !variant && product.promotionalPrice != null && product.promotionalPrice > 0) {
+        if (allowPromotions && !referenceApplies && !variant && product.promotionalPrice != null && product.promotionalPrice > 0) {
           syntheticPromotionIds.add('product-promotional-price');
           promotions.push({
             id: 'product-promotional-price',
@@ -750,7 +797,7 @@ export async function verifyAndPriceItems(
             exclusive: true,
           });
         }
-        if (variant?.promotionalPrice != null && variant.promotionalPrice > 0) {
+        if (allowPromotions && variant?.promotionalPrice != null && variant.promotionalPrice > 0) {
           syntheticPromotionIds.add(`variant-promotional-price:${variant.id}`);
           promotions.push({
             id: `variant-promotional-price:${variant.id}`,
@@ -763,15 +810,17 @@ export async function verifyAndPriceItems(
         }
         if (manualAdjustment && !context.allowManualAdjustment) throw new Error('MANUAL_PRICE_ADJUSTMENT_FORBIDDEN');
         // 促销标记行（换购/赠品）：按原价计价，不叠加会员/品牌折扣与促销价（优惠由下单 API 统一扣减）
-        const usePromoOnlyFallback = !discountPriority && !referenceApplies && !isPromoLine && promoOnlyPrice !== null;
+        const usePromoOnlyFallback = !referenceApplies && !isPromoLine && promoOnlyPrice !== null
+          && (!discountPriority || !hasValidCataloguePrice);
+        const useBrandPriority = discountPriority && !usePromoOnlyFallback;
         const result = calculatePrice({
-          ...(discountPriority ? { discountPolicy: 'brand_priority' as const, brandDefaultDiscountRate: brandPolicy?.defaultDiscountRate } : {}),
-          basePrice: discountPriority ? cataloguePrice! : referenceApplies ? product.originalPrice! : usePromoOnlyFallback ? promoOnlyPrice! : product.price,
-          variantPrice: discountPriority || referenceApplies || usePromoOnlyFallback ? null : variant?.price,
+          ...(useBrandPriority ? { discountPolicy: 'brand_priority' as const, brandDefaultDiscountRate: brandPolicy?.defaultDiscountRate } : {}),
+          basePrice: useBrandPriority ? cataloguePrice! : referenceApplies ? product.originalPrice! : usePromoOnlyFallback ? promoOnlyPrice! : product.price,
+          variantPrice: useBrandPriority || referenceApplies || usePromoOnlyFallback ? null : variant?.price,
           tier: !isPromoLine && !usePromoOnlyFallback && allowMemberDiscount ? user?.tier : undefined,
           personalDiscountRate: !isPromoLine && !usePromoOnlyFallback && allowMemberDiscount ? user?.discountRate : null,
           brandDiscountRate: !isPromoLine && !usePromoOnlyFallback && allowMemberDiscount
-            ? explicitBrandDiscount(user?.brandDiscounts, product.brand, product.subBrand, discountPriority)
+            ? explicitBrandDiscount(user?.brandDiscounts, product.brand, product.subBrand, useBrandPriority)
             : null,
           promotions: isPromoLine ? [] : promotions,
           manualAdjustment: isPromoLine ? null : manualAdjustment,
@@ -809,11 +858,12 @@ export async function verifyAndPriceItems(
           } : {}),
           discountInputsHash: pricingContentHash({
             productId: product.id, brand: product.brand, brandRecordId: product.brandRecordId, subBrand: product.subBrand,
-            cataloguePrice, brandPolicy, tiers: CONFIRMED_TIER_DISCOUNT_RATES, user,
+            cataloguePrice, promotionalPrice: promoPrice ?? null, brandPolicy, tiers: CONFIRMED_TIER_DISCOUNT_RATES, user,
+            appliedSource: result.appliedSource,
             ...(supplierQuote ? { supplierRequestHash: supplierQuote.requestHash,
               supplierReplyHash: supplierQuote.replyHash, quantity: qty } : {}),
             customerIdentity: user ? { id: user.id, email: user.email } : { email: context.customerEmail ?? null },
-            policy: discountPriority ? 'brand_priority' : 'legacy',
+            policy: useBrandPriority ? 'brand_priority' : 'legacy',
           }),
           couponPromotionIdentity: promotionIdentity,
           couponPromotionPricingEvidence: promotionEvidence,

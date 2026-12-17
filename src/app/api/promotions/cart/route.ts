@@ -4,7 +4,8 @@ import { getEphemeralStore } from '@/lib/ephemeral-store';
 import { auth } from '@/lib/auth';
 import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
-import { usesProtectedBrandPricing } from '@/lib/pricing';
+import { discountPricingFailure, resolveBrandPricingPolicy, usesProtectedBrandPricing } from '@/lib/pricing';
+import { explicitBrandDiscount } from '@/lib/discount-brand-catalog';
 import { createUnifiedPricingSnapshot, resolveCartCatalogOfferTargets, resolveUnifiedPricingIdentities, type UnifiedPricingRequestLine } from '@/lib/unified-pricing-snapshot';
 import { promotionSkuKey, sameSkuAddonPriceLabel, sameSkuAddonUnitPrice } from '@/data/promotion-foundation';
 import { allocateUnifiedBandsToSources } from '@/lib/unified-price-band-sources';
@@ -64,21 +65,41 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
       const data = await dependencies.client.$transaction(async (tx) => {
         const identities = (await resolveUnifiedPricingIdentities(tx, { lines })).items;
         const products = await tx.product.findMany({ where: { id: { in: [...new Set(identities.map((item) => item.productId))] } },
-          select: { id: true, price: true, promotionalPrice: true, pricingMode: true, brand: true, brandRecordId: true,
-            variants: { select: { id: true, price: true, promotionalPrice: true } } } });
-        const productMap = new Map(await Promise.all(products.map(async (item) => [item.id, {
-          ...item, requiresQuote: item.pricingMode === 'inquiry' || await usesProtectedBrandPricing(tx, item),
-        }] as const)));
+          select: { id: true, price: true, originalPrice: true, promotionalPrice: true, pricingMode: true, brand: true, brandRecordId: true, subBrand: true,
+            variants: { select: { id: true, price: true, originalPrice: true, promotionalPrice: true } } } });
+        const productById = new Map(products.map((item) => [item.id, item]));
+        const user = userId && tx.user?.findUnique
+          ? await tx.user.findUnique({ where: { id: userId }, select: { discountRate: true, brandDiscounts: true, isFrozen: true } })
+          : null;
+        const brandPolicyCache = new Map<string, Awaited<ReturnType<typeof resolveBrandPricingPolicy>>>();
         const uncertain = new Set<string>(); const inquiry = new Set<string>();
         for (const [index, item] of identities.entries()) {
-          const product = productMap.get(item.productId); if (!product) throw new Error('INVALID_PROMOTION_PRODUCT');
-          if (product.requiresQuote) { inquiry.add(item.id); continue; }
+          const product = productById.get(item.productId); if (!product) throw new Error('INVALID_PROMOTION_PRODUCT');
           const variant = item.variantId ? product.variants.find((entry) => entry.id === item.variantId) : null;
           if (item.variantId && !variant) throw new Error('INVALID_PROMOTION_VARIANT');
-          const base = variant ? variant.price : product.price;
+          const cataloguePrice = variant ? variant.originalPrice : product.originalPrice;
           const promo = variant ? variant.promotionalPrice : product.promotionalPrice;
+          const policyKey = JSON.stringify([product.brandRecordId, product.brand]);
+          if (!brandPolicyCache.has(policyKey)) brandPolicyCache.set(policyKey, await resolveBrandPricingPolicy(tx, product));
+          const brandPolicy = brandPolicyCache.get(policyKey);
+          const hasUnresolvedLegacyScalar = Boolean(
+            brandPolicy?.defaultDiscountRate != null
+            && user && !user.isFrozen && user.discountRate != null
+            && explicitBrandDiscount(user.brandDiscounts, product.brand, product.subBrand, false) == null,
+          );
+          const requiresQuote = product.pricingMode === 'inquiry'
+            || hasUnresolvedLegacyScalar
+            || await usesProtectedBrandPricing(tx, {
+              brand: product.brand,
+              brandRecordId: product.brandRecordId,
+              originalPrice: cataloguePrice,
+              promotionalPrice: promo,
+            });
+          if (requiresQuote) { inquiry.add(item.id); continue; }
+          const base = variant ? variant.price : product.price;
+          const hasBrandDefaultBase = Boolean(brandPolicy?.defaultDiscountRate != null && hasValidPromoPrice(cataloguePrice));
           const hasPromoFallback = !lines[index].promoMark && hasValidPromoPrice(promo);
-          if (!hasValidPromoPrice(base) && !hasPromoFallback) uncertain.add(item.id);
+          if (!hasValidPromoPrice(base) && !hasBrandDefaultBase && !hasPromoFallback) uncertain.add(item.id);
         }
         const now = new Date();
         const optional = new Set(uncertain);
@@ -256,6 +277,8 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
       { status: 409, headers: { 'Cache-Control': 'no-store' } });
     if (error instanceof Error && ['UNIFIED_PRODUCT_OUT_OF_STOCK', 'UNIFIED_INSUFFICIENT_STOCK'].includes(error.message)) return NextResponse.json({ error: '部分商品库存不足，请调整购物车', code: error.message }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
     if (error instanceof Error && error.message === 'PROMOTION_COVERAGE_CONFLICT') return NextResponse.json({ error: '部分询价商品无法同时适用活动，请调整购物车后重试', code: error.message }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
+    const discountError = discountPricingFailure(error);
+    if (discountError) return NextResponse.json({ error: discountError }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
     const failure = promotionError(error);
     if (failure.status >= 500) console.error('[promotion bindings]', error);
     const code = error instanceof Error ? error.message : '';

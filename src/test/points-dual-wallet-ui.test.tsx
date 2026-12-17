@@ -4,6 +4,7 @@ import PointsPage from '@/app/account/points/page';
 import OrderPage from '@/app/order/page';
 import ProductDetailClient from '@/app/products/[id]/ProductDetailClient';
 import PointsHistoryTable from '@/components/points/PointsHistoryTable';
+import PointsTopupSection from '@/components/points/PointsTopupSection';
 import { computeStorefrontPointsBadge } from '@/lib/storefront-points-badge';
 import { DEFAULT_PUBLIC_POINTS_TIER_POLICY, type PointsTierPolicy } from '@/lib/points-tier-engine';
 import type { Product } from '@/types/Product';
@@ -591,6 +592,26 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(await screen.findByText('1.11 蓝分')).toBeVisible();
     expect(screen.getByText('确认收货满 30 天后自动入账')).toBeVisible();
     expect(document.body).not.toHaveTextContent(/现金钱包|返利积分|¥1\.11/);
+    expect(screen.getByText('预付充值说明')).toBeVisible();
+    expect(screen.queryByLabelText('购买蓝色积分')).toBeNull();
+
+    cleanup();
+    render(
+      <PointsTopupSection
+        balance={{
+          personalPoints: 0,
+          group: null,
+          dualWallet: {
+            policyVersion: 'syn-ui-2026',
+            pointsPerYuan: 100,
+            group: null,
+            personal: { cashWalletCents: 111, rebatePoints: 500, pendingRebatePoints: 25, legacyPoints: 0 },
+          },
+        }}
+        onBalanceChange={() => {}}
+        topupEnabled
+      />,
+    );
     const input = screen.getByLabelText('购买蓝色积分');
     fireEvent.change(input, { target: { value: '1.111' } });
     expect(screen.getByRole('button', { name: /支付宝支付/ })).toBeDisabled();

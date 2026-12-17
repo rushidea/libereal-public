@@ -2,7 +2,6 @@
 
 import { RelativeTime } from '@/components/ui/RelativeTime';
 import { useEffect, useState } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
@@ -76,7 +75,7 @@ export default function UserBufferDetailPage() {
   }
 
   const content = recipe.content as RecipeContent;
-  const displayName = recipe.wechatNickname || recipe.authorName || '匿名用户';
+  const displayName = '匿名科研用户';
   const components = (content.components || []).filter((c) => c.name.trim());
   const preparation = (content.preparation || []).filter((p) => p.trim());
 
@@ -134,18 +133,7 @@ export default function UserBufferDetailPage() {
 
             <div className="mt-5 flex items-center gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--brand-color-primary-bg)] text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
-                {recipe.displayAvatarUrl ? (
-                  <Image
-                    src={recipe.displayAvatarUrl}
-                    alt={displayName}
-                    width={32}
-                    height={32}
-                    className="h-full w-full object-cover"
-                    suppressHydrationWarning
-                  />
-                ) : (
-                  displayName.charAt(0).toUpperCase()
-                )}
+                匿
               </div>
               <div className="min-w-0 flex-1">
                 <p className={`text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>

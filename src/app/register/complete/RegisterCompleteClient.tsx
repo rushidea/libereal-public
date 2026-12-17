@@ -230,6 +230,7 @@ function RegisterCompleteForm() {
             <div className="mb-5 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-xs text-[var(--brand-color-warning-text)] leading-relaxed">
               <p className="font-medium text-sm mb-1">提交后机构资料将锁定</p>
               <p>手机号一年内仅可更改一次；机构层级与 PI 实验室信息提交后不可自行修改，请按实际情况如实填写。</p>
+              <p className="mt-1">本站仅面向科研与机构采购人员（不向 18 岁以下未成年人提供服务）；请勿在平台提交患者个人隐私、临床病历、人类遗传资源或涉密研究资料。</p>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">

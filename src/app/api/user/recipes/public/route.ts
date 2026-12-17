@@ -10,9 +10,6 @@ export async function GET(request: NextRequest) {
     if (id) {
       const recipe = await prisma.userCreatedRecipe.findFirst({
         where: { id, status: 'approved', ownerScope: 'personal' },
-        include: {
-          user: { select: { name: true, wechatNickname: true, displayAvatarUrl: true } },
-        },
       });
       if (!recipe) {
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 });
@@ -26,9 +23,9 @@ export async function GET(request: NextRequest) {
           content: JSON.parse(recipe.content),
           createdAt: recipe.createdAt,
           updatedAt: recipe.updatedAt,
-          authorName: recipe.user?.name ?? null,
-          wechatNickname: recipe.user?.wechatNickname ?? null,
-          displayAvatarUrl: recipe.user?.displayAvatarUrl ?? null,
+          authorName: null,
+          wechatNickname: null,
+          displayAvatarUrl: null,
         },
       });
     }
@@ -40,9 +37,6 @@ export async function GET(request: NextRequest) {
       where,
       orderBy: { updatedAt: 'desc' },
       take: 200,
-      include: {
-        user: { select: { name: true, wechatNickname: true, displayAvatarUrl: true } },
-      },
     });
 
     return NextResponse.json({
@@ -54,9 +48,9 @@ export async function GET(request: NextRequest) {
         content: JSON.parse(r.content),
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
-        authorName: r.user?.name ?? null,
-        wechatNickname: r.user?.wechatNickname ?? null,
-        displayAvatarUrl: r.user?.displayAvatarUrl ?? null,
+        authorName: null,
+        wechatNickname: null,
+        displayAvatarUrl: null,
       })),
     });
   } catch (error) {

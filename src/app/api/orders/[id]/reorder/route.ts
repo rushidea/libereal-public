@@ -5,7 +5,9 @@ import { prisma } from '@/lib/prisma';
 import { productPool, storefrontStock, variantPool } from '@/lib/inventory/fulfillment-decision';
 import { PRODUCT_LIST_SELECT } from '@/lib/prisma-selects';
 import { getProductDisplayPrice, isFormalMemberUser } from '@/lib/product-pricing';
-import { isProtectedBrandProduct, resolveProtectedBrandPolicySet, type ProtectedBrandPolicySet } from '@/lib/product-display';
+import { isProtectedBrandProduct, resolveBrandDisplayPolicy, resolveProtectedBrandPolicySet, type ProtectedBrandPolicySet } from '@/lib/product-display';
+import { computeBrandDefaultPrice } from '@/lib/supplier-quote-policy';
+import { hasValidPromoPrice } from '@/lib/cart-promotions/matching';
 import { canReorderFromOrderStatus } from '@/lib/order-domain';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
@@ -36,7 +38,20 @@ function toCartProduct(
   const selectedPrice = variant?.price ?? price;
   const selectedOriginalPrice = variant?.originalPrice ?? originalPrice;
   const selectedPromotionalPrice = variant?.promotionalPrice ?? promotionalPrice;
-  const requiresInquiry = product.pricingMode === 'inquiry' || isProtectedBrandProduct(product, protectedBrands);
+  const brandPolicy = resolveBrandDisplayPolicy(product, protectedBrands);
+  const requiresInquiry = product.pricingMode === 'inquiry' || isProtectedBrandProduct({
+    brand: product.brand,
+    brandRecordId: product.brandRecordId,
+    originalPrice: selectedOriginalPrice,
+    promotionalPrice: selectedPromotionalPrice,
+  }, protectedBrands);
+  const brandDefaultPrice = !requiresInquiry && brandPolicy?.defaultDiscountRate != null
+    ? computeBrandDefaultPrice(selectedOriginalPrice, brandPolicy.defaultDiscountRate)
+    : null;
+  const effectivePrice = brandDefaultPrice ?? selectedPrice;
+  const effectivePromotionalPrice = brandDefaultPrice != null && hasValidPromoPrice(selectedPromotionalPrice) && selectedPromotionalPrice! >= brandDefaultPrice
+    ? null
+    : selectedPromotionalPrice;
 
   return {
     ...rest,
@@ -49,9 +64,9 @@ function toCartProduct(
     displayPrice: requiresInquiry ? { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false } : getProductDisplayPrice({
       brand: product.brand,
       pricingMode: product.pricingMode,
-      price: selectedPrice,
+      price: effectivePrice,
       originalPrice: selectedOriginalPrice,
-      promotionalPrice: selectedPromotionalPrice,
+      promotionalPrice: effectivePromotionalPrice,
     }, { isFormalMember }),
   };
 }

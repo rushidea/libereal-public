@@ -832,6 +832,9 @@ export default function InquiryPage() {
                 <textarea id="inquiry-notes" rows={3} placeholder="如：需要 COA 文档、指定批号、催单等..."
                   value={form.notes} onChange={(e) => setForm(form => ({...form, notes: e.target.value }))}
                   className={`w-full resize-none px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`} />
+                <p className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
+                  请勿在备注或附件信息中填写患者个人隐私、临床病历、人类遗传资源数据或涉密实验资料。
+                </p>
               </div>
 
               {rateLimitError && (
@@ -855,7 +858,7 @@ export default function InquiryPage() {
                   </span>
                 </LoadingButton>
                 <span className="sr-only" role="status">{submitting ? '正在提交询价' : ''}</span>
-                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] text-center mt-2">提交即表示您同意我们的 <a href="/privacy" className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>隐私政策</a> 和 <a href="/terms" className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>销售条款</a></p>
+                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] text-center mt-2">提交即表示您同意我们的 <a href="/privacy" className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>隐私政策</a> 和 <a href="/legal/sales-terms" className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>销售条款</a></p>
               </div>
             </form>
           </div>
