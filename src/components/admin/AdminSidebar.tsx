@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -42,6 +42,7 @@ interface TodoCounts {
 }
 
 const ADMIN_SIDEBAR_SECTIONS_KEY = 'admin-sidebar-sections';
+const ADMIN_SIDEBAR_SECTIONS_EVENT = 'admin-sidebar-sections-change';
 
 const NAV_SECTIONS: NavSection[] = [
   {
@@ -105,13 +106,47 @@ const DEFAULT_COLLAPSED_SECTIONS: Record<string, boolean> = Object.fromEntries(
   NAV_SECTIONS.filter((section) => section.defaultCollapsed).map((section) => [section.id, true]),
 );
 
-function readCollapsedSections(): Record<string, boolean> {
+let cachedSectionsRaw: string | null | undefined;
+let cachedSectionsValue: Record<string, boolean> = DEFAULT_COLLAPSED_SECTIONS;
+
+function subscribeCollapsedSections(onStoreChange: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', onStoreChange);
+  window.addEventListener(ADMIN_SIDEBAR_SECTIONS_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener('storage', onStoreChange);
+    window.removeEventListener(ADMIN_SIDEBAR_SECTIONS_EVENT, onStoreChange);
+  };
+}
+
+function setCollapsedSectionsSnapshot(next: Record<string, boolean>) {
+  try {
+    const serialized = JSON.stringify(next);
+    localStorage.setItem(ADMIN_SIDEBAR_SECTIONS_KEY, serialized);
+    cachedSectionsRaw = serialized;
+    cachedSectionsValue = next;
+  } catch {
+    // ignore storage quota errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(ADMIN_SIDEBAR_SECTIONS_EVENT));
+  }
+}
+
+function getCollapsedSectionsSnapshot(): Record<string, boolean> {
   try {
     const raw = localStorage.getItem(ADMIN_SIDEBAR_SECTIONS_KEY);
-    if (!raw) return DEFAULT_COLLAPSED_SECTIONS;
+    if (raw === cachedSectionsRaw) return cachedSectionsValue;
+    if (!raw) {
+      cachedSectionsRaw = raw;
+      cachedSectionsValue = DEFAULT_COLLAPSED_SECTIONS;
+      return cachedSectionsValue;
+    }
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return { ...DEFAULT_COLLAPSED_SECTIONS, ...(parsed as Record<string, boolean>) };
+      cachedSectionsRaw = raw;
+      cachedSectionsValue = { ...DEFAULT_COLLAPSED_SECTIONS, ...(parsed as Record<string, boolean>) };
+      return cachedSectionsValue;
     }
   } catch {
     // ignore invalid storage payload
@@ -151,24 +186,18 @@ export default function AdminSidebar({ collapsed = false, onToggleCollapse }: Ad
   const { ok: accessOk, permissionList } = useAdminAccess();
   const [showMore, setShowMore] = useState(false);
   const [navHidden, setNavHidden] = useState(false);
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(DEFAULT_COLLAPSED_SECTIONS);
+  const collapsedSections = useSyncExternalStore(
+    subscribeCollapsedSections,
+    getCollapsedSectionsSnapshot,
+    () => DEFAULT_COLLAPSED_SECTIONS,
+  );
   const [todoCounts, setTodoCounts] = useState<TodoCounts>({ orders: 0, inquiries: 0, users: 0, community: 0, organizations: 0 });
   const permissions = accessOk ? permissionList : null;
 
-  useEffect(() => {
-    setCollapsedSections(readCollapsedSections());
-  }, []);
-
   const toggleSection = (sectionId: string) => {
-    setCollapsedSections((current) => {
-      const next = { ...current, [sectionId]: !current[sectionId] };
-      try {
-        localStorage.setItem(ADMIN_SIDEBAR_SECTIONS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
-      return next;
-    });
+    const current = getCollapsedSectionsSnapshot();
+    const next = { ...current, [sectionId]: !current[sectionId] };
+    setCollapsedSectionsSnapshot(next);
   };
 
   const visibleSections = NAV_SECTIONS.map((section) => ({

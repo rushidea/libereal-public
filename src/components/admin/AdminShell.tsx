@@ -1,28 +1,45 @@
 'use client';
 
 import { ShieldAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import { AdminAccessProvider, useAdminAccess } from '@/components/admin/workbench/AdminAccessContext';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const ADMIN_SIDEBAR_COLLAPSED_KEY = 'admin-sidebar-collapsed';
+const SIDEBAR_COLLAPSED_EVENT = 'admin-sidebar-collapsed-change';
+
+function subscribeSidebarCollapsed(onStoreChange: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', onStoreChange);
+  window.addEventListener(SIDEBAR_COLLAPSED_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener('storage', onStoreChange);
+    window.removeEventListener(SIDEBAR_COLLAPSED_EVENT, onStoreChange);
+  };
+}
+
+function getSidebarCollapsedSnapshot(): boolean {
+  try {
+    return localStorage.getItem(ADMIN_SIDEBAR_COLLAPSED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 function AdminShellContent({ children }: { children: React.ReactNode }) {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const sidebarCollapsed = useSyncExternalStore(subscribeSidebarCollapsed, getSidebarCollapsedSnapshot, () => false);
   const { mfaRequired } = useAdminAccess();
 
-  useEffect(() => {
-    setSidebarCollapsed(localStorage.getItem(ADMIN_SIDEBAR_COLLAPSED_KEY) === 'true');
-  }, []);
-
   const toggleSidebar = () => {
-    setSidebarCollapsed((current) => {
-      const next = !current;
+    const next = !getSidebarCollapsedSnapshot();
+    try {
       localStorage.setItem(ADMIN_SIDEBAR_COLLAPSED_KEY, String(next));
-      return next;
-    });
+    } catch {
+      // ignore storage quota errors
+    }
+    window.dispatchEvent(new Event(SIDEBAR_COLLAPSED_EVENT));
   };
 
   return (

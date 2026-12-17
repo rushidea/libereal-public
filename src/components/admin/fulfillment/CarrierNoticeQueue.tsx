@@ -32,7 +32,7 @@ export default function CarrierNoticeQueue({
   const [rows, setRows] = useState<CarrierNotice[]>([]);
   const [loadedOnce, setLoadedOnce] = useState(false);
   const [next, setNext] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(embedded);
   const [error, setError] = useState('');
 
   const load = useCallback(async (after?: string) => {
@@ -64,10 +64,32 @@ export default function CarrierNoticeQueue({
   }, [loadedOnce, onCountLoaded, rows.length]);
 
   useEffect(() => {
-    if (embedded) {
-      void load();
-    }
-  }, [embedded, load]);
+    if (!embedded) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch('/api/admin/fulfillment/notices', { cache: 'no-store' });
+        const result = await response.json();
+        if (cancelled) return;
+        if (!response.ok || !Array.isArray(result.notices)) {
+          throw new Error(result.error || '待核通知暂时无法读取');
+        }
+        setRows(result.notices);
+        setLoadedOnce(true);
+        setNext(result.next ?? null);
+        setError('');
+      } catch (cause) {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : '待核通知暂时无法读取');
+        }
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [embedded]);
 
   function copyTracking(trackingNumber: string) {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
