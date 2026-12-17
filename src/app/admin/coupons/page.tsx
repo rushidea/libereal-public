@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Check, Send, Ticket, X } from 'lucide-react';
+import { Check, Send, Ticket, Trash2, X } from 'lucide-react';
 import {
   AdminConfirmDialog,
   AdminDrawer,
@@ -41,6 +41,7 @@ type CouponRow = {
   approvalStatus: string;
   description: string | null;
   maxUses: number;
+  usedCount?: number;
   scopeType: string;
   scopeTargets: string;
   _count?: { instances: number };
@@ -132,6 +133,9 @@ export default function AdminCouponsPage() {
 
   const [approvalConfirm, setApprovalConfirm] = useState<ApprovalConfirmation>(null);
   const [approvalBusy, setApprovalBusy] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<CouponRow | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const [issueTarget, setIssueTarget] = useState<CouponRow | null>(null);
   const [issueUserId, setIssueUserId] = useState('');
@@ -363,6 +367,49 @@ export default function AdminCouponsPage() {
       setApprovalConfirm(null);
     } finally {
       setApprovalBusy(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || !canWrite || deleteBusy || mfaPending) return;
+    const coupon = deleteTarget;
+    setDeleteBusy(true);
+    setError('');
+    setAuthenticatorHref(null);
+    setMessage('');
+    try {
+      const result = await runWithMfa(async (grantToken) => {
+        const response = await fetch(`/api/admin/coupons/${coupon.id}`, {
+          method: 'DELETE',
+          headers: stepUpHeaders(grantToken),
+        });
+        const data = await response.json().catch(() => ({})) as { error?: unknown; message?: string };
+        return { status: response.status, ok: response.ok, error: data.error, data };
+      });
+      if (result.kind === 'cancelled' || result.kind === 'busy') return;
+      if (result.kind === 'authenticator-required') {
+        setError(result.message);
+        setAuthenticatorHref(result.href);
+        setDeleteTarget(null);
+        return;
+      }
+      if (!result.response.ok) {
+        setError(adminErrorMessage(result.response.error, { status: result.response.status, fallback: '删除券模板失败' }));
+        setDeleteTarget(null);
+        return;
+      }
+      if (editing === coupon.id) {
+        reset();
+        setDrawerOpen(false);
+      }
+      setDeleteTarget(null);
+      setMessage(result.response.data.message || '券模板已删除');
+      await load();
+    } catch {
+      setError('删除券模板时发生网络错误，请稍后重试');
+      setDeleteTarget(null);
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -656,6 +703,16 @@ export default function AdminCouponsPage() {
                                 >
                                   编辑
                                 </button>
+                                <button
+                                  type="button"
+                                  disabled={deleteBusy || mfaPending || (coupon.usedCount ?? 0) > 0}
+                                  title={(coupon.usedCount ?? 0) > 0 ? '已有核销记录，不允许删除' : undefined}
+                                  className={`${uiSurfaces.buttonDanger} ${workbenchControl} ${workbenchDanger} gap-1 text-xs`}
+                                  onClick={() => setDeleteTarget(coupon)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  删除
+                                </button>
                               </div>
                             </td>
                           )}
@@ -731,6 +788,16 @@ export default function AdminCouponsPage() {
                             onClick={() => edit(coupon)}
                           >
                             编辑
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deleteBusy || mfaPending || (coupon.usedCount ?? 0) > 0}
+                            title={(coupon.usedCount ?? 0) > 0 ? '已有核销记录，不允许删除' : undefined}
+                            className={`${uiSurfaces.buttonDanger} ${workbenchControl} ${workbenchDanger} gap-1 text-xs`}
+                            onClick={() => setDeleteTarget(coupon)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            删除
                           </button>
                         </div>
                       )}
@@ -935,6 +1002,21 @@ export default function AdminCouponsPage() {
         loading={approvalBusy || mfaPending}
         onCancel={() => { if (!approvalBusy && !mfaPending) setApprovalConfirm(null); }}
         onConfirm={() => void confirmApproval()}
+      />
+
+      <AdminConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="确认删除券模板？"
+        description={deleteTarget
+          ? (deleteTarget._count?.instances ?? 0) > 0
+            ? `删除「${deleteTarget.name}」后将同时移除其已发放但未核销的 ${deleteTarget._count?.instances} 张券码，此操作不可恢复。`
+            : `将永久删除券模板「${deleteTarget.name}」，此操作不可恢复。`
+          : undefined}
+        confirmLabel="确认删除"
+        tone="danger"
+        loading={deleteBusy || mfaPending}
+        onCancel={() => { if (!deleteBusy && !mfaPending) setDeleteTarget(null); }}
+        onConfirm={() => void confirmDelete()}
       />
 
       <AdminDrawer

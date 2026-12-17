@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Plus, X } from 'lucide-react';
+import { Check, Copy, Plus, X } from 'lucide-react';
 import {
   AdminConfirmDialog,
   AdminDrawer,
@@ -115,6 +115,8 @@ export default function PromotionsPage() {
   const [legacy, setLegacy] = useState<{ type: string; value: string } | null>(null);
   const [originalDates, setOriginalDates] = useState<{ startsAt: string; endsAt: string } | null>(null);
   const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [longTerm, setLongTerm] = useState(false);
@@ -204,6 +206,7 @@ export default function PromotionsPage() {
     setLegacy(null);
     setOriginalDates(null);
     setName('');
+    setCode('');
     setStartsAt('');
     setEndsAt('');
     setLongTerm(false);
@@ -249,6 +252,12 @@ export default function PromotionsPage() {
       setError('请填写活动名称和有效期');
       return;
     }
+    const trimmedCode = code.trim().toUpperCase();
+    const editingOriginalCode = editing ? (promotions.find((p) => p.id === editing)?.code ?? '') : '';
+    if (editing && editingOriginalCode && !trimmedCode) {
+      setError('请填写活动码');
+      return;
+    }
     let parsed: PromotionDefinition | null = null;
     if (legacy) {
       const value = Number(legacy.value);
@@ -279,6 +288,7 @@ export default function PromotionsPage() {
           : new Date(endsAt).toISOString();
       const body = JSON.stringify({
         name,
+        ...(trimmedCode ? { code: trimmedCode } : {}),
         startsAt: originalDates && startsAt === localDate(originalDates.startsAt) ? originalDates.startsAt : new Date(startsAt).toISOString(),
         endsAt: endDate,
         ...(editing ? {} : { status: 'draft' }),
@@ -436,6 +446,7 @@ export default function PromotionsPage() {
     const openEnded = isOpenEndedPromotionEnd(promotion.endsAt);
     setEditing(promotion.id);
     setName(promotion.name);
+    setCode(promotion.code ?? '');
     setStartsAt(localDate(promotion.startsAt));
     setEndsAt(openEnded ? '' : localDate(promotion.endsAt));
     setLongTerm(openEnded);
@@ -648,7 +659,7 @@ export default function PromotionsPage() {
     return promotions.filter((p) => {
       if (statusFilter !== 'all' && p.status !== statusFilter) return false;
       if (!q) return true;
-      if (p.name.toLowerCase().includes(q)) return true;
+      if (p.name.toLowerCase().includes(q) || (p.code?.toLowerCase().includes(q) ?? false)) return true;
       return p.products.some((entry) => (
         entry.product.name.toLowerCase().includes(q)
         || entry.product.catalogNumber.toLowerCase().includes(q)
@@ -696,7 +707,7 @@ export default function PromotionsPage() {
           value={listSearch}
           onSearch={setListSearch}
           searchLabel="搜索促销活动"
-          placeholder="搜索活动名称或参与商品货号"
+          placeholder="搜索活动码、活动名称或参与商品货号"
           hasActiveFilters={Boolean(listSearch || statusFilter !== 'all')}
           onReset={listSearch || statusFilter !== 'all' ? () => { setListSearch(''); setStatusFilter('all'); } : undefined}
         />
@@ -714,6 +725,26 @@ export default function PromotionsPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className={`text-base font-medium ${uiSurfaces.titleText}`}>{promotion.name}</h2>
+                    {promotion.code && (
+                      <span className={`inline-flex items-center gap-1 font-mono text-xs ${uiSurfaces.badge}`}>
+                        <span>{promotion.code}</span>
+                        <button
+                          type="button"
+                          aria-label={`复制活动码 ${promotion.code}`}
+                          title="复制活动码"
+                          className={`rounded p-0.5 transition-colors hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(promotion.code!);
+                            setCopiedCodeId(promotion.id);
+                            window.setTimeout(() => setCopiedCodeId((curr) => (curr === promotion.id ? null : curr)), 1500);
+                          }}
+                        >
+                          {copiedCodeId === promotion.id
+                            ? <Check className="h-3 w-3 text-[var(--brand-color-success-text)]" aria-hidden="true" />
+                            : <Copy className="h-3 w-3 opacity-70" aria-hidden="true" />}
+                        </button>
+                      </span>
+                    )}
                     <span className={statusBadgeClass(promotion.status)}>{statuses[promotion.status] ?? promotion.status}</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -841,6 +872,7 @@ export default function PromotionsPage() {
           <fieldset disabled={saving || mfaPending || !canWrite} className="space-y-4">
             <div className="grid gap-3 md:grid-cols-2">
               <label className="space-y-1 text-sm">活动名称<input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} /></label>
+              <label className="space-y-1 text-sm">活动码<input className={`${inputClass} font-mono uppercase`} value={code} placeholder="留空自动生成，如 PROMO-2026Q4" onChange={(event) => setCode(event.target.value.toUpperCase())} /></label>
               {legacy ? (
                 <label className="space-y-1 text-sm">
                   原活动类型：{legacy.type}；优惠值（比例以 0–1 表示）

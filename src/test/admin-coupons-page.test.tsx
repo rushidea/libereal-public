@@ -39,6 +39,8 @@ describe('AdminCouponsPage workbench', () => {
   it('supports Chinese status badges, approval confirmation, coupon issuance drawer, and MFA replay', async () => {
     const requests: Array<{ url: string; method: string; body?: string; headers?: Record<string, string> }> = [];
     let issueCalls = 0;
+    let deleteCalls = 0;
+    let currentCoupons = [...sampleCoupons];
 
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
@@ -50,9 +52,15 @@ describe('AdminCouponsPage workbench', () => {
       });
       if (url.includes('/api/admin/access')) return Response.json({ permissions: ['pricing.read', 'pricing.write'] });
       if (url.endsWith('/discount-templates/brands')) return Response.json({ brands: ['Abcam'] });
-      if (url.endsWith('/api/admin/coupons') && method === 'GET') return Response.json(sampleCoupons);
+      if (url.endsWith('/api/admin/coupons') && method === 'GET') return Response.json(currentCoupons);
       if (url.endsWith('/api/admin/coupons/cp-pending') && method === 'PATCH') {
         return Response.json({ success: true, message: '券模板已授权' });
+      }
+      if (url.endsWith('/api/admin/coupons/cp-pending') && method === 'DELETE') {
+        deleteCalls += 1;
+        if (deleteCalls === 1) return Response.json({ error: 'Admin MFA required' }, { status: 403 });
+        currentCoupons = currentCoupons.filter((c) => c.id !== 'cp-pending');
+        return Response.json({ success: true, id: 'cp-pending', message: '券模板已删除' });
       }
       if (url.endsWith('/api/admin/coupons') && method === 'POST') {
         issueCalls += 1;
@@ -94,6 +102,22 @@ describe('AdminCouponsPage workbench', () => {
     const postCalls = requests.filter((r) => r.url.endsWith('/api/admin/coupons') && r.method === 'POST');
     expect(postCalls).toHaveLength(2);
     expect(postCalls[1].headers?.['X-Step-Up-Token']).toBe('grant-issue-1');
+
+    // Delete unredeemed coupon template via confirmation dialog + MFA replay
+    fireEvent.click(screen.getAllByRole('button', { name: '删除' })[0]);
+    await screen.findByText('确认删除券模板？');
+    fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
+
+    await waitFor(() => expect(mfa.begin).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await mfa.begin.mock.calls[1][0]('grant-delete-1');
+    });
+
+    await screen.findByText('券模板已删除');
+    await waitFor(() => expect(screen.queryByText('立减 50 无门槛')).not.toBeInTheDocument());
+    const delCalls = requests.filter((r) => r.url.endsWith('/api/admin/coupons/cp-pending') && r.method === 'DELETE');
+    expect(delCalls).toHaveLength(2);
+    expect(delCalls[1].headers?.['X-Step-Up-Token']).toBe('grant-delete-1');
   });
 
   it('hides write form actions and row buttons when read-only (pricing.read only)', async () => {
@@ -111,5 +135,6 @@ describe('AdminCouponsPage workbench', () => {
     expect(screen.queryByRole('button', { name: '+ 新建券模板' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '授权通过' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '发券' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument();
   });
 });

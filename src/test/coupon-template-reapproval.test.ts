@@ -13,7 +13,7 @@ vi.mock('@/lib/admin-mfa-settings', () => ({
   requiresAdminMfaForPermission: vi.fn(async () => false),
 }));
 
-import { PATCH } from '@/app/api/admin/coupons/[id]/route';
+import { DELETE, PATCH } from '@/app/api/admin/coupons/[id]/route';
 
 const approvedAt = new Date('2026-10-01T00:00:00.000Z');
 
@@ -168,5 +168,65 @@ describe('PATCH /api/admin/coupons/[id] action=update', () => {
       approvedBy: 'keeper',
       approvedAt,
     });
+  });
+});
+
+describe('DELETE /api/admin/coupons/[id]', () => {
+  beforeAll(() => { getTestDb(); });
+  afterAll(() => { closeTestDb(); });
+  beforeEach(() => {
+    clearAllTables(getTestDb());
+    seedAdmin(getTestDb());
+  });
+
+  function deleteCoupon(id: string) {
+    return DELETE(
+      new Request(`http://localhost/api/admin/coupons/${id}`, { method: 'DELETE' }),
+      { params: Promise.resolve({ id }) },
+    );
+  }
+
+  it('deletes an unredeemed coupon template, cascades unredeemed instances, and records an audit log', async () => {
+    const coupon = await seedUnrestricted('DEL-UNUSED');
+    const response = await deleteCoupon(coupon.id);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      success: true,
+      id: coupon.id,
+      deletedInstances: 1,
+    });
+    expect(await prisma.coupon.findUnique({ where: { id: coupon.id } })).toBeNull();
+    expect(await prisma.couponInstance.findUnique({ where: { code: 'DEL-UNUSED' } })).toBeNull();
+    const audit = await prisma.auditLog.findFirst({
+      where: { targetType: 'Coupon', targetId: coupon.id, action: 'coupon.delete' },
+    });
+    expect(audit).not.toBeNull();
+    expect(JSON.parse(audit!.beforeData!)).toMatchObject({
+      id: coupon.id,
+      deletedInstanceCount: 1,
+    });
+  });
+
+  it('refuses deletion with 409 when any instance was redeemed or usedCount > 0', async () => {
+    const coupon = await seedUnrestricted('DEL-USED');
+    await prisma.couponInstance.update({
+      where: { code: 'DEL-USED' },
+      data: { status: 'used', redeemedOrderId: 'order-123' },
+    });
+    await prisma.coupon.update({ where: { id: coupon.id }, data: { usedCount: 1 } });
+
+    const response = await deleteCoupon(coupon.id);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error: expect.stringContaining('已有核销记录'),
+    });
+    expect(await prisma.coupon.findUnique({ where: { id: coupon.id } })).not.toBeNull();
+    expect(await prisma.couponInstance.findUnique({ where: { code: 'DEL-USED' } })).not.toBeNull();
+  });
+
+  it('returns 404 when the coupon template does not exist', async () => {
+    const response = await deleteCoupon('missing-coupon-id');
+    expect(response.status).toBe(404);
   });
 });

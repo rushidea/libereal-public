@@ -186,3 +186,83 @@ async function updateCouponTemplate(
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
+
+/** 删除券模板（仅允许删除从未被订单核销的模板，同步级联清理未核销券码并记录审计日志）。权限：pricing.write。 */
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const preliminary = await ensurePricingWriteSession();
+  if (preliminary instanceof NextResponse) return preliminary;
+
+  const auth = await authorizePricingWriteRequest(request);
+  if (auth instanceof NextResponse) return auth;
+
+  const { id } = await params;
+
+  try {
+    const coupon = await prisma.coupon.findUnique({ where: { id } });
+    if (!coupon) return NextResponse.json({ error: '券模板不存在' }, { status: 404 });
+
+    const redeemedCount = await prisma.couponInstance.count({
+      where: { couponId: id, OR: [{ status: 'used' }, { redeemedOrderId: { not: null } }] },
+    });
+    if (coupon.usedCount > 0 || redeemedCount > 0) {
+      return NextResponse.json(
+        { error: '该券模板已有核销记录，为保留订单与财务审计链路不允许删除' },
+        { status: 409 },
+      );
+    }
+
+    const consumeErr = await auth.consume();
+    if (consumeErr) return consumeErr;
+
+    const deletedInstances = await prisma.$transaction(async (tx) => {
+      const current = await tx.coupon.findUnique({ where: { id } });
+      if (!current) throw new Error('COUPON_NOT_FOUND');
+
+      const txRedeemedCount = await tx.couponInstance.count({
+        where: { couponId: id, OR: [{ status: 'used' }, { redeemedOrderId: { not: null } }] },
+      });
+      if (current.usedCount > 0 || txRedeemedCount > 0) {
+        throw new Error('COUPON_HAS_REDEEMED');
+      }
+
+      const totalInstances = await tx.couponInstance.count({ where: { couponId: id } });
+      await tx.coupon.delete({ where: { id } });
+      await tx.auditLog.create({
+        data: {
+          actorId: auth.admin.id ?? null,
+          actorEmail: auth.admin.email ?? null,
+          action: 'coupon.delete',
+          resource: 'pricing',
+          targetType: 'Coupon',
+          targetId: current.id,
+          beforeData: JSON.stringify({ ...current, deletedInstanceCount: totalInstances }),
+        },
+      });
+      return totalInstances;
+    });
+
+    return NextResponse.json({
+      success: true,
+      id,
+      deletedInstances,
+      message: deletedInstances > 0
+        ? `已删除券模板，并同步清理 ${deletedInstances} 张未核销券码`
+        : '券模板已删除',
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === 'COUPON_NOT_FOUND') {
+      return NextResponse.json({ error: '券模板不存在' }, { status: 404 });
+    }
+    if (err instanceof Error && err.message === 'COUPON_HAS_REDEEMED') {
+      return NextResponse.json(
+        { error: '该券模板已有核销记录，为保留订单与财务审计链路不允许删除' },
+        { status: 409 },
+      );
+    }
+    console.error('[admin/coupons DELETE]', err);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}

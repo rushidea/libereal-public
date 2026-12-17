@@ -22,6 +22,7 @@ beforeEach(() => {
     INSERT INTO ProductVariant (id, productId, catalogNumber, spec, originalPrice) VALUES ('roll','sample-addon','PVDF-ROLL','卷',200);`);
   db.exec(readFileSync('prisma/migrations/20261030100000_add_promotion_create_receipt/migration.sql', 'utf8'));
   db.exec(readFileSync('prisma/migrations/20261030110000_add_promotion_catalog_selection/migration.sql', 'utf8'));
+  db.exec(readFileSync('prisma/migrations/20261218000000_add_promotion_code/migration.sql', 'utf8'));
   repository = new PromotionRepository(db);
 });
 afterEach(() => db.close());
@@ -198,4 +199,36 @@ it('暂停期间显式更改选择后，重新发布建立新的规格冻结', (
     { productId: 'sample-main', variantId: null, groupKey: 'main', referenceCents: 10000 },
     { productId: 'sample-addon', variantId: 'sheet', groupKey: 'addon', referenceCents: 25000 },
   ]);
+});
+it('迁移回填已有活动码，创建自动生码并校验自定义活动码唯一性与格式', () => {
+  const preMigrationDb = new Database(':memory:');
+  try {
+    preMigrationDb.exec(`
+      CREATE TABLE Promotion (id TEXT PRIMARY KEY,name TEXT,type TEXT,value REAL,status TEXT,startsAt INTEGER,endsAt INTEGER,priority INTEGER,exclusive INTEGER,createdBy TEXT,createdAt INTEGER,updatedAt INTEGER,ruleDefinition TEXT,ruleVersion INTEGER);
+      INSERT INTO Promotion (id,name,type,value,status,startsAt,endsAt,priority,exclusive,createdAt,updatedAt) VALUES
+        ('p-old-1', '历史活动A', 'discount_rate', 0.8, 'active', 1000, 2000, 0, 1, 100, 100),
+        ('p-old-2', '历史活动B', 'fixed_price', 10, 'paused', 1000, 2000, 0, 1, 200, 200);
+    `);
+    preMigrationDb.exec(readFileSync('prisma/migrations/20261218000000_add_promotion_code/migration.sql', 'utf8'));
+    const rows = preMigrationDb.prepare('SELECT id, code FROM Promotion ORDER BY createdAt ASC').all() as Array<{ id: string; code: string }>;
+    expect(rows).toEqual([
+      { id: 'p-old-1', code: 'PROMO-0001' },
+      { id: 'p-old-2', code: 'PROMO-0002' },
+    ]);
+  } finally {
+    preMigrationDb.close();
+  }
+
+  const auto = repository.save(input, 'admin');
+  expect(auto.code).toMatch(/^PROMO-\d{8}-[A-Z0-9]{4}$/);
+
+  const custom = repository.save({ ...input, code: ' q4-abcam_01 ' }, 'admin');
+  expect(custom.code).toBe('Q4-ABCAM_01');
+
+  expect(() => repository.save({ ...input, code: 'q4-abcam_01' }, 'admin')).toThrow('PROMOTION_CODE_CONFLICT');
+  expect(() => repository.save({ ...input, code: '-bad!' }, 'admin')).toThrow('INVALID_PROMOTION_CODE');
+  expect(() => repository.save({ code: auto.code!, expectedVersion: custom.ruleVersion }, 'admin', custom.id)).toThrow('PROMOTION_CODE_CONFLICT');
+
+  const edited = repository.save({ code: 'q4-abcam_02', expectedVersion: custom.ruleVersion }, 'admin', custom.id);
+  expect(edited.code).toBe('Q4-ABCAM_02');
 });
