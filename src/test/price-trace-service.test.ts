@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { deriveCardCode8 } from '@/lib/price-trace/codec';
 import {
+  batchLookupPriceTrace,
   formatUtc8Date,
   issuePriceTrace,
   lookupPriceTrace,
@@ -253,6 +254,23 @@ describe('price-trace DB service & hash-chain ledger integration', () => {
     expect(masterLookup.mode).toBe('exact');
     expect(masterLookup.matches).toHaveLength(1);
     expect(masterLookup.matches[0]?.entry.seq).toBe(2);
+    expect(issued1.lattice).toEqual({
+      mode: 'camera-robust',
+      deltaB: 12,
+      deltaY: 2,
+      cellPx: 12,
+    });
+
+    // 3b. Batch lookup supports mixed 6-char masterCode + 8-char Crockford code & ignores invalid tokens
+    const code8For2 = deriveCardCode8(issued2.masterCode!, 'card:SKU-002');
+    const batch = await batchLookupPriceTrace(
+      ['BAD!!', 'ZZZZZZ', code8For2, issued1.masterCode!, issued1.masterCode!],
+      { prisma: testPrisma, env: ENABLED_ENV },
+    );
+    expect(batch.keyRingConfigured).toBe(true);
+    expect(batch.queriedCodes).toEqual(['BAD!!', 'ZZZZZZ', code8For2, issued1.masterCode!]);
+    expect(batch.matches.map((m) => m.entry.seq)).toEqual([2, 1]);
+    expect(batch.matches.every((m) => m.blockValid)).toBe(true);
 
     // 4. Seal daily UTC+8 anchor and verify Merkle proof
     const utc8Date = formatUtc8Date(fixedClock());
