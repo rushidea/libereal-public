@@ -64,19 +64,21 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
       const data = await dependencies.client.$transaction(async (tx) => {
         const identities = (await resolveUnifiedPricingIdentities(tx, { lines })).items;
         const products = await tx.product.findMany({ where: { id: { in: [...new Set(identities.map((item) => item.productId))] } },
-          select: { id: true, price: true, pricingMode: true, brand: true, brandRecordId: true,
-            variants: { select: { id: true, price: true } } } });
+          select: { id: true, price: true, promotionalPrice: true, pricingMode: true, brand: true, brandRecordId: true,
+            variants: { select: { id: true, price: true, promotionalPrice: true } } } });
         const productMap = new Map(await Promise.all(products.map(async (item) => [item.id, {
           ...item, requiresQuote: item.pricingMode === 'inquiry' || await usesProtectedBrandPricing(tx, item),
         }] as const)));
         const uncertain = new Set<string>(); const inquiry = new Set<string>();
-        for (const item of identities) {
+        for (const [index, item] of identities.entries()) {
           const product = productMap.get(item.productId); if (!product) throw new Error('INVALID_PROMOTION_PRODUCT');
           if (product.requiresQuote) { inquiry.add(item.id); continue; }
           const variant = item.variantId ? product.variants.find((entry) => entry.id === item.variantId) : null;
           if (item.variantId && !variant) throw new Error('INVALID_PROMOTION_VARIANT');
           const base = variant ? variant.price : product.price;
-          if (!hasValidPromoPrice(base)) uncertain.add(item.id);
+          const promo = variant ? variant.promotionalPrice : product.promotionalPrice;
+          const hasPromoFallback = !lines[index].promoMark && hasValidPromoPrice(promo);
+          if (!hasValidPromoPrice(base) && !hasPromoFallback) uncertain.add(item.id);
         }
         const now = new Date();
         const optional = new Set(uncertain);

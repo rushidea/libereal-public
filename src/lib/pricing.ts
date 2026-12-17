@@ -718,7 +718,14 @@ export async function verifyAndPriceItems(
       if (promotionEvidence) {
         promotionEvidence = { ...promotionEvidence, referencePriceApplied: referenceApplies, referencePriceEligible: inReferenceScope };
       }
-      if (!quoteRequired && product && (discountPriority || referenceApplies || product.price > 0 || (variant?.price || 0) > 0)) {
+      const isPromoLine = Boolean(item.promoMark);
+      const hasRegularBase = variant ? variant.price > 0 : Boolean(product && product.price > 0);
+      const promoOnlyPrice = !quoteRequired && product && !discountPriority && !referenceApplies && !isPromoLine && !hasRegularBase
+        ? (variant
+            ? (typeof variant.promotionalPrice === 'number' && Number.isFinite(variant.promotionalPrice) && variant.promotionalPrice > 0 ? variant.promotionalPrice : null)
+            : (typeof product.promotionalPrice === 'number' && Number.isFinite(product.promotionalPrice) && product.promotionalPrice > 0 ? product.promotionalPrice : null))
+        : null;
+      if (!quoteRequired && product && (discountPriority || referenceApplies || hasRegularBase || promoOnlyPrice !== null)) {
         const activeDatabasePromotionIds = new Set(activePromotionLinks.map((link) => link.promotion.id));
         const promotions: PromotionCandidate[] = activePromotionLinks.map((link) => ({
             id: link.promotion.id,
@@ -756,14 +763,14 @@ export async function verifyAndPriceItems(
         }
         if (manualAdjustment && !context.allowManualAdjustment) throw new Error('MANUAL_PRICE_ADJUSTMENT_FORBIDDEN');
         // 促销标记行（换购/赠品）：按原价计价，不叠加会员/品牌折扣与促销价（优惠由下单 API 统一扣减）
-        const isPromoLine = Boolean(item.promoMark);
+        const usePromoOnlyFallback = !discountPriority && !referenceApplies && !isPromoLine && promoOnlyPrice !== null;
         const result = calculatePrice({
           ...(discountPriority ? { discountPolicy: 'brand_priority' as const, brandDefaultDiscountRate: brandPolicy?.defaultDiscountRate } : {}),
-          basePrice: discountPriority ? cataloguePrice! : referenceApplies ? product.originalPrice! : product.price,
-          variantPrice: discountPriority || referenceApplies ? null : variant?.price,
-          tier: !isPromoLine && allowMemberDiscount ? user?.tier : undefined,
-          personalDiscountRate: !isPromoLine && allowMemberDiscount ? user?.discountRate : null,
-          brandDiscountRate: !isPromoLine && allowMemberDiscount
+          basePrice: discountPriority ? cataloguePrice! : referenceApplies ? product.originalPrice! : usePromoOnlyFallback ? promoOnlyPrice! : product.price,
+          variantPrice: discountPriority || referenceApplies || usePromoOnlyFallback ? null : variant?.price,
+          tier: !isPromoLine && !usePromoOnlyFallback && allowMemberDiscount ? user?.tier : undefined,
+          personalDiscountRate: !isPromoLine && !usePromoOnlyFallback && allowMemberDiscount ? user?.discountRate : null,
+          brandDiscountRate: !isPromoLine && !usePromoOnlyFallback && allowMemberDiscount
             ? explicitBrandDiscount(user?.brandDiscounts, product.brand, product.subBrand, discountPriority)
             : null,
           promotions: isPromoLine ? [] : promotions,

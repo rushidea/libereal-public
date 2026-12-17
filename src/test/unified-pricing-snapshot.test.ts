@@ -1353,4 +1353,53 @@ describe('createUnifiedPricingSnapshot', () => {
       else process.env.REFERENCE_PRICE_PROMOTION_CONFIG = previousReferenceConfig;
     }
   });
+
+  it('prices promo-only fixed products and variants without double-discounting or variant inheritance, while keeping inquiry rows null', async () => {
+    const synthetic = createSyntheticPrisma();
+    try {
+      seedSyntheticProduct(synthetic.databasePath, { id: 'promo-only', catalogNumber: 'PROMO-ONLY', price: 0, originalPrice: 1726.64, promotionalPrice: 863.32 });
+      seedSyntheticProduct(synthetic.databasePath, { id: 'promo-floored', catalogNumber: 'PROMO-FLOOR', price: 0, originalPrice: 1200, promotionalPrice: 863.32, minimumSalePrice: 900 });
+      seedSyntheticProduct(synthetic.databasePath, { id: 'promo-variants', catalogNumber: 'PROMO-VAR', price: 0, originalPrice: 1000, promotionalPrice: 500,
+        variants: [{ id: 'v-promo', catalogNumber: 'PROMO-VAR-1', price: 0, originalPrice: null }, { id: 'v-no-promo', catalogNumber: 'PROMO-VAR-2', price: 0, originalPrice: null }] });
+      seedSyntheticProduct(synthetic.databasePath, { id: 'promo-inquiry', catalogNumber: 'PROMO-INQ', price: -1, originalPrice: 1612.51, promotionalPrice: 806.26 });
+      const db = new Database(synthetic.databasePath);
+      try {
+        db.prepare('UPDATE ProductVariant SET promotionalPrice = ? WHERE id = ?').run(500, 'v-promo');
+        db.prepare('UPDATE Product SET pricingMode = ? WHERE id = ?').run('inquiry', 'promo-inquiry');
+        db.prepare('INSERT INTO User (id, tier, discountRate, brandDiscounts, isFrozen) VALUES (?, ?, ?, ?, 0)')
+          .run('vip-user', 'tier-2', 0.7, JSON.stringify({ 'Synthetic Brand': 0.8 }));
+      } finally { db.close(); }
+
+      const call = (lines: unknown[], userId: string | null = null) => cartPreviewPost.forTest(
+        new Request('https://example.test/api/promotions/cart', { method: 'POST', body: JSON.stringify(lines) }) as never,
+        { client: synthetic.prisma, userId: async () => userId },
+      );
+
+      const guestRes = await call([
+        { productId: 'promo-only', quantity: 1 },
+        { productId: 'promo-floored', quantity: 1 },
+        { productId: 'promo-variants', variantId: 'v-promo', quantity: 1 },
+        { productId: 'promo-variants', variantId: 'v-no-promo', quantity: 1 },
+        { productId: 'promo-inquiry', quantity: 1 },
+      ]);
+      expect(guestRes.status).toBe(200);
+      expect(await guestRes.json()).toMatchObject({
+        lineTotals: [86332, 90000, 50000, null, null],
+        lineBands: [
+          [{ quantity: 1, unitPriceCents: 86332 }],
+          [{ quantity: 1, unitPriceCents: 90000 }],
+          [{ quantity: 1, unitPriceCents: 50000 }],
+          null,
+          null,
+        ],
+        total: 226332,
+      });
+
+      const vipRes = await call([{ productId: 'promo-only', quantity: 1 }], 'vip-user');
+      expect(vipRes.status).toBe(200);
+      expect(await vipRes.json()).toMatchObject({ lineTotals: [86332], total: 86332 });
+    } finally {
+      await synthetic.cleanup();
+    }
+  });
 });

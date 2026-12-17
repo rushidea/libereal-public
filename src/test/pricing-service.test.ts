@@ -259,13 +259,13 @@ describe('pricing service', () => {
     db.prepare("UPDATE Product SET price = 0, originalPrice = 1000, promotionalPrice = 100 WHERE id = 'product_1'").run();
     delete process.env.REFERENCE_PRICE_PROMOTION_CONFIG;
     const noCampaign = await verifyAndPriceItems([{ catalogNumber: 'CAT-1', name: 'Synthetic product', price: 999 }]);
-    expect(noCampaign.verifiedItems[0]).toMatchObject({ unitPrice: 999, source: 'fallback', selectedPromotionId: null });
+    expect(noCampaign.verifiedItems[0]).toMatchObject({ unitPrice: 700, source: 'db', selectedPromotionId: null });
 
     db.prepare("INSERT INTO Promotion (id, name, type, value, status, startsAt, endsAt, updatedAt) VALUES ('inactive_campaign', 'Inactive synthetic campaign', 'discount_rate', 0.55, 'draft', datetime('now', '-1 day'), datetime('now', '+1 day'), datetime('now'))").run();
     db.prepare("INSERT INTO PromotionProduct (id, promotionId, productId) VALUES ('inactive_link', 'inactive_campaign', 'product_1')").run();
     process.env.REFERENCE_PRICE_PROMOTION_CONFIG = JSON.stringify({ promotionId: 'inactive_campaign' });
     const inactive = await verifyAndPriceItems([{ catalogNumber: 'CAT-1', name: 'Synthetic product', price: 999 }]);
-    expect(inactive.verifiedItems[0]).toMatchObject({ unitPrice: 999, source: 'fallback', selectedPromotionId: null });
+    expect(inactive.verifiedItems[0]).toMatchObject({ unitPrice: 700, source: 'db', selectedPromotionId: null });
 
     db.prepare("DELETE FROM PromotionProduct WHERE promotionId = 'inactive_campaign'").run();
     db.prepare("UPDATE Product SET promotionalPrice = NULL WHERE id = 'product_1'").run();
@@ -282,6 +282,18 @@ describe('pricing service', () => {
     process.env.REFERENCE_PRICE_PROMOTION_CONFIG = JSON.stringify({ promotionId: 'different_reference_campaign' });
     const unrelated = await verifyAndPriceItems([{ catalogNumber: 'CAT-2', name: 'Other synthetic product', price: 999 }]);
     expect(unrelated.verifiedItems[0]).toMatchObject({ unitPrice: 1100, selectedPromotionId: 'reference_campaign' });
+  });
+
+  it('prices promo-only products (price=0, promotionalPrice>0) without stacking member discounts and honors floor', async () => {
+    const db = getTestDb();
+    db.prepare("UPDATE Product SET price = 0, originalPrice = 1726.64, promotionalPrice = 863.32, minimumSalePrice = NULL WHERE id = 'product_1'").run();
+    db.prepare("UPDATE User SET discountRate = 0.7, brandDiscounts = '{\"CST\":0.8}' WHERE id = 'user_1'").run();
+    const priced = await verifyAndPriceItems([{ catalogNumber: 'CAT-1', name: 'Promo only', price: 1 }], { userId: 'user_1', allowClientFallback: false });
+    expect(priced.verifiedItems[0]).toMatchObject({ unitPrice: 863.32, source: 'db' });
+
+    db.prepare("UPDATE Product SET minimumSalePrice = 900 WHERE id = 'product_1'").run();
+    const floored = await verifyAndPriceItems([{ catalogNumber: 'CAT-1', name: 'Promo only floored', price: 1 }], { userId: 'user_1', allowClientFallback: false });
+    expect(floored.verifiedItems[0]).toMatchObject({ unitPrice: 900, source: 'db' });
   });
 
   it('rejects stale storefront checkout lines for unlisted products and inactive packages', async () => {

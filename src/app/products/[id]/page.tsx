@@ -10,7 +10,7 @@ import {
   usesCatalogPrefixVariantFallback,
 } from '@/lib/product-variant-lookup';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
-import { attachDisplayPrice, attachDisplayPrices, attachVariantsDisplayPrice, resolveIsFormalMember } from '@/lib/product-display';
+import { attachDisplayPrice, attachDisplayPrices, attachVariantsDisplayPrice, isProtectedBrandProduct, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
 import { getProductDisplayPrice } from '@/lib/product-pricing';
 import { getSafeProductDocumentUrl } from '@/lib/product-detail-content';
 import { getProductImageUrl } from '@/lib/productImage';
@@ -41,6 +41,7 @@ const productDetailSelect = {
   catalogNumber: true,
   name: true,
   brand: true,
+  brandRecordId: true,
   subBrand: true,
   price: true,
   originalPrice: true,
@@ -466,9 +467,12 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   // 方案③：服务端按请求者状态计算展示价，剥离 price/originalPrice/promotionalPrice 原始价。
   // 变体走 attachVariantsDisplayPrice：非正式会员的变体不携带任何价格（变体无 originalPrice，计算访客价会退化为会员价）。
   const isFormalMember = await resolveIsFormalMember();
+  const protectedBrands = await resolveProtectedBrandPolicySet();
+  const productInquiryOnly = product.pricingMode === 'inquiry' || isProtectedBrandProduct(product, protectedBrands);
+  const effectivePricingMode = productInquiryOnly ? 'inquiry' : product.pricingMode;
   const baseProductPrice =
     product.promotionalPrice && product.promotionalPrice > 0 ? product.promotionalPrice : product.price;
-  const rawDisplayProduct = attachDisplayPrice(parsedProduct, isFormalMember);
+  const rawDisplayProduct = attachDisplayPrice({ ...parsedProduct, brandRecordId: product.brandRecordId }, isFormalMember, protectedBrands);
   const displayProduct = {
     ...rawDisplayProduct,
     pointsBadge: computeStorefrontPointsBadge({
@@ -477,10 +481,10 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
       productPriceYuan: baseProductPrice,
       costTaxBasis: productCostMeta?.costTaxBasis ?? null,
       costVatRate: productCostMeta?.costVatRate ?? null,
-      pricingMode: product.pricingMode,
+      pricingMode: effectivePricingMode,
     }),
   };
-  const rawDisplayVariants = attachVariantsDisplayPrice(relatedVariants, isFormalMember);
+  const rawDisplayVariants = attachVariantsDisplayPrice(relatedVariants, isFormalMember && !productInquiryOnly, undefined, { inquiryOnly: productInquiryOnly });
   const displayVariants = rawDisplayVariants.map((variant) => {
     const meta = variantCostMetaMap.get(variant.variantId ?? variant.id);
     return {
@@ -494,12 +498,16 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         variantBaseQuantity: meta?.baseQuantity ?? 1,
         costTaxBasis: meta?.costTaxBasis ?? productCostMeta?.costTaxBasis ?? null,
         costVatRate: meta?.costVatRate ?? productCostMeta?.costVatRate ?? null,
-        pricingMode: product.pricingMode,
+        pricingMode: effectivePricingMode,
       }),
     };
   });
-  const displayRelated = attachDisplayPrices(parsedRelated, isFormalMember);
-  const guestDisplayPrice = getProductDisplayPrice(parsedProduct, { isFormalMember: false });
+  const displayRelated = attachDisplayPrices(
+    parsedRelated.map((item, index) => ({ ...item, brandRecordId: relatedProducts[index].brandRecordId })),
+    isFormalMember,
+    protectedBrands,
+  );
+  const guestDisplayPrice = getProductDisplayPrice({ ...parsedProduct, pricingMode: effectivePricingMode }, { isFormalMember: false });
   const includesBasePackage = mergeProductPackageOptions(product, productVariants).some((option) => !option.id);
   const canonicalPath = productCanonicalPath(product.catalogNumber, product.brand);
   const referenceImages = getProductReferenceImages(product.imageUrl);
@@ -520,7 +528,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
           imageUrl: productImage,
           canonicalPath,
           inStock: baseStock.inStock,
-          pricingMode: product.pricingMode,
+          pricingMode: effectivePricingMode,
           guestDisplayPrice,
         })}
       />

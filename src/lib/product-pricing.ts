@@ -6,6 +6,7 @@ type ProductPriceFields = {
 type ProductDisplayFields = ProductPriceFields & {
   brand?: string | null;
   originalPrice?: number | null;
+  pricingMode?: string | null;
 };
 
 export type ProductDisplayPrice = {
@@ -83,6 +84,15 @@ export function getProductDisplayPrice(
   product: ProductDisplayFields,
   options: ProductDisplayPriceOptions = {},
 ): ProductDisplayPrice {
+  if (product.pricingMode === 'inquiry') {
+    return {
+      salePrice: 0,
+      showGuestDiscount: false,
+      isPromo: false,
+      hasPrice: false,
+    };
+  }
+
   const promotionalPrice = normalizePrice(product.promotionalPrice);
   const catalogPrice = normalizePrice(product.price);
   const originalPrice = normalizePrice(product.originalPrice);

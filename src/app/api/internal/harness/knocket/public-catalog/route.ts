@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { authorizeKnocketHarness, knocketGetParameters } from '@/lib/harness-tools/knocket-harness-route';
 import { monitorError, monitorFail, monitorHeaders } from '@/lib/harness-tools/monitor-workspace-authorization';
-import { sanitizeProductsWithVariants } from '@/lib/product-display';
+import { resolveProtectedBrandPolicySet, sanitizeProductsWithVariants } from '@/lib/product-display';
 import { ProductSearchService } from '@/lib/product-search';
 
 export const dynamic = 'force-dynamic';
@@ -20,14 +20,17 @@ export async function GET(req: NextRequest) {
     const input = catalogQuery.safeParse(knocketGetParameters(req, ['q', 'brand', 'catalogNumber', 'limit']));
     if (!input.success) monitorFail(400, 'invalid_knocket_parameters');
     const { q, brand, catalogNumber, limit } = input.data;
-    const result = await ProductSearchService.search({
-      keyword: q,
-      brands: brand ? [brand] : undefined,
-      catalogNumbers: catalogNumber ? [catalogNumber] : undefined,
-      limit,
-    }, { scope: 'storefront' });
+    const [result, protectedBrands] = await Promise.all([
+      ProductSearchService.search({
+        keyword: q,
+        brands: brand ? [brand] : undefined,
+        catalogNumbers: catalogNumber ? [catalogNumber] : undefined,
+        limit,
+      }, { scope: 'storefront' }),
+      resolveProtectedBrandPolicySet(),
+    ]);
 
-    const items = sanitizeProductsWithVariants(result.products, false).map(product => ({
+    const items = sanitizeProductsWithVariants(result.products, false, protectedBrands).map(product => ({
       id: product.id,
       catalogNumber: product.catalogNumber,
       name: product.name,

@@ -3,6 +3,7 @@ import { getProductImageUrl } from '@/lib/productImage';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { parsePromotionDefinition, type PromotionDefinition } from '@/data/promotion-foundation';
 import { attachDisplayPrice, attachVariantsDisplayPrice } from '@/lib/product-display';
+import { hasValidPromoPrice } from '@/lib/cart-promotions/matching';
 import { isOpenEndedPromotionEnd } from '@/lib/promotion-dates';
 import { promotionTimestamp } from '@/lib/promotion-timestamp-sql';
 import { HUB_DOMAINS, MAX_HUB_PAGE_SIZE } from '@/lib/unified-promotion-hub-types';
@@ -218,7 +219,7 @@ function toProduct(row: BindingRow, isFormalMember: boolean): HubProduct {
     : attachVariantsDisplayPrice([{ price, originalPrice, promotionalPrice }], isFormalMember)[0].displayPrice ?? null;
   return { variantId, productId, catalogNumber, name, brand, category, subcategory, spec, salesUnit, imageUrl: safeProductImage(row),
     pricingMode, inStock: Boolean(inStock), displayPrice, requiresInquiry,
-    canAdd: Boolean(inStock) && !requiresInquiry && (price ?? 0) > 0 };
+    canAdd: Boolean(inStock) && !requiresInquiry && ((price ?? 0) > 0 || hasValidPromoPrice(promotionalPrice)) };
 }
 
 function page<T>(items: T[], number: number, pageSize: number, total: number | bigint = 0): HubPage<T> {
