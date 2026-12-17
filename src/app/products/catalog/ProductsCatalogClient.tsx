@@ -57,13 +57,11 @@ const EMPTY_PRODUCTS: Product[] = [];
 
 type SortOption = 'relevance' | 'price-low' | 'price-high' | 'name';
 type ViewMode = 'list' | 'grid';
-type ChipKey = FacetFilterKey | 'sub' | 'target' | 'catalogNumber';
+type ChipKey = Exclude<FacetFilterKey, 'category'> | 'target' | 'catalogNumber';
 const DEFAULT_PAGE_SIZE = 12;
 const VIEW_MODE_KEY = 'products-view-mode';
 const FILTER_KEYS = ['type', 'host', 'application', 'species', 'storageTemp', 'purity', 'brand', 'subBrand', 'inStock', 'promotion'] as const;
 const FACET_LABELS: Record<string, string> = {
-  category: '产品分类',
-  sub: '子分类',
   type: '细分类型',
   host: '宿主来源',
   application: '实验应用',
@@ -332,22 +330,22 @@ function ProductsContent() {
     const valueLabel = option?.label ?? (key === 'species' ? formatSpeciesLabel(value) : key === 'purity' ? formatPurityLabel(value) : value);
     return `${label}：${valueLabel}`;
   };
+  const selectedTypes = selectedValues(filters, 'type');
+  const breadcrumbType = sub && selectedTypes.length === 1 ? selectedTypes[0] : undefined;
   const chipValues: Array<[ChipKey, string[]]> = [
-    ['category', cat ? [cat] : []],
-    ['sub', sub ? [sub] : []],
-    ...FILTER_KEYS.map((key): [ChipKey, string[]] => [key, selectedValues(filters, key)]),
+    ...FILTER_KEYS.map((key): [ChipKey, string[]] => [
+      key,
+      key === 'type' && breadcrumbType ? [] : selectedValues(filters, key),
+    ]),
     ...Object.keys(filters.attributes ?? {}).map((key): [ChipKey, string[]] => [`attr.${key}`, selectedValues(filters, `attr.${key}`)]),
     ['target', filters.target ? [filters.target] : []],
     ['catalogNumber', filters.catalogNumbers ?? []],
   ];
-  const activeChips = chipValues.flatMap(([key, values]) => values.map((value) => ({ key, value, label: labelFor(key, value) })));
-  const hasActiveFilters = activeChips.length > 0;
-  const hasNarrowingFilters = activeChips.some(({ key }) => key !== 'category' && key !== 'sub');
+  const narrowingChips = chipValues.flatMap(([key, values]) => values.map((value) => ({ key, value, label: labelFor(key, value) })));
+  const hasNarrowingFilters = narrowingChips.length > 0;
 
   const removeChip = (key: ChipKey, value: string) => {
-    if (key === 'category') navigateCategory(null, undefined, false);
-    else if (key === 'sub') navigateCategory(cat, undefined, false);
-    else if (key === 'subBrand' || key === 'target') editCatalogUrl((params) => params.delete(key));
+    if (key === 'subBrand' || key === 'target') editCatalogUrl((params) => params.delete(key));
     else if (key === 'catalogNumber') editCatalogUrl((params) => {
       const current = productSearchParamsFromUrl(params).catalogNumbers ?? [];
       setListParam(params, key, current.filter((item) => item !== value));
@@ -367,41 +365,10 @@ function ProductsContent() {
     }),
   })) ?? [];
 
-  const catalogTitle = query ? `搜索 "${query}"` : filters.promotion ? '促销产品' : '产品目录';
+  const catalogTitle = query ? `搜索 "${query}"` : sub || cat || (filters.promotion ? '促销产品' : '产品目录');
   const listGroups = useMemo(() => groupProductsForListView(pageProducts, sub || cat || '产品列表'), [pageProducts, sub, cat]);
   const addToCart = (product: Product) => { addItem(product); };
   const isInCart = (id: string) => contextIsInCart(id);
-
-  const selectedFilterPill = `${uiSurfaces.activePill} hover:bg-[var(--brand-color-primary-active)]!`;
-
-  const renderSubPills = (className: string) => {
-    if (!currentCat?.sub.length || query) return null;
-    return (
-      <div className={`${className} min-w-0 max-w-full`}>
-        <button
-          type="button"
-          onClick={() => navigateCategory(currentCat.name, undefined, false)}
-          className={`min-h-[44px] ${!sub ? selectedFilterPill : uiSurfaces.ghostPill}`}
-        >
-          全部
-        </button>
-        {currentCat.sub.map((item) => {
-          const isEmpty = filterOptions?.subCounts[item.name] === 0;
-          return (
-            <button
-              type="button"
-              key={item.name}
-              onClick={() => navigateCategory(currentCat.name, item.name, false)}
-              className={`min-h-[44px] ${sub === item.name ? selectedFilterPill : isEmpty ? uiSurfaces.disabledPill : uiSurfaces.ghostPill}`}
-              title={isEmpty ? '暂无产品' : undefined}
-            >
-              {item.name}
-            </button>
-          );
-        })}
-      </div>
-    );
-  };
 
   const sidebarProps = { facets, resolvedContext, onToggle: toggleFacet, onApplyPurityRange: applyPurityRange, onCategoryChange: navigateCategory, onSubBrandChange: selectSubBrand };
 
@@ -416,109 +383,113 @@ function ProductsContent() {
 
       <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
         <main className="mx-auto w-full max-w-[92rem] flex-1 px-4 pb-12">
-        <Breadcrumb
-          items={buildProductCatalogBreadcrumbItems({
-            cat,
-            sub,
-            type: selectedValues(filters, 'type').length === 1 ? selectedValues(filters, 'type')[0] : undefined,
-            query,
-            promotion: Boolean(filters.promotion),
-          })}
-        />
+        <h1 className="sr-only">{catalogTitle}</h1>
 
-        <section className={`mb-6 rounded-[1.25rem] p-4 sm:p-5 ${uiSurfaces.toolbar}`}>
-          <div className="mb-4 flex min-w-0 flex-wrap items-start justify-between gap-2">
-            <h1 className={`min-w-0 max-w-full break-words text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}>
-              {catalogTitle}
-            </h1>
+        <div className={`${hasNarrowingFilters ? 'mb-2' : 'mb-3'} flex flex-wrap items-center justify-between gap-x-3 gap-y-2`}>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Breadcrumb
+              className="mb-0"
+              items={buildProductCatalogBreadcrumbItems({
+                cat,
+                sub,
+                type: breadcrumbType,
+                query,
+                promotion: Boolean(filters.promotion),
+              })}
+            />
             {query && (
               <button
                 type="button"
                 onClick={() => editCatalogUrl((params) => { params.delete('q'); params.delete('keyword'); })}
-                className={`min-h-[44px] gap-1 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                className={`relative inline-flex h-7 shrink-0 items-center gap-1 rounded-[var(--brand-border-radius-sm)] border border-[var(--brand-color-primary-border)] bg-[var(--surface-panel-strong)] px-2 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] after:absolute after:-inset-y-[8px] after:inset-x-0 after:content-[''] lg:after:hidden ${uiSurfaces.focusRing}`}
               >
-                <X size={14} aria-hidden="true" /> 清除搜索
+                <X size={12} aria-hidden="true" /> 清除搜索
               </button>
             )}
           </div>
 
-          {activeChips.length > 0 && (
-            <div className="mb-4 flex flex-wrap items-center gap-1.5">
-              {activeChips.map((chip) => (
-                <button
-                  key={`${chip.key}-${chip.value}`}
-                  type="button"
-                  aria-label={`移除筛选：${chip.label}`}
-                  onClick={() => removeChip(chip.key, chip.value)}
-                  className={`min-h-[44px] max-w-full gap-1 px-3 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
-                >
-                  <span className="min-w-0 break-words">{chip.label}</span>
-                  <X size={12} aria-hidden="true" className="shrink-0" />
-                </button>
-              ))}
-              {hasNarrowingFilters && (
-                <button type="button" onClick={clearAllFilters} className={`min-h-[44px] text-[length:var(--type-card-meta)] underline underline-offset-2 lg:min-h-0 ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}>
-                  清除全部
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={sidebarOpen}
-              aria-controls={sidebarOpen ? 'catalog-filter-dialog' : undefined}
-              onClick={(event) => {
-                event.currentTarget.focus({ preventScroll: true });
-                setSidebarOpen(true);
-              }}
-              className={`flex min-h-[44px] items-center gap-1.5 text-[length:var(--type-button)] lg:hidden ${uiSurfaces.ghostPill} ${uiSurfaces.focusRing}`}
-            >
-              <SlidersHorizontal size={14} />
-              筛选
-              {hasActiveFilters && <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />}
-            </button>
-
-            <div className="hidden min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex">
-              {renderSubPills('contents')}
+          <div className="flex w-full flex-wrap items-center gap-1.5 lg:ml-auto lg:w-auto lg:shrink-0 lg:justify-end lg:gap-2">
+            <div className="lg:hidden">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={sidebarOpen}
+                aria-controls={sidebarOpen ? 'catalog-filter-dialog' : undefined}
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  setSidebarOpen(true);
+                }}
+                className={`relative inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] bg-[var(--surface-muted)] px-2.5 text-[length:var(--type-meta)] font-medium text-[var(--text-muted)] shadow-[var(--shadow-toolbar)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-interactive-hover)] after:absolute after:-inset-y-[5px] after:inset-x-0 after:content-[''] ${uiSurfaces.focusRing}`}
+              >
+                <SlidersHorizontal size={14} aria-hidden="true" />
+                <span>筛选</span>
+                {hasNarrowingFilters && <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" />}
+              </button>
             </div>
 
-            <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-              <SegmentedControl
-                label="产品浏览方式"
-                options={[{ value: 'list', label: '列表视图' }, { value: 'grid', label: '卡片视图' }]}
-                value={viewMode}
-                onChange={(mode) => { if (mode === 'list' || mode === 'grid') changeViewMode(mode); }}
-              />
             {compareList.length >= 2 ? (
               <button
+                type="button"
                 onClick={() => router.push('/compare')}
-                className="flex min-h-[44px] items-center gap-1 rounded-full bg-brand-600 px-3 py-1.5 text-[length:var(--type-meta)] font-medium text-white tabular-nums shadow-sm transition hover:bg-brand-700 dark:bg-brand-700 dark:hover:bg-brand-600"
+                className={`relative inline-flex h-[34px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--brand-color-primary)] px-2.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-primary-text)] tabular-nums shadow-sm transition-colors hover:bg-[var(--brand-color-primary-hover)] after:absolute after:-inset-y-[5px] after:inset-x-0 after:content-[''] lg:h-9 lg:px-3 lg:after:hidden ${uiSurfaces.focusRing}`}
               >
-                <GitCompare size={12} />
+                <GitCompare size={12} aria-hidden="true" />
                 对比 ({compareList.length})
               </button>
             ) : null}
-            <div className={`hidden items-center gap-1.5 text-[length:var(--type-meta)] sm:flex ${uiSurfaces.textSecondary}`}>
-              <span>排序</span>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className={`px-2 py-1 text-[length:var(--type-meta)] ${uiSurfaces.input}`}
-              >
-                <option value="relevance">相关</option>
-                <option value="price-low">价格 ↑</option>
-                <option value="price-high">价格 ↓</option>
-                <option value="name">A-Z</option>
-              </select>
+
+            <div className="ml-auto flex shrink-0 items-center gap-1.5 lg:ml-0 lg:gap-2">
+              <SegmentedControl
+                size="compact"
+                label="产品浏览方式"
+                options={[
+                  { value: 'list', label: '列表视图', shortLabel: '列表' },
+                  { value: 'grid', label: '卡片视图', shortLabel: '卡片' },
+                ]}
+                value={viewMode}
+                onChange={(mode) => { if (mode === 'list' || mode === 'grid') changeViewMode(mode); }}
+              />
+              <div className={`flex shrink-0 items-center gap-1.5 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+                <span className="sr-only sm:not-sr-only">排序</span>
+                <select
+                  aria-label="排序方式"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortOption)}
+                  className={`h-[34px] rounded-[var(--brand-border-radius)] border border-[var(--input-border)] bg-[var(--surface-input)] px-2 py-0 text-[length:var(--type-meta)] leading-none text-[var(--text-title)] shadow-[0_1px_2px_rgba(100,116,139,0.12)] transition-colors lg:h-9 lg:px-2.5 ${uiSurfaces.focusRing}`}
+                >
+                  <option value="relevance">相关</option>
+                  <option value="price-low">价格 ↑</option>
+                  <option value="price-high">价格 ↓</option>
+                  <option value="name">A-Z</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
-        </section>
 
-        {renderSubPills('lg:hidden flex flex-wrap gap-1.5 mb-3')}
+        {narrowingChips.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center gap-1.5 lg:mb-3.5">
+            {narrowingChips.map((chip) => (
+              <button
+                key={`${chip.key}-${chip.value}`}
+                type="button"
+                aria-label={`移除筛选：${chip.label}`}
+                onClick={() => removeChip(chip.key, chip.value)}
+                className={`relative inline-flex h-[26px] max-w-full items-center gap-1 rounded-[var(--brand-border-radius-sm)] border border-[var(--brand-color-primary-border)] bg-[var(--surface-panel-strong)] px-2 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] after:absolute after:-inset-y-[9px] after:inset-x-0 after:content-[''] lg:h-7 lg:px-2.5 lg:after:hidden ${uiSurfaces.focusRing}`}
+              >
+                <span className="min-w-0 break-words">{chip.label}</span>
+                <X size={12} aria-hidden="true" className="shrink-0" />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className={`relative h-[26px] px-1.5 text-[length:var(--type-meta)] underline underline-offset-2 after:absolute after:-inset-y-[9px] after:inset-x-0 after:content-[''] lg:h-7 lg:after:hidden ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+            >
+              清除全部
+            </button>
+          </div>
+        )}
 
         <div className="flex gap-7">
           <aside className="hidden lg:block w-52 flex-shrink-0">
@@ -663,9 +634,9 @@ function ProductsContent() {
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-              {hasActiveFilters && (
+              {hasNarrowingFilters && (
                 <div className={`flex flex-wrap items-center gap-2 border-b px-4 py-2 ${uiSurfaces.border}`}>
-                  {activeChips.map((chip) => (
+                  {narrowingChips.map((chip) => (
                     <button
                       key={`${chip.key}-${chip.value}`}
                       type="button"
