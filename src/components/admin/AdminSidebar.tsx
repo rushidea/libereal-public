@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Receipt, MessageSquare,
   Users, Coins, Tag, Home, ClipboardList, Zap, Package, BookOpen, MoreHorizontal, Scale,
   Warehouse, BadgePercent, ShieldCheck, ListTodo, Megaphone, Newspaper, Building2,
-  SlidersHorizontal, Ticket,
+  SlidersHorizontal, Ticket, Fingerprint,
 } from 'lucide-react';
 import BottomPopup from '@/components/mobile/BottomPopup';
 import { useAdminAccess } from '@/components/admin/workbench/AdminAccessContext';
@@ -100,6 +100,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: '/admin/organizations', label: '组织审核', icon: Building2, permission: 'organizations.read' },
       { href: '/admin/tasks', label: '待办与系统队列', icon: ListTodo, permission: 'tasks.read' },
+      { href: '/admin/price-trace', label: '价格溯源', icon: Fingerprint, permission: 'audit.read' },
       { href: '/admin/access', label: '权限与审计', icon: ShieldCheck, permission: 'audit.read', alternativePermission: 'roles.manage' },
     ],
   },

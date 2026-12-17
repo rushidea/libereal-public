@@ -9,6 +9,8 @@ import { usePromotionPreview } from './usePromotionPreview';
 import { HubPagination, HubRequestError } from './PromotionHubCampaigns';
 import { formatHubPeriod, hubApiUrl, hubProductToCartProduct, useHubRequest } from './promotion-hub-client';
 import styles from './promotion-hub.module.css';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 const money = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
 const MAX_DRAWER_QTY = 999;
@@ -246,9 +248,21 @@ function DrawerProductList({
               {qtyInCart > 0 && <span className={styles.inCartBadge}>已加 {qtyInCart} 件</span>}
             </div>
             <strong>{item.name}</strong>
-            {(item.spec || item.salesUnit) && <span className={styles.meta}>{[item.spec, item.salesUnit].filter(Boolean).join(' · ')}</span>}
+            {(item.spec || item.salesUnit) ? (
+              <span className={styles.meta}>
+                {[item.spec, item.salesUnit].filter(Boolean).join(' · ')}
+                <PriceTraceCode itemKey={`matcher:${item.catalogNumber || item.productId}`} separator=" · " />
+              </span>
+            ) : (
+              <PriceTraceCode itemKey={`matcher:${item.catalogNumber || item.productId}`} />
+            )}
             {!item.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
-            {item.inStock && item.displayPrice?.hasPrice && <span className={styles.meta}>常规价 {money.format(item.displayPrice.salePrice)}</span>}
+            {item.inStock && item.displayPrice?.hasPrice && (
+              <span className="relative isolate -mx-1 inline-block overflow-hidden rounded px-1">
+                <PriceTraceSurface itemKey={`matcher:${item.catalogNumber || item.productId}`} />
+                <span className={`${styles.meta} relative z-10`}>常规价 {money.format(item.displayPrice.salePrice)}</span>
+              </span>
+            )}
           </div>
           <div className={styles.buyControl}>
             {reason ? (

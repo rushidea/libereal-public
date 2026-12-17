@@ -23,6 +23,8 @@ import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import PricingBreakdown from '@/components/order/PricingBreakdown';
 import { canCustomerCancelOrder, canReorderFromOrderStatus, displayedOrderStatus } from '@/lib/order-domain';
 import { AccountInquiryId, AccountRecordLoading, AccountRecordState, useAccountConfirmation, useAccountNotice } from '@/components/account/AccountRecordState';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 import { LoadingButton } from '@/components/ui/LoadingButton';
 import { formatDate } from '@/components/ui/formatDate';
 import { KeyValueList } from '@/components/ui/KeyValueList';
@@ -380,15 +382,23 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                           <td className="px-4 py-3">
                             <div className="font-medium text-gray-800 dark:text-slate-900">{item.name || '未知产品'}</div>
                             {(item.spec || item.unit) && <div className="text-[length:var(--type-meta)] text-gray-500">规格：{item.spec || '-'} · 单位：{item.unit || '-'}</div>}
-                            {item.productId && (
-                              <div className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5 font-mono">SKU: {item.productId}</div>
+                            {item.productId ? (
+                              <div className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5 font-mono">
+                                SKU: {item.productId}
+                                <PriceTraceCode itemKey={`acct-order-item:${order.id}:${item.productId}`} separator=" · " />
+                              </div>
+                            ) : (
+                              <PriceTraceCode itemKey={`acct-order-item:${order.id}:${i}`} className="mt-0.5 inline-block" />
                             )}
                             {item.leadTime && (
                               <div className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">货期: {item.leadTime}</div>
                             )}
                           </td>
                           <td className={`px-4 py-3 text-center ${uiSurfaces.textInteractive} font-medium tabular-nums`}>
-                            {formatPrice(item.price || 0)}
+                            <div className="relative isolate -mx-1 overflow-hidden rounded px-1 py-0.5">
+                              <PriceTraceSurface itemKey={`acct-order-unit:${order.id}:${item.productId || i}`} />
+                              <span className="relative z-10">{formatPrice(item.price || 0)}</span>
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-center">
                             <span className="inline-flex items-center justify-center w-8 h-6 bg-gray-100 dark:bg-slate-200 rounded text-gray-700 dark:text-slate-700 font-medium text-[length:var(--type-meta)]">
@@ -403,7 +413,10 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                             )}
                           </td>
                           <td className={`px-4 py-3 text-right font-medium ${uiSurfaces.textInteractive} tabular-nums`}>
-                            {formatPrice((item.price || 0) * qty)}
+                            <div className="relative isolate -mx-1 inline-block overflow-hidden rounded px-1 py-0.5">
+                              <PriceTraceSurface itemKey={`acct-order-sub:${order.id}:${item.productId || i}`} />
+                              <span className="relative z-10">{formatPrice((item.price || 0) * qty)}</span>
+                            </div>
                           </td>
                         </tr>
                         {item.pricingSnapshot && (
@@ -419,8 +432,9 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                   </tbody>
                 </table>
               </div>
-              <div className="px-5 py-4 bg-gray-50 dark:bg-slate-200/55 border-t border-gray-100 dark:border-slate-400">
-                <div className="ml-auto max-w-sm space-y-2">
+              <div className="relative isolate overflow-hidden px-5 py-4 bg-gray-50 dark:bg-slate-200/55 border-t border-gray-100 dark:border-slate-400">
+                <PriceTraceSurface itemKey={`acct-order-total:${order.id}`} guardTamper />
+                <div className="relative z-10 ml-auto max-w-sm space-y-2">
                   <div className="flex justify-between gap-8 text-[length:var(--type-body)]">
                     <span className="text-gray-500">商品合计</span>
                     <span className="tabular-nums text-gray-800 dark:text-slate-900">{formatPrice(order.subtotal)}</span>
@@ -432,7 +446,10 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                     </div>
                   ))}
                   <div className="flex justify-between gap-8 border-t border-gray-200 pt-2 dark:border-slate-400">
-                    <span className="text-[length:var(--type-body)] font-medium text-gray-700">订单合计</span>
+                    <span className="text-[length:var(--type-body)] font-medium text-gray-700">
+                      订单合计
+                      <PriceTraceCode itemKey={`acct-order-total:${order.id}`} separator=" · " />
+                    </span>
                     <span className={`text-[length:var(--type-section)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>{formatPrice(order.total)}</span>
                   </div>
                 </div>

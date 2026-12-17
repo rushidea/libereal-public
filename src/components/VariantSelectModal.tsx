@@ -5,6 +5,8 @@ import { Check, ShoppingCart, X } from 'lucide-react';
 import type { Product, ProductVariant } from '@/types/Product';
 import { Modal } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 type VariantSelectModalProps = {
   product: Product;
@@ -85,10 +87,11 @@ export default function VariantSelectModal({
                 key={key}
                 data-selected={active}
                 aria-disabled={outOfStock || undefined}
-                className={`dv-selection-card relative flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-3 text-left focus-within:ring-2 focus-within:ring-[var(--brand-color-focus-ring-readable)] ${
+                className={`dv-selection-card relative isolate flex min-h-[44px] w-full items-center justify-between gap-3 overflow-hidden px-4 py-3 text-left focus-within:ring-2 focus-within:ring-[var(--brand-color-focus-ring-readable)] ${
                   outOfStock ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'
                 }`}
               >
+                <PriceTraceSurface itemKey={`modal:${variant.catalogNumber || key}`} />
                 <input
                   type="radio"
                   name={variantGroup}
@@ -100,14 +103,15 @@ export default function VariantSelectModal({
                   }}
                   className="sr-only"
                 />
-                <span className="min-w-0">
+                <span className="relative z-10 min-w-0">
                   <span className={`block break-words text-[length:var(--type-card-body)] font-medium ${uiSurfaces.titleText}`}>{title}</span>
                   <span className={`mt-0.5 ${uiSurfaces.inlineCode} text-[length:var(--type-meta)]`}>
                     {variant.catalogNumber}
                     {(variant.inStock ?? product.inStock) === false ? ' · 暂时缺货' : ''}
+                    <PriceTraceCode itemKey={`modal:${variant.catalogNumber || key}`} separator=" · " />
                   </span>
                 </span>
-                <span className="flex shrink-0 items-center gap-2">
+                <span className="relative z-10 flex shrink-0 items-center gap-2">
                   <span className={`text-right text-[length:var(--type-card-body)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>
                     {priceHidden ? (
                       <span className="block text-[length:var(--type-meta)] font-normal">登录查看</span>

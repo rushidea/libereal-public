@@ -19,6 +19,8 @@ import {
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { cardFulfillment, variantFulfillment } from '@/lib/product-fulfillment';
 import VariantSelectModal from '@/components/VariantSelectModal';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 interface ProductCardProps {
   product: Product;
@@ -183,7 +185,10 @@ export default function ProductCard({
           {product.name}
         </Link>
 
-        <p className={`mt-1 font-mono text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{displayCatalogNumber}</p>
+        <p className={`mt-1 font-mono text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
+          {displayCatalogNumber}
+          <PriceTraceCode itemKey={`card:${displayCatalogNumber || product.id}`} separator=" · " />
+        </p>
         {displaySpec ? (
           <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{displaySpec}</p>
         ) : hasMultipleVariants ? (
@@ -204,30 +209,33 @@ export default function ProductCard({
         )}
 
           <div className="mt-auto pt-3">
-            <div className="mb-2.5 flex items-baseline gap-1.5">
-              {promotionAction ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>原价</span> : null}
-              {!hasDisplayPrice ? (
-                <span className="text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text-secondary)]">待报价</span>
-            ) : hasMultipleVariants ? (
-              <>
-                <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
-                  ¥{displayPrice.toLocaleString()}
-                </span>
-                <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>起</span>
-              </>
-            ) : (
-              <>
-                <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
-                  ¥{displayPrice.toLocaleString()}
-                </span>
-                {displayOriginalPrice && displayOriginalPrice > displayPrice ? (
-                  <span className={`text-[length:var(--type-card-meta)] tabular-nums line-through ${uiSurfaces.textSecondary}`}>
-                    ¥{displayOriginalPrice.toLocaleString()}
+            <div className="relative isolate -mx-1 -my-0.5 mb-2.5 overflow-hidden rounded px-1 py-0.5">
+              <PriceTraceSurface itemKey={`card:${displayCatalogNumber || product.id}`} />
+              <div className="relative z-10 flex items-baseline gap-1.5">
+                {promotionAction ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>原价</span> : null}
+                {!hasDisplayPrice ? (
+                  <span className="text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text-secondary)]">待报价</span>
+              ) : hasMultipleVariants ? (
+                <>
+                  <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
+                    ¥{displayPrice.toLocaleString()}
                   </span>
-                ) : null}
-              </>
-            )}
-          </div>
+                  <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>起</span>
+                </>
+              ) : (
+                <>
+                  <span className={`text-[length:var(--type-card-title)] font-medium tabular-nums ${priceDisplay?.showGuestDiscount || priceDisplay?.isPromo ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>
+                    ¥{displayPrice.toLocaleString()}
+                  </span>
+                  {displayOriginalPrice && displayOriginalPrice > displayPrice ? (
+                    <span className={`text-[length:var(--type-card-meta)] tabular-nums line-through ${uiSurfaces.textSecondary}`}>
+                      ¥{displayOriginalPrice.toLocaleString()}
+                    </span>
+                  ) : null}
+                </>
+              )}
+              </div>
+            </div>
 
           <div className="flex flex-nowrap items-center gap-1.5">
             {promotionAction ? (

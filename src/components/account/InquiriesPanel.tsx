@@ -23,6 +23,8 @@ import DeclineQuoteDialog from '@/components/account/DeclineQuoteDialog';
 import InquiryFeedbackSection from '@/components/account/InquiryFeedbackSection';
 import { CheckoutPaymentFields, useCheckoutPointsBalance } from '@/components/checkout/CheckoutPaymentFields';
 import { quoteConfirmSettlementFields, type QuoteConfirmSettlementFields } from '@/lib/admin-acting-points';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 import { describeCheckoutPayable } from '@/lib/checkout-payment';
 import { formatOrderPaymentMethod } from '@/data/payment-methods';
 import { startAlipayCheckout } from '@/lib/alipay-checkout-client';
@@ -798,23 +800,32 @@ function InquiriesContent({ session }: { session: ReturnType<typeof useSession>[
                                     </span>
                                   )}
                                 </div>
-                                <p className={`mt-0.5 truncate text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>{brand} · {catNum}</p>
+                                <p className={`mt-0.5 truncate text-[length:var(--type-meta)] ${uiSurfaces.textQuaternary}`}>
+                                  {brand} · {catNum}
+                                  <PriceTraceCode itemKey={`acct-inq-item:${inquiry.id}:${catNum || i}`} separator=" · " />
+                                </p>
                               </div>
 
                               <div className="text-right flex-shrink-0">
-                                {needsQuote ? (
-                                  <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">待报价</p>
-                                ) : (
-                                  <p className={`tabular-nums text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{formatPrice(subtotal)}</p>
-                                )}
+                                <div className="relative isolate -mx-1 inline-block overflow-hidden rounded px-1">
+                                  <PriceTraceSurface itemKey={`acct-inq-sub:${inquiry.id}:${catNum || i}`} />
+                                  <div className="relative z-10">
+                                    {needsQuote ? (
+                                      <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">待报价</p>
+                                    ) : (
+                                      <p className={`tabular-nums text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{formatPrice(subtotal)}</p>
+                                    )}
+                                  </div>
+                                </div>
                                 <p className={`mt-0.5 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>×{finalQty}</p>
                               </div>
                             </div>
 
                             <div className={`grid grid-cols-2 gap-3 sm:grid-cols-4 border-t px-4 pb-4 pt-3 text-[length:var(--type-body)] ${uiSurfaces.border}`}>
-                              <div>
-                                <p className={`mb-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>单价</p>
-                                <p className={`font-medium tabular-nums ${needsQuote ? uiSurfaces.text : uiSurfaces.textInteractive}`}>
+                              <div className="relative isolate -mx-1 overflow-hidden rounded px-1">
+                                <PriceTraceSurface itemKey={`acct-inq-unit:${inquiry.id}:${catNum || i}`} />
+                                <p className={`relative z-10 mb-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>单价</p>
+                                <p className={`relative z-10 font-medium tabular-nums ${needsQuote ? uiSurfaces.text : uiSurfaces.textInteractive}`}>
                                   {needsQuote ? '待报价' : formatPrice(price)}
                                 </p>
                               </div>
@@ -881,10 +892,14 @@ function InquiriesContent({ session }: { session: ReturnType<typeof useSession>[
 
                           return (
                             <div className="flex items-center justify-between gap-4">
-                              <div>
-                                <p className={`font-medium ${uiSurfaces.titleText}`}>已选产品小计</p>
-                                <p className={`tabular-nums text-[length:var(--type-section)] font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(selTotal)}</p>
-                                {selCount > 0 && <p className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>本次接受 {selQty} 件 · {selCount} 种产品</p>}
+                              <div className="relative isolate -mx-1 overflow-hidden rounded px-1 py-0.5">
+                                <PriceTraceSurface itemKey={`acct-inq-sel:${inquiry.id}`} />
+                                <p className={`relative z-10 font-medium ${uiSurfaces.titleText}`}>
+                                  已选产品小计
+                                  <PriceTraceCode itemKey={`acct-inq-sel:${inquiry.id}`} separator=" · " />
+                                </p>
+                                <p className={`relative z-10 tabular-nums text-[length:var(--type-section)] font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(selTotal)}</p>
+                                {selCount > 0 && <p className={`relative z-10 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>本次接受 {selQty} 件 · {selCount} 种产品</p>}
                               </div>
                               <div className="flex items-center gap-3">
                                 {selCount > 0 && (
