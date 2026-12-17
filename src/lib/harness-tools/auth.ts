@@ -147,6 +147,9 @@ type BrainV2Policy = {
   orderIds?: string[];
   supplierContactIds?: string[];
   supplierCreate?: boolean;
+  userIds?: string[];
+  userReview?: boolean;
+  userFreeze?: boolean;
 };
 export type BrainWriteTarget = { subjectKind: 'inquiry' | 'order'; subjectId: string; afterSaleCaseId?: string };
 
@@ -212,16 +215,31 @@ function parseBrainWritePolicy(value: unknown): BrainWritePolicy | null {
 }
 
 function parseBrainV2Policy(value: unknown): BrainV2Policy | null {
-  if (!configFields(value, ['actorId', 'inquiryIds', 'orderIds', 'supplierContactIds', 'supplierCreate'])
+  if (!configFields(value, ['actorId', 'inquiryIds', 'orderIds', 'supplierContactIds', 'supplierCreate', 'userIds', 'userReview', 'userFreeze'])
     || !isMonitorId(value.actorId)) return null;
   if (value.supplierCreate !== undefined && typeof value.supplierCreate !== 'boolean') return null;
-  const policy: BrainV2Policy = { actorId: value.actorId, supplierCreate: value.supplierCreate };
-  for (const field of ['inquiryIds', 'orderIds', 'supplierContactIds'] as const) {
+  if (value.userReview !== undefined && typeof value.userReview !== 'boolean') return null;
+  if (value.userFreeze !== undefined && typeof value.userFreeze !== 'boolean') return null;
+  const policy: BrainV2Policy = {
+    actorId: value.actorId,
+    supplierCreate: value.supplierCreate,
+    userReview: value.userReview,
+    userFreeze: value.userFreeze,
+  };
+  for (const field of ['inquiryIds', 'orderIds', 'supplierContactIds', 'userIds'] as const) {
     if (value[field] === undefined) continue;
     if (!nonemptyList(value[field], isMonitorId)) return null;
     policy[field] = value[field];
   }
-  return policy.inquiryIds || policy.orderIds || policy.supplierContactIds || policy.supplierCreate ? policy : null;
+  return policy.inquiryIds
+    || policy.orderIds
+    || policy.supplierContactIds
+    || policy.supplierCreate
+    || policy.userIds
+    || policy.userReview
+    || policy.userFreeze
+    ? policy
+    : null;
 }
 
 export function sha256Hex(value: string): string {
