@@ -63,11 +63,13 @@ function mockDocuments(docs: unknown[]) {
 function ControlledRegisterChecklist() {
   const [acceptedIds, setAcceptedIds] = useState<string[]>([]);
   return (
-    <LegalConsentChecklist
-      context="register"
-      acceptedIds={acceptedIds}
-      onChange={setAcceptedIds}
-    />
+    <div className="max-w-md">
+      <LegalConsentChecklist
+        context="register"
+        acceptedIds={acceptedIds}
+        onChange={setAcceptedIds}
+      />
+    </div>
   );
 }
 
@@ -75,6 +77,7 @@ describe('LegalConsentChecklist', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    document.body.style.overflow = '';
   });
 
   it('shows the reagent return limitation beside the per-order checkbox', async () => {
@@ -91,9 +94,9 @@ describe('LegalConsentChecklist', () => {
     expect(screen.getByText(/勾选即确认理解/)).toHaveTextContent('生活消费用途订单按法律规定处理');
   });
 
-  it('forces modal reading with red highlights and scroll-to-bottom lock on register checkbox click', async () => {
+  it('portals a single responsive modal with red highlights and scroll-to-bottom lock on register click', async () => {
     mockDocuments(REGISTER_DOCS);
-    render(<ControlledRegisterChecklist />);
+    const { container } = render(<ControlledRegisterChecklist />);
 
     const privacyCheckbox = await waitFor(() =>
       screen.getByRole('checkbox', { name: /隐私政策/ }) as HTMLInputElement,
@@ -103,8 +106,20 @@ describe('LegalConsentChecklist', () => {
     // Clicking the unchecked box opens the modal without immediately checking the box.
     fireEvent.click(privacyCheckbox);
     expect(privacyCheckbox.checked).toBe(false);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText(/以下标红条款涉及您的个人信息收集范围/)).toBeInTheDocument();
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    // Portaled outside the narrow registration card directly under document.body.
+    expect(container.contains(dialog)).toBe(false);
+    expect(document.body.contains(dialog)).toBe(true);
+    expect(dialog.className).toContain('sm:max-w-3xl');
+    expect(dialog.className).toContain('lg:max-w-4xl');
+    expect(dialog.className).toContain('xl:max-w-5xl');
+
+    // Single scroll pane renders clauses directly without a separate top summary box.
+    expect(screen.queryByText(/以下标红条款涉及您的个人信息收集范围/)).not.toBeInTheDocument();
+    expect(screen.getByText(/标红内容为重要条款/)).toBeInTheDocument();
+    expect(screen.getByText(/保留至您注销账户后 24 个月/).closest('li')).toHaveClass('text-[var(--brand-color-error-text)]');
 
     const confirmBtn = screen.getByRole('button', { name: /我已阅读并同意《隐私政策》/ }) as HTMLButtonElement;
     expect(confirmBtn.disabled).toBe(true);
@@ -133,7 +148,8 @@ describe('LegalConsentChecklist', () => {
     fireEvent.click(termsCheckbox);
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getAllByText(/机构或生产经营用途采购的试剂/).length).toBeGreaterThan(0);
+    const reagentClause = screen.getByText(/机构或生产经营用途采购的试剂/);
+    expect(reagentClause.closest('li')).toHaveClass('text-[var(--brand-color-error-text)]');
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
