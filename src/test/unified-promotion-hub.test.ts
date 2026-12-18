@@ -359,7 +359,7 @@ describe('registered promotion hubs', () => {
     rule('SYNTH-IMAGE-OFFER', [['SYNTH-IMAGE', 'same']], { definition: same });
     const result = await queryUnifiedPromotionHub(client, hubA, listParams('view=promos&spotlight=1'), false, NOW);
     const card = result.promotions.items[0];
-    expect(card.imageUrl).toBe('/images/categories/chemical-reagents-v2.png');
+    expect(card.imageUrl).toBe('/images/categories/chemical-reagents-v2.webp');
     expect(card.mainPreview[0]?.imageUrl).toBe(card.imageUrl);
     expect(card.directAdd?.product.imageUrl).toBe(card.imageUrl);
     expect(JSON.stringify(result)).not.toContain('http://');
