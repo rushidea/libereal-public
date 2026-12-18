@@ -641,9 +641,10 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
     expect(screen.getByText('开始聊天')).toBeTruthy();
     expect(screen.getByText('常见问题快捷回复')).toBeTruthy();
 
-    // Clicking a Home FAQ replies locally at zero API/LLM cost
+    // Clicking a Home FAQ replies locally at zero API/LLM cost and shows only ONE Contact Live Agent button
     fireEvent.click(screen.getByRole('button', { name: /支持哪些付款方式/ }));
     expect(screen.getByText(/支付宝采用先付款后履行/)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: '联系人工客服' })).toHaveLength(1);
     expect(fetchMock).not.toHaveBeenCalledWith('/api/support/messages', expect.anything());
 
     // Language toggle switches en <-> zh cleanly
@@ -803,5 +804,209 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
       const latestReplyEl = screen.getByText('冷链运输费用以订单结算页为准。');
       expect(Boolean(faqAnswerEl.compareDocumentPosition(latestReplyEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     });
+  }, 10_000);
+
+  it('shows unread badges, collapsed preview bubble, and mute-able chime for AI and human replies when collapsed or on Home tab', async () => {
+    mocks.usePathname.mockReturnValue('/products/L267');
+    mocks.usePathname.mockClear();
+
+    const createOscillator = vi.fn(() => ({
+      type: 'sine',
+      frequency: { setValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    }));
+    const createGain = vi.fn(() => ({
+      gain: {
+        setValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
+      },
+      connect: vi.fn(),
+    }));
+    const resume = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn().mockResolvedValue(undefined);
+
+    class MockAudioContext {
+      state = 'running';
+      currentTime = 0;
+      destination = {};
+      createOscillator = createOscillator;
+      createGain = createGain;
+      resume = resume;
+      close = close;
+    }
+
+    const originalAudioContext = (window as unknown as { AudioContext?: typeof AudioContext }).AudioContext;
+    (window as unknown as { AudioContext: typeof MockAudioContext }).AudioContext = MockAudioContext;
+    try {
+      window.localStorage?.removeItem('libereal_support_sound_muted');
+    } catch {
+      // Node 26 happy-dom without --localstorage-file exposes undefined localStorage.
+    }
+
+    let resolveAiPost: ((resp: Response) => void) | null = null;
+    let pollStage: 'initial' | 'human_reply' = 'initial';
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(input => {
+      const url = typeof input === 'string' ? input : (input instanceof Request ? input.url : String(input));
+      if (url.startsWith('/api/support/session')) {
+        const afterId = new URL(url, 'https://staging.libereal.cn').searchParams.get('afterId');
+        if (afterId && pollStage === 'human_reply') {
+          pollStage = 'initial';
+          return Promise.resolve(Response.json({
+            ok: true,
+            aiOnline: true,
+            humanVerificationRequired: false,
+            conversation: {
+              id: 'conv-alert-1',
+              status: 'human_active',
+              viewingProduct: 'L267',
+              entryPath: '/products/L267',
+              handoffRequestedAt: null,
+              humanJoinedAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+            messages: [
+              {
+                id: 'msg-human-poll-1',
+                senderType: 'human',
+                senderLabel: '客服专员小王',
+                content: '您好，L267 国内现货 1-2 个工作日可发出。',
+                suggestHandoff: false,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+          }));
+        }
+        return Promise.resolve(Response.json({
+          ok: true,
+          aiOnline: true,
+          humanVerificationRequired: false,
+          conversation: null,
+          messages: [],
+        }));
+      }
+      if (url === '/api/support/messages') {
+        return new Promise<Response>(resolve => {
+          resolveAiPost = resolve;
+        });
+      }
+      if (url === '/api/support/handoff') {
+        return Promise.resolve(Response.json({
+          ok: true,
+          conversation: {
+            id: 'conv-alert-1',
+            status: 'human_requested',
+            viewingProduct: 'L267',
+            entryPath: '/products/L267',
+            handoffRequestedAt: new Date().toISOString(),
+            humanJoinedAt: null,
+            updatedAt: new Date().toISOString(),
+          },
+          systemMessage: {
+            id: 'msg-sys-handoff-1',
+            senderType: 'system',
+            senderLabel: null,
+            content: '已为您转接人工客服专员，专员已收到您的消息并将尽快回复。',
+            suggestHandoff: false,
+            createdAt: new Date().toISOString(),
+          },
+        }));
+      }
+      return Promise.resolve(Response.json({ ok: true }));
+    });
+
+    try {
+      render(createElement(KnocketWidget));
+      fireEvent.click(screen.getByRole('button', { name: '打开在线客服' }));
+      fireEvent.click(screen.getByText('开始聊天').closest('button')!);
+
+      const input = screen.getByLabelText('输入咨询内容');
+      fireEvent.change(input, { target: { value: 'L267 是否有现货？' } });
+      fireEvent.submit(input.closest('form')!);
+
+      // Visitor collapses widget while AI response is still in flight
+      fireEvent.click(screen.getByRole('button', { name: '关闭客服窗口' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      await waitFor(() => {
+        expect(resolveAiPost).not.toBeNull();
+      });
+      resolveAiPost!(Response.json({
+        ok: true,
+        conversation: {
+          id: 'conv-alert-1',
+          status: 'ai',
+          viewingProduct: 'L267',
+          entryPath: '/products/L267',
+          handoffRequestedAt: null,
+          humanJoinedAt: null,
+          updatedAt: new Date().toISOString(),
+        },
+        userMessage: {
+          id: 'msg-user-ai-1',
+          senderType: 'visitor',
+          senderLabel: null,
+          content: 'L267 是否有现货？',
+          suggestHandoff: false,
+          createdAt: new Date().toISOString(),
+        },
+        replyMessage: {
+          id: 'msg-ai-reply-1',
+          senderType: 'ai',
+          senderLabel: 'LIBEREAL 智能客服',
+          content: 'DOJINDO L267 当前备有国内现货，1-2 天发出。',
+          suggestHandoff: true,
+          createdAt: new Date().toISOString(),
+        },
+      }));
+
+      // Collapsed launcher shows unread badge + preview bubble AND plays chime (2-note oscillator)
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: '查看客服新消息' })).toBeTruthy();
+        expect(screen.getByText('DOJINDO L267 当前备有国内现货，1-2 天发出。')).toBeTruthy();
+        expect(screen.getByRole('button', { name: '打开在线客服' }).textContent).toContain('1');
+        expect(createOscillator).toHaveBeenCalledTimes(2);
+      });
+
+      // Clicking the preview bubble opens directly on Chat & clears unread indicators
+      fireEvent.click(screen.getByRole('button', { name: '查看客服新消息' }));
+      expect(screen.getByLabelText('输入咨询内容')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: '查看客服新消息' })).toBeNull();
+
+      // Switch to human support, mute chime via menu, then go to Home tab
+      fireEvent.click(screen.getByRole('button', { name: '联系人工客服' }));
+      await waitFor(() => {
+        expect(screen.getByText('已接入人工客服 · 专员正在为您服务')).toBeTruthy();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: '客服菜单' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: '关闭提示音' }));
+      fireEvent.click(screen.getByRole('button', { name: '客服菜单' }));
+      expect(screen.getByRole('menuitem', { name: '开启提示音' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: '客服菜单' }));
+
+      fireEvent.click(screen.getByRole('button', { name: '首页' }));
+      pollStage = 'human_reply';
+
+      // Polling human reply arrives while on Home tab: bottom Chat tab shows "1" badge, chime stays muted
+      await new Promise(resolve => setTimeout(resolve, 2_650));
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: '对话' }).textContent).toContain('1');
+      });
+      expect(createOscillator).toHaveBeenCalledTimes(2);
+    } finally {
+      try {
+        window.localStorage?.removeItem('libereal_support_sound_muted');
+      } catch {
+        // Ignore storage cleanup error.
+      }
+      if (originalAudioContext) {
+        (window as unknown as { AudioContext: typeof AudioContext }).AudioContext = originalAudioContext;
+      } else {
+        delete (window as unknown as { AudioContext?: typeof AudioContext }).AudioContext;
+      }
+    }
   }, 10_000);
 });

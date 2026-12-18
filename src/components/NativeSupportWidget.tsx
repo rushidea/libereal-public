@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import TurnstileWidget from '@/components/TurnstileWidget';
 import { helpFaqs, type HelpFaqItem } from '@/data/help-faqs';
 import { formatBadgeCount } from '@/lib/design-vocabulary';
@@ -18,6 +18,53 @@ type PendingTurnstileAction = { type: 'message'; text: string } | { type: 'hando
 
 const POLL_INTERVAL_MS = 2_500;
 const MAX_COMPOSER_CHARS = 1_000;
+const SOUND_MUTE_STORAGE_KEY = 'libereal_support_sound_muted';
+
+type UnreadPreview = { sender: string; content: string };
+
+const soundMuteListeners = new Set<() => void>();
+let inMemorySoundMuted = false;
+
+function readSoundMutedPreference(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.localStorage?.getItem(SOUND_MUTE_STORAGE_KEY);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+  } catch {
+    // Fall back to in-memory preference when localStorage is blocked.
+  }
+  return inMemorySoundMuted;
+}
+
+function writeSoundMutedPreference(muted: boolean) {
+  inMemorySoundMuted = muted;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(SOUND_MUTE_STORAGE_KEY, muted ? '1' : '0');
+    }
+  } catch {
+    // Ignore storage access restrictions.
+  }
+  for (const listener of soundMuteListeners) listener();
+}
+
+function subscribeSoundMutedPreference(onStoreChange: () => void) {
+  soundMuteListeners.add(onStoreChange);
+  if (typeof window === 'undefined') {
+    return () => {
+      soundMuteListeners.delete(onStoreChange);
+    };
+  }
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === SOUND_MUTE_STORAGE_KEY) onStoreChange();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    soundMuteListeners.delete(onStoreChange);
+    window.removeEventListener('storage', onStorage);
+  };
+}
 
 const HOME_TOP_FAQ_INDICES = [1, 3, 6, 0, 2] as const;
 
@@ -79,6 +126,9 @@ const WIDGET_COPY: Record<WidgetLocale, {
   turnstileTitle: string;
   turnstileHint: string;
   turnstileCancel: string;
+  muteSound: string;
+  unmuteSound: string;
+  newReplyDismissLabel: string;
 }> = {
   zh: {
     dialogAi: 'LIBEREAL 智能客服',
@@ -111,6 +161,9 @@ const WIDGET_COPY: Record<WidgetLocale, {
     turnstileTitle: '安全验证',
     turnstileHint: '首次咨询需完成人机校验，通过后将自动发送（24小时内免重复验证）',
     turnstileCancel: '取消',
+    muteSound: '关闭提示音',
+    unmuteSound: '开启提示音',
+    newReplyDismissLabel: '关闭新消息提示',
   },
   en: {
     dialogAi: 'LIBEREAL AI Assistant',
@@ -143,6 +196,9 @@ const WIDGET_COPY: Record<WidgetLocale, {
     turnstileTitle: 'Security Check',
     turnstileHint: 'Complete a quick one-time verification and your message will send automatically.',
     turnstileCancel: 'Cancel',
+    muteSound: 'Mute Chime',
+    unmuteSound: 'Unmute Chime',
+    newReplyDismissLabel: 'Dismiss message preview',
   },
 };
 
@@ -304,7 +360,13 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   const [sending, setSending] = useState(false);
   const [handoffPending, setHandoffPending] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadPreview, setUnreadPreview] = useState<UnreadPreview | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const soundMuted = useSyncExternalStore(
+    subscribeSoundMutedPreference,
+    readSoundMutedPreference,
+    () => false,
+  );
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -312,6 +374,10 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   const openRef = useRef(open);
   const activeTabRef = useRef(activeTab);
   const lastIdRef = useRef<string | null>(null);
+  const soundMutedRef = useRef(soundMuted);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const notifiedIdsRef = useRef<Set<string>>(new Set());
+  const copyRef = useRef(WIDGET_COPY.zh);
 
   useEffect(() => {
     openRef.current = open;
@@ -320,6 +386,114 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
+
+  useEffect(() => {
+    copyRef.current = WIDGET_COPY[locale];
+  }, [locale]);
+
+  useEffect(() => {
+    soundMutedRef.current = soundMuted;
+  }, [soundMuted]);
+
+  useEffect(() => () => {
+    try {
+      void audioCtxRef.current?.close();
+    } catch {
+      // Ignore AudioContext teardown errors.
+    }
+  }, []);
+
+  const getOrCreateAudioContext = useCallback((): AudioContext | null => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const AudioCtor = window.AudioContext
+        || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtor) return null;
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtor();
+      }
+      if (audioCtxRef.current.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => {});
+      }
+      return audioCtxRef.current;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const unlockAudioContext = useCallback(() => {
+    if (soundMutedRef.current) return;
+    void getOrCreateAudioContext();
+  }, [getOrCreateAudioContext]);
+
+  const playNotificationChime = useCallback(() => {
+    if (soundMutedRef.current) return;
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+    try {
+      const start = ctx.currentTime;
+      const notes: Array<{ freq: number; offset: number; duration: number }> = [
+        { freq: 659.25, offset: 0, duration: 0.11 },
+        { freq: 880, offset: 0.095, duration: 0.145 },
+      ];
+      for (const note of notes) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(note.freq, start + note.offset);
+        gain.gain.setValueAtTime(0.0001, start + note.offset);
+        gain.gain.exponentialRampToValueAtTime(0.06, start + note.offset + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + note.offset + note.duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start + note.offset);
+        osc.stop(start + note.offset + note.duration + 0.01);
+      }
+    } catch {
+      // Audio playback can be restricted without affecting messaging UI.
+    }
+  }, [getOrCreateAudioContext]);
+
+  const clearUnreadNotifications = useCallback(() => {
+    setUnreadCount(0);
+    setUnreadPreview(null);
+  }, []);
+
+  const toggleSoundMuted = useCallback(() => {
+    const next = !soundMutedRef.current;
+    soundMutedRef.current = next;
+    writeSoundMutedPreference(next);
+    if (!next) {
+      void getOrCreateAudioContext();
+    }
+  }, [getOrCreateAudioContext]);
+
+  const notifyIncomingReplies = useCallback((replies: PublicSupportMessageDto[]) => {
+    const relevant = replies.filter(m => {
+      if (m.senderType !== 'human' && m.senderType !== 'ai') return false;
+      if (notifiedIdsRef.current.has(m.id)) return false;
+      notifiedIdsRef.current.add(m.id);
+      return true;
+    });
+    if (relevant.length === 0) return;
+
+    const isHiddenView = !openRef.current || activeTabRef.current !== 'chat';
+    const isBackgroundTab = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (!isHiddenView && !isBackgroundTab) return;
+
+    if (isHiddenView) {
+      const latest = relevant[relevant.length - 1]!;
+      const fallbackSender = latest.senderType === 'human'
+        ? copyRef.current.humanDefaultLabel
+        : copyRef.current.chatTitleAi;
+      setUnreadCount(prev => prev + relevant.length);
+      setUnreadPreview({
+        sender: latest.senderLabel || fallbackSender,
+        content: latest.content,
+      });
+    }
+    playNotificationChime();
+  }, [playNotificationChime]);
 
   useEffect(() => {
     let lastServerId: string | null = null;
@@ -413,17 +587,12 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
       }
       if (incoming.length > 0) {
         setMessages(prev => mergeMessages(prev, incoming));
-        if (!openRef.current || activeTabRef.current !== 'chat') {
-          const newHumanReplies = incoming.filter(m => m.senderType === 'human').length;
-          if (newHumanReplies > 0) {
-            setUnreadCount(prev => prev + newHumanReplies);
-          }
-        }
+        notifyIncomingReplies(incoming);
       }
     } catch {
       // Transient polling errors do not disrupt active visitor input.
     }
-  }, []);
+  }, [notifyIncomingReplies]);
 
   useEffect(() => {
     void fetchSession(false);
@@ -444,9 +613,10 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   const copy = WIDGET_COPY[locale];
 
   const handleFaqQuickReply = useCallback((faq: HelpFaqItem) => {
+    unlockAudioContext();
     setOpen(true);
     setActiveTab('chat');
-    setUnreadCount(0);
+    clearUnreadNotifications();
     setMenuOpen(false);
     setErrorBanner(null);
 
@@ -472,7 +642,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         createdAt: '',
       },
     ]);
-  }, [copy.chatTitleAi]);
+  }, [copy.chatTitleAi, clearUnreadNotifications, unlockAudioContext]);
 
   const sendMessage = useCallback(async (rawText: string, options?: { skipTurnstileGate?: boolean }) => {
     const text = rawText.trim().slice(0, MAX_COMPOSER_CHARS);
@@ -490,7 +660,8 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
 
     setOpen(true);
     setActiveTab('chat');
-    setUnreadCount(0);
+    clearUnreadNotifications();
+    unlockAudioContext();
     setMenuOpen(false);
     setErrorBanner(null);
 
@@ -558,6 +729,9 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         const replaced = prev.map(item => (item.id === tempId ? data.userMessage! : item));
         return data.replyMessage ? mergeMessages(replaced, [data.replyMessage]) : replaced;
       });
+      if (data.replyMessage) {
+        notifyIncomingReplies([data.replyMessage]);
+      }
     } catch {
       setMessages(prev => prev.filter(item => item.id !== tempId));
       setErrorBanner('网络连接异常，请稍后重试或直接联系 support@libereal.cn。');
@@ -565,12 +739,26 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     } finally {
       setSending(false);
     }
-  }, [sending, isHumanMode, localizedFaqs, humanVerificationRequired, viewingProduct, entryPath, honeypot, handleFaqQuickReply]);
+  }, [
+    sending,
+    isHumanMode,
+    localizedFaqs,
+    humanVerificationRequired,
+    viewingProduct,
+    entryPath,
+    honeypot,
+    handleFaqQuickReply,
+    clearUnreadNotifications,
+    unlockAudioContext,
+    notifyIncomingReplies,
+  ]);
 
   const requestHandoff = useCallback(async (options?: { skipTurnstileGate?: boolean }) => {
     if (handoffPending) return;
+    unlockAudioContext();
     setOpen(true);
     setActiveTab('chat');
+    clearUnreadNotifications();
     setMenuOpen(false);
     setErrorBanner(null);
 
@@ -622,7 +810,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     } finally {
       setHandoffPending(false);
     }
-  }, [handoffPending, humanVerificationRequired, viewingProduct, entryPath, honeypot]);
+  }, [handoffPending, humanVerificationRequired, viewingProduct, entryPath, honeypot, unlockAudioContext, clearUnreadNotifications]);
 
   const handleTurnstileVerified = useCallback(async (token: string) => {
     if (!token || !pendingAction) return;
@@ -679,6 +867,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
       if (action === 'new') {
         setConversation(null);
         setMessages([]);
+        clearUnreadNotifications();
         setActiveTab('chat');
         return;
       }
@@ -697,34 +886,68 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     return (
       <div
         data-native-support-widget="true"
-        className="libereal-support-widget libereal-support-launcher-wrap fixed bottom-[calc(80px+env(safe-area-inset-bottom,0px))] right-5 z-40 lg:bottom-10 lg:right-5"
+        className="libereal-support-widget fixed bottom-[calc(80px+env(safe-area-inset-bottom,0px))] right-5 z-40 flex flex-col items-end lg:bottom-10 lg:right-5"
       >
-        <span
-          aria-hidden="true"
-          className="libereal-support-launcher-halo pointer-events-none absolute inset-0 rounded-full bg-[var(--ks-primary)]"
-        />
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(true);
-            if (activeTab === 'chat') setUnreadCount(0);
-          }}
-          aria-label="打开在线客服"
-          className={`libereal-support-launcher relative flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ks-primary)] text-white shadow-[0_8px_24px_rgba(131,167,141,0.42)] transition hover:bg-[var(--ks-primary-hover)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 ${uiSurfaces.focusRing}`}
-        >
-          <LauncherSparkleChatIcon />
-          {!unreadBadge && (
-            <span
-              aria-hidden="true"
-              className="absolute bottom-0.5 left-0.5 h-2.5 w-2.5 rounded-full bg-[var(--ks-online)] ring-2 ring-white"
-            />
-          )}
-          {unreadBadge && (
-            <span className="absolute -right-1 -top-1 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums text-white shadow">
-              {unreadBadge}
-            </span>
-          )}
-        </button>
+        {unreadPreview && unreadBadge && (
+          <div className="mb-2.5 flex w-[256px] max-w-[calc(100vw-40px)] items-start gap-2 rounded-2xl border border-[var(--brand-color-border)] bg-[var(--ks-card-bg)] p-3 text-[var(--ks-text-primary)] shadow-[0_12px_32px_rgba(15,23,42,0.16)]">
+            <button
+              type="button"
+              onClick={() => {
+                unlockAudioContext();
+                setOpen(true);
+                setActiveTab('chat');
+                clearUnreadNotifications();
+              }}
+              aria-label="查看客服新消息"
+              className={`min-w-0 flex-1 text-left ${uiSurfaces.focusRing}`}
+            >
+              <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--ks-handoff-text)]">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--ks-online)]" aria-hidden="true" />
+                <span className="truncate">{unreadPreview.sender}</span>
+              </span>
+              <span className="mt-1 line-clamp-2 block text-[12.5px] font-normal leading-[1.45] text-[var(--ks-text-primary)]">
+                {unreadPreview.content}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUnreadPreview(null)}
+              aria-label={copy.newReplyDismissLabel}
+              className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[15px] leading-none text-[var(--ks-text-muted)] transition hover:bg-[var(--ks-nav-active-bg)] ${uiSurfaces.focusRing}`}
+            >
+              ×
+            </button>
+          </div>
+        )}
+        <div className="libereal-support-launcher-wrap relative">
+          <span
+            aria-hidden="true"
+            className="libereal-support-launcher-halo pointer-events-none absolute inset-0 rounded-full bg-[var(--ks-primary)]"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              unlockAudioContext();
+              setOpen(true);
+              if (activeTab === 'chat') clearUnreadNotifications();
+            }}
+            aria-label="打开在线客服"
+            className={`libereal-support-launcher relative flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ks-primary)] text-white shadow-[0_8px_24px_rgba(131,167,141,0.42)] transition hover:bg-[var(--ks-primary-hover)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 ${uiSurfaces.focusRing}`}
+          >
+            <LauncherSparkleChatIcon />
+            {!unreadBadge && (
+              <span
+                aria-hidden="true"
+                className="absolute bottom-0.5 left-0.5 h-2.5 w-2.5 rounded-full bg-[var(--ks-online)] ring-2 ring-white"
+              />
+            )}
+            {unreadBadge && (
+              <span className="absolute -right-1 -top-1 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums text-white shadow">
+                {unreadBadge}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
     );
   }
@@ -792,6 +1015,17 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 {copy.resumeAi}
               </button>
             )}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                toggleSoundMuted();
+                setMenuOpen(false);
+              }}
+              className={`flex min-h-[40px] w-full items-center rounded-lg px-3 text-left text-[12px] font-normal hover:bg-[var(--ks-nav-active-bg)] ${uiSurfaces.focusRing}`}
+            >
+              {soundMuted ? copy.unmuteSound : copy.muteSound}
+            </button>
             <a
               role="menuitem"
               href="mailto:support@libereal.cn"
@@ -885,8 +1119,9 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
             <button
               type="button"
               onClick={() => {
+                unlockAudioContext();
                 setActiveTab('chat');
-                setUnreadCount(0);
+                clearUnreadNotifications();
               }}
               className={`flex min-h-[72px] w-full items-center gap-3.5 rounded-[14px] border border-[var(--ks-action-border)] bg-[var(--ks-action-bg)] p-4 text-left shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition hover:shadow-md active:scale-[0.99] motion-reduce:transition-none ${uiSurfaces.focusRing}`}
             >
@@ -1025,17 +1260,6 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                     <div className="rounded-[4px_14px_14px_14px] bg-[var(--ks-bot-bubble-bg)] px-4 py-3 text-[13.5px] font-normal leading-[1.6] text-[var(--ks-bot-bubble-text)] whitespace-pre-wrap break-words">
                       {msg.content}
                     </div>
-                    {msg.suggestHandoff && !isHumanMode && (
-                      <button
-                        type="button"
-                        onClick={() => void requestHandoff()}
-                        disabled={handoffPending}
-                        className={`mt-1.5 inline-flex min-h-[34px] items-center gap-1.5 rounded-[10px] border border-[var(--ks-primary)] bg-[var(--ks-handoff-bg)] px-3 text-[12px] font-normal text-[var(--ks-handoff-text)] transition hover:bg-[var(--ks-nav-active-bg)] ${uiSurfaces.focusRing}`}
-                      >
-                        <HeadsetIcon />
-                        <span>{copy.handoffButton}</span>
-                      </button>
-                    )}
                   </div>
                 </div>
               );
@@ -1174,8 +1398,9 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         <button
           type="button"
           onClick={() => {
+            unlockAudioContext();
             setActiveTab('chat');
-            setUnreadCount(0);
+            clearUnreadNotifications();
           }}
           aria-label="对话"
           aria-pressed={activeTab === 'chat'}
@@ -1185,7 +1410,14 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               : 'text-[var(--ks-nav-inactive)] hover:bg-[var(--ks-nav-active-bg)]/60'
           } ${uiSurfaces.focusRing}`}
         >
-          <ChatBubbleDotsIcon className="h-[22px] w-[22px]" />
+          <span className="relative inline-flex items-center justify-center">
+            <ChatBubbleDotsIcon className="h-[22px] w-[22px]" />
+            {activeTab !== 'chat' && unreadBadge && (
+              <span className="absolute -right-2.5 -top-1.5 inline-flex min-w-[17px] items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1 py-0.5 text-[10px] font-medium leading-none tabular-nums text-white shadow">
+                {unreadBadge}
+              </span>
+            )}
+          </span>
         </button>
       </nav>
     </div>
