@@ -235,7 +235,7 @@ describe('written supplier quotation in the original inquiry', () => {
     const quote = await prisma.quote.findFirstOrThrow({ where: { status: 'sent' } });
     await prisma.product.update({ where: { id: 'product_supplier' }, data: { originalPrice: 850 } });
     vi.mocked(auth).mockResolvedValue({ user: { id: 'customer_supplier', email: 'customer@example.test', role: 'customer', sessionId: 'session-customer' } } as never);
-    const response = await acceptQuote(request({ quoteId: quote.id, quoteVersion: quote.version, itemIndices: [0] }), params);
+    const response = await acceptQuote(request({ quoteId: quote.id, quoteVersion: quote.version, itemIndices: [0], invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' }), params);
     expect(response.status, await response.text()).toBe(409);
     expect(await prisma.order.count()).toBe(0);
   });
@@ -245,7 +245,7 @@ describe('written supplier quotation in the original inquiry', () => {
     expect((await publishDisplayedDraft()).status).toBe(200);
     const quote = await prisma.quote.findFirstOrThrow({ where: { status: 'sent' } });
     vi.mocked(auth).mockResolvedValue({ user: { id: 'customer_supplier', email: 'customer@example.test', role: 'customer', sessionId: 'session-customer' } } as never);
-    const accepted = await acceptQuote(request({ quoteId: quote.id, quoteVersion: quote.version, itemIndices: [0] }), params);
+    const accepted = await acceptQuote(request({ quoteId: quote.id, quoteVersion: quote.version, itemIndices: [0], invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' }), params);
     const response = await accepted.json(); expect(accepted.status, JSON.stringify(response)).toBe(200);
     const order = await prisma.order.findFirstOrThrow({ include: { orderItems: true } });
     expect(['pending', 'unpaid']).toContain(order.status);
@@ -283,7 +283,7 @@ describe('written supplier quotation in the original inquiry', () => {
     expect((await publishDisplayedDraft()).status).toBe(200);
     const quote = await prisma.quote.findFirstOrThrow({ where: { status: 'sent' } });
     vi.mocked(auth).mockResolvedValue({ user: { id: 'customer_supplier', email: 'customer@example.test', role: 'customer', sessionId: 'session-customer' } } as never);
-    expect((await acceptQuote(request({ quoteId: quote.id, quoteVersion: quote.version, itemIndices: [0] }), params)).status).toBe(200);
+    expect((await acceptQuote(request({ quoteId: quote.id, quoteVersion: quote.version, itemIndices: [0], invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' }), params)).status).toBe(200);
     vi.mocked(auth).mockResolvedValue({ user: { id: 'admin_test_id', email: 'admin@test.com', role: 'admin', sessionId: 'session-1' } } as never);
     return prisma.order.findFirstOrThrow({ include: { orderItems: true } });
   }
@@ -356,7 +356,7 @@ describe('written supplier quotation in the original inquiry', () => {
     expect((await publishDisplayedDraft()).status).toBe(200);
     const quote = await prisma.quote.findFirstOrThrow({ where: { status: 'sent' } });
     vi.mocked(auth).mockResolvedValue({ user: { id: 'customer_supplier', email: 'customer@example.test', role: 'customer', sessionId: 'session-customer' } } as never);
-    expect((await acceptQuote(request({ quoteId: quote.id, quoteVersion: quote.version, itemIndices: [0, 1] }), params)).status).toBe(200);
+    expect((await acceptQuote(request({ quoteId: quote.id, quoteVersion: quote.version, itemIndices: [0, 1], invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' }), params)).status).toBe(200);
     vi.mocked(auth).mockResolvedValue({ user: { id: 'admin_test_id', email: 'admin@test.com', role: 'admin', sessionId: 'session-1' } } as never);
     const order = await prisma.order.findFirstOrThrow({ include: { orderItems: { orderBy: { position: 'asc' } } } });
     const items = order.orderItems.map(line => ({ ...line, price: line.unitPrice }));
