@@ -139,7 +139,7 @@ describe('Admin orders MFA step-up flow', () => {
 
     render(<AdminOrdersPage />);
     fireEvent.click((await screen.findAllByText(order.id))[0]);
-    fireEvent.click((await screen.findAllByRole('button', { name: '核对接单明细' }))[0]);
+    fireEvent.click((await screen.findAllByRole('button', { name: '确认接单' }))[0]);
     const preview = within((await screen.findAllByRole('region', { name: '订单确认明细' }))[0]);
     expect(preview.getByText(/测试试剂盒.*合成规格.*× 1件/)).toBeInTheDocument();
     expect(preview.getByText(/账期 30 天/)).toBeInTheDocument();
@@ -191,8 +191,9 @@ describe('Admin orders MFA step-up flow', () => {
 
     render(<AdminOrdersPage />);
     fireEvent.click((await screen.findAllByText(order.id))[0]);
-    fireEvent.click((await screen.findAllByRole('button', { name: '核对接单并通知客户' }))[0]);
     fireEvent.click((await screen.findAllByRole('button', { name: '确认接单并通知客户' }))[0]);
+    const panels = await screen.findAllByRole('region', { name: '订单确认明细' });
+    fireEvent.click(within(panels[0]!).getByRole('button', { name: '确认接单并通知客户' }));
 
     await completeStagingStepUpDialog();
 
@@ -246,8 +247,11 @@ describe('Admin orders MFA step-up flow', () => {
 
     render(<AdminOrdersPage />);
     fireEvent.click((await screen.findAllByText(order.id))[0]);
-    const open = async () => fireEvent.click((await screen.findAllByRole('button', { name: '核对接单并通知客户' }))[0]);
-    const accept = async () => fireEvent.click((await screen.findAllByRole('button', { name: '确认接单并通知客户' }))[0]);
+    const open = async () => fireEvent.click((await screen.findAllByRole('button', { name: '确认接单并通知客户' }))[0]);
+    const accept = async () => {
+      const panels = await screen.findAllByRole('region', { name: '订单确认明细' });
+      fireEvent.click(within(panels[0]!).getByRole('button', { name: '确认接单并通知客户' }));
+    };
 
     const quantityInput = (await screen.findAllByRole('spinbutton')).find((input) => (input as HTMLInputElement).min === '1');
     expect(quantityInput).toBeDefined();
@@ -451,12 +455,51 @@ describe('Admin orders MFA step-up flow', () => {
     const restoreConfirm = await screen.findByRole('dialog', { name: '还原订单' });
     fireEvent.click(within(restoreConfirm).getByRole('button', { name: '确认还原' }));
     await completeStagingStepUpDialog();
-    await waitFor(() => {
+      await waitFor(() => {
       const unarchiveRetry = fetchMock.mock.calls.find(([url, init]) =>
         String(url) === '/api/admin/orders/archive'
         && String(init?.body).includes('unarchive')
         && String(init?.body).includes('grant-misc-1'));
       expect(unarchiveRetry).toBeDefined();
     });
+  });
+
+  it('displays corporate invoice info, protects points adjustments from delete, and uses clear acceptance labels', async () => {
+    const order = makeOrder({
+      paymentMethod: 'bank_transfer',
+      invoiceTitle: '合成测试研究院',
+      invoiceTaxId: '91110000000000001X',
+      rebatePointsPolicyVersion: 'v-syn',
+      rebatePointsUsed: 1000,
+      cashWalletCentsUsed: 500,
+      adjustments: [
+        { id: 'adj-rebate', type: 'rebate_points_redeem', label: '返利积分抵扣', amount: -10, reason: null },
+        { id: 'adj-shipping', type: 'shipping', label: '冷链运费', amount: 30, reason: null },
+      ],
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/admin/access?view=current') {
+        return jsonResponse({ permissions: ['orders.read', 'orders.write'] });
+      }
+      if (url.startsWith('/api/admin/orders?')) {
+        return jsonResponse({ orders: [order], page: 1, pageSize: 20, total: 1, statusCounts: { pending: 1 } });
+      }
+      if (url === `/api/admin/orders/${order.id}`) {
+        return jsonResponse({ order });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AdminOrdersPage />);
+    fireEvent.click((await screen.findAllByText(order.id))[0]);
+
+    expect((await screen.findAllByText('合成测试研究院')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('91110000000000001X').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: '确认接单' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: '确认接单并通知客户' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: '删除调整 返利积分抵扣' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '删除调整 冷链运费' }).length).toBeGreaterThan(0);
   });
 });

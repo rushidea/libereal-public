@@ -102,6 +102,8 @@ export interface AdminOrderRecord {
   createdAt: string;
   archivedAt?: string | null;
   paymentMethod?: string;
+  invoiceTitle?: string | null;
+  invoiceTaxId?: string | null;
   paidAt?: string | null;
   receivable?: { id: string; amount: number; status: string; dueAt?: string | null; paidAt?: string | null } | null;
   payment?: AlipayPaymentSummary | null;
@@ -204,7 +206,8 @@ export function orderActionErrorMessage(data: { error?: string; requiredPermissi
     PAID_ORDER_REFUND_REQUIRED: '支付宝订单已经付款，取消或关闭前需要先办理退款。',
     ALIPAY_RECEIPT_PENDING_REVIEW: '已记录本次请求。原支付宝到账等待财务核对，订单状态保留。',
     ORDER_ARCHIVE_BLOCKED: `${target}尚未完成或仍有未结应收款，不能归档；未完成订单请先完成、取消或使用「取消并归档」。`,
-    ORDER_ITEMS_LOCKED: '支付宝订单已经发起付款，不能再改商品。',
+    ORDER_ITEMS_LOCKED: '订单已确认或已发起支付，不能再修改商品明细；如需调价请使用「费用构成与金额调整」。',
+    DUAL_WALLET_ORDER_ITEMS_LOCKED: '该订单的积分钱包状态已锁定或无法重算，不能直接修改商品明细；请使用「费用构成与金额调整」或取消后重新下单。',
     INVALID_ORDER_AMOUNT: '订单金额无效，请检查商品价格和数量。',
     PAYMENT_METHOD_LOCKED: '订单已确认、已支付或存在未结应收款，付款方式已锁定。',
     PAYMENT_METHOD_REQUIRED: '请先选择有效的付款方式（对公转账、锐竞、喀斯玛或支付宝）后再确认订单，已有付款方式不能清空。',
@@ -286,6 +289,8 @@ export function withOrderDetail(summary: AdminOrderRecord, detail: Partial<Admin
     status: detail.status ?? summary.status,
     paidAt: detail.paidAt === undefined ? summary.paidAt : detail.paidAt,
     paymentMethod: detail.paymentMethod ?? summary.paymentMethod,
+    invoiceTitle: detail.invoiceTitle === undefined ? summary.invoiceTitle : detail.invoiceTitle,
+    invoiceTaxId: detail.invoiceTaxId === undefined ? summary.invoiceTaxId : detail.invoiceTaxId,
     subtotal: detail.subtotal ?? summary.subtotal,
     adjustmentTotal: detail.adjustmentTotal ?? summary.adjustmentTotal,
     total: detail.total ?? summary.total,
@@ -339,7 +344,7 @@ export async function patchOrderItems(
 
 export function canEditOrderLines(order: AdminOrderRecord, canWriteOrders: boolean): boolean {
   if (!canWriteOrders) return false;
-  if (['completed', 'cancelled', 'closed', 'shipped', 'partially_shipped'].includes(order.status)) return false;
+  if (!isAutoCloseableOrderStatus(order.status)) return false;
   if (normalizeOrderPaymentMethod(order.paymentMethod) === 'alipay' && (order.paidAt || order.payment?.outTradeNo)) return false;
   return true;
 }

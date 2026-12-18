@@ -26,7 +26,8 @@ import { quoteConfirmSettlementFields, type QuoteConfirmSettlementFields } from 
 import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
 import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 import { describeCheckoutPayable } from '@/lib/checkout-payment';
-import { formatOrderPaymentMethod } from '@/data/payment-methods';
+import { formatOrderPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { startAlipayCheckout } from '@/lib/alipay-checkout-client';
 import { formatQuoteConfirmError } from '@/lib/credit-summary';
 
@@ -228,6 +229,9 @@ export function QuoteReviewDialog({
   onSubmit: (settlement: QuoteConfirmSettlementFields, acceptedIds: string[]) => void;
 }) {
   const [confirmed, setConfirmed] = useState<QuoteConfirmSettlementFields | null>(null);
+  const [invoiceTitle, setInvoiceTitle] = useState('');
+  const [invoiceTaxId, setInvoiceTaxId] = useState('');
+  const [invoiceError, setInvoiceError] = useState('');
   const [acceptedIds, setAcceptedIds] = useState<string[]>([]);
   const [requiredIds, setRequiredIds] = useState<string[] | null>(null);
   const legalCancel = useRef<HTMLButtonElement>(null);
@@ -241,6 +245,8 @@ export function QuoteReviewDialog({
   const settlement = confirmed ?? quoteConfirmSettlementFields({
     actorRole,
     paymentMethod: payment.paymentMethod,
+    invoiceTitle: normalizeOrderPaymentMethod(payment.paymentMethod) === 'bank_transfer' ? invoiceTitle : undefined,
+    invoiceTaxId: normalizeOrderPaymentMethod(payment.paymentMethod) === 'bank_transfer' ? invoiceTaxId : undefined,
     personalPoints: payment.personalPoints,
     groupPoints: payment.groupPoints,
     groupId: payment.pointsBalance?.group?.usable ? payment.pointsBalance.group.id : undefined,
@@ -265,9 +271,25 @@ export function QuoteReviewDialog({
         {!confirmed && (
           <CheckoutPaymentFields
             {...payment}
+            onPaymentMethodChange={(nextMethod) => {
+              setInvoiceError('');
+              payment.onPaymentMethodChange(nextMethod);
+            }}
             personalPoints={settlement.personalPoints}
             groupPoints={settlement.groupPoints}
             pointsDiscount={payable.pointsDiscount}
+            invoiceTitle={invoiceTitle}
+            onInvoiceTitleChange={(value) => {
+              setInvoiceTitle(value);
+              if (invoiceError) setInvoiceError('');
+            }}
+            invoiceTaxId={invoiceTaxId}
+            onInvoiceTaxIdChange={(value) => {
+              setInvoiceTaxId(value);
+              if (invoiceError) setInvoiceError('');
+            }}
+            invoiceError={invoiceError}
+            requireCorporateInvoice={actorRole !== 'admin'}
             showPointsSection={actorRole !== 'admin'}
             compact
           />
@@ -279,7 +301,13 @@ export function QuoteReviewDialog({
         </div>
         {confirmed && (
           <>
-            <p className={`mb-3 text-[length:var(--type-card-body)] ${uiSurfaces.textSecondary}`}>付款方式 {formatOrderPaymentMethod(confirmed.paymentMethod)}</p>
+            <p className={`mb-2 text-[length:var(--type-card-body)] ${uiSurfaces.textSecondary}`}>付款方式 {formatOrderPaymentMethod(confirmed.paymentMethod)}</p>
+            {normalizeOrderPaymentMethod(confirmed.paymentMethod) === 'bank_transfer' && (confirmed.invoiceTitle || confirmed.invoiceTaxId) && (
+              <div className="mb-3 rounded-lg border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] px-3 py-2 text-[length:var(--type-meta)] text-[var(--brand-color-text)]">
+                <p>发票抬头：{confirmed.invoiceTitle || '—'}</p>
+                <p className="mt-0.5 font-mono">组织机构代码：{confirmed.invoiceTaxId || '—'}</p>
+              </div>
+            )}
             <LegalConsentChecklist context="checkout" acceptedIds={acceptedIds} onChange={setAcceptedIds} onRequiredIdsChange={setRequiredIds} />
           </>
         )}
@@ -305,7 +333,26 @@ export function QuoteReviewDialog({
           ) : (
             <LoadingButton
               key="preview"
-              onClick={() => { if (canContinue()) setConfirmed(settlement); }}
+              onClick={() => {
+                const invoiceCheck = validateCorporateInvoiceInput({
+                  paymentMethod: payment.paymentMethod,
+                  invoiceTitle,
+                  invoiceTaxId,
+                  required: actorRole !== 'admin',
+                });
+                if (!invoiceCheck.ok) {
+                  setInvoiceError(invoiceCheck.error);
+                  return;
+                }
+                setInvoiceError('');
+                if (canContinue()) {
+                  setConfirmed({
+                    ...settlement,
+                    ...(invoiceCheck.invoiceTitle ? { invoiceTitle: invoiceCheck.invoiceTitle } : {}),
+                    ...(invoiceCheck.invoiceTaxId ? { invoiceTaxId: invoiceCheck.invoiceTaxId } : {}),
+                  });
+                }
+              }}
               disabled={!payment.paymentMethod}
               className={`flex-1 ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}
             >
@@ -536,7 +583,14 @@ function InquiriesContent({ session }: { session: ReturnType<typeof useSession>[
       const currentAttempt = acceptanceAttemptsRef.current[inquiryId];
       const normalizedLegalIds = [...new Set(acceptedLegalIds)].sort();
       const groupId = settlement.groupId ?? '';
-      const paymentFingerprint = JSON.stringify({ method: settlement.paymentMethod, personalPoints: settlement.personalPoints, groupPoints: settlement.groupPoints, groupId });
+      const paymentFingerprint = JSON.stringify({
+        method: settlement.paymentMethod,
+        invoiceTitle: settlement.invoiceTitle ?? '',
+        invoiceTaxId: settlement.invoiceTaxId ?? '',
+        personalPoints: settlement.personalPoints,
+        groupPoints: settlement.groupPoints,
+        groupId,
+      });
       const matches = currentAttempt
         && currentAttempt.quoteId === quoteId && currentAttempt.quoteVersion === quoteVersion
         && JSON.stringify(currentAttempt.itemIndices) === JSON.stringify(itemIndices)
@@ -562,6 +616,8 @@ function InquiriesContent({ session }: { session: ReturnType<typeof useSession>[
           acceptanceAttemptId: attemptId,
           acceptedLegalIds,
           paymentMethod: settlement.paymentMethod || undefined,
+          invoiceTitle: settlement.invoiceTitle || undefined,
+          invoiceTaxId: settlement.invoiceTaxId || undefined,
           personalPoints: settlement.personalPoints,
           groupPoints: settlement.groupPoints,
           groupId: settlement.groupId,

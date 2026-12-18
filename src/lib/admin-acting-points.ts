@@ -20,6 +20,8 @@ export function adminActingPointsError(input: {
 
 export type QuoteConfirmSettlementFields = {
   paymentMethod: string;
+  invoiceTitle?: string;
+  invoiceTaxId?: string;
   personalPoints: number;
   groupPoints: number;
   groupId?: string;
@@ -29,19 +31,27 @@ export type QuoteConfirmSettlementFields = {
 export function quoteConfirmSettlementFields(input: {
   actorRole: string | null | undefined;
   paymentMethod: string;
+  invoiceTitle?: string;
+  invoiceTaxId?: string;
   personalPoints: number;
   groupPoints: number;
   groupId?: string;
 }): QuoteConfirmSettlementFields {
+  const invoiceFields = {
+    ...(input.invoiceTitle ? { invoiceTitle: input.invoiceTitle } : {}),
+    ...(input.invoiceTaxId ? { invoiceTaxId: input.invoiceTaxId } : {}),
+  };
   if (input.actorRole === 'admin') {
     return {
       paymentMethod: input.paymentMethod,
+      ...invoiceFields,
       personalPoints: 0,
       groupPoints: 0,
     };
   }
   return {
     paymentMethod: input.paymentMethod,
+    ...invoiceFields,
     personalPoints: input.personalPoints,
     groupPoints: input.groupPoints,
     ...(input.groupId ? { groupId: input.groupId } : {}),

@@ -191,7 +191,7 @@ describe('POST /api/orders', () => {
       { productId: 'main', quantity: 6 },
       { productId: 'addon', quantity: 1 },
       { productId: 'addon', quantity: 1, promoMark: { ruleId: 'sample-addon-rule', price: 50 } },
-    ], paymentMethod: 'bank_transfer' };
+    ], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
     try {
       const preview = await pricingPreviewPOST(request(input) as never);
       const previewData = await preview.json();
@@ -212,7 +212,7 @@ describe('POST /api/orders', () => {
         await db.$executeRaw`INSERT INTO Promotion(id,name,type,value,ruleDefinition,status,startsAt,endsAt,exclusive) VALUES (${id}, ${id}, 'discount_rate', 1, ${saleRule(basisPoints)}, 'active', '2026-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1)`;
         await db.$executeRaw`INSERT INTO PromotionProduct(id,promotionId,productId,groupKey) VALUES (${`${id}-binding`}, ${id}, 'main', 'benefit')`;
       }
-      const choiceInput = { items: [{ productId: 'main', quantity: 1 }], paymentMethod: 'bank_transfer' };
+      const choiceInput = { items: [{ productId: 'main', quantity: 1 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
       const cart = await cartPreviewPOST.forTest(request(choiceInput) as never, { client: db, userId: async () => 'user-1' } as never);
       const cartData = await cart.json();
       expect(cart.status, JSON.stringify(cartData)).toBe(200);
@@ -249,7 +249,7 @@ describe('POST /api/orders', () => {
         for (const name of flagNames) { if (name === disabled) delete process.env[name]; else process.env[name] = 'true'; }
         mocks.verifyAndPriceItems.mockClear();
         mocks.verifyAndPriceItems.mockResolvedValue(verifiedPromotion());
-        const oldInput = { items: submittedPromotion(), paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] };
+        const oldInput = { items: submittedPromotion(), paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] };
         expect((await pricingPreviewPOST(request(oldInput) as never)).status).toBe(200);
         expect(mocks.verifyAndPriceItems).toHaveBeenCalled();
         mocks.verifyAndPriceItems.mockClear();
@@ -266,7 +266,7 @@ describe('POST /api/orders', () => {
 
   it('uses one server snapshot for preview and order, preserving native integer-cent price bands', async () => {
     const dependencies = unifiedCheckoutDependencies();
-    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', name: '伪造名称', price: 999, quantity: 2 }], paymentMethod: 'bank_transfer' };
+    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', name: '伪造名称', price: 999, quantity: 2 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
     const preview = await pricingPreviewPOST.forTest(request(input) as never, dependencies as never);
     expect(preview.status).toBe(200);
     const previewData = await preview.json();
@@ -298,7 +298,7 @@ describe('POST /api/orders', () => {
 
   it('accepts a fully covered catalog tier when the ordinary product price is zero', async () => {
     const dependencies = unifiedCheckoutDependencies(10, true);
-    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', price: 999, quantity: 2 }], paymentMethod: 'bank_transfer' };
+    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', price: 999, quantity: 2 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
     const preview = await pricingPreviewPOST.forTest(request(input) as never, dependencies as never);
     expect(preview.status).toBe(200);
     const previewData = await preview.json();
@@ -336,7 +336,7 @@ describe('POST /api/orders', () => {
     dependencies.client.$transaction = mocks.transactionRunner;
     const input = {
       items: [{ productId: 'product-1', name: '合成商品', price: 1, quantity: 2 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'],
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'],
     };
     const preview = await pricingPreviewPOST.forTest(request(input) as never, dependencies as never);
     const response = await POST.forTest(request(input) as never, dependencies as never);
@@ -367,7 +367,7 @@ describe('POST /api/orders', () => {
       const result = await unifiedCheckoutDependencies().createSnapshot({}, input);
       return { ...result, evidenceHash: snapshotCall === 3 ? 'b'.repeat(64) : 'a'.repeat(64) };
     });
-    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', quantity: 2 }], paymentMethod: 'bank_transfer' };
+    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', quantity: 2 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
     const preview = await pricingPreviewPOST.forTest(request(input) as never, dependencies as never);
     const previewData = await preview.json();
     const order = await POST.forTest(request({ ...input, acceptedLegalIds: ['checkout-terms'], checkoutRevision: previewData.checkoutRevision }) as never, dependencies as never);
@@ -376,7 +376,7 @@ describe('POST /api/orders', () => {
   });
 
   function keyedRequest() {
-    return { items: [{ productId: 'product-1', quantity: 1 }], paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'], checkoutAttemptId: 'synthetic-order-attempt' };
+    return { items: [{ productId: 'product-1', quantity: 1 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'], checkoutAttemptId: 'synthetic-order-attempt' };
   }
   function replayRecord(body = keyedRequest()) {
     return { id: 'synthetic-existing', customerId: 'user-1', organizationId: null, ownerScope: 'personal', checkoutRequestFingerprint: buildCheckoutRequestFingerprint({ operation: 'order', actorId: 'user-1', organizationId: null, ownerScope: 'personal', request: body }) };
@@ -390,6 +390,8 @@ describe('POST /api/orders', () => {
     const response = await POST(request({
       items: submitted,
       paymentMethod: 'bank_transfer',
+      invoiceTitle: '合成测试大学',
+      invoiceTaxId: '91110000000000001X',
       acceptedLegalIds: ['checkout-terms'],
     }) as never);
 
@@ -417,7 +419,7 @@ describe('POST /api/orders', () => {
     mocks.verifyAndPriceItems.mockResolvedValue(priced);
     const response = await POST(request({
       items: [{ productId: 'product-1', catalogNumber: 'CAT-1', name: '测试产品', price: 100, quantity: 1 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'],
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'],
     }) as never);
 
     expect(response.status).toBe(200);
@@ -430,7 +432,7 @@ describe('POST /api/orders', () => {
     mocks.assertBrandDiscountPricesCurrent.mockRejectedValueOnce(new Error('BRAND_DISCOUNT_PRICE_DRIFT'));
     const response = await POST(request({
       items: [{ productId: 'product-1', name: '测试产品', price: 100, quantity: 1 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'],
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'],
     }) as never);
     expect(response.status).toBe(409);
     expect(mocks.orderCreate).not.toHaveBeenCalled();
@@ -444,7 +446,7 @@ describe('POST /api/orders', () => {
       pricingSnapshot: JSON.stringify({ calculatedAt: '2030-01-01T00:00:01Z', appliedSource: 'promotion:b' }) }] };
     mocks.verifyAndPriceItems.mockResolvedValueOnce(first).mockResolvedValueOnce(changed);
     const response = await POST(request({ items: [{ productId: 'product-1', name: '测试产品', price: 100, quantity: 1 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] }) as never);
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] }) as never);
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: 'CHECKOUT_PRICE_DRIFT' });
     expect(mocks.orderCreate).not.toHaveBeenCalled();
@@ -455,7 +457,7 @@ describe('POST /api/orders', () => {
       catalogNumber: 'CAT-1', name: '测试产品', unitPrice: 100, quantity: 1, lineTotal: 100, pricingSnapshot: '{}' }] };
     mocks.verifyAndPriceItems.mockResolvedValueOnce(first).mockRejectedValueOnce(new Error('REFERENCE_PRICE_PROMOTION_INVALID'));
     const response = await POST(request({ items: [{ productId: 'product-1', name: '测试产品', price: 100, quantity: 1 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] }) as never);
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] }) as never);
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: 'CHECKOUT_PRICE_DRIFT' });
     expect(mocks.orderCreate).not.toHaveBeenCalled();
@@ -474,7 +476,7 @@ describe('POST /api/orders', () => {
     mocks.revalidateReferencePriceEvidence.mockResolvedValue(false);
     const response = await POST(request({
       items: [{ productId: 'product-1', catalogNumber: 'CAT-1', name: '测试产品', price: 100, quantity: 1 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'],
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'],
     }) as never);
 
     expect(response.status).toBe(409);
@@ -542,7 +544,12 @@ describe('POST /api/orders', () => {
   it.each(['bank_transfer', 'rjmart'])('计算合成加购价并验证平台费用 %s', async (paymentMethod) => {
     mocks.verifyAndPriceItems.mockResolvedValue(verifiedPromotion());
     const response = await POST(new Request('https://libereal.cn/api/orders', {
-      method: 'POST', body: JSON.stringify({ items: submittedPromotion(), paymentMethod, acceptedLegalIds: ['checkout-terms'] }),
+      method: 'POST', body: JSON.stringify({
+        items: submittedPromotion(),
+        paymentMethod,
+        ...(paymentMethod === 'bank_transfer' ? { invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' } : {}),
+        acceptedLegalIds: ['checkout-terms'],
+      }),
     }) as never);
     expect(response.status).toBe(200);
     expect(mocks.orderCreate).toHaveBeenCalledWith({
@@ -561,13 +568,13 @@ describe('POST /api/orders', () => {
       total: 650,
       points: null,
     });
-    const response = await POST(request({ items: submittedPromotion(), paymentMethod: 'bank_transfer', checkoutRevision, acceptedLegalIds: ['checkout-terms'] }) as never);
+    const response = await POST(request({ items: submittedPromotion(), paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', checkoutRevision, acceptedLegalIds: ['checkout-terms'] }) as never);
     expect(response.status).toBe(200);
   });
 
   it('rejects stale or malformed supplied revisions before order creation', async () => {
     mocks.verifyAndPriceItems.mockResolvedValue(verifiedPromotion());
-    const base = { items: submittedPromotion(), paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] };
+    const base = { items: submittedPromotion(), paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] };
     expect((await POST(request({ ...base, checkoutRevision: '0'.repeat(64) }) as never)).status).toBe(409);
     expect((await POST(request({ ...base, checkoutRevision: '' }) as never)).status).toBe(400);
     expect((await POST(request({ ...base, checkoutRevision: 'invalid' }) as never)).status).toBe(400);
@@ -586,7 +593,7 @@ describe('POST /api/orders', () => {
     if (kind === 'fallback') verified.verifiedItems[0].source = 'fallback';
     mocks.verifyAndPriceItems.mockResolvedValue(verified);
     const response = await POST(new Request('https://libereal.cn/api/orders', {
-      method: 'POST', body: JSON.stringify({ items: submitted, paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] }),
+      method: 'POST', body: JSON.stringify({ items: submitted, paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] }),
     }) as never);
     if (kind === 'shortfall') {
       expect(response.status).toBe(200);
@@ -603,7 +610,7 @@ describe('POST /api/orders', () => {
   it('拒绝非法数量', async () => {
     mocks.verifyAndPriceItems.mockRejectedValue(new Error('INVALID_QUANTITY'));
     const response = await POST(new Request('https://libereal.cn/api/orders', {
-      method: 'POST', body: JSON.stringify({ items: submittedPromotion(), paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] }),
+      method: 'POST', body: JSON.stringify({ items: submittedPromotion(), paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] }),
     }) as never);
     expect(response.status).toBe(400);
   });
@@ -775,6 +782,8 @@ describe('POST /api/orders', () => {
 
     const response = await POST(request({
       paymentMethod: 'bank_transfer',
+      invoiceTitle: '合成测试大学',
+      invoiceTaxId: '91110000000000001X',
       acceptedLegalIds: ['checkout-terms'],
       items: [{ productId: 'product-1', variantId: 'variant-1', catalogNumber: 'CAT-1-V', name: '测试产品', price: 100, quantity: 2 }],
     }) as never);
@@ -809,6 +818,8 @@ describe('POST /api/orders', () => {
 
     const response = await POST(request({
       paymentMethod: 'bank_transfer',
+      invoiceTitle: '合成测试大学',
+      invoiceTaxId: '91110000000000001X',
       acceptedLegalIds: ['checkout-terms'],
       items: [{ productId: 'product-1', catalogNumber: 'CAT-1', name: '测试产品', price: 100, quantity: 1 }],
     }) as never);

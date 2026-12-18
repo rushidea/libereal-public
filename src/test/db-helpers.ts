@@ -373,6 +373,8 @@ export function getTestDb(): Database.Database {
       total REAL NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'pending',
       paymentMethod TEXT,
+      invoice_title TEXT,
+      invoice_tax_id TEXT,
       addressName TEXT,
       addressPhone TEXT,
       addressText TEXT,

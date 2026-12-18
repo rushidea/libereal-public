@@ -13,6 +13,7 @@ import { ORDER_NUMBER_BUSY_ERROR } from '@/data/order-number';
 import { inquiryQuoteAcceptBlock } from '@/lib/inquiry-status';
 import { verifiedEmailMatches } from '@/lib/verified-email-access';
 import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { adminActingPointsError } from '@/lib/admin-acting-points';
 import { paymentMethodAdjustments, type CheckoutAdjustment } from '@/lib/checkout-payment';
 import { calculateOrderAmounts } from '@/lib/order-domain';
@@ -92,10 +93,10 @@ export async function POST(
 
   try {
     const body = await req.json() as Record<string, unknown>;
-    const { itemIndices, quantities, quoteId, quoteVersion, acceptanceAttemptId, paymentMethod, personalPoints, groupPoints, groupId,
+    const { itemIndices, quantities, quoteId, quoteVersion, acceptanceAttemptId, paymentMethod, invoiceTitle, invoiceTaxId, personalPoints, groupPoints, groupId,
       pointsMode, requestedRebatePoints, requestedCashWalletCents, walletSource, useGroupWallets } = body as {
       itemIndices?: unknown; quantities?: unknown; quoteId?: unknown; quoteVersion?: unknown; acceptanceAttemptId?: unknown;
-      paymentMethod?: unknown; personalPoints?: unknown; groupPoints?: unknown; groupId?: unknown;
+      paymentMethod?: unknown; invoiceTitle?: unknown; invoiceTaxId?: unknown; personalPoints?: unknown; groupPoints?: unknown; groupId?: unknown;
       pointsMode?: unknown; requestedRebatePoints?: unknown; requestedCashWalletCents?: unknown; walletSource?: unknown; useGroupWallets?: unknown;
     };
     const dualIntent = parseDualWalletCheckoutIntent({
@@ -382,6 +383,18 @@ export async function POST(
       }
 
       const orderPaymentMethod = dualPreview ? normalizedPayment : (settled?.paymentMethod ?? inquiry.paymentMethod);
+      const invoiceCheck = validateCorporateInvoiceInput({
+        paymentMethod: orderPaymentMethod,
+        invoiceTitle,
+        invoiceTaxId,
+        required: !isAdmin,
+      });
+      if (!invoiceCheck.ok) {
+        return NextResponse.json(
+          { error: invoiceCheck.error, field: invoiceCheck.field, code: 'CORPORATE_INVOICE_REQUIRED' },
+          { status: 400 },
+        );
+      }
       const orderTotal = dualPreview ? dualPreview.amounts.total : (settled?.amounts.total ?? subtotal);
       const orderSubtotal = dualPreview ? dualPreview.amounts.subtotal : (settled?.amounts.subtotal ?? subtotal);
       const orderAdjustmentTotal = dualPreview ? dualPreview.amounts.adjustmentTotal : (settled?.amounts.adjustmentTotal ?? 0);
@@ -543,6 +556,8 @@ export async function POST(
           ...(scopedAttemptId ? { checkoutAttemptId: scopedAttemptId, checkoutRequestFingerprint: fingerprint } : {}),
           autoCloseAt: fullyCoveredByPoints ? null : orderAutoCloseAt(orderPaymentMethod),
           paymentMethod: orderPaymentMethod,
+          invoiceTitle: invoiceCheck.invoiceTitle,
+          invoiceTaxId: invoiceCheck.invoiceTaxId,
           pointsPersonal: settled?.pointsBreakdown?.personalPoints ?? 0,
           pointsGroup: settled?.pointsBreakdown?.groupPoints ?? 0,
           pointsGroupId: settled?.pointsBreakdown?.groupId ?? null,

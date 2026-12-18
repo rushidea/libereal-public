@@ -16,7 +16,8 @@ import type { Product } from '@/types/Product';
 import Breadcrumb from '@/components/Breadcrumb';
 import LegalConsentModal from '@/components/legal/LegalConsentModal';
 import { getEffectiveProductPrice, isPricedProduct } from '@/lib/product-pricing';
-import { isThirdPartyPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
+import { isThirdPartyPaymentMethod, normalizeOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
+import { CORPORATE_INVOICE_REMINDER, validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import PricingBreakdown from '@/components/order/PricingBreakdown';
 import OrganizationContextSelect from '@/components/account/OrganizationContextSelect';
 import { KeyValueList, LoadingButton, Modal, StepIndicator } from '@/components/ui';
@@ -147,6 +148,11 @@ export default function OrderCheckoutPage() {
   const [showNewAddress, setShowNewAddress] = useState(false);
   const [newAddress, setNewAddress] = useState({ name: '', phone: '', address: '', institution: '' });
   const [paymentMethod, setPaymentMethod] = useState('');
+  const [invoiceTitle, setInvoiceTitle] = useState('');
+  const [invoiceTaxId, setInvoiceTaxId] = useState('');
+  const [invoiceFieldErrors, setInvoiceFieldErrors] = useState<{ invoiceTitle?: string; invoiceTaxId?: string }>({});
+  const invoiceTitleRef = useRef<HTMLInputElement>(null);
+  const invoiceTaxIdRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -461,6 +467,7 @@ export default function OrderCheckoutPage() {
   const handlePaymentMethodChange = (nextMethod: string) => {
     if (isThirdPartyPaymentMethod(nextMethod) && useCashWallet) return;
     setPaymentMethod(nextMethod);
+    setInvoiceFieldErrors({});
     if (isThirdPartyPaymentMethod(nextMethod)) {
       setUseCashWallet(false);
       setBluePointsInput('0');
@@ -519,6 +526,20 @@ export default function OrderCheckoutPage() {
       setError('请选择付款方式');
       return;
     }
+    const invoiceCheck = validateCorporateInvoiceInput({
+      paymentMethod,
+      invoiceTitle,
+      invoiceTaxId,
+      required: true,
+    });
+    if (!invoiceCheck.ok) {
+      setInvoiceFieldErrors({ [invoiceCheck.field]: invoiceCheck.error });
+      setError(invoiceCheck.error);
+      if (invoiceCheck.field === 'invoiceTitle') invoiceTitleRef.current?.focus();
+      else invoiceTaxIdRef.current?.focus();
+      return;
+    }
+    setInvoiceFieldErrors({});
 
     const hasSpot = spotItems.length > 0;
     const hasInquiry = inquiryItems.length > 0;
@@ -565,6 +586,20 @@ export default function OrderCheckoutPage() {
       submitInFlightRef.current = false;
       return;
     }
+    const invoiceCheck = validateCorporateInvoiceInput({
+      paymentMethod,
+      invoiceTitle,
+      invoiceTaxId,
+      required: true,
+    });
+    if (!invoiceCheck.ok) {
+      setInvoiceFieldErrors({ [invoiceCheck.field]: invoiceCheck.error });
+      setError(invoiceCheck.error);
+      if (invoiceCheck.field === 'invoiceTitle') invoiceTitleRef.current?.focus();
+      else invoiceTaxIdRef.current?.focus();
+      submitInFlightRef.current = false;
+      return;
+    }
 
     const addrToUse = showNewAddress
       ? newAddress
@@ -607,6 +642,8 @@ export default function OrderCheckoutPage() {
         items: orderItems,
         promotionPreference: promotionPreference ?? undefined,
         paymentMethod,
+        ...(invoiceCheck.invoiceTitle ? { invoiceTitle: invoiceCheck.invoiceTitle } : {}),
+        ...(invoiceCheck.invoiceTaxId ? { invoiceTaxId: invoiceCheck.invoiceTaxId } : {}),
         addressId,
         addressName: addrToUse.name,
         addressPhone: addrToUse.phone,
@@ -1205,6 +1242,70 @@ export default function OrderCheckoutPage() {
               <p className={`text-[length:var(--type-body)] ${uiSurfaces.text}`}>
                 如有支付服务费，将在确认订单前显示。
               </p>
+            </div>
+          )}
+          {normalizeOrderPaymentMethod(paymentMethod) === 'bank_transfer' && (
+            <div className="mt-4 space-y-3 rounded-xl border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] p-4">
+              <div className="rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
+                <p className="text-[length:var(--type-meta)] leading-5 text-[var(--brand-color-warning-text)]">
+                  {CORPORATE_INVOICE_REMINDER}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label htmlFor="checkout-invoice-title" className="block space-y-1.5">
+                  <span className="block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
+                    发票抬头 <span className="text-[var(--brand-color-error-text)]">*</span>
+                  </span>
+                  <input
+                    id="checkout-invoice-title"
+                    ref={invoiceTitleRef}
+                    type="text"
+                    value={invoiceTitle}
+                    onChange={(event) => {
+                      setInvoiceTitle(event.target.value);
+                      if (invoiceFieldErrors.invoiceTitle) {
+                        setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTitle: undefined }));
+                      }
+                    }}
+                    placeholder="请填写完整的单位、学校或公司全称"
+                    aria-invalid={Boolean(invoiceFieldErrors.invoiceTitle)}
+                    className={`min-h-11 w-full px-3 text-[length:var(--type-body)] ${uiSurfaces.input}`}
+                  />
+                  {invoiceFieldErrors.invoiceTitle && (
+                    <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
+                      {invoiceFieldErrors.invoiceTitle}
+                    </span>
+                  )}
+                </label>
+                <label htmlFor="checkout-invoice-tax-id" className="block space-y-1.5">
+                  <span className="block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
+                    组织机构代码 <span className="text-[var(--brand-color-error-text)]">*</span>
+                  </span>
+                  <input
+                    id="checkout-invoice-tax-id"
+                    ref={invoiceTaxIdRef}
+                    type="text"
+                    value={invoiceTaxId}
+                    onChange={(event) => {
+                      setInvoiceTaxId(event.target.value);
+                      if (invoiceFieldErrors.invoiceTaxId) {
+                        setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTaxId: undefined }));
+                      }
+                    }}
+                    placeholder="例如：91320114339293690A 或 12345678-9"
+                    aria-invalid={Boolean(invoiceFieldErrors.invoiceTaxId)}
+                    className={`min-h-11 w-full px-3 font-mono text-[length:var(--type-body)] uppercase ${uiSurfaces.input}`}
+                  />
+                  <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
+                    支持 9 位组织机构代码或 18 位统一社会信用代码（税号）
+                  </span>
+                  {invoiceFieldErrors.invoiceTaxId && (
+                    <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
+                      {invoiceFieldErrors.invoiceTaxId}
+                    </span>
+                  )}
+                </label>
+              </div>
             </div>
           )}
         </div>

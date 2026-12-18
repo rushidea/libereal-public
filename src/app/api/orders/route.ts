@@ -16,6 +16,7 @@ import { orderItemView, toOrderItemCreates } from '@/lib/commerce-records';
 import { isOrderIdUniqueConflict, ORDER_NUMBER_BUSY_ERROR, withAllocatedOrderNumber } from '@/data/order-number';
 import { calculateCheckoutFeeAdjustments } from '@/lib/checkout-fees';
 import { isPostDeliveryPaymentMethod, isThirdPartyPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { calculateOrderAmounts, initialOrderStatus } from '@/lib/order-domain';
 import { orderAutoCloseAt } from '@/lib/order-auto-close';
@@ -310,6 +311,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     const typedBody = body as {
       items?: PriceLookupItem[];
       paymentMethod?: string;
+      invoiceTitle?: unknown;
+      invoiceTaxId?: unknown;
       addressId?: string;
       addressName?: string;
       addressPhone?: string;
@@ -409,6 +412,19 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       }
     }
     if (promotionPreference && !dependencies.ready) throw new Error('PROMOTION_UNIFIED_RUNTIME_REQUIRED');
+
+    const invoiceCheck = validateCorporateInvoiceInput({
+      paymentMethod: normalizedPaymentMethod,
+      invoiceTitle: typedBody.invoiceTitle,
+      invoiceTaxId: typedBody.invoiceTaxId,
+      required: true,
+    });
+    if (!invoiceCheck.ok) {
+      return NextResponse.json(
+        { error: invoiceCheck.error, field: invoiceCheck.field, code: 'CORPORATE_INVOICE_REQUIRED' },
+        { status: 400 },
+      );
+    }
 
     const legalAcceptedAt = new Date();
     const { requiredIds: requiredLegalIds, snapshot: legalAcceptedSnapshot } =
@@ -857,6 +873,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
               status: orderStatus,
               autoCloseAt: fullyCoveredByPoints ? null : orderAutoCloseAt(normalizedPaymentMethod),
               paymentMethod: normalizedPaymentMethod,
+              invoiceTitle: invoiceCheck.invoiceTitle,
+              invoiceTaxId: invoiceCheck.invoiceTaxId,
               legalAcceptedIds: JSON.stringify(requiredLegalIds),
               legalAcceptedSnapshot: JSON.stringify(legalAcceptedSnapshot),
               pointsPersonal: pointsBreakdown?.personalPoints ?? 0,

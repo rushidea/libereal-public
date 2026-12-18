@@ -960,6 +960,8 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
         acceptanceAttemptId: 'accept-reagent-51',
         acceptedLegalIds: ['site-sales-terms', 'customer-purchase'],
         paymentMethod: 'bank_transfer',
+        invoiceTitle: '合成测试大学',
+        invoiceTaxId: '91110000000000001X',
       }),
     }), { params: Promise.resolve({ id: 'i1' }) });
     expect(accepted.status).toBe(200);

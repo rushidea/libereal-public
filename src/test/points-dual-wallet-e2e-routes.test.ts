@@ -257,6 +257,8 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
         { productId: prodT7.id, catalogNumber: prodT7.catalogNumber, brand: prodT7.brand, name: prodT7.name, price: 1000, quantity: 1 },
       ],
       paymentMethod: 'bank_transfer',
+      invoiceTitle: '合成测试大学',
+      invoiceTaxId: '91110000000000001X',
       pointsMode: 'dual_wallet',
       walletSource: 'group',
       requestedRebatePoints: 25000,
@@ -465,6 +467,8 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
       jsonReq('https://libereal.cn/api/orders', {
         items: [{ productId: prod.id, catalogNumber: prod.catalogNumber, brand: prod.brand, name: prod.name, price: 1000, quantity: 1 }],
         paymentMethod: 'bank_transfer',
+        invoiceTitle: '合成测试大学',
+        invoiceTaxId: '91110000000000001X',
         pointsMode: 'dual_wallet',
         walletSource: 'personal',
         requestedRebatePoints: 20000, // caps at personal 10000 without touching group
@@ -599,6 +603,8 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
       jsonReq('https://libereal.cn/api/orders', {
         items: [{ productId: prod.id, catalogNumber: prod.catalogNumber, brand: prod.brand, name: prod.name, price: 500, quantity: 1 }],
         paymentMethod: 'bank_transfer',
+        invoiceTitle: '合成测试大学',
+        invoiceTaxId: '91110000000000001X',
         personalPoints: 10,
         requestedRebatePoints: 100,
         acceptedLegalIds: [],
@@ -611,6 +617,8 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
       jsonReq('https://libereal.cn/api/orders', {
         items: [{ productId: prod.id, catalogNumber: prod.catalogNumber, brand: prod.brand, name: prod.name, price: 500, quantity: 1 }],
         paymentMethod: 'bank_transfer',
+        invoiceTitle: '合成测试大学',
+        invoiceTaxId: '91110000000000001X',
         pointsMode: 'dual_wallet',
         requestedRebatePoints: 0,
         acceptedLegalIds: [],

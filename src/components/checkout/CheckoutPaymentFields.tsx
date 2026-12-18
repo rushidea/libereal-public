@@ -5,7 +5,8 @@ import { pointsDisplayText } from '@/components/points/PointsHistoryTable';
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { Coins, CreditCard } from 'lucide-react';
-import { isThirdPartyPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
+import { isThirdPartyPaymentMethod, normalizeOrderPaymentMethod, ORDER_PAYMENT_METHODS } from '@/data/payment-methods';
+import { CORPORATE_INVOICE_REMINDER } from '@/lib/order-invoice';
 import { InputAffix } from '@/components/ui';
 import { formatBluePointsFromCents, parseBluePointsToCents } from '@/lib/points';
 import type { DualWalletSource } from '@/lib/points-tier-engine';
@@ -88,6 +89,12 @@ export function CheckoutPaymentFields({
   dualDraft, onDualChange,
   pointsError,
   pointsDiscount,
+  invoiceTitle,
+  onInvoiceTitleChange,
+  invoiceTaxId,
+  onInvoiceTaxIdChange,
+  invoiceError,
+  requireCorporateInvoice = true,
   compact = false,
   showPointsSection = true,
   showPaymentSection = true,
@@ -103,6 +110,12 @@ export function CheckoutPaymentFields({
   onDualChange?: (value: DualPointsDraft | null) => void;
   pointsError?: string;
   pointsDiscount: number;
+  invoiceTitle?: string;
+  onInvoiceTitleChange?: (value: string) => void;
+  invoiceTaxId?: string;
+  onInvoiceTaxIdChange?: (value: string) => void;
+  invoiceError?: string;
+  requireCorporateInvoice?: boolean;
   compact?: boolean;
   /** 管理员代客接受报价时关闭。客户结算默认展示。 */
   showPointsSection?: boolean;
@@ -352,6 +365,50 @@ export function CheckoutPaymentFields({
             <p className={`text-[length:var(--type-body)] ${uiSurfaces.text}`}>
               如有支付服务费，将在确认订单前显示。
             </p>
+          </div>
+        )}
+        {normalizeOrderPaymentMethod(paymentMethod) === 'bank_transfer' && onInvoiceTitleChange && onInvoiceTaxIdChange && (
+          <div className="mt-4 space-y-3 rounded-xl border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] p-4">
+            <div className="rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
+              <p className="text-[length:var(--type-meta)] leading-5 text-[var(--brand-color-warning-text)]">
+                {CORPORATE_INVOICE_REMINDER}
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
+                <span>
+                  发票抬头
+                  {requireCorporateInvoice && <span className="ml-0.5 text-[var(--brand-color-error-text)]">*</span>}
+                </span>
+                <input
+                  type="text"
+                  value={invoiceTitle ?? ''}
+                  onChange={(event) => onInvoiceTitleChange(event.target.value)}
+                  placeholder="请填写完整的单位、学校或公司全称"
+                  aria-label="发票抬头"
+                  className={`min-h-11 w-full px-3 text-[length:var(--type-body)] ${uiSurfaces.input}`}
+                />
+              </label>
+              <label className="grid gap-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
+                <span>
+                  组织机构代码
+                  {requireCorporateInvoice && <span className="ml-0.5 text-[var(--brand-color-error-text)]">*</span>}
+                </span>
+                <input
+                  type="text"
+                  value={invoiceTaxId ?? ''}
+                  onChange={(event) => onInvoiceTaxIdChange(event.target.value)}
+                  placeholder="9 位组织机构代码或 18 位统一社会信用代码"
+                  aria-label="组织机构代码"
+                  className={`min-h-11 w-full px-3 font-mono text-[length:var(--type-body)] uppercase ${uiSurfaces.input}`}
+                />
+              </label>
+            </div>
+            {invoiceError && (
+              <p className="text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
+                {invoiceError}
+              </p>
+            )}
           </div>
         )}
       </div>}

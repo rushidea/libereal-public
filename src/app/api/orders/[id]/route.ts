@@ -22,9 +22,15 @@ import { CustomerUnavailableProductError } from '@/lib/product-visibility';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { refundOrderPointsProportionally, requirePointsRefund, POINTS_REFUND_FAILED } from '@/lib/points-checkout-service';
 import {
+  commitOrderDualWalletAllocation,
   creditOrderPendingRebatePoints,
+  previewDualWalletCheckout,
+  releaseUnpaidOrderDualWalletHold,
   reverseAllOrderDualWalletLinesOnCancel,
 } from '@/lib/points-dual-wallet-service';
+import { buildDualWalletAdjustments, buildDualWalletPreviewLines, validateDualWalletPaymentCompatibility } from '@/lib/points-dual-wallet-checkout';
+import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
+import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { customerCanReadOrder } from '@/lib/customer-order-access';
 import { requireOrganizationPermission } from '@/lib/organization-service';
 import { emailKeyedAccess } from '@/lib/verified-email-access';
@@ -190,7 +196,13 @@ export async function PATCH(
         } catch {
           return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
         }
-        if (body.items !== undefined || body.paymentMethod !== undefined || !['confirmed', 'cancelled'].includes(body.status)) {
+        if (
+          body.items !== undefined
+          || body.paymentMethod !== undefined
+          || body.invoiceTitle !== undefined
+          || body.invoiceTaxId !== undefined
+          || !['confirmed', 'cancelled'].includes(body.status)
+        ) {
           return NextResponse.json({ error: '组织成员只能审核订单状态' }, { status: 403 });
         }
         if (order.customerId === user.id) {
@@ -202,7 +214,14 @@ export async function PATCH(
       } else {
         const ownsPersonalOrder = order.ownerScope === 'personal'
           && (order.customerId === user.id || await emailKeyedAccess(user.id, order.email));
-        if (!ownsPersonalOrder || body.status !== 'cancelled' || body.items !== undefined || body.paymentMethod !== undefined) {
+        if (
+          !ownsPersonalOrder
+          || body.status !== 'cancelled'
+          || body.items !== undefined
+          || body.paymentMethod !== undefined
+          || body.invoiceTitle !== undefined
+          || body.invoiceTaxId !== undefined
+        ) {
           return NextResponse.json({ error: '个人订单仅支持本人取消' }, { status: 403 });
         }
       }
@@ -228,6 +247,12 @@ export async function PATCH(
       ) {
         return NextResponse.json({ error: 'PAYMENT_METHOD_LOCKED' }, { status: 409 });
       }
+      if (order.cashWalletCentsUsed > 0 && normalizedPaymentMethod) {
+        const paymentCompat = validateDualWalletPaymentCompatibility(normalizedPaymentMethod, order.cashWalletCentsUsed);
+        if (!paymentCompat.ok) {
+          return NextResponse.json({ error: paymentCompat.error, code: paymentCompat.code }, { status: 400 });
+        }
+      }
       updateData.paymentMethod = normalizedPaymentMethod;
       effectivePaymentMethod = normalizedPaymentMethod;
     }
@@ -235,6 +260,26 @@ export async function PATCH(
     let confirmedLineWarnings: CommerceLineFinding[] = [];
     let prospectiveItems: Prisma.OrderItemCreateWithoutOrderInput[] | undefined;
     const normalizedEffectivePaymentMethod = normalizeOrderPaymentMethod(effectivePaymentMethod);
+    const hasInvoiceEdit = isPlatformAdmin && (body.invoiceTitle !== undefined || body.invoiceTaxId !== undefined);
+    if (hasInvoiceEdit) {
+      if (['completed', 'cancelled', 'closed'].includes(order.status)) {
+        return NextResponse.json({ error: '已完成或已关闭订单不能修改开票信息' }, { status: 409 });
+      }
+      if (normalizedEffectivePaymentMethod !== 'bank_transfer') {
+        return NextResponse.json({ error: '仅对公转账订单支持填写开票信息' }, { status: 400 });
+      }
+      const invoiceCheck = validateCorporateInvoiceInput({
+        paymentMethod: effectivePaymentMethod,
+        invoiceTitle: body.invoiceTitle !== undefined ? body.invoiceTitle : order.invoiceTitle,
+        invoiceTaxId: body.invoiceTaxId !== undefined ? body.invoiceTaxId : order.invoiceTaxId,
+        required: false,
+      });
+      if (!invoiceCheck.ok) {
+        return NextResponse.json({ error: invoiceCheck.error, field: invoiceCheck.field }, { status: 400 });
+      }
+      updateData.invoiceTitle = invoiceCheck.invoiceTitle;
+      updateData.invoiceTaxId = invoiceCheck.invoiceTaxId;
+    }
     if (body.status === 'confirmed' && normalizedEffectivePaymentMethod === 'alipay' && !order.paidAt) {
       return NextResponse.json({ error: 'ALIPAY_PAYMENT_REQUIRED' }, { status: 409 });
     }
@@ -260,7 +305,7 @@ export async function PATCH(
       if (normalizedEffectivePaymentMethod === 'alipay' && (order.paidAt || order.paymentAttempts.length > 0)) {
         return NextResponse.json({ error: 'ORDER_ITEMS_LOCKED' }, { status: 409 });
       }
-      if (order.rebatePointsPolicyVersion != null) {
+      if (order.rebatePointsPolicyVersion != null && order.paidAt != null) {
         return NextResponse.json({ error: 'DUAL_WALLET_ORDER_ITEMS_LOCKED' }, { status: 409 });
       }
       const items = body.items;
@@ -282,10 +327,13 @@ export async function PATCH(
       });
       prospectiveItems = toOrderItemCreates(pricedItems);
       replacementItems = prospectiveItems;
+      const previewAdjustments = order.rebatePointsPolicyVersion != null
+        ? order.adjustments.filter((adj) => adj.type !== 'rebate_points_redeem' && adj.type !== 'cash_wallet_redeem')
+        : order.adjustments;
       try {
         const amounts = calculateOrderAmounts(
           pricedItems.map((item) => ({ unitPrice: item.price, quantity: item.quantity })),
-          order.adjustments,
+          previewAdjustments,
         );
         updateData.subtotal = amounts.subtotal;
         updateData.adjustmentTotal = amounts.adjustmentTotal;
@@ -325,7 +373,19 @@ export async function PATCH(
           });
           if (inactive.count !== 1) throw new Error('ORDER_CANCELLATION_CONFLICT');
         }
+        const hadDualWallet = order.rebatePointsPolicyVersion != null;
+        const priorRebatePointsUsed = order.rebatePointsUsed ?? 0;
+        const priorCashWalletCentsUsed = order.cashWalletCentsUsed ?? 0;
+        const priorWalletSource = order.pointsGroupId ? 'group' : 'personal';
+
         if (replacementItems) {
+          if (hadDualWallet) {
+            const releasedDual = await releaseUnpaidOrderDualWalletHold(tx, id, user.id);
+            if (!releasedDual.ok) throw new Error('DUAL_WALLET_ORDER_ITEMS_LOCKED');
+            await tx.orderAdjustment.deleteMany({
+              where: { orderId: id, type: { in: ['rebate_points_redeem', 'cash_wallet_redeem'] } },
+            });
+          }
           // Cancellation already claimed the order above. Otherwise recheck
           // editability under the write lock before deletion cascades to holds.
           if (!isInactiveOrderStatus(body.status)) {
@@ -370,23 +430,132 @@ export async function PATCH(
               ? JSON.stringify({ confirmedWarnings: confirmedLineWarnings })
               : null,
           }] : []),
+          ...(hasInvoiceEdit ? [{
+            type: 'invoice_info_updated',
+            actorId: user.id,
+            actorEmail: user.email,
+            message: '管理员更新了对公转账开票信息',
+            metadata: JSON.stringify({
+              invoiceTitle: updateData.invoiceTitle ?? null,
+              invoiceTaxId: updateData.invoiceTaxId ?? null,
+            }),
+          }] : []),
         ];
-        const updated = await tx.order.update({ where: { id, ...(acceptance ? { status: 'pending', archivedAt: null } : {}) }, data: {
-          ...updateData,
-          ...(body.status && body.status !== order.status ? {
-            statusHistory: {
-              create: {
-                fromStatus: order.status,
-                toStatus: body.status,
-                actorId: user.id,
-                actorEmail: user.email,
-                reason: body.reason || null,
-                ...(acceptance ? { metadata: acceptance.metadata } : {}),
+        const updated = await tx.order.update({
+          where: { id, ...(acceptance ? { status: 'pending', archivedAt: null } : {}) },
+          data: {
+            ...updateData,
+            ...(body.status && body.status !== order.status ? {
+              statusHistory: {
+                create: {
+                  fromStatus: order.status,
+                  toStatus: body.status,
+                  actorId: user.id,
+                  actorEmail: user.email,
+                  reason: body.reason || null,
+                  ...(acceptance ? { metadata: acceptance.metadata } : {}),
+                },
               },
+            } : {}),
+            ...(eventCreates.length ? { events: { create: eventCreates } } : {}),
+          },
+          include: replacementItems ? {
+            orderItems: {
+              orderBy: { position: 'asc' },
+              select: { id: true, position: true, productId: true, unitPrice: true, quantity: true, metadata: true },
             },
-          } : {}),
-          ...(eventCreates.length ? { events: { create: eventCreates } } : {}),
-        } });
+            adjustments: true,
+          } : undefined,
+        });
+        if (hasInvoiceEdit) {
+          await writeAuditLog({
+            actorId: user.id,
+            actorEmail: user.email,
+            action: 'order.invoice_updated',
+            resource: 'orders',
+            targetType: 'Order',
+            targetId: id,
+            before: { invoiceTitle: order.invoiceTitle ?? null, invoiceTaxId: order.invoiceTaxId ?? null },
+            after: { invoiceTitle: updateData.invoiceTitle ?? null, invoiceTaxId: updateData.invoiceTaxId ?? null },
+          }, tx);
+        }
+        if (replacementItems && hadDualWallet && !isInactiveOrderStatus(body.status) && order.customerId) {
+          const updatedWithLines = updated as typeof updated & {
+            orderItems: Array<{ id: string; position: number; productId: string | null; unitPrice: number; quantity: number; metadata: string | null }>;
+            adjustments: Array<{ type: string; amount: number }>;
+          };
+          const couponDiscountYuan = updatedWithLines.adjustments
+            .filter((adj) => adj.type === 'coupon')
+            .reduce((sum, adj) => sum + Math.max(0, -adj.amount), 0);
+          const dualLines = buildDualWalletPreviewLines({
+            items: updatedWithLines.orderItems.map((item) => ({
+              productId: item.productId,
+              variantId: readVariantId(item as unknown as Record<string, unknown>),
+              quantity: item.quantity,
+              lineTotal: item.unitPrice * item.quantity,
+            })),
+            couponDiscountYuan,
+            inquiryQuoteConfirmed: Boolean(order.inquiryId),
+          });
+          let preview = await previewDualWalletCheckout(tx, {
+            userId: order.customerId,
+            policy: getActivePointsTierPolicy(),
+            lines: dualLines,
+            requestedRebatePoints: priorRebatePointsUsed,
+            requestedCashWalletCents: priorCashWalletCentsUsed,
+            walletSource: priorWalletSource,
+            useGroupWallets: priorWalletSource === 'group',
+          });
+          if (!preview.ok && priorRebatePointsUsed === 0 && priorCashWalletCentsUsed === 0) {
+            preview = await previewDualWalletCheckout(tx, {
+              userId: order.customerId,
+              policy: getActivePointsTierPolicy(),
+              lines: dualLines,
+              requestedRebatePoints: 0,
+              requestedCashWalletCents: 0,
+              walletSource: 'personal',
+              useGroupWallets: false,
+            });
+          }
+          if (!preview.ok) throw new Error('DUAL_WALLET_ORDER_ITEMS_LOCKED');
+
+          const dualAdjustments = buildDualWalletAdjustments(preview.allocation);
+          if (dualAdjustments.length > 0) {
+            await tx.orderAdjustment.createMany({
+              data: dualAdjustments.map((adj) => ({
+                orderId: id,
+                type: adj.type,
+                label: adj.label,
+                amount: adj.amount,
+                reason: adj.reason ?? null,
+              })),
+            });
+          }
+          const finalAmounts = calculateOrderAmounts(
+            updatedWithLines.orderItems.map((item) => ({ unitPrice: item.unitPrice, quantity: item.quantity })),
+            [...updatedWithLines.adjustments, ...dualAdjustments],
+          );
+          await tx.order.update({
+            where: { id },
+            data: {
+              subtotal: finalAmounts.subtotal,
+              adjustmentTotal: finalAmounts.adjustmentTotal,
+              total: finalAmounts.total,
+            },
+          });
+          const lineIdToOrderItemId = new Map(
+            updatedWithLines.orderItems.map((oi) => [`L${oi.position}`, oi.id]),
+          );
+          const committed = await commitOrderDualWalletAllocation(tx, {
+            orderId: id,
+            userId: order.customerId,
+            groupId: preview.groupId,
+            allocation: preview.allocation,
+            lineIdToOrderItemId,
+            reason: '管理员修改订单商品后重算积分',
+          });
+          if (!committed.ok) throw new Error('DUAL_WALLET_ORDER_ITEMS_LOCKED');
+        }
         if (confirmedLineWarnings.length > 0) {
           await writeAuditLog({
             actorId: user.id,
@@ -507,7 +676,7 @@ export async function PATCH(
     if (err instanceof CustomerUnavailableProductError) {
       return NextResponse.json({ error: err.customerMessage, code: 'CATALOG_LINE_UNAVAILABLE' }, { status: 409 });
     }
-    if (['CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'CREDIT_USER_NOT_FOUND', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INVENTORY_CATALOG_UNRESOLVED', 'INVENTORY_PRODUCT_NOT_FOUND', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT', 'ORDER_ITEMS_LOCKED', 'SHIPMENT_REQUIRED'].includes(message)) {
+    if (['CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'CREDIT_USER_NOT_FOUND', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INVENTORY_CATALOG_UNRESOLVED', 'INVENTORY_PRODUCT_NOT_FOUND', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT', 'ORDER_ITEMS_LOCKED', 'DUAL_WALLET_ORDER_ITEMS_LOCKED', 'SHIPMENT_REQUIRED'].includes(message)) {
       return NextResponse.json({ error: message }, { status: 409 });
     }
     if (['INVALID_ORDER_STATUS', 'INVALID_ORDER_AMOUNT'].includes(message)) return NextResponse.json({ error: message }, { status: 400 });
