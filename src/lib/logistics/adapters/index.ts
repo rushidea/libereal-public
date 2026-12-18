@@ -1,11 +1,13 @@
 import { detectCarrierCode } from '../carrier-registry';
 import type { CarrierAdapter, CarrierCode, TrackingMode } from '../types';
+import { kyeCarrierAdapter } from './kye.adapter';
 import { sfCarrierAdapter } from './sf.adapter';
 import { ztoCarrierAdapter } from './zto.adapter';
 
 const adapterRegistry = new Map<CarrierCode, CarrierAdapter>([
   ['SF', sfCarrierAdapter],
   ['ZTO', ztoCarrierAdapter],
+  ['KYE', kyeCarrierAdapter],
 ]);
 
 export function getCarrierAdapter(code: CarrierCode): CarrierAdapter | null {

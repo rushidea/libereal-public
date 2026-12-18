@@ -105,10 +105,14 @@ export async function resolveDefaultPhoneLast4(
 
   const envWarehouse = input.carrierCode === 'ZTO'
     ? normalizePhoneLast4(process.env.ZTO_WAREHOUSE_PHONE_LAST4) ?? sfConfig.warehousePhoneLast4
-    : sfConfig.warehousePhoneLast4;
+    : input.carrierCode === 'KYE'
+      ? normalizePhoneLast4(process.env.KYE_WAREHOUSE_PHONE_LAST4) ?? sfConfig.warehousePhoneLast4
+      : sfConfig.warehousePhoneLast4;
   const envDefaultSender = input.carrierCode === 'ZTO'
     ? normalizePhoneLast4(process.env.ZTO_DEFAULT_SENDER_PHONE_LAST4) ?? sfConfig.defaultSenderPhoneLast4
-    : sfConfig.defaultSenderPhoneLast4;
+    : input.carrierCode === 'KYE'
+      ? normalizePhoneLast4(process.env.KYE_DEFAULT_SENDER_PHONE_LAST4) ?? sfConfig.defaultSenderPhoneLast4
+      : sfConfig.defaultSenderPhoneLast4;
 
   if (input.direction === 'inbound') {
     return envWarehouse ?? envDefaultSender;
