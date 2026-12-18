@@ -132,6 +132,18 @@ export default function ProductDetailClient({
     product.brand,
   );
   const hasVariants = allVariants.length > 1;
+  const variantOptions = allVariants.map((variant) => ({
+    variant,
+    copy: getVariantOptionCopy(variant),
+    optionKey: getProductCartKey(variant),
+  }));
+  const hasLongVariantCopy = variantOptions.some(
+    ({ copy }) => copy.title.length > 10 || (copy.subtitle?.length ?? 0) > 8,
+  );
+  const variantGridClass =
+    variantOptions.length === 2 || variantOptions.length === 4 || hasLongVariantCopy
+      ? 'grid-cols-2'
+      : 'grid-cols-2 @[276px]:grid-cols-3';
 
   const [selectedVariant, setSelectedVariant] = useState<Product>(() => {
     if (!packagingVariants.length || showBasePackage) return product;
@@ -476,7 +488,7 @@ export default function ProductDetailClient({
           >
             <div
               data-product-sidebar-scroll
-              className={`overflow-hidden rounded-2xl md:max-h-[calc(100dvh-var(--site-header-visible-height,0px)-1rem)] lg:max-h-[calc(100dvh-var(--site-header-visible-height,6.25rem)-1.5rem)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain motion-safe:md:transition-[max-height] motion-safe:md:duration-150 ${uiSurfaces.panelStrong}`}
+              className={`overflow-hidden rounded-2xl md:max-h-[calc(100dvh-var(--site-header-visible-height,0px)-1rem)] lg:max-h-[calc(100dvh-var(--site-header-visible-height,6.25rem)-1.5rem)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:[scrollbar-gutter:stable] motion-safe:md:transition-[max-height] motion-safe:md:duration-150 ${uiSurfaces.panelStrong}`}
             >
               <div
                 data-product-status-bar
@@ -515,13 +527,30 @@ export default function ProductDetailClient({
                 {hasVariants && (
                   <div
                     data-product-variant-panel
-                    className="mb-5 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3"
+                    className="@container relative isolate mb-5 overflow-hidden rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3"
                   >
-                    <h3 id="product-variant-heading" className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] mb-3 ${uiSurfaces.text}`}>选择规格</h3>
-                    <div role="radiogroup" aria-labelledby="product-variant-heading" className="flex flex-wrap gap-2">
-                      {allVariants.map((v, optionIndex) => {
-                        const { title, subtitle } = getVariantOptionCopy(v);
-                        const optionKey = getProductCartKey(v);
+                    <PriceTraceSurface
+                      itemKey={`pdp-variants:${selectedVariant.catalogNumber || product.id}`}
+                      className="!z-20"
+                    />
+                    <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
+                      <h3
+                        id="product-variant-heading"
+                        className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.text}`}
+                      >
+                        选择规格
+                      </h3>
+                      <PriceTraceCode
+                        itemKey={`pdp-variants:${selectedVariant.catalogNumber || product.id}`}
+                        className="shrink-0"
+                      />
+                    </div>
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="product-variant-heading"
+                      className={`relative z-10 grid gap-2 ${variantGridClass}`}
+                    >
+                      {variantOptions.map(({ variant: v, copy: { title, subtitle }, optionKey }, optionIndex) => {
                         const isSelected = optionIndex === selectedOptionIndex;
                         return (
                           <button
@@ -533,30 +562,20 @@ export default function ProductDetailClient({
                             ref={(element) => { variantRefs.current[optionIndex] = element; }}
                             onClick={() => handleVariantChange(v)}
                             onKeyDown={(event) => handleVariantKeyDown(event, optionIndex)}
-                            className={`min-h-11 min-w-0 max-w-full rounded-xl border px-3 py-2 text-sm font-medium tabular-nums [overflow-wrap:anywhere] transition-colors ${uiSurfaces.focusRing} ${
+                            className={`min-h-11 w-full min-w-0 rounded-xl border px-2 py-2 text-[13px] font-medium leading-tight tabular-nums transition-colors ${uiSurfaces.focusRing} ${
                               isSelected
                                 ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
                                 : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] text-[var(--brand-color-text)] hover:border-[var(--brand-color-primary)]'
                             }`}
                           >
-                            <div className="flex flex-col items-center">
-                              <span>{title}</span>
+                            <div className="flex flex-col items-center text-center">
+                              <span className="max-w-full [overflow-wrap:anywhere]">{title}</span>
                               {subtitle ? (
-                                <span className={`inline-flex flex-wrap items-center justify-center gap-x-1 text-xs ${isSelected ? 'text-[var(--brand-color-primary-text)]/90' : uiSurfaces.mutedText}`}>
-                                  <span>{subtitle}</span>
-                                  <PriceTraceCode
-                                    itemKey={`pdp-opt:${v.catalogNumber || optionKey}`}
-                                    separator="·"
-                                    className={isSelected ? '!text-[var(--brand-color-primary-text)]/75' : ''}
-                                  />
+                                <span className={`mt-0.5 max-w-full text-[11px] leading-tight [overflow-wrap:anywhere] ${isSelected ? 'text-[var(--brand-color-primary-text)]/90' : uiSurfaces.mutedText}`}>
+                                  {subtitle}
                                 </span>
-                              ) : (
-                                <PriceTraceCode
-                                  itemKey={`pdp-opt:${v.catalogNumber || optionKey}`}
-                                  className={isSelected ? 'mt-0.5 !text-[var(--brand-color-primary-text)]/75' : 'mt-0.5'}
-                                />
-                              )}
-                              <span className="mt-1">
+                              ) : null}
+                              <span className="mt-1 whitespace-nowrap text-[13px] tabular-nums">
                                 {(() => {
                                   // 非正式会员若该规格有目录价则显示目录价；无目录价显示"登录查看"
                                   if ((v.pricingMode ?? product.pricingMode) === 'inquiry') return '需询价';
@@ -571,11 +590,6 @@ export default function ProductDetailClient({
                     </div>
                   </div>
                 )}
-
-                <PriceTraceCode
-                  itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`}
-                  className="mb-1.5 inline-block"
-                />
 
                 {/* Price */}
                 <div className="relative isolate -mx-2 mb-4 overflow-hidden rounded-xl px-2 py-1 tabular-nums">
@@ -597,6 +611,10 @@ export default function ProductDetailClient({
                           {selectedVariant.salesUnit ? <span className="text-xs text-[var(--brand-color-text-secondary)]">/{selectedVariant.salesUnit}</span> : null}
                         </>
                       )}
+                      <PriceTraceCode
+                        itemKey={`pdp-card:${selectedVariant.catalogNumber || product.id}`}
+                        className="ml-auto self-center"
+                      />
                     </div>
                     {selectedHasPrice && selectedDisplay.strikethroughPrice && selectedDisplay.strikethroughPrice > selectedPrice ? (
                       <p className="text-xs text-[var(--brand-color-text-secondary)]">

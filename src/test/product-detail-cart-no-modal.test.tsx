@@ -10,7 +10,17 @@ const isInCart = vi.fn(() => false);
 const cart = vi.hoisted(() => ({ items: [] as unknown[] }));
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const sampleRule = vi.hoisted(() => ({ id: 'sample-addon-rule', type: 'addon' as const, name: 'Synthetic add-on offer', enabled: true, description: 'Synthetic fixture.', eligibleBrand: 'Sample', eligibleTerms: ['SAMPLE-MAIN'], minQuantity: 6, addonPrice: 50, addonBrand: 'Sample', addonTerms: ['SAMPLE-ADDON'] }));
+const priceTraceState = vi.hoisted(() => ({
+  enabled: false,
+  blueDeltaB: 0,
+  isDark: false,
+  deriveCode: (() => null) as (itemKey: string) => string | null,
+  reportTamper: vi.fn(),
+}));
 vi.mock('@/lib/cart-promotions/rules', () => ({ PROMOTION_RULES: [sampleRule], CART_ADDON_RULES: [sampleRule], CART_GIFT_RULES: [], CART_BUNDLE_RULES: [] }));
+vi.mock('@/components/price-trace/PriceTraceProvider', () => ({
+  usePriceTrace: () => priceTraceState,
+}));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => router,
@@ -59,6 +69,12 @@ describe('ProductDetailClient add to cart', () => {
     cart.items = [];
     router.push.mockReset();
     router.replace.mockReset();
+    priceTraceState.enabled = false;
+    priceTraceState.blueDeltaB = 0;
+    priceTraceState.isDark = false;
+    priceTraceState.deriveCode = () => null;
+    priceTraceState.reportTamper.mockReset();
+    vi.restoreAllMocks();
   });
 
   it('adds the currently selected variant without opening a selection dialog', () => {
@@ -534,5 +550,136 @@ describe('ProductDetailClient add to cart', () => {
     expect(radios[1].textContent).toContain('3,827.31');
     fireEvent.click(radios[1]);
     expect(screen.getAllByText('¥3,827.31').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps 3-spec cards on a stable container grid with reserved Edge scrollbar gutter', () => {
+    const product: Product = {
+      id: 'cst-3spec',
+      brand: 'CST',
+      catalogNumber: '9999T',
+      name: 'Sample CST Antibody',
+      spec: '20µL',
+      price: 2030,
+      displayPrice: { salePrice: 2030, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      inStock: true,
+    };
+    const variants: Product[] = [
+      { ...product, id: 'cst-s', catalogNumber: '9999S', spec: '100µL', price: 4250, displayPrice: { salePrice: 4250, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...product, id: 'cst-l', catalogNumber: '9999L', spec: '300µL', price: 10280, displayPrice: { salePrice: 10280, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+    ];
+
+    render(<ProductDetailClient product={product} variants={variants} related={[]} />);
+
+    const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    const sidebarScroll = aside.querySelector('[data-product-sidebar-scroll]');
+    expect(sidebarScroll).not.toBeNull();
+    expect(sidebarScroll!).toHaveClass('md:[scrollbar-gutter:stable]');
+
+    const panel = aside.querySelector('[data-product-variant-panel]');
+    expect(panel).not.toBeNull();
+    expect(panel!).toHaveClass('@container');
+
+    const group = within(panel as HTMLElement).getByRole('radiogroup', { name: '选择规格' });
+    expect(group).toHaveClass('grid', 'grid-cols-2', '@[276px]:grid-cols-3');
+    expect(group).not.toHaveClass('flex-wrap');
+
+    const radios = within(group).getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+    for (const radio of radios) {
+      expect(radio).toHaveClass('w-full', 'min-h-11');
+    }
+    expect(within(radios[2]).getByText('¥10,280.00')).toHaveClass('whitespace-nowrap');
+  });
+
+  it('keeps spec button content unchanged and covers the panel when PriceTraceProvider activates asynchronously', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      scale: vi.fn(),
+      clearRect: vi.fn(),
+      save: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      fillText: vi.fn(),
+      restore: vi.fn(),
+      fillStyle: '',
+      font: '',
+      textAlign: 'center',
+      textBaseline: 'middle',
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,stub');
+
+    const product: Product = {
+      id: 'cst-trace',
+      brand: 'CST',
+      catalogNumber: '9999T',
+      name: 'Sample CST Antibody',
+      spec: '20µL',
+      price: 2030,
+      displayPrice: { salePrice: 2030, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      inStock: true,
+    };
+    const variants: Product[] = [
+      { ...product, id: 'cst-s', catalogNumber: '9999S', spec: '100µL', price: 4250, displayPrice: { salePrice: 4250, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...product, id: 'cst-l', catalogNumber: '9999L', spec: '300µL', price: 10280, displayPrice: { salePrice: 10280, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+    ];
+
+    const { rerender } = render(<ProductDetailClient product={product} variants={variants} related={[]} />);
+
+    const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    const panel = aside.querySelector('[data-product-variant-panel]') as HTMLElement;
+    const beforeTexts = within(panel).getAllByRole('radio').map((radio) => radio.textContent);
+    for (const radio of within(panel).getAllByRole('radio')) {
+      expect(radio.querySelector('[data-price-trace-code]')).toBeNull();
+    }
+
+    priceTraceState.enabled = true;
+    priceTraceState.blueDeltaB = 8;
+    priceTraceState.deriveCode = () => 'E8CEB1SK';
+
+    rerender(<ProductDetailClient product={product} variants={variants} related={[]} />);
+
+    const afterRadios = within(panel).getAllByRole('radio');
+    expect(afterRadios.map((radio) => radio.textContent)).toEqual(beforeTexts);
+    for (const radio of afterRadios) {
+      expect(radio.querySelector('[data-price-trace-code]')).toBeNull();
+    }
+
+    const headerTrace = panel.querySelector('[data-price-trace-code="E8CEB1SK"]');
+    expect(headerTrace).not.toBeNull();
+    const panelWatermark = panel.querySelector('[data-price-trace-surface="E8CEB1SK"]');
+    expect(panelWatermark).not.toBeNull();
+    expect(aside.querySelectorAll('[data-price-trace-code="E8CEB1SK"]').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('uses symmetric 2-column grid for 4-spec or long-copy variants', () => {
+    const baseProduct: Product = {
+      id: 'four-spec',
+      brand: 'Sample',
+      catalogNumber: 'SPEC-1',
+      name: 'Sample Buffer',
+      spec: '10 mL',
+      price: 100,
+      displayPrice: { salePrice: 100, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      inStock: true,
+    };
+    const fourVariants: Product[] = [
+      { ...baseProduct, variantId: 'v-2', catalogNumber: 'SPEC-2', spec: '50 mL', price: 200, displayPrice: { salePrice: 200, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...baseProduct, variantId: 'v-3', catalogNumber: 'SPEC-3', spec: '100 mL', price: 300, displayPrice: { salePrice: 300, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...baseProduct, variantId: 'v-4', catalogNumber: 'SPEC-4', spec: '500 mL', price: 900, displayPrice: { salePrice: 900, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+    ];
+
+    const { rerender } = render(<ProductDetailClient product={baseProduct} variants={fourVariants} related={[]} />);
+    const fourGroup = screen.getByRole('radiogroup', { name: '选择规格' });
+    expect(fourGroup).toHaveClass('grid-cols-2');
+    expect(fourGroup).not.toHaveClass('@[276px]:grid-cols-3');
+
+    const longCopyVariants: Product[] = [
+      { ...baseProduct, variantId: 'v-long-1', catalogNumber: 'SPEC-L1', spec: '100 mL', price: 180, displayPrice: { salePrice: 180, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...baseProduct, variantId: 'v-long-2', catalogNumber: 'SPEC-L2', spec: '500mL/瓶（整箱12瓶装）', price: 1800, displayPrice: { salePrice: 1800, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+    ];
+
+    rerender(<ProductDetailClient product={baseProduct} variants={longCopyVariants} related={[]} />);
+    const longGroup = screen.getByRole('radiogroup', { name: '选择规格' });
+    expect(longGroup).toHaveClass('grid-cols-2');
+    expect(longGroup).not.toHaveClass('@[276px]:grid-cols-3');
   });
 });
