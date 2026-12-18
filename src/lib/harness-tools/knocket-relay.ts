@@ -14,6 +14,8 @@ export const DEFAULT_WAIT_TIMEOUT_MS = 22_000;
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_PER_IP = 60;
 const RATE_LIMIT_GLOBAL = 120;
+const PUBLIC_SUPPORT_RATE_LIMIT_PER_IP = 12;
+const PUBLIC_SUPPORT_RATE_LIMIT_GLOBAL = 60;
 const MAX_WAITERS = 20;
 const FINISHED_TTL_MS = 120_000;
 const MAX_FINISHED_JOBS = 500;
@@ -216,6 +218,7 @@ type RelayState = {
   waiters: Set<WorkerWaiter>;
   lastHeartbeat: Partial<Record<MonitorRegion, number>>;
   requests: { ip: string; time: number }[];
+  publicRequests: { ip: string; time: number }[];
 };
 
 declare global {
@@ -224,20 +227,47 @@ declare global {
 
 function relayState(): RelayState {
   return globalThis.__liberealKnocketRelay ??= {
-    jobs: new Map(), finished: new Map(), waiters: new Set(), lastHeartbeat: {}, requests: [],
+    jobs: new Map(), finished: new Map(), waiters: new Set(), lastHeartbeat: {}, requests: [], publicRequests: [],
   };
 }
 
-function consumeRateLimit(req: Request) {
+function consumeSlidingWindowRateLimit(
+  bucketKey: 'requests' | 'publicRequests',
+  req: Request,
+  perIpLimit: number,
+  globalLimit: number,
+) {
   const state = relayState();
   const time = Date.now();
   const clientIp = getTrustedClientIp(req);
   const ip = isIP(clientIp) ? clientIp : 'unknown';
-  state.requests = state.requests.filter(entry => entry.time > time - RATE_WINDOW_MS);
-  if (state.requests.length >= RATE_LIMIT_GLOBAL ||
-      state.requests.filter(entry => entry.ip === ip).length >= RATE_LIMIT_PER_IP) return false;
-  state.requests.push({ ip, time });
+  const active = state[bucketKey].filter(entry => entry.time > time - RATE_WINDOW_MS);
+  state[bucketKey] = active;
+  if (active.length >= globalLimit || active.filter(entry => entry.ip === ip).length >= perIpLimit) {
+    return false;
+  }
+  active.push({ ip, time });
   return true;
+}
+
+function consumeRateLimit(req: Request) {
+  return consumeSlidingWindowRateLimit('requests', req, RATE_LIMIT_PER_IP, RATE_LIMIT_GLOBAL);
+}
+
+/** Enforces public storefront chat rate limits (12 req/min per IP, 60 req/min global). */
+export function consumeStorefrontSupportRateLimit(req: Request) {
+  return consumeSlidingWindowRateLimit(
+    'publicRequests',
+    req,
+    PUBLIC_SUPPORT_RATE_LIMIT_PER_IP,
+    PUBLIC_SUPPORT_RATE_LIMIT_GLOBAL,
+  );
+}
+
+/** Returns true when a Mac Harness customer-service worker has sent a fresh poll heartbeat. */
+export function isRelayWorkerOnline(region = resolveRelayRegion()) {
+  const heartbeat = relayState().lastHeartbeat[region];
+  return heartbeat !== undefined && Date.now() - heartbeat < WORKER_HEARTBEAT_TTL_MS;
 }
 
 function waitTimeoutMs() {
