@@ -136,7 +136,39 @@ function normalizeKnocketText(text: string) {
 const secretPattern = /-----BEGIN|Bearer\s|eyJ[A-Za-z0-9_-]{3,}\.|sk-|gh[pousr]_|github_pat_|AIza|hbrain_v2_|[a-f0-9]{40,}/i;
 const internalPattern = /进货价|采购价|采购成本|底价|最低售价|成本价|毛利率?|返点|返利|供应商报价|内部审批|内部游标|审批游标|动作哈希|\/api\/internal\/|\/api\/v2\/|search_local_quotes|list_local_rfqs|list_brand_suppliers|get_business_board|check_enterprise_mail/i;
 const emailPattern = /[\p{L}\p{M}\p{N}_.!#$%&'*+\/=?^\x60{}|~-]+@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*/gu;
-const phonePattern = /(?<![\d+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?)?\d(?:[ .-]?\d){6,14}(?!\d)/g;
+const phonePattern = /(?<![A-Za-z\d+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?)?\d(?:[ .-]?\d){6,14}(?![A-Za-z\d])/g;
+const merckDotCatalogPattern = /^\d\.\d{5}\.\d{4}$/;
+const casRegistryPattern = /^\d{2,7}-\d{2}-\d$/;
+const chinaMobileLikePattern = /^1[3-9]\d{9}$/;
+
+function isNonPhoneCatalogIdentifier(candidate: string): boolean {
+  return merckDotCatalogPattern.test(candidate) || casRegistryPattern.test(candidate);
+}
+
+function isCatalogAllowlistEligible(candidate: string): boolean {
+  if (candidate.startsWith('+') || candidate.startsWith('(')) return false;
+  const compact = candidate.replace(/[ .-]/g, '');
+  if (chinaMobileLikePattern.test(compact)) return false;
+  return true;
+}
+
+export function findUnmatchedPhoneCandidates(text: string, messages: RelayInput['messages'] = []): string[] {
+  const visible = stripReasoning(normalizeKnocketText(text))?.trim();
+  if (!visible) return [];
+  const userPhones = new Set(
+    messages
+      .filter(message => message.role === 'user')
+      .flatMap(message => normalizeKnocketText(message.content).match(phonePattern) ?? []),
+  );
+  const matches = visible.match(phonePattern) ?? [];
+  return [...new Set(
+    matches.filter(phone =>
+      !userPhones.has(phone)
+      && !isNonPhoneCatalogIdentifier(phone)
+      && isCatalogAllowlistEligible(phone),
+    ),
+  )];
+}
 const serviceEmails = new Set(Object.values(SERVICE_EMAILS).map(email => normalizeKnocketText(email).toLowerCase()));
 
 function stripReasoning(text: string) {
@@ -161,7 +193,10 @@ function stripReasoning(text: string) {
 type RelayInput = Pick<z.output<typeof knocketChatCompletionSchema>, 'model' | 'messages'>;
 
 export function redactKnocketOutboundText(
-  text: string, extraSecrets: readonly string[] = [], messages: RelayInput['messages'] = [],
+  text: string,
+  extraSecrets: readonly string[] = [],
+  messages: RelayInput['messages'] = [],
+  allowedCatalogNumbers: readonly string[] = [],
 ) {
   const visible = stripReasoning(normalizeKnocketText(text))?.trim();
   if (!visible || secretPattern.test(visible) || internalPattern.test(visible)) return SUPPORT_FALLBACK;
@@ -174,8 +209,13 @@ export function redactKnocketOutboundText(
     .map(message => normalizeKnocketText(message.content));
   const userEmails = new Set(userMessages.flatMap(content => content.toLowerCase().match(emailPattern) ?? []));
   const userPhones = new Set(userMessages.flatMap(content => content.match(phonePattern) ?? []));
+  const allowedNumbers = new Set(allowedCatalogNumbers.map(item => normalizeKnocketText(item)).filter(Boolean));
   if ((visible.toLowerCase().match(emailPattern) ?? []).some(email => !serviceEmails.has(email) && !userEmails.has(email))
-    || (visible.match(phonePattern) ?? []).some(phone => !userPhones.has(phone))) return SUPPORT_FALLBACK;
+    || (visible.match(phonePattern) ?? []).some(phone =>
+      !userPhones.has(phone)
+      && !isNonPhoneCatalogIdentifier(phone)
+      && !(isCatalogAllowlistEligible(phone) && allowedNumbers.has(phone)),
+    )) return SUPPORT_FALLBACK;
   return visible.slice(0, 2000).toWellFormed();
 }
 
@@ -411,9 +451,23 @@ export async function claimNextJob(clientId: string, region: MonitorRegion, wait
   });
 }
 
+export function peekJobMessages(
+  clientId: string, region: MonitorRegion, jobId: string, claimToken: string,
+): RelayInput['messages'] | null {
+  const state = relayState();
+  const job = state.jobs.get(jobId);
+  if (!job) return null;
+  if (job.claim?.clientId !== clientId || job.claim.region !== region
+    || !timingSafeEqual(digest(job.claim.token), digest(claimToken))) {
+    return null;
+  }
+  return job.messages;
+}
+
 export function completeJob(
   clientId: string, region: MonitorRegion, jobId: string, claimToken: string, payload: KnocketWorkerReply,
   extraSecrets: readonly string[] = [],
+  allowedCatalogNumbers: readonly string[] = [],
 ) {
   const state = relayState();
   const now = Date.now();
@@ -428,7 +482,7 @@ export function completeJob(
 
   const replyText = redactKnocketOutboundText(payload.replyText, [
     ...extraSecrets, process.env.KNOCKET_AI_RELAY_API_KEY?.trim() ?? '', job.claim.token,
-  ], job.messages);
+  ], job.messages, allowedCatalogNumbers);
   job.finish({ ...payload, replyText });
   return { status: 200, completedAt: new Date(now).toISOString() } as const;
 }

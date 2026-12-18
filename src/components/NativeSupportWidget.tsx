@@ -336,9 +336,48 @@ function isLocalOnlySupportMessageId(id: string): boolean {
 
 function mergeMessages(prev: PublicSupportMessageDto[], incoming: PublicSupportMessageDto[]) {
   if (incoming.length === 0) return prev;
-  const seen = new Set(prev.map(item => item.id));
-  const appended = incoming.filter(item => !seen.has(item.id));
-  return appended.length > 0 ? [...prev, ...appended] : prev;
+  const next = [...prev];
+  const seen = new Set(next.map(item => item.id));
+  let changed = false;
+
+  for (const item of incoming) {
+    if (seen.has(item.id)) continue;
+    // Reconcile optimistic temp visitor bubbles when polling returns the persisted row first.
+    if (item.senderType === 'visitor' && !isLocalOnlySupportMessageId(item.id)) {
+      const tempIdx = next.findIndex(
+        existing => existing.id.startsWith('temp-visitor-')
+          && existing.senderType === 'visitor'
+          && existing.content === item.content,
+      );
+      if (tempIdx >= 0) {
+        const replacedId = next[tempIdx]!.id;
+        next[tempIdx] = item;
+        seen.delete(replacedId);
+        seen.add(item.id);
+        changed = true;
+        continue;
+      }
+    }
+    next.push(item);
+    seen.add(item.id);
+    changed = true;
+  }
+
+  return changed ? next : prev;
+}
+
+function reconcileOptimisticMessage(
+  prev: PublicSupportMessageDto[],
+  tempId: string,
+  userMessage: PublicSupportMessageDto,
+  replyMessage?: PublicSupportMessageDto | null,
+) {
+  const alreadyHasServerUser = prev.some(item => item.id === userMessage.id);
+  const base = alreadyHasServerUser
+    ? prev.filter(item => item.id !== tempId)
+    : prev.map(item => (item.id === tempId ? userMessage : item));
+  const withUser = base.some(item => item.id === userMessage.id) ? base : [...base, userMessage];
+  return replyMessage ? mergeMessages(withUser, [replyMessage]) : withUser;
 }
 
 /** 1:1 Knocket-style Libereal Chat widget with launcher hop, instant FAQ replies & anti-bot Turnstile gate. */
@@ -371,6 +410,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const tempSeqRef = useRef(0);
+  const sendingRef = useRef(false);
   const openRef = useRef(open);
   const activeTabRef = useRef(activeTab);
   const lastIdRef = useRef<string | null>(null);
@@ -605,6 +645,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     if (!shouldPoll) return;
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (sendingRef.current) return;
       void fetchSession(Boolean(lastIdRef.current));
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
@@ -646,7 +687,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
 
   const sendMessage = useCallback(async (rawText: string, options?: { skipTurnstileGate?: boolean }) => {
     const text = rawText.trim().slice(0, MAX_COMPOSER_CHARS);
-    if (!text || sending) return;
+    if (!text || sending || sendingRef.current) return;
 
     // Exact match against built-in FAQ quick-replies answers locally at zero LLM/API cost when in AI mode.
     if (!isHumanMode && !options?.skipTurnstileGate) {
@@ -683,6 +724,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
       createdAt: '',
     };
     setMessages(prev => [...prev, optimisticMsg]);
+    sendingRef.current = true;
     setSending(true);
 
     try {
@@ -725,10 +767,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
 
       setHumanVerificationRequired(false);
       if (data.conversation) setConversation(data.conversation);
-      setMessages(prev => {
-        const replaced = prev.map(item => (item.id === tempId ? data.userMessage! : item));
-        return data.replyMessage ? mergeMessages(replaced, [data.replyMessage]) : replaced;
-      });
+      setMessages(prev => reconcileOptimisticMessage(prev, tempId, data.userMessage!, data.replyMessage));
       if (data.replyMessage) {
         notifyIncomingReplies([data.replyMessage]);
       }
@@ -737,6 +776,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
       setErrorBanner('网络连接异常，请稍后重试或直接联系 support@libereal.cn。');
       setDraft(text);
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }, [

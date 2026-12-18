@@ -1059,4 +1059,103 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
       }
     }
   }, 10_000);
+
+  it('deduplicates optimistic visitor bubbles and skips duplicate submits when polling overlaps', async () => {
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
+    let resolvePost: ((res: Response) => void) | null = null;
+    let postCount = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(input => {
+      const url = typeof input === 'string' ? input : (input instanceof Request ? input.url : String(input));
+      if (url.startsWith('/api/support/session')) {
+        // Simulate an already-persisted visitor row returning from polling while POST is in flight.
+        const polledMessages = postCount > 0
+          ? [{
+            id: 'msg-user-dedupe-1',
+            senderType: 'visitor',
+            senderLabel: null,
+            content: 'gibco 血清产地不同品质有区别么?',
+            suggestHandoff: false,
+            createdAt: '2026-12-18T19:02:25.221Z',
+          }]
+          : [];
+        return Promise.resolve(Response.json({
+          ok: true,
+          aiOnline: true,
+          humanVerificationRequired: false,
+          conversation: postCount > 0
+            ? {
+              id: 'conv-dedupe-1',
+              status: 'ai',
+              viewingProduct: null,
+              entryPath: '/',
+              handoffRequestedAt: null,
+              humanJoinedAt: null,
+              updatedAt: '2026-12-18T19:02:25.221Z',
+            }
+            : null,
+          messages: polledMessages,
+        }));
+      }
+      if (url === '/api/support/messages') {
+        postCount += 1;
+        return new Promise<Response>(resolve => {
+          resolvePost = resolve;
+        });
+      }
+      return Promise.resolve(Response.json({ ok: true }));
+    });
+
+    render(createElement(KnocketWidget));
+    fireEvent.click(screen.getByRole('button', { name: '打开在线客服' }));
+    fireEvent.click(screen.getByText('开始聊天').closest('button')!);
+
+    const input = screen.getByLabelText('输入咨询内容');
+    fireEvent.change(input, { target: { value: 'gibco 血清产地不同品质有区别么?' } });
+    const form = input.closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => {
+      expect(postCount).toBe(1);
+    });
+
+    // Wait past one polling interval while POST is still pending.
+    await new Promise(resolve => setTimeout(resolve, 2_650));
+
+    resolvePost!(Response.json({
+      ok: true,
+      conversation: {
+        id: 'conv-dedupe-1',
+        status: 'ai',
+        viewingProduct: null,
+        entryPath: '/',
+        handoffRequestedAt: null,
+        humanJoinedAt: null,
+        updatedAt: '2026-12-18T19:02:29.018Z',
+      },
+      userMessage: {
+        id: 'msg-user-dedupe-1',
+        senderType: 'visitor',
+        senderLabel: null,
+        content: 'gibco 血清产地不同品质有区别么?',
+        suggestHandoff: false,
+        createdAt: '2026-12-18T19:02:25.221Z',
+      },
+      replyMessage: {
+        id: 'msg-ai-dedupe-1',
+        senderType: 'ai',
+        senderLabel: 'LIBEREAL 智能客服',
+        content: '官网目前上架 Gibco A5256701 优级胎牛血清（巴西血源）。',
+        suggestHandoff: false,
+        createdAt: '2026-12-18T19:02:29.018Z',
+      },
+    }));
+
+    await waitFor(() => {
+      expect(screen.getByText('官网目前上架 Gibco A5256701 优级胎牛血清（巴西血源）。')).toBeTruthy();
+    });
+    expect(screen.getAllByText('gibco 血清产地不同品质有区别么?')).toHaveLength(1);
+    expect(postCount).toBe(1);
+  }, 10_000);
 });
