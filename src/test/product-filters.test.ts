@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { GET } from '@/app/api/products/filters/route';
 import { buildDynamicFilterData, fetchProductFiltersCached, type FilterData } from '@/lib/product-filter-cache';
 import { ProductSearchService } from '@/lib/product-search';
+import { clearSearchDictionaryCache } from '@/lib/product-search-fuzzy';
 import { buildProductSearchQuery, productSearchParamsFromUrl, type ProductSearchParams } from '@/lib/product-search-contract';
 import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 
@@ -55,7 +56,10 @@ async function total(params: ProductSearchParams) {
 
 describe('product filter facets backed by SQLite', () => {
   beforeAll(() => { getTestDb(); });
-  beforeEach(() => { clearAllTables(getTestDb()); });
+  beforeEach(() => {
+    clearSearchDictionaryCache();
+    clearAllTables(getTestDb());
+  });
   afterAll(() => { closeTestDb(); });
 
   it('merges distinct species across both fields, handles invalid JSON, and matches precise tokens across languages', async () => {
@@ -411,5 +415,30 @@ describe('product filter facets backed by SQLite', () => {
     expect(optionCounts(wbFilters, 'brand')).toMatchObject({ Abcam: 1120, OtherBrand: 60 });
     expect(ipTotal).toBe(40);
     expect(humanTotal).toBe(1120);
+  });
+
+  it('synchronizes dynamic sidebar facet counts with typo-corrected storefront search', async () => {
+    product('fbs-1', {
+      name: '优级胎牛血清，巴西血源',
+      brand: 'Thermo Fisher',
+      subBrand: 'Gibco',
+      category: '细胞生物学',
+      subcategory: '细胞培养试剂',
+      type: '胎牛血清',
+    });
+    product('other-1', {
+      name: '通用蛋白缓冲液',
+      brand: 'OtherBrand',
+      category: '化学试剂',
+    });
+
+    const [searchResult, filterData] = await Promise.all([
+      ProductSearchService.search({ keyword: 'gbico血清' }, { deduplicateVariants: false }),
+      buildDynamicFilterData({ keyword: 'gbico血清' }),
+    ]);
+
+    expect(searchResult.pagination.total).toBe(1);
+    expect(filterData.resolvedContext).toMatchObject({ mode: 'inferred', profileKey: '细胞生物学', category: '细胞生物学' });
+    expect(optionCounts(filterData, 'brand')).toEqual({ 'Thermo Fisher': 1 });
   });
 });

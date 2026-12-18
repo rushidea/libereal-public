@@ -71,6 +71,8 @@ export const brandDescriptions: Record<string, BrandDescription> = {
     description: '赛默飞（Thermo Fisher Scientific）生命科学产品涵盖科研抗体、免疫分析试剂、细胞培养基与实验室耗材。可按 Invitrogen、Gibco、Thermo Scientific Nunc 等产品线和具体货号查找。',
     detail: `可按具体产品线查找：Invitrogen 一抗、二抗及免疫分析产品；Gibco 细胞培养基与培养试剂；Thermo Scientific Nunc 细胞培养板、培养瓶及培养皿。产品品牌和系列以各产品页面标注为准。`,
     subBrands: [
+      { name: 'Gibco', description: '细胞培养基、血清与细胞培养试剂' },
+      { name: 'Invitrogen', description: '科研抗体、分子生物学与免疫分析试剂' },
       { name: 'Thermo Scientific', description: '分析仪器、实验室设备、质谱、色谱、耗材和软件' },
       { name: 'Fisher BioReagents', description: '分子生物学、细胞培养、蛋白研究常用试剂' },
       { name: 'FastDigest', description: '快速限制性内切酶' },

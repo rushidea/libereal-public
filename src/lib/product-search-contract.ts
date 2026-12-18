@@ -42,9 +42,26 @@ export interface ProductSearchPagination {
   totalPages: number;
 }
 
+export interface ProductSearchCorrection {
+  from: string;
+  to: string;
+}
+
+export interface ProductSearchMeta {
+  originalQuery: string;
+  effectiveQuery?: string;
+  correctedFrom?: string;
+  corrections?: ProductSearchCorrection[];
+  matchMode: 'exact' | 'corrected' | 'relaxed';
+  matchedTerms?: string[];
+  droppedTerms?: string[];
+  suggestions?: string[];
+}
+
 export interface ProductSearchResponse<T> {
   products: T[];
   pagination: ProductSearchPagination;
+  searchMeta?: ProductSearchMeta;
 }
 
 export function normalizeSearchList(values: readonly string[] | undefined): string[] {

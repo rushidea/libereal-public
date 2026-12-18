@@ -376,6 +376,7 @@ function ProductsContent() {
     <>
       <AdaptiveHeader
         showNav
+        searchQuery={query}
         onSearch={(q) => editCatalogUrl((params) => setParam(params, 'q', q))}
         showQuickOrder
         onQuickOrderToggle={() => setShowQuickOrder(true)}
@@ -499,16 +500,98 @@ function ProductsContent() {
           </aside>
 
           <div className="flex-1 min-w-0">
+            {!loading && query && pageProducts.length > 0 && productData?.searchMeta &&
+              (productData.searchMeta.matchMode === 'corrected' || productData.searchMeta.matchMode === 'relaxed') &&
+              productData.searchMeta.effectiveQuery && (
+              <div
+                role="status"
+                className={`mb-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[var(--brand-border-radius)] px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.panel}`}
+              >
+                <span className={uiSurfaces.textSecondary}>
+                  {productData.searchMeta.matchMode === 'corrected' ? (
+                    <>
+                      已为您按「<span className={`font-medium ${uiSurfaces.titleText}`}>{productData.searchMeta.effectiveQuery}</span>」显示结果
+                      <span className="ml-1.5 text-[length:var(--type-meta)]">（原搜索：{productData.searchMeta.originalQuery}）</span>
+                    </>
+                  ) : (
+                    <>
+                      未找到完全匹配「{productData.searchMeta.originalQuery}」的产品，已为您展示与「<span className={`font-medium ${uiSurfaces.titleText}`}>{productData.searchMeta.effectiveQuery}</span>」相关的结果
+                    </>
+                  )}
+                </span>
+                {productData.searchMeta.matchMode === 'relaxed' && productData.searchMeta.suggestions && productData.searchMeta.suggestions.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {productData.searchMeta.suggestions.map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        onClick={() => editCatalogUrl((params) => setParam(params, 'q', term))}
+                        className={`relative inline-flex h-7 items-center rounded-[var(--brand-border-radius-sm)] border border-[var(--brand-color-primary-border)] bg-[var(--surface-panel-strong)] px-2 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] after:absolute after:-inset-y-[8px] after:inset-x-0 after:content-[''] lg:after:hidden ${uiSurfaces.focusRing}`}
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             {loading ? (
               <ProductGridSkeleton count={pageSize} />
             ) : pageProducts.length === 0 ? (
-              <EmptyState
-                title="当前筛选条件下暂无匹配产品"
-                body="尝试调整筛选条件或浏览其他分类"
-                icon={<Package size={20} />}
-                primaryAction={{ label: '查看全部产品', onClick: () => router.push('/products/catalog') }}
-                className={`px-4 ${uiSurfaces.panel}`}
-              />
+              (() => {
+                const hasScopeFilters = Boolean(cat || sub || hasNarrowingFilters);
+                const emptyTitle = query && !hasScopeFilters ? `未找到与「${query}」匹配的产品` : '当前筛选条件下暂无匹配产品';
+                const suggestions = query ? (productData?.searchMeta?.suggestions ?? []) : [];
+                const emptyBody = query ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <span>可尝试更换品牌、产品简称或货号关键词</span>
+                    {suggestions.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>试试搜索：</span>
+                        {suggestions.map((term) => (
+                          <button
+                            key={term}
+                            type="button"
+                            onClick={() => editCatalogUrl((params) => setParam(params, 'q', term))}
+                            className={`inline-flex min-h-[44px] items-center rounded-[var(--brand-border-radius)] border border-[var(--brand-color-primary-border)] bg-[var(--surface-panel-strong)] px-3 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)] transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+                          >
+                            {term}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : '尝试调整筛选条件或浏览其他分类';
+
+                const primaryAction = query && hasScopeFilters
+                  ? {
+                    label: '仅按关键词搜索',
+                    onClick: () => editCatalogUrl((params) => {
+                      for (const key of ['cat', 'sub', 'target', 'catalogNumber', ...FILTER_KEYS]) params.delete(key);
+                      for (const key of new Set(params.keys())) {
+                        if (key.startsWith('attr.')) params.delete(key);
+                      }
+                    }),
+                  }
+                  : query
+                    ? { label: '快速订购 / 询价', onClick: () => setShowQuickOrder(true) }
+                    : { label: '查看全部产品', onClick: () => router.push('/products/catalog') };
+
+                const secondaryAction = query
+                  ? { label: '查看全部产品', onClick: () => router.push('/products/catalog') }
+                  : undefined;
+
+                return (
+                  <EmptyState
+                    title={emptyTitle}
+                    body={emptyBody}
+                    icon={<Package size={20} />}
+                    primaryAction={primaryAction}
+                    secondaryAction={secondaryAction}
+                    className={`px-4 ${uiSurfaces.panel}`}
+                  />
+                );
+              })()
             ) : viewMode === 'list' ? (
               <div className="space-y-5">
                 {listGroups.map((group) => (
