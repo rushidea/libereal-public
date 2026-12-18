@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { correctSearchTokens, damerauLevenshtein } from '@/lib/product-search-fuzzy';
-import { isCatalogOrCodeLike, normalizeSearchInput, parseNaturalLanguageQuery } from '@/lib/product-search-query';
+import { formatValidatedCasFromDigits, isCatalogOrCodeLike, normalizeSearchInput, parseNaturalLanguageQuery } from '@/lib/product-search-query';
 import { expandSearchToken, getStaticFuzzyDictionary } from '@/lib/product-search-synonyms';
 
 describe('natural-language search query parser', () => {
-  it('normalizes fullwidth characters, trademarks, and excess whitespace', () => {
-    expect(normalizeSearchInput('　Ｇｉｂｃｏ™　５００ｍｌ　胎牛血清®  ')).toBe('Gibco 500ml 胎牛血清');
+  it('normalizes fullwidth characters, Unicode dashes, trademarks, and excess whitespace', () => {
+    expect(normalizeSearchInput('　Ｇｉｂｃｏ™　５００ｍｌ　６７–６８—５®  ')).toBe('Gibco 500ml 67-68-5');
   });
 
   it('protects catalog codes, CAS numbers, and measurement specs while allowing CJK splitting', () => {
@@ -30,9 +30,42 @@ describe('natural-language search query parser', () => {
     ['96孔板', ['96孔', '培养板']],
     ['A5256701', ['A5256701']],
     ['67-68-5', ['67-68-5']],
+    ['CAS:67-68-5', ['67-68-5']],
+    ['CAS号：67-68-5', ['67-68-5']],
+    ['67–68–5', ['67-68-5']],
+    ['67 68 5', ['67-68-5']],
+    ['000067-68-5', ['67-68-5']],
+    ['CD4', ['CD4']],
+    ['CD-4', ['CD4']],
+    ['CD 4', ['CD4']],
+    ['cd4抗体', ['CD4', '抗体']],
+    ['小鼠CD4', ['小鼠', 'CD4']],
+    ['CD 11b', ['CD11b']],
+    ['#9101', ['9101']],
+    ['CST#9101', ['CST', '9101']],
+    ['货号:A5256701', ['A5256701']],
+    ['ab 16667', ['ab16667']],
+    ['ab-16667', ['ab-16667']],
+    ['A5256-701', ['A5256-701']],
+    ['TNF alpha', ['TNF-α']],
+    ['IL-1 beta', ['IL-1β']],
+    ['NF kappa B', ['NF-κB']],
+    ['beta actin', ['beta-actin']],
   ])('parses "%s" into tokens %j', (input, expectedTokens) => {
     const parsed = parseNaturalLanguageQuery(input);
     expect(parsed.tokens.map((token) => token.normalized)).toEqual(expectedTokens);
+  });
+
+  it('validates CAS check-digit strictly for compact digit strings', () => {
+    expect(formatValidatedCasFromDigits('67685')).toBe('67-68-5');
+    expect(formatValidatedCasFromDigits('10296010')).toBeNull();
+
+    const casDigits = parseNaturalLanguageQuery('67685');
+    expect(casDigits.tokens[0]).toMatchObject({
+      normalized: '67685',
+      casCanonical: '67-68-5',
+      variants: expect.arrayContaining(['67685', '67-68-5']),
+    });
   });
 
   it('strips conversational filler and keeps fallback token for stopword-only input', () => {
@@ -44,11 +77,21 @@ describe('natural-language search query parser', () => {
     expect(stopwordOnly.tokens.map((token) => token.normalized)).toEqual(['的']);
   });
 
-  it('expands synonyms and formatting variants within bounded limits', () => {
-    expect(expandSearchToken('FBS')).toEqual(expect.arrayContaining(['FBS', '胎牛血清', '血清']));
+  it('keeps one-way concept expansions downward-only without polluting specific targets', () => {
+    expect(expandSearchToken('内参')).toEqual(expect.arrayContaining(['内参', 'GAPDH', 'Actin', 'Tubulin']));
+    expect(expandSearchToken('GAPDH')).toEqual(['GAPDH']);
+    expect(expandSearchToken('DMEM')).toEqual(['DMEM']);
+    expect(expandSearchToken('BCA')).toEqual(['BCA']);
+    expect(expandSearchToken('PVDF')).toEqual(['PVDF']);
+
+    expect(expandSearchToken('FBS')).toEqual(expect.arrayContaining(['FBS', '胎牛血清']));
     expect(expandSearchToken('赛默飞')).toEqual(expect.arrayContaining(['赛默飞', 'Thermo Fisher']));
     expect(expandSearchToken('15ml')).toEqual(expect.arrayContaining(['15ml', '15 ml']));
-    expect(expandSearchToken('cck8')).toEqual(expect.arrayContaining(['cck8', 'CCK-8', '细胞增殖']));
+    expect(expandSearchToken('cck8')).toEqual(expect.arrayContaining(['cck8', 'CCK-8']));
+    expect(expandSearchToken('β-actin')).toEqual(expect.arrayContaining(['β-actin', 'beta-actin']));
+    expect(expandSearchToken('PD-L1')).toEqual(expect.arrayContaining(['PD-L1', 'PDL1', 'CD274']));
+    expect(expandSearchToken('TNF-α')).toEqual(expect.arrayContaining(['TNF-α', 'TNF alpha', 'TNFa']));
+    expect(expandSearchToken('A5256-701')).toEqual(expect.arrayContaining(['A5256-701', 'A5256701']));
     expect(expandSearchToken('FBS').length).toBeLessThanOrEqual(6);
   });
 });

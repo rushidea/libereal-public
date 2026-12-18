@@ -71,17 +71,24 @@ type SearchOptions = {
 
 const VARIANT_BRANDS = new Set(['CST']);
 const SEARCH_CACHE_TTL_MS = 30_000;
-const RELEVANCE_SCORE_LIMIT = 800;
+const RELEVANCE_SCORE_LIMIT = 1500;
+const CD_DIGIT_END_RE = /^CD\d+$/i;
 
 export type KeywordSearchOverride = {
   tokens: readonly ParsedSearchToken[];
   tokenCombine?: 'and' | 'or';
+  includeLongText?: boolean;
+  strictCdBoundary?: boolean;
+  forcedProductIds?: readonly string[];
 };
 
 export type StorefrontSearchPlan = {
   parsed: ParsedSearchQuery;
   tokens: ParsedSearchToken[];
   tokenCombine: 'and' | 'or';
+  includeLongText: boolean;
+  strictCdBoundary: boolean;
+  forcedProductIds?: string[];
   total?: number;
   searchMeta?: ProductSearchMeta;
 };
@@ -214,28 +221,93 @@ function productTypeWhere(value: string): Prisma.ProductWhereInput {
   return { OR: [{ type: value }, { name: { contains: value } }] };
 }
 
-function buildTokenWhere(token: ParsedSearchToken): Prisma.ProductWhereInput {
+const CD_RIGHT_BOUNDARY_SUFFIXES = [
+  ' ', '+', '-', '/', '(', ')', '[', ']', ',', '，', ';', '"',
+  '抗', '细', '重', '单', '多', '分', '蛋', '检', '阳', '阴',
+  'a', 'b', 'd', 'e', 'g', 'z',
+] as const;
+
+function buildCdBoundaryWhere(token: ParsedSearchToken, includeLongText: boolean): Prisma.ProductWhereInput {
   const variants = token.variants.length > 0 ? token.variants : [token.normalized];
-  const fieldMatches: Prisma.ProductWhereInput[] = variants.flatMap((variant): Prisma.ProductWhereInput[] => [
-    { name: { contains: variant } },
-    { catalogNumber: { contains: variant } },
-    { brand: { contains: variant } },
-    { subBrand: { contains: variant } },
-    { category: { contains: variant } },
-    { subcategory: { contains: variant } },
-    { type: { contains: variant } },
-    { target: { contains: variant } },
-    { aliases: { contains: variant } },
-    { applications: { contains: variant } },
-    { casNumber: { contains: variant } },
-    { cloneNumber: { contains: variant } },
-    { spec: { contains: variant } },
-    { host: { contains: variant } },
-    { speciesReactivity: { contains: variant } },
-    { reactivity: { contains: variant } },
-    { productUsage: { contains: variant } },
-    { description: { contains: variant } },
-  ]);
+  const cdVariants = variants.filter((variant) => CD_DIGIT_END_RE.test(variant));
+  const aliasVariants = variants.filter((variant) => !CD_DIGIT_END_RE.test(variant));
+  const clauses: Prisma.ProductWhereInput[] = [];
+
+  for (const cd of cdVariants) {
+    const numPart = cd.slice(2);
+    const exactCases = [...new Set([`CD${numPart}`, `Cd${numPart}`, `cd${numPart}`])];
+    clauses.push(
+      { target: { in: exactCases } },
+      { target: { endsWith: cd } },
+      { name: { endsWith: cd } },
+      { aliases: { endsWith: cd } },
+    );
+    for (const suffix of CD_RIGHT_BOUNDARY_SUFFIXES) {
+      const pattern = `${cd}${suffix}`;
+      clauses.push(
+        { target: { contains: pattern } },
+        { name: { contains: pattern } },
+        { aliases: { contains: pattern } },
+      );
+    }
+  }
+
+  for (const alias of aliasVariants) {
+    clauses.push(
+      { name: { contains: alias } },
+      { target: { contains: alias } },
+      { aliases: { contains: alias } },
+      { category: { contains: alias } },
+      { subcategory: { contains: alias } },
+      { type: { contains: alias } },
+    );
+    if (includeLongText) {
+      clauses.push({ productUsage: { contains: alias } }, { description: { contains: alias } });
+    }
+  }
+
+  return { OR: clauses };
+}
+
+type TokenWhereOptions = {
+  includeLongText?: boolean;
+  strictCdBoundary?: boolean;
+};
+
+function buildTokenWhere(token: ParsedSearchToken, options: TokenWhereOptions = {}): Prisma.ProductWhereInput {
+  const includeLongText = options.includeLongText ?? true;
+  if (options.strictCdBoundary && token.kind === 'cd' && CD_DIGIT_END_RE.test(token.normalized)) {
+    return buildCdBoundaryWhere(token, includeLongText);
+  }
+
+  const variants = token.variants.length > 0 ? token.variants : [token.normalized];
+  const fieldMatches: Prisma.ProductWhereInput[] = variants.flatMap((variant): Prisma.ProductWhereInput[] => {
+    const coreFields: Prisma.ProductWhereInput[] = [
+      { name: { contains: variant } },
+      { catalogNumber: { contains: variant } },
+      { brand: { contains: variant } },
+      { subBrand: { contains: variant } },
+      { category: { contains: variant } },
+      { subcategory: { contains: variant } },
+      { type: { contains: variant } },
+      { target: { contains: variant } },
+      { aliases: { contains: variant } },
+      { applications: { contains: variant } },
+      { casNumber: { contains: variant } },
+      { cloneNumber: { contains: variant } },
+      { spec: { contains: variant } },
+      { host: { contains: variant } },
+      { speciesReactivity: { contains: variant } },
+      { reactivity: { contains: variant } },
+    ];
+    if (includeLongText) {
+      coreFields.push(
+        { productUsage: { contains: variant } },
+        { description: { contains: variant } },
+      );
+    }
+    return coreFields;
+  });
 
   if (token.isCodeLike || token.isLatinWord) {
     fieldMatches.push({
@@ -268,6 +340,10 @@ function createProductSearchWhere(
       ? parseNaturalLanguageQuery(keyword).tokens
       : [];
   const tokenCombine = keywordOverride?.tokenCombine ?? 'and';
+  const tokenWhereOptions: TokenWhereOptions = {
+    includeLongText: keywordOverride?.includeLongText ?? true,
+    strictCdBoundary: keywordOverride?.strictCdBoundary ?? false,
+  };
   const brands = normalizeSearchList(getSelectedFacetValues(params, 'brand').flatMap(getDbBrandQueryValues));
   const applications = getSelectedFacetValues(params, 'application');
   const catalogNumbers = normalizeSearchList(params.catalogNumbers);
@@ -279,12 +355,14 @@ function createProductSearchWhere(
   const and: Prisma.ProductWhereInput[] = [];
   const where: Prisma.ProductWhereInput = { deletedAt: null };
 
-  if (tokens.length > 0) {
+  if (keywordOverride?.forcedProductIds?.length) {
+    and.push({ id: { in: [...keywordOverride.forcedProductIds] } });
+  } else if (tokens.length > 0) {
     if (tokenCombine === 'or' && tokens.length > 1) {
-      and.push({ OR: tokens.map((token) => buildTokenWhere(token)) });
+      and.push({ OR: tokens.map((token) => buildTokenWhere(token, tokenWhereOptions)) });
     } else {
       for (const token of tokens) {
-        and.push(buildTokenWhere(token));
+        and.push(buildTokenWhere(token, tokenWhereOptions));
       }
     }
   }
@@ -613,11 +691,55 @@ function combineExtraWhere(base: Prisma.ProductWhereInput, extraWhere?: Prisma.P
   return extraWhere ? { AND: [base, extraWhere] } : base;
 }
 
+async function findCompactCatalogProductIds(compactLower: string, scope: SearchScope): Promise<string[]> {
+  if (!compactLower || compactLower.length < 5) return [];
+  try {
+    const productRows = scope === 'storefront'
+      ? await prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM Product
+          WHERE deletedAt IS NULL AND isListed = 1 AND hazardous = 0
+            AND replace(replace(lower(catalogNumber), '-', ''), '.', '') = ${compactLower}
+          LIMIT 100
+        `
+      : await prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM Product
+          WHERE deletedAt IS NULL
+            AND replace(replace(lower(catalogNumber), '-', ''), '.', '') = ${compactLower}
+          LIMIT 100
+        `;
+    const variantRows = scope === 'storefront'
+      ? await prisma.$queryRaw<Array<{ productId: string }>>`
+          SELECT DISTINCT v.productId AS productId
+          FROM ProductVariant v
+          INNER JOIN Product p ON p.id = v.productId
+          WHERE v.isActive = 1 AND p.deletedAt IS NULL AND p.isListed = 1 AND p.hazardous = 0
+            AND replace(replace(lower(v.catalogNumber), '-', ''), '.', '') = ${compactLower}
+          LIMIT 100
+        `
+      : await prisma.$queryRaw<Array<{ productId: string }>>`
+          SELECT DISTINCT v.productId AS productId
+          FROM ProductVariant v
+          INNER JOIN Product p ON p.id = v.productId
+          WHERE v.isActive = 1 AND p.deletedAt IS NULL
+            AND replace(replace(lower(v.catalogNumber), '-', ''), '.', '') = ${compactLower}
+          LIMIT 100
+        `;
+    return [...new Set([
+      ...productRows.map((row) => row.id),
+      ...variantRows.map((row) => row.productId),
+    ])];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Resolve storefront keyword query in 3 stages:
- * 1) Exact / natural-language multi-token AND
- * 2) Dictionary spell correction + AND
- * 3) Graceful multi-token relaxation (dropping unmatched modifiers or relaxing to OR)
+ * Resolve storefront keyword query in multi-stage cascade:
+ * 1a) Core fields + strict CD boundaries (for CAS/CD/catalog/bio-target queries)
+ * 1b) Full fields including long text + broad CD fallback
+ * 2a) Compact hyphen/dot-insensitive catalog number fallback
+ * 2b) Dictionary spell correction + AND
+ * 3)  Graceful multi-token relaxation (dropping unmatched modifiers or relaxing to OR)
  * Admin scope stays strict (multi-token AND only, no fuzzy/relaxation).
  */
 export async function resolveStorefrontSearchPlan(
@@ -632,6 +754,8 @@ export async function resolveStorefrontSearchPlan(
       parsed,
       tokens: parsed.tokens,
       tokenCombine: 'and',
+      includeLongText: true,
+      strictCdBoundary: false,
     };
   }
 
@@ -639,18 +763,57 @@ export async function resolveStorefrontSearchPlan(
     ? await prepareProductFacetVocabulary({ ...params, keyword: undefined }, scope, true, true)
     : undefined;
 
-  const countFor = (tokens: readonly ParsedSearchToken[], tokenCombine: 'and' | 'or' = 'and') => {
-    const base = buildProductSearchWhere(params, scope, probeVocabulary, { tokens, tokenCombine });
+  const countFor = (
+    tokens: readonly ParsedSearchToken[],
+    tokenCombine: 'and' | 'or' = 'and',
+    overrideExtra: Pick<KeywordSearchOverride, 'includeLongText' | 'strictCdBoundary' | 'forcedProductIds'> = {},
+  ) => {
+    const base = buildProductSearchWhere(params, scope, probeVocabulary, {
+      tokens,
+      tokenCombine,
+      ...overrideExtra,
+    });
     return prisma.product.count({ where: combineExtraWhere(base, extraWhere) });
   };
 
-  // Stage 1: exact / natural-language multi-token AND
-  const exactCount = await countFor(parsed.tokens, 'and');
+  const preferCoreFirst = parsed.tokens.some(
+    (token) => token.kind === 'cas' || token.kind === 'cd' || token.kind === 'catalog',
+  ) || parsed.tokens.every((token) => /^[\x00-\x7Fαβγδκ]+$/.test(token.normalized));
+
+  // Stage 1a: core identity fields + strict CD boundaries for structured/bio queries
+  if (preferCoreFirst) {
+    const coreCount = await countFor(parsed.tokens, 'and', {
+      includeLongText: false,
+      strictCdBoundary: true,
+    });
+    if (coreCount > 0) {
+      return {
+        parsed,
+        tokens: parsed.tokens,
+        tokenCombine: 'and',
+        includeLongText: false,
+        strictCdBoundary: true,
+        total: coreCount,
+        searchMeta: {
+          originalQuery: rawKeyword,
+          matchMode: 'exact',
+        },
+      };
+    }
+  }
+
+  // Stage 1b: full fields including description/productUsage + broad CD fallback
+  const exactCount = await countFor(parsed.tokens, 'and', {
+    includeLongText: true,
+    strictCdBoundary: false,
+  });
   if (exactCount > 0) {
     return {
       parsed,
       tokens: parsed.tokens,
       tokenCombine: 'and',
+      includeLongText: true,
+      strictCdBoundary: false,
       total: exactCount,
       searchMeta: {
         originalQuery: rawKeyword,
@@ -659,17 +822,50 @@ export async function resolveStorefrontSearchPlan(
     };
   }
 
-  // Stage 2: dictionary spell correction
+  // Stage 2a: compact hyphen/dot-insensitive catalog number lookup (e.g. BAHA00001A -> BAHA-00001-A)
+  if (parsed.tokens.length === 1 && parsed.tokens[0].kind === 'catalog' && parsed.tokens[0].normalized.length >= 5) {
+    const compact = parsed.tokens[0].normalized.replace(/[-.\s]/g, '').toLowerCase();
+    const compactIds = await findCompactCatalogProductIds(compact, scope);
+    if (compactIds.length > 0) {
+      const compactCount = await countFor(parsed.tokens, 'and', {
+        includeLongText: false,
+        strictCdBoundary: false,
+        forcedProductIds: compactIds,
+      });
+      if (compactCount > 0) {
+        return {
+          parsed,
+          tokens: parsed.tokens,
+          tokenCombine: 'and',
+          includeLongText: false,
+          strictCdBoundary: false,
+          forcedProductIds: compactIds,
+          total: compactCount,
+          searchMeta: {
+            originalQuery: rawKeyword,
+            matchMode: 'exact',
+          },
+        };
+      }
+    }
+  }
+
+  // Stage 2b: dictionary spell correction
   const dictionary = await getSearchDictionaryTerms();
   const { correctedTokens, corrections, changed } = correctSearchTokens(parsed.tokens, dictionary);
   if (changed) {
-    const correctedCount = await countFor(correctedTokens, 'and');
+    const correctedCount = await countFor(correctedTokens, 'and', {
+      includeLongText: true,
+      strictCdBoundary: false,
+    });
     if (correctedCount > 0) {
       const effectiveQuery = correctedTokens.map((token) => token.raw).join(' ');
       return {
         parsed,
         tokens: correctedTokens,
         tokenCombine: 'and',
+        includeLongText: true,
+        strictCdBoundary: false,
         total: correctedCount,
         searchMeta: {
           originalQuery: rawKeyword,
@@ -686,7 +882,11 @@ export async function resolveStorefrontSearchPlan(
   const candidateTokens = changed ? correctedTokens : parsed.tokens;
   let suggestions: string[] = [];
   if (candidateTokens.length >= 2) {
-    const counts = await Promise.all(candidateTokens.map((token) => countFor([token], 'and')));
+    const counts = await Promise.all(
+      candidateTokens.map((token) =>
+        countFor([token], 'and', { includeLongText: true, strictCdBoundary: token.kind === 'cd' }),
+      ),
+    );
     const matchedTokens: ParsedSearchToken[] = [];
     const droppedTokens: ParsedSearchToken[] = [];
     candidateTokens.forEach((token, idx) => {
@@ -697,13 +897,18 @@ export async function resolveStorefrontSearchPlan(
     suggestions = matchedTokens.slice(0, 5).map((token) => token.raw);
 
     if (matchedTokens.length >= 2 && droppedTokens.length >= 1) {
-      const subsetCount = await countFor(matchedTokens, 'and');
+      const subsetCount = await countFor(matchedTokens, 'and', {
+        includeLongText: true,
+        strictCdBoundary: false,
+      });
       if (subsetCount > 0) {
         const effectiveQuery = matchedTokens.map((token) => token.raw).join(' ');
         return {
           parsed,
           tokens: matchedTokens,
           tokenCombine: 'and',
+          includeLongText: true,
+          strictCdBoundary: false,
           total: subsetCount,
           searchMeta: {
             originalQuery: rawKeyword,
@@ -722,13 +927,15 @@ export async function resolveStorefrontSearchPlan(
       const combine: 'and' | 'or' = matchedTokens.length > 1 ? 'or' : 'and';
       const relaxedCount = matchedTokens.length === 1
         ? counts[candidateTokens.indexOf(matchedTokens[0])]
-        : await countFor(matchedTokens, 'or');
+        : await countFor(matchedTokens, 'or', { includeLongText: true, strictCdBoundary: false });
       if (relaxedCount > 0) {
         const effectiveQuery = matchedTokens.map((token) => token.raw).join(' ');
         return {
           parsed,
           tokens: matchedTokens,
           tokenCombine: combine,
+          includeLongText: true,
+          strictCdBoundary: false,
           total: relaxedCount,
           searchMeta: {
             originalQuery: rawKeyword,
@@ -752,6 +959,8 @@ export async function resolveStorefrontSearchPlan(
     parsed,
     tokens: candidateTokens,
     tokenCombine: 'and',
+    includeLongText: true,
+    strictCdBoundary: false,
     total: 0,
     searchMeta: {
       originalQuery: rawKeyword,
@@ -800,6 +1009,20 @@ function equalsCI(haystack: string | null | undefined, needleLower: string): boo
   return Boolean(haystack && haystack.trim().toLowerCase() === needleLower);
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesWordBoundary(haystack: string | null | undefined, term: string, isCdDigitEnd = false): boolean {
+  if (!haystack || !term) return false;
+  if (!/^[\x00-\x7Fαβγδκ]+$/.test(term)) {
+    return haystack.toLowerCase().includes(term.toLowerCase());
+  }
+  const escaped = escapeRegExp(term);
+  const rightLookahead = isCdDigitEnd ? '(?![0-9])' : '(?![a-zA-Z0-9])';
+  return new RegExp(`(?<![a-zA-Z0-9])${escaped}${rightLookahead}`, 'i').test(haystack);
+}
+
 function scoreProductRelevance(
   row: RelevanceRow,
   parsed: ParsedSearchQuery,
@@ -809,8 +1032,13 @@ function scoreProductRelevance(
   const queryLower = parsed.normalized.toLowerCase();
 
   if (queryLower) {
+    const compactQuery = queryLower.replace(/[-.\s]/g, '');
     const exactSku = equalsCI(row.catalogNumber, queryLower) ||
-      row.variants.some((variant) => equalsCI(variant.catalogNumber, queryLower));
+      row.variants.some((variant) => equalsCI(variant.catalogNumber, queryLower)) ||
+      (compactQuery.length >= 5 && (
+        row.catalogNumber.replace(/[-.\s]/g, '').toLowerCase() === compactQuery ||
+        row.variants.some((variant) => variant.catalogNumber.replace(/[-.\s]/g, '').toLowerCase() === compactQuery)
+      ));
     if (exactSku) score += 1000;
     else if (
       row.catalogNumber.toLowerCase().startsWith(queryLower) ||
@@ -819,7 +1047,10 @@ function scoreProductRelevance(
       score += 600;
     }
 
-    if (includesCI(row.name, queryLower)) score += 320;
+    if (includesCI(row.name, queryLower)) {
+      const hasBoundary = matchesWordBoundary(row.name, parsed.normalized, CD_DIGIT_END_RE.test(parsed.normalized));
+      score += hasBoundary ? 320 : 60;
+    }
   }
 
   let matchedTokenCount = 0;
@@ -828,23 +1059,40 @@ function scoreProductRelevance(
       .map((variant) => variant.toLowerCase());
     let bestTokenScore = 0;
 
+    if (token.casCanonical && equalsCI(row.casNumber, token.casCanonical.toLowerCase())) {
+      bestTokenScore = Math.max(bestTokenScore, 1000);
+    }
+
     for (let i = 0; i < variantsLower.length; i++) {
       const variant = variantsLower[i];
-      // Original token keeps full weight; expanded synonym keeps 85% weight
-      const weight = i === 0 ? 1 : 0.85;
+      // Original token keeps full weight; equivalent/expanded variant keeps 92% weight
+      const weight = i === 0 ? 1 : 0.92;
+      const isAsciiBio = /^[\x00-\x7Fαβγδκ]+$/.test(variant);
+      const isCdDigit = CD_DIGIT_END_RE.test(variant);
       let fieldScore = 0;
 
       if (
         equalsCI(row.catalogNumber, variant) ||
+        equalsCI(row.casNumber, variant) ||
         row.variants.some((v) => equalsCI(v.catalogNumber, variant))
       ) {
-        fieldScore = Math.max(fieldScore, 300);
+        fieldScore = Math.max(fieldScore, 1000);
+      } else if (
+        token.kind === 'catalog' &&
+        /^\d{3,6}$/.test(variant) &&
+        row.catalogNumber.toLowerCase().replace(/[tsl]$/, '') === variant
+      ) {
+        fieldScore = Math.max(fieldScore, 950);
       } else if (
         includesCI(row.catalogNumber, variant) ||
         includesCI(row.casNumber, variant) ||
         row.variants.some((v) => includesCI(v.catalogNumber, variant))
       ) {
-        fieldScore = Math.max(fieldScore, 240);
+        const skuMatchScore =
+          token.kind === 'catalog' || token.kind === 'cas' || matchesWordBoundary(row.catalogNumber, variant, isCdDigit)
+            ? 240
+            : 40;
+        fieldScore = Math.max(fieldScore, skuMatchScore);
       }
 
       if (equalsCI(row.brand, variant) || equalsCI(row.subBrand, variant)) {
@@ -853,8 +1101,22 @@ function scoreProductRelevance(
         fieldScore = Math.max(fieldScore, 160);
       }
 
-      if (includesCI(row.name, variant)) fieldScore = Math.max(fieldScore, 180);
-      if (includesCI(row.type, variant) || includesCI(row.target, variant)) fieldScore = Math.max(fieldScore, 150);
+      if (equalsCI(row.target, variant)) {
+        fieldScore = Math.max(fieldScore, 350);
+      } else if (includesCI(row.target, variant)) {
+        fieldScore = Math.max(fieldScore, matchesWordBoundary(row.target, variant, isCdDigit) ? 240 : 50);
+      }
+
+      if (includesCI(row.name, variant)) {
+        fieldScore = Math.max(
+          fieldScore,
+          !isAsciiBio || matchesWordBoundary(row.name, variant, isCdDigit) ? 240 : 50,
+        );
+      }
+
+      if (includesCI(row.type, variant)) {
+        fieldScore = Math.max(fieldScore, 160);
+      }
       if (
         includesCI(row.category, variant) ||
         includesCI(row.subcategory, variant) ||
@@ -946,7 +1208,13 @@ export class ProductSearchService {
 
     const plan = await resolveStorefrontSearchPlan(params, scope, options.extraWhere);
     const keywordOverride: KeywordSearchOverride | undefined = params.keyword?.trim()
-      ? { tokens: plan.tokens, tokenCombine: plan.tokenCombine }
+      ? {
+        tokens: plan.tokens,
+        tokenCombine: plan.tokenCombine,
+        includeLongText: plan.includeLongText,
+        strictCdBoundary: plan.strictCdBoundary,
+        ...(plan.forcedProductIds?.length ? { forcedProductIds: plan.forcedProductIds } : {}),
+      }
       : undefined;
     const vocabulary = await prepareProductFacetVocabulary(params, scope, true, true, keywordOverride);
     const baseWhere = buildProductSearchWhere(params, scope, vocabulary, keywordOverride);

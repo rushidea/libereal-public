@@ -411,7 +411,15 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   const explicit = params.category || params.subcategory ? resolveFacetProfile(params) : undefined;
   const categoryGroup = !explicit || FACET_PROFILES[explicit.profileKey].dimensions.some(({ kind }) => kind === 'category');
   const searchPlan = params.keyword?.trim() ? await resolveStorefrontSearchPlan(params, 'storefront') : undefined;
-  const keywordOverride = searchPlan ? { tokens: searchPlan.tokens, tokenCombine: searchPlan.tokenCombine } : undefined;
+  const keywordOverride = searchPlan
+    ? {
+      tokens: searchPlan.tokens,
+      tokenCombine: searchPlan.tokenCombine,
+      includeLongText: searchPlan.includeLongText,
+      strictCdBoundary: searchPlan.strictCdBoundary,
+      ...(searchPlan.forcedProductIds?.length ? { forcedProductIds: searchPlan.forcedProductIds } : {}),
+    }
+    : undefined;
   const vocabulary = await prepareProductFacetVocabulary(params, 'storefront', !categoryGroup, false, keywordOverride);
   const fullWhere = buildProductSearchWhere(params, 'storefront', vocabulary, keywordOverride);
   const excluding = (key: FacetFilterKey) => buildProductSearchWhereExcluding(params, key, 'storefront', vocabulary, keywordOverride);

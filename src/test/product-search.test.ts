@@ -253,18 +253,19 @@ describe('natural-language & typo-tolerant storefront search', () => {
   it('ranks exact SKU > brand+name > description-only mention regardless of createdAt', async () => {
     const db = getTestDb();
     db.prepare(`
-      INSERT INTO Product (id, catalogNumber, name, brand, subBrand, category, description, price, inStock, createdAt, updatedAt)
+      INSERT INTO Product (id, catalogNumber, name, brand, subBrand, category, aliases, description, price, inStock, createdAt, updatedAt)
       VALUES
-        ('desc-newer', 'SYN-DESC-1', '常规细胞缓冲液', 'OtherBrand', NULL, '细胞生物学', '可配合 Gibco 血清 SYN-RANK-1 使用', 30, 1, '2026-12-01T00:00:00.000Z', datetime('now')),
-        ('name-mid', 'SYN-NAME-1', 'SYN-RANK-1 细胞血清补充剂', 'Thermo Fisher', 'Gibco', '细胞生物学', '常规配套说明', 60, 1, '2025-01-01T00:00:00.000Z', datetime('now')),
-        ('sku-oldest', 'SYN-RANK-1', '专用实验试剂', 'OtherBrand', NULL, '细胞生物学', '基础说明', 90, 1, '2024-01-01T00:00:00.000Z', datetime('now'))
+        ('desc-newer', 'SYN-DESC-1', '常规细胞缓冲液', 'OtherBrand', NULL, '细胞生物学', '配套试剂', '可配合 Gibco 血清 细胞配套使用', 30, 1, '2026-12-01T00:00:00.000Z', datetime('now')),
+        ('alias-mid', 'SYN-ALIAS-1', '缓冲液配体', 'OtherBrand', NULL, '细胞生物学', 'SYN-RANK-1 兼容', '常规配套说明', 50, 1, '2025-06-01T00:00:00.000Z', datetime('now')),
+        ('name-mid', 'SYN-NAME-1', 'SYN-RANK-1 细胞血清补充剂', 'Thermo Fisher', 'Gibco', '细胞生物学', NULL, '常规配套说明', 60, 1, '2025-01-01T00:00:00.000Z', datetime('now')),
+        ('sku-oldest', 'SYN-RANK-1', '专用实验试剂', 'OtherBrand', NULL, '细胞生物学', NULL, '基础说明', 90, 1, '2024-01-01T00:00:00.000Z', datetime('now'))
     `).run();
 
     const bySku = await ProductSearchService.search({ keyword: 'SYN-RANK-1' });
     expect(bySku.products.map((product) => product.catalogNumber)).toEqual([
       'SYN-RANK-1',
       'SYN-NAME-1',
-      'SYN-DESC-1',
+      'SYN-ALIAS-1',
     ]);
 
     const byBrandAndSerum = await ProductSearchService.search({ keyword: 'gibco 血清' });
@@ -277,5 +278,114 @@ describe('natural-language & typo-tolerant storefront search', () => {
 
     const exactSubBrand = await ProductSearchService.search({ keyword: 'gibco 血清' }, { scope: 'admin' });
     expect(exactSubBrand.products.map((product) => product.catalogNumber)).toEqual(['SYN-FBS-500']);
+  });
+
+  it('enforces CD non-digit right boundaries and merges spaced CD queries', async () => {
+    const db = getTestDb();
+    const insert = db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, category, target, aliases, price, inStock, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 100, 1, datetime('now'), datetime('now'))
+    `);
+    insert.run('cd4-1', 'SYN-CD4-1', 'Anti-CD4 antibody [SYN-1]', 'Abcam', '一抗', 'Cd4', null);
+    insert.run('cd4-2', 'SYN-CD4-2', '小鼠CD4+ 细胞分选试剂盒', 'Biosharp', '样本制备和检测试剂盒', null, null);
+    insert.run('cd44-1', 'SYN-CD44-1', 'CD44 Monoclonal Antibody', 'CST', '一抗', 'CD44', null);
+    insert.run('cd40-1', 'SYN-CD40-1', 'Mouse CD40 Ligand ELISA Kit', 'Biosharp', 'ELISA试剂盒', null, null);
+    insert.run('cd3-1', 'SYN-CD3-1', 'CD3 epsilon Monoclonal Antibody', 'CST', '一抗', 'CD3 epsilon', null);
+    insert.run('cd31-1', 'SYN-CD31-1', 'CD31 (PECAM-1) Antibody', 'CST', '一抗', 'CD31', null);
+    insert.run('cd36-1', 'SYN-CD36-1', 'CD36 Monoclonal Antibody', 'CST', '一抗', 'CD36', null);
+
+    const cd4 = await ProductSearchService.search({ keyword: 'CD4' });
+    expect(cd4.products.map((product) => product.catalogNumber).sort()).toEqual(['SYN-CD4-1', 'SYN-CD4-2']);
+
+    const cd4Spaced = await ProductSearchService.search({ keyword: 'CD 4' });
+    expect(cd4Spaced.products.map((product) => product.catalogNumber).sort()).toEqual(['SYN-CD4-1', 'SYN-CD4-2']);
+
+    const mouseCd4 = await ProductSearchService.search({ keyword: '小鼠CD4' });
+    expect(mouseCd4.products.map((product) => product.catalogNumber)).toEqual(['SYN-CD4-2']);
+
+    const cd3 = await ProductSearchService.search({ keyword: 'CD3' });
+    expect(cd3.products.map((product) => product.catalogNumber)).toEqual(['SYN-CD3-1']);
+  });
+
+  it('prevents GAPDH from expanding to Actin/Tubulin or description loading-control noise', async () => {
+    const db = getTestDb();
+    const insert = db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, category, target, description, price, inStock, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 100, 1, datetime('now'), datetime('now'))
+    `);
+    insert.run('gapdh-1', 'SYN-GAPDH-1', 'GAPDH Rabbit mAb', 'CST', '一抗', 'GAPDH', '内参抗体');
+    insert.run('actin-1', 'SYN-ACTIN-1', 'beta-Actin Rabbit mAb', 'CST', '一抗', 'beta-Actin', '内参抗体');
+    insert.run('other-1', 'SYN-OTHER-1', 'Kinase X Rabbit mAb', 'CST', '一抗', 'MAPK8', 'WB 实验可用 GAPDH 作为内参对照');
+
+    const gapdh = await ProductSearchService.search({ keyword: 'GAPDH' });
+    expect(gapdh.products.map((product) => product.catalogNumber)).toEqual(['SYN-GAPDH-1']);
+
+    const loadingControl = await ProductSearchService.search({ keyword: '内参' });
+    expect(loadingControl.products.slice(0, 2).map((product) => product.catalogNumber).sort()).toEqual(['SYN-ACTIN-1', 'SYN-GAPDH-1']);
+  });
+
+  it('matches pasted CAS formats and catalog numbers with #, prefixes, or omitted punctuation', async () => {
+    const db = getTestDb();
+    db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, category, casNumber, price, inStock, createdAt, updatedAt)
+      VALUES
+        ('cas-dmso', '1.16743.6025', '二甲基亚砜 (DMSO)', 'Sigma-Aldrich', '化学试剂', '67-68-5', 100, 1, datetime('now'), datetime('now')),
+        ('cst-9101', '9101S', 'Phospho-MAPK Antibody', 'CST', '一抗', NULL, 100, 1, datetime('now'), datetime('now')),
+        ('cst-69101', '69101S', 'Other Protein Antibody', 'CST', '一抗', NULL, 100, 1, datetime('now'), datetime('now')),
+        ('ab-19101', 'SYN19101', 'Unrelated Protein Antibody', 'Abcepta', '一抗', NULL, 100, 1, datetime('now'), datetime('now')),
+        ('hyp-1', 'BAHA-00001-A', 'Synthetic Hyphen Reagent', 'Biosharp', '化学试剂', NULL, 100, 1, datetime('now'), datetime('now'))
+    `).run();
+
+    for (const casQuery of ['67-68-5', 'CAS:67-68-5', 'CAS号：67-68-5', '67–68–5', '67 68 5', '67685', '000067-68-5']) {
+      const res = await ProductSearchService.search({ keyword: casQuery });
+      expect(res.products.map((product) => product.catalogNumber)).toEqual(['1.16743.6025']);
+    }
+
+    const hash9101 = await ProductSearchService.search({ keyword: '#9101' });
+    expect(hash9101.products[0].catalogNumber).toBe('9101S');
+    const cst9101 = await ProductSearchService.search({ keyword: 'CST#9101' });
+    expect(cst9101.products[0].catalogNumber).toBe('9101S');
+    const baseSkuRank = await ProductSearchService.search({ keyword: '9101' });
+    expect(baseSkuRank.products[0].catalogNumber).toBe('9101S');
+
+    await expect(ProductSearchService.search({ keyword: '货号:SYN-FBS-500' })).resolves.toMatchObject({
+      products: [expect.objectContaining({ catalogNumber: 'SYN-FBS-500' })],
+    });
+    await expect(ProductSearchService.search({ keyword: 'BAHA00001A' })).resolves.toMatchObject({
+      products: [expect.objectContaining({ catalogNumber: 'BAHA-00001-A' })],
+    });
+    await expect(ProductSearchService.search({ keyword: '1167436025' })).resolves.toMatchObject({
+      products: [expect.objectContaining({ catalogNumber: '1.16743.6025' })],
+    });
+  });
+
+  it('bridges Greek/hyphen biological names and ranks boundary matches ahead of longer substrings', async () => {
+    const db = getTestDb();
+    const insert = db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, category, target, price, inStock, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, 100, 1, datetime('now'), datetime('now'))
+    `);
+    insert.run('bactin-cn', 'SYN-ACTB-1', 'β-Actin 内参抗体', 'Biosharp', '一抗', null);
+    insert.run('bactin-en', 'SYN-ACTB-2', 'beta-Actin Rabbit mAb', 'CST', '一抗', 'beta-Actin');
+    insert.run('pdl1-1', 'SYN-PDL1-1', 'PD-L1 Monoclonal Antibody', 'CST', '一抗', 'PD-L1');
+    insert.run('pdl1-2', 'SYN-PDL1-2', 'PDL1 Antibody', 'Abcepta', '一抗', null);
+    insert.run('cd274-1', 'SYN-CD274-1', 'Anti-mouse CD274 Antibody', 'Biosharp', '一抗', 'CD274');
+    insert.run('tnfa-real', 'SYN-TNFA-1', 'Anti-TNF-α Antibody', 'Abcam', '一抗', 'TNF');
+    insert.run('tnfaip3', 'SYN-TNFAIP3-1', 'A20/TNFAIP3 Antibody', 'CST', '一抗', 'A20/TNFAIP3');
+
+    const byGreekActin = await ProductSearchService.search({ keyword: 'β-actin' });
+    expect(byGreekActin.products.map((product) => product.catalogNumber).sort()).toEqual(['SYN-ACTB-1', 'SYN-ACTB-2']);
+
+    const byLatinActin = await ProductSearchService.search({ keyword: 'beta-actin' });
+    expect(byLatinActin.products.map((product) => product.catalogNumber).sort()).toEqual(['SYN-ACTB-1', 'SYN-ACTB-2']);
+
+    const byPdl1 = await ProductSearchService.search({ keyword: 'PD-L1' });
+    expect(byPdl1.products.map((product) => product.catalogNumber).sort()).toEqual(['SYN-CD274-1', 'SYN-PDL1-1', 'SYN-PDL1-2']);
+
+    const byTnfAlpha = await ProductSearchService.search({ keyword: 'TNF alpha' });
+    expect(byTnfAlpha.products[0].catalogNumber).toBe('SYN-TNFA-1');
+
+    const byTnfa = await ProductSearchService.search({ keyword: 'TNFa' });
+    expect(byTnfa.products[0].catalogNumber).toBe('SYN-TNFA-1');
   });
 });

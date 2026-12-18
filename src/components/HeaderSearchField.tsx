@@ -32,7 +32,7 @@ export default function HeaderSearchField({
   wrapperClassName = 'relative w-full',
   inputClassName = uiSurfaces.input,
   inputRef,
-  placeholder = '搜产品名、品牌、用途或货号，如 Gibco 血清、WB 抗体...',
+  placeholder = '搜索产品名称、CD号、CAS号、货号或品牌...',
   showSearchIcon = false,
   autoFocus = false,
 }: HeaderSearchFieldProps) {

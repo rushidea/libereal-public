@@ -181,6 +181,7 @@ export function correctSearchTokens(
         raw: bestCandidate,
         normalized: bestCandidate,
         variants: expandSearchToken(bestCandidate),
+        kind: 'word',
         isCodeLike: false,
         isLatinWord: /^[a-zA-Z]+$/.test(bestCandidate),
         specificity: token.specificity,

@@ -32,15 +32,29 @@ export const BRAND_ALIAS_GROUPS: ReadonlyArray<readonly string[]> = [
 ];
 
 /**
- * Bidirectional natural-language biomedical/lab synonym groups.
- * Maps everyday researcher phrasing to canonical catalog vocabulary.
+ * Strictly equivalent bidirectional synonyms (same molecular target, chemical,
+ * experiment method, or exact consumable). Never place broader/sibling concepts here.
  */
-export const LAB_SYNONYM_GROUPS: ReadonlyArray<readonly string[]> = [
-  // Cell culture & serum
+export const BIDIRECTIONAL_LAB_SYNONYMS: ReadonlyArray<readonly string[]> = [
+  // Biomarkers, CD aliases, and Greek/hyphenated target equivalents
+  ['PD-L1', 'PDL1', 'CD274', 'B7-H1'],
+  ['PD-1', 'PD1', 'CD279'],
+  ['CD31', 'PECAM-1', 'PECAM1'],
+  ['CD90', 'Thy1', 'Thy-1'],
+  ['β-actin', 'beta-actin', 'beta actin', 'ACTB'],
+  ['TNF-α', 'TNF alpha', 'TNF-alpha', 'TNFα', 'TNFa'],
+  ['IL-1β', 'IL-1 beta', 'IL-1b', 'IL1B'],
+  ['IL-1α', 'IL-1 alpha', 'IL-1a', 'IL1A'],
+  ['IFN-γ', 'IFN gamma', 'IFN-gamma', 'IFNg', 'IFNG'],
+  ['IFN-α', 'IFN alpha', 'IFN-alpha', 'IFNA'],
+  ['TGF-β', 'TGF beta', 'TGF-beta', 'TGFb', 'TGFB'],
+  ['TGF-β1', 'TGF beta 1', 'TGF-beta1', 'TGFB1'],
+  ['NF-κB', 'NF-kB', 'NFkB', 'NF kappa B'],
+  ['Ki-67', 'Ki67', 'MKI67'],
+  ['p53', 'TP53'],
+
+  // Cell culture & reagents (strictly equivalent)
   ['胎牛血清', 'FBS', 'Fetal Bovine Serum'],
-  ['血清', 'FBS', 'Serum'],
-  ['养细胞', '细胞培养', '细胞生物学'],
-  ['培养基', '培养液', 'Medium', 'DMEM', 'RPMI'],
   ['胰酶', '胰蛋白酶', 'Trypsin'],
   ['双抗', '青霉素', '链霉素', 'Pen-Strep'],
   ['冻存液', '细胞冻存'],
@@ -55,17 +69,12 @@ export const LAB_SYNONYM_GROUPS: ReadonlyArray<readonly string[]> = [
   ['IP', '免疫沉淀'],
   ['ChIP', '染色质免疫沉淀'],
   ['ELISA', '酶联免疫'],
-  ['内参', 'GAPDH', 'Actin', 'Tubulin'],
   ['磷酸化', 'Phospho'],
   ['一抗', 'Primary Antibody'],
   ['二抗', 'Secondary Antibody'],
   ['单抗', '单克隆抗体', 'Monoclonal'],
   ['多抗', '多克隆抗体', 'Polyclonal'],
   ['发光液', '显影液', 'ECL', '化学发光'],
-  ['测蛋白浓度', '蛋白定量', '蛋白浓度', 'BCA', 'Bradford'],
-  ['封闭液', '封闭', '脱脂奶粉'],
-  ['蛋白酶抑制剂', '磷酸酶抑制剂', 'Cocktail'],
-  ['裂解液', 'RIPA', 'Lysis'],
 
   // Species & hosts
   ['人源', 'Human', '人'],
@@ -76,9 +85,6 @@ export const LAB_SYNONYM_GROUPS: ReadonlyArray<readonly string[]> = [
   ['羊驼', 'Alpaca'],
 
   // Molecular biology
-  ['提质粒', '质粒提取', '质粒', 'Plasmid'],
-  ['提RNA', 'RNA提取', 'RNA', 'TRIzol'],
-  ['提DNA', 'DNA提取', 'DNA'],
   ['反转录', '逆转录', 'cDNA'],
   ['qPCR', '定量PCR', '荧光定量'],
   ['跑胶', '电泳', 'SDS-PAGE', '凝胶'],
@@ -86,7 +92,7 @@ export const LAB_SYNONYM_GROUPS: ReadonlyArray<readonly string[]> = [
   ['限制性内切酶', '内切酶'],
 
   // Cell assays & common biochemicals
-  ['CCK8', 'CCK-8', '细胞增殖'],
+  ['CCK8', 'CCK-8'],
   ['凋亡', 'Annexin'],
   ['活性氧', 'ROS'],
   ['PBS', '磷酸盐缓冲液'],
@@ -97,21 +103,47 @@ export const LAB_SYNONYM_GROUPS: ReadonlyArray<readonly string[]> = [
 
   // Lab consumables
   ['枪头', '吸头', '移液器吸头'],
-  ['蓝枪头', '黄枪头', '白枪头', '移液器吸头', '吸头'],
   ['滤芯枪头', '滤芯吸头'],
-  ['EP管', '微量离心管', '离心管'],
+  ['EP管', '微量离心管'],
   ['离心管', 'Centrifuge Tube'],
   ['冻存管', '细胞冻存管'],
   ['酶标板', '微孔板'],
   ['培养板', '细胞培养板', '微孔板'],
-  ['养细胞板', '细胞培养板', '微孔板'],
   ['培养瓶', '细胞培养瓶'],
   ['培养皿', '细胞培养皿'],
   ['滤器', '过滤', '针头过滤器'],
   ['移液管', '血清移液管'],
   ['移液器', '移液枪', 'Pipette'],
-  ['转印膜', 'PVDF', 'NC膜'],
 ];
+
+/**
+ * One-way concept expansions: broad user-intent phrases expand downward to
+ * concrete products/targets, while specific targets (e.g. GAPDH, DMEM, BCA, PVDF)
+ * NEVER expand upward or sideways into sibling products.
+ */
+export const ONE_WAY_CONCEPT_EXPANSIONS: Readonly<Record<string, readonly string[]>> = {
+  内参: ['内参', 'GAPDH', 'Actin', 'Tubulin'],
+  内参抗体: ['内参抗体', '内参', 'GAPDH', 'Actin', 'Tubulin'],
+  血清: ['血清', 'FBS', 'Serum'],
+  养细胞: ['养细胞', '细胞培养', '细胞生物学'],
+  培养基: ['培养基', '培养液', 'Medium', 'DMEM', 'RPMI'],
+  培养液: ['培养液', '培养基', 'Medium', 'DMEM', 'RPMI'],
+  测蛋白浓度: ['测蛋白浓度', '蛋白定量', '蛋白浓度', 'BCA', 'Bradford'],
+  蛋白定量: ['蛋白定量', 'BCA', 'Bradford'],
+  蛋白浓度: ['蛋白浓度', '蛋白定量', 'BCA', 'Bradford'],
+  封闭液: ['封闭液', '封闭', '脱脂奶粉'],
+  裂解液: ['裂解液', 'RIPA', 'Lysis'],
+  转印膜: ['转印膜', 'PVDF', 'NC膜'],
+  提质粒: ['提质粒', '质粒提取', '质粒', 'Plasmid'],
+  质粒提取: ['质粒提取', '质粒', 'Plasmid'],
+  提rna: ['提RNA', 'RNA提取', 'RNA', 'TRIzol'],
+  rna提取: ['RNA提取', 'RNA', 'TRIzol'],
+  提dna: ['提DNA', 'DNA提取', 'DNA'],
+  蓝枪头: ['蓝枪头', '移液器吸头', '吸头'],
+  黄枪头: ['黄枪头', '移液器吸头', '吸头'],
+  白枪头: ['白枪头', '移液器吸头', '吸头'],
+  养细胞板: ['细胞培养板', '微孔板'],
+};
 
 /**
  * Additional multi-character CJK domain words for greedy longest-match
@@ -172,9 +204,10 @@ export const DOMAIN_CJK_TERMS: readonly string[] = (() => {
   for (const group of BRAND_ALIAS_GROUPS) {
     for (const item of group) add(item);
   }
-  for (const group of LAB_SYNONYM_GROUPS) {
+  for (const group of BIDIRECTIONAL_LAB_SYNONYMS) {
     for (const item of group) add(item);
   }
+  for (const key of Object.keys(ONE_WAY_CONCEPT_EXPANSIONS)) add(key);
   for (const [key, info] of Object.entries(brandDescriptions)) {
     add(key);
     add(info.name);
@@ -203,7 +236,7 @@ const SYNONYM_INDEX: Map<string, readonly string[]> = (() => {
   };
 
   for (const group of BRAND_ALIAS_GROUPS) registerGroup(group);
-  for (const group of LAB_SYNONYM_GROUPS) registerGroup(group);
+  for (const group of BIDIRECTIONAL_LAB_SYNONYMS) registerGroup(group);
 
   return new Map(
     [...index.entries()].map(([key, bucket]) => [key, [...bucket]]),
@@ -212,6 +245,51 @@ const SYNONYM_INDEX: Map<string, readonly string[]> = (() => {
 
 const UNIT_PATTERN = /^(\d+(?:\.\d+)?)(ml|ul|μl|l|mg|ug|μg|g|kg|mm|um|μm|nm|cm|孔)$/i;
 const COMPACT_CODE_PATTERN = /^([a-z]{2,6})(\d{1,3})$/i;
+const CAS_RE = /^\d{2,7}-\d{2}-\d$/;
+
+const GREEK_TO_LATIN: Readonly<Record<string, string>> = {
+  α: 'alpha',
+  β: 'beta',
+  γ: 'gamma',
+  δ: 'delta',
+  κ: 'kappa',
+};
+
+const LATIN_TO_GREEK: Readonly<Record<string, string>> = {
+  alpha: 'α',
+  beta: 'β',
+  gamma: 'γ',
+  delta: 'δ',
+  kappa: 'κ',
+};
+
+function expandGreekAndHyphenVariants(token: string, add: (candidate: string) => void): void {
+  if (CAS_RE.test(token)) return;
+
+  // Replace Greek letters with Latin words (with/without hyphen/space)
+  if (/[αβγδκ]/.test(token)) {
+    const latinHyphen = token
+      .replace(/([A-Za-z0-9])([αβγδκ])/g, '$1-$2')
+      .replace(/[αβγδκ]/g, (g) => GREEK_TO_LATIN[g] ?? g);
+    add(latinHyphen);
+    add(latinHyphen.replace(/-/g, ' '));
+    add(token.replace(/[αβγδκ]/g, (g) => GREEK_TO_LATIN[g] ?? g));
+  }
+
+  // Replace Latin Greek words (alpha/beta/gamma/delta/kappa) with Greek letters
+  const latinGreekRe = /(?<=^|[-_\s])(alpha|beta|gamma|delta|kappa)(?=$|[-_\s0-9])/gi;
+  if (latinGreekRe.test(token)) {
+    const withGreek = token.replace(latinGreekRe, (word) => LATIN_TO_GREEK[word.toLowerCase()] ?? word);
+    add(withGreek);
+    add(withGreek.replace(/\s+/g, '-'));
+    add(token.replace(/\s+/g, '-'));
+  }
+
+  // Alphanumeric hyphenated bio-names / catalog codes (PD-L1 <-> PDL1, A5256-701 <-> A5256701, Bcl-2 <-> Bcl2)
+  if (/^[a-zA-Z0-9αβγδκ]+(?:-[a-zA-Z0-9αβγδκ]+)+$/i.test(token) && !/^\d+(?:-\d+)+$/.test(token)) {
+    add(token.replace(/-/g, ''));
+  }
+}
 
 /**
  * Expand a single search token into bounded synonym & formatting variants.
@@ -221,41 +299,52 @@ export function expandSearchToken(token: string): string[] {
   const trimmed = token.trim();
   if (!trimmed) return [];
 
-  const results = new Set<string>([trimmed]);
+  const results: string[] = [];
+  const seenLower = new Set<string>();
+  const add = (candidate: string) => {
+    const clean = candidate.trim();
+    if (!clean || results.length >= MAX_TOKEN_VARIANTS) return;
+    const key = clean.toLowerCase();
+    if (seenLower.has(key)) return;
+    seenLower.add(key);
+    results.push(clean);
+  };
+
+  add(trimmed);
   const lower = trimmed.toLowerCase();
 
   // Unit spacing variants: "500ml" <-> "500 ml", "96孔" <-> "96 孔"
   const unitMatch = UNIT_PATTERN.exec(trimmed);
   if (unitMatch) {
-    results.add(`${unitMatch[1]} ${unitMatch[2]}`);
-    results.add(`${unitMatch[1]}${unitMatch[2].toLowerCase()}`);
+    add(`${unitMatch[1]} ${unitMatch[2]}`);
+    add(`${unitMatch[1]}${unitMatch[2].toLowerCase()}`);
     if (unitMatch[2].toLowerCase() === 'ul') {
-      results.add(`${unitMatch[1]}μl`);
-      results.add(`${unitMatch[1]} μl`);
+      add(`${unitMatch[1]}μl`);
+      add(`${unitMatch[1]} μl`);
     } else if (unitMatch[2].toLowerCase() === 'ug') {
-      results.add(`${unitMatch[1]}μg`);
-      results.add(`${unitMatch[1]} μg`);
+      add(`${unitMatch[1]}μg`);
+      add(`${unitMatch[1]} μg`);
     }
   }
 
   // Hyphenation variants for common short bio targets/assays: "cck8" -> "CCK-8", "il6" -> "IL-6"
   const compactMatch = COMPACT_CODE_PATTERN.exec(trimmed);
-  if (compactMatch && !/^ab\d+$/i.test(trimmed)) {
-    results.add(`${compactMatch[1].toUpperCase()}-${compactMatch[2]}`);
-  }
-  if (trimmed.includes('-') && /^[a-z]+-\d+$/i.test(trimmed)) {
-    results.add(trimmed.replace('-', ''));
+  if (compactMatch && !/^(?:ab|cd)\d+$/i.test(trimmed)) {
+    add(`${compactMatch[1].toUpperCase()}-${compactMatch[2]}`);
   }
 
   const groupMatches = SYNONYM_INDEX.get(lower);
   if (groupMatches) {
-    for (const candidate of groupMatches) {
-      if (results.size >= MAX_TOKEN_VARIANTS) break;
-      results.add(candidate);
-    }
+    for (const candidate of groupMatches) add(candidate);
   }
 
-  return [...results].slice(0, MAX_TOKEN_VARIANTS);
+  if (Object.hasOwn(ONE_WAY_CONCEPT_EXPANSIONS, lower)) {
+    for (const candidate of ONE_WAY_CONCEPT_EXPANSIONS[lower]) add(candidate);
+  }
+
+  expandGreekAndHyphenVariants(trimmed, add);
+
+  return results;
 }
 
 const ASCII_WORD_RE = /^[a-zA-Z][a-zA-Z0-9-]{2,}$/;
@@ -283,7 +372,7 @@ export function getStaticFuzzyDictionary(): string[] {
   for (const group of BRAND_ALIAS_GROUPS) {
     for (const entry of group) addFromText(entry);
   }
-  for (const group of LAB_SYNONYM_GROUPS) {
+  for (const group of BIDIRECTIONAL_LAB_SYNONYMS) {
     for (const entry of group) addFromText(entry);
   }
 

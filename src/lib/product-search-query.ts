@@ -2,10 +2,14 @@ import { DOMAIN_CJK_TERMS, expandSearchToken } from '@/lib/product-search-synony
 
 export const MAX_SEARCH_TOKENS = 6;
 
+export type SearchTokenKind = 'cas' | 'cd' | 'catalog' | 'word';
+
 export interface ParsedSearchToken {
   raw: string;
   normalized: string;
   variants: string[];
+  kind: SearchTokenKind;
+  casCanonical?: string;
   isCodeLike: boolean;
   isLatinWord: boolean;
   specificity: number;
@@ -24,6 +28,7 @@ const PURE_CJK_RE = /^[\u4e00-\u9fff]+$/;
 const PURE_ASCII_LETTERS_RE = /^[a-zA-Z]+$/;
 const HAS_DIGIT_RE = /\d/;
 const CAS_RE = /^\d{2,7}-\d{2}-\d$/;
+const CD_NUMBER_RE = /^CD\d{1,3}[a-z]?$/i;
 const SPEC_MEASURE_RE = /^\d+(?:\.\d+)?(?:ml|ul|μl|l|mg|ug|μg|g|kg|mm|um|μm|nm|cm|孔)$/i;
 const SPEC_WELL_PLATE_RE = /^(\d{1,4})孔板$/;
 const HOST_ANTI_SPECIES_RE = /^(山羊|绵羊|羊|小鼠|大鼠|兔|鸡|驴|马|人)抗(山羊|小鼠|大鼠|兔|人|猪|猴|牛|鸡)(.*)$/;
@@ -72,16 +77,96 @@ const SINGLE_CJK_FILLER_SET = new Set([
 ]);
 
 /**
- * Normalize fullwidth characters, trademarks, and excess whitespace.
+ * Normalize fullwidth characters, Unicode dashes, trademarks, and excess whitespace.
  */
 export function normalizeSearchInput(raw: string): string {
   const halfwidth = raw.replace(/[\uFF01-\uFF5E]/g, (char) =>
     String.fromCharCode(char.charCodeAt(0) - 0xFEE0),
   ).replace(/\u3000/g, ' ');
   return halfwidth
+    .replace(/[–—−－]/g, '-')
     .replace(/[™®©]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Validate a compact 5–10 digit string against the official CAS Registry check-digit algorithm.
+ * Returns canonical `<2..7 digits>-<2 digits>-<1 check digit>` when valid, otherwise null.
+ */
+export function formatValidatedCasFromDigits(digits: string): string | null {
+  if (!/^\d{5,10}$/.test(digits)) return null;
+  const p1 = digits.slice(0, -3).replace(/^0+/, '');
+  const p2 = digits.slice(-3, -1);
+  const check = Number(digits.slice(-1));
+  if (p1.length < 2 || p1.length > 7) return null;
+
+  const body = `${p1}${p2}`;
+  let sum = 0;
+  for (let i = 0; i < body.length; i++) {
+    sum += Number(body[body.length - 1 - i]) * (i + 1);
+  }
+  return sum % 10 === check ? `${p1}-${p2}-${check}` : null;
+}
+
+/**
+ * Preprocess structured search cues (CAS labels/spaces, catalog # prefixes,
+ * spaced CD numbers, spaced Abcam codes, and two-word Greek biological names)
+ * prior to tokenization.
+ */
+function preprocessStructuredCues(input: string): string {
+  let out = input;
+
+  // Strip explicit CAS prefixes when followed by digits: "CAS:67-68-5", "CAS号：67-68-5", "CAS#67685"
+  out = out.replace(/(?:^|(?<=[\s,，;；]))CAS(?:\s*号)?\s*[:：#]?\s*(?=\d)/gi, ' ');
+
+  // Strip explicit catalog prefixes when followed by a catalog/hash token: "货号:A5256701", "Cat#9101"
+  out = out.replace(
+    /(?:^|(?<=[\s,，;；]))(?:产品货号|货号|目录号|Cat\.?\s*No\.?|Catalog(?:\s*No\.?)?|SKU|Ref)\s*[:：#]?\s*(?=[#A-Za-z0-9])/gi,
+    ' ',
+  );
+
+  // Split "CST#9101" -> "CST 9101" and strip standalone "#9101" -> "9101"
+  out = out.replace(/([A-Za-z]+)#(\d+[A-Za-z0-9.-]*)/g, '$1 $2');
+  out = out.replace(/(?:^|(?<=[\s,，;；:：]))#([A-Za-z0-9][A-Za-z0-9.-]*)/g, '$1');
+
+  // Normalize hyphenated CAS with spaces or leading zeros: "000067-68-5", "67 - 68 - 5" -> "67-68-5"
+  out = out.replace(
+    /(?:^|(?<=[\s,，;；]))0*(\d{2,7})\s*-\s*(\d{2})\s*-\s*(\d)(?=$|[\s,，;；\u4e00-\u9fff])/g,
+    (_, p1: string, p2: string, p3: string) => (p1.length >= 2 ? `${p1}-${p2}-${p3}` : `${p1}-${p2}-${p3}`),
+  );
+
+  // Normalize space-separated CAS ("67 68 5") only when CAS check-digit passes
+  out = out.replace(
+    /(?:^|(?<=[\s,，;；]))0*(\d{2,7})\s+(\d{2})\s+(\d)(?=$|[\s,，;；\u4e00-\u9fff])/g,
+    (full, p1: string, p2: string, p3: string) => formatValidatedCasFromDigits(`${p1}${p2}${p3}`) ?? full,
+  );
+
+  // Normalize spaced/hyphenated CD numbers: "CD 4", "CD-4", "CD 11b" -> "CD4", "CD11b"
+  out = out.replace(/(?<![A-Za-z0-9])CD\s*[-\s]\s*(\d{1,3}[a-z]?)(?![0-9])/gi, 'CD$1');
+
+  // Merge spaced Abcam catalog numbers: "ab 16667" -> "ab16667"
+  out = out.replace(/(?<![A-Za-z0-9])(ab)\s+(\d{3,7}[a-z]?)(?![A-Za-z0-9])/gi, '$1$2');
+
+  // Merge two-word Greek/Latin biological names before whitespace splitting
+  out = out.replace(
+    /(?<![A-Za-z0-9])(TNF|IFN|IL-?\d+|TGF|PPAR)[-\s]+(alpha|beta|gamma|delta|kappa)(?:\s*(\d+))?(?![A-Za-z0-9])/gi,
+    (_, stem: string, greek: string, suffix?: string) => {
+      const symbolMap: Record<string, string> = {
+        alpha: 'α',
+        beta: 'β',
+        gamma: 'γ',
+        delta: 'δ',
+        kappa: 'κ',
+      };
+      const g = symbolMap[greek.toLowerCase()] ?? greek;
+      return /\d$/.test(stem) ? `${stem}${g}${suffix ?? ''}` : `${stem}-${g}${suffix ?? ''}`;
+    },
+  );
+  out = out.replace(/(?<![A-Za-z0-9])(alpha|beta|gamma)\s+(actin|tubulin)(?![A-Za-z0-9])/gi, '$1-$2');
+  out = out.replace(/(?<![A-Za-z0-9])NF\s+kappa\s*B(?![A-Za-z0-9])/gi, 'NF-κB');
+
+  return out.replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -199,39 +284,64 @@ function segmentCjkPhrase(
   return tokens.length > 0 ? tokens : [phrase];
 }
 
-function computeSpecificity(token: string, isCodeLike: boolean, isLatinWord: boolean): number {
-  if (isCodeLike) return 100;
-  if (isLatinWord) return Math.min(90, 50 + token.length * 4);
+function computeSpecificity(token: string, kind: SearchTokenKind, isCodeLike: boolean, isLatinWord: boolean): number {
+  if (kind === 'cas' || kind === 'catalog') return 100;
+  if (kind === 'cd') return 95;
+  if (isCodeLike) return 90;
+  if (isLatinWord) return Math.min(85, 50 + token.length * 4);
   if (token.length >= 3) return 70;
   if (token.length === 2) return 55;
   return 35;
 }
 
 function buildParsedToken(rawToken: string): ParsedSearchToken {
-  const normalized = rawToken.trim();
-  const isCodeLike = isCatalogOrCodeLike(normalized);
-  const isLatinWord = PURE_ASCII_LETTERS_RE.test(normalized);
-  const variants = expandSearchToken(normalized);
+  let normalized = rawToken.trim();
+  let kind: SearchTokenKind = 'word';
+  let casCanonical: string | undefined;
+
+  if (CAS_RE.test(normalized)) {
+    kind = 'cas';
+    casCanonical = normalized;
+  } else if (CD_NUMBER_RE.test(normalized)) {
+    normalized = `CD${normalized.slice(2)}`;
+    kind = 'cd';
+  } else if (isCatalogOrCodeLike(normalized)) {
+    kind = 'catalog';
+    if (/^\d{5,10}$/.test(normalized)) {
+      casCanonical = formatValidatedCasFromDigits(normalized) ?? undefined;
+    }
+  }
+
+  const isCodeLike = kind !== 'word' || isCatalogOrCodeLike(normalized);
+  const isLatinWord = kind === 'word' && PURE_ASCII_LETTERS_RE.test(normalized);
+
+  const expanded = expandSearchToken(normalized);
+  const variants = casCanonical && !expanded.includes(casCanonical)
+    ? [...expanded, casCanonical]
+    : expanded;
+
   return {
     raw: normalized,
     normalized,
     variants: variants.length > 0 ? variants : [normalized],
+    kind,
+    ...(casCanonical ? { casCanonical } : {}),
     isCodeLike,
     isLatinWord,
-    specificity: computeSpecificity(normalized, isCodeLike, isLatinWord),
+    specificity: computeSpecificity(normalized, kind, isCodeLike, isLatinWord),
   };
 }
 
 /**
- * Parse a storefront query (exact SKU, typo'd brand+category, or natural-language Chinese/English)
+ * Parse a storefront query (exact SKU, CD, CAS, Greek bio-name, typo'd brand, or natural language)
  * into clean, deduplicated search tokens with bounded synonym variants.
  */
 export function parseNaturalLanguageQuery(
   raw: string,
   extraDomainTerms: readonly string[] = [],
 ): ParsedSearchQuery {
-  const normalized = normalizeSearchInput(raw);
-  if (!normalized) {
+  const baseNormalized = normalizeSearchInput(raw);
+  if (!baseNormalized) {
     return {
       raw,
       normalized: '',
@@ -241,7 +351,9 @@ export function parseNaturalLanguageQuery(
     };
   }
 
-  // Fast path: pure code/catalog/CAS single token stays intact
+  const normalized = preprocessStructuredCues(baseNormalized) || baseNormalized;
+
+  // Fast path: pure code/catalog/CAS/CD single token stays intact
   if (!normalized.includes(' ') && isCatalogOrCodeLike(normalized)) {
     return {
       raw,
@@ -274,7 +386,7 @@ export function parseNaturalLanguageQuery(
 
   // Replace Chinese natural-language glue words ("的", "用的", etc.) unless exact match is a known code
   const segments = cleaned
-    .split(/[\s,，、;；/+|()（）[\]【】?？!！。]+/)
+    .split(/[\s,，、;；:：/+|()（）[\]【】?？!！。]+/)
     .flatMap((part) => part.split(GLUE_PHRASE_RE))
     .map((part) => part.trim())
     .filter(Boolean);
