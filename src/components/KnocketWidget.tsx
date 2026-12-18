@@ -4,7 +4,12 @@ import Script from 'next/script';
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useEffect, useRef } from 'react';
-import { buildKnocketIdentifyPayload, type KnocketIdentifyPayload } from '@/lib/knocket-identity';
+import NativeSupportWidget from '@/components/NativeSupportWidget';
+import {
+  buildKnocketIdentifyPayload,
+  extractViewingProductSlug,
+  type KnocketIdentifyPayload,
+} from '@/lib/knocket-identity';
 import { shouldLoadKnocket } from '@/lib/knocket-policy';
 
 const KNOCKET_SDK_VERSION = '1792006311077';
@@ -49,7 +54,11 @@ export default function KnocketWidget() {
   const wasIdentifiedRef = useRef(false);
   const clearedGuestRef = useRef(false);
   const applyIdentityRef = useRef<ReadyListener | null>(null);
-  const enabled = Boolean(identifier && shouldLoadKnocket(pathname));
+  const nativeSupportEnabled =
+    process.env.NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED === 'true'
+    && shouldLoadKnocket(pathname)
+    && !pathname?.startsWith('/admin');
+  const enabled = Boolean(!nativeSupportEnabled && identifier && shouldLoadKnocket(pathname));
 
   useEffect(() => {
     if (status === 'authenticated') clearedGuestRef.current = false;
@@ -80,6 +89,15 @@ export default function KnocketWidget() {
       unsubscribe?.();
     };
   }, [enabled, identifier, status, id, name, email, role, pathname]);
+
+  if (nativeSupportEnabled) {
+    return (
+      <NativeSupportWidget
+        viewingProduct={extractViewingProductSlug(pathname)}
+        entryPath={pathname}
+      />
+    );
+  }
 
   if (!identifier || !shouldLoadKnocket(pathname)) return null;
 

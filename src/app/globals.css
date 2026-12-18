@@ -1394,10 +1394,154 @@ header[data-fixed-header="true"] [data-nav-submenu][data-nav-open="true"] {
 
 /* Critical dialogs suppress the support launcher at every viewport width. */
 body[data-mobile-bottom-popup-open="true"] #contact-widget-auto,
-body[data-suppress-knocket="true"] #contact-widget-auto {
+body[data-suppress-knocket="true"] #contact-widget-auto,
+body[data-mobile-bottom-popup-open="true"] [data-native-support-widget="true"],
+body[data-suppress-knocket="true"] [data-native-support-widget="true"] {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
+}
+
+/* Native Knocket-faithful support widget tokens (#83A78D sage theme + Day/Night parity). */
+.libereal-support-widget {
+  --ks-primary: #83A78D;
+  --ks-primary-hover: #71967b;
+  --ks-primary-25: rgba(131, 167, 141, 0.25);
+  --ks-online: #2ecc71;
+  --ks-card-bg: #ffffff;
+  --ks-sheet-bg: linear-gradient(180deg, #f3f5f8 0%, #f8fafc 55%, #ffffff 100%);
+  --ks-action-bg: #ffffff;
+  --ks-action-border: #eceef2;
+  --ks-action-icon-bg: #e7f8ef;
+  --ks-action-accent: #1f9d57;
+  --ks-bot-bubble-bg: #f2f4f8;
+  --ks-bot-bubble-text: rgba(0, 0, 0, 0.88);
+  --ks-nav-bg: #ffffff;
+  --ks-nav-border: rgba(0, 0, 0, 0.06);
+  --ks-nav-active-bg: #edf1fc;
+  --ks-nav-inactive: rgba(0, 0, 0, 0.55);
+  --ks-composer-bg: #ffffff;
+  --ks-composer-border: #e6ebf0;
+  --ks-handoff-bg: #ffffff;
+  --ks-handoff-text: #668c72;
+  --ks-text-primary: rgba(0, 0, 0, 0.9);
+  --ks-text-muted: rgba(0, 0, 0, 0.5);
+}
+
+.dark .libereal-support-widget {
+  --ks-primary: #6c9177;
+  --ks-primary-hover: #5e8268;
+  --ks-primary-25: rgba(108, 145, 119, 0.28);
+  --ks-card-bg: var(--brand-color-bg-elevated);
+  --ks-sheet-bg: linear-gradient(180deg, var(--brand-color-bg-container) 0%, var(--brand-color-bg-elevated) 100%);
+  --ks-action-bg: var(--brand-color-bg-subtle);
+  --ks-action-border: var(--brand-color-border);
+  --ks-action-icon-bg: rgba(46, 204, 113, 0.14);
+  --ks-action-accent: #4ade80;
+  --ks-bot-bubble-bg: var(--brand-color-bg-subtle);
+  --ks-bot-bubble-text: var(--brand-color-text);
+  --ks-nav-bg: var(--brand-color-bg-elevated);
+  --ks-nav-border: var(--brand-color-border);
+  --ks-nav-active-bg: rgba(131, 167, 141, 0.18);
+  --ks-nav-inactive: var(--brand-color-text-secondary);
+  --ks-composer-bg: var(--brand-color-bg-input);
+  --ks-composer-border: var(--brand-color-border);
+  --ks-handoff-bg: var(--brand-color-bg-subtle);
+  --ks-handoff-text: #95baa0;
+  --ks-text-primary: var(--brand-color-text);
+  --ks-text-muted: var(--brand-color-text-secondary);
+}
+
+.libereal-support-hero {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.24) 2.4%, var(--ks-primary-25) 100%),
+    linear-gradient(180deg, var(--ks-primary) 0%, var(--ks-primary) 68%, var(--ks-card-bg) 100%);
+}
+
+.libereal-support-hero::before {
+  content: '';
+  position: absolute;
+  inset: -25% -20% auto auto;
+  width: 320px;
+  height: 440px;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 65% 35%, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.08) 46%, transparent 72%);
+  transform: rotate(-18deg);
+  filter: blur(18px);
+}
+
+.libereal-support-hero::after {
+  content: '';
+  position: absolute;
+  inset: auto auto -10% -18%;
+  width: 280px;
+  height: 260px;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, transparent 70%);
+  filter: blur(22px);
+}
+
+.libereal-support-chat-header {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.24) 2.4%, var(--ks-primary) 100%),
+    var(--ks-primary);
+}
+
+@keyframes liberealSupportLauncherHop {
+  0%, 74%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  79% {
+    transform: translate3d(0, -7px, 0) scale(1.03);
+  }
+  84% {
+    transform: translate3d(0, 0, 0) scale(0.97);
+  }
+  89% {
+    transform: translate3d(0, -3.5px, 0) scale(1.01);
+  }
+  94% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes liberealSupportLauncherHalo {
+  0%, 74%, 100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+  78% {
+    transform: scale(1.04);
+    opacity: 0.35;
+  }
+  92% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.libereal-support-launcher {
+  animation: liberealSupportLauncherHop 4.8s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  will-change: transform;
+}
+
+.libereal-support-launcher-halo {
+  animation: liberealSupportLauncherHalo 4.8s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.libereal-support-launcher-wrap:hover .libereal-support-launcher,
+.libereal-support-launcher-wrap:hover .libereal-support-launcher-halo,
+.libereal-support-launcher-wrap:focus-within .libereal-support-launcher,
+.libereal-support-launcher-wrap:focus-within .libereal-support-launcher-halo {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .libereal-support-launcher,
+  .libereal-support-launcher-halo {
+    animation: none !important;
+  }
 }
 
 /* 首页技术支持卡片横向 marquee 动画

@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { HARNESS_HEADER_REGION, isMonitorRegion, type KnocketScope } from './auth';
-import { machineIdentity, monitorFail, strictParams } from './monitor-workspace-authorization';
+import { boundedText, machineIdentity, monitorFail, MonitorFailure, strictParams } from './monitor-workspace-authorization';
 
 export function authorizeKnocketHarness(req: NextRequest, scope: KnocketScope) {
   const client = machineIdentity(req, scope, [HARNESS_HEADER_REGION]);
@@ -19,4 +19,17 @@ export function knocketGetParameters(req: NextRequest, keys: readonly string[]) 
   const params = req.nextUrl.searchParams;
   strictParams(params, [], keys);
   return Object.fromEntries(params);
+}
+
+export async function knocketPostJson(req: NextRequest, maxBytes = 32_768): Promise<unknown> {
+  if (req.nextUrl.search) monitorFail(400, 'invalid_knocket_parameters');
+  if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    monitorFail(415, 'knocket_unsupported_media_type');
+  }
+  try {
+    return JSON.parse(await boundedText(req, maxBytes));
+  } catch (error) {
+    if (error instanceof MonitorFailure) throw error;
+    monitorFail(400, 'invalid_knocket_request');
+  }
 }
