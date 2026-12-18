@@ -20,11 +20,11 @@ describe('Multi-carrier UI behaviors', () => {
         orderId="ord-manual-1"
         initialShipments={[
           {
-            id: 'ship-yto-1',
+            id: 'ship-sto-1',
             method: 'logistics',
             status: 'shipped',
-            carrier: '圆通速递',
-            trackingNumber: 'YT9876543210123',
+            carrier: '申通快递',
+            trackingNumber: '779876543210123',
             shippedAt: '2026-12-18T08:00:00.000Z',
             deliveredAt: null,
             tracking: null,
@@ -33,10 +33,10 @@ describe('Multi-carrier UI behaviors', () => {
       />,
     );
 
-    expect(screen.getByText(/YT9876543210123/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /复制运单号 YT9876543210123/ })).toBeInTheDocument();
+    expect(screen.getByText(/779876543210123/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /复制运单号 779876543210123/ })).toBeInTheDocument();
     const link = screen.getByRole('link', { name: /官网查件/ });
-    expect(link).toHaveAttribute('href', 'https://www.yto.net.cn/');
+    expect(link).toHaveAttribute('href', 'https://www.sto.cn/');
     expect(link).toHaveAttribute('target', '_blank');
     expect(screen.queryByRole('button', { name: /刷新物流/ })).toBeNull();
   });

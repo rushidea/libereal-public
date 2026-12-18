@@ -42,7 +42,7 @@ export const CARRIER_REGISTRY: Record<CarrierCode, CarrierMetadata> = {
     label: '圆通速递',
     aliases: ['圆通', '圆通速递', 'yto'],
     requiresPhoneLast4: false,
-    apiIntegrated: false,
+    apiIntegrated: true,
     queryUrlTemplate: 'https://www.yto.net.cn/',
     envSwitchKey: 'LOGISTICS_ENABLED_YTO',
   },

@@ -109,9 +109,9 @@ describe('Multi-carrier logistics foundation', () => {
     expect(detectCarrierCode('', 'SF1234567890123')).toBe('SF');
 
     expect(resolveCarrierTrackingMode('SF')).toBe('api');
-    expect(resolveCarrierTrackingMode('YTO')).toBe('manual_link');
+    expect(resolveCarrierTrackingMode('STO')).toBe('manual_link');
     expect(isApiTrackingSupported('顺丰速运', 'SF1234567890123')).toBe(true);
-    expect(isApiTrackingSupported('圆通速递', 'YT1234567890123')).toBe(false);
+    expect(isApiTrackingSupported('申通快递', '771234567890123')).toBe(false);
 
     expect(buildManualQueryUrl('JD', 'JDVA123')).toBe('https://www.jdl.com/orderSearch?waybillCode=JDVA123');
     expect(buildManualQueryUrl('OTHER', 'ABC123')).toBeNull();
