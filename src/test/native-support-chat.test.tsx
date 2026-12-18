@@ -25,6 +25,8 @@ import { POST as verifyPOST } from '@/app/api/support/verify/route';
 import { GET as pollEventsGET } from '@/app/api/internal/harness/support/events/poll/route';
 import { POST as ackEventPOST } from '@/app/api/internal/harness/support/events/ack/route';
 import { POST as humanReplyPOST } from '@/app/api/internal/harness/support/human-reply/route';
+import { GET as conversationsGET } from '@/app/api/internal/harness/support/conversations/route';
+import { GET as conversationDetailGET } from '@/app/api/internal/harness/support/conversations/[id]/route';
 import KnocketWidget from '@/components/KnocketWidget';
 import { KNOCKET_SCOPES, type HarnessToolScope, type MonitorRegion } from '@/lib/harness-tools/auth';
 import { claimNextJob, completeJob, resetKnocketRelayForTest } from '@/lib/harness-tools/knocket-relay';
@@ -510,6 +512,31 @@ describe('Native support chat APIs & Feishu bridge endpoints', () => {
       content: '好的,开专票请在下单页填写税号和开户行信息,我这边帮您备注加急。',
     });
 
+    // Harness operator lists conversations, reads transcript, and takes over directly without Feishu
+    const listRes = await conversationsGET(new NextRequest(
+      `${origin}/api/internal/harness/support/conversations?status=all&q=L267&limit=20`,
+      { method: 'GET', headers: harnessHeaders(false) },
+    ));
+    expect(listRes.status).toBe(200);
+    const listJson = await listRes.json();
+    expect(listJson.ok).toBe(true);
+    expect(listJson.counts.humanActive).toBe(1);
+    expect(listJson.conversations).toHaveLength(1);
+    expect(listJson.conversations[0].id).toBe(convId);
+
+    const detailRes = await conversationDetailGET(
+      new NextRequest(`${origin}/api/internal/harness/support/conversations/${convId}`, {
+        method: 'GET',
+        headers: harnessHeaders(false),
+      }),
+      { params: Promise.resolve({ id: convId }) },
+    );
+    expect(detailRes.status).toBe(200);
+    const detailJson = await detailRes.json();
+    expect(detailJson.ok).toBe(true);
+    expect(detailJson.conversation.id).toBe(convId);
+    expect(detailJson.messages.length).toBeGreaterThanOrEqual(4);
+
     // Human agent resumes AI via /ai in Feishu
     const resumeRes = await humanReplyPOST(new NextRequest(
       `${origin}/api/internal/harness/support/human-reply`,
@@ -524,6 +551,27 @@ describe('Native support chat APIs & Feishu bridge endpoints', () => {
       },
     ));
     expect((await resumeRes.json()).status).toBe('ai');
+
+    // Direct Harness takeover transitions AI -> human_active without needing Feishu ids
+    const takeoverRes = await humanReplyPOST(new NextRequest(
+      `${origin}/api/internal/harness/support/human-reply`,
+      {
+        method: 'POST',
+        headers: harnessHeaders(true),
+        body: JSON.stringify({
+          conversationId: convId,
+          externalMessageId: 'harness_takeover_1',
+          senderLabel: '李经理',
+          command: 'takeover',
+        }),
+      },
+    ));
+    expect(takeoverRes.status).toBe(200);
+    expect(await takeoverRes.json()).toMatchObject({
+      ok: true,
+      conversationId: convId,
+      status: 'human_active',
+    });
 
     // Visitor starts a new conversation cleanly
     const resetRes = await resetPOST(storefrontReq('/api/support/reset', 'POST', {
@@ -697,6 +745,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
   });
 
   it('appends Home FAQ quick replies chronologically after prior server messages and preserves local FAQ bubbles across polls', async () => {
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
     mocks.usePathname.mockReturnValue('/products/L267');
     mocks.usePathname.mockClear();
 
@@ -807,6 +856,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
   }, 10_000);
 
   it('shows unread badges, collapsed preview bubble, and mute-able chime for AI and human replies when collapsed or on Home tab', async () => {
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
     mocks.usePathname.mockReturnValue('/products/L267');
     mocks.usePathname.mockClear();
 

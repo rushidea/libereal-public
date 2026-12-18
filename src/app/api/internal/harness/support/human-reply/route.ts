@@ -15,7 +15,7 @@ const humanReplySchema = z.strictObject({
   externalMessageId: z.string().trim().min(1).max(160),
   content: z.string().max(4000).optional(),
   senderLabel: z.string().max(80).optional(),
-  command: z.enum(['reply', 'resume_ai', 'close']).default('reply'),
+  command: z.enum(['reply', 'takeover', 'resume_ai', 'close']).default('reply'),
 }).refine(
   v => Boolean(v.conversationId || v.feishuRootMessageId || v.feishuThreadId),
   { message: 'Conversation or Feishu thread identifier required.' },
@@ -71,7 +71,14 @@ export async function POST(req: NextRequest) {
     let senderLabel: string | null = cleanLabel || '人工客服专员';
     let nextStatus = conversation.status;
 
-    if (input.command === 'resume_ai') {
+    if (input.command === 'takeover') {
+      senderType = 'system';
+      senderLabel = null;
+      messageContent = cleanLabel
+        ? `${cleanLabel}已接入本次会话。`
+        : '人工客服专员已接入本次会话。';
+      nextStatus = 'human_active';
+    } else if (input.command === 'resume_ai') {
       senderType = 'system';
       senderLabel = null;
       messageContent = '人工专员已结束本次人工接待，已恢复智能客服。';
@@ -106,7 +113,9 @@ export async function POST(req: NextRequest) {
             status: nextStatus,
             feishuThreadId: input.feishuThreadId ?? conversation.feishuThreadId ?? null,
             humanJoinedAt:
-              input.command === 'reply' ? (conversation.humanJoinedAt ?? now) : conversation.humanJoinedAt,
+              input.command === 'reply' || input.command === 'takeover'
+                ? (conversation.humanJoinedAt ?? now)
+                : conversation.humanJoinedAt,
             lastReplyAt: input.command === 'reply' ? now : conversation.lastReplyAt,
           },
         });
