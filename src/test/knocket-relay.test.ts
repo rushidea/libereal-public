@@ -20,10 +20,12 @@ import { ProductSearchService } from '@/lib/product-search';
 
 vi.mock('@/lib/product-search', () => ({ ProductSearchService: { search: vi.fn() } }));
 vi.mock('@/lib/prisma', () => ({
-  prisma: { product: { findMany: vi.fn().mockResolvedValue([]) } },
+  prisma: {
+    product: { findMany: vi.fn().mockResolvedValue([]) },
+    brand: { findMany: vi.fn(async () => []) },
+  },
 }));
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
-vi.mock('@/lib/prisma', () => ({ prisma: { brand: { findMany: vi.fn(async () => []) } } }));
 vi.mock('@/data/help-faqs', () => ({
   helpFaqs: [{ q: 'Sample shipping', a: 'Sample support ships this week.' }],
 }));
@@ -667,9 +669,9 @@ describe('Harness public customer service routes', () => {
 
   it('enriches public catalog entries with non-sensitive technical detail fields only', async () => {
     const product = {
-      id: 'sample-detail-1', catalogNumber: 'L267', name: 'Lipid Peroxidation Probe', brand: 'DOJINDO', subBrand: null,
+      id: 'sample-detail-1', catalogNumber: 'L267', name: 'Lipid Peroxidation Probe', brand: 'DOJINDO', brandRecordId: null, subBrand: null,
       category: '化学试剂', spec: '200tests', host: null, target: null, hazardous: false, leadTime: '1-2天',
-      price: 1355, originalPrice: null, promotionalPrice: null, promotion: false,
+      pricingMode: 'fixed', price: 1355, originalPrice: null, promotionalPrice: null, promotion: false,
       inStock: true, stockQuantity: 999, costPrice: 100, minimumSalePrice: 500,
       matchedSuppliers: ['secret-supplier'], hasHistoricalPurchase: false,
       imageUrl: null, subcategory: '分子探针', applications: ['IF'], reactivity: ['Human'], variants: [],
