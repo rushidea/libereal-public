@@ -94,6 +94,7 @@ export async function resolveDefaultPhoneLast4(
   input: {
     orderId: string;
     direction: LogisticsDirection;
+    carrierCode?: CarrierCode;
     explicitPhoneLast4?: string | null;
     shipmentContactPhone?: string | null;
   },
@@ -102,8 +103,15 @@ export async function resolveDefaultPhoneLast4(
   const explicit = normalizePhoneLast4(input.explicitPhoneLast4);
   if (explicit) return explicit;
 
+  const envWarehouse = input.carrierCode === 'ZTO'
+    ? normalizePhoneLast4(process.env.ZTO_WAREHOUSE_PHONE_LAST4) ?? sfConfig.warehousePhoneLast4
+    : sfConfig.warehousePhoneLast4;
+  const envDefaultSender = input.carrierCode === 'ZTO'
+    ? normalizePhoneLast4(process.env.ZTO_DEFAULT_SENDER_PHONE_LAST4) ?? sfConfig.defaultSenderPhoneLast4
+    : sfConfig.defaultSenderPhoneLast4;
+
   if (input.direction === 'inbound') {
-    return sfConfig.warehousePhoneLast4 ?? sfConfig.defaultSenderPhoneLast4;
+    return envWarehouse ?? envDefaultSender;
   }
 
   const fromShipment = normalizePhoneLast4(input.shipmentContactPhone);
@@ -116,7 +124,7 @@ export async function resolveDefaultPhoneLast4(
   const fromOrderAddress = normalizePhoneLast4(addr?.phone);
   if (fromOrderAddress) return fromOrderAddress;
 
-  return sfConfig.defaultSenderPhoneLast4;
+  return envDefaultSender;
 }
 
 export type EnsureTrackingOptions = {
@@ -155,6 +163,7 @@ export async function ensureShipmentTracking(
         {
           orderId: input.orderId,
           direction,
+          carrierCode,
           explicitPhoneLast4: input.checkPhoneLast4,
           shipmentContactPhone: input.shipmentContactPhone,
         },

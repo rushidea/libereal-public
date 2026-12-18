@@ -635,9 +635,11 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {isCarrierRequiresPhoneLast4(detectCarrierCode(carrier, trackingNumber)) && (
                 <label className={`text-xs ${uiSurfaces.textSecondary}`}>
-                  <span className="mb-1 block">顺丰校验尾号（可选，默认取收货人后4位）</span>
+                  <span className="mb-1 block">
+                    {getCarrierMetadata(detectCarrierCode(carrier, trackingNumber)).label}校验尾号（可选，默认取收货人后4位）
+                  </span>
                   <input
-                    aria-label="顺丰校验尾号"
+                    aria-label="校验尾号"
                     value={checkPhoneLast4}
                     maxLength={4}
                     onChange={(event) => setCheckPhoneLast4(event.target.value.replace(/\D/g, '').slice(0, 4))}

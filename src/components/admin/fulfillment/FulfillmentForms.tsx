@@ -414,8 +414,8 @@ export function DispatchForm({ view, submit, busy, readAt, canReviewHold }: {
                   />
                 </Label>
                 {requiresPhoneLast4 && (
-                  <Label title="顺丰校验尾号（可选，后4位）">
-                    <input name="checkPhoneLast4" maxLength={4} placeholder="顺丰件可填，默认自动取" className={inputStyle} />
+                  <Label title={`${getCarrierMetadata(detectCarrierCode(carrier, trackingNumber)).label}校验尾号（可选，后4位）`}>
+                    <input name="checkPhoneLast4" maxLength={4} placeholder="可选，默认自动取" className={inputStyle} />
                   </Label>
                 )}
                 <Label title="包裹标签（可选）"><input name="packageLabel" maxLength={40} placeholder="如 常温箱 / 干冰低温箱" className={inputStyle} /></Label>
