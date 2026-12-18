@@ -745,4 +745,77 @@ describe('Harness public customer service routes', () => {
       }],
     });
   });
+
+  it('logs sanitized protocol diagnostics only when KNOCKET_RELAY_LOG_PROTOCOL=1 without leaking secrets or user PII', async () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const secretUserQuery = 'VisitorSecretQueryL267Token';
+
+    const payload = {
+      ...chatInput,
+      stream: false,
+      response_format: { type: 'text' },
+      tools: [{
+        type: 'function',
+        function: {
+          name: 'transfer_to_human',
+          description: 'Escalate conversation to human support',
+          parameters: { type: 'object', properties: { reason: { type: 'string' } }, required: ['reason'] },
+        },
+      }],
+      tool_choice: 'auto',
+      messages: [
+        { role: 'system', content: 'System instruction for WeKnora agent' },
+        {
+          role: 'user',
+          content: `<runtime_context scope="this_turn"><session>sess-1</session></runtime_context>\n${secretUserQuery}`,
+        },
+      ],
+    };
+
+    const claimOff = workerClaim();
+    const resOffPromise = sendChat(payload);
+    const jobOff = await claimOff;
+    expect((await sendReply(jobOff, 'Public answer 1')).status).toBe(200);
+    expect((await resOffPromise).status).toBe(200);
+    expect(infoSpy.mock.calls.filter(([tag]) => tag === '[knocket-relay] protocol_diag_request')).toHaveLength(0);
+
+    vi.stubEnv('KNOCKET_RELAY_LOG_PROTOCOL', '1');
+    const claimOn = workerClaim();
+    const resOnPromise = sendChat(payload);
+    const jobOn = await claimOn;
+    expect((await sendReply(jobOn, 'Public answer 2')).status).toBe(200);
+    expect((await resOnPromise).status).toBe(200);
+
+    const reqCall = infoSpy.mock.calls.find(([tag]) => tag === '[knocket-relay] protocol_diag_request');
+    const respCall = infoSpy.mock.calls.find(([tag]) => tag === '[knocket-relay] protocol_diag_response');
+    expect(reqCall).toBeDefined();
+    expect(respCall).toBeDefined();
+
+    const reqLogRaw = String(reqCall?.[1] ?? '');
+    const respLogRaw = String(respCall?.[1] ?? '');
+    const parsedReq = JSON.parse(reqLogRaw);
+    const parsedResp = JSON.parse(respLogRaw);
+
+    expect(parsedReq.responseFormat).toEqual({ type: 'text' });
+    expect(parsedReq.toolChoice).toBe('auto');
+    expect(parsedReq.stream).toBe(false);
+    expect(parsedReq.tools).toEqual([
+      expect.objectContaining({
+        name: 'transfer_to_human',
+        parameterKeys: ['reason'],
+        required: ['reason'],
+      }),
+    ]);
+    expect(parsedReq.messages).toEqual([
+      expect.objectContaining({ role: 'system', systemText: 'System instruction for WeKnora agent' }),
+      expect.objectContaining({
+        role: 'user',
+        runtimeContextXml: '<runtime_context scope="this_turn"><session>sess-1</session></runtime_context>',
+      }),
+    ]);
+    expect(reqLogRaw).not.toContain(secretUserQuery);
+    expect(reqLogRaw).not.toContain(relayKey);
+    expect(parsedResp).toMatchObject({ stream: false, status: 'answered', aborted: false });
+    infoSpy.mockRestore();
+  });
 });
