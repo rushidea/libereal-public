@@ -264,8 +264,14 @@ describe('registered promotion hubs', () => {
     const visitor = await getUnifiedPromotionHubDetail(client, hubA, 'visible', detailParams(), false, NOW);
     const member = await getUnifiedPromotionHubDetail(client, hubA, 'visible', detailParams(), true, NOW);
     expect(visitor?.main.items.find(({ variantId }) => variantId === null)).toMatchObject({ inStock: false, canAdd: false });
-    expect(visitor?.main.items.find(({ variantId }) => variantId === 'plain-variant')).toMatchObject({ inStock: true, displayPrice: null });
-    expect(visitor?.main.items.find(({ variantId }) => variantId === 'fallback-variant')).toMatchObject({ inStock: false, displayPrice: null });
+    expect(visitor?.main.items.find(({ variantId }) => variantId === 'plain-variant')).toMatchObject({
+      inStock: true,
+      displayPrice: { salePrice: 28, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    });
+    expect(visitor?.main.items.find(({ variantId }) => variantId === 'fallback-variant')).toMatchObject({
+      inStock: false,
+      displayPrice: { salePrice: 32, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    });
     expect(member?.main.items.find(({ variantId }) => variantId === 'plain-variant')?.displayPrice).toMatchObject({ salePrice: 17.23 });
     for (const result of [visitor, member]) {
       expect(result?.benefit.items).toEqual(expect.arrayContaining([
@@ -291,7 +297,12 @@ describe('registered promotion hubs', () => {
     const request = new Request('https://example.test/api/promotions/hub/visible?hub=synthetic-a');
     const params = { params: Promise.resolve({ id: 'visible' }) };
     const price = (result: typeof member) => result!.main.items.find(({ variantId }) => variantId === 'plain-variant')?.displayPrice;
-    expect(price(await (await getDetail(request, params)).json())).toBeNull();
+    expect(price(await (await getDetail(request, params)).json())).toMatchObject({
+      salePrice: 28,
+      showGuestDiscount: false,
+      isPromo: false,
+      hasPrice: true,
+    });
     db.prepare('INSERT INTO User VALUES (?, ?, ?, ?, ?)').run('formal-viewer', 'approved', 0, 0, 0);
     mock.auth.mockResolvedValue({ user: { id: 'formal-viewer' } });
     expect(price(await (await getDetail(request, params)).json())).toMatchObject({ salePrice: 17.23 });

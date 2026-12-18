@@ -433,4 +433,106 @@ describe('ProductDetailClient add to cart', () => {
       'https://example.com/coa.pdf',
     );
   });
+
+  it('sorts multi-spec variants cleanly, avoids Abcam 大包装 mislabel, and switches selected variant & cart payload', () => {
+    const product: Product = {
+      id: 'ab-16667',
+      brand: 'Abcam',
+      catalogNumber: 'ab16667',
+      name: 'Anti-Ki67 antibody [SP6]',
+      spec: '20µL',
+      price: 914.4,
+      displayPrice: { salePrice: 914.4, strikethroughPrice: 1306.28, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      inStock: true,
+    };
+    const variants: Product[] = [
+      {
+        ...product,
+        variantId: 'v-100',
+        catalogNumber: 'ab16667-100uL',
+        spec: '100µL',
+        price: 2679.12,
+        displayPrice: { salePrice: 2679.12, strikethroughPrice: 3827.31, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      },
+      {
+        ...product,
+        variantId: 'v-20',
+        catalogNumber: 'ab16667-20uL',
+        spec: '20µL',
+        price: 914.4,
+        displayPrice: { salePrice: 914.4, strikethroughPrice: 1306.28, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      },
+      {
+        ...product,
+        variantId: 'v-1ml',
+        catalogNumber: 'ab16667-1mL',
+        spec: '1mL',
+        price: 5865.27,
+        displayPrice: { salePrice: 5865.27, strikethroughPrice: 8378.95, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      },
+    ];
+
+    render(<ProductDetailClient product={product} variants={variants} related={[]} includesBasePackage={false} />);
+
+    const radios = screen.getAllByRole('radio');
+    expect(radios.map((el) => el.textContent)).toEqual([
+      expect.stringContaining('20µL'),
+      expect.stringContaining('100µL'),
+      expect.stringContaining('1mL'),
+    ]);
+    expect(screen.queryByText('大包装')).toBeNull();
+
+    fireEvent.click(radios[1]);
+    expect(radios[1]).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getAllByText('¥2,679.12').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('¥3,827.31')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /加入购物车/ }));
+    expect(addItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'ab-16667',
+        variantId: 'v-100',
+        catalogNumber: 'ab16667-100uL',
+        spec: '100µL',
+        price: 2679.12,
+      }),
+    );
+  });
+
+  it('displays official catalog prices on multi-spec buttons for unauthenticated guests', () => {
+    const product: Product = {
+      id: 'ab-guest',
+      brand: 'Abcam',
+      catalogNumber: 'ab16667',
+      name: 'Anti-Ki67 antibody [SP6]',
+      spec: '20µL',
+      displayPrice: { salePrice: 1306.28, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      inStock: true,
+    };
+    const variants: Product[] = [
+      {
+        ...product,
+        variantId: 'v-20',
+        catalogNumber: 'ab16667-20uL',
+        spec: '20µL',
+        displayPrice: { salePrice: 1306.28, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      },
+      {
+        ...product,
+        variantId: 'v-100',
+        catalogNumber: 'ab16667-100uL',
+        spec: '100µL',
+        displayPrice: { salePrice: 3827.31, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      },
+    ];
+
+    render(<ProductDetailClient product={product} variants={variants} related={[]} includesBasePackage={false} />);
+
+    expect(screen.queryByText('登录查看')).toBeNull();
+    const radios = screen.getAllByRole('radio');
+    expect(radios[0].textContent).toContain('1,306.28');
+    expect(radios[1].textContent).toContain('3,827.31');
+    fireEvent.click(radios[1]);
+    expect(screen.getAllByText('¥3,827.31').length).toBeGreaterThanOrEqual(2);
+  });
 });

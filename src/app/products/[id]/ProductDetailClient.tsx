@@ -34,7 +34,7 @@ import {
   getProductDocumentLinks,
   getSafeProductDocumentUrl,
 } from '@/lib/product-detail-content';
-import { getVariantOptionCopy, mergeProductPackageOptions } from '@/lib/product-variants';
+import { getVariantOptionCopy, isSameNormalizedSpec, mergeProductPackageOptions, sortProductVariants } from '@/lib/product-variants';
 import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
 import { getCartPromotionQualificationViews } from '@/lib/cart-promotions/detect';
 import { isEligibleMainProduct } from '@/lib/cart-promotions/matching';
@@ -126,17 +126,22 @@ export default function ProductDetailClient({
       price: getEffectiveProductPrice(variant),
     })),
   ).some((option) => !option.id);
-  const allVariants = (packagingVariants.length && !showBasePackage ? packagingVariants : [product, ...variants])
-    .filter((variant) => variant.catalogNumber);
+  const allVariants = sortProductVariants(
+    (packagingVariants.length && !showBasePackage ? packagingVariants : [product, ...variants])
+      .filter((variant) => variant.catalogNumber),
+    product.brand,
+  );
   const hasVariants = allVariants.length > 1;
 
   const [selectedVariant, setSelectedVariant] = useState<Product>(() => {
     if (!packagingVariants.length || showBasePackage) return product;
     return (
       allVariants.find((item) =>
-        (item.spec || '').trim() === (product.spec || '').trim()
+        isSameNormalizedSpec(item.spec, product.spec)
         && getEffectiveProductPrice(item) === getEffectiveProductPrice(product)
       )
+      || allVariants.find((item) => isSameNormalizedSpec(item.spec, product.spec))
+      || allVariants.find((item) => item.displayPrice?.hasPrice)
       || allVariants[0]
       || product
     );
@@ -553,7 +558,7 @@ export default function ProductDetailClient({
                               )}
                               <span className="mt-1">
                                 {(() => {
-                                  // 非正式会员的变体无价格 → "登录查看"
+                                  // 非正式会员若该规格有目录价则显示目录价；无目录价显示"登录查看"
                                   if ((v.pricingMode ?? product.pricingMode) === 'inquiry') return '需询价';
                                   const display = v.displayPrice;
                                   return display ? (display.hasPrice ? formatPrice(display.salePrice) : '待报价') : '登录查看';

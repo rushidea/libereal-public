@@ -27,7 +27,7 @@ import { Product } from '@/types/Product';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import { buildProductChoiceBreadcrumbItems } from '@/lib/product-breadcrumbs';
-import { mergeProductPackageOptions } from '@/lib/product-variants';
+import { mergeProductPackageOptions, sortProductVariants } from '@/lib/product-variants';
 
 export const dynamic = 'force-dynamic';
 
@@ -294,8 +294,9 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         baseQuantity: v.baseQuantity ?? 1,
       });
     }
-    variants = productVariants.map((v) => {
+    variants = sortProductVariants(productVariants.map((v) => {
       const account = v.inventoryAccounts?.[0];
+      const variantHasPrice = v.price > 0 || (v.promotionalPrice != null && v.promotionalPrice > 0);
       return {
         id: product.id,
         variantId: v.id,
@@ -303,7 +304,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         catalogNumber: v.catalogNumber,
         brand: product.brand,
         price: v.price,
-        pricingMode: product.pricingMode,
+        pricingMode: product.pricingMode === 'inquiry' ? 'inquiry' : (variantHasPrice ? 'fixed' : 'inquiry'),
         category: product.category,
         subcategory: product.subcategory,
         type: product.type,
@@ -315,14 +316,14 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         description: product.description,
         ...(account ? storefrontStock(account) : baseStock),
         originalPrice: v.originalPrice,
-        promotionalPrice: v.promotionalPrice ?? product.promotionalPrice,
+        promotionalPrice: v.promotionalPrice,
         promotion: product.promotion,
         subBrand: product.subBrand,
         hazardous: product.hazardous,
         salesUnit: v.salesUnit ?? product.salesUnit,
         leadTime: product.leadTime,
       };
-    });
+    }), product.brand);
   } else if (usesCatalogPrefixVariantFallback(product.brand)) {
     // 2) CST only: startsWith base SKU, then keep T/S/L size siblings
     const rows = await prisma.product.findMany({
@@ -334,9 +335,9 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
       include: { inventoryAccounts: productPool },
       orderBy: { catalogNumber: 'asc' },
     });
-    variants = rows.filter((row) =>
+    variants = sortProductVariants(rows.filter((row) =>
       isCstCatalogSizeSibling(product.catalogNumber, row.catalogNumber),
-    ).map(row => ({ ...row, ...(row.inventoryAccounts?.[0] ? storefrontStock(row.inventoryAccounts[0]) : {}) }));
+    ).map(row => ({ ...row, ...(row.inventoryAccounts?.[0] ? storefrontStock(row.inventoryAccounts[0]) : {}) })), product.brand);
     for (const row of variants) {
       const sibling = row as typeof row & {
         costPrice?: number | null;
@@ -465,7 +466,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   }));
 
   // 方案③：服务端按请求者状态计算展示价，剥离 price/originalPrice/promotionalPrice 原始价。
-  // 变体走 attachVariantsDisplayPrice：非正式会员的变体不携带任何价格（变体无 originalPrice，计算访客价会退化为会员价）。
+  // 变体走 attachVariantsDisplayPrice：非正式会员仅对具备目录价的规格展示目录价（不泄露会员/促销价）。
   const isFormalMember = await resolveIsFormalMember();
   const protectedBrands = await resolveProtectedBrandPolicySet();
   const brandPolicy = resolveBrandDisplayPolicy(product, protectedBrands);
@@ -496,7 +497,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     relatedVariants,
     isFormalMember && !variantInquiryOnly,
     undefined,
-    { inquiryOnly: variantInquiryOnly, brandPolicy },
+    { inquiryOnly: variantInquiryOnly, brandPolicy, parentOriginalPrice: product.originalPrice },
   );
   const displayVariants = rawDisplayVariants.map((variant) => {
     const meta = variantCostMetaMap.get(variant.variantId ?? variant.id);

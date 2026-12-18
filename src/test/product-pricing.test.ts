@@ -11,22 +11,32 @@ describe('generic product pricing helpers', () => {
    salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false,
   });
  });
- it('exposes promo-only variant prices only to formal members and hides protected-brand prices for all audiences', () => {
+ it('exposes variant catalog price to guests when originalPrice is available, member/promo prices only to formal members, and hides protected-brand prices for all audiences', () => {
   const promoVariantProduct = {
    id: 'pv-1', brand: 'Generic', pricingMode: 'fixed', price: 0, promotionalPrice: 0,
-   variants: [{ id: 'v-1', catalogNumber: 'PV-1', spec: '100uL', price: 0, promotionalPrice: 500, originalPrice: 900 }],
+   variants: [
+    { id: 'v-1', catalogNumber: 'PV-1', spec: '100uL', price: 0, promotionalPrice: 500, originalPrice: 900 },
+    { id: 'v-2', catalogNumber: 'PV-2', spec: '200uL', price: 700, promotionalPrice: null, originalPrice: 1000 },
+    { id: 'v-3', catalogNumber: 'PV-3', spec: '500uL', price: 1200, promotionalPrice: null, originalPrice: null },
+   ],
   };
   const memberView = sanitizeProductsWithVariants([promoVariantProduct], true)[0];
   expect(memberView.displayPrice).toMatchObject({ hasPrice: true, salePrice: 500 });
   expect(memberView.variants?.[0]).toMatchObject({ price: 500, displayPrice: { hasPrice: true, salePrice: 500, strikethroughPrice: 900, isPromo: true } });
+  expect(memberView.variants?.[1]).toMatchObject({ price: 700, displayPrice: { hasPrice: true, salePrice: 700, strikethroughPrice: 1000, isPromo: false } });
 
   const guestView = sanitizeProductsWithVariants([promoVariantProduct], false)[0];
-  expect(guestView.variants?.[0]).not.toHaveProperty('displayPrice');
+  expect(guestView.variants?.[0]).not.toHaveProperty('price');
+  expect(guestView.variants?.[0]).not.toHaveProperty('catalogReferenceCents');
+  expect(guestView.variants?.[0]?.displayPrice).toEqual({ salePrice: 900, showGuestDiscount: false, isPromo: false, hasPrice: true });
+  expect(guestView.variants?.[1]).not.toHaveProperty('price');
+  expect(guestView.variants?.[1]?.displayPrice).toEqual({ salePrice: 1000, showGuestDiscount: false, isPromo: false, hasPrice: true });
+  expect(guestView.variants?.[2]).not.toHaveProperty('displayPrice');
 
   const protectedBrands = { ids: new Set(['brand-prot']), names: new Set(['Protected Brand']) };
   const protectedView = sanitizeProductsWithVariants([{
    id: 'pb-1', brand: 'Protected Brand', brandRecordId: 'brand-prot', pricingMode: 'fixed', price: 100, promotionalPrice: 80,
-   variants: [{ id: 'v-pb', catalogNumber: 'PB-1', spec: '50uL', price: 100 }],
+   variants: [{ id: 'v-pb', catalogNumber: 'PB-1', spec: '50uL', price: 100, originalPrice: 150 }],
   }], true, protectedBrands)[0];
   expect(protectedView.displayPrice).toEqual({ salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false });
   expect(protectedView.variants?.[0]).toMatchObject({ displayPrice: { salePrice: 0, showGuestDiscount: false, isPromo: false, hasPrice: false } });

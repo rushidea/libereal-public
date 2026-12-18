@@ -7,6 +7,7 @@ import { Modal } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
 import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
+import { sortProductVariants } from '@/lib/product-variants';
 
 type VariantSelectModalProps = {
   product: Product;
@@ -32,7 +33,7 @@ export default function VariantSelectModal({
   onClose,
 }: VariantSelectModalProps) {
   const variantGroup = useId();
-  const sorted = [...variants].sort((a, b) => (a.price ?? 0) - (b.price ?? 0) || a.spec.localeCompare(b.spec, 'zh'));
+  const sorted = sortProductVariants(variants, product.brand);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = sorted.find((variant) => variantKey(variant) === selectedKey) ?? null;
 

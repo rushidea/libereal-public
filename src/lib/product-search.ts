@@ -25,7 +25,7 @@ import {
   type FacetFilterKey,
   type StorageTempBucket,
 } from '@/lib/product-facet-profiles';
-import { mergeProductPackageOptions } from '@/lib/product-variants';
+import { mergeProductPackageOptions, sortProductVariants } from '@/lib/product-variants';
 import { getSearchIndexVersion } from '@/lib/product-search-index-version';
 export type { ProductSearchParams, ProductSearchPagination, ProductSearchSort } from '@/lib/product-search-contract';
 export { productSearchParamsFromUrl } from '@/lib/product-search-contract';
@@ -499,14 +499,14 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
     const packageList = packageByProductId.get(row.id) ?? [];
     if (packageList.length > 0) {
       const byId = new Map(packageList.map((variant) => [variant.id, variant]));
-      const merged = mergeProductPackageOptions(row, packageList).map((option) => {
+      const merged = sortProductVariants(mergeProductPackageOptions(row, packageList).map((option) => {
         const source = option.id ? byId.get(option.id) : row;
         return {
           ...option,
           ...(source?.originalPrice != null ? { originalPrice: source.originalPrice } : {}),
           ...(source?.promotionalPrice != null ? { promotionalPrice: source.promotionalPrice } : {}),
         };
-      });
+      }), row.brand);
       return {
         ...row,
         applications: safeParseStringArray(row.applications),
