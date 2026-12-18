@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { sha256Hex, type MonitorRegion } from './auth';
+import { loadHarnessToolsConfig, resolveHarnessEnvironment, sha256Hex, type MonitorRegion } from './auth';
 import type { BrainDomain } from './brain-contract';
 import { inquiryHeadCheckpoints } from './brain-inquiry-head';
 import { brainId } from './brain-projection';
@@ -85,7 +85,9 @@ function stale(): never { throw new HarnessServiceError(409, 'version_conflict',
 function signature(scope: Scope, payload: Buffer) {
   const key = process.env.AUTH_SECRET?.trim();
   if (!key) throw new Error('Brain cursor signing unavailable');
-  return createHmac('sha256', key).update(JSON.stringify(['libereal.brain.events.v1', 'staging', scope.clientId, scope.region])).update('\0').update(payload).digest();
+  return createHmac('sha256', key)
+    .update(JSON.stringify(['libereal.brain.events.v1', resolveHarnessEnvironment(loadHarnessToolsConfig()), scope.clientId, scope.region]))
+    .update('\0').update(payload).digest();
 }
 function encode(cursor: Cursor, scope: Scope) {
   const payload = Buffer.from(JSON.stringify(cursor));
