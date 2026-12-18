@@ -1487,6 +1487,63 @@ body[data-suppress-knocket="true"] [data-native-support-widget="true"] {
     var(--ks-primary);
 }
 
+@keyframes liberealSupportLauncherHop {
+  0%, 74%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  79% {
+    transform: translate3d(0, -7px, 0) scale(1.03);
+  }
+  84% {
+    transform: translate3d(0, 0, 0) scale(0.97);
+  }
+  89% {
+    transform: translate3d(0, -3.5px, 0) scale(1.01);
+  }
+  94% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes liberealSupportLauncherHalo {
+  0%, 74%, 100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+  78% {
+    transform: scale(1.04);
+    opacity: 0.35;
+  }
+  92% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.libereal-support-launcher {
+  animation: liberealSupportLauncherHop 4.8s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  will-change: transform;
+}
+
+.libereal-support-launcher-halo {
+  animation: liberealSupportLauncherHalo 4.8s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.libereal-support-launcher-wrap:hover .libereal-support-launcher,
+.libereal-support-launcher-wrap:hover .libereal-support-launcher-halo,
+.libereal-support-launcher-wrap:focus-within .libereal-support-launcher,
+.libereal-support-launcher-wrap:focus-within .libereal-support-launcher-halo {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .libereal-support-launcher,
+  .libereal-support-launcher-halo {
+    animation: none !important;
+  }
+}
+
 /* 首页技术支持卡片横向 marquee 动画
    —— 12 项（6 项原始 + 6 项副本）从右向左匀速滚动，到 -50% 时与 0% 视觉重合实现无缝循环
    —— 触发：Hover 暂停（animation-play-state 在 React 中切换为 paused） */

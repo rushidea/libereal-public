@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import TurnstileWidget from '@/components/TurnstileWidget';
+import { helpFaqs, type HelpFaqItem } from '@/data/help-faqs';
 import { formatBadgeCount } from '@/lib/design-vocabulary';
 import type { PublicSupportConversationDto, PublicSupportMessageDto } from '@/lib/support-chat';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -12,8 +14,39 @@ export interface NativeSupportWidgetProps {
 
 type ActiveTab = 'home' | 'chat';
 type WidgetLocale = 'zh' | 'en';
+type PendingTurnstileAction = { type: 'message'; text: string } | { type: 'handoff' };
 
 const POLL_INTERVAL_MS = 2_500;
+const MAX_COMPOSER_CHARS = 1_000;
+
+const HOME_TOP_FAQ_INDICES = [1, 3, 6, 0, 2] as const;
+
+const EN_FAQS: HelpFaqItem[] = [
+  {
+    q: 'What payment methods are accepted?',
+    a: 'Alipay orders settle before fulfillment (within 24 hours). Bank transfer, RJKJ, and CASMART orders support credit-line fulfillment with net-30 terms after delivery.',
+  },
+  {
+    q: 'What is the typical shipping lead time?',
+    a: 'In-stock reagents typically ship within 1–3 business days after payment confirmation or credit authorization. Built-to-order items follow the confirmed lead time on your quote.',
+  },
+  {
+    q: 'Do you provide VAT invoices?',
+    a: 'Yes. We issue VAT special and general invoices matching your order billing details, delivered either electronically or with shipment.',
+  },
+  {
+    q: 'How do I place an order or request a quote?',
+    a: 'Add purchasable items directly to your cart to check out online, or submit an inquiry form for bulk/custom specs and our sales team will respond within 24 hours.',
+  },
+  {
+    q: 'How do Blue & Green Points work?',
+    a: 'Blue Points apply as cash credit at checkout; Green Points are earned upon payment settlement (100 Green Points = ¥1) and become redeemable once unfrozen in your Points wallet.',
+  },
+  {
+    q: 'Can I get technical protocol support?',
+    a: 'Yes. Our technical support specialists assist with Western Blot, IHC, ELISA, and reagent selection workflows. Email support@libereal.cn or contact a live agent anytime.',
+  },
+];
 
 const WIDGET_COPY: Record<WidgetLocale, {
   dialogAi: string;
@@ -28,6 +61,9 @@ const WIDGET_COPY: Record<WidgetLocale, {
   heroSubtitle: string;
   startCardTitle: string;
   startCardSubtitle: string;
+  faqSectionTitle: string;
+  faqShowAll: string;
+  faqShowLess: string;
   welcomeText: string;
   handoffButton: string;
   handoffPending: string;
@@ -40,6 +76,9 @@ const WIDGET_COPY: Record<WidgetLocale, {
   toggleLangLabel: string;
   toggleLangBadge: string;
   humanDefaultLabel: string;
+  turnstileTitle: string;
+  turnstileHint: string;
+  turnstileCancel: string;
 }> = {
   zh: {
     dialogAi: 'LIBEREAL 智能客服',
@@ -54,10 +93,13 @@ const WIDGET_COPY: Record<WidgetLocale, {
     heroSubtitle: '有什么可以效力？',
     startCardTitle: '开始聊天',
     startCardSubtitle: '我们会在几分钟内回复',
-    welcomeText: '嘿👋有什么可以效力？您可以直接询问货号、规格、预计货期或公开目录参考价。',
+    faqSectionTitle: '常见问题快捷回复',
+    faqShowAll: '展开全部',
+    faqShowLess: '收起',
+    welcomeText: '嘿👋有什么可以效力？您可以直接点选下方常见问题秒查答案，或询问具体货号、规格、预计货期及参考价。',
     handoffButton: '联系人工客服',
     handoffPending: '正在转接…',
-    humanModeHint: '已接入人工客服 · 专员将在飞书同步回复',
+    humanModeHint: '已接入人工客服 · 专员正在为您服务',
     resumeAi: '恢复智能客服',
     newChat: '新建对话',
     emailContact: '邮件联系我们',
@@ -66,6 +108,9 @@ const WIDGET_COPY: Record<WidgetLocale, {
     toggleLangLabel: 'Switch to English',
     toggleLangBadge: 'en',
     humanDefaultLabel: '人工客服专员',
+    turnstileTitle: '安全验证',
+    turnstileHint: '首次咨询需完成人机校验，通过后将自动发送（24小时内免重复验证）',
+    turnstileCancel: '取消',
   },
   en: {
     dialogAi: 'LIBEREAL AI Assistant',
@@ -80,10 +125,13 @@ const WIDGET_COPY: Record<WidgetLocale, {
     heroSubtitle: 'How can we help you?',
     startCardTitle: 'Start Chat',
     startCardSubtitle: 'We typically reply in a few minutes',
-    welcomeText: 'Hi 👋 How can we help? Ask about catalog numbers, specs, lead time, or reference prices.',
+    faqSectionTitle: 'Quick Answers',
+    faqShowAll: 'Show all',
+    faqShowLess: 'Show less',
+    welcomeText: 'Hi 👋 How can we help? Pick a quick FAQ below for instant answers, or ask about catalog numbers, lead time, and pricing.',
     handoffButton: 'Contact Live Agent',
     handoffPending: 'Connecting…',
-    humanModeHint: 'Connected to live support · Replies sync from Feishu',
+    humanModeHint: 'Connected to live support · A specialist will reply shortly',
     resumeAi: 'Resume AI Assistant',
     newChat: 'New Conversation',
     emailContact: 'Email Support',
@@ -92,6 +140,9 @@ const WIDGET_COPY: Record<WidgetLocale, {
     toggleLangLabel: '切换为中文',
     toggleLangBadge: '中',
     humanDefaultLabel: 'Support Specialist',
+    turnstileTitle: 'Security Check',
+    turnstileHint: 'Complete a quick one-time verification and your message will send automatically.',
+    turnstileCancel: 'Cancel',
   },
 };
 
@@ -230,17 +281,23 @@ function mergeMessages(prev: PublicSupportMessageDto[], incoming: PublicSupportM
   return appended.length > 0 ? [...prev, ...appended] : prev;
 }
 
-/** 1:1 Knocket-style storefront customer support widget backed by `/api/support/*` & Feishu topic bridge. */
+/** 1:1 Knocket-style Libereal Chat widget with launcher hop, instant FAQ replies & anti-bot Turnstile gate. */
 export default function NativeSupportWidget({ viewingProduct, entryPath }: NativeSupportWidgetProps) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
   const [locale, setLocale] = useState<WidgetLocale>('zh');
+  const [showAllFaqs, setShowAllFaqs] = useState(false);
   const [conversation, setConversation] = useState<PublicSupportConversationDto | null>(null);
   const [messages, setMessages] = useState<PublicSupportMessageDto[]>([]);
+  const [localFaqMessages, setLocalFaqMessages] = useState<PublicSupportMessageDto[]>([]);
   const [aiOnline, setAiOnline] = useState(true);
+  const [humanVerificationRequired, setHumanVerificationRequired] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingTurnstileAction | null>(null);
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
   const [draft, setDraft] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [sending, setSending] = useState(false);
   const [handoffPending, setHandoffPending] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -265,29 +322,48 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     lastIdRef.current = messages.at(-1)?.id ?? null;
   }, [messages]);
 
+  const renderedMessages = useMemo(
+    () => (localFaqMessages.length === 0 ? messages : [...localFaqMessages, ...messages]),
+    [localFaqMessages, messages],
+  );
+
   useEffect(() => {
     if (!open || activeTab !== 'chat') return;
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [open, activeTab, messages, sending]);
+  }, [open, activeTab, renderedMessages, sending, pendingAction]);
 
   useEffect(() => {
-    if (open && activeTab === 'chat') {
+    if (open && activeTab === 'chat' && !pendingAction) {
       inputRef.current?.focus();
     }
-  }, [open, activeTab]);
+  }, [open, activeTab, pendingAction]);
 
-  const starterPrompts = useMemo(
+  const localizedFaqs = useMemo<HelpFaqItem[]>(
+    () => (locale === 'en' ? EN_FAQS : helpFaqs),
+    [locale],
+  );
+
+  const homeFaqs = useMemo<HelpFaqItem[]>(() => {
+    if (locale === 'en') {
+      return showAllFaqs ? EN_FAQS : EN_FAQS.slice(0, 5);
+    }
+    if (showAllFaqs) return helpFaqs;
+    return HOME_TOP_FAQ_INDICES.map(idx => helpFaqs[idx]).filter((item): item is HelpFaqItem => Boolean(item));
+  }, [locale, showAllFaqs]);
+
+  const productPrompt = useMemo(
     () => (locale === 'en'
-      ? [
-          viewingProduct ? `Lead time & price for ${viewingProduct}?` : 'Lead time & price for DOJINDO L267?',
-          'What payment methods do you support?',
-        ]
-      : [
-          viewingProduct ? `查询 ${viewingProduct} 的货期与参考价` : '查询 L267 的货期与参考价',
-          '官网下单支持哪些付款方式？',
-        ]),
+      ? (viewingProduct ? `Lead time & price for ${viewingProduct}?` : 'Lead time & price for DOJINDO L267?')
+      : (viewingProduct ? `查询 ${viewingProduct} 的货期与参考价` : '查询 L267 的货期与参考价')),
     [viewingProduct, locale],
+  );
+
+  const chatQuickFaqs = useMemo<HelpFaqItem[]>(
+    () => (locale === 'en'
+      ? EN_FAQS.slice(0, 3)
+      : [helpFaqs[1], helpFaqs[3], helpFaqs[6]].filter((item): item is HelpFaqItem => Boolean(item))),
+    [locale],
   );
 
   const fetchSession = useCallback(async (incremental: boolean) => {
@@ -299,11 +375,15 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
       const data = (await res.json()) as {
         ok?: boolean;
         aiOnline?: boolean;
+        humanVerificationRequired?: boolean;
         conversation?: PublicSupportConversationDto | null;
         messages?: PublicSupportMessageDto[];
       };
       if (!data.ok) return;
       if (typeof data.aiOnline === 'boolean') setAiOnline(data.aiOnline);
+      if (typeof data.humanVerificationRequired === 'boolean') {
+        setHumanVerificationRequired(data.humanVerificationRequired);
+      }
       setConversation(data.conversation ?? null);
 
       const incoming = data.messages ?? [];
@@ -341,17 +421,66 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     return () => window.clearInterval(timer);
   }, [shouldPoll, fetchSession]);
 
-  const sendMessage = async (rawText: string) => {
-    const text = rawText.trim();
+  const copy = WIDGET_COPY[locale];
+
+  const handleFaqQuickReply = useCallback((faq: HelpFaqItem) => {
+    setOpen(true);
+    setActiveTab('chat');
+    setUnreadCount(0);
+    setMenuOpen(false);
+    setErrorBanner(null);
+
+    tempSeqRef.current += 1;
+    const visitorId = `local-faq-q-${tempSeqRef.current}`;
+    const answerId = `local-faq-a-${tempSeqRef.current}`;
+    setLocalFaqMessages(prev => [
+      ...prev,
+      {
+        id: visitorId,
+        senderType: 'visitor',
+        senderLabel: null,
+        content: faq.q,
+        suggestHandoff: false,
+        createdAt: '',
+      },
+      {
+        id: answerId,
+        senderType: 'ai',
+        senderLabel: copy.chatTitleAi,
+        content: faq.a,
+        suggestHandoff: true,
+        createdAt: '',
+      },
+    ]);
+  }, [copy.chatTitleAi]);
+
+  const sendMessage = useCallback(async (rawText: string, suppliedTurnstileToken?: string) => {
+    const text = rawText.trim().slice(0, MAX_COMPOSER_CHARS);
     if (!text || sending) return;
+
+    // Exact match against built-in FAQ quick-replies answers locally at zero LLM/API cost when in AI mode.
+    if (!isHumanMode && !suppliedTurnstileToken) {
+      const exactFaq = localizedFaqs.find(item => item.q.trim() === text);
+      if (exactFaq) {
+        setDraft('');
+        handleFaqQuickReply(exactFaq);
+        return;
+      }
+    }
 
     setOpen(true);
     setActiveTab('chat');
     setUnreadCount(0);
     setMenuOpen(false);
     setErrorBanner(null);
-    setDraft('');
 
+    if (humanVerificationRequired && !suppliedTurnstileToken) {
+      setPendingAction({ type: 'message', text });
+      setDraft('');
+      return;
+    }
+
+    setDraft('');
     tempSeqRef.current += 1;
     const tempId = `temp-visitor-${tempSeqRef.current}`;
     const optimisticMsg: PublicSupportMessageDto = {
@@ -373,15 +502,29 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
           content: text,
           viewingProduct: viewingProduct ?? null,
           entryPath: entryPath ?? null,
+          ...(suppliedTurnstileToken ? { turnstileToken: suppliedTurnstileToken } : {}),
+          ...(honeypot ? { website: honeypot } : {}),
         }),
       });
       const data = (await res.json().catch(() => null)) as {
         ok?: boolean;
+        code?: string;
         conversation?: PublicSupportConversationDto;
         userMessage?: PublicSupportMessageDto;
         replyMessage?: PublicSupportMessageDto | null;
         error?: string;
       } | null;
+
+      if (res.status === 403 && (data?.code === 'TURNSTILE_REQUIRED' || data?.code === 'TURNSTILE_INVALID')) {
+        setMessages(prev => prev.filter(item => item.id !== tempId));
+        setHumanVerificationRequired(true);
+        setPendingAction({ type: 'message', text });
+        if (data?.code === 'TURNSTILE_INVALID') {
+          setTurnstileResetSignal(prev => prev + 1);
+          setErrorBanner(data.error || '安全验证未通过，请重新完成验证。');
+        }
+        return;
+      }
 
       if (!res.ok || !data?.ok || !data.userMessage) {
         setMessages(prev => prev.filter(item => item.id !== tempId));
@@ -390,6 +533,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         return;
       }
 
+      setHumanVerificationRequired(false);
       if (data.conversation) setConversation(data.conversation);
       setMessages(prev => {
         const replaced = prev.map(item => (item.id === tempId ? data.userMessage! : item));
@@ -402,16 +546,21 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     } finally {
       setSending(false);
     }
-  };
+  }, [sending, isHumanMode, localizedFaqs, humanVerificationRequired, viewingProduct, entryPath, honeypot, handleFaqQuickReply]);
 
-  const requestHandoff = async () => {
+  const requestHandoff = useCallback(async (suppliedTurnstileToken?: string) => {
     if (handoffPending) return;
     setOpen(true);
     setActiveTab('chat');
     setMenuOpen(false);
     setErrorBanner(null);
-    setHandoffPending(true);
 
+    if (humanVerificationRequired && !suppliedTurnstileToken) {
+      setPendingAction({ type: 'handoff' });
+      return;
+    }
+
+    setHandoffPending(true);
     try {
       const res = await fetch('/api/support/handoff', {
         method: 'POST',
@@ -419,19 +568,33 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         body: JSON.stringify({
           viewingProduct: viewingProduct ?? null,
           entryPath: entryPath ?? null,
+          ...(suppliedTurnstileToken ? { turnstileToken: suppliedTurnstileToken } : {}),
+          ...(honeypot ? { website: honeypot } : {}),
         }),
       });
       const data = (await res.json().catch(() => null)) as {
         ok?: boolean;
+        code?: string;
         conversation?: PublicSupportConversationDto;
         systemMessage?: PublicSupportMessageDto | null;
         error?: string;
       } | null;
 
+      if (res.status === 403 && (data?.code === 'TURNSTILE_REQUIRED' || data?.code === 'TURNSTILE_INVALID')) {
+        setHumanVerificationRequired(true);
+        setPendingAction({ type: 'handoff' });
+        if (data?.code === 'TURNSTILE_INVALID') {
+          setTurnstileResetSignal(prev => prev + 1);
+          setErrorBanner(data.error || '安全验证未通过，请重新完成验证。');
+        }
+        return;
+      }
+
       if (!res.ok || !data?.ok) {
         setErrorBanner(data?.error || '转接人工失败，您可直接发邮件至 support@libereal.cn。');
         return;
       }
+      setHumanVerificationRequired(false);
       if (data.conversation) setConversation(data.conversation);
       if (data.systemMessage) {
         setMessages(prev => mergeMessages(prev, [data.systemMessage!]));
@@ -441,11 +604,44 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     } finally {
       setHandoffPending(false);
     }
-  };
+  }, [handoffPending, humanVerificationRequired, viewingProduct, entryPath, honeypot]);
+
+  const handleTurnstileVerified = useCallback(async (token: string) => {
+    if (!token || !pendingAction) return;
+    setErrorBanner(null);
+    try {
+      const verifyRes = await fetch('/api/support/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          turnstileToken: token,
+          ...(honeypot ? { website: honeypot } : {}),
+        }),
+      });
+      const verifyJson = (await verifyRes.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!verifyRes.ok || !verifyJson?.ok) {
+        setErrorBanner(verifyJson?.error || '安全验证失败，请重试。');
+        setTurnstileResetSignal(prev => prev + 1);
+        return;
+      }
+      setHumanVerificationRequired(false);
+      const action = pendingAction;
+      setPendingAction(null);
+      if (action.type === 'message') {
+        await sendMessage(action.text, token);
+      } else {
+        await requestHandoff(token);
+      }
+    } catch {
+      setErrorBanner('安全验证网络异常，请重试。');
+      setTurnstileResetSignal(prev => prev + 1);
+    }
+  }, [pendingAction, honeypot, sendMessage, requestHandoff]);
 
   const resetConversation = async (action: 'new' | 'resume_ai') => {
     setMenuOpen(false);
     setErrorBanner(null);
+    setPendingAction(null);
     try {
       const res = await fetch('/api/support/reset', {
         method: 'POST',
@@ -456,11 +652,16 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         ok?: boolean;
         conversation?: PublicSupportConversationDto | null;
         systemMessage?: PublicSupportMessageDto | null;
+        error?: string;
       } | null;
-      if (!res.ok || !data?.ok) return;
+      if (!res.ok || !data?.ok) {
+        if (data?.error) setErrorBanner(data.error);
+        return;
+      }
       if (action === 'new') {
         setConversation(null);
         setMessages([]);
+        setLocalFaqMessages([]);
         setActiveTab('chat');
         return;
       }
@@ -473,15 +674,18 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     }
   };
 
-  const copy = WIDGET_COPY[locale];
   const unreadBadge = formatBadgeCount(open && activeTab === 'chat' ? 0 : unreadCount);
 
   if (!open) {
     return (
       <div
         data-native-support-widget="true"
-        className="libereal-support-widget fixed bottom-[calc(80px+env(safe-area-inset-bottom,0px))] right-5 z-40 lg:bottom-10 lg:right-5"
+        className="libereal-support-widget libereal-support-launcher-wrap fixed bottom-[calc(80px+env(safe-area-inset-bottom,0px))] right-5 z-40 lg:bottom-10 lg:right-5"
       >
+        <span
+          aria-hidden="true"
+          className="libereal-support-launcher-halo pointer-events-none absolute inset-0 rounded-full bg-[var(--ks-primary)]"
+        />
         <button
           type="button"
           onClick={() => {
@@ -489,7 +693,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
             if (activeTab === 'chat') setUnreadCount(0);
           }}
           aria-label="打开在线客服"
-          className={`relative flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ks-primary)] text-white shadow-[0_8px_24px_rgba(131,167,141,0.42)] transition hover:bg-[var(--ks-primary-hover)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 ${uiSurfaces.focusRing}`}
+          className={`libereal-support-launcher relative flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ks-primary)] text-white shadow-[0_8px_24px_rgba(131,167,141,0.42)] transition hover:bg-[var(--ks-primary-hover)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 ${uiSurfaces.focusRing}`}
         >
           <LauncherSparkleChatIcon />
           {!unreadBadge && (
@@ -611,11 +815,10 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
       {activeTab === 'home' ? (
         <div className="flex flex-1 flex-col overflow-y-auto bg-[var(--ks-card-bg)]">
           {/* Knocket Silky Sage Hero Header */}
-          <div className="libereal-support-hero relative flex flex-1 min-h-[320px] flex-col justify-start overflow-hidden px-6 pt-9 pb-12">
-            {/* Soft sweeping curved light ribbon overlay matching Knocket's built-in wave sheen */}
+          <div className="libereal-support-hero relative flex min-h-[250px] shrink-0 flex-col justify-start overflow-hidden px-6 pt-8 pb-10">
             <svg
               aria-hidden="true"
-              viewBox="0 0 400 420"
+              viewBox="0 0 400 320"
               fill="none"
               preserveAspectRatio="none"
               className="pointer-events-none absolute inset-0 h-full w-full"
@@ -632,8 +835,8 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                   <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
                 </linearGradient>
               </defs>
-              <path d="M225 -20C295 85 335 205 320 420H400V-20H225Z" fill="url(#ks-wave-a)" />
-              <path d="M-20 120C90 60 220 95 360 250L400 420H-20V120Z" fill="url(#ks-wave-b)" />
+              <path d="M225 -20C295 85 335 205 320 320H400V-20H225Z" fill="url(#ks-wave-a)" />
+              <path d="M-20 110C90 50 220 85 360 210L400 320H-20V110Z" fill="url(#ks-wave-b)" />
             </svg>
 
             <div className="absolute right-4 top-3.5 z-10">{renderTopControls()}</div>
@@ -648,18 +851,18 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 />
               </div>
 
-              <h2 className="mt-7 text-[34px] font-extrabold leading-[1.2] tracking-[-0.02em] text-white">
+              <h2 className="mt-6 text-[34px] font-extrabold leading-[1.2] tracking-[-0.02em] text-white">
                 {copy.heroTitle}
               </h2>
-              <p className="mt-2.5 text-[16px] font-normal leading-[1.4] text-white/92">
+              <p className="mt-2 text-[16px] font-normal leading-[1.4] text-white/92">
                 {copy.heroSubtitle}
               </p>
             </div>
           </div>
 
-          {/* Rounded Overlapping Action Sheet */}
+          {/* Rounded Overlapping Action Sheet + Instant FAQ Quick Replies */}
           <div
-            className="relative z-10 -mt-5 rounded-t-[20px] px-5 pt-5 pb-6"
+            className="relative z-10 -mt-5 flex-1 space-y-3 rounded-t-[20px] px-5 pt-5 pb-5"
             style={{ background: 'var(--ks-sheet-bg)' }}
           >
             <button
@@ -668,7 +871,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 setActiveTab('chat');
                 setUnreadCount(0);
               }}
-              className={`flex min-h-[76px] w-full items-center gap-3.5 rounded-[14px] border border-[var(--ks-action-border)] bg-[var(--ks-action-bg)] p-4 text-left shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition hover:shadow-md active:scale-[0.99] motion-reduce:transition-none ${uiSurfaces.focusRing}`}
+              className={`flex min-h-[72px] w-full items-center gap-3.5 rounded-[14px] border border-[var(--ks-action-border)] bg-[var(--ks-action-bg)] p-4 text-left shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition hover:shadow-md active:scale-[0.99] motion-reduce:transition-none ${uiSurfaces.focusRing}`}
             >
               <span
                 aria-hidden="true"
@@ -691,6 +894,37 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 <ChevronRightIcon />
               </span>
             </button>
+
+            {/* Instant FAQ Quick-Reply Panel (0ms local reply, zero LLM burn) */}
+            <div className="rounded-[14px] border border-[var(--ks-action-border)] bg-[var(--ks-action-bg)] px-4 py-3 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-[12px] font-semibold text-[var(--ks-text-primary)]">
+                  {copy.faqSectionTitle}
+                </span>
+                {localizedFaqs.length > 5 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllFaqs(prev => !prev)}
+                    className={`text-[11.5px] font-medium text-[var(--ks-action-accent)] hover:underline ${uiSurfaces.focusRing}`}
+                  >
+                    {showAllFaqs ? copy.faqShowLess : copy.faqShowAll}
+                  </button>
+                )}
+              </div>
+              <div className="divide-y divide-[var(--ks-action-border)]">
+                {homeFaqs.map(faq => (
+                  <button
+                    key={faq.q}
+                    type="button"
+                    onClick={() => handleFaqQuickReply(faq)}
+                    className={`flex min-h-[40px] w-full items-center justify-between gap-2 py-2 text-left text-[12.5px] font-normal text-[var(--ks-text-primary)] transition hover:text-[var(--ks-action-accent)] ${uiSurfaces.focusRing}`}
+                  >
+                    <span className="line-clamp-1">{faq.q}</span>
+                    <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-[var(--ks-text-muted)]" />
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       ) : (
@@ -719,22 +953,29 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               </div>
             </div>
 
-            {messages.length === 0 && !sending && (
+            {renderedMessages.length === 0 && !sending && (
               <div className="flex flex-wrap gap-1.5 pl-[42px]">
-                {starterPrompts.map(prompt => (
+                <button
+                  type="button"
+                  onClick={() => void sendMessage(productPrompt)}
+                  className={`min-h-[34px] rounded-xl border border-[var(--ks-primary)]/40 bg-[var(--ks-bot-bubble-bg)] px-3 py-1 text-left text-[11.5px] font-normal text-[var(--ks-handoff-text)] transition hover:border-[var(--ks-primary)] ${uiSurfaces.focusRing}`}
+                >
+                  {productPrompt}
+                </button>
+                {chatQuickFaqs.map(faq => (
                   <button
-                    key={prompt}
+                    key={faq.q}
                     type="button"
-                    onClick={() => void sendMessage(prompt)}
+                    onClick={() => handleFaqQuickReply(faq)}
                     className={`min-h-[34px] rounded-xl border border-[var(--ks-action-border)] bg-[var(--ks-bot-bubble-bg)] px-3 py-1 text-left text-[11.5px] font-normal text-[var(--ks-bot-bubble-text)] transition hover:border-[var(--ks-primary)] ${uiSurfaces.focusRing}`}
                   >
-                    {prompt}
+                    {faq.q}
                   </button>
                 ))}
               </div>
             )}
 
-            {messages.map(msg => {
+            {renderedMessages.map(msg => {
               if (msg.senderType === 'system') {
                 return (
                   <div key={msg.id} className="flex justify-center px-2">
@@ -799,6 +1040,30 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
             </div>
           )}
 
+          {/* Inline Cloudflare Turnstile Challenge Strip for Unverified Anonymous Visitors */}
+          {pendingAction && (
+            <div className="border-t border-[var(--ks-nav-border)] bg-[var(--ks-bot-bubble-bg)] px-4 py-2.5">
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-[11.5px]">
+                <span className="font-semibold text-[var(--ks-text-primary)]">{copy.turnstileTitle}</span>
+                <button
+                  type="button"
+                  onClick={() => setPendingAction(null)}
+                  className="text-[11px] text-[var(--ks-text-muted)] hover:underline"
+                >
+                  {copy.turnstileCancel}
+                </button>
+              </div>
+              <p className="mb-2 text-[11px] text-[var(--ks-text-muted)]">{copy.turnstileHint}</p>
+              <TurnstileWidget
+                theme="auto"
+                resetSignal={turnstileResetSignal}
+                onVerify={token => {
+                  if (token) void handleTurnstileVerified(token);
+                }}
+              />
+            </div>
+          )}
+
           {/* Outlined "联系人工客服" Strip Above Composer */}
           <div className="flex items-center justify-between gap-2 bg-[var(--ks-card-bg)] px-4 pb-2 pt-1">
             {isHumanMode ? (
@@ -836,13 +1101,23 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
             }}
             className="bg-[var(--ks-card-bg)] px-4 pb-3"
           >
+            <input
+              type="text"
+              name="website"
+              value={honeypot}
+              onChange={event => setHoneypot(event.target.value)}
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden="true"
+              className="hidden"
+            />
             <div className="flex items-center gap-2 rounded-[18px] border border-[var(--ks-composer-border)] bg-[var(--ks-composer-bg)] px-3.5 py-1.5 shadow-[0_2px_12px_rgba(15,23,42,0.06)]">
               <input
                 ref={inputRef}
                 type="text"
                 value={draft}
                 onChange={event => setDraft(event.target.value)}
-                maxLength={2000}
+                maxLength={MAX_COMPOSER_CHARS}
                 disabled={sending && !isHumanMode}
                 placeholder={copy.placeholder}
                 aria-label="输入咨询内容"

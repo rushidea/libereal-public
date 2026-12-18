@@ -2,11 +2,16 @@ import type { NextRequest } from 'next/server';
 import { isRelayWorkerOnline } from '@/lib/harness-tools/knocket-relay';
 import { prisma } from '@/lib/prisma';
 import {
+  hasValidSupportVerifiedCookie,
+  isSupportTurnstileEnforced,
+} from '@/lib/support-anti-abuse';
+import {
   buildSupportSessionCookieHeader,
   findActiveSupportConversation,
   hashVisitorToken,
   isNativeSupportWidgetEnabled,
   issueVisitorToken,
+  readSignedInVisitorContext,
   readVisitorTokenFromRequest,
   serializeSupportConversation,
   serializeSupportMessage,
@@ -71,12 +76,20 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const signedIn = await readSignedInVisitorContext();
+  const humanVerificationRequired = Boolean(
+    isSupportTurnstileEnforced()
+    && !signedIn.userId
+    && !hasValidSupportVerifiedCookie(req, tokenHash),
+  );
+
   const headers = supportSuccessHeaders(setCookieHeader ? { 'Set-Cookie': setCookieHeader } : undefined);
   return Response.json(
     {
       ok: true,
       enabled: true,
       aiOnline: isRelayWorkerOnline(),
+      humanVerificationRequired,
       conversation: conversation ? serializeSupportConversation(conversation) : null,
       messages,
     },

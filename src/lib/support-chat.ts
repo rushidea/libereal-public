@@ -8,7 +8,7 @@ import { prisma } from '@/lib/prisma';
 
 export const SUPPORT_COOKIE_NAME = 'libereal_support_sid';
 export const SUPPORT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
-export const MAX_SUPPORT_CONTENT_CHARS = 2000;
+export const MAX_SUPPORT_CONTENT_CHARS = 1000;
 export const MAX_SUPPORT_MESSAGES_PER_CONVERSATION = 80;
 export const SUPPORT_AI_HISTORY_TURNS = 10;
 
@@ -57,8 +57,11 @@ export function supportSuccessHeaders(extra?: HeadersInit) {
   return headers;
 }
 
-/** Strict same-origin guard matching storefront API rules; rejects cross-site / mismatched origins. */
-export function isSameOriginSupportRequest(req: NextRequest): boolean {
+/** Strict same-origin guard matching storefront API rules; rejects cross-site, mismatched, or bare mutation origins. */
+export function isSameOriginSupportRequest(
+  req: NextRequest,
+  options?: { requireOriginHeader?: boolean },
+): boolean {
   const fetchSite = req.headers.get('sec-fetch-site')?.trim().toLowerCase();
   if (fetchSite === 'cross-site') return false;
 
@@ -87,7 +90,7 @@ export function isSameOriginSupportRequest(req: NextRequest): boolean {
     }
   }
 
-  return true;
+  return !options?.requireOriginHeader;
 }
 
 export async function parseBoundedSupportJson(req: NextRequest, maxBytes = 16_384): Promise<unknown> {

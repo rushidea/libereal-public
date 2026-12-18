@@ -6,6 +6,7 @@ import {
 } from '@/lib/harness-tools/knocket-relay';
 import { MonitorFailure } from '@/lib/harness-tools/monitor-request';
 import { prisma } from '@/lib/prisma';
+import { consumeSupportResetLimits, extractSupportClientIp } from '@/lib/support-anti-abuse';
 import {
   buildSupportSessionCookieHeader,
   findActiveSupportConversation,
@@ -32,11 +33,14 @@ export async function POST(req: NextRequest) {
   if (!isNativeSupportWidgetEnabled()) {
     return supportJsonError(404, 'SUPPORT_DISABLED', 'Native support widget is disabled.');
   }
-  if (!isSameOriginSupportRequest(req)) {
+  if (!isSameOriginSupportRequest(req, { requireOriginHeader: true })) {
     return supportJsonError(403, 'FORBIDDEN_ORIGIN', 'Cross-origin requests are not allowed.');
   }
   if (!consumeStorefrontSupportRateLimit(req)) {
     return supportJsonError(429, 'RATE_LIMITED', '请求过于频繁，请稍后再试。', { 'Retry-After': '60' });
+  }
+  if (!consumeSupportResetLimits(extractSupportClientIp(req))) {
+    return supportJsonError(429, 'RESET_RATE_LIMITED', '新建对话过于频繁，请稍后再试。', { 'Retry-After': '120' });
   }
 
   let rawBody: unknown;

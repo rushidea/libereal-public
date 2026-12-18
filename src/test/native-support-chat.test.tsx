@@ -21,6 +21,7 @@ import { GET as sessionGET } from '@/app/api/support/session/route';
 import { POST as messagesPOST } from '@/app/api/support/messages/route';
 import { POST as handoffPOST } from '@/app/api/support/handoff/route';
 import { POST as resetPOST } from '@/app/api/support/reset/route';
+import { POST as verifyPOST } from '@/app/api/support/verify/route';
 import { GET as pollEventsGET } from '@/app/api/internal/harness/support/events/poll/route';
 import { POST as ackEventPOST } from '@/app/api/internal/harness/support/events/ack/route';
 import { POST as humanReplyPOST } from '@/app/api/internal/harness/support/human-reply/route';
@@ -29,6 +30,7 @@ import { KNOCKET_SCOPES, type HarnessToolScope, type MonitorRegion } from '@/lib
 import { claimNextJob, completeJob, resetKnocketRelayForTest } from '@/lib/harness-tools/knocket-relay';
 import { SUPERVISOR_STAGING_ORIGIN as origin } from '@/lib/harness-tools/supervisor-grant';
 import { prisma } from '@/lib/prisma';
+import { resetSupportAntiAbuseForTest } from '@/lib/support-anti-abuse';
 import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 
 function configureHarnessEnv() {
@@ -103,6 +105,7 @@ describe('Native support chat APIs & Feishu bridge endpoints', () => {
   beforeEach(() => {
     clearAllTables(getTestDb());
     resetKnocketRelayForTest();
+    resetSupportAntiAbuseForTest();
     vi.unstubAllEnvs();
     configureHarnessEnv();
     vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
@@ -112,8 +115,11 @@ describe('Native support chat APIs & Feishu bridge endpoints', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     resetKnocketRelayForTest();
+    resetSupportAntiAbuseForTest();
   });
 
   it('returns 404 across all public endpoints when feature flag is off', async () => {
@@ -133,7 +139,15 @@ describe('Native support chat APIs & Feishu bridge endpoints', () => {
     }))).status).toBe(404);
   });
 
-  it('enforces same-origin and 12/min per-IP rate limiting on POST /api/support/messages', async () => {
+  it('enforces strict origin, honeypot, Turnstile, cooldown, lock, spam, handoff & reset anti-abuse guards', async () => {
+    // 1. Missing both Origin and Referer on POST is blocked (stops bare curl/script floods)
+    const barePost = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      body: JSON.stringify({ content: 'hello' }),
+    }));
+    expect(barePost.status).toBe(403);
+    expect((await barePost.json()).code).toBe('FORBIDDEN_ORIGIN');
+
+    // 2. Cross-origin POST is blocked
     const evil = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
       originHeader: 'https://evil.example',
       body: JSON.stringify({ content: 'hello' }),
@@ -141,21 +155,171 @@ describe('Native support chat APIs & Feishu bridge endpoints', () => {
     expect(evil.status).toBe(403);
     expect((await evil.json()).code).toBe('FORBIDDEN_ORIGIN');
 
-    for (let i = 0; i < 12; i++) {
+    // 3. Honeypot field triggers immediate rejection
+    const botRes = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      originHeader: 'https://staging.libereal.cn',
+      body: JSON.stringify({ content: '你好', website: 'https://spam.example' }),
+    }));
+    expect(botRes.status).toBe(400);
+    expect((await botRes.json()).code).toBe('BOT_DETECTED');
+
+    // 4. Per-IP sliding window caps at 10 messages / min even across rotated visitor cookies
+    for (let i = 0; i < 10; i++) {
       const res = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
         originHeader: 'https://staging.libereal.cn',
         ip: '198.51.100.77',
-        body: JSON.stringify({ content: `第${i + 1}条` }),
+        body: JSON.stringify({ content: `第${i + 1}条咨询内容` }),
       }));
       expect(res.status).toBe(200);
     }
     const limited = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
       originHeader: 'https://staging.libereal.cn',
       ip: '198.51.100.77',
-      body: JSON.stringify({ content: '第13条' }),
+      body: JSON.stringify({ content: '第11条咨询内容' }),
     }));
     expect(limited.status).toBe(429);
     expect((await limited.json()).code).toBe('RATE_LIMITED');
+
+    // 5. Turnstile enforcement: anonymous visitors require Turnstile when real keys are configured; signed-in users bypass
+    vi.stubEnv('AUTH_SECRET', 'unit-test-hmac-secret-for-support-verify');
+    vi.stubEnv('TURNSTILE_SECRET_KEY', '0x4AAA_real_secret_key_for_test');
+    vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', '0x4AAA_real_site_key_for_test');
+    mocks.auth.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+    const anonSession = await sessionGET(storefrontReq('/api/support/session', 'GET', { ip: '198.51.100.88' }));
+    const anonCookie = extractSupportCookie(anonSession);
+    expect((await anonSession.json()).humanVerificationRequired).toBe(true);
+
+    mocks.auth.mockResolvedValueOnce(null);
+    const anonBlocked = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      cookie: anonCookie,
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.88',
+      body: JSON.stringify({ content: '未过验证发送' }),
+    }));
+    expect(anonBlocked.status).toBe(403);
+    expect((await anonBlocked.json()).code).toBe('TURNSTILE_REQUIRED');
+
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (String(input).includes('challenges.cloudflare.com/turnstile/v0/siteverify')) {
+        return Response.json({ success: true });
+      }
+      return realFetch(input, init);
+    });
+    const verifyRes = await verifyPOST(storefrontReq('/api/support/verify', 'POST', {
+      cookie: anonCookie,
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.88',
+      body: JSON.stringify({ turnstileToken: 'valid-turnstile-token' }),
+    }));
+    expect(verifyRes.status).toBe(200);
+    const verifiedPair = (verifyRes.headers.get('set-cookie') ?? '').split(';')[0]!;
+    expect(verifiedPair).toMatch(/^libereal_support_verified=v1\./);
+
+    mocks.auth.mockResolvedValueOnce(null);
+    const anonAllowed = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      cookie: `${anonCookie}; ${verifiedPair}`,
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.88',
+      body: JSON.stringify({ content: '通过验证后发送' }),
+    }));
+    expect(anonAllowed.status).toBe(200);
+
+    // 6. Spam glyphs, URL flood, and duplicate message guards
+    const glyphSpam = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.89',
+      body: JSON.stringify({ content: 'a'.repeat(35) }),
+    }));
+    expect(glyphSpam.status).toBe(400);
+    expect((await glyphSpam.json()).code).toBe('SPAM_CONTENT');
+
+    const linkSpam = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.90',
+      body: JSON.stringify({ content: 'https://a.ex https://b.ex https://c.ex https://d.ex https://e.ex' }),
+    }));
+    expect(linkSpam.status).toBe(400);
+    expect((await linkSpam.json()).code).toBe('SPAM_CONTENT');
+
+    // Cooldown + duplicate check on same IP/session
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-18T12:00:00Z'));
+    const initDup = await sessionGET(storefrontReq('/api/support/session', 'GET', { ip: '198.51.100.91' }));
+    const dupCookie = extractSupportCookie(initDup);
+    expect((await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      cookie: dupCookie,
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.91',
+      body: JSON.stringify({ content: '相同测试消息' }),
+    }))).status).toBe(200);
+
+    // Immediate next submit inside 2.5s cooldown -> COOLDOWN_ACTIVE
+    const tooFast = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      cookie: dupCookie,
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.91',
+      body: JSON.stringify({ content: '第二条消息' }),
+    }));
+    expect(tooFast.status).toBe(429);
+    expect((await tooFast.json()).code).toBe('COOLDOWN_ACTIVE');
+
+    vi.advanceTimersByTime(3_000);
+    expect((await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      cookie: dupCookie,
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.91',
+      body: JSON.stringify({ content: '相同测试消息' }),
+    }))).status).toBe(200);
+
+    vi.advanceTimersByTime(3_000);
+    const dupBlocked = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      cookie: dupCookie,
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.91',
+      body: JSON.stringify({ content: '相同测试消息' }),
+    }));
+    expect(dupBlocked.status).toBe(429);
+    expect((await dupBlocked.json()).code).toBe('DUPLICATE_MESSAGE');
+    vi.useRealTimers();
+
+    // 7. Handoff IP cap (2/hour) & reset IP cap (3/10min)
+    vi.unstubAllEnvs();
+    configureHarnessEnv();
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
+    for (let i = 0; i < 2; i++) {
+      const ho = await handoffPOST(storefrontReq('/api/support/handoff', 'POST', {
+        originHeader: 'https://staging.libereal.cn',
+        ip: '198.51.100.92',
+        body: JSON.stringify({}),
+      }));
+      expect(ho.status).toBe(200);
+      const hoJson = await ho.json();
+      expect(hoJson.systemMessage.content).not.toMatch(/飞书|Feishu|Harness|Knocket/i);
+    }
+    const hoCap = await handoffPOST(storefrontReq('/api/support/handoff', 'POST', {
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.92',
+      body: JSON.stringify({}),
+    }));
+    expect(hoCap.status).toBe(429);
+    expect((await hoCap.json()).code).toBe('HANDOFF_RATE_LIMITED');
+
+    for (let i = 0; i < 3; i++) {
+      expect((await resetPOST(storefrontReq('/api/support/reset', 'POST', {
+        originHeader: 'https://staging.libereal.cn',
+        ip: '198.51.100.93',
+        body: JSON.stringify({ action: 'new' }),
+      }))).status).toBe(200);
+    }
+    const resetCap = await resetPOST(storefrontReq('/api/support/reset', 'POST', {
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.93',
+      body: JSON.stringify({ action: 'new' }),
+    }));
+    expect(resetCap.status).toBe(429);
+    expect((await resetCap.json()).code).toBe('RESET_RATE_LIMITED');
   });
 
   it('runs complete AI -> handoff -> Feishu bridge poll/ack -> idempotent human reply -> /ai resume -> new session lifecycle', async () => {
@@ -167,9 +331,13 @@ describe('Native support chat APIs & Feishu bridge endpoints', () => {
       ok: true,
       enabled: true,
       aiOnline: false,
+      humanVerificationRequired: false,
       conversation: null,
       messages: [],
     });
+
+    const baseTime = new Date('2026-12-18T12:10:00Z').getTime();
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(baseTime);
 
     // Bring AI relay worker online and ask about DOJINDO L267
     const signal = new AbortController().signal;
@@ -212,6 +380,7 @@ describe('Native support chat APIs & Feishu bridge endpoints', () => {
     const handoffJson = await handoffRes.json();
     expect(handoffJson.conversation.status).toBe('human_requested');
     expect(handoffJson.systemMessage.senderType).toBe('system');
+    expect(handoffJson.systemMessage.content).not.toMatch(/飞书|Feishu|Harness|Knocket/i);
 
     // Harness polls handoff event and acknowledges Feishu root message + thread creation
     const pollHandoffRes = await pollEventsGET(new NextRequest(
@@ -244,6 +413,8 @@ describe('Native support chat APIs & Feishu bridge endpoints', () => {
     ));
     expect(ackHandoffRes.status).toBe(200);
 
+    // Advance past 2.5s cooldown so visitor can follow up cleanly
+    nowSpy.mockReturnValue(baseTime + 5_000);
     // Visitor sends a follow-up while in human mode -> synced to Feishu thread, does NOT invoke AI
     const followUpRes = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
       cookie,
@@ -444,7 +615,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
             id: 'm3',
             senderType: 'system',
             senderLabel: null,
-            content: '已为您转接人工客服专员，专员将在飞书同步收到消息并尽快回复。',
+            content: '已为您转接人工客服专员，专员已收到您的消息并将尽快回复。',
             suggestHandoff: false,
             createdAt: new Date().toISOString(),
           },
@@ -458,18 +629,27 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
     expect(view.container.querySelector('script#knocket')).toBeNull();
 
     const launcher = screen.getByRole('button', { name: '打开在线客服' });
+    expect(launcher.className).toContain('libereal-support-launcher');
     fireEvent.click(launcher);
     const dialog = screen.getByRole('dialog', { name: 'LIBEREAL 智能客服' });
     expect(dialog).toBeTruthy();
-    expect(dialog.textContent).not.toContain('Knocket');
+    expect(dialog.textContent).not.toMatch(/Knocket|飞书|Feishu|Harness/i);
 
-    // Default tab is Knocket-style Home hero + Start Chat card
+    // Default tab is Knocket-style Home hero + Start Chat card + instant FAQ quick-replies
     expect(screen.getByText('欢迎您👋')).toBeTruthy();
     expect(screen.getByText('有什么可以效力？')).toBeTruthy();
     expect(screen.getByText('开始聊天')).toBeTruthy();
+    expect(screen.getByText('常见问题快捷回复')).toBeTruthy();
+
+    // Clicking a Home FAQ replies locally at zero API/LLM cost
+    fireEvent.click(screen.getByRole('button', { name: /支持哪些付款方式/ }));
+    expect(screen.getByText(/支付宝采用先付款后履行/)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/support/messages', expect.anything());
 
     // Language toggle switches en <-> zh cleanly
     fireEvent.click(screen.getByRole('button', { name: 'Switch to English' }));
+    expect(screen.getByText('AI Assistant')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '首页' }));
     expect(screen.getByText('Welcome 👋')).toBeTruthy();
     expect(screen.getByText('Start Chat')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '切换为中文' }));
@@ -477,7 +657,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
 
     // Click "开始聊天" card to enter Chat view
     fireEvent.click(screen.getByText('开始聊天').closest('button')!);
-    expect(screen.getByText('查询 L267 的货期与参考价')).toBeTruthy();
+    expect(screen.getByLabelText('输入咨询内容')).toBeTruthy();
 
     // Toggle Home & back to Chat via bottom nav
     fireEvent.click(screen.getByRole('button', { name: '首页' }));
@@ -498,11 +678,13 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
       expect(screen.getByText('DOJINDO L267 货期 1-2 天，参考价 1355 元。')).toBeTruthy();
     });
 
-    // Switch to human support
-    fireEvent.click(screen.getByRole('button', { name: '联系人工客服' }));
+    // Switch to human support — must NEVER reveal internal tools ("飞书" / "Feishu") to visitors
+    fireEvent.click(screen.getAllByRole('button', { name: '联系人工客服' }).at(-1)!);
     await waitFor(() => {
-      expect(screen.getByRole('dialog', { name: 'LIBEREAL 人工客服' })).toBeTruthy();
-      expect(screen.getByText('已接入人工客服 · 专员将在飞书同步回复')).toBeTruthy();
+      const activeDialog = screen.getByRole('dialog', { name: 'LIBEREAL 人工客服' });
+      expect(activeDialog).toBeTruthy();
+      expect(screen.getByText('已接入人工客服 · 专员正在为您服务')).toBeTruthy();
+      expect(activeDialog.textContent).not.toMatch(/飞书|Feishu|Harness|Knocket/i);
     });
     expect(fetchMock).toHaveBeenCalledWith('/api/support/handoff', expect.objectContaining({ method: 'POST' }));
 
