@@ -4,6 +4,7 @@ import {
   buildFaqPageJsonLd,
   buildOrganizationJsonLd,
   buildProductJsonLd,
+  buildTechArticleJsonLd,
   buildWebSiteJsonLd,
   serializeJsonLd,
 } from '@/lib/seo/json-ld';
@@ -38,7 +39,7 @@ describe('site identity JSON-LD', () => {
 });
 
 describe('buildProductJsonLd', () => {
-  it('uses anonymous public price and omits Offer for inquiry products', () => {
+  it('uses anonymous public price with seller metadata and returns null for inquiry products', () => {
     const guestDisplayPrice = getProductDisplayPrice(
       { price: 100, originalPrice: 200, brand: 'Abcam' },
       { isFormalMember: false },
@@ -51,8 +52,14 @@ describe('buildProductJsonLd', () => {
       guestDisplayPrice,
       inStock: true,
       pricingMode: 'fixed',
-    }) as { offers?: { price: number } };
-    expect(priced.offers?.price).toBe(100);
+    }) as { offers?: { '@type': string; price: number; itemCondition: string; seller: { '@id': string } } };
+    expect(priced?.offers).toMatchObject({
+      '@type': 'Offer',
+      price: 100,
+      priceCurrency: 'CNY',
+      itemCondition: 'https://schema.org/NewCondition',
+      seller: { '@id': expect.stringContaining('/#organization') },
+    });
 
     const inquiry = buildProductJsonLd({
       name: 'Custom Antibody',
@@ -63,7 +70,50 @@ describe('buildProductJsonLd', () => {
       inStock: true,
       pricingMode: 'inquiry',
     });
-    expect(inquiry).not.toHaveProperty('offers');
+    expect(inquiry).toBeNull();
+  });
+
+  it('emits AggregateOffer when multiple distinct guest variant prices exist', () => {
+    const guestDisplayPrice = getProductDisplayPrice(
+      { price: 120, originalPrice: 200, brand: 'Abcam' },
+      { isFormalMember: false },
+    );
+    const multi = buildProductJsonLd({
+      name: 'GAPDH Antibody',
+      brand: 'Abcam',
+      catalogNumber: 'ab9485',
+      canonicalPath: '/products/ab9485?brand=Abcam',
+      guestDisplayPrice,
+      variantPrices: [120, 260, 480],
+      inStock: true,
+      pricingMode: 'fixed',
+    }) as { offers?: { '@type': string; lowPrice: number; highPrice: number; offerCount: number } };
+    expect(multi?.offers).toMatchObject({
+      '@type': 'AggregateOffer',
+      lowPrice: 120,
+      highPrice: 480,
+      offerCount: 4,
+      priceCurrency: 'CNY',
+    });
+  });
+});
+
+describe('buildTechArticleJsonLd', () => {
+  it('links protocol articles to canonical URL and organization publisher', () => {
+    process.env.NEXT_PUBLIC_SITE_URL = 'https://libereal.cn';
+    const doc = buildTechArticleJsonLd({
+      headline: 'Western Blot 实验指南',
+      description: '完整流程说明。',
+      canonicalPath: '/protocols/western-blot',
+      articleSection: '蛋白检测',
+    });
+    expect(doc).toMatchObject({
+      '@type': 'TechArticle',
+      headline: 'Western Blot 实验指南',
+      url: 'https://libereal.cn/protocols/western-blot',
+      articleSection: '蛋白检测',
+      publisher: { '@id': 'https://libereal.cn/#organization' },
+    });
   });
 });
 

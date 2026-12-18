@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderArticleMarkdown } from '@/lib/seo/article-markdown';
+import { renderArticleMarkdown, resolveArticleImageAttrs } from '@/lib/seo/article-markdown';
 
 describe('renderArticleMarkdown', () => {
   it('moves article body headings down one level and caps them at h6', () => {
@@ -19,5 +19,15 @@ describe('renderArticleMarkdown', () => {
     expect(html).toContain('<img src="diagram.png" alt="figure"');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).not.toContain('<script>');
+  });
+});
+
+describe('resolveArticleImageAttrs', () => {
+  it('rewrites relative src paths and fills missing or empty alt attributes', () => {
+    const html = '<p><img src="cover.png" alt=""><img src="https://cdn.example/a.png"><img src="detail.png" alt="实验示意图"></p>';
+    const resolved = resolveArticleImageAttrs(html, '001-freezer-archaeology', '冰箱考古');
+    expect(resolved).toContain('src="/wechat/articles/001-freezer-archaeology/cover.png" alt="冰箱考古 配图 1"');
+    expect(resolved).toContain('src="https://cdn.example/a.png" alt="冰箱考古 配图 2"');
+    expect(resolved).toContain('src="/wechat/articles/001-freezer-archaeology/detail.png" alt="实验示意图"');
   });
 });

@@ -20,10 +20,28 @@ from pathlib import Path
 ORIGIN = "https://libereal.cn"
 INDEXNOW_ENDPOINT = "https://api.indexnow.org/indexnow"
 BAIDU_ENDPOINT = "http://data.zz.baidu.com/urls"
-BING_PING = "https://www.bing.com/ping"
+BING_SUBMIT_URL_BATCH_ENDPOINT = "https://ssl.bing.com/webmaster/api.svc/json/SubmitUrlbatch"
 LOOKBACK_HOURS = 26
 URL_LIMIT = 10_000
 BAIDU_BATCH = 2000
+BING_API_BATCH = 500
+
+CORE_LANDING_PATHS = (
+    "/",
+    "/products",
+    "/products/categories",
+    "/products/categories/antibodies",
+    "/products/categories/elisa-kits",
+    "/products/categories/western-blot-reagents",
+    "/products/categories/cell-culture-plates",
+    "/products/categories/cell-culture-flasks",
+    "/brands",
+    "/protocols",
+    "/discoveries",
+    "/scenes",
+    "/open-platform",
+    "/faq",
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -31,6 +49,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--app-root",
         default=os.environ.get("LIBEREAL_APP_ROOT", "/www/wwwroot/libereal"),
+    )
+    parser.add_argument(
+        "--include-pages",
+        action="store_true",
+        help="Include core static landing pages and categories in the submission batch.",
     )
     return parser.parse_args()
 
@@ -80,6 +103,8 @@ def list_recent_urls(db_path: str) -> list[str]:
             SELECT catalogNumber, brand
             FROM Product
             WHERE hazardous = 0
+              AND isListed = 1
+              AND deletedAt IS NULL
               AND catalogNumber != ''
               AND brand != ''
               AND name != ''
@@ -201,15 +226,44 @@ def submit_baidu(token: str, site: str, urls: list[str]) -> dict:
     return result
 
 
-def ping_bing_sitemap() -> dict:
-    sitemap = f"{ORIGIN}/sitemap.xml"
-    url = f"{BING_PING}?sitemap={urllib.parse.quote(sitemap, safe='')}"
-    status, _text = http_get(url)
-    if status == 410:
-        return {"ok": True, "skipped": "bing_sitemap_ping_retired"}
-    if status != 200:
-        return {"ok": False, "error": f"bing_sitemap_ping_{status}"}
-    return {"ok": True}
+def core_landing_urls() -> list[str]:
+    return [f"{ORIGIN}{path}" for path in CORE_LANDING_PATHS]
+
+
+def merge_unique_urls(*groups: list[str], limit: int = URL_LIMIT) -> list[str]:
+    seen: set[str] = set()
+    merged: list[str] = []
+    for group in groups:
+        for url in group:
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            merged.append(url)
+            if len(merged) >= limit:
+                return merged
+    return merged
+
+
+def submit_bing_webmaster_api(api_key: str, urls: list[str]) -> dict:
+    if not api_key:
+        return {"submitted": 0, "batches": 0, "skipped": "bing_api_unconfigured"}
+    if not urls:
+        return {"submitted": 0, "batches": 0}
+    endpoint = f"{BING_SUBMIT_URL_BATCH_ENDPOINT}?apikey={urllib.parse.quote(api_key, safe='')}"
+    submitted = 0
+    batches = 0
+    for offset in range(0, len(urls), BING_API_BATCH):
+        batch = urls[offset : offset + BING_API_BATCH]
+        status, text = http_json(endpoint, {"siteUrl": f"{ORIGIN}/", "urlList": batch})
+        if status != 200:
+            return {
+                "submitted": submitted,
+                "batches": batches,
+                "error": f"bing_api_http_{status}:{text[:200]}",
+            }
+        submitted += len(batch)
+        batches += 1
+    return {"submitted": submitted, "batches": batches}
 
 
 def main() -> int:
@@ -217,6 +271,7 @@ def main() -> int:
     app_root = Path(args.app_root)
     env = load_env(app_root / ".env")
     key = env_get(env, "INDEXNOW_KEY")
+    bing_api_key = env_get(env, "BING_WEBMASTER_API_KEY")
     token = env_get(env, "BAIDU_PUSH_TOKEN")
     site = hostname_only(env_get(env, "BAIDU_PUSH_SITE") or ORIGIN)
     db_path = env_get(env, "DATABASE_PATH") or str(app_root / "prisma" / "dev.db")
@@ -224,13 +279,15 @@ def main() -> int:
         public_dir = app_root / "public"
         write_key_file(public_dir / "indexnow-key.txt", key)
         write_key_file(public_dir / f"{key}.txt", key)
-    urls = list_recent_urls(db_path)
+    product_urls = list_recent_urls(db_path)
+    urls = merge_unique_urls(core_landing_urls(), product_urls) if args.include_pages else product_urls
     result = {
         "ok": True,
         "urlCount": len(urls),
         "indexNow": submit_indexnow(key, urls),
+        "bingWebmasterApi": submit_bing_webmaster_api(bing_api_key, urls),
         "baiduPush": submit_baidu(token, site, urls),
-        "sitemapPing": ping_bing_sitemap(),
+        "sitemapPing": {"ok": True, "skipped": "bing_sitemap_ping_retired"},
     }
     result["ok"] = not result["indexNow"].get("error")
     json.dump(result, sys.stdout, ensure_ascii=False)

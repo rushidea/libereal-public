@@ -117,12 +117,18 @@ describe('IndexNow submission', () => {
     expect(body.keyLocation).toBe('https://libereal.cn/indexnow-key-01.txt');
   });
 
-  it('pings the Bing sitemap endpoint with the canonical sitemap URL', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({ ok: true });
+  it('pings the Bing sitemap endpoint and treats retired 410 as skipped', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200 });
     await expect(pingBingSitemap(fetchImpl)).resolves.toEqual({ ok: true });
     expect(String(fetchImpl.mock.calls[0][0])).toContain(
       'sitemap=https%3A%2F%2Flibereal.cn%2Fsitemap.xml',
     );
+
+    const retiredFetch = vi.fn().mockResolvedValue({ ok: false, status: 410 });
+    await expect(pingBingSitemap(retiredFetch)).resolves.toEqual({
+      ok: true,
+      skipped: 'bing_sitemap_ping_retired',
+    });
   });
 });
 

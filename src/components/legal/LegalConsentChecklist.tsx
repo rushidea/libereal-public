@@ -128,7 +128,7 @@ export default function LegalConsentChecklist({
                   <a
                     href={href}
                     target="_blank"
-                    rel="noopener noreferrer"
+                    rel="nofollow noopener noreferrer"
                     className={`inline-flex items-center gap-0.5 font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.textInteractiveActive} hover:underline ${uiSurfaces.focusRing}`}
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -190,7 +190,7 @@ export function LegalDocumentDownloads({ documents, title = '文书下载', comp
               key={doc.id}
               href={href}
               target={isPdf ? '_blank' : undefined}
-              rel={isPdf ? 'noopener noreferrer' : undefined}
+              rel={isPdf ? 'nofollow noopener noreferrer' : undefined}
               className={`flex items-start gap-3 rounded-[var(--brand-border-radius-lg)] p-3 text-sm transition hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
             >
               <FileText className={`mt-0.5 h-4 w-4 flex-shrink-0 ${uiSurfaces.textInteractive}`} />

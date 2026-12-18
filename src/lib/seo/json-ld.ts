@@ -81,6 +81,34 @@ export function buildFaqPageJsonLd(items: FaqJsonLdItem[]) {
   };
 }
 
+export type TechArticleJsonLdInput = {
+  headline: string;
+  description: string;
+  canonicalPath: string;
+  articleSection?: string;
+  inLanguage?: string;
+};
+
+export function buildTechArticleJsonLd(input: TechArticleJsonLdInput) {
+  const origin = getCanonicalSiteOrigin();
+  const url = canonicalSiteUrl(input.canonicalPath);
+  const jsonLd: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'TechArticle',
+    headline: input.headline,
+    description: input.description,
+    url,
+    mainEntityOfPage: url,
+    inLanguage: input.inLanguage ?? 'zh-CN',
+    author: { '@id': `${origin}/#organization` },
+    publisher: { '@id': `${origin}/#organization` },
+  };
+  if (input.articleSection?.trim()) {
+    jsonLd.articleSection = input.articleSection.trim();
+  }
+  return jsonLd;
+}
+
 export type ProductJsonLdInput = {
   name: string;
   brand: string;
@@ -90,12 +118,36 @@ export type ProductJsonLdInput = {
   canonicalPath: string;
   pricingMode?: string | null;
   guestDisplayPrice: ProductDisplayPrice;
+  variantPrices?: number[];
   inStock: boolean;
 };
 
 export function buildProductJsonLd(input: ProductJsonLdInput) {
+  const canOffer =
+    input.pricingMode !== 'inquiry' &&
+    input.guestDisplayPrice.hasPrice &&
+    Number.isFinite(input.guestDisplayPrice.salePrice) &&
+    input.guestDisplayPrice.salePrice > 0;
+
+  // Google Rich Results requires Product markup to include offers, review, or aggregateRating.
+  // Never emit fabricated ratings/reviews or bare Product nodes for inquiry-only SKUs.
+  if (!canOffer) {
+    return null;
+  }
+
+  const origin = getCanonicalSiteOrigin();
   const canonicalUrl = canonicalSiteUrl(input.canonicalPath);
   const image = input.imageUrl ? toAbsoluteCanonicalUrl(input.imageUrl) : undefined;
+  const availability = input.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
+  const seller = { '@id': `${origin}/#organization` };
+
+  const positivePrices = [
+    input.guestDisplayPrice.salePrice,
+    ...(input.variantPrices ?? []),
+  ].filter((price) => Number.isFinite(price) && price > 0);
+  const minPrice = Math.min(...positivePrices);
+  const maxPrice = Math.max(...positivePrices);
+
   const jsonLd: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -111,19 +163,26 @@ export function buildProductJsonLd(input: ProductJsonLdInput) {
   if (input.description?.trim()) jsonLd.description = input.description.trim();
   if (image) jsonLd.image = image;
 
-  const canOffer =
-    input.pricingMode !== 'inquiry' &&
-    input.guestDisplayPrice.hasPrice &&
-    Number.isFinite(input.guestDisplayPrice.salePrice) &&
-    input.guestDisplayPrice.salePrice > 0;
-
-  if (canOffer) {
+  if (positivePrices.length > 1 && minPrice < maxPrice) {
+    jsonLd.offers = {
+      '@type': 'AggregateOffer',
+      lowPrice: minPrice,
+      highPrice: maxPrice,
+      offerCount: positivePrices.length,
+      priceCurrency: 'CNY',
+      availability,
+      url: canonicalUrl,
+      seller,
+    };
+  } else {
     jsonLd.offers = {
       '@type': 'Offer',
       price: input.guestDisplayPrice.salePrice,
       priceCurrency: 'CNY',
-      availability: input.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+      availability,
+      itemCondition: 'https://schema.org/NewCondition',
       url: canonicalUrl,
+      seller,
     };
   }
 

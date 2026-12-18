@@ -119,6 +119,12 @@ const nextConfig: NextConfig = {
           { key: 'Cache-Control', value: 'public, max-age=300, s-maxage=3600' },
         ],
       },
+      {
+        source: '/indexnow-key.txt',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=3600' },
+        ],
+      },
     ];
   },
   // Allow <Image> to load from these external hosts (news thumbnails, vendor CDNs, etc.)

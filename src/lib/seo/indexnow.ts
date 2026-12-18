@@ -113,6 +113,7 @@ export async function submitIndexNowUrls(
   return { submitted, batches };
 }
 
+/** @deprecated Bing retired the unauthenticated sitemap ping endpoint (HTTP 410 Gone); use IndexNow or Bing Webmaster API. */
 export async function pingBingSitemap(
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: boolean; skipped?: string; error?: string }> {
@@ -122,6 +123,9 @@ export async function pingBingSitemap(
   const sitemap = canonicalSiteUrl('/sitemap.xml');
   const pingUrl = `${INDEXNOW_BING_SITEMAP_PING}?sitemap=${encodeURIComponent(sitemap)}`;
   const response = await fetchImpl(pingUrl, { method: 'GET', signal: AbortSignal.timeout(15_000) });
+  if (response.status === 410) {
+    return { ok: true, skipped: 'bing_sitemap_ping_retired' };
+  }
   if (!response.ok) {
     return { ok: false, error: `bing_sitemap_ping_${response.status}` };
   }
