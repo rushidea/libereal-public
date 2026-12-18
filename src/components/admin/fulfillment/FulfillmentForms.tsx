@@ -272,12 +272,16 @@ export function DispatchForm({ view, submit, busy, readAt, canReviewHold }: {
               sha256: read(form, 'heldSha256'),
             } : undefined;
 
+            const checkPhoneLast4 = read(form, 'checkPhoneLast4');
+            const packageLabel = read(form, 'packageLabel');
             submit('dispatch', {
               ...evidence(form),
               route,
               lines,
               carrier: read(form, 'carrier'),
               trackingNumber: read(form, 'trackingNumber'),
+              ...(checkPhoneLast4 ? { checkPhoneLast4 } : {}),
+              ...(packageLabel ? { packageLabel } : {}),
               holdReview,
               feedSource: form.has('feed') ? view.feedSource : null,
             });
@@ -338,6 +342,8 @@ export function DispatchForm({ view, submit, busy, readAt, canReviewHold }: {
               <div className="grid gap-3 sm:grid-cols-2">
                 <Label title="承运方"><input name="carrier" className={inputStyle} /></Label>
                 <Label title="运单号"><input name="trackingNumber" className={inputStyle} /></Label>
+                <Label title="顺丰校验尾号（可选，后4位）"><input name="checkPhoneLast4" maxLength={4} placeholder="顺丰件可填，默认自动取" className={inputStyle} /></Label>
+                <Label title="包裹标签（可选）"><input name="packageLabel" maxLength={40} placeholder="如 常温箱 / 干冰低温箱" className={inputStyle} /></Label>
               </div>
               {view.feedSource && (
                 <label className={`flex items-center gap-2 text-sm ${uiSurfaces.text}`}>

@@ -4,6 +4,7 @@ import { adminPermissionErrorMessage } from '@/data/admin-permission-message';
 import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import type { AlipayPaymentSummary } from '@/data/alipay-payment';
 import type { ShipmentHistory, ShipmentSuggestedBatch } from '@/components/admin/orders/ShipmentPanel';
+import type { SfDisplayStage } from '@/lib/sf-express/types';
 import type { MerchantOrderApprovalPreview } from '@/lib/order-approval';
 import { commerceLineWarningList } from '@/lib/commerce-line-review';
 import type { OrderCreditReviewBadge, OrderCreditReviewSummary } from '@/lib/credit-summary';
@@ -77,6 +78,7 @@ export interface AdminOrderLogisticsSummary {
   latestTrackingNumber: string | null;
   latestRoute: string | null;
   latestStatus: string | null;
+  latestTrackingStage?: SfDisplayStage | null;
   hasException: boolean;
 }
 

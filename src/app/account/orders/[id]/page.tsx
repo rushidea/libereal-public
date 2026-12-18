@@ -1,6 +1,7 @@
 'use client';
 
-import ShipmentProgress from '@/components/customer/ShipmentProgress';
+import OrderLogisticsCard from '@/components/customer/OrderLogisticsCard';
+import type { CustomerTrackingSummary } from '@/lib/sf-express/types';
 
 import { Fragment, use } from 'react';
 
@@ -10,7 +11,7 @@ import { useRouter } from 'next/navigation';
 import OrderAfterSales from '@/components/account/OrderAfterSales';
 import Link from 'next/link';
 import {
-  Truck, XCircle, RotateCcw, User, CreditCard
+  XCircle, RotateCcw, User, CreditCard
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
@@ -72,7 +73,8 @@ type Order = {
   addressSnapshot?: { name: string; phone: string; address: string; institution?: string };
   shipments: Array<{
     id: string; method: string; status: string; carrier?: string; trackingNumber?: string;
-    pickupPoint?: string; contactName?: string; contactPhone?: string; shippedAt?: string; deliveredAt?: string | null; fulfillmentParcel?: { status: string } | null;
+    pickupPoint?: string; contactName?: string; contactPhone?: string; shippedAt?: string; deliveredAt?: string | null;
+    fulfillmentParcel?: { status: string } | null; tracking?: CustomerTrackingSummary | null;
   }>;
   createdAt: string;
   updatedAt: string;
@@ -110,8 +112,6 @@ const STATUS_CONFIG: Record<string, { label: string; tone: 'neutral' | 'success'
   cancelled: { label: '已取消', tone: 'neutral' },
   closed: { label: '关闭', tone: 'neutral' },
 };
-
-const SHIPPING_LABELS: Record<string, string> = { logistics: '物流', self_pickup: '自提', dedicated_delivery: '专送' };
 
 const formatPrice = (price: number) =>
   new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(price);
@@ -279,23 +279,7 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
             </div>
           )}
 
-          <div className="border-t border-gray-100 dark:border-slate-400 pt-4 space-y-3">
-            <p className="text-[length:var(--type-meta)] text-gray-500">发货记录</p>
-            {order.shipments.length === 0 ? (
-              <p className="text-[length:var(--type-body)] text-gray-500">暂未发货</p>
-            ) : order.shipments.map((shipment) => (
-              <div key={shipment.id} className="flex items-start gap-3 text-[length:var(--type-body)]">
-                <Truck className={`w-4 h-4 mt-0.5 ${uiSurfaces.textInteractive}`} />
-                <div>
-                  <p className="font-medium text-gray-800 dark:text-slate-900">{SHIPPING_LABELS[shipment.method] || shipment.method}</p>
-                  {shipment.trackingNumber && <p className="text-gray-600">{shipment.carrier || '物流'} · {shipment.trackingNumber}</p>}
-                  <ShipmentProgress shipment={shipment}/>
-                  {shipment.pickupPoint && <p className="text-gray-600">{shipment.pickupPoint}</p>}
-                  {shipment.contactName && <p className="text-gray-600">{shipment.contactName} {shipment.contactPhone || ''}</p>}
-                </div>
-              </div>
-            ))}
-          </div>
+          <OrderLogisticsCard orderId={order.id} initialShipments={order.shipments} />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">

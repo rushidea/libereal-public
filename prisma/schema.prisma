@@ -617,6 +617,7 @@ model Order {
   rebatePointsPolicyVersion   String? @map("rebate_points_policy_version")
   researchGroup       ResearchGroup? @relation(fields: [pointsGroupId], references: [id], onDelete: SetNull)
   fulfillmentParcels FulfillmentParcel[]
+  shipmentTrackings  ShipmentTracking[]
 
   cashPostings CustomerCashPosting[]
   invoicePlans FinanceInvoicePlan[]
@@ -730,6 +731,7 @@ model Shipment {
   order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   items          ShipmentItem[]
   fulfillmentParcel FulfillmentParcel?
+  tracking       ShipmentTracking?
 
   @@unique([orderId, idempotencyKey])
 
@@ -2129,6 +2131,7 @@ model FulfillmentParcel {
   shipment           Shipment? @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
   lines              FulfillmentParcelLine[]
   events             FulfillmentEvent[]
+  tracking           ShipmentTracking?
 
   @@index([orderId, createdAt])
   @@index([feedSource, carrier, trackingNumber])
@@ -2405,4 +2408,79 @@ model PriceTraceEntry {
   @@index([resourceType, resourceId])
   @@index([anchorId])
   @@index([createdAt])
+}
+
+model ShipmentTracking {
+  id                  String                 @id @default(cuid())
+  orderId             String
+  shipmentId          String?                @unique
+  fulfillmentParcelId String?                @unique
+  direction           String                 @default("outbound") // outbound | inbound
+  carrierCode         String                 @default("SF")
+  waybillNo           String
+  checkPhoneLast4     String?
+  packageLabel        String?
+  firstStatusCode     String?
+  secondaryStatusCode String?
+  latestOpCode        String?
+  latestRemark        String?
+  latestAcceptAddress String?
+  latestAcceptTime    DateTime?
+  displayStage        String                 @default("pending_pickup") // pending_pickup | collected | in_transit | delivering | signed | exception | voided
+  isFinalStatus       Boolean                @default(false)
+  isException         Boolean                @default(false)
+  exceptionReasonCode String?
+  emptyReason         String?                // not_collected_yet | phone_mismatch_or_no_permission | expired_over_90d
+  lastSyncAt          DateTime?
+  nextSyncAt          DateTime?
+  syncFailCount       Int                    @default(0)
+  syncFailReason      String?
+  shippedAt           DateTime?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  order               Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  shipment            Shipment?              @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  fulfillmentParcel   FulfillmentParcel?     @relation(fields: [fulfillmentParcelId], references: [id], onDelete: Cascade)
+  nodes               ShipmentTrackingNode[]
+
+  @@index([orderId, createdAt])
+  @@index([waybillNo])
+  @@index([carrierCode, isFinalStatus, nextSyncAt])
+  @@index([isException, updatedAt])
+  @@index([direction, isFinalStatus, nextSyncAt])
+}
+
+model ShipmentTrackingNode {
+  id                  String           @id @default(cuid())
+  trackingId          String
+  waybillNo           String
+  acceptTime          DateTime
+  acceptAddress       String?
+  opCode              String?
+  remark              String
+  firstStatusCode     String?
+  secondaryStatusCode String?
+  reasonCode          String?
+  nodeHash            String
+  source              String           @default("pull") // pull | push
+  createdAt           DateTime         @default(now())
+  tracking            ShipmentTracking @relation(fields: [trackingId], references: [id], onDelete: Cascade)
+
+  @@unique([trackingId, nodeHash])
+  @@index([trackingId, acceptTime])
+}
+
+model SfApiLog {
+  id            String   @id @default(cuid())
+  requestId     String
+  serviceCode   String
+  batchSize     Int
+  apiResultCode String?
+  errorCode     String?
+  latencyMs     Int
+  isSuccess     Boolean
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([isSuccess, createdAt])
 }

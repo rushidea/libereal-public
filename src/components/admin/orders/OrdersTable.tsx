@@ -26,19 +26,24 @@ export type OrdersTableProps = {
 };
 
 const LOGISTICS_STATUS_LABELS: Record<string, string> = {
+  pending_pickup: '待揽收',
+  collected: '已揽收',
   dispatched: '已发出',
   in_transit: '运输中',
+  delivering: '派送中',
   partially_received: '部分签收',
   delivered: '已签收',
+  signed: '已签收',
   exception: '物流异常',
   shortfall: '短失核实',
+  voided: '已作废',
   shipped: '已发货',
   pending: '待发',
 };
 
 function logisticsBadgeClass(status: string | null | undefined, hasException: boolean): string {
   if (hasException || status === 'exception' || status === 'shortfall') return uiSurfaces.badgeError;
-  if (status === 'delivered') return uiSurfaces.badgeSuccess;
+  if (status === 'delivered' || status === 'signed') return uiSurfaces.badgeSuccess;
   if (status === 'partially_received') return uiSurfaces.badgeWarning;
   return uiSurfaces.badgeInfo;
 }
@@ -46,15 +51,16 @@ function logisticsBadgeClass(status: string | null | undefined, hasException: bo
 function renderLogisticsCell(order: AdminOrderRecord) {
   const summary = order.logisticsSummary;
   if (summary && summary.parcelCount > 0) {
+    const effectiveStatus = summary.latestTrackingStage ?? summary.latestStatus;
     const statusLabel = summary.hasException
       ? '物流异常'
-      : summary.latestStatus
-        ? (LOGISTICS_STATUS_LABELS[summary.latestStatus] ?? summary.latestStatus)
+      : effectiveStatus
+        ? (LOGISTICS_STATUS_LABELS[effectiveStatus] ?? effectiveStatus)
         : '已发运';
     return (
       <div className="space-y-1 text-left">
         <div className="flex flex-wrap items-center gap-1">
-          <span className={logisticsBadgeClass(summary.latestStatus, summary.hasException)}>
+          <span className={logisticsBadgeClass(effectiveStatus, summary.hasException)}>
             {summary.hasException && <AlertTriangle className="mr-0.5 inline h-3 w-3" aria-hidden="true" />}
             {statusLabel}
           </span>

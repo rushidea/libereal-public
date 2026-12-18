@@ -24,6 +24,7 @@ import { requireAdmin } from '@/lib/session';
 import { getLatestAlipayAttempt, merchantOrderApprovalPreview, ORDER_APPROVAL_INCLUDE, orderApprovalConflict, verifyMerchantOrderAcceptance } from '@/lib/order-approval';
 import { authorizeAdminOrderMutation, consumeAdminOrderStepUp, extractStepUpToken } from '@/lib/admin-order-step-up';
 import { writeAuditLog } from '@/lib/audit';
+import { serializeAdminTracking } from '@/lib/sf-express/sync-service';
 import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { refundOrderPointsProportionally, requirePointsRefund, POINTS_REFUND_FAILED } from '@/lib/points-checkout-service';
 import {
@@ -42,14 +43,23 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       include: {
         ...ORDER_APPROVAL_INCLUDE,
         statusHistory: { orderBy: { createdAt: 'asc' } },
-        shipments: { orderBy: { createdAt: 'desc' }, omit: { idempotencyKey: true, idempotencyFingerprint: true }, include: { items: true } },
+        shipments: {
+          orderBy: { createdAt: 'desc' },
+          omit: { idempotencyKey: true, idempotencyFingerprint: true },
+          include: {
+            items: true,
+            tracking: {
+              include: { nodes: { orderBy: [{ acceptTime: 'desc' }, { id: 'desc' }] } },
+            },
+          },
+        },
         events: { orderBy: { createdAt: 'asc' } },
       },
     });
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
-    const { orderItems, paymentAttempts, ...rest } = order;
+    const { orderItems, paymentAttempts, shipments, ...rest } = order;
     const now = new Date();
     const activeReservations = await prisma.inventoryReservation.findMany({
       where: { orderId: order.id, status: 'active' },
@@ -87,6 +97,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({
       order: {
         ...rest,
+        shipments: shipments.map((s) => ({
+          ...s,
+          tracking: serializeAdminTracking(s.tracking),
+        })),
         inquiry: undefined,
         receivable: undefined,
         items: orderItems.map((item) => {
