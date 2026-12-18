@@ -23,6 +23,8 @@ import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data
 import { summarizeCustomerCredit } from '@/lib/customer-credit';
 import type { OrderCreditReviewBadge } from '@/lib/credit-summary';
 import { orderAutoCloseAt } from '@/lib/order-auto-close';
+import { computeStagnationCategory } from '@/lib/sf-express/status-dictionary';
+import type { SfDisplayStage } from '@/lib/sf-express/types';
 import { initialOrderStatus } from '@/lib/order-domain';
 import { isOrderIdUniqueConflict, ORDER_NUMBER_BUSY_ERROR, withAllocatedOrderNumber } from '@/data/order-number';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
@@ -55,13 +57,39 @@ const orderListSelect = {
   },
   shipments: {
     orderBy: { createdAt: 'desc' },
-    select: { id: true, method: true, status: true, carrier: true, trackingNumber: true, shippedAt: true, deliveredAt: true },
+    select: {
+      id: true, method: true, status: true, carrier: true, trackingNumber: true, shippedAt: true, deliveredAt: true,
+      tracking: {
+        select: {
+          displayStage: true, isFinalStatus: true, isException: true, syncFailCount: true,
+          latestAcceptTime: true, shippedAt: true, createdAt: true,
+        },
+      },
+    },
   },
   fulfillmentParcels: {
     orderBy: { dispatchedAt: 'desc' },
-    select: { id: true, shipmentId: true, route: true, status: true, carrier: true, trackingNumber: true, dispatchedAt: true },
+    select: {
+      id: true, shipmentId: true, route: true, status: true, carrier: true, trackingNumber: true, dispatchedAt: true,
+      tracking: {
+        select: {
+          displayStage: true, isFinalStatus: true, isException: true, syncFailCount: true,
+          latestAcceptTime: true, shippedAt: true, createdAt: true,
+        },
+      },
+    },
   },
 } satisfies Prisma.OrderSelect;
+
+type OrderListTrackingRow = {
+  displayStage: string;
+  isFinalStatus: boolean;
+  isException: boolean;
+  syncFailCount: number;
+  latestAcceptTime: Date | null;
+  shippedAt: Date | null;
+  createdAt: Date;
+} | null;
 
 type OrderListShipmentRow = {
   id: string;
@@ -71,6 +99,7 @@ type OrderListShipmentRow = {
   trackingNumber: string | null;
   shippedAt: Date | null;
   deliveredAt: Date | null;
+  tracking?: OrderListTrackingRow;
 };
 
 type OrderListParcelRow = {
@@ -81,6 +110,7 @@ type OrderListParcelRow = {
   carrier: string | null;
   trackingNumber: string | null;
   dispatchedAt: Date;
+  tracking?: OrderListTrackingRow;
 };
 
 function buildOrderLogisticsSummary(
@@ -100,6 +130,14 @@ function buildOrderLogisticsSummary(
   const topShipmentTs = topShipment?.shippedAt ? new Date(topShipment.shippedAt).getTime() : 0;
   const useParcel = Boolean(topParcel) && (!topShipment || topParcelTs >= topShipmentTs);
   const linkedShipment = topParcel?.shipmentId ? shipmentById.get(topParcel.shipmentId) : undefined;
+  const topTracking = useParcel
+    ? (topParcel?.tracking ?? linkedShipment?.tracking ?? null)
+    : (topShipment?.tracking ?? null);
+
+  const now = new Date();
+  const hasSfAlert = [...safeShipments, ...safeParcels].some(
+    (row) => Boolean(row.tracking && computeStagnationCategory(row.tracking, now) !== null),
+  );
 
   return {
     parcelCount: safeParcels.length + unlinkedShipments.length,
@@ -112,7 +150,8 @@ function buildOrderLogisticsSummary(
       : (topShipment?.trackingNumber || null),
     latestRoute: useParcel ? (topParcel?.route ?? null) : (topShipment?.method ?? null),
     latestStatus: useParcel ? (topParcel?.status ?? null) : (topShipment?.status ?? null),
-    hasException: safeParcels.some((p) => p.status === 'exception' || p.status === 'shortfall'),
+    latestTrackingStage: (topTracking?.displayStage as SfDisplayStage | undefined) ?? null,
+    hasException: safeParcels.some((p) => p.status === 'exception' || p.status === 'shortfall') || hasSfAlert,
   };
 }
 

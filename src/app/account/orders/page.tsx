@@ -1,6 +1,7 @@
 'use client';
 
-import ShipmentProgress from '@/components/customer/ShipmentProgress';
+import ShipmentProgress, { OrderListLogisticsBadge } from '@/components/customer/ShipmentProgress';
+import type { CustomerTrackingSummary } from '@/lib/sf-express/types';
 
 import React, { useEffect, useLayoutEffect, useMemo, useState, useRef, Suspense, startTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -76,7 +77,8 @@ type Order = {
   adjustments: Array<{ id: string; label: string; amount: number; reason?: string | null }>;
   shipments: Array<{
     id: string; method: string; carrier?: string; trackingNumber?: string; pickupPoint?: string;
-    contactName?: string; contactPhone?: string; shippedAt?: string; deliveredAt?: string | null; fulfillmentParcel?: { status: string } | null;
+    contactName?: string; contactPhone?: string; shippedAt?: string; deliveredAt?: string | null;
+    fulfillmentParcel?: { status: string } | null; tracking?: CustomerTrackingSummary | null;
   }>;
   createdAt: string;
   updatedAt: string;
@@ -384,6 +386,9 @@ function OrdersContent({ viewer }: { viewer: string }) {
                             {order.status === 'pending' && order.creditReviewPending && (
                               <StatusDot label="待授信审核" tone="warning" />
                             )}
+                            {order.shipments?.length > 0 && (
+                              <OrderListLogisticsBadge orderId={order.id} shipments={order.shipments} />
+                            )}
                             {order.payment && <AlipayPaymentStatusView payment={order.payment} compact />}
                           </div>
                         </td>
@@ -537,6 +542,9 @@ function OrdersContent({ viewer }: { viewer: string }) {
                       <StatusDot label={STATUS_LABELS[displayedOrderStatus(order)] || order.status} tone={STATUS_TONES[displayedOrderStatus(order)]} />
                       {order.status === 'pending' && order.creditReviewPending && (
                         <StatusDot label="待授信审核" tone="warning" />
+                      )}
+                      {order.shipments?.length > 0 && (
+                        <div className="mt-1"><OrderListLogisticsBadge orderId={order.id} shipments={order.shipments} /></div>
                       )}
                       {order.payment && <div className="mt-1.5"><AlipayPaymentStatusView payment={order.payment} compact /></div>}
                     </div>

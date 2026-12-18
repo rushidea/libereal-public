@@ -6,6 +6,7 @@ import { workbenchControl, workbenchCompactControl } from '@/components/admin/wo
 import { useToast } from '@/context/ToastContext';
 import { ORDER_STATUS_LABELS } from '@/lib/order-domain';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import SfTrackingInlineBlock from '@/components/admin/fulfillment/SfTrackingInlineBlock';
 import {
   actionStyle,
   DispatchForm,
@@ -382,6 +383,17 @@ export default function FulfillmentPanel({
                       </li>
                     ))}
                   </ul>
+
+                  <SfTrackingInlineBlock
+                    carrier={parcel.carrier}
+                    trackingNumber={parcel.trackingNumber}
+                    tracking={parcel.tracking}
+                    directionLabel={parcel.route === 'supplier_to_libereal' ? '供方入仓' : '发往客户'}
+                    patchUrl={`/api/admin/fulfillment/parcels/${encodeURIComponent(parcel.id)}/tracking`}
+                    refreshUrl={`/api/admin/fulfillment/parcels/${encodeURIComponent(parcel.id)}/tracking/refresh`}
+                    canWrite={canWrite}
+                    onUpdated={async () => { await refresh(); await onUpdated(); }}
+                  />
 
                   <details className="rounded-[var(--brand-border-radius)] border border-[var(--border-subtle)] px-2.5 py-1.5">
                     <summary className={`cursor-pointer text-xs font-medium ${uiSurfaces.textInteractive}`}>物流进展和凭据</summary>

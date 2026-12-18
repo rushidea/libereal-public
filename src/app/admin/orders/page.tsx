@@ -6,6 +6,7 @@ import { Wallet } from 'lucide-react';
 import { useAdminBatchAction } from '@/components/admin/AdminBatchToolbar';
 import { isAdminMfaStepUpResponse, useAdminMfaStepUp } from '@/components/admin/AdminMfaStepUpDialog';
 import CarrierNoticeQueue from '@/components/admin/fulfillment/CarrierNoticeQueue';
+import SfExceptionQueue from '@/components/admin/fulfillment/SfExceptionQueue';
 import {
   AdminConfirmDialog,
   AdminFilterBar,
@@ -77,6 +78,7 @@ function OrdersWorkbench() {
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [receivableSummary, setReceivableSummary] = useState<{ count: number; amount: number } | null>(null);
   const [noticeCount, setNoticeCount] = useState<number | null>(null);
+  const [sfExceptionCount, setSfExceptionCount] = useState<number | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(ADMIN_ORDER_LIST_PAGE_SIZE);
@@ -484,8 +486,8 @@ function OrdersWorkbench() {
               className={`inline-flex items-center gap-1.5 rounded-[var(--brand-border-radius)] px-3 text-[13px] font-medium ${uiSurfaces.ghostPill} ${workbenchControl} ${active ? workbenchSelected : ''}`}
             >
               <span>{item.label}</span>
-              {item.id === 'notices' && noticeCount !== null && noticeCount > 0 && (
-                <span className={`tabular-nums ${uiSurfaces.badgeWarning}`}>{noticeCount}</span>
+              {item.id === 'notices' && ((noticeCount ?? 0) + (sfExceptionCount ?? 0)) > 0 && (
+                <span className={`tabular-nums ${uiSurfaces.badgeWarning}`}>{(noticeCount ?? 0) + (sfExceptionCount ?? 0)}</span>
               )}
             </button>
           );
@@ -493,18 +495,21 @@ function OrdersWorkbench() {
       </div>
 
       {noticesTab ? (
-        <CarrierNoticeQueue
-          embedded
-          onCountLoaded={setNoticeCount}
-          onSearchTracking={(trackingNumber) => {
-            setTab('active');
-            setSearch(trackingNumber);
-            setStatusFilter('');
-            setPage(1);
-            setResetKey((k) => k + 1);
-            router.push('/admin/orders?search=' + encodeURIComponent(trackingNumber));
-          }}
-        />
+        <div className="space-y-4">
+          <SfExceptionQueue onCountLoaded={setSfExceptionCount} />
+          <CarrierNoticeQueue
+            embedded
+            onCountLoaded={setNoticeCount}
+            onSearchTracking={(trackingNumber) => {
+              setTab('active');
+              setSearch(trackingNumber);
+              setStatusFilter('');
+              setPage(1);
+              setResetKey((k) => k + 1);
+              router.push('/admin/orders?search=' + encodeURIComponent(trackingNumber));
+            }}
+          />
+        </div>
       ) : (
         <>
           {receivableView && (

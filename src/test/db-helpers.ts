@@ -1028,6 +1028,9 @@ export function getTestDb(): Database.Database {
   if (!fulfillmentLineColumns.some(column=>column.name==='afterSaleApprovalId')) {
     _db.exec(readFileSync(resolve('prisma/migrations/20261123050000_after_sale_exchange_source/migration.sql'), 'utf8'));
   }
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ShipmentTracking'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261218160000_add_sf_express_logistics_tracking/migration.sql'), 'utf8'));
+  }
   return _db;
 }
 
@@ -1155,6 +1158,9 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM FulfillmentParcelLine;
     DELETE FROM AfterSaleEvent;
     DELETE FROM AfterSaleCase;
+    DELETE FROM ShipmentTrackingNode;
+    DELETE FROM ShipmentTracking;
+    DELETE FROM SfApiLog;
     DELETE FROM FulfillmentParcel;
     DELETE FROM PurchaseReplacementLine;
     DELETE FROM PurchaseActivity;

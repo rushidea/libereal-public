@@ -14,6 +14,8 @@ import { availableReceipt, confirmPreview, inputObject, optionalText, parcelIncl
 import { receiptInventoryOptions } from '@/lib/fulfillment-stock';
 import { historicalShipmentWorkspace } from '@/lib/fulfillment-legacy';
 import { pendingLegacyInventory } from '@/lib/fulfillment-legacy-stock';
+import { isSfExpressCarrier, normalizePhoneLast4 } from '@/lib/sf-express/config';
+import { ensureShipmentTracking, serializeAdminTracking } from '@/lib/sf-express/sync-service';
 
 export { previewParcelEvent, recordParcelEvent } from '@/lib/fulfillment-events';
 
@@ -69,7 +71,14 @@ function dispatchInput(raw: unknown) {
   if (feedSource && (!trackingNumber || feedSource !== configuredCarrier()?.source)) {
     throw new PurchaseError('该物流信息来源尚未配置或缺少运单号', 400);
   }
+  const checkPhoneLast4 = optionalText(input.checkPhoneLast4, '顺丰校验尾号');
+  if (checkPhoneLast4 && !/^\d{4}$/.test(checkPhoneLast4)) {
+    throw new PurchaseError('顺丰校验尾号须为 4 位数字', 400);
+  }
+  const packageLabel = optionalText(input.packageLabel, '包裹标签')?.slice(0, 40) ?? null;
   return { requestId: requiredText(input.requestId, '操作编号'), route, lines, carrier, trackingNumber, feedSource,
+    ...(checkPhoneLast4 ? { checkPhoneLast4 } : {}),
+    ...(packageLabel ? { packageLabel } : {}),
     holdReview:reviewLateDispatch(input.holdReview), ...shipmentEvidence(input) };
 }
 
@@ -212,9 +221,18 @@ export async function fulfillmentWorkspace(tx: Db, orderId: string, dispatchedAt
         carrier: parcel.carrier, trackingNumber: parcel.trackingNumber });
     }
   }
+  const parcelIds = parcels.map((p) => p.id);
+  const trackings = parcelIds.length
+    ? await tx.shipmentTracking.findMany({
+        where: { fulfillmentParcelId: { in: parcelIds } },
+        include: { nodes: { orderBy: [{ acceptTime: 'desc' }, { id: 'desc' }] } },
+      })
+    : [];
+  const trackingByParcelId = new Map(trackings.map((t) => [t.fulfillmentParcelId, serializeAdminTracking(t)]));
+
   const workspaceParcels=parcels.map(parcel=>{
     const holdFacts=dispatchHoldFacts(parcel.events);
-    return {...parcel,holdFacts,lines:parcel.lines.map(line=>({...line,balance:parcelLineBalance(line),
+    return {...parcel,holdFacts,tracking: trackingByParcelId.get(parcel.id) ?? null,lines:parcel.lines.map(line=>({...line,balance:parcelLineBalance(line),
       receipts:line.receipts.map(receipt=>({...receipt,remaining:availableReceipt(receipt),
         disposable:forwardableHeldReceipt(holdFacts.find(hold=>hold.parcelLineId===line.id),receipt)})),
     }))};
@@ -399,5 +417,18 @@ export async function dispatchParcel(tx: Db, orderId: string, raw: unknown, acto
     source:row.holdSource,assignments:row.holdAssignments,
   }] : []),input,actor);
   await reconcilePendingForParcel(tx, parcel);
+  if (isSfExpressCarrier(input.carrier, input.trackingNumber)) {
+    await ensureShipmentTracking(tx, {
+      orderId,
+      shipmentId,
+      fulfillmentParcelId: parcel.id,
+      direction: input.route === 'supplier_to_libereal' ? 'inbound' : 'outbound',
+      carrier: input.carrier,
+      trackingNumber: input.trackingNumber,
+      checkPhoneLast4: normalizePhoneLast4('checkPhoneLast4' in input ? input.checkPhoneLast4 : null),
+      packageLabel: 'packageLabel' in input ? input.packageLabel ?? null : null,
+      shippedAt: occurred,
+    });
+  }
   return tx.fulfillmentParcel.findUniqueOrThrow({ where: { id: parcel.id }, include: parcelInclude });
 }

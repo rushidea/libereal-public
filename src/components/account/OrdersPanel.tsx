@@ -3,6 +3,8 @@
 import { EmptyState } from '@/components/ui/EmptyState';
 import { RelativeTime } from '@/components/ui/RelativeTime';
 import { StatusDot } from '@/components/ui/StatusDot';
+import ShipmentProgress, { OrderListLogisticsBadge } from '@/components/customer/ShipmentProgress';
+import type { CustomerTrackingSummary } from '@/lib/sf-express/types';
 
 import React, { useState, useEffect } from 'react';
 import { Package, Search, Filter, Truck, Eye } from 'lucide-react';
@@ -44,7 +46,10 @@ type Order = {
   paymentMethod?: string;
   paidAt?: string | null;
   payment?: AlipayPaymentSummary | null;
-  shipments: Array<{ id: string; method: string; carrier?: string; trackingNumber?: string; pickupPoint?: string }>;
+  shipments: Array<{
+    id: string; method: string; carrier?: string; trackingNumber?: string; pickupPoint?: string;
+    deliveredAt?: string | null; fulfillmentParcel?: { status: string } | null; tracking?: CustomerTrackingSummary | null;
+  }>;
   createdAt: string;
   updatedAt: string;
   leadTime?: string;
@@ -197,6 +202,9 @@ export default function OrdersPanel() {
                         {order.status === 'pending' && order.creditReviewPending && (
                           <StatusDot label="待授信审核" tone="warning" />
                         )}
+                        {order.shipments?.length > 0 && (
+                          <OrderListLogisticsBadge orderId={order.id} shipments={order.shipments} />
+                        )}
                       </div>
                     </td>
                     <td className={`px-4 py-3 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}><RelativeTime value={order.createdAt} /></td>
@@ -218,7 +226,12 @@ export default function OrdersPanel() {
                             {order.shipments.length === 0 ? <p className={`text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>暂未发货</p> : order.shipments.map((shipment) => (
                               <div key={shipment.id} className={`flex items-center gap-2 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
                                 <Truck className={`h-4 w-4 ${uiSurfaces.textQuaternary}`} />
-                                <span>{SHIPPING_LABELS[shipment.method] || shipment.method}{shipment.carrier ? ` · ${shipment.carrier}` : ''}{shipment.trackingNumber ? ` · ${shipment.trackingNumber}` : ''}</span>
+                                <span>
+                                  {SHIPPING_LABELS[shipment.method] || shipment.method}
+                                  {shipment.carrier ? ` · ${shipment.carrier}` : ''}
+                                  {shipment.trackingNumber ? ` · ${shipment.trackingNumber}` : ''}
+                                  <ShipmentProgress shipment={shipment} />
+                                </span>
                               </div>
                             ))}
                           </div>

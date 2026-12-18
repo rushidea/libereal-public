@@ -7,6 +7,9 @@ import { useAdminMfaAction } from '@/components/admin/workbench';
 import { workbenchControl, workbenchCompactControl } from '@/components/admin/workbench/workbench-styles';
 import { useToast } from '@/context/ToastContext';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import SfTrackingInlineBlock from '@/components/admin/fulfillment/SfTrackingInlineBlock';
+import { isSfExpressCarrier } from '@/lib/sf-express/config';
+import type { AdminTrackingDiagnosticView } from '@/lib/sf-express/types';
 
 export type ShipmentSuggestedBatch = {
   batchId: string;
@@ -33,6 +36,7 @@ export type ShipmentHistory = {
   pickupPoint?: string | null;
   shippedAt?: string | null;
   items?: ShipmentHistoryItem[];
+  tracking?: AdminTrackingDiagnosticView | null;
 };
 
 export type ShipmentPanelOrderItem = {
@@ -324,6 +328,8 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
   const batchRefreshNotice = '库存批次信息已更新，请重新确认批次分配后再提交。';
   const [carrier, setCarrier] = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');
+  const [checkPhoneLast4, setCheckPhoneLast4] = useState('');
+  const [packageLabel, setPackageLabel] = useState('');
   const [drafts, setDrafts] = useState<Record<string, ShipmentDraft>>({});
   const [prevOrderItems, setPrevOrderItems] = useState(orderItems);
   const [submitting, setSubmitting] = useState(false);
@@ -400,6 +406,8 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
         ? crypto.randomUUID()
         : `shipment-${Date.now()}-${Math.random().toString(36).slice(2)}`);
       submissionKeyRef.current = submissionKey;
+      const trimmedPhoneLast4 = checkPhoneLast4.trim();
+      const trimmedPackageLabel = packageLabel.trim();
       const result = await runWithMfa(async (stepUpToken) => {
         const response = await fetch(`/api/admin/orders/${encodeURIComponent(order.id)}/shipments`, {
           method: 'POST',
@@ -408,6 +416,8 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
             method: 'logistics',
             carrier: carrier.trim(),
             trackingNumber: trackingNumber.trim(),
+            ...(trimmedPhoneLast4 ? { checkPhoneLast4: trimmedPhoneLast4 } : {}),
+            ...(trimmedPackageLabel ? { packageLabel: trimmedPackageLabel } : {}),
             items: checked.lines,
             idempotencyKey: submissionKey,
             ...(stepUpToken ? { stepUpToken } : {}),
@@ -431,6 +441,8 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
       submissionKeyRef.current = null;
       setCarrier('');
       setTrackingNumber('');
+      setCheckPhoneLast4('');
+      setPackageLabel('');
       setDrafts({});
       show('发货单已创建。', 'success');
       await refreshOrder();
@@ -490,6 +502,15 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
               </div>
             );
           })}
+          <SfTrackingInlineBlock
+            carrier={shipment.carrier}
+            trackingNumber={shipment.trackingNumber}
+            tracking={shipment.tracking}
+            patchUrl={`/api/admin/orders/${encodeURIComponent(order.id)}/shipments/${encodeURIComponent(shipment.id)}/tracking`}
+            refreshUrl={`/api/admin/orders/${encodeURIComponent(order.id)}/shipments/${encodeURIComponent(shipment.id)}/tracking/refresh`}
+            canWrite={canWriteOrders}
+            onUpdated={async () => { await fetchData(); }}
+          />
         </div>
       )) : <p className={`text-sm ${uiSurfaces.textSecondary}`}>暂未发货</p>}
 
@@ -529,7 +550,16 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className={`text-xs ${uiSurfaces.textSecondary}`}>
-              <span className="mb-1 block">物流公司</span>
+              <span className="mb-1 flex items-center justify-between gap-2">
+                <span>物流公司</span>
+                <button
+                  type="button"
+                  onClick={() => setCarrier('顺丰速运')}
+                  className={`text-[11px] font-medium underline ${uiSurfaces.textInteractive}`}
+                >
+                  填顺丰速运
+                </button>
+              </span>
               <input aria-label="物流公司" value={carrier} onChange={(event) => setCarrier(event.target.value)} placeholder="物流公司" className={`w-full px-3 py-1.5 text-sm ${uiSurfaces.input} ${workbenchCompactControl}`} />
             </label>
             <label className={`text-xs ${uiSurfaces.textSecondary}`}>
@@ -537,6 +567,32 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
               <input aria-label="运单号" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} placeholder="运单号" className={`w-full px-3 py-1.5 text-sm font-mono ${uiSurfaces.input} ${workbenchCompactControl}`} />
             </label>
           </div>
+          {isSfExpressCarrier(carrier, trackingNumber) && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className={`text-xs ${uiSurfaces.textSecondary}`}>
+                <span className="mb-1 block">顺丰校验尾号（可选，默认取收货人后4位）</span>
+                <input
+                  aria-label="顺丰校验尾号"
+                  value={checkPhoneLast4}
+                  maxLength={4}
+                  onChange={(event) => setCheckPhoneLast4(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                  placeholder="4位数字"
+                  className={`w-full px-3 py-1.5 text-sm font-mono ${uiSurfaces.input} ${workbenchCompactControl}`}
+                />
+              </label>
+              <label className={`text-xs ${uiSurfaces.textSecondary}`}>
+                <span className="mb-1 block">包裹标签（可选）</span>
+                <input
+                  aria-label="包裹标签"
+                  value={packageLabel}
+                  maxLength={40}
+                  onChange={(event) => setPackageLabel(event.target.value)}
+                  placeholder="如 常温箱 / 干冰低温箱"
+                  className={`w-full px-3 py-1.5 text-sm ${uiSurfaces.input} ${workbenchCompactControl}`}
+                />
+              </label>
+            </div>
+          )}
           <div className="space-y-3">
             {shippableItems.map((item) => {
               const draft = getDraft(item);

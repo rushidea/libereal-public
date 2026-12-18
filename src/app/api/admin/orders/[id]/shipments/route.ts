@@ -6,6 +6,8 @@ import { ensureLocalStockShipment } from '@/lib/fulfillment-legacy';
 import { requireAdmin } from '@/lib/session';
 import { assertShipmentTransition, fulfillmentStatus, validateShipmentItems } from '@/lib/order-domain';
 import { shipOrderInventory, type ShippingChoice } from '@/lib/inventory';
+import { isSfExpressCarrier, normalizePhoneLast4 } from '@/lib/sf-express/config';
+import { ensureShipmentTracking } from '@/lib/sf-express/sync-service';
 
 const METHODS = ['logistics', 'self_pickup', 'dedicated_delivery'];
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -18,6 +20,8 @@ type ShipmentRequestBody = {
   contactName?: unknown;
   contactPhone?: unknown;
   note?: unknown;
+  checkPhoneLast4?: unknown;
+  packageLabel?: unknown;
   items?: unknown;
   idempotencyKey?: unknown;
   stepUpToken?: unknown;
@@ -51,6 +55,8 @@ function requestFingerprint(body: ShipmentRequestBody): string {
     contactName: textOrNull(body.contactName),
     contactPhone: textOrNull(body.contactPhone),
     note: textOrNull(body.note),
+    ...(textOrNull(body.checkPhoneLast4) ? { checkPhoneLast4: textOrNull(body.checkPhoneLast4) } : {}),
+    ...(textOrNull(body.packageLabel) ? { packageLabel: textOrNull(body.packageLabel) } : {}),
     items,
   });
   return createHash('sha256').update(normalized).digest('hex');
@@ -115,6 +121,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (method === 'self_pickup' && !textOrNull(body.pickupPoint)) {
       return NextResponse.json({ error: '自提点不能为空' }, { status: 400 });
     }
+    const rawCheckPhoneLast4 = textOrNull(body.checkPhoneLast4);
+    if (rawCheckPhoneLast4 && !/^\d{4}$/.test(rawCheckPhoneLast4)) {
+      return NextResponse.json({ error: '顺丰校验尾号须为 4 位数字', code: 'INVALID_CHECK_PHONE_LAST4' }, { status: 400 });
+    }
+    const rawPackageLabel = textOrNull(body.packageLabel)?.slice(0, 40) ?? null;
 
     const stepUpFailure = await consumeAdminOrderStepUp(admin, stepUpToken);
     if (stepUpFailure) return stepUpFailure;
@@ -165,6 +176,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         idempotencyFingerprint: key ? fingerprint : null,
         items: { create: tracedItems },
       } });
+
+      if (isSfExpressCarrier(shipment.carrier, shipment.trackingNumber)) {
+        await ensureShipmentTracking(tx, {
+          orderId: id,
+          shipmentId: shipment.id,
+          direction: 'outbound',
+          carrier: shipment.carrier,
+          trackingNumber: shipment.trackingNumber,
+          checkPhoneLast4: normalizePhoneLast4(rawCheckPhoneLast4),
+          shipmentContactPhone: shipment.contactPhone,
+          packageLabel: rawPackageLabel,
+          shippedAt,
+        });
+      }
 
       for (const item of shipmentItems) {
         await tx.orderItem.update({
