@@ -79,10 +79,29 @@ function summarizeKnocketProtocol(body: unknown, req: NextRequest) {
         role: shape.role,
         contentType: shape.contentType,
         contentLen: shape.contentLen,
-        ...(isSystem ? { systemText: rawText.slice(0, 8000) } : {}),
+        ...(isSystem ? { systemText: rawText.slice(0, 16_000) } : {}),
         runtimeContextXml: runtimeMatch ? runtimeMatch[0].slice(0, 4000) : null,
       };
     }),
+  };
+}
+
+function estimatePromptTokens(body: unknown) {
+  const record = asRecord(body);
+  const messages = Array.isArray(record?.messages) ? record.messages : [];
+  const totalChars = messages.reduce((sum, message) => {
+    const rec = asRecord(message);
+    return sum + (rec ? extractMessageText(rec.content).length : 0);
+  }, 0);
+  return Math.max(1, Math.ceil(totalChars / 3));
+}
+
+function buildRelayUsage(promptTokens: number, replyText: string) {
+  const completionTokens = Math.max(1, Math.ceil(replyText.length / 2));
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: promptTokens + completionTokens,
   };
 }
 
@@ -121,7 +140,7 @@ export async function POST(req: NextRequest) {
   }
 
   const completion = { id: 'chatcmpl-' + randomUUID(), created: Math.floor(Date.now() / 1000), model: input.data.model };
-  const zeroUsage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+  const promptTokens = estimatePromptTokens(body);
   const region = resolveRelayRegion();
   const logProtocol = process.env.KNOCKET_RELAY_LOG_PROTOCOL === '1';
   const startedAt = Date.now();
@@ -143,8 +162,8 @@ export async function POST(req: NextRequest) {
     return Response.json({
       ...completion,
       object: 'chat.completion',
-      choices: [{ index: 0, message: { role: 'assistant', content: result.replyText }, finish_reason: 'stop' }],
-      usage: zeroUsage,
+      choices: [{ index: 0, message: { role: 'assistant', content: result.replyText }, logprobs: null, finish_reason: 'stop' }],
+      usage: buildRelayUsage(promptTokens, result.replyText),
     }, { headers: knocketOpenAiHeaders });
   }
 
@@ -154,11 +173,15 @@ export async function POST(req: NextRequest) {
   return new Response(new ReadableStream({
     async start(controller) {
       const chunk = (delta: { role?: 'assistant'; content?: string }, finishReason: 'stop' | null) => {
-        const frame = { ...completion, object: 'chat.completion.chunk',
-          choices: [{ index: 0, delta, finish_reason: finishReason }] };
+        const frame = {
+          ...completion,
+          object: 'chat.completion.chunk',
+          choices: [{ index: 0, delta, logprobs: null, finish_reason: finishReason }],
+          usage: null,
+        };
         controller.enqueue(encoder.encode('data: ' + JSON.stringify(frame) + '\n\n'));
       };
-      chunk({ role: 'assistant' }, null);
+      chunk({ role: 'assistant', content: '' }, null);
       const result = await enqueueAndWait(input.data, signal, region);
       if (logProtocol) {
         console.info('[knocket-relay] protocol_diag_response', JSON.stringify({
@@ -175,7 +198,12 @@ export async function POST(req: NextRequest) {
         chunk({ content: result.replyText }, null);
         chunk({}, 'stop');
         if (input.data.stream_options?.include_usage) {
-          const usageFrame = { ...completion, object: 'chat.completion.chunk', choices: [], usage: zeroUsage };
+          const usageFrame = {
+            ...completion,
+            object: 'chat.completion.chunk',
+            choices: [],
+            usage: buildRelayUsage(promptTokens, result.replyText),
+          };
           controller.enqueue(encoder.encode('data: ' + JSON.stringify(usageFrame) + '\n\n'));
         }
         controller.enqueue(encoder.encode('data: [DONE]\n\n'));

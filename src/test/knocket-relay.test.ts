@@ -314,10 +314,13 @@ describe('Knocket OpenAI endpoints', () => {
       expect(chunk).toMatchObject({ id: chunks[0].id, model: chatInput.model, object: 'chat.completion.chunk' });
     }
     expect(chunks.map(chunk => chunk.choices[0])).toEqual([
-      { index: 0, delta: { role: 'assistant' }, finish_reason: null },
-      { index: 0, delta: { content: expected }, finish_reason: null },
-      { index: 0, delta: {}, finish_reason: 'stop' },
+      { index: 0, delta: { role: 'assistant', content: '' }, logprobs: null, finish_reason: null },
+      { index: 0, delta: { content: expected }, logprobs: null, finish_reason: null },
+      { index: 0, delta: {}, logprobs: null, finish_reason: 'stop' },
     ]);
+    for (const chunk of chunks) {
+      expect(chunk.usage).toBeNull();
+    }
   });
 
   it.each([false, true])('accepts OpenAI JS v6 SDK fields and long system/developer prompts with stream=%s', async stream => {
@@ -353,22 +356,28 @@ describe('Knocket OpenAI endpoints', () => {
     const result = await responsePromise;
     expect(result.status).toBe(200);
     if (!stream) {
-      expect(await result.json()).toMatchObject({
+      const payload = await result.json();
+      expect(payload).toMatchObject({
         object: 'chat.completion',
-        choices: [{ index: 0, message: { role: 'assistant', content: 'Public answer' }, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Public answer' }, logprobs: null, finish_reason: 'stop' }],
       });
+      expect(payload.usage.prompt_tokens).toBeGreaterThanOrEqual(1);
+      expect(payload.usage.completion_tokens).toBeGreaterThanOrEqual(1);
+      expect(payload.usage.total_tokens).toBe(payload.usage.prompt_tokens + payload.usage.completion_tokens);
       return;
     }
     expect(result.headers.get('x-accel-buffering')).toBe('no');
     const frames = (await result.text()).split('\n\n').filter(Boolean);
     expect(frames.pop()).toBe('data: [DONE]');
     const chunks = frames.map(frame => JSON.parse(frame.slice('data: '.length)));
-    expect(chunks.at(-1)).toMatchObject({
+    const usageChunk = chunks.at(-1);
+    expect(usageChunk).toMatchObject({
       object: 'chat.completion.chunk',
       choices: [],
-      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
     });
+    expect(usageChunk.usage.prompt_tokens).toBeGreaterThanOrEqual(1);
+    expect(usageChunk.usage.completion_tokens).toBeGreaterThanOrEqual(1);
+    expect(usageChunk.usage.total_tokens).toBe(usageChunk.usage.prompt_tokens + usageChunk.usage.completion_tokens);
   });
 
   it('falls back in less than 500ms without a live worker heartbeat', async () => {
