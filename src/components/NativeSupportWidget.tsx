@@ -11,17 +11,131 @@ export interface NativeSupportWidgetProps {
 }
 
 type ActiveTab = 'home' | 'chat';
+type WidgetLocale = 'zh' | 'en';
 
 const POLL_INTERVAL_MS = 2_500;
-const WELCOME_TEXT = '您好！我是 LIBEREAL 智能客服，可以帮您查询官网商品货号、规格、货期、目录参考价及下单付款说明。';
 
-function ChatIcon({ className = 'h-6 w-6' }: { className?: string }) {
+const WIDGET_COPY: Record<WidgetLocale, {
+  dialogAi: string;
+  dialogHuman: string;
+  chatTitleAi: string;
+  chatTitleHuman: string;
+  statusOnline: string;
+  statusHumanActive: string;
+  statusHumanRequested: string;
+  statusOffline: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  startCardTitle: string;
+  startCardSubtitle: string;
+  welcomeText: string;
+  handoffButton: string;
+  handoffPending: string;
+  humanModeHint: string;
+  resumeAi: string;
+  newChat: string;
+  emailContact: string;
+  placeholder: string;
+  typingHint: string;
+  toggleLangLabel: string;
+  toggleLangBadge: string;
+  humanDefaultLabel: string;
+}> = {
+  zh: {
+    dialogAi: 'LIBEREAL 智能客服',
+    dialogHuman: 'LIBEREAL 人工客服',
+    chatTitleAi: '智能客服',
+    chatTitleHuman: '人工客服',
+    statusOnline: 'Online',
+    statusHumanActive: '专员在线',
+    statusHumanRequested: '等待接入',
+    statusOffline: 'Online',
+    heroTitle: '欢迎您👋',
+    heroSubtitle: '有什么可以效力？',
+    startCardTitle: '开始聊天',
+    startCardSubtitle: '我们会在几分钟内回复',
+    welcomeText: '嘿👋有什么可以效力？您可以直接询问货号、规格、预计货期或公开目录参考价。',
+    handoffButton: '联系人工客服',
+    handoffPending: '正在转接…',
+    humanModeHint: '已接入人工客服 · 专员将在飞书同步回复',
+    resumeAi: '恢复智能客服',
+    newChat: '新建对话',
+    emailContact: '邮件联系我们',
+    placeholder: '输入你的信息……',
+    typingHint: '正在查询官网信息…',
+    toggleLangLabel: 'Switch to English',
+    toggleLangBadge: 'en',
+    humanDefaultLabel: '人工客服专员',
+  },
+  en: {
+    dialogAi: 'LIBEREAL AI Assistant',
+    dialogHuman: 'LIBEREAL Live Support',
+    chatTitleAi: 'AI Assistant',
+    chatTitleHuman: 'Live Agent',
+    statusOnline: 'Online',
+    statusHumanActive: 'Connected',
+    statusHumanRequested: 'Connecting',
+    statusOffline: 'Online',
+    heroTitle: 'Welcome 👋',
+    heroSubtitle: 'How can we help you?',
+    startCardTitle: 'Start Chat',
+    startCardSubtitle: 'We typically reply in a few minutes',
+    welcomeText: 'Hi 👋 How can we help? Ask about catalog numbers, specs, lead time, or reference prices.',
+    handoffButton: 'Contact Live Agent',
+    handoffPending: 'Connecting…',
+    humanModeHint: 'Connected to live support · Replies sync from Feishu',
+    resumeAi: 'Resume AI Assistant',
+    newChat: 'New Conversation',
+    emailContact: 'Email Support',
+    placeholder: 'Type your message...',
+    typingHint: 'Checking catalog information…',
+    toggleLangLabel: '切换为中文',
+    toggleLangBadge: '中',
+    humanDefaultLabel: 'Support Specialist',
+  },
+};
+
+function LauncherSparkleChatIcon() {
+  return (
+    <svg aria-hidden="true" width="22" height="24" viewBox="0 0 24 26" fill="none">
+      <path
+        fill="#fff"
+        d="M11.9482 1.22864C13.4127 1.22864 14.8156 1.49257 16.1123 1.97473C15.0762 2.50815 14.6466 3.60369 14.8213 4.60461C13.9185 4.30223 12.9527 4.13684 11.9482 4.13684C6.95702 4.13751 2.91141 8.18459 2.91113 13.1759C2.91152 18.1675 6.95748 22.2133 11.9482 22.214C12.9924 22.214 13.996 22.0336 14.9346 21.7052C15.2448 21.5971 15.5807 21.5412 15.9092 21.5421L19.4932 21.5587C19.798 21.5602 20.0104 21.2566 19.9043 20.9708L19.3525 19.4845C19.2022 19.0796 19.24 18.6286 19.4551 18.254L19.7949 17.6632C19.8161 17.6262 19.835 17.5941 19.8486 17.5714C19.8546 17.5615 19.8598 17.5501 19.8652 17.5411C20.5795 16.2496 20.9882 14.7645 20.9883 13.1759L20.9775 12.7101C20.9213 11.6028 20.663 10.5492 20.2432 9.58215C21.1508 9.59016 22.0622 9.11373 22.5088 8.15149L22.6455 7.85364C23.4447 9.45624 23.8973 11.2626 23.8975 13.1749C23.8974 15.2712 23.3576 17.2436 22.4092 18.9562C22.3509 19.0539 22.3394 19.1727 22.3789 19.2794L23.2783 21.6984L23.9492 23.505C24.1261 23.9812 23.7735 24.4876 23.2656 24.4855L15.8965 24.4503C14.6606 24.8829 13.3318 25.1232 11.9482 25.1232C5.35068 25.1225 0.00210114 19.7726 0.00195312 13.1749C0.00257863 6.57765 5.35097 1.22931 11.9482 1.22864Z"
+      />
+      <path
+        fill="#fff"
+        d="M19.5 1.1l1.15 2.45L23.1 4.7l-2.45 1.15L19.5 8.3l-1.15-2.45L15.9 4.7l2.45-1.15L19.5 1.1Z"
+      />
+      <circle cx="9.2" cy="13.2" r="1.45" fill="#fff" />
+      <circle cx="14.7" cy="13.2" r="1.45" fill="#fff" />
+    </svg>
+  );
+}
+
+function ChatBubbleDotsIcon({ className = 'h-5 w-5' }: { className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className={className}>
       <path
         d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7A2.5 2.5 0 0 1 16.5 16H10l-4 3.5V16H7.5A2.5 2.5 0 0 1 5 13.5v-7Z"
         stroke="currentColor"
-        strokeWidth="1.75"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="9.2" cy="10" r="1" fill="currentColor" />
+      <circle cx="12" cy="10" r="1" fill="currentColor" />
+      <circle cx="14.8" cy="10" r="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+function HomeNavIcon({ className = 'h-[22px] w-[22px]' }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className={className}>
+      <path
+        d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1v-8.5Z"
+        stroke="currentColor"
+        strokeWidth="1.7"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -29,16 +143,10 @@ function ChatIcon({ className = 'h-6 w-6' }: { className?: string }) {
   );
 }
 
-function HomeIcon({ className = 'h-5 w-5' }: { className?: string }) {
+function ChevronRightIcon({ className = 'h-4 w-4' }: { className?: string }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className={className}>
-      <path
-        d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1v-8.5Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className={className}>
+      <path d="m8 5 5 5-5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -49,7 +157,7 @@ function HeadsetIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
       <path
         d="M4.5 11.5V10a5.5 5.5 0 1 1 11 0v1.5M4.5 11.5A1.5 1.5 0 0 0 3 13v1.5A1.5 1.5 0 0 0 4.5 16h1v-4.5h-1Zm11 0h-1V16h1a1.5 1.5 0 0 0 1.5-1.5V13a1.5 1.5 0 0 0-1.5-1.5ZM10 16v1a1.5 1.5 0 0 0 1.5 1.5H13"
         stroke="currentColor"
-        strokeWidth="1.4"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -59,7 +167,7 @@ function HeadsetIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
 
 function ExpandIcon({ expanded }: { expanded: boolean }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4">
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-[17px] w-[17px]">
       {expanded ? (
         <path
           d="M8 4.5v3.5H4.5M12 15.5V12h3.5M8 8 4 4m8 8 4 4"
@@ -83,7 +191,7 @@ function ExpandIcon({ expanded }: { expanded: boolean }) {
 
 function MenuIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4">
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-[17px] w-[17px]">
       <path d="M4 6h12M4 10h12M4 14h12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
@@ -107,9 +215,10 @@ function BotAvatar() {
   return (
     <span
       aria-hidden="true"
-      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-interactive)]"
+      className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--ks-action-border)] bg-white shadow-xs"
     >
-      <ChatIcon className="h-3.5 w-3.5" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/favicon.png" alt="" className="h-[22px] w-[22px] object-contain" />
     </span>
   );
 }
@@ -126,7 +235,8 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('chat');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const [locale, setLocale] = useState<WidgetLocale>('zh');
   const [conversation, setConversation] = useState<PublicSupportConversationDto | null>(null);
   const [messages, setMessages] = useState<PublicSupportMessageDto[]>([]);
   const [aiOnline, setAiOnline] = useState(true);
@@ -168,12 +278,16 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   }, [open, activeTab]);
 
   const starterPrompts = useMemo(
-    () => [
-      viewingProduct ? `查询 ${viewingProduct} 的货期与参考价` : '查询同仁 L267 货期与参考价',
-      '请问你们官网下单支持哪些付款方式？',
-      '发货时间与开票怎么安排？',
-    ],
-    [viewingProduct],
+    () => (locale === 'en'
+      ? [
+          viewingProduct ? `Lead time & price for ${viewingProduct}?` : 'Lead time & price for DOJINDO L267?',
+          'What payment methods do you support?',
+        ]
+      : [
+          viewingProduct ? `查询 ${viewingProduct} 的货期与参考价` : '查询 L267 的货期与参考价',
+          '官网下单支持哪些付款方式？',
+        ]),
+    [viewingProduct, locale],
   );
 
   const fetchSession = useCallback(async (incremental: boolean) => {
@@ -211,7 +325,6 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     }
   }, []);
 
-  // Initial load on mount so active human conversations restore across page navigation.
   useEffect(() => {
     void fetchSession(false);
   }, [fetchSession]);
@@ -360,13 +473,14 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     }
   };
 
+  const copy = WIDGET_COPY[locale];
   const unreadBadge = formatBadgeCount(open && activeTab === 'chat' ? 0 : unreadCount);
 
   if (!open) {
     return (
       <div
         data-native-support-widget="true"
-        className="fixed bottom-[calc(80px+env(safe-area-inset-bottom,0px))] right-5 z-40 lg:bottom-5"
+        className="libereal-support-widget fixed bottom-[calc(80px+env(safe-area-inset-bottom,0px))] right-5 z-40 lg:bottom-10 lg:right-5"
       >
         <button
           type="button"
@@ -375,11 +489,17 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
             if (activeTab === 'chat') setUnreadCount(0);
           }}
           aria-label="打开在线客服"
-          className={`relative flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] shadow-lg transition hover:bg-[var(--brand-color-primary-hover)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 ${uiSurfaces.focusRing}`}
+          className={`relative flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ks-primary)] text-white shadow-[0_8px_24px_rgba(131,167,141,0.42)] transition hover:bg-[var(--ks-primary-hover)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 ${uiSurfaces.focusRing}`}
         >
-          <ChatIcon className="h-6 w-6" />
+          <LauncherSparkleChatIcon />
+          {!unreadBadge && (
+            <span
+              aria-hidden="true"
+              className="absolute bottom-0.5 left-0.5 h-2.5 w-2.5 rounded-full bg-[var(--ks-online)] ring-2 ring-white"
+            />
+          )}
           {unreadBadge && (
-            <span className="absolute -right-1 -top-1 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums text-[var(--brand-color-primary-text)] shadow">
+            <span className="absolute -right-1 -top-1 inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums text-white shadow">
               {unreadBadge}
             </span>
           )}
@@ -388,181 +508,225 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     );
   }
 
-  const headerTitle = isHumanMode ? 'LIBEREAL 人工客服' : 'LIBEREAL 智能客服';
+  const dialogLabel = isHumanMode ? copy.dialogHuman : copy.dialogAi;
+  const chatTitle = isHumanMode ? copy.chatTitleHuman : copy.chatTitleAi;
   const statusText = conversation?.status === 'human_active'
-    ? '专员在线接待'
+    ? copy.statusHumanActive
     : conversation?.status === 'human_requested'
-      ? '已转人工等待接入'
+      ? copy.statusHumanRequested
       : aiOnline
-        ? '在线'
-        : '随时留资转人工';
+        ? copy.statusOnline
+        : copy.statusOffline;
+
+  const renderTopControls = () => (
+    <div className="flex shrink-0 items-center gap-0.5">
+      <button
+        type="button"
+        onClick={() => setLocale(prev => (prev === 'zh' ? 'en' : 'zh'))}
+        aria-label={copy.toggleLangLabel}
+        className={`inline-flex min-h-[44px] min-w-[36px] sm:min-h-[32px] sm:min-w-[30px] items-center justify-center rounded-lg px-1.5 text-[12px] font-semibold tracking-wide text-white/95 transition hover:bg-white/15 ${uiSurfaces.focusRing}`}
+      >
+        {copy.toggleLangBadge}
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setExpanded(prev => !prev)}
+        aria-label={expanded ? '还原窗口大小' : '放大客服窗口'}
+        className={`inline-flex min-h-[44px] min-w-[38px] sm:min-h-[32px] sm:min-w-[32px] items-center justify-center rounded-lg text-white/95 transition hover:bg-white/15 ${uiSurfaces.focusRing}`}
+      >
+        <ExpandIcon expanded={expanded} />
+      </button>
+
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setMenuOpen(prev => !prev)}
+          aria-label="客服菜单"
+          aria-expanded={menuOpen}
+          className={`inline-flex min-h-[44px] min-w-[38px] sm:min-h-[32px] sm:min-w-[32px] items-center justify-center rounded-lg text-white/95 transition hover:bg-white/15 ${uiSurfaces.focusRing}`}
+        >
+          <MenuIcon />
+        </button>
+        {menuOpen && (
+          <div
+            role="menu"
+            className="absolute right-0 top-full z-20 mt-1.5 w-44 rounded-xl border border-[var(--brand-color-border)] bg-[var(--ks-card-bg)] p-1 text-[var(--ks-text-primary)] shadow-xl"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => void resetConversation('new')}
+              className={`flex min-h-[40px] w-full items-center rounded-lg px-3 text-left text-[12px] font-normal hover:bg-[var(--ks-nav-active-bg)] ${uiSurfaces.focusRing}`}
+            >
+              {copy.newChat}
+            </button>
+            {isHumanMode && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void resetConversation('resume_ai')}
+                className={`flex min-h-[40px] w-full items-center rounded-lg px-3 text-left text-[12px] font-normal hover:bg-[var(--ks-nav-active-bg)] ${uiSurfaces.focusRing}`}
+              >
+                {copy.resumeAi}
+              </button>
+            )}
+            <a
+              role="menuitem"
+              href="mailto:support@libereal.cn"
+              className={`flex min-h-[40px] w-full items-center rounded-lg px-3 text-[12px] font-normal text-[var(--ks-handoff-text)] hover:bg-[var(--ks-nav-active-bg)] ${uiSurfaces.focusRing}`}
+            >
+              {copy.emailContact}
+            </a>
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => {
+          setMenuOpen(false);
+          setOpen(false);
+        }}
+        aria-label="关闭客服窗口"
+        className={`inline-flex min-h-[44px] min-w-[38px] sm:min-h-[32px] sm:min-w-[32px] items-center justify-center rounded-lg text-[20px] font-normal leading-none text-white/95 transition hover:bg-white/15 ${uiSurfaces.focusRing}`}
+      >
+        ×
+      </button>
+    </div>
+  );
 
   return (
     <div
       data-native-support-widget="true"
-      className={`fixed bottom-[calc(80px+env(safe-area-inset-bottom,0px))] right-3 sm:right-5 z-40 lg:bottom-5 flex flex-col overflow-hidden rounded-2xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-elevated)] text-[var(--brand-color-text)] shadow-2xl ${
+      className={`libereal-support-widget fixed bottom-[calc(80px+env(safe-area-inset-bottom,0px))] right-3 sm:right-5 z-40 lg:bottom-10 lg:right-5 flex flex-col overflow-hidden rounded-[20px] bg-[var(--ks-card-bg)] text-[var(--ks-text-primary)] shadow-[0_12px_40px_rgba(0,0,0,0.14)] dark:border dark:border-[var(--brand-color-border)] ${
         expanded
-          ? 'h-[min(720px,calc(100dvh-100px))] w-[calc(100vw-24px)] max-w-[520px]'
-          : 'h-[min(600px,calc(100dvh-100px))] w-[calc(100vw-24px)] max-w-[380px]'
+          ? 'h-[min(760px,calc(100dvh-80px))] w-[calc(100vw-24px)] max-w-[520px]'
+          : 'h-[min(680px,calc(100dvh-100px))] w-[calc(100vw-24px)] max-w-[400px]'
       }`}
       role="dialog"
-      aria-label={headerTitle}
+      aria-label={dialogLabel}
     >
-      {/* Knocket-style Brand Green Top Header */}
-      <header className="relative flex items-center justify-between gap-2 bg-[var(--brand-color-primary)] px-4 py-3 text-[var(--brand-color-primary-text)]">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="truncate text-[15px] font-medium leading-[1.25] tracking-[-0.01em] text-[var(--brand-color-primary-text)]">
-            {headerTitle}
-          </h2>
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-normal opacity-95">
-            <span className="h-2 w-2 rounded-full bg-[var(--brand-color-primary-bg)]" aria-hidden="true" />
-            <span>{statusText}</span>
-          </span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => setExpanded(prev => !prev)}
-            aria-label={expanded ? '还原窗口大小' : '放大客服窗口'}
-            className={`inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] items-center justify-center rounded-lg text-[var(--brand-color-primary-text)] transition hover:bg-white/15 ${uiSurfaces.focusRing}`}
-          >
-            <ExpandIcon expanded={expanded} />
-          </button>
-
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setMenuOpen(prev => !prev)}
-              aria-label="客服菜单"
-              aria-expanded={menuOpen}
-              className={`inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] items-center justify-center rounded-lg text-[var(--brand-color-primary-text)] transition hover:bg-white/15 ${uiSurfaces.focusRing}`}
-            >
-              <MenuIcon />
-            </button>
-            {menuOpen && (
-              <div
-                role="menu"
-                className="absolute right-0 top-full z-10 mt-1.5 w-44 rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-elevated)] p-1 text-[var(--brand-color-text)] shadow-xl"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => void resetConversation('new')}
-                  className={`flex min-h-[40px] w-full items-center rounded-lg px-3 text-left text-[12px] font-normal hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
-                >
-                  新建对话
-                </button>
-                {isHumanMode && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => void resetConversation('resume_ai')}
-                    className={`flex min-h-[40px] w-full items-center rounded-lg px-3 text-left text-[12px] font-normal hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
-                  >
-                    恢复智能客服
-                  </button>
-                )}
-                <a
-                  role="menuitem"
-                  href="mailto:support@libereal.cn"
-                  className={`flex min-h-[40px] w-full items-center rounded-lg px-3 text-[12px] font-normal text-[var(--brand-color-text-interactive)] hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
-                >
-                  邮件联系我们
-                </a>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false);
-              setOpen(false);
-            }}
-            aria-label="关闭客服窗口"
-            className={`inline-flex min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] items-center justify-center rounded-lg text-[18px] font-normal leading-none text-[var(--brand-color-primary-text)] transition hover:bg-white/15 ${uiSurfaces.focusRing}`}
-          >
-            ×
-          </button>
-        </div>
-      </header>
-
-      {/* Main Content: Home Tab or Chat Tab */}
+      {/* Main Content: Home Tab (default) or Chat Tab */}
       {activeTab === 'home' ? (
-        <div className="flex flex-1 flex-col gap-3 overflow-y-auto bg-[var(--brand-color-bg-container)] p-4">
-          <div className="rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4">
-            <p className="text-[14px] font-medium leading-[1.3] text-[var(--brand-color-text)]">
-              您好，请问有什么可以帮您？
-            </p>
-            <p className="mt-1.5 text-[12px] font-normal leading-[1.55] text-[var(--brand-color-text-secondary)]">
-              可随时咨询科研产品货号、规格、预计货期、目录参考价，或直接转接人工客服专员。
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveTab('chat')}
-                className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center justify-center rounded-lg bg-[var(--brand-color-primary)] px-4 text-[12px] font-medium text-[var(--brand-color-primary-text)] transition hover:bg-[var(--brand-color-primary-hover)] ${uiSurfaces.focusRing}`}
-              >
-                开始在线咨询
-              </button>
-              <button
-                type="button"
-                onClick={() => void requestHandoff()}
-                disabled={handoffPending}
-                className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-[var(--brand-color-border-strong)] bg-[var(--brand-color-bg-elevated)] px-3.5 text-[12px] font-medium text-[var(--brand-color-text-interactive)] transition hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
-              >
-                <HeadsetIcon />
-                <span>联系人工客服</span>
-              </button>
+        <div className="flex flex-1 flex-col overflow-y-auto bg-[var(--ks-card-bg)]">
+          {/* Knocket Silky Sage Hero Header */}
+          <div className="libereal-support-hero relative flex flex-1 min-h-[320px] flex-col justify-start overflow-hidden px-6 pt-9 pb-12">
+            {/* Soft sweeping curved light ribbon overlay matching Knocket's built-in wave sheen */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 400 420"
+              fill="none"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            >
+              <defs>
+                <linearGradient id="ks-wave-a" x1="0.15" y1="0" x2="0.85" y2="1">
+                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.28" />
+                  <stop offset="55%" stopColor="#ffffff" stopOpacity="0.06" />
+                  <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="ks-wave-b" x1="0.9" y1="0.05" x2="0.2" y2="0.95">
+                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.24" />
+                  <stop offset="60%" stopColor="#ffffff" stopOpacity="0.05" />
+                  <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <path d="M225 -20C295 85 335 205 320 420H400V-20H225Z" fill="url(#ks-wave-a)" />
+              <path d="M-20 120C90 60 220 95 360 250L400 420H-20V120Z" fill="url(#ks-wave-b)" />
+            </svg>
+
+            <div className="absolute right-4 top-3.5 z-10">{renderTopControls()}</div>
+
+            <div className="relative z-10">
+              <div className="relative flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-white bg-white shadow-xs">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/favicon.png" alt="LIBEREAL" className="h-10 w-10 object-contain" />
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0.5 right-0 h-3 w-3 rounded-full border-2 border-white bg-[var(--ks-online)]"
+                />
+              </div>
+
+              <h2 className="mt-7 text-[34px] font-extrabold leading-[1.2] tracking-[-0.02em] text-white">
+                {copy.heroTitle}
+              </h2>
+              <p className="mt-2.5 text-[16px] font-normal leading-[1.4] text-white/92">
+                {copy.heroSubtitle}
+              </p>
             </div>
           </div>
 
-          <div className="space-y-2">
-            <p className="text-[11px] font-medium text-[var(--brand-color-text-secondary)]">常见咨询</p>
-            {starterPrompts.map(prompt => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => void sendMessage(prompt)}
-                className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2.5 text-left text-[12px] font-normal text-[var(--brand-color-text)] transition hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
-              >
-                <span className="line-clamp-2">{prompt}</span>
-                <span aria-hidden="true" className="shrink-0 text-[var(--brand-color-text-interactive)]">→</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-auto pt-2 text-[11px] text-[var(--brand-color-text-secondary)]">
-            客服邮箱：{' '}
-            <a
-              href="mailto:support@libereal.cn"
-              className="text-[var(--brand-color-text-interactive)] underline-offset-2 hover:underline"
+          {/* Rounded Overlapping Action Sheet */}
+          <div
+            className="relative z-10 -mt-5 rounded-t-[20px] px-5 pt-5 pb-6"
+            style={{ background: 'var(--ks-sheet-bg)' }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('chat');
+                setUnreadCount(0);
+              }}
+              className={`flex min-h-[76px] w-full items-center gap-3.5 rounded-[14px] border border-[var(--ks-action-border)] bg-[var(--ks-action-bg)] p-4 text-left shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition hover:shadow-md active:scale-[0.99] motion-reduce:transition-none ${uiSurfaces.focusRing}`}
             >
-              support@libereal.cn
-            </a>
+              <span
+                aria-hidden="true"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[var(--ks-action-icon-bg)] text-[var(--ks-action-accent)]"
+              >
+                <ChatBubbleDotsIcon className="h-5 w-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-semibold leading-[1.35] text-[var(--ks-text-primary)]">
+                  {copy.startCardTitle}
+                </span>
+                <span className="mt-0.5 block text-[13px] font-normal leading-[1.35] text-[var(--ks-text-muted)]">
+                  {copy.startCardSubtitle}
+                </span>
+              </span>
+              <span
+                aria-hidden="true"
+                className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--ks-action-accent)] text-[var(--ks-action-accent)]"
+              >
+                <ChevronRightIcon />
+              </span>
+            </button>
           </div>
         </div>
       ) : (
         <>
+          {/* Knocket Sage Chat Header */}
+          <header className="libereal-support-chat-header relative flex h-[58px] shrink-0 items-center justify-between gap-2 px-4 text-white">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <h2 className="truncate text-[17px] font-bold leading-[25px] text-white">
+                {chatTitle}
+              </h2>
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] font-normal text-white/92">
+                <span className="h-2 w-2 rounded-full bg-[var(--ks-online)]" aria-hidden="true" />
+                <span>{statusText}</span>
+              </span>
+            </div>
+
+            {renderTopControls()}
+          </header>
+
           {/* Chat Thread */}
-          <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto bg-[var(--brand-color-bg-container)] px-3.5 py-3.5">
-            {/* Initial Assistant Greeting */}
-            <div className="flex items-start gap-2">
+          <div ref={listRef} className="flex-1 space-y-3.5 overflow-y-auto bg-[var(--ks-card-bg)] px-4 py-4">
+            <div className="flex items-start gap-2.5">
               <BotAvatar />
-              <div className="max-w-[82%] rounded-2xl rounded-bl-sm border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2.5 text-[13px] font-normal leading-[1.6] text-[var(--brand-color-text)]">
-                {WELCOME_TEXT}
+              <div className="max-w-[82%] rounded-[4px_14px_14px_14px] bg-[var(--ks-bot-bubble-bg)] px-4 py-3 text-[13.5px] font-normal leading-[1.6] text-[var(--ks-bot-bubble-text)]">
+                {copy.welcomeText}
               </div>
             </div>
 
             {messages.length === 0 && !sending && (
-              <div className="flex flex-wrap gap-1.5 pl-9">
+              <div className="flex flex-wrap gap-1.5 pl-[42px]">
                 {starterPrompts.map(prompt => (
                   <button
                     key={prompt}
                     type="button"
                     onClick={() => void sendMessage(prompt)}
-                    className={`min-h-[36px] rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-1.5 text-left text-[11px] font-normal text-[var(--brand-color-text)] transition hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
+                    className={`min-h-[34px] rounded-xl border border-[var(--ks-action-border)] bg-[var(--ks-bot-bubble-bg)] px-3 py-1 text-left text-[11.5px] font-normal text-[var(--ks-bot-bubble-text)] transition hover:border-[var(--ks-primary)] ${uiSurfaces.focusRing}`}
                   >
                     {prompt}
                   </button>
@@ -574,7 +738,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               if (msg.senderType === 'system') {
                 return (
                   <div key={msg.id} className="flex justify-center px-2">
-                    <div className="rounded-full border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3 py-1 text-center text-[11px] font-normal text-[var(--brand-color-text-secondary)]">
+                    <div className="rounded-full bg-[var(--ks-bot-bubble-bg)] px-3 py-1 text-center text-[11px] font-normal text-[var(--ks-text-muted)]">
                       {msg.content}
                     </div>
                   </div>
@@ -584,7 +748,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               if (msg.senderType === 'visitor') {
                 return (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-[var(--brand-color-primary)] px-3.5 py-2.5 text-[13px] font-normal leading-[1.6] text-[var(--brand-color-primary-text)] whitespace-pre-wrap break-words">
+                    <div className="max-w-[82%] rounded-[14px_14px_4px_14px] bg-[var(--ks-primary)] px-3.5 py-2.5 text-[13.5px] font-normal leading-[1.55] text-white whitespace-pre-wrap break-words">
                       {msg.content}
                     </div>
                   </div>
@@ -592,15 +756,15 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               }
 
               return (
-                <div key={msg.id} className="flex items-start gap-2">
+                <div key={msg.id} className="flex items-start gap-2.5">
                   <BotAvatar />
                   <div className="flex max-w-[82%] flex-col items-start">
                     {msg.senderType === 'human' && (
-                      <span className="mb-1 text-[11px] font-medium text-[var(--brand-color-text-interactive)]">
-                        {msg.senderLabel || '人工客服专员'}
+                      <span className="mb-1 text-[11px] font-medium text-[var(--ks-handoff-text)]">
+                        {msg.senderLabel || copy.humanDefaultLabel}
                       </span>
                     )}
-                    <div className="rounded-2xl rounded-bl-sm border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2.5 text-[13px] font-normal leading-[1.6] text-[var(--brand-color-text)] whitespace-pre-wrap break-words">
+                    <div className="rounded-[4px_14px_14px_14px] bg-[var(--ks-bot-bubble-bg)] px-4 py-3 text-[13.5px] font-normal leading-[1.6] text-[var(--ks-bot-bubble-text)] whitespace-pre-wrap break-words">
                       {msg.content}
                     </div>
                     {msg.suggestHandoff && !isHumanMode && (
@@ -608,10 +772,10 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                         type="button"
                         onClick={() => void requestHandoff()}
                         disabled={handoffPending}
-                        className={`mt-1.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--brand-color-border-strong)] bg-[var(--brand-color-bg-elevated)] px-3 text-[11px] font-medium text-[var(--brand-color-text-interactive)] transition hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
+                        className={`mt-1.5 inline-flex min-h-[34px] items-center gap-1.5 rounded-[10px] border border-[var(--ks-primary)] bg-[var(--ks-handoff-bg)] px-3 text-[12px] font-normal text-[var(--ks-handoff-text)] transition hover:bg-[var(--ks-nav-active-bg)] ${uiSurfaces.focusRing}`}
                       >
                         <HeadsetIcon />
-                        <span>立即转人工处理</span>
+                        <span>{copy.handoffButton}</span>
                       </button>
                     )}
                   </div>
@@ -620,35 +784,35 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
             })}
 
             {sending && !isHumanMode && (
-              <div className="flex items-start gap-2">
+              <div className="flex items-start gap-2.5">
                 <BotAvatar />
-                <div className="rounded-2xl rounded-bl-sm border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2 text-[12px] font-normal text-[var(--brand-color-text-secondary)]">
-                  正在查询官网信息…
+                <div className="rounded-[4px_14px_14px_14px] bg-[var(--ks-bot-bubble-bg)] px-4 py-2.5 text-[12px] font-normal text-[var(--ks-text-muted)]">
+                  {copy.typingHint}
                 </div>
               </div>
             )}
           </div>
 
           {errorBanner && (
-            <div className="border-t border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-3.5 py-1.5 text-[11px] text-[var(--brand-color-error-text)]">
+            <div className="border-t border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-1.5 text-[11px] text-[var(--brand-color-error-text)]">
               {errorBanner}
             </div>
           )}
 
-          {/* Knocket-style Action Strip Above Input */}
-          <div className="flex items-center justify-between gap-2 bg-[var(--brand-color-bg-container)] px-3.5 pb-1.5 pt-1">
+          {/* Outlined "联系人工客服" Strip Above Composer */}
+          <div className="flex items-center justify-between gap-2 bg-[var(--ks-card-bg)] px-4 pb-2 pt-1">
             {isHumanMode ? (
               <>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-normal text-[var(--brand-color-text-interactive)]">
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-normal text-[var(--ks-handoff-text)]">
                   <HeadsetIcon />
-                  <span>已接入人工客服 · 专员将在飞书同步回复</span>
+                  <span>{copy.humanModeHint}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => void resetConversation('resume_ai')}
-                  className={`inline-flex min-h-[28px] shrink-0 items-center rounded-md px-2 text-[11px] font-normal text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
+                  className={`inline-flex min-h-[28px] shrink-0 items-center rounded-md px-2 text-[11px] font-normal text-[var(--ks-text-muted)] hover:bg-[var(--ks-nav-active-bg)] ${uiSurfaces.focusRing}`}
                 >
-                  恢复智能客服
+                  {copy.resumeAi}
                 </button>
               </>
             ) : (
@@ -656,23 +820,23 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 type="button"
                 onClick={() => void requestHandoff()}
                 disabled={handoffPending}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[var(--brand-color-border-strong)] bg-[var(--brand-color-bg-elevated)] px-3 text-[12px] font-normal text-[var(--brand-color-text-interactive)] transition hover:bg-[var(--brand-color-bg-hover)] active:scale-[0.975] motion-reduce:transition-none ${uiSurfaces.focusRing}`}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-[10px] border border-[var(--ks-primary)] bg-[var(--ks-handoff-bg)] px-3 py-1 text-[13px] font-normal text-[var(--ks-handoff-text)] transition hover:bg-[var(--ks-nav-active-bg)] active:scale-[0.975] motion-reduce:transition-none ${uiSurfaces.focusRing}`}
               >
                 <HeadsetIcon />
-                <span>{handoffPending ? '正在转接…' : '联系人工客服'}</span>
+                <span>{handoffPending ? copy.handoffPending : copy.handoffButton}</span>
               </button>
             )}
           </div>
 
-          {/* Rounded Input Composer */}
+          {/* Floating Rounded Input Composer */}
           <form
             onSubmit={event => {
               event.preventDefault();
               void sendMessage(draft);
             }}
-            className="px-3.5 pb-2.5"
+            className="bg-[var(--ks-card-bg)] px-4 pb-3"
           >
-            <div className="flex items-center gap-2 rounded-2xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-input)] p-1.5 shadow-sm">
+            <div className="flex items-center gap-2 rounded-[18px] border border-[var(--ks-composer-border)] bg-[var(--ks-composer-bg)] px-3.5 py-1.5 shadow-[0_2px_12px_rgba(15,23,42,0.06)]">
               <input
                 ref={inputRef}
                 type="text"
@@ -680,15 +844,15 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 onChange={event => setDraft(event.target.value)}
                 maxLength={2000}
                 disabled={sending && !isHumanMode}
-                placeholder="输入你的信息……"
+                placeholder={copy.placeholder}
                 aria-label="输入咨询内容"
-                className="min-h-[36px] min-w-0 flex-1 bg-transparent px-2.5 text-[13px] font-normal text-[var(--brand-color-text)] placeholder:text-[var(--brand-color-text-placeholder-readable)] focus:outline-none"
+                className="min-h-[36px] min-w-0 flex-1 bg-transparent px-1 text-[13px] font-normal text-[var(--ks-text-primary)] placeholder:text-[var(--ks-text-muted)] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={(sending && !isHumanMode) || !draft.trim()}
                 aria-label="发送消息"
-                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] transition hover:bg-[var(--brand-color-primary-hover)] disabled:cursor-not-allowed disabled:opacity-45 active:scale-[0.975] motion-reduce:transition-none ${uiSurfaces.focusRing}`}
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--ks-primary)] text-white transition hover:bg-[var(--ks-primary-hover)] disabled:cursor-not-allowed disabled:opacity-45 active:scale-[0.975] motion-reduce:transition-none ${uiSurfaces.focusRing}`}
               >
                 <SendArrowIcon />
               </button>
@@ -700,20 +864,20 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
       {/* Knocket-style Bottom Two-Tab Navigation (Zero Watermark) */}
       <nav
         aria-label="客服窗口导航"
-        className="grid grid-cols-2 gap-2 border-t border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-3 py-2"
+        className="grid grid-cols-2 gap-3 border-t border-[var(--ks-nav-border)] bg-[var(--ks-nav-bg)] px-4 py-2.5"
       >
         <button
           type="button"
           onClick={() => setActiveTab('home')}
           aria-label="首页"
           aria-pressed={activeTab === 'home'}
-          className={`flex min-h-[40px] items-center justify-center rounded-xl transition ${
+          className={`flex min-h-[44px] items-center justify-center rounded-[12px] transition ${
             activeTab === 'home'
-              ? 'bg-[var(--brand-color-bg-hover)] text-[var(--brand-color-text-interactive)]'
-              : 'text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]'
+              ? 'bg-[var(--ks-nav-active-bg)] text-[var(--ks-primary)]'
+              : 'text-[var(--ks-nav-inactive)] hover:bg-[var(--ks-nav-active-bg)]/60'
           } ${uiSurfaces.focusRing}`}
         >
-          <HomeIcon />
+          <HomeNavIcon />
         </button>
         <button
           type="button"
@@ -723,13 +887,13 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
           }}
           aria-label="对话"
           aria-pressed={activeTab === 'chat'}
-          className={`flex min-h-[40px] items-center justify-center rounded-xl transition ${
+          className={`flex min-h-[44px] items-center justify-center rounded-[12px] transition ${
             activeTab === 'chat'
-              ? 'bg-[var(--brand-color-bg-hover)] text-[var(--brand-color-text-interactive)]'
-              : 'text-[var(--brand-color-text-secondary)] hover:bg-[var(--brand-color-bg-hover)]'
+              ? 'bg-[var(--ks-nav-active-bg)] text-[var(--ks-primary)]'
+              : 'text-[var(--ks-nav-inactive)] hover:bg-[var(--ks-nav-active-bg)]/60'
           } ${uiSurfaces.focusRing}`}
         >
-          <ChatIcon className="h-5 w-5" />
+          <ChatBubbleDotsIcon className="h-[22px] w-[22px]" />
         </button>
       </nav>
     </div>

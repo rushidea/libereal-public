@@ -463,10 +463,27 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
     expect(dialog).toBeTruthy();
     expect(dialog.textContent).not.toContain('Knocket');
 
-    // Toggle Home & back to Chat
-    fireEvent.click(screen.getByRole('button', { name: '首页' }));
+    // Default tab is Knocket-style Home hero + Start Chat card
+    expect(screen.getByText('欢迎您👋')).toBeTruthy();
+    expect(screen.getByText('有什么可以效力？')).toBeTruthy();
+    expect(screen.getByText('开始聊天')).toBeTruthy();
+
+    // Language toggle switches en <-> zh cleanly
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to English' }));
+    expect(screen.getByText('Welcome 👋')).toBeTruthy();
+    expect(screen.getByText('Start Chat')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '切换为中文' }));
+    expect(screen.getByText('开始聊天')).toBeTruthy();
+
+    // Click "开始聊天" card to enter Chat view
+    fireEvent.click(screen.getByText('开始聊天').closest('button')!);
     expect(screen.getByText('查询 L267 的货期与参考价')).toBeTruthy();
+
+    // Toggle Home & back to Chat via bottom nav
+    fireEvent.click(screen.getByRole('button', { name: '首页' }));
+    expect(screen.getByText('我们会在几分钟内回复')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '对话' }));
+    expect(screen.getByLabelText('输入咨询内容')).toBeTruthy();
 
     // Expand toggle
     fireEvent.click(screen.getByRole('button', { name: '放大客服窗口' }));
