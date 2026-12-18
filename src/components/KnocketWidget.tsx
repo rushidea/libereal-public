@@ -97,14 +97,9 @@ export default function KnocketWidget() {
   }, []);
 
   useEffect(() => {
-    if (!enabled || !storefrontAiEnabled) return;
-    hideKnocketFloatIfNeeded();
-    return subscribeToWidgetReady(hideKnocketFloatIfNeeded);
-  }, [enabled, storefrontAiEnabled, hideKnocketFloatIfNeeded]);
-
-  useEffect(() => {
     if (status === 'authenticated') clearedGuestRef.current = false;
     if (!enabled) return;
+    hideKnocketFloatIfNeeded();
     const shouldClearGuest = status === 'unauthenticated' && (wasIdentifiedRef.current || !clearedGuestRef.current);
     const payload = status === 'authenticated' ? buildKnocketIdentifyPayload({ id, name, email, role }, pathname)
       : shouldClearGuest ? { userId: null } : null;
