@@ -13,8 +13,8 @@ export type Window = { start: number; end: number };
 export type Unit = 'count' | 'count_per_day' | 'cny_cents' | 'percent' | 'days' | 'hours';
 export type Cell = string | number | null;
 export type Metric = { id: string; label: string; unit: Unit; value: number | null; previous?: number | null; yearAgo?: number | null };
-export type Subject = { subjectKind: 'inquiry' | 'order'; subjectId: string };
-type Domain = 'inquiry' | 'pricing' | 'order' | 'purchase' | 'fulfillment' | 'finance' | 'after_sale' | 'marketing';
+export type Subject = { subjectKind: 'inquiry' | 'order' | 'user'; subjectId: string };
+type Domain = 'inquiry' | 'pricing' | 'order' | 'purchase' | 'fulfillment' | 'finance' | 'after_sale' | 'marketing' | 'customer';
 export type Card = { subjectKind: Subject['subjectKind'] | null; subjectId: string | null; domain: Domain; headline: string; reason: string; nextStep: string };
 export type Source = { id: string; label: string; reason: string };
 export type Column = { id: string; label: string; unit?: Unit };
@@ -129,7 +129,7 @@ export function parsedTime(value: unknown): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
-const safeSubjectId = /^(?:c[a-z0-9]{24}|id_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|INQ-[A-Z0-9]{8}(?:-[A-Z0-9]{4})?|ORD-\d{8}-\d{3,8})$/;
+const safeSubjectId = /^(?:c[a-z0-9]{24}|usr_[a-z0-9]{8,24}|id_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|INQ-[A-Z0-9]{8}(?:-[A-Z0-9]{4})?|ORD-\d{8}-\d{3,8})$/;
 export const safeSubject = (kind: Subject['subjectKind'], id: string | null): Subject | undefined =>
   id !== null && isMonitorId(id) && safeSubjectId.test(id) ? { subjectKind: kind, subjectId: id } : undefined;
 

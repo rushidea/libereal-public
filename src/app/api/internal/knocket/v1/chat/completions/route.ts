@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import type { z } from 'zod';
 import {
-  authorizeKnocketOpenAi, enqueueAndWait, hasKnocketToolFields, knocketChatCompletionSchema,
+  authorizeKnocketOpenAi, enqueueAndWait, knocketChatCompletionSchema,
   knocketOpenAiError, knocketOpenAiHeaders, resolveRelayRegion,
 } from '@/lib/harness-tools/knocket-relay';
 import { boundedText, MonitorFailure } from '@/lib/harness-tools/monitor-request';
@@ -54,9 +54,6 @@ export async function POST(req: NextRequest) {
     return knocketOpenAiError(400, 'KNOCKET_RELAY_INVALID_REQUEST', 'Invalid JSON request.');
   }
 
-  if (hasKnocketToolFields(body)) {
-    return knocketOpenAiError(400, 'KNOCKET_RELAY_TOOLS_FORBIDDEN', 'Tool and function fields are forbidden.');
-  }
   const input = knocketChatCompletionSchema.safeParse(body);
   if (!input.success) {
     console.warn('[knocket-relay] invalid chat completion request', JSON.stringify(summarizeInvalidKnocketRequest(body, input.error.issues)));

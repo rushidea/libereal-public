@@ -15,11 +15,17 @@ import {
   resetKnocketRelayForTest, SUPPORT_FALLBACK, WORKER_HEARTBEAT_TTL_MS,
 } from '@/lib/harness-tools/knocket-relay';
 import { SUPERVISOR_STAGING_ORIGIN as origin } from '@/lib/harness-tools/supervisor-grant';
+import { prisma } from '@/lib/prisma';
 import { ProductSearchService } from '@/lib/product-search';
 
 vi.mock('@/lib/product-search', () => ({ ProductSearchService: { search: vi.fn() } }));
+vi.mock('@/lib/prisma', () => ({
+  prisma: {
+    product: { findMany: vi.fn().mockResolvedValue([]) },
+    brand: { findMany: vi.fn(async () => []) },
+  },
+}));
 vi.mock('@/lib/auth', () => ({ auth: vi.fn() }));
-vi.mock('@/lib/prisma', () => ({ prisma: { brand: { findMany: vi.fn(async () => []) } } }));
 vi.mock('@/data/help-faqs', () => ({
   helpFaqs: [{ q: 'Sample shipping', a: 'Sample support ships this week.' }],
 }));
@@ -204,8 +210,23 @@ describe('Knocket OpenAI endpoints', () => {
     }
   });
 
-  it.each(['tools', 'functions', 'tool_choice', 'function_call'])('forbids %s even when null', async key => {
-    await expectOpenAiError(await sendChat({ ...chatInput, [key]: null }), 400, 'KNOCKET_RELAY_TOOLS_FORBIDDEN');
+  it.each([
+    { tools: [{ type: 'function', function: { name: 'handoff', parameters: { type: 'object' } } }], tool_choice: 'auto' },
+    { functions: [{ name: 'legacy_fn' }], function_call: 'auto' },
+    { tools: null, functions: null, tool_choice: null, function_call: null },
+  ])('strips client tool declarations %# without forwarding or failing', async toolFields => {
+    const claim = workerClaim();
+    const responsePromise = sendChat({ ...chatInput, ...toolFields });
+    const job = await claim;
+    for (const key of ['tools', 'functions', 'tool_choice', 'function_call']) {
+      expect(job).not.toHaveProperty(key);
+    }
+    expect((await sendReply(job, 'Public answer')).status).toBe(200);
+    const response = await responsePromise;
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.choices[0].message.content).toBe('Public answer');
+    expect(payload.choices[0].message).not.toHaveProperty('tool_calls');
   });
 
   it('bounds roles, content parts, message counts and total text length', async () => {
@@ -213,6 +234,7 @@ describe('Knocket OpenAI endpoints', () => {
     for (const messages of [
       [],
       [{ role: 'tool', content: 'x' }],
+      [{ role: 'function', content: 'x' }],
       [{ role: 'user', content: [{ type: 'image_url', image_url: 'x' }] }],
       [{ role: 'user', content: [{ type: 'text', text: 'x'.repeat(4000) }, { type: 'text', text: 'y' }] }],
       Array(31).fill(chatInput.messages[0]),
@@ -640,6 +662,57 @@ describe('Harness public customer service routes', () => {
     }]);
     expect(knocketPublicKbQuerySchema.safeParse({ limit: 21 }).success).toBe(false);
     expect(knocketPublicKbQuerySchema.safeParse({ unknown: 1 }).success).toBe(false);
+    expect(queryPublicCustomerKb({ q: '请问你们官网有哪些付款方式' }).items).toEqual([
+      expect.objectContaining({ category: '付款方式', question: 'Sample payment' }),
+    ]);
+  });
+
+  it('enriches public catalog entries with non-sensitive technical detail fields only', async () => {
+    const product = {
+      id: 'sample-detail-1', catalogNumber: 'L267', name: 'Lipid Peroxidation Probe', brand: 'DOJINDO', brandRecordId: null, subBrand: null,
+      category: '化学试剂', spec: '200tests', host: null, target: null, hazardous: false, leadTime: '1-2天',
+      pricingMode: 'fixed', price: 1355, originalPrice: null, promotionalPrice: null, promotion: false,
+      inStock: true, stockQuantity: 999, costPrice: 100, minimumSalePrice: 500,
+      matchedSuppliers: ['secret-supplier'], hasHistoricalPurchase: false,
+      imageUrl: null, subcategory: '分子探针', applications: ['IF'], reactivity: ['Human'], variants: [],
+    };
+    vi.mocked(ProductSearchService.search).mockResolvedValueOnce({
+      products: [product], pagination: { page: 1, limit: 8, total: 1, totalPages: 1 },
+    });
+    vi.mocked(prisma.product.findMany).mockResolvedValueOnce([{
+      id: 'sample-detail-1',
+      description: 'DOJINDO probe details',
+      productUsage: 'Cell staining',
+      concentration: '1 mM in DMSO',
+      storageTemp: '-20℃',
+      storageBuffer: null,
+      casNumber: '217075-36-0',
+      specificity: null,
+      purity: '>=95%',
+      molecularWeight: null,
+      speciesReactivity: null,
+    }] as never);
+
+    const response = await catalog(harnessRequest('public-catalog?catalogNumber=L267'));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.items[0]).toMatchObject({
+      id: 'sample-detail-1',
+      catalogNumber: 'L267',
+      subcategory: '分子探针',
+      applications: ['IF'],
+      reactivity: ['Human'],
+      description: 'DOJINDO probe details',
+      productUsage: 'Cell staining',
+      concentration: '1 mM in DMSO',
+      storageTemp: '-20℃',
+      casNumber: '217075-36-0',
+      purity: '>=95%',
+    });
+    expect(body.items[0]).not.toHaveProperty('costPrice');
+    expect(body.items[0]).not.toHaveProperty('minimumSalePrice');
+    expect(body.items[0]).not.toHaveProperty('stockQuantity');
+    expect(body.items[0]).not.toHaveProperty('matchedSuppliers');
   });
 
   it('queries storefront search and projects only public product, price and variant fields', async () => {

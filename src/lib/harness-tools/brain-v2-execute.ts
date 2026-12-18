@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { isAdminEmail } from '@/lib/auth-helpers';
 import { getAdminPermissions } from '@/lib/admin-user-permissions';
 import type { AdminPermissionKey } from '@/lib/admin-permissions';
 import { writeAuditLog } from '@/lib/audit';
@@ -19,7 +20,15 @@ import { normalizePurchaseTerms, PurchaseError } from '@/lib/purchase-terms';
 import { mergeQuoteConstraintMetadata, packageConstraintFromVariant, readExplicitQuantityConstraint } from '@/lib/quote-acceptance';
 import { dayMilliseconds } from './brain-board-contract';
 import { redactBrainV2, brainV2Privacy } from './brain-v2-redaction';
-import { brainV2ContactVersion, brainV2InquiryPreview, brainV2OrderAcceptance, brainV2OrderBounds, brainV2PurchaseContext } from './brain-v2-read';
+import {
+  brainV2ContactVersion,
+  brainV2InquiryPreview,
+  brainV2OrderAcceptance,
+  brainV2OrderBounds,
+  brainV2PurchaseContext,
+  brainV2UserSelect,
+  brainV2UserVersion,
+} from './brain-v2-read';
 import { BrainV2Error, brainV2BrandId, brainV2Id, brainV2Parse, brainV2Version, type BrainV2Identity } from './brain-v2-route';
 import { sha256Hex } from './auth';
 
@@ -67,6 +76,9 @@ const inputSchema = z.discriminatedUnion('action', [
   z.strictObject({ ...common, action: z.literal('purchase.record_offline_or_manual'), orderId: brainV2Id,
     orderItemId: brainV2Id.optional(), purchaseOrderId: brainV2Id.optional(), channel: manualChannel,
     reference: note, details: note }),
+  z.strictObject({ ...common, action: z.literal('user.approve'), userId: brainV2Id, note: note.optional() }),
+  z.strictObject({ ...common, action: z.literal('user.reject'), userId: brainV2Id, note: note.optional() }),
+  z.strictObject({ ...common, action: z.literal('user.set_freeze'), userId: brainV2Id, frozen: z.boolean(), note: note.optional() }),
 ]);
 
 type Input = z.infer<typeof inputSchema>;
@@ -76,6 +88,9 @@ const permissions = {
   'purchase.create_order': ['purchases.read', 'purchases.write'],
   'supplier.upsert_contact': ['inquiries.write'],
   'purchase.record_offline_or_manual': ['purchases.read', 'purchases.write'],
+  'user.approve': ['customers.write'],
+  'user.reject': ['customers.write'],
+  'user.set_freeze': ['customers.write'],
 } as const satisfies Record<Input['action'], readonly AdminPermissionKey[]>;
 const transaction = { isolationLevel: 'Serializable', timeout: 15_000, maxWait: 5_000 } as const;
 
@@ -92,12 +107,17 @@ const purchaseEvidenceReceipt = z.strictObject({
 });
 
 const receiptData = z.strictObject({
-  action: z.enum(['inquiry.publish_quote', 'order.accept', 'purchase.create_order', 'supplier.upsert_contact', 'purchase.record_offline_or_manual']),
-  subjectId: brainV2Id, status: z.enum(['sent', 'confirmed', 'draft', 'saved', 'in_progress']),
+  action: z.enum([
+    'inquiry.publish_quote', 'order.accept', 'purchase.create_order', 'supplier.upsert_contact',
+    'purchase.record_offline_or_manual', 'user.approve', 'user.reject', 'user.set_freeze',
+  ]),
+  subjectId: brainV2Id,
+  status: z.enum(['sent', 'confirmed', 'draft', 'saved', 'in_progress', 'approved', 'rejected', 'frozen', 'active']),
   newVersion: brainV2Version,
   quoteId: brainV2Id.optional(), quoteVersion: z.number().int().positive().optional(),
   orderId: brainV2Id.optional(), purchaseOrderId: brainV2Id.optional(), orderItemId: brainV2Id.optional(),
-  activityId: brainV2Id.optional(), contactId: brainV2Id.optional(),
+  activityId: brainV2Id.optional(), contactId: brainV2Id.optional(), userId: brainV2Id.optional(),
+  approvalStatus: z.enum(['pending', 'approved', 'rejected']).optional(), isFrozen: z.boolean().optional(),
   purchaseEvidence: purchaseEvidenceReceipt.optional(),
 });
 
@@ -117,7 +137,10 @@ function authorization(input: Input, identity: BrainV2Identity) {
   if (!policy || !identity.client.scopes.includes('harness.brain.v2.execute')) throw new BrainV2Error(403, 'BRAIN_V2_FORBIDDEN');
   const allowed = 'inquiryId' in input ? policy.inquiryIds?.includes(input.inquiryId)
     : 'orderId' in input ? policy.orderIds?.includes(input.orderId)
-      : input.contactId ? policy.supplierContactIds?.includes(input.contactId) : policy.supplierCreate;
+      : 'userId' in input
+        ? (policy.userIds?.includes(input.userId)
+          || (input.action === 'user.set_freeze' ? Boolean(policy.userFreeze) : Boolean(policy.userReview)))
+        : input.contactId ? policy.supplierContactIds?.includes(input.contactId) : policy.supplierCreate;
   if (!allowed) throw new BrainV2Error(403, 'BRAIN_V2_TARGET_FORBIDDEN');
   return policy.actorId;
 }
@@ -348,6 +371,68 @@ async function recordManualPurchase(tx: Db, input: Extract<Input, { action: 'pur
   before: { expectedVersion, orderStatus: order.status }, after: { ...detail, activityId } };
 }
 
+type UserActionInput = Extract<Input, { action: 'user.approve' | 'user.reject' | 'user.set_freeze' }>;
+
+async function mutateCustomerAccount(tx: Db, input: UserActionInput, identity: BrainV2Identity): Promise<Effect> {
+  const current = await tx.user.findUnique({ where: { id: input.userId }, select: brainV2UserSelect });
+  if (!current) throw new BrainV2Error(404, 'USER_NOT_FOUND');
+  if (current.role !== 'customer' || isAdminEmail(current.email)) throw new BrainV2Error(403, 'ADMIN_USER_FORBIDDEN');
+  if (current.deactivatedAt) throw new BrainV2Error(409, 'USER_DEACTIVATED');
+  version(brainV2UserVersion(current), input.expectedVersion);
+
+  const data: Prisma.UserUpdateInput = {};
+  let status: Receipt['status'];
+  let message = '';
+  if (input.action === 'user.approve') {
+    if (current.registrationStage === 'email_verified') throw new BrainV2Error(409, 'PROFILE_INCOMPLETE_APPROVAL_BLOCKED');
+    if (current.approvalStatus === 'approved') throw new BrainV2Error(409, 'USER_ALREADY_APPROVED');
+    data.approvalStatus = 'approved';
+    data.isNewUser = false;
+    status = 'approved';
+    message = '账号审核已通过，可以正常使用账户功能。';
+  } else if (input.action === 'user.reject') {
+    if (current.approvalStatus === 'rejected') throw new BrainV2Error(409, 'USER_ALREADY_REJECTED');
+    data.approvalStatus = 'rejected';
+    data.isNewUser = false;
+    status = 'rejected';
+    message = '账号审核未通过，请联系客服了解详情。';
+  } else {
+    data.isFrozen = input.frozen;
+    status = input.frozen ? 'frozen' : 'active';
+    message = input.frozen
+      ? '账户已冻结：仍可登录，但无法看到折扣价格，也无法提交订单或询价。'
+      : '账户冻结已解除，折扣价格与下单询价功能已恢复。';
+  }
+
+  const updated = await tx.user.update({ where: { id: input.userId }, data, select: brainV2UserSelect });
+  identity.assertCurrent();
+  await tx.notification.create({
+    data: {
+      userId: current.id,
+      email: current.email,
+      role: 'customer',
+      type: 'account_status_changed',
+      title: '账户状态更新',
+      content: message,
+      linkUrl: '/account',
+      metadata: JSON.stringify({ userId: current.id, action: input.action, note: input.note ?? null }),
+    },
+  });
+  return {
+    result: {
+      action: input.action,
+      subjectId: updated.id,
+      userId: updated.id,
+      status,
+      approvalStatus: updated.approvalStatus as 'pending' | 'approved' | 'rejected',
+      isFrozen: updated.isFrozen,
+      newVersion: brainV2UserVersion(updated),
+    },
+    before: current,
+    after: updated,
+  };
+}
+
 const auditAction = 'harness.brain.v2.executed';
 const auditResource = 'harness_brain_v2';
 
@@ -400,11 +485,16 @@ export async function executeBrainV2(raw: unknown, identity: BrainV2Identity) {
         case 'supplier.upsert_contact': effect = await upsertContact(tx, input, actor, identity); break;
         case 'purchase.create_order': effect = await createPurchase(tx, input, actor, identity, auditId); break;
         case 'purchase.record_offline_or_manual': effect = await recordManualPurchase(tx, input, actor, identity, auditId); break;
+        case 'user.approve':
+        case 'user.reject':
+        case 'user.set_freeze':
+          effect = await mutateCustomerAccount(tx, input, identity);
+          break;
       }
       identity.assertCurrent();
       const secrets = [identity.client.tokenSha256, process.env.AUTH_SECRET, process.env.NEXTAUTH_SECRET];
       const audit = await writeAuditLog({ id: auditId, actorId: actor.id, actorEmail: actor.email, action: auditAction, resource: auditResource,
-        targetType: 'inquiryId' in input ? 'Inquiry' : 'orderId' in input ? 'Order' : 'BusinessLetterContact',
+        targetType: 'inquiryId' in input ? 'Inquiry' : 'orderId' in input ? 'Order' : 'userId' in input ? 'User' : 'BusinessLetterContact',
         targetId: effect.result.subjectId,
         before: redactBrainV2(effect.before, secrets), after: redactBrainV2(effect.after, secrets),
         reason: typeof input.reason === 'string' ? String(redactBrainV2(input.reason, secrets)) : null,

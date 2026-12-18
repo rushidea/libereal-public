@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { INACTIVE_ORDER_STATUSES } from '@/lib/order-domain';
 import { boardWindows, card, cardLimit, dateKey, dayMilliseconds, inside, metric, safeSubject, siteScope, startOfDay,
-  sumCents, type BoardQuery, type Card } from './brain-board-contract';
+  sumCents, type BoardQuery, type Card, type Window } from './brain-board-contract';
 import { readBoardCatalog, readBoardCommerce, readBoardFinance, readBoardMarketing, readDailyAttention, type Commerce } from './brain-board-data';
 import { financeAnalytics, financeDaily, financeFacts } from './brain-board-finance';
 import { marketingAnalytics, marketingDaily, marketingSources } from './brain-board-marketing';
@@ -92,8 +92,111 @@ function transactions(commerce: Commerce, now: Date) {
   ].sort((a, b) => b.at - a.at).slice(0, cardLimit).map(row => row.card);
 }
 
-function interleave(first: Card[], second: Card[]) {
-  return first.flatMap((row, index) => second[index] ? [row, second[index]] : [row]).concat(second.slice(first.length)).slice(0, cardLimit);
+function interleave(...lists: Card[][]): Card[] {
+  const result: Card[] = [];
+  const max = Math.max(0, ...lists.map(list => list.length));
+  for (let index = 0; index < max && result.length < cardLimit; index++) {
+    for (const list of lists) {
+      if (list[index]) result.push(list[index]);
+      if (result.length >= cardLimit) break;
+    }
+  }
+  return result;
+}
+
+type BoardTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+async function readUserOverview(tx: BoardTx, today: Window, now: Date) {
+  const todayStart = new Date(today.start);
+  const overdueWhere = { OR: [{ status: 'overdue' }, { status: 'open', dueAt: { lt: now } }] };
+  const [
+    newUsersToday,
+    pendingFormalCount,
+    pendingProfileCount,
+    frozenCount,
+    overdueCreditCount,
+    pendingOrgRequestsCount,
+    pendingRedemptionsCount,
+    pendingFormalRows,
+    frozenRows,
+    pendingProfileRows,
+  ] = await Promise.all([
+    tx.user.count({ where: { role: 'customer', createdAt: { gte: todayStart } } }),
+    tx.user.count({ where: { role: 'customer', deactivatedAt: null, approvalStatus: 'pending', registrationStage: 'formal' } }),
+    tx.user.count({ where: { role: 'customer', deactivatedAt: null, approvalStatus: 'pending', registrationStage: 'email_verified' } }),
+    tx.user.count({ where: { role: 'customer', deactivatedAt: null, isFrozen: true } }),
+    tx.user.count({ where: { role: 'customer', deactivatedAt: null, receivables: { some: overdueWhere } } }),
+    tx.organizationApprovalRequest.count({ where: { status: 'pending' } }),
+    tx.pointsRedemption.count({ where: { status: 'pending' } }),
+    tx.user.findMany({
+      where: { role: 'customer', deactivatedAt: null, approvalStatus: 'pending', registrationStage: 'formal' },
+      orderBy: [{ profileCompletedAt: 'asc' }, { createdAt: 'asc' }],
+      take: cardLimit,
+      select: { id: true, tier: true, createdAt: true, profileCompletedAt: true },
+    }),
+    tx.user.findMany({
+      where: { role: 'customer', deactivatedAt: null, isFrozen: true },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+      take: cardLimit,
+      select: { id: true },
+    }),
+    tx.user.findMany({
+      where: { role: 'customer', deactivatedAt: null, approvalStatus: 'pending', registrationStage: 'email_verified' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: Math.min(5, cardLimit),
+      select: { id: true },
+    }),
+  ]);
+
+  const pendingFormalCards = pendingFormalRows.map(row => card(
+    'customer',
+    '新用户待审（资料已补全）',
+    '资料提交于 ' + dateKey((row.profileCompletedAt ?? row.createdAt).getTime()) + '，待确认客户等级 ' + row.tier + ' 后审核通过或驳回。',
+    '请在本地核对用户详情后审批通过或驳回。',
+    safeSubject('user', row.id),
+  ));
+  const frozenCards = frozenRows.map(row => card(
+    'customer',
+    '已冻结客户账户',
+    '该客户当前处于冻结状态，无法查看折扣价格或提交询价/订单。',
+    '请在确认原因后解冻，或前往网站用户管理核查。',
+    safeSubject('user', row.id),
+  ));
+  const extraCards: Card[] = [];
+  if (pendingOrgRequestsCount > 0) {
+    extraCards.push(card(
+      'customer',
+      '组织审批待处理',
+      '当前有 ' + pendingOrgRequestsCount + ' 条组织或课题组审批申请待处理。',
+      '请前往网站后台组织管理完成审批。',
+    ));
+  }
+  if (pendingRedemptionsCount > 0) {
+    extraCards.push(card(
+      'customer',
+      '积分兑换待处理',
+      '当前有 ' + pendingRedemptionsCount + ' 笔积分兑换申请等待发货或处理。',
+      '请前往网站后台积分商城核对发货。',
+    ));
+  }
+  const pendingProfileCards = pendingProfileRows.map(row => card(
+    'customer',
+    '新用户待完善资料',
+    '该账号已完成邮箱验证，但尚未补全正式机构与联系人资料，暂不可直接审批通过。',
+    '等待用户完善资料后再进入正式审核。',
+    safeSubject('user', row.id),
+  ));
+
+  const attentionCount = frozenCount + overdueCreditCount + pendingOrgRequestsCount + pendingRedemptionsCount + pendingProfileCount;
+  return {
+    kpis: [
+      metric('new_users_today', '今日新增用户', 'count', newUsersToday),
+      metric('pending_user_approvals', '待审核新用户', 'count', pendingFormalCount),
+      metric('attention_users', '待关注用户事项', 'count', attentionCount),
+    ],
+    alerts: pendingFormalCards,
+    customers: [...pendingFormalCards, ...frozenCards, ...extraCards, ...pendingProfileCards].slice(0, cardLimit),
+  };
 }
 
 export async function readBrainToday(now = new Date()) {
@@ -106,6 +209,7 @@ export async function readBrainToday(now = new Date()) {
     ]);
     const finance = financeDaily(commerce, data, attention, now);
     const marketing = marketingDaily(commerce, marketingData, financeFacts(commerce, data, now), now);
+    const users = await readUserOverview(db, today, now);
     const accepted = commerce.orders.filter(row => row.confirmed && inside(row.confirmed.at, today));
     return { ...siteScope, date: dateKey(now.getTime()), kpis: [
       metric('new_inquiries', '今日新增询价', 'count', commerce.inquiries.filter(row => inside(row.createdAt.getTime(), today)).length),
@@ -119,7 +223,9 @@ export async function readBrainToday(now = new Date()) {
         && (inside(row.createdAt.getTime(), today) || row.history.some(entry => entry.toStatus === 'confirmed' && inside(entry.createdAt.getTime(), today)))).length),
       metric('open_after_sales', '未结售后', 'count', finance.openAfterSales),
       metric('l3_pending', '待签批事项', 'count', null),
-    ], alerts: interleave(finance.alert, marketing.alert), transactions: transactions(commerce, now),
+      ...users.kpis,
+    ], alerts: interleave(finance.alert, marketing.alert, users.alerts), transactions: transactions(commerce, now),
+    customers: users.customers,
     finance: finance.highlights, marketing: marketing.highlights, unconnectedSources: [...dailyFinanceSources, ...dailyMarketingSources] };
   }, { timeout: 15_000 });
 }
