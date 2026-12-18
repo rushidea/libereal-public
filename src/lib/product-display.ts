@@ -242,13 +242,27 @@ export function attachDisplayPrices<T extends PriceCarryingFields>(
  * 变体按用户态处理（非正式会员的变体不携带任何价格）。
  * 供搜索 API / 促销页等"商品带变体"的数据源复用。
  */
+export type SanitizedProductVariant<V> = Omit<V, 'price' | 'originalPrice' | 'promotionalPrice'> & {
+  price?: number;
+  displayPrice?: ProductDisplayPrice;
+  hasProductPromotionalPrice?: boolean;
+  catalogReferenceCents?: number;
+};
+
 export function sanitizeProductsWithVariants<
   T extends PriceCarryingFields & {
     variants?: Array<{ id?: string; productId?: string; price?: number | null; originalPrice?: number | null; promotionalPrice?: number | null; pricingMode?: string | null }>;
   },
 >(products: T[], isFormalMember: boolean, protectedBrands?: ProtectedBrandPolicySet | null) {
   return attachDisplayPrices(products, isFormalMember, protectedBrands).map((product, index) => {
-    if (!product.variants?.length) return product;
+    type OutputVariant = SanitizedProductVariant<NonNullable<T['variants']>[number]>;
+    if (!product.variants?.length) {
+      const { variants, ...rest } = product;
+      return {
+        ...rest,
+        ...(variants ? { variants: [] as OutputVariant[] } : {}),
+      };
+    }
     const { variants, ...rest } = product;
     const sourceProduct = products[index];
     const brandPolicy = resolveBrandDisplayPolicy(sourceProduct, protectedBrands);
@@ -256,23 +270,23 @@ export function sanitizeProductsWithVariants<
     const parentInquiryOnly = sourceProduct.pricingMode === 'inquiry' || legacyBlanketInquiry;
     return {
       ...rest,
-      // 变体处理函数会保留非价格字段，这里把类型还原为商品的变体类型
+      // 变体处理函数会保留非价格字段，这里保留 displayPrice 等服务端计算字段类型
       variants: attachVariantsDisplayPrice(
         variants,
         isFormalMember && !parentInquiryOnly,
         parentInquiryOnly ? null : sourceProduct.promotionalPrice,
-        { inquiryOnly: parentInquiryOnly, brandPolicy },
-      ) as NonNullable<T['variants']>,
+        { inquiryOnly: parentInquiryOnly, brandPolicy, parentOriginalPrice: sourceProduct.originalPrice },
+      ) as OutputVariant[],
     };
   });
 }
 
 /**
  * 变体价格处理（剥离 price/originalPrice/promotionalPrice 全部原始价字段）：
- * - 正式会员：保留 price，并附带 displayPrice（salePrice=price）。
- * - 非正式会员：不携带任何价格字段，displayPrice 缺省（UI 显示"登录查看"）。
- * 注意：变体没有 originalPrice，若按商品逻辑计算访客价会退化为变体销售价（=会员价），
- * 因此非正式会员的变体一律不显示价格。
+ * - 正式会员：保留 price，并附带 displayPrice（含可比目录价划线）。
+ * - 非正式会员：不携带会员 price / promotionalPrice / catalogReferenceCents；
+ *   若该变体具备有效官方目录价（originalPrice > 0）且有正常售价，下发仅含目录价的 displayPrice；
+ *   缺失目录价的变体不附带 displayPrice（UI 继续显示"登录查看"）。
  */
 export function attachVariantsDisplayPrice<
   T extends {
@@ -287,7 +301,7 @@ export function attachVariantsDisplayPrice<
   variants: T[],
   isFormalMember: boolean,
   parentPromotionalPrice?: number | null,
-  options?: { inquiryOnly?: boolean; brandPolicy?: BrandPricingPolicy | null },
+  options?: { inquiryOnly?: boolean; brandPolicy?: BrandPricingPolicy | null; parentOriginalPrice?: number | null },
 ): Array<Omit<T, 'price' | 'originalPrice' | 'promotionalPrice'> & { displayPrice?: ProductDisplayPrice; hasProductPromotionalPrice?: boolean; catalogReferenceCents?: number }> {
   return variants.map((variant) => {
     const { price, originalPrice, promotionalPrice, ...rest } = variant;
@@ -303,23 +317,53 @@ export function attachVariantsDisplayPrice<
       };
     }
     const independent = variant.productId && !variant.id;
-    const promotionalPrices = [promotionalPrice, independent ? undefined : parentPromotionalPrice].filter(hasValidPromoPrice);
-    const base = { ...rest, ...(promotionalPrices.length ? { hasProductPromotionalPrice: true } : {}) };
-    if (!isFormalMember) {
-      return base;
-    }
+    const distinctSizeFromParent =
+      hasValidPromoPrice(originalPrice)
+      && hasValidPromoPrice(options?.parentOriginalPrice)
+      && originalPrice !== options.parentOriginalPrice;
+    const promotionalPrices = [
+      promotionalPrice,
+      independent || distinctSizeFromParent ? undefined : parentPromotionalPrice,
+    ].filter(hasValidPromoPrice);
     const catalogReference = optionalCatalogReferenceCents(originalPrice);
     const brandDefaultPrice = options?.brandPolicy?.defaultDiscountRate != null
       ? computeBrandDefaultPrice(originalPrice, options.brandPolicy.defaultDiscountRate)
       : null;
     const effectivePrice = brandDefaultPrice ?? price;
+    if (!isFormalMember) {
+      const hasValidVariantPrice = hasValidPromoPrice(effectivePrice) || hasValidPromoPrice(promotionalPrice);
+      if (hasValidPromoPrice(originalPrice) && hasValidVariantPrice) {
+        return {
+          ...rest,
+          displayPrice: {
+            salePrice: originalPrice,
+            showGuestDiscount: false,
+            isPromo: false,
+            hasPrice: true,
+          },
+        };
+      }
+      return { ...rest };
+    }
+    const base = { ...rest, ...(promotionalPrices.length ? { hasProductPromotionalPrice: true } : {}) };
     if (hasValidPromoPrice(effectivePrice)) {
       const salePrice = Math.min(effectivePrice, ...promotionalPrices);
+      const isPromo = promotionalPrices.length > 0 && salePrice < effectivePrice;
+      const strikethroughPrice =
+        hasValidPromoPrice(originalPrice) && originalPrice > salePrice
+          ? originalPrice
+          : undefined;
       return {
         ...base,
         price: salePrice,
         ...(catalogReference ? { catalogReferenceCents: catalogReference } : {}),
-        displayPrice: { salePrice, showGuestDiscount: false, isPromo: promotionalPrices.length > 0 && salePrice < effectivePrice, hasPrice: true },
+        displayPrice: {
+          salePrice,
+          ...(strikethroughPrice ? { strikethroughPrice } : {}),
+          showGuestDiscount: false,
+          isPromo,
+          hasPrice: true,
+        },
       };
     }
     if (hasValidPromoPrice(promotionalPrice)) {

@@ -6,6 +6,7 @@ import {
 } from '@/lib/product-variant-lookup';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 import { attachDisplayPrices, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
+import { sortProductVariants } from '@/lib/product-variants';
 
 export async function GET(
   _req: NextRequest,
@@ -28,7 +29,10 @@ export async function GET(
       omit: { costPrice: true, minimumSalePrice: true },
     });
 
-    const variants = rows.filter((row) => isCstCatalogSizeSibling(id, row.catalogNumber));
+    const variants = sortProductVariants(
+      rows.filter((row) => isCstCatalogSizeSibling(id, row.catalogNumber)),
+      'CST',
+    );
 
     const parsed = variants.map((p) => ({
       ...p,

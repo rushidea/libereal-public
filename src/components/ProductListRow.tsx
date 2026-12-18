@@ -10,6 +10,7 @@ import { StatusDot } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { cardFulfillment, variantFulfillment } from '@/lib/product-fulfillment';
 import VariantSelectModal from '@/components/VariantSelectModal';
+import { sortProductVariants } from '@/lib/product-variants';
 import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
 import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
@@ -53,7 +54,7 @@ export default function ProductListRow({
   const variants = product.variants ?? [];
   const hasMultipleVariants = variants.length > 1;
   const singleVariant = variants.length === 1 ? variants[0] : null;
-  const sortedVariants = [...variants].sort((a, b) => (a.price ?? 0) - (b.price ?? 0) || a.spec.localeCompare(b.spec, 'zh'));
+  const sortedVariants = sortProductVariants(variants, product.brand);
   const [showVariantModal, setShowVariantModal] = useState(false);
 
   const displayCatalog = singleVariant?.catalogNumber ?? product.catalogNumber;
