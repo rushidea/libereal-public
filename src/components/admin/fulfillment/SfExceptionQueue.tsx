@@ -5,10 +5,23 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Copy, ExternalLink, RefreshCw } from 'lucide-react';
 import { workbenchCompactControl, workbenchSelected } from '@/components/admin/workbench/workbench-styles';
 import { useToast } from '@/context/ToastContext';
+import {
+  CARRIER_OPTIONS,
+  detectCarrierCode,
+  getCarrierMetadata,
+  isCarrierRequiresPhoneLast4,
+} from '@/lib/logistics/carrier-registry';
+import {
+  LOGISTICS_EXCEPTION_CATEGORY_LABELS,
+  LOGISTICS_STAGE_LABELS,
+} from '@/lib/logistics/status-dictionary';
+import type {
+  CarrierCode,
+  LogisticsDirection,
+  LogisticsExceptionCategory,
+  LogisticsExceptionListItem,
+} from '@/lib/logistics/types';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import { SF_EXCEPTION_CATEGORY_LABELS, SF_STAGE_LABELS } from '@/lib/sf-express/status-dictionary';
-import type { SfExceptionListItem } from '@/lib/sf-express/logistics-view';
-import type { SfDirection, SfExceptionCategory } from '@/lib/sf-express/types';
 
 type ExceptionCounts = {
   total: number;
@@ -18,12 +31,12 @@ type ExceptionCounts = {
   sync_failed: number;
 };
 
-const CATEGORY_TABS: Array<{ id: '' | SfExceptionCategory; label: string }> = [
+const CATEGORY_TABS: Array<{ id: '' | LogisticsExceptionCategory; label: string }> = [
   { id: '', label: '全部异常' },
-  { id: 'carrier_exception', label: SF_EXCEPTION_CATEGORY_LABELS.carrier_exception },
-  { id: 'pickup_overdue_24h', label: SF_EXCEPTION_CATEGORY_LABELS.pickup_overdue_24h },
-  { id: 'transit_stagnant_48h', label: SF_EXCEPTION_CATEGORY_LABELS.transit_stagnant_48h },
-  { id: 'sync_failed', label: SF_EXCEPTION_CATEGORY_LABELS.sync_failed },
+  { id: 'carrier_exception', label: LOGISTICS_EXCEPTION_CATEGORY_LABELS.carrier_exception },
+  { id: 'pickup_overdue_24h', label: LOGISTICS_EXCEPTION_CATEGORY_LABELS.pickup_overdue_24h },
+  { id: 'transit_stagnant_48h', label: LOGISTICS_EXCEPTION_CATEGORY_LABELS.transit_stagnant_48h },
+  { id: 'sync_failed', label: LOGISTICS_EXCEPTION_CATEGORY_LABELS.sync_failed },
 ];
 
 export type SfExceptionQueueProps = {
@@ -32,68 +45,69 @@ export type SfExceptionQueueProps = {
 
 export default function SfExceptionQueue({ onCountLoaded }: SfExceptionQueueProps) {
   const { show } = useToast();
-  const [items, setItems] = useState<SfExceptionListItem[]>([]);
+  const [items, setItems] = useState<LogisticsExceptionListItem[]>([]);
   const [counts, setCounts] = useState<ExceptionCounts | null>(null);
-  const [category, setCategory] = useState<'' | SfExceptionCategory>('');
-  const [direction, setDirection] = useState<'' | SfDirection>('');
+  const [carrierCounts, setCarrierCounts] = useState<Record<string, number>>({});
+  const [category, setCategory] = useState<'' | LogisticsExceptionCategory>('');
+  const [direction, setDirection] = useState<'' | LogisticsDirection>('');
+  const [carrierFilter, setCarrierFilter] = useState<'' | CarrierCode>('');
   const [busy, setBusy] = useState(true);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [error, setError] = useState('');
+
+  const buildQueryUrl = useCallback(() => {
+    const params = new URLSearchParams();
+    if (category) params.set('category', category);
+    if (direction) params.set('direction', direction);
+    if (carrierFilter) params.set('carrier', carrierFilter);
+    const query = params.toString();
+    return `/api/admin/fulfillment/logistics-exceptions${query ? `?${query}` : ''}`;
+  }, [category, direction, carrierFilter]);
 
   const load = useCallback(async () => {
     setBusy(true);
     setError('');
     try {
-      const params = new URLSearchParams();
-      if (category) params.set('category', category);
-      if (direction) params.set('direction', direction);
-      const query = params.toString();
-      const response = await fetch(
-        `/api/admin/fulfillment/sf-exceptions${query ? `?${query}` : ''}`,
-        { cache: 'no-store' },
-      );
+      const response = await fetch(buildQueryUrl(), { cache: 'no-store' });
       const data = (await response.json()) as {
         error?: string;
-        items?: SfExceptionListItem[];
+        items?: LogisticsExceptionListItem[];
         counts?: ExceptionCounts;
+        carrierCounts?: Record<string, number>;
       };
       if (!response.ok || !Array.isArray(data.items)) {
-        throw new Error(data.error || '顺丰异常看板暂时无法读取');
+        throw new Error(data.error || '物流异常看板暂时无法读取');
       }
       setItems(data.items);
+      if (data.carrierCounts) setCarrierCounts(data.carrierCounts);
       if (data.counts) {
         setCounts(data.counts);
         onCountLoaded?.(data.counts.total);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '顺丰异常看板暂时无法读取');
+      setError(err instanceof Error ? err.message : '物流异常看板暂时无法读取');
     } finally {
       setBusy(false);
     }
-  }, [category, direction, onCountLoaded]);
+  }, [buildQueryUrl, onCountLoaded]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const params = new URLSearchParams();
-        if (category) params.set('category', category);
-        if (direction) params.set('direction', direction);
-        const query = params.toString();
-        const response = await fetch(
-          `/api/admin/fulfillment/sf-exceptions${query ? `?${query}` : ''}`,
-          { cache: 'no-store' },
-        );
+        const response = await fetch(buildQueryUrl(), { cache: 'no-store' });
         const data = (await response.json()) as {
           error?: string;
-          items?: SfExceptionListItem[];
+          items?: LogisticsExceptionListItem[];
           counts?: ExceptionCounts;
+          carrierCounts?: Record<string, number>;
         };
         if (cancelled) return;
         if (!response.ok || !Array.isArray(data.items)) {
-          throw new Error(data.error || '顺丰异常看板暂时无法读取');
+          throw new Error(data.error || '物流异常看板暂时无法读取');
         }
         setItems(data.items);
+        if (data.carrierCounts) setCarrierCounts(data.carrierCounts);
         if (data.counts) {
           setCounts(data.counts);
           onCountLoaded?.(data.counts.total);
@@ -101,7 +115,7 @@ export default function SfExceptionQueue({ onCountLoaded }: SfExceptionQueueProp
         setError('');
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : '顺丰异常看板暂时无法读取');
+          setError(err instanceof Error ? err.message : '物流异常看板暂时无法读取');
         }
       } finally {
         if (!cancelled) setBusy(false);
@@ -110,7 +124,7 @@ export default function SfExceptionQueue({ onCountLoaded }: SfExceptionQueueProp
     return () => {
       cancelled = true;
     };
-  }, [category, direction, onCountLoaded]);
+  }, [buildQueryUrl, onCountLoaded]);
 
   function copyTracking(waybillNo: string) {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -118,7 +132,7 @@ export default function SfExceptionQueue({ onCountLoaded }: SfExceptionQueueProp
     }
   }
 
-  async function refreshItem(item: SfExceptionListItem) {
+  async function refreshItem(item: LogisticsExceptionListItem) {
     if (refreshingId) return;
     const url = item.shipmentId
       ? `/api/admin/orders/${encodeURIComponent(item.orderId)}/shipments/${encodeURIComponent(item.shipmentId)}/tracking/refresh`
@@ -146,13 +160,13 @@ export default function SfExceptionQueue({ onCountLoaded }: SfExceptionQueueProp
 
   return (
     <section
-      aria-label="顺丰异常与滞留包裹"
+      aria-label="物流异常与滞留包裹"
       className={`space-y-3 rounded-[var(--brand-border-radius-lg)] border border-[var(--border-subtle)] p-4 ${uiSurfaces.panel}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 text-[var(--brand-color-warning-text)]" aria-hidden="true" />
-          <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>顺丰异常与滞留包裹</h3>
+          <h3 className={`text-sm font-medium ${uiSurfaces.titleText}`}>物流异常与滞留包裹</h3>
           {counts && counts.total > 0 && (
             <span className={`tabular-nums ${uiSurfaces.badgeError}`}>{counts.total}</span>
           )}
@@ -160,9 +174,25 @@ export default function SfExceptionQueue({ onCountLoaded }: SfExceptionQueueProp
 
         <div className="flex flex-wrap items-center gap-2">
           <select
+            aria-label="物流公司筛选"
+            value={carrierFilter}
+            onChange={(e) => setCarrierFilter(e.target.value as '' | CarrierCode)}
+            className={`px-2.5 text-xs ${uiSurfaces.inputCompact} ${workbenchCompactControl}`}
+          >
+            <option value="">全部物流</option>
+            {CARRIER_OPTIONS.filter((opt) => opt.code !== 'OTHER').map((opt) => {
+              const count = carrierCounts[opt.code] ?? 0;
+              return (
+                <option key={opt.code} value={opt.code}>
+                  {opt.label}{count > 0 ? ` (${count})` : ''}
+                </option>
+              );
+            })}
+          </select>
+          <select
             aria-label="物流方向筛选"
             value={direction}
-            onChange={(e) => setDirection(e.target.value as '' | SfDirection)}
+            onChange={(e) => setDirection(e.target.value as '' | LogisticsDirection)}
             className={`px-2.5 text-xs ${uiSurfaces.inputCompact} ${workbenchCompactControl}`}
           >
             <option value="">全部方向</option>
@@ -202,77 +232,83 @@ export default function SfExceptionQueue({ onCountLoaded }: SfExceptionQueueProp
       {error && <p role="alert" className={uiSurfaces.statusError}>{error}</p>}
 
       {!busy && items.length === 0 ? (
-        <p className={`text-sm ${uiSurfaces.textSecondary}`}>当前没有顺丰异常或滞留包裹。</p>
+        <p className={`text-sm ${uiSurfaces.textSecondary}`}>当前没有物流异常或滞留包裹。</p>
       ) : (
         <div className="space-y-2">
-          {items.map((item) => (
-            <article
-              key={item.id}
-              className={`space-y-1.5 rounded-[var(--brand-border-radius)] border border-[var(--border-subtle)] p-3 text-xs ${uiSurfaces.toolbar}`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className={item.category === 'carrier_exception' ? uiSurfaces.badgeError : uiSurfaces.badgeWarning}>
-                    {SF_EXCEPTION_CATEGORY_LABELS[item.category]}
-                  </span>
-                  <span className={uiSurfaces.badge}>
-                    {item.direction === 'inbound' ? '供方入仓' : '发往客户'}
-                  </span>
-                  <span className={uiSurfaces.badge}>{SF_STAGE_LABELS[item.displayStage]}</span>
-                  {item.packageLabel && <span className={uiSurfaces.badge}>{item.packageLabel}</span>}
-                  <span className={`font-mono tabular-nums font-medium ${uiSurfaces.titleText}`}>
-                    {item.waybillNo}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => copyTracking(item.waybillNo)}
-                    aria-label={`复制运单号 ${item.waybillNo}`}
-                    className={`rounded p-1 hover:bg-[var(--surface-hover)] ${uiSurfaces.textSecondary}`}
-                  >
-                    <Copy className="h-3 w-3" aria-hidden="true" />
-                  </button>
+          {items.map((item) => {
+            const carrierCode = item.carrierCode ?? detectCarrierCode(null, item.waybillNo);
+            const carrierLabel = item.carrierLabel ?? getCarrierMetadata(carrierCode).label;
+            const showPhone = isCarrierRequiresPhoneLast4(carrierCode) || Boolean(item.checkPhoneLast4);
+            return (
+              <article
+                key={item.id}
+                className={`space-y-1.5 rounded-[var(--brand-border-radius)] border border-[var(--border-subtle)] p-3 text-xs ${uiSurfaces.toolbar}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={item.category === 'carrier_exception' ? uiSurfaces.badgeError : uiSurfaces.badgeWarning}>
+                      {LOGISTICS_EXCEPTION_CATEGORY_LABELS[item.category]}
+                    </span>
+                    <span className={uiSurfaces.badgeInfo}>{carrierLabel}</span>
+                    <span className={uiSurfaces.badge}>
+                      {item.direction === 'inbound' ? '供方入仓' : '发往客户'}
+                    </span>
+                    <span className={uiSurfaces.badge}>{LOGISTICS_STAGE_LABELS[item.displayStage]}</span>
+                    {item.packageLabel && <span className={uiSurfaces.badge}>{item.packageLabel}</span>}
+                    <span className={`font-mono tabular-nums font-medium ${uiSurfaces.titleText}`}>
+                      {item.waybillNo}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyTracking(item.waybillNo)}
+                      aria-label={`复制运单号 ${item.waybillNo}`}
+                      className={`rounded p-1 hover:bg-[var(--surface-hover)] ${uiSurfaces.textSecondary}`}
+                    >
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={refreshingId === item.id}
+                      onClick={() => void refreshItem(item)}
+                      className={`inline-flex items-center gap-1 px-2 text-xs ${uiSurfaces.buttonSecondary} ${workbenchCompactControl}`}
+                    >
+                      <RefreshCw className={`h-3 w-3 ${refreshingId === item.id ? 'animate-spin' : ''}`} aria-hidden="true" />
+                      刷新
+                    </button>
+                    <Link
+                      href={`/admin/orders?orderId=${encodeURIComponent(item.orderId)}&section=logistics`}
+                      className={`inline-flex items-center gap-1 font-medium underline ${uiSurfaces.textInteractive}`}
+                    >
+                      打开订单
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </Link>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={refreshingId === item.id}
-                    onClick={() => void refreshItem(item)}
-                    className={`inline-flex items-center gap-1 px-2 text-xs ${uiSurfaces.buttonSecondary} ${workbenchCompactControl}`}
-                  >
-                    <RefreshCw className={`h-3 w-3 ${refreshingId === item.id ? 'animate-spin' : ''}`} aria-hidden="true" />
-                    刷新
-                  </button>
-                  <Link
-                    href={`/admin/orders?orderId=${encodeURIComponent(item.orderId)}&section=logistics`}
-                    className={`inline-flex items-center gap-1 font-medium underline ${uiSurfaces.textInteractive}`}
-                  >
-                    打开订单
-                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  </Link>
+                <div className={`flex flex-wrap gap-3 tabular-nums ${uiSurfaces.textSecondary}`}>
+                  <span className="font-mono">订单 {item.orderId}</span>
+                  {showPhone && <span>尾号 {item.checkPhoneLast4 ?? '未填'}</span>}
+                  {item.lastSyncAt && <span>上次同步 {new Date(item.lastSyncAt).toLocaleString('zh-CN')}</span>}
                 </div>
-              </div>
 
-              <div className={`flex flex-wrap gap-3 tabular-nums ${uiSurfaces.textSecondary}`}>
-                <span className="font-mono">订单 {item.orderId}</span>
-                <span>尾号 {item.checkPhoneLast4 ?? '未填'}</span>
-                {item.lastSyncAt && <span>上次同步 {new Date(item.lastSyncAt).toLocaleString('zh-CN')}</span>}
-              </div>
+                {item.latestRemark && (
+                  <p className={uiSurfaces.text}>
+                    最新动态：{item.latestAcceptTime ? `${new Date(item.latestAcceptTime).toLocaleString('zh-CN')} · ` : ''}
+                    {item.latestRemark}
+                  </p>
+                )}
 
-              {item.latestRemark && (
-                <p className={uiSurfaces.text}>
-                  最新动态：{item.latestAcceptTime ? `${new Date(item.latestAcceptTime).toLocaleString('zh-CN')} · ` : ''}
-                  {item.latestRemark}
-                </p>
-              )}
-
-              {item.syncFailReason && (
-                <p className={uiSurfaces.statusWarning}>
-                  同步诊断：{item.syncFailReason}（失败 {item.syncFailCount} 次）
-                </p>
-              )}
-            </article>
-          ))}
+                {item.syncFailReason && (
+                  <p className={uiSurfaces.statusWarning}>
+                    同步诊断：{item.syncFailReason}（失败 {item.syncFailCount} 次）
+                  </p>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
     </section>

@@ -2472,6 +2472,7 @@ model ShipmentTrackingNode {
 
 model SfApiLog {
   id            String   @id @default(cuid())
+  carrierCode   String   @default("SF")
   requestId     String
   serviceCode   String
   batchSize     Int
@@ -2481,6 +2482,7 @@ model SfApiLog {
   isSuccess     Boolean
   createdAt     DateTime @default(now())
 
+  @@index([carrierCode, createdAt])
   @@index([createdAt])
   @@index([isSuccess, createdAt])
 }

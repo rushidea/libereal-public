@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { prisma } from '@/lib/prisma';
+import { recordCarrierApiLog } from '@/lib/logistics/api-log';
 import { getSfAccessToken, invalidateSfAccessToken, SfAuthError } from './auth';
 import {
   getSfConfig,
@@ -109,11 +109,10 @@ async function writeSfApiLog(entry: {
   latencyMs: number;
   isSuccess: boolean;
 }): Promise<void> {
-  try {
-    await prisma.sfApiLog.create({ data: entry });
-  } catch {
-    // Audit logging must not crash tracking queries.
-  }
+  await recordCarrierApiLog({
+    carrierCode: 'SF',
+    ...entry,
+  });
 }
 
 async function executeSingleBatch(

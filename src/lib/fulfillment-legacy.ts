@@ -7,8 +7,8 @@ import { purchaseWorkspace } from '@/lib/purchase-orders';
 import { PurchaseError, requiredText } from '@/lib/purchase-terms';
 import { confirmPreview, inputObject, optionalText, parcelKeys, positiveQuantity, shipmentEvidence, verifyRepeat,
   type FulfillmentActor, type FulfillmentDb as Db } from '@/lib/fulfillment-records';
-import { isSfExpressCarrier } from '@/lib/sf-express/config';
-import { ensureShipmentTracking } from '@/lib/sf-express/sync-service';
+import { isApiTrackingSupported } from '@/lib/logistics/adapters';
+import { ensureShipmentTracking } from '@/lib/logistics/sync-service';
 
 export const customerShipmentFields = {
   id: true, method: true, status: true, carrier: true, trackingNumber: true, pickupPoint: true, contactName: true,
@@ -137,7 +137,7 @@ async function backfillLegacyShipment(tx: Db, orderId: string, input: Record<str
       kind: 'backfill_legacy', source: 'staff', status: 'applied', occurredAt: shippedAt,
       reference: evidence.reference, evidenceSha256: evidence.sha256, evidenceRow: evidence.documentRow, actorId: actor.id,
       details: JSON.stringify({ ...snapshot, actionHash: approved }) } } } });
-  if (isSfExpressCarrier(carrier, trackingNumber)) {
+  if (isApiTrackingSupported(carrier, trackingNumber)) {
     await ensureShipmentTracking(tx, {
       orderId,
       shipmentId: shipment.id,
@@ -182,7 +182,7 @@ export async function linkLegacyShipment(tx: Db, orderId: string, raw: unknown, 
     events: { create: { ...parcelKeys('legacy_link',orderId,requestId,{ shipmentId },snapshot), kind: 'link_legacy', source: 'staff',
       status: 'applied', occurredAt: new Date(evidence.occurredAt), reference: evidence.reference, evidenceSha256: evidence.sha256,
       evidenceRow: evidence.documentRow, actorId: actor.id, details: JSON.stringify({ description, shipmentId, oldDelivery: snapshot.deliveredAt }) } } } });
-  if (isSfExpressCarrier(source.carrier, source.trackingNumber)) {
+  if (isApiTrackingSupported(source.carrier, source.trackingNumber)) {
     await ensureShipmentTracking(tx, {
       orderId,
       shipmentId,

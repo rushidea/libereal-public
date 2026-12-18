@@ -6,8 +6,9 @@ import { ensureLocalStockShipment } from '@/lib/fulfillment-legacy';
 import { requireAdmin } from '@/lib/session';
 import { assertShipmentTransition, fulfillmentStatus, validateShipmentItems } from '@/lib/order-domain';
 import { shipOrderInventory, type ShippingChoice } from '@/lib/inventory';
-import { isSfExpressCarrier, normalizePhoneLast4 } from '@/lib/sf-express/config';
-import { ensureShipmentTracking } from '@/lib/sf-express/sync-service';
+import { isApiTrackingSupported } from '@/lib/logistics/adapters';
+import { normalizePhoneLast4 } from '@/lib/logistics/carrier-registry';
+import { ensureShipmentTracking } from '@/lib/logistics/sync-service';
 
 const METHODS = ['logistics', 'self_pickup', 'dedicated_delivery'];
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -123,7 +124,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     const rawCheckPhoneLast4 = textOrNull(body.checkPhoneLast4);
     if (rawCheckPhoneLast4 && !/^\d{4}$/.test(rawCheckPhoneLast4)) {
-      return NextResponse.json({ error: '顺丰校验尾号须为 4 位数字', code: 'INVALID_CHECK_PHONE_LAST4' }, { status: 400 });
+      return NextResponse.json({ error: '校验尾号须为 4 位数字', code: 'INVALID_CHECK_PHONE_LAST4' }, { status: 400 });
     }
     const rawPackageLabel = textOrNull(body.packageLabel)?.slice(0, 40) ?? null;
 
@@ -177,7 +178,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         items: { create: tracedItems },
       } });
 
-      if (isSfExpressCarrier(shipment.carrier, shipment.trackingNumber)) {
+      if (isApiTrackingSupported(shipment.carrier, shipment.trackingNumber)) {
         await ensureShipmentTracking(tx, {
           orderId: id,
           shipmentId: shipment.id,
