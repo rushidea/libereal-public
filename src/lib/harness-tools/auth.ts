@@ -168,6 +168,16 @@ export function isMonitorDomain(value: unknown): value is MonitorDomain {
   return MONITOR_DOMAINS.some(domain => domain === value);
 }
 
+export type HarnessEnvironment = 'staging' | 'production';
+
+export function resolveHarnessEnvironment(config?: { environment?: string } | null): HarnessEnvironment {
+  return config?.environment === 'production' ? 'production' : 'staging';
+}
+
+export function isSupportedHarnessEnvironment(value: string): value is HarnessEnvironment {
+  return value === 'staging' || value === 'production';
+}
+
 export function isMonitorRegion(value: unknown): value is MonitorRegion {
   return value === 'cn' || value === 'intl';
 }
@@ -299,7 +309,7 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
       const fields = ['clientId', 'tokenSha256', 'scopes', 'expiresAt', 'revoked', 'allowedRegions'];
       const execute = client.scopes.includes('harness.brain.v2.execute');
       if (execute) fields.push('brainV2');
-      if (Object.keys(client).some(key => !fields.includes(key)) || obj.environment !== 'staging'
+      if (Object.keys(client).some(key => !fields.includes(key)) || !isSupportedHarnessEnvironment(obj.environment)
         || !validBrainExpiry(client.expiresAt) || !nonemptyList(allowedRegions, isMonitorRegion)
         || !nonemptyList(client.scopes, (scope): scope is BrainV2Scope | 'harness.brain.read' | KnocketScope =>
           scope === 'harness.brain.read' || BRAIN_V2_SCOPES.some(v2Scope => scope === v2Scope)
@@ -313,7 +323,7 @@ function parseHarnessToolsConfig(raw: unknown): HarnessToolsConfig | null {
     } else if (brain) {
       const fields = ['clientId', 'tokenSha256', 'scopes', 'expiresAt', 'revoked', 'allowedRegions'];
       if (brainWrite) fields.push('brainWrite');
-      if (Object.keys(client).some(key => !fields.includes(key)) || obj.environment !== 'staging'
+      if (Object.keys(client).some(key => !fields.includes(key)) || !isSupportedHarnessEnvironment(obj.environment)
         || !validBrainExpiry(client.expiresAt) || !nonemptyList(allowedRegions, isMonitorRegion)
         || !nonemptyList(client.scopes, (scope): scope is BrainWriteScope | 'harness.brain.read' | KnocketScope =>
           scope === 'harness.brain.read' || BRAIN_WRITE_SCOPES.some(writeScope => scope === writeScope)

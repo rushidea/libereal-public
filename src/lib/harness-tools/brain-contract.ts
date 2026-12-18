@@ -2,7 +2,7 @@ import type { AfterSaleIssue } from '@/lib/after-sale-options';
 import type { InquiryFeedbackType } from '@/lib/inquiry-feedback';
 import type { InquiryStatus } from '@/lib/inquiry-status';
 import type { OrderStatus } from '@/lib/order-domain';
-import type { MonitorRegion } from './auth';
+import type { HarnessEnvironment, MonitorRegion } from './auth';
 
 export const inquiryStages = ['inquiry', 'pricing', 'awaiting_customer', 'converted'] as const;
 export const orderStages = ['order', 'purchase', 'fulfillment', 'finance', 'after_sale', 'completed'] as const;
@@ -12,7 +12,7 @@ export type OrderStage = typeof orderStages[number];
 export type BrainStage = InquiryStage | OrderStage;
 export type BrainDomain = typeof brainDomains[number];
 export type QueueKind = 'all' | 'inquiry' | 'order';
-export type BrainEnvelope<T> = { ok: true; schemaVersion: 1; environment: 'staging'; region: MonitorRegion; readAt: string } & T;
+export type BrainEnvelope<T> = { ok: true; schemaVersion: 1; environment: HarnessEnvironment; region: MonitorRegion; readAt: string } & T;
 export type AttentionFlag = 'overdue' | 'human_review' | 'missing_quote' | 'customer_feedback' | 'after_sale_open';
 export type BrainCounts = Record<BrainDomain, { active: number; overdue: number }>;
 export type StageSummary = Record<'order' | 'purchase' | 'fulfillment' | 'finance' | 'afterSale', { count: number; pending: boolean }>;
