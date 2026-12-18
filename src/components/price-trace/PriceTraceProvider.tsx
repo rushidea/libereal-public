@@ -13,10 +13,21 @@ import {
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { classifyPriceTraceRoute, deriveCardCode8 } from '@/lib/price-trace/codec';
+import type { PriceTraceLatticeConfig } from '@/lib/price-trace/config';
+import { PriceTraceViewportLattice } from './PriceTraceViewportLattice';
+
+const DEFAULT_CAMERA_LATTICE: PriceTraceLatticeConfig = {
+  mode: 'camera-robust',
+  deltaB: 12,
+  deltaY: 2,
+  cellPx: 12,
+};
 
 interface PriceTraceContextValue {
   enabled: boolean;
   blueDeltaB: number;
+  masterCode: string | null;
+  lattice: PriceTraceLatticeConfig | null;
   isDark: boolean;
   deriveCode: (itemKey: string) => string | null;
   reportTamper: (reason: string) => void;
@@ -25,6 +36,8 @@ interface PriceTraceContextValue {
 const DEFAULT_CONTEXT: PriceTraceContextValue = {
   enabled: false,
   blueDeltaB: 0,
+  masterCode: null,
+  lattice: null,
   isDark: false,
   deriveCode: () => null,
   reportTamper: () => {},
@@ -37,6 +50,7 @@ interface IssuedTraceState {
   enabled: boolean;
   masterCode: string | null;
   blueDeltaB: number;
+  lattice: PriceTraceLatticeConfig | null;
 }
 
 export function PriceTraceProvider({ children }: { children: ReactNode }) {
@@ -50,6 +64,7 @@ export function PriceTraceProvider({ children }: { children: ReactNode }) {
     enabled: false,
     masterCode: null,
     blueDeltaB: 0,
+    lattice: null,
   });
   const lastTamperSentAt = useRef<number>(0);
 
@@ -92,16 +107,29 @@ export function PriceTraceProvider({ children }: { children: ReactNode }) {
           enabled?: boolean;
           masterCode?: string;
           blueDeltaB?: number;
+          lattice?: PriceTraceLatticeConfig;
         };
       })
       .then((data) => {
         if (controller.signal.aborted) return;
         if (data?.enabled && data.masterCode) {
+          const parsedLattice: PriceTraceLatticeConfig =
+            data.lattice &&
+            typeof data.lattice === 'object' &&
+            (data.lattice.mode === 'camera-robust' ||
+              data.lattice.mode === 'blue-only' ||
+              data.lattice.mode === 'off') &&
+            typeof data.lattice.deltaB === 'number' &&
+            typeof data.lattice.deltaY === 'number' &&
+            typeof data.lattice.cellPx === 'number'
+              ? data.lattice
+              : DEFAULT_CAMERA_LATTICE;
           setIssued({
             key: requestKey,
             enabled: true,
             masterCode: data.masterCode,
             blueDeltaB: typeof data.blueDeltaB === 'number' ? data.blueDeltaB : 8,
+            lattice: parsedLattice,
           });
         } else {
           setIssued({
@@ -109,6 +137,7 @@ export function PriceTraceProvider({ children }: { children: ReactNode }) {
             enabled: false,
             masterCode: null,
             blueDeltaB: 0,
+            lattice: null,
           });
         }
       })
@@ -122,7 +151,7 @@ export function PriceTraceProvider({ children }: { children: ReactNode }) {
   const activeState =
     requestKey && issued.key === requestKey
       ? issued
-      : { enabled: false, masterCode: null, blueDeltaB: 0 };
+      : { enabled: false, masterCode: null, blueDeltaB: 0, lattice: null };
 
   const deriveCode = useCallback(
     (itemKey: string): string | null => {
@@ -175,14 +204,36 @@ export function PriceTraceProvider({ children }: { children: ReactNode }) {
     () => ({
       enabled: activeState.enabled,
       blueDeltaB: activeState.blueDeltaB,
+      masterCode: activeState.masterCode,
+      lattice: activeState.lattice,
       isDark,
       deriveCode,
       reportTamper,
     }),
-    [activeState.enabled, activeState.blueDeltaB, isDark, deriveCode, reportTamper],
+    [
+      activeState.enabled,
+      activeState.blueDeltaB,
+      activeState.masterCode,
+      activeState.lattice,
+      isDark,
+      deriveCode,
+      reportTamper,
+    ],
   );
 
-  return <PriceTraceContext.Provider value={value}>{children}</PriceTraceContext.Provider>;
+  return (
+    <PriceTraceContext.Provider value={value}>
+      {children}
+      {activeState.enabled && activeState.masterCode && activeState.lattice ? (
+        <PriceTraceViewportLattice
+          masterCode={activeState.masterCode}
+          isDark={isDark}
+          lattice={activeState.lattice}
+          onTamper={reportTamper}
+        />
+      ) : null}
+    </PriceTraceContext.Provider>
+  );
 }
 
 export function usePriceTrace(): PriceTraceContextValue {

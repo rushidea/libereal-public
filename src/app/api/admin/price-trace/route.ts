@@ -9,6 +9,7 @@ import {
   loadPriceTraceKeyRing,
 } from '@/lib/price-trace/config';
 import {
+  batchLookupPriceTrace,
   lookupPriceTrace,
   sealDailyPriceTraceAnchor,
   verifyLedgerIntegrity,
@@ -115,11 +116,20 @@ export async function POST(req: NextRequest) {
   const admin = await requireAdmin('audit.read');
   if (admin instanceof NextResponse) return admin;
 
-  let body: { action?: unknown; anchorDate?: unknown } = {};
+  let body: { action?: unknown; anchorDate?: unknown; codes?: unknown } = {};
   try {
-    body = (await req.json()) as { action?: unknown; anchorDate?: unknown };
+    body = (await req.json()) as { action?: unknown; anchorDate?: unknown; codes?: unknown };
   } catch {
     return NextResponse.json({ error: '无效请求体' }, { status: 400 });
+  }
+
+  if (body.action === 'batch-lookup') {
+    if (!Array.isArray(body.codes)) {
+      return NextResponse.json({ error: '请提供待查追踪码列表' }, { status: 400 });
+    }
+    const codes = body.codes.filter((item): item is string => typeof item === 'string');
+    const result = await batchLookupPriceTrace(codes);
+    return NextResponse.json(result);
   }
 
   if (body.action !== 'seal-now') {

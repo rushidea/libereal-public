@@ -13,10 +13,12 @@ import {
 import {
   getPriceTraceAnchorMode,
   getPriceTraceBlueDeltaB,
+  getPriceTraceLatticeConfig,
   getPriceTraceReuseWindowMs,
   isPriceTraceEnabled,
   loadPriceTraceKeyRing,
   shouldIncludeAdminPriceTrace,
+  type PriceTraceLatticeConfig,
 } from './config';
 import {
   buildMerkleProof,
@@ -58,6 +60,7 @@ export interface IssuePriceTraceResult {
   enabled: boolean;
   masterCode?: string;
   blueDeltaB?: number;
+  lattice?: PriceTraceLatticeConfig;
   seq?: number;
   reused?: boolean;
   expiresAt?: string;
@@ -117,6 +120,7 @@ export async function issuePriceTrace(
   }
 
   const blueDeltaB = getPriceTraceBlueDeltaB(env);
+  const lattice = getPriceTraceLatticeConfig(env);
   const userRecord = await db.user.findUnique({
     where: { id: input.user.id },
     select: {
@@ -174,6 +178,7 @@ export async function issuePriceTrace(
       enabled: true,
       masterCode: existing.masterCode,
       blueDeltaB,
+      lattice,
       seq: existing.seq,
       reused: true,
       expiresAt: existing.expiresAt.toISOString(),
@@ -257,6 +262,7 @@ export async function issuePriceTrace(
         enabled: true,
         masterCode: created.masterCode,
         blueDeltaB,
+        lattice,
         seq: created.seq,
         reused: false,
         expiresAt: created.expiresAt.toISOString(),
@@ -446,11 +452,36 @@ export async function lookupPriceTrace(
     };
   }
 
+  const matches = await hydrateMatchedEntries(db, matched.candidates, keyRing);
+
+  return {
+    mode: matched.mode,
+    normalizedQuery: matched.normalized,
+    validCrc: matched.validCrc,
+    keyRingConfigured: Boolean(keyRing),
+    matches,
+  };
+}
+
+interface LookupCandidateEntry {
+  entry: PriceTraceEntry;
+  matchedCode8: string;
+  matchedSalt: string;
+  distance: number;
+}
+
+async function hydrateMatchedEntries(
+  db: PrismaClient,
+  candidates: ReadonlyArray<LookupCandidateEntry>,
+  keyRing: ReturnType<typeof loadPriceTraceKeyRing>,
+): Promise<LookupTraceMatch[]> {
+  if (candidates.length === 0) return [];
+
   const userIds = Array.from(
-    new Set(matched.candidates.map((c) => c.entry.userId).filter((v): v is string => Boolean(v))),
+    new Set(candidates.map((c) => c.entry.userId).filter((v): v is string => Boolean(v))),
   );
   const anchorIds = Array.from(
-    new Set(matched.candidates.map((c) => c.entry.anchorId).filter((v): v is string => Boolean(v))),
+    new Set(candidates.map((c) => c.entry.anchorId).filter((v): v is string => Boolean(v))),
   );
 
   const [users, anchors] = await Promise.all([
@@ -482,7 +513,7 @@ export async function lookupPriceTrace(
   const anchorHashesCache = new Map<string, string[]>();
 
   const matches: LookupTraceMatch[] = [];
-  for (const item of matched.candidates) {
+  for (const item of candidates) {
     const entry = item.entry;
     const verification = await verifySingleEntryWithPrev(db, entry, keyRing);
 
@@ -546,10 +577,90 @@ export async function lookupPriceTrace(
     });
   }
 
+  return matches;
+}
+
+export interface BatchLookupTraceResponse {
+  queriedCodes: string[];
+  keyRingConfigured: boolean;
+  matches: LookupTraceMatch[];
+}
+
+export async function batchLookupPriceTrace(
+  rawCodes: readonly string[],
+  deps?: PriceTraceServiceDeps,
+): Promise<BatchLookupTraceResponse> {
+  const { db, env } = getDeps(deps);
+  const keyRing = loadPriceTraceKeyRing(env);
+
+  const queriedCodes: string[] = [];
+  const seenNormalized = new Set<string>();
+  const targetByMaster = new Map<
+    string,
+    { masterCode: string; matchedCode8: string; matchedSalt: string }
+  >();
+
+  for (const raw of rawCodes) {
+    if (queriedCodes.length >= 20) break;
+    const normalized = normalizeCrockfordInput(raw);
+    if (!normalized || seenNormalized.has(normalized)) continue;
+    seenNormalized.add(normalized);
+    queriedCodes.push(normalized);
+
+    if (isValidMasterCode6(normalized)) {
+      if (!targetByMaster.has(normalized)) {
+        const matchedSalt = CROCKFORD_ALPHABET[0];
+        targetByMaster.set(normalized, {
+          masterCode: normalized,
+          matchedCode8: encodeCardCode8FromSalt(normalized, matchedSalt),
+          matchedSalt,
+        });
+      }
+      continue;
+    }
+
+    if (normalized.length === 8) {
+      const decoded = decodeCardCode8(normalized);
+      if (decoded?.validCrc && !targetByMaster.has(decoded.master6)) {
+        targetByMaster.set(decoded.master6, {
+          masterCode: decoded.master6,
+          matchedCode8: normalized,
+          matchedSalt: decoded.saltChar,
+        });
+      }
+    }
+  }
+
+  const masterCodes = Array.from(targetByMaster.keys());
+  if (masterCodes.length === 0) {
+    return {
+      queriedCodes,
+      keyRingConfigured: Boolean(keyRing),
+      matches: [],
+    };
+  }
+
+  const rows = await db.priceTraceEntry.findMany({
+    where: { masterCode: { in: masterCodes } },
+    orderBy: { seq: 'desc' },
+  });
+  const rowByMaster = new Map(rows.map((row) => [row.masterCode, row]));
+
+  const candidates: LookupCandidateEntry[] = [];
+  for (const target of targetByMaster.values()) {
+    const entry = rowByMaster.get(target.masterCode);
+    if (!entry) continue;
+    candidates.push({
+      entry,
+      matchedCode8: target.matchedCode8,
+      matchedSalt: target.matchedSalt,
+      distance: 0,
+    });
+  }
+
+  const matches = await hydrateMatchedEntries(db, candidates, keyRing);
   return {
-    mode: matched.mode,
-    normalizedQuery: matched.normalized,
-    validCrc: matched.validCrc,
+    queriedCodes,
     keyRingConfigured: Boolean(keyRing),
     matches,
   };

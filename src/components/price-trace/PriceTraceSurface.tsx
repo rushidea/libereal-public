@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePriceTrace } from './PriceTraceProvider';
 
-const TILE_WIDTH = 128;
-const TILE_HEIGHT = 72;
+const TILE_WIDTH = 156;
+const TILE_HEIGHT = 84;
 const MAX_TILE_CACHE = 200;
 const tileDataUrlCache = new Map<string, string>();
 
@@ -32,7 +32,7 @@ function buildBlueChannelTile(code: string, isDark: boolean, deltaB: number): st
     ctx.fillStyle = `rgba(255, 255, 0, ${alpha.toFixed(4)})`;
   }
 
-  ctx.font = "500 12px 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace";
+  ctx.font = "600 15px 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace";
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -40,7 +40,7 @@ function buildBlueChannelTile(code: string, isDark: boolean, deltaB: number): st
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate((-16 * Math.PI) / 180);
-    ctx.fillText(code, 0, 0);
+    ctx.fillText(code.split('').join(' '), 0, 0);
     ctx.restore();
   };
 
