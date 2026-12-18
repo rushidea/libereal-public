@@ -694,4 +694,114 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByRole('button', { name: '打开在线客服' })).toBeNull();
   });
+
+  it('appends Home FAQ quick replies chronologically after prior server messages and preserves local FAQ bubbles across polls', async () => {
+    mocks.usePathname.mockReturnValue('/products/L267');
+    mocks.usePathname.mockClear();
+
+    const sessionCalls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = typeof input === 'string' ? input : (input instanceof Request ? input.url : String(input));
+      if (url.startsWith('/api/support/session')) {
+        sessionCalls.push(url);
+        const afterId = new URL(url, 'https://staging.libereal.cn').searchParams.get('afterId');
+        return Response.json({
+          ok: true,
+          aiOnline: true,
+          humanVerificationRequired: false,
+          conversation: {
+            id: 'conv-existing-1',
+            status: 'ai',
+            viewingProduct: 'L267',
+            entryPath: '/products/L267',
+            handoffRequestedAt: null,
+            humanJoinedAt: null,
+            updatedAt: new Date().toISOString(),
+          },
+          messages: afterId
+            ? []
+            : [
+                {
+                  id: 'srv-old-q',
+                  senderType: 'visitor',
+                  senderLabel: null,
+                  content: '历史咨询：货号 L267 包装规格？',
+                  suggestHandoff: false,
+                  createdAt: '2026-12-18T10:00:00.000Z',
+                },
+                {
+                  id: 'srv-old-a',
+                  senderType: 'ai',
+                  senderLabel: 'LIBEREAL 智能客服',
+                  content: '历史回复：Dojindo L267 常见规格为 100 assays。',
+                  suggestHandoff: false,
+                  createdAt: '2026-12-18T10:00:02.000Z',
+                },
+              ],
+        });
+      }
+      if (url === '/api/support/messages') {
+        return Response.json({
+          ok: true,
+          conversation: {
+            id: 'conv-existing-1',
+            status: 'ai',
+            viewingProduct: 'L267',
+            entryPath: '/products/L267',
+            handoffRequestedAt: null,
+            humanJoinedAt: null,
+            updatedAt: new Date().toISOString(),
+          },
+          userMessage: {
+            id: 'srv-new-q',
+            senderType: 'visitor',
+            senderLabel: null,
+            content: '顺便再确认一下低温运输费',
+            suggestHandoff: false,
+            createdAt: '2026-12-18T10:05:00.000Z',
+          },
+          replyMessage: {
+            id: 'srv-new-a',
+            senderType: 'ai',
+            senderLabel: 'LIBEREAL 智能客服',
+            content: '冷链运输费用以订单结算页为准。',
+            suggestHandoff: false,
+            createdAt: '2026-12-18T10:05:02.000Z',
+          },
+        });
+      }
+      return Response.json({ ok: true });
+    });
+
+    render(createElement(KnocketWidget));
+    await waitFor(() => {
+      expect(sessionCalls).toContain('/api/support/session');
+    });
+
+    // Open widget -> Home tab -> click quick reply FAQ when prior server history already exists
+    fireEvent.click(screen.getByRole('button', { name: '打开在线客服' }));
+    fireEvent.click(screen.getByRole('button', { name: /支持哪些付款方式/ }));
+
+    // Switches to Chat and renders FAQ Q&A AFTER prior server answer (not prepended off-screen at top)
+    expect(screen.getByLabelText('输入咨询内容')).toBeTruthy();
+    const oldAnswerEl = screen.getByText('历史回复：Dojindo L267 常见规格为 100 assays。');
+    const faqAnswerEl = screen.getByText(/支付宝采用先付款后履行/);
+    expect(Boolean(oldAnswerEl.compareDocumentPosition(faqAnswerEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+    // Wait for one polling tick (>2.5s real timer or send follow-up); verify poll uses srv-old-a (never local-faq-*) and preserves FAQ bubble
+    await new Promise(resolve => setTimeout(resolve, 2_650));
+    await waitFor(() => {
+      expect(sessionCalls.some(url => url.includes('afterId=srv-old-a'))).toBe(true);
+    });
+    expect(sessionCalls.some(url => url.includes('local-faq-'))).toBe(false);
+    expect(screen.getByText(/支付宝采用先付款后履行/)).toBeTruthy();
+
+    const followUpInput = screen.getByLabelText('输入咨询内容');
+    fireEvent.change(followUpInput, { target: { value: '顺便再确认一下低温运输费' } });
+    fireEvent.submit(followUpInput.closest('form')!);
+    await waitFor(() => {
+      const latestReplyEl = screen.getByText('冷链运输费用以订单结算页为准。');
+      expect(Boolean(faqAnswerEl.compareDocumentPosition(latestReplyEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    });
+  }, 10_000);
 });

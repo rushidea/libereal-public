@@ -274,6 +274,10 @@ function BotAvatar() {
   );
 }
 
+function isLocalOnlySupportMessageId(id: string): boolean {
+  return id.startsWith('local-faq-') || id.startsWith('temp-');
+}
+
 function mergeMessages(prev: PublicSupportMessageDto[], incoming: PublicSupportMessageDto[]) {
   if (incoming.length === 0) return prev;
   const seen = new Set(prev.map(item => item.id));
@@ -291,7 +295,6 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   const [showAllFaqs, setShowAllFaqs] = useState(false);
   const [conversation, setConversation] = useState<PublicSupportConversationDto | null>(null);
   const [messages, setMessages] = useState<PublicSupportMessageDto[]>([]);
-  const [localFaqMessages, setLocalFaqMessages] = useState<PublicSupportMessageDto[]>([]);
   const [aiOnline, setAiOnline] = useState(true);
   const [humanVerificationRequired, setHumanVerificationRequired] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingTurnstileAction | null>(null);
@@ -319,19 +322,30 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   }, [activeTab]);
 
   useEffect(() => {
-    lastIdRef.current = messages.at(-1)?.id ?? null;
+    let lastServerId: string | null = null;
+    for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
+      const candidate = messages[idx];
+      if (candidate && !isLocalOnlySupportMessageId(candidate.id)) {
+        lastServerId = candidate.id;
+        break;
+      }
+    }
+    lastIdRef.current = lastServerId;
   }, [messages]);
-
-  const renderedMessages = useMemo(
-    () => (localFaqMessages.length === 0 ? messages : [...localFaqMessages, ...messages]),
-    [localFaqMessages, messages],
-  );
 
   useEffect(() => {
     if (!open || activeTab !== 'chat') return;
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [open, activeTab, renderedMessages, sending, pendingAction]);
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
+    const rafId = window.requestAnimationFrame(() => {
+      if (listRef.current) {
+        listRef.current.scrollTop = listRef.current.scrollHeight;
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open, activeTab, messages, sending, pendingAction]);
 
   useEffect(() => {
     if (open && activeTab === 'chat' && !pendingAction) {
@@ -388,7 +402,13 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
 
       const incoming = data.messages ?? [];
       if (!incremental) {
-        setMessages(incoming);
+        setMessages(prev => {
+          if (prev.length === 0) return incoming;
+          const hasServerMessages = prev.some(item => !isLocalOnlySupportMessageId(item.id));
+          if (hasServerMessages) return mergeMessages(prev, incoming);
+          const localOnly = prev.filter(item => isLocalOnlySupportMessageId(item.id));
+          return incoming.length === 0 ? prev : mergeMessages(incoming, localOnly);
+        });
         return;
       }
       if (incoming.length > 0) {
@@ -433,7 +453,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     tempSeqRef.current += 1;
     const visitorId = `local-faq-q-${tempSeqRef.current}`;
     const answerId = `local-faq-a-${tempSeqRef.current}`;
-    setLocalFaqMessages(prev => [
+    setMessages(prev => [
       ...prev,
       {
         id: visitorId,
@@ -454,12 +474,12 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     ]);
   }, [copy.chatTitleAi]);
 
-  const sendMessage = useCallback(async (rawText: string, suppliedTurnstileToken?: string) => {
+  const sendMessage = useCallback(async (rawText: string, options?: { skipTurnstileGate?: boolean }) => {
     const text = rawText.trim().slice(0, MAX_COMPOSER_CHARS);
     if (!text || sending) return;
 
     // Exact match against built-in FAQ quick-replies answers locally at zero LLM/API cost when in AI mode.
-    if (!isHumanMode && !suppliedTurnstileToken) {
+    if (!isHumanMode && !options?.skipTurnstileGate) {
       const exactFaq = localizedFaqs.find(item => item.q.trim() === text);
       if (exactFaq) {
         setDraft('');
@@ -474,7 +494,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     setMenuOpen(false);
     setErrorBanner(null);
 
-    if (humanVerificationRequired && !suppliedTurnstileToken) {
+    if (humanVerificationRequired && !options?.skipTurnstileGate) {
       setPendingAction({ type: 'message', text });
       setDraft('');
       return;
@@ -502,7 +522,6 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
           content: text,
           viewingProduct: viewingProduct ?? null,
           entryPath: entryPath ?? null,
-          ...(suppliedTurnstileToken ? { turnstileToken: suppliedTurnstileToken } : {}),
           ...(honeypot ? { website: honeypot } : {}),
         }),
       });
@@ -548,14 +567,14 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     }
   }, [sending, isHumanMode, localizedFaqs, humanVerificationRequired, viewingProduct, entryPath, honeypot, handleFaqQuickReply]);
 
-  const requestHandoff = useCallback(async (suppliedTurnstileToken?: string) => {
+  const requestHandoff = useCallback(async (options?: { skipTurnstileGate?: boolean }) => {
     if (handoffPending) return;
     setOpen(true);
     setActiveTab('chat');
     setMenuOpen(false);
     setErrorBanner(null);
 
-    if (humanVerificationRequired && !suppliedTurnstileToken) {
+    if (humanVerificationRequired && !options?.skipTurnstileGate) {
       setPendingAction({ type: 'handoff' });
       return;
     }
@@ -568,7 +587,6 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         body: JSON.stringify({
           viewingProduct: viewingProduct ?? null,
           entryPath: entryPath ?? null,
-          ...(suppliedTurnstileToken ? { turnstileToken: suppliedTurnstileToken } : {}),
           ...(honeypot ? { website: honeypot } : {}),
         }),
       });
@@ -628,9 +646,9 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
       const action = pendingAction;
       setPendingAction(null);
       if (action.type === 'message') {
-        await sendMessage(action.text, token);
+        await sendMessage(action.text, { skipTurnstileGate: true });
       } else {
-        await requestHandoff(token);
+        await requestHandoff({ skipTurnstileGate: true });
       }
     } catch {
       setErrorBanner('安全验证网络异常，请重试。');
@@ -661,7 +679,6 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
       if (action === 'new') {
         setConversation(null);
         setMessages([]);
-        setLocalFaqMessages([]);
         setActiveTab('chat');
         return;
       }
@@ -953,7 +970,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               </div>
             </div>
 
-            {renderedMessages.length === 0 && !sending && (
+            {messages.length === 0 && !sending && (
               <div className="flex flex-wrap gap-1.5 pl-[42px]">
                 <button
                   type="button"
@@ -975,7 +992,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               </div>
             )}
 
-            {renderedMessages.map(msg => {
+            {messages.map(msg => {
               if (msg.senderType === 'system') {
                 return (
                   <div key={msg.id} className="flex justify-center px-2">
