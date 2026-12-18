@@ -1,0 +1,498 @@
+import { createHash } from 'node:crypto';
+import { NextRequest } from 'next/server';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createElement } from 'react';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  useSession: vi.fn(),
+  usePathname: vi.fn(),
+}));
+
+vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
+vi.mock('next-auth/react', () => ({ useSession: mocks.useSession }));
+vi.mock('next/navigation', () => ({ usePathname: mocks.usePathname }));
+vi.mock('next/script', () => ({
+  default: ({ id, src }: { id: string; src: string }) => createElement('script', { id, src }),
+}));
+
+import { GET as sessionGET } from '@/app/api/support/session/route';
+import { POST as messagesPOST } from '@/app/api/support/messages/route';
+import { POST as handoffPOST } from '@/app/api/support/handoff/route';
+import { POST as resetPOST } from '@/app/api/support/reset/route';
+import { GET as pollEventsGET } from '@/app/api/internal/harness/support/events/poll/route';
+import { POST as ackEventPOST } from '@/app/api/internal/harness/support/events/ack/route';
+import { POST as humanReplyPOST } from '@/app/api/internal/harness/support/human-reply/route';
+import KnocketWidget from '@/components/KnocketWidget';
+import { KNOCKET_SCOPES, type HarnessToolScope, type MonitorRegion } from '@/lib/harness-tools/auth';
+import { claimNextJob, completeJob, resetKnocketRelayForTest } from '@/lib/harness-tools/knocket-relay';
+import { SUPERVISOR_STAGING_ORIGIN as origin } from '@/lib/harness-tools/supervisor-grant';
+import { prisma } from '@/lib/prisma';
+import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
+
+function configureHarnessEnv() {
+  vi.stubEnv('AUTH_URL', origin);
+  vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG_PATH', undefined);
+  vi.stubEnv('LIBEREAL_HARNESS_TOOLS_CONFIG', JSON.stringify({
+    enabled: true,
+    environment: 'staging',
+    clients: [
+      {
+        clientId: 'worker-a',
+        tokenSha256: createHash('sha256').update('synthetic-worker-token-24chars').digest('hex'),
+        scopes: [...KNOCKET_SCOPES] satisfies HarnessToolScope[],
+        allowedRegions: ['cn'] satisfies MonitorRegion[],
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      },
+    ],
+  }));
+}
+
+function harnessHeaders(includeJson = false): Record<string, string> {
+  return {
+    'x-libereal-harness-token': 'synthetic-worker-token-24chars',
+    'x-libereal-harness-client-id': 'worker-a',
+    'x-libereal-harness-env': 'staging',
+    'x-libereal-harness-region': 'cn',
+    ...(includeJson ? { 'content-type': 'application/json' } : {}),
+  };
+}
+
+function storefrontReq(path: string, method: 'GET' | 'POST', init?: {
+  cookie?: string;
+  originHeader?: string;
+  ip?: string;
+  body?: string;
+  contentType?: string;
+}) {
+  const headers = new Headers();
+  headers.set('host', 'staging.libereal.cn');
+  headers.set('x-forwarded-host', 'staging.libereal.cn');
+  headers.set('x-forwarded-proto', 'https');
+  headers.set('x-forwarded-for', init?.ip ?? '203.0.113.10');
+  if (init?.originHeader !== undefined) headers.set('origin', init.originHeader);
+  if (init?.cookie) headers.set('cookie', init.cookie);
+  if (init?.body !== undefined) headers.set('content-type', init.contentType ?? 'application/json');
+  return new NextRequest(`https://staging.libereal.cn${path}`, {
+    method,
+    headers,
+    body: init?.body,
+  });
+}
+
+function extractSupportCookie(res: Response): string {
+  const raw = res.headers.get('set-cookie') ?? '';
+  const pair = raw.split(';')[0] ?? '';
+  expect(pair).toMatch(/^libereal_support_sid=[A-Za-z0-9_-]{24,}$/);
+  expect(raw).toContain('HttpOnly');
+  expect(raw).toContain('SameSite=Lax');
+  return pair;
+}
+
+describe('Native support chat APIs & Feishu bridge endpoints', () => {
+  beforeAll(() => {
+    getTestDb();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+    closeTestDb();
+  });
+
+  beforeEach(() => {
+    clearAllTables(getTestDb());
+    resetKnocketRelayForTest();
+    vi.unstubAllEnvs();
+    configureHarnessEnv();
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
+    mocks.auth.mockResolvedValue({
+      user: { id: 'usr-1', name: '王研究员', email: 'researcher@example.invalid' },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetKnocketRelayForTest();
+  });
+
+  it('returns 404 across all public endpoints when feature flag is off', async () => {
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'false');
+    expect((await sessionGET(storefrontReq('/api/support/session', 'GET'))).status).toBe(404);
+    expect((await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      originHeader: 'https://staging.libereal.cn',
+      body: JSON.stringify({ content: '你好' }),
+    }))).status).toBe(404);
+    expect((await handoffPOST(storefrontReq('/api/support/handoff', 'POST', {
+      originHeader: 'https://staging.libereal.cn',
+      body: JSON.stringify({}),
+    }))).status).toBe(404);
+    expect((await resetPOST(storefrontReq('/api/support/reset', 'POST', {
+      originHeader: 'https://staging.libereal.cn',
+      body: JSON.stringify({ action: 'new' }),
+    }))).status).toBe(404);
+  });
+
+  it('enforces same-origin and 12/min per-IP rate limiting on POST /api/support/messages', async () => {
+    const evil = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      originHeader: 'https://evil.example',
+      body: JSON.stringify({ content: 'hello' }),
+    }));
+    expect(evil.status).toBe(403);
+    expect((await evil.json()).code).toBe('FORBIDDEN_ORIGIN');
+
+    for (let i = 0; i < 12; i++) {
+      const res = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+        originHeader: 'https://staging.libereal.cn',
+        ip: '198.51.100.77',
+        body: JSON.stringify({ content: `第${i + 1}条` }),
+      }));
+      expect(res.status).toBe(200);
+    }
+    const limited = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      originHeader: 'https://staging.libereal.cn',
+      ip: '198.51.100.77',
+      body: JSON.stringify({ content: '第13条' }),
+    }));
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).code).toBe('RATE_LIMITED');
+  });
+
+  it('runs complete AI -> handoff -> Feishu bridge poll/ack -> idempotent human reply -> /ai resume -> new session lifecycle', async () => {
+    const sessionInitRes = await sessionGET(storefrontReq('/api/support/session', 'GET'));
+    expect(sessionInitRes.status).toBe(200);
+    const cookie = extractSupportCookie(sessionInitRes);
+    const sessionInitJson = await sessionInitRes.json();
+    expect(sessionInitJson).toEqual({
+      ok: true,
+      enabled: true,
+      aiOnline: false,
+      conversation: null,
+      messages: [],
+    });
+
+    // Bring AI relay worker online and ask about DOJINDO L267
+    const signal = new AbortController().signal;
+    const waitClaim = claimNextJob('worker-a', 'cn', 1000, signal);
+    const msgPromise = messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      cookie,
+      originHeader: 'https://staging.libereal.cn',
+      body: JSON.stringify({ content: '我想问同仁L267的货期几天', viewingProduct: 'L267', entryPath: '/products/L267' }),
+    }));
+    const job = await waitClaim;
+    expect(job).not.toBeNull();
+    expect(completeJob('worker-a', 'cn', job!.jobId, job!.claimToken, {
+      replyText: 'DOJINDO L267 预计货期 1-2 天，目录参考价 1355 元。',
+      status: 'answered',
+    }).status).toBe(200);
+
+    const msgRes = await msgPromise;
+    expect(msgRes.status).toBe(200);
+    const msgJson = await msgRes.json();
+    expect(msgJson.conversation.status).toBe('ai');
+    expect(msgJson.conversation.viewingProduct).toBe('L267');
+    expect(msgJson.replyMessage.senderType).toBe('ai');
+    expect(msgJson.replyMessage.content).toContain('DOJINDO L267');
+
+    // Verify DB stores SHA-256 hash, never raw cookie
+    const convId = msgJson.conversation.id as string;
+    const dbConv = await prisma.supportConversation.findUnique({ where: { id: convId } });
+    const rawSid = cookie.split('=')[1]!;
+    expect(dbConv?.visitorTokenHash).not.toBe(rawSid);
+    expect(dbConv?.visitorTokenHash).toBe(createHash('sha256').update(rawSid).digest('hex'));
+    expect(dbConv?.visitorEmail).toBe('researcher@example.invalid');
+
+    // Visitor requests human handoff
+    const handoffRes = await handoffPOST(storefrontReq('/api/support/handoff', 'POST', {
+      cookie,
+      originHeader: 'https://staging.libereal.cn',
+      body: JSON.stringify({ viewingProduct: 'L267' }),
+    }));
+    expect(handoffRes.status).toBe(200);
+    const handoffJson = await handoffRes.json();
+    expect(handoffJson.conversation.status).toBe('human_requested');
+    expect(handoffJson.systemMessage.senderType).toBe('system');
+
+    // Harness polls handoff event and acknowledges Feishu root message + thread creation
+    const pollHandoffRes = await pollEventsGET(new NextRequest(
+      `${origin}/api/internal/harness/support/events/poll?waitMs=0`,
+      { headers: harnessHeaders() },
+    ));
+    expect(pollHandoffRes.status).toBe(200);
+    const pollHandoffJson = await pollHandoffRes.json();
+    expect(pollHandoffJson.event).toMatchObject({
+      kind: 'handoff',
+      conversationId: convId,
+      visitorName: '王研究员',
+      viewingProduct: 'L267',
+    });
+    expect(pollHandoffJson.event.transcriptSummary).toContain('我想问同仁L267的货期几天');
+
+    const ackHandoffRes = await ackEventPOST(new NextRequest(
+      `${origin}/api/internal/harness/support/events/ack`,
+      {
+        method: 'POST',
+        headers: harnessHeaders(true),
+        body: JSON.stringify({
+          kind: 'handoff',
+          conversationId: convId,
+          feishuChatId: 'oc_synthetic_group_1',
+          feishuRootMessageId: 'om_root_1',
+          feishuThreadId: 'omt_thread_1',
+        }),
+      },
+    ));
+    expect(ackHandoffRes.status).toBe(200);
+
+    // Visitor sends a follow-up while in human mode -> synced to Feishu thread, does NOT invoke AI
+    const followUpRes = await messagesPOST(storefrontReq('/api/support/messages', 'POST', {
+      cookie,
+      originHeader: 'https://staging.libereal.cn',
+      body: JSON.stringify({ content: '我需要开增值税专用发票' }),
+    }));
+    expect(followUpRes.status).toBe(200);
+    const followUpJson = await followUpRes.json();
+    expect(followUpJson.replyMessage).toBeNull();
+
+    const pollFollowRes = await pollEventsGET(new NextRequest(
+      `${origin}/api/internal/harness/support/events/poll?waitMs=0`,
+      { headers: harnessHeaders() },
+    ));
+    const pollFollowJson = await pollFollowRes.json();
+    expect(pollFollowJson.event).toMatchObject({
+      kind: 'visitor_message',
+      conversationId: convId,
+      messageId: followUpJson.userMessage.id,
+      feishuRootMessageId: 'om_root_1',
+      feishuThreadId: 'omt_thread_1',
+      content: '我需要开增值税专用发票',
+    });
+
+    const ackFollowRes = await ackEventPOST(new NextRequest(
+      `${origin}/api/internal/harness/support/events/ack`,
+      {
+        method: 'POST',
+        headers: harnessHeaders(true),
+        body: JSON.stringify({
+          kind: 'visitor_message',
+          conversationId: convId,
+          messageId: followUpJson.userMessage.id,
+        }),
+      },
+    ));
+    expect(ackFollowRes.status).toBe(200);
+
+    // Human agent replies from Feishu topic (plus idempotent duplicate retry check)
+    const humanRes1 = await humanReplyPOST(new NextRequest(
+      `${origin}/api/internal/harness/support/human-reply`,
+      {
+        method: 'POST',
+        headers: harnessHeaders(true),
+        body: JSON.stringify({
+          feishuRootMessageId: 'om_root_1',
+          feishuThreadId: 'omt_thread_1',
+          externalMessageId: 'om_human_reply_1',
+          senderLabel: '张专员',
+          content: '好的，开专票请在下单页填写税号和开户行信息，我这边帮您备注加急。',
+          command: 'reply',
+        }),
+      },
+    ));
+    expect(humanRes1.status).toBe(200);
+    expect(await humanRes1.json()).toMatchObject({
+      ok: true,
+      duplicate: false,
+      conversationId: convId,
+      status: 'human_active',
+    });
+
+    const humanRetry = await humanReplyPOST(new NextRequest(
+      `${origin}/api/internal/harness/support/human-reply`,
+      {
+        method: 'POST',
+        headers: harnessHeaders(true),
+        body: JSON.stringify({
+          feishuRootMessageId: 'om_root_1',
+          feishuThreadId: 'omt_thread_1',
+          externalMessageId: 'om_human_reply_1',
+          content: 'duplicate retry',
+          command: 'reply',
+        }),
+      },
+    ));
+    expect(humanRetry.status).toBe(200);
+    expect((await humanRetry.json()).duplicate).toBe(true);
+
+    // Visitor polls incrementally with afterId and sees only the new human reply
+    const incRes = await sessionGET(storefrontReq(
+      `/api/support/session?afterId=${encodeURIComponent(followUpJson.userMessage.id)}`,
+      'GET',
+      { cookie },
+    ));
+    expect(incRes.status).toBe(200);
+    const incJson = await incRes.json();
+    expect(incJson.conversation.status).toBe('human_active');
+    expect(incJson.messages).toHaveLength(1);
+    expect(incJson.messages[0]).toMatchObject({
+      senderType: 'human',
+      senderLabel: '张专员',
+      content: '好的,开专票请在下单页填写税号和开户行信息,我这边帮您备注加急。',
+    });
+
+    // Human agent resumes AI via /ai in Feishu
+    const resumeRes = await humanReplyPOST(new NextRequest(
+      `${origin}/api/internal/harness/support/human-reply`,
+      {
+        method: 'POST',
+        headers: harnessHeaders(true),
+        body: JSON.stringify({
+          feishuRootMessageId: 'om_root_1',
+          externalMessageId: 'om_human_resume_1',
+          command: 'resume_ai',
+        }),
+      },
+    ));
+    expect((await resumeRes.json()).status).toBe('ai');
+
+    // Visitor starts a new conversation cleanly
+    const resetRes = await resetPOST(storefrontReq('/api/support/reset', 'POST', {
+      cookie,
+      originHeader: 'https://staging.libereal.cn',
+      body: JSON.stringify({ action: 'new' }),
+    }));
+    expect(await resetRes.json()).toEqual({ ok: true, conversation: null, messages: [] });
+  });
+});
+
+describe('KnocketWidget & NativeSupportWidget UI', () => {
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_KNOCKET_IDENTIFIER', 'synthetic-knocket-id');
+    mocks.useSession.mockReturnValue({ status: 'unauthenticated', data: null });
+    mocks.usePathname.mockReturnValue('/products/L267');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('loads legacy Knocket script and omits NativeSupportWidget when native widget flag is off', () => {
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'false');
+    const view = render(createElement(KnocketWidget));
+    expect(view.container.querySelector('script#knocket')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: '打开在线客服' })).toBeNull();
+  });
+
+  it('replaces Knocket with 1:1 circular launcher, supports Home/Chat tabs, expand, messaging, and human handoff', async () => {
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith('/api/support/session')) {
+        return Response.json({
+          ok: true,
+          enabled: true,
+          aiOnline: true,
+          conversation: null,
+          messages: [],
+        });
+      }
+      if (url === '/api/support/messages') {
+        return Response.json({
+          ok: true,
+          conversation: {
+            id: 'conv-ui-1',
+            status: 'ai',
+            viewingProduct: 'L267',
+            entryPath: '/products/L267',
+            handoffRequestedAt: null,
+            humanJoinedAt: null,
+            updatedAt: new Date().toISOString(),
+          },
+          userMessage: {
+            id: 'm1',
+            senderType: 'visitor',
+            senderLabel: null,
+            content: 'L267 货期几天？',
+            suggestHandoff: false,
+            createdAt: new Date().toISOString(),
+          },
+          replyMessage: {
+            id: 'm2',
+            senderType: 'ai',
+            senderLabel: 'LIBEREAL 智能客服',
+            content: 'DOJINDO L267 货期 1-2 天，参考价 1355 元。',
+            suggestHandoff: false,
+            createdAt: new Date().toISOString(),
+          },
+          suggestHandoff: false,
+        });
+      }
+      if (url === '/api/support/handoff') {
+        return Response.json({
+          ok: true,
+          conversation: {
+            id: 'conv-ui-1',
+            status: 'human_requested',
+            viewingProduct: 'L267',
+            entryPath: '/products/L267',
+            handoffRequestedAt: new Date().toISOString(),
+            humanJoinedAt: null,
+            updatedAt: new Date().toISOString(),
+          },
+          systemMessage: {
+            id: 'm3',
+            senderType: 'system',
+            senderLabel: null,
+            content: '已为您转接人工客服专员，专员将在飞书同步收到消息并尽快回复。',
+            suggestHandoff: false,
+            createdAt: new Date().toISOString(),
+          },
+        });
+      }
+      return Response.json({ ok: true });
+    });
+
+    const view = render(createElement(KnocketWidget));
+    // Must never render third-party Knocket script when native widget is active
+    expect(view.container.querySelector('script#knocket')).toBeNull();
+
+    const launcher = screen.getByRole('button', { name: '打开在线客服' });
+    fireEvent.click(launcher);
+    const dialog = screen.getByRole('dialog', { name: 'LIBEREAL 智能客服' });
+    expect(dialog).toBeTruthy();
+    expect(dialog.textContent).not.toContain('Knocket');
+
+    // Toggle Home & back to Chat
+    fireEvent.click(screen.getByRole('button', { name: '首页' }));
+    expect(screen.getByText('查询 L267 的货期与参考价')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '对话' }));
+
+    // Expand toggle
+    fireEvent.click(screen.getByRole('button', { name: '放大客服窗口' }));
+    expect(screen.getByRole('button', { name: '还原窗口大小' })).toBeTruthy();
+
+    // Send a product question
+    const input = screen.getByLabelText('输入咨询内容');
+    fireEvent.change(input, { target: { value: 'L267 货期几天？' } });
+    fireEvent.submit(input.closest('form')!);
+
+    await waitFor(() => {
+      expect(screen.getByText('DOJINDO L267 货期 1-2 天，参考价 1355 元。')).toBeTruthy();
+    });
+
+    // Switch to human support
+    fireEvent.click(screen.getByRole('button', { name: '联系人工客服' }));
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: 'LIBEREAL 人工客服' })).toBeTruthy();
+      expect(screen.getByText('已接入人工客服 · 专员将在飞书同步回复')).toBeTruthy();
+    });
+    expect(fetchMock).toHaveBeenCalledWith('/api/support/handoff', expect.objectContaining({ method: 'POST' }));
+
+    // Admin routes suppress widget cleanly
+    mocks.usePathname.mockReturnValue('/admin/orders');
+    view.rerender(createElement(KnocketWidget));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: '打开在线客服' })).toBeNull();
+  });
+});

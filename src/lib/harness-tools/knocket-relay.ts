@@ -14,6 +14,8 @@ export const DEFAULT_WAIT_TIMEOUT_MS = 22_000;
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_PER_IP = 60;
 const RATE_LIMIT_GLOBAL = 120;
+const PUBLIC_SUPPORT_RATE_LIMIT_PER_IP = 12;
+const PUBLIC_SUPPORT_RATE_LIMIT_GLOBAL = 60;
 const MAX_WAITERS = 20;
 const FINISHED_TTL_MS = 120_000;
 const MAX_FINISHED_JOBS = 500;
@@ -214,8 +216,10 @@ type RelayState = {
   jobs: Map<string, PendingJob>;
   finished: Map<string, number>;
   waiters: Set<WorkerWaiter>;
+  supportBridgeWaiters: Set<() => void>;
   lastHeartbeat: Partial<Record<MonitorRegion, number>>;
   requests: { ip: string; time: number }[];
+  publicRequests: { ip: string; time: number }[];
 };
 
 declare global {
@@ -224,20 +228,72 @@ declare global {
 
 function relayState(): RelayState {
   return globalThis.__liberealKnocketRelay ??= {
-    jobs: new Map(), finished: new Map(), waiters: new Set(), lastHeartbeat: {}, requests: [],
+    jobs: new Map(), finished: new Map(), waiters: new Set(), supportBridgeWaiters: new Set(),
+    lastHeartbeat: {}, requests: [], publicRequests: [],
   };
 }
 
-function consumeRateLimit(req: Request) {
+function consumeSlidingWindowRateLimit(
+  bucketKey: 'requests' | 'publicRequests',
+  req: Request,
+  perIpLimit: number,
+  globalLimit: number,
+) {
   const state = relayState();
   const time = Date.now();
   const clientIp = getTrustedClientIp(req);
   const ip = isIP(clientIp) ? clientIp : 'unknown';
-  state.requests = state.requests.filter(entry => entry.time > time - RATE_WINDOW_MS);
-  if (state.requests.length >= RATE_LIMIT_GLOBAL ||
-      state.requests.filter(entry => entry.ip === ip).length >= RATE_LIMIT_PER_IP) return false;
-  state.requests.push({ ip, time });
+  const active = state[bucketKey].filter(entry => entry.time > time - RATE_WINDOW_MS);
+  state[bucketKey] = active;
+  if (active.length >= globalLimit || active.filter(entry => entry.ip === ip).length >= perIpLimit) return false;
+  active.push({ ip, time });
   return true;
+}
+
+function consumeRateLimit(req: Request) {
+  return consumeSlidingWindowRateLimit('requests', req, RATE_LIMIT_PER_IP, RATE_LIMIT_GLOBAL);
+}
+
+/** Strict public rate limit for the same-origin storefront support endpoint. */
+export function consumeStorefrontSupportRateLimit(req: Request) {
+  return consumeSlidingWindowRateLimit(
+    'publicRequests',
+    req,
+    PUBLIC_SUPPORT_RATE_LIMIT_PER_IP,
+    PUBLIC_SUPPORT_RATE_LIMIT_GLOBAL,
+  );
+}
+
+/** Returns whether a Mac Harness relay worker recently polled the active region. */
+export function isRelayWorkerOnline(region = resolveRelayRegion()) {
+  const heartbeat = relayState().lastHeartbeat[region];
+  return heartbeat !== undefined && Date.now() - heartbeat < WORKER_HEARTBEAT_TTL_MS;
+}
+
+/** Wakes any long-polling Harness support-bridge worker waiting for Feishu outbound events. */
+export function notifySupportBridgeEvent() {
+  const state = relayState();
+  for (const wake of [...state.supportBridgeWaiters]) {
+    wake();
+  }
+}
+
+/** Waits up to `waitMs` for a support-bridge event notification or abort signal. */
+export function waitForSupportBridgeEvent(waitMs: number, signal: AbortSignal): Promise<void> {
+  if (waitMs <= 0 || signal.aborted) return Promise.resolve();
+  const state = relayState();
+  if (state.supportBridgeWaiters.size >= MAX_WAITERS) return Promise.resolve();
+  return new Promise(resolve => {
+    const finish = () => {
+      state.supportBridgeWaiters.delete(finish);
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, waitMs);
+    state.supportBridgeWaiters.add(finish);
+    signal.addEventListener('abort', finish, { once: true });
+  });
 }
 
 function waitTimeoutMs() {
@@ -260,7 +316,12 @@ function activeJobs(state: RelayState, now: number) {
   return [...state.jobs.values()];
 }
 
-export async function enqueueAndWait(input: RelayInput, signal: AbortSignal, region = resolveRelayRegion()): Promise<RelayResult> {
+export async function enqueueAndWait(
+  input: RelayInput,
+  signal: AbortSignal,
+  region = resolveRelayRegion(),
+  options?: { waitTimeoutMs?: number },
+): Promise<RelayResult> {
   if (signal.aborted) return { status: 'aborted', replyText: SUPPORT_FALLBACK };
   const state = relayState();
   const now = Date.now();
@@ -277,7 +338,9 @@ export async function enqueueAndWait(input: RelayInput, signal: AbortSignal, reg
 
   return new Promise(resolve => {
     const jobId = randomUUID();
-    const deadline = now + Math.min(waitTimeoutMs(), JOB_TTL_MS);
+    const configuredWaitMs = options?.waitTimeoutMs ?? waitTimeoutMs();
+    const boundedWaitMs = Math.min(JOB_TTL_MS, Math.max(1, configuredWaitMs));
+    const deadline = now + boundedWaitMs;
     const abort = () => finish({ status: 'aborted', replyText: SUPPORT_FALLBACK });
     const timer = setTimeout(() => finish({ status: 'timeout_fallback', replyText: SUPPORT_FALLBACK }), deadline - now);
     const finish = (result: RelayResult) => {
@@ -374,6 +437,7 @@ export function resetKnocketRelayForTest() {
   const state = globalThis.__liberealKnocketRelay;
   if (!state) return;
   for (const waiter of state.waiters.values()) waiter.finish(null);
+  for (const wake of [...state.supportBridgeWaiters]) wake();
   for (const job of state.jobs.values()) job.finish({ status: 'aborted', replyText: SUPPORT_FALLBACK });
   delete globalThis.__liberealKnocketRelay;
 }

@@ -1394,7 +1394,9 @@ header[data-fixed-header="true"] [data-nav-submenu][data-nav-open="true"] {
 
 /* Critical dialogs suppress the support launcher at every viewport width. */
 body[data-mobile-bottom-popup-open="true"] #contact-widget-auto,
-body[data-suppress-knocket="true"] #contact-widget-auto {
+body[data-suppress-knocket="true"] #contact-widget-auto,
+body[data-mobile-bottom-popup-open="true"] [data-native-support-widget="true"],
+body[data-suppress-knocket="true"] [data-native-support-widget="true"] {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;

@@ -61,6 +61,7 @@ describe('Knocket identify payload', () => {
 describe('KnocketWidget', () => {
   beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_KNOCKET_IDENTIFIER', 'synthetic widget id');
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'false');
     useSession.mockReturnValue({ status: 'unauthenticated', data: null });
     usePathname.mockReturnValue('/help');
   });
