@@ -9,7 +9,7 @@ export const MAX_INFLIGHT_JOBS = 20;
 export const MAX_QUEUE_SIZE = 50;
 export const JOB_TTL_MS = 30_000;
 export const WORKER_HEARTBEAT_TTL_MS = 20_000;
-export const DEFAULT_WAIT_TIMEOUT_MS = 14_000;
+export const DEFAULT_WAIT_TIMEOUT_MS = 22_000;
 
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_PER_IP = 60;
