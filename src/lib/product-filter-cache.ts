@@ -46,6 +46,7 @@ import {
   NAMED_COMPOUND_TYPES,
   OTHER_COMPOUND_TYPE,
   prepareProductFacetVocabulary,
+  resolveStorefrontSearchPlan,
 } from '@/lib/product-search';
 import { buildProductSearchQuery, getSelectedFacetValues, type ProductSearchParams } from '@/lib/product-search-contract';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
@@ -409,9 +410,11 @@ async function getSubBrandOptions(
 async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterData, 'resolvedContext' | 'facets'>> {
   const explicit = params.category || params.subcategory ? resolveFacetProfile(params) : undefined;
   const categoryGroup = !explicit || FACET_PROFILES[explicit.profileKey].dimensions.some(({ kind }) => kind === 'category');
-  const vocabulary = await prepareProductFacetVocabulary(params, 'storefront', !categoryGroup);
-  const fullWhere = buildProductSearchWhere(params, 'storefront', vocabulary);
-  const excluding = (key: FacetFilterKey) => buildProductSearchWhereExcluding(params, key, 'storefront', vocabulary);
+  const searchPlan = params.keyword?.trim() ? await resolveStorefrontSearchPlan(params, 'storefront') : undefined;
+  const keywordOverride = searchPlan ? { tokens: searchPlan.tokens, tokenCombine: searchPlan.tokenCombine } : undefined;
+  const vocabulary = await prepareProductFacetVocabulary(params, 'storefront', !categoryGroup, false, keywordOverride);
+  const fullWhere = buildProductSearchWhere(params, 'storefront', vocabulary, keywordOverride);
+  const excluding = (key: FacetFilterKey) => buildProductSearchWhereExcluding(params, key, 'storefront', vocabulary, keywordOverride);
 
   const categoryRows = explicit ? undefined : await groupScalarFacets(['category'], excluding('category'));
   const resolvedContext = explicit ?? resolveFacetProfile({
@@ -487,7 +490,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   return { resolvedContext, facets };
 }
 
-const CACHE_VERSION = 'product-filters-v13';
+const CACHE_VERSION = 'product-filters-v13-nl';
 const FILTER_TTL_MS = 30_000;
 
 async function cachedLegacyFilters(category?: string, subcategory?: string) {

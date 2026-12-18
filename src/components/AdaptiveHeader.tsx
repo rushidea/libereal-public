@@ -35,6 +35,7 @@ const notificationBadge = 'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-c
 interface AdaptiveHeaderProps {
   showNav?: boolean;
   onSearch?: (q: string) => void;
+  searchQuery?: string;
   showQuickOrder?: boolean;
   onQuickOrderToggle?: () => void;
   isAdmin?: boolean;
@@ -43,6 +44,7 @@ interface AdaptiveHeaderProps {
 export default function AdaptiveHeader({
   showNav = true,
   onSearch,
+  searchQuery,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   showQuickOrder = false,
   onQuickOrderToggle,
@@ -58,7 +60,12 @@ export default function AdaptiveHeader({
   const [showQuickOrderModal, setShowQuickOrderModal] = useState(false);
   const [mobileSearchExpanded, setMobileSearchExpanded] = useState(false);
   const [isMobileWidth, setIsMobileWidth] = useState(false);
-  const [searchDraft, setSearchDraft] = useState('');
+  const syncedQuery = searchQuery ?? '';
+  const [searchState, setSearchState] = useState({ synced: syncedQuery, draft: syncedQuery });
+  const searchDraft = searchState.synced === syncedQuery ? searchState.draft : syncedQuery;
+  const setSearchDraft = useCallback((next: string) => {
+    setSearchState({ synced: syncedQuery, draft: next });
+  }, [syncedQuery]);
   const [activeNavId, setActiveNavId] = useState<SiteNavigationId | null>(null);
   const [mobileSiteMenuOpen, setMobileSiteMenuOpen] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
@@ -331,10 +338,13 @@ export default function AdaptiveHeader({
                     value={searchDraft}
                     onChange={setSearchDraft}
                     onSubmit={submitSearch}
+                    onClear={() => {
+                      if (syncedQuery) handleSearch('');
+                    }}
                     onEscape={() => setMobileSearchExpanded(false)}
                     enableSuggestions
                     wrapperClassName={`relative ${isMobileWidth ? 'min-w-0 flex-1' : 'w-64 md:w-80'}`}
-                    inputClassName={`w-full pl-10 pr-4 text-[length:var(--type-body)] ${uiSurfaces.input}`}
+                    inputClassName={`w-full pl-10 ${searchDraft ? 'pr-10' : 'pr-4'} text-[length:var(--type-body)] ${uiSurfaces.input}`}
                     inputRef={searchInputRef}
                     showSearchIcon
                     autoFocus
@@ -397,9 +407,12 @@ export default function AdaptiveHeader({
                 value={searchDraft}
                 onChange={setSearchDraft}
                 onSubmit={submitSearch}
+                onClear={() => {
+                  if (syncedQuery) handleSearch('');
+                }}
                 enableSuggestions
                 wrapperClassName="relative w-full max-w-md"
-                inputClassName={`w-full h-9 px-4 text-[length:var(--type-body)] ${uiSurfaces.inputCompact}`}
+                inputClassName={`w-full h-9 pl-4 ${searchDraft ? 'pr-10' : 'pr-4'} text-[length:var(--type-body)] ${uiSurfaces.inputCompact}`}
               />
             </div>
 

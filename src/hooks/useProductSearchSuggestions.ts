@@ -1,19 +1,22 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { buildProductSearchQuery, type ProductSearchResponse } from '@/lib/product-search-contract';
+import { buildProductSearchQuery, type ProductSearchMeta, type ProductSearchResponse } from '@/lib/product-search-contract';
 
 export type SearchSuggestion = {
   id: string;
   name: string;
   catalogNumber: string;
   brand: string;
+  subBrand?: string | null;
 };
 
 type CompletedRequest = {
   query: string;
   attempt: number;
-  outcome: { status: 'success'; suggestions: SearchSuggestion[] } | { status: 'error' };
+  outcome:
+    | { status: 'success'; suggestions: SearchSuggestion[]; searchMeta?: ProductSearchMeta }
+    | { status: 'error' };
 };
 
 const DEBOUNCE_MS = 300;
@@ -34,6 +37,7 @@ export function useProductSearchSuggestions(query: string, enabled: boolean) {
     : undefined;
   const status = !open ? 'idle' : outcome?.status ?? 'loading';
   const suggestions = outcome?.status === 'success' ? outcome.suggestions : NO_SUGGESTIONS;
+  const searchMeta = outcome?.status === 'success' ? outcome.searchMeta : undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -49,10 +53,14 @@ export function useProductSearchSuggestions(query: string, enabled: boolean) {
         if (!Array.isArray(data.products)) throw new Error('Invalid search response');
 
         if (!controller.signal.aborted) {
-          const suggestions = data.products.map(({ id, name, catalogNumber, brand }) => ({
-            id, name, catalogNumber, brand,
+          const suggestions = data.products.map(({ id, name, catalogNumber, brand, subBrand }) => ({
+            id, name, catalogNumber, brand, ...(subBrand ? { subBrand } : {}),
           }));
-          setCompleted({ query: trimmed, attempt, outcome: { status: 'success', suggestions } });
+          setCompleted({
+            query: trimmed,
+            attempt,
+            outcome: { status: 'success', suggestions, searchMeta: data.searchMeta },
+          });
         }
       } catch {
         if (!controller.signal.aborted) {
@@ -87,6 +95,7 @@ export function useProductSearchSuggestions(query: string, enabled: boolean) {
 
   return {
     suggestions,
+    searchMeta,
     status,
     open,
     activeIndex: activeIndex < suggestions.length ? activeIndex : -1,
