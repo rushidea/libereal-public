@@ -974,8 +974,8 @@ export default function OrderCheckoutPage() {
             />
             {pricingPreview?.dualWallet && dualWalletEarnedPoints > 0 && (
               <div className="flex justify-between items-center pt-1 text-[length:var(--type-body)] tabular-nums">
-                <span className="text-[var(--brand-color-text-secondary)]">预计获得 Green Point</span>
-                <span className={`font-medium ${uiSurfaces.textInteractive}`}>+{formatPoints(dualWalletEarnedPoints)} Green Point</span>
+                <span className="text-[var(--brand-color-text-secondary)]">预计获得 Green Points</span>
+                <span className={`font-medium ${uiSurfaces.textInteractive}`}>+{formatPoints(dualWalletEarnedPoints)} Green Points</span>
               </div>
             )}
             {(pricingPreview?.promotionAdjustments.length ?? 0) > 0 && (

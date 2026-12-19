@@ -1,8 +1,17 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma as defaultPrisma } from '@/lib/prisma';
 import { allocatePointsRefund } from '@/lib/points-checkout';
+import { parseCouponScope, type CouponScopeLine } from '@/lib/coupon-scope';
+import { calculateOrderAmounts } from '@/lib/order-domain';
+import {
+  buildDualWalletAdjustments,
+  buildDualWalletPreviewLines,
+  resolveCouponInScopeFlags,
+  sumOrderMerchandiseDiscountYuan,
+} from '@/lib/points-dual-wallet-checkout';
 import {
   allocateDualWalletCheckout,
+  calculateEstimatedRebatePoints,
   calculateLinePartialReturnReversal,
   type CheckoutTierLineInput,
   type DualWalletCheckoutAllocation,
@@ -10,6 +19,7 @@ import {
   type LinePartialReturnReversalResult,
   type PointsTierPolicy,
 } from '@/lib/points-tier-engine';
+import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
 
 type Tx = Prisma.TransactionClient | PrismaClient;
 
@@ -44,7 +54,7 @@ export interface PreviewDualWalletLineArg {
   promoCostOverrideRef?: string | null;
 }
 
-interface StoredLinePointsSnapshot {
+export interface StoredLinePointsSnapshot {
   policyVersion: string;
   rebateRate: number;
   redemptionCapRate: number;
@@ -56,6 +66,13 @@ interface StoredLinePointsSnapshot {
   orderGroupRebatePointsUsed: number;
   orderPersonalCashWalletCentsUsed: number;
   orderGroupCashWalletCentsUsed: number;
+}
+
+export interface OrderRebateSettlementOverview {
+  status: 'not_credited' | 'pending' | 'settled' | 'clawed_back';
+  reason: GreenRebateEligibilityReason | null;
+  receivedAt: string | null;
+  unlockAt: string | null;
 }
 
 function toCents(amountYuan: number | null | undefined): number | null {
@@ -894,13 +911,385 @@ export async function settleEligiblePendingRebatePoints(
   };
 }
 
-function parseSnapshot(raw: string | null): StoredLinePointsSnapshot | null {
+export function parseStoredLinePointsSnapshot(raw: string | null): StoredLinePointsSnapshot | null {
   if (!raw) return null;
   try {
     return JSON.parse(raw) as StoredLinePointsSnapshot;
   } catch {
     return null;
   }
+}
+
+const parseSnapshot = parseStoredLinePointsSnapshot;
+
+/** Summarizes the current Green Points settlement lifecycle state for an order. */
+export async function getOrderRebateSettlementOverview(
+  db: Tx,
+  order: {
+    id: string;
+    customerId: string | null;
+    rebatePointsPolicyVersion: string | null;
+    rebatePointsEarned: number;
+    rebatePointsClawedBack: number;
+  },
+): Promise<OrderRebateSettlementOverview | null> {
+  if (!order.rebatePointsPolicyVersion || !order.customerId) return null;
+  const logs = await db.pointsLog.findMany({
+    where: {
+      userId: order.customerId,
+      relatedId: order.id,
+      walletType: 'rebate_points',
+      type: { in: ['order_rebate_pending', 'order_rebate_settled'] },
+    },
+    select: { type: true },
+  });
+  const hasSettled = logs.some((l) => l.type === 'order_rebate_settled');
+  if (hasSettled) {
+    return { status: 'settled', reason: null, receivedAt: null, unlockAt: null };
+  }
+  if (order.rebatePointsEarned > 0 && order.rebatePointsEarned - order.rebatePointsClawedBack <= 0) {
+    return { status: 'clawed_back', reason: null, receivedAt: null, unlockAt: null };
+  }
+  const hasPending = logs.some((l) => l.type === 'order_rebate_pending');
+  if (!hasPending) {
+    return { status: 'not_credited', reason: null, receivedAt: null, unlockAt: null };
+  }
+  const elig = await checkOrderGreenRebateSettlementEligibility(db, order.id);
+  return {
+    status: 'pending',
+    reason: elig.eligible ? null : (elig.reason ?? null),
+    receivedAt: elig.receivedAt?.toISOString() ?? null,
+    unlockAt: elig.unlockAt?.toISOString() ?? null,
+  };
+}
+
+function variantIdFromOrderItemMeta(metadata: string | null): string | null {
+  if (!metadata) return null;
+  try {
+    const parsed = JSON.parse(metadata) as { variantId?: unknown };
+    return typeof parsed.variantId === 'string' && parsed.variantId ? parsed.variantId : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Recalculates dual-wallet margin tiers, redemption caps, and earned Green Points inside the
+ * caller's transaction whenever order line prices, coupons, or merchandise discounts change.
+ *
+ * - Unpaid & unaccepted (`unpaid` / `pending`, `paidAt == null`): releases hold and re-locks.
+ * - Confirmed or paid: enforces already-redeemed points cap (throws `DUAL_WALLET_REDEEM_CAP_EXCEEDED`),
+ *   recomputes earned rebate points, and atomically adjusts `User.pendingRebatePoints` if credited.
+ */
+export async function recalculateOrderDualWallet(
+  tx: Tx,
+  args: {
+    orderId: string;
+    actorUserId?: string | null;
+    reason?: string;
+    priorHoldOverride?: {
+      rebatePointsUsed: number;
+      cashWalletCentsUsed: number;
+      walletSource: DualWalletSource;
+      alreadyReleased: boolean;
+    };
+  },
+): Promise<{
+  handled: boolean;
+  total?: number;
+  subtotal?: number;
+  adjustmentTotal?: number;
+  rebatePointsUsed?: number;
+  cashWalletCentsUsed?: number;
+  rebatePointsEarned?: number;
+}> {
+  const order = await tx.order.findUnique({
+    where: { id: args.orderId },
+    include: {
+      orderItems: { orderBy: { position: 'asc' } },
+      adjustments: { orderBy: { createdAt: 'asc' } },
+    },
+  });
+  if (!order || !order.customerId) return { handled: false };
+  if (!order.rebatePointsPolicyVersion && !args.priorHoldOverride) return { handled: false };
+
+  const couponInstance = await tx.couponInstance.findFirst({
+    where: { redeemedOrderId: order.id, status: 'used' },
+    include: { coupon: true },
+  });
+  let couponInScope: boolean[] | undefined;
+  if (couponInstance) {
+    const productIds = [
+      ...new Set(order.orderItems.map((i) => i.productId).filter((id): id is string => Boolean(id))),
+    ];
+    const products = productIds.length
+      ? await tx.product.findMany({
+          where: { id: { in: productIds } },
+          select: { id: true, brand: true, category: true, subcategory: true, deletedAt: true },
+        })
+      : [];
+    const prodMap = new Map(products.map((p) => [p.id, p]));
+    const scopeLines: CouponScopeLine[] = order.orderItems.map((item, idx) => {
+      const prod = item.productId ? prodMap.get(item.productId) : undefined;
+      return {
+        quantity: item.quantity,
+        product: {
+          id: item.productId ?? `line-${idx}`,
+          variantId: variantIdFromOrderItemMeta(item.metadata) ?? undefined,
+          brand: prod?.brand ?? item.brand ?? '',
+          price: item.unitPrice,
+          category: prod?.category ?? null,
+          subcategory: prod?.subcategory ?? null,
+          delisted: Boolean(prod?.deletedAt),
+        },
+      };
+    });
+    const scope = parseCouponScope(couponInstance.coupon.scopeType, couponInstance.coupon.scopeTargets);
+    couponInScope = resolveCouponInScopeFlags(scopeLines, {
+      couponType: couponInstance.coupon.type as 'threshold' | 'unrestricted',
+      scope,
+    });
+  }
+
+  const couponDiscountYuan = order.adjustments
+    .filter((adj) => adj.type === 'coupon')
+    .reduce((sum, adj) => sum + Math.max(0, -adj.amount), 0);
+  const orderDiscountYuan = sumOrderMerchandiseDiscountYuan(order.adjustments);
+  const promoGroupIds = order.orderItems.map((item) => parseStoredLinePointsSnapshot(item.pointsSnapshot)?.promoGroupId ?? null);
+
+  const dualLines = buildDualWalletPreviewLines({
+    items: order.orderItems.map((item) => ({
+      productId: item.productId,
+      variantId: variantIdFromOrderItemMeta(item.metadata),
+      quantity: item.quantity,
+      lineTotal: item.unitPrice * item.quantity,
+    })),
+    promoGroupIds,
+    couponDiscountYuan,
+    couponInScope,
+    orderDiscountYuan,
+    inquiryQuoteConfirmed: Boolean(order.inquiryId || order.createdByAdminId),
+  });
+
+  const policy = getActivePointsTierPolicy();
+  const isUnpaidUnaccepted = order.paidAt == null && (order.status === 'unpaid' || order.status === 'pending');
+
+  if (isUnpaidUnaccepted) {
+    const priorRebatePointsUsed = args.priorHoldOverride?.rebatePointsUsed ?? (order.rebatePointsUsed ?? 0);
+    const priorCashWalletCentsUsed = args.priorHoldOverride?.cashWalletCentsUsed ?? (order.cashWalletCentsUsed ?? 0);
+    const priorWalletSource: DualWalletSource =
+      args.priorHoldOverride?.walletSource ?? (order.pointsGroupId ? 'group' : 'personal');
+
+    if (!args.priorHoldOverride?.alreadyReleased) {
+      const released = await releaseUnpaidOrderDualWalletHold(tx, order.id, args.actorUserId);
+      if (!released.ok) throw new Error('DUAL_WALLET_RECALC_CONFLICT');
+      await tx.orderAdjustment.deleteMany({
+        where: { orderId: order.id, type: { in: ['rebate_points_redeem', 'cash_wallet_redeem'] } },
+      });
+    }
+
+    let preview = await previewDualWalletCheckout(tx, {
+      userId: order.customerId,
+      policy,
+      lines: dualLines,
+      requestedRebatePoints: priorRebatePointsUsed,
+      requestedCashWalletCents: priorCashWalletCentsUsed,
+      walletSource: priorWalletSource,
+      useGroupWallets: priorWalletSource === 'group',
+    });
+    if (!preview.ok && priorRebatePointsUsed === 0 && priorCashWalletCentsUsed === 0) {
+      preview = await previewDualWalletCheckout(tx, {
+        userId: order.customerId,
+        policy,
+        lines: dualLines,
+        requestedRebatePoints: 0,
+        requestedCashWalletCents: 0,
+        walletSource: 'personal',
+        useGroupWallets: false,
+      });
+    }
+    if (!preview.ok) throw new Error('DUAL_WALLET_RECALC_CONFLICT');
+
+    const dualAdjustments = buildDualWalletAdjustments(preview.allocation);
+    if (dualAdjustments.length > 0) {
+      await tx.orderAdjustment.createMany({
+        data: dualAdjustments.map((adj) => ({
+          orderId: order.id,
+          type: adj.type,
+          label: adj.label,
+          amount: adj.amount,
+          reason: adj.reason ?? null,
+        })),
+      });
+    }
+    const nonDualAdjustments = order.adjustments.filter(
+      (adj) => adj.type !== 'rebate_points_redeem' && adj.type !== 'cash_wallet_redeem',
+    );
+    const finalAmounts = calculateOrderAmounts(
+      order.orderItems.map((item) => ({ unitPrice: item.unitPrice, quantity: item.quantity })),
+      [...nonDualAdjustments, ...dualAdjustments],
+    );
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        subtotal: finalAmounts.subtotal,
+        adjustmentTotal: finalAmounts.adjustmentTotal,
+        total: finalAmounts.total,
+      },
+    });
+    const lineIdToOrderItemId = new Map(
+      order.orderItems.map((oi) => [`L${oi.position}`, oi.id]),
+    );
+    const committed = await commitOrderDualWalletAllocation(tx, {
+      orderId: order.id,
+      userId: order.customerId,
+      groupId: preview.groupId,
+      allocation: preview.allocation,
+      lineIdToOrderItemId,
+      reason: args.reason ?? '订单金额变更重算积分',
+    });
+    if (!committed.ok) throw new Error('DUAL_WALLET_RECALC_CONFLICT');
+
+    return {
+      handled: true,
+      subtotal: finalAmounts.subtotal,
+      adjustmentTotal: finalAmounts.adjustmentTotal,
+      total: finalAmounts.total,
+      rebatePointsUsed: preview.allocation.totals.redeemedRebatePoints,
+      cashWalletCentsUsed: preview.allocation.totals.cashWalletCentsUsed,
+      rebatePointsEarned: preview.allocation.totals.earnedRebatePoints,
+    };
+  }
+
+  // Confirmed or paid order: preserve already-booked redemptions if within new floor caps,
+  // otherwise block with DUAL_WALLET_REDEEM_CAP_EXCEEDED.
+  const evalPreview = await previewDualWalletCheckout(tx, {
+    userId: order.customerId,
+    policy,
+    lines: dualLines,
+    requestedRebatePoints: 0,
+    requestedCashWalletCents: 0,
+    walletSource: 'personal',
+    useGroupWallets: false,
+  });
+  if (!evalPreview.ok) throw new Error('DUAL_WALLET_RECALC_CONFLICT');
+
+  const evaluatedLines = evalPreview.allocation.lines;
+  const newMaxOrderCap = evaluatedLines.reduce((sum, line) => sum + line.maxRebateRedeemPoints, 0);
+  const newTotalPayableCents = evaluatedLines.reduce((sum, line) => sum + line.linePayableCents, 0);
+  if (
+    newMaxOrderCap < (order.rebatePointsUsed ?? 0)
+    || newTotalPayableCents < (order.rebatePointsUsed ?? 0) + (order.cashWalletCentsUsed ?? 0)
+  ) {
+    throw new Error('DUAL_WALLET_REDEEM_CAP_EXCEEDED');
+  }
+
+  const rebateLogs = await tx.pointsLog.findMany({
+    where: {
+      userId: order.customerId,
+      relatedId: order.id,
+      walletType: 'rebate_points',
+      type: { in: ['order_rebate_pending', 'order_rebate_settled'] },
+    },
+    select: { type: true },
+  });
+  const hasSettled = rebateLogs.some((l) => l.type === 'order_rebate_settled');
+  const hasPending = rebateLogs.some((l) => l.type === 'order_rebate_pending');
+  if (hasSettled) {
+    throw new Error('DUAL_WALLET_RECALC_CONFLICT');
+  }
+
+  let newOrderEarned = 0;
+  for (let i = 0; i < order.orderItems.length; i += 1) {
+    const item = order.orderItems[i];
+    const evalLine = evaluatedLines[i];
+    if (!evalLine) continue;
+    if (
+      item.rebatePointsAllocated + item.cashWalletCentsAllocated > evalLine.linePayableCents
+      || item.rebatePointsAllocated > evalLine.maxRebateRedeemPoints
+    ) {
+      throw new Error('DUAL_WALLET_REDEEM_CAP_EXCEEDED');
+    }
+
+    const afterRebate = evalLine.linePayableCents - item.rebatePointsAllocated;
+    const externalCashPaidCents = Math.max(0, afterRebate - item.cashWalletCentsAllocated);
+    const rebateBasisCents = policy.cashWalletEarnsRebate ? afterRebate : externalCashPaidCents;
+    const earnedRebatePoints = calculateEstimatedRebatePoints(rebateBasisCents, evalLine.rebateRate);
+    newOrderEarned += earnedRebatePoints;
+
+    const prevSnap = parseStoredLinePointsSnapshot(item.pointsSnapshot);
+    const nextSnap: StoredLinePointsSnapshot = {
+      policyVersion: policy.version,
+      rebateRate: evalLine.rebateRate,
+      redemptionCapRate: evalLine.redemptionCapRate,
+      resolvedUnitCostCents: evalLine.resolvedUnitCostCents,
+      promoGroupId: evalLine.promoGroupId,
+      externalCashPaidCents,
+      rebateBasisCents,
+      orderPersonalRebatePointsUsed: prevSnap?.orderPersonalRebatePointsUsed ?? (order.pointsGroupId ? 0 : order.rebatePointsUsed ?? 0),
+      orderGroupRebatePointsUsed: prevSnap?.orderGroupRebatePointsUsed ?? (order.pointsGroupId ? order.rebatePointsUsed ?? 0 : 0),
+      orderPersonalCashWalletCentsUsed: prevSnap?.orderPersonalCashWalletCentsUsed ?? (order.pointsGroupId ? 0 : order.cashWalletCentsUsed ?? 0),
+      orderGroupCashWalletCentsUsed: prevSnap?.orderGroupCashWalletCentsUsed ?? (order.pointsGroupId ? order.cashWalletCentsUsed ?? 0 : 0),
+    };
+
+    await tx.orderItem.update({
+      where: { id: item.id },
+      data: {
+        marginTier: evalLine.tier,
+        realTimeMarginBps: evalLine.realTimeMarginBps,
+        lineCashPaidCents: externalCashPaidCents,
+        rebatePointsEarned: earnedRebatePoints,
+        pointsSnapshot: JSON.stringify(nextSnap),
+      },
+    });
+  }
+
+  const oldOrderEarned = order.rebatePointsEarned ?? 0;
+  await tx.order.update({
+    where: { id: order.id },
+    data: {
+      rebatePointsPolicyVersion: policy.version,
+      rebatePointsEarned: newOrderEarned,
+    },
+  });
+
+  if (hasPending && newOrderEarned !== oldOrderEarned) {
+    const delta = newOrderEarned - oldOrderEarned;
+    if (delta < 0) {
+      const dec = -delta;
+      const upd = await tx.user.updateMany({
+        where: { id: order.customerId, pendingRebatePoints: { gte: dec } },
+        data: { pendingRebatePoints: { decrement: dec } },
+      });
+      if (upd.count !== 1) throw new Error('DUAL_WALLET_RECALC_CONFLICT');
+    } else {
+      await tx.user.update({
+        where: { id: order.customerId },
+        data: { pendingRebatePoints: { increment: delta } },
+      });
+    }
+    await tx.pointsLog.create({
+      data: {
+        userId: order.customerId,
+        delta,
+        type: 'order_rebate_recalc',
+        walletType: 'rebate_points',
+        expiresAt: null,
+        relatedId: order.id,
+        reason: args.reason ?? '订单改价重算待解冻绿色积分',
+      },
+    });
+  }
+
+  return {
+    handled: true,
+    subtotal: order.subtotal,
+    adjustmentTotal: order.adjustmentTotal,
+    total: order.total,
+    rebatePointsUsed: order.rebatePointsUsed ?? 0,
+    cashWalletCentsUsed: order.cashWalletCentsUsed ?? 0,
+    rebatePointsEarned: newOrderEarned,
+  };
 }
 
 /**

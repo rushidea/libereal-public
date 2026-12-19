@@ -31,10 +31,24 @@ export interface AdminOrderAddressSnapshot {
   institution?: string | null;
 }
 
+export interface AdminOrderRebateSettlement {
+  status: 'not_credited' | 'pending' | 'settled' | 'clawed_back';
+  reason: string | null;
+  receivedAt: string | null;
+  unlockAt: string | null;
+}
+
 export interface AdminOrderItem {
   marginTier?: string | null;
+  realTimeMarginBps?: number | null;
+  resolvedUnitCostCents?: number | null;
+  rebateRate?: number | null;
+  redemptionCapRate?: number | null;
+  rebateBasisCents?: number | null;
+  promoGroupId?: string | null;
   rebatePointsAllocated?: number;
   cashWalletCentsAllocated?: number;
+  lineCashPaidCents?: number;
   rebatePointsEarned?: number;
   rebatePointsRefunded?: number;
   cashWalletCentsRefunded?: number;
@@ -90,6 +104,8 @@ export interface AdminOrderRecord {
   rebatePointsEarned?: number;
   rebatePointsClawedBack?: number;
   rebatePointsPolicyVersion?: string | null;
+  rebateSettlement?: AdminOrderRebateSettlement | null;
+  canSeeCostAndMargin?: boolean;
   id: string;
   name: string;
   email: string;
@@ -210,6 +226,8 @@ export function orderActionErrorMessage(data: { error?: string; requiredPermissi
     ORDER_ARCHIVE_BLOCKED: `${target}尚未完成或仍有未结应收款，不能归档；未完成订单请先完成、取消或使用「取消并归档」。`,
     ORDER_ITEMS_LOCKED: '订单已确认或已发起支付，不能再修改商品明细；如需调价请使用「费用构成与金额调整」。',
     DUAL_WALLET_ORDER_ITEMS_LOCKED: '该订单的积分钱包状态已锁定或无法重算，不能直接修改商品明细；请使用「费用构成与金额调整」或取消后重新下单。',
+    DUAL_WALLET_REDEEM_CAP_EXCEEDED: '当前折扣已导致已用绿色积分超过新毛利上限，请先取消/退回积分或改走售后处理。',
+    DUAL_WALLET_RECALC_CONFLICT: '订单积分状态已变化，请刷新后重试。',
     INVALID_ORDER_AMOUNT: '订单金额无效，请检查商品价格和数量。',
     PAYMENT_METHOD_LOCKED: '订单已确认、已支付或存在未结应收款，付款方式已锁定。',
     PAYMENT_METHOD_REQUIRED: '请先选择有效的付款方式（对公转账、锐竞、喀斯玛或支付宝）后再确认订单，已有付款方式不能清空。',
@@ -288,6 +306,8 @@ export function withOrderDetail(summary: AdminOrderRecord, detail: Partial<Admin
     rebatePointsEarned: detail.rebatePointsEarned ?? summary.rebatePointsEarned,
     rebatePointsClawedBack: detail.rebatePointsClawedBack ?? summary.rebatePointsClawedBack,
     rebatePointsPolicyVersion: detail.rebatePointsPolicyVersion === undefined ? summary.rebatePointsPolicyVersion : detail.rebatePointsPolicyVersion,
+    rebateSettlement: detail.rebateSettlement === undefined ? summary.rebateSettlement ?? null : detail.rebateSettlement,
+    canSeeCostAndMargin: detail.canSeeCostAndMargin ?? summary.canSeeCostAndMargin,
     status: detail.status ?? summary.status,
     paidAt: detail.paidAt === undefined ? summary.paidAt : detail.paidAt,
     paymentMethod: detail.paymentMethod ?? summary.paymentMethod,

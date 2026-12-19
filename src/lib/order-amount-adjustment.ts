@@ -3,6 +3,7 @@ import { isPostDeliveryPaymentMethod } from '@/data/payment-methods';
 import { writeAuditLog } from '@/lib/audit';
 import { isUnsettledReceivableStatus, syncUnsettledReceivableAmount } from '@/lib/customer-credit';
 import { calculateOrderAmounts } from '@/lib/order-domain';
+import { recalculateOrderDualWallet } from '@/lib/points-dual-wallet-service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -92,6 +93,8 @@ export async function applyOrderAmountAdjustment(
     receivableAmount: order.receivable?.amount ?? null,
     receivableStatus: order.receivable?.status ?? null,
     usedAmount: account?.usedAmount ?? null,
+    rebatePointsUsed: order.rebatePointsUsed ?? 0,
+    rebatePointsEarned: order.rebatePointsEarned ?? 0,
   };
 
   const adjustment = input.change.op === 'create'
@@ -122,7 +125,20 @@ export async function applyOrderAmountAdjustment(
       },
     },
   });
-  const synced = await syncUnsettledReceivableAmount(tx, order.id, amounts.total, input.actor.id);
+  const dualRecalc = order.rebatePointsPolicyVersion != null && order.customerId != null
+    ? await recalculateOrderDualWallet(tx, {
+        orderId: order.id,
+        actorUserId: input.actor.id,
+        reason: input.change.op === 'create'
+          ? `费用调整(${input.change.label})重算积分`
+          : `删除费用调整(${removed?.label ?? ''})重算积分`,
+      })
+    : { handled: false };
+  const finalTotal = dualRecalc.handled && dualRecalc.total !== undefined ? dualRecalc.total : updated.total;
+  const finalAdjustmentTotal = dualRecalc.handled && dualRecalc.adjustmentTotal !== undefined
+    ? dualRecalc.adjustmentTotal
+    : updated.adjustmentTotal;
+  const synced = await syncUnsettledReceivableAmount(tx, order.id, finalTotal, input.actor.id);
 
   await writeAuditLog({
     actorId: input.actor.id,
@@ -133,11 +149,13 @@ export async function applyOrderAmountAdjustment(
     targetId: order.id,
     before,
     after: {
-      total: updated.total,
-      adjustmentTotal: updated.adjustmentTotal,
+      total: finalTotal,
+      adjustmentTotal: finalAdjustmentTotal,
       receivableAmount: synced?.amount ?? null,
       receivableStatus: synced?.status ?? null,
       usedAmount: synced?.usedAmount ?? null,
+      rebatePointsUsed: dualRecalc.handled ? dualRecalc.rebatePointsUsed ?? 0 : (order.rebatePointsUsed ?? 0),
+      rebatePointsEarned: dualRecalc.handled ? dualRecalc.rebatePointsEarned ?? 0 : (order.rebatePointsEarned ?? 0),
     },
     reason: input.change.op === 'create' ? input.change.reason : removed?.reason ?? null,
     metadata: {
@@ -150,6 +168,6 @@ export async function applyOrderAmountAdjustment(
   return {
     adjustmentId: adjustment?.id ?? null,
     adjustment,
-    total: updated.total,
+    total: finalTotal,
   };
 }

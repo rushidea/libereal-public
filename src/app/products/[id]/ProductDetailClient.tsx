@@ -621,18 +621,13 @@ export default function ProductDetailClient({
                         节省 {formatPrice(selectedDisplay.strikethroughPrice - selectedPrice)}
                       </p>
                     ) : null}
-                    {selectedPointsBadge && (
+                    {selectedPointsBadge && selectedPointsBadge.greenTierLabel && selectedPointsBadge.estimatedRebatePoints > 0 && (
                       <div
                         data-testid="product-points-badge"
                         className={`mt-2.5 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border px-3 py-1 text-xs font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[selectedPointsBadge.badgeGroup]}`}
                       >
-                        <span>{selectedPointsBadge.badgeLabel}</span>
-                        {selectedPointsBadge.maxRedemptionCapPct > 0 && (
-                          <span>最高抵扣{selectedPointsBadge.maxRedemptionCapPct}%</span>
-                        )}
-                        {selectedPointsBadge.estimatedRebatePoints > 0 && (
-                          <span>预计获得 {formatPoints(selectedPointsBadge.estimatedRebatePoints)} Green Point</span>
-                        )}
+                        <span>{selectedPointsBadge.greenTierLabel}</span>
+                        <span>预计获得 {formatPoints(selectedPointsBadge.estimatedRebatePoints)} Green Points</span>
                       </div>
                     )}
                   </div>

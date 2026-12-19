@@ -7,6 +7,8 @@ const TYPES = ['discount', 'shipping', 'tax', 'platform_fee', 'transfer_fee', 'm
 
 const CONFLICT_ERRORS = new Set([
   'ORDER_AMOUNT_LOCKED',
+  'DUAL_WALLET_REDEEM_CAP_EXCEEDED',
+  'DUAL_WALLET_RECALC_CONFLICT',
   'CREDIT_LIMIT_EXCEEDED',
   'CREDIT_ACCOUNT_SUSPENDED',
   'CREDIT_ACCOUNT_NOT_FOUND',

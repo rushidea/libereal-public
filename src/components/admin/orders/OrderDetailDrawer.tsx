@@ -61,6 +61,37 @@ const ADJUSTMENT_TYPE_LABELS: Record<string, string> = {
   manual: '其他调整',
 };
 
+const REBATE_SETTLEMENT_LABELS: Record<string, string> = {
+  not_credited: '未入待解冻',
+  pending: '待解冻',
+  settled: '已解冻入账',
+  clawed_back: '已全额扣回',
+};
+
+const REBATE_REASON_LABELS: Record<string, string> = {
+  order_not_completed: '订单未完成',
+  order_unpaid: '未回款',
+  unsettled_receivable: '有未结应收',
+  missing_receipt_timestamp: '待确认收货',
+  within_complaint_window: '确认收货未满 30 天',
+  open_after_sale_case: '存在未结售后',
+};
+
+function formatRebatePct(rate: number | null | undefined): string {
+  if (rate == null || !Number.isFinite(rate)) return '—';
+  return `${Math.round(rate * 10000) / 100}%`;
+}
+
+function formatMarginPct(bps: number | null | undefined): string {
+  if (bps == null || !Number.isFinite(bps)) return '—';
+  return `${(bps / 100).toFixed(2)}%`;
+}
+
+function formatYuanCents(cents: number | null | undefined): string {
+  if (cents == null || !Number.isFinite(cents)) return '—';
+  return `¥${(cents / 100).toFixed(2)}`;
+}
+
 export type OrderDrawerTab = 'overview' | 'logistics' | 'timeline';
 
 export type OrderDetailDrawerProps = {
@@ -1105,12 +1136,118 @@ function OrderDetailContent({
 
           {dual && (
             <section className={`space-y-3 rounded-lg p-4 text-sm tabular-nums ${uiSurfaces.panel}`}>
-              <h3 className="font-medium">积分使用与退回</h3>
-              <p>蓝色积分 · 已用 {formatBluePointsFromCents(order.cashWalletCentsUsed ?? 0)} 蓝分 · 已退 {formatBluePointsFromCents(order.cashWalletCentsRefunded ?? 0)} 蓝分</p>
-              <p>绿色积分 · 已用 {order.rebatePointsUsed ?? 0} 绿分 · 已退 {order.rebatePointsRefunded ?? 0} 绿分 · 获得 {order.rebatePointsEarned ?? 0} 绿分 · 扣回 {order.rebatePointsClawedBack ?? 0} 绿分</p>
-              <p className={uiSurfaces.textSecondary}>100 绿色积分 = 1 元，收到回款且确认收货满 30 天过投诉期后解冻。</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-medium text-[var(--brand-color-text)]">积分与返利明细</h3>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {order.rebatePointsPolicyVersion && (
+                    <span className={`rounded border px-2 py-0.5 font-mono ${uiSurfaces.border} text-[var(--brand-color-text-secondary)]`}>
+                      {order.rebatePointsPolicyVersion}
+                    </span>
+                  )}
+                  {order.rebateSettlement && (
+                    <span
+                      className={
+                        order.rebateSettlement.status === 'settled'
+                          ? uiSurfaces.badgeSuccess
+                          : order.rebateSettlement.status === 'clawed_back'
+                            ? uiSurfaces.badgeError
+                            : uiSurfaces.badgeWarning
+                      }
+                    >
+                      {REBATE_SETTLEMENT_LABELS[order.rebateSettlement.status] || order.rebateSettlement.status}
+                      {order.rebateSettlement.status === 'pending' && order.rebateSettlement.reason
+                        ? ` · ${REBATE_REASON_LABELS[order.rebateSettlement.reason] || order.rebateSettlement.reason}`
+                        : ''}
+                      {order.rebateSettlement.status === 'pending' && order.rebateSettlement.unlockAt
+                        ? ` · 预计 ${order.rebateSettlement.unlockAt.slice(0, 10)}`
+                        : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className={`grid grid-cols-1 gap-2 rounded-lg border p-3 text-xs sm:grid-cols-2 ${uiSurfaces.border} bg-[var(--brand-color-bg-container)]`}>
+                <div>
+                  <span className={uiSurfaces.textSecondary}>蓝色积分</span>
+                  <p className="mt-0.5 font-medium text-[var(--brand-color-text)]">
+                    已用 {formatBluePointsFromCents(order.cashWalletCentsUsed ?? 0)} 蓝分 · 已退 {formatBluePointsFromCents(order.cashWalletCentsRefunded ?? 0)} 蓝分
+                  </p>
+                </div>
+                <div>
+                  <span className={uiSurfaces.textSecondary}>绿色积分</span>
+                  <p className="mt-0.5 font-medium text-[var(--brand-color-text)]">
+                    已用 {order.rebatePointsUsed ?? 0} · 已退 {order.rebatePointsRefunded ?? 0} · 应返 {order.rebatePointsEarned ?? 0} · 扣回 {order.rebatePointsClawedBack ?? 0}（净 {Math.max(0, (order.rebatePointsEarned ?? 0) - (order.rebatePointsClawedBack ?? 0))} 绿分 / {formatYuanCents(Math.max(0, (order.rebatePointsEarned ?? 0) - (order.rebatePointsClawedBack ?? 0)))}）
+                  </p>
+                </div>
+              </div>
+
+              {order.items.length > 0 && (
+                <div className={`overflow-x-auto rounded-lg border ${uiSurfaces.border} bg-[var(--brand-color-bg-container)]`}>
+                  <table className="w-full min-w-[600px] text-left text-xs tabular-nums">
+                    <thead className={`border-b ${uiSurfaces.border} bg-[var(--brand-color-bg-layout)] text-[var(--brand-color-text-secondary)]`}>
+                      <tr>
+                        <th className="px-3 py-2 font-medium">商品</th>
+                        <th className="px-3 py-2 font-medium">档位</th>
+                        {order.canSeeCostAndMargin && (
+                          <th className="px-3 py-2 font-medium">实时毛利 / 成本</th>
+                        )}
+                        <th className="px-3 py-2 font-medium">计返基数 × 返利率</th>
+                        <th className="px-3 py-2 font-medium">本行抵扣</th>
+                        <th className="px-3 py-2 font-medium text-right">本行返利</th>
+                      </tr>
+                    </thead>
+                    <tbody className={`divide-y ${uiSurfaces.border}`}>
+                      {order.items.map((item, idx) => {
+                        const tier = item.marginTier;
+                        const isRisk = tier === 'BELOW_T1_RISK';
+                        const isMissing = tier === 'DATA_MISSING_COST';
+                        return (
+                          <tr key={item.id ?? idx} className="align-top">
+                            <td className="px-3 py-2">
+                              <p className="font-medium text-[var(--brand-color-text)]">{item.name || item.product?.name || `行 ${idx + 1}`}</p>
+                              <p className={uiSurfaces.textSecondary}>
+                                {item.catalogNumber ? `${item.catalogNumber} · ` : ''}× {item.quantity ?? 1}
+                                {item.promoGroupId ? ` · 组 ${item.promoGroupId}` : ''}
+                              </p>
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              {tier ? (
+                                <span className={isRisk ? uiSurfaces.badgeError : isMissing ? uiSurfaces.badgeWarning : uiSurfaces.badgeInfo}>
+                                  {isRisk ? '毛利触底' : isMissing ? '缺成本' : tier}
+                                </span>
+                              ) : '—'}
+                            </td>
+                            {order.canSeeCostAndMargin && (
+                              <td className="px-3 py-2 whitespace-nowrap">
+                                <p className={isRisk ? 'font-medium text-[var(--brand-color-error-text)]' : 'text-[var(--brand-color-text)]'}>
+                                  {formatMarginPct(item.realTimeMarginBps)}
+                                </p>
+                                <p className={uiSurfaces.textSecondary}>成本 {formatYuanCents(item.resolvedUnitCostCents)}</p>
+                              </td>
+                            )}
+                            <td className="px-3 py-2 whitespace-nowrap text-[var(--brand-color-text)]">
+                              {formatYuanCents(item.rebateBasisCents)} × {formatRebatePct(item.rebateRate)}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap text-[var(--brand-color-text-secondary)]">
+                              {item.rebatePointsAllocated ?? 0} 绿分 / {formatBluePointsFromCents(item.cashWalletCentsAllocated ?? 0)} 蓝分
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap text-right">
+                              <p className="font-medium text-[var(--brand-color-text-interactive)]">+{item.rebatePointsEarned ?? 0} 绿分</p>
+                              {(item.rebatePointsClawedBack ?? 0) > 0 && (
+                                <p className="text-[var(--brand-color-error-text)]">已扣回 {item.rebatePointsClawedBack}</p>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <p className={`text-xs ${uiSurfaces.textSecondary}`}>100 绿色积分 = 1 元，收到回款且确认收货满 30 天过投诉期后解冻。</p>
               {canWriteFinance && (
-                <fieldset disabled={pointsRefundLoading} className="grid gap-3">
+                <fieldset disabled={pointsRefundLoading} className="grid gap-3 border-t border-[var(--border-subtle)] pt-3">
                   <label className="grid min-w-0 gap-1">选择订单行
                     <select className={`min-h-11 w-full ${uiSurfaces.input}`} value={returnId}
                       onChange={event => { setReturnId(event.target.value); setQuantityInput(''); setPointsRefundMsg(''); }}>
@@ -1324,8 +1461,27 @@ function OrderDetailContent({
                     {item.customerSupplyConditions && (
                       <p className="mt-2 text-xs text-[var(--text-secondary)]">供货条件：{item.customerSupplyConditions}</p>
                     )}
-                    <div className="mt-2 text-right text-xs font-medium tabular-nums text-[var(--text-secondary)]">
-                      行小计 {formatCurrency((item.price || 0) * (item.quantity || 1))}
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                      <span className={
+                        !dual || !item.marginTier
+                          ? 'sr-only'
+                          : item.marginTier === 'BELOW_T1_RISK'
+                            ? 'font-medium text-[var(--brand-color-error-text)]'
+                            : item.marginTier === 'DATA_MISSING_COST'
+                              ? 'text-[var(--brand-color-warning-text)]'
+                              : uiSurfaces.textSecondary
+                      }>
+                        {dual && item.marginTier
+                          ? item.marginTier === 'BELOW_T1_RISK'
+                            ? '毛利触底 · 0 绿分'
+                            : item.marginTier === 'DATA_MISSING_COST'
+                              ? `缺成本 · +${item.rebatePointsEarned ?? 0} 绿分`
+                              : `档位 ${item.marginTier}${order.canSeeCostAndMargin && item.realTimeMarginBps != null ? ` · 毛利 ${(item.realTimeMarginBps / 100).toFixed(1)}%` : ''}${item.rebateRate != null ? ` · 返 ${formatRebatePct(item.rebateRate)}` : ''} · +${item.rebatePointsEarned ?? 0} 绿分`
+                          : ''}
+                      </span>
+                      <span className="ml-auto font-medium text-[var(--text-secondary)]">
+                        行小计 {formatCurrency((item.price || 0) * (item.quantity || 1))}
+                      </span>
                     </div>
                   </div>
                 );

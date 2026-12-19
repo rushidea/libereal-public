@@ -1,7 +1,13 @@
 import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
-import type { CartLine, RuleEvaluation } from '@/lib/cart-promotions/types';
+import type { CartLine, CouponRuleConfig, RuleEvaluation } from '@/lib/cart-promotions/types';
 import { isEligibleMainProduct } from '@/lib/cart-promotions/detect';
-import type { DualWalletCheckoutAllocation, DualWalletSource, PointsBadgeGroup } from '@/lib/points-tier-engine';
+import { couponLineIsInScope, type CouponScopeLine } from '@/lib/coupon-scope';
+import {
+  toCustomerGreenTierLabel,
+  type DualWalletCheckoutAllocation,
+  type DualWalletSource,
+  type PointsBadgeGroup,
+} from '@/lib/points-tier-engine';
 import type { PreviewDualWalletLineArg } from '@/lib/points-dual-wallet-service';
 
 export type DualWalletCheckoutIntent =
@@ -32,6 +38,7 @@ export interface CustomerSafeDualWalletSummary {
     earnedRebatePoints: number;
     badgeGroup: PointsBadgeGroup;
     badgeLabel: string;
+    greenTierLabel: string | null;
     maxRedemptionCapPct: number;
     rebatePct: number;
   }>;
@@ -111,12 +118,97 @@ export function parseDualWalletCheckoutIntent(body: {
   };
 }
 
+/** Sums negative merchandise-level manual/discount adjustments in CNY (excludes shipping/tax/fees/coupons/points). */
+export function sumOrderMerchandiseDiscountYuan(
+  adjustments: ReadonlyArray<{ type: string; amount: number }>,
+): number {
+  let cents = 0;
+  for (const adj of adjustments) {
+    if ((adj.type === 'discount' || adj.type === 'manual') && Number.isFinite(adj.amount) && adj.amount < 0) {
+      cents += Math.round(-adj.amount * 100);
+    }
+  }
+  return cents / 100;
+}
+
+/** Resolves per-line coupon eligibility flags matching coupon-scope and promotion-policy rules. */
+export function resolveCouponInScopeFlags(
+  lines: ReadonlyArray<CouponScopeLine>,
+  ruleConfig?: Pick<CouponRuleConfig, 'couponType' | 'scope' | 'promotionPolicy'> | null,
+): boolean[] | undefined {
+  if (!ruleConfig) return undefined;
+  const scope = ruleConfig.scope ?? { type: 'all' as const };
+  const policy = ruleConfig.promotionPolicy;
+  return lines.map((line) => {
+    if (line.isQuickOrder || line.promoMark) return false;
+    if (!couponLineIsInScope(line, scope)) return false;
+    if (
+      ruleConfig.couponType === 'threshold'
+      && policy?.state === 'restricted'
+      && line.product.promotionIdentity?.state === 'restricted'
+      && policy.promotionIds.includes(line.product.promotionIdentity.promotionId)
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+function allocateCentsLargestRemainder(
+  targetCents: number,
+  amountsCents: ReadonlyArray<number>,
+  eligibleMask?: ReadonlyArray<boolean>,
+): number[] {
+  const shares = new Array<number>(amountsCents.length).fill(0);
+  const eligibleIndices: number[] = [];
+  let eligibleSum = 0;
+  for (let i = 0; i < amountsCents.length; i += 1) {
+    if ((!eligibleMask || eligibleMask[i] !== false) && amountsCents[i] > 0) {
+      eligibleIndices.push(i);
+      eligibleSum += amountsCents[i];
+    }
+  }
+  const cappedTarget = Math.min(Math.max(0, targetCents), eligibleSum);
+  if (cappedTarget <= 0 || eligibleSum <= 0) return shares;
+
+  let allocated = 0;
+  const remainders: Array<{ index: number; remainder: number; cap: number }> = [];
+  for (const idx of eligibleIndices) {
+    const exactNumerator = cappedTarget * amountsCents[idx];
+    const base = Math.min(amountsCents[idx], Math.floor(exactNumerator / eligibleSum));
+    shares[idx] = base;
+    allocated += base;
+    remainders.push({
+      index: idx,
+      remainder: exactNumerator % eligibleSum,
+      cap: amountsCents[idx] - base,
+    });
+  }
+
+  let left = cappedTarget - allocated;
+  remainders.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  while (left > 0) {
+    let progressed = false;
+    for (const entry of remainders) {
+      if (left <= 0) break;
+      if (entry.cap <= 0) continue;
+      shares[entry.index] += 1;
+      entry.cap -= 1;
+      left -= 1;
+      progressed = true;
+    }
+    if (!progressed) break;
+  }
+  return shares;
+}
+
 export function buildDualWalletPreviewLines(args: {
   items: ReadonlyArray<{ productId?: string | null; variantId?: string | null; quantity: number; lineTotal: number }>;
   lineDiscounts?: Record<string, number>;
   promoGroupIds?: ReadonlyArray<string | null | undefined>;
   couponDiscountYuan?: number;
   couponInScope?: ReadonlyArray<boolean>;
+  orderDiscountYuan?: number;
   inquiryQuoteConfirmed?: boolean;
 }): PreviewDualWalletLineArg[] {
   const postPromoCents = args.items.map((item, idx) =>
@@ -126,59 +218,57 @@ export function buildDualWalletPreviewLines(args: {
     ),
   );
 
-  const eligibleIndices: number[] = [];
-  let eligibleSum = 0;
-  for (let i = 0; i < postPromoCents.length; i += 1) {
-    if (args.couponInScope?.[i] !== false && postPromoCents[i] > 0) {
-      eligibleIndices.push(i);
-      eligibleSum += postPromoCents[i];
-    }
-  }
-
-  const couponShares = new Array<number>(postPromoCents.length).fill(0);
   const rawCouponCents = Math.max(0, Math.round((args.couponDiscountYuan ?? 0) * 100));
-  const targetCouponCents = Math.min(rawCouponCents, eligibleSum);
+  const couponShares = allocateCentsLargestRemainder(rawCouponCents, postPromoCents, args.couponInScope);
+  const postCouponCents = postPromoCents.map((cents, idx) => Math.max(0, cents - couponShares[idx]));
 
-  if (targetCouponCents > 0 && eligibleSum > 0) {
-    let allocated = 0;
-    const remainders: Array<{ index: number; remainder: number; cap: number }> = [];
-    for (const idx of eligibleIndices) {
-      const exactNumerator = targetCouponCents * postPromoCents[idx];
-      const base = Math.min(postPromoCents[idx], Math.floor(exactNumerator / eligibleSum));
-      couponShares[idx] = base;
-      allocated += base;
-      remainders.push({
-        index: idx,
-        remainder: exactNumerator % eligibleSum,
-        cap: postPromoCents[idx] - base,
-      });
-    }
-
-    let left = targetCouponCents - allocated;
-    remainders.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
-    while (left > 0) {
-      let progressed = false;
-      for (const entry of remainders) {
-        if (left <= 0) break;
-        if (entry.cap <= 0) continue;
-        couponShares[entry.index] += 1;
-        entry.cap -= 1;
-        left -= 1;
-        progressed = true;
-      }
-      if (!progressed) break;
-    }
-  }
+  const rawOrderDiscountCents = Math.max(0, Math.round((args.orderDiscountYuan ?? 0) * 100));
+  const orderDiscountShares = allocateCentsLargestRemainder(rawOrderDiscountCents, postCouponCents);
 
   return args.items.map((item, idx) => ({
     lineId: `L${idx}`,
     productId: item.productId ?? null,
     variantId: item.variantId ?? null,
     quantity: item.quantity,
-    linePayableCents: Math.max(0, postPromoCents[idx] - couponShares[idx]),
+    linePayableCents: Math.max(0, postCouponCents[idx] - orderDiscountShares[idx]),
     promoGroupId: args.promoGroupIds?.[idx] ?? null,
     ...(args.inquiryQuoteConfirmed !== undefined ? { inquiryQuoteConfirmed: args.inquiryQuoteConfirmed } : {}),
   }));
+}
+
+/**
+ * Resolves promoGroupIds under the unified promotion runtime so qualifier + gift/addon/bundle
+ * lines share a group and dilute margin together without merging unrelated single-item discounts.
+ */
+export function resolveUnifiedPromoGroupIds(
+  verifiedItems: ReadonlyArray<{ selectedPromotionId?: string | null; unifiedOccupiedPromotionId?: string | null }>,
+  promoLines: ReadonlyArray<Pick<CartLine, 'promoMark'>>,
+  multiLinePromotionIds?: ReadonlySet<string>,
+): Array<string | null> {
+  const byOccupied = new Map<string, number[]>();
+  verifiedItems.forEach((item, idx) => {
+    const occupiedId = item.unifiedOccupiedPromotionId ?? null;
+    if (!occupiedId) return;
+    const indices = byOccupied.get(occupiedId) ?? [];
+    indices.push(idx);
+    byOccupied.set(occupiedId, indices);
+  });
+
+  const groupedOccupiedIds = new Set<string>();
+  for (const [occupiedId, indices] of byOccupied) {
+    const hasBenefit = indices.some((idx) => verifiedItems[idx].selectedPromotionId === occupiedId);
+    const hasNonBenefit = indices.some((idx) => verifiedItems[idx].selectedPromotionId !== occupiedId);
+    const hasPromoMark = indices.some((idx) => Boolean(promoLines[idx]?.promoMark));
+    if ((hasBenefit && hasNonBenefit) || hasPromoMark || multiLinePromotionIds?.has(occupiedId)) {
+      groupedOccupiedIds.add(occupiedId);
+    }
+  }
+
+  return verifiedItems.map((item, idx) => {
+    const occupiedId = item.unifiedOccupiedPromotionId ?? null;
+    if (occupiedId && groupedOccupiedIds.has(occupiedId)) return occupiedId;
+    return promoLines[idx]?.promoMark?.ruleId ?? null;
+  });
 }
 
 /**
@@ -298,6 +388,10 @@ export function toCustomerSafeDualWalletSummary(
       earnedRebatePoints: line.earnedRebatePoints,
       badgeGroup: line.badgeGroup,
       badgeLabel: line.badgeLabel,
+      greenTierLabel:
+        line.rebateRate > 0 || line.earnedRebatePoints > 0
+          ? toCustomerGreenTierLabel(line.tier)
+          : null,
       maxRedemptionCapPct: Math.round(line.redemptionCapRate * 10000) / 100,
       rebatePct: Math.round(line.rebateRate * 10000) / 100,
     })),

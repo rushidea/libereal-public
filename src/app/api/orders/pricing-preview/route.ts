@@ -13,6 +13,8 @@ import {
   buildDualWalletRevisionPoints,
   parseDualWalletCheckoutIntent,
   resolveCartPromoGroupIds,
+  resolveCouponInScopeFlags,
+  resolveUnifiedPromoGroupIds,
   toCustomerSafeDualWalletSummary,
   validateDualWalletPaymentCompatibility,
 } from '@/lib/points-dual-wallet-checkout';
@@ -95,7 +97,7 @@ async function unifiedVerifiedItems(
   rawItems: PriceLookupItem[],
   userId: string,
   excludedPromotionIds?: string[],
-): Promise<{ verifiedItems: VerifiedItem[]; displayItems?: Array<Omit<VerifiedItem, 'unitPrice'> & { unitPrice: number | null }>; verifiedSubtotal: number; mismatchedCount: number }> {
+): Promise<{ verifiedItems: VerifiedItem[]; displayItems?: Array<Omit<VerifiedItem, 'unitPrice'> & { unitPrice: number | null }>; verifiedSubtotal: number; mismatchedCount: number; multiLinePromotionIds: Set<string> }> {
   const now = new Date();
   return client.$transaction(async (tx) => {
     const identities: UnifiedPricingIdentity[] = [];
@@ -195,7 +197,25 @@ async function unifiedVerifiedItems(
       const distinctPrices = new Set(sourceRows.map((item) => item.unitPrice));
       return { ...sourceRows[0], quantity: identity.quantity, unitPrice: distinctPrices.size === 1 ? sourceRows[0].unitPrice : null, lineTotal };
     });
-    return { verifiedItems: rows.map((entry) => entry.item), displayItems, verifiedSubtotal: Number(verifiedSubtotalCents) / 100, mismatchedCount: 0 };
+    const multiLinePromotionIds = new Set<string>();
+    for (const promotion of snapshot.evidence.promotions) {
+      let multiGroup = false;
+      try {
+        const def = typeof promotion.ruleDefinition === 'string'
+          ? JSON.parse(promotion.ruleDefinition) as { groups?: unknown[] }
+          : (promotion.ruleDefinition as { groups?: unknown[] } | null);
+        if (Array.isArray(def?.groups) && def.groups.length > 1) multiGroup = true;
+      } catch { /* ignore malformed ruleDefinition */ }
+      if (multiGroup || ['bundle', 'gift', 'addon', 'buy_n_get_m'].includes(promotion.type)) {
+        multiLinePromotionIds.add(promotion.id);
+      }
+    }
+    for (const rule of snapshot.evidence.legacyCartPromotions) {
+      if (['gift', 'addon', 'bundle', 'buy_n_get_m'].includes(rule.type)) {
+        multiLinePromotionIds.add(rule.id);
+      }
+    }
+    return { verifiedItems: rows.map((entry) => entry.item), displayItems, verifiedSubtotal: Number(verifiedSubtotalCents) / 100, mismatchedCount: 0, multiLinePromotionIds };
   });
 }
 
@@ -312,6 +332,7 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
 
     // ── 优惠券（落地 5）：满减/无门槛券，服务端重新评估（防前端改价）──
     let couponAdjustment: { type: string; label: string; amount: number; reason: string | null; scopeLabel: string } | null = null;
+    let couponRuleConfig: import('@/lib/cart-promotions/types').CouponRuleConfig | undefined;
     let couponError: string | null = null;
     let couponScopeLabel: string | null = null;
     const couponCode = typeof body.couponCode === 'string' && body.couponCode.trim() ? body.couponCode.trim() : '';
@@ -320,6 +341,7 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
       if (!rule) {
         couponError = '优惠券不存在或不可用';
       } else {
+        couponRuleConfig = rule.config;
         couponScopeLabel = formatCouponScopeLabel(rule.config.scope ?? { type: 'all' });
         // 券门槛基于范围内商品小计（不含券本身优惠，已下架商品不计入）
         const couponEval = promoComputation.evals.find(
@@ -377,12 +399,19 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
       if (!paymentCompat.ok) {
         return NextResponse.json({ error: paymentCompat.error, code: paymentCompat.code }, { status: 400 });
       }
-      const promoGroupIds = resolveCartPromoGroupIds(promoLines, promoComputation.evals);
+      const multiLinePromotionIds = 'multiLinePromotionIds' in priced
+        ? (priced.multiLinePromotionIds as Set<string>)
+        : undefined;
+      const promoGroupIds = dependencies.ready
+        ? resolveUnifiedPromoGroupIds(priced.verifiedItems, promoLines, multiLinePromotionIds)
+        : resolveCartPromoGroupIds(promoLines, promoComputation.evals);
+      const couponInScope = couponAdjustment ? resolveCouponInScopeFlags(promoLines, couponRuleConfig) : undefined;
       const dualLines = buildDualWalletPreviewLines({
         items: priced.verifiedItems,
         lineDiscounts: promoComputation.lineDiscounts,
         promoGroupIds,
         couponDiscountYuan: couponAdjustment ? -couponAdjustment.amount : 0,
+        couponInScope,
       });
       const preview = await previewDualWalletCheckout(prisma, {
         userId: session.user.id as string,
