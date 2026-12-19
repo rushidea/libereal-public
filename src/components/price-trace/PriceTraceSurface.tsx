@@ -28,8 +28,8 @@ function buildBlueChannelTile(code: string, isDark: boolean, deltaB: number): st
     const alpha = Math.min(1, deltaB / 146);
     ctx.fillStyle = `rgba(0, 0, 255, ${alpha.toFixed(4)})`;
   } else {
-    const alpha = Math.min(1, deltaB / 249);
-    ctx.fillStyle = `rgba(255, 255, 0, ${alpha.toFixed(4)})`;
+    const alpha = Math.min(1, (deltaB * 0.65) / 255);
+    ctx.fillStyle = `rgba(0, 145, 255, ${alpha.toFixed(4)})`;
   }
 
   ctx.font = "600 15px 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace";

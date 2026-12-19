@@ -13,7 +13,7 @@ import {
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { classifyPriceTraceRoute, deriveCardCode8 } from '@/lib/price-trace/codec';
-import type { PriceTraceLatticeConfig } from '@/lib/price-trace/config';
+import type { PriceTraceDayTone, PriceTraceLatticeConfig } from '@/lib/price-trace/config';
 import { PriceTraceViewportLattice } from './PriceTraceViewportLattice';
 
 const DEFAULT_CAMERA_LATTICE: PriceTraceLatticeConfig = {
@@ -21,6 +21,10 @@ const DEFAULT_CAMERA_LATTICE: PriceTraceLatticeConfig = {
   deltaB: 12,
   deltaY: 2,
   cellPx: 12,
+  dayTone: 'cool-mint',
+  dayDeltaR: 6,
+  dayDeltaG: 2,
+  dayDeltaB: 0,
 };
 
 interface PriceTraceContextValue {
@@ -113,17 +117,46 @@ export function PriceTraceProvider({ children }: { children: ReactNode }) {
       .then((data) => {
         if (controller.signal.aborted) return;
         if (data?.enabled && data.masterCode) {
-          const parsedLattice: PriceTraceLatticeConfig =
-            data.lattice &&
-            typeof data.lattice === 'object' &&
-            (data.lattice.mode === 'camera-robust' ||
-              data.lattice.mode === 'blue-only' ||
-              data.lattice.mode === 'off') &&
-            typeof data.lattice.deltaB === 'number' &&
-            typeof data.lattice.deltaY === 'number' &&
-            typeof data.lattice.cellPx === 'number'
-              ? data.lattice
-              : DEFAULT_CAMERA_LATTICE;
+          const rawLattice = data.lattice as Partial<PriceTraceLatticeConfig> | undefined;
+          let parsedLattice: PriceTraceLatticeConfig = DEFAULT_CAMERA_LATTICE;
+          if (
+            rawLattice &&
+            typeof rawLattice === 'object' &&
+            (rawLattice.mode === 'camera-robust' ||
+              rawLattice.mode === 'blue-only' ||
+              rawLattice.mode === 'off') &&
+            typeof rawLattice.deltaB === 'number' &&
+            typeof rawLattice.deltaY === 'number' &&
+            typeof rawLattice.cellPx === 'number'
+          ) {
+            const dayTone: PriceTraceDayTone =
+              rawLattice.dayTone === 'cool-ice' || rawLattice.dayTone === 'legacy-yellow'
+                ? rawLattice.dayTone
+                : 'cool-mint';
+            const fallbackR = dayTone === 'cool-ice' ? 5 : dayTone === 'legacy-yellow' ? rawLattice.deltaY : 6;
+            const fallbackG = dayTone === 'cool-ice' ? 3 : dayTone === 'legacy-yellow' ? rawLattice.deltaY : 2;
+            const fallbackB = dayTone === 'legacy-yellow' ? rawLattice.deltaY + rawLattice.deltaB : 0;
+
+            parsedLattice = {
+              mode: rawLattice.mode,
+              deltaB: rawLattice.deltaB,
+              deltaY: rawLattice.deltaY,
+              cellPx: rawLattice.cellPx,
+              dayTone,
+              dayDeltaR:
+                typeof rawLattice.dayDeltaR === 'number' && Number.isFinite(rawLattice.dayDeltaR)
+                  ? rawLattice.dayDeltaR
+                  : fallbackR,
+              dayDeltaG:
+                typeof rawLattice.dayDeltaG === 'number' && Number.isFinite(rawLattice.dayDeltaG)
+                  ? rawLattice.dayDeltaG
+                  : fallbackG,
+              dayDeltaB:
+                typeof rawLattice.dayDeltaB === 'number' && Number.isFinite(rawLattice.dayDeltaB)
+                  ? rawLattice.dayDeltaB
+                  : fallbackB,
+            };
+          }
           setIssued({
             key: requestKey,
             enabled: true,

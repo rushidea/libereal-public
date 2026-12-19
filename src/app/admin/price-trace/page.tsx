@@ -270,8 +270,9 @@ function drawRgbaToCanvas(canvas: HTMLCanvasElement, rgba: RgbaImage) {
   return ctx;
 }
 
-const CHANNEL_DISPLAY_LABELS: Record<'chromaB' | 'lumaY' | 'blueOnly', string> = {
+const CHANNEL_DISPLAY_LABELS: Record<'chromaB' | 'chromaRG' | 'lumaY' | 'blueOnly', string> = {
   chromaB: '蓝黄通道差 (chromaB)',
+  chromaRG: '绿红防过曝通道 (chromaRG)',
   lumaY: '自适应亮度高通 (lumaY)',
   blueOnly: '纯蓝通道 (blueOnly)',
 };
@@ -1483,6 +1484,7 @@ export default function AdminPriceTracePage() {
               <div role="group" aria-label="局部高通可视通道" className="flex flex-wrap gap-2">
                 {([
                   { id: 'local-chroma', label: '局部高通 · 蓝黄差 (相机默认)' },
+                  { id: 'local-rg', label: '局部高通 · 绿红差 (日间防过曝)' },
                   { id: 'local-luma', label: '局部高通 · 亮度 Y' },
                   { id: 'local-blue', label: '局部高通 · 仅蓝通道' },
                   { id: 'global-auto', label: '经典全局蓝差' },
