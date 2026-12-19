@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { calculateOrderAmounts } from '@/lib/order-domain';
 import { heldOrderRedeemPoints, POINTS_DEDUCTION_ROLLBACK_REASON, PREPAY_POINTS_RELEASE_REASON } from '@/lib/points-checkout-service';
+import { recalculateOrderDualWallet } from '@/lib/points-dual-wallet-service';
 import { pointsToYuan } from '@/lib/points-checkout';
 import { assertBrandDiscountPricesCurrent } from '@/lib/pricing';
 import { requiresWrittenSupplierQuote } from '@/lib/supplier-quote-policy';
@@ -29,7 +30,12 @@ export function orderRepricingTermsFingerprint(order: Omit<RepricingOrder, 'paym
     paymentMethod: order.paymentMethod, archivedAt: order.archivedAt,
     subtotal: order.subtotal, total: order.total, adjustmentTotal: order.adjustmentTotal,
     pointsPersonal: order.pointsPersonal, pointsGroup: order.pointsGroup, pointsGroupId: order.pointsGroupId,
-    pointsDiscount: order.pointsDiscount, addressSnapshot: order.addressSnapshot,
+    pointsDiscount: order.pointsDiscount,
+    rebatePointsPolicyVersion: order.rebatePointsPolicyVersion,
+    rebatePointsUsed: order.rebatePointsUsed,
+    cashWalletCentsUsed: order.cashWalletCentsUsed,
+    rebatePointsEarned: order.rebatePointsEarned,
+    addressSnapshot: order.addressSnapshot,
     legalAcceptedIds: order.legalAcceptedIds, legalAcceptedSnapshot: order.legalAcceptedSnapshot,
     items: order.orderItems, adjustments: order.adjustments,
   });
@@ -208,32 +214,43 @@ type LoadedProposal = Awaited<ReturnType<typeof loadRepricingProposal>>;
 function needsFinanceReview(order: RepricingOrder) {
   return Boolean(order.paidAt || order.paymentAttempts.length
     || order.pointsApplied || order.pointsAppliedAt || order.pointsPersonal || order.pointsGroup || order.pointsDiscount
-    || order.pointsRefundedPersonal || order.pointsRefundedGroup || order.pointsRefundedCash || order.adjustments.length);
+    || order.pointsRefundedPersonal || order.pointsRefundedGroup || order.pointsRefundedCash
+    || order.rebatePointsPolicyVersion || order.rebatePointsUsed || order.cashWalletCentsUsed
+    || order.rebatePointsEarned || order.rebatePointsRefunded || order.cashWalletCentsRefunded
+    || order.rebatePointsClawedBack || order.adjustments.length);
 }
 
 async function pointsEvidence(tx: Prisma.TransactionClient, order: RepricingOrder) {
   const personal = await tx.pointsLog.findMany({ where: { relatedId: order.id }, orderBy: { id: 'asc' } });
   const group = await tx.groupPointsLog.findMany({ where: { relatedId: order.id }, orderBy: { id: 'asc' } });
   const held = await heldOrderRedeemPoints(tx, order);
-  const permittedTypes = ['order_redeem', 'order_redeem_refund'];
+  const dualMode = order.rebatePointsPolicyVersion != null;
+  const permittedTypes = dualMode
+    ? ['order_redeem', 'order_redeem_refund', 'order_cash_wallet_redeem', 'order_cash_wallet_refund', 'order_rebate_pending', 'order_rebate_settled', 'order_rebate_clawback', 'order_rebate_recalc']
+    : ['order_redeem', 'order_redeem_refund'];
   const holdRefunds = [POINTS_DEDUCTION_ROLLBACK_REASON, PREPAY_POINTS_RELEASE_REASON];
   const invalidOwner = personal.some((row) => row.userId !== order.customerId) || group.some((row) => row.groupId !== order.pointsGroupId);
   const unknown = [...personal, ...group].some((row) => !permittedTypes.includes(row.type));
-  const actualRefund = [...personal, ...group].some((row) => row.type === 'order_redeem_refund' && !holdRefunds.includes(row.reason ?? ''));
+  const legacyPersonal = personal.filter((row) => row.walletType !== 'rebate_points' && row.walletType !== 'cash_wallet');
+  const legacyGroup = group.filter((row) => row.walletType !== 'rebate_points' && row.walletType !== 'cash_wallet');
+  const actualRefund = [...legacyPersonal, ...legacyGroup].some((row) => row.type === 'order_redeem_refund' && !holdRefunds.includes(row.reason ?? ''));
   const ledgerNet = (rows: { type: string; reason: string | null; delta: number }[]) => -rows
     .filter((row) => row.type === 'order_redeem' || (row.type === 'order_redeem_refund' && holdRefunds.includes(row.reason ?? '')))
     .reduce((sum, row) => sum + row.delta, 0);
   // The settlement helper intentionally skips zero intent. Audit all records here
   // as well: a zero counter must not hide an actual deduction or excess reversal.
-  const recordedNet = { personal: ledgerNet(personal), group: ledgerNet(group) };
-  const invalidDirection = [...personal, ...group].some((row) => row.type === 'order_redeem' ? row.delta >= 0 : row.delta <= 0);
+  const recordedNet = { personal: ledgerNet(legacyPersonal), group: ledgerNet(legacyGroup) };
+  const invalidDirection = [...legacyPersonal, ...legacyGroup].some((row) => row.type === 'order_redeem' ? row.delta >= 0 : row.delta <= 0);
   const pointsAdjustment = order.adjustments.filter((row) => row.type === 'points_redeem').reduce((sum, row) => sum + row.amount, 0);
-  const inconsistent = invalidOwner || unknown || actualRefund || invalidDirection
+  const dualInconsistent = dualMode && Boolean(order.rebatePointsRefunded || order.cashWalletCentsRefunded || order.rebatePointsClawedBack);
+  const inconsistent = invalidOwner || unknown || actualRefund || invalidDirection || dualInconsistent
     || order.pointsPersonal < 0 || order.pointsGroup < 0
     || held.personal !== order.pointsPersonal || held.group !== order.pointsGroup
     || recordedNet.personal !== order.pointsPersonal || recordedNet.group !== order.pointsGroup
-    || Math.round(pointsToYuan(order.pointsPersonal + order.pointsGroup) * 100) !== Math.round(order.pointsDiscount * 100)
-    || Math.round((order.pointsDiscount + pointsAdjustment) * 100) !== 0;
+    || (!dualMode && (
+      Math.round(pointsToYuan(order.pointsPersonal + order.pointsGroup) * 100) !== Math.round(order.pointsDiscount * 100)
+      || Math.round((order.pointsDiscount + pointsAdjustment) * 100) !== 0
+    ));
   return { personal, group, held, recordedNet, inconsistent };
 }
 
@@ -254,9 +271,17 @@ async function applyRepricing(tx: Prisma.TransactionClient, input: RepricingIden
   }
   // Keep the original adjustment, payment and points records. Finance approval never creates a cash transfer.
   await tx.order.update({ where: { id: order.id }, data: amounts });
+  const dualRecalc = order.rebatePointsPolicyVersion != null && order.customerId != null
+    ? await recalculateOrderDualWallet(tx, {
+        orderId: order.id,
+        actorUserId: actor.id,
+        reason: '目录调价复核后重算积分',
+      })
+    : { handled: false };
+  const finalTotal = dualRecalc.handled && dualRecalc.total !== undefined ? dualRecalc.total : amounts.total;
   await tx.quoteItem.updateMany({ where: { id: { in: lines.map((line) => line.id) } }, data: { available: false } });
   const result = { inquiryId: input.inquiryId, orderId: order.id, quoteId: quote.id, proposalHash: input.proposalHash,
-    before: order.total, total: amounts.total, status: order.status, stage: 'applied' as const, financeApprovalHash: financeApprovalHash ?? null };
+    before: order.total, total: finalTotal, status: order.status, stage: 'applied' as const, financeApprovalHash: financeApprovalHash ?? null };
   await tx.orderEvent.create({ data: { orderId: order.id, type: 'catalog_repricing_resolved', actorId: actor.id, actorEmail: actor.email,
     message: '客户新价确认及必要的金额复核已完成，原订单仍待 Libereal 审核接受',
     metadata: JSON.stringify({ ...result, customerResponseId: response.id, responseOwnerId: response.ownerId,
@@ -319,7 +344,9 @@ export async function previewRepricingFinance(tx: Prisma.TransactionClient, inpu
   const cashDifference = paid && (verifiedPaidAmount === null || Math.round(amounts.total * 100) !== Math.round(verifiedPaidAmount * 100));
   const ledger = await pointsEvidence(tx, order);
   const unsettledPoints = Boolean((order.pointsPersonal || order.pointsGroup) && !order.pointsApplied)
-    || Boolean(order.pointsRefundedPersonal || order.pointsRefundedGroup || order.pointsRefundedCash) || ledger.inconsistent;
+    || Boolean(order.pointsRefundedPersonal || order.pointsRefundedGroup || order.pointsRefundedCash)
+    || Boolean(order.rebatePointsRefunded || order.cashWalletCentsRefunded || order.rebatePointsClawedBack)
+    || ledger.inconsistent;
   const blocker = !response ? 'CUSTOMER_REPRICING_CONFIRMATION_REQUIRED'
     : activePayment || unknownPayment ? 'REPRICING_PAYMENT_RECONCILIATION_REQUIRED'
     : cashDifference ? 'REPRICING_CASH_RESULT_REQUIRED'
@@ -334,7 +361,14 @@ export async function previewRepricingFinance(tx: Prisma.TransactionClient, inpu
     pointsEvidence: ledger,
     points: { personal: order.pointsPersonal, group: order.pointsGroup, groupId: order.pointsGroupId,
       discount: order.pointsDiscount, applied: order.pointsApplied,
-      refundedPersonal: order.pointsRefundedPersonal, refundedGroup: order.pointsRefundedGroup, refundedCash: order.pointsRefundedCash },
+      refundedPersonal: order.pointsRefundedPersonal, refundedGroup: order.pointsRefundedGroup, refundedCash: order.pointsRefundedCash,
+      rebatePointsPolicyVersion: order.rebatePointsPolicyVersion,
+      rebatePointsUsed: order.rebatePointsUsed,
+      cashWalletCentsUsed: order.cashWalletCentsUsed,
+      rebatePointsEarned: order.rebatePointsEarned,
+      rebatePointsRefunded: order.rebatePointsRefunded,
+      cashWalletCentsRefunded: order.cashWalletCentsRefunded,
+      rebatePointsClawedBack: order.rebatePointsClawedBack },
   };
   return { ...snapshot, stage: response ? 'awaiting_finance_review' as const : 'awaiting_customer_response' as const,
     ownerId: response?.ownerId ?? null, blocker, financeApprovalHash: pricingContentHash(snapshot) };

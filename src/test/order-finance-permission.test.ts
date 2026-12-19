@@ -13,6 +13,7 @@ const sessionMocks = vi.hoisted(() => ({
 vi.mock('@/lib/session', () => ({
   requireAdmin: sessionMocks.requireAdmin,
   requireActiveSession: sessionMocks.requireActiveSession,
+  getAdminPermissions: vi.fn(async () => ['orders.read', 'orders.write']),
 }));
 
 import { GET as adminOrderGET, PATCH as adminOrderPATCH } from '@/app/api/admin/orders/[id]/route';

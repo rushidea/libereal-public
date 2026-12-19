@@ -150,7 +150,7 @@ describe('Order dual-wallet repricing & corporate invoice contract', () => {
         items: [{ productId: 'prod-ri-1', quantity: 1 }],
         paymentMethod: 'bank_transfer',
         invoiceTitle: ' 合成测试大学 ',
-        invoiceTaxId: ' 12345678-9 ',
+        invoiceTaxId: ' 91320114339293690a ',
         acceptedLegalIds: [],
       }),
     );
@@ -158,7 +158,7 @@ describe('Order dual-wallet repricing & corporate invoice contract', () => {
     const { orderId: bankOrderId } = await bankOk.json();
     const bankOrder = await prisma.order.findUniqueOrThrow({ where: { id: bankOrderId } });
     expect(bankOrder.invoiceTitle).toBe('合成测试大学');
-    expect(bankOrder.invoiceTaxId).toBe('12345678-9');
+    expect(bankOrder.invoiceTaxId).toBe('91320114339293690A');
 
     const alipayOk = await ordersPOST(
       req('http://localhost:3000/api/orders', {

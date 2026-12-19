@@ -1,7 +1,7 @@
 import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
 
 export const CORPORATE_INVOICE_REMINDER =
-  '请仔细核对发票抬头与组织机构代码（统一社会信用代码/税号），确保与单位财务开票信息完全一致；填写有误可能导致无法报销或开票延误。';
+  '请仔细核对发票抬头与 18 位统一社会信用代码（税号），确保与单位财务开票信息完全一致；填写有误可能导致无法报销或开票延误。';
 
 export function normalizeInvoiceTitle(value: unknown): string {
   return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
@@ -12,10 +12,7 @@ export function normalizeInvoiceTaxId(value: unknown): string {
 }
 
 export function isValidInvoiceTaxId(normalized: string): boolean {
-  if (!normalized || !/^[0-9A-Z-]+$/.test(normalized)) return false;
-  if (normalized.startsWith('-') || normalized.endsWith('-') || normalized.includes('--')) return false;
-  const bareLength = normalized.replace(/-/g, '').length;
-  return bareLength >= 8 && bareLength <= 20;
+  return /^[0-9A-Z]{18}$/.test(normalized);
 }
 
 export type CorporateInvoiceValidationResult =
@@ -46,14 +43,14 @@ export function validateCorporateInvoiceInput(input: {
     return {
       ok: false,
       field: 'invoiceTaxId',
-      error: '选择对公转账时请填写组织机构代码（或统一社会信用代码/税号）',
+      error: '选择对公转账时请填写 18 位统一社会信用代码（税号）',
     };
   }
   if (taxId && !isValidInvoiceTaxId(taxId)) {
     return {
       ok: false,
       field: 'invoiceTaxId',
-      error: '组织机构代码格式无效，请填写 9 位组织机构代码或 18 位统一社会信用代码/税号',
+      error: '统一社会信用代码（税号）格式无效，请填写 18 位大写字母或数字',
     };
   }
 
