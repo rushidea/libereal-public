@@ -1,8 +1,10 @@
+import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, DeactivatedCustomerError } from '@/lib/checkout-account';
 import { NextRequest, NextResponse } from 'next/server';
 import { customerShipmentFields } from '@/lib/fulfillment-legacy';
 import { prisma } from '@/lib/prisma';
 import { requireActiveSession, requireAdmin } from '@/lib/session';
 import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, getVerifiedInventoryError, revalidateReferencePriceEvidence, verifyAndPriceItems, type PriceLookupItem, type VerifiedItem } from '@/lib/pricing';
+import { assertCatalogLinesAvailable } from '@/lib/product-visibility';
 import { reportError } from '@/lib/errorReporting';
 import type { Prisma } from '@prisma/client';
 import { sendAdminOperationalEmail } from '@/lib/mail';
@@ -14,12 +16,25 @@ import { orderItemView, toOrderItemCreates } from '@/lib/commerce-records';
 import { isOrderIdUniqueConflict, ORDER_NUMBER_BUSY_ERROR, withAllocatedOrderNumber } from '@/data/order-number';
 import { calculateCheckoutFeeAdjustments } from '@/lib/checkout-fees';
 import { isPostDeliveryPaymentMethod, isThirdPartyPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
+import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { calculateOrderAmounts, initialOrderStatus } from '@/lib/order-domain';
 import { orderAutoCloseAt } from '@/lib/order-auto-close';
 import { normalizePointsIntent } from '@/lib/points-checkout';
 import { applyOrderPointsDeduction, previewPointsRedeem } from '@/lib/points-checkout-service';
+import {
+  buildDualWalletAdjustments,
+  buildDualWalletPreviewLines,
+  buildDualWalletRevisionPoints,
+  parseDualWalletCheckoutIntent,
+  resolveCartPromoGroupIds,
+  toCustomerSafeDualWalletSummary,
+  validateDualWalletPaymentCompatibility,
+} from '@/lib/points-dual-wallet-checkout';
+import { commitOrderDualWalletAllocation, previewDualWalletCheckout } from '@/lib/points-dual-wallet-service';
+import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
 import { assertNoPendingForcedAck } from '@/lib/notification-ack';
+import { incompleteRegistrationResponse, isRegistrationFormal } from '@/lib/registration-stage';
 import { computePromoAdjustments, hasExceededSelectionAddonQuota, hasMisbrandedEligibleAddonMain, validateAddonPromotionLines, validateGiftPromotionLines } from '@/lib/cart-promotions/service';
 import type { CartLine } from '@/lib/cart-promotions/types';
 import { buildCheckoutRevision, stablePricingEvidence } from '@/lib/checkout-revision';
@@ -296,6 +311,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     const typedBody = body as {
       items?: PriceLookupItem[];
       paymentMethod?: string;
+      invoiceTitle?: unknown;
+      invoiceTaxId?: unknown;
       addressId?: string;
       addressName?: string;
       addressPhone?: string;
@@ -305,6 +322,11 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       personalPoints?: unknown;
       groupPoints?: unknown;
       groupId?: unknown;
+      pointsMode?: unknown;
+      requestedRebatePoints?: unknown;
+      requestedCashWalletCents?: unknown;
+      walletSource?: unknown;
+      useGroupWallets?: unknown;
       couponCode?: unknown;
       organizationId?: string | null;
       checkoutRevision?: unknown;
@@ -313,6 +335,10 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     };
     const { items, paymentMethod, addressId, addressName, addressPhone, addressText, addressInstitution,
       acceptedLegalIds, personalPoints, groupPoints, groupId, couponCode, organizationId } = typedBody;
+    const dualIntent = parseDualWalletCheckoutIntent(typedBody);
+    if (!dualIntent.ok) {
+      return NextResponse.json({ error: dualIntent.error }, { status: 400 });
+    }
     if (Object.hasOwn(body, 'checkoutRevision') && (typeof typedBody.checkoutRevision !== 'string' || !/^[a-f0-9]{64}$/.test(typedBody.checkoutRevision))) {
       return NextResponse.json({ error: '结算版本格式无效', code: 'CHECKOUT_REVISION_INVALID' }, { status: 400 });
     }
@@ -331,16 +357,28 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     if (!normalizedPaymentMethod) {
       return NextResponse.json({ error: '请选择有效的付款方式' }, { status: 400 });
     }
+    if (dualIntent.mode === 'dual_wallet') {
+      const paymentCompat = validateDualWalletPaymentCompatibility(normalizedPaymentMethod, dualIntent.requestedCashWalletCents);
+      if (!paymentCompat.ok) {
+        return NextResponse.json({ error: paymentCompat.error, code: paymentCompat.code }, { status: 400 });
+      }
+    }
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, approvalStatus: true, creditAccount: { select: { status: true } } },
+      select: { email: true, role: true, isBlacklisted: true, isFrozen: true, deactivatedAt: true, approvalStatus: true, registrationStage: true, creditAccount: { select: { status: true } } },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
+    if (!isRegistrationFormal(user)) {
+      return incompleteRegistrationResponse();
+    }
     const forcedAckBlock = await assertNoPendingForcedAck(session.user.id as string, user.role);
     if (forcedAckBlock) return forcedAckBlock;
+    if (user.deactivatedAt) {
+      return NextResponse.json({ error: '账户已停用，暂时无法提交订单。' }, { status: 403 });
+    }
     if (user.isFrozen) {
       return NextResponse.json({ error: '账户已冻结，暂时无法提交订单或询价。' }, { status: 403 });
     }
@@ -375,6 +413,19 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     }
     if (promotionPreference && !dependencies.ready) throw new Error('PROMOTION_UNIFIED_RUNTIME_REQUIRED');
 
+    const invoiceCheck = validateCorporateInvoiceInput({
+      paymentMethod: normalizedPaymentMethod,
+      invoiceTitle: typedBody.invoiceTitle,
+      invoiceTaxId: typedBody.invoiceTaxId,
+      required: true,
+    });
+    if (!invoiceCheck.ok) {
+      return NextResponse.json(
+        { error: invoiceCheck.error, field: invoiceCheck.field, code: 'CORPORATE_INVOICE_REQUIRED' },
+        { status: 400 },
+      );
+    }
+
     const legalAcceptedAt = new Date();
     const { requiredIds: requiredLegalIds, snapshot: legalAcceptedSnapshot } =
       await getRequiredLegalConsent('checkout', legalAcceptedAt);
@@ -387,13 +438,13 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     const priced = dependencies.ready
       ? await unifiedOrderItems(dependencies.client, dependencies.createSnapshot, dependencies.resolveIdentities,
         items, session.user.id as string, promotionPreference?.excludedPromotionIds)
-      : await verifyAndPriceItems(items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true });
+      : await verifyAndPriceItems(items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true, requireCatalogAvailability: true });
     const { verifiedItems, verifiedSubtotal, mismatchedCount } = priced;
     const sourceIndices = (verifiedItems as Array<VerifiedItem & { sourceIndex?: number }>).map((item, index) => item.sourceIndex ?? index);
     const unavailableItem = verifiedItems.find((item) => getVerifiedInventoryError(item));
     if (unavailableItem) {
       const inventoryError = getVerifiedInventoryError(unavailableItem);
-      if (unavailableItem.variantId && inventoryError === 'INSUFFICIENT_STOCK') {
+      if (unavailableItem.variantId) {
         return NextResponse.json({
           error: VARIANT_STOCK_INSUFFICIENT_MESSAGE,
           code: VARIANT_STOCK_INSUFFICIENT,
@@ -592,30 +643,64 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       payableBeforePoints: number;
       payableAfterPoints: number;
     } | null = null;
-    if (intent.personalPoints > 0 || intent.groupPoints > 0) {
-      const preview = await previewPointsRedeem(
-        prisma,
-        session.user.id as string,
-        amountsBeforePoints.total,
-        intent,
-      );
+    let dualPreview: {
+      allocation: import('@/lib/points-tier-engine').DualWalletCheckoutAllocation;
+      groupId: string | null;
+      lines: ReturnType<typeof buildDualWalletPreviewLines>;
+    } | null = null;
+    let pointsAdjustment: Array<{ type: string; label: string; amount: number; reason: string | null }> = [];
+    let pointsRevisionValue: { personalPoints: number; groupPoints: number; pointsDiscount: number } | null = null;
+
+    if (dualIntent.mode === 'dual_wallet') {
+      const promoGroupIds = resolveCartPromoGroupIds(promoLines, promoEvals);
+      const dualLines = buildDualWalletPreviewLines({
+        items: verifiedItems,
+        lineDiscounts: promoComputation.lineDiscounts,
+        promoGroupIds,
+        couponDiscountYuan: couponAdjustment ? -couponAdjustment.amount : 0,
+      });
+      const preview = await previewDualWalletCheckout(prisma, {
+        userId: session.user.id as string,
+        policy: getActivePointsTierPolicy(),
+        lines: dualLines,
+        requestedRebatePoints: dualIntent.requestedRebatePoints,
+        requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+        walletSource: dualIntent.walletSource,
+        useGroupWallets: dualIntent.useGroupWallets,
+      });
       if (!preview.ok) {
         return NextResponse.json({ error: preview.error }, { status: 400 });
       }
-      pointsBreakdown = preview.breakdown;
-    }
+      dualPreview = { allocation: preview.allocation, groupId: preview.groupId, lines: dualLines };
+      pointsAdjustment = buildDualWalletAdjustments(preview.allocation);
+      pointsRevisionValue = buildDualWalletRevisionPoints(preview.allocation);
+    } else {
+      if (intent.personalPoints > 0 || intent.groupPoints > 0) {
+        const preview = await previewPointsRedeem(
+          prisma,
+          session.user.id as string,
+          amountsBeforePoints.total,
+          intent,
+        );
+        if (!preview.ok) {
+          return NextResponse.json({ error: preview.error }, { status: 400 });
+        }
+        pointsBreakdown = preview.breakdown;
+      }
 
-    const pointsAdjustment = pointsBreakdown && pointsBreakdown.pointsDiscount > 0
-      ? [{
-          type: 'points_redeem',
-          label: '积分抵扣',
-          amount: -pointsBreakdown.pointsDiscount,
-          reason: [
-            pointsBreakdown.personalPoints > 0 ? `个人 ${pointsBreakdown.personalPoints} 分` : null,
-            pointsBreakdown.groupPoints > 0 ? `课题组 ${pointsBreakdown.groupPoints} 分` : null,
-          ].filter(Boolean).join(' + ') || null,
-        }]
-      : [];
+      pointsAdjustment = pointsBreakdown && pointsBreakdown.pointsDiscount > 0
+        ? [{
+            type: 'points_redeem',
+            label: '积分抵扣',
+            amount: -pointsBreakdown.pointsDiscount,
+            reason: [
+              pointsBreakdown.personalPoints > 0 ? `个人 ${pointsBreakdown.personalPoints} 分` : null,
+              pointsBreakdown.groupPoints > 0 ? `课题组 ${pointsBreakdown.groupPoints} 分` : null,
+            ].filter(Boolean).join(' + ') || null,
+          }]
+        : [];
+      pointsRevisionValue = pointsBreakdown;
+    }
 
     const adjustments = [
       ...baseAdjustments,
@@ -629,7 +714,21 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     );
 
     if (checkoutRevision) {
-      const currentRevision = buildCheckoutRevision({ items: verifiedItems, adjustments, total: pointsBreakdown?.payableAfterPoints ?? amounts.total, points: pointsBreakdown });
+      const currentRevision = buildCheckoutRevision({
+        items: verifiedItems,
+        adjustments,
+        total: dualPreview
+          ? Math.max(
+              0,
+              Math.round(
+                amountsBeforePoints.total * 100
+                - dualPreview.allocation.totals.redeemedRebatePoints
+                - dualPreview.allocation.totals.cashWalletCentsUsed,
+              ) / 100,
+            )
+          : (pointsBreakdown?.payableAfterPoints ?? amounts.total),
+        points: pointsRevisionValue,
+      });
       if (currentRevision !== checkoutRevision) {
         return NextResponse.json({ error: '结算价格已变化，请重新确认', code: 'CHECKOUT_REVISION_MISMATCH' }, { status: 409 });
       }
@@ -639,9 +738,41 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     let order: Awaited<ReturnType<typeof prisma.order.create>>;
     try {
       order = await withAllocatedOrderNumber(prisma, async (tx, orderId) => {
-          // 事务内再次校验积分余额。积分在下单时扣减并作为订单占用，
-          // 取消订单时按现有退款逻辑退回，避免支付宝到账后才扣减造成支付已成功但积分结算失败。
-          if (pointsBreakdown) {
+          await assertCustomerNotDeactivated(tx, session.user!.id as string);
+          await assertCatalogLinesAvailable(tx, verifiedItems);
+          let txDualPreview: { allocation: import('@/lib/points-tier-engine').DualWalletCheckoutAllocation; groupId: string | null } | null = null;
+          if (dualIntent.mode === 'dual_wallet' && dualPreview) {
+            const recheck = await previewDualWalletCheckout(tx, {
+              userId: session.user!.id as string,
+              policy: getActivePointsTierPolicy(),
+              lines: dualPreview.lines,
+              requestedRebatePoints: dualIntent.requestedRebatePoints,
+              requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+              walletSource: dualIntent.walletSource,
+              useGroupWallets: dualIntent.useGroupWallets,
+            });
+            if (!recheck.ok) {
+              throw new Error(`POINTS_PRECHECK:${recheck.error}`);
+            }
+            const a = dualPreview.allocation.totals;
+            const b = recheck.allocation.totals;
+            if (
+              recheck.groupId !== dualPreview.groupId
+              || a.redeemedRebatePoints !== b.redeemedRebatePoints
+              || a.personalRebatePointsUsed !== b.personalRebatePointsUsed
+              || a.groupRebatePointsUsed !== b.groupRebatePointsUsed
+              || a.cashWalletCentsUsed !== b.cashWalletCentsUsed
+              || a.personalCashWalletCentsUsed !== b.personalCashWalletCentsUsed
+              || a.groupCashWalletCentsUsed !== b.groupCashWalletCentsUsed
+              || a.externalCashPaidCents !== b.externalCashPaidCents
+              || a.earnedRebatePoints !== b.earnedRebatePoints
+            ) {
+              throw new Error('POINTS_PRECHECK:双钱包余额或商品档位已变化，请刷新后重试');
+            }
+            txDualPreview = { allocation: recheck.allocation, groupId: recheck.groupId };
+          } else if (pointsBreakdown) {
+            // 事务内再次校验积分余额。积分在下单时扣减并作为订单占用，
+            // 取消订单时按现有退款逻辑退回，避免支付宝到账后才扣减造成支付已成功但积分结算失败。
             const recheck = await previewPointsRedeem(
               tx,
               session.user!.id as string,
@@ -664,7 +795,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
             ? unifiedOrderItems(tx, dependencies.createSnapshot, dependencies.resolveIdentities,
               items, session.user.id as string, promotionPreference?.excludedPromotionIds)
             : verifyAndPriceItems(items, { db: tx, userId: session.user.id as string,
-              allowClientFallback: false, strictQuantity: true });
+              allowClientFallback: false, strictQuantity: true, requireCatalogAvailability: true });
           const rechecked = await recheckPromise.catch((error: unknown) => {
             if (error instanceof Error && ['REFERENCE_PRICE_PROMOTION_INVALID', 'CLIENT_FALLBACK_FORBIDDEN',
               'PRODUCT_VARIANT_NOT_FOUND', 'PRODUCT_VARIANT_MISMATCH', 'PRODUCT_REQUIRES_INQUIRY',
@@ -725,6 +856,8 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
             throw new Error('REFERENCE_PRICE_DRIFT');
           }
 
+          const fullyCoveredByPoints = amounts.total <= 0;
+          const orderStatus = fullyCoveredByPoints ? 'pending' : initialOrderStatus(normalizedPaymentMethod);
           const created = await tx.order.create({
             data: {
               id: orderId,
@@ -737,9 +870,11 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
               subtotal: amounts.subtotal,
               adjustmentTotal: amounts.adjustmentTotal,
               total: amounts.total,
-              status: initialOrderStatus(normalizedPaymentMethod),
-              autoCloseAt: orderAutoCloseAt(normalizedPaymentMethod),
+              status: orderStatus,
+              autoCloseAt: fullyCoveredByPoints ? null : orderAutoCloseAt(normalizedPaymentMethod),
               paymentMethod: normalizedPaymentMethod,
+              invoiceTitle: invoiceCheck.invoiceTitle,
+              invoiceTaxId: invoiceCheck.invoiceTaxId,
               legalAcceptedIds: JSON.stringify(requiredLegalIds),
               legalAcceptedSnapshot: JSON.stringify(legalAcceptedSnapshot),
               pointsPersonal: pointsBreakdown?.personalPoints ?? 0,
@@ -772,7 +907,7 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
               },
               statusHistory: {
                 create: {
-                  toStatus: initialOrderStatus(normalizedPaymentMethod),
+                  toStatus: orderStatus,
                   actorId: session.user!.id as string,
                   actorEmail: user.email,
                   reason: 'order_created',
@@ -787,11 +922,32 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
                 },
               },
             },
+            ...(dualIntent.mode === 'dual_wallet' ? {
+              include: {
+                orderItems: { orderBy: { position: 'asc' }, select: { id: true, position: true } },
+              },
+            } : {}),
           });
 
-          await reserveOrderInventory(tx, created.id, session.user!.id as string, '下单预占规格库存', { variantLinesOnly: true });
+          await reserveOrderInventory(tx, created.id, session.user!.id as string, '下单预占库存', { catalogLinesOnly: true });
 
-          if (pointsBreakdown) {
+          if (dualIntent.mode === 'dual_wallet' && txDualPreview) {
+            const lineIdToOrderItemId = new Map(
+              (created as typeof created & { orderItems: Array<{ id: string; position: number }> }).orderItems.map(
+                (oi) => [`L${oi.position}`, oi.id],
+              ),
+            );
+            const committed = await commitOrderDualWalletAllocation(tx, {
+              orderId: created.id,
+              userId: session.user!.id as string,
+              groupId: txDualPreview.groupId,
+              allocation: txDualPreview.allocation,
+              lineIdToOrderItemId,
+            });
+            if (!committed.ok) {
+              throw new Error(`POINTS_APPLY:${committed.error}`);
+            }
+          } else if (pointsBreakdown) {
             const applied = await applyOrderPointsDeduction(tx, created.id);
             if (!applied.ok) {
               throw new Error(`POINTS_APPLY:${applied.error}`);
@@ -810,6 +966,11 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
           return created;
       }, orderCreatedAt);
     } catch (error) {
+      if (error instanceof AmbiguousCheckoutCustomerError) return error.response();
+      if (error instanceof DeactivatedCustomerError) return error.response();
+      if (error instanceof Error && ['INSUFFICIENT_STOCK', 'INSUFFICIENT_AVAILABLE_INVENTORY'].includes(error.message)) {
+        return NextResponse.json({ error: '库存不足', code: 'INSUFFICIENT_STOCK' }, { status: 409 });
+      }
       if (isVariantStockInsufficientError(error)) {
         return NextResponse.json({ error: VARIANT_STOCK_INSUFFICIENT_MESSAGE, code: VARIANT_STOCK_INSUFFICIENT }, { status: 400 });
       }
@@ -859,13 +1020,17 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
       path: '/admin/orders',
     });
 
-    return NextResponse.json({ order, orderId: order.id });
+    return NextResponse.json({
+      order,
+      orderId: order.id,
+      ...(dualPreview ? { dualWallet: toCustomerSafeDualWalletSummary(dualPreview.allocation) } : {}),
+    });
   } catch (err) {
     const discountError = discountPricingFailure(err);
     if (discountError) return NextResponse.json({ error: discountError }, { status: 409 });
     if (err instanceof CustomerUnavailableProductError) {
       return NextResponse.json(
-        { error: `${err.productName} 已下架，无法提交订单`, catalogNumber: err.catalogNumber },
+        { error: `${err.customerMessage}，无法提交订单。`, catalogNumber: err.catalogNumber },
         { status: 400 },
       );
     }

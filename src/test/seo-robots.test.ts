@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSearchEngineOtherMeta, renderRobotsTxt } from '@/lib/seo/crawlers';
 import { noindexFollowRobots, noindexRobots, privatePageMetadata } from '@/lib/seo/robots';
 import { GET as robotsTxtGET } from '@/app/robots.txt/route';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 describe('private page robots', () => {
@@ -32,21 +32,28 @@ describe('robots.txt for Bing and Sogou', () => {
     expect(body).toContain('Disallow: /register');
     expect(body).toContain('Disallow: /cart');
     expect(body).toContain('Disallow: /order');
+    expect(body).toContain('Disallow: /ord');
     expect(body).toContain('Disallow: /checkout');
+    expect(body).toContain('Disallow: /inquiry');
+    expect(body).toContain('Disallow: /payments/');
+    expect(body).toContain('Disallow: /compare');
+    expect(body).toContain('Disallow: /dev/');
     expect(body).toContain('Disallow: /reset-password');
     expect(body).toContain('Disallow: /forgot-password');
+    expect(body).toContain('Disallow: /protocols/user/');
+    expect(body).toContain('Disallow: /protocols/buffers/user/');
     expect(body).toContain('Allow: /mail');
     expect(body).not.toContain('Disallow: /mail');
     expect(body).toContain('Sitemap: https://libereal.cn/sitemap.xml');
-    const published = readFileSync(join(process.cwd(), 'public/robots.txt'), 'utf8');
-    expect(published).toBe(body);
+    expect(existsSync(join(process.cwd(), 'public/robots.txt'))).toBe(false);
     expect(body).not.toMatch(/^Host:/m);
   });
 
-  it('serves the generated robots.txt as plain text', async () => {
+  it('serves the generated robots.txt as cacheable plain text', async () => {
     const response = await robotsTxtGET();
     expect(response.status).toBe(200);
     expect(response.headers.get('Content-Type')).toContain('text/plain');
+    expect(response.headers.get('Cache-Control')).toContain('s-maxage=3600');
     const body = await response.text();
     expect(body).toContain('User-agent: bingbot');
     expect(body).toContain('User-agent: Sogou web spider');

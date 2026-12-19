@@ -365,6 +365,10 @@ html.dark {
 .dv-loading-btn > .dv-loading-label,
 .dv-loading-btn > .dv-loading-spinner {
   grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--brand-control-gap, 8px);
 }
 
 .dv-loading-btn[data-loading="true"] > .dv-loading-label {

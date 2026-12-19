@@ -1,6 +1,7 @@
 import { createHmac, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 
 export const SUPERVISOR_STAGING_ORIGIN = 'https://staging.libereal.cn';
+export const SUPERVISOR_PRODUCTION_ORIGIN = 'https://libereal.cn';
 export const SUPERVISOR_MONITOR_URL = 'https://127.0.0.1:4321/';
 export const LOCALHOST_MONITOR_URL = 'https://localhost:4321/';
 export type MonitorAudience = typeof SUPERVISOR_MONITOR_URL | typeof LOCALHOST_MONITOR_URL;

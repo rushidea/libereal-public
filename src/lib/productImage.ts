@@ -1,97 +1,100 @@
 import type { Product } from '@/types/Product';
+import { isSecureProductImageSource } from '@/lib/product-image-source';
 import { productCategories } from '@/data/categories';
 
 /** L1 category hero images — prefer v2 product-style photography where available.
  *  Product photos must use generic packaging only (no real brand names or logos). */
 export const CATEGORY_IMAGES: Record<string, string> = {
-  '一抗': '/images/categories/primary-antibodies-v7.png',
-  '二抗': '/images/categories/secondary-antibodies-v3.png',
-  'ELISA试剂盒': '/images/categories/elisa-kits-v3.png',
-  '蛋白和细胞系': '/images/categories/proteins-cell-v3.png',
-  '生化和细胞检测试剂盒': '/images/categories/biochemical-assay-v2.png',
-  '样本制备和检测试剂盒': '/images/categories/sample-prep-v2.png',
-  '分子生物学': '/images/categories/molecular-biology-v3.png',
-  '化学试剂': '/images/categories/chemical-reagents-v2.png',
-  '细胞生物学': '/images/categories/cell-biology-v3.png',
-  '材料合成': '/images/categories/materials-synthesis-v2.png',
-  '仪器设备': '/images/categories/instruments-v2.png',
-  '抗体偶联试剂盒': '/images/categories/antibody-conjugation-v2.png',
-  '新产品': '/images/categories/new-products-v2.png',
-  '核酸纯化': '/images/categories/subcategories/nucleic-acid-purification-v1.png',
+  '一抗': '/images/categories/primary-antibodies-v7.webp',
+  '二抗': '/images/categories/secondary-antibodies-v3.webp',
+  'ELISA试剂盒': '/images/categories/elisa-kits-v3.webp',
+  '蛋白和细胞系': '/images/categories/proteins-cell-v3.webp',
+  '生化和细胞检测试剂盒': '/images/categories/biochemical-assay-v2.webp',
+  '样本制备和检测试剂盒': '/images/categories/sample-prep-v2.webp',
+  '分子生物学': '/images/categories/molecular-biology-v3.webp',
+  '化学试剂': '/images/categories/chemical-reagents-v2.webp',
+  '细胞生物学': '/images/categories/cell-biology-v3.webp',
+  '合成材料': '/images/categories/materials-synthesis-v2.webp',
+  '材料合成': '/images/categories/materials-synthesis-v2.webp',
+  '仪器设备': '/images/categories/instruments-v2.webp',
+  '抗体偶联试剂盒': '/images/categories/antibody-conjugation-v2.webp',
+  '新产品': '/images/categories/new-products-v2.webp',
+  '核酸纯化': '/images/categories/subcategories/nucleic-acid-purification-v1.webp',
 };
 
 /** L2 subcategory images for finer-grained card visuals. */
 export const SUBCATEGORY_IMAGES: Record<string, string> = {
   // 一抗
-  '单抗和重组抗体': '/images/categories/subcategories/monoclonal-recombinant-antibodies.png',
-  '重组多抗和传统多抗': '/images/categories/subcategories/polyclonal-traditional-antibodies.png',
-  '直标抗体': '/images/categories/subcategories/direct-labeled-antibodies-v1.png',
-  '无载体抗体': '/images/categories/subcategories/carrier-free-antibodies-v1.png',
-  '抗体组合套装': '/images/categories/subcategories/antibody-panel-kits-v1.png',
-  '同型对照抗体': '/images/categories/subcategories/isotype-control-antibodies-v1.png',
-  '内参抗体': '/images/categories/subcategories/loading-control-antibodies-v2.png',
-  '标签抗体': '/images/categories/subcategories/tag-antibodies.png',
-  'WB抗体': '/images/categories/subcategories/wb-antibodies.png',
-  '流式抗体': '/images/categories/subcategories/flow-cytometry-antibodies-v1.png',
-  'IHC和成像抗体': '/images/categories/subcategories/ihc-imaging-antibodies-v1.png',
-  'ChIP和IP抗体': '/images/categories/subcategories/chip-ip-antibodies-v1.png',
-  '磷酸化抗体': '/images/categories/primary-antibodies-v7.png',
-  '细胞凋亡': '/images/categories/subcategories/apoptosis-antibodies-v1.png',
+  '单抗和重组抗体': '/images/categories/subcategories/monoclonal-recombinant-antibodies.webp',
+  '重组多抗和传统多抗': '/images/categories/subcategories/polyclonal-traditional-antibodies.webp',
+  '直标抗体': '/images/categories/subcategories/direct-labeled-antibodies-v1.webp',
+  '无载体抗体': '/images/categories/subcategories/carrier-free-antibodies-v1.webp',
+  '抗体组合套装': '/images/categories/subcategories/antibody-panel-kits-v1.webp',
+  '同型对照抗体': '/images/categories/subcategories/isotype-control-antibodies-v1.webp',
+  '内参抗体': '/images/categories/subcategories/loading-control-antibodies-v2.webp',
+  '标签抗体': '/images/categories/subcategories/tag-antibodies.webp',
+  'WB抗体': '/images/categories/subcategories/wb-antibodies.webp',
+  '流式抗体': '/images/categories/subcategories/flow-cytometry-antibodies-v1.webp',
+  'IHC和成像抗体': '/images/categories/subcategories/ihc-imaging-antibodies-v1.webp',
+  'ChIP和IP抗体': '/images/categories/subcategories/chip-ip-antibodies-v1.webp',
+  '磷酸化抗体': '/images/categories/primary-antibodies-v7.webp',
+  '细胞凋亡': '/images/categories/subcategories/apoptosis-antibodies-v1.webp',
   // 二抗
-  'HRP偶联二抗': '/images/categories/subcategories/hrp-secondary-antibodies.png',
-  'Alexa Fluor偶联二抗': '/images/categories/subcategories/alexa-fluor-secondary-antibodies-v1.png',
-  '荧光偶联二抗': '/images/categories/subcategories/fluorescent-secondary-antibodies-v1.png',
-  '其它二抗': '/images/categories/subcategories/other-secondary-antibodies.png',
-  '按目标种属分类': '/images/categories/subcategories/species-specific-secondary-antibodies-v1.png',
+  'HRP偶联二抗': '/images/categories/subcategories/hrp-secondary-antibodies.webp',
+  'Alexa Fluor偶联二抗': '/images/categories/subcategories/alexa-fluor-secondary-antibodies-v1.webp',
+  '荧光偶联二抗': '/images/categories/subcategories/fluorescent-secondary-antibodies-v1.webp',
+  '其它二抗': '/images/categories/subcategories/other-secondary-antibodies.webp',
+  '按目标种属分类': '/images/categories/subcategories/species-specific-secondary-antibodies-v1.webp',
   // ELISA试剂盒
-  '夹心法ELISA': '/images/categories/subcategories/sandwich-elisa-kits-v1.png',
-  '竞争法ELISA': '/images/categories/subcategories/competitive-elisa-kits-v1.png',
-  '抗体对和蛋白标准品': '/images/categories/subcategories/antibody-pairs-standards-v1.png',
-  '抗体芯片': '/images/categories/subcategories/antibody-arrays-v1.png',
-  'ELISA辅助试剂': '/images/categories/subcategories/elisa-accessory-reagents-v1.png',
+  '夹心法ELISA': '/images/categories/subcategories/sandwich-elisa-kits-v1.webp',
+  '竞争法ELISA': '/images/categories/subcategories/competitive-elisa-kits-v1.webp',
+  '抗体对和蛋白标准品': '/images/categories/subcategories/antibody-pairs-standards-v1.webp',
+  '抗体芯片': '/images/categories/subcategories/antibody-arrays-v1.webp',
+  'ELISA辅助试剂': '/images/categories/subcategories/elisa-accessory-reagents-v1.webp',
   // 蛋白和细胞系
-  '重组蛋白': '/images/categories/subcategories/recombinant-proteins-v1.png',
-  '细胞因子': '/images/categories/subcategories/cytokines-v1.png',
-  '生物活性蛋白': '/images/categories/subcategories/bioactive-proteins-v1.png',
-  '多肽和封闭肽': '/images/categories/subcategories/peptides-v1.png',
-  '细胞系': '/images/categories/subcategories/cell-lines-v1.png',
-  '裂解液': '/images/categories/subcategories/lysates-v1.png',
+  '重组蛋白': '/images/categories/subcategories/recombinant-proteins-v1.webp',
+  '细胞因子': '/images/categories/subcategories/cytokines-v1.webp',
+  '生物活性蛋白': '/images/categories/subcategories/bioactive-proteins-v1.webp',
+  '多肽和封闭肽': '/images/categories/subcategories/peptides-v1.webp',
+  '细胞系': '/images/categories/subcategories/cell-lines-v1.webp',
+  '裂解液': '/images/categories/subcategories/lysates-v1.webp',
   // 生化和细胞检测试剂盒
-  '代谢检测试剂盒': '/images/categories/subcategories/metabolic-detection-kits-v3.png',
-  '细胞健康检测试剂盒': '/images/categories/subcategories/cell-health-detection-kits-v3.png',
-  '酶活检测试剂盒': '/images/categories/subcategories/enzyme-activity-assay-kits-v3.png',
+  '代谢检测试剂盒': '/images/categories/subcategories/metabolic-detection-kits-v3.webp',
+  '细胞健康检测试剂盒': '/images/categories/subcategories/cell-health-detection-kits-v3.webp',
+  '酶活检测试剂盒': '/images/categories/subcategories/enzyme-activity-assay-kits-v3.webp',
   // 样本制备和检测试剂盒
-  'IHC和成像试剂': '/images/categories/subcategories/ihc-imaging-reagents-v1.png',
-  'WB辅助试剂': '/images/categories/subcategories/wb-auxiliary-reagents-v1.png',
-  'ChIP和IP试剂': '/images/categories/subcategories/chip-ip-reagents-v1.png',
-  '流式实验试剂': '/images/categories/subcategories/flow-cytometry-reagents-v1.png',
-  '样本制备': '/images/categories/subcategories/sample-preparation-v1.png',
-  '蛋白提取试剂': '/images/categories/subcategories/sample-preparation-v1.png',
-  'RNA实验必备': '/images/categories/subcategories/nucleic-acid-purification-v1.png',
+  'IHC和成像试剂': '/images/categories/subcategories/ihc-imaging-reagents-v1.webp',
+  'WB辅助试剂': '/images/categories/subcategories/wb-auxiliary-reagents-v1.webp',
+  'ChIP和IP试剂': '/images/categories/subcategories/chip-ip-reagents-v1.webp',
+  '流式实验试剂': '/images/categories/subcategories/flow-cytometry-reagents-v1.webp',
+  '样本制备': '/images/categories/subcategories/sample-preparation-v1.webp',
+  '蛋白提取试剂': '/images/categories/subcategories/sample-preparation-v1.webp',
+  'RNA实验必备': '/images/categories/subcategories/nucleic-acid-purification-v1.webp',
   // 分子生物学
-  '小分子化合物': '/images/categories/subcategories/small-molecule-compounds-v1.png',
-  '抑制剂': '/images/categories/subcategories/inhibitors-v1.png',
-  '拮抗剂': '/images/categories/subcategories/antagonists-v1.png',
-  '激动剂': '/images/categories/subcategories/agonists-v1.png',
-  '其它化合物': '/images/categories/subcategories/other-compounds-v1.png',
-  '分子生物学试剂': '/images/categories/subcategories/molecular-biology-reagents-v1.png',
-  '核酸电泳试剂': '/images/categories/subcategories/molecular-biology-reagents-v1.png',
-  '反转录试剂': '/images/categories/subcategories/reverse-transcription-reagents-v1.png',
-  'PCR试剂': '/images/categories/subcategories/pcr-reagents-v1.png',
-  '限制性内切酶': '/images/categories/subcategories/restriction-enzymes-v1.png',
-  '修饰酶': '/images/categories/subcategories/modifying-enzymes-v1.png',
-  'DNA分子量标准': '/images/categories/subcategories/dna-molecular-weight-standards-v1.png',
-  '核酸纯化': '/images/categories/subcategories/nucleic-acid-purification-v1.png',
-  '分子生物学耗材': '/images/categories/subcategories/molecular-biology-consumables-v1.png',
+  '小分子化合物': '/images/categories/subcategories/small-molecule-compounds-v1.webp',
+  '抑制剂': '/images/categories/subcategories/inhibitors-v1.webp',
+  '拮抗剂': '/images/categories/subcategories/antagonists-v1.webp',
+  '激动剂': '/images/categories/subcategories/agonists-v1.webp',
+  '其它化合物': '/images/categories/subcategories/other-compounds-v1.webp',
+  '分子生物学试剂': '/images/categories/subcategories/molecular-biology-reagents-v1.webp',
+  '核酸电泳试剂': '/images/categories/subcategories/molecular-biology-reagents-v1.webp',
+  '反转录试剂': '/images/categories/subcategories/reverse-transcription-reagents-v1.webp',
+  'PCR试剂': '/images/categories/subcategories/pcr-reagents-v1.webp',
+  '限制性内切酶': '/images/categories/subcategories/restriction-enzymes-v1.webp',
+  '修饰酶': '/images/categories/subcategories/modifying-enzymes-v1.webp',
+  'DNA分子量标准': '/images/categories/subcategories/dna-molecular-weight-standards-v1.webp',
+  '核酸纯化': '/images/categories/subcategories/nucleic-acid-purification-v1.webp',
+  '分子生物学耗材': '/images/categories/subcategories/molecular-biology-consumables-v1.webp',
   // 化学试剂
-  '常规化学试剂': '/images/categories/subcategories/general-chemical-reagents-v1.png',
-  '标准品': '/images/categories/standard-reference-v1.png',
-  '实验用药品': '/images/categories/subcategories/laboratory-pharmaceuticals-v1.png',
+  '常规化学试剂': '/images/categories/subcategories/general-chemical-reagents-v1.webp',
+  '标准品': '/images/categories/standard-reference-v1.webp',
+  '实验用药品': '/images/categories/subcategories/laboratory-pharmaceuticals-v1.webp',
+  '分子探针': '/images/categories/subcategories/general-chemical-reagents-v1.webp',
   // 细胞生物学
-  '细胞培养试剂': '/images/categories/subcategories/cell-culture-reagents-v1.png',
-  '蛋白表达系统': '/images/categories/subcategories/cell-culture-reagents-v1.png',
-  '平衡盐溶液': '/images/categories/subcategories/cell-culture-reagents-v1.png',
-  '抗生素': '/images/categories/subcategories/cell-culture-reagents-v1.png',
+  '细胞培养试剂': '/images/categories/subcategories/cell-culture-reagents-v1.webp',
+  '蛋白表达系统': '/images/categories/subcategories/cell-culture-reagents-v1.webp',
+  '平衡盐溶液': '/images/categories/subcategories/cell-culture-reagents-v1.webp',
+  '抗生素': '/images/categories/subcategories/cell-culture-reagents-v1.webp',
   // 材料合成
   '移液与液体处理': '/images/categories/subcategories/materials-pipetting-v2.webp',
   '管类与样本储存': '/images/categories/subcategories/materials-tubes-storage-v2.webp',
@@ -328,26 +331,26 @@ export const SUBCATEGORY_IMAGES: Record<string, string> = {
   'WB 孵育盒': '/images/categories/subcategories/materials-specialty-consumables-v2.webp',
   '抗体孵育袋': '/images/categories/subcategories/materials-specialty-consumables-v2.webp',
   // 仪器设备
-  '实验室常规仪器': '/images/categories/subcategories/lab-general-instruments-v1.png',
-  '生命科学仪器': '/images/categories/subcategories/life-science-instruments-v1.png',
-  '分析仪器': '/images/categories/subcategories/analytical-instruments-v1.png',
-  '光学仪器': '/images/categories/subcategories/optical-instruments-v1.png',
+  '实验室常规仪器': '/images/categories/subcategories/lab-general-instruments-v1.webp',
+  '生命科学仪器': '/images/categories/subcategories/life-science-instruments-v1.webp',
+  '分析仪器': '/images/categories/subcategories/analytical-instruments-v1.webp',
+  '光学仪器': '/images/categories/subcategories/optical-instruments-v1.webp',
   '液氮储存': '/images/categories/subcategories/materials-cryostorage-v1.webp',
   '低温冰箱': '/images/categories/subcategories/materials-temperature-tools-v2.webp',
-  '模型相关设备': '/images/categories/subcategories/model-equipment-v1.png',
-  '其他设备': '/images/categories/subcategories/other-equipment-v1.png',
-  '配件': '/images/categories/subcategories/instrument-accessories-v1.png',
+  '模型相关设备': '/images/categories/subcategories/model-equipment-v1.webp',
+  '其他设备': '/images/categories/subcategories/other-equipment-v1.webp',
+  '配件': '/images/categories/subcategories/instrument-accessories-v1.webp',
   // 抗体偶联试剂盒
-  'Alexa Fluor偶联试剂盒': '/images/categories/subcategories/alexa-fluor-conjugation-kits-v1.png',
-  '荧光偶联试剂盒': '/images/categories/subcategories/fluorescent-conjugation-kits-v1.png',
-  'HRP和AP偶联试剂盒': '/images/categories/subcategories/hrp-ap-conjugation-kits-v1.png',
-  'Biotin偶联试剂盒': '/images/categories/subcategories/biotin-conjugation-kits-v1.png',
+  'Alexa Fluor偶联试剂盒': '/images/categories/subcategories/alexa-fluor-conjugation-kits-v1.webp',
+  '荧光偶联试剂盒': '/images/categories/subcategories/fluorescent-conjugation-kits-v1.webp',
+  'HRP和AP偶联试剂盒': '/images/categories/subcategories/hrp-ap-conjugation-kits-v1.webp',
+  'Biotin偶联试剂盒': '/images/categories/subcategories/biotin-conjugation-kits-v1.webp',
 };
 
 const materialSynthesisItems = [
   ...new Set(
     productCategories
-      .find(({ name }) => name === '材料合成')
+      .find(({ name }) => name === '合成材料')
       ?.sub.flatMap(({ child }) => child ?? []) ?? [],
   ),
 ];
@@ -376,6 +379,7 @@ export const CATEGORY_GRADIENTS: Record<string, string> = {
   '分子生物学': 'from-brand-600/20 via-blue-500/10 to-slate-100',
   '化学试剂': 'from-lime-600/20 via-green-500/10 to-slate-100',
   '细胞生物学': 'from-fuchsia-600/20 via-purple-500/10 to-slate-100',
+  '合成材料': 'from-stone-600/20 via-neutral-500/10 to-slate-100',
   '材料合成': 'from-stone-600/20 via-neutral-500/10 to-slate-100',
   '仪器设备': 'from-slate-600/20 via-gray-500/10 to-slate-100',
   '抗体偶联试剂盒': 'from-indigo-600/20 via-violet-500/10 to-slate-100',
@@ -392,9 +396,36 @@ const IMAGE_PATH_EXTENSION = /\.(?:jpe?g|png|webp|gif|svg)$/i;
 
 const INVALID_IMAGE_HOSTS = ['abcepta.com.cn', 'www.abcepta.com.cn'];
 
-/** True when imageUrl points at an actual image file, not a vendor product page. */
+function getConfiguredExternalImageHosts(): Set<string> {
+  const raw = [
+    process.env.NEXT_PUBLIC_PRODUCT_IMAGE_HOSTS ?? '',
+    process.env.PRODUCT_IMAGE_HOSTS ?? '',
+  ]
+    .join(',')
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
+  return new Set(raw);
+}
+
+function isAllowedExtensionlessExternalImage(parsed: URL): boolean {
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname;
+  if (!path || path === '/' || /^\/products\//i.test(path)) return false;
+  if (getConfiguredExternalImageHosts().has(host)) return true;
+  // Common extensionless object/CDN image URL patterns (e.g. OSS date-hash keys or Cloudflare Images)
+  if (host.endsWith('.aliyuncs.com') && /^\/\d{4}\/\d{2}\/\d{2}\/[a-f0-9]{16,}$/i.test(path)) {
+    return true;
+  }
+  if (/^\/cdn-cgi\/imagedelivery\//i.test(path)) {
+    return true;
+  }
+  return false;
+}
+
+/** True when imageUrl points at an actual image file or allowed external image object, not a vendor product page. */
 export function isValidProductImageUrl(url?: string | null): url is string {
-  if (!url?.trim()) return false;
+  if (!url?.trim() || !isSecureProductImageSource(url)) return false;
   try {
     const normalized = url.trim();
     let path: string;
@@ -402,6 +433,8 @@ export function isValidProductImageUrl(url?: string | null): url is string {
       const parsed = new URL(normalized);
       if (INVALID_IMAGE_HOSTS.includes(parsed.hostname.toLowerCase())) return false;
       path = parsed.pathname.toLowerCase();
+      if (IMAGE_PATH_EXTENSION.test(path)) return true;
+      return isAllowedExtensionlessExternalImage(parsed);
     } else {
       path = (normalized.split('?')[0] ?? '').toLowerCase();
     }
@@ -418,8 +451,9 @@ export function getCategoryGradient(category?: string | null): string {
   return CATEGORY_GRADIENTS[category] ?? DEFAULT_GRADIENT;
 }
 
-export function getProductImageUrl(product: Pick<Product, 'imageUrl' | 'category' | 'subcategory'>): string | undefined {
-  if (product.imageUrl && isValidProductImageUrl(product.imageUrl)) return product.imageUrl;
+export function getFallbackProductImageUrl(
+  product: Pick<Product, 'category' | 'subcategory'>,
+): string | undefined {
   if (
     product.category &&
     CATEGORY_PREFERRED_OVER_SUBCATEGORY.has(product.category) &&
@@ -428,7 +462,7 @@ export function getProductImageUrl(product: Pick<Product, 'imageUrl' | 'category
     return CATEGORY_IMAGES[product.category];
   }
   if (
-    product.category === '材料合成' &&
+    (product.category === '合成材料' || product.category === '材料合成') &&
     product.subcategory &&
     MATERIAL_SYNTHESIS_ITEM_IMAGES[product.subcategory]
   ) {
@@ -441,6 +475,11 @@ export function getProductImageUrl(product: Pick<Product, 'imageUrl' | 'category
     return CATEGORY_IMAGES[product.category];
   }
   return undefined;
+}
+
+export function getProductImageUrl(product: Pick<Product, 'imageUrl' | 'category' | 'subcategory'>): string | undefined {
+  if (product.imageUrl && isValidProductImageUrl(product.imageUrl)) return product.imageUrl;
+  return getFallbackProductImageUrl(product);
 }
 
 export function getProductImageAlt(

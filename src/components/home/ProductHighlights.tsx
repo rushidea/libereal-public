@@ -1,11 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { ArrowRight, Package } from 'lucide-react';
 import type { Product } from '@/types/Product';
-import { getCategoryGradient, getProductImageAlt, getProductImageUrl } from '@/lib/productImage';
+import ProductImage from '@/components/ProductImage';
+import { getCategoryGradient, getProductImageAlt } from '@/lib/productImage';
 import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import Reveal from '@/components/home/Reveal';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -61,30 +61,28 @@ export default function ProductHighlights() {
             <p className={`col-span-full py-8 text-center ${uiSurfaces.mutedText}`}>暂无热门产品</p>
           ) : products.map((p, index) => {
             const category = p.category || '新产品';
-            const imgPath = getProductImageUrl(p);
             const imageAlt = getProductImageAlt(p);
             return (
                 <Link
                   key={p.id}
                   href={`/products/${encodeURIComponent(p.catalogNumber)}?brand=${encodeURIComponent(p.brand)}`}
-                  className={`group grid min-h-32 grid-cols-[7.25rem_minmax(0,1fr)] overflow-hidden rounded-brand motion-safe:transition-shadow hover:shadow-md sm:flex sm:h-full sm:flex-col ${uiSurfaces.panel} ${uiSurfaces.focusRing} ${hotProductVisibilityClass(index)}`}
+                  data-light-tier="card"
+                  className={`group grid min-h-32 grid-cols-[7.25rem_minmax(0,1fr)] overflow-hidden rounded-brand motion-safe:transition-shadow hover:shadow-md sm:flex sm:h-full sm:flex-col ${uiSurfaces.panel} ${uiSurfaces.lightCard} ${uiSurfaces.focusRing} ${hotProductVisibilityClass(index)}`}
                 >
                 <div
                   className={`relative min-h-32 w-full flex-shrink-0 overflow-hidden bg-gradient-to-br sm:aspect-[4/3] sm:min-h-0 ${getCategoryGradient(p.category)}`}
                 >
-                  {imgPath ? (
-                    <Image
-                      src={imgPath}
-                      alt={imageAlt}
-                      fill
-                      sizes="(max-width: 639px) 116px, (max-width: 1024px) 50vw, 25vw"
-                      className="object-cover object-center motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]"
-                    />
-                  ) : (
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <Package className="h-10 w-10 text-white/40" />
-                    </div>
-                  )}
+                  <ProductImage
+                    product={p}
+                    alt={imageAlt}
+                    sizes="(max-width: 639px) 116px, (max-width: 1024px) 50vw, 25vw"
+                    className={`object-cover object-center ${uiSurfaces.lightMedia} motion-safe:group-hover:scale-[1.015]`}
+                    fallback={
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <Package className="h-10 w-10 text-white/40" />
+                      </div>
+                    }
+                  />
                 </div>
                 <div className="dv-card-bottom-cta flex-1 p-3">
                   <p className={`mb-0.5 truncate text-[11px] font-medium ${uiSurfaces.mutedText}`}>

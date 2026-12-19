@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   requireActiveSession: vi.fn(),
   requireAdmin: vi.fn(),
   orderFindUnique: vi.fn(),
+  transactionOrderItemFindMany: vi.fn(),
   transactionOrderUpdateMany: vi.fn(),
   transactionOrderUpdate: vi.fn(),
   transactionOrderFindUnique: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock('@/lib/prisma', () => ({
     cart: { findUnique: mocks.cartFindUnique, upsert: mocks.cartUpsert },
     $transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback({
       order: { findUnique: mocks.transactionOrderFindUnique, update: mocks.transactionOrderUpdate, updateMany: mocks.transactionOrderUpdateMany },
+      orderItem: { findMany: mocks.transactionOrderItemFindMany },
       paymentAttempt: { findMany: vi.fn(async () => []) },
       orderEvent: { findMany: vi.fn(async () => []) },
     }),
@@ -50,7 +52,6 @@ vi.mock('@/lib/coupon-service', () => ({
 vi.mock('@/lib/customer-credit', () => ({
   releaseOrderReceivableOnCancellation: mocks.releaseOrderReceivableOnCancellation,
   reserveOrderCredit: vi.fn(),
-  settleOrderReceivable: vi.fn(),
 }));
 vi.mock('@/lib/points-checkout-service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/points-checkout-service')>();
@@ -62,9 +63,13 @@ vi.mock('@/lib/points-checkout-service', async (importOriginal) => {
 vi.mock('@/lib/organization-service', () => ({
   requireOrganizationPermission: mocks.requireOrganizationPermission,
 }));
-vi.mock('@/lib/product-pricing', () => ({
-  getProductDisplayPrice: vi.fn(() => ({ salePrice: 100, hasPrice: true, showGuestDiscount: false, isPromo: false })),
-}));
+vi.mock('@/lib/product-pricing', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/product-pricing')>();
+  return {
+    ...actual,
+    getProductDisplayPrice: vi.fn(() => ({ salePrice: 100, hasPrice: true, showGuestDiscount: false, isPromo: false })),
+  };
+});
 
 import { PATCH } from '@/app/api/orders/[id]/route';
 import { POST as reorderPOST } from '@/app/api/orders/[id]/reorder/route';
@@ -101,6 +106,7 @@ describe('customer order actions', () => {
     mocks.requireActiveSession.mockResolvedValue({ id: 'user-1', email: 'buyer@example.com', role: 'customer' });
     mocks.requireAdmin.mockResolvedValue({ id: 'user-1', email: 'buyer@example.com', role: 'customer' });
     mocks.orderFindUnique.mockResolvedValue(customerOrder());
+    mocks.transactionOrderItemFindMany.mockResolvedValue([{ id: 'order-item-1', quantity: 1, shippedQty: 1 }]);
     mocks.transactionOrderUpdate.mockResolvedValue({});
     mocks.transactionOrderFindUnique.mockResolvedValue({ id: 'order-1', status: 'cancelled', inquiryId: null });
     mocks.transactionOrderUpdateMany.mockResolvedValue({ count: 1 });
@@ -192,6 +198,28 @@ describe('customer order actions', () => {
     }));
   });
 
+  it.each([true, false])('uses the current package pool or falls back to the parent on reorder (package pool: %s)', async independent => {
+    const pool = { stockMode: 'own_only', availableQuantity: 7, reservedQuantity: 0, batches: [],
+      supplierStatus: 'out_of_stock', supplierQuantity: 0 };
+    mocks.orderFindUnique.mockResolvedValue(customerOrder({ status: 'cancelled', orderItems: [
+      { productId: 'p', metadata: JSON.stringify({ variantId: 'v' }), name: '产品', quantity: 1 },
+    ] }));
+    mocks.productFindMany.mockResolvedValue([{ id: 'p', price: 10, stockQuantity: -1, inStock: true,
+      inventoryAccounts: [pool], applications: '[]', reactivity: '[]' }]);
+    mocks.productVariantFindMany.mockResolvedValue([{ id: 'v', productId: 'p', catalogNumber: 'v1', isActive: true,
+      price: 10, inventoryAccounts: independent ? [{ ...pool, availableQuantity: 0 }] : [] }]);
+    const response = await reorderPOST(new Request('https://libereal.cn/api/orders/order-1/reorder', { method: 'POST' }), {
+      params: Promise.resolve({ id: 'order-1' }),
+    });
+    expect(response.status).toBe(200);
+    const [line] = JSON.parse(mocks.cartUpsert.mock.calls[0][0].create.items);
+    expect(line.product).toMatchObject({ variantId: 'v', stockQuantity: independent ? 0 : 7,
+      inStock: !independent, stockMode: 'own_only', supplierStatus: 'out_of_stock' });
+    expect(line.product).not.toHaveProperty('inventoryAccounts');
+    expect(mocks.productFindMany.mock.calls[0][0].select.inventoryAccounts.where).toEqual({ variantId: null });
+    expect(mocks.productVariantFindMany.mock.calls[0][0].select.inventoryAccounts).toBeDefined();
+  });
+
   it('allows reordering a closed personal order', async () => {
     mocks.orderFindUnique.mockResolvedValue({
       id: 'order-1', status: 'closed', ownerScope: 'personal', customerId: 'user-1', email: 'buyer@example.com',
@@ -204,5 +232,18 @@ describe('customer order actions', () => {
 
     expect(response.status).toBe(200);
     expect(mocks.cartUpsert).toHaveBeenCalled();
+  });
+
+  it('refuses to reorder a retired package identified on the old order', async () => {
+    mocks.orderFindUnique.mockResolvedValue({
+      id: 'order-1', status: 'closed', ownerScope: 'personal', customerId: 'user-1', email: 'buyer@example.com',
+      orderItems: [{ productId: 'product-1', catalogNumber: 'CAT-1', brand: '测试品牌', quantity: 2, name: '产品A', metadata: '{"variantId":"v-retired"}' }],
+    });
+    mocks.productVariantFindMany.mockResolvedValue([{ id: 'v-retired', productId: 'product-1', catalogNumber: 'CAT-1', isActive: false }]);
+    const response = await reorderPOST(new Request('https://libereal.cn/api/orders/order-1/reorder', { method: 'POST' }), {
+      params: Promise.resolve({ id: 'order-1' }),
+    });
+    expect(response.status).toBe(409);
+    expect(mocks.cartUpsert).not.toHaveBeenCalled();
   });
 });

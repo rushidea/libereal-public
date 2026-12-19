@@ -1,0 +1,46 @@
+button.loadingGrid {
+  display: inline-grid;
+}
+
+button.tagMore,
+.charCounter.charCounter {
+  font-size: var(--type-meta);
+}
+
+.charCounter.charCounter:not([data-over="true"]) {
+  color: var(--brand-color-text-secondary);
+}
+
+.affixSlot.affixSlot {
+  font-size: var(--type-card-body);
+}
+
+.stepNode.stepNode {
+  font-size: var(--type-card-meta);
+}
+
+.stepNode.stepNode[data-state="current"] {
+  font-weight: var(--brand-font-weight-medium);
+}
+
+.fadeOnFocus:focus-within {
+  mask-image: none;
+}
+
+.holdProgress {
+  transform-origin: left;
+  animation-name: holdProgress;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+@keyframes holdProgress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holdProgress {
+    animation: none;
+  }
+}

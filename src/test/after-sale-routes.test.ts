@@ -176,14 +176,22 @@ function migration(folder: string) {
 
 beforeAll(() => {
   const db = getTestDb();
-  db.exec(migration('20260806090000_add_mfa_security_tables'));
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_members'").get()) {
+  const idempotentSql = (sql: string) => sql
+    .replaceAll('CREATE TABLE "', 'CREATE TABLE IF NOT EXISTS "')
+    .replaceAll('CREATE UNIQUE INDEX "', 'CREATE UNIQUE INDEX IF NOT EXISTS "')
+    .replaceAll('CREATE INDEX "', 'CREATE INDEX IF NOT EXISTS "');
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='MfaSetting'").get()) {
+    db.exec(idempotentSql(migration('20260806090000_add_mfa_security_tables')));
+  }
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_roles'").get()) {
     // The shared fixture already provides the final organizations table.
-    db.exec(migration('20260808090000_add_organization_rbac_tables').replace(
-      'CREATE TABLE "organizations"', 'CREATE TABLE IF NOT EXISTS "organizations"',
-    ));
-    db.exec(migration('20260808110000_update_organization_membership_lifecycle'));
-    db.exec(migration('20260809130000_add_member_permission_overrides'));
+    db.exec(idempotentSql(migration('20260808090000_add_organization_rbac_tables')));
+  }
+  const memberCols = db.prepare('PRAGMA table_info("organization_members")').all() as Array<{ name: string }>;
+  const lifecycleSql = migration('20260808110000_update_organization_membership_lifecycle');
+  db.exec(memberCols.some(c => c.name === 'pending_role_key') ? lifecycleSql.replace(/ALTER TABLE[\s\S]*?;/, '') : lifecycleSql);
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_member_permissions'").get()) {
+    db.exec(idempotentSql(migration('20260809130000_add_member_permission_overrides')));
   }
 
 });

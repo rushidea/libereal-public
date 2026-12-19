@@ -5,9 +5,11 @@ import { sendAliyunSmsTemplate } from '@/lib/aliyun-sms';
 import { parseTaskPayload } from '@/lib/background-tasks';
 import { sendMail, sendQuoteNotificationEmailNow, type MailMessage } from '@/lib/mail';
 import { prisma } from '@/lib/prisma';
+import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
 import { settleExpiredQuotes } from '@/lib/quote-expiry-settle';
 import { runMfaChallengeCleanupOnce } from '@/lib/security/mfa-cleanup';
 import { dispatchApprovedBusinessLetter } from '@/lib/business-letters';
+import { settleEligiblePendingRebatePoints } from '@/lib/points-dual-wallet-service';
 import { storeReminderDeliveryScope } from '@/lib/task-delivery-review';
 
 type SmsPayload = { phone: string; templateCode: string; templateParams: Record<string, string | number> };
@@ -119,15 +121,12 @@ export async function executeBackgroundTask(task: BackgroundTask): Promise<unkno
     case 'quote.expire': return expireQuote(task);
     case 'search.index_update': {
       const refreshedAt = new Date();
-      await prisma.transientEntry.upsert({
-        where: { key: 'search:index-version' },
-        create: { key: 'search:index-version', value: refreshedAt.toISOString(), expiresAt: new Date('2999-12-31T00:00:00.000Z') },
-        update: { value: refreshedAt.toISOString(), expiresAt: new Date('2999-12-31T00:00:00.000Z') },
-      });
+      await advanceSearchIndexVersion();
       return { source: 'database', refreshedAt: refreshedAt.toISOString() };
     }
     case 'news.update': return { skipped: 'news_module_not_deployed' };
     case 'security.mfa_cleanup': return runMfaChallengeCleanupOnce();
+    case 'points.settle_pending_rebate': return settleEligiblePendingRebatePoints();
     default: throw new Error(`Unsupported background task type: ${task.type}`);
   }
 }

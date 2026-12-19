@@ -1,10 +1,12 @@
+import { notFound } from 'next/navigation';
 import JsonLd from '@/components/JsonLd';
 import {
   getBrandDisplayName,
+  getBrandInfo,
   resolveDbBrandName,
 } from '@/data/brands';
 import { ProductSearchService } from '@/lib/product-search';
-import { sanitizeProductsWithVariants } from '@/lib/product-display';
+import { resolveProtectedBrandPolicySet, sanitizeProductsWithVariants } from '@/lib/product-display';
 import { buildBreadcrumbListJsonLd } from '@/lib/seo/json-ld';
 import { brandCanonicalPath } from '@/lib/seo/public-urls';
 import type { Product } from '@/types/Product';
@@ -20,13 +22,20 @@ export default async function BrandProductsPage({
   const { brand } = await params;
   const brandSlug = decodeURIComponent(brand);
   const dbBrandName = resolveDbBrandName(brandSlug);
+  const brandInfo = getBrandInfo(brandSlug);
   const displayName = getBrandDisplayName(brandSlug);
-  const result = await ProductSearchService.search({
-    brands: [dbBrandName],
-    page: 1,
-    limit: PAGE_SIZE,
-  });
-  const products = sanitizeProductsWithVariants(result.products, false);
+  const [result, protectedBrands] = await Promise.all([
+    ProductSearchService.search({
+      brands: [dbBrandName],
+      page: 1,
+      limit: PAGE_SIZE,
+    }),
+    resolveProtectedBrandPolicySet(),
+  ]);
+  if (result.pagination.total === 0 && !brandInfo) {
+    notFound();
+  }
+  const products = sanitizeProductsWithVariants(result.products, false, protectedBrands);
 
   return (
     <>

@@ -128,7 +128,7 @@ const sceneRoseTheme: SceneTheme = {
   pageBg:
     'bg-gradient-to-b from-rose-50/85 via-slate-50 to-white dark:from-[#94a3b8]/40 dark:via-[#64748b]/50 dark:to-[#475569]',
   heroImage: '/images/scenes/elisa-hero.svg',
-  heroIllustration: '/images/categories/subcategories/ihc-imaging-antibodies-v1.png',
+  heroIllustration: '/images/categories/subcategories/ihc-imaging-antibodies-v1.webp',
   heroOverlay: 'bg-gradient-to-r from-white/94 via-rose-50/74 to-white/50',
   ...lightHeroGlass,
   heroGlassEyebrow: 'text-rose-950',
@@ -194,7 +194,7 @@ const sceneAmberTheme: SceneTheme = {
   pageBg:
     'bg-gradient-to-b from-amber-50/85 via-slate-50 to-white dark:from-[#94a3b8]/40 dark:via-[#64748b]/50 dark:to-[#475569]',
   heroImage: '/images/scenes/elisa-hero.svg',
-  heroIllustration: '/images/categories/subcategories/flow-cytometry-antibodies-v1.png',
+  heroIllustration: '/images/categories/subcategories/flow-cytometry-antibodies-v1.webp',
   heroOverlay: 'bg-gradient-to-r from-white/94 via-amber-50/74 to-white/50',
   ...lightHeroGlass,
   heroGlassEyebrow: 'text-amber-950',
@@ -227,7 +227,7 @@ const sceneCyanTheme: SceneTheme = {
   pageBg:
     'bg-gradient-to-b from-cyan-50/75 via-slate-50 to-white dark:from-[#94a3b8]/40 dark:via-[#64748b]/50 dark:to-[#475569]',
   heroImage: '/images/scenes/elisa-hero.svg',
-  heroIllustration: '/images/categories/molecular-biology-v3.png',
+  heroIllustration: '/images/categories/molecular-biology-v3.webp',
   heroOverlay: 'bg-gradient-to-r from-white/94 via-cyan-50/72 to-white/50',
   ...lightHeroGlass,
   heroGlassEyebrow: 'text-cyan-950',
@@ -260,7 +260,7 @@ const sceneIndigoTheme: SceneTheme = {
   ...sceneCyanTheme,
   pageBg:
     'bg-gradient-to-b from-indigo-50/80 via-slate-50 to-white dark:from-[#94a3b8]/40 dark:via-[#64748b]/50 dark:to-[#475569]',
-  heroIllustration: '/images/categories/subcategories/flow-cytometry-reagents-v1.png',
+  heroIllustration: '/images/categories/subcategories/flow-cytometry-reagents-v1.webp',
   heroOverlay: 'bg-gradient-to-r from-white/94 via-indigo-50/72 to-white/50',
   heroGlassEyebrow: 'text-indigo-950',
   heroAsideBg: 'bg-indigo-50/35',
@@ -292,7 +292,7 @@ const sceneFuchsiaTheme: SceneTheme = {
   ...sceneRoseTheme,
   pageBg:
     'bg-gradient-to-b from-fuchsia-50/75 via-slate-50 to-white dark:from-[#94a3b8]/40 dark:via-[#64748b]/50 dark:to-[#475569]',
-  heroIllustration: '/images/categories/subcategories/ihc-imaging-reagents-v1.png',
+  heroIllustration: '/images/categories/subcategories/ihc-imaging-reagents-v1.webp',
   heroOverlay: 'bg-gradient-to-r from-white/94 via-fuchsia-50/72 to-white/50',
   heroGlassEyebrow: 'text-fuchsia-950',
   heroAsideBg: 'bg-fuchsia-50/35',
@@ -324,7 +324,7 @@ const sceneEmeraldTheme: SceneTheme = {
   ...sceneGreenTheme,
   pageBg:
     'bg-gradient-to-b from-emerald-50/80 via-slate-50 to-white dark:from-[#94a3b8]/40 dark:via-[#64748b]/50 dark:to-[#475569]',
-  heroIllustration: '/images/categories/subcategories/cell-culture-reagents-v1.png',
+  heroIllustration: '/images/categories/subcategories/cell-culture-reagents-v1.webp',
   heroOverlay: 'bg-gradient-to-r from-white/94 via-emerald-50/72 to-white/50',
   heroGlassEyebrow: 'text-emerald-950',
   heroAsideBg: 'bg-emerald-50/35',

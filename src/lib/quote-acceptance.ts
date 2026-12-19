@@ -14,14 +14,6 @@
  *   行一旦完成，不能再次接受。
  * - 接受时不抵扣积分。之后的授信占用、库存预占和回款积分都使用订单上的接受数量与重算金额。
  */
-export const QUOTE_ACCEPTANCE_RULES = {
-  unitPrice: 'quoted-unit-price',
-  exceedQuotedQuantity: true,
-  pointsRedeemedAtAcceptance: false,
-  orderedQtyCappedAtQuotedQuantity: true,
-  reason: 'QuoteItem stores one negotiated unitPrice. ProductPriceBreak tiers are not stored on the quote and are not re-evaluated at acceptance. Quantities may exceed the quote; orderedQty never exceeds the quoted quantity, so remaining is never negative.',
-} as const;
-
 export type QuoteQuantityConstraint = {
   minQuantity: number;
   quantityStep: number;

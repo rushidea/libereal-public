@@ -22,7 +22,7 @@ export async function GET() {
   }
 
   const user = await prisma.user.findUnique({
-    where: { id: pending.targetUserId },
+    where: { id: pending.targetUserId, deactivatedAt: null },
     select: { email: true },
   });
 
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     }
 
     const user = await prisma.user.findUnique({
-      where: { id: pending.targetUserId },
+      where: { id: pending.targetUserId, deactivatedAt: null },
       select: { id: true, email: true, password: true },
     });
 
@@ -102,45 +102,67 @@ export async function POST(req: NextRequest) {
 
     const registration = await consumePendingRegistration(user.id, pending.registrationToken);
     if (registration) {
-      const institutionProfile: InstitutionProfileInput = {
-        institutionType: registration.institutionType?.trim() || (registration.school.trim() ? '高校' : '待补充'),
-        institutionName: registration.institutionName?.trim() || registration.school.trim() || registration.fullInstitution.trim(),
-        institutionUnit: registration.institutionUnit?.trim() || registration.college.trim(),
-        department: registration.department?.trim() || registration.major.trim(),
-        institutionFacility: registration.institutionFacility?.trim() || registration.building.trim(),
-        piLab: registration.piLab.trim(),
-        affiliatedLab: registration.affiliatedLab?.trim() || null,
-      };
-      const legacy = buildLegacySchoolFields(institutionProfile);
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          name: registration.name.trim(),
-          phone: registration.phone,
-          phoneVerifiedAt: new Date(),
-          phoneLastChangedAt: new Date(),
-          institution: buildLegacyInstitution(institutionProfile),
-          institutionType: institutionProfile.institutionType,
-          institutionName: institutionProfile.institutionName,
-          institutionUnit: institutionProfile.institutionUnit,
-          department: institutionProfile.department,
-          institutionFacility: institutionProfile.institutionFacility,
-          school: legacy.school,
-          college: legacy.college,
-          major: legacy.major,
-          building: legacy.building,
-          piLab: institutionProfile.piLab,
-          affiliatedLab: institutionProfile.affiliatedLab,
-          emailVerified: new Date(),
-          legalAcceptedAt: registration.legalAcceptedAt
-            ? new Date(registration.legalAcceptedAt)
-            : new Date(),
-          legalAcceptedIds: JSON.stringify(registration.acceptedLegalIds),
-          legalAcceptedSnapshot: registration.legalAcceptedSnapshot
-            ? JSON.stringify(registration.legalAcceptedSnapshot)
-            : null,
-        },
-      });
+      const hasStage2Profile = Boolean(registration.phone?.trim() && registration.piLab?.trim());
+      if (hasStage2Profile) {
+        const institutionProfile: InstitutionProfileInput = {
+          institutionType: registration.institutionType?.trim() || (registration.school?.trim() ? '高校' : '待补充'),
+          institutionName: registration.institutionName?.trim() || registration.school?.trim() || registration.fullInstitution?.trim() || '',
+          institutionUnit: registration.institutionUnit?.trim() || registration.college?.trim() || '',
+          department: registration.department?.trim() || registration.major?.trim() || '',
+          institutionFacility: registration.institutionFacility?.trim() || registration.building?.trim() || '',
+          piLab: registration.piLab!.trim(),
+          affiliatedLab: registration.affiliatedLab?.trim() || null,
+        };
+        const legacy = buildLegacySchoolFields(institutionProfile);
+        await prisma.user.update({
+          where: { id: user.id },
+          data: {
+            name: registration.name.trim(),
+            phone: registration.phone,
+            phoneVerifiedAt: new Date(),
+            phoneLastChangedAt: new Date(),
+            institution: buildLegacyInstitution(institutionProfile),
+            institutionType: institutionProfile.institutionType,
+            institutionName: institutionProfile.institutionName,
+            institutionUnit: institutionProfile.institutionUnit,
+            department: institutionProfile.department,
+            institutionFacility: institutionProfile.institutionFacility,
+            school: legacy.school,
+            college: legacy.college,
+            major: legacy.major,
+            building: legacy.building,
+            piLab: institutionProfile.piLab,
+            affiliatedLab: institutionProfile.affiliatedLab,
+            emailVerified: new Date(),
+            legalAcceptedAt: registration.legalAcceptedAt
+              ? new Date(registration.legalAcceptedAt)
+              : new Date(),
+            legalAcceptedIds: JSON.stringify(registration.acceptedLegalIds),
+            legalAcceptedSnapshot: registration.legalAcceptedSnapshot
+              ? JSON.stringify(registration.legalAcceptedSnapshot)
+              : null,
+          },
+        });
+      } else {
+        const currentUser = await prisma.user.findUnique({
+          where: { id: user.id },
+          select: { name: true },
+        });
+        await prisma.user.update({
+          where: { id: user.id },
+          data: {
+            ...(!currentUser?.name?.trim() && registration.name.trim() ? { name: registration.name.trim() } : {}),
+            emailVerified: new Date(),
+            legalAcceptedAt: registration.legalAcceptedAt
+              ? new Date(registration.legalAcceptedAt)
+              : new Date(),
+            legalAcceptedIds: JSON.stringify(registration.acceptedLegalIds),
+            legalAcceptedSnapshot: registration.legalAcceptedSnapshot
+              ? JSON.stringify(registration.legalAcceptedSnapshot)
+              : null,
+          },
+        });
+      }
     }
 
     await clearPendingOAuthLinkCookie();

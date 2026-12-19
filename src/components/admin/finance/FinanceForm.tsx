@@ -5,7 +5,8 @@ import type { FinanceInput } from '@/lib/finance-actions';
 import type { FinanceWorkspace } from '@/lib/finance-workspace';
 import { invoicePeriodAt } from '@/lib/finance-invoice-timeline';
 import DocumentDigestField from '@/components/admin/purchases/DocumentDigestField';
-import { button, cents, field, money, primary } from '@/components/admin/purchases/PurchaseLineForm';
+import { button, cents, field, money, primary, workbenchCard } from '@/components/admin/purchases/PurchaseLineForm';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export const actionLabels = {
   verify_bank_receipt: '核验银行到账原件', record_customer_receipt: '分摊银行回款', post_existing: '核销既有到账',
@@ -134,7 +135,7 @@ export default function FinanceForm({ view, action, initialPlanId, busy, onPrevi
 
   const poSelect = <label className="grid gap-1">对应采购单<select className={field} name="purchaseOrderId" value={poId} required onChange={e => setPoId(e.target.value)}>
     {view.purchases.map(row => <option key={row.id} value={row.id}>{row.supplier ?? '供方待核'} · {row.id}</option>)}</select></label>;
-  return <form className="space-y-4 rounded border border-slate-200 p-4 text-sm" onSubmit={async event => {
+  return <form className={`space-y-4 text-sm tabular-nums ${workbenchCard}`} onSubmit={async event => {
     event.preventDefault();
     try {
       const data: Record<string, unknown> = {};
@@ -169,7 +170,7 @@ export default function FinanceForm({ view, action, initialPlanId, busy, onPrevi
       await onPreview({ orderId: view.orderId, version: view.version, requestId: crypto.randomUUID(), action, data });
     } catch (error) { onError(error instanceof Error ? error.message : '请核对填写内容'); }
   }}>
-    <h3 className="font-semibold">{actionLabels[action]}</h3>
+    <h3 className={`font-semibold ${uiSurfaces.titleText}`}>{actionLabels[action]}</h3>
     <fieldset className="grid gap-3 sm:grid-cols-2" disabled={busy}>
       {action === 'verify_receivable_principal' && <>
         <Amount name="amountCents" label="原凭证记载的应收金额"/>
@@ -294,7 +295,7 @@ export default function FinanceForm({ view, action, initialPlanId, busy, onPrevi
         {action === 'record_invoice' && (reservation?.length ? <p>全额开票可沿用已核未开明细。分次开票请填写本次各行实际数量和金额。</p>
           : <p>所填票面日期的未开份额待核，请核对当日适用的原安排。</p>)}
         {!coverageChoices.length && <p>请按原件核对适用日期、商品和数量。</p>}
-        {coverageChoices.map(({ proof, lines, maxCents }) => <fieldset key={proof.id} className="space-y-2 rounded border p-3">
+        {coverageChoices.map(({ proof, lines, maxCents }) => <fieldset key={proof.id} className="space-y-2 rounded-[var(--brand-border-radius)] border border-[var(--surface-border)] p-3">
           <legend>{proof.reference} · {dateLabel(proof.occurredAt)}</legend>
           <label className="grid gap-1">归入本书证的金额（元）
             <input name={'coverage:amount:' + proof.id} type="number" min="0.01" step="0.01" max={maxCents === undefined ? undefined : maxCents / 100} className={field}/>

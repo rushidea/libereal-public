@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Bell, Menu, Plus, Search, X, User, ChevronDown, ChevronRight, LogOut, Package, Sun, Moon, Sunset, ArrowLeft, Shield } from 'lucide-react';
+import { Bell, Menu, Plus, Search, X, User, ChevronDown, LogOut, Package, Sun, Moon, Sunset, Shield } from 'lucide-react';
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useTheme } from './ThemeProvider';
@@ -11,10 +11,11 @@ import CartPopover from './CartPopover';
 import QuickOrderModal from './QuickOrderModal';
 import HeaderSearchField from './HeaderSearchField';
 import UserAvatar from './UserAvatar';
-import DesktopSiteNavigation from './DesktopSiteNavigation';
+import DesktopSiteNavigation, { useNavigationHoverIntent } from './DesktopSiteNavigation';
 import MobileSiteMenu from './mobile/MobileSiteMenu';
 import type { SiteNavigationId } from '@/data/site-navigation';
 import { formatBadgeCount } from '@/lib/design-vocabulary';
+import { EmptyState } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { useCustomerNotifications } from '@/context/CustomerNotificationsContext';
 import { InquiryIdText } from '@/components/InquiryIdDisplay';
@@ -23,54 +24,31 @@ const headerMutedText = 'text-[var(--brand-color-text-secondary)] dark:text-[var
 const headerPrimaryText = 'text-[var(--brand-color-text)] dark:text-[var(--brand-color-header-nav)]';
 const headerInteractiveText = 'text-[var(--brand-color-text-interactive)]';
 const headerInteractiveHover = 'hover:text-[var(--brand-color-text-interactive-hover)]';
-const headerInteractiveActive = 'text-[var(--brand-color-text-interactive-active)]';
 const headerIconText = `${headerMutedText} pointer-events-none`;
 const headerInteractiveIcon = `${headerInteractiveText} pointer-events-none`;
 const headerAction = `cursor-pointer select-none touch-manipulation rounded-[var(--brand-border-radius)] ${uiSurfaces.focusRing} active:bg-[var(--brand-color-bg-active)]`;
 const popupSurface = `${uiSurfaces.panelStrong} rounded-[var(--brand-border-radius)] border-[var(--brand-color-border)]`;
 const popupSection = 'border-[var(--brand-color-border-secondary)]';
 const popupItem = `${uiSurfaces.focusRing} ${headerPrimaryText} hover:bg-[var(--brand-color-bg-hover)] ${headerInteractiveHover}`;
-const notificationBadge = 'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-error)] px-1 text-[10px] font-bold leading-none tabular-nums text-[var(--brand-color-text-on-primary)]';
+const notificationBadge = 'absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-error)] px-1 text-[length:var(--type-card-meta)] font-medium leading-none tabular-nums text-[var(--brand-color-text-on-primary)]';
 
 interface AdaptiveHeaderProps {
   showNav?: boolean;
   onSearch?: (q: string) => void;
+  searchQuery?: string;
   showQuickOrder?: boolean;
   onQuickOrderToggle?: () => void;
   isAdmin?: boolean;
-  showProductNav?: boolean;
-  productCategories?: Array<{ name: string; sub: Array<{ name: string; child?: string[] }> }>;
-  onL1Click?: (index: number) => void;
-  onL2Click?: (l1: { name: string; sub: Array<{ name: string; child?: string[] }> }, l2Index: number) => void;
-  onL3Click?: (child: string) => void;
-  l1Index?: number | null;
-  l2Index?: number | null;
-  l3Type?: string;
-  menuOpen?: boolean;
-  onMenuOpenChange?: (open: boolean) => void;
-  hoverL2Open?: boolean;
-  onHoverL2OpenChange?: (open: boolean) => void;
 }
 
 export default function AdaptiveHeader({
   showNav = true,
   onSearch,
+  searchQuery,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   showQuickOrder = false,
   onQuickOrderToggle,
   isAdmin = false,
-  showProductNav = false,
-  productCategories = [],
-  onL1Click,
-  onL2Click,
-  onL3Click,
-  l1Index = null,
-  l2Index = null,
-  l3Type = '',
-  menuOpen = false,
-  onMenuOpenChange,
-  hoverL2Open = false,
-  onHoverL2OpenChange,
 }: AdaptiveHeaderProps) {
   const router = useRouter();
   const { data: session } = useSession();
@@ -82,12 +60,30 @@ export default function AdaptiveHeader({
   const [showQuickOrderModal, setShowQuickOrderModal] = useState(false);
   const [mobileSearchExpanded, setMobileSearchExpanded] = useState(false);
   const [isMobileWidth, setIsMobileWidth] = useState(false);
-  const [searchDraft, setSearchDraft] = useState('');
-  const [hoverL3Open, setHoverL3Open] = useState(false);
+  const syncedQuery = searchQuery ?? '';
+  const [searchState, setSearchState] = useState({ synced: syncedQuery, draft: syncedQuery });
+  const searchDraft = searchState.synced === syncedQuery ? searchState.draft : syncedQuery;
+  const setSearchDraft = useCallback((next: string) => {
+    setSearchState({ synced: syncedQuery, draft: next });
+  }, [syncedQuery]);
   const [activeNavId, setActiveNavId] = useState<SiteNavigationId | null>(null);
   const [mobileSiteMenuOpen, setMobileSiteMenuOpen] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
   const [headerScrolled, setHeaderScrolled] = useState(false);
+  const { cancelHover, scheduleHover } = useNavigationHoverIntent();
+
+  const changeActiveNav = useCallback((id: SiteNavigationId | null, hover = false) => {
+    if (hover) {
+      scheduleHover(() => setActiveNavId(id));
+      return;
+    }
+    cancelHover();
+    setActiveNavId(id);
+  }, [cancelHover, scheduleHover]);
+
+  useEffect(() => {
+    if (!showNav) cancelHover();
+  }, [cancelHover, showNav]);
 
   // 8/4：header 固定 + 滚动隐藏（仅移动端 <1024px，桌面端始终固定显示）
   // 向下滚动隐藏让内容延伸到顶部，向上滚动/回顶显示
@@ -144,50 +140,6 @@ export default function AdaptiveHeader({
   const userRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const menuCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const l2CloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const l3CloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const openProductMenu = () => {
-    if (menuCloseTimerRef.current) {
-      clearTimeout(menuCloseTimerRef.current);
-      menuCloseTimerRef.current = null;
-    }
-    onMenuOpenChange?.(true);
-  };
-
-  const closeProductMenu = () => {
-    menuCloseTimerRef.current = setTimeout(() => onMenuOpenChange?.(false), 150);
-  };
-
-  const openL2Menu = () => {
-    if (l2CloseTimerRef.current) {
-      clearTimeout(l2CloseTimerRef.current);
-      l2CloseTimerRef.current = null;
-    }
-    onHoverL2OpenChange?.(true);
-  };
-
-  const closeL2Menu = () => {
-    l2CloseTimerRef.current = setTimeout(() => onHoverL2OpenChange?.(false), 150);
-  };
-
-  const openL3Menu = () => {
-    if (l3CloseTimerRef.current) clearTimeout(l3CloseTimerRef.current);
-    setHoverL3Open(true);
-  };
-
-  const closeL3Menu = () => {
-    l3CloseTimerRef.current = setTimeout(() => setHoverL3Open(false), 150);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (menuCloseTimerRef.current) clearTimeout(menuCloseTimerRef.current);
-      if (l2CloseTimerRef.current) clearTimeout(l2CloseTimerRef.current);
-      if (l3CloseTimerRef.current) clearTimeout(l3CloseTimerRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     if (!session?.user) return;
@@ -199,9 +151,9 @@ export default function AdaptiveHeader({
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
-      const target = e.target as Element;
-      if (activeNavId && !target.closest('[data-site-nav]')) {
-        setActiveNavId(null);
+      const target = e.target;
+      if (!(target instanceof Element) || !target.closest('[data-site-nav]')) {
+        changeActiveNav(null);
       }
       if (showUserMenu && userRef.current && !userRef.current.contains(e.target as Node)) {
         setShowUserMenu(false);
@@ -212,7 +164,7 @@ export default function AdaptiveHeader({
     };
     document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
-  }, [activeNavId, showUserMenu, showNotifMenu]);
+  }, [changeActiveNav, showUserMenu, showNotifMenu]);
 
   useEffect(() => {
     if (mobileSearchExpanded && searchInputRef.current) {
@@ -223,14 +175,14 @@ export default function AdaptiveHeader({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !(e.target instanceof Element && e.target.closest('[aria-modal="true"]'))) {
-        setActiveNavId(null);
+        changeActiveNav(null);
         setShowUserMenu(false);
         setShowNotifMenu(false);
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [changeActiveNav]);
 
   const unreadBadge = formatBadgeCount(unreadCount);
   const name = session?.user?.name ?? session?.user?.email ?? '用户';
@@ -256,9 +208,15 @@ export default function AdaptiveHeader({
     if (!el) return;
 
     const syncHeight = () => {
+      if (headerHidden) {
+        // Keep --site-header-height steady so the spacer never jumps scrollY; only zero visible height.
+        document.documentElement.style.setProperty('--site-header-visible-height', '0px');
+        return;
+      }
       const height = Math.ceil(el.getBoundingClientRect().height);
       if (height > 0) {
         document.documentElement.style.setProperty('--site-header-height', `${height}px`);
+        document.documentElement.style.setProperty('--site-header-visible-height', `${height}px`);
       }
     };
 
@@ -270,7 +228,7 @@ export default function AdaptiveHeader({
       observer.disconnect();
       window.removeEventListener('resize', syncHeight);
     };
-  }, [showNav, showProductNav, menuOpen, isMobileWidth]);
+  }, [showNav, isMobileWidth, headerHidden]);
 
   return (
     <>
@@ -313,7 +271,7 @@ export default function AdaptiveHeader({
                 suppressHydrationWarning
               />
               {isAdmin && (
-                <span className={`inline-flex shrink-0 items-center gap-0.5 px-1.5 text-xs font-medium ${uiSurfaces.badgeInfo}`}>
+                <span className={`inline-flex shrink-0 items-center gap-0.5 px-1.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.badgeInfo}`}>
                   <Shield className="h-3 w-3" /> 管理
                 </span>
               )}
@@ -380,10 +338,13 @@ export default function AdaptiveHeader({
                     value={searchDraft}
                     onChange={setSearchDraft}
                     onSubmit={submitSearch}
+                    onClear={() => {
+                      if (syncedQuery) handleSearch('');
+                    }}
                     onEscape={() => setMobileSearchExpanded(false)}
                     enableSuggestions
                     wrapperClassName={`relative ${isMobileWidth ? 'min-w-0 flex-1' : 'w-64 md:w-80'}`}
-                    inputClassName={`w-full pl-10 pr-4 text-sm ${uiSurfaces.input}`}
+                    inputClassName={`w-full pl-10 ${searchDraft ? 'pr-10' : 'pr-4'} text-[length:var(--type-body)] ${uiSurfaces.input}`}
                     inputRef={searchInputRef}
                     showSearchIcon
                     autoFocus
@@ -446,9 +407,12 @@ export default function AdaptiveHeader({
                 value={searchDraft}
                 onChange={setSearchDraft}
                 onSubmit={submitSearch}
+                onClear={() => {
+                  if (syncedQuery) handleSearch('');
+                }}
                 enableSuggestions
                 wrapperClassName="relative w-full max-w-md"
-                inputClassName={`w-full h-9 px-4 text-sm ${uiSurfaces.inputCompact}`}
+                inputClassName={`w-full h-9 pl-4 ${searchDraft ? 'pr-10' : 'pr-4'} text-[length:var(--type-body)] ${uiSurfaces.inputCompact}`}
               />
             </div>
 
@@ -476,6 +440,9 @@ export default function AdaptiveHeader({
                   <button
                     onClick={() => setShowNotifMenu(v => !v)}
                     className={`relative rounded-[var(--brand-border-radius)] p-1.5 transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
+                    type="button"
+                    aria-label="消息中心"
+                    aria-expanded={showNotifMenu}
                     title="消息中心"
                   >
                     <Bell size={18} className={bellClass} />
@@ -487,15 +454,15 @@ export default function AdaptiveHeader({
                   </button>
 
                   {showNotifMenu && (
-                    <div data-header-popup className={`absolute right-0 top-full z-[100] mt-2 w-80 origin-top-right overflow-hidden ${uiSurfaces.popoverEnter} ${popupSurface}`}>
+                    <div data-header-popup className={`absolute right-0 top-full z-[100] mt-2 w-80 max-w-[calc(100dvw-32px)] origin-top-right overflow-hidden ${uiSurfaces.popoverEnter} ${popupSurface}`}>
                       <div data-header-popup-section className={`flex items-center justify-between border-b px-4 py-3 ${popupSection}`}>
-                        <p className={`text-sm font-semibold ${headerPrimaryText}`}>未读消息</p>
-                        <Link href="/account/notifications" onClick={() => setShowNotifMenu(false)} className={`text-xs font-medium ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>
+                        <p className={`text-[length:var(--type-body)] font-medium ${headerPrimaryText}`}>未读消息</p>
+                        <Link href="/account/notifications" onClick={() => setShowNotifMenu(false)} className={`text-[length:var(--type-meta)] font-medium ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>
                           查看全部
                         </Link>
                       </div>
                       {recentNotifs.length === 0 ? (
-                        <div data-header-popup-body className={`px-4 py-8 text-center text-sm ${uiSurfaces.mutedText}`}>暂无未读消息</div>
+                        <div data-header-popup-body><EmptyState title="暂无未读消息" icon={<Bell size={18} />} className="px-4" /></div>
                       ) : (
                         <div data-header-popup-body className="py-1 max-h-80 overflow-y-auto">
                           {recentNotifs.map((n) => (
@@ -507,8 +474,8 @@ export default function AdaptiveHeader({
                             >
                               <div className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-error)]" />
                               <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-medium">{n.title}</p>
-                                <InquiryIdText text={n.content} className={`mt-0.5 block text-xs ${uiSurfaces.mutedText}`} />
+                                <p className="truncate text-[length:var(--type-body)] font-medium">{n.title}</p>
+                                <InquiryIdText text={n.content} className={`mt-0.5 block text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`} />
                               </div>
                             </Link>
                           ))}
@@ -522,11 +489,13 @@ export default function AdaptiveHeader({
               {session?.user ? (
                 <div className="relative" ref={userRef}>
                   <button
+                    type="button"
+                    aria-expanded={showUserMenu}
                     onClick={() => { setShowUserMenu(v => !v); setShowNotifMenu(false); }}
                     className={`flex h-9 items-center gap-2 rounded-[var(--brand-border-radius)] px-2 transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
                   >
                     <UserAvatar src={session.user.image} name={name} />
-                    <span className={`max-w-[120px] truncate text-sm font-medium ${headerPrimaryText}`}>
+                    <span className={`max-w-[120px] truncate text-[length:var(--type-body)] font-medium ${headerPrimaryText}`}>
                       {name}
                     </span>
                     <ChevronDown className={`h-4 w-4 ${headerMutedText}`} />
@@ -535,18 +504,18 @@ export default function AdaptiveHeader({
                   {showUserMenu && (
                     <div data-header-popup className={`absolute right-0 top-full z-[210] mt-2 w-52 origin-top-right overflow-hidden ${uiSurfaces.popoverEnter} ${popupSurface}`}>
                       <div data-header-popup-section className={`border-b px-4 py-3 ${popupSection}`}>
-                        <p className={`truncate text-sm font-semibold ${headerPrimaryText}`}>{name}</p>
-                        <p className={`mt-0.5 truncate text-xs ${uiSurfaces.mutedText}`}>{session.user.email}</p>
+                        <p className={`truncate text-[length:var(--type-body)] font-medium ${headerPrimaryText}`}>{name}</p>
+                        <p className={`mt-0.5 truncate text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>{session.user.email}</p>
                       </div>
                       <div data-header-popup-body className="py-1">
-                        <Link href="/account/orders" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors ${popupItem}`}>
+                        <Link href="/account/orders" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-[length:var(--type-body)] transition-colors ${popupItem}`}>
                           <Package className={`h-4 w-4 ${headerMutedText}`} /> 我的订单
                         </Link>
-                        <Link href="/account" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors ${popupItem}`}>
+                        <Link href="/account" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-[length:var(--type-body)] transition-colors ${popupItem}`}>
                           <User className={`h-4 w-4 ${headerMutedText}`} /> 我的账户
                         </Link>
                         {role === 'admin' && (
-                          <Link href="/admin" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium transition-colors ${popupItem}`}>
+                          <Link href="/admin" onClick={() => setShowUserMenu(false)} className={`flex items-center gap-2.5 px-4 py-2.5 text-[length:var(--type-body)] font-medium transition-colors ${popupItem}`}>
                             <Shield className={`h-4 w-4 ${headerMutedText}`} /> 管理后台
                           </Link>
                         )}
@@ -560,15 +529,15 @@ export default function AdaptiveHeader({
                 </div>
               ) : (
                 <div className="flex items-center gap-2">
-                  <Link href="/login" className={`text-sm font-medium transition-colors ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>登录</Link>
-                  <Link href="/register" className={`${uiSurfaces.buttonPrimary} !min-h-0 h-9 px-4 text-sm`}>注册</Link>
+                  <Link href="/login" className={`text-[length:var(--type-body)] font-medium transition-colors ${headerInteractiveText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>登录</Link>
+                  <Link href="/register" className={`${uiSurfaces.buttonPrimary} !min-h-0 h-9 px-4 text-[length:var(--type-body)]`}>注册</Link>
                 </div>
               )}
 
               {!isAdmin && (
                 <button
                   onClick={handleQuickOrderClick}
-                  className={`${uiSurfaces.buttonSecondary} !min-h-0 h-9 px-3 text-sm`}
+                  className={`${uiSurfaces.buttonSecondary} !min-h-0 h-9 px-3 text-[length:var(--type-body)]`}
                 >
                   <Plus size={15} /> 快速下单
                 </button>
@@ -581,144 +550,9 @@ export default function AdaptiveHeader({
           {showNav && (
             <DesktopSiteNavigation
               activeNavId={activeNavId}
-              onActiveNavChange={setActiveNavId}
+              onActiveNavChange={changeActiveNav}
               onQuickOrder={handleQuickOrderClick}
             />
-          )}
-
-          {showProductNav && productCategories.length > 0 && (
-            <div id="products-nav" className="hidden border-t border-[var(--brand-color-primary-border)] lg:block">
-              <div className="max-w-6xl mx-auto px-4 flex items-center flex-wrap py-1.5 gap-x-3 gap-y-1">
-              <Link href="/" className={`flex flex-shrink-0 items-center gap-1.5 text-sm ${headerMutedText} ${headerInteractiveHover} ${uiSurfaces.focusRing}`}>
-                <ArrowLeft size={14} /> 返回主页
-              </Link>
-
-              <span className={uiSurfaces.mutedText}>—</span>
-
-              <div
-                className="relative flex-shrink-0"
-                onMouseEnter={openProductMenu}
-                onMouseLeave={closeProductMenu}
-              >
-                <Link href="/products" className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
-                  产品中心
-                  <ChevronDown size={14} className={`transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
-                </Link>
-                <div
-                  data-nav-dropdown
-                  data-nav-open={menuOpen ? 'true' : 'false'}
-                  className={`absolute top-full left-0 pt-1 z-[70] transition-all duration-200 ${menuOpen ? 'opacity-100 visible pointer-events-auto' : 'opacity-0 invisible pointer-events-none'}`}
-                >
-                  <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-48 overflow-y-auto py-2 ${popupSurface}`}>
-                    {productCategories.map((c, i) => (
-                      <button key={c.name} onClick={() => onL1Click?.(i)}
-                        className={`flex w-full items-center justify-between px-4 py-2 text-left text-sm ${popupItem}`}>
-                        {c.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {l1Index !== null && productCategories[l1Index] && (
-                <>
-                  <span className={uiSurfaces.mutedText}>—</span>
-                  <div
-                    className="relative flex-shrink-0"
-                    onMouseEnter={openL2Menu}
-                    onMouseLeave={closeL2Menu}
-                  >
-                    <Link href={`/products?cat=${encodeURIComponent(productCategories[l1Index].name)}`}
-                      className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
-                      {productCategories[l1Index].name}
-                      {productCategories[l1Index].sub.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL2Open ? 'rotate-180' : ''}`} />}
-                    </Link>
-                    {productCategories[l1Index].sub.length > 0 && (
-                      <div
-                        data-nav-submenu
-                        data-nav-open={hoverL2Open ? 'true' : 'false'}
-                        className={`absolute top-full left-0 pt-1 z-[70] transition-all duration-200 ${hoverL2Open ? 'opacity-100 visible pointer-events-auto' : 'opacity-0 invisible pointer-events-none'}`}
-                      >
-                        <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-56 overflow-y-auto py-2 ${popupSurface}`}>
-                          {productCategories[l1Index].sub.map((s, j) => (
-                            <button key={s.name} onClick={() => onL2Click?.(productCategories[l1Index], j)}
-                              className={`flex w-full items-center justify-between px-4 py-2 text-left text-sm ${popupItem}`}>
-                              {s.name}
-                              {s.child && <ChevronRight size={12} className={headerMutedText} />}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-
-              {l2Index !== null && productCategories[l1Index ?? 0]?.sub[l2Index] && (() => {
-                const l2Item = productCategories[l1Index ?? 0].sub[l2Index];
-                const l1Name = productCategories[l1Index ?? 0].name;
-                return (
-                  <>
-                    <span className={uiSurfaces.mutedText}>—</span>
-                    <div
-                      className="relative flex-shrink-0"
-                      onMouseEnter={openL3Menu}
-                      onMouseLeave={closeL3Menu}
-                    >
-                      <Link href={`/products?cat=${encodeURIComponent(l1Name)}&sub=${encodeURIComponent(l2Item.name)}`}
-                        className={`flex items-center gap-1 rounded-[var(--brand-border-radius)] px-2 py-1 text-sm font-medium ${headerInteractiveText} ${headerInteractiveHover} hover:bg-[var(--brand-color-primary-bg)] ${uiSurfaces.focusRing}`}>
-                        {l2Item.name}
-                        {l2Item.child && l2Item.child.length > 0 && <ChevronDown size={14} className={`transition-transform ${hoverL3Open ? 'rotate-180' : ''}`} />}
-                      </Link>
-                      {l2Item.child && l2Item.child.length > 0 && (
-                        <div
-                          data-nav-submenu
-                          data-nav-open={hoverL3Open ? 'true' : 'false'}
-                          className={`absolute top-full left-0 pt-1 z-[70] transition-all duration-200 ${hoverL3Open ? 'opacity-100 visible pointer-events-auto' : 'opacity-0 invisible pointer-events-none'}`}
-                        >
-                          <div data-header-popup className={`max-h-[calc(100vh-8rem)] w-48 overflow-y-auto py-2 ${popupSurface}`}>
-                            {l2Item.child.map((child) => (
-                              <button
-                                key={child}
-                                onClick={() => onL3Click?.(child)}
-                                className={`w-full px-4 py-2 text-left text-sm ${popupItem} ${l3Type === child ? `bg-[var(--brand-color-primary-bg)] font-medium ${headerInteractiveActive}` : ''}`}
-                              >
-                                {child}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    {l3Type && (
-                      <>
-                        <span className={uiSurfaces.mutedText}>—</span>
-                        <span className={`flex-shrink-0 text-sm font-medium ${headerInteractiveActive}`}>{l3Type}</span>
-                      </>
-                    )}
-                  </>
-                );
-              })()}
-
-              <div className="ml-auto flex items-center gap-1">
-                <button
-                  onClick={toggleTheme}
-                  className={`flex items-center justify-center rounded-[var(--brand-border-radius)] p-1.5 transition-colors hover:bg-[var(--brand-color-primary-bg-hover)] ${uiSurfaces.focusRing}`}
-                  title={theme === 'light' ? '浅色模式' : theme === 'dark' ? '深色模式' : '跟随系统'}
-                >
-                  {!mounted ? (
-                    <Sunset size={16} className={headerMutedText} />
-                  ) : theme === 'light' ? (
-                    <Sun size={16} className="text-[var(--brand-color-warning)]" />
-                  ) : theme === 'dark' ? (
-                    <Moon size={16} className={headerMutedText} />
-                  ) : (
-                    <Sunset size={16} className="text-[var(--brand-color-warning-text)]" />
-                  )}
-                </button>
-              </div>
-            </div>
-            </div>
           )}
         </div>
       </header>

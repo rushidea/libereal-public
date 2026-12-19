@@ -6,6 +6,7 @@ type ProductPriceFields = {
 type ProductDisplayFields = ProductPriceFields & {
   brand?: string | null;
   originalPrice?: number | null;
+  pricingMode?: string | null;
 };
 
 export type ProductDisplayPrice = {
@@ -26,12 +27,13 @@ export type UserEligibilityFlags = {
   isNewUser?: boolean;
   isFrozen?: boolean;
   isBlacklisted?: boolean;
+  registrationStage?: string | null;
 };
 
 /**
  * 是否为"已激活的正式会员"：管理员审核通过(approvalStatus=approved)、
- * 非新用户(isNewUser=false)、未冻结、未黑名单。
- * 仅此类用户可下发会员价；其余（未登录 / 已注册未确认 / 冻结等）一律按访客展示。
+ * 非新用户(isNewUser=false)、未冻结、未黑名单、且已完成阶段二注册资料。
+ * 仅此类用户可下发会员价；其余（未登录 / 未完善资料 / 已注册未确认 / 冻结等）一律按访客展示。
  */
 export function isFormalMemberUser(user: UserEligibilityFlags | null | undefined): boolean {
   return Boolean(
@@ -39,7 +41,8 @@ export function isFormalMemberUser(user: UserEligibilityFlags | null | undefined
       user.approvalStatus === 'approved' &&
       !user.isNewUser &&
       !user.isFrozen &&
-      !user.isBlacklisted,
+      !user.isBlacklisted &&
+      user.registrationStage !== 'email_verified',
   );
 }
 
@@ -81,6 +84,15 @@ export function getProductDisplayPrice(
   product: ProductDisplayFields,
   options: ProductDisplayPriceOptions = {},
 ): ProductDisplayPrice {
+  if (product.pricingMode === 'inquiry') {
+    return {
+      salePrice: 0,
+      showGuestDiscount: false,
+      isPromo: false,
+      hasPrice: false,
+    };
+  }
+
   const promotionalPrice = normalizePrice(product.promotionalPrice);
   const catalogPrice = normalizePrice(product.price);
   const originalPrice = normalizePrice(product.originalPrice);

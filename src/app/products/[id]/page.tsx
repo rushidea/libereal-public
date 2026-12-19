@@ -1,3 +1,4 @@
+import { productPool, storefrontStock, variantPool, type Pool } from '@/lib/inventory/fulfillment-decision';
 import type { Metadata } from 'next';
 import type { Prisma } from '@prisma/client';
 import Link from 'next/link';
@@ -9,21 +10,26 @@ import {
   usesCatalogPrefixVariantFallback,
 } from '@/lib/product-variant-lookup';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
-import { attachDisplayPrice, attachDisplayPrices, attachVariantsDisplayPrice, resolveIsFormalMember } from '@/lib/product-display';
-import { getProductDisplayPrice } from '@/lib/product-pricing';
+import { attachDisplayPrice, attachDisplayPrices, attachVariantsDisplayPrice, isProtectedBrandProduct, resolveBrandDisplayPolicy, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
+import { computeBrandDefaultPrice } from '@/lib/supplier-quote-policy';
+import { getSafeProductDocumentUrl } from '@/lib/product-detail-content';
 import { getProductImageUrl } from '@/lib/productImage';
+import { getProductReferenceImages } from '@/lib/product-reference-images';
 import JsonLd from '@/components/JsonLd';
 import { buildBreadcrumbListJsonLd, buildProductJsonLd } from '@/lib/seo/json-ld';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
 import { noindexFollowRobots } from '@/lib/seo/robots';
-import { canonicalSiteUrl } from '@/lib/site-url';
-import { buildProductSeoTitle } from '@/lib/seo/product-title';
+import { canonicalSiteUrl, toAbsoluteCanonicalUrl } from '@/lib/site-url';
+import { buildProductSeoDescription, buildProductSeoTitle } from '@/lib/seo/product-title';
 import ProductDetailClient from './ProductDetailClient';
+import { computeStorefrontPointsBadge } from '@/lib/storefront-points-badge';
 import { Product } from '@/types/Product';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
-import { productCategories } from '@/data/categories';
+import Breadcrumb from '@/components/Breadcrumb';
+import { buildProductChoiceBreadcrumbItems } from '@/lib/product-breadcrumbs';
+import { mergeProductPackageOptions, sortProductVariants } from '@/lib/product-variants';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -35,6 +41,7 @@ const productDetailSelect = {
   catalogNumber: true,
   name: true,
   brand: true,
+  brandRecordId: true,
   subBrand: true,
   price: true,
   originalPrice: true,
@@ -46,6 +53,7 @@ const productDetailSelect = {
   spec: true,
   salesUnit: true,
   target: true,
+  aliases: true,
   host: true,
   applications: true,
   reactivity: true,
@@ -56,11 +64,13 @@ const productDetailSelect = {
   speciesPredicted: true,
   inStock: true,
   stockQuantity: true,
+  inventoryAccounts: productPool,
   deletedAt: true,
   leadTime: true,
   imageUrl: true,
   casNumber: true,
   pricingMode: true,
+  isListed: true,
   hazardous: true,
   cloneNumber: true,
   purity: true,
@@ -74,6 +84,15 @@ const productDetailSelect = {
   storageBuffer: true,
   expiryDate: true,
   lotNumber: true,
+  attributes: {
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    select: { id: true, key: true, label: true, value: true, unit: true, sortOrder: true },
+  },
+  documents: {
+    where: { type: { in: ['datasheet', 'manual'] } },
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    select: { id: true, type: true, title: true, url: true, language: true, sortOrder: true },
+  },
   // costPrice: false — admin only
 } satisfies Prisma.ProductSelect;
 
@@ -89,11 +108,11 @@ async function findProductForDetail(id: string, brand?: string): Promise<{
     select: productDetailSelect,
   });
 
-  if (productById?.deletedAt) {
+  if (productById && (productById.deletedAt || !productById.isListed || productById.hazardous)) {
     return { product: null, choices: [] };
   }
 
-  if (productById && !productById.hazardous && (!brand || productById.brand === brand)) {
+  if (productById && (!brand || productById.brand === brand)) {
     return { product: productById, choices: [] };
   }
 
@@ -139,15 +158,42 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (!product) notFound();
 
   const title = buildProductSeoTitle(product.name, product.brand, product.catalogNumber);
-  const description =
-    product.description?.trim() ||
-    `${product.brand} ${product.name}（货号 ${product.catalogNumber}）${product.category ? `，${product.category}` : ''}${product.target ? `，靶点 ${product.target}` : ''}。LIBEREAL 生物试剂采购平台。`;
+  const description = buildProductSeoDescription({
+    name: product.name,
+    brand: product.brand,
+    catalogNumber: product.catalogNumber,
+    description: product.description,
+    category: product.category,
+    target: product.target,
+    spec: product.spec,
+  });
+  const canonicalUrl = canonicalSiteUrl(productCanonicalPath(product.catalogNumber, product.brand));
+  const productImagePath = getProductImageUrl({
+    imageUrl: product.imageUrl ?? undefined,
+    category: product.category ?? undefined,
+    subcategory: product.subcategory ?? undefined,
+  });
+  const productImageUrl = productImagePath ? toAbsoluteCanonicalUrl(productImagePath) : undefined;
 
   return {
     title: { absolute: title },
     description,
     alternates: {
-      canonical: canonicalSiteUrl(productCanonicalPath(product.catalogNumber, product.brand)),
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      type: 'website',
+      locale: 'zh_CN',
+      url: canonicalUrl,
+      title,
+      description,
+      ...(productImageUrl ? { images: [{ url: productImageUrl, alt: product.name }] } : {}),
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      ...(productImageUrl ? { images: [productImageUrl] } : {}),
     },
   };
 }
@@ -161,7 +207,10 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   if (choices.length > 0) {
     return (
       <div className="min-h-screen libereal-service-page flex flex-col">
-        <AdaptiveHeader showNav={false} showProductNav productCategories={productCategories} />
+        <AdaptiveHeader showNav />
+        <div className="mx-auto w-full max-w-7xl px-4">
+          <Breadcrumb items={buildProductChoiceBreadcrumbItems(id)} />
+        </div>
         <div className="flex-1 flex flex-col items-center justify-center px-4">
           <div className="w-full max-w-md rounded-2xl border border-white/70 bg-white/80 p-6 shadow-sm">
             <h2 className="text-xl font-semibold text-gray-800 mb-2">请选择品牌</h2>
@@ -194,31 +243,55 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     ? getCstBaseCatalogNumber(product.catalogNumber)
     : product.catalogNumber;
 
-  const productVariants = await prisma.productVariant.findMany({
-    where: { productId: product.id },
-    orderBy: { catalogNumber: 'asc' },
-    select: {
-      id: true,
-      catalogNumber: true,
-      spec: true,
-      price: true,
-      originalPrice: true,
-      promotionalPrice: true,
-      salesUnit: true,
-      inventoryAccounts: {
-        select: { availableQuantity: true },
-        take: 1,
+  const [productCostMeta, productVariants] = await Promise.all([
+    prisma.product.findUnique({
+      where: { id: product.id },
+      select: {
+        costPrice: true,
+        costTaxBasis: true,
+        costVatRate: true,
       },
-    },
-  });
+    }),
+    prisma.productVariant.findMany({
+      where: { productId: product.id, isActive: true },
+      orderBy: { catalogNumber: 'asc' },
+      select: {
+        id: true,
+        catalogNumber: true,
+        spec: true,
+        price: true,
+        originalPrice: true,
+        promotionalPrice: true,
+        costPrice: true,
+        costTaxBasis: true,
+        costVatRate: true,
+        baseQuantity: true,
+        salesUnit: true,
+        inventoryAccounts: variantPool,
+      },
+    }),
+  ]);
 
-  let variants: Array<{
+  const variantCostMetaMap = new Map<
+    string,
+    {
+      costPrice: number | null;
+      costTaxBasis: string | null;
+      costVatRate: number | null;
+      baseQuantity: number;
+    }
+  >();
+
+  const baseAccount = product.inventoryAccounts?.[0];
+  const baseStock = baseAccount ? storefrontStock(baseAccount) : { stockQuantity: product.stockQuantity, inStock: product.inStock };
+  let variants: Array<Partial<Pool> & {
     id: string;
     variantId?: string;
     name: string;
     catalogNumber: string;
     brand: string;
     price: number;
+    pricingMode: string;
     category: string | null;
     subcategory: string | null;
     type: string | null;
@@ -240,35 +313,44 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   }> = [];
 
   if (productVariants.length > 0) {
-    variants = productVariants.map((v) => {
-      const stockQuantity = v.inventoryAccounts[0]?.availableQuantity ?? product.stockQuantity;
+    for (const v of productVariants) {
+      variantCostMetaMap.set(v.id, {
+        costPrice: v.costPrice ?? null,
+        costTaxBasis: v.costTaxBasis ?? null,
+        costVatRate: v.costVatRate ?? null,
+        baseQuantity: v.baseQuantity ?? 1,
+      });
+    }
+    variants = sortProductVariants(productVariants.map((v) => {
+      const account = v.inventoryAccounts?.[0];
+      const variantHasPrice = v.price > 0 || (v.promotionalPrice != null && v.promotionalPrice > 0);
       return {
-      id: v.id,
-      variantId: v.id,
-      name: product.name,
-      catalogNumber: v.catalogNumber,
-      brand: product.brand,
-      price: v.price,
-      category: product.category,
-      subcategory: product.subcategory,
-      type: product.type,
-      spec: v.spec || product.spec,
-      target: product.target,
-      host: product.host,
-      applications: product.applications,
-      reactivity: product.reactivity,
-      description: product.description,
-      inStock: product.inStock && stockQuantity !== 0,
-      originalPrice: v.originalPrice,
-      promotionalPrice: v.promotionalPrice ?? product.promotionalPrice,
-      promotion: product.promotion,
-      subBrand: product.subBrand,
-      hazardous: product.hazardous,
-      salesUnit: v.salesUnit ?? product.salesUnit,
-      stockQuantity,
-      leadTime: product.leadTime,
-    };
-    });
+        id: product.id,
+        variantId: v.id,
+        name: product.name,
+        catalogNumber: v.catalogNumber,
+        brand: product.brand,
+        price: v.price,
+        pricingMode: product.pricingMode === 'inquiry' ? 'inquiry' : (variantHasPrice ? 'fixed' : 'inquiry'),
+        category: product.category,
+        subcategory: product.subcategory,
+        type: product.type,
+        spec: v.spec || product.spec,
+        target: product.target,
+        host: product.host,
+        applications: product.applications,
+        reactivity: product.reactivity,
+        description: product.description,
+        ...(account ? storefrontStock(account) : baseStock),
+        originalPrice: v.originalPrice,
+        promotionalPrice: v.promotionalPrice,
+        promotion: product.promotion,
+        subBrand: product.subBrand,
+        hazardous: product.hazardous,
+        salesUnit: v.salesUnit ?? product.salesUnit,
+        leadTime: product.leadTime,
+      };
+    }), product.brand);
   } else if (usesCatalogPrefixVariantFallback(product.brand)) {
     // 2) CST only: startsWith base SKU, then keep T/S/L size siblings
     const rows = await prisma.product.findMany({
@@ -277,11 +359,25 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         brand: product.brand,
         ...STOREFRONT_HIDDEN_HAZARDOUS,
       },
+      include: { inventoryAccounts: productPool },
       orderBy: { catalogNumber: 'asc' },
     });
-    variants = rows.filter((row) =>
+    variants = sortProductVariants(rows.filter((row) =>
       isCstCatalogSizeSibling(product.catalogNumber, row.catalogNumber),
-    );
+    ).map(row => ({ ...row, ...(row.inventoryAccounts?.[0] ? storefrontStock(row.inventoryAccounts[0]) : {}) })), product.brand);
+    for (const row of variants) {
+      const sibling = row as typeof row & {
+        costPrice?: number | null;
+        costTaxBasis?: string | null;
+        costVatRate?: number | null;
+      };
+      variantCostMetaMap.set(row.id, {
+        costPrice: sibling.costPrice ?? null,
+        costTaxBasis: sibling.costTaxBasis ?? null,
+        costVatRate: sibling.costVatRate ?? null,
+        baseQuantity: 1,
+      });
+    }
   }
 
   const parsedProduct: Product = {
@@ -290,11 +386,13 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     catalogNumber: product.catalogNumber,
     brand: product.brand,
     price: product.price,
+    pricingMode: product.pricingMode === 'inquiry' ? 'inquiry' : 'fixed',
     category: product.category ?? undefined,
     subcategory: product.subcategory ?? undefined,
     type: product.type ?? undefined,
     spec: product.spec ?? undefined,
     target: product.target ?? undefined,
+    aliases: product.aliases ?? undefined,
     host: product.host ?? undefined,
     applications: JSON.parse(product.applications),
     reactivity: JSON.parse(product.reactivity),
@@ -305,17 +403,25 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     speciesPredicted: product.speciesPredicted ?? undefined,
     storageTemp: product.storageTemp ?? undefined,
     storageBuffer: product.storageBuffer ?? undefined,
+    imageUrl: product.imageUrl ?? undefined,
+    leadTime: product.leadTime ?? undefined,
+    cloneNumber: product.cloneNumber ?? undefined,
+    purity: product.purity ?? undefined,
+    molecularWeight: product.molecularWeight ?? undefined,
+    concentration: product.concentration ?? undefined,
     cofaUrl: product.cofaUrl ?? undefined,
     sdsUrl: product.sdsUrl ?? undefined,
+    casNumber: product.casNumber ?? undefined,
     pmids: JSON.parse(product.pmids),
-    inStock: product.inStock,
+    attributes: product.attributes,
+    documents: product.documents?.filter(({ url }) => getSafeProductDocumentUrl(url) !== null),
     originalPrice: product.originalPrice ?? undefined,
     promotionalPrice: product.promotionalPrice ?? undefined,
     promotion: product.promotion,
     subBrand: product.subBrand ?? undefined,
     hazardous: !!product.hazardous,
     salesUnit: product.salesUnit ?? undefined,
-    stockQuantity: product.stockQuantity,
+    ...baseStock,
   };
 
   const parsedVariants: Product[] = variants.map(p => ({
@@ -325,6 +431,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     catalogNumber: p.catalogNumber,
     brand: p.brand,
     price: p.price,
+    pricingMode: p.pricingMode === 'inquiry' ? 'inquiry' : 'fixed',
     category: p.category ?? undefined,
     subcategory: p.subcategory ?? undefined,
     type: p.type ?? undefined,
@@ -342,10 +449,12 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     hazardous: !!p.hazardous,
     salesUnit: p.salesUnit ?? undefined,
     stockQuantity: p.stockQuantity,
+    stockMode: p.stockMode, availableQuantity: p.availableQuantity, supplierStatus: p.supplierStatus,
+    supplierQuantity: p.supplierQuantity, supplierLeadTime: p.supplierLeadTime,
     leadTime: p.leadTime ?? undefined,
   }));
 
-  const relatedVariants = parsedVariants.filter(v => v.id !== parsedProduct.id);
+  const relatedVariants = parsedVariants.filter((variant) => variant.variantId || variant.id !== parsedProduct.id);
 
   const relatedProducts = await prisma.product.findMany({
     where: {
@@ -353,6 +462,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
       catalogNumber: { not: product.catalogNumber },
       ...STOREFRONT_HIDDEN_HAZARDOUS,
     },
+    include: { inventoryAccounts: productPool },
     take: 4,
   });
 
@@ -362,6 +472,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     catalogNumber: p.catalogNumber,
     brand: p.brand,
     price: p.price,
+    pricingMode: p.pricingMode === 'inquiry' ? 'inquiry' : 'fixed',
     category: p.category ?? undefined,
     subcategory: p.subcategory ?? undefined,
     type: p.type ?? undefined,
@@ -372,45 +483,120 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     reactivity: JSON.parse(p.reactivity),
     description: p.description ?? undefined,
     inStock: p.inStock,
+    stockQuantity: p.stockQuantity, leadTime: p.leadTime ?? undefined,
+    ...(p.inventoryAccounts?.[0] ? storefrontStock(p.inventoryAccounts[0]) : {}),
     originalPrice: p.originalPrice ?? undefined,
     promotionalPrice: p.promotionalPrice ?? undefined,
     promotion: p.promotion,
     subBrand: p.subBrand ?? undefined,
+    imageUrl: p.imageUrl ?? undefined,
   }));
 
   // 方案③：服务端按请求者状态计算展示价，剥离 price/originalPrice/promotionalPrice 原始价。
-  // 变体走 attachVariantsDisplayPrice：非正式会员的变体不携带任何价格（变体无 originalPrice，计算访客价会退化为会员价）。
+  // 变体走 attachVariantsDisplayPrice：非正式会员仅对具备目录价的规格展示目录价（不泄露会员/促销价）。
   const isFormalMember = await resolveIsFormalMember();
-  const displayProduct = attachDisplayPrice(parsedProduct, isFormalMember);
-  const displayVariants = attachVariantsDisplayPrice(relatedVariants, isFormalMember);
-  const displayRelated = attachDisplayPrices(parsedRelated, isFormalMember);
-  const guestDisplayPrice = getProductDisplayPrice(parsedProduct, { isFormalMember: false });
+  const protectedBrands = await resolveProtectedBrandPolicySet();
+  const brandPolicy = resolveBrandDisplayPolicy(product, protectedBrands);
+  const productInquiryOnly = product.pricingMode === 'inquiry' || isProtectedBrandProduct(product, protectedBrands);
+  const effectivePricingMode = productInquiryOnly ? 'inquiry' : product.pricingMode;
+  const brandDefaultPrice = !productInquiryOnly && brandPolicy?.defaultDiscountRate != null
+    ? computeBrandDefaultPrice(product.originalPrice, brandPolicy.defaultDiscountRate)
+    : null;
+  const baseProductPrice =
+    product.promotionalPrice && product.promotionalPrice > 0
+      ? product.promotionalPrice
+      : (brandDefaultPrice ?? product.price);
+  const rawDisplayProduct = attachDisplayPrice({ ...parsedProduct, brandRecordId: product.brandRecordId }, isFormalMember, protectedBrands);
+  const displayProduct = {
+    ...rawDisplayProduct,
+    pointsBadge: computeStorefrontPointsBadge({
+      salePriceYuan: rawDisplayProduct.displayPrice?.hasPrice ? rawDisplayProduct.displayPrice.salePrice : null,
+      productCostYuan: productCostMeta?.costPrice ?? null,
+      productPriceYuan: baseProductPrice,
+      costTaxBasis: productCostMeta?.costTaxBasis ?? null,
+      costVatRate: productCostMeta?.costVatRate ?? null,
+      pricingMode: effectivePricingMode,
+    }),
+  };
+  const legacyBlanketInquiry = productInquiryOnly && !brandPolicy;
+  const variantInquiryOnly = product.pricingMode === 'inquiry' || legacyBlanketInquiry;
+  const rawDisplayVariants = attachVariantsDisplayPrice(
+    relatedVariants,
+    isFormalMember && !variantInquiryOnly,
+    undefined,
+    { inquiryOnly: variantInquiryOnly, brandPolicy, parentOriginalPrice: product.originalPrice },
+  );
+  const displayVariants = rawDisplayVariants.map((variant) => {
+    const meta = variantCostMetaMap.get(variant.variantId ?? variant.id);
+    return {
+      ...variant,
+      pointsBadge: computeStorefrontPointsBadge({
+        salePriceYuan: variant.displayPrice?.hasPrice ? variant.displayPrice.salePrice : null,
+        variantId: variant.variantId ?? null,
+        variantCostYuan: meta?.costPrice ?? null,
+        productCostYuan: variant.variantId ? (productCostMeta?.costPrice ?? null) : (meta?.costPrice ?? null),
+        productPriceYuan: baseProductPrice,
+        variantBaseQuantity: meta?.baseQuantity ?? 1,
+        costTaxBasis: meta?.costTaxBasis ?? productCostMeta?.costTaxBasis ?? null,
+        costVatRate: meta?.costVatRate ?? productCostMeta?.costVatRate ?? null,
+        pricingMode: effectivePricingMode,
+      }),
+    };
+  });
+  const displayRelated = attachDisplayPrices(
+    parsedRelated.map((item, index) => ({ ...item, brandRecordId: relatedProducts[index].brandRecordId })),
+    isFormalMember,
+    protectedBrands,
+  );
+  const guestDisplayPrice = attachDisplayPrice(
+    { ...parsedProduct, brandRecordId: product.brandRecordId, pricingMode: effectivePricingMode },
+    false,
+    protectedBrands,
+  ).displayPrice;
+  const guestVariantPrices = variantInquiryOnly
+    ? []
+    : attachVariantsDisplayPrice(
+        relatedVariants,
+        false,
+        undefined,
+        { inquiryOnly: variantInquiryOnly, brandPolicy, parentOriginalPrice: product.originalPrice },
+      )
+        .map((variant) => (variant.displayPrice?.hasPrice ? variant.displayPrice.salePrice : null))
+        .filter((price): price is number => price !== null && Number.isFinite(price) && price > 0);
+  const includesBasePackage = mergeProductPackageOptions(product, productVariants).some((option) => !option.id);
   const canonicalPath = productCanonicalPath(product.catalogNumber, product.brand);
+  const referenceImages = getProductReferenceImages(product.imageUrl);
   const productImage = getProductImageUrl({
     imageUrl: product.imageUrl ?? undefined,
     category: product.category ?? undefined,
     subcategory: product.subcategory ?? undefined,
   });
+  const productJsonLd = buildProductJsonLd({
+    name: product.name,
+    brand: product.brand,
+    catalogNumber: product.catalogNumber,
+    description: product.description,
+    imageUrl: productImage,
+    canonicalPath,
+    inStock: baseStock.inStock,
+    pricingMode: effectivePricingMode,
+    guestDisplayPrice,
+    variantPrices: guestVariantPrices,
+  });
 
   return (
     <>
-      <JsonLd
-        data={buildProductJsonLd({
-          name: product.name,
-          brand: product.brand,
-          catalogNumber: product.catalogNumber,
-          description: product.description,
-          imageUrl: productImage,
-          canonicalPath,
-          pricingMode: product.pricingMode,
-          guestDisplayPrice,
-          inStock: product.inStock,
-        })}
-      />
+      {productJsonLd ? <JsonLd data={productJsonLd} /> : null}
       <JsonLd
         data={buildBreadcrumbListJsonLd([
           { name: '首页', path: '/' },
           { name: '产品中心', path: '/products' },
+          ...(product.category
+            ? [{ name: product.category, path: `/products/catalog?cat=${encodeURIComponent(product.category)}` }]
+            : []),
+          ...(product.category && product.subcategory
+            ? [{ name: product.subcategory, path: `/products/catalog?cat=${encodeURIComponent(product.category)}&sub=${encodeURIComponent(product.subcategory)}` }]
+            : []),
           { name: product.name },
         ])}
       />
@@ -419,6 +605,8 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         product={displayProduct}
         variants={displayVariants as Product[]}
         related={displayRelated as Product[]}
+        referenceImages={referenceImages}
+        includesBasePackage={includesBasePackage}
       />
     </>
   );

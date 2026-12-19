@@ -37,7 +37,8 @@ export type SecurityEventType =
   | 'ORGANIZATION_ROLE_CHANGED'
   | 'ORGANIZATION_MEMBER_INVITE_REQUESTED'
   | 'ORGANIZATION_ROLE_CHANGE_REQUESTED'
-  | 'ORGANIZATION_APPROVAL_REVIEWED';
+  | 'ORGANIZATION_APPROVAL_REVIEWED'
+  | 'PRICE_WATERMARK_TAMPERED';
 
 export interface SecurityEventInput {
   userId: string | null;
@@ -61,6 +62,9 @@ const SECURITY_EVENT_METADATA_KEYS = new Set([
   'status',
   'oldName',
   'newName',
+  'masterCode',
+  'routePath',
+  'tamperReason',
 ]);
 
 export function recordSecurityEvent(db: Database.Database, input: SecurityEventInput): void {

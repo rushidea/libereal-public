@@ -39,28 +39,70 @@ function toPublic(doc: {
   };
 }
 
+let complianceSyncPromise: Promise<void> | null = null;
+
+async function syncComplianceLegalDocuments() {
+  await Promise.all([
+    prisma.legalDocument.updateMany({
+      where: { id: 'site-privacy', version: '2025-01-01' },
+      data: { version: '2026-12-17' },
+    }),
+    prisma.legalDocument.updateMany({
+      where: {
+        id: { in: ['site-terms', 'site-sales-terms'] },
+        version: { in: ['2026-07-17', '2026-07-17.3'] },
+      },
+      data: { version: '2026-12-17' },
+    }),
+    prisma.legalDocument.updateMany({
+      where: { id: 'supplier-agreement', showOnOpenPlatform: false },
+      data: { showOnOpenPlatform: true },
+    }),
+    prisma.legalDocument.updateMany({
+      where: {
+        id: 'open-platform',
+        version: '2026-06-30',
+        description: '厂家/品牌方入驻开放平台的合作协议。',
+      },
+      data: {
+        published: false,
+        showOnLegalPage: false,
+        showOnOpenPlatform: false,
+        description: '待法务修订（当前自营采购模式暂不对外展示）。',
+      },
+    }),
+  ]);
+}
+
 export async function ensureLegalDocumentsSeeded() {
   const count = await prisma.legalDocument.count();
-  if (count > 0) return;
+  if (count === 0) {
+    await prisma.legalDocument.createMany({
+      data: LEGAL_DOCUMENT_SEEDS.map((seed) => ({
+        id: seed.id,
+        version: seed.version,
+        title: seed.title,
+        category: seed.category,
+        kind: seed.kind,
+        fileName: seed.fileName ?? null,
+        sitePath: seed.sitePath ?? null,
+        description: seed.description,
+        published: seed.published,
+        requireRegister: seed.requireRegister,
+        requireCheckout: seed.requireCheckout,
+        showOnLegalPage: seed.showOnLegalPage,
+        showOnOpenPlatform: seed.showOnOpenPlatform,
+        sortOrder: seed.sortOrder,
+      })),
+    });
+    return;
+  }
 
-  await prisma.legalDocument.createMany({
-    data: LEGAL_DOCUMENT_SEEDS.map((seed) => ({
-      id: seed.id,
-      version: seed.version,
-      title: seed.title,
-      category: seed.category,
-      kind: seed.kind,
-      fileName: seed.fileName ?? null,
-      sitePath: seed.sitePath ?? null,
-      description: seed.description,
-      published: seed.published,
-      requireRegister: seed.requireRegister,
-      requireCheckout: seed.requireCheckout,
-      showOnLegalPage: seed.showOnLegalPage,
-      showOnOpenPlatform: seed.showOnOpenPlatform,
-      sortOrder: seed.sortOrder,
-    })),
+  complianceSyncPromise ??= syncComplianceLegalDocuments().catch((err) => {
+    complianceSyncPromise = null;
+    throw err;
   });
+  await complianceSyncPromise;
 }
 
 export async function listLegalDocuments(context: LegalConsentContext, includeUnpublished = false) {
@@ -100,29 +142,6 @@ export async function listAllLegalDocumentsAdmin() {
   return docs;
 }
 
-export async function updateLegalDocument(
-  id: string,
-  patch: Partial<{
-    published: boolean;
-    requireRegister: boolean;
-    requireCheckout: boolean;
-    showOnLegalPage: boolean;
-    showOnOpenPlatform: boolean;
-    sortOrder: number;
-    description: string | null;
-  }>,
-) {
-  return prisma.legalDocument.update({
-    where: { id },
-    data: patch,
-  });
-}
-
-export async function getRequiredLegalDocumentIds(context: 'register' | 'checkout') {
-  const consent = await getRequiredLegalConsent(context);
-  return consent.requiredIds;
-}
-
 export type LegalAcceptanceSnapshot = {
   acceptedAt: string;
   documents: Array<{ id: string; version: string }>;
@@ -140,14 +159,6 @@ export async function getRequiredLegalConsent(
       documents: docs.map((doc) => ({ id: doc.id, version: doc.version })),
     } satisfies LegalAcceptanceSnapshot,
   };
-}
-
-export async function getRequiredLegalDocumentSnapshot(
-  context: 'register' | 'checkout',
-  acceptedAt = new Date(),
-): Promise<LegalAcceptanceSnapshot> {
-  const consent = await getRequiredLegalConsent(context, acceptedAt);
-  return consent.snapshot;
 }
 
 export function validateAcceptedLegalIds(

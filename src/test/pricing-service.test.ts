@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, getVerifiedInventoryError, revalidateCouponPromotionEvidence, revalidateReferencePriceEvidence, verifyAndPriceItems } from '@/lib/pricing';
+import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, getVerifiedInventoryError, revalidateCouponPromotionEvidence, revalidateReferencePriceEvidence, verifyAndPriceItems } from '@/lib/pricing';
 import { withPromotionRepository } from '@/lib/promotion-repository';
-import { assertBrandDiscountPricesCurrent } from '@/lib/pricing';
 import { prisma } from '@/lib/prisma';
 import { clearAllTables, closeTestDb, getTestDb, seedUser } from './db-helpers';
 
@@ -37,6 +36,25 @@ describe('pricing service', () => {
     await prisma.brand.update({ where: { id: 'brand_fixture' }, data: { defaultDiscountRate: 0.4 } });
     await prisma.product.update({ where: { id: 'product_1' }, data: { originalPrice: 200 } });
     await expect(prisma.$transaction((tx) => assertBrandDiscountPricesCurrent(tx, verifiedItems, { userId: 'user_1' }))).rejects.toThrow('BRAND_DISCOUNT_PRICE_DRIFT');
+  });
+  it('lets promotional prices win for direct-purchase default-discount SKUs while enforcing supplier quote gates', async () => {
+    await prisma.brand.create({ data: { id: 'brand_promo', name: 'CST', defaultDiscountRate: 0.7 } });
+    await prisma.product.update({ where: { id: 'product_1' }, data: { originalPrice: 100, promotionalPrice: null, minimumSalePrice: null } });
+    const line = [{ productId: 'product_1', name: '测试', price: 1, quantity: 1 }];
+    expect((await verifyAndPriceItems(line, { userId: 'user_1' })).verifiedItems[0]).toMatchObject({ unitPrice: 70 });
+
+    await prisma.product.update({ where: { id: 'product_1' }, data: { promotionalPrice: 50 } });
+    const promoResult = await verifyAndPriceItems(line, { userId: 'user_1' });
+    expect(promoResult.verifiedItems[0]).toMatchObject({ unitPrice: 50 });
+    expect(JSON.parse(promoResult.verifiedItems[0].pricingSnapshot)).toMatchObject({
+      discountPolicy: 'brand_priority', appliedSource: 'promotion:product-promotional-price',
+    });
+    await prisma.$transaction((tx) => assertBrandDiscountPricesCurrent(tx, promoResult.verifiedItems, { userId: 'user_1' }));
+    await prisma.product.update({ where: { id: 'product_1' }, data: { promotionalPrice: 45 } });
+    await expect(prisma.$transaction((tx) => assertBrandDiscountPricesCurrent(tx, promoResult.verifiedItems, { userId: 'user_1' }))).rejects.toThrow('BRAND_DISCOUNT_PRICE_DRIFT');
+
+    await prisma.brand.update({ where: { id: 'brand_promo' }, data: { supplierQuoteRequiredAbove: 80 } });
+    await expect(verifyAndPriceItems(line, { userId: 'user_1' })).rejects.toThrow('SUPPLIER_WRITTEN_QUOTE_REQUIRED');
   });
   it('does not borrow a parent product catalogue price for a specification lacking its own price', async () => {
     await confirmBrand();
@@ -260,13 +278,13 @@ describe('pricing service', () => {
     db.prepare("UPDATE Product SET price = 0, originalPrice = 1000, promotionalPrice = 100 WHERE id = 'product_1'").run();
     delete process.env.REFERENCE_PRICE_PROMOTION_CONFIG;
     const noCampaign = await verifyAndPriceItems([{ catalogNumber: 'CAT-1', name: 'Synthetic product', price: 999 }]);
-    expect(noCampaign.verifiedItems[0]).toMatchObject({ unitPrice: 999, source: 'fallback', selectedPromotionId: null });
+    expect(noCampaign.verifiedItems[0]).toMatchObject({ unitPrice: 700, source: 'db', selectedPromotionId: null });
 
     db.prepare("INSERT INTO Promotion (id, name, type, value, status, startsAt, endsAt, updatedAt) VALUES ('inactive_campaign', 'Inactive synthetic campaign', 'discount_rate', 0.55, 'draft', datetime('now', '-1 day'), datetime('now', '+1 day'), datetime('now'))").run();
     db.prepare("INSERT INTO PromotionProduct (id, promotionId, productId) VALUES ('inactive_link', 'inactive_campaign', 'product_1')").run();
     process.env.REFERENCE_PRICE_PROMOTION_CONFIG = JSON.stringify({ promotionId: 'inactive_campaign' });
     const inactive = await verifyAndPriceItems([{ catalogNumber: 'CAT-1', name: 'Synthetic product', price: 999 }]);
-    expect(inactive.verifiedItems[0]).toMatchObject({ unitPrice: 999, source: 'fallback', selectedPromotionId: null });
+    expect(inactive.verifiedItems[0]).toMatchObject({ unitPrice: 700, source: 'db', selectedPromotionId: null });
 
     db.prepare("DELETE FROM PromotionProduct WHERE promotionId = 'inactive_campaign'").run();
     db.prepare("UPDATE Product SET promotionalPrice = NULL WHERE id = 'product_1'").run();
@@ -283,6 +301,31 @@ describe('pricing service', () => {
     process.env.REFERENCE_PRICE_PROMOTION_CONFIG = JSON.stringify({ promotionId: 'different_reference_campaign' });
     const unrelated = await verifyAndPriceItems([{ catalogNumber: 'CAT-2', name: 'Other synthetic product', price: 999 }]);
     expect(unrelated.verifiedItems[0]).toMatchObject({ unitPrice: 1100, selectedPromotionId: 'reference_campaign' });
+  });
+
+  it('prices promo-only products (price=0, promotionalPrice>0) without stacking member discounts and honors floor', async () => {
+    const db = getTestDb();
+    db.prepare("UPDATE Product SET price = 0, originalPrice = 1726.64, promotionalPrice = 863.32, minimumSalePrice = NULL WHERE id = 'product_1'").run();
+    db.prepare("UPDATE User SET discountRate = 0.7, brandDiscounts = '{\"CST\":0.8}' WHERE id = 'user_1'").run();
+    const priced = await verifyAndPriceItems([{ catalogNumber: 'CAT-1', name: 'Promo only', price: 1 }], { userId: 'user_1', allowClientFallback: false });
+    expect(priced.verifiedItems[0]).toMatchObject({ unitPrice: 863.32, source: 'db' });
+
+    db.prepare("UPDATE Product SET minimumSalePrice = 900 WHERE id = 'product_1'").run();
+    const floored = await verifyAndPriceItems([{ catalogNumber: 'CAT-1', name: 'Promo only floored', price: 1 }], { userId: 'user_1', allowClientFallback: false });
+    expect(floored.verifiedItems[0]).toMatchObject({ unitPrice: 900, source: 'db' });
+  });
+
+  it('rejects stale storefront checkout lines for unlisted products and inactive packages', async () => {
+    const db = getTestDb();
+    const item = { productId: 'product_1', name: '合成商品', price: 1000, quantity: 1 };
+    db.prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('product_1');
+    await expect(verifyAndPriceItems([item], { requireCatalogAvailability: true })).rejects.toBeInstanceOf(CustomerUnavailableProductError);
+    expect((await verifyAndPriceItems([item])).verifiedItems[0]).toMatchObject({ delisted: true, unitPrice: 1000 });
+    db.prepare('UPDATE Product SET isListed = 1 WHERE id = ?').run('product_1');
+    db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, isActive) VALUES ('inactive', 'product_1', 'PACK-1', '箱', 1300, 0)`).run();
+    await expect(verifyAndPriceItems([{ ...item, variantId: 'inactive' }], { requireCatalogAvailability: true })).rejects.toBeInstanceOf(CustomerUnavailableProductError);
+    db.prepare('UPDATE ProductVariant SET isActive = 1 WHERE id = ?').run('inactive');
+    expect((await verifyAndPriceItems([{ ...item, variantId: 'inactive' }], { requireCatalogAvailability: true })).verifiedItems[0]).toMatchObject({ variantId: 'inactive' });
   });
 
   it('uses an active promotion and stores calculation evidence', async () => {
@@ -430,6 +473,28 @@ describe('pricing service', () => {
     expect(packaged.verifiedItems[0].unitPrice).toBe(949.23);
   });
 
+  it('keeps the base promotional price out of package pricing while honoring variant prices and campaigns', async () => {
+    const db = getTestDb();
+    db.exec(`
+      UPDATE Product SET promotionalPrice = 800 WHERE id = 'product_1';
+      INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price)
+      VALUES ('case', 'product_1', 'CASE-1', '整箱', 5000);
+    `);
+    const base = { productId: 'product_1', name: '测试产品', price: 800 };
+    const packaged = { ...base, variantId: 'case', catalogNumber: 'CASE-1' };
+    const result = await verifyAndPriceItems([base, packaged]);
+    expect(result.verifiedItems.map((item) => item.unitPrice)).toEqual([800, 5000]);
+
+    db.exec("UPDATE ProductVariant SET promotionalPrice = 4500 WHERE id = 'case'");
+    expect((await verifyAndPriceItems([packaged])).verifiedSubtotal).toBe(4500);
+    db.exec(`
+      INSERT INTO Promotion (id, name, type, value, status, startsAt, endsAt, updatedAt)
+      VALUES ('promo', '活动', 'fixed_price', 4000, 'active', datetime('now', '-1 day'), datetime('now', '+1 day'), datetime('now'));
+      INSERT INTO PromotionProduct (id, promotionId, productId, variantId) VALUES ('link', 'promo', 'product_1', 'case');
+    `);
+    expect((await verifyAndPriceItems([packaged])).verifiedSubtotal).toBe(4000);
+  });
+
   it('rejects inquiry-only products even when the client submits a positive price', async () => {
     getTestDb().prepare("UPDATE Product SET price = -1, pricingMode = 'inquiry' WHERE id = 'product_1'").run();
 
@@ -446,8 +511,7 @@ describe('pricing service', () => {
       VALUES ('variant_stock', 'product_1', 'CAT-1-V', '100 µL', 100, 100)
     `).run();
     db.prepare(`
-      INSERT INTO InventoryAccount (id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt)
-      VALUES ('acc_variant', 'product_1', 'variant_stock', 1, 1, 0, 0, 0, datetime('now'), datetime('now'))
+      INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, reservedQuantity, shippedQuantity, inboundQuantity, createdAt, updatedAt) VALUES ('own_only', 'acc_variant', 'product_1', 'variant_stock', 1, 1, 0, 0, 0, datetime('now'), datetime('now'))
     `).run();
 
     const result = await verifyAndPriceItems([{
@@ -467,5 +531,12 @@ describe('pricing service', () => {
     expect(result.verifiedItems[0].variantId).toBeNull();
     expect(result.verifiedItems[0].stockQuantity).toBe(1);
     expect(getVerifiedInventoryError(result.verifiedItems[0])).toBe('INSUFFICIENT_STOCK');
+  });
+
+  it('derives the catalog matcher name and pack from the verified SKU', async () => {
+    getTestDb().prepare('UPDATE Product SET name = ?, spec = ? WHERE id = ?').run('SYNTH-NAME', 'SYNTH-PACK', 'product_1');
+    const result = await verifyAndPriceItems([{ productId: 'product_1', name: 'SYNTH-WRONG', spec: 'SYNTH-OTHER',
+      price: 8.17, quantity: 1 }], { allowClientFallback: false, strictQuantity: true });
+    expect(result.verifiedItems[0]).toMatchObject({ source: 'db', name: 'SYNTH-NAME', spec: 'SYNTH-PACK' });
   });
 });

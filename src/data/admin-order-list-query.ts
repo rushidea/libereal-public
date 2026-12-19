@@ -139,6 +139,10 @@ export function buildAdminActiveOrderWhere(query: AdminOrderListQuery): WhereCla
         { email: { contains: query.search } },
         { addressSnapshot: { is: { name: { contains: query.search } } } },
         { addressSnapshot: { is: { institution: { contains: query.search } } } },
+        { shipments: { some: { trackingNumber: { contains: query.search } } } },
+        { shipments: { some: { carrier: { contains: query.search } } } },
+        { fulfillmentParcels: { some: { trackingNumber: { contains: query.search } } } },
+        { fulfillmentParcels: { some: { carrier: { contains: query.search } } } },
       ],
     });
   }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { attachDisplayPrice, resolveIsFormalMember } from '@/lib/product-display';
+import { attachDisplayPrice, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
+import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 
 export async function GET() {
   const session = await auth();
@@ -13,7 +14,7 @@ export async function GET() {
     const userId = session.user.id as string;
 
     const items = await prisma.wishlist.findMany({
-      where: { userId },
+      where: { userId, product: STOREFRONT_HIDDEN_HAZARDOUS },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -24,7 +25,9 @@ export async function GET() {
             catalogNumber: true,
             name: true,
             brand: true,
+            brandRecordId: true,
             price: true,
+            pricingMode: true,
             originalPrice: true,
             promotionalPrice: true,
             category: true,
@@ -32,21 +35,22 @@ export async function GET() {
             spec: true,
             imageUrl: true,
             inStock: true,
-            deletedAt: true,
           },
         },
       },
     });
 
     // Reshape to flat structure matching previous SQL response
-    const flat = items.filter((w) => !w.product.deletedAt).map((w) => ({
+    const flat = items.map((w) => ({
       wishlistId: w.id,
       addedAt: w.createdAt,
       id: w.product.id,
       catalogNumber: w.product.catalogNumber,
       name: w.product.name,
       brand: w.product.brand,
+      brandRecordId: w.product.brandRecordId,
       price: w.product.price,
+      pricingMode: w.product.pricingMode,
       originalPrice: w.product.originalPrice,
       promotionalPrice: w.product.promotionalPrice,
       category: w.product.category,
@@ -57,9 +61,12 @@ export async function GET() {
     }));
 
     // 方案③：按请求者状态计算展示价，剥离原始价
-    const isFormalMember = await resolveIsFormalMember();
+    const [isFormalMember, protectedBrands] = await Promise.all([
+      resolveIsFormalMember(),
+      resolveProtectedBrandPolicySet(),
+    ]);
 
-    return NextResponse.json(flat.map((item) => attachDisplayPrice(item, isFormalMember)));
+    return NextResponse.json(flat.map((item) => attachDisplayPrice(item, isFormalMember, protectedBrands)));
   } catch (err) {
     console.error('[wishlist GET] error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
@@ -81,10 +88,10 @@ export async function POST(req: NextRequest) {
     const userId = session.user.id as string;
 
     const product = await prisma.product.findUnique({
-      where: { id: productId },
-      select: { id: true, deletedAt: true },
+      where: { id: productId, ...STOREFRONT_HIDDEN_HAZARDOUS },
+      select: { id: true },
     });
-    if (!product || product.deletedAt) {
+    if (!product) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 

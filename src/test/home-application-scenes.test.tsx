@@ -42,7 +42,7 @@ describe('homepage application scenes', () => {
       expect(image).toHaveAttribute('loading', 'eager');
       expect(image).toHaveAttribute('sizes', '(min-width: 1024px) 640px, (min-width: 740px) 50vw, 100vw');
       expect(image).toHaveAttribute('data-nimg', 'fill');
-      expect(image.parentElement).toHaveClass('bg-slate-800', 'dark:bg-slate-900');
+      expect(image.parentElement).toHaveClass('bg-[var(--brand-color-bg-elevated)]', 'dark:bg-[var(--brand-color-bg-layout)]');
       expect(image.parentElement?.children).toHaveLength(1);
     });
 
@@ -128,8 +128,8 @@ describe('homepage application scenes', () => {
     const { container } = render(<ApplicationScenes />);
     const firstImage = visibleImages(container)[0].getAttribute('src');
     expect(screen.queryByRole('button', { name: /自动切换场景/ })).toBeNull();
-    expect(visibleImages(container)[0].closest('a')).toHaveClass('motion-safe:transition-shadow');
-    expect(visibleImages(container)[0]).toHaveClass('motion-safe:transition-transform');
+    expect(visibleImages(container)[0].closest('a')).toHaveClass('motion-safe:transition-colors');
+    expect(visibleImages(container)[0]).toHaveClass('libereal-light-media', 'motion-safe:group-hover:scale-[1.02]');
 
     act(() => { vi.advanceTimersByTime(10_000); });
     expect(visibleImages(container)[0]).toHaveAttribute('src', firstImage);

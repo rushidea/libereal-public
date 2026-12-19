@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getUserPointsBalance } from '@/lib/points-checkout-service';
+import { getDualWalletBalance } from '@/lib/points-dual-wallet-service';
 import { POINTS_YUAN_RATE } from '@/lib/points-checkout';
 
 export async function GET() {
@@ -10,7 +11,10 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const balance = await getUserPointsBalance(prisma, session.user.id as string);
+  const [balance, dual] = await Promise.all([
+    getUserPointsBalance(prisma, session.user.id as string),
+    getDualWalletBalance(prisma, session.user.id as string),
+  ]);
   if (!balance) {
     return NextResponse.json({ error: 'User not found' }, { status: 404 });
   }
@@ -34,5 +38,6 @@ export async function GET() {
     rate: POINTS_YUAN_RATE,
     personalPoints: balance.personalPoints,
     group,
+    dualWallet: dual ? { pointsPerYuan: 100, personal: dual.personal, group: dual.group } : null,
   });
 }

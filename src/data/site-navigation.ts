@@ -98,8 +98,8 @@ const researchTrendLink: SiteNavigationLink = {
 };
 
 const productFooterLinks: SiteNavigationLink[] = [
-  { id: 'product-catalog', label: '产品目录', href: '/products' },
   { id: 'product-brands', label: '品牌中心', href: '/brands' },
+  { id: 'product-catalog', label: '产品目录', href: '/products' },
   { id: 'product-promotions', label: '促销产品', href: '/promotions' },
   { id: 'product-quick-order', label: '快速订购', href: '/products/catalog', action: 'quick-order' },
 ];
@@ -154,7 +154,7 @@ const researchToolLinks: SiteNavigationLink[] = [
         children: [
           { id: 'public-cell-atlas', label: 'Human Cell Atlas', href: 'https://www.humancellatlas.org/', icon: 'network' },
           { id: 'public-cellxgene', label: 'CELLxGENE Discover', href: 'https://cellxgene.cziscience.com/', icon: 'grid' },
-          { id: 'public-scanpy', label: 'Scanpy', href: 'https://scanpy.readthedocs.io/', icon: 'scatter-chart' },
+          { id: 'public-scanpy', label: 'Scanpy', href: 'https://scanpy.scverse.org/', icon: 'scatter-chart' },
           { id: 'public-seurat', label: 'Seurat', href: 'https://satijalab.org/seurat/', icon: 'circle-dot' },
         ],
       },
@@ -185,7 +185,7 @@ const researchToolLinks: SiteNavigationLink[] = [
           { id: 'public-rcsb', label: 'RCSB Protein Data Bank', href: 'https://www.rcsb.org/', icon: 'database' },
           { id: 'public-alphafold', label: 'AlphaFold Protein Structure Database', href: 'https://alphafold.ebi.ac.uk/', icon: 'atom' },
           { id: 'public-chembl', label: 'ChEMBL', href: 'https://www.ebi.ac.uk/chembl/', icon: 'flask' },
-          { id: 'public-autodock', label: 'AutoDock Vina', href: 'https://github.com/ccsb-scripps/AutoDock-Vina', icon: 'boxes' },
+          { id: 'public-autodock', label: 'AutoDock Vina', href: 'https://github.com/forlilab/AutoDock-Vina', icon: 'boxes' },
         ],
       },
       {
@@ -194,7 +194,7 @@ const researchToolLinks: SiteNavigationLink[] = [
         children: [
           { id: 'public-pride', label: 'PRIDE Archive', href: 'https://www.ebi.ac.uk/pride/', icon: 'archive' },
           { id: 'public-uniprot', label: 'UniProt', href: 'https://www.uniprot.org/', icon: 'book-open' },
-          { id: 'public-maxquant', label: 'MaxQuant', href: 'https://www.maxquant.org/', icon: 'chart' },
+          { id: 'public-maxquant', label: 'MaxQuant', href: 'https://maxquant.org/', icon: 'chart' },
           { id: 'public-skyline', label: 'Skyline', href: 'https://skyline.ms/project/home/software/Skyline/begin.view', icon: 'table' },
         ],
       },
@@ -274,14 +274,14 @@ export const siteNavigation: SiteNavigationItem[] = [
     href: '/products',
     groups: [
       {
-        id: 'product-catalog',
-        label: '产品目录',
-        links: productCategoryLinks,
-      },
-      {
         id: 'product-brands',
         label: '品牌中心',
         links: productBrandLinks,
+      },
+      {
+        id: 'product-catalog',
+        label: '产品目录',
+        links: productCategoryLinks,
       },
       {
         id: 'product-promotions',
@@ -359,7 +359,7 @@ export const siteNavigation: SiteNavigationItem[] = [
   },
 ];
 
-export const mobileSiteNavigation = siteNavigation.filter((item) => item.id !== 'products');
+export const mobileSiteNavigation = siteNavigation;
 
 export const siteNavigationById = Object.fromEntries(
   siteNavigation.map((item) => [item.id, item]),

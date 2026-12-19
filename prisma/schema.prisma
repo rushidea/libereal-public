@@ -32,7 +32,10 @@ model User {
   building      String?
   piLab         String?  // PI 实验室（导师的实验室，锁定）
   affiliatedLab String?  // 依托实验室（注册人实际所在实验室，选填）
-  points        Int       @default(0)   // 累计积分
+  points        Int       @default(0)   // 累计积分（历史字段，保持兼容）
+  cashWalletCents     Int @default(0) @map("cash_wallet_cents")     // 现金充值预付余额（分，不受T1-T8比例上限及清零约束）
+  rebatePoints        Int @default(0) @map("rebate_points")         // 消费返利可用积分（100积分 = 1元 = 100分）
+  pendingRebatePoints Int @default(0) @map("pending_rebate_points") // 售后期冻结返利积分（防退货套现）
   discountRate  Float?    // 个人统一折扣率 (0-1, null = 走等级/品牌)
   brandDiscounts String?  // 个人品牌差异化折扣 JSON: {"Abcam": 0.7, "Fisher": 0.8}
   sourceTemplateId String? // 套用的折扣模板 id（admin 手动改折扣会清空此字段）
@@ -45,16 +48,23 @@ model User {
   alipayCity    String?
   alipayProvince String?
   isNewUser    Boolean  @default(true)  // 首单需人工审核
-  approvalStatus String  @default("approved")  // approved | rejected (新字段; 旧 user 通过 default 兼容)
+  approvalStatus String  @default("approved")  // pending | approved | rejected (新字段; 旧 user 通过 default 兼容)
   resetToken       String?
   resetTokenExpiry DateTime?
   isBlacklisted Boolean @default(false)
   isFrozen     Boolean @default(false) // 冻结后可登录，但看不到折扣价且不可下单/询价
+  sessionVersion Int @default(0)
+  deactivatedAt DateTime? // 停用后拒绝登录，保留历史业务记录
+  deactivatedReason String?
+  tierEvaluatedAt DateTime?
+  tierBelowSince DateTime?
   tier         String    @default("璞玉")
   wechatNickname String?  // 微信昵称（用户贡献时显示用）
   sex            Int?     // 微信 OAuth 性别：0=未知, 1=男, 2=女
   displayAvatarUrl String? // 用户上传的展示头像（社区贡献时显示）
   emailVerified  DateTime?
+  registrationStage  String    @default("formal") // email_verified | formal
+  profileCompletedAt DateTime?
   legalAcceptedAt  DateTime?
   legalAcceptedIds String?   // JSON: string[] document ids accepted at registration
   legalAcceptedSnapshot String? // JSON: accepted document ids, versions, and acceptance time
@@ -97,6 +107,15 @@ model User {
   reviewedOrganizationApprovals OrganizationApprovalRequest[] @relation("OrganizationApprovalReviewer")
   organizationCreationGrant OrganizationCreationGrant? @relation("OrganizationCreationUser")
   grantedOrganizationCreationAccess OrganizationCreationGrant[] @relation("OrganizationCreationGrantor")
+  priceTraceEntries PriceTraceEntry[]
+
+  @@index([role, tierEvaluatedAt])
+  @@index([createdAt, id])
+  @@index([approvalStatus, createdAt])
+  @@index([tier, createdAt])
+  @@index([deactivatedAt])
+  @@index([sourceTemplateId])
+  @@index([tierBelowSince])
 }
 
 model Organization {
@@ -468,6 +487,7 @@ model WechatMiniLoginChallenge {
   status            String    @default("pending")
   providerAccountId String?
   userId            String?
+  sessionVersion    Int       @default(0)
   loginToken        String?   @unique
   /// SHA-256 of the httpOnly browser secret. The raw secret is never stored.
   browserSecretHash String?
@@ -546,6 +566,8 @@ model Order {
   total           Float    @default(0)
   status          String   @default("pending")  // unpaid | pending | confirmed | partially_shipped | shipped | completed | cancelled | closed
   paymentMethod   String?
+  invoiceTitle    String?  @map("invoice_title")
+  invoiceTaxId    String?  @map("invoice_tax_id")
   legalAcceptedIds String?  // JSON: string[] consent document ids at order placement
   legalAcceptedSnapshot String? // JSON: accepted document ids, versions, and acceptance time
 
@@ -586,8 +608,16 @@ model Order {
   pointsRefundedPersonal Int   @default(0)
   pointsRefundedGroup Int      @default(0)
   pointsRefundedCash   Float    @default(0) // 已计入积分退款比例的现金（元）
+  cashWalletCentsUsed         Int     @default(0) @map("cash_wallet_cents_used")
+  cashWalletCentsRefunded     Int     @default(0) @map("cash_wallet_cents_refunded")
+  rebatePointsUsed            Int     @default(0) @map("rebate_points_used")
+  rebatePointsRefunded        Int     @default(0) @map("rebate_points_refunded")
+  rebatePointsEarned          Int     @default(0) @map("rebate_points_earned")
+  rebatePointsClawedBack      Int     @default(0) @map("rebate_points_clawed_back")
+  rebatePointsPolicyVersion   String? @map("rebate_points_policy_version")
   researchGroup       ResearchGroup? @relation(fields: [pointsGroupId], references: [id], onDelete: SetNull)
   fulfillmentParcels FulfillmentParcel[]
+  shipmentTrackings  ShipmentTracking[]
 
   cashPostings CustomerCashPosting[]
   invoicePlans FinanceInvoicePlan[]
@@ -600,6 +630,7 @@ model Order {
   @@index([status])
   @@index([archivedAt])
   @@index([customerId])
+  @@index([customerId, status, paidAt])
   // 活跃订单列表：未归档按创建时间倒序，以及按状态筛选
   @@index([archivedAt, createdAt])
   @@index([archivedAt, status, createdAt])
@@ -680,6 +711,8 @@ model OrderAdjustment {
 }
 
 model Shipment {
+  idempotencyKey String?
+  idempotencyFingerprint String?
   id             String   @id @default(cuid())
   orderId        String
   method         String   @default("logistics")
@@ -698,6 +731,9 @@ model Shipment {
   order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   items          ShipmentItem[]
   fulfillmentParcel FulfillmentParcel?
+  tracking       ShipmentTracking?
+
+  @@unique([orderId, idempotencyKey])
 
   @@index([orderId, createdAt])
   @@index([trackingNumber])
@@ -706,6 +742,9 @@ model Shipment {
 
 model ShipmentItem {
   id          String    @id @default(cuid())
+  batchId              String?
+  batchNumber          String?
+  batchAllocations     String     @default("[]")
   shipmentId  String
   orderItemId String
   quantity    Int
@@ -897,6 +936,7 @@ model UserTierHistory {
   fromTier          String?
   toTier            String
   rollingSpend      Float
+  actorId           String?
   calculationFrom   DateTime
   calculationTo     DateTime
   reason            String
@@ -1040,6 +1080,7 @@ model InquiryFeedback {
 }
 
 model OrderItem {
+  inventoryExempt Boolean @default(false) // Server-classified manual or historical line
   id            String   @id @default(cuid())
   orderId       String
   position      Int
@@ -1056,6 +1097,17 @@ model OrderItem {
   status        String   @default("pending")
   metadata      String?
   pricingSnapshot String?
+  marginTier               String? @map("margin_tier")
+  realTimeMarginBps        Int?    @map("real_time_margin_bps")
+  rebatePointsAllocated    Int     @default(0) @map("rebate_points_allocated")
+  cashWalletCentsAllocated Int     @default(0) @map("cash_wallet_cents_allocated")
+  lineCashPaidCents        Int     @default(0) @map("line_cash_paid_cents")
+  rebatePointsEarned       Int     @default(0) @map("rebate_points_earned")
+  rebatePointsRefunded     Int     @default(0) @map("rebate_points_refunded")
+  cashWalletCentsRefunded  Int     @default(0) @map("cash_wallet_cents_refunded")
+  rebatePointsClawedBack   Int     @default(0) @map("rebate_points_clawed_back")
+  returnedQuantity         Int     @default(0) @map("returned_quantity")
+  pointsSnapshot           String? @map("points_snapshot")
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -1258,6 +1310,7 @@ model Product {
   spec            String?
   salesUnit       String?  // 当前 price 对应的销售单位，例如瓶、盒、箱
   target          String?
+  aliases         String?  // 靶点或抗体别名，逗号分隔，用于搜索和展示
   host            String?
   applications    String   @default("[]") // JSON array
   reactivity      String   @default("[]") // JSON array
@@ -1271,11 +1324,14 @@ model Product {
   promotionalPrice Float?
   promotion       Boolean  @default(false)
   costPrice       Float?   // 进货价 (内部/经销商价). 仅 admin 可见, 永不在前端展示
+  costTaxBasis    String?  @map("cost_tax_basis") // included | excluded
+  costVatRate     Float?   @map("cost_vat_rate")  // 未税进价折算增值税率（如 0.13 / 0.06）
   minimumSalePrice Float?  // 最低成交价，仅服务端价格服务和授权管理接口读取
   subBrand        String?
   imageUrl        String?
   casNumber       String?
   hazardous       Boolean  @default(false)  // 危险化学品标记
+  isListed        Boolean  @default(true)
 
   leadTime        String?  // 货期/交货时间（如 "1-2 周" / "现货"）
   storageTemp     String?  // 储存温度（如 "-20°C" / "4°C" / "室温"）
@@ -1291,7 +1347,7 @@ model Product {
   sdsUrl          String?  // SDS 安全表下载链接
   pmids           String   @default("[]")  // JSON 引用文献 PMID 列表
   stockQuantity   Int      @default(-1)  // 库存数量，-1 = 无限
-  deletedAt       DateTime? // 后台软删除；非空则从目录和管理列表隐藏，订单与库存记录保留
+  deletedAt       DateTime? // 后台软删除；非空则仅在回收站可见，订单与库存记录保留
   brandRecordId   String?
   categoryRecordId String?
   subcategoryRecordId String?
@@ -1321,6 +1377,7 @@ model Product {
   @@index([casNumber])
   @@index([stockQuantity])
   @@index([deletedAt])
+  @@index([isListed, deletedAt])
   @@index([pricingMode])
   @@index([brandRecordId])
   @@index([categoryRecordId])
@@ -1371,10 +1428,13 @@ model ProductVariant {
   originalPrice   Float?   // 目录价（基准价/划线原价）
   promotionalPrice Float?  // 该包装促销价，优先于 price 用于成交
   costPrice       Float?   // 该包装进货价，仅 admin 可见，永不在前端展示
+  costTaxBasis    String?  @map("cost_tax_basis") // included | excluded
+  costVatRate     Float?   @map("cost_vat_rate")  // 未税进价折算增值税率
   minimumSalePrice Float?  // 该包装最低成交价，仅服务端价格服务读取
   packageType     String?  // box | case | tier；普通规格为空
   salesUnit       String?
   baseQuantity    Int      @default(1)
+  isActive        Boolean  @default(true)
   source          String?
   product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   prices          ProductPrice[]
@@ -1469,7 +1529,9 @@ model ProductPrice {
   productId   String
   variantId   String?
   kind        String
-  amount      Float
+  amount      Float?    // NULL records a cleared price, distinct from zero
+  batchId     String?
+  reason      String?
   currency    String    @default("CNY")
   startsAt    DateTime?
   endsAt      DateTime?
@@ -1512,6 +1574,7 @@ model ProductPriceBreak {
 
 model Promotion {
   id          String   @id @default(cuid())
+  code        String?  @unique
   name        String
   type        String   // fixed_price | discount_rate | amount_off
   value       Float
@@ -1565,10 +1628,17 @@ model PromotionProduct {
 
 model InventoryAccount {
   id               String   @id @default(cuid())
+  stockMode            String     @default("supplier_sync")
+  supplierStatus       String     @default("in_stock")
+  supplierQuantity     Int?
+  supplierLeadTime     String?
+  supplierSyncedAt     DateTime?
+  supplierSyncSource   String?
+  supplierStatusLocked Boolean    @default(false)
   productId        String
   variantId        String?
-  actualQuantity   Int      @default(-1)
-  availableQuantity Int     @default(-1)
+  actualQuantity   Int      @default(0)
+  availableQuantity Int     @default(0)
   reservedQuantity Int      @default(0)
   shippedQuantity  Int      @default(0)
   inboundQuantity  Int      @default(0)
@@ -1587,6 +1657,9 @@ model InventoryAccount {
 
 model InventoryBatch {
   id               String   @id @default(cuid())
+  status               String     @default("active")
+  receiptType          String     @default("purchase")
+  supplierRef          String?
   inventoryAccountId String
   batchNumber      String
   quantity         Int
@@ -1620,6 +1693,7 @@ model InventoryReservationBatch {
 
 model InventoryReservation {
   id               String   @id @default(cuid())
+  supplierBackorderQty Int        @default(0)
   inventoryAccountId String
   orderId          String
   orderItemId      String   @unique
@@ -1710,6 +1784,8 @@ model ResearchGroup {
   id               String   @id @default(cuid())
   name             String
   points           Int      @default(0)
+  cashWalletCents  Int      @default(0) @map("cash_wallet_cents")
+  rebatePoints     Int      @default(0) @map("rebate_points")
   status           String   @default("pending")
   locked           Boolean  @default(false)
   lockedAt         DateTime?
@@ -1747,6 +1823,9 @@ model GroupPointsLog {
   relatedId   String?
   actorUserId String?
   adminEmail  String?
+  walletType  String    @default("legacy") @map("wallet_type") // legacy | cash_wallet | rebate_points
+  expiresAt   DateTime? @map("expires_at")
+  expiredAt   DateTime? @map("expired_at")
   createdAt   DateTime @default(now())
   group       ResearchGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   actor       User?    @relation("GroupPointsActor", fields: [actorUserId], references: [id], onDelete: SetNull)
@@ -1754,6 +1833,7 @@ model GroupPointsLog {
   @@index([groupId, createdAt])
   @@index([type])
   @@index([relatedId])
+  @@index([walletType, expiresAt])
 }
 
 // 支付宝扫码充值（个人或课题组，1 元 = 1 分）
@@ -1788,6 +1868,9 @@ model PointsLog {
   relatedId  String?  // 关联订单/兑换 ID
   undoOfId   String?  @unique // admin_undo 唯一对应的原始管理员调整记录
   adminEmail String?  // 操作管理员
+  walletType String    @default("legacy") @map("wallet_type") // legacy | cash_wallet | rebate_points
+  expiresAt  DateTime? @map("expires_at")
+  expiredAt  DateTime? @map("expired_at")
   createdAt  DateTime @default(now())
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1796,6 +1879,7 @@ model PointsLog {
   @@index([type])
   @@index([relatedId])
   @@index([undoOfId])
+  @@index([walletType, expiresAt])
 }
 
 model PointsProduct {
@@ -2047,6 +2131,7 @@ model FulfillmentParcel {
   shipment           Shipment? @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
   lines              FulfillmentParcelLine[]
   events             FulfillmentEvent[]
+  tracking           ShipmentTracking?
 
   @@index([orderId, createdAt])
   @@index([feedSource, carrier, trackingNumber])
@@ -2185,4 +2270,262 @@ model AfterSaleEvent {
   exchangeParcels FulfillmentParcelLine[]
 
   @@index([caseId, createdAt])
+}
+
+// Temporary, owner-bound previews. Only the normalized rows survive parsing.
+// Expiration cascades to rows, never to the independent audit history below.
+model PricingAdjustmentPlan {
+  id          String   @id @default(cuid())
+  mode        String
+  scopeJson   String
+  summaryJson String
+  totalRows   Int
+  createdById String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  items       PricingAdjustmentPlanItem[]
+
+  @@index([expiresAt])
+  @@index([createdById, createdAt])
+}
+
+model PricingAdjustmentPlanItem {
+  id          String   @id @default(cuid())
+  planId      String
+  rowIndex    Int
+  status      String
+  payloadJson String
+  hasWarnings Boolean  @default(false)
+  changesCost Boolean  @default(false)
+  selected    Boolean  @default(false)
+  plan        PricingAdjustmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, rowIndex])
+  @@index([planId, status, rowIndex])
+  @@index([planId, selected, rowIndex])
+}
+
+model PricingAdjustmentBatch {
+  id               String    @id @default(cuid())
+  planId           String    @unique
+  mode             String
+  status           String
+  scopeSummary     String
+  reason           String
+  totalItems       Int
+  appliedItems     Int       @default(0)
+  rolledBackItems  Int       @default(0)
+  chunkSize        Int
+  selectionHash    String
+  riskSummary      String
+  changesCost      Boolean
+  createdById      String
+  createdByEmail   String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  rolledBackAt     DateTime?
+  rolledBackById   String?
+  rolledBackReason String?
+  items            PricingAdjustmentItem[]
+
+  @@index([createdAt, id])
+  @@index([mode, status, createdAt])
+}
+
+// Historical identifiers and labels remain available after a catalog deletion.
+model PricingAdjustmentItem {
+  id             String    @id @default(cuid())
+  batchId        String
+  rowIndex       Int
+  productId      String
+  variantId      String?
+  catalogNumber  String
+  productName    String
+  brand          String
+  spec           String?
+  status         String
+  manuallyResolved Boolean @default(false)
+  changedFields  String
+  beforePrices   String
+  afterPrices    String
+  warnings       String
+  rolledBackAt   DateTime?
+  rolledBackById String?
+  createdAt      DateTime  @default(now())
+  batch          PricingAdjustmentBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  @@unique([batchId, rowIndex])
+  @@index([batchId, status])
+  @@index([productId, variantId])
+}
+
+model PriceTraceAnchor {
+  id                   String            @id @default(cuid())
+  anchorDate           String            @unique
+  fromSeq              Int
+  toSeq                Int
+  entryCount           Int
+  merkleRoot           String
+  prevAnchorHash       String
+  anchorHash           String            @unique
+  keyVersion           Int               @default(1)
+  externalProofType    String            @default("local")
+  externalProofPayload String?
+  status               String            @default("sealed")
+  createdAt            DateTime          @default(now())
+  entries              PriceTraceEntry[]
+
+  @@index([createdAt])
+}
+
+model PriceTraceEntry {
+  id                String            @id @default(cuid())
+  seq               Int               @unique
+  masterCode        String            @unique
+  userId            String?
+  userEmailSnapshot String?
+  userNameSnapshot  String?
+  sessionId         String?
+  organizationId    String?
+  isFormalMember    Boolean           @default(false)
+  routePath         String
+  resourceType      String
+  resourceId        String?
+  priceFingerprint  String?
+  ip                String?
+  userAgentHash     String?
+  prevHash          String
+  recordHash        String            @unique
+  keyVersion        Int               @default(1)
+  anchorId          String?
+  expiresAt         DateTime
+  createdAt         DateTime          @default(now())
+  user              User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  anchor            PriceTraceAnchor? @relation(fields: [anchorId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([userId, resourceType, resourceId, expiresAt])
+  @@index([resourceType, resourceId])
+  @@index([anchorId])
+  @@index([createdAt])
+}
+
+model ShipmentTracking {
+  id                  String                 @id @default(cuid())
+  orderId             String
+  shipmentId          String?                @unique
+  fulfillmentParcelId String?                @unique
+  direction           String                 @default("outbound") // outbound | inbound
+  carrierCode         String                 @default("SF")
+  waybillNo           String
+  checkPhoneLast4     String?
+  packageLabel        String?
+  firstStatusCode     String?
+  secondaryStatusCode String?
+  latestOpCode        String?
+  latestRemark        String?
+  latestAcceptAddress String?
+  latestAcceptTime    DateTime?
+  displayStage        String                 @default("pending_pickup") // pending_pickup | collected | in_transit | delivering | signed | exception | voided
+  isFinalStatus       Boolean                @default(false)
+  isException         Boolean                @default(false)
+  exceptionReasonCode String?
+  emptyReason         String?                // not_collected_yet | phone_mismatch_or_no_permission | expired_over_90d
+  lastSyncAt          DateTime?
+  nextSyncAt          DateTime?
+  syncFailCount       Int                    @default(0)
+  syncFailReason      String?
+  shippedAt           DateTime?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  order               Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  shipment            Shipment?              @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  fulfillmentParcel   FulfillmentParcel?     @relation(fields: [fulfillmentParcelId], references: [id], onDelete: Cascade)
+  nodes               ShipmentTrackingNode[]
+
+  @@index([orderId, createdAt])
+  @@index([waybillNo])
+  @@index([carrierCode, isFinalStatus, nextSyncAt])
+  @@index([isException, updatedAt])
+  @@index([direction, isFinalStatus, nextSyncAt])
+}
+
+model ShipmentTrackingNode {
+  id                  String           @id @default(cuid())
+  trackingId          String
+  waybillNo           String
+  acceptTime          DateTime
+  acceptAddress       String?
+  opCode              String?
+  remark              String
+  firstStatusCode     String?
+  secondaryStatusCode String?
+  reasonCode          String?
+  nodeHash            String
+  source              String           @default("pull") // pull | push
+  createdAt           DateTime         @default(now())
+  tracking            ShipmentTracking @relation(fields: [trackingId], references: [id], onDelete: Cascade)
+
+  @@unique([trackingId, nodeHash])
+  @@index([trackingId, acceptTime])
+}
+
+model SfApiLog {
+  id            String   @id @default(cuid())
+  carrierCode   String   @default("SF")
+  requestId     String
+  serviceCode   String
+  batchSize     Int
+  apiResultCode String?
+  errorCode     String?
+  latencyMs     Int
+  isSuccess     Boolean
+  createdAt     DateTime @default(now())
+
+  @@index([carrierCode, createdAt])
+  @@index([createdAt])
+  @@index([isSuccess, createdAt])
+}
+
+model SupportConversation {
+  id                   String           @id @default(cuid())
+  visitorTokenHash     String
+  userId               String?
+  visitorName          String?
+  visitorEmail         String?
+  status               String           @default("ai")
+  entryPath            String?
+  viewingProduct       String?
+  feishuChatId         String?
+  feishuRootMessageId  String?
+  feishuThreadId       String?
+  handoffRequestedAt   DateTime?
+  humanJoinedAt        DateTime?
+  lastVisitorMessageAt DateTime?
+  lastReplyAt          DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  messages             SupportMessage[]
+
+  @@index([visitorTokenHash, status, updatedAt])
+  @@index([status, feishuRootMessageId])
+  @@index([feishuRootMessageId])
+  @@index([feishuThreadId])
+  @@index([userId])
+}
+
+model SupportMessage {
+  id                String              @id @default(cuid())
+  conversationId    String
+  senderType        String
+  senderLabel       String?
+  content           String
+  suggestHandoff    Boolean             @default(false)
+  externalMessageId String?             @unique
+  feishuSyncedAt    DateTime?
+  createdAt         DateTime            @default(now())
+  conversation      SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([conversationId, senderType, feishuSyncedAt])
 }

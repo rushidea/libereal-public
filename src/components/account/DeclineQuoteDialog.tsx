@@ -1,5 +1,9 @@
 'use client';
 
+import { CharCounter } from '@/components/ui/CharCounter';
+import { LoadingButton } from '@/components/ui/LoadingButton';
+import { formatDate } from '@/components/ui/formatDate';
+
 import { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -110,8 +114,8 @@ export default function DeclineQuoteDialog({
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h2 id={titleId} className={`text-lg font-semibold ${uiSurfaces.titleText}`}>放弃报价</h2>
-            <p id={descriptionId} className={`mt-1 text-sm ${uiSurfaces.mutedText}`}>
+            <h2 id={titleId} className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>放弃报价</h2>
+            <p id={descriptionId} className={`mt-1 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>
               {quoteVersion ? `报价 v${quoteVersion} 放弃后将标记为已放弃，且不能再据此生成订单。` : '放弃后该报价将标记为已放弃，且不能再据此生成订单。'}
             </p>
           </div>
@@ -120,20 +124,20 @@ export default function DeclineQuoteDialog({
             aria-label="关闭"
             onClick={onClose}
             disabled={submitting}
-            className={`${uiSurfaces.buttonGhost} h-11 w-11 min-h-11 min-w-11 p-0 ${uiSurfaces.focusRing}`}
+            className={`${uiSurfaces.buttonGhost} h-[44px] w-[44px] min-h-[44px] min-w-[44px] p-0 ${uiSurfaces.focusRing}`}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <fieldset className="space-y-2">
-          <legend className={`mb-2 text-sm font-medium ${uiSurfaces.titleText}`}>放弃原因</legend>
+          <legend className={`mb-2 text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>放弃原因</legend>
           {QUOTE_DECLINE_REASONS.map((reason) => {
             const selected = reasonCode === reason.code;
             return (
               <label
                 key={reason.code}
-                className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--brand-border-radius)] border px-3 py-2 ${
+                className={`flex min-h-[44px] cursor-pointer items-center gap-3 rounded-[var(--brand-border-radius)] border px-3 py-2 ${
                   selected
                     ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary-bg)]'
                     : `${uiSurfaces.border} bg-transparent`
@@ -151,14 +155,14 @@ export default function DeclineQuoteDialog({
                   }}
                   className="h-4 w-4 shrink-0 accent-[var(--brand-color-primary)]"
                 />
-                <span className={`text-sm ${uiSurfaces.text}`}>{reason.label}</span>
+                <span className={`text-[length:var(--type-body)] ${uiSurfaces.text}`}>{reason.label}</span>
               </label>
             );
           })}
         </fieldset>
 
         <label className="mt-4 block" htmlFor="decline-quote-note">
-          <span className={`text-sm font-medium ${uiSurfaces.titleText}`}>
+          <span className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
             补充说明{reasonCode === 'other' ? '（必填）' : '（选填）'}
           </span>
           <textarea
@@ -166,6 +170,7 @@ export default function DeclineQuoteDialog({
             data-testid="decline-note"
             value={note}
             maxLength={QUOTE_DECLINE_NOTE_MAX}
+            aria-describedby={descriptionId + "-count"}
             rows={4}
             required={reasonCode === 'other'}
             onChange={(event) => {
@@ -173,13 +178,13 @@ export default function DeclineQuoteDialog({
               setError('');
             }}
             placeholder={reasonCode === 'other' ? '请简要说明原因' : '可补充具体情况'}
-            className={`mt-2 w-full resize-y ${uiSurfaces.input} text-sm`}
+            className={`mt-2 w-full resize-y ${uiSurfaces.input} text-[length:var(--type-body)] min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
           />
-          <span className={`mt-1 block text-right text-xs ${uiSurfaces.mutedText}`}>{note.length}/{QUOTE_DECLINE_NOTE_MAX}</span>
+          <CharCounter id={descriptionId + "-count"} value={note} max={QUOTE_DECLINE_NOTE_MAX} className="mt-1 block text-right" />
         </label>
 
         {error && (
-          <p id={errorId} role="alert" className={`mt-3 text-sm ${uiSurfaces.statusError}`}>
+          <p id={errorId} role="alert" className={`mt-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200`}>
             {error}
           </p>
         )}
@@ -189,20 +194,21 @@ export default function DeclineQuoteDialog({
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className={`${uiSurfaces.buttonGhost} min-h-11 w-full sm:w-auto ${uiSurfaces.focusRing}`}
+            className={`${uiSurfaces.buttonGhost} min-h-[44px] w-full sm:w-auto ${uiSurfaces.focusRing} min-w-[44px]`}
           >
             取消
           </button>
-          <button
-            type="button"
+          <LoadingButton
+            loading={submitting}
+            loadingLabel="提交中…"
             data-testid="decline-submit"
             onClick={() => { void submit(); }}
             disabled={!canSubmit}
             aria-describedby={error ? errorId : undefined}
-            className={`${uiSurfaces.buttonDanger} min-h-11 w-full sm:w-auto ${uiSurfaces.focusRing}`}
+            className={`${uiSurfaces.buttonDanger} dark:text-red-200! hover:bg-[var(--brand-color-error-bg)]! min-h-[44px] w-full sm:w-auto ${uiSurfaces.focusRing}`}
           >
-            {submitting ? '提交中...' : '确认放弃'}
-          </button>
+            确认放弃
+          </LoadingButton>
         </div>
       </div>
     </div>
@@ -224,18 +230,17 @@ export function QuoteDeclineDetails({
 }) {
   const label = quoteDeclineReasonLabel(reasonCode);
   if (!label && !note) return null;
-  const when = declinedAt ? new Date(declinedAt) : null;
-  const whenLabel = when && !Number.isNaN(when.getTime()) ? when.toLocaleString('zh-CN') : null;
+  const whenLabel = declinedAt ? formatDate(declinedAt) : '—';
   return (
     <div
       data-testid={testId}
-      className="rounded-[var(--brand-border-radius)] border border-rose-200 bg-rose-50 p-3 text-sm text-rose-950 dark:border-rose-400/40 dark:bg-rose-500/15 dark:text-rose-50"
+      className="rounded-[var(--brand-border-radius)] border border-rose-200 bg-rose-50 p-3 text-[length:var(--type-body)] text-rose-950 dark:border-rose-400/40 dark:bg-rose-500/15 dark:text-rose-50"
     >
       <p className="font-medium">报价已放弃</p>
       {label && <p className="mt-1">原因：{label}</p>}
       {note && <p className="mt-1 whitespace-pre-wrap break-words">说明：{note}</p>}
-      {whenLabel && <p className="mt-1 text-xs opacity-80">时间：{whenLabel}</p>}
-      {declinedByEmail && <p className="text-xs opacity-80">操作人：{declinedByEmail}</p>}
+      {whenLabel !== '—' && <p className="mt-1 text-[length:var(--type-meta)] tabular-nums">时间：{whenLabel}</p>}
+      {declinedByEmail && <p className="text-[length:var(--type-meta)] opacity-80">操作人：{declinedByEmail}</p>}
     </div>
   );
 }

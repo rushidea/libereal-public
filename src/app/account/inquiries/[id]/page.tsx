@@ -1,5 +1,9 @@
 'use client';
 
+import { StatusDot } from '@/components/ui/StatusDot';
+import { formatDate } from '@/components/ui/formatDate';
+import { KeyValueList } from '@/components/ui/KeyValueList';
+
 import { use } from 'react';
 import { useEffect } from 'react';
 import { useSession } from 'next-auth/react';
@@ -7,19 +11,20 @@ import { useRouter } from 'next/navigation';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
-  ArrowLeft, FileText, Clock, Check, X,
+  ArrowLeft, FileText, Clock,
   Building2, MapPin, MessageSquare
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
-import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { effectiveInquiryStatus, quoteIsExpired } from '@/lib/quote-expiry';
 import InquiryFeedbackSection from '@/components/account/InquiryFeedbackSection';
-import { AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
+import { AccountInquiryId, AccountRecordLoading, AccountRecordState } from '@/components/account/AccountRecordState';
 import { useAccountRecord } from '@/components/account/useAccountRecord';
 import { isInquiryRecord } from '@/lib/account-record-view';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 function translatePaymentMethod(method: string): string {
@@ -98,12 +103,12 @@ type Inquiry = {
   operationLogs?: string;
 };
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: React.ComponentType<{ size?: number; className?: string }> }> = {
-  'pending_quote': { label: '待报价', color: 'text-amber-700 dark:text-amber-300', bg: 'bg-amber-50 dark:bg-amber-500/20', icon: Clock },
-  'quote_sent': { label: '已报价', color: 'text-brand-700 dark:text-brand-300', bg: 'bg-brand-50 dark:bg-brand-500/20', icon: FileText },
-  'quote_expired': { label: '已过期', color: 'text-amber-800 dark:text-amber-200', bg: 'bg-amber-50 dark:bg-amber-500/20', icon: Clock },
-  'closed': { label: '已关闭', color: 'text-gray-500 dark:text-gray-400', bg: 'bg-gray-100 dark:bg-gray-500/20', icon: Check },
-  'declined': { label: '已放弃', color: 'text-gray-600 dark:text-gray-400', bg: 'bg-gray-100 dark:bg-gray-500/20', icon: X },
+const STATUS_CONFIG: Record<string, { label: string; tone: 'neutral' | 'success' | 'warning' | 'error' | 'info' }> = {
+  pending_quote: { label: '待报价', tone: 'warning' },
+  quote_sent: { label: '已报价', tone: 'success' },
+  quote_expired: { label: '已过期', tone: 'warning' },
+  closed: { label: '已关闭', tone: 'neutral' },
+  declined: { label: '已放弃', tone: 'neutral' },
 };
 
 const formatPrice = (price: number) =>
@@ -139,7 +144,7 @@ export default function InquiryDetailPage({ params }: { params: Promise<{ id: st
     }
   }, [id, query, status, router]);
 
-  if (status !== 'authenticated') return <AccountRecordLoading />;
+  if (status !== 'authenticated') return <AccountRecordLoading shape="detail" message="正在加载询价详情…" />;
   return <InquiryDetail key={JSON.stringify([session?.user?.id, session?.user?.email, session?.user?.role, id, query])} id={id} query={query} quoteId={quoteId} version={version} />;
 }
 
@@ -150,7 +155,7 @@ function validateInquiry(value: unknown): value is Inquiry {
 function InquiryDetail({ id, query, quoteId, version }: { id: string; query: string; quoteId: string | null; version: string | null }) {
   useMarkNotificationModuleRead('inquiries');
   const { result, retry } = useAccountRecord(`/api/inquiries/${encodeURIComponent(id)}${query}`, validateInquiry, id);
-  if (result.status === 'loading') return <AccountRecordLoading />;
+  if (result.status === 'loading') return <AccountRecordLoading shape="detail" message="正在加载询价详情…" />;
   const versionUnavailable = result.status === 'ready' && query
     && (result.value.activeQuote?.id !== quoteId || String(result.value.activeQuote?.version) !== version);
   if (result.status !== 'ready' || versionUnavailable) {
@@ -191,36 +196,33 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
           </Link>
           <div className="min-w-0 flex-1">
             <h1 className="text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">询价单详情</h1>
-            <InquiryIdDisplay id={inquiry.id} className="text-gray-400" />
+            <AccountInquiryId id={inquiry.id} className="text-[var(--brand-color-text-secondary)]" />
           </div>
-          <span className={`ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium ${s.bg} ${s.color}`}>
-            <s.icon size={14} />
-            {s.label}
-          </span>
+          <StatusDot label={s.label} tone={s.tone} className="ml-auto" />
         </div>
 
-        <section className="rounded-2xl border border-brand-200 bg-brand-50/60 p-5 dark:border-brand-500/30 dark:bg-brand-500/10" aria-live="polite">
+        <section className="rounded-brand-lg border border-brand-200 bg-brand-50/60 p-5 dark:border-brand-500/30 dark:bg-brand-500/10" aria-live="polite">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-700 dark:text-brand-500">当前采购状态</p>
+              <p className={`text-[length:var(--type-meta)] font-medium uppercase tracking-[0.14em] ${uiSurfaces.textInteractive}`}>当前采购状态</p>
               <h2 className="mt-1 text-[length:var(--type-section)] font-medium text-gray-900 dark:text-slate-900">
                 {inquiry.quoteIsHistorical ? '历史报价版本（已被新版本替代）' : quoteExpired ? '报价已过期' : inquiry.activeQuote?.status === 'sent' ? '报价可供核对与接受' : inquiry.activeQuote?.status === 'accepted' ? '报价已接受，订单已生成' : '询价已提交，等待报价'}
               </h2>
-              <p className="mt-1 text-sm text-gray-600 dark:text-slate-600">
+              <p className="mt-1 text-[length:var(--type-body)] text-gray-600 dark:text-slate-600">
                 {inquiry.quoteIsHistorical ? '该版本仅用于历史核对，不能接受；请打开当前报价版本。' : quoteExpired ? '当前报价不能接受。可以放弃该报价，或等待 Libereal 重新报价。' : inquiry.activeQuote?.status === 'sent' ? `下一步：确认报价 v${inquiry.activeQuote.version} 的商品、规格、数量与金额。` : inquiry.activeQuote?.status === 'accepted' ? '下一步：查看由该报价生成的订单记录。' : '下一步：Libereal 将根据本次提交准备报价；最终金额尚未确定。'}
               </p>
             </div>
-            {inquiry.activeQuote && <span className="whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-sm font-semibold text-brand-700 shadow-sm dark:bg-slate-200 dark:text-brand-600">报价 v{inquiry.activeQuote.version}{inquiry.quoteIsHistorical ? ' · superseded' : ''}</span>}
+            {inquiry.activeQuote && <span className={`whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive} shadow-sm dark:bg-slate-200 ${uiSurfaces.textInteractive}`}>报价 v{inquiry.activeQuote.version}{inquiry.quoteIsHistorical ? ' · superseded' : ''}</span>}
           </div>
           {quote && (
-            <dl className="dv-kv-list mt-4 border-t border-brand-200/70 pt-4 text-[length:var(--type-body)] dark:border-brand-500/20">
-              <div className="dv-kv-row"><dt className="dv-kv-key">报价编号</dt><dd className="dv-kv-value break-all font-mono">{quote.id}</dd></div>
-              <div className="dv-kv-row"><dt className="dv-kv-key">发送时间</dt><dd className="dv-kv-value tabular-nums">{quote.sentAt ? new Date(quote.sentAt).toLocaleString('zh-CN') : '未提供'}</dd></div>
-              <div className="dv-kv-row"><dt className="dv-kv-key">有效期</dt><dd className="dv-kv-value tabular-nums">{quote.validUntil ? new Date(quote.validUntil).toLocaleString('zh-CN') : '未提供'}</dd></div>
-            </dl>
+            <KeyValueList className="mt-4 border-t border-brand-200/70 pt-4 dark:border-brand-500/20" items={[
+              { label: '报价编号', value: <span className="break-all font-mono">{quote.id}</span> },
+              { label: '发送时间', value: <span className="tabular-nums">{quote.sentAt ? formatDate(quote.sentAt) : '未提供'}</span> },
+              { label: '有效期', value: <span className="tabular-nums">{quote.validUntil ? formatDate(quote.validUntil) : '未提供'}</span> },
+            ]} />
           )}
           {inquiry.quoteIsHistorical && inquiry.currentQuote && (
-            <Link href={`/account/inquiries/${encodeURIComponent(inquiry.id)}?quoteId=${encodeURIComponent(inquiry.currentQuote.id)}&version=${inquiry.currentQuote.version}`} className="mt-4 inline-flex text-sm font-semibold text-brand-700 underline underline-offset-2 dark:text-brand-500">
+            <Link href={`/account/inquiries/${encodeURIComponent(inquiry.id)}?quoteId=${encodeURIComponent(inquiry.currentQuote.id)}&version=${inquiry.currentQuote.version}`} className={`mt-4 inline-flex items-center text-[length:var(--type-button)] font-medium underline underline-offset-2 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}>
               查看当前报价 v{inquiry.currentQuote.version}
             </Link>
           )}
@@ -228,100 +230,100 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div className="lg:col-span-1 space-y-5">
-            <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-5">
-              <h2 className="font-semibold text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-brand-600 dark:text-brand-500" /> 询价信息
+            <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 p-5">
+              <h2 className="font-medium text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
+                <Building2 className={`w-4 h-4 ${uiSurfaces.textInteractive}`} /> 询价信息
               </h2>
-              <div className="space-y-3 text-sm">
+              <div className="space-y-3 text-[length:var(--type-body)]">
                 <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                  <span className="text-gray-500 dark:text-gray-400">询价人</span>
+                  <span className="text-gray-500">询价人</span>
                   <span className="text-gray-800 dark:text-slate-900 font-medium text-right">{inquiry.name}</span>
                 </div>
                 <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                  <span className="text-gray-500 dark:text-gray-400">邮箱</span>
+                  <span className="text-gray-500">邮箱</span>
                   <span className="text-gray-800 dark:text-slate-900 text-right">{inquiry.email}</span>
                 </div>
                 {inquiry.phone && (
                   <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-400">电话</span>
+                    <span className="text-gray-500">电话</span>
                     <span className="text-gray-800 dark:text-slate-900 text-right">{inquiry.phone}</span>
                   </div>
                 )}
                 <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                  <span className="text-gray-500 dark:text-gray-400">单位</span>
+                  <span className="text-gray-500">单位</span>
                   <span className="text-gray-800 dark:text-slate-900 text-right">{inquiry.institution}</span>
                 </div>
                 {inquiry.department && (
                   <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-400">部门</span>
+                    <span className="text-gray-500">部门</span>
                     <span className="text-gray-800 dark:text-slate-900 text-right">{inquiry.department}</span>
                   </div>
                 )}
                 {inquiry.address && (
                   <div className="flex items-start gap-2 mt-2 pt-2 border-t border-gray-100 dark:border-slate-400">
-                    <MapPin className="w-3.5 h-3.5 text-gray-400 mt-0.5 flex-shrink-0" />
+                    <MapPin className="w-3.5 h-3.5 text-[var(--brand-color-text-secondary)] mt-0.5 flex-shrink-0" />
                     <div>
-                      <span className="text-gray-500 dark:text-gray-400 text-xs block">通讯地址</span>
+                      <span className="text-gray-500 text-[length:var(--type-meta)] block">通讯地址</span>
                       <p className="text-gray-800 dark:text-slate-900 font-medium">{inquiry.address}</p>
                     </div>
                   </div>
                 )}
                 {inquiry.notes && (
                   <div className="flex items-start gap-2 mt-2 pt-2 border-t border-gray-100 dark:border-slate-400">
-                    <MessageSquare className="w-3.5 h-3.5 text-gray-400 mt-0.5 flex-shrink-0" />
+                    <MessageSquare className="w-3.5 h-3.5 text-[var(--brand-color-text-secondary)] mt-0.5 flex-shrink-0" />
                     <div>
-                      <span className="text-gray-500 dark:text-gray-400 text-xs block">备注</span>
+                      <span className="text-gray-500 text-[length:var(--type-meta)] block">备注</span>
                       <p className="text-gray-800 dark:text-slate-900 font-medium">{inquiry.notes}</p>
                     </div>
                   </div>
                 )}
                 {inquiry.identity && (
                   <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-400">身份</span>
+                    <span className="text-gray-500">身份</span>
                     <span className="text-gray-800 dark:text-slate-900 text-right">{inquiry.identity}</span>
                   </div>
                 )}
                 {inquiry.advisorName && (
                   <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-400">顾问</span>
+                    <span className="text-gray-500">顾问</span>
                     <span className="text-gray-800 dark:text-slate-900 text-right">{inquiry.advisorName}</span>
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-5">
-              <h2 className="font-semibold text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
-                <FileText className="w-4 h-4 text-brand-600 dark:text-brand-500" /> 询价单信息
+            <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 p-5">
+              <h2 className="font-medium text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
+                <FileText className={`w-4 h-4 ${uiSurfaces.textInteractive}`} /> 询价单信息
               </h2>
-              <div className="space-y-3 text-sm">
+              <div className="space-y-3 text-[length:var(--type-body)]">
                 <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                  <span className="text-gray-500 dark:text-gray-400">提交时间</span>
-                  <span className="text-gray-800 dark:text-slate-900 text-right">{new Date(inquiry.createdAt).toLocaleString('zh-CN')}</span>
+                  <span className="text-gray-500">提交时间</span>
+                  <span className="text-gray-800 dark:text-slate-900 text-right">{formatDate(inquiry.createdAt)}</span>
                 </div>
                 {inquiry.activeQuote && (
                   <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-400">报价发送</span>
-                    <span className="text-brand-600 dark:text-brand-500 text-right font-medium">
-                      {inquiry.activeQuote.sentAt ? new Date(inquiry.activeQuote.sentAt).toLocaleString('zh-CN') : '未记录发送时间'}
+                    <span className="text-gray-500">报价发送</span>
+                    <span className={`${uiSurfaces.textInteractive} text-right font-medium`}>
+                      {inquiry.activeQuote.sentAt ? formatDate(inquiry.activeQuote.sentAt) : '未记录发送时间'}
                     </span>
                   </div>
                 )}
                 {inquiry.activeQuote?.status === 'accepted' && (
                   <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-400">报价确认</span>
-                    <span className="text-brand-600 dark:text-brand-500 text-right font-medium">已确认</span>
+                    <span className="text-gray-500">报价确认</span>
+                    <span className={`${uiSurfaces.textInteractive} text-right font-medium`}>已确认</span>
                   </div>
                 )}
                 {inquiry.leadTime && (
                   <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-400">货期</span>
+                    <span className="text-gray-500">货期</span>
                     <span className="text-gray-800 dark:text-slate-900 text-right">{inquiry.leadTime}</span>
                   </div>
                 )}
                 {inquiry.paymentMethod && (
                   <div className="flex justify-between items-start border-b border-gray-50 dark:border-slate-400 pb-2">
-                    <span className="text-gray-500 dark:text-gray-400">付款方式</span>
+                    <span className="text-gray-500">付款方式</span>
                     <span className="text-gray-800 dark:text-slate-900 text-right font-medium">{translatePaymentMethod(inquiry.paymentMethod)}</span>
                   </div>
                 )}
@@ -329,27 +331,27 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
 
               {inquiry.notes && (
                 <div className="mt-4 pt-4 border-t border-gray-100 dark:border-slate-400">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">备注</p>
-                  <p className="text-sm text-gray-700 dark:text-gray-600">{inquiry.notes}</p>
+                  <p className="text-[length:var(--type-meta)] text-gray-500 mb-1">备注</p>
+                  <p className="text-[length:var(--type-body)] text-gray-700 dark:text-gray-600">{inquiry.notes}</p>
                 </div>
               )}
             </div>
 
             {parsedLogs.length > 0 && (
-              <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 p-5">
-                <h2 className="font-semibold text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-brand-600 dark:text-brand-500" /> 操作记录
+              <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 p-5">
+                <h2 className="font-medium text-gray-800 dark:text-slate-900 mb-4 flex items-center gap-2">
+                  <Clock className={`w-4 h-4 ${uiSurfaces.textInteractive}`} /> 操作记录
                 </h2>
                 <div className="space-y-4">
                         {parsedLogs.map((log, i) => (
-                    <div key={i} className="text-sm">
+                    <div key={i} className="text-[length:var(--type-body)]">
                       <div className="flex justify-between items-start mb-1">
                         <span className="font-medium text-gray-800 dark:text-slate-900">{log.adminEmail}</span>
-                        <span className="text-xs text-gray-400">{new Date(log.time).toLocaleString('zh-CN')}</span>
+                        <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{formatDate(log.time)}</span>
                       </div>
                       <div className="pl-3 border-l-2 border-gray-100 dark:border-slate-400 space-y-1">
                         {log.items?.map((item: { name?: string; quantity?: number; price?: number | null; leadTime?: string }, j: number) => (
-                          <div key={j} className="text-xs text-gray-600 dark:text-gray-500">
+                          <div key={j} className="text-[length:var(--type-meta)] text-gray-600 tabular-nums">
                             {item.name} × {item.quantity} @ {item.price == null ? '待报价' : formatPrice(item.price)} {item.leadTime && `| 货期: ${item.leadTime}`}
                           </div>
                         ))}
@@ -362,9 +364,9 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
           </div>
 
           <div className="lg:col-span-2">
-            <div className="bg-white dark:bg-slate-200/65 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-400 overflow-hidden">
+            <div className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100 dark:border-slate-400 bg-gray-50/50 dark:bg-gray-700/30">
-                <h2 className="font-semibold text-gray-800 dark:text-slate-900">询价产品明细</h2>
+                <h2 className="font-medium text-gray-800 dark:text-slate-900">询价产品明细</h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-[length:var(--type-body)] tabular-nums">
@@ -391,38 +393,55 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
                         <tr key={i} className="hover:bg-gray-50/30 dark:hover:bg-gray-700/20">
                           <td className="px-4 py-3">
                             <div className="font-medium text-gray-800 dark:text-slate-900">{name}</div>
-                            {(item.spec || item.unit) && <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">规格：{item.spec || '-'} · 单位：{item.unit || '-'}</div>}
-                            {item.isQuickOrder && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-orange-100 dark:bg-orange-500/30 text-orange-600 dark:text-orange-500 mt-0.5">快捷订单</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-center text-gray-600 dark:text-gray-500 text-xs">{brand}</td>
-                          <td className="px-4 py-3 text-center font-mono text-xs text-gray-500 dark:text-gray-400">{catalogNumber}</td>
-                          <td className="px-4 py-3 text-center">
-                            <span className="inline-flex items-center justify-center w-8 h-6 bg-gray-100 dark:bg-gray-700/50 rounded text-gray-700 dark:text-gray-300 font-medium text-xs">× {qty}</span>
-                          </td>
-                          <td className="px-4 py-3 text-center">
-                            {price != null && price > 0 ? (
-                              <span className="text-brand-600 dark:text-brand-500 font-medium">{formatPrice(price)}</span>
+                            {(item.spec || item.unit) ? (
+                              <div className="mt-0.5 text-[length:var(--type-meta)] text-gray-500">
+                                规格：{item.spec || '-'} · 单位：{item.unit || '-'}
+                                <PriceTraceCode itemKey={`acct-inq-item:${inquiry.id}:${catalogNumber}`} separator=" · " />
+                              </div>
                             ) : (
-                              <span className="text-xs text-gray-400 dark:text-gray-500">待报价</span>
+                              <PriceTraceCode itemKey={`acct-inq-item:${inquiry.id}:${catalogNumber}`} className="mt-0.5 inline-block" />
+                            )}
+                            {item.isQuickOrder && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[length:var(--type-meta)] bg-orange-100 dark:bg-orange-500/30 text-orange-600 dark:text-orange-500 mt-0.5">快捷订单</span>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-center text-xs">
-                            <span className="text-gray-500 dark:text-gray-400">
+                          <td className="px-4 py-3 text-center text-gray-600 text-[length:var(--type-meta)]">{brand}</td>
+                          <td className="px-4 py-3 text-center font-mono text-[length:var(--type-meta)] text-gray-500">{catalogNumber}</td>
+                          <td className="px-4 py-3 text-center">
+                            <span className="tabular-nums inline-flex items-center justify-center w-8 h-6 bg-gray-100 dark:bg-gray-700/50 rounded text-gray-700 font-medium text-[length:var(--type-meta)]">× {qty}</span>
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <div className="relative isolate -mx-1 overflow-hidden rounded px-1 py-0.5">
+                              <PriceTraceSurface itemKey={`acct-inq-unit:${inquiry.id}:${catalogNumber}`} />
+                              <div className="relative z-10">
+                                {price != null && price > 0 ? (
+                                  <span className={`tabular-nums ${uiSurfaces.textInteractive} font-medium`}>{formatPrice(price)}</span>
+                                ) : (
+                                  <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">待报价</span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-center text-[length:var(--type-meta)]">
+                            <span className="text-gray-500">
                               {item.customerLeadTime ? `${item.customerLeadTime}天` : '不限'}
                             </span>
                             {item.actualLeadTime ? (
                               <div className="mt-0.5">
-                                <span className="text-brand-600 dark:text-brand-500 font-medium">{item.actualLeadTime}天</span>
-                                <span className="text-xs text-amber-600 dark:text-amber-500 ml-1">(24h有效)</span>
+                                <span className={`${uiSurfaces.textInteractive} font-medium`}>{item.actualLeadTime}天</span>
+                                <span className="text-[length:var(--type-meta)] text-amber-800 dark:text-amber-100 ml-1">(24h有效)</span>
                               </div>
                             ) : (
-                              <div className="mt-0.5 text-gray-400 dark:text-gray-500">实时: -</div>
+                              <div className="mt-0.5 text-[var(--brand-color-text-secondary)]">实时: -</div>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-right font-semibold text-gray-800 dark:text-slate-900">
-                            {price != null && price > 0 ? formatPrice(price * qty) : '待报价'}
+                          <td className="px-4 py-3 text-right font-medium text-gray-800 dark:text-slate-900">
+                            <div className="relative isolate -mx-1 inline-block overflow-hidden rounded px-1 py-0.5">
+                              <PriceTraceSurface itemKey={`acct-inq-sub:${inquiry.id}:${catalogNumber}`} />
+                              <span className="relative z-10 tabular-nums">
+                                {price != null && price > 0 ? formatPrice(price * qty) : '待报价'}
+                              </span>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -430,12 +449,16 @@ function InquiryDetail({ id, query, quoteId, version }: { id: string; query: str
                   </tbody>
                 </table>
               </div>
-              <div className="border-t border-gray-100 bg-brand-50/30 px-5 py-4 dark:border-slate-400 dark:bg-slate-200/30">
-                  <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-500 dark:text-gray-400">{inquiry.activeQuote ? '报价合计' : inquiry.hasUnresolvedPricing ? '最终应付金额' : '询价单合计'}</span>
+              <div className="relative isolate overflow-hidden border-t border-gray-100 bg-brand-50/30 px-5 py-4 dark:border-slate-400 dark:bg-slate-200/30">
+                  <PriceTraceSurface itemKey={`acct-inq-total:${inquiry.id}`} guardTamper />
+                  <div className="relative z-10 flex justify-between items-center">
+                    <span className="text-[length:var(--type-body)] text-gray-500">
+                      {inquiry.activeQuote ? '报价合计' : inquiry.hasUnresolvedPricing ? '最终应付金额' : '询价单合计'}
+                      <PriceTraceCode itemKey={`acct-inq-total:${inquiry.id}`} separator=" · " />
+                    </span>
                   <div className="flex items-center gap-3">
-                    <span className="text-xs text-gray-400 dark:text-gray-500">({parsedItems.length} 项)</span>
-                    <span className="text-xl font-bold text-brand-600 dark:text-brand-500">{inquiry.activeQuote ? formatPrice(inquiry.activeQuote.subtotal) : inquiry.hasUnresolvedPricing ? '待报价确认' : formatPrice(inquiry.subtotal)}</span>
+                    <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">({parsedItems.length} 项)</span>
+                    <span className={`tabular-nums text-[length:var(--type-section)] font-medium ${uiSurfaces.textInteractive}`}>{inquiry.activeQuote ? formatPrice(inquiry.activeQuote.subtotal) : inquiry.hasUnresolvedPricing ? '待报价确认' : formatPrice(inquiry.subtotal)}</span>
                   </div>
                 </div>
               </div>

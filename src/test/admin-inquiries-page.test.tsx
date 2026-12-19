@@ -1,10 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+const navigation = vi.hoisted(() => ({
+  redirect: vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`); }),
+}));
+
 import AdminInquiriesPage from '@/app/admin/inquiries/page';
-import ArchivedInquiriesPage from '@/app/admin/inquiries/archived/page';
+import ArchivedInquiriesRedirectPage from '@/app/admin/inquiries/archived/page';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
+  redirect: navigation.redirect,
 }));
 
 vi.mock('next-auth/react', () => ({
@@ -40,7 +45,8 @@ const hiddenInquiry = {
 
 describe('admin inquiries page', () => {
   beforeEach(() => {
-    vi.stubGlobal('confirm', vi.fn(() => true));
+    vi.stubGlobal('confirm', vi.fn(() => { throw new Error('native confirm forbidden'); }));
+    vi.stubGlobal('alert', vi.fn(() => { throw new Error('native alert forbidden'); }));
   });
 
   afterEach(() => {
@@ -84,8 +90,6 @@ describe('admin inquiries page', () => {
 
   it.each([false, true])('requires the human warning decision (%s) before retrying a draft send', async (acceptWarning) => {
     window.history.replaceState({}, '', '/admin/inquiries?inquiryId=inq_visible');
-    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(acceptWarning));
-    vi.stubGlobal('alert', vi.fn());
     let writes = 0;
     const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
@@ -98,16 +102,61 @@ describe('admin inquiries page', () => {
     vi.stubGlobal('fetch', fetcher);
     render(<AdminInquiriesPage />);
     fireEvent.click(await screen.findByRole('button', { name: '确认并发送这版重算报价' }));
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    const sendDialog = within(await screen.findByRole('dialog', { name: '确认发送重算报价' }));
+    fireEvent.click(sendDialog.getByRole('button', { name: '确认发送' }));
+
+    const warningDialog = within(await screen.findByRole('dialog', { name: '价格/数量预警确认' }));
+    expect(warningDialog.getByText(/对照价差异需要确认/)).toBeInTheDocument();
+    fireEvent.click(warningDialog.getByRole('button', { name: acceptWarning ? '确认继续发送' : '取消' }));
+
     await waitFor(() => expect(writes).toBe(acceptWarning ? 2 : 1));
-    if (acceptWarning) await waitFor(() => expect(alert).toHaveBeenCalledWith('重算报价已提交发送'));
+    if (acceptWarning) expect(await screen.findByText('重算报价已提交发送')).toBeInTheDocument();
     const bodies = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)));
     expect(bodies[0]).toEqual({ catalogQuoteId: 'quote-2', catalogQuoteHash: 'hash-2', confirmWarnings: false });
     if (acceptWarning) expect(bodies[1]).toEqual({ catalogQuoteId: 'quote-2', catalogQuoteHash: 'hash-2', confirmWarnings: true });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('handles 409 COMMERCE_LINE_WARNINGS via AdminConfirmDialog on regular quote submission', async () => {
+    window.history.replaceState({}, '', '/admin/inquiries?inquiryId=inq_visible');
+    let postCount = 0;
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/feedback')) return Response.json({ feedbacks: [] });
+      if (url.endsWith('/supplier-quote')) return Response.json({ entries: [] });
+      if (url === '/api/inquiries/inq_visible/quote' && init?.method === 'POST') {
+        postCount += 1;
+        return postCount === 1
+          ? Response.json({ code: 'COMMERCE_LINE_WARNINGS', warnings: [{ message: '单价低于基准目录价' }] }, { status: 409 })
+          : Response.json({ success: true });
+      }
+      return Response.json([{
+        ...visibleInquiry,
+        items: [{ id: 'it_warn', name: '警报抗体', price: 50, quantity: 1 }],
+      }]);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    render(<AdminInquiriesPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '提交报价' }));
+    const confirmDialog = within(await screen.findByRole('dialog', { name: '确认提交报价单' }));
+    fireEvent.click(confirmDialog.getByRole('button', { name: '确认提交' }));
+
+    const warningDialog = within(await screen.findByRole('dialog', { name: '价格/数量预警确认' }));
+    expect(warningDialog.getByText(/单价低于基准目录价/)).toBeInTheDocument();
+    fireEvent.click(warningDialog.getByRole('button', { name: '确认提交报价' }));
+
+    await waitFor(() => expect(postCount).toBe(2));
+    expect(await screen.findByText('报价已提交')).toBeInTheDocument();
+    const postBodies = fetcher.mock.calls
+      .filter(([url, init]) => url === '/api/inquiries/inq_visible/quote' && init?.method === 'POST')
+      .map(([, init]) => JSON.parse(String(init?.body)));
+    expect(postBodies[0]).not.toHaveProperty('confirmWarnings');
+    expect(postBodies[1]).toMatchObject({ confirmWarnings: true });
   });
 
   it('archives only the inquiries visible in the current search', async () => {
-    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
       if (init?.method === 'PATCH') {
         return Promise.resolve({ ok: true, json: async () => ({ success: true, count: 1 }) });
       }
@@ -120,16 +169,21 @@ describe('admin inquiries page', () => {
     expect(screen.getByText(/隐藏客户/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: '全选当前筛选结果' }));
-    fireEvent.change(screen.getByPlaceholderText('搜索询价单...'), { target: { value: '可见客户' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索询价单' }), { target: { value: '可见客户' } });
 
-    expect(screen.queryByText(/隐藏客户/)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/隐藏客户/)).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /批量归档 \(1\)/ }));
 
-    const archiveCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
-    expect(archiveCall?.[0]).toBe('/api/admin/inquiries/archive');
-    expect(JSON.parse(String(archiveCall?.[1]?.body))).toEqual({
-      inquiryIds: ['inq_visible'],
-      action: 'archive',
+    const dialog = within(await screen.findByRole('dialog', { name: '确认归档询价单' }));
+    fireEvent.click(dialog.getByRole('button', { name: '确认归档' }));
+
+    await waitFor(() => {
+      const archiveCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+      expect(archiveCall?.[0]).toBe('/api/admin/inquiries/archive');
+      expect(JSON.parse(String(archiveCall?.[1]?.body))).toEqual({
+        inquiryIds: ['inq_visible'],
+        action: 'archive',
+      });
     });
     expect(screen.queryByRole('button', { name: /删除/ })).not.toBeInTheDocument();
   });
@@ -587,6 +641,8 @@ describe('admin inquiries page', () => {
 
     // Archive inq_hidden so selectedInquiry becomes null while fetchData() runs
     fireEvent.click(within(screen.getByTestId('inquiry-row-inq_hidden')).getByRole('button', { name: '归档' }));
+    const confirmDialog = within(await screen.findByRole('dialog', { name: '确认归档询价单' }));
+    fireEvent.click(confirmDialog.getByRole('button', { name: '确认归档' }));
     await waitFor(() => expect(listFetches).toBe(3));
     expect(screen.getByTestId('inquiry-row-inq_visible')).toHaveAttribute('aria-expanded', 'false');
   });
@@ -643,32 +699,82 @@ describe('admin inquiries page', () => {
   });
 });
 
-describe('archived inquiries page', () => {
+describe('archived inquiries tab and redirect', () => {
   afterEach(() => {
     cleanup();
+    window.history.replaceState({}, '', '/');
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('does not offer a permanent delete action', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
-      ok: true,
-      json: async () => ({
-        inquiries: [{
-          ...visibleInquiry,
-          archivedAt: '2026-10-02T08:00:00',
-          items: [{ name: '抗体', brand: 'CST', catalogNumber: 'CAT-1', quantity: 1, price: 100 }],
-        }],
-      }),
-    })));
+  it('redirects legacy archived path and unarchives via confirmation dialog without permanent delete', async () => {
+    expect(() => ArchivedInquiriesRedirectPage()).toThrow('REDIRECT:/admin/inquiries?tab=archived');
 
-    render(<ArchivedInquiriesPage />);
-    const row = await screen.findByText(/可见客户/);
+    window.history.replaceState({}, '', '/admin/inquiries?tab=archived');
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        return Promise.resolve(Response.json({ success: true, count: 1 }));
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          inquiries: [{
+            ...visibleInquiry,
+            archivedAt: '2026-10-02T08:00:00',
+            items: [{ name: '抗体', brand: 'CST', catalogNumber: 'CAT-1', quantity: 1, price: 100 }],
+          }],
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AdminInquiriesPage />);
+    const row = await screen.findByTestId('inquiry-row-inq_visible');
     expect(screen.queryByTitle('永久删除')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument();
 
-    fireEvent.click(row.closest('tr') as HTMLElement);
-    const detail = await screen.findByText('还原此询价单');
-    expect(within(detail.closest('div') as HTMLElement).queryByRole('button', { name: /删除/ })).not.toBeInTheDocument();
+    fireEvent.click(row);
+    const restoreBtn = await screen.findByRole('button', { name: '还原此询价单' });
+    expect(screen.queryByRole('button', { name: /删除/ })).not.toBeInTheDocument();
+    fireEvent.click(restoreBtn);
+
+    const dialog = within(await screen.findByRole('dialog', { name: '确认还原询价单' }));
+    fireEvent.click(dialog.getByRole('button', { name: '确认还原' }));
+    await waitFor(() => {
+      const unarchiveCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+      expect(unarchiveCall?.[0]).toBe('/api/admin/inquiries/archive');
+      expect(JSON.parse(String(unarchiveCall?.[1]?.body))).toEqual({
+        inquiryIds: ['inq_visible'],
+        action: 'unarchive',
+      });
+    });
+  });
+
+  it('renders header-inline view tabs, single-row status strip including 全部, and explicit row action buttons', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/inquiries') {
+        return Response.json([visibleInquiry, hiddenInquiry]);
+      }
+      if (url.endsWith('/feedback')) return Response.json({ feedbacks: [] });
+      if (url.endsWith('/supplier-quote')) return Response.json({ entries: [] });
+      return Response.json({});
+    }));
+
+    render(<AdminInquiriesPage />);
+    const pendingRow = await screen.findByTestId('inquiry-row-inq_visible');
+    const quotedRow = screen.getByTestId('inquiry-row-inq_hidden');
+
+    const tablist = screen.getByRole('tablist', { name: '询价视图切换' });
+    expect(within(tablist).getByRole('tab', { name: '活跃询价' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(tablist).getByRole('tab', { name: '已归档' })).toHaveAttribute('aria-selected', 'false');
+
+    const statusStrip = screen.getByRole('group', { name: '询价状态筛选' });
+    expect(within(statusStrip).getByRole('button', { name: /全部/ })).toHaveTextContent('2');
+
+    const quoteBtn = within(pendingRow).getByRole('button', { name: '报价' });
+    expect(within(quotedRow).getByRole('button', { name: '展开' })).toBeVisible();
+    fireEvent.click(quoteBtn);
+    await waitFor(() => expect(pendingRow).toHaveAttribute('aria-expanded', 'true'));
+    expect(within(pendingRow).getByRole('button', { name: '收起' })).toBeVisible();
   });
 });

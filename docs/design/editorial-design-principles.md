@@ -22,7 +22,7 @@
 | 8 | **大标题使用紧凑的行距** | Display 标题 `line-height: 1.15`；区块标题 `1.2`；卡片标题 `1.25–1.3`；正文保持舒适行距 `1.55–1.6`。 | [libereal-tokens.css](../../src/app/libereal-tokens.css)、首页与专题页标题 |
 | 9 | **区块之间留出留白** | 首页主内容区块统一加大纵向呼吸空间至 `py-12 sm:py-16`（活动轮播区顶部留白 `mt-10 sm:mt-14`），消除模块彼此紧贴的拥挤感。 | [HomeClient.tsx](../../src/app/%28home%29/HomeClient.tsx)、[ApplicationScenes.tsx](../../src/components/home/ApplicationScenes.tsx)、[HomeResourceServices.tsx](../../src/components/home/HomeResourceServices.tsx)、[ProductHighlights.tsx](../../src/components/home/ProductHighlights.tsx) |
 | 10 | **平衡多行标题的布局，最后一行不要只剩一两个词** | 全局对 `h1, h2, h3, h4, h5, h6` 启用 `text-wrap: balance;` 并保留 `.libereal-heading-balance` 语义工具类，防止多行中英文标题在最后一行出现单字或两字孤行。 | [globals.css](../../src/app/globals.css)、[ui-surfaces.ts](../../src/lib/ui-surfaces.ts) |
-| 11 | **去掉装饰性标签、徽章和多余按钮** | 1) 区块标题不再包在圆角边框胶囊内；2) 首页「查看更多」与卡片底部链接改为干净的纯文字箭头链接，去掉冗余圆框按钮与底部重复按钮；3) 去除场景卡片上的角标胶囊、圆圈箭头按钮与 3 枚底部标签，去除热门产品图右上角彩色标签、商品卡图左下角悬浮品牌胶囊、列表项中的难度/分类彩色胶囊与无交互伪按钮；4) 保留必需的功能状态提示（危险化学品不可订购、`促销`、`省 X%`、购物车/对比/收藏操作）。 | [HomeSectionHeader.tsx](../../src/components/home/HomeSectionHeader.tsx)、[ApplicationScenes.tsx](../../src/components/home/ApplicationScenes.tsx)、[HomeResourceServices.tsx](../../src/components/home/HomeResourceServices.tsx)、[ProductHighlights.tsx](../../src/components/home/ProductHighlights.tsx)、[ProductCard.tsx](../../src/components/ProductCard.tsx)、[ProductListRow.tsx](../../src/components/ProductListRow.tsx)、[ResearchLifeMosaic.tsx](../../src/components/home/ResearchLifeMosaic.tsx) |
+| 11 | **去掉装饰性标签、徽章和数量炫耀文案** | 1) 区块标题不再包在圆角边框胶囊内，也不展示「共 N 篇指南 / N 个开源工具 / N 项活动 / N 款商品 / N 个品牌 / N 个问题」等板块库存计数；2) 首页「查看更多」与卡片底部链接改为干净的纯文字箭头链接（禁用「查看全部 N 项」），去掉冗余圆框按钮与底部重复按钮；3) 去除场景卡片上的角标胶囊、圆圈箭头按钮与 3 枚底部标签、筛选胶囊上的计数后缀（`分类（N）`），以及各类列表页「当前显示 N 项」提示栏；4) 保留必需的功能状态与操作数字（分页 `1 / N`、价格折扣、购物车/订单/询价明细、计算器输入、单篇步骤数、未读红点）。 | [HomeSectionHeader.tsx](../../src/components/home/HomeSectionHeader.tsx)、[ApplicationScenes.tsx](../../src/components/home/ApplicationScenes.tsx)、[HomeResourceServices.tsx](../../src/components/home/HomeResourceServices.tsx)、[PublicToolsDirectory.tsx](../../src/components/scenes/PublicToolsDirectory.tsx)、[ProductHighlights.tsx](../../src/components/home/ProductHighlights.tsx)、[ProductCard.tsx](../../src/components/ProductCard.tsx)、[ProductListRow.tsx](../../src/components/ProductListRow.tsx)、[ResearchLifeMosaic.tsx](../../src/components/home/ResearchLifeMosaic.tsx) |
 | 12 | **正文用一种无衬线字体，所有标题只用同一个字体家族** | 全站正文与 `h1–h6` 标题全部统一绑定 `--brand-font-family`（`Aptos, system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif`）；清除研究热点板块内 25 处 `font-serif` 混用。 | [libereal-tokens.css](../../src/app/libereal-tokens.css)、[globals.css](../../src/app/globals.css)、`src/app/research/trends/**`、[ResearchTrendsExplorer.tsx](../../src/components/research/ResearchTrendsExplorer.tsx) |
 | 13 | **最好用真实、优质的照片** | 图片区域取消生硬的彩色渐变染色蒙版（如 `SCENE_CARD_ACCENTS`）与遮挡主体的悬浮角标，改为通透自然的摄影展示（仅底部叠加轻度中性暗色渐变保障白字对比度）；后续品牌轮播、应用与场景、产品详情图持续优先替换为实拍高清科研实验与产品照片，不使用粗糙插画或模糊缩略图。 | [ApplicationScenes.tsx](../../src/components/home/ApplicationScenes.tsx)、[ResearchLifeMosaic.tsx](../../src/components/home/ResearchLifeMosaic.tsx)、[ProductHighlights.tsx](../../src/components/home/ProductHighlights.tsx)、[ProductCard.tsx](../../src/components/ProductCard.tsx) |
 
@@ -38,6 +38,20 @@
 | 卡片标题（紧凑列表/商品卡） | `--type-card-title-compact` | `13px` | `1.35–1.4` | `0` | `500` |
 | 常规正文（卡片外） | `--type-body` | `14px` | `1.6` | `0` | `400` |
 | 卡片正文 | `--type-card-body` | `13px` | `1.55` | `0` | `400` |
-| 常规按钮文字 | `--type-button` | `13px` | `1.2` | `0` | `500` |
+| 按钮文字 | `--type-button` | `13px` | `1.2` | `0` | `500` |
 | 卡片内按钮文字 | `--type-card-button` | `12px` | `1.2` | `0` | `500` |
 | 辅助信息（卡外 / 卡内） | `--type-meta` / `--type-card-meta` | `12px` / `11px` | `1.4` | `0` | `400` |
+
+---
+
+## 三、板块内容数量文案禁区（禁止盘点计数 vs 保留功能数字）
+
+前台页面服务于科研选型与快速采购，不需要在版头或卡片上炫耀「我们收录了多少条内容」。各页面、板块、卡片与筛选器须严格区分以下两类数字：
+
+| 类别 | 明确做法 | 典型示例 |
+|---|---|---|
+| **禁止的盘点/计数文案** | 一律删去，直接呈现标题、简要用途或列表内容 | `45 篇指南`、`99 个开源/免费工具`、`4 项站内在线工具`、`共 96 项活动 · 422 款商品`、`当前显示 N 项活动/工具/实验方案/研究方向`、`目录中有 N 个品牌`、`N 个问题`、`N 项`（分组头部）、分类胶囊 `全部（12）` / `分子生物（8）`、`查看全部 N 项`、`研究类别 15 / 研究方向 43 / 参考来源 822`、`六大实验板块` |
+| **保留的功能/业务数字** | 对齐 `tabular-nums`，服务当前操作或技术判断 | 轮播分页指示 `1 / 12`、价格/立省金额/第 2 件 `¥1`、单货号可选活动展开数、购物车/订单/询价单与快速下单已解析明细数量、未读消息角标、计算器输入参数与单篇实验方案的步骤/组分用量 |
+
+> [!IMPORTANT]
+> 无筛选结果时仍保留空状态提示（如「没有符合条件的活动」）与「重置筛选 / 清除筛选 / 查看全部工具」操作按钮；仅去掉「当前显示 N 项……」与按钮中的 `{count}` 计数。

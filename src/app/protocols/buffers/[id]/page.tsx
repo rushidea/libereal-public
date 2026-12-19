@@ -1,135 +1,323 @@
 'use client';
 
-import { useParams, useSearchParams } from 'next/navigation';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Beaker } from 'lucide-react';
-import SiteFooter from '@/components/SiteFooter';
+import { useParams, useSearchParams } from 'next/navigation';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Copy,
+  Printer,
+  Sparkles,
+  Thermometer,
+} from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
+import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import { BufferApplicableProtocolsSection } from '@/components/protocols/CrossModuleLinks';
 import { getBufferById } from '@/data/buffers-detail';
+import { getApplicableProtocolsForBuffer } from '@/data/knowledge-cross-links';
+import { scaleBufferAmount } from '@/lib/protocol-steps';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export default function BufferDetailPage() {
   const params = useParams();
   const searchParams = useSearchParams();
   const id = params.id as string;
-  
+
   const buffer = getBufferById(id);
-  
+  const applicableProtocols = buffer ? getApplicableProtocolsForBuffer(buffer.id) : [];
   const backParams = searchParams.toString();
+  const backHref = backParams ? `/protocols?${backParams}` : '/protocols?tab=buffers';
+
+  const [multiplier, setMultiplier] = useState(1);
+  const [copied, setCopied] = useState(false);
 
   if (!buffer) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-xl font-semibold text-gray-700 mb-2">缓冲液未找到</h2>
-          <Link href="/protocols" className="text-brand-600 hover:underline">返回方案库</Link>
+      <>
+        <AdaptiveHeader showNav={true} />
+        <div className={`flex min-h-[70vh] items-center justify-center px-4 ${uiSurfaces.servicePage}`}>
+          <div className={`w-full max-w-md rounded-[var(--brand-border-radius-lg)] p-8 text-center ${uiSurfaces.panel}`}>
+            <h1 className={`mb-2 text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>
+              缓冲液配方未找到
+            </h1>
+            <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+              请检查链接地址，或返回缓冲液列表重新查找。
+            </p>
+            <Link href="/protocols?tab=buffers" className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
+              返回缓冲液列表
+            </Link>
+          </div>
         </div>
-      </div>
+        <MobileBottomNav />
+        <SiteFooter />
+      </>
     );
   }
 
   const Icon = buffer.icon;
+  const multipliers =
+    buffer.concentrationMultipliers && buffer.concentrationMultipliers.length > 0
+      ? buffer.concentrationMultipliers
+      : null;
+  const activeMult = multipliers && multipliers.includes(multiplier) ? multiplier : 1;
+
+  const handleCopyRecipe = async () => {
+    const lines = [
+      `${buffer.name} (${activeMult}×)`,
+      '',
+      '【配方成分】',
+      ...buffer.components.map((c) => `- ${c.name}: ${scaleBufferAmount(c.amount, activeMult)}`),
+      '',
+      '【配制步骤】',
+      ...buffer.preparation.map((s, idx) => `${idx + 1}. ${s}`),
+    ];
+    try {
+      await navigator.clipboard?.writeText(lines.join('\n'));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
+  };
 
   return (
-    <div className="min-h-screen libereal-service-page pb-16 lg:pb-0">
+    <>
       <AdaptiveHeader showNav={true} />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
-        <Link
-          href={`/protocols${backParams ? `?${backParams}` : ''}`}
-          className="inline-flex items-center gap-2 px-4 py-2 mb-6 rounded-lg bg-white/50 backdrop-blur-sm hover:bg-white/70 border border-gray-200/50 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4 text-gray-600" />
-          <span className="text-sm font-medium text-gray-600">返回方案库</span>
-        </Link>
+      <div className={`min-h-screen overflow-x-clip pb-20 lg:pb-8 ${uiSurfaces.servicePage}`}>
+        <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
+          <Breadcrumb
+            items={[
+              { label: '首页', href: '/' },
+              { label: '实验方案库', href: '/protocols' },
+              { label: '缓冲液配制', href: backHref },
+              { label: buffer.name },
+            ]}
+          />
 
-        <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-          <div className="flex items-start gap-4">
-            <div className={`p-4 rounded-xl ${buffer.bgColor}`}>
-              <Icon className={`w-8 h-8 ${buffer.iconColor}`} />
-            </div>
-            <div className="flex-1">
-              <h1 className="text-2xl font-bold text-gray-900">{buffer.name}</h1>
-              <div className="flex items-center gap-3 mt-2">
-                <span className="text-sm px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-medium">
-                  {buffer.category}
-                </span>
+          <div className="mb-4">
+            <Link
+              href={backHref}
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-button)] font-medium ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>返回缓冲液列表</span>
+            </Link>
+          </div>
+
+          <section className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
+            <div className="flex items-start gap-4">
+              <div className="libereal-icon-tile mt-0.5 h-12 w-12 shrink-0">
+                <Icon className="h-6 w-6" aria-hidden="true" />
               </div>
-              <p className="text-gray-600 mt-3 leading-relaxed">{buffer.description}</p>
+              <div className="min-w-0 flex-1">
+                <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
+                  {buffer.name}
+                </h1>
+                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
+                  <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
+                    <span>{buffer.category}</span>
+                  </span>
+                  {multipliers ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>支持 {multipliers.map((m) => `${m}×`).join(' / ')} 浓度换算</span>
+                    </>
+                  ) : null}
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-          <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-            <span className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-600 text-sm font-bold flex items-center justify-center">1</span>
-            配方成分
-          </h2>
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-gray-200">
-                <th className="text-left py-2 text-sm font-medium text-gray-500">成分</th>
-                <th className="text-right py-2 text-sm font-medium text-gray-500">用量</th>
-              </tr>
-            </thead>
-            <tbody>
-              {buffer.components.map((comp, idx) => (
-                <tr key={idx} className="border-b border-gray-100 last:border-0">
-                  <td className="py-2.5 text-sm text-gray-700">{comp.name}</td>
-                  <td className="py-2.5 text-sm text-gray-600 text-right font-mono">{comp.amount}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            <p className={`mt-4 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+              {buffer.description}
+            </p>
 
-        <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-          <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-            <span className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-600 text-sm font-bold flex items-center justify-center">2</span>
-            配制步骤
-          </h2>
-          <ol className="space-y-3">
-            {buffer.preparation.map((step, idx) => (
-              <li key={idx} className="flex gap-3">
-                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 text-xs font-bold flex items-center justify-center">
-                  {idx + 1}
-                </span>
-                <span className="text-gray-600 leading-relaxed pt-0.5">{step}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyRecipe}
+                  className={`${copied ? uiSurfaces.buttonSecondary : uiSurfaces.button} ${uiSurfaces.focusRing}`}
+                >
+                  {copied ? (
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>{copied ? '已复制当前配方' : '复制配方'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className={`${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+                >
+                  <Printer className="h-4 w-4" aria-hidden="true" />
+                  <span>打印配方</span>
+                </button>
+              </div>
 
-        {buffer.storage && (
-          <div className="bg-blue-50/50 backdrop-blur-md border border-blue-200/50 rounded-2xl p-6 mb-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-2 flex items-center gap-2">
-              <Beaker className="w-5 h-5 text-blue-500" />
-              保存条件
+              <span className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
+                当前配制浓度：{activeMult}×
+              </span>
+            </div>
+          </section>
+
+          {/* Components Table + Multiplier Segmented Control */}
+          <section
+            aria-labelledby="buffer-components-heading"
+            className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}
+          >
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--brand-color-hairline)] pb-3">
+              <div>
+                <h2
+                  id="buffer-components-heading"
+                  className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}
+                >
+                  配方成分
+                </h2>
+                {activeMult !== 1 ? (
+                  <p className="mt-1 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-interactive)]">
+                    已按 {activeMult}× 浓度自动换算成分用量
+                  </p>
+                ) : null}
+              </div>
+
+              {multipliers ? (
+                <SegmentedControl
+                  label="浓度档位"
+                  options={multipliers.map((value) => ({ value: String(value), label: `${value}×` }))}
+                  value={String(activeMult)}
+                  onChange={(value) => setMultiplier(Number(value))}
+                  className="tabular-nums"
+                />
+              ) : null}
+            </div>
+
+            <div role="region" aria-label="配方成分表" tabIndex={0} className={`max-w-full overflow-x-auto rounded-sm ring-inset ${uiSurfaces.focusRing}`}>
+              <table className="w-full table-fixed border-collapse [overflow-wrap:anywhere]">
+                <thead>
+                  <tr className="border-b border-[var(--brand-color-hairline)]">
+                    <th scope="col" className={`py-2.5 pr-3 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
+                      成分名称
+                    </th>
+                    <th scope="col" className={`py-2.5 text-right text-[length:var(--type-meta)] font-medium tabular-nums ${uiSurfaces.textSecondary}`}>
+                      参考用量（{activeMult}×）
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {buffer.components.map((comp, idx) => (
+                    <tr key={idx} className="border-b border-[var(--brand-color-hairline)] last:border-b-0">
+                      <td className={`py-3 pr-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
+                        {comp.name}
+                      </td>
+                      <td
+                        className={`py-3 text-right font-mono text-[length:var(--type-body)] font-medium tabular-nums ${
+                          activeMult !== 1 ? uiSurfaces.textInteractive : uiSurfaces.textSecondary
+                        }`}
+                      >
+                        {scaleBufferAmount(comp.amount, activeMult)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Preparation Steps */}
+          <section
+            aria-labelledby="buffer-prep-heading"
+            className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}
+          >
+            <h2
+              id="buffer-prep-heading"
+              className={`mb-4 border-b border-[var(--brand-color-hairline)] pb-3 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}
+            >
+              配制步骤
             </h2>
-            <p className="text-gray-600">{buffer.storage}</p>
-          </div>
-        )}
-
-        {buffer.notes && buffer.notes.length > 0 && (
-          <div className="bg-amber-50/50 backdrop-blur-md border border-amber-200/50 rounded-2xl p-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <span className="text-amber-500">💡</span>
-              注意事项
-            </h2>
-            <ul className="space-y-2">
-              {buffer.notes.map((note, idx) => (
-                <li key={idx} className="flex gap-2 text-sm text-gray-600">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0 mt-2" />
-                  <span>{note}</span>
+            <ol className="space-y-3">
+              {buffer.preparation.map((step, idx) => (
+                <li key={idx} className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3">
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--brand-color-border)] bg-[var(--brand-color-primary-bg)] text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                    {idx + 1}
+                  </span>
+                  <span className={`pt-0.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.text}`}>
+                    {step}
+                  </span>
                 </li>
               ))}
-            </ul>
+            </ol>
+          </section>
+
+          {/* Storage, Notes, Community Tips */}
+          <div className="space-y-5">
+            {buffer.storage ? (
+              <section className={`rounded-[var(--brand-border-radius-lg)] bg-[var(--brand-color-bg-subtle)] p-5 sm:p-6 ${uiSurfaces.panel}`}>
+                <h2 className={`mb-2 flex items-center gap-2 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                  <Thermometer className="h-4 w-4 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
+                  <span>保存条件</span>
+                </h2>
+                <p className={`text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+                  {buffer.storage}
+                </p>
+              </section>
+            ) : null}
+
+            {buffer.notes && buffer.notes.length > 0 ? (
+              <section className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-warning-border)] border-l-[3px] border-l-[var(--brand-color-warning)] bg-[var(--brand-color-warning-bg)] p-5 sm:p-6">
+                <h2 className={`mb-3 flex items-center gap-2 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                  <AlertTriangle className="h-4 w-4 text-[var(--brand-color-warning-text)]" aria-hidden="true" />
+                  <span>注意事项</span>
+                </h2>
+                <ul className="space-y-2">
+                  {buffer.notes.map((note, idx) => (
+                    <li
+                      key={idx}
+                      className={`grid grid-cols-[18px_minmax(0,1fr)] items-start gap-x-2.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
+                    >
+                      <CheckCircle2 className="mt-1 h-4 w-4 text-[var(--brand-color-success-text)]" aria-hidden="true" />
+                      <span>{note}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
+            {buffer.communityTips && buffer.communityTips.length > 0 ? (
+              <section className={`rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}>
+                <h2 className={`mb-3 flex items-center gap-2 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                  <Sparkles className="h-4 w-4 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
+                  <span>社区配制小窍门</span>
+                </h2>
+                <ul className="space-y-2.5">
+                  {buffer.communityTips.map((tip, idx) => (
+                    <li
+                      key={idx}
+                      className={`grid grid-cols-[18px_minmax(0,1fr)] items-start gap-x-2.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
+                    >
+                      <span className="mt-2.5 h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
+                      <span>{tip}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
+            <BufferApplicableProtocolsSection protocols={applicableProtocols} />
           </div>
-        )}
-      </main>
+        </main>
+      </div>
 
       <MobileBottomNav />
       <SiteFooter />
-    </div>
+    </>
   );
 }

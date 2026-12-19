@@ -74,7 +74,7 @@ vi.mock('@/lib/verified-email-access', () => ({ emailKeyedAccess: vi.fn(async ()
 vi.mock('@/lib/commerce-line-catalog', () => ({ commerceLineRefFromRecord: vi.fn(), reviewCommerceLinesWithCatalog: vi.fn(async () => []) }));
 vi.mock('@/lib/commerce-line-review', () => ({ decideCommerceLineReview: vi.fn(() => ({ ok: true, warnings: [] })) }));
 vi.mock('@/lib/order-prepay-settlement', () => ({ ownerPrepaySettlementViews: vi.fn(async () => new Map()) }));
-vi.mock('@/lib/customer-credit', () => ({ releaseOrderReceivableOnCancellation: vi.fn(), reserveOrderCredit: vi.fn(), settleOrderReceivable: vi.fn() }));
+vi.mock('@/lib/customer-credit', () => ({ releaseOrderReceivableOnCancellation: vi.fn(), reserveOrderCredit: vi.fn() }));
 
 const db = vi.hoisted(() => {
   const orderUpdateMany = vi.fn(async (args: { where: { status?: string | { in: string[] }; paidAt?: null | { not: null }; total?: number }; data: Record<string, unknown> }) => {
@@ -128,6 +128,7 @@ const db = vi.hoisted(() => {
     tx,
     orderUpdateMany,
     prisma: {
+      user: { findUnique: vi.fn(async () => ({ deactivatedAt: null })) },
       order: { findUnique: vi.fn(async () => ({ ...shared.order, adjustments: [], paymentAttempts: [], total: shared.order.total, pointsDiscount: 0 })) },
       paymentAttempt: { findUnique: vi.fn(async () => shared.attempt) },
       notification: { create: shared.notifyCreate },

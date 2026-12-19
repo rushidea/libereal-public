@@ -1,137 +1,354 @@
 'use client';
 
-import { useParams, useSearchParams } from 'next/navigation';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle, AlertTriangle, Heart } from 'lucide-react';
-import SiteFooter from '@/components/SiteFooter';
+import { useParams, useSearchParams } from 'next/navigation';
+import { ArrowLeft, Check, Copy, Printer } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
+import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { getProtocolById } from '@/data/protocols-detail';
+import { ProtocolDetailHeroBackdrop } from '@/components/protocols/ProtocolCategoryArtwork';
+import ProtocolNotesTabs from '@/components/protocols/ProtocolNotesTabs';
+import ProtocolSchematicPanel from '@/components/protocols/ProtocolSchematicPanel';
+import ProtocolWorkbenchSidebar from '@/components/protocols/ProtocolWorkbenchSidebar';
+import ProtocolWorkflowStrip, {
+  type WorkflowStageNode,
+} from '@/components/protocols/ProtocolWorkflowStrip';
+import { getSchematicForProtocol } from '@/components/protocols/schematics';
+import {
+  getRelatedBuffersForProtocol,
+  getRelatedTrendsForProtocol,
+} from '@/data/knowledge-cross-links';
+import { getProtocolById, type Protocol } from '@/data/protocols-detail';
+import { parseProtocolSteps } from '@/lib/protocol-steps';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
-const difficultyColors: Record<string, string> = {
-  '基础': 'bg-green-100 text-green-700',
-  '中级': 'bg-amber-100 text-amber-700',
-  '高级': 'bg-red-100 text-red-700',
+const DIFFICULTY_DOT_CLASS: Record<Protocol['difficulty'], string> = {
+  基础: 'bg-[var(--brand-color-success)]',
+  中级: 'bg-[var(--brand-color-warning)]',
+  高级: 'bg-[var(--brand-color-error)]',
 };
 
 export default function ProtocolDetailPage() {
   const params = useParams();
   const searchParams = useSearchParams();
   const id = params.id as string;
-  
-  const protocol = getProtocolById(id);
-  
-  const backParams = searchParams.toString();
 
-  if (!protocol) {
+  const protocol = getProtocolById(id);
+  const backParams = searchParams.toString();
+  const backHref = `/protocols${backParams ? `?${backParams}` : ''}`;
+
+  const [checkedSteps, setCheckedSteps] = useState<number[]>([]);
+  const [copied, setCopied] = useState(false);
+  const [activeStageId, setActiveStageId] = useState<string | undefined>(undefined);
+
+  const parsed = useMemo(
+    () => (protocol ? parseProtocolSteps(protocol.steps) : null),
+    [protocol],
+  );
+
+  const relatedBuffers = useMemo(
+    () => (protocol ? getRelatedBuffersForProtocol(protocol.id) : []),
+    [protocol],
+  );
+
+  const relatedTrends = useMemo(
+    () => (protocol ? getRelatedTrendsForProtocol(protocol.id) : []),
+    [protocol],
+  );
+
+  const schematic = useMemo(
+    () =>
+      protocol
+        ? getSchematicForProtocol(protocol.id, protocol.schematicId)
+        : undefined,
+    [protocol],
+  );
+
+  const workflowStages: WorkflowStageNode[] = useMemo(() => {
+    if (!parsed) return [];
+    return parsed.sections.map((section, idx) => {
+      const completedSteps = section.items.filter((step) =>
+        checkedSteps.includes(step.index),
+      ).length;
+      return {
+        id: `protocol-stage-${idx}`,
+        index: idx + 1,
+        title: section.title ?? `阶段 ${idx + 1}`,
+        completedSteps,
+        totalSteps: section.items.length,
+      };
+    });
+  }, [checkedSteps, parsed]);
+
+  if (!protocol || !parsed) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-xl font-semibold text-gray-700 mb-2">方案未找到</h2>
-          <Link href="/protocols" className="text-brand-600 hover:underline">返回方案库</Link>
+      <>
+        <AdaptiveHeader showNav={true} />
+        <div className={`flex min-h-[70vh] items-center justify-center px-4 ${uiSurfaces.servicePage}`}>
+          <div className={`w-full max-w-md rounded-[var(--brand-border-radius-lg)] p-8 text-center ${uiSurfaces.panel}`}>
+            <h1 className={`mb-2 text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>
+              实验方案未找到
+            </h1>
+            <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+              请检查链接地址，或返回方案库重新查找。
+            </p>
+            <Link
+              href="/protocols"
+              className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}
+            >
+              返回实验方案库
+            </Link>
+          </div>
         </div>
-      </div>
+        <MobileBottomNav />
+        <SiteFooter />
+      </>
     );
   }
 
   const Icon = protocol.icon;
+  const dotClass = DIFFICULTY_DOT_CLASS[protocol.difficulty];
+
+  const toggleStep = (index: number) => {
+    setCheckedSteps((prev) =>
+      prev.includes(index) ? prev.filter((item) => item !== index) : [...prev, index],
+    );
+  };
+
+  const handleCopySteps = async () => {
+    const lines = [protocol.title, ''];
+    for (const section of parsed.sections) {
+      if (section.title) lines.push(`【${section.title}】`);
+      for (const item of section.items) {
+        lines.push(`${item.index}. ${item.text}`);
+      }
+      lines.push('');
+    }
+    try {
+      await navigator.clipboard?.writeText(lines.join('\n'));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
+  };
 
   return (
-    <div className="min-h-screen libereal-service-page pb-16 lg:pb-0">
+    <>
       <AdaptiveHeader showNav={true} />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
-        <Link
-          href={`/protocols${backParams ? `?${backParams}` : ''}`}
-          className="inline-flex items-center gap-2 px-4 py-2 mb-6 rounded-lg bg-white/50 backdrop-blur-sm hover:bg-white/70 border border-gray-200/50 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4 text-gray-600" />
-          <span className="text-sm font-medium text-gray-600">返回方案库</span>
-        </Link>
+      <div className={`min-h-screen overflow-x-clip pb-20 lg:pb-10 ${uiSurfaces.servicePage}`}>
+        <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
+          <Breadcrumb
+            items={[
+              { label: '首页', href: '/' },
+              { label: '实验方案库', href: backHref },
+              { label: protocol.title },
+            ]}
+          />
 
-        <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-          <div className="flex items-start gap-4">
-            <div className={`p-4 rounded-xl ${protocol.bgColor}`}>
-              <Icon className={`w-8 h-8 ${protocol.iconColor}`} />
-            </div>
-            <div className="flex-1">
-              <h1 className="text-2xl font-bold text-gray-900">{protocol.title}</h1>
-              <div className="flex items-center gap-3 mt-2">
-                <span className={`px-2.5 py-1 rounded-full text-sm font-medium ${difficultyColors[protocol.difficulty]}`}>
-                  {protocol.difficulty}
-                </span>
-                <span className="text-sm text-gray-500">{protocol.category}</span>
-                <span className="text-sm text-gray-400">·</span>
-                <span className="text-sm text-gray-400">{protocol.duration}</span>
-              </div>
-              <p className="text-gray-600 mt-3 leading-relaxed">{protocol.description}</p>
-            </div>
+          <div className="mb-4">
+            <Link
+              href={backHref}
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-button)] font-medium sm:min-h-[38px] ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>返回方案库</span>
+            </Link>
           </div>
-        </div>
 
-        <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-          <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-            <span className="w-8 h-8 rounded-full bg-brand-100 text-brand-600 text-sm font-bold flex items-center justify-center">1</span>
-            实验步骤
-          </h2>
-          <ol className="space-y-3">
-            {protocol.steps.map((step, idx) => (
-              <li key={idx} className="flex gap-3">
-                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-brand-50 text-brand-600 text-xs font-bold flex items-center justify-center">
-                  {idx + 1}
-                </span>
-                <span className="text-gray-600 leading-relaxed pt-0.5">{step}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-
-        {protocol.tips && protocol.tips.length > 0 && (
-          <div className="bg-amber-50/50 backdrop-blur-md border border-amber-200/50 rounded-2xl p-6 mb-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-amber-500" />
-              注意事项
-            </h2>
-            <ul className="space-y-2">
-              {protocol.tips.map((tip, idx) => (
-                <li key={idx} className="flex gap-2 text-sm text-gray-600">
-                  <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0 mt-0.5" />
-                  <span>{tip}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {protocol.relatedProducts && protocol.relatedProducts.length > 0 && (
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <Heart className="w-5 h-5 text-rose-500" />
-              相关产品
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {protocol.relatedProducts.map((product, idx) => (
-                <Link
-                  key={idx}
-                  href={`/products?search=${product.code}`}
-                  className="flex items-center gap-3 p-3 bg-gray-50/50 rounded-xl border border-gray-100/50 hover:border-brand-200/50 hover:bg-white/50 transition-all"
-                >
-                  <div className="w-10 h-10 bg-white rounded-lg flex items-center justify-center shadow-sm">
-                    <span className="text-xs font-mono text-gray-400">{product.code}</span>
+          {/* 2-Column Workbench: 68% Main Flow on Left, 32% Sticky Companion Resources on Right */}
+          <div className="space-y-5 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-6 lg:space-y-0 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="min-w-0 space-y-5">
+              {/* Overview Header Card */}
+              <section className={`relative isolate overflow-hidden rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
+                <ProtocolDetailHeroBackdrop category={protocol.category} />
+                <div className="relative">
+                  <div className="flex items-start gap-4 sm:max-w-[74%]">
+                    <div className="libereal-icon-tile mt-0.5 h-11 w-11 shrink-0 sm:h-12 sm:w-12">
+                      <Icon className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h1
+                        className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
+                      >
+                        {protocol.title}
+                      </h1>
+                      <div
+                        className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}
+                      >
+                        <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
+                          <span>{protocol.difficulty}</span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <Link
+                          href={`/protocols?category=${encodeURIComponent(protocol.category)}`}
+                          className={`hover:underline hover:underline-offset-4 ${uiSurfaces.textInteractive}`}
+                        >
+                          {protocol.category}
+                        </Link>
+                        <span aria-hidden="true">·</span>
+                        <span>预计耗时 {protocol.duration}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-800 truncate">{product.name}</p>
-                    <p className="text-xs text-gray-400">{product.cat}</p>
+
+                  <p
+                    className={`mt-4 sm:max-w-[76%] text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
+                  >
+                    {protocol.description}
+                  </p>
+
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCopySteps}
+                        className={`${copied ? uiSurfaces.buttonSecondary : uiSurfaces.button} ${uiSurfaces.focusRing}`}
+                      >
+                        {copied ? (
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Copy className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        <span>{copied ? '已复制完整步骤' : '复制步骤'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className={`${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+                      >
+                        <Printer className="h-4 w-4" aria-hidden="true" />
+                        <span>打印方案</span>
+                      </button>
+                    </div>
+
+                    <div
+                      className={`flex items-center gap-3 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}
+                    >
+                      <span>
+                        操作进度：{checkedSteps.length} / {parsed.totalSteps}
+                      </span>
+                      {checkedSteps.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setCheckedSteps([])}
+                          className={`min-h-[44px] px-1 underline sm:min-h-[36px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                        >
+                          清空勾选
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
-                </Link>
-              ))}
+                </div>
+              </section>
+
+              {/* Scheme B Collapsible High-Precision Scientific Vector Schematic */}
+              {schematic ? <ProtocolSchematicPanel schematic={schematic} /> : null}
+
+              {/* Steps Section with Scheme A Embedded Interactive Workflow Strip */}
+              <section
+                aria-labelledby="protocol-steps-heading"
+                className={`rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}
+              >
+                <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--brand-color-hairline)] pb-3">
+                  <h2
+                    id="protocol-steps-heading"
+                    className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}
+                  >
+                    实验步骤
+                  </h2>
+                  <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+                    点击序号可勾记当前操作进度
+                  </span>
+                </div>
+
+                <div className="mb-5">
+                  <ProtocolWorkflowStrip
+                    stages={workflowStages}
+                    activeStageId={activeStageId}
+                    onSelectStage={setActiveStageId}
+                  />
+                </div>
+
+                <div className="space-y-6">
+                  {parsed.sections.map((section, sIdx) => {
+                    const stageAnchorId = `protocol-stage-${sIdx}`;
+                    return (
+                      <div key={sIdx} id={stageAnchorId} className="scroll-mt-24">
+                        {section.title ? (
+                          <div className="mb-3 flex flex-wrap items-center gap-2.5">
+                            <span className="rounded bg-[var(--brand-color-bg-active)] px-2 py-0.5 font-mono text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                              阶段 {sIdx + 1}
+                            </span>
+                            <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                              {section.title}
+                            </h3>
+                          </div>
+                        ) : null}
+
+                        <ol className="space-y-3">
+                          {section.items.map((step) => {
+                            const isDone = checkedSteps.includes(step.index);
+                            return (
+                              <li key={step.index} className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-x-2">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleStep(step.index)}
+                                  aria-pressed={isDone}
+                                  aria-label={`标记第 ${step.index} 步完成`}
+                                  className={`-mt-1 inline-flex size-[44px] cursor-pointer items-center justify-center rounded-full transition-transform active:scale-95 ${uiSurfaces.focusRing}`}
+                                >
+                                  <span
+                                    className={`inline-flex h-7 w-7 items-center justify-center rounded-full border text-[length:var(--type-meta)] font-medium tabular-nums transition-colors ${
+                                      isDone
+                                        ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                                        : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-interactive)]'
+                                    }`}
+                                  >
+                                    {isDone ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : step.index}
+                                  </span>
+                                </button>
+                                <span
+                                  className={`pt-0.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${
+                                    isDone ? `line-through ${uiSurfaces.textSecondary}` : uiSurfaces.text
+                                  }`}
+                                >
+                                  {step.text}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Merged Anti-Clutter Tabbed Notes Card (Pitfalls + Community Bench Tricks) */}
+              <ProtocolNotesTabs
+                tips={protocol.tips}
+                communityTips={protocol.communityTips}
+              />
             </div>
+
+            {/* Right Sticky Workbench Sidebar (Companion Buffers, Research Trends, Catalog Reagents) */}
+            <ProtocolWorkbenchSidebar
+              relatedBuffers={relatedBuffers}
+              relatedTrends={relatedTrends}
+              relatedProducts={protocol.relatedProducts}
+              category={protocol.category}
+            />
           </div>
-        )}
-      </main>
+        </main>
+      </div>
 
       <MobileBottomNav />
       <SiteFooter />
-    </div>
+    </>
   );
 }

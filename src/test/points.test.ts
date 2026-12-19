@@ -1,10 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateOrderPoints,
-  canRedeem,
   validatePointsDelta,
   validatePointsTarget,
   formatPoints,
+  formatBluePointsFromCents,
+  parseBluePointsToCents,
+  formatWalletDelta,
+  WALLET_TYPE_LABELS,
   POINTS_LOG_TYPE_LABELS,
   PRODUCT_CATEGORY_LABELS,
 } from '@/lib/points';
@@ -27,22 +30,6 @@ describe('calculateOrderPoints', () => {
 
   it('handles large orders', () => {
     expect(calculateOrderPoints(99_999, 0.001, true)).toBe(99);
-  });
-});
-
-describe('canRedeem', () => {
-  it('returns true when user has enough points', () => {
-    expect(canRedeem(100, 50)).toBe(true);
-    expect(canRedeem(50, 50)).toBe(true); // 正好等于
-  });
-
-  it('returns false when user has insufficient points', () => {
-    expect(canRedeem(40, 50)).toBe(false);
-  });
-
-  it('returns false when cost is zero or negative', () => {
-    expect(canRedeem(100, 0)).toBe(false);
-    expect(canRedeem(100, -10)).toBe(false);
   });
 });
 
@@ -107,13 +94,25 @@ describe('POINTS_LOG_TYPE_LABELS completeness', () => {
       [
         'admin_adjust',
         'admin_inject',
+        'admin_inject_reverse',
         'admin_undo',
+        'cash_topup_alipay',
+        'legacy_points_migrate_cash',
+        'legacy_points_migrate_rebate',
+        'order_cash_wallet_pay',
+        'order_cash_wallet_redeem',
+        'order_cash_wallet_refund',
         'order_credit',
+        'order_rebate_clawback',
+        'order_rebate_expire',
+        'order_rebate_pending',
+        'order_rebate_settled',
         'order_redeem',
         'order_redeem_refund',
         'redemption',
         'redemption_refund',
         'topup_alipay',
+        'topup_cash_wallet',
       ],
     );
   });
@@ -130,5 +129,33 @@ describe('PRODUCT_CATEGORY_LABELS completeness', () => {
     expect(Object.keys(PRODUCT_CATEGORY_LABELS).sort()).toEqual(
       ['digital', 'physical', 'tool'],
     );
+  });
+});
+
+describe('dual-points formatting and parsing', () => {
+  it('formats Blue Points to 2 decimals without money symbols', () => {
+    expect(formatBluePointsFromCents(111)).toBe('1.11');
+    expect(formatBluePointsFromCents(100000)).toBe('1,000.00');
+    expect(formatBluePointsFromCents(0)).toBe('0.00');
+    expect(formatBluePointsFromCents(-250)).toBe('-2.50');
+    expect(formatWalletDelta(111, 'cash_wallet')).toBe('+1.11 蓝分');
+    expect(formatWalletDelta(-250, 'cash_wallet')).toBe('-2.50 蓝分');
+    expect(formatWalletDelta(500, 'rebate_points')).toBe('+500 绿分');
+    expect(WALLET_TYPE_LABELS).toEqual({
+      all: '全部积分',
+      cash_wallet: '蓝色积分',
+      rebate_points: '绿色积分',
+      legacy: '历史积分',
+    });
+  });
+
+  it('parses decimal Blue Points with up to 2 decimal places into exact integer cents', () => {
+    expect(parseBluePointsToCents('1.11')).toBe(111);
+    expect(parseBluePointsToCents('100')).toBe(10000);
+    expect(parseBluePointsToCents(0.05)).toBe(5);
+    expect(parseBluePointsToCents('0.00')).toBe(0);
+    expect(parseBluePointsToCents('1.234')).toBeNull();
+    expect(parseBluePointsToCents('-1.00')).toBeNull();
+    expect(parseBluePointsToCents('abc')).toBeNull();
   });
 });

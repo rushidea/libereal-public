@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
+import { Suspense } from 'react';
+import { ProductGridSkeleton, Skeleton } from '@/components/Skeleton';
 import ProductsHomeClient from '@/app/products/ProductsHomeClient';
 import { getProductPromotionCenterData } from '@/lib/product-promotion-center';
 import { getFeaturedProductsForHome } from '@/lib/product-spec-count';
-import { resolveIsFormalMember, sanitizeProductsWithVariants } from '@/lib/product-display';
+import { resolveIsFormalMember, resolveProtectedBrandPolicySet, sanitizeProductsWithVariants } from '@/lib/product-display';
 import type { Product } from '@/types/Product';
 
 import { canonicalSiteUrl } from '@/lib/site-url';
@@ -42,13 +44,33 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
     redirect(`/products/catalog?${queryString}`);
   }
 
-  const data = await getProductPromotionCenterData();
-  const featuredProducts = await getFeaturedProductsForHome(5);
-  const isFormalMember = await resolveIsFormalMember();
+  return (
+    <Suspense fallback={<ProductsHomeFallback />}>
+      <ProductsHomeContent />
+    </Suspense>
+  );
+}
+
+function ProductsHomeFallback() {
+  return (
+    <div role="status" aria-label="正在加载产品中心" className="mx-auto w-full max-w-7xl space-y-6 px-4 pb-16 sm:px-6">
+      <Skeleton className="h-24 w-full rounded-[var(--brand-border-radius)]" />
+      <ProductGridSkeleton count={5} />
+    </div>
+  );
+}
+
+async function ProductsHomeContent() {
+  const [data, featuredProducts, isFormalMember, protectedBrands] = await Promise.all([
+    getProductPromotionCenterData(),
+    getFeaturedProductsForHome(5),
+    resolveIsFormalMember(),
+    resolveProtectedBrandPolicySet(),
+  ]);
 
   // 方案③：服务端算展示价并剥离原始价（含变体）后再传给客户端
-  const products = sanitizeProductsWithVariants(data.products, isFormalMember);
-  const featured = sanitizeProductsWithVariants(featuredProducts, isFormalMember);
+  const products = sanitizeProductsWithVariants(data.products, isFormalMember, protectedBrands);
+  const featured = sanitizeProductsWithVariants(featuredProducts, isFormalMember, protectedBrands);
 
   return (
     <ProductsHomeClient

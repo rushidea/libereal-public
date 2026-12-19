@@ -20,7 +20,10 @@ describe('brand SEO profiles', () => {
     expect(resolveDbBrandName('novoprotein')).toBe('近岸蛋白');
     expect(resolveDbBrandName('ptg')).toBe('Proteintech');
     const metadata = await generateMetadata({ params: Promise.resolve({ brand: 'novoprotein' }), children: null });
-    expect(metadata.alternates?.canonical).toBe(canonicalSiteUrl(brandCanonicalPath('近岸蛋白')));
+    const expectedCanonical = canonicalSiteUrl(brandCanonicalPath('近岸蛋白'));
+    expect(metadata.alternates?.canonical).toBe(expectedCanonical);
+    expect(metadata.openGraph).toMatchObject({ url: expectedCanonical, locale: 'zh_CN' });
+    expect(metadata.twitter).toMatchObject({ card: 'summary_large_image' });
     expect(getBrandDisplayName('近岸蛋白')).toContain('NovoProtein');
     expect(getBrandInfo('Proteintech')?.description).not.toBe(getBrandInfo('近岸蛋白')?.description);
     expect(inquiryBrands).toEqual(['Proteintech', '近岸蛋白']);

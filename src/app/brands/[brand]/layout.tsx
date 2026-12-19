@@ -21,11 +21,25 @@ export async function generateMetadata({ params }: LayoutProps): Promise<Metadat
     brandInfo?.description ??
     `浏览 ${displayName} 品牌生物试剂产品，正品保障，支持在线询价与采购。`;
 
+  const canonicalUrl = canonicalSiteUrl(`/brands/${encodeURIComponent(dbBrandName)}`);
+
   return {
     title,
     description,
     alternates: {
-      canonical: canonicalSiteUrl(`/brands/${encodeURIComponent(dbBrandName)}`),
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      type: 'website',
+      locale: 'zh_CN',
+      url: canonicalUrl,
+      title,
+      description,
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
     },
   };
 }

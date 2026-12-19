@@ -4,6 +4,8 @@ import {
 } from '@/lib/unified-promotion-hub-types';
 import { describeBenefit, describeOfferAnchor, describeThreshold, formatHubPeriod, optionalCardSubtitle, optionalFocusName, pageCount } from './promotion-hub-client';
 import styles from './promotion-hub.module.css';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 export type DirectAddHandler = (product: HubProduct, quantity: number, campaignId: string) => void;
 
@@ -102,6 +104,7 @@ export function CampaignHighlights({ items, onOpen, onDirectAdd, justAddedId }: 
         <div className={styles.cardCopy}>
           <h3 className={styles.cardTitle}>{campaign.title}</h3>
           {subtitle && <p className={styles.cardBenefit}>{subtitle}</p>}
+          <PriceTraceCode itemKey={`hub-card:${campaign.id}`} className="mt-1 inline-block" />
         </div>
         <div className={styles.cardMedia}>
           {campaign.imageUrl
@@ -114,11 +117,12 @@ export function CampaignHighlights({ items, onOpen, onDirectAdd, justAddedId }: 
         </div>
       </div>
       <div className={styles.highlightFoot}>
-        <div className={styles.priceStack}>
-          <span className={styles.offerAnchor}>{describeOfferAnchor(campaign.definition)}</span>
+        <div className={`${styles.priceStack} relative isolate -mx-1 -my-0.5 overflow-hidden rounded px-1 py-0.5`}>
+          <PriceTraceSurface itemKey={`hub-card:${campaign.id}`} />
+          <span className={`${styles.offerAnchor} relative z-10`}>{describeOfferAnchor(campaign.definition)}</span>
           {regularPrice?.hasPrice
-            ? <span className={styles.meta}>常规展示价 ¥{regularPrice.salePrice.toFixed(2)}</span>
-            : <small>{formatHubPeriod(campaign)}</small>}
+            ? <span className={`${styles.meta} relative z-10`}>常规展示价 ¥{regularPrice.salePrice.toFixed(2)}</span>
+            : <small className="relative z-10">{formatHubPeriod(campaign)}</small>}
         </div>
         <CampaignActionButton campaign={campaign} onOpen={onOpen} onDirectAdd={onDirectAdd}
           justAdded={justAddedId === campaign.id} />
@@ -134,10 +138,13 @@ function campaignCells(campaign: HubCampaignCard, onOpen: (id: string, sku?: str
   return [
     <Fragment key="type"><span className={styles.badge}>{HUB_OFFER_TYPES[campaign.type]}</span>
       {!campaign.inStock && <span className={styles.outOfStock}>暂时缺货</span>}</Fragment>,
-    <Fragment key="title"><strong>{campaign.title}</strong><p className={styles.meta}>{describeThreshold(campaign.definition)}</p></Fragment>,
+    <Fragment key="title"><strong>{campaign.title}</strong><p className={styles.meta}>{describeThreshold(campaign.definition)}<PriceTraceCode itemKey={`hub-row:${campaign.id}`} separator=" · " /></p></Fragment>,
     <Preview key="main" items={campaign.mainPreview} total={campaign.mainCount} limit={2} />,
     <Fragment key="benefit"><Preview items={campaign.benefitPreview} total={campaign.benefitCount} limit={2} />
-      <p className={styles.meta}>{describeBenefit(campaign.definition)}</p></Fragment>,
+      <div className="relative isolate -mx-1 overflow-hidden rounded px-1">
+        <PriceTraceSurface itemKey={`hub-row:${campaign.id}`} />
+        <p className={`${styles.meta} relative z-10`}>{describeBenefit(campaign.definition)}</p>
+      </div></Fragment>,
     <span key="period" className={styles.meta}>{formatHubPeriod(campaign)}</span>,
     <CampaignActionButton key="action" campaign={campaign} onOpen={onOpen} onDirectAdd={onDirectAdd}
       justAdded={justAddedId === campaign.id} />,

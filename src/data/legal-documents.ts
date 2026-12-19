@@ -22,7 +22,7 @@ export type LegalDocumentSeed = {
 export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   {
     id: 'site-privacy',
-    version: '2025-01-01',
+    version: '2026-12-17',
     title: '隐私政策',
     category: 'site',
     kind: 'site',
@@ -37,7 +37,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'site-terms',
-    version: '2026-07-17.3',
+    version: '2026-12-17',
     title: '网站使用条款',
     category: 'site',
     kind: 'site',
@@ -52,7 +52,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'site-sales-terms',
-    version: '2026-07-17.3',
+    version: '2026-12-17',
     title: '销售条款和条件',
     category: 'site',
     kind: 'site',
@@ -92,7 +92,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
     requireRegister: false,
     requireCheckout: false,
     showOnLegalPage: true,
-    showOnOpenPlatform: false,
+    showOnOpenPlatform: true,
     sortOrder: 11,
   },
   {
@@ -132,12 +132,12 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
     category: 'contract',
     kind: 'pdf',
     fileName: '04-开放平台入驻协议',
-    description: '厂家/品牌方入驻开放平台的合作协议。',
-    published: true,
+    description: '待法务修订（当前自营采购模式暂不对外展示）。',
+    published: false,
     requireRegister: false,
     requireCheckout: false,
-    showOnLegalPage: true,
-    showOnOpenPlatform: true,
+    showOnLegalPage: false,
+    showOnOpenPlatform: false,
     sortOrder: 14,
   },
   {

@@ -1,20 +1,28 @@
 'use client';
 
-import Image from 'next/image';
-
+import { RelativeTime } from '@/components/ui/RelativeTime';
 import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle, AlertTriangle, Heart, User } from 'lucide-react';
-import SiteFooter from '@/components/SiteFooter';
+import { useParams } from 'next/navigation';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Package,
+  User,
+} from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
+import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { ProtocolContent, UserRecipe } from '@/components/community/types';
+import type { ProtocolContent, UserRecipe } from '@/components/community/types';
+import { parseProtocolSteps } from '@/lib/protocol-steps';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
-const difficultyColors: Record<string, string> = {
-  '基础': 'bg-green-100 text-green-700',
-  '中级': 'bg-amber-100 text-amber-700',
-  '高级': 'bg-red-100 text-red-700',
+const DIFFICULTY_DOT_CLASS: Record<ProtocolContent['difficulty'], string> = {
+  基础: 'bg-[var(--brand-color-success)]',
+  中级: 'bg-[var(--brand-color-warning)]',
+  高级: 'bg-[var(--brand-color-error)]',
 };
 
 export default function UserProtocolDetailPage() {
@@ -24,9 +32,9 @@ export default function UserProtocolDetailPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`/api/user/recipes/public?id=${id}&type=protocol`)
-      .then(r => r.json())
-      .then(data => {
+    fetch(`/api/user/recipes/public?id=${encodeURIComponent(id)}&type=protocol`)
+      .then((r) => r.json())
+      .then((data) => {
         if (data.recipe) setRecipe(data.recipe);
         setLoading(false);
       })
@@ -35,149 +43,217 @@ export default function UserProtocolDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full" />
-      </div>
+      <>
+        <AdaptiveHeader showNav={true} />
+        <div className={`min-h-[70vh] px-4 py-12 ${uiSurfaces.servicePage}`}>
+          <div className={`mx-auto max-w-4xl space-y-4 rounded-[var(--brand-border-radius-lg)] p-6 ${uiSurfaces.panel}`}>
+            <div className={`${uiSurfaces.skeleton} h-7 w-2/3`} />
+            <div className={`${uiSurfaces.skeleton} h-4 w-1/3`} />
+            <div className={`${uiSurfaces.skeleton} h-20 w-full`} />
+          </div>
+        </div>
+        <MobileBottomNav />
+        <SiteFooter />
+      </>
     );
   }
 
   if (!recipe) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-xl font-semibold text-gray-700 mb-2">方案未找到</h2>
-          <Link href="/protocols" className="text-brand-600 hover:underline">返回方案库</Link>
+      <>
+        <AdaptiveHeader showNav={true} />
+        <div className={`flex min-h-[70vh] items-center justify-center px-4 ${uiSurfaces.servicePage}`}>
+          <div className={`w-full max-w-md rounded-[var(--brand-border-radius-lg)] p-8 text-center ${uiSurfaces.panel}`}>
+            <h1 className={`mb-2 text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>
+              方案未找到
+            </h1>
+            <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+              该用户分享的实验方案可能已被作者取消公开或删除。
+            </p>
+            <Link href="/protocols?tab=community" className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
+              返回用户贡献
+            </Link>
+          </div>
         </div>
-      </div>
+        <MobileBottomNav />
+        <SiteFooter />
+      </>
     );
   }
 
   const content = recipe.content as ProtocolContent;
-  const displayName = recipe.wechatNickname || recipe.authorName || '匿名用户';
+  const displayName = '匿名科研用户';
+  const parsed = parseProtocolSteps(content.steps || []);
+  const dotClass = DIFFICULTY_DOT_CLASS[content.difficulty] ?? 'bg-[var(--brand-color-neutral)]';
+  const tips = (content.tips || []).filter((t) => t.trim());
 
   return (
-    <div className="min-h-screen libereal-service-page pb-16 lg:pb-0">
+    <>
       <AdaptiveHeader showNav={true} />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
-        <Link
-          href="/protocols"
-          className="inline-flex items-center gap-2 px-4 py-2 mb-6 rounded-lg bg-white/50 backdrop-blur-sm hover:bg-white/70 border border-gray-200/50 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4 text-gray-600" />
-          <span className="text-sm font-medium text-gray-600">返回方案库</span>
-        </Link>
+      <div className={`min-h-screen overflow-x-clip pb-20 lg:pb-8 ${uiSurfaces.servicePage}`}>
+        <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
+          <Breadcrumb
+            items={[
+              { label: '首页', href: '/' },
+              { label: '实验方案库', href: '/protocols' },
+              { label: '用户贡献', href: '/protocols?tab=community' },
+              { label: content.title },
+            ]}
+          />
 
-        <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-          <div className="flex items-start gap-4">
-            <div className="p-4 rounded-xl bg-brand-50">
-              <User className="w-8 h-8 text-brand-500" />
-            </div>
-            <div className="flex-1">
-              <div className="flex items-center gap-2 mb-1">
-                <h1 className="text-2xl font-bold text-gray-900">{content.title}</h1>
-                <span className="text-xs px-2 py-0.5 bg-brand-100 text-brand-700 rounded-full font-medium">
-                  用户贡献
-                </span>
-              </div>
-              <div className="flex items-center gap-3 mt-2 flex-wrap">
-                <span className={`px-2.5 py-1 rounded-full text-sm font-medium ${difficultyColors[content.difficulty]}`}>
-                  {content.difficulty}
-                </span>
-                <span className="text-sm text-gray-500">{content.category}</span>
-                {content.duration && (
-                  <>
-                    <span className="text-sm text-gray-400">·</span>
-                    <span className="text-sm text-gray-400">{content.duration}</span>
-                  </>
-                )}
-              </div>
-              <p className="text-gray-600 mt-3 leading-relaxed">{content.description}</p>
-
-              <div className="mt-4 pt-4 border-t border-gray-100 flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-brand-400 to-brand-600 flex items-center justify-center text-white text-xs font-medium flex-shrink-0 overflow-hidden">
-                  {recipe.displayAvatarUrl ? (
-                    <Image src={recipe.displayAvatarUrl} alt={displayName} width={32} height={32} className="w-full h-full object-cover" suppressHydrationWarning />
-                  ) : (
-                    displayName.charAt(0).toUpperCase()
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm text-gray-700">
-                    贡献者：<span className="font-medium text-gray-900">{displayName}</span>
-                  </p>
-                  <p className="text-xs text-gray-400">分享于 {new Date(recipe.updatedAt).toLocaleDateString('zh-CN')}</p>
-                </div>
-              </div>
-            </div>
+          <div className="mb-4">
+            <Link
+              href="/protocols?tab=community"
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-button)] font-medium ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>返回用户贡献</span>
+            </Link>
           </div>
-        </div>
 
-        {content.steps && content.steps.length > 0 && content.steps.some(s => s.trim()) && (
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <span className="w-8 h-8 rounded-full bg-brand-100 text-brand-600 text-sm font-bold flex items-center justify-center">1</span>
-              实验步骤
-            </h2>
-            <ol className="space-y-3">
-              {content.steps.filter(s => s.trim()).map((step, idx) => (
-                <li key={idx} className="flex gap-3">
-                  <span className="flex-shrink-0 w-6 h-6 rounded-full bg-brand-50 text-brand-600 text-xs font-bold flex items-center justify-center">
-                    {idx + 1}
+          <section className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
+            <div className="flex items-start gap-4">
+              <div className="libereal-icon-tile mt-0.5 h-12 w-12 shrink-0">
+                <User className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
+                  {content.title}
+                </h1>
+                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
+                  <span className={`font-medium ${uiSurfaces.textInteractive}`}>用户贡献</span>
+                  <span aria-hidden="true">·</span>
+                  <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
+                    <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
+                    <span>{content.difficulty}</span>
                   </span>
-                  <span className="text-gray-600 leading-relaxed pt-0.5">{step}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
-
-        {content.tips && content.tips.length > 0 && content.tips.some(t => t.trim()) && (
-          <div className="bg-amber-50/50 backdrop-blur-md border border-amber-200/50 rounded-2xl p-6 mb-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-amber-500" />
-              注意事项
-            </h2>
-            <ul className="space-y-2">
-              {content.tips.filter(t => t.trim()).map((tip, idx) => (
-                <li key={idx} className="flex gap-2 text-sm text-gray-600">
-                  <CheckCircle className="w-4 h-4 text-green-500 flex-shrink-0 mt-0.5" />
-                  <span>{tip}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {content.relatedProducts && content.relatedProducts.length > 0 && (
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-              <Heart className="w-5 h-5 text-rose-500" />
-              相关产品
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {content.relatedProducts.map((product, idx) => (
-                <Link
-                  key={idx}
-                  href={`/products?search=${product.code}`}
-                  className="flex items-center gap-3 p-3 bg-gray-50/50 rounded-xl border border-gray-100/50 hover:border-brand-200/50 hover:bg-white/50 transition-all"
-                >
-                  <div className="w-10 h-10 bg-white rounded-lg flex items-center justify-center shadow-sm">
-                    <span className="text-xs font-mono text-gray-400">{product.code}</span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-800 truncate">{product.name}</p>
-                    <p className="text-xs text-gray-400">{product.cat}</p>
-                  </div>
-                </Link>
-              ))}
+                  {content.category ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{content.category}</span>
+                    </>
+                  ) : null}
+                  {content.duration ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{content.duration}</span>
+                    </>
+                  ) : null}
+                </div>
+              </div>
             </div>
-          </div>
-        )}
-      </main>
+
+            {content.description ? (
+              <p className={`mt-4 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+                {content.description}
+              </p>
+            ) : null}
+
+            <div className="mt-5 flex items-center gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--brand-color-primary-bg)] text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
+                匿
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className={`text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+                  贡献者：<span className={`font-medium ${uiSurfaces.titleText}`}>{displayName}</span>
+                </p>
+                <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
+                  分享于 <RelativeTime value={recipe.updatedAt} locale="zh-CN" timeZone="Asia/Shanghai" />
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {parsed.totalSteps > 0 ? (
+            <section className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}>
+              <h2 className={`mb-4 border-b border-[var(--brand-color-hairline)] pb-3 text-[length:var(--type-section-mobile)] font-medium sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
+                实验步骤
+              </h2>
+              <div className="space-y-6">
+                {parsed.sections.map((section, sIdx) => (
+                  <div key={sIdx}>
+                    {section.title ? (
+                      <div className="mb-3 flex flex-wrap items-center gap-2.5">
+                        <span className="rounded bg-[var(--brand-color-primary-bg)] px-2 py-0.5 text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                          阶段 {sIdx + 1}
+                        </span>
+                        <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                          {section.title}
+                        </h3>
+                      </div>
+                    ) : null}
+                    <ol className="space-y-3">
+                      {section.items.map((step) => (
+                        <li key={step.index} className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3">
+                          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--brand-color-border)] bg-[var(--brand-color-primary-bg)] text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                            {step.index}
+                          </span>
+                          <span className={`pt-0.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.text}`}>
+                            {step.text}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {tips.length > 0 ? (
+            <section className="mb-5 rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-warning-border)] border-l-[3px] border-l-[var(--brand-color-warning)] bg-[var(--brand-color-warning-bg)] p-5 sm:p-6">
+              <h2 className={`mb-3 flex items-center gap-2 text-[length:var(--type-section-mobile)] font-medium sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
+                <AlertTriangle className="h-5 w-5 text-[var(--brand-color-warning-text)]" aria-hidden="true" />
+                <span>注意事项</span>
+              </h2>
+              <ul className="space-y-2">
+                {tips.map((tip, idx) => (
+                  <li
+                    key={idx}
+                    className={`grid grid-cols-[18px_minmax(0,1fr)] items-start gap-x-2.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
+                  >
+                    <CheckCircle2 className="mt-1 h-4 w-4 text-[var(--brand-color-success-text)]" aria-hidden="true" />
+                    <span>{tip}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {content.relatedProducts && content.relatedProducts.length > 0 ? (
+            <section className={`rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}>
+              <h2 className={`mb-4 text-[length:var(--type-section-mobile)] font-medium sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
+                相关产品
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {content.relatedProducts.map((product, idx) => (
+                  <Link
+                    key={idx}
+                    href={`/products?search=${encodeURIComponent(product.code)}`}
+                    className={`flex min-h-[44px] items-center gap-3 rounded-[var(--brand-border-radius)] p-3 transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+                  >
+                    <div className="libereal-icon-tile h-10 w-10 shrink-0">
+                      <Package className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                        {product.name}
+                      </p>
+                      <p className={`truncate text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+                        {product.cat} · {product.code}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </main>
+      </div>
 
       <MobileBottomNav />
       <SiteFooter />
-    </div>
+    </>
   );
 }

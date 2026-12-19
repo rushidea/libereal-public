@@ -1,11 +1,13 @@
 import type { Prisma } from '@prisma/client';
 import { closeOrderRepricing } from '@/lib/order-catalog-repricing';
 import { writeAuditLog } from '@/lib/audit';
+import { restoreRedeemedOrderCoupons } from '@/lib/coupon-service';
 import { releaseOrderReceivableOnCancellation } from '@/lib/customer-credit';
 import { releaseOrderInventory } from '@/lib/inventory';
 import { canTransitionOrder, isInactiveOrderStatus, isOrderStatus, requiresPaidAlipayRefund } from '@/lib/order-domain';
 import { recordOrderChangeDuringAlipayReview } from '@/lib/order-payment-review';
 import { refundOrderPointsProportionally } from '@/lib/points-checkout-service';
+import { reverseAllOrderDualWalletLinesOnCancel } from '@/lib/points-dual-wallet-service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -151,19 +153,30 @@ async function withdrawOne(
     throw err;
   }
   await releaseOrderInventory(tx, order.id, actor.id, '管理员移除订单释放库存');
+  await restoreRedeemedOrderCoupons(tx, order.id);
 
-  const originalPaidYuan = Math.round((order.total + order.pointsDiscount) * 100) / 100;
-  const refunded = await refundOrderPointsProportionally(tx, {
+  const dualRev = await reverseAllOrderDualWalletLinesOnCancel(tx, {
     orderId: order.id,
-    refundYuan: originalPaidYuan,
-    originalPaidYuan,
     actorUserId: actor.id,
     reason: '管理员移除订单退回积分',
   });
-  const remainingPersonal = Math.max(0, order.pointsPersonal - order.pointsRefundedPersonal);
-  const remainingGroup = Math.max(0, order.pointsGroup - order.pointsRefundedGroup);
-  if (!refunded.ok && (remainingPersonal > 0 || remainingGroup > 0)) {
+  if (!dualRev.ok) {
     throw new AdminOrderWithdrawalError('POINTS_REFUND_FAILED', 409, order.id);
+  }
+  if (!dualRev.handled) {
+    const originalPaidYuan = Math.round((order.total + order.pointsDiscount) * 100) / 100;
+    const refunded = await refundOrderPointsProportionally(tx, {
+      orderId: order.id,
+      refundYuan: originalPaidYuan,
+      originalPaidYuan,
+      actorUserId: actor.id,
+      reason: '管理员移除订单退回积分',
+    });
+    const remainingPersonal = Math.max(0, order.pointsPersonal - order.pointsRefundedPersonal);
+    const remainingGroup = Math.max(0, order.pointsGroup - order.pointsRefundedGroup);
+    if (!refunded.ok && (remainingPersonal > 0 || remainingGroup > 0)) {
+      throw new AdminOrderWithdrawalError('POINTS_REFUND_FAILED', 409, order.id);
+    }
   }
 
   await writeAuditLog({

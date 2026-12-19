@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
+import { readAdminPointsMutation } from '@/lib/admin-points-step-up';
 
 export async function GET() {
   const admin = await requireAdmin('points.read');
@@ -29,6 +30,8 @@ export async function GET() {
       id: g.id,
       name: g.name,
       points: g.points,
+      cashWalletCents: g.cashWalletCents,
+      rebatePoints: g.rebatePoints,
       status: g.status,
       locked: g.locked,
       lockedAt: g.lockedAt,
@@ -45,15 +48,9 @@ export async function GET() {
 
 /** 管理员创建课题组：立即 active + locked；仅纳入负责人，成员事后搜索添加 */
 export async function POST(req: NextRequest) {
-  const admin = await requireAdmin('points.write');
-  if (admin instanceof NextResponse) return admin;
-
-  let body: { name?: string; ownerUserId?: string; ownerEmail?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: '请求内容格式无效' }, { status: 400 });
-  }
+  const mutation = await readAdminPointsMutation(req);
+  if (mutation instanceof NextResponse) return mutation;
+  const { admin, body } = mutation;
 
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (!name || name.length > 80) {

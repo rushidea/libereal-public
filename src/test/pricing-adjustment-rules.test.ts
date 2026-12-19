@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyPublicPriceFloor,
+  rulePredicate,
   computeAdjustedPrice,
   parseCatalogMatchRequest,
   parsePriceAdjustmentRequest,
@@ -25,22 +25,38 @@ describe('price adjustment rules', () => {
     expect(computeAdjustedPrice(null, { mode: 'percent', direction: 'increase', amount: 10 })).toBeNull();
   });
 
-  it('raises selling prices to the minimum sale price and leaves list prices unchanged', () => {
-    expect(applyPublicPriceFloor(70, 80, 'price')).toEqual({ price: 80, floored: true });
-    expect(applyPublicPriceFloor(70, 80, 'promotionalPrice')).toEqual({ price: 80, floored: true });
-    expect(applyPublicPriceFloor(70, 80, 'originalPrice')).toEqual({ price: 70, floored: false });
+  it('requires an explicit site-wide confirmation even for the all scope', () => {
+    const rule = { scope: 'category', mode: 'percent', amount: 5, reason: '全站调价' };
+    expect(parsePriceAdjustmentRequest(rule).ok).toBe(false);
+    expect(parsePriceAdjustmentRequest({ ...rule, scope: 'all', confirmSiteWide: 'true' }).ok).toBe(false);
+    expect(parsePriceAdjustmentRequest({ ...rule, confirmSiteWide: true }).ok).toBe(true);
   });
 
-  it('accepts category and file requests without a brand or category', () => {
-    expect(parsePriceAdjustmentRequest({
-      scope: 'category',
-      priceField: 'price',
-      mode: 'percent',
-      direction: 'increase',
-      amount: 5,
-      reason: '全站调价',
-    }).ok).toBe(true);
+  it('rejects invalid amounts and retired promotion inputs', () => {
+    for (const amount of [-1, null, '', NaN, Infinity, 'bad', true, '=1+1']) {
+      expect(parsePriceAdjustmentRequest({ mode: 'set', brand: 'Mock', amount }).ok).toBe(false);
+    }
+    for (const field of ['promotionalPrice', 'promotion']) {
+      const parsed = parsePriceAdjustmentRequest({ mode: 'file', catalogItems: [{ catalogNumber: 'A', [field]: 0 }] });
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) expect(parsed.error).toContain('/admin/promotions');
+    }
+  });
 
+  it('matches the intersection of filters and preserves manual choices', () => {
+    const rule = parsePriceAdjustmentRequest({ mode: 'set', amount: 70, brands: ['MOCK'], categories: ['Alpha'], specs: ['Box'], skus: ['A'] });
+    expect(rule.ok).toBe(true);
+    if (!rule.ok) return;
+    const match = rulePredicate(rule.value);
+    const row = { brand: ' mock ', category: 'alpha', subcategory: null, spec: 'box', catalogNumber: ' A ' };
+    expect(match(row)).toBe(true);
+    for (const field of ['brand', 'category', 'spec', 'catalogNumber']) expect(match({ ...row, [field]: 'Other' })).toBe(false);
+    const input = { catalogItems: [{ catalogNumber: 'A', manuallyResolved: true, price: 0 }] };
+    expect(parseCatalogMatchRequest(input)).toMatchObject({ items: [{ manuallyResolved: true }] });
+    expect(parsePriceAdjustmentRequest({ mode: 'import', ...input })).toMatchObject({ value: input });
+  });
+
+  it('accepts an explicit brand or a file scope', () => {
     const parsed = parsePriceAdjustmentRequest({
       brand: 'CST',
       scope: 'category',
@@ -86,6 +102,29 @@ describe('price adjustment rules', () => {
     expect(parsed.value.mode).toBe('file');
     expect(parsed.value.catalogItems?.[0]).toMatchObject({ catalogNumber: 'CAT-1', price: 110, costPrice: 40 });
     expect(parsed.value.catalogNumbers).toEqual(['CAT-1']);
+  });
+
+  it('rejects blank long target values in JSON and preserves row details for chunks', () => {
+    const parsed = parsePriceAdjustmentRequest({
+      scope: 'catalog',
+      mode: 'file',
+      catalogItems: [{ catalogNumber: 'CAT-1', targetField: 'price', value: '' }],
+    });
+    expect(parsed).toMatchObject({
+      ok: false,
+      rowErrors: [{ row: 1, column: 'value', code: 'MISSING_TARGET_VALUE' }],
+    });
+    const targetValueAlias = parsePriceAdjustmentRequest({
+      scope: 'catalog',
+      mode: 'file',
+      chunkIndex: 0,
+      chunkCount: 1,
+      catalogItems: [{ catalogNumber: 'CAT-1', targetField: 'price', targetValue: '  ' }],
+    });
+    expect(targetValueAlias).toMatchObject({
+      ok: false,
+      rowErrors: [{ row: 1, column: 'targetValue', code: 'MISSING_TARGET_VALUE' }],
+    });
   });
 
   it('loads file-mode products by the imported catalog, not by spec text', () => {

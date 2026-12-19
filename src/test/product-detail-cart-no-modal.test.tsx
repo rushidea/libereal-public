@@ -4,12 +4,23 @@ import ProductDetailClient from '@/app/products/[id]/ProductDetailClient';
 import type { Product } from '@/types/Product';
 
 const addItem = vi.fn();
+const addQuickOrderItem = vi.fn();
 const removeItem = vi.fn();
 const isInCart = vi.fn(() => false);
 const cart = vi.hoisted(() => ({ items: [] as unknown[] }));
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const sampleRule = vi.hoisted(() => ({ id: 'sample-addon-rule', type: 'addon' as const, name: 'Synthetic add-on offer', enabled: true, description: 'Synthetic fixture.', eligibleBrand: 'Sample', eligibleTerms: ['SAMPLE-MAIN'], minQuantity: 6, addonPrice: 50, addonBrand: 'Sample', addonTerms: ['SAMPLE-ADDON'] }));
+const priceTraceState = vi.hoisted(() => ({
+  enabled: false,
+  blueDeltaB: 0,
+  isDark: false,
+  deriveCode: (() => null) as (itemKey: string) => string | null,
+  reportTamper: vi.fn(),
+}));
 vi.mock('@/lib/cart-promotions/rules', () => ({ PROMOTION_RULES: [sampleRule], CART_ADDON_RULES: [sampleRule], CART_GIFT_RULES: [], CART_BUNDLE_RULES: [] }));
+vi.mock('@/components/price-trace/PriceTraceProvider', () => ({
+  usePriceTrace: () => priceTraceState,
+}));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => router,
@@ -23,7 +34,7 @@ vi.mock('@/context/CartContext', async () => {
       addItem,
       removeItem,
       isInCart,
-      addQuickOrderItem: vi.fn(),
+      addQuickOrderItem,
       items: cart.items,
       totalItems: 0,
       updateQuantity: vi.fn(),
@@ -51,12 +62,19 @@ describe('ProductDetailClient add to cart', () => {
   afterEach(() => {
     cleanup();
     addItem.mockReset();
+    addQuickOrderItem.mockReset();
     removeItem.mockReset();
     isInCart.mockReset();
     isInCart.mockReturnValue(false);
     cart.items = [];
     router.push.mockReset();
     router.replace.mockReset();
+    priceTraceState.enabled = false;
+    priceTraceState.blueDeltaB = 0;
+    priceTraceState.isDark = false;
+    priceTraceState.deriveCode = () => null;
+    priceTraceState.reportTamper.mockReset();
+    vi.restoreAllMocks();
   });
 
   it('adds the currently selected variant without opening a selection dialog', () => {
@@ -167,6 +185,8 @@ describe('ProductDetailClient add to cart', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /加入购物车/ }));
     expect(addItem).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'p-parent',
+      variantId: 'v-variant',
       catalogNumber: 'SAMPLE-PRODUCT-2B',
       spec: '500 mL',
       price: 90,
@@ -322,8 +342,344 @@ describe('ProductDetailClient add to cart', () => {
       />,
     );
 
-    expect(screen.getByText('暂时缺货')).toBeInTheDocument();
-    expect(screen.getByText('预计 2-3 周')).toBeInTheDocument();
+    const overview = screen.getByRole('region', { name: '核心概览' });
+    const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    expect(within(overview).getByText('暂时缺货')).toBeInTheDocument();
+    expect(within(overview).getByText('预计 2-3 周')).toBeInTheDocument();
+    expect(within(aside).getByText('暂时缺货')).toBeInTheDocument();
+    expect(within(aside).getByText('预计 2-3 周')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '缺货' })).toBeDisabled();
+  });
+
+  it('uses the sole package id without showing duplicate options', () => {
+    const product: Product = {
+      id: 'parent', brand: 'Sample', catalogNumber: 'PARENT', name: 'Sample', price: 40, spec: '50 mL', inStock: true,
+      displayPrice: { salePrice: 40, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+    render(<ProductDetailClient product={product} related={[]}
+      variants={[{ ...product, id: 'package-id', variantId: 'package-id', catalogNumber: 'PACKAGE' }]} />);
+    expect(screen.queryByText('选择规格')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '加入购物车' }));
+    expect(addItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'parent', variantId: 'package-id', catalogNumber: 'PACKAGE' }));
+  });
+
+  it('keeps a size sibling’s own product ID', () => {
+    const product: Product = {
+      id: 'size-small', brand: 'SynBio', catalogNumber: 'SYN-100T', name: '合成商品', spec: '10 mL', inStock: true,
+      displayPrice: { salePrice: 100, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+    render(<ProductDetailClient product={product} related={[]}
+      variants={[{ ...product, id: 'size-large', catalogNumber: 'SYN-100L', spec: '100 mL' }]} />);
+    fireEvent.click(screen.getByRole('radio', { name: /100 mL/ }));
+    expect(router.replace).toHaveBeenCalledWith('/products/SYN-100L?brand=SynBio');
+  });
+
+  it('sends an inquiry-mode product directly to inquiry, even with a configured price and no stock', () => {
+    const product: Product = {
+      id: 'quote-id', catalogNumber: 'INQUIRY-1', brand: 'Sample', name: 'Sample inquiry item', spec: '50 mL',
+      pricingMode: 'inquiry', inStock: false, displayPrice: { salePrice: 987.65, showGuestDiscount: false, isPromo: false, hasPrice: true },
+    };
+    render(<ProductDetailClient product={product} variants={[]} related={[]} />);
+    expect(screen.getByText('需询价')).toBeInTheDocument();
+    expect(screen.queryByText(/987\.65/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '加入购物车' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '提交询价' }));
+    expect(addItem).not.toHaveBeenCalled();
+    expect(addQuickOrderItem).toHaveBeenCalledWith({ name: product.name, brand: product.brand, catalogNumber: product.catalogNumber, quantity: 1, unit: '50 mL' });
+    expect(router.push).toHaveBeenCalledWith('/inquiry');
+  });
+
+  it('桌面端状态胶囊置于右侧示意上方、参考文档置底并在价格栏显示当前活动', () => {
+    render(
+      <ProductDetailClient
+        product={{
+          id: 'p-promo-layout',
+          brand: 'Sample',
+          catalogNumber: 'PROMO-001',
+          name: '合成特价一抗',
+          category: '一抗',
+          price: 100,
+          displayPrice: {
+            salePrice: 50,
+            strikethroughPrice: 100,
+            showGuestDiscount: false,
+            isPromo: true,
+            hasPrice: true,
+          },
+          inStock: true,
+          stockQuantity: 20,
+          cofaUrl: 'https://example.com/coa.pdf',
+        }}
+        variants={[]}
+        related={[]}
+      />,
+    );
+
+    const overview = screen.getByRole('region', { name: '核心概览' });
+    const mobileOverviewBar = overview.querySelector('.md\\:hidden .libereal-badge')?.parentElement;
+    expect(mobileOverviewBar).not.toBeNull();
+    expect(mobileOverviewBar!).toHaveClass('md:hidden');
+
+    const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    expect(aside.className).toContain('md:top-[calc(var(--site-header-visible-height,0px)+0.5rem)]');
+    const sidebarScroll = aside.querySelector('[data-product-sidebar-scroll]');
+    expect(sidebarScroll).not.toBeNull();
+    expect(sidebarScroll!).toHaveClass('md:overflow-y-auto', 'md:overscroll-contain');
+    const desktopStatusBar = aside.querySelector('[data-product-status-bar]');
+    const desktopFigure = aside.querySelector('figure');
+    expect(desktopStatusBar).toBeInTheDocument();
+    expect(desktopStatusBar).toHaveClass('hidden', 'md:flex');
+    expect(within(desktopStatusBar as HTMLElement).getByText('现货')).toBeInTheDocument();
+    expect(within(desktopStatusBar as HTMLElement).getByText('促销中')).toBeInTheDocument();
+    expect(desktopFigure).not.toBeNull();
+    expect(
+      desktopStatusBar!.compareDocumentPosition(desktopFigure!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const promoNotice = within(aside).getByRole('region', { name: '当前活动' });
+    expect(within(promoNotice).getByText('限时活动价')).toBeInTheDocument();
+    expect(within(promoNotice).getByRole('link', { name: /查看活动专区/ })).toHaveAttribute('href', '/promotions');
+
+    expect(within(aside).queryByRole('heading', { name: '参考文档' })).toBeNull();
+    const docsSection = document.getElementById('sec-docs');
+    expect(docsSection).not.toBeNull();
+    expect(within(docsSection!).getByRole('heading', { name: '参考文档' })).toBeInTheDocument();
+    expect(within(docsSection!).getByRole('link', { name: 'CoA 分析证书' })).toHaveAttribute(
+      'href',
+      'https://example.com/coa.pdf',
+    );
+  });
+
+  it('sorts multi-spec variants cleanly, avoids Abcam 大包装 mislabel, and switches selected variant & cart payload', () => {
+    const product: Product = {
+      id: 'ab-16667',
+      brand: 'Abcam',
+      catalogNumber: 'ab16667',
+      name: 'Anti-Ki67 antibody [SP6]',
+      spec: '20µL',
+      price: 914.4,
+      displayPrice: { salePrice: 914.4, strikethroughPrice: 1306.28, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      inStock: true,
+    };
+    const variants: Product[] = [
+      {
+        ...product,
+        variantId: 'v-100',
+        catalogNumber: 'ab16667-100uL',
+        spec: '100µL',
+        price: 2679.12,
+        displayPrice: { salePrice: 2679.12, strikethroughPrice: 3827.31, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      },
+      {
+        ...product,
+        variantId: 'v-20',
+        catalogNumber: 'ab16667-20uL',
+        spec: '20µL',
+        price: 914.4,
+        displayPrice: { salePrice: 914.4, strikethroughPrice: 1306.28, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      },
+      {
+        ...product,
+        variantId: 'v-1ml',
+        catalogNumber: 'ab16667-1mL',
+        spec: '1mL',
+        price: 5865.27,
+        displayPrice: { salePrice: 5865.27, strikethroughPrice: 8378.95, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      },
+    ];
+
+    render(<ProductDetailClient product={product} variants={variants} related={[]} includesBasePackage={false} />);
+
+    const radios = screen.getAllByRole('radio');
+    expect(radios.map((el) => el.textContent)).toEqual([
+      expect.stringContaining('20µL'),
+      expect.stringContaining('100µL'),
+      expect.stringContaining('1mL'),
+    ]);
+    expect(screen.queryByText('大包装')).toBeNull();
+
+    fireEvent.click(radios[1]);
+    expect(radios[1]).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getAllByText('¥2,679.12').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('¥3,827.31')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /加入购物车/ }));
+    expect(addItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'ab-16667',
+        variantId: 'v-100',
+        catalogNumber: 'ab16667-100uL',
+        spec: '100µL',
+        price: 2679.12,
+      }),
+    );
+  });
+
+  it('displays official catalog prices on multi-spec buttons for unauthenticated guests', () => {
+    const product: Product = {
+      id: 'ab-guest',
+      brand: 'Abcam',
+      catalogNumber: 'ab16667',
+      name: 'Anti-Ki67 antibody [SP6]',
+      spec: '20µL',
+      displayPrice: { salePrice: 1306.28, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      inStock: true,
+    };
+    const variants: Product[] = [
+      {
+        ...product,
+        variantId: 'v-20',
+        catalogNumber: 'ab16667-20uL',
+        spec: '20µL',
+        displayPrice: { salePrice: 1306.28, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      },
+      {
+        ...product,
+        variantId: 'v-100',
+        catalogNumber: 'ab16667-100uL',
+        spec: '100µL',
+        displayPrice: { salePrice: 3827.31, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      },
+    ];
+
+    render(<ProductDetailClient product={product} variants={variants} related={[]} includesBasePackage={false} />);
+
+    expect(screen.queryByText('登录查看')).toBeNull();
+    const radios = screen.getAllByRole('radio');
+    expect(radios[0].textContent).toContain('1,306.28');
+    expect(radios[1].textContent).toContain('3,827.31');
+    fireEvent.click(radios[1]);
+    expect(screen.getAllByText('¥3,827.31').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps 3-spec cards on a stable container grid with reserved Edge scrollbar gutter', () => {
+    const product: Product = {
+      id: 'cst-3spec',
+      brand: 'CST',
+      catalogNumber: '9999T',
+      name: 'Sample CST Antibody',
+      spec: '20µL',
+      price: 2030,
+      displayPrice: { salePrice: 2030, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      inStock: true,
+    };
+    const variants: Product[] = [
+      { ...product, id: 'cst-s', catalogNumber: '9999S', spec: '100µL', price: 4250, displayPrice: { salePrice: 4250, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...product, id: 'cst-l', catalogNumber: '9999L', spec: '300µL', price: 10280, displayPrice: { salePrice: 10280, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+    ];
+
+    render(<ProductDetailClient product={product} variants={variants} related={[]} />);
+
+    const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    const sidebarScroll = aside.querySelector('[data-product-sidebar-scroll]');
+    expect(sidebarScroll).not.toBeNull();
+    expect(sidebarScroll!).toHaveClass('md:[scrollbar-gutter:stable]');
+
+    const panel = aside.querySelector('[data-product-variant-panel]');
+    expect(panel).not.toBeNull();
+    expect(panel!).toHaveClass('@container');
+
+    const group = within(panel as HTMLElement).getByRole('radiogroup', { name: '选择规格' });
+    expect(group).toHaveClass('grid', 'grid-cols-2', '@[276px]:grid-cols-3');
+    expect(group).not.toHaveClass('flex-wrap');
+
+    const radios = within(group).getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+    for (const radio of radios) {
+      expect(radio).toHaveClass('w-full', 'min-h-11');
+    }
+    expect(within(radios[2]).getByText('¥10,280.00')).toHaveClass('whitespace-nowrap');
+  });
+
+  it('keeps spec button content unchanged and covers the panel when PriceTraceProvider activates asynchronously', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      scale: vi.fn(),
+      clearRect: vi.fn(),
+      save: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      fillText: vi.fn(),
+      restore: vi.fn(),
+      fillStyle: '',
+      font: '',
+      textAlign: 'center',
+      textBaseline: 'middle',
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,stub');
+
+    const product: Product = {
+      id: 'cst-trace',
+      brand: 'CST',
+      catalogNumber: '9999T',
+      name: 'Sample CST Antibody',
+      spec: '20µL',
+      price: 2030,
+      displayPrice: { salePrice: 2030, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      inStock: true,
+    };
+    const variants: Product[] = [
+      { ...product, id: 'cst-s', catalogNumber: '9999S', spec: '100µL', price: 4250, displayPrice: { salePrice: 4250, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...product, id: 'cst-l', catalogNumber: '9999L', spec: '300µL', price: 10280, displayPrice: { salePrice: 10280, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+    ];
+
+    const { rerender } = render(<ProductDetailClient product={product} variants={variants} related={[]} />);
+
+    const aside = screen.getByRole('complementary', { name: '规格与购买' });
+    const panel = aside.querySelector('[data-product-variant-panel]') as HTMLElement;
+    const beforeTexts = within(panel).getAllByRole('radio').map((radio) => radio.textContent);
+    for (const radio of within(panel).getAllByRole('radio')) {
+      expect(radio.querySelector('[data-price-trace-code]')).toBeNull();
+    }
+
+    priceTraceState.enabled = true;
+    priceTraceState.blueDeltaB = 8;
+    priceTraceState.deriveCode = () => 'E8CEB1SK';
+
+    rerender(<ProductDetailClient product={product} variants={variants} related={[]} />);
+
+    const afterRadios = within(panel).getAllByRole('radio');
+    expect(afterRadios.map((radio) => radio.textContent)).toEqual(beforeTexts);
+    for (const radio of afterRadios) {
+      expect(radio.querySelector('[data-price-trace-code]')).toBeNull();
+    }
+
+    const headerTrace = panel.querySelector('[data-price-trace-code="E8CEB1SK"]');
+    expect(headerTrace).not.toBeNull();
+    const panelWatermark = panel.querySelector('[data-price-trace-surface="E8CEB1SK"]');
+    expect(panelWatermark).not.toBeNull();
+    expect(aside.querySelectorAll('[data-price-trace-code="E8CEB1SK"]').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('uses symmetric 2-column grid for 4-spec or long-copy variants', () => {
+    const baseProduct: Product = {
+      id: 'four-spec',
+      brand: 'Sample',
+      catalogNumber: 'SPEC-1',
+      name: 'Sample Buffer',
+      spec: '10 mL',
+      price: 100,
+      displayPrice: { salePrice: 100, showGuestDiscount: false, isPromo: false, hasPrice: true },
+      inStock: true,
+    };
+    const fourVariants: Product[] = [
+      { ...baseProduct, variantId: 'v-2', catalogNumber: 'SPEC-2', spec: '50 mL', price: 200, displayPrice: { salePrice: 200, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...baseProduct, variantId: 'v-3', catalogNumber: 'SPEC-3', spec: '100 mL', price: 300, displayPrice: { salePrice: 300, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...baseProduct, variantId: 'v-4', catalogNumber: 'SPEC-4', spec: '500 mL', price: 900, displayPrice: { salePrice: 900, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+    ];
+
+    const { rerender } = render(<ProductDetailClient product={baseProduct} variants={fourVariants} related={[]} />);
+    const fourGroup = screen.getByRole('radiogroup', { name: '选择规格' });
+    expect(fourGroup).toHaveClass('grid-cols-2');
+    expect(fourGroup).not.toHaveClass('@[276px]:grid-cols-3');
+
+    const longCopyVariants: Product[] = [
+      { ...baseProduct, variantId: 'v-long-1', catalogNumber: 'SPEC-L1', spec: '100 mL', price: 180, displayPrice: { salePrice: 180, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+      { ...baseProduct, variantId: 'v-long-2', catalogNumber: 'SPEC-L2', spec: '500mL/瓶（整箱12瓶装）', price: 1800, displayPrice: { salePrice: 1800, showGuestDiscount: false, isPromo: false, hasPrice: true } },
+    ];
+
+    rerender(<ProductDetailClient product={baseProduct} variants={longCopyVariants} related={[]} />);
+    const longGroup = screen.getByRole('radiogroup', { name: '选择规格' });
+    expect(longGroup).toHaveClass('grid-cols-2');
+    expect(longGroup).not.toHaveClass('@[276px]:grid-cols-3');
   });
 });

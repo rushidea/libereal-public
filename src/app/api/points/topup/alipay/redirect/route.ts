@@ -4,10 +4,18 @@ import { formatAlipayAmount, getAlipaySdk } from '@/lib/alipay';
 import { getPublicSiteOrigin, isPublicHttpOrigin } from '@/lib/site-url';
 import { reportError } from '@/lib/errorReporting';
 import { requireActiveSession } from '@/lib/session';
+import {
+  CASH_WALLET_TOPUP_DISABLED_MESSAGE,
+  isCashWalletTopupEnabled,
+} from '@/lib/points-topup-policy';
 
 export async function GET(req: NextRequest) {
   const user = await requireActiveSession();
   if (user instanceof NextResponse) return user;
+
+  if (!isCashWalletTopupEnabled()) {
+    return NextResponse.json({ error: CASH_WALLET_TOPUP_DISABLED_MESSAGE }, { status: 403 });
+  }
 
   const outTradeNo = req.nextUrl.searchParams.get('outTradeNo');
   if (!outTradeNo) return NextResponse.json({ error: '缺少 outTradeNo' }, { status: 400 });

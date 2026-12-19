@@ -51,9 +51,9 @@ describe('积分调整完整性保护', () => {
     vi.clearAllMocks();
     mocks.requireAdminPointsMutation.mockResolvedValue({ id: 'admin-1', email: 'admin@test.com' });
     mocks.transaction.mockImplementation(async (callback: (tx: typeof mocks.tx) => unknown) => callback(mocks.tx));
-    mocks.tx.user.findUnique.mockResolvedValue({ id: 'user-1', points: 100, email: 'user@test.com' });
+    mocks.tx.user.findUnique.mockResolvedValue({ id: 'user-1', points: 100, rebatePoints: 100, cashWalletCents: 100, email: 'user@test.com' });
     mocks.tx.user.updateMany.mockResolvedValue({ count: 0 });
-    mocks.tx.researchGroup.findUnique.mockResolvedValue({ id: 'group-1', points: 200 });
+    mocks.tx.researchGroup.findUnique.mockResolvedValue({ id: 'group-1', points: 200, cashWalletCents: 200 });
   });
 
   it('returns 409 when the optimistic-lock update finds a changed balance', async () => {
@@ -72,6 +72,7 @@ describe('积分调整完整性保护', () => {
   it('writes an independent audit record for personal injection', async () => {
     const response = await injectPOST(request('http://localhost/api/admin/points/inject', {
       targetType: 'personal',
+      walletType: 'legacy',
       userId: 'user-1',
       points: 50,
       reason: '补偿积分',
@@ -93,6 +94,7 @@ describe('积分调整完整性保护', () => {
 
     const response = await injectPOST(request('http://localhost/api/admin/points/inject', {
       targetType: 'personal',
+      walletType: 'legacy',
       userId: 'user-1',
       points: 100,
     }));
@@ -107,6 +109,7 @@ describe('积分调整完整性保护', () => {
 
     const response = await injectPOST(request('http://localhost/api/admin/points/inject', {
       targetType: 'group',
+      walletType: 'legacy',
       groupId: 'group-1',
       points: 100,
     }));

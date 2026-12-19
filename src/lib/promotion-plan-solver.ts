@@ -1,5 +1,6 @@
 import { promotionSkuKey } from '@/data/promotion-foundation';
 import { searchPromotionPlan, type PreparedPromotionCandidate } from './promotion-plan-search';
+import type { CatalogRuleFilter } from './cart-promotions/types';
 
 /** Null means there is no valid ordinary price; the SKU must be covered in full. */
 export type PromotionPlanSource = { sourceLineId: string; quantity: number; unitCents: number | null };
@@ -8,9 +9,10 @@ export type SharedQuotaWitness = {
   groupId: string; ruleId: string;
   /** Verified cart qualifiers grant quota even when a separate activity prices them. */
   cartWide?: true;
-  scope: { eligibleBrand: string; eligibleTerms: string[]; eligibleExactTerms: string[]; eligibleNameIncludes: string[];
+  scope: CatalogRuleFilter & { eligibleBrand: string; eligibleTerms: string[]; eligibleExactTerms: string[]; eligibleNameIncludes: string[];
     minQuantity: number; selection: boolean; maxAddonsPerTrigger: number };
-  qualifiers: Array<{ sourceLineId: string; productId: string; variantId: string | null; brand: string; catalogNumber: string; name: string; quantity: number }>;
+  qualifiers: Array<{ sourceLineId: string; productId: string; variantId: string | null; brand: string; catalogNumber: string; name: string; quantity: number;
+    category?: string; subcategory?: string; spec?: string | null; hasProductPromotionalPrice?: boolean }>;
   selections: Array<{ sourceLineId: string; productId: string; variantId: string | null; quantity: number; perSelection: number }>;
   baselineSelections: Array<{ sourceLineId: string; productId: string; variantId: string | null; quantity: number; perSelection: number }>;
 };
@@ -22,6 +24,8 @@ export type QualifiedPlanCandidate = {
   promotionId: string;
   allocationId?: string;
   conflictGroupId?: string;
+  /** Different rules may opt into the same offer. Their SKU and quota claims still compete. */
+  conflictGroupOptionId?: string;
   sharedQuota?: SharedQuotaWitness;
   addonSelection?: AddonSelectionWitness;
   /** Additive per-SKU claims are combined back into one campaign allocation. */
@@ -38,14 +42,7 @@ export type QualifiedPlanCandidate = {
     totalAfterCents?: number; zeroPriceAuthorized?: boolean;
     priceBands?: Array<{ unitCents: number; quantity: number; source: 'ordinary' | 'promotion'; sourceLineId?: string }> }>;
 };
-export type PromotionPlan = { totalCents: number; promotionIds: string[]; allocationIds: string[] };
-
 /** Exact bounded search over actual payable totals, never a fabricated missing-price baseline. */
-export function solvePromotionPlan(cart: PromotionPlanLine[], candidates: QualifiedPlanCandidate[], maxNodes = 250000): PromotionPlan {
-  const { totalCents, promotionIds, allocationIds } = solvePromotionPlanWithAssignments(cart, candidates, maxNodes);
-  return { totalCents, promotionIds, allocationIds };
-}
-
 export function solvePromotionPlanWithAssignments(cart: PromotionPlanLine[], candidates: QualifiedPlanCandidate[],
   maxNodes = 250000, optionalCoverage?: ReadonlySet<string>) {
   if (!Number.isSafeInteger(maxNodes) || maxNodes < 1) throw new Error('INVALID_PROMOTION_SOLVER_BUDGET');
@@ -86,7 +83,9 @@ export function preparePromotionPlan(cart: PromotionPlanLine[], candidates: Qual
   const eligible: PreparedPromotionCandidate[] = candidates.filter((candidate) => candidate.qualified).map((candidate) => {
     const allocationId = candidate.allocationId ?? candidate.promotionId;
     charge(candidate.lines.length + (candidate.exclusiveKeys?.length ?? 0),
-      (candidate.promotionId?.length ?? 0) + (allocationId?.length ?? 0) + (candidate.conflictGroupId?.length ?? 0));
+      (candidate.promotionId?.length ?? 0) + (allocationId?.length ?? 0) + (candidate.conflictGroupId?.length ?? 0) + (candidate.conflictGroupOptionId?.length ?? 0));
+    if (candidate.conflictGroupOptionId !== undefined && (!candidate.conflictGroupId || !candidate.conflictGroupOptionId
+      || typeof candidate.conflictGroupOptionId !== 'string')) throw new Error('INVALID_PROMOTION_CANDIDATE');
     const candidateKey = JSON.stringify([candidate.promotionId, allocationId]);
     if (!candidate.promotionId || !allocationId || seenIds.has(candidateKey) || !candidate.lines.length) throw new Error('INVALID_PROMOTION_CANDIDATE');
     seenIds.add(candidateKey);
@@ -165,7 +164,19 @@ export function preparePromotionPlan(cart: PromotionPlanLine[], candidates: Qual
         + (s.eligibleTerms?.length ?? 0) + (s.eligibleExactTerms?.length ?? 0) + (s.eligibleNameIncludes?.length ?? 0), quota.groupId?.length ?? 0);
       for (const line of quota.qualifiers ?? []) {
         charge(1, (line.sourceLineId?.length ?? 0) + (line.productId?.length ?? 0) + (line.variantId?.length ?? 0)
-          + (line.brand?.length ?? 0) + (line.catalogNumber?.length ?? 0) + (line.name?.length ?? 0));
+          + (line.brand?.length ?? 0) + (line.catalogNumber?.length ?? 0) + (line.name?.length ?? 0)
+          + (line.category?.length ?? 0) + (line.subcategory?.length ?? 0) + (line.spec?.length ?? 0));
+      }
+      for (const key of ['allowedCategories', 'allowedSubcategories', 'excludeCategories', 'excludeSubcategories', 'allowedSpecs',
+        'excludeSpecs', 'nameIncludes', 'nameIncludesAny', 'excludeNameIncludes', 'excludeExactTerms', 'excludeTermPrefixes'] as const) {
+        const terms = s[key];
+        if (terms === undefined) continue;
+        if (!Array.isArray(terms)) throw new Error('INVALID_PROMOTION_CANDIDATE');
+        charge(terms.length);
+        for (const term of terms) {
+          if (typeof term !== 'string') throw new Error('INVALID_PROMOTION_CANDIDATE');
+          charge(1, term.length);
+        }
       }
       for (const term of [...(s.eligibleTerms ?? []), ...(s.eligibleExactTerms ?? []), ...(s.eligibleNameIncludes ?? [])]) {
         charge(1, term?.length ?? 0);

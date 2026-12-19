@@ -63,6 +63,21 @@ describe('POST /api/cron/credit-review', () => {
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
+  it('skips a second monthly tier review but still enforces newly overdue credit', async () => {
+    const run = () => POST(new NextRequest('http://localhost/api/cron/credit-review', {
+      method: 'POST', headers: { 'x-cron-secret': CRON_SECRET },
+    }));
+    expect(await (await run()).json()).toMatchObject({ reviewedUsers: 4 });
+    const stamp = await prisma.user.findUniqueOrThrow({ where: { id: 'user_hold' } });
+    seedOrder('newly_due', 'user_hold');
+    await prisma.accountReceivable.create({ data: {
+      orderId: 'newly_due', userId: 'user_hold', amount: 100, confirmedAt: daysAgo(130), dueAt: daysAgo(95),
+    } });
+    expect(await (await run()).json()).toMatchObject({ reviewedUsers: 0, suspended: 1 });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: 'user_hold' } })).tierEvaluatedAt).toEqual(stamp.tierEvaluatedAt);
+    expect((await prisma.creditAccount.findUniqueOrThrow({ where: { userId: 'user_hold' } })).status).toBe('overdue_hold');
+  });
+
   it('preserves manual limits and stop-orders, and only rewrites statuses the review owns', async () => {
     await prisma.creditAccount.create({
       data: { userId: 'user_manual', baseLimit: 5000, overrideLimit: 12000, status: 'credit_limited', statusSource: 'manual' },

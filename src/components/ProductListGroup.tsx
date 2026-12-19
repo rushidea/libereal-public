@@ -70,7 +70,7 @@ export default function ProductListGroup({
           ) : null}
           <div className={`border-b ${uiSurfaces.border} bg-[var(--surface-input)] ${compactPromotionList ? 'px-4 py-3 sm:px-5 lg:px-5 lg:py-2.5' : 'px-5 py-4 sm:px-6'} backdrop-blur-sm`}>
             <div className="min-w-0">
-              <h3 className={`${compactPromotionList ? 'text-base lg:text-sm' : 'text-lg sm:text-xl'} font-semibold tracking-tight ${uiSurfaces.titleText}`}>{title}</h3>
+              <h3 className={`${compactPromotionList ? 'text-[length:var(--type-card-title)] lg:text-[length:var(--type-body)]' : 'text-[length:var(--type-card-title)] sm:text-[length:var(--type-section-mobile)]'} font-medium tracking-tight ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}>{title}</h3>
             </div>
           </div>
         </header>

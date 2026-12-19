@@ -17,8 +17,8 @@ import SupportTabs from '@/components/support/SupportTabs';
 import SupportCategoryPills from '@/components/support/SupportCategoryPills';
 import SupportResourceGrid from '@/components/support/SupportResourceGrid';
 import SupportFaqPanel from '@/components/support/SupportFaqPanel';
-import { protocolSummaries, protocolCategories } from '@/data/protocols-summary';
-import { bufferSummaries, bufferCategories } from '@/data/buffers-summary';
+import { matchesProtocolQuery, protocolSummaries, protocolCategories } from '@/data/protocols-summary';
+import { bufferSummaries, bufferCategories, matchesBufferQuery } from '@/data/buffers-summary';
 import { getProtocolById } from '@/data/protocols-detail';
 import { getBufferById } from '@/data/buffers-detail';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -100,19 +100,13 @@ function SupportContent() {
 
   const filteredProtocols = protocolSummaries.filter((p) => {
     const matchCategory = selectedCategory === '全部' || p.category === selectedCategory;
-    const matchSearch =
-      !searchQuery ||
-      p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.description.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchSearch = matchesProtocolQuery(p, searchQuery);
     return matchCategory && matchSearch;
   });
 
   const filteredBuffers = bufferSummaries.filter((b) => {
     const matchCategory = selectedCategory === '全部' || b.category === selectedCategory;
-    const matchSearch =
-      !searchQuery ||
-      b.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      b.description.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchSearch = matchesBufferQuery(b, searchQuery);
     return matchCategory && matchSearch;
   });
 
@@ -135,16 +129,16 @@ function SupportContent() {
 
       <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
         <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
-          <div className={`mb-6 flex items-center gap-4 rounded-3xl p-4 sm:p-5 ${uiSurfaces.panelStrong}`}>
-            <Link href="/" className="rounded-xl p-2 transition-colors hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-slate-100/70">
-              <ArrowLeft className="w-5 h-5 text-gray-600" />
+          <div className={`mb-6 flex items-center gap-3 rounded-[var(--brand-border-radius)] p-4 sm:gap-4 sm:p-5 ${uiSurfaces.panelStrong}`}>
+            <Link href="/" aria-label="返回首页" className={`${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing} inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-0`}>
+              <ArrowLeft className="w-5 h-5 text-[var(--brand-color-text-secondary)]" />
             </Link>
-            <div className="w-12 h-12 bg-brand-500/90 backdrop-blur-sm rounded-xl flex items-center justify-center shadow-lg shadow-brand-200/40">
-              <Wrench className="w-6 h-6 text-white" />
+            <div className={`${uiSurfaces.iconTile} hidden shrink-0 sm:flex`}>
+              <Wrench aria-hidden="true" className="size-5" />
             </div>
             <div>
-              <h1 className={`text-2xl font-semibold tracking-tight ${uiSurfaces.titleText}`}>实验与支持</h1>
-              <p className={`mt-0.5 text-sm ${uiSurfaces.mutedText}`}>Protocol、缓冲液、计算器与常见问题。</p>
+              <h1 className={`text-[length:var(--type-section-mobile)] font-medium tracking-tight ${uiSurfaces.titleText}`}>实验与支持</h1>
+              <p className={`mt-0.5 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>Protocol、缓冲液、计算器与常见问题。</p>
             </div>
           </div>
 

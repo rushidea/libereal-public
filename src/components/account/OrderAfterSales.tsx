@@ -1,6 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CharCounter } from '@/components/ui/CharCounter';
+import { LoadingButton } from '@/components/ui/LoadingButton';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { afterSaleIssues, afterSaleLabel, hasChoice } from '@/lib/after-sale-options';
 
 type Item={ id?:string; name?:string; quantity?:number };
@@ -9,6 +13,8 @@ type Submission={content:string;requestId:string;occurredAt:string};
 
 export default function OrderAfterSales({orderId,items}:{orderId:string;items:Item[]}) {
   const [cases,setCases]=useState<CustomerCase[]>([]);const [opened,setOpened]=useState(false);const [busy,setBusy]=useState(false);
+  const [note, setNote] = useState('');
+  const noteCountId = useId();
   const [notice,setNotice]=useState('');const [error,setError]=useState('');const prior=useRef<Submission|null>(null);
   const active=useRef(orderId);const url='/api/orders/'+encodeURIComponent(orderId)+'/after-sales';
   useEffect(()=>{
@@ -29,6 +35,7 @@ export default function OrderAfterSales({orderId,items}:{orderId:string;items:It
     setBusy(true);setError('');setNotice('');
     try {
       const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(request)));
+      if(active.current!==orderId)return;
       const content=Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
       let attempt=prior.current;
       if(!attempt){try{attempt=JSON.parse(sessionStorage.getItem(key)??'null') as Submission|null;}catch{/* store may be unavailable */}}
@@ -45,17 +52,53 @@ export default function OrderAfterSales({orderId,items}:{orderId:string;items:It
     }catch(err){if(active.current===orderId)setError(err instanceof Error?err.message:'请查看原订单中的登记结果');}
     finally{if(active.current===orderId)setBusy(false);}
   }
-  const valid=items.filter(line=>line.id&&line.quantity);
-  return <section aria-label="订单售后" className="mt-4 space-y-3 rounded-2xl border border-gray-200 bg-white p-5 dark:border-slate-400 dark:bg-slate-200">
-    <div className="flex items-center justify-between gap-2"><h2 className="font-semibold text-gray-800">订单售后</h2>{valid.length>0&&!opened&&<button className="text-sm font-medium text-brand-700 underline" onClick={()=>setOpened(true)}>提交售后需求</button>}</div>
-    {cases.map(row=><p key={row.id} className="border-b py-2 text-sm">{items.find(line=>line.id===row.orderItemId)?.name} × {row.quantity} · {hasChoice(afterSaleIssues,row.issue)?afterSaleIssues[row.issue]:row.issue} · {afterSaleLabel(row.customerState)}</p>)}
-    {notice&&<p role="status" className="text-sm text-green-800">{notice}</p>}{error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
-    {opened&&<form className="grid gap-3 text-sm" onSubmit={submit}>
-      <label className="grid gap-1">订单商品<select name="orderItemId" required className="rounded border p-2">{valid.map(line=><option value={line.id} key={line.id}>{line.name} · 共 {line.quantity} 件</option>)}</select></label>
-      <div className="grid gap-2 sm:grid-cols-2"><label className="grid gap-1">涉及数量<input name="quantity" type="number" min={1} step={1} required className="rounded border p-2"/></label>
-        <label className="grid gap-1">问题类别<select name="issue" required defaultValue="" className="rounded border p-2"><option value="">请选择</option>{Object.entries(afterSaleIssues).map(([key,value])=><option value={key} key={key}>{value}</option>)}</select></label></div>
-      <label className="grid gap-1">发生了什么，希望怎样处理？<textarea name="note" required maxLength={2000} rows={3} className="rounded border p-2"/></label>
-      <div className="flex gap-4"><button disabled={busy} className="rounded bg-brand-700 px-3 py-2 font-medium text-white">提交需求</button>
-        <button type="button" disabled={busy} className="underline" onClick={()=>setOpened(false)}>返回</button></div>
-    </form>}</section>;
+  const valid = items.filter(line => line.id && line.quantity);
+  const fieldClass = `min-h-[44px] min-w-[44px] w-full px-3 py-2 text-[length:var(--type-body)] ${uiSurfaces.input} ${uiSurfaces.focusRing}`;
+  return (
+    <section aria-label="订单售后" className={`mt-4 space-y-3 rounded-brand-lg p-5 ${uiSurfaces.panel}`}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>订单售后</h2>
+        {valid.length > 0 && !opened && (
+          <button type="button" className={`min-h-[44px] text-[length:var(--type-button)] font-medium underline ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing} min-w-[44px]`} onClick={() => { setNote(''); setOpened(true); }}>
+            提交售后需求
+          </button>
+        )}
+      </div>
+      {cases.map(row => (
+        <p key={row.id} className={`border-b py-2 text-[length:var(--type-card-body)] tabular-nums ${uiSurfaces.border}`}>
+          {items.find(line => line.id === row.orderItemId)?.name} × {row.quantity} · {hasChoice(afterSaleIssues,row.issue) ? afterSaleIssues[row.issue] : row.issue} · {afterSaleLabel(row.customerState)}
+        </p>
+      ))}
+      {notice && <p role="status" className={`text-[length:var(--type-body)] ${uiSurfaces.text}`}>{notice}</p>}
+      {error && <p role="alert" className="text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{error}</p>}
+      {opened && (
+        <form className="grid gap-3 text-[length:var(--type-body)]" onSubmit={submit}>
+          <label className="grid gap-1">订单商品
+            <select name="orderItemId" required className={`${fieldClass} tabular-nums`}>
+              {valid.map(line => <option value={line.id} key={line.id}>{line.name} · 共 {line.quantity} 件</option>)}
+            </select>
+          </label>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="grid gap-1">涉及数量
+              <input name="quantity" type="number" min={1} step={1} required className={`${fieldClass} tabular-nums`} />
+            </label>
+            <label className="grid gap-1">问题类别
+              <select name="issue" required defaultValue="" className={fieldClass}>
+                <option value="">请选择</option>
+                {Object.entries(afterSaleIssues).map(([key,value]) => <option value={key} key={key}>{value}</option>)}
+              </select>
+            </label>
+          </div>
+          <label className="grid gap-1">发生了什么，希望怎样处理？
+            <textarea name="note" required maxLength={2000} rows={3} className={fieldClass} value={note} onChange={(event) => setNote(event.target.value)} aria-describedby={noteCountId} />
+          </label>
+          <CharCounter id={noteCountId} value={note} max={2000} className="text-right" />
+          <div className="flex flex-wrap gap-3">
+            <LoadingButton type="submit" loading={busy} loadingLabel="正在提交售后需求…" className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>提交需求</LoadingButton>
+            <button type="button" disabled={busy} className={`${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing} min-h-[44px] text-[length:var(--type-button)] min-w-[44px]`} onClick={() => setOpened(false)}>返回</button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
 }

@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { CheckoutPaymentFields, useCheckoutPointsBalance } from '@/components/checkout/CheckoutPaymentFields';
+import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+import { parseBluePointsToCents, formatBluePointsFromCents, formatYuanFromCents } from '@/lib/points';
+import { type DualPointsDraft, CheckoutPaymentFields, useCheckoutPointsBalance } from '@/components/checkout/CheckoutPaymentFields';
 
 type CouponOption = {
   instanceId: string;
@@ -34,19 +37,7 @@ type SettlementOrder = {
   };
 };
 
-function formatPrice(price: number) {
-  return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(price);
-}
-
-export default function OrderPrepaySettlement({
-  orderId,
-  paymentMethod,
-  personalPoints: initialPersonalPoints,
-  groupPoints: initialGroupPoints,
-  groupId: initialGroupId,
-  couponCode: initialCouponCode,
-  onSettled,
-}: {
+type SettlementProps = {
   orderId: string;
   paymentMethod: string;
   personalPoints: number;
@@ -54,23 +45,53 @@ export default function OrderPrepaySettlement({
   groupId?: string | null;
   couponCode?: string | null;
   onSettled: (order: SettlementOrder) => void;
-}) {
+};
+
+export default function OrderPrepaySettlement(props: SettlementProps) {
+  const key = JSON.stringify([props.orderId, props.personalPoints, props.groupPoints, props.couponCode]);
+  return <SettlementForm key={key} {...props} />;
+}
+
+function SettlementForm({
+  orderId,
+  paymentMethod,
+  personalPoints: initialPersonalPoints,
+  groupPoints: initialGroupPoints,
+  groupId: initialGroupId,
+  couponCode: initialCouponCode,
+  onSettled,
+}: SettlementProps) {
   const { data: session, status } = useSession();
   const pointsBalance = useCheckoutPointsBalance();
   const [personalPoints, setPersonalPoints] = useState(initialPersonalPoints);
   const [groupPoints, setGroupPoints] = useState(initialGroupPoints);
   const [couponCode, setCouponCode] = useState(initialCouponCode ?? '');
   const [coupons, setCoupons] = useState<CouponOption[]>([]);
-  const [previewTotal, setPreviewTotal] = useState<number | null>(null);
+  const [dualDraft, setDualDraft] = useState<DualPointsDraft | null>(null);
+  const [preview, setPreview] = useState<{ key: string; total: number; applied?: string }>();
+  const isPlatformPayment = isThirdPartyPaymentMethod(paymentMethod);
+  const requestedCashWalletCents = isPlatformPayment ? 0 : parseBluePointsToCents(dualDraft?.blue || '0');
+  const requestedRebatePoints = Number(dualDraft?.green || 0);
+  const invalid = requestedCashWalletCents === null || !Number.isSafeInteger(requestedRebatePoints) || requestedRebatePoints < 0;
+  const groupId = groupPoints > 0
+    ? (pointsBalance?.group?.usable ? pointsBalance.group.id : initialGroupId ?? undefined)
+    : undefined;
+  const walletSource = dualDraft?.walletSource ?? (dualDraft?.useGroupWallets ? 'group' : 'personal');
+  const body = JSON.stringify(dualDraft
+    ? {
+        pointsMode: 'dual_wallet',
+        requestedCashWalletCents,
+        requestedRebatePoints,
+        walletSource,
+        useGroupWallets: walletSource === 'group',
+        couponCode,
+      }
+    : { personalPoints, groupPoints, groupId, couponCode });
+  const key = orderId + ':' + body;
+  const previewTotal = preview?.key === key && !invalid ? preview.total : null;
   const [pointsDiscount, setPointsDiscount] = useState(0);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    setPersonalPoints(initialPersonalPoints);
-    setGroupPoints(initialGroupPoints);
-    setCouponCode(initialCouponCode ?? '');
-  }, [orderId, initialPersonalPoints, initialGroupPoints, initialCouponCode]);
 
   useEffect(() => {
     if (status !== 'authenticated' || session?.user?.role === 'admin') return;
@@ -88,35 +109,34 @@ export default function OrderPrepaySettlement({
 
   useEffect(() => {
     if (status !== 'authenticated' || session?.user?.role === 'admin') return;
+    if (invalid) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      const groupId = groupPoints > 0
-        ? (pointsBalance?.group?.usable ? pointsBalance.group.id : initialGroupId ?? undefined)
-        : undefined;
       fetch(`/api/orders/${encodeURIComponent(orderId)}/prepay-settlement/preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          personalPoints,
-          groupPoints,
-          groupId,
-          couponCode,
-        }),
+        body,
         signal: controller.signal,
       })
         .then(async (response) => {
           const data = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : '无法计算应付金额');
-          return data as { total?: number; pointsDiscount?: number };
+          return data as { total?: number; pointsDiscount?: number; dualWallet?: { totals: { cashWalletCentsUsed: number; redeemedRebatePoints: number } } };
         })
         .then((data) => {
-          setPreviewTotal(typeof data.total === 'number' ? data.total : null);
+          if (controller.signal.aborted) return;
+          const used = data.dualWallet?.totals;
+          setPreview(typeof data.total === 'number' ? {
+            key, total: data.total,
+            applied: used ? `本单抵扣 ${formatBluePointsFromCents(used.cashWalletCentsUsed)} 蓝分 · ${used.redeemedRebatePoints} 绿分` : undefined,
+          } : undefined);
           setPointsDiscount(typeof data.pointsDiscount === 'number' ? data.pointsDiscount : 0);
           setError('');
         })
         .catch((reason: unknown) => {
           if (reason instanceof DOMException && reason.name === 'AbortError') return;
-          setPreviewTotal(null);
+          if (controller.signal.aborted) return;
+          setPreview(undefined);
           setError(reason instanceof Error ? reason.message : '无法计算应付金额');
         });
     }, 250);
@@ -124,16 +144,13 @@ export default function OrderPrepaySettlement({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [status, session?.user?.role, orderId, personalPoints, groupPoints, couponCode, pointsBalance?.group?.id, pointsBalance?.group?.usable, initialGroupId]);
+  }, [status, session?.user?.role, orderId, body, key, invalid]);
 
   if (status === 'loading' || session?.user?.role === 'admin') return null;
 
   async function submit() {
     setSubmitting(true);
     setError('');
-    const groupId = groupPoints > 0
-      ? (pointsBalance?.group?.usable ? pointsBalance.group.id : initialGroupId ?? undefined)
-      : undefined;
     try {
       const response = await fetch(`/api/orders/${encodeURIComponent(orderId)}/prepay-settlement`, {
         method: 'POST',
@@ -141,7 +158,7 @@ export default function OrderPrepaySettlement({
           'Content-Type': 'application/json',
           'Idempotency-Key': crypto.randomUUID(),
         },
-        body: JSON.stringify({ personalPoints, groupPoints, groupId, couponCode }),
+        body,
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : '更新应付金额失败');
@@ -157,7 +174,7 @@ export default function OrderPrepaySettlement({
     <section data-testid="order-prepay-settlement" className="rounded-xl border border-brand-200 bg-brand-50/40 p-4 dark:border-brand-500/30 dark:bg-brand-500/10">
       <h3 className="text-sm font-semibold text-gray-900 dark:text-slate-900">付款前选择积分和优惠券</h3>
       <p className="mt-1 text-xs leading-5 text-gray-600 dark:text-slate-700">
-        管理员已代为接受报价。付款前可以改用个人积分、课题组积分和优惠券，支付宝等收款按更新后的应付金额收取。
+        管理员已代为接受报价。付款前可以调整积分和优惠券，支付宝等收款按更新后的应付金额收取。
       </p>
       <div className="mt-3">
         <CheckoutPaymentFields
@@ -170,9 +187,12 @@ export default function OrderPrepaySettlement({
           groupPoints={groupPoints}
           onGroupPointsChange={setGroupPoints}
           pointsBalance={pointsBalance}
-          pointsDiscount={pointsDiscount}
-          pointsError={error || undefined}
+          dualDraft={dualDraft}
+          onDualChange={setDualDraft}
+          pointsDiscount={preview?.applied ? 0 : pointsDiscount}
+          pointsError={invalid ? '蓝色积分最多保留两位小数，绿色积分须为非负整数。' : error || undefined}
         />
+        {previewTotal !== null && preview?.applied && <p className="text-sm tabular-nums">{preview.applied}</p>}
       </div>
       {coupons.length > 0 && (
         <div className="mb-3 space-y-1">
@@ -182,7 +202,7 @@ export default function OrderPrepaySettlement({
               key={coupon.instanceId}
               type="button"
               onClick={() => setCouponCode(coupon.code)}
-              className={`flex w-full min-h-11 flex-col items-start rounded-md border px-3 py-2 text-left text-sm ${couponCode.trim() === coupon.code ? 'border-brand-500 bg-white' : 'border-gray-200 bg-white/70 dark:border-slate-400'}`}
+              className={`flex w-full min-h-11 flex-col items-start rounded-md border px-3 py-2 text-left text-sm ${couponCode.trim() === coupon.code ? 'border-brand-500 bg-[var(--surface-panel)]' : 'border-[var(--surface-border)] bg-[var(--surface-panel)]'}`}
             >
               <span className="text-gray-800 dark:text-slate-900">{coupon.name} · {coupon.type === 'threshold' ? `满 ${coupon.threshold} 减 ${coupon.discount}` : `减 ${coupon.discount}`}</span>
               <span className="text-xs text-brand-700">{coupon.scopeLabel || '全站商品'}</span>
@@ -197,18 +217,18 @@ export default function OrderPrepaySettlement({
           onChange={(event) => setCouponCode(event.target.value)}
           placeholder="不使用优惠券可留空"
           aria-label="优惠券码"
-          className="mt-1 w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-brand-500 focus:outline-none dark:border-slate-400 dark:bg-slate-100"
+          className={`mt-1 min-h-11 w-full rounded-md px-3 py-2 text-sm ${uiSurfaces.input}`}
         />
       </label>
       <div className="mb-3 flex items-center justify-between text-sm">
         <span className="font-medium text-gray-700 dark:text-slate-800">预计应付</span>
-        <span className="text-lg font-bold tabular-nums text-brand-600">{previewTotal == null ? '计算中' : formatPrice(previewTotal)}</span>
+        <span className="text-lg font-medium tabular-nums text-[var(--brand-color-text-interactive)]">{previewTotal == null ? '计算中' : formatYuanFromCents(Math.round(previewTotal * 100))}</span>
       </div>
       <button
         type="button"
         onClick={() => void submit()}
-        disabled={submitting || Boolean(error)}
-        className="inline-flex min-h-11 items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+        disabled={submitting || previewTotal === null || Boolean(error)}
+        className={`inline-flex min-h-11 items-center justify-center rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50 ${uiSurfaces.buttonPrimary}`}
       >
         {submitting ? '正在更新应付' : '确认抵扣并更新应付'}
       </button>

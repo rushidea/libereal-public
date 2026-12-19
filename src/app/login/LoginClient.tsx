@@ -1,5 +1,9 @@
 'use client';
 
+import { PasswordInput } from '@/components/security/SecurityStepUpDialog';
+import { uiSurfaces } from '@/lib/ui-surfaces';
+import { AccountRecordLoading } from '@/components/account/AccountRecordState';
+import { LoadingButton } from '@/components/ui/LoadingButton';
 import { useState, Suspense, useMemo, useSyncExternalStore } from 'react';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import { signIn } from 'next-auth/react';
@@ -7,7 +11,7 @@ import Link from 'next/link';
 import { isGoogleLoginEnabled } from '@/lib/auth-helpers';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Mail, Lock, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Mail, AlertCircle, ArrowLeft } from 'lucide-react';
 import TurnstileWidget from '@/components/TurnstileWidget';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -203,69 +207,53 @@ function LoginForm() {
       <AdaptiveHeader />
       <main className="flex flex-1 items-center justify-center px-4 pb-12">
         <div className="w-full max-w-md">
-          <div className="bg-white/60 backdrop-blur-md rounded-3xl shadow-xl border border-white/50 p-8">
+          <div className="libereal-panel rounded-brand-lg p-5 sm:p-8">
             <div className="text-center mb-8">
-              <h1 className="text-2xl font-bold text-gray-900 mb-1">登录账户</h1>
-              <p className="text-gray-500 text-sm">欢迎回来</p>
+              <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-1 libereal-heading-balance">登录账户</h1>
+              <p className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)]">欢迎回来</p>
             </div>
 
             {(localError || error || wechatParam != null) && (
-              <div className="mb-5 flex items-center gap-2 bg-red-100/70 backdrop-blur-sm border border-red-200/50 text-red-600 rounded-xl px-4 py-3 text-sm">
+              <div role="alert" className="mb-5 flex items-center gap-2 bg-[var(--brand-color-error-bg)] backdrop-blur-sm border border-[var(--brand-color-error-border)] text-[var(--brand-color-error-text)] dark:text-red-200 rounded-xl px-4 py-3 text-[length:var(--type-body)]">
                 <AlertCircle className="w-4 h-4 flex-shrink-0" />
                 <span>{authErrorMessage}</span>
               </div>
             )}
 
-            <div className="space-y-3">
+            <div className="flex flex-col gap-3">
               {wechatHint && (
-                <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)] bg-[var(--brand-color-warning-bg)] border border-[var(--brand-color-warning-border)] rounded-xl px-3 py-2">
                   {wechatHint}
                 </p>
               )}
               {isGoogleLoginEnabled() && (
-              <button
-                type="button"
-                onClick={handleGoogleSignIn}
-                disabled={googleLoading || wechatLoading || passkeyLoading}
-                className="w-full flex items-center justify-center gap-3 border border-white/50 hover:border-gray-300 hover:bg-white/80 backdrop-blur-sm rounded-xl px-4 py-3 text-sm font-medium text-gray-700 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24">
+              <LoadingButton onClick={handleGoogleSignIn} disabled={wechatLoading || passkeyLoading} loading={googleLoading} loadingLabel="正在跳转" className={`w-full ${uiSurfaces.buttonSecondary}`}>
+                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
                   <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
                   <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
                   <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
                 </svg>
-                {googleLoading ? '正在跳转...' : '使用 Google 登录'}
-              </button>
+                使用 Google 登录
+              </LoadingButton>
               )}
-              <button
-                type="button"
-                onClick={handleWeChatSignIn}
-                disabled={googleLoading || wechatLoading || passkeyLoading || !wechatLoginAvailable}
-                className="w-full flex items-center justify-center gap-3 border border-white/50 hover:border-green-300 hover:bg-white/80 backdrop-blur-sm rounded-xl px-4 py-3 text-sm font-medium text-gray-700 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Image src="/images/wechat-logo.svg" alt="" width={28} height={28} className="h-5 w-5" />
-                {wechatLoading ? '正在跳转...' : wechatButtonLabel}
-              </button>
+              <LoadingButton onClick={handleWeChatSignIn} disabled={googleLoading || passkeyLoading || !wechatLoginAvailable} loading={wechatLoading} loadingLabel="正在跳转" className={`w-full ${uiSurfaces.buttonSecondary}`}>
+                <Image src="/images/wechat-logo.svg" alt="" width={28} height={28} className="h-5 w-5 shrink-0" />
+                {wechatButtonLabel}
+              </LoadingButton>
+              {passkeyAvailable && (
+                <LoadingButton onClick={() => void handlePasskeySignIn()} disabled={loading || googleLoading || wechatLoading} loading={passkeyLoading} loadingLabel="正在验证" className={`w-full ${uiSurfaces.buttonSecondary}`}>
+                  使用通行密钥登录
+                </LoadingButton>
+              )}
             </div>
-
-            {passkeyAvailable && (
-              <button
-                type="button"
-                onClick={() => void handlePasskeySignIn()}
-                disabled={loading || googleLoading || wechatLoading || passkeyLoading}
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-brand-300 px-4 py-3 text-sm font-medium text-brand-700 transition-colors hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-2 dark:border-[#4ade80] dark:text-[#a7f3d0] dark:hover:border-[#86efac] dark:focus-visible:border-[#86efac] dark:focus-visible:outline-none dark:focus-visible:ring-2 dark:focus-visible:ring-[#86efac] dark:focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[var(--brand-color-bg-container)]"
-              >
-                {passkeyLoading ? '验证中...' : '使用通行密钥登录'}
-              </button>
-            )}
 
             <div className="relative my-6">
               <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-200 dark:border-gray-600" />
+                <div className="w-full border-t border-[var(--surface-border)]" />
               </div>
-              <div className="relative flex justify-center text-xs">
-                <span className="bg-white/80 px-3 text-gray-400 dark:bg-[#4a515c]/90">或使用邮箱登录</span>
+              <div className="relative flex justify-center text-[length:var(--type-meta)]">
+                <span className="bg-[var(--brand-color-bg-container)] px-3 text-[var(--brand-color-text-secondary)]">或使用邮箱登录</span>
               </div>
             </div>
 
@@ -277,70 +265,51 @@ function LoginForm() {
                 resetSignal={turnstileReset}
               />
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">邮箱</label>
+                <label htmlFor="login-email" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">邮箱</label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                   <input
+                    id="login-email"
                     type="email"
+                    autoComplete="username"
                     required
                     placeholder="you@institution.edu.cn"
                     value={form.email}
                     onChange={(e) => setForm(form => ({...form, email: e.target.value }))}
-                    className="w-full border border-white/50 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-gray-800 bg-white/60 backdrop-blur-sm focus:bg-white/80 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none transition-all"
+                    className="w-full border rounded-xl pl-10 pr-3.5 py-2.5 text-[var(--brand-color-text)] backdrop-blur-sm transition-all min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                   />
                 </div>
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-sm font-medium text-gray-700">密码</label>
+                  <label htmlFor="login-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">密码</label>
                   <Link
                     href={
                       form.email
                         ? `/forgot-password?email=${encodeURIComponent(form.email)}`
                         : '/forgot-password'
                     }
-                    className="text-xs text-brand-600 hover:text-brand-700 font-medium"
+                    className="text-[var(--brand-color-text-interactive)] hover:text-[var(--brand-color-text-interactive-hover)] font-medium min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] inline-flex items-center text-[length:var(--type-button)]"
                   >
                     忘记密码？
                   </Link>
                 </div>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                  <input
-                    type="password"
-                    required
-                    placeholder="••••••••"
-                    value={form.password}
-                    onChange={(e) => setForm(form => ({...form, password: e.target.value }))}
-                    className="w-full border border-white/50 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-gray-800 bg-white/60 backdrop-blur-sm focus:bg-white/80 focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none transition-all"
-                  />
-                </div>
+                <PasswordInput id="login-password" label="密码" autoComplete="current-password" required placeholder="••••••••" value={form.password} onChange={(e) => setForm(form => ({ ...form, password: e.target.value }))} />
               </div>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-brand-500/90 backdrop-blur-sm hover:bg-brand-600 disabled:bg-brand-300/50 text-white py-3 rounded-xl font-semibold transition-all flex items-center justify-center gap-2 shadow-md"
-              >
-                {loading ? (
-                  <>
-                    <span className="animate-spin inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
-                    登录中...
-                  </>
-                ) : '登录'}
-              </button>
+              <LoadingButton type="submit" loading={loading} loadingLabel="正在登录" className={`w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>登录</LoadingButton>
             </form>
 
             <div className="mt-5 text-center">
-              <Link href={callbackUrl === '/' ? '/register' : `/register?callbackUrl=${encodeURIComponent(callbackUrl)}`} className="text-sm text-gray-400 hover:text-brand-600">
-                还没有账户？<span className="text-brand-600 font-medium">立即注册</span>
+              <Link href={callbackUrl === '/' ? '/register' : `/register?callbackUrl=${encodeURIComponent(callbackUrl)}`} className="text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)] min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] inline-flex items-center text-[length:var(--type-button)]">
+                还没有账户？<span className="text-[var(--brand-color-text-interactive)] font-medium">立即注册</span>
               </Link>
             </div>
           </div>
 
           <div className="mt-4 text-center">
-            <Link href="/" className="text-sm text-gray-400 hover:text-brand-600 flex items-center justify-center gap-1">
+            <Link href="/" className="text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)] flex items-center justify-center gap-1 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)]">
               <ArrowLeft className="w-4 h-4" /> 返回首页
             </Link>
           </div>
@@ -353,7 +322,7 @@ function LoginForm() {
 
 export default function LoginClient() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-gray-50" />}>
+    <Suspense fallback={<AccountRecordLoading shape="detail" message="正在加载表单…" />}>
       <LoginForm />
     </Suspense>
   );

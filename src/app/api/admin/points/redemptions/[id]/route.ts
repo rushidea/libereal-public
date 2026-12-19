@@ -1,24 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/session';
+import { readAdminPointsMutation } from '@/lib/admin-points-step-up';
 import type { Prisma } from '@prisma/client';
 
-const VALID_STATUSES = ['pending', 'shipped', 'completed', 'cancelled'];
+const VALID_STATUSES = ['pending', 'processing', 'shipped', 'completed', 'cancelled'];
 
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const user = await requireAdmin('points.write');
-  if (user instanceof NextResponse) return user;
-
   try {
-    const body = await req.json();
+    const mutation = await readAdminPointsMutation(req);
+    if (mutation instanceof NextResponse) return mutation;
+    const { body } = mutation;
     const { status, trackingNumber, adminNote } = body;
 
-    if (status !== undefined && !VALID_STATUSES.includes(status)) {
+    if (status !== undefined && (typeof status !== 'string' || !VALID_STATUSES.includes(status))) {
       return NextResponse.json({ error: `无效的状态，必须是 ${VALID_STATUSES.join(', ')}` }, { status: 400 });
+    }
+
+    if ((trackingNumber != null && typeof trackingNumber !== 'string') ||
+        (adminNote != null && typeof adminNote !== 'string')) {
+      return NextResponse.json({ error: '物流单号和备注须为文本' }, { status: 400 });
     }
 
     const updateData: Prisma.PointsRedemptionUpdateInput = {};
@@ -63,14 +67,16 @@ export async function PATCH(
       if (existing.pointsCost > 0) {
         await tx.user.update({
           where: { id: existing.userId },
-          data: { points: { increment: existing.pointsCost } },
+          data: { rebatePoints: { increment: existing.pointsCost } },
         });
         await tx.pointsLog.create({
           data: {
             userId: existing.userId,
             delta: existing.pointsCost,
             type: 'redemption_refund',
-            reason: `取消兑换退回：${existing.productName}`,
+            walletType: 'rebate_points',
+            expiresAt: null,
+            reason: `取消兑换退回绿色积分：${existing.productName}`,
             relatedId: existing.id,
           },
         });
@@ -86,7 +92,7 @@ export async function PATCH(
             role: 'user',
             type: 'points_redemption_refund',
             title: '兑换已取消',
-            content: `兑换「${existing.productName}」已取消，${existing.pointsCost} 积分已退回。`,
+            content: `兑换「${existing.productName}」已取消，${existing.pointsCost} 绿色积分已退回。`,
             linkUrl: '/account/points',
           },
         });

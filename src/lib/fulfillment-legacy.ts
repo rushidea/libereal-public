@@ -1,21 +1,31 @@
 import type { Prisma } from '@prisma/client';
 import { orderItemView } from '@/lib/commerce-records';
-import { fulfillmentStatus } from '@/lib/order-domain';
+import { assertOrderFullyShipped, fulfillmentStatus } from '@/lib/order-domain';
 import { confirmedCustomerDelivery, customerShipmentRows } from '@/lib/fulfillment-accounting';
 import { purchaseOperation, readPurchaseActivities } from '@/lib/purchase-activity';
 import { purchaseWorkspace } from '@/lib/purchase-orders';
 import { PurchaseError, requiredText } from '@/lib/purchase-terms';
 import { confirmPreview, inputObject, optionalText, parcelKeys, positiveQuantity, shipmentEvidence, verifyRepeat,
   type FulfillmentActor, type FulfillmentDb as Db } from '@/lib/fulfillment-records';
+import { isApiTrackingSupported } from '@/lib/logistics/adapters';
+import { ensureShipmentTracking } from '@/lib/logistics/sync-service';
 
 export const customerShipmentFields = {
   id: true, method: true, status: true, carrier: true, trackingNumber: true, pickupPoint: true, contactName: true,
   contactPhone: true, shippedAt: true, deliveredAt: true, fulfillmentParcel: { select: { status: true } }, items: { select: { orderItemId: true, quantity: true } },
+  tracking: {
+    select: {
+      id: true, carrierCode: true, waybillNo: true, packageLabel: true, displayStage: true,
+      isFinalStatus: true, isException: true, latestRemark: true, latestAcceptAddress: true,
+      latestAcceptTime: true, lastSyncAt: true, emptyReason: true,
+    },
+  },
 } satisfies Prisma.ShipmentSelect;
 
 export async function requirePhysicalStatus(tx: Db, orderId: string, from: string, to: unknown) {
   if (from === to || !['shipped','partially_shipped','completed'].includes(String(to))) return;
   const items = await tx.orderItem.findMany({ where: { orderId }, select: { id: true, quantity: true, shippedQty: true } });
+  if (to === 'completed') assertOrderFullyShipped(items);
   const shipments = await customerShipmentRows(tx, orderId);
   if (!items.length || items.some(item => shipments.filter(row => row.orderItemId === item.id)
     .reduce((sum, row) => sum + row.effectiveQuantity, 0) !== item.shippedQty)) {
@@ -119,7 +129,7 @@ async function backfillLegacyShipment(tx: Db, orderId: string, input: Record<str
       data: { shippedQty: line.shippedQty, status: line.shippedQty === line.available + line.recorded ? 'shipped' : 'partially_shipped' } });
     if (changed.count !== 1) throw new PurchaseError('原订单实际发货数量已变化');
   }
-  await tx.fulfillmentParcel.create({ data: { orderId, shipmentId: shipment.id, route: 'legacy_customer', status: 'dispatched', dispatchedAt: shippedAt,
+  const backfilledParcel = await tx.fulfillmentParcel.create({ data: { orderId, shipmentId: shipment.id, route: 'legacy_customer', status: 'dispatched', dispatchedAt: shippedAt,
     carrier, trackingNumber, reference: evidence.reference, evidenceSha256: evidence.sha256, evidenceRow: evidence.documentRow,
     ...keys, actorId: actor.id, lines: { create: lines.map(line => ({ orderItemId: line.orderItemId, quantity: line.quantity,
       catalogNumber: line.catalogNumber, productId: line.productId, variantId: line.variantId })) },
@@ -127,6 +137,17 @@ async function backfillLegacyShipment(tx: Db, orderId: string, input: Record<str
       kind: 'backfill_legacy', source: 'staff', status: 'applied', occurredAt: shippedAt,
       reference: evidence.reference, evidenceSha256: evidence.sha256, evidenceRow: evidence.documentRow, actorId: actor.id,
       details: JSON.stringify({ ...snapshot, actionHash: approved }) } } } });
+  if (isApiTrackingSupported(carrier, trackingNumber)) {
+    await ensureShipmentTracking(tx, {
+      orderId,
+      shipmentId: shipment.id,
+      fulfillmentParcelId: backfilledParcel.id,
+      direction: 'outbound',
+      carrier,
+      trackingNumber,
+      shippedAt,
+    });
+  }
   return preview;
 }
 
@@ -153,7 +174,7 @@ export async function linkLegacyShipment(tx: Db, orderId: string, raw: unknown, 
   if (prior) return confirmPreview(undefined,snapshot);
   const preview = confirmPreview(approved,snapshot);
   if (approved === undefined) return preview;
-  await tx.fulfillmentParcel.create({ data: { ...keys, orderId, shipmentId, route: 'legacy_customer', status: source.deliveredAt ? 'delivered' : 'dispatched',
+  const linkedParcel = await tx.fulfillmentParcel.create({ data: { ...keys, orderId, shipmentId, route: 'legacy_customer', status: source.deliveredAt ? 'delivered' : 'dispatched',
     dispatchedAt: source.shippedAt, carrier: source.carrier, trackingNumber: source.trackingNumber, reference: evidence.reference,
     evidenceSha256: evidence.sha256, evidenceRow: evidence.documentRow, actorId: actor.id, lines: { create: lines.map(line => ({
       orderItemId: line.orderItemId, quantity: line.quantity, catalogNumber: line.catalogNumber, productId: line.productId, variantId: line.variantId,
@@ -161,5 +182,17 @@ export async function linkLegacyShipment(tx: Db, orderId: string, raw: unknown, 
     events: { create: { ...parcelKeys('legacy_link',orderId,requestId,{ shipmentId },snapshot), kind: 'link_legacy', source: 'staff',
       status: 'applied', occurredAt: new Date(evidence.occurredAt), reference: evidence.reference, evidenceSha256: evidence.sha256,
       evidenceRow: evidence.documentRow, actorId: actor.id, details: JSON.stringify({ description, shipmentId, oldDelivery: snapshot.deliveredAt }) } } } });
+  if (isApiTrackingSupported(source.carrier, source.trackingNumber)) {
+    await ensureShipmentTracking(tx, {
+      orderId,
+      shipmentId,
+      fulfillmentParcelId: linkedParcel.id,
+      direction: 'outbound',
+      carrier: source.carrier,
+      trackingNumber: source.trackingNumber,
+      shipmentContactPhone: source.contactPhone,
+      shippedAt: source.shippedAt,
+    });
+  }
   return preview;
 }

@@ -8,6 +8,7 @@ export async function GET() {
   if (admin instanceof NextResponse) return admin;
 
   try {
+    const canReadPricing = !(await requireAdmin('pricing.read') instanceof NextResponse);
     const users = await prisma.user.findMany({
       orderBy: { createdAt: 'desc' },
       take: 500,
@@ -18,9 +19,10 @@ export async function GET() {
         identity: true,
         school: true, college: true, major: true, building: true, piLab: true, affiliatedLab: true,
         tier: true, phone: true, creditAccount: true,
-        isNewUser: true, points: true, discountRate: true,
-        brandDiscounts: true, sourceTemplateId: true, createdAt: true,
+        isNewUser: true, points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true, sourceTemplateId: true, createdAt: true, deactivatedAt: true,
+        ...(canReadPricing ? { discountRate: true, brandDiscounts: true } : {}),
         approvalStatus: true, isBlacklisted: true, isFrozen: true,
+        registrationStage: true, profileCompletedAt: true,
       },
     });
     const lastSeen = users.length === 0

@@ -1,259 +1,67 @@
-import { createHash, randomUUID } from 'crypto';
-import { getEphemeralStore } from '@/lib/ephemeral-store';
-import { PREVIEW_UPLOAD_CHUNK_SIZE } from '@/lib/pricing-adjustment-preview-chunks';
-import {
-  commitPriceAdjustmentPlan,
-  draftFilePreviewChunk,
-  mergeFilePreviewDrafts,
-  previewPriceAdjustment,
-  type FilePreviewDraft,
-  type PriceAdjustmentPreview,
-} from '@/lib/pricing-adjustment-service';
-import {
-  MAX_PRICE_ADJUSTMENT_CATALOGS,
-  parsePriceAdjustmentRequest,
-  type CatalogPriceItem,
-  type PriceAdjustmentRequest,
-} from '@/lib/pricing-adjustment-rules';
+import { prisma } from './prisma';
+import type { PricingActor } from './admin-pricing-step-up';
+import { AdjustmentError, integer, type Input } from './pricing-adjustment-contract';
+import { expirePlans, planExpiry, previewScope } from './pricing-adjustment-plans';
+import { PREVIEW_UPLOAD_CHUNK_SIZE } from './pricing-adjustment-preview-chunks';
+import { previewPriceAdjustment } from './pricing-adjustment-service';
+import { MAX_PRICE_ADJUSTMENT_CATALOGS, parsePriceAdjustmentRequest, type PriceAdjustmentRequest } from './pricing-adjustment-rules';
 
-const BATCH_TTL_MS = 60 * 60 * 1000;
-const BATCH_LOCK_TTL_MS = 120 * 1000;
-const BATCH_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export class PreviewBatchError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status: number) {
-    super(message);
-    this.name = 'PreviewBatchError';
-    this.status = status;
-  }
-}
-
-type StoredRules = {
-  brand: string;
-  scope: PriceAdjustmentRequest['scope'];
-  category: string | null;
-  subcategory: string | null;
-  priceField: PriceAdjustmentRequest['priceField'];
-  mode: PriceAdjustmentRequest['mode'];
-  direction: PriceAdjustmentRequest['direction'];
-  amount: number;
-  includeVariants: boolean;
-  reason: string;
-};
-
-type BatchMeta = {
-  ownerId: string;
-  fingerprint: string;
-  chunkCount: number;
-  rules: StoredRules;
-  received: number[];
-};
-
-type StoredChunk = {
-  catalogItems: CatalogPriceItem[];
-  catalogNumbers: string[];
-  draft: FilePreviewDraft | null;
-};
-
-export type PreviewChunkResult = {
-  batchId: string;
-  chunkIndex: number;
-  chunkCount: number;
-  receivedCount: number;
-  complete: boolean;
-  chunkPreview: PriceAdjustmentPreview | null;
-  preview: PriceAdjustmentPreview | null;
-};
-
-function batchKey(batchId: string): string {
-  return `price-adjustment-preview-batch:${batchId}`;
-}
-
-function chunkKey(batchId: string, chunkIndex: number): string {
-  return `price-adjustment-preview-batch:${batchId}:chunk:${chunkIndex}`;
-}
-
-function lockKey(batchId: string): string {
-  return `price-adjustment-preview-batch-lock:${batchId}`;
-}
-
-function rulesOf(request: PriceAdjustmentRequest): StoredRules {
-  return {
-    brand: request.brand,
-    scope: request.scope,
-    category: request.category ?? null,
-    subcategory: request.subcategory ?? null,
-    priceField: request.priceField,
-    mode: request.mode,
-    direction: request.direction,
-    amount: request.amount,
-    includeVariants: request.includeVariants,
-    reason: request.reason,
-  };
-}
-
-function fingerprintOf(rules: StoredRules): string {
-  return createHash('sha256').update(JSON.stringify(rules)).digest('hex');
-}
-
-function assembledBody(rules: StoredRules, chunks: StoredChunk[]): Record<string, unknown> {
-  const catalogItems = chunks.flatMap((chunk) => chunk.catalogItems);
-  const catalogNumbers = chunks.flatMap((chunk) => chunk.catalogNumbers);
-  return {
-    brand: rules.brand,
-    scope: rules.scope,
-    ...(rules.category ? { category: rules.category } : {}),
-    ...(rules.subcategory ? { subcategory: rules.subcategory } : {}),
-    priceField: rules.priceField,
-    mode: rules.mode,
-    direction: rules.direction,
-    amount: rules.amount,
-    includeVariants: rules.includeVariants,
-    reason: rules.reason,
-    ...(rules.mode === 'file'
-      ? { catalogItems }
-      : {
-        catalogNumbers,
-        ...(catalogItems.length > 0 ? { catalogItems } : {}),
-      }),
-  };
-}
-
-async function readMeta(batchId: string): Promise<BatchMeta | null> {
-  const raw = await getEphemeralStore().get(batchKey(batchId));
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as BatchMeta;
-    if (!parsed || !Array.isArray(parsed.received) || typeof parsed.chunkCount !== 'number') return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-async function readChunk(batchId: string, chunkIndex: number): Promise<StoredChunk | null> {
-  const raw = await getEphemeralStore().get(chunkKey(batchId, chunkIndex));
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as StoredChunk;
-    if (!parsed || !Array.isArray(parsed.catalogItems) || !Array.isArray(parsed.catalogNumbers)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export async function ingestPreviewChunk(input: {
-  ownerId: string;
-  batchId?: string;
-  chunkIndex: number;
-  chunkCount: number;
-  request: PriceAdjustmentRequest;
-}): Promise<PreviewChunkResult> {
-  if (input.request.scope !== 'catalog') {
-    throw new PreviewBatchError('分块预览只用于导入货号', 400);
-  }
-  if (!Number.isInteger(input.chunkCount) || input.chunkCount < 1 || input.chunkCount > MAX_PRICE_ADJUSTMENT_CATALOGS) {
-    throw new PreviewBatchError('分块数量无效', 400);
-  }
-  if (!Number.isInteger(input.chunkIndex) || input.chunkIndex < 0 || input.chunkIndex >= input.chunkCount) {
-    throw new PreviewBatchError('分块序号无效', 400);
-  }
-  const itemCount = Math.max(input.request.catalogItems?.length ?? 0, input.request.catalogNumbers?.length ?? 0);
-  if (itemCount > PREVIEW_UPLOAD_CHUNK_SIZE) {
-    throw new PreviewBatchError(`每块最多 ${PREVIEW_UPLOAD_CHUNK_SIZE.toLocaleString('zh-CN')} 条`, 400);
-  }
-
-  const rules = rulesOf(input.request);
-  const fingerprint = fingerprintOf(rules);
-  const store = getEphemeralStore();
-  let batchId = input.batchId?.trim() || '';
-  if (batchId && !BATCH_ID_PATTERN.test(batchId)) {
-    throw new PreviewBatchError('预览批次不存在或已过期，请重新生成', 404);
-  }
-
-  if (!batchId) {
-    batchId = randomUUID();
-    const meta: BatchMeta = {
-      ownerId: input.ownerId,
-      fingerprint,
-      chunkCount: input.chunkCount,
-      rules,
-      received: [],
-    };
-    await store.set(batchKey(batchId), JSON.stringify(meta), BATCH_TTL_MS);
-  }
-
-  const lock = await store.acquireLock(lockKey(batchId), BATCH_LOCK_TTL_MS);
-  if (!lock) throw new PreviewBatchError('预览批次正在处理上一块，请稍后重试', 409);
-  try {
-    const meta = await readMeta(batchId);
-    if (!meta || meta.ownerId !== input.ownerId) {
-      throw new PreviewBatchError('预览批次不存在或已过期，请重新生成', 404);
+// Compatibility for browsers sending slices. No price changes or previews are
+// committed until all source rows have been reconciled across chunk boundaries.
+export async function ingestPreviewChunk(actor: PricingActor, body: Input, request: PriceAdjustmentRequest) {
+  if (request.scope !== 'catalog') throw new AdjustmentError('分块预览只用于导入货号');
+  const chunkCount = integer(body.chunkCount, 0, 1, 1000);
+  const chunkIndex = integer(body.chunkIndex, -1, 0, chunkCount - 1);
+  if (!chunkCount || chunkIndex < 0) throw new AdjustmentError('分块信息不完整');
+  const rowCount = Math.max(request.catalogItems?.length ?? 0, request.catalogNumbers?.length ?? 0);
+  if (rowCount > PREVIEW_UPLOAD_CHUNK_SIZE) throw new AdjustmentError('每块最多 400 条');
+  const rules = previewScope(request);
+  const scopeJson = JSON.stringify({ rules, chunkCount });
+  const payloadJson = JSON.stringify({ catalogItems: request.catalogItems, catalogNumbers: request.catalogNumbers });
+  const result = await prisma.$transaction(async tx => {
+    const now = new Date();
+    await expirePlans(tx, now);
+    const plan = body.batchId === undefined
+      ? await tx.pricingAdjustmentPlan.create({ data: {
+        mode: 'upload', scopeJson, summaryJson: '{}', totalRows: 0, createdById: actor.id, expiresAt: planExpiry(),
+      } })
+      : await tx.pricingAdjustmentPlan.findFirst({
+        where: { id: String(body.batchId), createdById: actor.id, mode: 'upload', expiresAt: { gt: now } },
+      });
+    if (!plan) throw new AdjustmentError('预览批次不存在或已过期，请重新生成', 404);
+    if (scopeJson !== plan.scopeJson) throw new AdjustmentError('调价条件不一致，请重新生成', 409);
+    const planId = plan.id;
+    const previous = await tx.pricingAdjustmentPlanItem.findUnique({ where: { planId_rowIndex: { planId, rowIndex: chunkIndex } } });
+    if (previous && previous.payloadJson !== payloadJson) throw new AdjustmentError('上传分块内容已改变', 409);
+    if (!previous) {
+      const totalRows = plan.totalRows + rowCount;
+      const bytes = (JSON.parse(plan.summaryJson).bytes ?? 0) + Buffer.byteLength(payloadJson);
+      if (totalRows > MAX_PRICE_ADJUSTMENT_CATALOGS || bytes > 32 * 1024 * 1024) throw new AdjustmentError('预览批次过大', 413);
+      await tx.pricingAdjustmentPlanItem.create({ data: { planId, rowIndex: chunkIndex, status: 'upload', payloadJson } });
+      await tx.pricingAdjustmentPlan.update({ where: { id: planId }, data: { totalRows, summaryJson: JSON.stringify({ bytes }) } });
     }
-    if (meta.chunkCount !== input.chunkCount || meta.fingerprint !== fingerprint) {
-      throw new PreviewBatchError('这一块和当前预览批次的调价条件不一致，请重新生成', 409);
-    }
-
-    const draft = input.request.mode === 'file' ? await draftFilePreviewChunk(input.request) : null;
-    const record: StoredChunk = {
-      catalogItems: input.request.catalogItems ?? [],
-      catalogNumbers: input.request.catalogNumbers ?? [],
-      draft,
-    };
-    await store.set(chunkKey(batchId, input.chunkIndex), JSON.stringify(record), BATCH_TTL_MS);
-    const received = [...new Set([...meta.received, input.chunkIndex])].sort((left, right) => left - right);
-    await store.set(batchKey(batchId), JSON.stringify({ ...meta, received }), BATCH_TTL_MS);
-
-    const stored = await Promise.all(received.map(async (index) => ({
-      index,
-      chunk: await readChunk(batchId, index),
-    })));
-    if (stored.some((entry) => !entry.chunk)) {
-      throw new PreviewBatchError('预览批次不完整，请重新生成', 409);
-    }
-    const chunks = stored.map((entry) => entry.chunk as StoredChunk);
-    const complete = received.length === meta.chunkCount;
-    const chunkPreview = draft ? mergeFilePreviewDrafts([draft]).preview : null;
-
-    if (!complete) {
-      return {
-        batchId,
-        chunkIndex: input.chunkIndex,
-        chunkCount: meta.chunkCount,
-        receivedCount: received.length,
-        complete: false,
-        chunkPreview,
-        preview: null,
-      };
-    }
-
-    const assembled = parsePriceAdjustmentRequest(assembledBody(meta.rules, chunks));
-    if (!assembled.ok) throw new PreviewBatchError(assembled.error, 400);
-
-    const preview = input.request.mode === 'file'
-      ? await (async () => {
-        const drafts = chunks.map((chunk) => chunk.draft).filter((item): item is FilePreviewDraft => item != null);
-        if (drafts.length !== chunks.length) {
-          throw new PreviewBatchError('预览批次不完整，请重新生成', 409);
-        }
-        const merged = mergeFilePreviewDrafts(drafts);
-        return commitPriceAdjustmentPlan(assembled.value, merged);
-      })()
-      : await previewPriceAdjustment(assembled.value);
-
-    return {
-      batchId,
-      chunkIndex: input.chunkIndex,
-      chunkCount: meta.chunkCount,
-      receivedCount: received.length,
-      complete: true,
-      chunkPreview,
-      preview,
-    };
-  } finally {
-    await store.releaseLock(lockKey(batchId), lock);
+    const receivedCount = await tx.pricingAdjustmentPlanItem.count({ where: { planId } });
+    if (receivedCount !== chunkCount) return { batchId: planId, receivedCount, chunks: null };
+    // Claim finalization before releasing the write lock. Concurrent retries
+    // cannot assemble another executable plan from these same source rows.
+    await tx.pricingAdjustmentPlan.update({ where: { id: planId, mode: 'upload' }, data: { mode: 'finalizing' } });
+    const chunks = await tx.pricingAdjustmentPlanItem.findMany({
+      where: { planId }, orderBy: { rowIndex: 'asc' }, select: { payloadJson: true },
+    });
+    return { batchId: planId, receivedCount, chunks };
+  });
+  const { batchId, receivedCount, chunks } = result;
+  const progress = { batchId, chunkIndex, chunkCount, receivedCount, chunkPreview: null };
+  if (!chunks) return { ...progress, complete: false, preview: null };
+  const data = chunks.map(row => JSON.parse(row.payloadJson) as Pick<PriceAdjustmentRequest, 'catalogItems' | 'catalogNumbers'>);
+  const parsed = parsePriceAdjustmentRequest({
+    ...rules, catalogItems: data.flatMap(row => row.catalogItems ?? []),
+    catalogNumbers: data.flatMap(row => row.catalogNumbers ?? []),
+  });
+  if (!parsed.ok || 'target' in parsed.value) {
+    throw new AdjustmentError(parsed.ok ? '不支持在分块预览中使用品牌默认折扣' : parsed.error);
   }
+  const preview = await previewPriceAdjustment(actor, parsed.value);
+  await prisma.pricingAdjustmentPlan.deleteMany({ where: { id: batchId, mode: 'finalizing' } });
+  return { ...progress, complete: true, preview };
 }

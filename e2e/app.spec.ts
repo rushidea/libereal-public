@@ -22,7 +22,7 @@ test.describe('Homepage', () => {
     // 直接 goto 比 click 更稳（避免 mobile menu 隐藏元素）
     await page.goto('/products');
     await expect(page).toHaveURL(/\/products/);
-    await expect(page.locator('main')).toBeVisible();
+    await expect(page.locator('main').first()).toBeVisible();
   });
 });
 
@@ -115,7 +115,7 @@ test.describe('Account pages — guest', () => {
     const onLogin = url.includes('/login');
     if (!onLogin) {
       // 还在 /account，页面应该显示需要登录的提示
-      await expect(page.locator('main')).toBeVisible();
+      await expect(page.locator('main').first()).toBeVisible();
     } else {
       expect(onLogin).toBe(true);
     }

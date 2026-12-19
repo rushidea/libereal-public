@@ -174,4 +174,53 @@ describe('PATCH /api/inquiries/[id] status', () => {
     expect(notes.status).toBe(200);
     expect(stored()).toEqual({ status: 'closed', notes: '只改备注' });
   });
+
+  it('preserves InquiryItem IDs and QuoteItem links across edits and reorders', async () => {
+    seedInquiry('pending_quote');
+    const db = getTestDb();
+    db.exec(`
+      INSERT INTO InquiryItem (id, inquiryId, position, catalogNumber, name, unitPrice, quantity, lineTotal, createdAt, updatedAt)
+      VALUES
+        ('ii_1', 'i1', 0, 'CAT-1', '第一项', 100, 1, 100, datetime('now'), datetime('now')),
+        ('ii_2', 'i1', 1, 'CAT-2', '第二项', 200, 2, 400, datetime('now'), datetime('now'));
+      INSERT INTO Quote (id, inquiryId, version, status, subtotal, createdAt, updatedAt)
+      VALUES ('q1', 'i1', 1, 'sent', 500, datetime('now'), datetime('now'));
+      INSERT INTO QuoteItem (id, quoteId, inquiryItemId, position, catalogNumber, name, unitPrice, quantity, lineTotal, createdAt, updatedAt)
+      VALUES
+        ('qi_1', 'q1', 'ii_1', 0, 'CAT-1', '第一项', 100, 1, 100, datetime('now'), datetime('now')),
+        ('qi_2', 'q1', 'ii_2', 1, 'CAT-2', '第二项', 200, 2, 400, datetime('now'), datetime('now'));
+    `);
+
+    const reordered = await patch({
+      items: [
+        { id: 'ii_2', catalogNumber: 'CAT-2', name: '第二项已调价', price: 220, quantity: 3 },
+        { id: 'ii_1', catalogNumber: 'CAT-1', name: '第一项已调价', price: 110, quantity: 2 },
+        { catalogNumber: 'CAT-3', name: '新增第三项', price: 50, quantity: 1 },
+      ],
+    });
+    expect(reordered.status).toBe(200);
+
+    const inquiryItems = db.prepare('SELECT id, position, name, unitPrice, metadata FROM InquiryItem WHERE inquiryId = ? ORDER BY position').all('i1');
+    expect(inquiryItems).toEqual([
+      { id: 'ii_2', position: 0, name: '第二项已调价', unitPrice: 220, metadata: null },
+      { id: 'ii_1', position: 1, name: '第一项已调价', unitPrice: 110, metadata: null },
+      expect.objectContaining({ position: 2, name: '新增第三项', unitPrice: 50 }),
+    ]);
+    const quoteItems = db.prepare('SELECT id, inquiryItemId FROM QuoteItem WHERE quoteId = ? ORDER BY position').all('q1');
+    expect(quoteItems).toEqual([
+      { id: 'qi_1', inquiryItemId: 'ii_1' },
+      { id: 'qi_2', inquiryItemId: 'ii_2' },
+    ]);
+
+    const removedFirst = await patch({
+      items: [
+        { id: 'ii_2', catalogNumber: 'CAT-2', name: '第二项保留', price: 220, quantity: 3 },
+      ],
+    });
+    expect(removedFirst.status).toBe(200);
+    expect(db.prepare('SELECT id, inquiryItemId FROM QuoteItem WHERE quoteId = ? ORDER BY position').all('q1')).toEqual([
+      { id: 'qi_1', inquiryItemId: null },
+      { id: 'qi_2', inquiryItemId: 'ii_2' },
+    ]);
+  });
 });

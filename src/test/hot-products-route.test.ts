@@ -13,10 +13,15 @@ vi.mock('@/lib/prisma', () => ({
 }));
 
 vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
-vi.mock('@/lib/product-display', () => ({ attachDisplayPrices: (items: unknown[]) => items, resolveIsFormalMember: async () => false }));
+vi.mock('@/lib/product-display', () => ({
+  attachDisplayPrices: (items: unknown[]) => items,
+  resolveIsFormalMember: async () => false,
+  resolveProtectedBrandPolicySet: async () => ({ ids: new Set(), names: new Set() }),
+}));
 
 import { GET } from '@/app/api/products/hot/route';
 import { isHotProductEligible } from '@/lib/hot-products';
+import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 
 function product(id: string, catalogNumber: string, brand = '示例品牌') {
   return {
@@ -60,6 +65,29 @@ describe('GET /api/products/hot', () => {
     expect(response.status).toBe(200);
     expect(payload.products.map((item) => item.catalogNumber)).toEqual(['SAMPLE-001', 'SAMPLE-002']);
     expect(mocks.productsFindMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: { updatedAt: 'desc' }, take: 6 }));
+  });
+
+  it('excludes unlisted, deleted and hazardous rows in the main and supplemental queries', async () => {
+    const db = getTestDb();
+    try {
+      clearAllTables(db);
+      db.prepare(`INSERT INTO Product (id, catalogNumber, name, brand, price, isListed, hazardous, deletedAt, updatedAt) VALUES
+        ('visible', 'VISIBLE', '合成在架', '示例', 30, 1, 0, NULL, datetime('now')),
+        ('unlisted', 'UNLISTED', '合成下架', '示例', 30, 0, 0, NULL, datetime('now')),
+        ('deleted', 'DELETED', '合成软删', '示例', 30, 1, 0, datetime('now'), datetime('now')),
+        ('hazardous', 'HAZARDOUS', '合成危化', '示例', 30, 1, 1, NULL, datetime('now'))`).run();
+      const { prisma } = await vi.importActual<typeof import('@/lib/prisma')>('@/lib/prisma');
+      mocks.productsFindMany.mockImplementation((args) => prisma.product.findMany(args));
+      const response = await GET(new NextRequest('http://localhost/api/products/hot?limit=4'));
+      expect(response.status).toBe(200);
+      expect((await response.json()).products.map((item: { catalogNumber: string }) => item.catalogNumber)).toEqual(['VISIBLE']);
+      expect(mocks.productsFindMany).toHaveBeenCalledTimes(2);
+      for (const [query] of mocks.productsFindMany.mock.calls) {
+        expect(query.where).toMatchObject({ isListed: true, deletedAt: null, hazardous: false });
+      }
+    } finally {
+      closeTestDb();
+    }
   });
 });
 

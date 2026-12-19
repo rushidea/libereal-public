@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireActiveSession } from '@/lib/session';
+import { incompleteRegistrationResponse, isRegistrationFormal } from '@/lib/registration-stage';
 import { rateLimitAsync } from '@/lib/rateLimit';
 import { sendAdminOperationalEmail } from '@/lib/mail';
 import {
@@ -14,6 +15,7 @@ import {
 export async function GET() {
   const user = await requireActiveSession();
   if (user instanceof NextResponse) return user;
+  if (!isRegistrationFormal(user)) return incompleteRegistrationResponse();
 
   try {
     const [organizations, invitations, canCreateOrganization] = await Promise.all([
@@ -31,6 +33,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const user = await requireActiveSession();
   if (user instanceof NextResponse) return user;
+  if (!isRegistrationFormal(user)) return incompleteRegistrationResponse();
   const limit = await rateLimitAsync(`organization:create:${user.id}`);
   if (!limit.allowed) {
     return NextResponse.json(

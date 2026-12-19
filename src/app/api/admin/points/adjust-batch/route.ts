@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { validatePointsDelta, validatePointsTarget } from '@/lib/points';
 import { requireAdminPointsMutation } from '@/lib/admin-points-step-up';
+import { defaultRebateExpiryAt } from '@/lib/points-dual-wallet-service';
 import { writeAuditLog } from '@/lib/audit';
 
 interface BatchRequest {
@@ -9,6 +10,7 @@ interface BatchRequest {
   mode: 'add' | 'subtract' | 'set';
   amount: number;
   reason: string;
+  walletType?: string;
   stepUpToken?: string;
 }
 
@@ -28,6 +30,14 @@ export async function POST(req: NextRequest) {
     const user = await requireAdminPointsMutation(typeof body.stepUpToken === 'string' ? body.stepUpToken.trim() : undefined);
     if (user instanceof NextResponse) return user;
     const { emails, mode, amount, reason } = body;
+    const walletType = body.walletType ?? 'rebate_points';
+
+    if (walletType === 'cash_wallet') {
+      return NextResponse.json({ error: '蓝色积分请通过「蓝色积分注入」页面管理' }, { status: 400 });
+    }
+    if (walletType !== 'legacy' && walletType !== 'rebate_points') {
+      return NextResponse.json({ error: 'walletType 仅支持 rebate_points 或 legacy' }, { status: 400 });
+    }
 
     if (!Array.isArray(emails) || emails.length === 0) {
       return NextResponse.json({ error: 'emails 必填且非空' }, { status: 400 });
@@ -43,6 +53,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '原因必填' }, { status: 400 });
     }
 
+    const isRebate = walletType === 'rebate_points';
     const adminEmail = user.email || 'admin';
     const succeeded: ResultItem[] = [];
     const failed: ResultItem[] = [];
@@ -55,44 +66,68 @@ export async function POST(req: NextRequest) {
         const result = await prisma.$transaction(async (tx) => {
           const target = await tx.user.findUnique({
             where: { email },
-            select: { id: true, name: true, email: true, points: true },
+            select: { id: true, name: true, email: true, points: true, rebatePoints: true },
           });
           if (!target) return { ok: false as const, reason: '用户不存在' };
 
+          const currentBalance = isRebate ? target.rebatePoints : target.points;
           const newPoints = mode === 'set'
             ? amount
-            : target.points + (mode === 'add' ? amount : -amount);
+            : currentBalance + (mode === 'add' ? amount : -amount);
           if (newPoints < 0) {
-            return { ok: false as const, reason: `积分不足（当前 ${target.points}，需扣除 ${amount}）` };
+            return { ok: false as const, reason: `积分不足（当前 ${currentBalance}，需扣除 ${amount}）` };
           }
           const balanceValidation = validatePointsTarget(newPoints);
           if (!balanceValidation.valid) {
             return { ok: false as const, reason: balanceValidation.error || '积分余额超出上限' };
           }
-          if (newPoints === target.points) {
+          if (newPoints === currentBalance) {
             return { ok: false as const, reason: '目标积分与当前积分相同' };
           }
 
           const updated = await tx.user.updateMany({
-            where: { id: target.id, points: target.points },
-            data: { points: newPoints },
+            where: isRebate
+              ? { id: target.id, rebatePoints: currentBalance }
+              : { id: target.id, points: currentBalance },
+            data: isRebate ? { rebatePoints: newPoints } : { points: newPoints },
           });
           if (updated.count !== 1) {
             return { ok: false as const, reason: '积分已被其他操作修改，请刷新后重试' };
           }
 
-          const delta = newPoints - target.points;
+          const delta = newPoints - currentBalance;
           await tx.pointsLog.create({
-            data: {
-              userId: target.id,
-              delta,
-              type: 'admin_adjust',
-              reason: reason.trim(),
-              adminEmail,
-            },
+            data: isRebate
+              ? {
+                  userId: target.id,
+                  delta,
+                  type: 'admin_adjust',
+                  walletType: 'rebate_points',
+                  expiresAt: delta > 0 ? defaultRebateExpiryAt() : null,
+                  reason: reason.trim(),
+                  adminEmail,
+                }
+              : {
+                  userId: target.id,
+                  delta,
+                  type: 'admin_adjust',
+                  reason: reason.trim(),
+                  adminEmail,
+                },
           });
-          await writeAuditLog({ actorId: user.id, actorEmail: user.email, action: 'points.adjusted', resource: 'points', targetType: 'User', targetId: target.id, before: { points: target.points }, after: { points: newPoints }, reason: reason.trim(), metadata: { batch: true, mode } }, tx);
-          return { ok: true as const, target, oldPoints: target.points, newPoints, delta };
+          await writeAuditLog({
+            actorId: user.id,
+            actorEmail: user.email,
+            action: 'points.adjusted',
+            resource: 'points',
+            targetType: 'User',
+            targetId: target.id,
+            before: isRebate ? { rebatePoints: currentBalance } : { points: currentBalance },
+            after: isRebate ? { rebatePoints: newPoints } : { points: newPoints },
+            reason: reason.trim(),
+            metadata: isRebate ? { batch: true, mode, walletType: 'rebate_points' } : { batch: true, mode },
+          }, tx);
+          return { ok: true as const, target, oldPoints: currentBalance, newPoints, delta };
         });
         if (!result.ok) {
           failed.push({ email, reason: result.reason });
@@ -113,6 +148,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: failed.length === 0,
+      ...(isRebate ? { walletType: 'rebate_points' } : {}),
       succeededCount: succeeded.length,
       failedCount: failed.length,
       succeeded,

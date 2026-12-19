@@ -30,7 +30,7 @@ function normalize(value: unknown, key?: string): unknown {
 }
 
 const INTENT_FIELDS = [
-  'items', 'paymentMethod', 'addressId', 'addressName', 'addressPhone', 'addressText', 'addressInstitution',
+  'items', 'paymentMethod', 'invoiceTitle', 'invoiceTaxId', 'addressId', 'addressName', 'addressPhone', 'addressText', 'addressInstitution',
   'acceptedLegalIds', 'personalPoints', 'groupPoints', 'groupId', 'couponCode', 'organizationId',
   'name', 'email', 'phone', 'institution', 'department', 'address', 'notes', 'identity', 'advisorName', 'advisorPhone',
   'inquiryId', 'quoteId', 'quoteVersion', 'itemIndices', 'quantities',

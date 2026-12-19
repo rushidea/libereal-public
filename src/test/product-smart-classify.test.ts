@@ -46,9 +46,9 @@ describe('product smart classify', () => {
   });
 
   it('classifies consumables by catalog L3 names and English aliases', () => {
-    expectHit('50mL 离心管 无菌', '材料合成', '管类与样本储存', { type: '离心管' });
-    expectHit('15 mL Centrifuge Tube', '材料合成', '管类与样本储存', { type: '离心管' });
-    expectHit('丁腈手套 无粉', '材料合成', '个人防护与废弃物', { type: '丁腈手套' });
+    expectHit('50mL 离心管 无菌', '合成材料', '管类与样本储存', { type: '离心管' });
+    expectHit('15 mL Centrifuge Tube', '合成材料', '管类与样本储存', { type: '离心管' });
+    expectHit('丁腈手套 无粉', '合成材料', '个人防护与废弃物', { type: '丁腈手套' });
   });
 
   it('classifies instruments, cell culture media, and conjugation kits', () => {
@@ -71,7 +71,7 @@ describe('product smart classify', () => {
       subcategory: '吸头与移液',
     });
     expect(remapped).toMatchObject({
-      category: '材料合成',
+      category: '合成材料',
       subcategory: '移液与液体处理',
       reason: 'alias-remap',
     });
@@ -90,7 +90,7 @@ describe('product smart classify', () => {
       category: '材料合成',
       subcategory: '微量离心管/EP 管',
     })).toMatchObject({
-      category: '材料合成',
+      category: '合成材料',
       subcategory: '管类与样本储存',
       type: '微量离心管/EP 管',
       reason: 'alias-l3',
@@ -158,10 +158,10 @@ describe('product smart classify', () => {
   it('does not treat fixatives, balance brushes, or PCR plates as the short-word buckets', () => {
     const fixative = classifyProduct({ name: '4% 多聚甲醛固定液' });
     expect(fixative.ok && fixative.subcategory === '流式实验试剂').toBe(false);
-    expectHit('天平刷', '材料合成', '温度、冷却与常用工具', { type: '天平刷' });
-    expectHit('显微镜载玻片', '材料合成', '显微镜与成像耗材', { type: '显微镜载玻片' });
-    expectHit('96 well PCR plate', '材料合成', '微孔板与反应板', { type: '96 孔 PCR/qPCR 板' });
-    expectHit('PCR 八排管', '材料合成', '微孔板与反应板', { type: 'PCR 八排/八连管' });
+    expectHit('天平刷', '合成材料', '温度、冷却与常用工具', { type: '天平刷' });
+    expectHit('显微镜载玻片', '合成材料', '显微镜与成像耗材', { type: '显微镜载玻片' });
+    expectHit('96 well PCR plate', '合成材料', '微孔板与反应板', { type: '96 孔 PCR/qPCR 板' });
+    expectHit('PCR 八排管', '合成材料', '微孔板与反应板', { type: 'PCR 八排/八连管' });
   });
 
   it('keeps assay kits and inhibitors out of consumable or small-molecule catch-alls', () => {
@@ -187,12 +187,15 @@ describe('product smart classify', () => {
   it('keeps amplification kits, tips, bottles, media, and instruments on the catalog tree', () => {
     expectHit('Alexa Fluor 555 Tyramide SuperBoost Kit, goat anti-mouse IgG', '样本制备和检测试剂盒', 'IHC和成像试剂');
     expectHit('Anti-TRAP220/MED1 antibody [EPR24656-87]', '一抗', '单抗和重组抗体');
-    expectHit('T-R001-LR-20 20μL袋装吸头,低吸附(适配瑞宁LTS)', '材料合成', '移液与液体处理', { type: '低吸附吸头' });
-    expectHit('250ml 棕色 HDPE广口试剂瓶,无菌', '材料合成', '样品瓶与容器', { type: '试剂瓶/滴瓶' });
+    expectHit('T-R001-LR-20 20μL袋装吸头,低吸附(适配瑞宁LTS)', '合成材料', '移液与液体处理', { type: '低吸附吸头' });
+    expectHit('250ml 棕色 HDPE广口试剂瓶,无菌', '合成材料', '样品瓶与容器', { type: '试剂瓶/滴瓶' });
     expectHit('Penicillin − Streptomycin − Neomycin Solution Stabilized', '细胞生物学', '细胞培养试剂');
     expectHit('感应式涡旋混匀仪', '仪器设备', '实验室常规仪器');
     expectHit('Origami B(DE3) 感受态细胞 - Novagen', '分子生物学', '分子生物学试剂');
     expectHit('TNE缓冲液(10×,pH7.4)', '化学试剂', '常规化学试剂');
+    expectHit('Lyso-Tracker Green (溶酶体绿色荧光探针)', '化学试剂', '分子探针', { type: '荧光探针/染料' });
+    const qPcrProbe = classifyProduct({ name: '通用型探针法荧光定量PCR试剂盒' });
+    expect(qPcrProbe.ok && qPcrProbe.subcategory === '分子探针').toBe(false);
     expectHit('Goat Anti-Cow IgG H&L preadsorbed', '二抗', '其它二抗');
     expectHit('Horse IgG F(ab\')2 Peroxidase', '二抗', 'HRP偶联二抗');
     expectHit('Mouse Anti-Human Ig kappa chain - Alexa Fluor 568', '二抗', 'Alexa Fluor偶联二抗');
@@ -200,6 +203,6 @@ describe('product smart classify', () => {
     expectHit('SuperSignal West Pico PLUS Chemiluminescent Substrate', '样本制备和检测试剂盒', 'WB辅助试剂');
     expectHit('ProLong Gold Antifade Mountant with DAPI', '样本制备和检测试剂盒', 'IHC和成像试剂');
     expectHit('胰蛋白酶-EDTA 溶液', '细胞生物学', '细胞培养试剂');
-    expectHit('PT-02-FC 0.2mL平盖薄壁管,磨砂盖', '材料合成', '微孔板与反应板', { type: 'PCR 平盖薄壁管' });
+    expectHit('PT-02-FC 0.2mL平盖薄壁管,磨砂盖', '合成材料', '微孔板与反应板', { type: 'PCR 平盖薄壁管' });
   });
 });

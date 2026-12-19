@@ -1,203 +1,267 @@
 'use client';
 
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { useState, useMemo } from 'react';
-import { ChevronDown } from 'lucide-react';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Sparkles,
+  Thermometer,
+} from 'lucide-react';
 import type { BufferSummary } from '@/data/buffers-summary';
 import type { BufferDetail } from '@/data/buffers-detail';
 import { getBufferIcon } from '@/data/buffers-summary';
+import { scaleBufferAmount } from '@/lib/protocol-steps';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 interface BufferCardProps {
   buffer: BufferSummary;
-  isExpanded: boolean;
+  href?: string;
+  isExpanded?: boolean;
   isHeaderOnly?: boolean;
-  isLoading: boolean;
-  detailData: BufferDetail | null;
-  onToggle: (id: string) => void;
-}
-
-function scaleAmount(baseAmount: string, multiplier: number): string {
-  const match = baseAmount.match(/^([\d.]+)\s*(.+)$/);
-  if (match) {
-    const value = parseFloat(match[1]) * multiplier;
-    if (Number.isInteger(value)) {
-      return `${value} ${match[2]}`;
-    }
-    return `${value.toFixed(2)} ${match[2]}`;
-  }
-  return baseAmount;
+  isLoading?: boolean;
+  detailData?: BufferDetail | null;
+  onToggle?: (id: string) => void;
 }
 
 export default function BufferCard({
   buffer,
-  isExpanded,
-  isHeaderOnly = false,
-  isLoading,
-  detailData,
+  href,
+  isExpanded = false,
+  isHeaderOnly = true,
+  isLoading = false,
+  detailData = null,
   onToggle,
 }: BufferCardProps) {
   const [concentrationMultiplier, setConcentrationMultiplier] = useState(1);
   const Icon = useMemo(() => getBufferIcon(buffer.icon), [buffer.icon]);
 
-  const hasConcentrationSelector = detailData?.concentrationMultipliers && detailData.concentrationMultipliers.length > 0;
+  const multipliers = detailData?.concentrationMultipliers ?? buffer.concentrationMultipliers;
+  const hasConcentrationSelector = Boolean(multipliers && multipliers.length > 0);
+  const activeMult = hasConcentrationSelector && multipliers?.includes(concentrationMultiplier)
+    ? concentrationMultiplier
+    : 1;
 
-  return (
-    <div
-      className={`rounded-brand overflow-hidden transition-all duration-300 ${uiSurfaces.focusRing} ${
-          isExpanded && !isHeaderOnly
-          ? 'bg-[var(--brand-color-success-bg)] border-2 border-[var(--brand-color-success)] shadow-[var(--shadow-panel)]'
-          : `${uiSurfaces.panel} border-[var(--surface-border)] hover:border-[var(--brand-color-primary)] hover:shadow-[var(--shadow-panel)]`
-      }`}
-    >
-      <div
-        className="p-4 cursor-pointer"
-        onClick={() => onToggle(buffer.id)}
-      >
-        <div className={`flex items-start gap-3 ${isExpanded && !isHeaderOnly ? 'justify-center' : ''}`}>
-          {!(isExpanded && !isHeaderOnly) && (
-            <div className={`p-2.5 rounded-lg ${buffer.bgColor}`}>
-              {/* eslint-disable-next-line react-hooks/static-components */}
-              <Icon className={`w-5 h-5 ${buffer.iconColor}`} />
-            </div>
-          )}
-          <div className={`flex-1 min-w-0 ${isExpanded && !isHeaderOnly ? 'text-center' : ''}`}>
-            <div className={`flex items-center ${isExpanded && !isHeaderOnly ? 'justify-center' : 'justify-between'}`}>
-              <h3 className={`font-semibold ${uiSurfaces.titleText} line-clamp-1 ${isExpanded && !isHeaderOnly ? 'text-center' : ''}`}>
-                {buffer.name}
-              </h3>
-              {!(isExpanded && !isHeaderOnly) && (
-                <ChevronDown
-                  className={`w-4 h-4 ${uiSurfaces.mutedText} flex-shrink-0 ml-2 transition-transform duration-300 ${
-                    isExpanded ? 'rotate-180' : ''
-                  }`}
-                />
-              )}
-            </div>
-            <div className={`flex items-center gap-2 mt-1.5 ${isExpanded && !isHeaderOnly ? 'justify-center' : ''}`}>
-              {isExpanded && !isHeaderOnly ? (
+  if (isExpanded && !isHeaderOnly) {
+    return (
+      <div className="p-5 sm:p-6">
+        <div className="flex items-start gap-3.5 pr-12">
+          <div className="libereal-icon-tile h-11 w-11 shrink-0">
+            {/* eslint-disable-next-line react-hooks/static-components */}
+            <Icon className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
+              {buffer.name}
+            </h3>
+            <div className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
+              <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
+                <span>{buffer.category}</span>
+              </span>
+              {hasConcentrationSelector && multipliers ? (
                 <>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 font-medium">
-                    {buffer.category}
-                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>支持 {multipliers.map((m) => `${m}×`).join(' / ')} 浓度换算</span>
                 </>
-              ) : (
-                <>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 font-medium">
-                    {buffer.category}
-                  </span>
-                </>
-              )}
+              ) : null}
             </div>
-            {!(isExpanded && !isHeaderOnly) && (
-              <p className={`mt-1.5 line-clamp-2 text-sm ${uiSurfaces.mutedText}`}>{buffer.description}</p>
-            )}
           </div>
         </div>
-      </div>
 
-      {isExpanded && !isHeaderOnly && (
-        <div className="px-4 pb-4">
-          {isLoading ? (
-            <div className="py-4 space-y-3">
-              <div className="animate-pulse space-y-2">
-                <div className={`h-4 w-3/4 rounded-brand ${uiSurfaces.skeleton}`} />
-                <div className={`h-4 w-1/2 rounded-brand ${uiSurfaces.skeleton}`} />
-              </div>
-            </div>
-          ) : detailData ? (
-            <div className="py-4 space-y-4">
-              {hasConcentrationSelector && (
-                <div className={`${uiSurfaces.panelStrong} rounded-brand p-3`}>
-                  <div className="flex items-center justify-between mb-2">
-                  <h4 className={`text-sm font-semibold ${uiSurfaces.text}`}>浓度档位</h4>
-                    <span className="text-xs text-purple-600 font-medium">
-                      当前: {concentrationMultiplier}×
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {detailData.concentrationMultipliers?.map((mult) => (
-                      <button
-                        key={mult}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setConcentrationMultiplier(mult);
-                        }}
-                        className={`px-3 py-1 text-xs rounded-lg border transition-colors ${
-                          concentrationMultiplier === mult
-                            ? 'bg-purple-500 text-white border-purple-500'
-                            : 'bg-white text-purple-600 border-purple-200 hover:bg-purple-100'
-                        }`}
-                      >
-                        {mult}×
-                      </button>
-                    ))}
-                  </div>
+        <p className={`mt-4 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+          {detailData?.description ?? buffer.description}
+        </p>
+
+        {isLoading ? (
+          <div role="status" aria-label="正在加载详情" className="mt-6 space-y-3 py-2">
+            <div className={`${uiSurfaces.skeleton} h-4 w-3/4`} />
+            <div className={`${uiSurfaces.skeleton} h-4 w-5/6`} />
+            <div className={`${uiSurfaces.skeleton} h-4 w-2/3`} />
+          </div>
+        ) : detailData ? (
+          <div className="mt-6 space-y-6">
+            <section className="border-t border-[var(--brand-color-hairline)] pt-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                    配方成分
+                  </h4>
+                  {activeMult !== 1 ? (
+                    <p className="mt-0.5 text-[length:var(--type-meta)] tabular-nums text-[var(--brand-color-text-interactive)]">
+                      已按 {activeMult}× 浓度换算用量
+                    </p>
+                  ) : null}
                 </div>
-              )}
 
-              <div>
-                <h4 className={`mb-2 flex items-center gap-2 text-sm font-semibold ${uiSurfaces.text}`}>
-                  <span className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-600 text-xs font-bold flex items-center justify-center">1</span>
-                  配方成分 {concentrationMultiplier !== 1 && <span className="text-xs text-purple-600">(已按 {concentrationMultiplier}× 缩放)</span>}
-                </h4>
-                <table className="w-full">
+                {hasConcentrationSelector && multipliers ? (
+                  <SegmentedControl
+                    label="浓度档位"
+                    options={multipliers.map((value) => ({ value: String(value), label: `${value}×` }))}
+                    value={String(activeMult)}
+                    onChange={(value) => setConcentrationMultiplier(Number(value))}
+                    className="tabular-nums"
+                  />
+                ) : null}
+              </div>
+
+              <div role="region" aria-label="配方成分表" tabIndex={0} className={`max-w-full overflow-x-auto rounded-sm ring-inset ${uiSurfaces.focusRing}`}>
+                <table className="w-full table-fixed border-collapse [overflow-wrap:anywhere]">
+                  <thead>
+                    <tr className="border-b border-[var(--brand-color-hairline)]">
+                      <th scope="col" className={`py-2 pr-3 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
+                        成分名称
+                      </th>
+                      <th scope="col" className={`py-2 text-right text-[length:var(--type-meta)] font-medium tabular-nums ${uiSurfaces.textSecondary}`}>
+                        参考用量（{activeMult}×）
+                      </th>
+                    </tr>
+                  </thead>
                   <tbody>
                     {detailData.components.map((comp, idx) => (
-                      <tr key={idx} className="border-b border-gray-100">
-                        <td className={`py-1.5 text-sm ${uiSurfaces.text}`}>{comp.name}</td>
-                        <td className={`py-1.5 text-right font-mono text-sm ${uiSurfaces.textSecondary}`}>
-                          {concentrationMultiplier !== 1
-                            ? scaleAmount(comp.amount, concentrationMultiplier)
-                            : comp.amount}
+                      <tr key={idx} className="border-b border-[var(--brand-color-hairline)] last:border-b-0">
+                        <td className={`py-2.5 pr-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
+                          {comp.name}
+                        </td>
+                        <td
+                          className={`py-2.5 text-right font-mono text-[length:var(--type-body)] font-medium tabular-nums ${
+                            activeMult !== 1 ? uiSurfaces.textInteractive : uiSurfaces.textSecondary
+                          }`}
+                        >
+                          {scaleBufferAmount(comp.amount, activeMult)}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+            </section>
 
-              <div>
-                <h4 className={`mb-2 flex items-center gap-2 text-sm font-semibold ${uiSurfaces.text}`}>
-                  <span className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-600 text-xs font-bold flex items-center justify-center">2</span>
-                  配制步骤
+            <section>
+              <h4 className={`mb-3 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                配制步骤
+              </h4>
+              <ol className="space-y-2.5">
+                {detailData.preparation.map((step, idx) => (
+                  <li key={idx} className="grid grid-cols-[26px_minmax(0,1fr)] items-start gap-x-3">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--brand-color-border)] bg-[var(--brand-color-primary-bg)] text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                      {idx + 1}
+                    </span>
+                    <span className={`pt-0.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+                      {step}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+
+            {detailData.storage ? (
+              <section className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4">
+                <h4 className={`mb-1 flex items-center gap-2 text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                  <Thermometer className="h-4 w-4 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
+                  <span>保存条件</span>
                 </h4>
-                <ol className="space-y-2">
-                  {detailData.preparation.map((step, idx) => (
-                    <li key={idx} className="flex gap-2 text-sm">
-                      <span className="flex-shrink-0 w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 text-xs font-bold flex items-center justify-center">
-                        {idx + 1}
-                      </span>
-                      <span className={`${uiSurfaces.textSecondary} leading-relaxed`}>{step}</span>
+                <p className={`text-[length:var(--type-card-body)] leading-[1.55] ${uiSurfaces.textSecondary}`}>
+                  {detailData.storage}
+                </p>
+              </section>
+            ) : null}
+
+            {detailData.notes && detailData.notes.length > 0 ? (
+              <section className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] border-l-[3px] border-l-[var(--brand-color-warning)] bg-[var(--brand-color-warning-bg)] p-4">
+                <h4 className={`mb-2.5 flex items-center gap-2 text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                  <AlertTriangle className="h-4 w-4 text-[var(--brand-color-warning-text)]" aria-hidden="true" />
+                  <span>注意事项</span>
+                </h4>
+                <ul className="space-y-2">
+                  {detailData.notes.map((note, idx) => (
+                    <li key={idx} className={`grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-2.5 text-[length:var(--type-card-body)] leading-[1.55] ${uiSurfaces.textSecondary}`}>
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 text-[var(--brand-color-success-text)]" aria-hidden="true" />
+                      <span>{note}</span>
                     </li>
                   ))}
-                </ol>
-              </div>
-              {detailData.storage && (
-                <div className={`${uiSurfaces.panelStrong} rounded-brand p-3`}>
-                  <h4 className={`mb-1 text-sm font-semibold ${uiSurfaces.text}`}>保存条件</h4>
-                  <p className={`text-sm ${uiSurfaces.textSecondary}`}>{detailData.storage}</p>
-                </div>
-              )}
-              {detailData.notes && detailData.notes.length > 0 && (
-                <div>
-                  <h4 className={`mb-2 flex items-center gap-2 text-sm font-semibold ${uiSurfaces.text}`}>
-                    <span className="text-amber-500">💡</span>
-                    注意事项
-                  </h4>
-                  <ul className="space-y-1.5">
-                    {detailData.notes.map((note, idx) => (
-                      <li key={idx} className={`flex gap-2 text-xs ${uiSurfaces.textSecondary}`}>
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0 mt-2" />
-                        <span>{note}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          ) : null}
+                </ul>
+              </section>
+            ) : null}
+
+            {detailData.communityTips && detailData.communityTips.length > 0 ? (
+              <section className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4">
+                <h4 className={`mb-2.5 flex items-center gap-2 text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                  <Sparkles className="h-4 w-4 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
+                  <span>社区配制小窍门</span>
+                </h4>
+                <ul className="space-y-2">
+                  {detailData.communityTips.map((tip, idx) => (
+                    <li key={idx} className={`grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-2.5 text-[length:var(--type-card-body)] leading-[1.55] ${uiSurfaces.textSecondary}`}>
+                      <span className="mt-2 h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
+                      <span>{tip}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  const multiplierText =
+    multipliers && multipliers.length > 1
+      ? `支持 ${multipliers.map((m) => `${m}×`).join('/')} 换算`
+      : '标准 1× 配方';
+
+  const cardContent = (
+    <div className="flex h-full flex-col p-5">
+      <div className="mb-3 flex items-start gap-3">
+        <div className="libereal-icon-tile h-10 w-10 shrink-0">
+          {/* eslint-disable-next-line react-hooks/static-components */}
+          <Icon className="h-5 w-5" aria-hidden="true" />
         </div>
-      )}
+        <h3 className={`line-clamp-2 pt-0.5 text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}>
+          {buffer.name}
+        </h3>
+      </div>
+
+      <p className={`mb-4 line-clamp-2 text-[length:var(--type-card-body)] font-normal leading-[1.55] ${uiSurfaces.textSecondary}`}>
+        {buffer.description}
+      </p>
+
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--brand-color-hairline)] pt-3">
+        <div className={`flex min-w-0 items-center gap-1.5 truncate text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--brand-color-primary)]" aria-hidden="true" />
+          <span className={`shrink-0 ${uiSurfaces.textSecondary}`}>{buffer.category}</span>
+          <span aria-hidden="true">·</span>
+          <span className="truncate">{multiplierText}</span>
+        </div>
+
+        <span className="inline-flex shrink-0 items-center gap-1 text-[length:var(--type-card-button)] font-medium text-[var(--brand-color-text-interactive)]">
+          <span>查看配方</span>
+          <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 ease-[var(--brand-motion-ease-out)] group-hover:translate-x-0.5" aria-hidden="true" />
+        </span>
+      </div>
     </div>
+  );
+
+  const shellClassName = `group block h-full w-full text-left rounded-[var(--brand-border-radius-lg)] transition-[transform,border-color,box-shadow] duration-200 ease-[var(--brand-motion-ease-out)] hover:-translate-y-0.5 hover:border-[var(--brand-color-primary-border-hover)] hover:shadow-[var(--shadow-panel-strong)] active:scale-[0.985] motion-reduce:transform-none ${uiSurfaces.panel} ${uiSurfaces.focusRing}`;
+
+  if (href) {
+    return (
+      <Link href={href} className={shellClassName}>
+        {cardContent}
+      </Link>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onToggle?.(buffer.id)}
+      className={shellClassName}
+    >
+      {cardContent}
+    </button>
   );
 }

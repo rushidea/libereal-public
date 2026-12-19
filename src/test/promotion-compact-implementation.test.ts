@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { buildUnifiedLegacyPromotionCandidates, enumerateLegacyAddonCandidates,
   enumerateLegacyBuyNCandidates, enumerateLegacyGiftCandidates, type UnifiedLegacySourceLine } from '@/lib/cart-promotions/service';
 import type { AddonRuleConfig, BundleRuleConfig, BuyNGetMRuleConfig, GiftRuleConfig } from '@/lib/cart-promotions/types';
-import { solvePromotionPlan, solvePromotionPlanWithAssignments, type QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
+import { solvePromotionPlanWithAssignments, type QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
+const solvePlan = (...args: Parameters<typeof solvePromotionPlanWithAssignments>) => {
+  const { totalCents, promotionIds, allocationIds } = solvePromotionPlanWithAssignments(...args);
+  return { totalCents, promotionIds, allocationIds };
+};
 import { promotionSkuKey } from '@/data/promotion-foundation';
 
 const now = new Date('2030-01-01T00:00:00Z');
@@ -37,7 +41,7 @@ describe('exact promotion compression', () => {
         const exhaustive = rule.type === 'addon' ? enumerateLegacyAddonCandidates(lines, rule, now)
           : rule.type === 'gift' ? enumerateLegacyGiftCandidates(lines, rule, now) : enumerateLegacyBuyNCandidates(lines, rule);
         const compact = buildUnifiedLegacyPromotionCandidates(lines, now, [rule]).candidates;
-        expect(solvePromotionPlan(cartFor(lines), compact)).toEqual(solvePromotionPlan(cartFor(lines), exhaustive));
+        expect(solvePlan(cartFor(lines), compact)).toEqual(solvePlan(cartFor(lines), exhaustive));
       }
     }
   });
@@ -61,7 +65,7 @@ describe('exact promotion compression', () => {
     b.product.spec = '1 mL';
     const rule = { ...gift, minQuantity: 1, specGifts: [{ spec: '1mL', minQuantity: 1, giftQuantity: 1 }] };
     const lines = [a, b, z];
-    const legacy = solvePromotionPlan(cartFor(lines), enumerateLegacyGiftCandidates(lines, rule, now));
+    const legacy = solvePromotionPlanWithAssignments(cartFor(lines), enumerateLegacyGiftCandidates(lines, rule, now));
     const compact = solvePromotionPlanWithAssignments(cartFor(lines), buildUnifiedLegacyPromotionCandidates(lines, now, [rule]).candidates);
     expect(compact.totalCents).toBe(203);
     expect(compact.allocationIds).toEqual(legacy.allocationIds);
@@ -84,7 +88,7 @@ describe('exact promotion compression', () => {
     const rule: BundleRuleConfig = { id: 'paired', name: 'Paired', description: '', enabled: true, type: 'bundle',
       items: [{ terms: ['LEFT'], quantity: 2 }, { terms: ['RIGHT'], quantity: 2 }], discountKind: 'percent', discountValue: 0.8 };
     const lines = Array.from({ length: 20 }, (_, i) => source('r' + i, (i % 2 ? 'LEFT' : 'RIGHT') + i, 25));
-    const result = solvePromotionPlan(cartFor(lines), buildUnifiedLegacyPromotionCandidates(lines, now, [rule]).candidates);
+    const result = solvePromotionPlanWithAssignments(cartFor(lines), buildUnifiedLegacyPromotionCandidates(lines, now, [rule]).candidates);
     expect(result.totalCents).toBe(400000);
   });
 

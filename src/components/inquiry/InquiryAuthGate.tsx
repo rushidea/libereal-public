@@ -1,7 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { flushSync } from 'react-dom';
 import { X } from 'lucide-react';
+import { Modal } from '@/components/ui';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const INQUIRY_RETURN_PATH = '/inquiry';
@@ -29,24 +31,24 @@ export default function InquiryAuthGate({ variant, onClose, onNavigateAuth }: In
       <Link
         href={loginHref}
         onClick={onNavigateAuth}
-        className={`${uiSurfaces.primaryButton} w-full sm:w-auto justify-center px-5 py-2.5 text-sm`}
+        className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! min-h-[44px] w-full sm:w-auto justify-center px-5 py-2.5 text-[length:var(--type-body)]`}
       >
         登录
       </Link>
       <Link
         href={registerHref}
         onClick={onNavigateAuth}
-        className={`w-full sm:w-auto justify-center rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:border-brand-300 hover:text-brand-600 dark:border-slate-400 dark:bg-slate-100 ${uiSurfaces.focusRing}`}
+        className={`min-h-[44px] w-full sm:w-auto justify-center rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-[length:var(--type-body)] font-medium text-gray-700 transition hover:border-brand-300 ${uiSurfaces.textInteractiveHover} dark:border-slate-400 dark:bg-slate-100 ${uiSurfaces.focusRing}`}
       >
         注册
       </Link>
       <button
         type="button"
         onClick={() => {
-          onClose?.();
+          if (onClose) flushSync(onClose);
           openKnocketConsultation();
         }}
-        className={`w-full sm:w-auto rounded-lg border border-brand-200 bg-brand-50 px-5 py-2.5 text-sm font-medium text-brand-700 transition hover:bg-brand-100 dark:border-brand-300 dark:bg-brand-900/20 dark:text-brand-200 ${uiSurfaces.focusRing}`}
+        className={`min-h-[44px] w-full sm:w-auto rounded-lg border border-brand-200 bg-brand-50 px-5 py-2.5 text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive} transition hover:bg-brand-100 dark:border-brand-300 ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
       >
         咨询人工
       </button>
@@ -55,31 +57,31 @@ export default function InquiryAuthGate({ variant, onClose, onNavigateAuth }: In
 
   if (variant === 'modal') {
     return (
-      <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 px-4" role="dialog" aria-modal="true" aria-labelledby="inquiry-auth-gate-title">
-        <div className={`relative w-full max-w-md rounded-[1.15rem] p-6 shadow-xl ${uiSurfaces.panelStrong}`}>
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute right-4 top-4 rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-            aria-label="关闭"
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <h2 id="inquiry-auth-gate-title" className="pr-8 text-lg font-semibold text-gray-900">
-            提交询价需要先登录或注册
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-gray-600">
-            也可以咨询人工客服。已填写的内容会保留，登录或注册返回后可继续提交。
-          </p>
-          <div className="mt-5">{actions}</div>
-        </div>
-      </div>
+      <Modal
+        open
+        closeOnBackdrop={false}
+        title="提交询价需要先登录或注册"
+        description="也可以咨询人工客服。已填写的内容会保留，登录或注册返回后可继续提交。"
+        onClose={() => onClose?.()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          className={`mt-3 inline-flex min-h-[44px] min-w-[44px] items-center gap-2 ${uiSurfaces.textSecondary} ${uiSurfaces.focusRing}`}
+          aria-label="关闭"
+          data-modal-initial-focus
+        >
+          <X aria-hidden="true" className="h-5 w-5" />
+          关闭
+        </button>
+        <div className="mt-3">{actions}</div>
+      </Modal>
     );
   }
 
   return (
     <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-4 text-amber-950 shadow-sm dark:border-amber-400/60 dark:bg-amber-950/30 dark:text-amber-100">
-      <p className="text-sm font-medium leading-relaxed">
+      <p className="text-[length:var(--type-body)] font-medium leading-relaxed">
         提交询价需要先登录或注册；也可以咨询人工客服
       </p>
       <div className="mt-3">{actions}</div>

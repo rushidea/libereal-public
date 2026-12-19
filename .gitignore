@@ -129,3 +129,6 @@ next-env.d.ts
 # This repo is public on GitHub — keep them out. Mirror goes to the private repo
 # under operations/workbuddy/memory/.
 /.workbuddy/
+
+# Rendered hyperframes video artifacts (store outside Git)
+hyperframes/**/renders/*.mp4

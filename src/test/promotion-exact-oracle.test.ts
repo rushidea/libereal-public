@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { solvePromotionPlan, type PromotionPlanLine, type QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
+import { solvePromotionPlanWithAssignments, type PromotionPlanLine, type QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
 
 // Deliberately exhaustive and independent: each bit denotes a whole offer. This
 // reference never invokes a production enumerator, pricing function or solver.
@@ -64,10 +64,10 @@ describe('independent exhaustive promotion reference', () => {
       });
       const expected = exhaustive(cart, offers);
       if (!expected) {
-        expect(() => solvePromotionPlan(cart, offers)).toThrow('PROMOTION_PRICE_COVERAGE_REQUIRED');
+        expect(() => solvePromotionPlanWithAssignments(cart, offers)).toThrow('PROMOTION_PRICE_COVERAGE_REQUIRED');
       } else {
-        expect(solvePromotionPlan(cart, offers)).toEqual(expected);
-        expect(solvePromotionPlan([...cart].reverse(), [...offers].reverse())).toEqual(expected);
+        expect(solvePromotionPlanWithAssignments(cart, offers)).toMatchObject(expected!);
+        expect(solvePromotionPlanWithAssignments([...cart].reverse(), [...offers].reverse())).toMatchObject(expected!);
       }
     }
   });
@@ -113,8 +113,8 @@ it('preserves qualifier occupancy, SKU variants, exclusivity and the global tie 
   ];
   const expected = exhaustive(cart, offers);
   expect(expected?.totalCents).toBe(250);
-  expect(solvePromotionPlan(cart, offers)).toEqual(expected);
-  expect(solvePromotionPlan([...cart].reverse(), [...offers].reverse())).toEqual(expected);
+  expect(solvePromotionPlanWithAssignments(cart, offers)).toMatchObject(expected!);
+  expect(solvePromotionPlanWithAssignments([...cart].reverse(), [...offers].reverse())).toMatchObject(expected!);
 });
 
 it('matches arithmetic from raw randomized buy-N and bundle rules', async () => {
@@ -130,10 +130,10 @@ it('matches arithmetic from raw randomized buy-N and bundle rules', async () => 
     const cart = lines.map((line) => ({ productId: line.productId, variantId: null, quantity: 1, totalCents: line.unitPriceCents }));
     const buy = { id: 'buy', type: 'buy-n-get-m' as const, enabled: true, name: 'buy', description: '', terms: ['SYN-'], groupSize: 3, freeCount: 1 };
     const total = lines.reduce((sum, line) => sum + line.unitPriceCents, 0);
-    expect(solvePromotionPlan(cart, enumerateLegacyBuyNCandidates(lines, buy)).totalCents).toBe(total - Math.min(...lines.map((line) => line.unitPriceCents)));
+    expect(solvePromotionPlanWithAssignments(cart, enumerateLegacyBuyNCandidates(lines, buy)).totalCents).toBe(total - Math.min(...lines.map((line) => line.unitPriceCents)));
     const bundle = { id: 'bundle', type: 'bundle' as const, enabled: true, name: 'bundle', description: '',
       items: [{ terms: ['SYN-'], quantity: 2 }], discountKind: 'fixed' as const, discountValue: 1 };
-    expect(solvePromotionPlan(cart, enumerateLegacyBundleCandidates(lines, bundle)).totalCents).toBe(total - 100);
+    expect(solvePromotionPlanWithAssignments(cart, enumerateLegacyBundleCandidates(lines, bundle)).totalCents).toBe(total - 100);
   }
 });
 
@@ -148,7 +148,7 @@ it('compares a zero-saving optional component against the global lexicographic s
   ];
   const expected = exhaustive(cart, offers);
   expect(expected).toEqual({ totalCents: 150, promotionIds: ['a', 'z'], allocationIds: ['a', 'z'] });
-  expect(solvePromotionPlan(cart, offers)).toEqual(expected);
+  expect(solvePromotionPlanWithAssignments(cart, offers)).toMatchObject(expected!);
 });
 
 it('independently computes gift and addon prices from synthetic raw rules', async () => {
@@ -165,11 +165,11 @@ it('independently computes gift and addon prices from synthetic raw rules', asyn
     const cart = [main, gift].map((line) => ({ productId: line.productId, variantId: null, quantity: 1, totalCents: line.unitPriceCents }));
     const giftRule = { id: 'gift', type: 'gift' as const, enabled: true, name: 'gift', description: '', eligibleBrand: 'Synthetic',
       eligibleTerms: ['MAIN'], giftTerms: ['GIFT'], minQuantity: 1 };
-    expect(solvePromotionPlan(cart, enumerateLegacyGiftCandidates([main, gift], giftRule, now)).totalCents).toBe(1000);
+    expect(solvePromotionPlanWithAssignments(cart, enumerateLegacyGiftCandidates([main, gift], giftRule, now)).totalCents).toBe(1000);
     const addonRule = { id: 'addon', type: 'addon' as const, enabled: true, name: 'addon', description: '', eligibleBrand: 'Synthetic',
       eligibleTerms: ['MAIN'], minQuantity: 1, addonPrice: 1, addonBrand: 'Synthetic', addonTerms: ['GIFT'] };
     const addon = { ...gift, promoMark: { ruleId: 'addon', price: 1 } };
-    expect(solvePromotionPlan(cart, enumerateLegacyAddonCandidates([main, addon], addonRule, now)).totalCents).toBe(1100);
+    expect(solvePromotionPlanWithAssignments(cart, enumerateLegacyAddonCandidates([main, addon], addonRule, now)).totalCents).toBe(1100);
   }
 });
 
@@ -190,7 +190,7 @@ it('independently compares mixed fixed and stack offers on randomized raw basket
     const cart = lines.map((line) => ({ productId: line.productId, variantId: null, quantity: 1, totalCents: line.unitPriceCents }));
     const expected = lines.reduce((sum, line) => sum + Math.min(line.unitPriceCents, fixedCents, line.unitPriceCents / 2), 0);
     const { candidates } = buildUnifiedLegacyPromotionCandidates(lines, new Date('2030-01-05'), [fixed, stack]);
-    expect(solvePromotionPlan(cart, candidates).totalCents).toBe(expected);
+    expect(solvePromotionPlanWithAssignments(cart, candidates).totalCents).toBe(expected);
   }
 });
 
@@ -243,10 +243,10 @@ it('shares a qualifying main with only its explicitly named fixed-price companio
       { productId: 'addon', variantId: null, quantity: 1, totalAfterCents: 20 }],
     addonSelection: { ruleId: 'addon', selections: [{ sourceLineId: 'addon', productId: 'addon', variantId: null, quantity: 1, perSelection: 1 }] },
     fixedPriceCompanion: { promotionId: 'fixed', qualifiers: [JSON.stringify(['main', null])] } };
-  expect(solvePromotionPlan(cart, [fixed, addon]).totalCents).toBe(70);
-  expect(solvePromotionPlan(cart, [fixed, { ...addon, fixedPriceCompanion: undefined }]).totalCents).toBe(120);
+  expect(solvePromotionPlanWithAssignments(cart, [fixed, addon]).totalCents).toBe(70);
+  expect(solvePromotionPlanWithAssignments(cart, [fixed, { ...addon, fixedPriceCompanion: undefined }]).totalCents).toBe(120);
   const forged = { ...addon, fixedPriceCompanion: { promotionId: 'fixed', qualifiers: [JSON.stringify(['addon', null])] } };
-  expect(() => solvePromotionPlan(cart, [fixed, forged])).toThrow('INVALID_PROMOTION_CANDIDATE');
+  expect(() => solvePromotionPlanWithAssignments(cart, [fixed, forged])).toThrow('INVALID_PROMOTION_CANDIDATE');
 });
 
 it('limits two distinct addon offers sharing one cart-wide qualifying unit', () => {
@@ -260,7 +260,7 @@ it('limits two distinct addon offers sharing one cart-wide qualifying unit', () 
       qualifiers: [{ sourceLineId: 'main', productId: 'main', variantId: null, brand: 'Synthetic', catalogNumber: 'MAIN', name: 'main', quantity: 1 }],
       selections: [{ sourceLineId: productId, productId, variantId: null, quantity: 1, perSelection: 1 }], baselineSelections: [] } });
   const offers = [makeOffer('x-offer', 'x', 50), makeOffer('y-offer', 'y', 20)];
-  const result = solvePromotionPlan(cart, offers);
+  const result = solvePromotionPlanWithAssignments(cart, offers);
   expect(result.totalCents).toBe(220);
   expect(result.promotionIds).toEqual(['y-offer']);
 });
@@ -277,7 +277,7 @@ it.each([false, true])('allows multiple addon companions to share the same fixed
     fixedPriceCompanion: { promotionId: 'z-fixed', qualifiers: [JSON.stringify(['main', null])] } });
   const offers = [fixed, addon('a-addon', 'a', 10), addon('b-addon', 'b', 20)];
   for (const input of [offers, [...offers].reverse()]) {
-    const result = solvePromotionPlan(cart, input);
+    const result = solvePromotionPlanWithAssignments(cart, input);
     expect(result.totalCents).toBe(129);
     expect(result.promotionIds).toEqual(['a-addon', 'b-addon', 'z-fixed']);
   }
@@ -307,7 +307,7 @@ it('independently compares mixed gift, fixed-price and shared-quota addon raw ru
     const { candidates } = buildUnifiedLegacyPromotionCandidates(lines, now, [giftRule, addonRule, fixed]);
     // The one shared addon costs 200; the main is either undiscounted with a
     // free gift, or costs 500 with the gift at its ordinary price.
-    expect(solvePromotionPlan(cart, candidates).totalCents).toBe(200 + Math.min(1000, 500 + giftPrice));
+    expect(solvePromotionPlanWithAssignments(cart, candidates).totalCents).toBe(200 + Math.min(1000, 500 + giftPrice));
   }
 });
 
@@ -335,7 +335,7 @@ it('independently compares raw fixed companion addons against a competing gift',
     const cart = lines.map((line) => ({ productId: line.productId, variantId: null, quantity: 1, totalCents: line.unitPriceCents }));
     const { candidates } = buildUnifiedLegacyPromotionCandidates(lines, now, [giftRule, addonRule('a', 1), addonRule('b', 2), fixed]);
     // Companion route: 900 + 100 + 200 + gift ordinary. Gift route: 1000 + 0 + two ordinary addons.
-    expect(solvePromotionPlan(cart, candidates).totalCents).toBe(Math.min(1200 + giftPrice, 2000));
+    expect(solvePromotionPlanWithAssignments(cart, candidates).totalCents).toBe(Math.min(1200 + giftPrice, 2000));
   }
 });
 
@@ -400,7 +400,7 @@ it('preserves all ordinary gift qualifiers in the old allocation when a spec ear
     { productId: 'Z', variantId: null, quantity: 1, totalAfterCents: 0, role: 'benefit', priceBands: [{ unitCents: 0, quantity: 1, source: 'promotion', sourceLineId: '2' }] },
   ];
   const { candidates } = buildUnifiedLegacyPromotionCandidates(items, new Date('2030-01-05'), [gift]);
-  const plan = solvePromotionPlan(cart, candidates);
+  const plan = solvePromotionPlanWithAssignments(cart, candidates);
   expect(plan.totalCents).toBe(203);
   expect(plan.promotionIds).toEqual(['legacy-cart:Gift']);
   expect(plan.allocationIds).toEqual([JSON.stringify(claims)]);

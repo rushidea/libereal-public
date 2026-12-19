@@ -10,12 +10,32 @@ export async function GET() {
   try {
     const row = await prisma.user.findUnique({
       where: { email },
-      select: { points: true, tier: true },
+      select: { points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true, tier: true },
     });
-    if (!row) return NextResponse.json({ points: 0, tier: 'standard' });
-    return NextResponse.json({ points: row.points, tier: row.tier });
+    if (!row) {
+      return NextResponse.json({
+        points: 0,
+        rebatePoints: 0,
+        pendingRebatePoints: 0,
+        cashWalletCents: 0,
+        tier: 'standard',
+      });
+    }
+    return NextResponse.json({
+      points: row.points,
+      rebatePoints: row.rebatePoints,
+      pendingRebatePoints: row.pendingRebatePoints,
+      cashWalletCents: row.cashWalletCents,
+      tier: row.tier,
+    });
   } catch {
-    return NextResponse.json({ points: 0, tier: 'standard' });
+    return NextResponse.json({
+      points: 0,
+      rebatePoints: 0,
+      pendingRebatePoints: 0,
+      cashWalletCents: 0,
+      tier: 'standard',
+    });
   }
 }
 
@@ -27,9 +47,11 @@ export async function POST() {
   try {
     const user = await prisma.user.findUnique({
       where: { email },
-      select: { points: true, tier: true },
+      select: { points: true, rebatePoints: true, pendingRebatePoints: true, cashWalletCents: true, tier: true },
     });
-    return NextResponse.json(user ?? { points: 0, tier: 'standard' });
+    return NextResponse.json(
+      user ?? { points: 0, rebatePoints: 0, pendingRebatePoints: 0, cashWalletCents: 0, tier: 'standard' },
+    );
   } catch (err) {
     console.error('[points POST] error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

@@ -1,11 +1,16 @@
 // The setup file assigns DATABASE_PATH before routes or fixtures import Prisma.
 // Keep the fixture connection open until the test file's final afterAll.
 
-import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
+import Database from 'better-sqlite3';
 import { resolve } from 'node:path';
 
 let _db: Database.Database | null = null;
+
+export function createSecuritySessionTables(db: Database.Database) {
+  db.exec(readFileSync('prisma/migrations/20260807150000_add_security_center_sessions/migration.sql', 'utf8'));
+  db.exec(readFileSync('prisma/migrations/20260807170000_add_session_mfa_reauth/migration.sql', 'utf8'));
+}
 
 export function getTestDb(): Database.Database {
   if (_db) return _db;
@@ -22,6 +27,9 @@ export function getTestDb(): Database.Database {
       role TEXT NOT NULL DEFAULT 'customer',
       tier TEXT NOT NULL DEFAULT 'standard',
       points INTEGER NOT NULL DEFAULT 0,
+      cash_wallet_cents INTEGER NOT NULL DEFAULT 0,
+      rebate_points INTEGER NOT NULL DEFAULT 0,
+      pending_rebate_points INTEGER NOT NULL DEFAULT 0,
       phone TEXT,
       phoneVerifiedAt DATETIME,
       phoneLastChangedAt DATETIME,
@@ -47,6 +55,11 @@ export function getTestDb(): Database.Database {
       isNewUser INTEGER NOT NULL DEFAULT 1,
       isBlacklisted INTEGER NOT NULL DEFAULT 0,
       isFrozen INTEGER NOT NULL DEFAULT 0,
+      sessionVersion INTEGER NOT NULL DEFAULT 0,
+      deactivatedAt DATETIME,
+      deactivatedReason TEXT,
+      tierEvaluatedAt DATETIME,
+      tierBelowSince DATETIME,
       avatar TEXT,
       alipayAvatar TEXT,
       alipayNickname TEXT,
@@ -66,7 +79,9 @@ export function getTestDb(): Database.Database {
       sourceTemplateId TEXT,
       legalAcceptedAt DATETIME,
       legalAcceptedIds TEXT,
-      legalAcceptedSnapshot TEXT
+      legalAcceptedSnapshot TEXT,
+      registrationStage TEXT NOT NULL DEFAULT 'formal',
+      profileCompletedAt DATETIME
     );
     CREATE TABLE IF NOT EXISTS Account (
       id TEXT PRIMARY KEY,
@@ -182,12 +197,18 @@ export function getTestDb(): Database.Database {
       relatedId TEXT,
       undoOfId TEXT UNIQUE,
       adminEmail TEXT,
+      wallet_type TEXT NOT NULL DEFAULT 'legacy',
+      expires_at DATETIME,
+      expired_at DATETIME,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE INDEX IF NOT EXISTS PointsLog_wallet_type_expires_at_idx ON PointsLog(wallet_type, expires_at);
     CREATE TABLE IF NOT EXISTS ResearchGroup (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       points INTEGER NOT NULL DEFAULT 0,
+      cash_wallet_cents INTEGER NOT NULL DEFAULT 0,
+      rebate_points INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'pending',
       locked INTEGER NOT NULL DEFAULT 0,
       lockedAt DATETIME,
@@ -212,7 +233,25 @@ export function getTestDb(): Database.Database {
       relatedId TEXT,
       actorUserId TEXT,
       adminEmail TEXT,
+      wallet_type TEXT NOT NULL DEFAULT 'legacy',
+      expires_at DATETIME,
+      expired_at DATETIME,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS GroupPointsLog_wallet_type_expires_at_idx ON GroupPointsLog(wallet_type, expires_at);
+    CREATE TABLE IF NOT EXISTS PointsTopup (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      targetType TEXT NOT NULL,
+      groupId TEXT,
+      points INTEGER NOT NULL,
+      amount REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      outTradeNo TEXT UNIQUE,
+      tradeNo TEXT,
+      paidAt DATETIME,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL
     );
     CREATE TABLE IF NOT EXISTS PointsProduct (
       id TEXT PRIMARY KEY,
@@ -334,6 +373,8 @@ export function getTestDb(): Database.Database {
       total REAL NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'pending',
       paymentMethod TEXT,
+      invoice_title TEXT,
+      invoice_tax_id TEXT,
       addressName TEXT,
       addressPhone TEXT,
       addressText TEXT,
@@ -362,6 +403,13 @@ export function getTestDb(): Database.Database {
       pointsRefundedPersonal INTEGER NOT NULL DEFAULT 0,
       pointsRefundedGroup INTEGER NOT NULL DEFAULT 0,
       pointsRefundedCash REAL NOT NULL DEFAULT 0,
+      cash_wallet_cents_used INTEGER NOT NULL DEFAULT 0,
+      cash_wallet_cents_refunded INTEGER NOT NULL DEFAULT 0,
+      rebate_points_used INTEGER NOT NULL DEFAULT 0,
+      rebate_points_refunded INTEGER NOT NULL DEFAULT 0,
+      rebate_points_earned INTEGER NOT NULL DEFAULT 0,
+      rebate_points_clawed_back INTEGER NOT NULL DEFAULT 0,
+      rebate_points_policy_version TEXT,
       auto_close_at DATETIME,
       inquiry_order_seq INTEGER
     );
@@ -382,6 +430,18 @@ export function getTestDb(): Database.Database {
     );
     CREATE INDEX IF NOT EXISTS user_devices_user_fingerprint_idx ON user_devices(user_id, fingerprint);
     CREATE INDEX IF NOT EXISTS user_devices_user_revoked_idx ON user_devices(user_id, revoked_at);
+    CREATE TABLE IF NOT EXISTS Session (
+      id TEXT PRIMARY KEY, sessionToken TEXT NOT NULL UNIQUE, userId TEXT NOT NULL, expires DATETIME NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, authenticator_id TEXT, code_hash TEXT NOT NULL,
+      pepper_version INTEGER NOT NULL DEFAULT 1, used_at DATETIME, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(user_id, code_hash)
+    );
+    CREATE TABLE IF NOT EXISTS MfaRecoveryCode (
+      id TEXT PRIMARY KEY, userId TEXT NOT NULL, codeHash TEXT NOT NULL, usedAt DATETIME,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(userId, codeHash)
+    );
     CREATE TABLE IF NOT EXISTS user_sessions (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -428,6 +488,7 @@ export function getTestDb(): Database.Database {
       spec TEXT,
       salesUnit TEXT,
       target TEXT,
+      aliases TEXT,
       host TEXT,
       applications TEXT NOT NULL DEFAULT '[]',
       reactivity TEXT NOT NULL DEFAULT '[]',
@@ -441,11 +502,14 @@ export function getTestDb(): Database.Database {
       promotionalPrice REAL,
       promotion INTEGER NOT NULL DEFAULT 0,
       costPrice REAL,
+      cost_tax_basis TEXT,
+      cost_vat_rate REAL,
       minimumSalePrice REAL,
       subBrand TEXT,
       imageUrl TEXT,
       casNumber TEXT,
       hazardous INTEGER NOT NULL DEFAULT 0,
+      isListed INTEGER NOT NULL DEFAULT 1,
       leadTime TEXT,
       storageTemp TEXT,
       storageBuffer TEXT,
@@ -469,6 +533,7 @@ export function getTestDb(): Database.Database {
       UNIQUE(brand, catalogNumber)
     );
     CREATE INDEX IF NOT EXISTS Product_deletedAt_idx ON Product(deletedAt);
+    CREATE INDEX IF NOT EXISTS Product_isListed_deletedAt_idx ON Product(isListed, deletedAt);
     CREATE TABLE IF NOT EXISTS ProductVariant (
       id TEXT PRIMARY KEY,
       productId TEXT NOT NULL,
@@ -478,10 +543,13 @@ export function getTestDb(): Database.Database {
       originalPrice REAL,
       promotionalPrice REAL,
       costPrice REAL,
+      cost_tax_basis TEXT,
+      cost_vat_rate REAL,
       minimumSalePrice REAL,
       packageType TEXT,
       salesUnit TEXT,
       baseQuantity INTEGER NOT NULL DEFAULT 1,
+      isActive INTEGER NOT NULL DEFAULT 1,
       source TEXT
     );
     CREATE TABLE IF NOT EXISTS Brand (
@@ -524,6 +592,8 @@ export function getTestDb(): Database.Database {
       updatedAt DATETIME NOT NULL,
       UNIQUE(productId, key, value)
     );
+    -- Pre-adjustment history. The migration below rebuilds this table with
+    -- nullable amounts, batch references and reasons, and creates the item flags.
     CREATE TABLE IF NOT EXISTS ProductPrice (
       id TEXT PRIMARY KEY,
       productId TEXT NOT NULL,
@@ -536,7 +606,9 @@ export function getTestDb(): Database.Database {
       isActive INTEGER NOT NULL DEFAULT 1,
       source TEXT,
       createdBy TEXT,
-      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (productId) REFERENCES Product(id) ON DELETE CASCADE ON UPDATE CASCADE,
+      FOREIGN KEY (variantId) REFERENCES ProductVariant(id) ON DELETE CASCADE ON UPDATE CASCADE
     );
     CREATE TABLE IF NOT EXISTS ProductPriceBreak (
       id TEXT PRIMARY KEY,
@@ -554,10 +626,11 @@ export function getTestDb(): Database.Database {
       sourceSheet TEXT,
       sortOrder INTEGER NOT NULL DEFAULT 0,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updatedAt DATETIME NOT NULL
+      updatedAt DATETIME NOT NULL,
+      FOREIGN KEY (variantId) REFERENCES ProductVariant(id) ON DELETE CASCADE ON UPDATE CASCADE
     );
     CREATE TABLE IF NOT EXISTS Promotion (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, value REAL NOT NULL,
+      id TEXT PRIMARY KEY, code TEXT UNIQUE, name TEXT NOT NULL, type TEXT NOT NULL, value REAL NOT NULL,
       ruleDefinition TEXT, ruleVersion INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL DEFAULT 'draft', startsAt DATETIME NOT NULL, endsAt DATETIME NOT NULL,
       priority INTEGER NOT NULL DEFAULT 0, exclusive INTEGER NOT NULL DEFAULT 1, createdBy TEXT,
@@ -665,6 +738,7 @@ export function getTestDb(): Database.Database {
     CREATE INDEX IF NOT EXISTS InquiryFeedback_inquiryId_handlingStatus_idx ON InquiryFeedback(inquiryId, handlingStatus);
     CREATE INDEX IF NOT EXISTS InquiryFeedback_quoteId_idx ON InquiryFeedback(quoteId);
     CREATE TABLE IF NOT EXISTS OrderItem (
+      inventoryExempt INTEGER NOT NULL DEFAULT 0,
       id TEXT PRIMARY KEY,
       orderId TEXT NOT NULL,
       position INTEGER NOT NULL,
@@ -681,6 +755,17 @@ export function getTestDb(): Database.Database {
       status TEXT NOT NULL DEFAULT 'pending',
       metadata TEXT,
       pricingSnapshot TEXT,
+      margin_tier TEXT,
+      real_time_margin_bps INTEGER,
+      rebate_points_allocated INTEGER NOT NULL DEFAULT 0,
+      cash_wallet_cents_allocated INTEGER NOT NULL DEFAULT 0,
+      line_cash_paid_cents INTEGER NOT NULL DEFAULT 0,
+      rebate_points_earned INTEGER NOT NULL DEFAULT 0,
+      rebate_points_refunded INTEGER NOT NULL DEFAULT 0,
+      cash_wallet_cents_refunded INTEGER NOT NULL DEFAULT 0,
+      rebate_points_clawed_back INTEGER NOT NULL DEFAULT 0,
+      returned_quantity INTEGER NOT NULL DEFAULT 0,
+      points_snapshot TEXT,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL,
       UNIQUE(orderId, position),
@@ -708,12 +793,17 @@ export function getTestDb(): Database.Database {
       amount REAL NOT NULL, reason TEXT, createdBy TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS Shipment (
+      idempotencyKey TEXT, idempotencyFingerprint TEXT,
       id TEXT PRIMARY KEY, orderId TEXT NOT NULL, method TEXT NOT NULL DEFAULT 'logistics',
       status TEXT NOT NULL DEFAULT 'pending', carrier TEXT, trackingNumber TEXT, pickupPoint TEXT,
       contactName TEXT, contactPhone TEXT, note TEXT, shippedAt DATETIME, deliveredAt DATETIME,
-      createdBy TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL
+      createdBy TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL,
+      UNIQUE(orderId, idempotencyKey)
     );
     CREATE TABLE IF NOT EXISTS ShipmentItem (
+      "batchId" TEXT,
+      "batchNumber" TEXT,
+      "batchAllocations" TEXT NOT NULL DEFAULT '[]',
       id TEXT PRIMARY KEY, shipmentId TEXT NOT NULL, orderItemId TEXT NOT NULL, quantity INTEGER NOT NULL,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(shipmentId, orderItemId)
     );
@@ -722,20 +812,32 @@ export function getTestDb(): Database.Database {
       message TEXT, metadata TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS InventoryAccount (
+      "stockMode" TEXT NOT NULL DEFAULT 'supplier_sync',
+      "supplierStatus" TEXT NOT NULL DEFAULT 'in_stock',
+      "supplierQuantity" INTEGER,
+      "supplierLeadTime" TEXT,
+      "supplierSyncedAt" DATETIME,
+      "supplierSyncSource" TEXT,
+      "supplierStatusLocked" BOOLEAN NOT NULL DEFAULT false,
       id TEXT PRIMARY KEY, productId TEXT NOT NULL, variantId TEXT,
-      actualQuantity INTEGER NOT NULL DEFAULT -1, availableQuantity INTEGER NOT NULL DEFAULT -1,
+      actualQuantity INTEGER NOT NULL DEFAULT 0, availableQuantity INTEGER NOT NULL DEFAULT 0,
       reservedQuantity INTEGER NOT NULL DEFAULT 0, shippedQuantity INTEGER NOT NULL DEFAULT 0,
       inboundQuantity INTEGER NOT NULL DEFAULT 0, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL, UNIQUE(productId, variantId)
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS "InventoryAccount_productId_null_variant_key" ON "InventoryAccount"("productId") WHERE "variantId" IS NULL;
     CREATE TABLE IF NOT EXISTS InventoryBatch (
+      "status" TEXT NOT NULL DEFAULT 'active',
+      "receiptType" TEXT NOT NULL DEFAULT 'purchase',
+      "supplierRef" TEXT,
       id TEXT PRIMARY KEY, inventoryAccountId TEXT NOT NULL, batchNumber TEXT NOT NULL,
       quantity INTEGER NOT NULL, reservedQuantity INTEGER NOT NULL DEFAULT 0, expiryDate DATETIME,
       receivedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL, UNIQUE(inventoryAccountId, batchNumber)
     );
     CREATE TABLE IF NOT EXISTS InventoryReservation (
-      id TEXT PRIMARY KEY, inventoryAccountId TEXT NOT NULL, orderId TEXT NOT NULL, orderItemId TEXT UNIQUE NOT NULL,
+      "supplierBackorderQty" INTEGER NOT NULL DEFAULT 0,
+      id TEXT PRIMARY KEY, inventoryAccountId TEXT NOT NULL, orderId TEXT NOT NULL, orderItemId TEXT UNIQUE NOT NULL REFERENCES OrderItem(id) ON DELETE CASCADE,
       quantity INTEGER NOT NULL, fulfilledQuantity INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL
     );
@@ -748,7 +850,7 @@ export function getTestDb(): Database.Database {
       shippedAfter INTEGER NOT NULL, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS InventoryReservationBatch (
-      id TEXT PRIMARY KEY, reservationId TEXT NOT NULL, batchId TEXT NOT NULL,
+      id TEXT PRIMARY KEY, reservationId TEXT NOT NULL REFERENCES InventoryReservation(id) ON DELETE CASCADE, batchId TEXT NOT NULL,
       quantity INTEGER NOT NULL, fulfilledQuantity INTEGER NOT NULL DEFAULT 0,
       UNIQUE(reservationId, batchId)
     );
@@ -772,7 +874,7 @@ export function getTestDb(): Database.Database {
     );
     CREATE TABLE IF NOT EXISTS UserTierHistory (
       id TEXT PRIMARY KEY, userId TEXT NOT NULL, fromTier TEXT, toTier TEXT NOT NULL, rollingSpend REAL NOT NULL,
-      calculationFrom DATETIME NOT NULL, calculationTo DATETIME NOT NULL, reason TEXT NOT NULL,
+      actorId TEXT, calculationFrom DATETIME NOT NULL, calculationTo DATETIME NOT NULL, reason TEXT NOT NULL,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE TABLE IF NOT EXISTS SystemSettings (
@@ -792,6 +894,12 @@ export function getTestDb(): Database.Database {
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS organization_members (
+      id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending', pending_role_key TEXT, joined_at DATETIME,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (organization_id, user_id)
+    );
     CREATE TABLE IF NOT EXISTS organization_creation_grants (
       id TEXT PRIMARY KEY,
       user_id TEXT UNIQUE NOT NULL,
@@ -799,11 +907,30 @@ export function getTestDb(): Database.Database {
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS organization_approval_requests (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      member_id TEXT,
+      requester_user_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      payload TEXT NOT NULL DEFAULT '{}',
+      reviewed_by_user_id TEXT,
+      reviewed_at DATETIME,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS MfaChallenge (
+      id TEXT PRIMARY KEY, userId TEXT NOT NULL, challengeHash TEXT NOT NULL UNIQUE,
+      purpose TEXT NOT NULL, provider TEXT NOT NULL, expiresAt DATETIME NOT NULL,
+      attemptCount INTEGER NOT NULL DEFAULT 0, consumedAt DATETIME, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
     CREATE TABLE IF NOT EXISTS WechatMiniLoginChallenge (
       id TEXT PRIMARY KEY,
       status TEXT NOT NULL DEFAULT 'pending',
       providerAccountId TEXT,
       userId TEXT,
+      sessionVersion INTEGER NOT NULL DEFAULT 0,
       loginToken TEXT UNIQUE,
       browserSecretHash TEXT,
       oauthName TEXT,
@@ -870,6 +997,9 @@ export function getTestDb(): Database.Database {
     CREATE INDEX IF NOT EXISTS "Product_brand_catalog_lower_idx" ON "Product"("brand", LOWER("catalogNumber")) WHERE "deletedAt" IS NULL;
     CREATE INDEX IF NOT EXISTS "ProductVariant_catalog_lower_idx" ON "ProductVariant"(LOWER("catalogNumber"));
   `);
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='PricingAdjustmentPlan'").get()) {
+    _db.exec(readFileSync('prisma/migrations/20261212130000_add_pricing_adjustment_batches/migration.sql', 'utf8'));
+  }
   ensureColumn(_db, 'Coupon', 'scopeType', `scopeType TEXT NOT NULL DEFAULT 'all'`);
   ensureColumn(_db, 'Coupon', 'scopeTargets', `scopeTargets TEXT NOT NULL DEFAULT '[]'`);
   ensureColumn(_db, 'Order', 'pointsRefundedCash', 'pointsRefundedCash REAL NOT NULL DEFAULT 0');
@@ -897,6 +1027,16 @@ export function getTestDb(): Database.Database {
   const fulfillmentLineColumns = _db.pragma('table_info(FulfillmentParcelLine)') as { name: string }[];
   if (!fulfillmentLineColumns.some(column=>column.name==='afterSaleApprovalId')) {
     _db.exec(readFileSync(resolve('prisma/migrations/20261123050000_after_sale_exchange_source/migration.sql'), 'utf8'));
+  }
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ShipmentTracking'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261218160000_add_sf_express_logistics_tracking/migration.sql'), 'utf8'));
+  }
+  const sfApiLogColumns = _db.pragma('table_info(SfApiLog)') as { name: string }[];
+  if (!sfApiLogColumns.some((column) => column.name === 'carrierCode')) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261218231500_add_carrier_code_to_sf_api_log/migration.sql'), 'utf8'));
+  }
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='SupportConversation'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261219000000_add_storefront_support_chat/migration.sql'), 'utf8'));
   }
   return _db;
 }
@@ -1012,6 +1152,8 @@ export function seedAdmin(db: Database.Database, id = 'admin_test_id', email = '
 export function clearAllTables(db: Database.Database) {
   // 清表顺序：先子表后父表（外键依赖）
   db.exec(`
+    DELETE FROM SupportMessage;
+    DELETE FROM SupportConversation;
     DELETE FROM FinanceEvent;
     DELETE FROM FinanceInvoiceAllocation;
     DELETE FROM FinanceInvoice;
@@ -1025,13 +1167,21 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM FulfillmentParcelLine;
     DELETE FROM AfterSaleEvent;
     DELETE FROM AfterSaleCase;
+    DELETE FROM ShipmentTrackingNode;
+    DELETE FROM ShipmentTracking;
+    DELETE FROM SfApiLog;
     DELETE FROM FulfillmentParcel;
     DELETE FROM PurchaseReplacementLine;
     DELETE FROM PurchaseActivity;
     DELETE FROM PurchaseRequirement;
     DELETE FROM PurchaseOrder;
+    DELETE FROM PricingAdjustmentItem;
+    DELETE FROM PricingAdjustmentBatch;
+    DELETE FROM PricingAdjustmentPlanItem;
+    DELETE FROM PricingAdjustmentPlan;
     DELETE FROM CouponInstance;
     DELETE FROM Coupon;
+    DELETE FROM MfaChallenge;
     DELETE FROM WechatMiniLoginChallenge;
     DELETE FROM AuditLog;
     DELETE FROM BackgroundTask;
@@ -1044,7 +1194,9 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM Account;
     DELETE FROM VerificationToken;
     DELETE FROM PointsRedemption;
+    DELETE FROM PointsTopup;
     DELETE FROM GroupPointsLog;
+    DELETE FROM ResearchGroupMember;
     DELETE FROM ResearchGroup;
     DELETE FROM PointsLog;
     DELETE FROM ShipmentItem;
@@ -1081,11 +1233,16 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM Brand;
     DELETE FROM "Order";
     DELETE FROM Inquiry;
+    DELETE FROM organization_approval_requests;
+    DELETE FROM organization_members;
     DELETE FROM organizations;
     DELETE FROM Cart;
     DELETE FROM Address;
     DELETE FROM NotificationReceipt;
     DELETE FROM Notification;
+    DELETE FROM Session;
+    DELETE FROM recovery_codes;
+    DELETE FROM MfaRecoveryCode;
     DELETE FROM user_sessions;
     DELETE FROM user_devices;
     DELETE FROM DiscountTemplate;

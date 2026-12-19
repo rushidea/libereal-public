@@ -66,10 +66,17 @@ function hasSessionCookie(request: NextRequest): boolean {
   ].some(name => Boolean(request.cookies.get(name)?.value));
 }
 
+const SEARCH_CRAWLER_UA_PATTERN =
+  /Googlebot|bingbot|msnbot|BingPreview|Baiduspider|Sogou|YisouSpider|360Spider|Bytespider|Applebot|DuckDuckBot|Slurp|YandexBot/i;
+
+export function isSearchCrawlerUserAgent(userAgent: string): boolean {
+  return SEARCH_CRAWLER_UA_PATTERN.test(userAgent);
+}
+
 function applyProxyHeaders(response: NextResponse, request: NextRequest, isProd: boolean): NextResponse {
   const deviceType = request.cookies.get('device-type')?.value;
-  if (!deviceType) {
-    const ua = request.headers.get('user-agent') || '';
+  const ua = request.headers.get('user-agent') || '';
+  if (!deviceType && !isSearchCrawlerUserAgent(ua)) {
     const isMobile = /iPhone|iPad|iPod|Android|Mobile|BlackBerry|Windows Phone/i.test(ua);
     response.cookies.set('device-type', isMobile ? 'mobile' : 'desktop', {
       path: '/',
@@ -133,6 +140,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!api|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|sitemaps/).*)',
+    '/((?!api|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|sitemaps/|indexnow-key.txt).*)',
   ],
 };

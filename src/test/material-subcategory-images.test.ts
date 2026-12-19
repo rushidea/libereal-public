@@ -7,7 +7,7 @@ import {
   getProductImageUrl,
 } from '@/lib/productImage';
 
-describe('材料合成三级分类图片', () => {
+describe('合成材料三级分类图片', () => {
   const expectedImages: Record<string, string> = {
     '移液与液体处理': '/images/categories/subcategories/materials-pipetting-v2.webp',
     '管类与样本储存': '/images/categories/subcategories/materials-tubes-storage-v2.webp',
@@ -55,7 +55,7 @@ describe('材料合成三级分类图片', () => {
   it('两个分类中的标本瓶共用同一张图片且全部图片文件存在', () => {
     expect(getProductImageUrl({
       imageUrl: undefined,
-      category: '材料合成',
+      category: '合成材料',
       subcategory: '标本瓶',
     })).toBe(MATERIAL_SYNTHESIS_ITEM_IMAGES['标本瓶']);
 
@@ -69,7 +69,7 @@ describe('材料合成三级分类图片', () => {
       .toBe(expectedImages['细胞培养器皿']);
     expect(getProductImageUrl({
       imageUrl: undefined,
-      category: '材料合成',
+      category: '合成材料',
       subcategory: '细胞培养器皿',
     })).toBe(MATERIAL_SYNTHESIS_ITEM_IMAGES['细胞培养器皿']);
   });

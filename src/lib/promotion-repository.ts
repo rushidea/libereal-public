@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import Database from 'better-sqlite3';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { getDatabasePath } from './databasePath';
 import { parsePromotionDefinition, promotionSkuKey, validatePromotionBindings,
   type PromotionAssignment, type PromotionSkuBinding } from '@/data/promotion-foundation';
@@ -9,7 +9,7 @@ import { freezeCatalogPromotionSelection, resolvePromotionSelection, type Frozen
 import { unifiedPromotionRuntimeEnabled } from '@/lib/unified-promotion-config';
 
 type PromotionRow = {
-  id: string; name: string; type: string; value: number; status: PromotionAssignment['status'];
+  id: string; code: string | null; name: string; type: string; value: number; status: PromotionAssignment['status'];
   startsAt: number | string; endsAt: number | string; priority: number; exclusive: number;
   ruleDefinition: string | null; ruleVersion: number;
 };
@@ -21,6 +21,10 @@ export type ManagedPromotion = Omit<PromotionRow, 'startsAt' | 'endsAt' | 'ruleD
 };
 
 export const foundationEnabled = () => process.env.PROMOTION_FOUNDATION_ENABLED === 'true';
+
+export const STOREFRONT_PRODUCT_SQL = 'p.isListed = 1 AND p.hazardous = 0 AND p.deletedAt IS NULL';
+export const STOREFRONT_PROMOTION_BINDING_SQL = `${STOREFRONT_PRODUCT_SQL}
+  AND (pp.variantId IS NULL OR (v.isActive = 1 AND v.productId = p.id))`;
 
 function canonicalJson(value: unknown, ancestors = new Set<object>()): string {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
@@ -54,6 +58,34 @@ function sameBindings(left: PromotionSkuBinding[], right: PromotionSkuBinding[])
     .map(({ productId, variantId, groupKey }) => JSON.stringify([productId, variantId ?? null, groupKey]))
     .sort();
   return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
+}
+
+const PROMOTION_CODE_PATTERN = /^[A-Z0-9][A-Z0-9_-]{1,31}$/;
+const PROMOTION_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function normalizePromotionCode(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'string') throw new Error('INVALID_PROMOTION_CODE');
+  const normalized = raw.trim().toUpperCase();
+  if (!normalized) return '';
+  if (!PROMOTION_CODE_PATTERN.test(normalized)) throw new Error('INVALID_PROMOTION_CODE');
+  return normalized;
+}
+
+function generatePromotionCode(db: Database.Database, nowMs: number): string {
+  const d = new Date(nowMs);
+  const ymd = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
+  const existsStmt = db.prepare('SELECT 1 FROM Promotion WHERE UPPER(code) = ?');
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const bytes = randomBytes(4);
+    let suffix = '';
+    for (let i = 0; i < 4; i++) {
+      suffix += PROMOTION_CODE_CHARS[bytes[i] % PROMOTION_CODE_CHARS.length];
+    }
+    const candidate = `PROMO-${ymd}-${suffix}`;
+    if (!existsStmt.get(candidate)) return candidate;
+  }
+  return `PROMO-${ymd}-${randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`;
 }
 
 function promotionWindow(startsAt: number | string, endsAt: number | string, now: Date) {
@@ -99,16 +131,17 @@ export class PromotionRepository {
     return this.map(row);
   }
 
-  private map(row: PromotionRow): ManagedPromotion {
+  private map(row: PromotionRow, storefront = false): ManagedPromotion {
     const bindings = this.db.prepare(`SELECT pp.productId, pp.variantId, pp.groupKey,
       p.name, p.catalogNumber, v.catalogNumber AS variantCatalog, v.spec AS variantSpec
       FROM PromotionProduct pp JOIN Product p ON p.id = pp.productId
-      LEFT JOIN ProductVariant v ON v.id = pp.variantId WHERE pp.promotionId = ?`).all(row.id) as Array<PromotionSkuBinding & { name: string; catalogNumber: string; variantCatalog: string; variantSpec: string }>;
+      LEFT JOIN ProductVariant v ON v.id = pp.variantId WHERE pp.promotionId = ?
+      ${storefront ? `AND ${STOREFRONT_PROMOTION_BINDING_SQL}` : ''}`).all(row.id) as Array<PromotionSkuBinding & { name: string; catalogNumber: string; variantCatalog: string; variantSpec: string }>;
     const definition = row.ruleDefinition ? parsePromotionDefinition(JSON.parse(row.ruleDefinition)) : null;
     const selectionRow = definition?.priceBasis === 'catalog'
       ? this.db.prepare('SELECT selectorsJson, frozenJson FROM PromotionCatalogSelection WHERE promotionId = ?').get(row.id) as { selectorsJson: string; frozenJson: string | null } | undefined
       : undefined;
-    return { id: row.id, name: row.name, type: row.type, value: row.value, status: row.status,
+    return { id: row.id, code: row.code ?? null, name: row.name, type: row.type, value: row.value, status: row.status,
       startsAt: new Date(row.startsAt).toISOString(), endsAt: new Date(row.endsAt).toISOString(),
       priority: row.priority, exclusive: row.exclusive, ruleVersion: row.ruleVersion,
       ruleDefinition: definition,
@@ -124,9 +157,11 @@ export class PromotionRepository {
   activeForProducts(productIds: string[], now = new Date()): BoundPromotion[] {
     if (!productIds.length) return [];
     const ids = [...new Set(productIds)];
-    const rows = this.db.prepare(`SELECT DISTINCT p.* FROM Promotion p JOIN PromotionProduct pp ON pp.promotionId = p.id
-      WHERE p.status = 'active' AND p.ruleDefinition IS NOT NULL AND pp.productId IN (${ids.map(() => '?').join(',')})`).all(...ids) as PromotionRow[];
-    return rows.map((row) => this.map(row)).filter((row) => promotionWindow(row.startsAt, row.endsAt, now) === 'active')
+    const rows = this.db.prepare(`SELECT DISTINCT promotion.* FROM Promotion promotion JOIN PromotionProduct pp ON pp.promotionId = promotion.id
+      JOIN Product p ON p.id = pp.productId LEFT JOIN ProductVariant v ON v.id = pp.variantId
+      WHERE promotion.status = 'active' AND promotion.ruleDefinition IS NOT NULL AND ${STOREFRONT_PROMOTION_BINDING_SQL}
+      AND pp.productId IN (${ids.map(() => '?').join(',')})`).all(...ids) as PromotionRow[];
+    return rows.map((row) => this.map(row, true)).filter((row) => promotionWindow(row.startsAt, row.endsAt, now) === 'active')
       .map((row) => ({ id: row.id, name: row.name, status: row.status, startsAt: new Date(row.startsAt), endsAt: new Date(row.endsAt),
         version: row.ruleVersion, priority: row.priority, exclusive: Boolean(row.exclusive), definition: row.ruleDefinition!, bindings: row.products.map(({ productId, variantId, groupKey }) => ({ productId, variantId, groupKey })),
       }));
@@ -211,11 +246,29 @@ export class PromotionRepository {
       const key = id ?? randomUUID();
       const version = (before?.ruleVersion ?? 0) + 1;
       const timestamp = Date.now();
+      const parsedCode = normalizePromotionCode(input.code);
+      let code: string | null;
+      if (!before) {
+        code = parsedCode ? parsedCode : generatePromotionCode(this.db, timestamp);
+      } else if (parsedCode === undefined) {
+        code = before.code ?? null;
+      } else if (parsedCode === '') {
+        if (before.code) throw new Error('INVALID_PROMOTION_CODE');
+        code = null;
+      } else {
+        code = parsedCode;
+      }
+      if (code !== null) {
+        const collision = before
+          ? this.db.prepare('SELECT id FROM Promotion WHERE UPPER(code) = ? AND id != ?').get(code, before.id)
+          : this.db.prepare('SELECT id FROM Promotion WHERE UPPER(code) = ?').get(code);
+        if (collision) throw new Error('PROMOTION_CODE_CONFLICT');
+      }
       const definitionJson = definition ? JSON.stringify(definition) : null;
-      if (before) this.db.prepare(`UPDATE Promotion SET name=?, type=?, value=?, status=?, startsAt=?, endsAt=?, priority=?, exclusive=?,
-        ruleDefinition=?, ruleVersion=?, updatedAt=? WHERE id=?`).run(name, type, value, status, startsAt.getTime(), endsAt.getTime(), priority, exclusive ? 1 : 0, definitionJson, version, timestamp, key);
-      else this.db.prepare(`INSERT INTO Promotion (id,name,type,value,status,startsAt,endsAt,priority,exclusive,createdBy,createdAt,updatedAt,ruleDefinition,ruleVersion)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(key, name, type, value, status, startsAt.getTime(), endsAt.getTime(), priority, exclusive ? 1 : 0, actorId, timestamp, timestamp, definitionJson, version);
+      if (before) this.db.prepare(`UPDATE Promotion SET code=?, name=?, type=?, value=?, status=?, startsAt=?, endsAt=?, priority=?, exclusive=?,
+        ruleDefinition=?, ruleVersion=?, updatedAt=? WHERE id=?`).run(code, name, type, value, status, startsAt.getTime(), endsAt.getTime(), priority, exclusive ? 1 : 0, definitionJson, version, timestamp, key);
+      else this.db.prepare(`INSERT INTO Promotion (id,code,name,type,value,status,startsAt,endsAt,priority,exclusive,createdBy,createdAt,updatedAt,ruleDefinition,ruleVersion)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(key, code, name, type, value, status, startsAt.getTime(), endsAt.getTime(), priority, exclusive ? 1 : 0, actorId, timestamp, timestamp, definitionJson, version);
       this.db.prepare('DELETE FROM PromotionProduct WHERE promotionId=?').run(key);
       const insert = this.db.prepare('INSERT INTO PromotionProduct (id,promotionId,productId,variantId,groupKey) VALUES (?,?,?,?,?)');
       for (const binding of publishedBindings) insert.run(randomUUID(), key, binding.productId, binding.variantId, binding.groupKey);
@@ -267,6 +320,8 @@ export function promotionError(error: unknown): { error: string; status: number 
     DUPLICATE_PROMOTION_SKU: '同一规格只能绑定一个参与组',
   };
   if (messages[code]) return { error: messages[code], status: code === 'PROMOTION_NOT_FOUND' ? 404 : 400 };
+  if (code === 'PROMOTION_CODE_CONFLICT') return { error: '该活动码已被其他促销活动占用，请更换', status: 409 };
+  if (code === 'INVALID_PROMOTION_CODE') return { error: '活动码仅支持 2-32 位字母、数字、中划线或下划线，且须以字母或数字开头', status: 400 };
   if (code === 'PROMOTION_VERSION_CONFLICT') return { error: '活动已被其他操作修改，请刷新后重试', status: 409 };
   if (code === 'PROMOTION_IDEMPOTENCY_CONFLICT') return { error: '重复请求的内容不一致', status: 409 };
   if (code === 'PROMOTION_CATALOG_RUNTIME_NOT_READY') return { error: '目录价活动暂未开放发布', status: 503 };

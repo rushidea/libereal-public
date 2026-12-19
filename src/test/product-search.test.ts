@@ -1,6 +1,20 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 import { ProductSearchService, buildProductSearchWhere, productSearchParamsFromUrl } from '@/lib/product-search';
+import { clearSearchDictionaryCache } from '@/lib/product-search-fuzzy';
+import { advanceSearchIndexVersion, getSearchIndexVersion } from '@/lib/product-search-index-version';
+
+const redis = vi.hoisted(() => ({ enabled: false, entries: new Map<string, string>(), beforeWrite: undefined as (() => Promise<void>) | undefined }));
+vi.mock('@/lib/ephemeral-store', () => ({
+  isRedisEphemeralStoreConfigured: () => redis.enabled,
+  getEphemeralStore: () => ({
+    get: (key: string) => Promise.resolve(redis.entries.get(key) ?? null),
+    set: async (key: string, value: string) => {
+      await redis.beforeWrite?.();
+      redis.entries.set(key, value);
+    },
+  }),
+}));
 
 function insertProduct(input: { id: string; catalogNumber: string; name: string; brand: string; category: string; target?: string; applications?: string[]; hazardous?: boolean }) {
   getTestDb().prepare(`
@@ -13,6 +27,10 @@ describe('ProductSearchService', () => {
   beforeAll(() => { getTestDb(); });
   afterAll(() => { closeTestDb(); });
   beforeEach(() => {
+    redis.enabled = false;
+    redis.entries.clear();
+    redis.beforeWrite = undefined;
+    clearSearchDictionaryCache();
     clearAllTables(getTestDb());
     insertProduct({ id: 'p1', catalogNumber: 'AB-100', name: '磷酸化 AKT 抗体', brand: 'Abcam', category: '抗体', target: 'AKT1', applications: ['WB', 'IHC'] });
     insertProduct({ id: 'p2', catalogNumber: 'CST-200', name: 'ERK Antibody', brand: 'CST', category: '抗体', target: 'MAPK1', applications: ['WB'] });
@@ -42,6 +60,70 @@ describe('ProductSearchService', () => {
     expect((await ProductSearchService.search({ keyword: 'AKT1' }, { scope: 'admin' })).pagination.total).toBe(0);
   });
 
+  it('hides unlisted products and inactive packages from storefront search only', async () => {
+    const db = getTestDb();
+    db.prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('p2');
+    db.prepare('UPDATE Product SET spec = ? WHERE id = ?').run('50 mL', 'p1');
+    db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, isActive) VALUES
+      ('a','p1','ACTIVE-PACK','50 mL',100,1), ('b','p1','HIDDEN-PACK','99 mL',999,0)`).run();
+    expect((await ProductSearchService.search({ keyword: 'ERK' })).products).toEqual([]);
+    expect((await ProductSearchService.search({ keyword: 'ERK' }, { scope: 'admin' })).pagination.total).toBe(1);
+    const result = await ProductSearchService.search({ keyword: 'AKT' });
+    expect(result.products[0].variants).toEqual([{ id: 'a', catalogNumber: 'ACTIVE-PACK', spec: '50 mL', price: 100 }]);
+  });
+
+  it('excludes unlisted size siblings from visible variant options', async () => {
+    // The search service only groups size suffixes for this configured brand.
+    const brand = 'CST';
+    for (const suffix of ['T', 'S', 'L']) {
+      insertProduct({ id: 'size-' + suffix, catalogNumber: 'SYN-1' + suffix, name: 'Sample ' + suffix, brand, category: '抗体' });
+    }
+    getTestDb().prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('size-S');
+    const result = await ProductSearchService.search({ keyword: 'SYN-1T' });
+    expect(result.products[0].variants?.map(({ catalogNumber }) => catalogNumber)).toEqual(['SYN-1L', 'SYN-1T']);
+  });
+
+  it('uses a new Redis search key as soon as the index version changes', async () => {
+    redis.enabled = true;
+    expect((await ProductSearchService.search({ keyword: 'AKT' })).pagination.total).toBe(1);
+    getTestDb().prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('p1');
+    expect((await ProductSearchService.search({ keyword: 'AKT' })).pagination.total).toBe(1);
+    await advanceSearchIndexVersion();
+    expect((await ProductSearchService.search({ keyword: 'AKT' })).pagination.total).toBe(0);
+    expect(redis.entries.size).toBe(2);
+  });
+
+  it('keeps an older request that writes late from overwriting the new search cache', async () => {
+    redis.enabled = true;
+    let releaseOldWrite!: () => void;
+    let signalOldWrite!: () => void;
+    const pause = new Promise<void>((resolve) => { releaseOldWrite = resolve; });
+    const reached = new Promise<void>((resolve) => { signalOldWrite = resolve; });
+    redis.beforeWrite = async () => {
+      redis.beforeWrite = undefined;
+      signalOldWrite();
+      await pause;
+    };
+    const oldVersion = await getSearchIndexVersion();
+    const query = { keyword: 'AKT' };
+    const oldSearch = ProductSearchService.search(query);
+    try {
+      await reached;
+      getTestDb().prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('p1');
+      await advanceSearchIndexVersion();
+      const newVersion = await getSearchIndexVersion();
+      expect(newVersion).not.toBe(oldVersion);
+      expect((await ProductSearchService.search(query)).products).toEqual([]);
+      expect([...redis.entries.keys()]).toEqual([expect.stringContaining(`product-search:${newVersion}:`)]);
+    } finally {
+      releaseOldWrite();
+      await oldSearch;
+    }
+    expect((await oldSearch).pagination.total).toBe(1);
+    expect((await ProductSearchService.search(query)).products).toEqual([]);
+    expect([...redis.entries.keys()]).toContainEqual(expect.stringContaining(`product-search:${oldVersion}:`));
+  });
+
   it('normalizes fixed URL parameters and bounds pagination', async () => {
     const params = productSearchParamsFromUrl(new URLSearchParams('search=AKT&brand=Abcam,CST&target=AKT1&application=WB,IHC&catalogNumber=AB-100&page=-2&limit=5000'));
     expect(params).toMatchObject({ keyword: 'AKT', brands: ['Abcam', 'CST'], target: 'AKT1', applications: ['WB', 'IHC'], catalogNumbers: ['AB-100'] });
@@ -50,5 +132,260 @@ describe('ProductSearchService', () => {
 
   it('builds a database query without external search dependencies', () => {
     expect(buildProductSearchWhere({ keyword: 'AKT', category: '抗体' })).toMatchObject({ category: '抗体', hazardous: false, deletedAt: null });
+  });
+});
+
+describe('natural-language & typo-tolerant storefront search', () => {
+  beforeAll(() => { getTestDb(); });
+  afterAll(() => { closeTestDb(); });
+  beforeEach(() => {
+    redis.enabled = false;
+    redis.entries.clear();
+    redis.beforeWrite = undefined;
+    clearSearchDictionaryCache();
+    const db = getTestDb();
+    clearAllTables(db);
+
+    const insert = db.prepare(`
+      INSERT INTO Product (
+        id, catalogNumber, name, brand, subBrand, category, subcategory, type, spec,
+        target, aliases, applications, reactivity, description, price, inStock, createdAt, updatedAt
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, 100, ?, ?, datetime('now'))
+    `);
+
+    insert.run(
+      'fbs-1', 'SYN-FBS-500', '优级胎牛血清，巴西血源', 'Thermo Fisher', 'Gibco',
+      '细胞生物学', '细胞培养试剂', '胎牛血清', '500 mL',
+      null, JSON.stringify(['Gibco Fetal Bovine Serum', '巴西胎牛血清']), '[]',
+      '用于常规细胞培养的胎牛血清', 1, '2026-01-01T00:00:00.000Z',
+    );
+    insert.run(
+      'ab-p53', 'SYN-P53-1', 'p53 重组兔单抗', 'Abcam', null,
+      '一抗', 'WB抗体', '单克隆抗体', '100 uL',
+      'TP53', 'p53, Tumor protein p53', JSON.stringify(['WB', 'IHC']),
+      '经 Western Blot 验证的 p53 抗体', 1, '2026-01-02T00:00:00.000Z',
+    );
+    insert.run(
+      'kit-bca', 'SYN-BCA-1', 'BCA 蛋白定量试剂盒', 'Thermo Fisher', 'Pierce',
+      '生化和细胞检测试剂盒', '酶活检测试剂盒', '蛋白定量', '500T',
+      null, '蛋白浓度测定试剂盒', '[]',
+      '快速测定样本总蛋白浓度', 1, '2026-01-03T00:00:00.000Z',
+    );
+    insert.run(
+      'tube-15', 'SYN-TUBE-15', '15 ml 无菌离心管', 'Labselect', null,
+      '合成材料', '管类与样本储存', '离心管', '15 ml',
+      null, null, '[]',
+      '实验室常用离心管耗材', 1, '2026-01-04T00:00:00.000Z',
+    );
+    insert.run(
+      'tip-1', 'SYN-TIP-1', '1000 μL 移液器吸头', 'Biosharp', null,
+      '合成材料', '移液与液体处理', '移液器吸头', '1000 μL',
+      null, '蓝枪头', '[]',
+      '适配常规移液器', 1, '2026-01-05T00:00:00.000Z',
+    );
+
+    db.prepare(`
+      INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, isActive)
+      VALUES ('v-fbs-100', 'fbs-1', 'SYN-FBS-100', '100 mL', 50, 1),
+             ('v-fbs-off', 'fbs-1', 'SYN-FBS-OLD', '50 mL', 25, 0)
+    `).run();
+  });
+
+  it('auto-corrects brand typo in mixed CJK/Latin query "gbico血清" and exposes searchMeta', async () => {
+    const result = await ProductSearchService.search({ keyword: 'gbico血清' });
+    expect(result.products.map((product) => product.catalogNumber)).toEqual(['SYN-FBS-500']);
+    expect(result.searchMeta).toMatchObject({
+      originalQuery: 'gbico血清',
+      effectiveQuery: 'Gibco 血清',
+      correctedFrom: 'gbico血清',
+      corrections: [{ from: 'gbico', to: 'Gibco' }],
+      matchMode: 'corrected',
+    });
+  });
+
+  it.each([
+    'gibco 血清',
+    'gibco血清',
+    '赛默飞 胎牛血清',
+    'Thermo FBS',
+    '养细胞用的血清',
+    '巴西血清',
+    '500ml gibco 血清',
+  ])('matches the Gibco FBS fixture directly for natural-language query "%s"', async (query) => {
+    const result = await ProductSearchService.search({ keyword: query });
+    expect(result.products.map((product) => product.catalogNumber)).toEqual(['SYN-FBS-500']);
+    expect(result.searchMeta?.matchMode).toBe('exact');
+  });
+
+  it('matches natural-language lab queries across antibodies, kits, and consumables', async () => {
+    await expect(ProductSearchService.search({ keyword: '做wb用的p53抗体' })).resolves.toMatchObject({
+      products: [expect.objectContaining({ catalogNumber: 'SYN-P53-1' })],
+    });
+    await expect(ProductSearchService.search({ keyword: '测蛋白浓度的试剂盒' })).resolves.toMatchObject({
+      products: [expect.objectContaining({ catalogNumber: 'SYN-BCA-1' })],
+    });
+    await expect(ProductSearchService.search({ keyword: '15ml离心管' })).resolves.toMatchObject({
+      products: [expect.objectContaining({ catalogNumber: 'SYN-TUBE-15' })],
+    });
+    await expect(ProductSearchService.search({ keyword: '枪头' })).resolves.toMatchObject({
+      products: [expect.objectContaining({ catalogNumber: 'SYN-TIP-1' })],
+    });
+  });
+
+  it('matches active ProductVariant catalog numbers and ignores inactive ones in storefront scope', async () => {
+    const active = await ProductSearchService.search({ keyword: 'SYN-FBS-100' });
+    expect(active.products.map((product) => product.catalogNumber)).toEqual(['SYN-FBS-500']);
+
+    const inactive = await ProductSearchService.search({ keyword: 'SYN-FBS-OLD' });
+    expect(inactive.products).toEqual([]);
+  });
+
+  it('gracefully relaxes unmatched modifiers in multi-term natural language queries', async () => {
+    const result = await ProductSearchService.search({ keyword: 'gibco 澳洲 胎牛血清' });
+    expect(result.products.map((product) => product.catalogNumber)).toEqual(['SYN-FBS-500']);
+    expect(result.searchMeta).toMatchObject({
+      originalQuery: 'gibco 澳洲 胎牛血清',
+      matchMode: 'relaxed',
+      droppedTerms: ['澳洲'],
+    });
+  });
+
+  it('ranks exact SKU > brand+name > description-only mention regardless of createdAt', async () => {
+    const db = getTestDb();
+    db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, subBrand, category, aliases, description, price, inStock, createdAt, updatedAt)
+      VALUES
+        ('desc-newer', 'SYN-DESC-1', '常规细胞缓冲液', 'OtherBrand', NULL, '细胞生物学', '配套试剂', '可配合 Gibco 血清 细胞配套使用', 30, 1, '2026-12-01T00:00:00.000Z', datetime('now')),
+        ('alias-mid', 'SYN-ALIAS-1', '缓冲液配体', 'OtherBrand', NULL, '细胞生物学', 'SYN-RANK-1 兼容', '常规配套说明', 50, 1, '2025-06-01T00:00:00.000Z', datetime('now')),
+        ('name-mid', 'SYN-NAME-1', 'SYN-RANK-1 细胞血清补充剂', 'Thermo Fisher', 'Gibco', '细胞生物学', NULL, '常规配套说明', 60, 1, '2025-01-01T00:00:00.000Z', datetime('now')),
+        ('sku-oldest', 'SYN-RANK-1', '专用实验试剂', 'OtherBrand', NULL, '细胞生物学', NULL, '基础说明', 90, 1, '2024-01-01T00:00:00.000Z', datetime('now'))
+    `).run();
+
+    const bySku = await ProductSearchService.search({ keyword: 'SYN-RANK-1' });
+    expect(bySku.products.map((product) => product.catalogNumber)).toEqual([
+      'SYN-RANK-1',
+      'SYN-NAME-1',
+      'SYN-ALIAS-1',
+    ]);
+
+    const byBrandAndSerum = await ProductSearchService.search({ keyword: 'gibco 血清' });
+    expect(byBrandAndSerum.products[0].catalogNumber).toBe('SYN-FBS-500');
+  });
+
+  it('keeps admin search strict without automatic fuzzy rewrite or relaxation while supporting subBrand', async () => {
+    const strictTypo = await ProductSearchService.search({ keyword: 'gbico血清' }, { scope: 'admin' });
+    expect(strictTypo.pagination.total).toBe(0);
+
+    const exactSubBrand = await ProductSearchService.search({ keyword: 'gibco 血清' }, { scope: 'admin' });
+    expect(exactSubBrand.products.map((product) => product.catalogNumber)).toEqual(['SYN-FBS-500']);
+  });
+
+  it('enforces CD non-digit right boundaries and merges spaced CD queries', async () => {
+    const db = getTestDb();
+    const insert = db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, category, target, aliases, price, inStock, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 100, 1, datetime('now'), datetime('now'))
+    `);
+    insert.run('cd4-1', 'SYN-CD4-1', 'Anti-CD4 antibody [SYN-1]', 'Abcam', '一抗', 'Cd4', null);
+    insert.run('cd4-2', 'SYN-CD4-2', '小鼠CD4+ 细胞分选试剂盒', 'Biosharp', '样本制备和检测试剂盒', null, null);
+    insert.run('cd44-1', 'SYN-CD44-1', 'CD44 Monoclonal Antibody', 'CST', '一抗', 'CD44', null);
+    insert.run('cd40-1', 'SYN-CD40-1', 'Mouse CD40 Ligand ELISA Kit', 'Biosharp', 'ELISA试剂盒', null, null);
+    insert.run('cd3-1', 'SYN-CD3-1', 'CD3 epsilon Monoclonal Antibody', 'CST', '一抗', 'CD3 epsilon', null);
+    insert.run('cd31-1', 'SYN-CD31-1', 'CD31 (PECAM-1) Antibody', 'CST', '一抗', 'CD31', null);
+    insert.run('cd36-1', 'SYN-CD36-1', 'CD36 Monoclonal Antibody', 'CST', '一抗', 'CD36', null);
+
+    const cd4 = await ProductSearchService.search({ keyword: 'CD4' });
+    expect(cd4.products.map((product) => product.catalogNumber).sort()).toEqual(['SYN-CD4-1', 'SYN-CD4-2']);
+
+    const cd4Spaced = await ProductSearchService.search({ keyword: 'CD 4' });
+    expect(cd4Spaced.products.map((product) => product.catalogNumber).sort()).toEqual(['SYN-CD4-1', 'SYN-CD4-2']);
+
+    const mouseCd4 = await ProductSearchService.search({ keyword: '小鼠CD4' });
+    expect(mouseCd4.products.map((product) => product.catalogNumber)).toEqual(['SYN-CD4-2']);
+
+    const cd3 = await ProductSearchService.search({ keyword: 'CD3' });
+    expect(cd3.products.map((product) => product.catalogNumber)).toEqual(['SYN-CD3-1']);
+  });
+
+  it('prevents GAPDH from expanding to Actin/Tubulin or description loading-control noise', async () => {
+    const db = getTestDb();
+    const insert = db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, category, target, description, price, inStock, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 100, 1, datetime('now'), datetime('now'))
+    `);
+    insert.run('gapdh-1', 'SYN-GAPDH-1', 'GAPDH Rabbit mAb', 'CST', '一抗', 'GAPDH', '内参抗体');
+    insert.run('actin-1', 'SYN-ACTIN-1', 'beta-Actin Rabbit mAb', 'CST', '一抗', 'beta-Actin', '内参抗体');
+    insert.run('other-1', 'SYN-OTHER-1', 'Kinase X Rabbit mAb', 'CST', '一抗', 'MAPK8', 'WB 实验可用 GAPDH 作为内参对照');
+
+    const gapdh = await ProductSearchService.search({ keyword: 'GAPDH' });
+    expect(gapdh.products.map((product) => product.catalogNumber)).toEqual(['SYN-GAPDH-1']);
+
+    const loadingControl = await ProductSearchService.search({ keyword: '内参' });
+    expect(loadingControl.products.slice(0, 2).map((product) => product.catalogNumber).sort()).toEqual(['SYN-ACTIN-1', 'SYN-GAPDH-1']);
+  });
+
+  it('matches pasted CAS formats and catalog numbers with #, prefixes, or omitted punctuation', async () => {
+    const db = getTestDb();
+    db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, category, casNumber, price, inStock, createdAt, updatedAt)
+      VALUES
+        ('cas-dmso', '1.16743.6025', '二甲基亚砜 (DMSO)', 'Sigma-Aldrich', '化学试剂', '67-68-5', 100, 1, datetime('now'), datetime('now')),
+        ('cst-9101', '9101S', 'Phospho-MAPK Antibody', 'CST', '一抗', NULL, 100, 1, datetime('now'), datetime('now')),
+        ('cst-69101', '69101S', 'Other Protein Antibody', 'CST', '一抗', NULL, 100, 1, datetime('now'), datetime('now')),
+        ('ab-19101', 'SYN19101', 'Unrelated Protein Antibody', 'Abcepta', '一抗', NULL, 100, 1, datetime('now'), datetime('now')),
+        ('hyp-1', 'BAHA-00001-A', 'Synthetic Hyphen Reagent', 'Biosharp', '化学试剂', NULL, 100, 1, datetime('now'), datetime('now'))
+    `).run();
+
+    for (const casQuery of ['67-68-5', 'CAS:67-68-5', 'CAS号：67-68-5', '67–68–5', '67 68 5', '67685', '000067-68-5']) {
+      const res = await ProductSearchService.search({ keyword: casQuery });
+      expect(res.products.map((product) => product.catalogNumber)).toEqual(['1.16743.6025']);
+    }
+
+    const hash9101 = await ProductSearchService.search({ keyword: '#9101' });
+    expect(hash9101.products[0].catalogNumber).toBe('9101S');
+    const cst9101 = await ProductSearchService.search({ keyword: 'CST#9101' });
+    expect(cst9101.products[0].catalogNumber).toBe('9101S');
+    const baseSkuRank = await ProductSearchService.search({ keyword: '9101' });
+    expect(baseSkuRank.products[0].catalogNumber).toBe('9101S');
+
+    await expect(ProductSearchService.search({ keyword: '货号:SYN-FBS-500' })).resolves.toMatchObject({
+      products: [expect.objectContaining({ catalogNumber: 'SYN-FBS-500' })],
+    });
+    await expect(ProductSearchService.search({ keyword: 'BAHA00001A' })).resolves.toMatchObject({
+      products: [expect.objectContaining({ catalogNumber: 'BAHA-00001-A' })],
+    });
+    await expect(ProductSearchService.search({ keyword: '1167436025' })).resolves.toMatchObject({
+      products: [expect.objectContaining({ catalogNumber: '1.16743.6025' })],
+    });
+  });
+
+  it('bridges Greek/hyphen biological names and ranks boundary matches ahead of longer substrings', async () => {
+    const db = getTestDb();
+    const insert = db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, category, target, price, inStock, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, 100, 1, datetime('now'), datetime('now'))
+    `);
+    insert.run('bactin-cn', 'SYN-ACTB-1', 'β-Actin 内参抗体', 'Biosharp', '一抗', null);
+    insert.run('bactin-en', 'SYN-ACTB-2', 'beta-Actin Rabbit mAb', 'CST', '一抗', 'beta-Actin');
+    insert.run('pdl1-1', 'SYN-PDL1-1', 'PD-L1 Monoclonal Antibody', 'CST', '一抗', 'PD-L1');
+    insert.run('pdl1-2', 'SYN-PDL1-2', 'PDL1 Antibody', 'Abcepta', '一抗', null);
+    insert.run('cd274-1', 'SYN-CD274-1', 'Anti-mouse CD274 Antibody', 'Biosharp', '一抗', 'CD274');
+    insert.run('tnfa-real', 'SYN-TNFA-1', 'Anti-TNF-α Antibody', 'Abcam', '一抗', 'TNF');
+    insert.run('tnfaip3', 'SYN-TNFAIP3-1', 'A20/TNFAIP3 Antibody', 'CST', '一抗', 'A20/TNFAIP3');
+
+    const byGreekActin = await ProductSearchService.search({ keyword: 'β-actin' });
+    expect(byGreekActin.products.map((product) => product.catalogNumber).sort()).toEqual(['SYN-ACTB-1', 'SYN-ACTB-2']);
+
+    const byLatinActin = await ProductSearchService.search({ keyword: 'beta-actin' });
+    expect(byLatinActin.products.map((product) => product.catalogNumber).sort()).toEqual(['SYN-ACTB-1', 'SYN-ACTB-2']);
+
+    const byPdl1 = await ProductSearchService.search({ keyword: 'PD-L1' });
+    expect(byPdl1.products.map((product) => product.catalogNumber).sort()).toEqual(['SYN-CD274-1', 'SYN-PDL1-1', 'SYN-PDL1-2']);
+
+    const byTnfAlpha = await ProductSearchService.search({ keyword: 'TNF alpha' });
+    expect(byTnfAlpha.products[0].catalogNumber).toBe('SYN-TNFA-1');
+
+    const byTnfa = await ProductSearchService.search({ keyword: 'TNFa' });
+    expect(byTnfa.products[0].catalogNumber).toBe('SYN-TNFA-1');
   });
 });

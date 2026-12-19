@@ -36,7 +36,15 @@ export function renderUrlset(entries: SitemapUrlEntry[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>`;
 }
 
-export function renderSitemapIndex(locs: string[]): string {
-  const body = locs.map((loc) => `<sitemap><loc>${escapeXml(loc)}</loc></sitemap>`).join('');
+export function renderSitemapIndex(entries: Array<string | SitemapUrlEntry>): string {
+  const body = entries
+    .map((entry) => {
+      const loc = typeof entry === 'string' ? entry : entry.loc;
+      const lastmod = typeof entry === 'string' || !entry.lastModified ? null : toLastmod(entry.lastModified);
+      return lastmod
+        ? `<sitemap><loc>${escapeXml(loc)}</loc><lastmod>${lastmod}</lastmod></sitemap>`
+        : `<sitemap><loc>${escapeXml(loc)}</loc></sitemap>`;
+    })
+    .join('');
   return `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</sitemapindex>`;
 }

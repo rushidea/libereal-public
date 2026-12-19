@@ -1,12 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireActiveSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
-import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, discountPricingFailure, getVerifiedInventoryError, verifyAndPriceItems } from '@/lib/pricing';
+import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, getVerifiedInventoryError, verifyAndPriceItems } from '@/lib/pricing';
 import { calculateCheckoutFeeAdjustments } from '@/lib/checkout-fees';
 import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
 import { calculateOrderAmounts } from '@/lib/order-domain';
 import { previewPointsRedeem } from '@/lib/points-checkout-service';
 import { normalizePointsIntent } from '@/lib/points-checkout';
+import {
+  buildDualWalletAdjustments,
+  buildDualWalletPreviewLines,
+  buildDualWalletRevisionPoints,
+  parseDualWalletCheckoutIntent,
+  resolveCartPromoGroupIds,
+  toCustomerSafeDualWalletSummary,
+  validateDualWalletPaymentCompatibility,
+} from '@/lib/points-dual-wallet-checkout';
+import { previewDualWalletCheckout } from '@/lib/points-dual-wallet-service';
+import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
 import { computePromoAdjustments, hasExceededSelectionAddonQuota, hasMisbrandedEligibleAddonMain, validateAddonPromotionLines, validateGiftPromotionLines } from '@/lib/cart-promotions/service';
 import type { CartLine } from '@/lib/cart-promotions/types';
 import { buildCheckoutRevision } from '@/lib/checkout-revision';
@@ -199,6 +210,11 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
     personalPoints?: unknown;
     groupPoints?: unknown;
     groupId?: unknown;
+    pointsMode?: unknown;
+    requestedRebatePoints?: unknown;
+    requestedCashWalletCents?: unknown;
+    walletSource?: unknown;
+    useGroupWallets?: unknown;
     organizationId?: unknown;
     couponCode?: unknown;
     promotionPreference?: unknown;
@@ -227,7 +243,7 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
     const priced = dependencies.ready
       ? await unifiedVerifiedItems(dependencies.client, dependencies.createSnapshot, dependencies.resolveIdentities,
         body.items as PriceLookupItem[], session.user.id as string, promotionPreference?.excludedPromotionIds)
-      : await verifyAndPriceItems(body.items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true });
+      : await verifyAndPriceItems(body.items, { userId: session.user.id as string, allowClientFallback: false, strictQuantity: true, requireCatalogAvailability: true });
     const unavailableItem = priced.verifiedItems.find((item) => getVerifiedInventoryError(item));
     if (unavailableItem) {
       const inventoryError = getVerifiedInventoryError(unavailableItem);
@@ -345,22 +361,75 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
       allAdjustments,
     );
 
-    const intent = normalizePointsIntent({
-      personalPoints: body.personalPoints,
-      groupPoints: body.groupPoints,
-      groupId: body.groupId,
-    });
+    const dualIntent = parseDualWalletCheckoutIntent(body);
+    if (!dualIntent.ok) {
+      return NextResponse.json({ error: dualIntent.error }, { status: 400 });
+    }
 
     let pointsBreakdown = null;
-    if (intent.personalPoints > 0 || intent.groupPoints > 0) {
-      const preview = await previewPointsRedeem(prisma, session.user.id as string, amounts.total, intent);
+    let dualWalletSummary: ReturnType<typeof toCustomerSafeDualWalletSummary> | null = null;
+    let pointsRevisionValue: { personalPoints: number; groupPoints: number; pointsDiscount: number } | null = null;
+    let pointsAdjustments: Array<{ type: string; amount: number; label?: string; reason?: string | null }> = [];
+    let payable = amounts.total;
+
+    if (dualIntent.mode === 'dual_wallet') {
+      const paymentCompat = validateDualWalletPaymentCompatibility(body.paymentMethod, dualIntent.requestedCashWalletCents);
+      if (!paymentCompat.ok) {
+        return NextResponse.json({ error: paymentCompat.error, code: paymentCompat.code }, { status: 400 });
+      }
+      const promoGroupIds = resolveCartPromoGroupIds(promoLines, promoComputation.evals);
+      const dualLines = buildDualWalletPreviewLines({
+        items: priced.verifiedItems,
+        lineDiscounts: promoComputation.lineDiscounts,
+        promoGroupIds,
+        couponDiscountYuan: couponAdjustment ? -couponAdjustment.amount : 0,
+      });
+      const preview = await previewDualWalletCheckout(prisma, {
+        userId: session.user.id as string,
+        policy: getActivePointsTierPolicy(),
+        lines: dualLines,
+        requestedRebatePoints: dualIntent.requestedRebatePoints,
+        requestedCashWalletCents: dualIntent.requestedCashWalletCents,
+        walletSource: dualIntent.walletSource,
+        useGroupWallets: dualIntent.useGroupWallets,
+      });
       if (!preview.ok) {
         return NextResponse.json({ error: preview.error }, { status: 400 });
       }
-      pointsBreakdown = preview.breakdown;
+      dualWalletSummary = toCustomerSafeDualWalletSummary(preview.allocation);
+      pointsAdjustments = buildDualWalletAdjustments(preview.allocation);
+      pointsRevisionValue = buildDualWalletRevisionPoints(preview.allocation);
+      payable = Math.max(
+        0,
+        Math.round(
+          amounts.total * 100
+          - preview.allocation.totals.redeemedRebatePoints
+          - preview.allocation.totals.cashWalletCentsUsed,
+        ) / 100,
+      );
+    } else {
+      const intent = normalizePointsIntent({
+        personalPoints: body.personalPoints,
+        groupPoints: body.groupPoints,
+        groupId: body.groupId,
+      });
+
+      if (intent.personalPoints > 0 || intent.groupPoints > 0) {
+        const preview = await previewPointsRedeem(prisma, session.user.id as string, amounts.total, intent);
+        if (!preview.ok) {
+          return NextResponse.json({ error: preview.error }, { status: 400 });
+        }
+        pointsBreakdown = preview.breakdown;
+      }
+
+      if (pointsBreakdown && pointsBreakdown.pointsDiscount > 0) {
+        pointsAdjustments = [{ type: 'points_redeem', amount: -pointsBreakdown.pointsDiscount }];
+      }
+      pointsRevisionValue = pointsBreakdown;
+      payable = pointsBreakdown?.payableAfterPoints ?? amounts.total;
     }
 
-    const payable = pointsBreakdown?.payableAfterPoints ?? amounts.total;
+    const previewAdjustments = [...allAdjustments, ...pointsAdjustments];
     const previewDisplayItems = (priced as typeof priced & {
       displayItems?: Array<Omit<VerifiedItem, 'unitPrice'> & { unitPrice: number | null }>;
     }).displayItems;
@@ -372,14 +441,15 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
       adjustmentTotal: amounts.adjustmentTotal,
       // Keep cart-promotion adjustments in the preview so checkout can explain
       // the authoritative total without recomputing discounts in the browser.
-      adjustments: [...allAdjustments, ...(pointsBreakdown && pointsBreakdown.pointsDiscount > 0 ? [{ type: 'points_redeem', amount: -pointsBreakdown.pointsDiscount }] : [])],
+      adjustments: previewAdjustments,
       coupon: couponAdjustment,
       couponError,
       couponScopeLabel,
       totalBeforePoints: amounts.total,
       points: pointsBreakdown,
+      ...(dualWalletSummary ? { dualWallet: dualWalletSummary } : {}),
       total: payable,
-      checkoutRevision: buildCheckoutRevision({ items: priced.verifiedItems, adjustments: [...allAdjustments, ...(pointsBreakdown && pointsBreakdown.pointsDiscount > 0 ? [{ type: 'points_redeem', amount: -pointsBreakdown.pointsDiscount }] : [])], total: payable, points: pointsBreakdown }),
+      checkoutRevision: buildCheckoutRevision({ items: priced.verifiedItems, adjustments: previewAdjustments, total: payable, points: pointsRevisionValue }),
       items: (previewDisplayItems ?? priced.verifiedItems).map((item, sourceIndex) => {
         const rowIndexes = sourceIndices.map((lineSourceIndex, rowIndex) => lineSourceIndex === sourceIndex ? rowIndex : -1).filter((rowIndex) => rowIndex >= 0);
         const promotionDiscount = rowIndexes.reduce((sum, rowIndex) => sum + (promoComputation.lineDiscounts[String(rowIndex)] ?? 0), 0);
@@ -412,6 +482,9 @@ async function post(req: NextRequest, dependencies: UnifiedPreviewDependencies) 
   } catch (error) {
     const discountError = discountPricingFailure(error);
     if (discountError) return NextResponse.json({ error: discountError }, { status: 409 });
+    if (error instanceof CustomerUnavailableProductError) {
+      return NextResponse.json({ error: `${error.productName} 或所选规格当前不可购买`, catalogNumber: error.catalogNumber }, { status: 400 });
+    }
     const message = error instanceof Error ? error.message : '';
     if (message === INVALID_PROMOTION_PREFERENCE) return NextResponse.json({ error: '优惠方案格式无效', code: message }, { status: 400 });
     if (message === PROMOTION_PREFERENCE_UNAVAILABLE) return NextResponse.json({ error: '所选优惠方案已不可用，请刷新后重新选择', code: message }, { status: 409 });

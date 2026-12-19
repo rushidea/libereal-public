@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ExternalLink, FileText } from 'lucide-react';
 import type { LegalDocumentPublic } from '@/data/legal-documents';
+import LegalDocumentModal from '@/components/legal/LegalDocumentModal';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type LegalConsentChecklistProps = {
@@ -11,6 +12,7 @@ type LegalConsentChecklistProps = {
   acceptedIds: string[];
   onChange: (ids: string[]) => void;
   onRequiredIdsChange?: (ids: string[]) => void;
+  requireModalConfirm?: boolean;
   className?: string;
 };
 
@@ -19,11 +21,15 @@ export default function LegalConsentChecklist({
   acceptedIds,
   onChange,
   onRequiredIdsChange,
+  requireModalConfirm,
   className = '',
 }: LegalConsentChecklistProps) {
   const [documents, setDocuments] = useState<LegalDocumentPublic[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [activeModalDoc, setActiveModalDoc] = useState<LegalDocumentPublic | null>(null);
+
+  const shouldForceModal = requireModalConfirm ?? context === 'register';
 
   useEffect(() => {
     let cancelled = false;
@@ -31,9 +37,9 @@ export default function LegalConsentChecklist({
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return;
-        setDocuments(Array.isArray(data.documents) ? data.documents : []);
-        const ids = (Array.isArray(data.documents) ? data.documents : []).map((d: LegalDocumentPublic) => d.id);
-        onRequiredIdsChange?.(ids);
+        const docs = Array.isArray(data.documents) ? data.documents : [];
+        setDocuments(docs);
+        onRequiredIdsChange?.(docs.map((d: LegalDocumentPublic) => d.id));
       })
       .catch(() => {
         if (!cancelled) setError('无法加载协议列表，请刷新后重试');
@@ -48,12 +54,24 @@ export default function LegalConsentChecklist({
 
   const requiredIds = useMemo(() => documents.map((d) => d.id), [documents]);
 
-  const toggle = (id: string) => {
-    if (acceptedIds.includes(id)) {
-      onChange(acceptedIds.filter((x) => x !== id));
-    } else {
-      onChange([...acceptedIds, id]);
+  const toggle = (doc: LegalDocumentPublic) => {
+    const isAccepted = acceptedIds.includes(doc.id);
+    if (isAccepted) {
+      onChange(acceptedIds.filter((x) => x !== doc.id));
+      return;
     }
+    if (shouldForceModal) {
+      setActiveModalDoc(doc);
+      return;
+    }
+    onChange([...acceptedIds, doc.id]);
+  };
+
+  const handleModalConfirm = (docId: string) => {
+    if (!acceptedIds.includes(docId)) {
+      onChange([...acceptedIds, docId]);
+    }
+    setActiveModalDoc(null);
   };
 
   const allAccepted = requiredIds.length > 0 && requiredIds.every((id) => acceptedIds.includes(id));
@@ -73,28 +91,44 @@ export default function LegalConsentChecklist({
   return (
     <div className={`rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel} p-3 ${className}`}>
       <p className={`mb-2 text-xs font-medium ${uiSurfaces.titleText}`}>
-        {context === 'register' ? '注册前请阅读并同意以下协议' : '下单前请阅读并同意以下协议'}
+        {context === 'register' ? '注册前请逐一阅读并确认以下协议（勾选时将弹出重要条款确认）' : '下单前请阅读并同意以下协议'}
       </p>
       <ul className="space-y-2">
         {documents.map((doc) => {
           const href = doc.kind === 'site' ? doc.sitePath ?? '#' : doc.downloadUrl ?? '#';
           const isExternalPdf = doc.kind === 'pdf';
+          const isAccepted = acceptedIds.includes(doc.id);
           return (
-            <li key={doc.id} className="flex items-start gap-2">
+            <li key={doc.id} className="flex items-start gap-2.5">
               <input
                 id={`legal-consent-${doc.id}`}
                 type="checkbox"
-                checked={acceptedIds.includes(doc.id)}
-                onChange={() => toggle(doc.id)}
-                className={`mt-0.5 h-4 w-4 rounded-[var(--brand-border-radius-sm)] border-[var(--surface-border)] accent-[var(--brand-color-primary)] ${uiSurfaces.focusRing}`}
+                checked={isAccepted}
+                onChange={() => toggle(doc)}
+                className={`mt-0.5 h-5 w-5 min-h-[20px] min-w-[20px] rounded-[var(--brand-border-radius-sm)] border-[var(--surface-border)] accent-[var(--brand-color-primary)] ${uiSurfaces.focusRing}`}
               />
-              <label htmlFor={`legal-consent-${doc.id}`} className={`min-w-0 flex-1 text-xs leading-relaxed ${uiSurfaces.textSecondary}`}>
+              <label
+                htmlFor={`legal-consent-${doc.id}`}
+                className={`min-w-0 flex-1 text-xs leading-relaxed ${uiSurfaces.textSecondary}`}
+              >
                 我已阅读并同意{' '}
-                {isExternalPdf ? (
+                {shouldForceModal ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setActiveModalDoc(doc);
+                    }}
+                    className={`font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.textInteractiveActive} hover:underline ${uiSurfaces.focusRing}`}
+                  >
+                    《{doc.title}》
+                  </button>
+                ) : isExternalPdf ? (
                   <a
                     href={href}
                     target="_blank"
-                    rel="noopener noreferrer"
+                    rel="nofollow noopener noreferrer"
                     className={`inline-flex items-center gap-0.5 font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.textInteractiveActive} hover:underline ${uiSurfaces.focusRing}`}
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -106,6 +140,11 @@ export default function LegalConsentChecklist({
                     《{doc.title}》
                   </Link>
                 )}
+                {shouldForceModal ? (
+                  <span className={`ml-1.5 text-[11px] ${isAccepted ? uiSurfaces.statusSuccess : uiSurfaces.mutedText}`}>
+                    {isAccepted ? '（已阅读并确认）' : '（点击勾选弹窗阅读）'}
+                  </span>
+                ) : null}
                 {context === 'checkout' && doc.id === 'site-sales-terms' ? (
                   <span className="mt-1 block font-medium text-[var(--brand-color-warning-text)]">
                     勾选即确认理解：本订单中属于试剂类的商品可能因温控、密封、污染控制或储存连续性要求，在拆封、使用或交付后无法恢复原始销售状态；除质量问题、错发、运输损坏、另有约定或法律另有规定外，机构及生产经营用途采购不适用无理由退换。生活消费用途订单按法律规定处理。
@@ -119,6 +158,13 @@ export default function LegalConsentChecklist({
       {!allAccepted ? (
         <p className={`mt-2 text-xs ${uiSurfaces.statusWarning}`}>请勾选全部必同意项后继续</p>
       ) : null}
+
+      <LegalDocumentModal
+        open={Boolean(activeModalDoc)}
+        document={activeModalDoc}
+        onCancel={() => setActiveModalDoc(null)}
+        onConfirm={handleModalConfirm}
+      />
     </div>
   );
 }
@@ -144,7 +190,7 @@ export function LegalDocumentDownloads({ documents, title = '文书下载', comp
               key={doc.id}
               href={href}
               target={isPdf ? '_blank' : undefined}
-              rel={isPdf ? 'noopener noreferrer' : undefined}
+              rel={isPdf ? 'nofollow noopener noreferrer' : undefined}
               className={`flex items-start gap-3 rounded-[var(--brand-border-radius-lg)] p-3 text-sm transition hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
             >
               <FileText className={`mt-0.5 h-4 w-4 flex-shrink-0 ${uiSurfaces.textInteractive}`} />

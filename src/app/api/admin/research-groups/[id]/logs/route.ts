@@ -21,6 +21,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       id: true,
       delta: true,
       type: true,
+      walletType: true,
+      expiresAt: true,
       reason: true,
       relatedId: true,
       adminEmail: true,

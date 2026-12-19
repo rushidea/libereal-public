@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   orderFindFirst: vi.fn(),
   orderFindUnique: vi.fn(),
   orderCreate: vi.fn(),
+  transactionProducts: vi.fn(),
+  transactionVariants: vi.fn(),
   notificationCreate: vi.fn(),
   notificationFindMany: vi.fn(),
   getRequiredLegalConsent: vi.fn(),
@@ -55,8 +57,11 @@ vi.mock('@/lib/prisma', () => ({
     },
     notification: { create: mocks.notificationCreate, findMany: mocks.notificationFindMany },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => mocks.transactionRunner ? mocks.transactionRunner(fn) : fn({
+      user: { findUnique: mocks.userFindUnique },
       order: { create: mocks.orderCreate },
       notification: { create: mocks.notificationCreate },
+      product: { findMany: mocks.transactionProducts },
+      productVariant: { findMany: mocks.transactionVariants },
     }),
   },
 }));
@@ -154,21 +159,21 @@ describe('POST /api/orders', () => {
     const path = join(dir, 'fixture.sqlite');
     const sqlite = new Database(path);
     sqlite.exec(`
-      CREATE TABLE Product (id TEXT PRIMARY KEY, catalogNumber TEXT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, price REAL NOT NULL,
-        pricingMode TEXT NOT NULL DEFAULT 'fixed', originalPrice REAL, category TEXT, subcategory TEXT, inStock BOOLEAN NOT NULL DEFAULT 1,
+      CREATE TABLE Product (id TEXT PRIMARY KEY, catalogNumber TEXT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, spec TEXT, price REAL NOT NULL,
+        pricingMode TEXT NOT NULL DEFAULT 'fixed', originalPrice REAL, category TEXT, subcategory TEXT, inStock BOOLEAN NOT NULL DEFAULT 1, isListed BOOLEAN NOT NULL DEFAULT 1,
         promotionalPrice REAL, promotion BOOLEAN NOT NULL DEFAULT 0, costPrice REAL, minimumSalePrice REAL, subBrand TEXT, leadTime TEXT,
         hazardous BOOLEAN NOT NULL DEFAULT 0, stockQuantity INTEGER NOT NULL DEFAULT -1, deletedAt DATETIME, brandRecordId TEXT);
-      CREATE TABLE Brand (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, defaultDiscountRate REAL, supplierQuoteRequiredAbove REAL);
+      CREATE TABLE Brand (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, isActive BOOLEAN NOT NULL DEFAULT 1, defaultDiscountRate REAL, supplierQuoteRequiredAbove REAL);
       CREATE TABLE PromotionCatalogSelection (promotionId TEXT PRIMARY KEY, selectorsJson TEXT NOT NULL, frozenJson TEXT);
       CREATE TABLE ProductVariant (id TEXT PRIMARY KEY, productId TEXT NOT NULL, catalogNumber TEXT NOT NULL, spec TEXT NOT NULL,
-        price REAL NOT NULL, originalPrice REAL, promotionalPrice REAL, costPrice REAL, minimumSalePrice REAL);
+        price REAL NOT NULL, isActive BOOLEAN NOT NULL DEFAULT 1, originalPrice REAL, promotionalPrice REAL, costPrice REAL, minimumSalePrice REAL);
       CREATE TABLE Promotion (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, value REAL NOT NULL, ruleDefinition TEXT,
         ruleVersion INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, startsAt DATETIME NOT NULL, endsAt DATETIME NOT NULL,
         priority INTEGER NOT NULL DEFAULT 0, exclusive BOOLEAN NOT NULL DEFAULT 1, createdBy TEXT,
         createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);
       CREATE TABLE PromotionProduct (id TEXT PRIMARY KEY, promotionId TEXT NOT NULL, productId TEXT NOT NULL, variantId TEXT, groupKey TEXT NOT NULL);
       CREATE TABLE InventoryAccount (id TEXT PRIMARY KEY, productId TEXT NOT NULL, variantId TEXT, availableQuantity INTEGER NOT NULL DEFAULT -1);
-      CREATE TABLE User (id TEXT PRIMARY KEY, tier TEXT NOT NULL DEFAULT 'standard', discountRate REAL, brandDiscounts TEXT, isFrozen BOOLEAN NOT NULL DEFAULT 0);
+      CREATE TABLE User (id TEXT PRIMARY KEY, email TEXT, tier TEXT NOT NULL DEFAULT 'standard', discountRate REAL, brandDiscounts TEXT, isFrozen BOOLEAN NOT NULL DEFAULT 0, deactivatedAt DATETIME);
       INSERT INTO User(id) VALUES ('user-1');
       INSERT INTO Product(id,catalogNumber,name,brand,price,originalPrice,stockQuantity) VALUES
         ('main','SAMPLE-MAIN-1','Synthetic main','Sample',100,100,100),
@@ -186,7 +191,7 @@ describe('POST /api/orders', () => {
       { productId: 'main', quantity: 6 },
       { productId: 'addon', quantity: 1 },
       { productId: 'addon', quantity: 1, promoMark: { ruleId: 'sample-addon-rule', price: 50 } },
-    ], paymentMethod: 'bank_transfer' };
+    ], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
     try {
       const preview = await pricingPreviewPOST(request(input) as never);
       const previewData = await preview.json();
@@ -207,7 +212,7 @@ describe('POST /api/orders', () => {
         await db.$executeRaw`INSERT INTO Promotion(id,name,type,value,ruleDefinition,status,startsAt,endsAt,exclusive) VALUES (${id}, ${id}, 'discount_rate', 1, ${saleRule(basisPoints)}, 'active', '2026-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', 1)`;
         await db.$executeRaw`INSERT INTO PromotionProduct(id,promotionId,productId,groupKey) VALUES (${`${id}-binding`}, ${id}, 'main', 'benefit')`;
       }
-      const choiceInput = { items: [{ productId: 'main', quantity: 1 }], paymentMethod: 'bank_transfer' };
+      const choiceInput = { items: [{ productId: 'main', quantity: 1 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
       const cart = await cartPreviewPOST.forTest(request(choiceInput) as never, { client: db, userId: async () => 'user-1' } as never);
       const cartData = await cart.json();
       expect(cart.status, JSON.stringify(cartData)).toBe(200);
@@ -244,7 +249,7 @@ describe('POST /api/orders', () => {
         for (const name of flagNames) { if (name === disabled) delete process.env[name]; else process.env[name] = 'true'; }
         mocks.verifyAndPriceItems.mockClear();
         mocks.verifyAndPriceItems.mockResolvedValue(verifiedPromotion());
-        const oldInput = { items: submittedPromotion(), paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] };
+        const oldInput = { items: submittedPromotion(), paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] };
         expect((await pricingPreviewPOST(request(oldInput) as never)).status).toBe(200);
         expect(mocks.verifyAndPriceItems).toHaveBeenCalled();
         mocks.verifyAndPriceItems.mockClear();
@@ -261,7 +266,7 @@ describe('POST /api/orders', () => {
 
   it('uses one server snapshot for preview and order, preserving native integer-cent price bands', async () => {
     const dependencies = unifiedCheckoutDependencies();
-    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', name: '伪造名称', price: 999, quantity: 2 }], paymentMethod: 'bank_transfer' };
+    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', name: '伪造名称', price: 999, quantity: 2 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
     const preview = await pricingPreviewPOST.forTest(request(input) as never, dependencies as never);
     expect(preview.status).toBe(200);
     const previewData = await preview.json();
@@ -293,7 +298,7 @@ describe('POST /api/orders', () => {
 
   it('accepts a fully covered catalog tier when the ordinary product price is zero', async () => {
     const dependencies = unifiedCheckoutDependencies(10, true);
-    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', price: 999, quantity: 2 }], paymentMethod: 'bank_transfer' };
+    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', price: 999, quantity: 2 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
     const preview = await pricingPreviewPOST.forTest(request(input) as never, dependencies as never);
     expect(preview.status).toBe(200);
     const previewData = await preview.json();
@@ -307,23 +312,31 @@ describe('POST /api/orders', () => {
   });
 
   it.each([
-    { defaultDiscountRate: null, supplierQuoteRequiredAbove: null, status: 200 },
-    { defaultDiscountRate: 0.9, supplierQuoteRequiredAbove: null, status: 409 },
-    { defaultDiscountRate: null, supplierQuoteRequiredAbove: 100, status: 409 },
+    { isActive: true, defaultDiscountRate: null, supplierQuoteRequiredAbove: null, status: 200 },
+    { isActive: true, defaultDiscountRate: 0.9, supplierQuoteRequiredAbove: null, status: 200 },
+    { isActive: true, defaultDiscountRate: 0.9, supplierQuoteRequiredAbove: 100, status: 200 },
+    { isActive: false, defaultDiscountRate: 0.9, supplierQuoteRequiredAbove: null, status: 409 },
+    { isActive: true, defaultDiscountRate: null, supplierQuoteRequiredAbove: 50, status: 409 },
+    { isActive: true, defaultDiscountRate: 0.9, supplierQuoteRequiredAbove: 50, status: 409 },
   ])('uses the real brand-policy guard for a split unified promotion ($status)', async ({ status, ...brandPolicy }) => {
     const { assertBrandDiscountPricesCurrent } = await vi.importActual<typeof import('@/lib/pricing')>('@/lib/pricing');
     mocks.assertBrandDiscountPricesCurrent.mockImplementation(assertBrandDiscountPricesCurrent);
     const getBrand = vi.fn().mockResolvedValue(brandPolicy);
     mocks.transactionRunner = (run) => run({
+      user: { findUnique: mocks.userFindUnique },
       order: { create: mocks.orderCreate },
-      product: { findUnique: vi.fn().mockResolvedValue({ brand: 'BrandX', brandRecordId: null }) },
+      product: {
+        findUnique: vi.fn().mockResolvedValue({ brand: 'BrandX', brandRecordId: null, originalPrice: 100, promotionalPrice: null }),
+        findMany: mocks.transactionProducts,
+      },
+      productVariant: { findMany: mocks.transactionVariants },
       brand: { findUnique: getBrand },
     });
     const dependencies = unifiedCheckoutDependencies();
     dependencies.client.$transaction = mocks.transactionRunner;
     const input = {
       items: [{ productId: 'product-1', name: '合成商品', price: 1, quantity: 2 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'],
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'],
     };
     const preview = await pricingPreviewPOST.forTest(request(input) as never, dependencies as never);
     const response = await POST.forTest(request(input) as never, dependencies as never);
@@ -354,7 +367,7 @@ describe('POST /api/orders', () => {
       const result = await unifiedCheckoutDependencies().createSnapshot({}, input);
       return { ...result, evidenceHash: snapshotCall === 3 ? 'b'.repeat(64) : 'a'.repeat(64) };
     });
-    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', quantity: 2 }], paymentMethod: 'bank_transfer' };
+    const input = { items: [{ productId: 'product-1', catalogNumber: 'CAT-1', quantity: 2 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' };
     const preview = await pricingPreviewPOST.forTest(request(input) as never, dependencies as never);
     const previewData = await preview.json();
     const order = await POST.forTest(request({ ...input, acceptedLegalIds: ['checkout-terms'], checkoutRevision: previewData.checkoutRevision }) as never, dependencies as never);
@@ -363,7 +376,7 @@ describe('POST /api/orders', () => {
   });
 
   function keyedRequest() {
-    return { items: [{ productId: 'product-1', quantity: 1 }], paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'], checkoutAttemptId: 'synthetic-order-attempt' };
+    return { items: [{ productId: 'product-1', quantity: 1 }], paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'], checkoutAttemptId: 'synthetic-order-attempt' };
   }
   function replayRecord(body = keyedRequest()) {
     return { id: 'synthetic-existing', customerId: 'user-1', organizationId: null, ownerScope: 'personal', checkoutRequestFingerprint: buildCheckoutRequestFingerprint({ operation: 'order', actorId: 'user-1', organizationId: null, ownerScope: 'personal', request: body }) };
@@ -377,6 +390,8 @@ describe('POST /api/orders', () => {
     const response = await POST(request({
       items: submitted,
       paymentMethod: 'bank_transfer',
+      invoiceTitle: '合成测试大学',
+      invoiceTaxId: '91110000000000001X',
       acceptedLegalIds: ['checkout-terms'],
     }) as never);
 
@@ -404,7 +419,7 @@ describe('POST /api/orders', () => {
     mocks.verifyAndPriceItems.mockResolvedValue(priced);
     const response = await POST(request({
       items: [{ productId: 'product-1', catalogNumber: 'CAT-1', name: '测试产品', price: 100, quantity: 1 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'],
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'],
     }) as never);
 
     expect(response.status).toBe(200);
@@ -417,7 +432,7 @@ describe('POST /api/orders', () => {
     mocks.assertBrandDiscountPricesCurrent.mockRejectedValueOnce(new Error('BRAND_DISCOUNT_PRICE_DRIFT'));
     const response = await POST(request({
       items: [{ productId: 'product-1', name: '测试产品', price: 100, quantity: 1 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'],
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'],
     }) as never);
     expect(response.status).toBe(409);
     expect(mocks.orderCreate).not.toHaveBeenCalled();
@@ -431,7 +446,7 @@ describe('POST /api/orders', () => {
       pricingSnapshot: JSON.stringify({ calculatedAt: '2030-01-01T00:00:01Z', appliedSource: 'promotion:b' }) }] };
     mocks.verifyAndPriceItems.mockResolvedValueOnce(first).mockResolvedValueOnce(changed);
     const response = await POST(request({ items: [{ productId: 'product-1', name: '测试产品', price: 100, quantity: 1 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] }) as never);
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] }) as never);
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: 'CHECKOUT_PRICE_DRIFT' });
     expect(mocks.orderCreate).not.toHaveBeenCalled();
@@ -442,7 +457,7 @@ describe('POST /api/orders', () => {
       catalogNumber: 'CAT-1', name: '测试产品', unitPrice: 100, quantity: 1, lineTotal: 100, pricingSnapshot: '{}' }] };
     mocks.verifyAndPriceItems.mockResolvedValueOnce(first).mockRejectedValueOnce(new Error('REFERENCE_PRICE_PROMOTION_INVALID'));
     const response = await POST(request({ items: [{ productId: 'product-1', name: '测试产品', price: 100, quantity: 1 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] }) as never);
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] }) as never);
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: 'CHECKOUT_PRICE_DRIFT' });
     expect(mocks.orderCreate).not.toHaveBeenCalled();
@@ -461,7 +476,7 @@ describe('POST /api/orders', () => {
     mocks.revalidateReferencePriceEvidence.mockResolvedValue(false);
     const response = await POST(request({
       items: [{ productId: 'product-1', catalogNumber: 'CAT-1', name: '测试产品', price: 100, quantity: 1 }],
-      paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'],
+      paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'],
     }) as never);
 
     expect(response.status).toBe(409);
@@ -480,6 +495,28 @@ describe('POST /api/orders', () => {
     expect(mocks.orderCreate).not.toHaveBeenCalled();
     expect(mocks.notificationCreate).not.toHaveBeenCalled();
     expect(mocks.applyOrderPointsDeduction).not.toHaveBeenCalled();
+  });
+
+  it.each(['unlisted', 'deleted', 'hazardous', 'inactive-package'])('rechecks %s after successful pricing and before writing the order', async (state) => {
+    const priced = await mocks.verifyAndPriceItems();
+    mocks.verifyAndPriceItems.mockClear();
+    if (state === 'inactive-package') {
+      priced.verifiedItems[0].variantId = 'stale-variant';
+      mocks.transactionVariants.mockResolvedValueOnce([{ id: 'stale-variant', productId: 'product-1', catalogNumber: 'STALE-PACK', isActive: false }]);
+    }
+    mocks.transactionProducts.mockResolvedValueOnce([{
+      id: 'product-1', name: '合成商品', catalogNumber: 'CAT-1', isListed: state !== 'unlisted',
+      deletedAt: state === 'deleted' ? new Date() : null, hazardous: state === 'hazardous',
+    }]);
+    const response = await POST(request(keyedRequest()) as never);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: expect.stringContaining(state === 'inactive-package' ? '规格' : '下架或不可用'),
+    });
+    expect(mocks.verifyAndPriceItems).toHaveBeenCalledOnce();
+    expect(mocks.transactionProducts).toHaveBeenCalledOnce();
+    expect(mocks.orderCreate).not.toHaveBeenCalled();
+    expect(mocks.notificationCreate).not.toHaveBeenCalled();
   });
   it.each(['owner', 'intent'])('rejects a keyed %s conflict without pricing or writes', async (kind) => {
     mocks.orderFindUnique.mockResolvedValue(kind === 'owner' ? { ...replayRecord(), customerId: 'other-actor' } : { ...replayRecord(), checkoutRequestFingerprint: 'different-intent' });
@@ -507,7 +544,12 @@ describe('POST /api/orders', () => {
   it.each(['bank_transfer', 'rjmart'])('计算合成加购价并验证平台费用 %s', async (paymentMethod) => {
     mocks.verifyAndPriceItems.mockResolvedValue(verifiedPromotion());
     const response = await POST(new Request('https://libereal.cn/api/orders', {
-      method: 'POST', body: JSON.stringify({ items: submittedPromotion(), paymentMethod, acceptedLegalIds: ['checkout-terms'] }),
+      method: 'POST', body: JSON.stringify({
+        items: submittedPromotion(),
+        paymentMethod,
+        ...(paymentMethod === 'bank_transfer' ? { invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X' } : {}),
+        acceptedLegalIds: ['checkout-terms'],
+      }),
     }) as never);
     expect(response.status).toBe(200);
     expect(mocks.orderCreate).toHaveBeenCalledWith({
@@ -526,13 +568,13 @@ describe('POST /api/orders', () => {
       total: 650,
       points: null,
     });
-    const response = await POST(request({ items: submittedPromotion(), paymentMethod: 'bank_transfer', checkoutRevision, acceptedLegalIds: ['checkout-terms'] }) as never);
+    const response = await POST(request({ items: submittedPromotion(), paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', checkoutRevision, acceptedLegalIds: ['checkout-terms'] }) as never);
     expect(response.status).toBe(200);
   });
 
   it('rejects stale or malformed supplied revisions before order creation', async () => {
     mocks.verifyAndPriceItems.mockResolvedValue(verifiedPromotion());
-    const base = { items: submittedPromotion(), paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] };
+    const base = { items: submittedPromotion(), paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] };
     expect((await POST(request({ ...base, checkoutRevision: '0'.repeat(64) }) as never)).status).toBe(409);
     expect((await POST(request({ ...base, checkoutRevision: '' }) as never)).status).toBe(400);
     expect((await POST(request({ ...base, checkoutRevision: 'invalid' }) as never)).status).toBe(400);
@@ -551,7 +593,7 @@ describe('POST /api/orders', () => {
     if (kind === 'fallback') verified.verifiedItems[0].source = 'fallback';
     mocks.verifyAndPriceItems.mockResolvedValue(verified);
     const response = await POST(new Request('https://libereal.cn/api/orders', {
-      method: 'POST', body: JSON.stringify({ items: submitted, paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] }),
+      method: 'POST', body: JSON.stringify({ items: submitted, paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] }),
     }) as never);
     if (kind === 'shortfall') {
       expect(response.status).toBe(200);
@@ -568,12 +610,13 @@ describe('POST /api/orders', () => {
   it('拒绝非法数量', async () => {
     mocks.verifyAndPriceItems.mockRejectedValue(new Error('INVALID_QUANTITY'));
     const response = await POST(new Request('https://libereal.cn/api/orders', {
-      method: 'POST', body: JSON.stringify({ items: submittedPromotion(), paymentMethod: 'bank_transfer', acceptedLegalIds: ['checkout-terms'] }),
+      method: 'POST', body: JSON.stringify({ items: submittedPromotion(), paymentMethod: 'bank_transfer', invoiceTitle: '合成测试大学', invoiceTaxId: '91110000000000001X', acceptedLegalIds: ['checkout-terms'] }),
     }) as never);
     expect(response.status).toBe(400);
   });
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.transactionRunner = null;
     mocks.revalidateReferencePriceEvidence.mockResolvedValue(true);
     mocks.assertBrandDiscountPricesCurrent.mockResolvedValue(undefined);
     mocks.auth.mockResolvedValue({ user: { id: 'user-1', email: 'buyer@example.com', role: 'customer', sessionId: 'session-1' } });
@@ -607,6 +650,12 @@ describe('POST /api/orders', () => {
     mocks.orderFindFirst.mockResolvedValue(null);
     mocks.orderFindUnique.mockResolvedValue(null);
     mocks.orderCreate.mockResolvedValue({ id: 'ORD-20260723-001' });
+    mocks.transactionProducts.mockImplementation(async (query) => query.where.id.in.map((id: string) => ({
+      id, name: '商品', catalogNumber: 'CAT-1', isListed: true, hazardous: false, deletedAt: null,
+    })));
+    mocks.transactionVariants.mockImplementation(async (query) => query.where.id.in.map((id: string) => ({
+      id, productId: id === 'variant-1' ? 'product-1' : 'sample-addon', catalogNumber: 'SKU', isActive: true,
+    })));
     mocks.notificationCreate.mockResolvedValue({});
     mocks.notificationFindMany.mockResolvedValue([]);
     mocks.sendAdminOperationalEmail.mockResolvedValue(undefined);
@@ -646,6 +695,28 @@ describe('POST /api/orders', () => {
         content: '新订单 ORD-20260723-001，金额 ¥100',
       }),
     });
+  });
+
+  it('rejects deactivated accounts before pricing', async () => {
+    mocks.userFindUnique.mockResolvedValue({
+      email: 'buyer@example.com',
+      isBlacklisted: false,
+      deactivatedAt: new Date(),
+      approvalStatus: 'approved',
+      creditAccount: null,
+    });
+
+    const response = await POST(request({
+      paymentMethod: 'alipay',
+      acceptedLegalIds: ['checkout-terms'],
+      items: [{ productId: 'product-1', name: '测试产品', price: 100, quantity: 1 }],
+    }) as never);
+
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body.error).toContain('停用');
+    expect(mocks.verifyAndPriceItems).not.toHaveBeenCalled();
+    expect(mocks.orderCreate).not.toHaveBeenCalled();
   });
 
   it('rejects frozen accounts before pricing', async () => {
@@ -711,6 +782,8 @@ describe('POST /api/orders', () => {
 
     const response = await POST(request({
       paymentMethod: 'bank_transfer',
+      invoiceTitle: '合成测试大学',
+      invoiceTaxId: '91110000000000001X',
       acceptedLegalIds: ['checkout-terms'],
       items: [{ productId: 'product-1', variantId: 'variant-1', catalogNumber: 'CAT-1-V', name: '测试产品', price: 100, quantity: 2 }],
     }) as never);
@@ -745,6 +818,8 @@ describe('POST /api/orders', () => {
 
     const response = await POST(request({
       paymentMethod: 'bank_transfer',
+      invoiceTitle: '合成测试大学',
+      invoiceTaxId: '91110000000000001X',
       acceptedLegalIds: ['checkout-terms'],
       items: [{ productId: 'product-1', catalogNumber: 'CAT-1', name: '测试产品', price: 100, quantity: 1 }],
     }) as never);

@@ -1,6 +1,10 @@
+import { isSecureProductImageSource } from '@/lib/product-image-source';
+import { getProductImageUrl } from '@/lib/productImage';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { parsePromotionDefinition, type PromotionDefinition } from '@/data/promotion-foundation';
 import { attachDisplayPrice, attachVariantsDisplayPrice } from '@/lib/product-display';
+import { computeBrandDefaultPrice, requiresBrandQuoteForProduct, type BrandPricingPolicy } from '@/lib/supplier-quote-policy';
+import { hasValidPromoPrice } from '@/lib/cart-promotions/matching';
 import { isOpenEndedPromotionEnd } from '@/lib/promotion-dates';
 import { promotionTimestamp } from '@/lib/promotion-timestamp-sql';
 import { HUB_DOMAINS, MAX_HUB_PAGE_SIZE } from '@/lib/unified-promotion-hub-types';
@@ -40,7 +44,10 @@ type BindingRow = {
   campaignId: string; productId: string; variantId: string | null; groupKey: string; name: string; brand: string;
   catalogNumber: string; category: string | null; subcategory: string | null; spec: string | null;
   salesUnit: string | null; imageUrl: string | null; pricingMode: string; inStock: number | boolean | bigint;
-  protectedPricing: number | boolean | bigint;
+  brandPolicyId: string | null;
+  brandIsActive: number | boolean | bigint | null;
+  brandDefaultDiscountRate: number | null;
+  brandSupplierQuoteRequiredAbove: number | null;
   price: number | null; originalPrice: number | null; promotionalPrice: number | null;
 };
 type PreviewRow = BindingRow & { campaignId: string; kind: 'main' | 'benefit'; domain: HubDomain; total: number | bigint; hasStock: number | bigint | boolean };
@@ -128,7 +135,10 @@ function bindingCte(campaigns: readonly Campaign[]): Prisma.Sql {
         CASE WHEN v.id IS NULL THEN p.promotionalPrice ELSE v.promotionalPrice END AS promotionalPrice,
         ${available} AS inStock,
         COALESCE(NULLIF(TRIM(p.subcategory), ''), NULLIF(TRIM(p.category), '')) AS facetCategory,
-        (policy.defaultDiscountRate IS NOT NULL OR policy.supplierQuoteRequiredAbove IS NOT NULL) AS protectedPricing,
+        policy.id AS brandPolicyId,
+        policy.isActive AS brandIsActive,
+        policy.defaultDiscountRate AS brandDefaultDiscountRate,
+        policy.supplierQuoteRequiredAbove AS brandSupplierQuoteRequiredAbove,
         CASE WHEN p.category = '仪器设备' THEN 'equipment'
              WHEN p.category IN (${Prisma.join(reagentCategories)}) THEN 'reagents'
              WHEN p.category IN (${Prisma.join(cultureCategories)}) OR p.subcategory IN (${Prisma.join(cultureSubcategories)}) THEN 'culture'
@@ -199,16 +209,40 @@ async function categoryFacets(client: HubReadClient, context: Prisma.Sql): Promi
   }));
 }
 
+function safeProductImage(row: Pick<BindingRow, 'imageUrl' | 'category' | 'subcategory'>): string | null {
+  return getProductImageUrl({
+    imageUrl: isSecureProductImageSource(row.imageUrl) ? row.imageUrl ?? undefined : undefined,
+    category: row.category ?? undefined,
+    subcategory: row.subcategory ?? undefined,
+  }) ?? null;
+}
+
 function toProduct(row: BindingRow, isFormalMember: boolean): HubProduct {
-  const { variantId, productId, catalogNumber, name, brand, category, subcategory, spec, salesUnit, imageUrl,
-    pricingMode, inStock, price, originalPrice, promotionalPrice, protectedPricing } = row;
-  const requiresInquiry = pricingMode === 'inquiry' || Boolean(protectedPricing);
+  const { variantId, productId, catalogNumber, name, brand, category, subcategory, spec, salesUnit,
+    pricingMode, inStock, price, originalPrice, promotionalPrice,
+    brandPolicyId, brandIsActive, brandDefaultDiscountRate, brandSupplierQuoteRequiredAbove } = row;
+  const brandPolicy: BrandPricingPolicy | null = brandPolicyId != null
+    ? {
+        id: brandPolicyId,
+        isActive: brandIsActive == null ? true : Boolean(Number(brandIsActive)),
+        defaultDiscountRate: brandDefaultDiscountRate,
+        supplierQuoteRequiredAbove: brandSupplierQuoteRequiredAbove,
+      }
+    : null;
+  const requiresInquiry = pricingMode === 'inquiry' || requiresBrandQuoteForProduct(brandPolicy, originalPrice, promotionalPrice);
+  const brandDefaultPrice = !requiresInquiry && brandPolicy?.defaultDiscountRate != null
+    ? computeBrandDefaultPrice(originalPrice, brandPolicy.defaultDiscountRate)
+    : null;
+  const effectivePrice = brandDefaultPrice ?? price;
+  const effectivePromotionalPrice = brandDefaultPrice != null && hasValidPromoPrice(promotionalPrice) && promotionalPrice! >= brandDefaultPrice
+    ? null
+    : promotionalPrice;
   const displayPrice = requiresInquiry ? null : variantId === null
-    ? attachDisplayPrice({ price, originalPrice, promotionalPrice, brand }, isFormalMember).displayPrice
-    : attachVariantsDisplayPrice([{ price, originalPrice, promotionalPrice }], isFormalMember)[0].displayPrice ?? null;
-  return { variantId, productId, catalogNumber, name, brand, category, subcategory, spec, salesUnit, imageUrl,
+    ? attachDisplayPrice({ price: effectivePrice, originalPrice, promotionalPrice: effectivePromotionalPrice, brand }, isFormalMember).displayPrice
+    : attachVariantsDisplayPrice([{ price: effectivePrice, originalPrice, promotionalPrice: effectivePromotionalPrice }], isFormalMember)[0].displayPrice ?? null;
+  return { variantId, productId, catalogNumber, name, brand, category, subcategory, spec, salesUnit, imageUrl: safeProductImage(row),
     pricingMode, inStock: Boolean(inStock), displayPrice, requiresInquiry,
-    canAdd: Boolean(inStock) && !requiresInquiry && (price ?? 0) > 0 };
+    canAdd: Boolean(inStock) && !requiresInquiry && ((effectivePrice ?? 0) > 0 || hasValidPromoPrice(promotionalPrice)) };
 }
 
 function page<T>(items: T[], number: number, pageSize: number, total: number | bigint = 0): HubPage<T> {
@@ -299,10 +333,10 @@ async function campaignCards(client: HubReadClient, campaigns: Campaign[], isFor
   if (!campaigns.length) return [];
   const rows = await client.$queryRaw<PreviewRow[]>(Prisma.sql`${bindingCte(campaigns)}, sides AS (
     SELECT campaignId, 'main' AS kind, productId, variantId, catalogNumber, name, brand, category, subcategory,
-      spec, salesUnit, imageUrl, pricingMode, inStock, protectedPricing, price, originalPrice, promotionalPrice, groupKey, domain
+      spec, salesUnit, imageUrl, pricingMode, inStock, brandPolicyId, brandIsActive, brandDefaultDiscountRate, brandSupplierQuoteRequiredAbove, price, originalPrice, promotionalPrice, groupKey, domain
     FROM bindings WHERE isMain
     UNION ALL SELECT campaignId, 'benefit', productId, variantId, catalogNumber, name, brand, category, subcategory,
-      spec, salesUnit, imageUrl, pricingMode, inStock, protectedPricing, price, originalPrice, promotionalPrice, groupKey, domain
+      spec, salesUnit, imageUrl, pricingMode, inStock, brandPolicyId, brandIsActive, brandDefaultDiscountRate, brandSupplierQuoteRequiredAbove, price, originalPrice, promotionalPrice, groupKey, domain
     FROM bindings WHERE isBenefit
   ), ranked AS (
     SELECT *, COUNT(*) OVER (PARTITION BY campaignId, kind) AS total,
@@ -321,11 +355,12 @@ async function campaignCards(client: HubReadClient, campaigns: Campaign[], isFor
     const main = matches.filter(({ kind }) => kind === 'main');
     const benefit = matches.filter(({ kind }) => kind === 'benefit');
     const mainTotal = Number(main[0]?.total ?? 0);
-    const preview = ({ catalogNumber, name, imageUrl }: PreviewRow) => ({
-      catalogNumber, name, ...(imageUrl?.trim() ? { imageUrl: imageUrl.trim() } : {}),
-    });
-    const resolvedImage = main.find((row) => row.imageUrl?.trim())?.imageUrl?.trim()
-      ?? benefit.find((row) => row.imageUrl?.trim())?.imageUrl?.trim() ?? null;
+    const preview = (row: PreviewRow) => {
+      const imageUrl = safeProductImage(row);
+      return { catalogNumber: row.catalogNumber, name: row.name, ...(imageUrl ? { imageUrl } : {}) };
+    };
+    const imageRow = [...main, ...benefit].find((row) => isSecureProductImageSource(row.imageUrl)) ?? main[0] ?? benefit[0];
+    const resolvedImage = imageRow ? safeProductImage(imageRow) : null;
     let directAdd: HubDirectAdd | null = null;
     if (type === 'same-sku-1yuan' && mainTotal === 1 && main[0]) {
       directAdd = { product: toProduct(main[0], isFormalMember), quantity: definition.groups[0]?.quantity ?? 2 };

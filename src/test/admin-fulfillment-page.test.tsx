@@ -176,8 +176,8 @@ function mockAdmin(permissions: string[] | Promise<string[]>, startingInbound = 
 async function openAdminFulfillment() {
   render(<AdminOrdersPage/>);
   fireEvent.click((await screen.findAllByText(orderId))[0]);
-  fireEvent.click((await screen.findAllByRole('button', { name: '查看履约物流' }))[0]);
-  return within(screen.getAllByRole('region', { name: '履约物流' })[0]);
+  fireEvent.click(await screen.findByRole('tab', { name: /发货与物流/ }));
+  return within((await screen.findAllByRole('region', { name: '履约物流' }))[0]);
 }
 
 function fill(scope: ReturnType<typeof within>, label: string | RegExp, value: string) {
@@ -198,7 +198,14 @@ function previewField(scope: ReturnType<typeof within>, label: string, value: st
 async function verifyWithDialog(operations: OperationRequest[]) {
   const preview = within(await screen.findByRole('region', { name: '物流操作预览' }));
   fireEvent.click(preview.getByRole('button', { name: '确认并验证身份' }));
-  const dialog = within(await screen.findByRole('dialog'));
+  const mfaDialogEl = await waitFor(() => {
+    const match = screen
+      .getAllByRole('dialog')
+      .find((el) => el.getAttribute('aria-labelledby') === 'security-step-up-title');
+    expect(match).toBeDefined();
+    return match!;
+  });
+  const dialog = within(mfaDialogEl);
   const start = await dialog.findByRole('button', { name: '开始验证' });
   expect(operations.map(operation => operation.stage)).toEqual(['preview']);
   fireEvent.click(start);
@@ -226,9 +233,9 @@ describe('fulfillment in the existing order pages', () => {
     expect(panel.queryByText('办理本包裹')).toBeNull();
     expect(panel.queryByText('登记采购发货或转发')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '待核物流通知' }));
+    fireEvent.click(screen.getByRole('tab', { name: /待核物流/ }));
     const queue = within(screen.getByRole('region', { name: '待核物流通知' }));
-    expect(await queue.findByText(new RegExp(notice.reference))).toBeInTheDocument();
+    expect((await queue.findAllByText(new RegExp(notice.reference))).length).toBeGreaterThan(0);
     expect(queue.getByText(/按运单核对原订单/)).toBeInTheDocument();
     expect(operations).toEqual([]);
   });

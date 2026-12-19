@@ -59,7 +59,8 @@ describe('POST /api/points/redeem', () => {
     db.exec('DELETE FROM PointsProduct');
     db.exec('DELETE FROM User');
     setSession('u1', 'u1@test.com');
-    seedUser(db, { id: 'u1', email: 'u1@test.com', points: 1000, tier: 'tier-2' });
+    seedUser(db, { id: 'u1', email: 'u1@test.com', points: 500, tier: 'tier-2' });
+    db.prepare('UPDATE User SET rebate_points = 1000 WHERE id = ?').run('u1');
   });
 
   it('redeems virtual product: subtracts points + creates redemption + log + notification', async () => {
@@ -72,10 +73,12 @@ describe('POST /api/points/redeem', () => {
     expect(res.status).toBe(200);
     expect(json.success).toBe(true);
     expect(json.newPoints).toBe(800);
+    expect(json.newRebatePoints).toBe(800);
     expect(json.newTier).toBeUndefined();
 
-    const u1 = db.prepare('SELECT points FROM User WHERE id = ?').get('u1') as { points: number };
-    expect(u1.points).toBe(800);
+    const u1 = db.prepare('SELECT rebate_points AS rebatePoints, points FROM User WHERE id = ?').get('u1') as { rebatePoints: number; points: number };
+    expect(u1.rebatePoints).toBe(800);
+    expect(u1.points).toBe(500);
     const p1 = db.prepare('SELECT stock FROM PointsProduct WHERE id = ?').get('p1') as { stock: number };
     expect(p1.stock).toBe(9);
 
@@ -85,10 +88,11 @@ describe('POST /api/points/redeem', () => {
     expect(redemptions[0].pointsCost).toBe(200);
     expect(redemptions[0].status).toBe('pending');
 
-    const logs = db.prepare('SELECT * FROM PointsLog').all() as Array<{ delta: number; type: string }>;
+    const logs = db.prepare('SELECT delta, type, wallet_type AS walletType FROM PointsLog').all() as Array<{ delta: number; type: string; walletType: string }>;
     expect(logs).toHaveLength(1);
     expect(logs[0].delta).toBe(-200);
     expect(logs[0].type).toBe('redemption');
+    expect(logs[0].walletType).toBe('rebate_points');
 
     const notifs = db.prepare('SELECT * FROM Notification').all() as Array<{ email: string; type: string }>;
     expect(notifs).toHaveLength(1);
@@ -100,7 +104,7 @@ describe('POST /api/points/redeem', () => {
     const db = getTestDb();
     // u1 1000 points, cost 900 → 100 points remaining → still tier-2
     // need 101 to upgrade to tier-3, so: u1 200 → cost 50 → 150 → tier-3
-    db.prepare('UPDATE User SET points = ? WHERE id = ?').run(200, 'u1');
+    db.prepare('UPDATE User SET rebate_points = ? WHERE id = ?').run(200, 'u1');
     seedProduct(db, { id: 'p1', name: '小礼品', pointsCost: 50, stock: 5 });
 
     const res = await POST(makeRequest({ productId: 'p1' }) as NextRequest);
@@ -202,7 +206,7 @@ describe('POST /api/points/redeem', () => {
 
   it('returns 409 if user has insufficient points', async () => {
     const db = getTestDb();
-    db.prepare('UPDATE User SET points = 50 WHERE id = ?').run('u1');
+    db.prepare('UPDATE User SET rebate_points = 50 WHERE id = ?').run('u1');
     seedProduct(db, { id: 'p1', name: '贵', pointsCost: 100, stock: 5 });
 
     const res = await POST(makeRequest({ productId: 'p1' }) as NextRequest);
@@ -212,7 +216,7 @@ describe('POST /api/points/redeem', () => {
 
   it('returns 409 when concurrent redeems exceed balance (only one succeeds)', async () => {
     const db = getTestDb();
-    db.prepare('UPDATE User SET points = ? WHERE id = ?').run(100, 'u1');
+    db.prepare('UPDATE User SET rebate_points = ? WHERE id = ?').run(100, 'u1');
     seedProduct(db, { id: 'p1', name: '百积分', pointsCost: 100, stock: 10 });
 
     const [resA, resB] = await Promise.all([
@@ -223,8 +227,8 @@ describe('POST /api/points/redeem', () => {
     const statuses = [resA.status, resB.status].sort();
     expect(statuses).toEqual([200, 409]);
 
-    const u1 = db.prepare('SELECT points FROM User WHERE id = ?').get('u1') as { points: number };
-    expect(u1.points).toBe(0);
+    const u1 = db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u1') as { rebatePoints: number };
+    expect(u1.rebatePoints).toBe(0);
     const redemptions = db.prepare('SELECT COUNT(*) AS c FROM PointsRedemption').get() as { c: number };
     expect(redemptions.c).toBe(1);
   });

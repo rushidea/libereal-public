@@ -10,6 +10,24 @@ import { NextRequest } from 'next/server';
 import { getTestDb, closeTestDb, seedUser, clearAllTables } from './db-helpers';
 
 const authMock = auth as unknown as Mock;
+const beforeInquiryTransaction = vi.hoisted(() => vi.fn());
+const sendAdminOperationalEmailMock = vi.hoisted(() =>
+  vi.fn(async () => ({ ok: true, provider: 'console' as const, skipped: true })),
+);
+
+vi.mock('@/lib/mail', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/mail')>();
+  return { ...actual, sendAdminOperationalEmail: sendAdminOperationalEmailMock };
+});
+
+vi.mock('@/data/inquiry-order-number', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/data/inquiry-order-number')>();
+  const withUniqueInquiryPublicId: typeof actual.withUniqueInquiryPublicId = (db, run, token) => {
+    beforeInquiryTransaction();
+    return actual.withUniqueInquiryPublicId(db, run, token);
+  };
+  return { ...actual, withUniqueInquiryPublicId };
+});
 
 function seedInquiry(userId: string, id: string) {
   const db = getTestDb();
@@ -23,7 +41,7 @@ function seedProduct() {
   const db = getTestDb();
   db.prepare(`
     INSERT INTO Product (id, catalogNumber, name, brand, price, applications, reactivity, inStock, promotion, hazardous, createdAt, updatedAt)
-    VALUES ('prod_1', 'CAT-1', 'Server Priced Product', 'CST', 123, '[]', '[]', 1, 0, 0, datetime('now'), datetime('now'))
+    VALUES ('prod_1', 'CAT-1', 'Server Priced Product', 'SynBio', 123, '[]', '[]', 1, 0, 0, datetime('now'), datetime('now'))
   `).run();
 }
 
@@ -61,6 +79,7 @@ describe('POST /api/inquiry', () => {
   beforeAll(() => { getTestDb(); });
   afterAll(() => { closeTestDb(); });
   beforeEach(() => {
+    beforeInquiryTransaction.mockReset();
     const db = getTestDb();
     clearAllTables(db);
     db.exec(`
@@ -73,6 +92,17 @@ describe('POST /api/inquiry', () => {
     `);
     db.exec('DELETE FROM _rate_limits');
     seedProduct();
+  });
+
+  it('refuses an inquiry if the customer was deactivated after pricing', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'real_user', email: 'real@test.com' });
+    authMock.mockResolvedValue({ user: { id: 'real_user', email: 'real@test.com', role: 'customer', sessionId: 'test' } });
+    beforeInquiryTransaction.mockImplementationOnce(() => db.exec("UPDATE User SET deactivatedAt=CURRENT_TIMESTAMP"));
+    const res = await inquiryPOST(makeReq(validBody({}), '10.0.0.1'));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'ACCOUNT_DEACTIVATED' });
+    expect(db.prepare('SELECT count(*) FROM Inquiry').pluck().get()).toBe(0);
   });
 
   it('binds the inquiry to the authenticated user, ignoring client-submitted userId', async () => {
@@ -260,5 +290,98 @@ describe('POST /api/inquiry', () => {
     const item = db.prepare('SELECT unitPrice, lineTotal FROM InquiryItem ORDER BY createdAt DESC LIMIT 1')
       .get() as { unitPrice: number | null; lineTotal: number | null };
     expect(item).toEqual({ unitPrice: null, lineTotal: null });
+  });
+
+  it.each(['unlisted', 'deleted', 'hazardous', 'inactive-package'])('rejects a catalog inquiry for a %s item', async (state) => {
+    const db = getTestDb();
+    seedUser(db, { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer' });
+    authMock.mockResolvedValue({ user: { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer', sessionId: 'catalog-session' } });
+    let body = validBody();
+    if (state === 'inactive-package') {
+      db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, isActive) VALUES ('inactive', 'prod_1', 'CAT-PACK', '盒', 250, 0)").run();
+      body = validBody({ items: [{ productId: 'prod_1', catalogNumber: 'CAT-PACK', variantId: 'inactive', name: '合成规格', price: 0, quantity: 1 }] });
+    } else {
+      db.prepare('UPDATE Product SET isListed = ?, deletedAt = ?, hazardous = ? WHERE id = ?')
+        .run(state === 'unlisted' ? 0 : 1, state === 'deleted' ? new Date().toISOString() : null, state === 'hazardous' ? 1 : 0, 'prod_1');
+    }
+    const response = await inquiryPOST(makeReq(body, '10.0.15.11'));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining('无法提交询价') });
+    expect(db.prepare('SELECT COUNT(*) AS count FROM Inquiry').get()).toEqual({ count: 0 });
+  });
+
+  it('rechecks a catalog-only inquiry if the product is unlisted after lookup', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer' });
+    authMock.mockResolvedValue({ user: { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer', sessionId: 'catalog-session' } });
+    db.prepare("UPDATE Product SET pricingMode = 'inquiry' WHERE id = 'prod_1'").run();
+    beforeInquiryTransaction.mockImplementationOnce(() => db.prepare('UPDATE Product SET isListed = 0 WHERE id = ?').run('prod_1'));
+    const response = await inquiryPOST(makeReq(validBody({ items: [{ catalogNumber: 'CAT-1', brand: 'SynBio', name: '目录询价', price: 0, quantity: 1 }] }), '10.0.15.12'));
+    expect(beforeInquiryTransaction).toHaveBeenCalledOnce();
+    expect(response.status).toBe(400);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM Inquiry').get()).toEqual({ count: 0 });
+  });
+
+  it('keeps genuinely free-text inquiry lines unpriced and unlinked', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer' });
+    authMock.mockResolvedValue({ user: { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer', sessionId: 'catalog-session' } });
+    const response = await inquiryPOST(makeReq(validBody({ items: [{ productId: 'legacy-text-reference', catalogNumber: 'CUSTOM-X', name: '自由询价', price: 0, quantity: 1 }] }), '10.0.15.13'));
+    expect(response.status).toBe(200);
+    expect(db.prepare('SELECT productId, catalogNumber, unitPrice FROM InquiryItem').get()).toEqual({ productId: null, catalogNumber: 'CUSTOM-X', unitPrice: null });
+  });
+
+  it('retains the canonical product and variant IDs for a quote-required catalog package', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer' });
+    authMock.mockResolvedValue({ user: { id: 'catalog_buyer', email: 'buyer@test.com', role: 'customer', sessionId: 'catalog-session' } });
+    db.prepare("UPDATE Product SET pricingMode = 'inquiry' WHERE id = 'prod_1'").run();
+    db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('priced-pack', 'prod_1', 'CAT-1', '盒', 250)").run();
+    const body = validBody({ items: [{ productId: 'prod_1', variantId: 'priced-pack', catalogNumber: 'CAT-1', brand: 'SynBio', name: '规格询价', price: 0, quantity: 1 }] });
+    expect((await inquiryPOST(makeReq(body, '10.0.15.14'))).status).toBe(200);
+    const row = db.prepare('SELECT productId, unitPrice, metadata FROM InquiryItem').get() as { metadata: string };
+    expect(row).toMatchObject({ productId: 'prod_1', unitPrice: null });
+    expect(JSON.parse(row.metadata)).toMatchObject({ variantId: 'priced-pack' });
+  });
+
+  it('does not log or email plaintext customer PII on inquiry creation', async () => {
+    const db = getTestDb();
+    seedUser(db, { id: 'pii_check_user', email: 'buyer@test.com', role: 'customer' });
+    authMock.mockResolvedValue({
+      user: { id: 'pii_check_user', email: 'buyer@test.com', name: 'PII User', role: 'customer', sessionId: 'pii-session' },
+    });
+    sendAdminOperationalEmailMock.mockClear();
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    try {
+      const response = await inquiryPOST(
+        makeReq(
+          validBody({
+            name: '王五测试客户',
+            email: 'wangwu-secret@lab.example',
+            phone: '13912349876',
+            institution: '保密生物实验室',
+          }),
+          '10.0.15.99',
+        ),
+      );
+      expect(response.status).toBe(200);
+
+      expect(sendAdminOperationalEmailMock).toHaveBeenCalledTimes(1);
+      const emailPayload = JSON.stringify(sendAdminOperationalEmailMock.mock.calls);
+      expect(emailPayload).not.toContain('王五测试客户');
+      expect(emailPayload).not.toContain('wangwu-secret@lab.example');
+      expect(emailPayload).not.toContain('13912349876');
+      expect(emailPayload).not.toContain('保密生物实验室');
+
+      const logOutput = logSpy.mock.calls.flat().join('\n');
+      expect(logOutput).not.toContain('王五测试客户');
+      expect(logOutput).not.toContain('wangwu-secret@lab.example');
+      expect(logOutput).not.toContain('13912349876');
+      expect(logOutput).not.toContain('保密生物实验室');
+      expect(logOutput).toContain('inquiry_created');
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });

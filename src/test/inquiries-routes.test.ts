@@ -7,14 +7,15 @@ vi.mock('@/lib/auth', () => ({
 }));
 
 import { GET as inquiriesGET } from '@/app/api/inquiries/route';
+import { POST as inquiryPOST } from '@/app/api/inquiry/route';
 import { POST as quotePOST } from '@/app/api/inquiries/[id]/quote/route';
+import { auth } from '@/lib/auth';
 import { POST as confirmQuotePOST } from '@/app/api/orders/[id]/confirm-items/route';
 import { PATCH as archivePATCH } from '@/app/api/admin/inquiries/archive/route';
 import { GET as archivedGET } from '@/app/api/admin/inquiries/archived/route';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getTestDb, closeTestDb, seedAdmin, seedUser, clearAllTables } from './db-helpers';
-import { calculateOrderPoints } from '@/lib/points';
 
 function seedInquiry(db: ReturnType<typeof getTestDb>, inquiry: {
   id: string;
@@ -453,6 +454,8 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
     const db = getTestDb();
     clearAllTables(db);
     seedAdmin(db);
+    db.prepare("INSERT INTO Product (id, catalogNumber, name, brand, price, updatedAt) VALUES ('p1', 'SYNTH', 'A', '示例', 150, datetime('now'))").run();
+    db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('variant-10ml', 'p1', 'SYNTH-10ML', '10 mL', 150)").run();
     seedInquiry(db, {
       id: 'metadata-inquiry',
       name: '元数据客户',
@@ -479,6 +482,128 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
     expect(confirmResponse.status).toBe(200);
     const orderItem = db.prepare('SELECT metadata FROM OrderItem LIMIT 1').get() as { metadata: string | null };
     expect(JSON.parse(orderItem.metadata ?? '{}')).toMatchObject({ variantId: 'variant-10ml', spec: '10 mL', unit: '盒' });
+  });
+
+  function seedPackage() {
+    const db = getTestDb();
+    db.prepare("INSERT INTO Product (id, catalogNumber, name, brand, price, stockQuantity, updatedAt) VALUES ('p1', 'SYNTH', '合成商品', '示例', 150, 100, datetime('now'))").run();
+    db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('pack', 'p1', 'SYNTH-10ML', '10 mL', 200)").run();
+    return db;
+  }
+
+  it.each(['explicit variant', 'inquiry item ID', 'position'])('confirms a distinct package SKU across inquiry, quote and order using %s', async (identity) => {
+    const db = seedPackage();
+    seedUser(db, { id: 'buyer-pack', email: 'pack@example.test', role: 'customer' });
+    const buyer = { user: { id: 'buyer-pack', email: 'pack@example.test', role: 'customer', sessionId: 'pack-session' }, expires: new Date(Date.now() + 3600000).toISOString() };
+    vi.mocked(auth).mockResolvedValueOnce(buyer as never);
+    const packageLine = { productId: 'p1', variantId: 'pack', catalogNumber: 'SYNTH-10ML', brand: '示例', name: '合成商品', quantity: 2, price: 0 };
+    const inquiryResponse = await inquiryPOST(new NextRequest('http://localhost/api/inquiry', {
+      method: 'POST', body: JSON.stringify({
+        name: '示例客户', email: 'pack@example.test', phone: '13800000000', institution: '示例单位',
+        items: identity === 'inquiry item ID' ? [{ name: '自由询价', quantity: 1, price: 0 }, packageLine] : [packageLine],
+      }),
+    }));
+    expect(inquiryResponse.status).toBe(200);
+    const { id } = await inquiryResponse.json();
+    const original = db.prepare('SELECT id, productId, catalogNumber, metadata FROM InquiryItem WHERE inquiryId = ? AND productId = ?').get(id, 'p1') as { id: string; metadata: string };
+    expect(original).toMatchObject({ productId: 'p1', catalogNumber: 'SYNTH-10ML' });
+    expect(JSON.parse(original.metadata)).toMatchObject({ variantId: 'pack' });
+
+    const quotedLine = { price: 210, quantity: 2, ...(identity === 'explicit variant' ? packageLine : {}), ...(identity === 'inquiry item ID' ? { inquiryItemId: original.id } : {}) };
+    const quoteResponse = await quotePOST(makeReq(id, { items: [{ ...quotedLine, price: 210 }], confirmWarnings: true }), { params: Promise.resolve({ id }) });
+    expect(quoteResponse.status).toBe(200);
+    const quoteItem = db.prepare('SELECT inquiryItemId, productId, catalogNumber, metadata FROM QuoteItem WHERE inquiryItemId = ?').get(original.id) as { metadata: string };
+    expect(quoteItem).toMatchObject({ productId: 'p1', catalogNumber: 'SYNTH-10ML', inquiryItemId: original.id });
+    expect(JSON.parse(quoteItem.metadata)).toMatchObject({ variantId: 'pack' });
+
+    vi.mocked(auth).mockResolvedValueOnce(buyer as never);
+    const confirmed = await confirmQuotePOST(new NextRequest(`http://localhost/api/orders/${id}/confirm-items`, {
+      method: 'POST', body: JSON.stringify({ itemIndices: [0], quantities: { 0: 2 }, acceptedLegalIds: ['site-sales-terms', 'customer-purchase'] }),
+    }), { params: Promise.resolve({ id }) });
+    expect(confirmed.status).toBe(200);
+    const orderItem = db.prepare('SELECT productId, catalogNumber, metadata, unitPrice FROM OrderItem WHERE orderId = ?').get((await confirmed.json()).orderId) as { metadata: string };
+    expect(orderItem).toMatchObject({ productId: 'p1', catalogNumber: 'SYNTH-10ML', unitPrice: 210 });
+    expect(JSON.parse(orderItem.metadata)).toMatchObject({ variantId: 'pack' });
+  });
+
+  it.each(['inactive', 'insufficient', 'ambiguous', 'sufficient'])('handles a legacy quote with a %s package and no variantId', async (state) => {
+    const db = seedPackage();
+    const quote = await quotePOST(makeReq('i1', {
+      items: [{ productId: 'p1', variantId: 'pack', catalogNumber: 'SYNTH-10ML', name: '合成商品', price: 200, quantity: 2 }],
+      confirmWarnings: true,
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(quote.status).toBe(200);
+    db.prepare('UPDATE QuoteItem SET metadata = ?').run(JSON.stringify({ spec: '10 mL' }));
+    const stock = state === 'insufficient' ? 1 : 3;
+    db.prepare("INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, updatedAt) VALUES ('own_only', 'pack-stock', 'p1', 'pack', ?, ?, datetime('now'))").run(stock, stock);
+    if (state === 'inactive') db.prepare("UPDATE ProductVariant SET isActive = 0 WHERE id = 'pack'").run();
+    if (state === 'ambiguous') db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('other-pack', 'p1', 'SYNTH-10ML', '10 mL', 200)").run();
+    const response = await confirmQuotePOST(new NextRequest('http://localhost/api/orders/i1/confirm-items', {
+      method: 'POST', body: JSON.stringify({ itemIndices: [0], quantities: { 0: 2 } }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    const result = await response.json();
+    if (state === 'sufficient') {
+      expect(response.status).toBe(200);
+      const item = db.prepare('SELECT productId, metadata FROM OrderItem WHERE orderId = ?').get(result.orderId) as { productId: string; metadata: string };
+      expect(item.productId).toBe('p1');
+      expect(JSON.parse(item.metadata)).toMatchObject({ variantId: 'pack', spec: '10 mL' });
+      expect(db.prepare("SELECT availableQuantity, reservedQuantity FROM InventoryAccount WHERE id = 'pack-stock'").get()).toEqual({ availableQuantity: 1, reservedQuantity: 2 });
+    } else {
+      expect(response.status).toBe(400);
+      expect(result).toMatchObject(state === 'insufficient' ? { code: 'VARIANT_INSUFFICIENT_STOCK' } : { catalogNumber: 'SYNTH-10ML' });
+      expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 0 });
+      expect(db.prepare('SELECT orderedQty FROM QuoteItem').get()).toEqual({ orderedQty: 0 });
+    }
+  });
+
+  it.each([
+    { state: '停用匹配', spec: '10 mL', active: false },
+    { state: '重复规格歧义', spec: '10 mL', extraSpec: '10 ML' },
+    { state: '缺少规格且父商品有规格', parentSpec: '1 mL' },
+    { state: '规格不匹配', spec: '99 mL', parentSpec: '1 mL' },
+    { state: '规格库存不足', spec: '10 mL', stock: 1, code: 'VARIANT_INSUFFICIENT_STOCK' },
+    { state: '规格唯一命中且库存充足', spec: ' 10 ml ', extraSpec: '20 mL', reserve: true },
+    { state: '父商品无规格且仅有一个包装', reserve: true },
+    { state: '父商品自身规格', spec: ' 1 Ml ', parentSpec: '1 mL', parent: true },
+    { state: '纯父商品', parent: true, noVariants: true },
+  ])('handles a same-catalog legacy quote ($state)', async ({ spec, parentSpec, active = true, extraSpec, stock = 3, code, reserve, parent, noVariants }) => {
+    const db = seedPackage();
+    const quote = await quotePOST(makeReq('i1', {
+      items: [{ productId: 'p1', variantId: 'pack', catalogNumber: 'SYNTH-10ML', name: '合成商品', price: 200, quantity: 2 }],
+      confirmWarnings: true,
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    expect(quote.status).toBe(200);
+    db.prepare("UPDATE QuoteItem SET catalogNumber = 'SYNTH', metadata = ?").run(JSON.stringify({ spec }));
+    db.prepare("UPDATE Product SET spec = ? WHERE id = 'p1'").run(parentSpec ?? null);
+    db.prepare("UPDATE ProductVariant SET catalogNumber = 'SYNTH', isActive = ? WHERE id = 'pack'").run(Number(active));
+    if (extraSpec) db.prepare("INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price) VALUES ('other-pack', 'p1', 'SYNTH', ?, 200)").run(extraSpec);
+    if (noVariants) db.prepare("DELETE FROM ProductVariant WHERE id = 'pack'").run();
+    else db.prepare("INSERT INTO InventoryAccount (stockMode, id, productId, variantId, actualQuantity, availableQuantity, updatedAt) VALUES ('own_only', 'pack-stock', 'p1', 'pack', ?, ?, datetime('now'))").run(stock, stock);
+    const confirm = () => confirmQuotePOST(new NextRequest('http://localhost/api/orders/i1/confirm-items', {
+      method: 'POST', body: JSON.stringify({ itemIndices: [0], quantities: { 0: 2 } }),
+    }), { params: Promise.resolve({ id: 'i1' }) });
+    if (parent) {
+      db.prepare("UPDATE Product SET stockQuantity = 1 WHERE id = 'p1'").run();
+      const insufficient = await confirm();
+      expect(insufficient.status).toBe(409);
+      expect(await insufficient.json()).toMatchObject({ code: 'INSUFFICIENT_STOCK' });
+      db.prepare("UPDATE Product SET stockQuantity = 3 WHERE id = 'p1'").run();
+    }
+    const response = await confirm();
+    if (reserve || parent) {
+      expect(response.status).toBe(200);
+      const order = db.prepare('SELECT productId, metadata FROM OrderItem').get() as { productId: string; metadata: string | null };
+      expect(order.productId).toBe('p1');
+      const metadata = JSON.parse(order.metadata ?? '{}');
+      expect(metadata.variantId).toBe(reserve ? 'pack' : undefined);
+      if (!noVariants) expect(db.prepare("SELECT availableQuantity, reservedQuantity FROM InventoryAccount WHERE id = 'pack-stock'").get())
+        .toEqual(reserve ? { availableQuantity: 1, reservedQuantity: 2 } : { availableQuantity: 3, reservedQuantity: 0 });
+    } else {
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject(code ? { code } : { catalogNumber: 'SYNTH' });
+      expect(db.prepare('SELECT COUNT(*) AS count FROM "Order"').get()).toEqual({ count: 0 });
+      expect(db.prepare('SELECT orderedQty FROM QuoteItem').get()).toEqual({ orderedQty: 0 });
+    }
   });
 
   it('rejects duplicate item indices before changing quote quantities', async () => {
@@ -561,9 +686,10 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
     expect(confirmation.action).toBe('partial_accept');
     expect(JSON.parse(confirmation.details).items[0]).toMatchObject({ quotedQuantity: 2, orderedQuantity: 1, quantity: 1 });
     const event = db.prepare('SELECT metadata FROM OrderEvent').get() as { metadata: string };
-    const metadata = JSON.parse(event.metadata) as { pointsBasisAmount: number; earnablePoints: number; pointsRedeemed: number };
+    const metadata = JSON.parse(event.metadata) as { pointsBasisAmount: number; pointsMode: string; earnablePoints: number; pointsRedeemed: number };
     expect(metadata.pointsBasisAmount).toBe(1000);
-    expect(metadata.earnablePoints).toBe(calculateOrderPoints(1000));
+    expect(metadata.pointsMode).toBe('legacy_none');
+    expect(metadata.earnablePoints).toBe(0);
     expect(metadata.pointsRedeemed).toBe(0);
   });
 
@@ -834,6 +960,8 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
         acceptanceAttemptId: 'accept-reagent-51',
         acceptedLegalIds: ['site-sales-terms', 'customer-purchase'],
         paymentMethod: 'bank_transfer',
+        invoiceTitle: '合成测试大学',
+        invoiceTaxId: '91110000000000001X',
       }),
     }), { params: Promise.resolve({ id: 'i1' }) });
     expect(accepted.status).toBe(200);

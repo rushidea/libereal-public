@@ -1,26 +1,46 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireAdmin } from '@/lib/session';
 import { alignBrandDiscountsPayload } from '@/lib/discount-brand-align';
+import {
+  authorizePricingWriteRequest,
+  ensurePricingWriteSession,
+  parseTemplateDiscountRate,
+} from '@/lib/admin-pricing-write-auth';
 
 export async function PUT(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const user = await requireAdmin('pricing.write');
-  if (user instanceof NextResponse) return user;
+  const preliminary = await ensurePricingWriteSession();
+  if (preliminary instanceof NextResponse) return preliminary;
 
   try {
     const { id: paramId } = await context.params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: '请求内容格式无效' }, { status: 400 });
+    }
+    const auth = await authorizePricingWriteRequest(request, body);
+    if (auth instanceof NextResponse) return auth;
+
+    const { name, discountRate, brandDiscounts, description } = body as {
+      id?: unknown;
+      name?: unknown;
+      discountRate?: unknown;
+      brandDiscounts?: unknown;
+      description?: unknown;
+    };
     const id = (typeof body.id === 'string' && body.id) || paramId;
-    const { name, discountRate, brandDiscounts, description } = body;
 
     if (!id) {
       return NextResponse.json({ error: '缺少模板ID' }, { status: 400 });
     }
     if (!name || typeof name !== 'string' || name.trim() === '') {
       return NextResponse.json({ error: '模板名称不能为空' }, { status: 400 });
+    }
+    const parsedRate = parseTemplateDiscountRate(discountRate);
+    if (!parsedRate.ok) {
+      return NextResponse.json({ error: parsedRate.error }, { status: 400 });
     }
 
     const existing = await prisma.discountTemplate.findUnique({ where: { id }, select: { id: true } });
@@ -29,14 +49,16 @@ export async function PUT(
     }
 
     const { serialized, result } = await alignBrandDiscountsPayload(prisma, brandDiscounts);
+    const consumeErr = await auth.consume();
+    if (consumeErr) return consumeErr;
 
     await prisma.discountTemplate.update({
       where: { id },
       data: {
         name: name.trim(),
-        discountRate: discountRate ?? null,
+        discountRate: parsedRate.value,
         brandDiscounts: serialized ?? '{}',
-        description: description?.trim() ?? null,
+        description: typeof description === 'string' && description.trim() ? description.trim() : null,
       },
     });
 
@@ -55,8 +77,8 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  const user = await requireAdmin('pricing.write');
-  if (user instanceof NextResponse) return user;
+  const auth = await authorizePricingWriteRequest(request);
+  if (auth instanceof NextResponse) return auth;
 
   try {
     const { id: paramId } = await context.params;
@@ -71,6 +93,9 @@ export async function DELETE(
     if (!existing) {
       return NextResponse.json({ error: '模板不存在' }, { status: 404 });
     }
+
+    const consumeErr = await auth.consume();
+    if (consumeErr) return consumeErr;
 
     await prisma.discountTemplate.delete({ where: { id } });
     return NextResponse.json({ success: true });

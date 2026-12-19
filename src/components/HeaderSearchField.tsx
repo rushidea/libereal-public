@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type RefObject } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Loader2, Search } from 'lucide-react';
+import { Loader2, Search, X } from 'lucide-react';
 import { useProductSearchSuggestions } from '@/hooks/useProductSearchSuggestions';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -11,6 +11,7 @@ interface HeaderSearchFieldProps {
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
+  onClear?: () => void;
   onEscape?: () => void;
   enableSuggestions?: boolean;
   wrapperClassName?: string;
@@ -25,12 +26,13 @@ export default function HeaderSearchField({
   value,
   onChange,
   onSubmit,
+  onClear,
   onEscape,
   enableSuggestions = true,
   wrapperClassName = 'relative w-full',
   inputClassName = uiSurfaces.input,
   inputRef,
-  placeholder = '搜索产品名称、货号、CD号、CAS号...',
+  placeholder = '搜索产品名称、CD号、CAS号、货号或品牌...',
   showSearchIcon = false,
   autoFocus = false,
 }: HeaderSearchFieldProps) {
@@ -39,6 +41,7 @@ export default function HeaderSearchField({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const {
     suggestions,
+    searchMeta,
     status,
     open,
     activeIndex,
@@ -148,6 +151,22 @@ export default function HeaderSearchField({
       {showSearchIcon && (
         <Search aria-hidden="true" size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--brand-color-text-quaternary)]" />
       )}
+      {value && (
+        <button
+          type="button"
+          aria-label="清空搜索"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onChange('');
+            reset();
+            onClear?.();
+            wrapperRef.current?.querySelector('input')?.focus();
+          }}
+          className={`absolute right-1 top-1/2 flex min-h-[44px] min-w-[44px] -translate-y-1/2 items-center justify-center rounded-[var(--brand-border-radius)] ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      )}
 
       <span className="sr-only" role="status" aria-live="polite">{statusMessage}</span>
       {showPanel && (
@@ -180,6 +199,16 @@ export default function HeaderSearchField({
               </button>
             </div>
           )}
+          {status === 'success' && suggestions.length > 0 && searchMeta?.matchMode === 'corrected' && searchMeta.effectiveQuery && (
+            <div data-header-popup-section className={`border-b border-[var(--brand-color-border-secondary)] px-4 py-2 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+              已为您匹配「<span className={uiSurfaces.titleText}>{searchMeta.effectiveQuery}</span>」
+            </div>
+          )}
+          {status === 'success' && suggestions.length > 0 && searchMeta?.matchMode === 'relaxed' && searchMeta.effectiveQuery && (
+            <div data-header-popup-section className={`border-b border-[var(--brand-color-border-secondary)] px-4 py-2 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+              为您推荐「<span className={uiSurfaces.titleText}>{searchMeta.effectiveQuery}</span>」相关产品
+            </div>
+          )}
           <ul
             id={listId}
             role="listbox"
@@ -203,12 +232,27 @@ export default function HeaderSearchField({
                 >
                   <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>{item.name}</p>
                   <p className={`mt-0.5 truncate text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
-                    {item.catalogNumber} · {item.brand}
+                    {item.catalogNumber} · {item.subBrand ? `${item.brand} / ${item.subBrand}` : item.brand}
                   </p>
                 </Link>
               </li>
             ))}
           </ul>
+          {status === 'success' && suggestions.length > 0 && (
+            <div data-header-popup-section className="border-t border-[var(--brand-color-border-secondary)]">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  reset();
+                  onSubmit();
+                }}
+                className={`flex min-h-[44px] w-full items-center justify-center px-4 text-[length:var(--type-button)] font-medium transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+              >
+                查看全部搜索结果
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

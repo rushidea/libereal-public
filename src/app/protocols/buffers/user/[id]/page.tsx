@@ -1,15 +1,22 @@
 'use client';
 
-import Image from 'next/image';
-
+import { RelativeTime } from '@/components/ui/RelativeTime';
 import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Beaker } from 'lucide-react';
-import SiteFooter from '@/components/SiteFooter';
+import { useParams } from 'next/navigation';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Beaker,
+  Package,
+  Thermometer,
+} from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
+import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { RecipeContent, UserRecipe } from '@/components/community/types';
+import type { RecipeContent, UserRecipe } from '@/components/community/types';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export default function UserBufferDetailPage() {
   const params = useParams();
@@ -18,9 +25,9 @@ export default function UserBufferDetailPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`/api/user/recipes/public?id=${id}&type=buffer`)
-      .then(r => r.json())
-      .then(data => {
+    fetch(`/api/user/recipes/public?id=${encodeURIComponent(id)}&type=buffer`)
+      .then((r) => r.json())
+      .then((data) => {
         if (data.recipe) setRecipe(data.recipe);
         setLoading(false);
       })
@@ -29,155 +36,235 @@ export default function UserBufferDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen libereal-service-page flex items-center justify-center">
-        <div className="animate-spin w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full" />
-      </div>
+      <>
+        <AdaptiveHeader showNav={true} />
+        <div className={`min-h-[70vh] px-4 py-12 ${uiSurfaces.servicePage}`}>
+          <div className={`mx-auto max-w-4xl space-y-4 rounded-[var(--brand-border-radius-lg)] p-6 ${uiSurfaces.panel}`}>
+            <div className={`${uiSurfaces.skeleton} h-7 w-2/3`} />
+            <div className={`${uiSurfaces.skeleton} h-4 w-1/3`} />
+            <div className={`${uiSurfaces.skeleton} h-20 w-full`} />
+          </div>
+        </div>
+        <MobileBottomNav />
+        <SiteFooter />
+      </>
     );
   }
 
   if (!recipe) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-xl font-semibold text-gray-700 mb-2">配方未找到</h2>
-          <Link href="/protocols" className="text-brand-600 hover:underline">返回方案库</Link>
+      <>
+        <AdaptiveHeader showNav={true} />
+        <div className={`flex min-h-[70vh] items-center justify-center px-4 ${uiSurfaces.servicePage}`}>
+          <div className={`w-full max-w-md rounded-[var(--brand-border-radius-lg)] p-8 text-center ${uiSurfaces.panel}`}>
+            <h1 className={`mb-2 text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText}`}>
+              配方未找到
+            </h1>
+            <p className={`mb-5 text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+              该用户分享的缓冲液配方可能已被作者取消公开或删除。
+            </p>
+            <Link href="/protocols?tab=community" className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}>
+              返回用户贡献
+            </Link>
+          </div>
         </div>
-      </div>
+        <MobileBottomNav />
+        <SiteFooter />
+      </>
     );
   }
 
   const content = recipe.content as RecipeContent;
-  const displayName = recipe.wechatNickname || recipe.authorName || '匿名用户';
+  const displayName = '匿名科研用户';
+  const components = (content.components || []).filter((c) => c.name.trim());
+  const preparation = (content.preparation || []).filter((p) => p.trim());
 
   return (
-    <div className="min-h-screen libereal-service-page pb-16 lg:pb-0">
+    <>
       <AdaptiveHeader showNav={true} />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
-        <Link
-          href="/protocols"
-          className="inline-flex items-center gap-2 px-4 py-2 mb-6 rounded-lg bg-white/50 backdrop-blur-sm hover:bg-white/70 border border-gray-200/50 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4 text-gray-600" />
-          <span className="text-sm font-medium text-gray-600">返回方案库</span>
-        </Link>
+      <div className={`min-h-screen overflow-x-clip pb-20 lg:pb-8 ${uiSurfaces.servicePage}`}>
+        <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
+          <Breadcrumb
+            items={[
+              { label: '首页', href: '/' },
+              { label: '实验方案库', href: '/protocols' },
+              { label: '用户贡献', href: '/protocols?tab=community' },
+              { label: content.name },
+            ]}
+          />
 
-        <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-          <div className="flex items-start gap-4">
-            <div className="p-4 rounded-xl bg-emerald-50">
-              <Beaker className="w-8 h-8 text-emerald-500" />
-            </div>
-            <div className="flex-1">
-              <div className="flex items-center gap-2 mb-1">
-                <h1 className="text-2xl font-bold text-gray-900">{content.name}</h1>
-                <span className="text-xs px-2 py-0.5 bg-brand-100 text-brand-700 rounded-full font-medium">
-                  用户贡献
-                </span>
-              </div>
-              <p className="text-sm text-gray-500 mt-2">{content.category}</p>
-              {content.description && (
-                <p className="text-gray-600 mt-3 leading-relaxed">{content.description}</p>
-              )}
-
-              <div className="mt-4 pt-4 border-t border-gray-100 flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-brand-400 to-brand-600 flex items-center justify-center text-white text-xs font-medium flex-shrink-0 overflow-hidden">
-                  {recipe.displayAvatarUrl ? (
-                    <Image src={recipe.displayAvatarUrl} alt={displayName} width={32} height={32} className="w-full h-full object-cover" suppressHydrationWarning />
-                  ) : (
-                    displayName.charAt(0).toUpperCase()
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm text-gray-700">
-                    贡献者：<span className="font-medium text-gray-900">{displayName}</span>
-                  </p>
-                  <p className="text-xs text-gray-400">分享于 {new Date(recipe.updatedAt).toLocaleDateString('zh-CN')}</p>
-                </div>
-              </div>
-            </div>
+          <div className="mb-4">
+            <Link
+              href="/protocols?tab=community"
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-button)] font-medium ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>返回用户贡献</span>
+            </Link>
           </div>
-        </div>
 
-        {content.components && content.components.length > 0 && content.components.some(c => c.name.trim()) && (
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4">组分</h2>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-gray-200">
-                  <th className="text-left py-2 text-gray-600 font-medium">名称</th>
-                  <th className="text-left py-2 text-gray-600 font-medium">用量</th>
-                  <th className="text-left py-2 text-gray-600 font-medium">备注</th>
-                </tr>
-              </thead>
-              <tbody>
-                {content.components.filter(c => c.name.trim()).map((comp, idx) => (
-                  <tr key={idx} className="border-b border-gray-100">
-                    <td className="py-2 text-gray-800">{comp.name}</td>
-                    <td className="py-2 text-gray-700 font-mono text-xs">{comp.amount}</td>
-                    <td className="py-2 text-gray-500 text-xs">{comp.notes || '-'}</td>
-                  </tr>
+          <section className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
+            <div className="flex items-start gap-4">
+              <div className="libereal-icon-tile mt-0.5 h-12 w-12 shrink-0">
+                <Beaker className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h1 className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}>
+                  {content.name}
+                </h1>
+                <div className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+                  <span className={`font-medium ${uiSurfaces.textInteractive}`}>用户贡献</span>
+                  {content.category ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className={uiSurfaces.textSecondary}>{content.category}</span>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            {content.description ? (
+              <p className={`mt-4 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+                {content.description}
+              </p>
+            ) : null}
+
+            <div className="mt-5 flex items-center gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--brand-color-primary-bg)] text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
+                匿
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className={`text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>
+                  贡献者：<span className={`font-medium ${uiSurfaces.titleText}`}>{displayName}</span>
+                </p>
+                <p className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
+                  分享于 <RelativeTime value={recipe.updatedAt} locale="zh-CN" timeZone="Asia/Shanghai" />
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {components.length > 0 ? (
+            <section className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}>
+              <h2 className={`mb-4 border-b border-[var(--brand-color-hairline)] pb-3 text-[length:var(--type-section-mobile)] font-medium sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
+                配方成分
+              </h2>
+              <div role="region" aria-label="配方成分表" tabIndex={0} className={`max-w-full overflow-x-auto rounded-sm ring-inset ${uiSurfaces.focusRing}`}>
+                <table className="w-full table-fixed border-collapse [overflow-wrap:anywhere]">
+                  <thead>
+                    <tr className="border-b border-[var(--brand-color-hairline)]">
+                      <th scope="col" className={`py-2.5 pr-3 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
+                        成分名称
+                      </th>
+                      <th scope="col" className={`py-2.5 text-right text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
+                        用量
+                      </th>
+                      <th scope="col" className={`py-2.5 pl-4 text-left text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary}`}>
+                        备注
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {components.map((comp, idx) => (
+                      <tr key={idx} className="border-b border-[var(--brand-color-hairline)] last:border-b-0">
+                        <td className={`py-3 pr-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
+                          {comp.name}
+                        </td>
+                        <td className={`py-3 text-right font-mono text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.textSecondary}`}>
+                          {comp.amount}
+                        </td>
+                        <td className={`py-3 pl-4 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+                          {comp.notes || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+
+          {preparation.length > 0 ? (
+            <section className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}>
+              <h2 className={`mb-4 border-b border-[var(--brand-color-hairline)] pb-3 text-[length:var(--type-section-mobile)] font-medium sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}>
+                配制步骤
+              </h2>
+              <ol className="space-y-3">
+                {preparation.map((step, idx) => (
+                  <li key={idx} className="grid grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3">
+                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--brand-color-border)] bg-[var(--brand-color-primary-bg)] text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                      {idx + 1}
+                    </span>
+                    <span className={`pt-0.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.text}`}>
+                      {step}
+                    </span>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+              </ol>
+            </section>
+          ) : null}
 
-        {content.preparation && content.preparation.length > 0 && content.preparation.some(p => p.trim()) && (
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4">配制步骤</h2>
-            <ol className="space-y-3">
-              {content.preparation.filter(p => p.trim()).map((step, idx) => (
-                <li key={idx} className="flex gap-3">
-                  <span className="flex-shrink-0 w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 text-xs font-bold flex items-center justify-center">
-                    {idx + 1}
-                  </span>
-                  <span className="text-gray-600 leading-relaxed pt-0.5">{step}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
+          <div className="space-y-5">
+            {content.storage ? (
+              <section className={`rounded-[var(--brand-border-radius-lg)] bg-[var(--brand-color-bg-subtle)] p-5 sm:p-6 ${uiSurfaces.panel}`}>
+                <h2 className={`mb-2 flex items-center gap-2 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                  <Thermometer className="h-4 w-4 text-[var(--brand-color-text-interactive)]" aria-hidden="true" />
+                  <span>保存条件</span>
+                </h2>
+                <p className={`text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+                  {content.storage}
+                </p>
+              </section>
+            ) : null}
 
-        {content.storage && (
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-2">储存方式</h2>
-            <p className="text-gray-600">{content.storage}</p>
-          </div>
-        )}
+            {content.notes ? (
+              <section className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-warning-border)] border-l-[3px] border-l-[var(--brand-color-warning)] bg-[var(--brand-color-warning-bg)] p-5 sm:p-6">
+                <h2 className={`mb-2 flex items-center gap-2 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                  <AlertTriangle className="h-4 w-4 text-[var(--brand-color-warning-text)]" aria-hidden="true" />
+                  <span>注意事项与备注</span>
+                </h2>
+                <p className={`whitespace-pre-wrap text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+                  {content.notes}
+                </p>
+              </section>
+            ) : null}
 
-        {content.notes && (
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6 mb-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-2">备注</h2>
-            <p className="text-gray-600 whitespace-pre-wrap">{content.notes}</p>
+            {content.relatedProducts && content.relatedProducts.length > 0 ? (
+              <section className={`rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}>
+                <h2 className={`mb-4 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
+                  相关产品
+                </h2>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {content.relatedProducts.map((product, idx) => (
+                    <Link
+                      key={idx}
+                      href={`/products?search=${encodeURIComponent(product.code)}`}
+                      className={`flex min-h-[44px] items-center gap-3 rounded-[var(--brand-border-radius)] p-3 transition-colors hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+                    >
+                      <div className="libereal-icon-tile h-10 w-10 shrink-0">
+                        <Package className="h-4 w-4" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+                          {product.name}
+                        </p>
+                        <p className={`truncate text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+                          {product.cat || product.code}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            ) : null}
           </div>
-        )}
-
-        {content.relatedProducts && content.relatedProducts.length > 0 && (
-          <div className="bg-white/70 backdrop-blur-md border border-white/70 rounded-2xl p-6">
-            <h2 className="text-lg font-semibold text-gray-800 mb-4">相关产品</h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {content.relatedProducts.map((product, idx) => (
-                <Link
-                  key={idx}
-                  href={`/products?search=${product.code}`}
-                  className="flex items-center gap-3 p-3 bg-gray-50/50 rounded-xl border border-gray-100/50 hover:border-brand-200/50 hover:bg-white/50 transition-all"
-                >
-                  <div className="w-10 h-10 bg-white rounded-lg flex items-center justify-center shadow-sm">
-                    <span className="text-xs font-mono text-gray-400">{product.code}</span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-800 truncate">{product.name}</p>
-                    <p className="text-xs text-gray-400">{product.cat || product.code}</p>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
-      </main>
+        </main>
+      </div>
 
       <MobileBottomNav />
       <SiteFooter />
-    </div>
+    </>
   );
 }

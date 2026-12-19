@@ -316,6 +316,10 @@ export default function ProtocolEditor({
         </div>
       </div>
 
+      <p className={`mt-4 rounded-brand px-3 py-2 text-[length:var(--type-meta)] leading-relaxed ${uiSurfaces.statusWarning}`}>
+        合规与脱敏提示：提交审核的实验方案需经管理员人工审核，公开页面仅以匿名形式展示内容，不公开您的姓名、微信昵称或头像；请勿填写患者隐私、临床病历、人类遗传资源数据或涉密研究信息。
+      </p>
+
       <div className="flex gap-3 mt-6 pt-4 border-t border-gray-100 dark:border-slate-400">
         <button
           onClick={() => handleSubmit(false)}

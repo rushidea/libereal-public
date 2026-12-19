@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sendAliyunSmsCode, type AliyunSmsPurpose } from '@/lib/aliyun-sms';
 import {
   generateSmsCode,
+  type ResetContact,
   normalizeChinaMobilePhone,
   storeSmsVerificationCode,
 } from '@/lib/sms-verification';
@@ -25,6 +26,7 @@ export async function POST(req: NextRequest) {
   try {
     const { phone, purpose: rawPurpose, email } = await req.json();
     const purpose = normalizePurpose(rawPurpose);
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
     const normalizedPhone = normalizeChinaMobilePhone(String(phone ?? ''));
     if (!normalizedPhone) {
       return NextResponse.json({ error: '请输入有效的中国大陆手机号' }, { status: 400 });
@@ -52,20 +54,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    let resetContact: ResetContact | undefined;
     if (purpose === 'reset-password') {
-      const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
       const users = await prisma.user.findMany({
         where: normalizedEmail
           ? { email: normalizedEmail, phone: normalizedPhone, phoneVerifiedAt: { not: null } }
           : { phone: normalizedPhone, phoneVerifiedAt: { not: null } },
-        select: { id: true },
+        select: { id: true, email: true, phoneVerifiedAt: true, emailVerified: true },
         take: 2,
       });
       if (users.length !== 1) {
         return NextResponse.json({ ok: true });
       }
+      resetContact = users[0];
     } else if (purpose === 'security') {
-      const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
       if (normalizedEmail) {
         const user = await prisma.user.findUnique({
           where: { email: normalizedEmail },
@@ -78,8 +80,16 @@ export async function POST(req: NextRequest) {
     }
 
     const code = generateSmsCode();
-    await sendAliyunSmsCode(normalizedPhone, code, purpose);
-    await storeSmsVerificationCode(normalizedPhone, code, purpose);
+    const suppressDeliveryError = purpose === 'reset-password'
+      || (purpose === 'security' && Boolean(normalizedEmail));
+    try {
+      await sendAliyunSmsCode(normalizedPhone, code, purpose);
+      await storeSmsVerificationCode(normalizedPhone, code, purpose, resetContact);
+    } catch (err) {
+      if (!suppressDeliveryError) throw err;
+      // Match the response for an unknown or unverified recovery contact.
+      reportError(err, { tags: { route: 'auth.sms.send', purpose } });
+    }
 
     return NextResponse.json({ ok: true });
   } catch (err) {

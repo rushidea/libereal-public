@@ -1,9 +1,9 @@
 {
-  "releaseId": "public-trends-2026-08-21",
-  "asOfDate": "2026-08-21",
+  "releaseId": "public-trends-2026-12-15",
+  "asOfDate": "2026-12-15",
   "researchWindow": "2020–2026",
   "categoryCount": 15,
-  "hotspotCount": 43,
+  "hotspotCount": 48,
   "deferredCount": 2,
   "registeredSourceCount": 89,
   "categories": [
@@ -23,7 +23,7 @@
         "无生物医学对象的 AI",
         "临床工作流本身"
       ],
-      "hotspotCount": 3
+      "hotspotCount": 4
     },
     {
       "id": "C02",
@@ -40,7 +40,7 @@
         "蛋白工程",
         "仅做 RNA 表达测量"
       ],
-      "hotspotCount": 3
+      "hotspotCount": 4
     },
     {
       "id": "C03",
@@ -144,7 +144,7 @@
         "肿瘤演化本身",
         "非免疫细胞替代治疗"
       ],
-      "hotspotCount": 3
+      "hotspotCount": 4
     },
     {
       "id": "C09",
@@ -215,7 +215,7 @@
         "无机制测量的生活方式建议",
         "感染病原体研究"
       ],
-      "hotspotCount": 3
+      "hotspotCount": 4
     },
     {
       "id": "C13",
@@ -250,7 +250,7 @@
         "单纯疾病机制",
         "临床疗效外推"
       ],
-      "hotspotCount": 3
+      "hotspotCount": 4
     },
     {
       "id": "C15",
@@ -278,7 +278,7 @@
       "nameZh": "多模态生物分子结构与相互作用预测",
       "nameEn": "Multimodal Biomolecular Structure and Interaction Prediction",
       "summary": "跨蛋白核酸小分子与复合体的统一结构和相互作用预测",
-      "trendSignal": "2024 年统一深度学习模型扩展至多类生物分子复合体"
+      "trendSignal": "2026 年 RNA 结合位点基准与人线粒体互作组分别检验了结构感知预测的不同用途"
     },
     {
       "id": "H002",
@@ -310,7 +310,7 @@
       "nameZh": "单细胞调控基因组与表观基因组",
       "nameEn": "Single-Cell Regulatory and Epigenomic Genomics",
       "summary": "以单细胞尺度研究染色质调控和表达控制",
-      "trendSignal": "2024 年单细胞联合测量扩展至染色质互作与 RNA 调控关联"
+      "trendSignal": "2026 年群体级免疫多组学图谱扩展了候选调控关系的研究范围，Hi-C 方法进一步评估互作的可复核性"
     },
     {
       "id": "H006",
@@ -326,7 +326,7 @@
       "nameZh": "高通量单细胞转录组与扰动筛选",
       "nameEn": "High-Throughput Single-Cell Transcriptomics and Perturbation Screens",
       "summary": "以单细胞转录读出连接细胞状态和大规模遗传扰动",
-      "trendSignal": "2021 年组合索引显著提升单细胞测量和扰动筛选规模"
+      "trendSignal": "2026 年扰动响应模型开展跨条件预测，空间组学描绘神经母细胞瘤的细胞状态差异"
     },
     {
       "id": "H008",
@@ -382,7 +382,7 @@
       "nameZh": "从头蛋白设计与工程化生物分子",
       "nameEn": "De Novo Protein Design and Engineered Biomolecules",
       "summary": "设计具有目标结构结合或催化功能的新型蛋白分子",
-      "trendSignal": "2023–2024 年扩散式设计和复合体预测均有实验或基准验证"
+      "trendSignal": "2026 年从头小蛋白、单组分纳米笼与人工植物免疫受体分别取得结构或模型功能证据"
     },
     {
       "id": "H016",
@@ -390,7 +390,7 @@
       "nameZh": "分子记录、谱系追踪与命运解析",
       "nameEn": "Molecular Recording Lineage Tracing and Fate Analysis",
       "summary": "用可编程记录工具重建细胞事件谱系和状态变化",
-      "trendSignal": "2024 年 DNA 分子记录支持连续事件与谱系关系重建"
+      "trendSignal": "2026 年发育谱系研究解析早期神经前体，时空谱系追踪刻画模型中肿瘤扩张与播种"
     },
     {
       "id": "H017",
@@ -406,7 +406,7 @@
       "nameZh": "细胞器互作与铁死亡",
       "nameEn": "Organelle Crosstalk and Ferroptosis",
       "summary": "研究细胞器接触位点如何调控脂质过氧化和细胞死亡",
-      "trendSignal": "2025 年 ER 线粒体接触位点被指向铁死亡敏感性调控"
+      "trendSignal": "2026 年细胞器重塑和线粒体脂质过氧化研究补充了铁死亡的模型机制证据"
     },
     {
       "id": "H019",
@@ -438,7 +438,7 @@
       "nameZh": "空间组织免疫与免疫细胞状态",
       "nameEn": "Spatial Tissue Immunity and Immune Cell States",
       "summary": "研究免疫细胞如何在肿瘤边界、TLS 和治疗相关微区中进入、组织并改变状态",
-      "trendSignal": "2020–2026 年研究逐步把边界生态、局部免疫组织和纵向治疗轨迹放进同一解释框架"
+      "trendSignal": "2026 年胰腺癌与肌层浸润性膀胱癌空间图谱细化免疫邻域、肿瘤谱系和组织异质性"
     },
     {
       "id": "H023",
@@ -462,7 +462,7 @@
       "nameZh": "肿瘤异质性与微环境生态",
       "nameEn": "Tumor Heterogeneity and Microenvironmental Ecosystems",
       "summary": "研究肿瘤细胞免疫间质和空间生态的异质性",
-      "trendSignal": "2024 年空间组学在多癌种解析肿瘤微区和亚克隆"
+      "trendSignal": "2026 年胰腺癌空间研究联系局部细胞邻域与恶病质，乳腺癌模型提供炎症机制线索"
     },
     {
       "id": "H026",
@@ -470,7 +470,7 @@
       "nameZh": "克隆演化、转移与耐药",
       "nameEn": "Clonal Evolution Metastasis and Resistance",
       "summary": "追踪克隆选择转移路径和治疗压力下的耐药",
-      "trendSignal": "2025 年纵向 cfDNA 与单细胞数据追踪治疗选择的耐药克隆"
+      "trendSignal": "2026 年结直肠癌模型观察到再生样状态与转移播种的联系，肺癌综述梳理药物耐受性持留"
     },
     {
       "id": "H027",
@@ -486,7 +486,7 @@
       "nameZh": "脑细胞图谱与跨尺度参考图谱",
       "nameEn": "Brain Cell Atlases and Cross-Scale Reference Maps",
       "summary": "建立跨物种跨脑区和跨生命周期的脑细胞参考资源",
-      "trendSignal": "2024–2025 年 BICAN 与统一脑细胞图谱持续建设人脑参考资源"
+      "trendSignal": "2026 年人前额叶全生命期参照与跨疾病图谱支持比较年龄和疾病相关的细胞状态"
     },
     {
       "id": "H029",
@@ -502,7 +502,7 @@
       "nameZh": "神经接口、高密度记录与神经调控",
       "nameEn": "Neural Interfaces High-Density Recording and Neuromodulation",
       "summary": "开发读取刺激和闭环调节神经活动的技术",
-      "trendSignal": "2025 年植入式记录结合连接组用于跨队列解码与闭环调控"
+      "trendSignal": "2026 年小样本皮层电图研究演示了言语与手势的同步解码"
     },
     {
       "id": "H031",
@@ -534,7 +534,7 @@
       "nameZh": "微生物组代谢物与宿主互作",
       "nameEn": "Microbiome Metabolites and Host Interactions",
       "summary": "解析微生物群代谢物和宿主生理免疫间的机制联系",
-      "trendSignal": "2025 年多组学连接微生物物种代谢物和宿主风险表型"
+      "trendSignal": "2026 年研究考察肠道微生物组与接种后发热的联系，以及微生物代谢物在疾病模型中的作用"
     },
     {
       "id": "H035",
@@ -550,7 +550,7 @@
       "nameZh": "肥胖、脂肪肝与心代谢多组学",
       "nameEn": "Obesity Fatty Liver and Cardiometabolic Multi-Omics",
       "summary": "用多组学解析肥胖脂肪肝糖尿病和心血管风险机制",
-      "trendSignal": "2025 年人群多组学细化肥胖脂肪肝和心代谢风险分层"
+      "trendSignal": "2026 年综述整合脂肪性肝炎机制以及微生物组、免疫和代谢稳态的证据"
     },
     {
       "id": "H037",
@@ -558,7 +558,7 @@
       "nameZh": "液体活检与循环分子标志物",
       "nameEn": "Liquid Biopsy and Circulating Molecular Biomarkers",
       "summary": "从体液检测核酸蛋白细胞或囊泡标志物",
-      "trendSignal": "2025–2026 年液体活检向多癌早检和低频 cfDNA 检测推进"
+      "trendSignal": "2026 年研究评估结直肠癌肝转移切除后 ctDNA 状态，液体活检综述归纳不同应用的证据边界"
     },
     {
       "id": "H038",
@@ -582,7 +582,7 @@
       "nameZh": "RNA、脂质纳米颗粒与靶向递送",
       "nameEn": "RNA Lipid Nanoparticle and Targeted Delivery",
       "summary": "开发核酸载荷载体组织靶向和细胞内递送策略",
-      "trendSignal": "2025 年研究聚焦 LNP 组织趋向性和胞质递送效率瓶颈"
+      "trendSignal": "2026 年抑制型 tRNA 的肺部递送在囊性纤维化相关细胞、类器官和小鼠模型中获得功能证据"
     },
     {
       "id": "H042",
@@ -606,7 +606,7 @@
       "nameZh": "真实世界证据与目标试验模拟",
       "nameEn": "Real-World Evidence and Target Trial Emulation",
       "summary": "从 EHR 理赔登记和其他 RWD 构建可用于决策的因果证据",
-      "trendSignal": "2023–2026 年 FDA 持续完善 fit-for-purpose RWD/RWE 方法"
+      "trendSignal": "2026 年多医疗系统数据支持分层模拟糖尿病肾结局的目标试验，方法评论讨论 AI 辅助与验证"
     },
     {
       "id": "H045",
@@ -614,7 +614,47 @@
       "nameZh": "联邦临床数据、精准队列与实施科学",
       "nameEn": "Federated Clinical Data Precision Cohorts and Implementation Science",
       "summary": "连接多机构数据多样化队列和研究成果落地评估",
-      "trendSignal": "2023–2025 年示范项目推进可复用 EHR 数字数据和嵌入式试验"
+      "trendSignal": "2026 年肿瘤常规数据研究开展跨队列验证，动脉粥样硬化样本库报告多源数据配对试点"
+    },
+    {
+      "id": "H046",
+      "categoryId": "C01",
+      "nameZh": "AI 虚拟细胞与生物基础模型",
+      "nameEn": "AI Virtual Cells and Biological Foundation Models",
+      "summary": "用细胞图谱、空间组学和扰动数据学习细胞状态，检验模型能否在新样本和新条件下提出可实验复核的预测。",
+      "trendSignal": "截至 2026 年 12 月，通用细胞嵌入与扰动蛋白组模型分别补充了跨图谱表示和跨模型迁移的证据，外部评估仍需匹配真实测量。"
+    },
+    {
+      "id": "H047",
+      "categoryId": "C02",
+      "nameZh": "RNA 编辑与表观遗传编辑",
+      "nameEn": "RNA Editing and Epigenetic Editing",
+      "summary": "比较转录本碱基改变与染色质状态改变的证据，关注功能恢复、持久性、特异性及转化边界。",
+      "trendSignal": "截至 2026 年 12 月，RNA 结构与 ADAR 的机制研究、肌营养不良早期人体观察及表观沉默的临床前证据提供了不同层级的比较材料。"
+    },
+    {
+      "id": "H048",
+      "categoryId": "C08",
+      "nameZh": "自身免疫免疫重置与体内原位 CAR-T",
+      "nameEn": "Autoimmune Immune Reset and In Vivo CAR-T",
+      "summary": "比较体外制备 CAR-T 的自身免疫临床观察与体内原位生成的临床前数据，拆解 B 细胞耗竭、重建、疾病活动及安全性。",
+      "trendSignal": "截至 2026 年 12 月，难治性自身免疫疾病出现早期篮式试验与 B 细胞重建证据，原位 CAR-T 的代表性递送研究仍以模型结果为主。"
+    },
+    {
+      "id": "H049",
+      "categoryId": "C12",
+      "nameZh": "肠促胰素多靶点信号与跨器官代谢调控",
+      "nameEn": "Multi-Receptor Incretin Signaling and Cross-Organ Metabolic Regulation",
+      "summary": "比较 GLP-1、GIP 与胰高糖素受体相关信号，梳理代谢机制、减重和跨器官结局的研究证据。",
+      "trendSignal": "截至 2026 年 12 月，三受体激动剂三期随机试验补充了减重和特定共病终点，体重维持、体成分及心肾证据仍须按设计解读。"
+    },
+    {
+      "id": "H050",
+      "categoryId": "C14",
+      "nameZh": "靶向蛋白降解与分子胶",
+      "nameEn": "Targeted Protein Degradation and Molecular Glues",
+      "summary": "梳理靶蛋白招募、清除途径、蛋白组选择性与功能验证，比较 PROTAC、分子胶及相邻降解策略的证据。",
+      "trendSignal": "截至 2026 年 12 月，HuR、KAT2A 和 ALK 等分子胶研究扩展了机制与临床前模型证据，临床效益仍需直接人体结果。"
     }
   ]
 }

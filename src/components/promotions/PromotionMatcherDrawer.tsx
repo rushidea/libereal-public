@@ -9,6 +9,8 @@ import { usePromotionPreview } from './usePromotionPreview';
 import { HubPagination, HubRequestError } from './PromotionHubCampaigns';
 import { formatHubPeriod, hubApiUrl, hubProductToCartProduct, useHubRequest } from './promotion-hub-client';
 import styles from './promotion-hub.module.css';
+import { PriceTraceCode } from '@/components/price-trace/PriceTraceCode';
+import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 const money = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
 const MAX_DRAWER_QTY = 999;
@@ -35,6 +37,32 @@ export function resolveDrawerQuantityRule(isSameSku: boolean, bundleQty: number)
     defaultQty: 1,
     step: 1,
     hint: '数量为件数',
+  };
+}
+
+export function resolveBenefitQuantityRule(definition: PromotionDefinition | undefined, benefitGroupKey: string) {
+  const benefitGroup = definition?.groups.find((g) => g.role === 'benefit' && g.key === benefitGroupKey)
+    ?? definition?.groups.find((g) => g.role === 'benefit');
+  const groupQty = benefitGroup?.quantity ?? 1;
+  const wholeGroupLocked = Boolean(
+    definition
+    && definition.template !== 'same-sku-gift'
+    && !definition.partialBenefit
+    && groupQty > 1,
+  );
+  if (wholeGroupLocked) {
+    return {
+      wholeGroupLocked: true as const,
+      defaultQty: groupQty,
+      step: groupQty,
+      unit: benefitGroup?.unit ?? '件',
+    };
+  }
+  return {
+    wholeGroupLocked: false as const,
+    defaultQty: 1,
+    step: 1,
+    unit: benefitGroup?.unit ?? '件',
   };
 }
 
@@ -121,6 +149,7 @@ function DrawerProductList({
   buttonVariant = 'primary',
   defaultQty,
   step,
+  wholeGroupLocked = false,
   inCartQty,
 }: {
   title: string;
@@ -139,6 +168,7 @@ function DrawerProductList({
   buttonVariant?: 'primary' | 'secondary';
   defaultQty: number;
   step: number;
+  wholeGroupLocked?: boolean;
   inCartQty?: (entry: HubBoundProduct) => number;
 }) {
   const [draftQty, setDraftQty] = useState<Record<string, string>>({});
@@ -176,10 +206,15 @@ function DrawerProductList({
         else if (!item.canAdd) reason = '暂不可加购';
         else if (benefitMode && quota) {
           if (quota.maxAllowed <= 0 && !isSelectedBenefit) reason = '请先配齐主品';
-          else if (quota.remaining <= 0 && !isSelectedBenefit) reason = limitReachedLabel;
+          else if ((wholeGroupLocked ? quota.remaining < step : quota.remaining <= 0) && !isSelectedBenefit) {
+            reason = limitReachedLabel;
+          }
         }
 
-        const addMaxCap = benefitMode && quota ? Math.max(1, quota.remaining) : MAX_DRAWER_QTY;
+        const rawMaxCap = benefitMode && quota ? Math.max(1, quota.remaining) : MAX_DRAWER_QTY;
+        const addMaxCap = wholeGroupLocked && step > 1
+          ? Math.max(step, Math.floor(rawMaxCap / step) * step)
+          : rawMaxCap;
         const rawDraft = draftQty[rowKey];
         const numericQty = getRowQty(rowKey, addMaxCap);
         const inputValue = rawDraft === undefined ? String(numericQty) : (rawDraft === '' ? '' : String(numericQty));
@@ -187,6 +222,18 @@ function DrawerProductList({
         // When a benefit item is already selected, stepper controls its live cart quantity directly
         // and the highlighted toggle button lets the buyer cancel/unselect it in one click.
         const selectedMaxCap = benefitMode && quota ? qtyInCart + quota.remaining : MAX_DRAWER_QTY;
+        const prevSelectedQty = wholeGroupLocked && step > 1
+          ? Math.max(0, (Math.ceil(qtyInCart / step) - 1) * step)
+          : qtyInCart - 1;
+        const nextSelectedQty = wholeGroupLocked && step > 1
+          ? (Math.floor(qtyInCart / step) + 1) * step
+          : Math.min(selectedMaxCap, qtyInCart + 1);
+        const disableSelectedIncrement = wholeGroupLocked && step > 1
+          ? nextSelectedQty > selectedMaxCap
+          : qtyInCart >= selectedMaxCap;
+        const disableAddIncrement = wholeGroupLocked && step > 1
+          ? numericQty + step > addMaxCap
+          : numericQty >= addMaxCap;
 
         const rowClassName = [
           focused ? styles.focusedSku : '',
@@ -201,9 +248,21 @@ function DrawerProductList({
               {qtyInCart > 0 && <span className={styles.inCartBadge}>已加 {qtyInCart} 件</span>}
             </div>
             <strong>{item.name}</strong>
-            {(item.spec || item.salesUnit) && <span className={styles.meta}>{[item.spec, item.salesUnit].filter(Boolean).join(' · ')}</span>}
+            {(item.spec || item.salesUnit) ? (
+              <span className={styles.meta}>
+                {[item.spec, item.salesUnit].filter(Boolean).join(' · ')}
+                <PriceTraceCode itemKey={`matcher:${item.catalogNumber || item.productId}`} separator=" · " />
+              </span>
+            ) : (
+              <PriceTraceCode itemKey={`matcher:${item.catalogNumber || item.productId}`} />
+            )}
             {!item.inStock && <span className={styles.outOfStock}>暂时缺货</span>}
-            {item.inStock && item.displayPrice?.hasPrice && <span className={styles.meta}>常规价 {money.format(item.displayPrice.salePrice)}</span>}
+            {item.inStock && item.displayPrice?.hasPrice && (
+              <span className="relative isolate -mx-1 inline-block overflow-hidden rounded px-1">
+                <PriceTraceSurface itemKey={`matcher:${item.catalogNumber || item.productId}`} />
+                <span className={`${styles.meta} relative z-10`}>常规价 {money.format(item.displayPrice.salePrice)}</span>
+              </span>
+            )}
           </div>
           <div className={styles.buyControl}>
             {reason ? (
@@ -215,7 +274,7 @@ function DrawerProductList({
               <div className={styles.stepper}>
                 <button
                   type="button"
-                  onClick={() => onSetCartQty?.(item, qtyInCart - 1)}
+                  onClick={() => onSetCartQty?.(item, prevSelectedQty)}
                   aria-label={`减少已选数量：${item.catalogNumber}`}>
                   −
                 </button>
@@ -228,8 +287,8 @@ function DrawerProductList({
                 />
                 <button
                   type="button"
-                  disabled={qtyInCart >= selectedMaxCap}
-                  onClick={() => onSetCartQty?.(item, Math.min(selectedMaxCap, qtyInCart + 1))}
+                  disabled={disableSelectedIncrement}
+                  onClick={() => onSetCartQty?.(item, nextSelectedQty)}
                   aria-label={`增加已选数量：${item.catalogNumber}`}>
                   +
                 </button>
@@ -249,15 +308,17 @@ function DrawerProductList({
                   type="button"
                   disabled={numericQty <= minSteppable}
                   onClick={() => setRowQty(rowKey, decrementDrawerQuantity(numericQty, step))}
-                  aria-label={step > 1 ? `减少一套（${step} 件）：${item.catalogNumber}` : `减少数量：${item.catalogNumber}`}>
+                  aria-label={step > 1 ? `减少${wholeGroupLocked ? '一组' : '一套'}（${step} 件）：${item.catalogNumber}` : `减少数量：${item.catalogNumber}`}>
                   −
                 </button>
                 <input
                   type="text"
                   inputMode="numeric"
                   value={inputValue}
+                  readOnly={wholeGroupLocked}
                   aria-label={`${item.catalogNumber} 数量（件）`}
                   onChange={(event) => {
+                    if (wholeGroupLocked) return;
                     const digits = event.target.value.replace(/\D/g, '').slice(0, 3);
                     if (digits === '') {
                       setDraftQty((prev) => ({ ...prev, [rowKey]: '' }));
@@ -266,13 +327,16 @@ function DrawerProductList({
                     const clamped = clampDrawerQuantity(digits, defaultQty, addMaxCap);
                     setDraftQty((prev) => ({ ...prev, [rowKey]: String(clamped) }));
                   }}
-                  onBlur={() => setRowQty(rowKey, clampDrawerQuantity(rawDraft ?? String(defaultQty), defaultQty, addMaxCap))}
+                  onBlur={() => {
+                    if (wholeGroupLocked) return;
+                    setRowQty(rowKey, clampDrawerQuantity(rawDraft ?? String(defaultQty), defaultQty, addMaxCap));
+                  }}
                 />
                 <button
                   type="button"
-                  disabled={numericQty >= addMaxCap}
+                  disabled={disableAddIncrement}
                   onClick={() => setRowQty(rowKey, incrementDrawerQuantity(numericQty, step, addMaxCap))}
-                  aria-label={step > 1 ? `增加一套（${step} 件）：${item.catalogNumber}` : `增加数量：${item.catalogNumber}`}>
+                  aria-label={step > 1 ? `增加${wholeGroupLocked ? '一组' : '一套'}（${step} 件）：${item.catalogNumber}` : `增加数量：${item.catalogNumber}`}>
                   +
                 </button>
               </div>
@@ -422,6 +486,9 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
   const benefitAddedLabel = isGift ? '已加赠品：' : '已加换购：';
 
   const primaryBenefitKey = benefitGroups[0]?.key ?? 'benefit';
+  const benefitRule = resolveBenefitQuantityRule(isSameSku ? undefined : campaign?.definition, primaryBenefitKey);
+  const isWholeGroupBenefit = benefitRule.wholeGroupLocked;
+  const benefitBundleQty = benefitRule.step;
   const primaryBenefitQuota = campaign && !isSameSku
     ? computeBenefitQuota(campaign.definition, byGroup, primaryBenefitKey)
     : null;
@@ -434,16 +501,22 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
   const benefitHint = (() => {
     if (!primaryBenefitQuota) return unitRule.hint;
     const verb = isGift ? '可领' : '可换购';
+    const groupPrefix = isWholeGroupBenefit
+      ? `整组换购（每组 ${benefitBundleQty} ${primaryBenefitQuota.unit}，不可拆分） · `
+      : '';
     if (primaryBenefitQuota.maxAllowed <= 0) {
-      return `请先配齐主品 · ${unitRule.hint}`;
+      return `${groupPrefix}请先配齐主品 · ${isWholeGroupBenefit ? `每组 ${benefitBundleQty} ${primaryBenefitQuota.unit}` : unitRule.hint}`;
     }
     if (primaryBenefitQuota.overflow > 0) {
-      return `已选 ${primaryBenefitQuota.used} / ${verb} ${primaryBenefitQuota.maxAllowed} ${primaryBenefitQuota.unit}（超出 ${primaryBenefitQuota.overflow} ${primaryBenefitQuota.unit}，请取消多余项）`;
+      return `${groupPrefix}已选 ${primaryBenefitQuota.used} / ${verb} ${primaryBenefitQuota.maxAllowed} ${primaryBenefitQuota.unit}（超出 ${primaryBenefitQuota.overflow} ${primaryBenefitQuota.unit}，请取消多余项）`;
     }
     if (primaryBenefitQuota.remaining === 0) {
-      return `已选 ${primaryBenefitQuota.used} / ${verb} ${primaryBenefitQuota.maxAllowed} ${primaryBenefitQuota.unit}（已满额，点“${benefitSelectedLabel}”可取消）`;
+      return `${groupPrefix}已选 ${primaryBenefitQuota.used} / ${verb} ${primaryBenefitQuota.maxAllowed} ${primaryBenefitQuota.unit}（已满额，点“${benefitSelectedLabel}”可取消）`;
     }
-    return `已选 ${primaryBenefitQuota.used} / ${verb} ${primaryBenefitQuota.maxAllowed} ${primaryBenefitQuota.unit}（还可再选 ${primaryBenefitQuota.remaining} ${primaryBenefitQuota.unit}）`;
+    if (isWholeGroupBenefit && primaryBenefitQuota.remaining < benefitBundleQty) {
+      return `${groupPrefix}已选 ${primaryBenefitQuota.used} / ${verb} ${primaryBenefitQuota.maxAllowed} ${primaryBenefitQuota.unit}（剩余额度不足一组）`;
+    }
+    return `${groupPrefix}已选 ${primaryBenefitQuota.used} / ${verb} ${primaryBenefitQuota.maxAllowed} ${primaryBenefitQuota.unit}（还可再选 ${primaryBenefitQuota.remaining} ${primaryBenefitQuota.unit}）`;
   })();
 
   function add(entry: HubBoundProduct, count: number) {
@@ -451,11 +524,21 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
     let safeCount = Math.max(1, Math.min(MAX_DRAWER_QTY, Math.floor(count) || 1));
     if (!isSameSku && campaign && benefitGroupKeys.has(entry.groupKey)) {
       const q = quotaForEntry(entry);
-      if (q.remaining <= 0) {
-        setNotice(`已达${isGift ? '赠送' : '换购'}上限（最多 ${q.maxAllowed} ${q.unit}），如需更换请先取消已选商品`);
-        return;
+      if (isWholeGroupBenefit) {
+        const maxGroups = Math.floor(q.remaining / benefitBundleQty);
+        if (maxGroups <= 0) {
+          setNotice(`剩余可换购额度不足一整组（需满 ${benefitBundleQty} ${q.unit}）`);
+          return;
+        }
+        const groupsToAdd = Math.max(1, Math.min(maxGroups, Math.floor(safeCount / benefitBundleQty) || 1));
+        safeCount = groupsToAdd * benefitBundleQty;
+      } else {
+        if (q.remaining <= 0) {
+          setNotice(`已达${isGift ? '赠送' : '换购'}上限（最多 ${q.maxAllowed} ${q.unit}），如需更换请先取消已选商品`);
+          return;
+        }
+        safeCount = Math.min(safeCount, q.remaining);
       }
-      safeCount = Math.min(safeCount, q.remaining);
     }
     setAddedBindings((prev) => ({
       ...prev,
@@ -482,10 +565,27 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
     }
     if (!isSameSku && campaign && benefitGroupKeys.has(entry.groupKey)) {
       const q = quotaForEntry(entry);
-      const maxForThisItem = existingQty + q.remaining;
-      if (nextQuantity > maxForThisItem) {
-        setNotice(`已达${isGift ? '赠送' : '换购'}上限（最多 ${q.maxAllowed} ${q.unit}）`);
-        return;
+      if (isWholeGroupBenefit) {
+        if (nextQuantity < benefitBundleQty) {
+          cart.removeItem?.(cartKey);
+          setNotice(`已取消 ${entry.catalogNumber}`);
+          return;
+        }
+        if (nextQuantity % benefitBundleQty !== 0) {
+          setNotice(`整组换购数量必须为 ${benefitBundleQty} ${q.unit}的整数倍`);
+          return;
+        }
+        const maxGroupsForThisItem = Math.floor((existingQty + q.remaining) / benefitBundleQty);
+        if (nextQuantity > maxGroupsForThisItem * benefitBundleQty) {
+          setNotice(`已达${isGift ? '赠送' : '换购'}上限（最多 ${q.maxAllowed} ${q.unit}）`);
+          return;
+        }
+      } else {
+        const maxForThisItem = existingQty + q.remaining;
+        if (nextQuantity > maxForThisItem) {
+          setNotice(`已达${isGift ? '赠送' : '换购'}上限（最多 ${q.maxAllowed} ${q.unit}）`);
+          return;
+        }
       }
     }
     if (cart.updateQuantity) {
@@ -562,7 +662,7 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
             inCartQty={(entry) => current.get(identity(entry.productId, entry.variantId)) ?? 0}
           />}
           {(detail.data.benefit.total > 0 || detail.data.main.total === 0) && <DrawerProductList
-            key={`benefit-${campaign.id}`}
+            key={`benefit-${campaign.id}-${benefitRule.step}-${isWholeGroupBenefit ? 'group' : 'unit'}`}
             title={benefitSectionTitle}
             quantityHint={benefitHint}
             page={detail.data.benefit}
@@ -577,8 +677,9 @@ function MatcherForViewer({ hub, campaignId, sku, onClose, cart, ready }: Drawer
             selectedActionLabel={benefitSelectedLabel}
             limitReachedLabel={benefitLimitLabel}
             buttonVariant="secondary"
-            defaultQty={unitRule.defaultQty}
-            step={unitRule.step}
+            defaultQty={benefitRule.defaultQty}
+            step={benefitRule.step}
+            wholeGroupLocked={isWholeGroupBenefit}
             inCartQty={(entry) => current.get(identity(entry.productId, entry.variantId)) ?? 0}
           />}
         </>)}

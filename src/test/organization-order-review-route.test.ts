@@ -175,7 +175,7 @@ describe('organization order review and merchant acceptance', () => {
       method: 'self_pickup', pickupPoint: '测试自提点', items: [{ orderItemId: 'test-line', quantity: 1 }],
     }), { params: Promise.resolve({ id: orderId }) });
     expect(shipment.status).toBe(409);
-    await expect(shipment.json()).resolves.toEqual({ error: 'ORDER_NOT_SHIPPABLE' });
+    await expect(shipment.json()).resolves.toMatchObject({ code: 'ORDER_NOT_SHIPPABLE' });
     await expectOrderPendingWithoutMerchantEffects();
   });
 

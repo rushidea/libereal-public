@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
+import { LEGAL_DOCUMENT_CONTENTS } from '@/data/legal-content';
 import { renderRobotsTxt } from '@/lib/seo/crawlers';
 import { isPrivateSeoPath, STATIC_SITEMAP_PATHS } from '@/lib/seo/public-urls';
 
@@ -47,17 +48,25 @@ describe('LIBEREAL MAIL public homepage', () => {
 });
 
 describe('LIBEREAL MAIL privacy disclosure', () => {
-  const privacy = readSource('src/app/privacy/page.tsx');
+  const privacyPage = readSource('src/app/privacy/page.tsx');
+  const renderer = readSource('src/components/legal/LegalContentRenderer.tsx');
+  const privacyContent = LEGAL_DOCUMENT_CONTENTS['site-privacy'];
 
   it('adds Google user data terms without removing the existing contact block', () => {
-    expect(privacy).toContain('id="libereal-mail"');
-    expect(privacy).toContain('LIBEREAL MAIL 与 Google 用户数据');
-    expect(privacy).toContain('Google API Services User Data Policy');
-    expect(privacy).toContain('Limited Use');
-    expect(privacy).toContain('30 日内删除');
-    expect(privacy).toContain('legal@libereal.cn');
-    expect(privacy).toContain('十一、联系我们');
-    expect(privacy).toContain('苏ICP备2026025232号');
+    expect(privacyPage).toContain("LEGAL_DOCUMENT_CONTENTS['site-privacy']");
+    expect(privacyPage).toContain('<LegalContentRenderer');
+    expect(renderer).toContain('id={section.id');
+
+    const mailSection = privacyContent.sections.find((s) => s.id === 'libereal-mail');
+    expect(mailSection).toBeDefined();
+    const serialized = JSON.stringify(privacyContent);
+    expect(serialized).toContain('LIBEREAL MAIL 与 Google 用户数据');
+    expect(serialized).toContain('Google API Services User Data Policy');
+    expect(serialized).toContain('Limited Use');
+    expect(serialized).toContain('30 日内删除');
+    expect(serialized).toContain('legal@libereal.cn');
+    expect(serialized).toContain('十一、联系我们');
+    expect(serialized).toContain('苏ICP备2026025232号');
   });
 });
 

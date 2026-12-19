@@ -338,4 +338,38 @@ describe('admin finance workspace', () => {
     fireEvent.click(blocked.getByRole('button', { name: '核对商品和书证' }));
     expect(screen.getByLabelText('发票安排')).toHaveValue(shared.id);
   });
+
+  it('filters the finance list with receivable stat cards and navigates back to the list', async () => {
+    const workspace = {
+      orderId: 'FIN-OVERDUE-1', version: 'v1', status: 'confirmed', customerEmail: 'overdue@example.test',
+      principalCents: 20000, settlementCents: 0, verifiedCents: 0, acceptanceId: 'acc-1',
+      shipmentDates: { dispatched: null, delivered: null }, banks: [], receipts: [], cash: [],
+      purchases: [], invoicePlans: [], events: [], latePayments: [],
+    };
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const query = new URL(input, 'http://localhost').searchParams;
+      if (query.has('orderId')) return Response.json({ canWrite: false, workspace });
+      return Response.json({
+        canWrite: false,
+        orders: [
+          { id: 'FIN-OPEN-1', status: 'confirmed', amount: 120, receivableStatus: 'open', supplierCount: 0, attention: null },
+          { id: 'FIN-OVERDUE-1', status: 'partially_shipped', amount: 200, receivableStatus: 'overdue', supplierCount: 1, attention: null },
+        ],
+      });
+    }));
+
+    const { container } = render(<FinanceManager initialOrder=""/>);
+    expect(await screen.findByRole('button', { name: 'FIN-OPEN-1' })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: '票款表格，可横向滚动' })).getByText('逾期未结')).toBeInTheDocument();
+    expect(container.innerHTML).not.toMatch(/\b(bg-white|bg-slate-50|text-slate-900|text-slate-800|text-amber-900|text-red-700|text-emerald-800)\b/);
+
+    const stats = screen.getByRole('group', { name: '票款订单状态统计' });
+    fireEvent.click(within(stats).getByRole('button', { name: /逾期未结/ }));
+    expect(screen.queryByRole('button', { name: 'FIN-OPEN-1' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'FIN-OVERDUE-1' }));
+
+    expect(await screen.findByRole('heading', { name: '客户订单 FIN-OVERDUE-1' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '返回票款列表' }));
+    expect(await screen.findByRole('button', { name: 'FIN-OPEN-1' })).toBeInTheDocument();
+  });
 });

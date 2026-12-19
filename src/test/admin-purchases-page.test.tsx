@@ -633,7 +633,7 @@ describe('supplier purchasing page', () => {
 
     expect(await screen.findByText('未找到可以查看的采购记录。')).toBeInTheDocument();
     fill('客户订单号或采购单号', orderId);
-    fireEvent.click(screen.getByRole('button', { name: '查找' }));
+    fireEvent.keyDown(screen.getByLabelText('客户订单号或采购单号'), { key: 'Enter' });
     fireEvent.click(await screen.findByRole('button', { name: orderId }));
 
     expect(await screen.findByRole('heading', { name: `客户订单 ${orderId}` })).toBeInTheDocument();
@@ -1082,4 +1082,38 @@ it('requires an exact historical acceptance preview before submitting the verifi
   expect(posts[0]).toMatchObject({ action: 'verify_acceptance', stage: 'preview', version, originalActor: 'test-authorized-historical-merchant' });
   fireEvent.click(within(preview).getByRole('button', { name: '确认核验历史平台接单' }));
   await waitFor(() => expect(posts[1]).toEqual({ ...posts[0], stage: 'confirm', actionHash }));
+});
+
+it('filters the purchase order list with stat cards and navigates back from a workspace', async () => {
+  const workspace = makeWorkspace();
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.startsWith('/api/admin/purchases?search=')) {
+      return Response.json({
+        permissions: ['purchases.read'],
+        orders: [
+          { id: 'ORD-UNPREPARED', status: 'confirmed', prepared: 0, purchases: 0 },
+          { id: orderId, status: 'partially_shipped', prepared: 1, purchases: 1 },
+        ],
+      });
+    }
+    if (url === `/api/admin/purchases?orderId=${orderId}`) {
+      return Response.json({ permissions: ['purchases.read'], workspace });
+    }
+    throw new Error(`Unexpected test request: ${url}`);
+  }));
+
+  const { container } = render(<PurchaseManager initialOrder=""/>);
+  expect(await screen.findByRole('button', { name: 'ORD-UNPREPARED' })).toBeInTheDocument();
+  expect(screen.getByText('部分发货')).toBeInTheDocument();
+  expect(container.innerHTML).not.toMatch(/\b(bg-white|bg-slate-50|bg-amber-50|bg-red-50|text-slate-600)\b/);
+
+  const stats = screen.getByRole('group', { name: '采购订单状态统计' });
+  fireEvent.click(within(stats).getByRole('button', { name: /已有采购单/ }));
+  expect(screen.queryByRole('button', { name: 'ORD-UNPREPARED' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: orderId }));
+
+  expect(await screen.findByRole('heading', { name: `客户订单 ${orderId}` })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '返回采购列表' }));
+  expect(await screen.findByRole('button', { name: 'ORD-UNPREPARED' })).toBeInTheDocument();
 });

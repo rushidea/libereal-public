@@ -32,6 +32,7 @@ describe('POST /api/admin/points/adjust-batch', () => {
     seedUser(db, { id: 'u1', email: 'u1@test.com', points: 100 });
     seedUser(db, { id: 'u2', email: 'u2@test.com', points: 200 });
     seedUser(db, { id: 'u3', email: 'u3@test.com', points: 50 });
+    db.exec('UPDATE User SET rebate_points = points');
   });
 
   function makeRequest(body: object): NextRequest {
@@ -56,15 +57,15 @@ describe('POST /api/admin/points/adjust-batch', () => {
     expect(json.failedCount).toBe(1);
 
     const db = getTestDb();
-    const u1 = db.prepare('SELECT points FROM User WHERE id = ?').get('u1') as { points: number };
-    expect(u1.points).toBe(150);
-    const u3 = db.prepare('SELECT points FROM User WHERE id = ?').get('u3') as { points: number };
-    expect(u3.points).toBe(100);
+    const u1 = db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u1') as { rebatePoints: number };
+    expect(u1.rebatePoints).toBe(150);
+    const u3 = db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u3') as { rebatePoints: number };
+    expect(u3.rebatePoints).toBe(100);
 
-    // 3 个成功都写 PointsLog
-    const logs = db.prepare('SELECT * FROM PointsLog').all() as Array<{ delta: number; type: string }>;
+    // 3 个成功都写 PointsLog (default walletType = rebate_points)
+    const logs = db.prepare('SELECT delta, type, wallet_type AS walletType FROM PointsLog').all() as Array<{ delta: number; type: string; walletType: string }>;
     expect(logs).toHaveLength(3);
-    expect(logs.every(l => l.delta === 50 && l.type === 'admin_adjust')).toBe(true);
+    expect(logs.every(l => l.delta === 50 && l.type === 'admin_adjust' && l.walletType === 'rebate_points')).toBe(true);
   });
 
   it('subtracts mode: -50 from each', async () => {
@@ -78,8 +79,8 @@ describe('POST /api/admin/points/adjust-batch', () => {
     expect(json.succeededCount).toBe(2);
 
     const db = getTestDb();
-    const u1 = db.prepare('SELECT points FROM User WHERE id = ?').get('u1') as { points: number };
-    expect(u1.points).toBe(50);
+    const u1 = db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u1') as { rebatePoints: number };
+    expect(u1.rebatePoints).toBe(50);
   });
 
   it('rejects when one user has insufficient points (partial success)', async () => {
@@ -97,10 +98,10 @@ describe('POST /api/admin/points/adjust-batch', () => {
     expect(json.failed[0].reason).toMatch(/积分不足/);
 
     const db = getTestDb();
-    const u1 = db.prepare('SELECT points FROM User WHERE id = ?').get('u1') as { points: number };
-    expect(u1.points).toBe(0); // 100-100
-    const u3 = db.prepare('SELECT points FROM User WHERE id = ?').get('u3') as { points: number };
-    expect(u3.points).toBe(50); // 未变
+    const u1 = db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u1') as { rebatePoints: number };
+    expect(u1.rebatePoints).toBe(0); // 100-100
+    const u3 = db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u3') as { rebatePoints: number };
+    expect(u3.rebatePoints).toBe(50); // 未变
   });
 
   it('set mode: directly sets to amount', async () => {
@@ -114,18 +115,18 @@ describe('POST /api/admin/points/adjust-batch', () => {
     expect(json.succeededCount).toBe(2);
 
     const db = getTestDb();
-    const u1 = db.prepare('SELECT points FROM User WHERE id = ?').get('u1') as { points: number };
-    const u2 = db.prepare('SELECT points FROM User WHERE id = ?').get('u2') as { points: number };
-    expect(u1.points).toBe(500);
-    expect(u2.points).toBe(500);
+    const u1 = db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u1') as { rebatePoints: number };
+    const u2 = db.prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u2') as { rebatePoints: number };
+    expect(u1.rebatePoints).toBe(500);
+    expect(u2.rebatePoints).toBe(500);
 
     // set 模式也写日志，delta = new - old
-    const u1Log = db.prepare("SELECT delta FROM PointsLog WHERE userId = 'u1'").get() as { delta: number };
-    expect(u1Log.delta).toBe(400); // 500 - 100
+    const u1Log = db.prepare("SELECT delta, wallet_type AS walletType FROM PointsLog WHERE userId = 'u1'").get() as { delta: number; walletType: string };
+    expect(u1Log).toEqual({ delta: 400, walletType: 'rebate_points' }); // 500 - 100
   });
 
   it('rejects add mode when the final balance exceeds the maximum', async () => {
-    getTestDb().prepare('UPDATE User SET points = ? WHERE id = ?').run(500000, 'u1');
+    getTestDb().prepare('UPDATE User SET rebate_points = ? WHERE id = ?').run(500000, 'u1');
     const res = await POST(makeRequest({
       emails: ['u1@test.com'],
       mode: 'add',
@@ -136,7 +137,7 @@ describe('POST /api/admin/points/adjust-batch', () => {
     expect(res.status).toBe(200);
     expect(json.succeededCount).toBe(0);
     expect(json.failed[0].reason).toMatch(/目标积分|余额超出上限/);
-    expect(getTestDb().prepare('SELECT points FROM User WHERE id = ?').get('u1')).toEqual({ points: 500000 });
+    expect(getTestDb().prepare('SELECT rebate_points AS rebatePoints FROM User WHERE id = ?').get('u1')).toEqual({ rebatePoints: 500000 });
   });
 
   it('returns 400 for empty emails', async () => {

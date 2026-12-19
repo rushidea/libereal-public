@@ -12,18 +12,18 @@ export const BACKGROUND_TASK_TYPES = [
   'search.index_update',
   'news.update',
   'security.mfa_cleanup',
-  'aiops.run',
+  'points.settle_pending_rebate',
 ] as const;
 
-const generalTypes = BACKGROUND_TASK_TYPES.filter(type => type !== 'aiops.run');
+export type BackgroundTaskType = typeof BACKGROUND_TASK_TYPES[number];
+export type BackgroundTaskStatus = 'pending' | 'running' | 'succeeded' | 'failed';
+
+const generalTypes: BackgroundTaskType[] = [...BACKGROUND_TASK_TYPES];
 const externalTypes = new Set<string>(['email.send', 'sms.send', 'order.reminder']);
 
 export function canRetryGeneralTask(type: string) {
   return generalTypes.some(candidate => candidate === type) && !externalTypes.has(type);
 }
-
-export type BackgroundTaskType = typeof BACKGROUND_TASK_TYPES[number];
-export type BackgroundTaskStatus = 'pending' | 'running' | 'succeeded' | 'failed';
 
 type TaskClient = Prisma.TransactionClient | typeof prisma;
 
@@ -56,7 +56,7 @@ export async function enqueueBackgroundTask(
       const existing = await client.backgroundTask.findUnique({ where: { dedupeKey: options.dedupeKey } });
       if (existing) {
         // These handlers only invalidate a global index or run a scheduled maintenance bucket.
-        const coalesces = ['search.index_update', 'news.update', 'security.mfa_cleanup'].includes(type);
+        const coalesces = ['search.index_update', 'news.update', 'security.mfa_cleanup', 'points.settle_pending_rebate'].includes(type);
         if (existing.type !== type || !coalesces && !isDeepStrictEqual(JSON.parse(existing.payload), JSON.parse(JSON.stringify(payload ?? {})))) {
           throw new Error('Task deduplication key is already bound to different work');
         }

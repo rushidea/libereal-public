@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderArticleMarkdown } from '@/lib/seo/article-markdown';
+import { renderArticleMarkdown, resolveArticleImageAttrs } from '@/lib/seo/article-markdown';
 
 describe('renderArticleMarkdown', () => {
   it('keeps authored heading levels and demotes only stray h1 to h2', () => {
@@ -34,5 +34,15 @@ describe('renderArticleMarkdown', () => {
     const html = renderArticleMarkdown('货号这东西别光看名字，libereal.cn 上按货号搜一下。');
     expect(html).not.toContain('<a');
     expect(html).toContain('libereal.cn');
+  });
+});
+
+describe('resolveArticleImageAttrs', () => {
+  it('rewrites relative src paths and fills missing or empty alt attributes', () => {
+    const html = '<p><img src="cover.png" alt=""><img src="https://cdn.example/a.png"><img src="detail.png" alt="实验示意图"></p>';
+    const resolved = resolveArticleImageAttrs(html, '001-freezer-archaeology', '冰箱考古');
+    expect(resolved).toContain('src="/wechat/articles/001-freezer-archaeology/cover.png" alt="冰箱考古 配图 1"');
+    expect(resolved).toContain('src="https://cdn.example/a.png" alt="冰箱考古 配图 2"');
+    expect(resolved).toContain('src="/wechat/articles/001-freezer-archaeology/detail.png" alt="实验示意图"');
   });
 });

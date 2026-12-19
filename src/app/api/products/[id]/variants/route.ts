@@ -5,7 +5,8 @@ import {
   isCstCatalogSizeSibling,
 } from '@/lib/product-variant-lookup';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
-import { attachDisplayPrices, resolveIsFormalMember } from '@/lib/product-display';
+import { attachDisplayPrices, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
+import { sortProductVariants } from '@/lib/product-variants';
 
 export async function GET(
   _req: NextRequest,
@@ -25,9 +26,13 @@ export async function GET(
       orderBy: {
         catalogNumber: 'asc',
       },
+      omit: { costPrice: true, minimumSalePrice: true },
     });
 
-    const variants = rows.filter((row) => isCstCatalogSizeSibling(id, row.catalogNumber));
+    const variants = sortProductVariants(
+      rows.filter((row) => isCstCatalogSizeSibling(id, row.catalogNumber)),
+      'CST',
+    );
 
     const parsed = variants.map((p) => ({
       ...p,
@@ -37,9 +42,12 @@ export async function GET(
     }));
 
     // 方案③：服务端按请求者状态算展示价，剥离原始价
-    const isFormalMember = await resolveIsFormalMember();
+    const [isFormalMember, protectedBrands] = await Promise.all([
+      resolveIsFormalMember(),
+      resolveProtectedBrandPolicySet(),
+    ]);
 
-    return NextResponse.json({ variants: attachDisplayPrices(parsed, isFormalMember) });
+    return NextResponse.json({ variants: attachDisplayPrices(parsed, isFormalMember, protectedBrands) });
   } catch (err) {
     console.error('[variants GET] error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

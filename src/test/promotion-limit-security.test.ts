@@ -1,13 +1,13 @@
 import { expect, it, vi } from 'vitest';
 vi.mock('@/lib/ephemeral-store', () => ({ getEphemeralStore: () => ({ increment: async () => 1 }) }));
 vi.mock('@/lib/auth', () => ({ auth: async () => null }));
-import { solvePromotionPlan, type QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
+import { solvePromotionPlanWithAssignments, type QualifiedPlanCandidate } from '@/lib/promotion-plan-solver';
 
 it('does not accept an unauthorized free offer to cover a missing price', () => {
   const cart = [{ productId: 'synthetic', variantId: null, quantity: 1, totalCents: null }];
   const forged: QualifiedPlanCandidate = { promotionId: 'forged', qualified: true,
     lines: [{ productId: 'synthetic', variantId: null, quantity: 1, totalAfterCents: 0 }] };
-  expect(() => solvePromotionPlan(cart, [forged])).toThrow('INVALID_PROMOTION_CANDIDATE');
+  expect(() => solvePromotionPlanWithAssignments(cart, [forged])).toThrow('INVALID_PROMOTION_CANDIDATE');
 });
 
 it('fails closed when a shared quota is already occupied', () => {
@@ -20,7 +20,7 @@ it('fails closed when a shared quota is already occupied', () => {
       qualifiers: [{ sourceLineId: 'main', productId: 'main', variantId: null, brand: 'Synthetic', catalogNumber: 'MAIN', name: 'main', quantity: 1 }],
       selections: [{ sourceLineId: 'addon', productId: 'addon', variantId: null, quantity: 1, perSelection: 1 }],
       baselineSelections: [{ sourceLineId: 'already', productId: 'already', variantId: null, quantity: 1, perSelection: 1 }] } };
-  expect(solvePromotionPlan(cart, [candidate])).toEqual({ totalCents: 300, promotionIds: [], allocationIds: [] });
+  expect(solvePromotionPlanWithAssignments(cart, [candidate])).toMatchObject({ totalCents: 300, promotionIds: [], allocationIds: [] });
 });
 
 it('cannot use a raw database offer to undercut the verified minimum price', async () => {
@@ -46,7 +46,7 @@ it('does not apply a database promotion to an ineligible unpriced source', async
     bindings: [{ productId: 'synthetic', variantId: null, groupKey: 'main' }] };
   const { cart, candidates } = enumeratePromotionCandidates([line], [campaign], new Date('2030-01-05'));
   expect(candidates).toHaveLength(0);
-  expect(() => solvePromotionPlan(cart, candidates)).toThrow('PROMOTION_PRICE_COVERAGE_REQUIRED');
+  expect(() => solvePromotionPlanWithAssignments(cart, candidates)).toThrow('PROMOTION_PRICE_COVERAGE_REQUIRED');
 });
 
 
@@ -56,7 +56,7 @@ it('preserves the solver limit code and HTTP 409 when the injected calculation e
     const cart = [{ productId: 'synthetic', variantId: null, quantity: 1, totalCents: 100 }];
     const offers: QualifiedPlanCandidate[] = [{ promotionId: 'offer', qualified: true,
       lines: [{ productId: 'synthetic', variantId: null, quantity: 1, totalAfterCents: 50 }] }];
-    return solvePromotionPlan(cart, offers, 1);
+    return solvePromotionPlanWithAssignments(cart, offers, 1);
   } };
   const request = new Request('https://example.test/api/promotions/cart', { method: 'POST',
     body: JSON.stringify([{ productId: 'synthetic', quantity: 1 }]) });
@@ -87,6 +87,49 @@ it.each(['inquiry', 'protected'] as const)('leaves %s product for quotation with
   } finally {
     identity.mockRestore(); protectedCheck.mockRestore(); create.mockRestore();
   }
+});
+
+it('prices default-discount brand SKUs directly while keeping supplier-quote threshold SKUs pending quotation', async () => {
+  const products = [
+    { id: 'brand-ok', catalogNumber: 'OK-1', name: 'Default Discount SKU', price: 0, originalPrice: 100, promotionalPrice: null,
+      minimumSalePrice: null, pricingMode: 'fixed', brand: 'BrandDefault', brandRecordId: 'brand-default', subBrand: null,
+      category: null, subcategory: null, deletedAt: null, hazardous: false, inStock: true, stockQuantity: 10, leadTime: null,
+      variants: [], promotionLinks: [] },
+    { id: 'brand-promo', catalogNumber: 'PR-1', name: 'Promo SKU', price: 70, originalPrice: 100, promotionalPrice: 50,
+      minimumSalePrice: null, pricingMode: 'fixed', brand: 'BrandDefault', brandRecordId: 'brand-default', subBrand: null,
+      category: null, subcategory: null, deletedAt: null, hazardous: false, inStock: true, stockQuantity: 10, leadTime: null,
+      variants: [], promotionLinks: [] },
+    { id: 'brand-high', catalogNumber: 'HI-1', name: 'Quote Threshold SKU', price: 7000, originalPrice: 10000, promotionalPrice: null,
+      minimumSalePrice: null, pricingMode: 'fixed', brand: 'BrandGated', brandRecordId: 'brand-gated', subBrand: null,
+      category: null, subcategory: null, deletedAt: null, hazardous: false, inStock: true, stockQuantity: 10, leadTime: null,
+      variants: [], promotionLinks: [] },
+  ];
+  const brands = new Map([
+    ['brand-default', { id: 'brand-default', name: 'BrandDefault', isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: null }],
+    ['brand-gated', { id: 'brand-gated', name: 'BrandGated', isActive: true, defaultDiscountRate: 0.7, supplierQuoteRequiredAbove: 5000 }],
+  ]);
+  const tx = {
+    product: { findMany: async () => products },
+    brand: {
+      findUnique: async ({ where }: { where: { id?: string; name?: string } }) =>
+        (where.id ? brands.get(where.id) : [...brands.values()].find((b) => b.name === where.name)) ?? null,
+      findMany: async () => [...brands.values()],
+    },
+    promotion: { findMany: async () => [] },
+    user: { findUnique: async () => null },
+    $queryRaw: async () => [],
+  };
+  const { POST } = await import('@/app/api/promotions/cart/route');
+  const request = new Request('https://example.test/api/promotions/cart', {
+    method: 'POST',
+    body: JSON.stringify(products.map((product) => ({ productId: product.id, quantity: 1 }))),
+  });
+  const response = await POST.forTest(request as never, {
+    client: { $transaction: async (fn: (value: typeof tx) => unknown) => fn(tx) } as never,
+    userId: async () => null,
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ lineTotals: [7000, 5000, null], total: 12000 });
 });
 
 it('rejects an overbroad synthetic lookup with coded 409 before pricing or any database access', async () => {
@@ -194,7 +237,7 @@ it.each(['missing addon price', 'addon below offer', 'unverified main', 'unverif
     if (error) expect(['ADDON_PRICE_INVALID', 'PROMOTION_SKU_PRICE_MISMATCH', 'ADDON_PRODUCT_INVALID']).toContain((error as Error).message);
     else {
       const cart = [main, addon].map((line) => ({ productId: line.productId, variantId: null, quantity: 1, totalCents: 300 }));
-      expect(solvePromotionPlan(cart, candidates!).totalCents).toBe(600);
+      expect(solvePromotionPlanWithAssignments(cart, candidates!).totalCents).toBe(600);
     }
   },
 );
@@ -208,5 +251,50 @@ it('recognizes an exact main-product term for cart-wide addon qualification', as
     sharedQuotaGroup: 'group', sharedQuotaMode: 'item' as const, sharedQuotaBasis: 'cart' as const };
   const { candidates } = buildUnifiedLegacyPromotionCandidates(lines, new Date('2030-01-05'), [rule]);
   const cart = lines.map((line) => ({ productId: line.productId, variantId: null, quantity: 1, totalCents: 300 }));
-  expect(solvePromotionPlan(cart, candidates).totalCents).toBe(400);
+  expect(solvePromotionPlanWithAssignments(cart, candidates).totalCents).toBe(400);
+});
+
+it('rejects a genuinely over-budget range of distinct allocations with HTTP 409', async () => {
+  const { enumeratePromotionCandidates } = await import('@/lib/promotion-candidate-enumerator');
+  const { POST } = await import('@/app/api/promotions/cart/route');
+  const now = new Date('2030-01-05');
+  const lines = Array.from({ length: 16 }, (_, i) => {
+    const id = `sku-${i}`;
+    return { id, productId: id, variantId: null, quantity: 2, unitPriceCents: 100, basePriceCents: 100 };
+  });
+  const offer: import('@/data/promotion-calculation').BoundPromotion = {
+    id: 'whole-group', name: 'Synthetic', version: 1, status: 'active',
+    startsAt: new Date('2030-01-01'), endsAt: new Date('2030-02-01'),
+    definition: { schemaVersion: 1, template: 'direct-price', repeat: false, maxApplications: null, partialBenefit: false,
+      groups: [{ key: 'benefit', role: 'benefit', unit: 'item', quantity: 8 }],
+      benefit: { kind: 'fixed-price', unitPriceCents: 50 } },
+    bindings: lines.map(({ productId }) => ({ productId, variantId: null, groupKey: 'benefit' })),
+  };
+  const calculate = () => enumeratePromotionCandidates(lines, [offer], now);
+  expect(calculate).toThrow('PROMOTION_ENUMERATION_LIMIT');
+  const syntheticClient = { $transaction: async () => calculate() };
+  const response = await POST.forTest(new Request('https://example.test/api/promotions/cart', { method: 'POST',
+    body: JSON.stringify([{ productId: 'synthetic', quantity: 1 }]),
+  }) as never, { client: syntheticClient as never, userId: async () => null });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ code: 'PROMOTION_ENUMERATION_LIMIT' });
+});
+
+
+it('uses one budget for splitting, enumerating and rebuilding source candidates', async () => {
+  const { enumeratePromotionCandidates } = await import('@/lib/promotion-candidate-enumerator');
+  const sources = ['a', 'a', 'b', 'b'].map((productId, index) => ({
+    id: `s${index}`, sourceLineId: `s${index}`, productId, variantId: null, quantity: 1, unitPriceCents: 100, basePriceCents: 100,
+  }));
+  const offer: import('@/data/promotion-calculation').BoundPromotion = {
+    id: 'synthetic-price', name: 'Synthetic', version: 1, status: 'active',
+    startsAt: new Date('2030-01-01'), endsAt: new Date('2030-02-01'),
+    definition: { schemaVersion: 1, template: 'direct-price', repeat: false, maxApplications: null, partialBenefit: false,
+      groups: [{ key: 'offer', role: 'benefit', unit: 'item', quantity: 1 }],
+      benefit: { kind: 'fixed-price', unitPriceCents: 50 } },
+    bindings: ['a', 'b'].map((productId) => ({ productId, variantId: null, groupKey: 'offer' })),
+  };
+  const now = new Date('2030-01-05');
+  expect(() => enumeratePromotionCandidates(sources, [offer], now, 35)).toThrow('PROMOTION_ENUMERATION_LIMIT');
+  expect(enumeratePromotionCandidates(sources, [offer], now, 100).candidates).toHaveLength(4);
 });
