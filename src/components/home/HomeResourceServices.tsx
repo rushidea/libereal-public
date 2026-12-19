@@ -31,7 +31,7 @@ import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import Reveal from '@/components/home/Reveal';
 import { getIcon } from '@/data/home-resources';
 import { protocolSummaries, type ProtocolSummary } from '@/data/protocols-summary';
-import { PROTOCOL_GROUPS, type ProtocolGroupId } from '@/data/protocol-groups';
+import { PROTOCOL_GROUPS as PROTOCOL_HOME_GROUPS, type ProtocolGroupId } from '@/data/protocol-groups';
 import { getUniquePublicTools, TOOL_LAYOUT_GROUPS, type PublicToolItem, type ToolGroupId } from '@/lib/public-tools';
 import { getToolFaviconSrc } from '@/lib/tool-favicon';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -712,7 +712,7 @@ export default function HomeResourceServices() {
   const [selectedToolGroup, setSelectedToolGroup] = useState<ToolGroupFilter>('all');
 
   const protocolCategoryTabs = useMemo<CompactCategoryTab[]>(() => {
-    const activeGroups = PROTOCOL_GROUPS.filter((group) =>
+    const activeGroups = PROTOCOL_HOME_GROUPS.filter((group) =>
       protocolSummaries.some((p) => (group.categories as readonly string[]).includes(p.category)),
     );
     return [{ id: 'all', label: '全部' }, ...activeGroups.map((group) => ({ id: group.id, label: group.label }))];
@@ -727,7 +727,7 @@ export default function HomeResourceServices() {
 
   const filteredProtocols = useMemo(() => {
     if (selectedProtocolGroup === 'all') return protocolSummaries;
-    const matched = PROTOCOL_GROUPS.find((group) => group.id === selectedProtocolGroup);
+    const matched = PROTOCOL_HOME_GROUPS.find((group) => group.id === selectedProtocolGroup);
     if (!matched) return protocolSummaries;
     return protocolSummaries.filter((p) => (matched.categories as readonly string[]).includes(p.category));
   }, [selectedProtocolGroup]);
