@@ -143,6 +143,26 @@ const sceneMediaBySlug: Record<string, { heroImage: string; heroIllustration?: s
     heroImage: '/images/protocols/categories/molecular-biology.webp',
     heroIllustration: '/images/categories/molecular-biology-v3.webp',
   },
+  'viral-delivery-lnp': {
+    heroImage: '/images/protocols/categories/viral-delivery.webp',
+    heroIllustration: '/images/scenes/viral-delivery-lnp-hero-photo.webp',
+  },
+  'protein-biophysics-tpd': {
+    heroImage: '/images/protocols/categories/protein-research.webp',
+    heroIllustration: '/images/scenes/protein-biophysics-tpd-hero-photo.webp',
+  },
+  'cell-metabolism-death': {
+    heroImage: '/images/protocols/categories/cell-metabolism.webp',
+    heroIllustration: '/images/scenes/cell-metabolism-death-hero-photo.webp',
+  },
+  'neuroscience-model-organisms': {
+    heroImage: '/images/protocols/categories/animal-model-organisms.webp',
+    heroIllustration: '/images/scenes/neuroscience-model-organisms-hero-photo.webp',
+  },
+  'plant-biology': {
+    heroImage: '/images/protocols/categories/plant-biology.webp',
+    heroIllustration: '/images/scenes/plant-biology-hero-photo.webp',
+  },
 };
 
 export function getSceneTheme(slug: string): SceneTheme {

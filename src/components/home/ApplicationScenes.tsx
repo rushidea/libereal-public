@@ -51,6 +51,11 @@ const ALL_HOME_SCENES: HomeSceneCard[] = [
   { slug: 'crispr-gene-editing', eyebrow: '基因编辑', title: '靶向基因编辑', summary: '设计向导，安排递送筛选和单克隆验证。', tags: ['向导设计', '递送筛选', '单克隆验证'] },
   { slug: 'extracellular-vesicles', eyebrow: '囊泡研究', title: '细胞外囊泡研究', summary: '分离富集囊泡，检测粒径并表征标志物。', tags: ['分离富集', '粒径检测', '标志物表征'] },
   { slug: 'proteomics-mass-spec', eyebrow: '质谱蛋白组', title: '蛋白组学与质谱分析', summary: '准备蛋白酶解与肽段脱盐，验证候选蛋白。', tags: ['样本酶解', '肽段脱盐', '候选验证'] },
+  { slug: 'viral-delivery-lnp', eyebrow: '病毒递送', title: '病毒包装与核酸递送', summary: '安排慢病毒与腺相关病毒包装纯化、脂质体纳米颗粒包封与滴度质控。', tags: ['病毒包装', '脂质递送', '滴度质控'] },
+  { slug: 'protein-biophysics-tpd', eyebrow: '蛋白研究', title: '蛋白互作与靶向降解', summary: '开展亲和动力学测定、靶向蛋白降解验证、重组表达纯化与热位移分析。', tags: ['亲和动力学', '靶向降解', '纯化表征'] },
+  { slug: 'cell-metabolism-death', eyebrow: '细胞代谢', title: '细胞代谢与死亡机制', summary: '评估线粒体能量代谢、铁死亡脂质过氧化、自噬流监测与细胞衰老表型。', tags: ['能量代谢', '铁死亡检测', '自噬与衰老'] },
+  { slug: 'neuroscience-model-organisms', eyebrow: '神经模式', title: '神经科学与模式生物', summary: '覆盖原代神经培养、脑立体定位、脑片电生理以及斑马鱼与果蝇模式研究。', tags: ['原代神经', '脑片电生理', '斑马鱼果蝇'] },
+  { slug: 'plant-biology', eyebrow: '植物实验', title: '植物分子与生理实验', summary: '配置原生质体转化、农杆菌叶片注射、多糖核酸提取与叶绿素荧光检测材料。', tags: ['原生质体', '农杆菌转化', '核酸抽提'] },
 ];
 
 function SceneCard({ scene, featured }: { scene: HomeSceneCard; featured: boolean }) {

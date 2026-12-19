@@ -81,7 +81,8 @@ vi.mock('@/lib/prisma', () => ({
 }));
 
 describe('Scenes P1 merchandising & transaction loop gate', () => {
-  it('defines valid merchandising profiles for all 15 scenes using canonical categories', () => {
+  it('defines valid merchandising profiles for all 20 scenes using canonical categories', () => {
+    expect(scenes).toHaveLength(20);
     const errors: string[] = [];
 
     for (const scene of scenes) {
@@ -139,10 +140,11 @@ describe('Scenes P1 merchandising & transaction loop gate', () => {
     expect(swap[0].originalPrice).toBeUndefined();
   });
 
-  it('modular scene-prep-configs covers all 15 scenes and produces non-empty estimates', () => {
+  it('modular scene-prep-configs covers all 20 scenes and produces non-empty estimates', () => {
+    expect(scenes).toHaveLength(20);
     const slugSet = new Set(SCENE_PREP_CONFIG_SLUGS);
     for (const scene of scenes) {
-      expect(slugSet.has(scene.slug)).toBe(true);
+      expect(slugSet.has(scene.slug), `${scene.slug} prep config`).toBe(true);
       const est = estimateScenePrep({
         sceneSlug: scene.slug,
         sampleCount: 12,
@@ -157,7 +159,7 @@ describe('Scenes P1 merchandising & transaction loop gate', () => {
         wbBlotCount: 2,
         selectedConditionExtras: [],
       });
-      expect(est.items.length).toBeGreaterThan(0);
+      expect(est.items.length, `${scene.slug} prep estimate`).toBeGreaterThan(0);
     }
   });
 

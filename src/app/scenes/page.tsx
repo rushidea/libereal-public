@@ -12,6 +12,7 @@ import ScenesDirectoryExplorer, {
 } from '@/components/scenes/ScenesDirectoryExplorer';
 import SiteFooter from '@/components/SiteFooter';
 import { scenes } from '@/data/scenes';
+import { scenesNavGroups } from '@/data/scenes-navigation';
 import { getSceneTheme } from '@/lib/scene-theme';
 import { canonicalSiteUrl } from '@/lib/site-url';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -24,44 +25,12 @@ export const metadata: Metadata = {
   },
 };
 
-const sceneGroups: SceneDirectoryGroup[] = [
-  {
-    id: 'protein-immuno',
-    title: '蛋白与免疫检测',
-    tabLabel: '蛋白免疫',
-    slugs: ['western-blot', 'elisa', 'elispot-fluorospot', 'ihc', 'immunofluorescence'],
-  },
-  {
-    id: 'cell-analysis',
-    title: '细胞分析',
-    tabLabel: '细胞分析',
-    slugs: ['magnetic-cell-separation', 'flow-cytometry', 'single-cell-omics', 'extracellular-vesicles'],
-  },
-  {
-    id: 'spatial-imaging',
-    title: '空间与成像',
-    tabLabel: '空间成像',
-    slugs: ['spatial-biology', 'small-animal-imaging'],
-  },
-  {
-    id: 'models-culture',
-    title: '模型与培养',
-    tabLabel: '模型培养',
-    slugs: ['organoid-3d-culture'],
-  },
-  {
-    id: 'gene-omics',
-    title: '基因功能与组学',
-    tabLabel: '基因与组学',
-    slugs: ['crispr-gene-editing', 'proteomics-mass-spec'],
-  },
-  {
-    id: 'molecular',
-    title: '分子生物学',
-    tabLabel: '分子生物学',
-    slugs: ['molecular-biology'],
-  },
-];
+const sceneGroups: SceneDirectoryGroup[] = scenesNavGroups.map(({ id, title, tabLabel, links }) => ({
+  id,
+  title,
+  tabLabel,
+  slugs: links.map(({ slug }) => slug),
+}));
 
 const featuredSceneSlugs = ['western-blot', 'elisa', 'flow-cytometry', 'molecular-biology'];
 

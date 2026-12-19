@@ -11,6 +11,7 @@ import {
 } from '@/data/knowledge-cross-links';
 import { PROTOCOL_SUMMARY_ITEMS } from '@/data/protocols-summary-data';
 import { scenes } from '@/data/scenes';
+import { scenesNavGroups } from '@/data/scenes-navigation';
 import { SCENE_PREP_CONFIG_SLUGS } from '@/components/scenes/ScenePrepListBuilder';
 import {
   detectBufferBaseVolumeMl,
@@ -44,6 +45,16 @@ function collectLinksFromObject(value: unknown, out: string[] = []): string[] {
 }
 
 describe('Scenes integrity & cross-links gate (P0)', () => {
+  it('lists all 20 unique scenes exactly once across seven navigation groups', () => {
+    const sceneSlugs = scenes.map(({ slug }) => slug);
+    const navigationSlugs = scenesNavGroups.flatMap(({ links }) => links.map(({ slug }) => slug));
+
+    expect(scenes).toHaveLength(20);
+    expect(new Set(sceneSlugs).size).toBe(20);
+    expect(scenesNavGroups).toHaveLength(7);
+    expect(navigationSlugs.sort()).toEqual(sceneSlugs.sort());
+  });
+
   it('all scene protocol links resolve to real v3 protocol IDs (zero 404 dead links)', () => {
     const deadLinks: string[] = [];
 
@@ -101,23 +112,24 @@ describe('Scenes integrity & cross-links gate (P0)', () => {
     expect(invalidLinks).toEqual([]);
   });
 
-  it('ScenePrepListBuilder defines a dedicated config for every scene (zero WB fallback)', () => {
+  it('ScenePrepListBuilder defines a dedicated config for all 20 scenes', () => {
     const prepSlugSet = new Set<string>(SCENE_PREP_CONFIG_SLUGS);
     for (const scene of scenes) {
-      expect(prepSlugSet.has(scene.slug)).toBe(true);
+      expect(prepSlugSet.has(scene.slug), `${scene.slug} prep config`).toBe(true);
     }
     expect(SCENE_PREP_CONFIG_SLUGS.length).toBeGreaterThanOrEqual(scenes.length);
   });
 
-  it('knowledge-cross-links connects all 15 scenes bidirectionally with protocols, buffers, and trends', () => {
+  it('knowledge-cross-links connects all 20 scenes bidirectionally with protocols, buffers, and trends', () => {
     const linkedProtocols = new Set<string>();
     const linkedBuffers = new Set<string>();
 
     for (const scene of scenes) {
       const links = getSceneWorkbenchLinks(scene.slug);
-      expect(links.protocols.length).toBeGreaterThan(0);
-      expect(links.buffers.length).toBeGreaterThan(0);
-      expect(links.embeddedTools.length).toBeGreaterThan(0);
+      expect(links.protocols.length, `${scene.slug} protocol links`).toBeGreaterThan(0);
+      expect(links.buffers.length, `${scene.slug} buffer links`).toBeGreaterThan(0);
+      expect(links.trends.length, `${scene.slug} trend links`).toBeGreaterThan(0);
+      expect(links.embeddedTools.length, `${scene.slug} embedded tools`).toBeGreaterThan(0);
 
       for (const proto of links.protocols) {
         expect(VALID_PROTOCOL_IDS.has(proto.id)).toBe(true);
@@ -143,20 +155,29 @@ describe('Scenes integrity & cross-links gate (P0)', () => {
     expect(linkedBuffers.size).toBeGreaterThanOrEqual(50);
   });
 
-  it('scene hero assets use compressed WebP and exist on disk', () => {
+  it('all 20 scenes have distinct WebP hero photos and existing fallback assets', () => {
+    const heroPhotos = new Set<string>();
+
     for (const scene of scenes) {
       const theme = getSceneTheme(scene.slug);
       const mediaPath = theme.heroIllustration ?? theme.heroImage;
-      expect(mediaPath.endsWith('.png')).toBe(false);
-      const diskPath = path.join(ROOT, 'public', mediaPath.replace(/^\//, ''));
-      expect(fs.existsSync(diskPath)).toBe(true);
+      expect(mediaPath, `${scene.slug} hero photo`).toMatch(/\.webp$/);
+      heroPhotos.add(mediaPath);
+
+      for (const assetPath of [mediaPath, theme.heroImage]) {
+        const diskPath = path.join(ROOT, 'public', assetPath.replace(/^\//, ''));
+        expect(fs.existsSync(diskPath), `${scene.slug} asset ${assetPath}`).toBe(true);
+      }
     }
+
+    expect(heroPhotos.size).toBe(20);
   });
 
   it('scene pages and components comply with design restraint (no font-bold/semibold or inventory counts)', () => {
     const filesToCheck = [
       'src/app/scenes/page.tsx',
       'src/app/scenes/[slug]/page.tsx',
+      'src/components/home/ApplicationScenes.tsx',
       'src/components/scenes/ScenesDirectoryExplorer.tsx',
       'src/components/scenes/SceneStageNavBar.tsx',
       'src/components/scenes/SceneBufferRecipesPanel.tsx',

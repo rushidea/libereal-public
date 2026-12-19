@@ -1657,6 +1657,541 @@ configs['small-animal-imaging'] = {
   ],
 };
 
+configs['viral-delivery-lnp'] = {
+  title: '病毒包装与核酸递送材料准备',
+  summary: '根据包装与递送路线、培养或反应规模以及纯化滴度方式，整理质粒制备、转染或包封、浓缩纯化与定量质控材料。',
+  baseItems: [
+    { name: '转染试剂或 LNP 混合递送试剂', category: 'kit', reason: '决定病毒包装效率或 mRNA 包封率，需匹配细胞类型与载量。', href: '/products/catalog?cat=细胞生物学&sub=细胞培养试剂&keyword=transfection' },
+    { name: '无内毒素质粒提取试剂盒', category: 'kit', reason: '低内毒素质粒可显著降低包装细胞毒性并提高批次滴度。', href: '/products/catalog?cat=分子生物学&sub=核酸纯化&keyword=plasmid%20maxiprep' },
+    { name: 'Benzonase 全能核酸酶', category: 'reagent', reason: '去除残余游离质粒 DNA 与宿主核酸，降低黏度并防止堵柱。', href: '/products/catalog?cat=分子生物学&sub=修饰酶&keyword=Benzonase' },
+    { name: '超滤浓缩离心管（100 kDa MWCO）', category: 'consumable', reason: '用于病毒浓缩或 LNP 缓冲置换，按处理体积选择截留规格。', href: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=centrifugal%20filter' },
+    { name: '低蛋白吸附冻存管与超离管耗材', category: 'consumable', reason: '减少颗粒管壁吸附并分装保存，避免反复冻融造成滴度下降。', href: '/products/catalog?cat=合成材料&sub=管类与样本储存&keyword=cryovial' },
+  ],
+  groups: [
+    {
+      id: 'route',
+      label: '包装路线',
+      options: [
+        {
+          id: 'raav',
+          label: 'rAAV 腺相关病毒',
+          description: '三质粒瞬转包装体系，关注血清型匹配、核酸酶消化与纯化回收。',
+          items: [
+            { name: '碘克沙醇梯度离心液', category: 'reagent', reason: '分离完整病毒颗粒与空壳颗粒，提升制备纯度。', href: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=iodixanol' },
+            { name: 'Opti-MEM 无血清转染培养基', category: 'reagent', reason: '稳定形成转染复合物，提升多质粒共转效率。', href: '/products/catalog?cat=细胞生物学&sub=细胞培养试剂&keyword=Opti-MEM' },
+          ],
+        },
+        {
+          id: 'lentivirus',
+          label: '慢病毒（LVV）',
+          description: '适合难转染细胞与长期稳转表达株构建。',
+          items: [
+            { name: '0.45 μm 低蛋白吸附针式/瓶顶滤器', category: 'consumable', reason: '温和澄清病毒上清并去除细胞碎片，减少滴度损失。', href: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=syringe%20filter' },
+            { name: 'Polybrene 助转剂与抗生素筛药', category: 'reagent', reason: '提高靶细胞感染效率并支持稳转池筛选。', href: '/products/catalog?cat=化学试剂&sub=实验用药品&keyword=puromycin' },
+          ],
+        },
+        {
+          id: 'lnp-mrna',
+          label: 'LNP-mRNA 递送',
+          description: '关注脂质比例、低 pH 包封缓冲液与中性 PBS 透析置换。',
+          items: [
+            { name: '柠檬酸缓冲液与 PBS 置换体系', category: 'reagent', reason: '酸性条件促进 mRNA 静电包封，随后快速中和置换以保护活性。', href: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=citrate%20buffer' },
+            { name: 'RNase-free 低吸附离心管与滤芯吸头', category: 'consumable', reason: '降低 mRNA 降解与脂质体挂壁损耗。', href: '/products/catalog?cat=分子生物学&sub=分子生物学耗材&keyword=filter%20tips' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'scale',
+      label: '培养 / 反应规模',
+      options: [
+        {
+          id: 'pilot-dish',
+          label: '小规模预实验（10 cm 皿 / 微量包封）',
+          description: '验证构建表达、血清型亲和性或配方比例。',
+          items: [
+            { name: '无菌细胞培养皿与常规耗材', category: 'consumable', reason: '适合并行比较不同构建或质粒配比条件。', href: '/products/catalog?cat=合成材料&sub=细胞培养器皿&keyword=culture%20dish' },
+          ],
+        },
+        {
+          id: 'medium-flask',
+          label: '常规制备（多皿 / T175 培养瓶）',
+          description: '满足常规体外功能验证与小批次体内预实验用量。',
+          items: [
+            { name: '大面积细胞培养瓶与 50 mL 离心管', category: 'consumable', reason: '保障贴壁细胞汇合度一致与上清集中收集。', href: '/products/catalog?cat=合成材料&sub=细胞培养器皿&keyword=culture%20flask' },
+          ],
+        },
+        {
+          id: 'large-factory',
+          label: '放大制备（细胞工厂 / 悬浮摇瓶）',
+          description: '适合多动物队列或高滴度浓缩需求。',
+          items: [
+            { name: '真空瓶顶过滤系统与大容量储液瓶', category: 'consumable', reason: '快速澄清大体积收获液并减少操作暴露时间。', href: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=vacuum%20filter' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'purification-titer',
+      label: '纯化与滴度检测方式',
+      options: [
+        {
+          id: 'iodixanol-qpcr',
+          label: '梯度超离 + qPCR 基因组滴度',
+          description: '精准定量病毒基因组拷贝数（vg/mL）。',
+          items: [
+            { name: 'qPCR 滴度定量 Master Mix', category: 'reagent', reason: '配合标准曲线质粒定量病毒基因组滴度，保证实验重复性。', href: '/products/catalog?cat=分子生物学&sub=PCR试剂&keyword=qPCR' },
+            { name: '96 孔光学 qPCR 板与封板膜', category: 'consumable', reason: '降低挥发与孔间光路干扰。', href: '/products/catalog?cat=合成材料&sub=微孔板与反应板&keyword=qPCR%20plate' },
+          ],
+        },
+        {
+          id: 'ultrafilter-flow',
+          label: '超滤浓缩 + 流式功能滴度',
+          description: '评估实际感染效率与报告基因表达占比（TU/mL）。',
+          items: [
+            { name: 'FACS 缓冲液与死活染料', category: 'reagent', reason: '上机排除死细胞背景并准确计算感染阳性率。', href: '/products/catalog?cat=样本制备和检测试剂盒&sub=流式实验试剂&keyword=FACS%20buffer' },
+          ],
+        },
+        {
+          id: 'lnp-qc',
+          label: '透析置换 + 包封率 / 粒径质控',
+          description: '验证纳米颗粒均一性与游离核酸残留水平。',
+          items: [
+            { name: '透析袋或微量核酸荧光定量试剂', category: 'control', reason: '确认置换后 pH 稳定并测定 mRNA 总量与包封率。', href: '/products/catalog?cat=化学试剂&sub=分子探针&keyword=RNA%20quantification' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['protein-biophysics-tpd'] = {
+  title: '蛋白互作与靶向降解材料准备',
+  summary: '根据结合动力学、靶向蛋白降解或热漂移研究路线，规划重组蛋白、纯化介质、缓冲体系与验证对照材料。',
+  baseItems: [
+    { name: '重组靶蛋白或融合标签蛋白', category: 'kit', reason: '作为亲和动力学测定、竞争实验或标准对照的核心原料。', href: '/products/catalog?cat=蛋白和细胞系&sub=重组蛋白&keyword=recombinant%20protein' },
+    { name: 'Ni-NTA / 亲和纯化层析填料与空柱', category: 'consumable', reason: '完成重组蛋白初步富集与高纯度制备。', href: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=Ni-NTA' },
+    { name: 'SPR / BLI 低表面活性剂运行缓冲液', category: 'reagent', reason: '减少非特异吸附与基线漂移，提升动力学拟合可靠性。', href: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=HBS%20buffer' },
+    { name: '标签抗体与靶蛋白验证一抗', category: 'kit', reason: '用于纯化过程追踪、标签确认及降解效率验证。', href: '/products/catalog?cat=一抗&sub=标签抗体&keyword=tag%20antibody' },
+    { name: '96 / 384 孔低吸附光学微孔板', category: 'consumable', reason: '适配 BLI 样品板与体外降解/热漂移筛查操作。', href: '/products/catalog?cat=合成材料&sub=微孔板与反应板&keyword=microplate' },
+  ],
+  groups: [
+    {
+      id: 'route',
+      label: '研究路线',
+      options: [
+        {
+          id: 'spr-bli',
+          label: 'SPR / BLI 结合动力学',
+          description: '测定亲和力 KD 与结合/解离速率常数 kon/koff。',
+          items: [
+            { name: '高纯度 BSA 载体与封闭蛋白', category: 'reagent', reason: '降低低浓度蛋白在管壁和传感表面的非特异损耗。', href: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=BSA' },
+            { name: '超滤浓缩管与针头过滤耗材', category: 'consumable', reason: '上机前去除微量聚集体，防止微流路通道堵塞。', href: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=centrifugal%20filter' },
+          ],
+        },
+        {
+          id: 'protac-glue',
+          label: 'PROTAC / 分子胶降解',
+          description: '评估三元复合物诱导能力、DC₅₀ 与蛋白酶体依赖机制。',
+          items: [
+            { name: '蛋白酶体抑制剂对照（如 MG132）', category: 'control', reason: '验证靶蛋白下调是否依赖泛素-蛋白酶体途径。', href: '/products/catalog?cat=分子生物学&sub=小分子化合物&keyword=MG132' },
+            { name: '温和细胞裂解液与蛋白酶抑制剂', category: 'reagent', reason: '在药效处理终点完整回收剩余靶蛋白用于定量分析。', href: '/products/catalog?cat=蛋白和细胞系&sub=裂解液&keyword=lysis%20buffer' },
+          ],
+        },
+        {
+          id: 'recomb-cetsa',
+          label: '重组纯化与 CETSA 热漂移',
+          description: '验证活细胞内小分子直接靶标结合与热稳定性变化。',
+          items: [
+            { name: '蛋白酶抑制剂鸡尾酒与热变性 PCR 管', category: 'reagent', reason: '保障升温退火梯度后可溶组分稳定回收，减少降解。', href: '/products/catalog?cat=合成材料&sub=微孔板与反应板&keyword=PCR%20tubes' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'gradient',
+      label: '配体 / 靶标梯度数',
+      options: [
+        {
+          id: 'single-point',
+          label: '单点初筛（1–3 个浓度）',
+          description: '快速排查阳性结合或初步降解响应。',
+          items: [
+            { name: '细胞培养级 DMSO 溶剂对照', category: 'control', reason: '统一各样本溶剂终浓度，排除溶剂效应干扰。', href: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=DMSO' },
+          ],
+        },
+        {
+          id: 'dose-response',
+          label: '动力学 / DC₅₀ 曲线（6–8 个梯度）',
+          description: '获得可靠的 KD 或半数降解浓度曲线。',
+          items: [
+            { name: '低吸附梯度稀释 EP 管与滤芯吸头', category: 'consumable', reason: '减少高倍倍比稀释过程中的累计误差与吸附损耗。', href: '/products/catalog?cat=合成材料&sub=管类与样本储存&keyword=low%20binding%20tube' },
+          ],
+        },
+        {
+          id: 'panel-screen',
+          label: '多靶点 / 多化合物比对（≥ 10 梯度）',
+          description: '并行评估选择性谱或时间动力学变化。',
+          items: [
+            { name: '封板膜与多通道排枪加样耗材', category: 'consumable', reason: '防止多孔板长期采集或孵育期间边缘孔蒸发。', href: '/products/catalog?cat=合成材料&sub=微孔板与反应板&keyword=plate%20seal' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'validation-qc',
+      label: '验证与质控项',
+      options: [
+        {
+          id: 'tag-purity',
+          label: 'WB 标签验证与纯度质控',
+          description: '确认蛋白分子量、完整度与内参一致。',
+          items: [
+            { name: '预染蛋白 Marker 与 WB 辅助试剂', category: 'control', reason: '评估洗脱组分纯度与靶蛋白降解条带比例。', href: '/products/catalog?cat=样本制备和检测试剂盒&sub=WB辅助试剂&keyword=ECL' },
+          ],
+        },
+        {
+          id: 'rescue-ctrl',
+          label: '竞争配体 / 酶抑制剂回补对照',
+          description: '区分特异性靶标结合降解与非特异细胞毒性。',
+          items: [
+            { name: '小分子工具化合物对照', category: 'control', reason: '阻断 E3 连接酶或蛋白酶体以验证作用机制。', href: '/products/catalog?cat=分子生物学&sub=小分子化合物&keyword=inhibitor' },
+          ],
+        },
+        {
+          id: 'buffer-qc',
+          label: '缓冲置换与蛋白定量校准',
+          description: '上机前统一蛋白浓度并匹配对照缓冲液。',
+          items: [
+            { name: 'BCA / Bradford 蛋白定量试剂', category: 'control', reason: '校准裂解液与纯化组分实际输入量。', href: '/products/catalog?cat=样本制备和检测试剂盒&sub=WB辅助试剂&keyword=BCA' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['cell-metabolism-death'] = {
+  title: '细胞代谢与死亡机制材料准备',
+  summary: '按能量代谢、铁死亡或自噬/线粒体 ROS 检测路线，规划微孔板规模、荧光探针、检测试剂盒与对照诱导体系。',
+  baseItems: [
+    { name: '活性氧（ROS）检测试剂盒', category: 'kit', reason: '定量胞内氧化应激水平变化，建议同步设置阳性刺激对照。', href: '/products/catalog?cat=生化和细胞检测试剂盒&sub=细胞健康检测试剂盒&keyword=ROS' },
+    { name: '脂质过氧化（MDA / C11-BODIPY）与 GSH 试剂盒', category: 'kit', reason: '铁死亡核心代谢表型验证，建议多指标互补确认。', href: '/products/catalog?cat=生化和细胞检测试剂盒&sub=代谢检测试剂盒&keyword=lipid%20peroxidation' },
+    { name: '线粒体膜电位与定位探针', category: 'reagent', reason: '监测线粒体功能状态与早期去极化损伤。', href: '/products/catalog?cat=化学试剂&sub=分子探针&keyword=MitoTracker' },
+    { name: 'CCK-8 / ATP 细胞活力检测试剂盒', category: 'control', reason: '用于代谢或死亡读数的细胞数归一化与毒性窗口判定。', href: '/products/catalog?cat=生化和细胞检测试剂盒&sub=细胞健康检测试剂盒&keyword=CCK-8' },
+    { name: '无酚红 HBSS / 无糖检测缓冲液', category: 'reagent', reason: '降低荧光读板背景干扰并支持基质切换测定。', href: '/products/catalog?cat=细胞生物学&sub=细胞培养试剂&keyword=HBSS' },
+  ],
+  groups: [
+    {
+      id: 'route',
+      label: '检测路线',
+      options: [
+        {
+          id: 'seahorse-xf',
+          label: 'Seahorse XF 代谢',
+          description: '同步测定耗氧率（OCR）与胞外酸化率（ECAR）。',
+          items: [
+            { name: '能量代谢底物与呼吸链抑制剂组合', category: 'reagent', reason: '按方案依次加药评估基础呼吸、ATP 耦合与糖酵解能力。', href: '/products/catalog?cat=分子生物学&sub=小分子化合物&keyword=oligomycin' },
+            { name: '完全培养基与测定专用添加剂', category: 'reagent', reason: '提前准备匹配 pH 与底物浓度的测定液。', href: '/products/catalog?cat=细胞生物学&sub=细胞培养试剂&keyword=cell%20culture%20medium' },
+          ],
+        },
+        {
+          id: 'ferroptosis',
+          label: '铁死亡脂质过氧化',
+          description: '检测脂质 ROS 累积、GPX4 表达变化及铁依赖性细胞死亡。',
+          items: [
+            { name: '铁死亡诱导剂与抑制剂（如 Erastin / Fer-1）', category: 'control', reason: '通过特异性回补确认死亡方式属于铁死亡而非凋亡或坏死。', href: '/products/catalog?cat=分子生物学&sub=小分子化合物&keyword=Ferrostatin' },
+            { name: 'GPX4 / ACSL4 验证一抗', category: 'kit', reason: '从关键蛋白水平佐证脂质过氧化调控通路变化。', href: '/products/catalog?cat=一抗&sub=WB抗体&keyword=GPX4' },
+          ],
+        },
+        {
+          id: 'autophagy-ros',
+          label: '自噬流与线粒体 ROS',
+          description: '追踪 LC3B-II/I 转换、p62 降解与线粒体超氧化物变化。',
+          items: [
+            { name: '自噬标志物一抗（LC3B / p62）', category: 'kit', reason: '区分自噬体生成增多与溶酶体降解受阻。', href: '/products/catalog?cat=一抗&sub=细胞凋亡&keyword=LC3B' },
+            { name: '溶酶体阻断剂（如氯喹 / BafA1）', category: 'control', reason: '用于自噬流阻断对照，避免仅凭稳态条带误判。', href: '/products/catalog?cat=分子生物学&sub=小分子化合物&keyword=chloroquine' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'plate-scale',
+      label: '微孔板规模',
+      options: [
+        {
+          id: 'plate-24',
+          label: '24 孔板（兼顾蛋白提取与流式）',
+          description: '适合多指标并行取材与形态观察。',
+          items: [
+            { name: '24 孔透明细胞培养板', category: 'consumable', reason: '预留复孔并确保单孔细胞量足够裂解定量。', href: '/products/catalog?cat=合成材料&sub=细胞培养器皿&keyword=24%20well%20plate' },
+          ],
+        },
+        {
+          id: 'plate-96',
+          label: '96 孔板（荧光 / 化学发光通量）',
+          description: '适合多浓度梯度与时间点同步读板。',
+          items: [
+            { name: '黑色透明底 96 孔光学板', category: 'consumable', reason: '显著降低邻孔荧光串扰并支持底部显微观察。', href: '/products/catalog?cat=合成材料&sub=微孔板与反应板&keyword=96%20well%20plate' },
+          ],
+        },
+        {
+          id: 'dish-imaging',
+          label: '共聚焦成像皿（活细胞追踪）',
+          description: '适合高分辨率观察线粒体形态与自噬小体定位。',
+          items: [
+            { name: '玻璃底共聚焦培养皿', category: 'consumable', reason: '保证高倍物镜成像清晰度并减少背景荧光。', href: '/products/catalog?cat=合成材料&sub=细胞培养器皿&keyword=confocal%20dish' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'controls',
+      label: '对照与诱导剂设置',
+      options: [
+        {
+          id: 'inducer-rescue',
+          label: '诱导剂 + 特异抑制剂回补对照',
+          description: '明确死亡或代谢表型的通路特异性。',
+          items: [
+            { name: '死亡通路抑制剂对照套装', category: 'control', reason: '平行比较铁死亡、凋亡或坏死性凋亡抑制剂挽救效果。', href: '/products/catalog?cat=分子生物学&sub=小分子化合物&keyword=inhibitor' },
+          ],
+        },
+        {
+          id: 'viability-norm',
+          label: '活力与蛋白总量归一化',
+          description: '消除处理导致细胞脱落造成的表观代谢差异。',
+          items: [
+            { name: 'BCA 蛋白定量试剂盒', category: 'control', reason: '推荐以每孔总蛋白或活细胞数校正代谢读数。', href: '/products/catalog?cat=样本制备和检测试剂盒&sub=WB辅助试剂&keyword=BCA' },
+          ],
+        },
+        {
+          id: 'positive-ros',
+          label: '氧化应激阳性刺激对照',
+          description: '确认荧光探针灵敏度与仪器增益窗口正常。',
+          items: [
+            { name: '氧化应激对照试剂与空白缓冲液', category: 'control', reason: '标定探针检测动态范围并扣除自发荧光背景。', href: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=hydrogen%20peroxide' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['neuroscience-model-organisms'] = {
+  title: '神经科学与模式生物材料准备',
+  summary: '按原代神经细胞、脑立体定位与膜片钳或斑马鱼/果蝇模式体系，规划培养因子、缓冲液、荧光染色与电生理耗材。',
+  baseItems: [
+    { name: '神经与胶质标志物一抗（NeuN / GFAP / Iba1）', category: 'kit', reason: '用于确认神经元、星形胶质与小胶质细胞亚群定位及激活状态。', href: '/products/catalog?cat=一抗&sub=IHC和成像抗体&keyword=NeuN' },
+    { name: '神经元基础培养基与无血清添加剂', category: 'reagent', reason: '维持原代神经细胞长期存活、轴突生长与突触网络成熟。', href: '/products/catalog?cat=细胞生物学&sub=细胞培养试剂&keyword=Neurobasal' },
+    { name: '交叉吸附 Alexa Fluor 荧光二抗', category: 'kit', reason: '适用于脑片及原代细胞多重免疫荧光共定位成像。', href: '/products/catalog?cat=二抗&sub=Alexa%20Fluor偶联二抗&keyword=Alexa%20Fluor' },
+    { name: '4% PFA 组织固定液', category: 'reagent', reason: '快速稳定神经组织与模式生物胚胎超微形态。', href: '/products/catalog?cat=样本制备和检测试剂盒&sub=IHC和成像试剂&keyword=paraformaldehyde' },
+    { name: '防脱载玻片与细胞爬片耗材', category: 'consumable', reason: '保护脆弱脑片与原代细胞在多次洗涤中不易脱落。', href: '/products/catalog?cat=合成材料&sub=显微镜与成像耗材&keyword=adhesion%20slides' },
+  ],
+  groups: [
+    {
+      id: 'model',
+      label: '模型体系',
+      options: [
+        {
+          id: 'primary-neuron',
+          label: '原代神经元与胶质细胞',
+          description: '强调无血清营养维护、多聚赖氨酸包被与污染防控。',
+          items: [
+            { name: '神经营养因子（BDNF / GDNF）', category: 'reagent', reason: '促进原代神经突触形成并提高长期培养存活率。', href: '/products/catalog?cat=蛋白和细胞系&sub=细胞因子&keyword=BDNF' },
+            { name: '包被级培养皿与细胞爬片', category: 'consumable', reason: '增强神经元贴壁稳固度并适配荧光显微镜成像。', href: '/products/catalog?cat=合成材料&sub=细胞培养器皿&keyword=coverslip' },
+          ],
+        },
+        {
+          id: 'stereotaxic-patch',
+          label: '脑立体定位与膜片钳',
+          description: '关注急性脑片活率、人工脑脊液电解质与药理学阻断剂。',
+          items: [
+            { name: 'ACSF 人工脑脊液基础盐类与 HEPES', category: 'reagent', reason: '精准维持渗透压、离子梯度与 pH 缓冲能力。', href: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=HEPES' },
+            { name: '离子通道与受体调控小分子', category: 'reagent', reason: '用于分离兴奋性/抑制性突触电流或药理学干预。', href: '/products/catalog?cat=分子生物学&sub=小分子化合物&keyword=receptor%20antagonist' },
+          ],
+        },
+        {
+          id: 'zebrafish-drosophila',
+          label: '斑马鱼与果蝇模式生物',
+          description: '兼顾遗传筛查饲养耗材与整体透明荧光成像。',
+          items: [
+            { name: '果蝇管、果蝇瓶与专用塞耗材', category: 'consumable', reason: '支撑杂交建系、表型筛选与世代扩增管理。', href: '/products/catalog?cat=合成材料&sub=专用实验耗材&keyword=drosophila' },
+            { name: '无荧光干扰成像培养皿', category: 'consumable', reason: '便于胚胎发育时程连续活体观察与定位。', href: '/products/catalog?cat=合成材料&sub=细胞培养器皿&keyword=petri%20dish' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'cohort',
+      label: '样本与动物批次',
+      options: [
+        {
+          id: 'pilot-batch',
+          label: '单窝预实验 / 条件摸索',
+          description: '确认解剖定位、抗体稀释度或刺激强度。',
+          items: [
+            { name: '无菌解剖与显微样品收集管', category: 'consumable', reason: '快速分装少量珍贵脑区组织或胚胎样本。', href: '/products/catalog?cat=合成材料&sub=管类与样本储存&keyword=microcentrifuge%20tube' },
+          ],
+        },
+        {
+          id: 'standard-cohort',
+          label: '标准分组队列（对照与模型并行）',
+          description: '保障同一批染色与记录条件的可比性。',
+          items: [
+            { name: '湿盒、染色架与批次质控切片', category: 'control', reason: '统一孵育时间与荧光采集参数，减少批次波动。', href: '/products/catalog?cat=合成材料&sub=显微镜与成像耗材&keyword=staining%20rack' },
+          ],
+        },
+        {
+          id: 'long-term',
+          label: '多时间点发育 / 长期追踪',
+          description: '覆盖多个发育阶段或慢性造模随访窗口。',
+          items: [
+            { name: '抗淬灭封片剂与避光玻片保存盒', category: 'consumable', reason: '延长早期批次切片荧光信号稳定保存期。', href: '/products/catalog?cat=样本制备和检测试剂盒&sub=IHC和成像试剂&keyword=antifade' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'consumables',
+      label: '染色 / 电生理耗材',
+      options: [
+        {
+          id: 'if-imaging',
+          label: '神经标志物多重荧光染色',
+          description: '关注通道分配、自发荧光淬灭与清晰核染。',
+          items: [
+            { name: 'DAPI 核染与组织自发荧光封闭试剂', category: 'reagent', reason: '降低老年脑组织脂褐素背景并清晰标注细胞层结构。', href: '/products/catalog?cat=化学试剂&sub=分子探针&keyword=DAPI' },
+          ],
+        },
+        {
+          id: 'electrophys',
+          label: '电生理缓冲与低噪声耗材',
+          description: '确保内/外液配制高纯度与无颗粒残留。',
+          items: [
+            { name: '0.22 μm 溶液除菌滤器', category: 'consumable', reason: '过滤内液与人工脑脊液，避免电极尖端堵塞。', href: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=syringe%20filter%200.22' },
+          ],
+        },
+        {
+          id: 'model-housing',
+          label: '模式生物饲养与样本储存',
+          description: '支持规模化系谱维护与终点分子样本留存。',
+          items: [
+            { name: '耐低温样本冻存管与标识耗材', category: 'consumable', reason: '长期保存脑组织与胚胎 RNA/蛋白抽提样本。', href: '/products/catalog?cat=合成材料&sub=管类与样本储存&keyword=cryovial' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['plant-biology'] = {
+  title: '植物分子与生理实验材料准备',
+  summary: '依据原生质体转化、农杆菌注射与蘸花或 CTAB 核酸提取路线，整理酶解试剂、筛选抗生素、激素对照与提取耗材。',
+  baseItems: [
+    { name: 'CTAB 植物基因组 DNA 提取试剂', category: 'reagent', reason: '有效去除植物组织中的多糖与多酚干扰，保障扩增稳定。', href: '/products/catalog?cat=分子生物学&sub=核酸纯化&keyword=CTAB' },
+    { name: '植物筛选与抑菌抗生素', category: 'reagent', reason: '用于农杆菌维持、瞬时表达控菌及转基因植株阳性筛选。', href: '/products/catalog?cat=化学试剂&sub=实验用药品&keyword=kanamycin' },
+    { name: '植物耐抑制 PCR Master Mix', category: 'reagent', reason: '适合叶片粗提模板及复杂植物基因组快速分型。', href: '/products/catalog?cat=分子生物学&sub=PCR试剂&keyword=PCR%20master%20mix' },
+    { name: '植物蛋白标签抗体（GFP / Flag / HA）', category: 'kit', reason: '验证瞬时表达、融合蛋白定位及 BiFC 互作表达量。', href: '/products/catalog?cat=一抗&sub=标签抗体&keyword=GFP%20antibody' },
+    { name: '研磨离心管与无菌提取耗材', category: 'consumable', reason: '耐受液氮低温与机械珠磨，提高植物组织裂解效率。', href: '/products/catalog?cat=合成材料&sub=管类与样本储存&keyword=centrifuge%20tube' },
+  ],
+  groups: [
+    {
+      id: 'route',
+      label: '实验路线',
+      options: [
+        {
+          id: 'protoplast-peg',
+          label: '原生质体 PEG 转化',
+          description: '适合亚细胞定位、启动子双荧光素酶与快速基因功能筛选。',
+          items: [
+            { name: '纤维素酶 / 离析酶温和酶解组合', category: 'reagent', reason: '高效分解细胞壁并维持原生质体球形完整性与活率。', href: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=cellulase' },
+            { name: 'PEG 4000 / 甘露醇渗透稳定转换试剂', category: 'reagent', reason: '诱导质粒跨膜吸收并防止渗透压失衡导致细胞破裂。', href: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=PEG%204000' },
+          ],
+        },
+        {
+          id: 'agro-infiltration',
+          label: '农杆菌注射与蘸花',
+          description: '适用于烟草瞬时表达与拟南芥稳定遗传转化。',
+          items: [
+            { name: '乙酰丁香酮与重悬缓冲液成分', category: 'reagent', reason: '活化农杆菌 Vir 基因，显著提高 T-DNA 转移效率。', href: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=acetosyringone' },
+            { name: '无针注射器与菌液 OD 测定耗材', category: 'consumable', reason: '统一菌液浓度并温和压入叶片背面气孔。', href: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=syringe' },
+          ],
+        },
+        {
+          id: 'ctab-bifc',
+          label: 'CTAB 核酸提取与 BiFC',
+          description: '兼顾多糖多酚组织提取与双分子荧光互补验证。',
+          items: [
+            { name: '多糖多酚植物总 RNA 提取试剂盒', category: 'kit', reason: '提升富含次生代谢物叶片与果实组织的 RNA 纯度。', href: '/products/catalog?cat=分子生物学&sub=核酸纯化&keyword=plant%20RNA' },
+            { name: '反转录与 qRT-PCR 试剂', category: 'reagent', reason: '验证目的基因表达量变化并配合内参基因归一化。', href: '/products/catalog?cat=分子生物学&sub=反转录试剂&keyword=reverse%20transcription' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'sample-scale',
+      label: '植株 / 样本数',
+      options: [
+        {
+          id: 'pilot-plants',
+          label: '小批量预筛（6–12 株）',
+          description: '验证转化效率、荧光信号强度与引物特异性。',
+          items: [
+            { name: 'DNA 分子量标准 / Ladder', category: 'control', reason: '快速核对目的条带大小及阳性对照扩增状态。', href: '/products/catalog?cat=分子生物学&sub=DNA分子量标准&keyword=DNA%20ladder' },
+          ],
+        },
+        {
+          id: 'batch-lines',
+          label: '常规转化株系批次（24–48 份）',
+          description: '并行筛查独立转基因株系与野生型对照。',
+          items: [
+            { name: 'PCR 8 联管 / 96 孔反应板', category: 'consumable', reason: '提升批量株系基因型鉴定的加样效率与一致性。', href: '/products/catalog?cat=合成材料&sub=微孔板与反应板&keyword=PCR%20plate' },
+          ],
+        },
+        {
+          id: 'population',
+          label: '群体分型筛选（≥ 96 份）',
+          description: '大规模遗传群体或 CRISPR 编辑株系筛选。',
+          items: [
+            { name: '滤芯吸头与防交叉污染耗材', category: 'consumable', reason: '降低高通量分型扩增过程中的气溶胶假阳性风险。', href: '/products/catalog?cat=分子生物学&sub=分子生物学耗材&keyword=filter%20tips' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'system-additives',
+      label: '抗生素与酶解体系',
+      options: [
+        {
+          id: 'selection-ab',
+          label: '筛选与抑菌抗生素',
+          description: '匹配载体抗性标记与农杆菌菌株背景。',
+          items: [
+            { name: '卡那霉素 / 潮霉素 / 利福平储备液成分', category: 'reagent', reason: '按载体说明书精确配制筛选浓度并避光保存。', href: '/products/catalog?cat=化学试剂&sub=实验用药品&keyword=hygromycin' },
+          ],
+        },
+        {
+          id: 'enzyme-mix',
+          label: '温和原生质体酶解体系',
+          description: '按叶片嫩度与物种调整酶解时间与温度。',
+          items: [
+            { name: '细胞筛网与温和洗涤液缓冲', category: 'consumable', reason: '去除未消化组织残渣并回收纯净原生质体悬液。', href: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=cell%20strainer' },
+          ],
+        },
+        {
+          id: 'hormone-reg',
+          label: '植物激素与调节剂处理',
+          description: '用于胁迫响应、生长发育或愈伤诱导对照。',
+          items: [
+            { name: '植物激素标准品（IAA / ABA / 6-BA）', category: 'control', reason: '准确设置处理浓度梯度与溶剂空白对照。', href: '/products/catalog?cat=化学试剂&sub=标准品&keyword=auxin' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 function estimateElisaItems(
   sampleCount: number,
   replicates: number,
@@ -2925,6 +3460,647 @@ export function estimateProteomicsMassSpecItems(
   };
 }
 
+export function estimateViralDeliveryItems(
+  prepCount: number,
+  prepsPerBatch: number,
+  constructCount: number,
+  conditionExtras: PrepItem[],
+): PrepEstimateResult {
+  const effectivePreps = Math.max(1, prepCount);
+  const batches = Math.max(1, Math.ceil(effectivePreps / Math.max(1, prepsPerBatch)));
+  const effectiveConstructs = Math.max(1, constructCount);
+  const ultrafilterCount = effectivePreps + batches;
+  const qpcrReactions = effectivePreps * 6 + effectiveConstructs * 12;
+
+  const baseItems: ProcurementItem[] = [
+    {
+      name: '转染试剂 / LNP 递送核心试剂',
+      category: 'kit',
+      quantity: Math.max(1, Math.ceil(effectivePreps / 4)),
+      unit: '套',
+      catalogNumber: 'SCENE-VIRAL-TRANSFECTION',
+      searchQuery: 'transfection reagent PEI LNP',
+      note: `按 ${effectivePreps} 批/份制备与 ${effectiveConstructs} 个构建估算，建议预留比例优化余量。`,
+      productHref: '/products/catalog?cat=细胞生物学&sub=细胞培养试剂&keyword=transfection',
+    },
+    {
+      name: '无内毒素质粒提取试剂盒',
+      category: 'kit',
+      quantity: Math.max(1, Math.ceil((effectiveConstructs * 3) / 10)),
+      unit: '盒',
+      catalogNumber: 'SCENE-VIRAL-PLASMID-KIT',
+      searchQuery: 'endotoxin free plasmid maxiprep',
+      note: '三质粒包装或 IVT 模板建议选用低内毒素规格以提升滴度与细胞存活。',
+      productHref: '/products/catalog?cat=分子生物学&sub=核酸纯化&keyword=plasmid%20maxiprep',
+    },
+    {
+      name: '碘克沙醇梯度离心液（纯化介质）',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectivePreps / 6)),
+      unit: '瓶',
+      catalogNumber: 'SCENE-VIRAL-IODIXANOL',
+      searchQuery: 'iodixanol',
+      note: '用于 rAAV 密度梯度分离完整颗粒与空壳；非梯度路线可按需调整。',
+      productHref: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=iodixanol',
+    },
+    {
+      name: '超滤浓缩离心管（100 kDa MWCO）',
+      category: 'consumable',
+      quantity: ultrafilterCount,
+      unit: '支',
+      catalogNumber: 'SCENE-VIRAL-ULTRAFILTER',
+      searchQuery: 'centrifugal filter 100 kDa',
+      note: `含 ${batches} 支备用管，覆盖病毒浓缩或 LNP 缓冲液置换。`,
+      productHref: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=centrifugal%20filter',
+    },
+    {
+      name: 'Benzonase 全能核酸酶',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectivePreps / 8)),
+      unit: '支',
+      catalogNumber: 'SCENE-VIRAL-NUCLEASE',
+      searchQuery: 'Benzonase nuclease',
+      note: '用于消化游离宿主核酸与残留质粒 DNA，降低收获液黏度。',
+      productHref: '/products/catalog?cat=分子生物学&sub=修饰酶&keyword=Benzonase',
+    },
+    {
+      name: 'Opti-MEM / 病毒包装专用培养基',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectivePreps / 3)),
+      unit: '瓶',
+      catalogNumber: 'SCENE-VIRAL-MEDIA',
+      searchQuery: 'Opti-MEM cell culture medium',
+      note: '用于转染复合物配制与换液维护，降低血清干扰。',
+      productHref: '/products/catalog?cat=细胞生物学&sub=细胞培养试剂&keyword=Opti-MEM',
+    },
+    {
+      name: 'qPCR 滴度定量 Master Mix 与标准品',
+      category: 'kit',
+      quantity: Math.max(1, Math.ceil(qpcrReactions / 200)),
+      unit: '套',
+      catalogNumber: 'SCENE-VIRAL-QPCR',
+      searchQuery: 'qPCR master mix',
+      note: `按约 ${qpcrReactions} 个滴度检测反应（含梯度标准曲线与复孔）估算。`,
+      productHref: '/products/catalog?cat=分子生物学&sub=PCR试剂&keyword=qPCR',
+    },
+    {
+      name: '柠檬酸包封缓冲液 / PBS 置换缓冲体系',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectivePreps / 4)),
+      unit: '瓶',
+      catalogNumber: 'SCENE-VIRAL-LNP-BUFFER',
+      searchQuery: 'citrate buffer PBS',
+      note: '支持低 pH 包封与中性置换，建议提前除菌过滤并核验 pH。',
+      productHref: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=citrate%20buffer',
+    },
+    {
+      name: '低蛋白吸附冻存管与超离管耗材',
+      category: 'consumable',
+      quantity: Math.max(1, Math.ceil((effectivePreps * 12) / 50)),
+      unit: '包',
+      catalogNumber: 'SCENE-VIRAL-TUBES',
+      searchQuery: 'low binding cryovial tubes',
+      note: '建议小体积单次分装冻存，避免反复冻融影响活性与滴度。',
+      productHref: '/products/catalog?cat=合成材料&sub=管类与样本储存&keyword=cryovial',
+    },
+  ];
+
+  const extraItems: ProcurementItem[] = conditionExtras
+    .filter((extra) => extra.name.trim().length > 0)
+    .map((extra, i) => ({
+      name: extra.name,
+      category: extra.category,
+      quantity: 1,
+      unit: '套',
+      catalogNumber: `SCENE-VIRAL-COND-${i}`,
+      searchQuery: extra.name,
+      note: extra.reason,
+      ...(extra.productHref ?? extra.href ? { productHref: extra.productHref ?? extra.href } : {}),
+    }));
+
+  return {
+    metrics: [
+      { label: '制备批次', value: `${batches} 批` },
+      { label: '目标构建数', value: `${effectiveConstructs} 个` },
+      { label: '预估超滤耗材', value: `${ultrafilterCount} 支` },
+      { label: '滴度测定反应', value: `${qpcrReactions} 个` },
+    ],
+    items: [...baseItems, ...extraItems],
+  };
+}
+
+export function estimateProteinBiophysicsItems(
+  sampleCount: number,
+  samplesPerBatch: number,
+  targetCount: number,
+  conditionExtras: PrepItem[],
+): PrepEstimateResult {
+  const effectiveSamples = Math.max(1, sampleCount);
+  const batches = Math.max(1, Math.ceil(effectiveSamples / Math.max(1, samplesPerBatch)));
+  const effectiveTargets = Math.max(1, targetCount);
+  const plateCount = Math.max(1, Math.ceil((effectiveSamples * effectiveTargets) / 24));
+
+  const baseItems: ProcurementItem[] = [
+    {
+      name: '重组靶蛋白 / 融合标签蛋白',
+      category: 'kit',
+      quantity: effectiveTargets,
+      unit: '支',
+      catalogNumber: 'SCENE-BIOPHYS-RECOMB-PROT',
+      searchQuery: 'recombinant protein',
+      note: `按 ${effectiveTargets} 个靶标/对照蛋白估算；上机前建议确认纯度与无聚集状态。`,
+      productHref: '/products/catalog?cat=蛋白和细胞系&sub=重组蛋白&keyword=recombinant%20protein',
+    },
+    {
+      name: 'Ni-NTA / 亲和纯化层析填料与空柱',
+      category: 'consumable',
+      quantity: Math.max(1, Math.ceil(effectiveTargets / 2)),
+      unit: '套',
+      catalogNumber: 'SCENE-BIOPHYS-NINTA-RESIN',
+      searchQuery: 'Ni-NTA affinity column',
+      note: '适用于 His/GST/Flag 标签重组蛋白富集及阶段性换柱避免交叉污染。',
+      productHref: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=Ni-NTA',
+    },
+    {
+      name: '蛋白酶体抑制剂 / 工具化合物对照（MG132 等）',
+      category: 'control',
+      quantity: Math.max(1, Math.ceil(batches / 2)),
+      unit: '支',
+      catalogNumber: 'SCENE-BIOPHYS-INHIBITOR',
+      searchQuery: 'MG132 proteasome inhibitor',
+      note: '用于 PROTAC / 分子胶降解机制验证与竞争阻断回补对照。',
+      productHref: '/products/catalog?cat=分子生物学&sub=小分子化合物&keyword=MG132',
+    },
+    {
+      name: '标签抗体与内源靶蛋白验证一抗',
+      category: 'kit',
+      quantity: effectiveTargets,
+      unit: '支',
+      catalogNumber: 'SCENE-BIOPHYS-TAG-AB',
+      searchQuery: 'tag antibody',
+      note: '配合 WB/CETSA 定量验证重组表达、纯化回收率与靶标降解曲线。',
+      productHref: '/products/catalog?cat=一抗&sub=标签抗体&keyword=tag%20antibody',
+    },
+    {
+      name: 'SPR / BLI 低表面活性剂运行缓冲液',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 12)),
+      unit: '瓶',
+      catalogNumber: 'SCENE-BIOPHYS-SPR-BUFFER',
+      searchQuery: 'HBS buffer PBS-P',
+      note: '推荐 0.22 μm 过滤并脱气处理，减少传感通道漂移与气泡干扰。',
+      productHref: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=HBS%20buffer',
+    },
+    {
+      name: '温和蛋白裂解液与蛋白酶抑制剂鸡尾酒',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 24)),
+      unit: '套',
+      catalogNumber: 'SCENE-BIOPHYS-LYSIS',
+      searchQuery: 'protein lysis buffer protease inhibitor',
+      note: '适用于靶向降解细胞处理终点回收或 CETSA 热稳定性裂解。',
+      productHref: '/products/catalog?cat=蛋白和细胞系&sub=裂解液&keyword=lysis%20buffer',
+    },
+    {
+      name: '超滤浓缩管与针头过滤耗材',
+      category: 'consumable',
+      quantity: Math.max(2, effectiveTargets * 2),
+      unit: '支',
+      catalogNumber: 'SCENE-BIOPHYS-CENTRIFUGE-FILTER',
+      searchQuery: 'centrifugal filter',
+      note: '用于纯化后浓缩、脱盐缓冲置换及去除微量聚集蛋白颗粒。',
+      productHref: '/products/catalog?cat=合成材料&sub=过滤与分离耗材&keyword=centrifugal%20filter',
+    },
+    {
+      name: '高纯度 BSA 封闭与载体蛋白',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(batches / 3)),
+      unit: '瓶',
+      catalogNumber: 'SCENE-BIOPHYS-BSA',
+      searchQuery: 'BSA bovine serum albumin',
+      note: '作为运行缓冲液载体或封闭剂，降低低浓度样本管壁吸附。',
+      productHref: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=BSA',
+    },
+    {
+      name: '96 / 384 孔低吸附光学微孔板',
+      category: 'consumable',
+      quantity: plateCount,
+      unit: '块',
+      catalogNumber: 'SCENE-BIOPHYS-MICROPLATE',
+      searchQuery: 'microplate low binding',
+      note: `按 ${effectiveSamples} 个梯度/样本及 ${effectiveTargets} 个靶标组合估算。`,
+      productHref: '/products/catalog?cat=合成材料&sub=微孔板与反应板&keyword=microplate',
+    },
+  ];
+
+  const extraItems: ProcurementItem[] = conditionExtras
+    .filter((extra) => extra.name.trim().length > 0)
+    .map((extra, i) => ({
+      name: extra.name,
+      category: extra.category,
+      quantity: 1,
+      unit: '套',
+      catalogNumber: `SCENE-BIOPHYS-COND-${i}`,
+      searchQuery: extra.name,
+      note: extra.reason,
+      ...(extra.productHref ?? extra.href ? { productHref: extra.productHref ?? extra.href } : {}),
+    }));
+
+  return {
+    metrics: [
+      { label: '样本/梯度数', value: `${effectiveSamples} 个` },
+      { label: '检测批次', value: `${batches} 批` },
+      { label: '靶标/配体数', value: `${effectiveTargets} 个` },
+      { label: '预估微孔板', value: `${plateCount} 块` },
+    ],
+    items: [...baseItems, ...extraItems],
+  };
+}
+
+export function estimateCellMetabolismItems(
+  sampleCount: number,
+  samplesPerBatch: number,
+  targetCount: number,
+  conditionExtras: PrepItem[],
+): PrepEstimateResult {
+  const effectiveSamples = Math.max(1, sampleCount);
+  const batches = Math.max(1, Math.ceil(effectiveSamples / Math.max(1, samplesPerBatch)));
+  const effectiveTargets = Math.max(1, targetCount);
+  const plateCount = Math.max(1, Math.ceil((effectiveSamples * 3) / 60));
+
+  const baseItems: ProcurementItem[] = [
+    {
+      name: '活性氧（ROS）/ 线粒体超氧化物检测试剂盒',
+      category: 'kit',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 48)),
+      unit: '盒',
+      catalogNumber: 'SCENE-METAB-ROS-KIT',
+      searchQuery: 'ROS assay kit',
+      note: `按 ${effectiveSamples} 个样本/处理组估算；建议同步留出空白与阳性刺激孔。`,
+      productHref: '/products/catalog?cat=生化和细胞检测试剂盒&sub=细胞健康检测试剂盒&keyword=ROS',
+    },
+    {
+      name: '脂质过氧化（MDA / C11-BODIPY）与 GSH 检测试剂盒',
+      category: 'kit',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 48)),
+      unit: '盒',
+      catalogNumber: 'SCENE-METAB-FERRO-KIT',
+      searchQuery: 'lipid peroxidation assay kit',
+      note: '用于铁死亡表型确认与抗氧化防御体系评估。',
+      productHref: '/products/catalog?cat=生化和细胞检测试剂盒&sub=代谢检测试剂盒&keyword=lipid%20peroxidation',
+    },
+    {
+      name: '线粒体膜电位与定位探针（JC-1 / MitoTracker）',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(batches / 2)),
+      unit: '套',
+      catalogNumber: 'SCENE-METAB-MITO-PROBE',
+      searchQuery: 'MitoTracker JC-1',
+      note: '注意全程避光孵育，并在固定染色前按探针说明书核实兼容性。',
+      productHref: '/products/catalog?cat=化学试剂&sub=分子探针&keyword=MitoTracker',
+    },
+    {
+      name: '自噬与死亡通路验证一抗（LC3B / p62 / GPX4）',
+      category: 'kit',
+      quantity: effectiveTargets,
+      unit: '支',
+      catalogNumber: 'SCENE-METAB-AUTOPHAGY-AB',
+      searchQuery: 'LC3B antibody',
+      note: `按 ${effectiveTargets} 个关注通路指标预估，建议搭配内参蛋白定量对照。`,
+      productHref: '/products/catalog?cat=一抗&sub=细胞凋亡&keyword=LC3B',
+    },
+    {
+      name: '通路诱导剂与特异抑制剂对照（Erastin / Fer-1 / 氯喹）',
+      category: 'control',
+      quantity: Math.max(1, Math.ceil(batches / 2)),
+      unit: '套',
+      catalogNumber: 'SCENE-METAB-INHIBITOR',
+      searchQuery: 'Ferrostatin Erastin chloroquine',
+      note: '通过特异抑制剂回补或阻断对照区分死亡与代谢表型机制。',
+      productHref: '/products/catalog?cat=分子生物学&sub=小分子化合物&keyword=Ferrostatin',
+    },
+    {
+      name: 'CCK-8 / ATP 细胞活力归一化检测试剂盒',
+      category: 'control',
+      quantity: Math.max(1, Math.ceil(plateCount / 2)),
+      unit: '盒',
+      catalogNumber: 'SCENE-METAB-CCK8',
+      searchQuery: 'CCK-8 cell viability',
+      note: '用于校正不同药物处理造成的细胞数量波动。',
+      productHref: '/products/catalog?cat=生化和细胞检测试剂盒&sub=细胞健康检测试剂盒&keyword=CCK-8',
+    },
+    {
+      name: '无酚红 HBSS / 无糖检测缓冲液',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(plateCount / 2)),
+      unit: '瓶',
+      catalogNumber: 'SCENE-METAB-HBSS',
+      searchQuery: 'HBSS phenol red free',
+      note: '降低荧光读数自发背景，并支持能量底物依赖实验。',
+      productHref: '/products/catalog?cat=细胞生物学&sub=细胞培养试剂&keyword=HBSS',
+    },
+    {
+      name: '黑色透明底 96 孔光学板 / 培养板',
+      category: 'consumable',
+      quantity: plateCount,
+      unit: '块',
+      catalogNumber: 'SCENE-METAB-PLATE',
+      searchQuery: 'black 96 well plate',
+      note: `按每组三复孔估算约需 ${plateCount} 块微孔板，并可减少孔间光串扰。`,
+      productHref: '/products/catalog?cat=合成材料&sub=微孔板与反应板&keyword=96%20well%20plate',
+    },
+    {
+      name: '完全培养基与代谢测定专用补充剂',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(batches / 2)),
+      unit: '瓶',
+      catalogNumber: 'SCENE-METAB-MEDIA',
+      searchQuery: 'cell culture medium',
+      note: '实验前统一预温平衡并避免使用过期含酚红陈旧培养基。',
+      productHref: '/products/catalog?cat=细胞生物学&sub=细胞培养试剂&keyword=cell%20culture%20medium',
+    },
+  ];
+
+  const extraItems: ProcurementItem[] = conditionExtras
+    .filter((extra) => extra.name.trim().length > 0)
+    .map((extra, i) => ({
+      name: extra.name,
+      category: extra.category,
+      quantity: 1,
+      unit: '套',
+      catalogNumber: `SCENE-METAB-COND-${i}`,
+      searchQuery: extra.name,
+      note: extra.reason,
+      ...(extra.productHref ?? extra.href ? { productHref: extra.productHref ?? extra.href } : {}),
+    }));
+
+  return {
+    metrics: [
+      { label: '样本/处理组', value: `${effectiveSamples} 个` },
+      { label: '检测批次', value: `${batches} 批` },
+      { label: '指标/通路数', value: `${effectiveTargets} 个` },
+      { label: '预计微孔板', value: `${plateCount} 块` },
+    ],
+    items: [...baseItems, ...extraItems],
+  };
+}
+
+export function estimateNeuroscienceModelItems(
+  sampleCount: number,
+  samplesPerBatch: number,
+  markerCount: number,
+  conditionExtras: PrepItem[],
+): PrepEstimateResult {
+  const effectiveSamples = Math.max(1, sampleCount);
+  const batches = Math.max(1, Math.ceil(effectiveSamples / Math.max(1, samplesPerBatch)));
+  const effectiveMarkers = Math.max(1, markerCount);
+  const slideBoxes = Math.max(1, Math.ceil((effectiveSamples * 2) / 50));
+
+  const baseItems: ProcurementItem[] = [
+    {
+      name: '神经与胶质标志物一抗（NeuN / GFAP / Iba1 / MAP2）',
+      category: 'kit',
+      quantity: effectiveMarkers,
+      unit: '支',
+      catalogNumber: 'SCENE-NEURO-AB',
+      searchQuery: 'NeuN GFAP Iba1 antibody',
+      note: `按 ${effectiveMarkers} 个标志物估算；多重染色前需核对宿主来源避免冲突。`,
+      productHref: '/products/catalog?cat=一抗&sub=IHC和成像抗体&keyword=NeuN',
+    },
+    {
+      name: '神经元基础培养基与 B27/N2 无血清添加剂',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 12)),
+      unit: '套',
+      catalogNumber: 'SCENE-NEURO-MEDIA',
+      searchQuery: 'Neurobasal B27',
+      note: '维持原代神经细胞生长及突触成熟，建议分装避光保存添加剂。',
+      productHref: '/products/catalog?cat=细胞生物学&sub=细胞培养试剂&keyword=Neurobasal',
+    },
+    {
+      name: '神经营养因子（BDNF / GDNF / NGF）',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(batches / 2)),
+      unit: '支',
+      catalogNumber: 'SCENE-NEURO-FACTOR',
+      searchQuery: 'BDNF GDNF',
+      note: '原代培养早期促进轴突延伸并提高细胞长期存活率。',
+      productHref: '/products/catalog?cat=蛋白和细胞系&sub=细胞因子&keyword=BDNF',
+    },
+    {
+      name: 'ACSF 人工脑脊液基础盐类与 HEPES 缓冲剂',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(batches / 2)),
+      unit: '套',
+      catalogNumber: 'SCENE-NEURO-ACSF-SALTS',
+      searchQuery: 'HEPES buffer salts',
+      note: '脑切片维护与膜片钳记录前请核验渗透压与混合气充氧平衡。',
+      productHref: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=HEPES',
+    },
+    {
+      name: '4% PFA 多聚甲醛组织固定液',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 16)),
+      unit: '瓶',
+      catalogNumber: 'SCENE-NEURO-PFA',
+      searchQuery: 'paraformaldehyde',
+      note: '适用于脑组织灌注固定、原代细胞爬片固定及斑马鱼胚胎固定。',
+      productHref: '/products/catalog?cat=样本制备和检测试剂盒&sub=IHC和成像试剂&keyword=paraformaldehyde',
+    },
+    {
+      name: '交叉吸附 Alexa Fluor 荧光二抗',
+      category: 'kit',
+      quantity: effectiveMarkers,
+      unit: '支',
+      catalogNumber: 'SCENE-NEURO-FLUOR-SEC',
+      searchQuery: 'Alexa Fluor secondary antibody',
+      note: '按检测通道一一匹配并避光分装，降低多色交叉吸附背景。',
+      productHref: '/products/catalog?cat=二抗&sub=Alexa%20Fluor偶联二抗&keyword=Alexa%20Fluor',
+    },
+    {
+      name: '包被级共聚焦培养皿 / 细胞爬片',
+      category: 'consumable',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 12)),
+      unit: '盒',
+      catalogNumber: 'SCENE-NEURO-DISH',
+      searchQuery: 'coverslip culture dish',
+      note: '神经元贴壁与高倍显微成像常用载体，使用前确认包被完整性。',
+      productHref: '/products/catalog?cat=合成材料&sub=细胞培养器皿&keyword=coverslip',
+    },
+    {
+      name: '离子通道 / 受体调控小分子对照',
+      category: 'control',
+      quantity: Math.max(1, Math.ceil(batches / 2)),
+      unit: '支',
+      catalogNumber: 'SCENE-NEURO-INHIBITOR',
+      searchQuery: 'receptor antagonist ion channel',
+      note: '用于电生理电流分离验证或通路药理学干预对照。',
+      productHref: '/products/catalog?cat=分子生物学&sub=小分子化合物&keyword=receptor%20antagonist',
+    },
+    {
+      name: '防脱载玻片与免疫组化笔耗材',
+      category: 'consumable',
+      quantity: slideBoxes,
+      unit: '盒',
+      catalogNumber: 'SCENE-NEURO-SLIDES',
+      searchQuery: 'adhesion microscope slides',
+      note: `按 ${effectiveSamples} 份样本双切片备份估算，防止反复洗涤脱片。`,
+      productHref: '/products/catalog?cat=合成材料&sub=显微镜与成像耗材&keyword=adhesion%20slides',
+    },
+  ];
+
+  const extraItems: ProcurementItem[] = conditionExtras
+    .filter((extra) => extra.name.trim().length > 0)
+    .map((extra, i) => ({
+      name: extra.name,
+      category: extra.category,
+      quantity: 1,
+      unit: '套',
+      catalogNumber: `SCENE-NEURO-COND-${i}`,
+      searchQuery: extra.name,
+      note: extra.reason,
+      ...(extra.productHref ?? extra.href ? { productHref: extra.productHref ?? extra.href } : {}),
+    }));
+
+  return {
+    metrics: [
+      { label: '样本/动物数', value: `${effectiveSamples} 份` },
+      { label: '实验批次', value: `${batches} 批` },
+      { label: '检测标志物', value: `${effectiveMarkers} 个` },
+      { label: '预估载玻片盒', value: `${slideBoxes} 盒` },
+    ],
+    items: [...baseItems, ...extraItems],
+  };
+}
+
+export function estimatePlantBiologyItems(
+  sampleCount: number,
+  samplesPerBatch: number,
+  targetCount: number,
+  conditionExtras: PrepItem[],
+): PrepEstimateResult {
+  const effectiveSamples = Math.max(1, sampleCount);
+  const batches = Math.max(1, Math.ceil(effectiveSamples / Math.max(1, samplesPerBatch)));
+  const effectiveTargets = Math.max(1, targetCount);
+  const extractKits = Math.max(1, Math.ceil(effectiveSamples / 50));
+
+  const baseItems: ProcurementItem[] = [
+    {
+      name: '纤维素酶 / 离析酶原生质体酶解组合',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(batches / 2)),
+      unit: '套',
+      catalogNumber: 'SCENE-PLANT-ENZYME',
+      searchQuery: 'cellulase macerozyme',
+      note: '适用于叶片原生质体制备；建议按物种嫩度摸索酶解时间与渗透压。',
+      productHref: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=cellulase',
+    },
+    {
+      name: 'CTAB 植物基因组 DNA 提取缓冲液',
+      category: 'reagent',
+      quantity: extractKits,
+      unit: '瓶',
+      catalogNumber: 'SCENE-PLANT-CTAB',
+      searchQuery: 'CTAB plant DNA',
+      note: `按 ${effectiveSamples} 份植株样本估算，有效去除多糖多酚干扰。`,
+      productHref: '/products/catalog?cat=分子生物学&sub=核酸纯化&keyword=CTAB',
+    },
+    {
+      name: '植物筛选与农杆菌抑菌抗生素（Kan / Hyg / Rif）',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectiveTargets / 2)),
+      unit: '支',
+      catalogNumber: 'SCENE-PLANT-ANTIBIOTIC',
+      searchQuery: 'kanamycin hygromycin',
+      note: '按载体抗性标记配制储备液，建议避光冷冻分装。',
+      productHref: '/products/catalog?cat=化学试剂&sub=实验用药品&keyword=kanamycin',
+    },
+    {
+      name: '植物激素与生长调节剂（IAA / ABA / 6-BA）',
+      category: 'control',
+      quantity: Math.max(1, Math.ceil(batches / 2)),
+      unit: '支',
+      catalogNumber: 'SCENE-PLANT-HORMONE',
+      searchQuery: 'auxin ABA cytokinin',
+      note: '用于组织培养诱导或非生物胁迫生理响应实验对照。',
+      productHref: '/products/catalog?cat=化学试剂&sub=标准品&keyword=auxin',
+    },
+    {
+      name: 'PEG 4000 / 甘露醇渗透稳定转换试剂',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(batches / 2)),
+      unit: '瓶',
+      catalogNumber: 'SCENE-PLANT-PEG',
+      searchQuery: 'PEG 4000 mannitol',
+      note: '原生质体转化核心介质，建议现配现用并控制 pH 稳定。',
+      productHref: '/products/catalog?cat=化学试剂&sub=常规化学试剂&keyword=PEG%204000',
+    },
+    {
+      name: '植物耐抑制 PCR Master Mix 与分型酶',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil((effectiveSamples * effectiveTargets) / 100)),
+      unit: '套',
+      catalogNumber: 'SCENE-PLANT-PCR',
+      searchQuery: 'PCR master mix',
+      note: '支持转基因阳性筛选与多株系基因型快速扩增鉴定。',
+      productHref: '/products/catalog?cat=分子生物学&sub=PCR试剂&keyword=PCR%20master%20mix',
+    },
+    {
+      name: '植物蛋白标签抗体（GFP / Flag / HA / Myc）',
+      category: 'kit',
+      quantity: effectiveTargets,
+      unit: '支',
+      catalogNumber: 'SCENE-PLANT-TAG-AB',
+      searchQuery: 'GFP Flag HA antibody',
+      note: `按 ${effectiveTargets} 个融合构建估算，用于验证瞬时表达与 BiFC 互作蛋白。`,
+      productHref: '/products/catalog?cat=一抗&sub=标签抗体&keyword=GFP%20antibody',
+    },
+    {
+      name: '多糖多酚植物总 RNA 提取试剂盒',
+      category: 'kit',
+      quantity: extractKits,
+      unit: '盒',
+      catalogNumber: 'SCENE-PLANT-RNA-KIT',
+      searchQuery: 'plant RNA extraction kit',
+      note: '适合富含次生代谢物组织提取高质量 RNA 用于 qRT-PCR 验证。',
+      productHref: '/products/catalog?cat=分子生物学&sub=核酸纯化&keyword=plant%20RNA',
+    },
+    {
+      name: '研磨离心管与无菌提取耗材',
+      category: 'consumable',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 25)),
+      unit: '包',
+      catalogNumber: 'SCENE-PLANT-TUBES',
+      searchQuery: 'centrifuge tubes',
+      note: '兼容液氮速冻与机械珠磨匀浆，防止离心破裂渗漏。',
+      productHref: '/products/catalog?cat=合成材料&sub=管类与样本储存&keyword=centrifuge%20tube',
+    },
+  ];
+
+  const extraItems: ProcurementItem[] = conditionExtras
+    .filter((extra) => extra.name.trim().length > 0)
+    .map((extra, i) => ({
+      name: extra.name,
+      category: extra.category,
+      quantity: 1,
+      unit: '套',
+      catalogNumber: `SCENE-PLANT-COND-${i}`,
+      searchQuery: extra.name,
+      note: extra.reason,
+      ...(extra.productHref ?? extra.href ? { productHref: extra.productHref ?? extra.href } : {}),
+    }));
+
+  return {
+    metrics: [
+      { label: '植株/样本数', value: `${effectiveSamples} 份` },
+      { label: '处理批次', value: `${batches} 批` },
+      { label: '构建/基因数', value: `${effectiveTargets} 个` },
+      { label: '预估提取试剂盒', value: `${extractKits} 盒` },
+    ],
+    items: [...baseItems, ...extraItems],
+  };
+}
+
 export const scenePrepConfigs: Record<string, PrepConfig> = Object.fromEntries(
   Object.entries(configs).map(([slug, config]) => [slug, enrichConfig(config)]),
 );
@@ -2937,7 +4113,15 @@ export function getScenePrepConfig(sceneSlug: string): PrepConfig {
 
 export function getSceneDefaultSampleCount(sceneSlug: string): number {
   if (sceneSlug === 'elisa' || sceneSlug === 'elispot-fluorospot') return 30;
-  if (sceneSlug === 'small-animal-imaging' || sceneSlug === 'ihc' || sceneSlug === 'spatial-biology') return 12;
+  if (
+    sceneSlug === 'small-animal-imaging' ||
+    sceneSlug === 'ihc' ||
+    sceneSlug === 'spatial-biology' ||
+    sceneSlug === 'protein-biophysics-tpd' ||
+    sceneSlug === 'neuroscience-model-organisms'
+  ) {
+    return 12;
+  }
   if (
     sceneSlug === 'immunofluorescence' ||
     sceneSlug === 'flow-cytometry' ||
@@ -2947,7 +4131,9 @@ export function getSceneDefaultSampleCount(sceneSlug: string): number {
     sceneSlug === 'crispr-gene-editing' ||
     sceneSlug === 'extracellular-vesicles' ||
     sceneSlug === 'proteomics-mass-spec' ||
-    sceneSlug === 'molecular-biology'
+    sceneSlug === 'molecular-biology' ||
+    sceneSlug === 'cell-metabolism-death' ||
+    sceneSlug === 'plant-biology'
   ) {
     return 24;
   }
@@ -3053,6 +4239,16 @@ export function estimateScenePrep(params: ScenePrepEstimateParams): PrepEstimate
     result = estimateMolecularBiologyItems(sampleCount, lanesPerGel, wbBlotCount, selectedConditionExtras);
   } else if (sceneSlug === 'proteomics-mass-spec') {
     result = estimateProteomicsMassSpecItems(sampleCount, lanesPerGel, wbBlotCount, selectedConditionExtras);
+  } else if (sceneSlug === 'viral-delivery-lnp') {
+    result = estimateViralDeliveryItems(sampleCount, lanesPerGel, wbBlotCount, selectedConditionExtras);
+  } else if (sceneSlug === 'protein-biophysics-tpd') {
+    result = estimateProteinBiophysicsItems(sampleCount, lanesPerGel, wbBlotCount, selectedConditionExtras);
+  } else if (sceneSlug === 'cell-metabolism-death') {
+    result = estimateCellMetabolismItems(sampleCount, lanesPerGel, wbBlotCount, selectedConditionExtras);
+  } else if (sceneSlug === 'neuroscience-model-organisms') {
+    result = estimateNeuroscienceModelItems(sampleCount, lanesPerGel, wbBlotCount, selectedConditionExtras);
+  } else if (sceneSlug === 'plant-biology') {
+    result = estimatePlantBiologyItems(sampleCount, lanesPerGel, wbBlotCount, selectedConditionExtras);
   } else {
     result = estimateWbItems(sampleCount, lanesPerGel, reservedLanes, wbBlotCount, selectedConditionExtras);
   }
@@ -3082,6 +4278,11 @@ export function getScenePrepParamLabels(sceneSlug: string): {
   const isProteomicsScene = sceneSlug === 'proteomics-mass-spec';
   const isSmallAnimalImagingScene = sceneSlug === 'small-animal-imaging';
   const isElispotScene = sceneSlug === 'elispot-fluorospot';
+  const isViralDeliveryScene = sceneSlug === 'viral-delivery-lnp';
+  const isProteinBiophysicsScene = sceneSlug === 'protein-biophysics-tpd';
+  const isCellMetabolismScene = sceneSlug === 'cell-metabolism-death';
+  const isNeuroscienceScene = sceneSlug === 'neuroscience-model-organisms';
+  const isPlantBiologyScene = sceneSlug === 'plant-biology';
 
   const isCompactStainingScene =
     sceneSlug === 'ihc' ||
@@ -3096,65 +4297,100 @@ export function getScenePrepParamLabels(sceneSlug: string): {
     isCrisprScene ||
     isExtracellularVesiclesScene ||
     isProteomicsScene ||
-    isSmallAnimalImagingScene;
+    isSmallAnimalImagingScene ||
+    isViralDeliveryScene ||
+    isProteinBiophysicsScene ||
+    isCellMetabolismScene ||
+    isNeuroscienceScene ||
+    isPlantBiologyScene;
 
   const sampleCountLabel = isElispotScene
     ? '样本/孔组数量'
     : isSmallAnimalImagingScene
       ? '动物数量'
-      : isMolecularBiologyScene || isCrisprScene || isProteomicsScene
-        ? '样本数量'
-        : isExtracellularVesiclesScene
-          ? '样本/批次数量'
-          : isSpatialBiologyScene
-            ? '组织切片数量'
-            : isFlowScene || isMagneticCellSeparationScene || isSingleCellScene || isFluorescenceScene || isOrganoidScene
-              ? '样本数量'
-              : '样本切片数量';
+      : isViralDeliveryScene
+        ? '包装/制备批数'
+        : isProteinBiophysicsScene
+          ? '配体/梯度数量'
+          : isCellMetabolismScene
+            ? '样本/处理组数'
+            : isNeuroscienceScene
+              ? '样本/动物数量'
+              : isPlantBiologyScene
+                ? '植株/样本数量'
+                : isMolecularBiologyScene || isCrisprScene || isProteomicsScene
+                  ? '样本数量'
+                  : isExtracellularVesiclesScene
+                    ? '样本/批次数量'
+                    : isSpatialBiologyScene
+                      ? '组织切片数量'
+                      : isFlowScene || isMagneticCellSeparationScene || isSingleCellScene || isFluorescenceScene || isOrganoidScene
+                        ? '样本数量'
+                        : '样本切片数量';
 
   const batchSizeLabel = isElispotScene
     ? '每批检测孔数'
     : isSmallAnimalImagingScene
       ? '每批成像动物'
-      : isMolecularBiologyScene || isCrisprScene
-        ? '每批反应数'
-        : isProteomicsScene
-          ? '每批样本数'
-          : isExtracellularVesiclesScene
-            ? '每批处理样本'
-            : isMagneticCellSeparationScene
-              ? '每批分选样本'
-              : isFlowScene
-                ? '每批上机样本'
-                : isSingleCellScene
-                  ? '每批建库样本'
-                  : isSpatialBiologyScene
-                    ? '每批检测切片'
-                    : isFluorescenceScene || isOrganoidScene
+      : isViralDeliveryScene
+        ? '每批制备规模'
+        : isProteinBiophysicsScene
+          ? '每批检测梯度'
+          : isCellMetabolismScene
+            ? '每批检测样本'
+            : isNeuroscienceScene
+              ? '每批处理样本'
+              : isPlantBiologyScene
+                ? '每批处理植株'
+                : isMolecularBiologyScene || isCrisprScene
+                  ? '每批反应数'
+                  : isProteomicsScene
+                    ? '每批样本数'
+                    : isExtracellularVesiclesScene
                       ? '每批处理样本'
-                      : '每批染色切片';
+                      : isMagneticCellSeparationScene
+                        ? '每批分选样本'
+                        : isFlowScene
+                          ? '每批上机样本'
+                          : isSingleCellScene
+                            ? '每批建库样本'
+                            : isSpatialBiologyScene
+                              ? '每批检测切片'
+                              : isFluorescenceScene || isOrganoidScene
+                                ? '每批处理样本'
+                                : '每批染色切片';
 
   const targetCountLabel = isElispotScene
     ? '检测因子/刺激物数量'
     : isSmallAnimalImagingScene
       ? '探针/成像模态数量'
-      : isMolecularBiologyScene || isCrisprScene
-        ? '检测基因/构建数量'
-        : isProteomicsScene
-          ? '候选蛋白/验证靶标'
-          : isExtracellularVesiclesScene
-            ? '检测 marker/指标数量'
-            : isMagneticCellSeparationScene
-              ? '目标/去除 marker 数量'
-              : isFlowScene
-                ? 'Panel marker 数量'
-                : isSingleCellScene
-                  ? '目标 marker/标签数量'
-                  : isSpatialBiologyScene
-                    ? '检测靶标/通道数量'
-                    : isFluorescenceScene || isOrganoidScene
-                      ? '荧光通道数量'
-                      : '检测靶标数量';
+      : isViralDeliveryScene
+        ? '目标构建/血清型数'
+        : isProteinBiophysicsScene
+          ? '靶标/化合物数量'
+          : isCellMetabolismScene
+            ? '检测指标/通路数量'
+            : isNeuroscienceScene
+              ? '检测标志物数量'
+              : isPlantBiologyScene
+                ? '目标构建/基因数量'
+                : isMolecularBiologyScene || isCrisprScene
+                  ? '检测基因/构建数量'
+                  : isProteomicsScene
+                    ? '候选蛋白/验证靶标'
+                    : isExtracellularVesiclesScene
+                      ? '检测 marker/指标数量'
+                      : isMagneticCellSeparationScene
+                        ? '目标/去除 marker 数量'
+                        : isFlowScene
+                          ? 'Panel marker 数量'
+                          : isSingleCellScene
+                            ? '目标 marker/标签数量'
+                            : isSpatialBiologyScene
+                              ? '检测靶标/通道数量'
+                              : isFluorescenceScene || isOrganoidScene
+                                ? '荧光通道数量'
+                                : '检测靶标数量';
 
   return {
     isCompactStainingScene,
