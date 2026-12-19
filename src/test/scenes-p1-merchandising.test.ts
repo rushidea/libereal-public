@@ -134,7 +134,7 @@ describe('Scenes P1 merchandising & transaction loop gate', () => {
       expect(prod.promotionalPrice).toBeUndefined();
     }
 
-    const swap = await searchSceneSwapProducts({ query: 'GAPDH', category: '一抗', limit: 5 });
+    const swap = await searchSceneSwapProducts({ query: 'GAPDH', cat: '一抗', limit: 5 });
     expect(swap.length).toBeGreaterThanOrEqual(1);
     expect(swap[0].originalPrice).toBeUndefined();
   });
