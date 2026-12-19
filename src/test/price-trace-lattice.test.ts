@@ -63,6 +63,7 @@ function composeTiledScreenRgba(
     deltaB?: number;
     deltaY?: number;
     cellPx?: number;
+    dayTone?: 'cool-mint' | 'cool-ice' | 'legacy-yellow';
     withTextOverlays?: boolean;
   },
 ): RgbaImage {
@@ -71,6 +72,7 @@ function composeTiledScreenRgba(
     deltaB: options.deltaB ?? 12,
     deltaY: options.deltaY ?? 2,
     cellPx: options.cellPx ?? 12,
+    dayTone: options.dayTone,
   });
 
   const data = new Uint8ClampedArray(width * height * 4);
@@ -455,5 +457,214 @@ describe('camera-robust 2D lattice watermark & offline decoder', () => {
       distinctLuma.add(visual.data[i]);
     }
     expect(distinctLuma.size).toBeGreaterThan(4);
+
+    const visualRg = renderForensicVisualRgba(cropped, {
+      mode: 'local-rg',
+      gain: 20,
+      invert: true,
+      moireSmoothPasses: 1,
+    });
+    expect(visualRg.data.length).toBe(320 * 240 * 4);
+    const distinctRg = new Set<number>();
+    for (let i = 0; i < visualRg.data.length; i += 4) {
+      distinctRg.add(visualRg.data[i]);
+    }
+    expect(distinctRg.size).toBeGreaterThan(4);
+  });
+
+  it('keeps dark-mode tile pixels unchanged while making default day-mode cool-mint imperceptible and anti-yellow', () => {
+    const darkTile = renderLatticeTileRgba('3N8V2X', {
+      isDark: true,
+      deltaB: 12,
+      deltaY: 2,
+      cellPx: 12,
+      dayTone: 'cool-mint',
+    });
+    let darkPeakR = 0;
+    let darkPeakG = 0;
+    let darkPeakB = 0;
+    let hasZeroPixel = false;
+    for (let i = 0; i < darkTile.data.length; i += 4) {
+      const r = darkTile.data[i];
+      const g = darkTile.data[i + 1];
+      const b = darkTile.data[i + 2];
+      if (r === 0 && g === 0 && b === 0 && darkTile.data[i + 3] === 255) hasZeroPixel = true;
+      if (b > darkPeakB) {
+        darkPeakR = r;
+        darkPeakG = g;
+        darkPeakB = b;
+      }
+    }
+    expect(hasZeroPixel).toBe(true);
+    expect([darkPeakR, darkPeakG, darkPeakB]).toEqual([2, 2, 14]);
+
+    const dayTile = renderLatticeTileRgba('3N8V2X', {
+      isDark: false,
+      deltaB: 12,
+      deltaY: 2,
+      cellPx: 12,
+    });
+    let dayMinR = 255;
+    let dayMinG = 255;
+    let dayMinB = 255;
+    for (let i = 0; i < dayTile.data.length; i += 4) {
+      dayMinR = Math.min(dayMinR, dayTile.data[i]);
+      dayMinG = Math.min(dayMinG, dayTile.data[i + 1]);
+      dayMinB = Math.min(dayMinB, dayTile.data[i + 2]);
+    }
+    expect([dayMinR, dayMinG, dayMinB]).toEqual([249, 253, 255]);
+
+    const srgbToLin = (c: number) => {
+      const x = c / 255;
+      return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+    };
+    const toLab = (r: number, g: number, b: number) => {
+      const rl = srgbToLin(r);
+      const gl = srgbToLin(g);
+      const bl = srgbToLin(b);
+      const x = (0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047;
+      const y = (0.2126729 * rl + 0.7151522 * gl + 0.072175 * bl) / 1.0;
+      const z = (0.0193339 * rl + 0.119192 * gl + 0.9503041 * bl) / 1.08883;
+      const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+      const fx = f(x);
+      const fy = f(y);
+      const fz = f(z);
+      return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+    };
+    const [L1, a1, b1] = toLab(255, 255, 255);
+    const [L2, a2, b2] = toLab(dayMinR, dayMinG, dayMinB);
+    const deltaE = Math.hypot(L2 - L1, a2 - a1, b2 - b1);
+    expect(deltaE).toBeLessThanOrEqual(2.2);
+    expect(b2).toBeLessThanOrEqual(0);
+  });
+
+  it('decodes day-mode cool-mint under harsh WeChat compression, glare overexposure, heavy blur, and stays backward compatible with legacy-yellow', () => {
+    const screen = composeTiledScreenRgba('3N8V2X', 960, 720, {
+      isDark: false,
+      deltaB: 12,
+      deltaY: 2,
+      cellPx: 12,
+      dayTone: 'cool-mint',
+      withTextOverlays: true,
+    });
+
+    const simulateHarshDayCamera = (mode: 'wechatQ70' | 'glareOverexp' | 'heavyBlurNoise'): RgbaImage => {
+      const rand = createPrng(20261220);
+      const randn = createGaussian(rand);
+      const outW = 640;
+      const outH = 480;
+      const raw = new Uint8ClampedArray(outW * outH * 4);
+      const angleRad = (-11.2 * Math.PI) / 180;
+      const invScale = 1 / 0.78;
+      const cosA = Math.cos(angleRad);
+      const sinA = Math.sin(angleRad);
+      const exp = mode === 'glareOverexp' ? 1.03 : 0.9;
+      const sigma = mode === 'heavyBlurNoise' ? 3.5 : 2.2;
+
+      for (let y = 0; y < outH; y += 1) {
+        const dy = y - outH * 0.5;
+        for (let x = 0; x < outW; x += 1) {
+          const dx = x - outW * 0.5;
+          const sx = (dx * cosA - dy * sinA) * invScale + screen.width * 0.5;
+          const sy = (dx * sinA + dy * cosA) * invScale + screen.height * 0.5;
+          const [sr, sg, sb] = sampleBilinearRgb(screen, sx, sy);
+          const rNorm = Math.hypot(dx / (outW * 0.5), dy / (outH * 0.5));
+          const glare =
+            mode === 'glareOverexp'
+              ? 28 * Math.exp(-Math.pow((x - 220) / 180, 2) - Math.pow((y - 180) / 160, 2))
+              : 0;
+          const vignette = -28 * rNorm * rNorm + glare;
+          const moire = 4.5 * Math.sin(x * 1.35 + y * 0.75);
+          const idx = (y * outW + x) * 4;
+          raw[idx] = clampByte(sr * exp + vignette + moire - 6 + randn() * sigma);
+          raw[idx + 1] = clampByte(sg * exp + vignette + moire + randn() * sigma);
+          raw[idx + 2] = clampByte(sb * exp + vignette + moire + 18 + randn() * sigma);
+          raw[idx + 3] = 255;
+        }
+      }
+
+      const blurRadius = mode === 'heavyBlurNoise' ? 2 : 1;
+      const blurred = new Uint8ClampedArray(raw.length);
+      for (let y = 0; y < outH; y += 1) {
+        for (let x = 0; x < outW; x += 1) {
+          let r = 0;
+          let g = 0;
+          let b = 0;
+          let c = 0;
+          for (let dy = -blurRadius; dy <= blurRadius; dy += 1) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= outH) continue;
+            for (let dx = -blurRadius; dx <= blurRadius; dx += 1) {
+              const nx = x + dx;
+              if (nx < 0 || nx >= outW) continue;
+              const i = (ny * outW + nx) * 4;
+              r += raw[i];
+              g += raw[i + 1];
+              b += raw[i + 2];
+              c += 1;
+            }
+          }
+          const oi = (y * outW + x) * 4;
+          blurred[oi] = clampByte(r / c);
+          blurred[oi + 1] = clampByte(g / c);
+          blurred[oi + 2] = clampByte(b / c);
+          blurred[oi + 3] = 255;
+        }
+      }
+
+      if (mode !== 'wechatQ70') {
+        return applyJpeg420ChromaSubsampling({ width: outW, height: outH, data: blurred });
+      }
+      const qOut = new Uint8ClampedArray(blurred.length);
+      for (let by = 0; by < outH; by += 2) {
+        for (let bx = 0; bx < outW; bx += 2) {
+          let cbs = 0;
+          let crs = 0;
+          let c = 0;
+          for (let dy = 0; dy < 2; dy += 1) {
+            for (let dx = 0; dx < 2; dx += 1) {
+              const i = ((by + dy) * outW + (bx + dx)) * 4;
+              cbs += -0.168736 * blurred[i] - 0.331264 * blurred[i + 1] + 0.5 * blurred[i + 2];
+              crs += 0.5 * blurred[i] - 0.418688 * blurred[i + 1] - 0.081312 * blurred[i + 2];
+              c += 1;
+            }
+          }
+          const cb = Math.round(cbs / c / 6) * 6;
+          const cr = Math.round(crs / c / 6) * 6;
+          for (let dy = 0; dy < 2; dy += 1) {
+            for (let dx = 0; dx < 2; dx += 1) {
+              const i = ((by + dy) * outW + (bx + dx)) * 4;
+              const yv =
+                Math.round((0.299 * blurred[i] + 0.587 * blurred[i + 1] + 0.114 * blurred[i + 2]) / 2) * 2;
+              qOut[i] = clampByte(yv + 1.402 * cr);
+              qOut[i + 1] = clampByte(yv - 0.344136 * cb - 0.714136 * cr);
+              qOut[i + 2] = clampByte(yv + 1.772 * cb);
+              qOut[i + 3] = 255;
+            }
+          }
+        }
+      }
+      return { width: outW, height: outH, data: qOut };
+    };
+
+    for (const stress of ['wechatQ70', 'glareOverexp', 'heavyBlurNoise'] as const) {
+      const res = decodePriceTraceFromRgba(simulateHarshDayCamera(stress), {
+        moireSmoothPasses: 1,
+      });
+      expect(res.matched?.crcValid).toBe(true);
+      expect(res.matched?.masterCode).toBe('3N8V2X');
+    }
+
+    const legacyScreen = composeTiledScreenRgba('7H4P9W', 720, 480, {
+      isDark: false,
+      deltaB: 12,
+      deltaY: 2,
+      cellPx: 12,
+      dayTone: 'legacy-yellow',
+      withTextOverlays: true,
+    });
+    const legacyDecoded = decodePriceTraceFromRgba(legacyScreen);
+    expect(legacyDecoded.matched?.crcValid).toBe(true);
+    expect(legacyDecoded.matched?.masterCode).toBe('7H4P9W');
   });
 });

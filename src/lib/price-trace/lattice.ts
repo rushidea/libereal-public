@@ -243,7 +243,7 @@ export interface LatticeDecodedCandidate {
   polarity: 1 | -1;
   shiftR: number;
   shiftC: number;
-  channel?: 'chromaB' | 'lumaY' | 'blueOnly';
+  channel?: 'chromaB' | 'chromaRG' | 'lumaY' | 'blueOnly';
   angleDeg?: number;
   pitchPx?: number;
 }
@@ -484,6 +484,10 @@ export interface LatticeTileRenderOptions {
   deltaB: number;
   deltaY: number;
   cellPx?: number;
+  dayTone?: 'cool-mint' | 'cool-ice' | 'legacy-yellow';
+  dayDeltaR?: number;
+  dayDeltaG?: number;
+  dayDeltaB?: number;
 }
 
 /**
@@ -500,6 +504,34 @@ export function renderLatticeTileRgba(
   const size = cellPx * LATTICE_GRID_SIZE;
   const data = new Uint8ClampedArray(size * size * 4);
   const grid = encodeMasterCodeToLattice(master6);
+
+  const hasExplicitDayDelta =
+    options.dayDeltaR !== undefined ||
+    options.dayDeltaG !== undefined ||
+    options.dayDeltaB !== undefined;
+
+  let dayDr = 0;
+  let dayDg = 0;
+  let dayDb = 0;
+  if (!options.isDark) {
+    if (deltaB === 0 && deltaY === 0 && !hasExplicitDayDelta) {
+      dayDr = 0;
+      dayDg = 0;
+      dayDb = 0;
+    } else if (options.dayTone === 'legacy-yellow') {
+      dayDr = Math.max(0, Math.min(24, options.dayDeltaR ?? deltaY));
+      dayDg = Math.max(0, Math.min(24, options.dayDeltaG ?? deltaY));
+      dayDb = Math.max(0, Math.min(32, options.dayDeltaB ?? deltaY + deltaB));
+    } else if (options.dayTone === 'cool-ice') {
+      dayDr = Math.max(0, Math.min(24, options.dayDeltaR ?? 5));
+      dayDg = Math.max(0, Math.min(24, options.dayDeltaG ?? 3));
+      dayDb = Math.max(0, Math.min(24, options.dayDeltaB ?? 0));
+    } else {
+      dayDr = Math.max(0, Math.min(24, options.dayDeltaR ?? 6));
+      dayDg = Math.max(0, Math.min(24, options.dayDeltaG ?? 2));
+      dayDb = Math.max(0, Math.min(24, options.dayDeltaB ?? 0));
+    }
+  }
 
   // Precompute 1D raised-cosine weights within a cell [0..cellPx-1]
   const weights1D = new Float64Array(cellPx);
@@ -531,11 +563,9 @@ export function renderLatticeTileRgba(
         }
       } else if (val > 0) {
         const w = wy * weights1D[x % cellPx];
-        const dy = Math.round(deltaY * w);
-        const db = Math.min(255, Math.round((deltaY + deltaB) * w));
-        data[idx] = 255 - dy;
-        data[idx + 1] = 255 - dy;
-        data[idx + 2] = Math.max(0, 255 - db);
+        data[idx] = Math.max(0, 255 - Math.round(dayDr * w));
+        data[idx + 1] = Math.max(0, 255 - Math.round(dayDg * w));
+        data[idx + 2] = Math.max(0, 255 - Math.round(dayDb * w));
       } else {
         data[idx] = 255;
         data[idx + 1] = 255;

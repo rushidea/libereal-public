@@ -17,7 +17,7 @@ import {
   type LatticeDecodedCandidate,
 } from './lattice';
 
-export type ForensicChannel = 'chromaB' | 'lumaY' | 'blueOnly';
+export type ForensicChannel = 'chromaB' | 'chromaRG' | 'lumaY' | 'blueOnly';
 
 export interface RgbaImage {
   width: number;
@@ -342,6 +342,7 @@ export function extractHighPassChannel(
   const total = width * height;
   const luma = new Float64Array(total);
   const chroma = new Float64Array(total);
+  const rg = channel === 'chromaRG' ? new Float64Array(total) : null;
   const raw = new Float64Array(total);
 
   for (let i = 0; i < total; i += 1) {
@@ -351,14 +352,24 @@ export function extractHighPassChannel(
     const b = data[p + 2];
     const yVal = 0.299 * r + 0.587 * g + 0.114 * b;
     const cVal = b - 0.5 * (r + g);
+    const rgVal = g - r;
     luma[i] = yVal;
     chroma[i] = cVal;
-    raw[i] = channel === 'chromaB' ? cVal : channel === 'lumaY' ? yVal : b;
+    if (rg) rg[i] = rgVal;
+    raw[i] =
+      channel === 'chromaB'
+        ? cVal
+        : channel === 'chromaRG'
+          ? rgVal
+          : channel === 'lumaY'
+            ? yVal
+            : b;
   }
 
   const stride = width + 1;
   const satLuma = buildIntegralTable(luma, width, height);
   const satChroma = buildIntegralTable(chroma, width, height);
+  const satRg = rg ? buildIntegralTable(rg, width, height) : null;
 
   const rawValid = new Uint8Array(total);
   for (let y = 0; y < height; y += 1) {
@@ -367,9 +378,15 @@ export function extractHighPassChannel(
       const i = rowOff + x;
       const lumaBg = queryIntegralMean(satLuma, stride, width, height, x, y, radiusPx);
       const chromaBg = queryIntegralMean(satChroma, stride, width, height, x, y, radiusPx);
+      let rgOk = true;
+      if (rg && satRg) {
+        const rgBg = queryIntegralMean(satRg, stride, width, height, x, y, radiusPx);
+        rgOk = Math.abs(rg[i] - rgBg.sum / rgBg.area) <= 16;
+      }
       if (
         Math.abs(luma[i] - lumaBg.sum / lumaBg.area) <= 18 &&
-        Math.abs(chroma[i] - chromaBg.sum / chromaBg.area) <= 16
+        Math.abs(chroma[i] - chromaBg.sum / chromaBg.area) <= 16 &&
+        rgOk
       ) {
         rawValid[i] = 1;
       }
@@ -784,7 +801,7 @@ export function decodePriceTraceFromRgba(
 ): ForensicsDecodeResult {
   const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const working = downscaleRgbaIfNeeded(rgba, 1400);
-  const channels = options?.channels ?? (['chromaB', 'lumaY', 'blueOnly'] as const);
+  const channels = options?.channels ?? (['chromaB', 'chromaRG', 'lumaY', 'blueOnly'] as const);
   const moirePasses = options?.moireSmoothPasses ?? 1;
 
   const allCandidates = new Map<string, LatticeDecodedCandidate>();
@@ -929,6 +946,7 @@ function byCandidatePriority(a: LatticeDecodedCandidate, b: LatticeDecodedCandid
 
 export type ForensicVisualMode =
   | 'local-chroma'
+  | 'local-rg'
   | 'local-luma'
   | 'local-blue'
   | 'global-auto';
@@ -966,11 +984,13 @@ export function renderForensicVisualRgba(
   }
 
   const channel: ForensicChannel =
-    options.mode === 'local-luma'
-      ? 'lumaY'
-      : options.mode === 'local-blue'
-        ? 'blueOnly'
-        : 'chromaB';
+    options.mode === 'local-rg'
+      ? 'chromaRG'
+      : options.mode === 'local-luma'
+        ? 'lumaY'
+        : options.mode === 'local-blue'
+          ? 'blueOnly'
+          : 'chromaB';
   const hp = extractHighPassChannel(src, channel, 14, options.moireSmoothPasses);
 
   for (let i = 0; i < hp.values.length; i += 1) {
