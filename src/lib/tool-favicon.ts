@@ -91,7 +91,7 @@ export const TOOL_FAVICON_BY_PREFIX: ReadonlyArray<readonly [prefix: string, fil
     "ebi-emdb.svg"
   ],
   [
-    "/scenes/elisa",
+    "/scenes/elisa#elisa-calculator",
     "elisa-calculator.svg"
   ]
 ];

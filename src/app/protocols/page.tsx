@@ -16,6 +16,7 @@ import SpectrumViewer from '@/components/spectra/SpectrumViewer';
 import type { ProtocolContent, RecipeContent, UserRecipe } from '@/components/community/types';
 import { bufferCategories, bufferSummaries } from '@/data/buffers-summary';
 import { protocolCategories, protocolSummaries, type ProtocolSummary } from '@/data/protocols-summary';
+import { getProtocolGroupById, type ProtocolGroupId } from '@/data/protocol-groups';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type TabType = 'protocols' | 'buffers' | 'calculators' | 'community' | 'spectra';
@@ -55,12 +56,17 @@ function isDifficultyFilter(value: string | null): value is DifficultyFilter {
 function buildProtocolsQuery(params: {
   tab: TabType;
   category: string;
+  group?: ProtocolGroupId | null;
   difficulty: DifficultyFilter;
   q: string;
 }): string {
   const sp = new URLSearchParams();
   if (params.tab !== 'protocols') sp.set('tab', params.tab);
-  if (params.category && params.category !== '全部') sp.set('category', params.category);
+  if (params.category && params.category !== '全部') {
+    sp.set('category', params.category);
+  } else if (params.tab === 'protocols' && params.group) {
+    sp.set('group', params.group);
+  }
   if (params.tab === 'protocols' && params.difficulty !== '全部难度') {
     sp.set('difficulty', params.difficulty);
   }
@@ -87,6 +93,12 @@ function ProtocolsContent() {
   const selectedCategory = rawCategory && categories.some((c) => c.name === rawCategory)
     ? rawCategory
     : '全部';
+
+  const rawGroup = searchParams.get('group');
+  const selectedGroup =
+    activeTab === 'protocols' && selectedCategory === '全部'
+      ? getProtocolGroupById(rawGroup)
+      : null;
 
   const rawDifficulty = searchParams.get('difficulty');
   const selectedDifficulty: DifficultyFilter =
@@ -119,12 +131,14 @@ function ProtocolsContent() {
   const updateRouteParams = (next: {
     tab?: TabType;
     category?: string;
+    group?: ProtocolGroupId | null;
     difficulty?: DifficultyFilter;
     q?: string;
   }) => {
     const query = buildProtocolsQuery({
       tab: next.tab ?? activeTab,
       category: next.category ?? selectedCategory,
+      group: 'group' in next ? next.group : (selectedGroup?.id ?? null),
       difficulty: next.difficulty ?? selectedDifficulty,
       q: next.q ?? searchQuery,
     });
@@ -137,13 +151,18 @@ function ProtocolsContent() {
     updateRouteParams({
       tab,
       category: '全部',
+      group: null,
       difficulty: '全部难度',
       q: '',
     });
   };
 
   const handleCategoryChange = (category: string) => {
-    updateRouteParams({ category });
+    updateRouteParams({ category, group: null });
+  };
+
+  const handleClearGroup = () => {
+    updateRouteParams({ group: null });
   };
 
   const handleDifficultyChange = (difficulty: DifficultyFilter) => {
@@ -163,13 +182,18 @@ function ProtocolsContent() {
 
   const handleResetFilters = () => {
     setSearchQuery('');
-    updateRouteParams({ category: '全部', difficulty: '全部难度', q: '' });
+    updateRouteParams({ category: '全部', group: null, difficulty: '全部难度', q: '' });
   };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredProtocols = protocolSummaries.filter((p) => {
-    const matchCategory = selectedCategory === '全部' || p.category === selectedCategory;
+    const matchCategory =
+      selectedCategory !== '全部'
+        ? p.category === selectedCategory
+        : selectedGroup
+          ? (selectedGroup.categories as readonly string[]).includes(p.category)
+          : true;
     const matchDifficulty = selectedDifficulty === '全部难度' || p.difficulty === selectedDifficulty;
     const matchSearch =
       !normalizedQuery ||
@@ -203,6 +227,7 @@ function ProtocolsContent() {
   const returnQuery = buildProtocolsQuery({
     tab: activeTab,
     category: selectedCategory,
+    group: selectedGroup?.id ?? null,
     difficulty: selectedDifficulty,
     q: searchQuery,
   });
@@ -228,6 +253,7 @@ function ProtocolsContent() {
   const hasActiveFilter =
     Boolean(normalizedQuery) ||
     selectedCategory !== '全部' ||
+    Boolean(selectedGroup) ||
     (activeTab === 'protocols' && selectedDifficulty !== '全部难度');
 
   const canCollapseCategories = categories.length > MOBILE_CATEGORY_COLLAPSE_LIMIT;
@@ -345,7 +371,10 @@ function ProtocolsContent() {
             <div className="mb-6 space-y-3">
               <div className="flex flex-wrap items-center gap-2" aria-label="按实验分类筛选">
                 {categories.map((cat, idx) => {
-                  const isActive = selectedCategory === cat.name;
+                  const isActive =
+                    cat.name === '全部'
+                      ? selectedCategory === '全部' && !selectedGroup
+                      : selectedCategory === cat.name;
                   const hiddenOnMobile =
                     canCollapseCategories &&
                     !showAllMobileCategories &&
@@ -353,19 +382,32 @@ function ProtocolsContent() {
                     !isActive;
 
                   return (
-                    <button
-                      key={cat.name}
-                      type="button"
-                      aria-pressed={isActive}
-                      onClick={() => handleCategoryChange(cat.name)}
-                      className={`${hiddenOnMobile ? 'hidden sm:inline-flex' : 'inline-flex'} min-h-[44px] items-center gap-1.5 rounded-[var(--brand-border-radius-pill)] border px-3.5 text-[length:var(--type-meta)] font-medium transition-colors ${uiSurfaces.focusRing} ${
-                        isActive
-                          ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
-                          : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} hover:border-[var(--brand-color-primary-border-hover)] hover:text-[var(--brand-color-text)]`
-                      }`}
-                    >
-                      <span>{cat.name}</span>
-                    </button>
+                    <span key={cat.name} className={hiddenOnMobile ? 'hidden sm:inline-flex' : 'contents'}>
+                      <button
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => handleCategoryChange(cat.name)}
+                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--brand-border-radius-pill)] border px-3.5 text-[length:var(--type-meta)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+                          isActive
+                            ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                            : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} hover:border-[var(--brand-color-primary-border-hover)] hover:text-[var(--brand-color-text)]`
+                        }`}
+                      >
+                        <span>{cat.name}</span>
+                      </button>
+                      {cat.name === '全部' && activeTab === 'protocols' && selectedGroup ? (
+                        <button
+                          type="button"
+                          aria-pressed={true}
+                          aria-label={`清除分组筛选：${selectedGroup.label}`}
+                          onClick={handleClearGroup}
+                          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--brand-border-radius-pill)] border border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] px-3.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-primary-text)] transition-colors ${uiSurfaces.focusRing}`}
+                        >
+                          <span>{selectedGroup.label}</span>
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </span>
                   );
                 })}
 

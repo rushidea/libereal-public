@@ -2,6 +2,9 @@ import { productCategories } from './categories';
 import { brandPageHref, getBrandDisplayName } from './brands';
 import { researchTrendNavigation } from './research-trends-navigation';
 import { scenesNavGroups } from './scenes-navigation';
+import { PROTOCOL_GROUPS } from './protocol-groups';
+import { BUFFER_CATEGORY_ORDER } from './buffer-categories';
+import { getUniquePublicTools, groupPublicTools, type ToolGroupId } from '@/lib/public-tools';
 
 export type SiteNavigationAction = 'quick-order';
 
@@ -38,6 +41,7 @@ export type SiteNavigationLink = {
   href?: string;
   action?: SiteNavigationAction;
   icon?: SiteNavigationIcon;
+  iconUrl?: string;
   children?: SiteNavigationLink[];
 };
 
@@ -118,6 +122,29 @@ const productBrandLinks: SiteNavigationLink[] = [
 
 const productPromotionLinks: SiteNavigationLink[] = [];
 
+const PUBLIC_TOOL_GROUP_FALLBACK_ICON: Record<ToolGroupId | 'other', SiteNavigationIcon> = {
+  'antibody-immune': 'shield-check',
+  'cell-flow': 'network',
+  'imaging-spatial': 'image',
+  'sequence-editing': 'dna',
+  'structure-ai': 'atom',
+  'proteomics-data': 'database',
+  'research-utilities': 'code',
+  other: 'code',
+};
+
+const publicToolCategoryLinks: SiteNavigationLink[] = groupPublicTools(getUniquePublicTools()).map((group) => ({
+  id: `public-group-${group.id}`,
+  label: group.title,
+  children: group.items.map((tool, index) => ({
+    id: `public-tool-${group.id}-${index}`,
+    label: tool.label,
+    href: tool.href,
+    iconUrl: tool.iconUrl,
+    icon: PUBLIC_TOOL_GROUP_FALLBACK_ICON[group.id] ?? 'code',
+  })),
+}));
+
 const researchToolLinks: SiteNavigationLink[] = [
   {
     id: 'calculators',
@@ -138,67 +165,7 @@ const researchToolLinks: SiteNavigationLink[] = [
     id: 'public-tools',
     label: '公共工具与分析软件',
     href: '/scenes#public-tools',
-    children: [
-      {
-        id: 'public-antibody',
-        label: '抗体验证与选型',
-        children: [
-          { id: 'public-antibodypedia', label: 'Antibodypedia', href: 'https://www.antibodypedia.com/', icon: 'shield-check' },
-          { id: 'public-citeab', label: 'CiteAb', href: 'https://www.citeab.com/', icon: 'quote' },
-          { id: 'public-proteinatlas', label: 'Human Protein Atlas', href: 'https://www.proteinatlas.org/', icon: 'microscope' },
-        ],
-      },
-      {
-        id: 'public-cell-analysis',
-        label: '细胞图谱与流式分析',
-        children: [
-          { id: 'public-cell-atlas', label: 'Human Cell Atlas', href: 'https://www.humancellatlas.org/', icon: 'network' },
-          { id: 'public-cellxgene', label: 'CELLxGENE Discover', href: 'https://cellxgene.cziscience.com/', icon: 'grid' },
-          { id: 'public-scanpy', label: 'Scanpy', href: 'https://scanpy.scverse.org/', icon: 'scatter-chart' },
-          { id: 'public-seurat', label: 'Seurat', href: 'https://satijalab.org/seurat/', icon: 'circle-dot' },
-        ],
-      },
-      {
-        id: 'public-image-analysis',
-        label: '图像与空间分析',
-        children: [
-          { id: 'public-qupath', label: 'QuPath', href: 'https://qupath.github.io/', icon: 'scan-line' },
-          { id: 'public-imagej', label: 'ImageJ/Fiji', href: 'https://imagej.net/software/fiji/', icon: 'image' },
-          { id: 'public-napari', label: 'napari', href: 'https://napari.org/', icon: 'eye' },
-          { id: 'public-cellprofiler', label: 'CellProfiler', href: 'https://cellprofiler.org/releases/', icon: 'scan-search' },
-        ],
-      },
-      {
-        id: 'public-sequence-editing',
-        label: '序列、引物与基因编辑',
-        children: [
-          { id: 'public-ncbi-blast', label: 'NCBI BLAST', href: 'https://blast.ncbi.nlm.nih.gov/Blast.cgi', icon: 'dna' },
-          { id: 'public-primer3', label: 'Primer3', href: 'https://primer3.ut.ee/', icon: 'scissors' },
-          { id: 'public-chopchop', label: 'CHOPCHOP', href: 'https://chopchop.cbu.uib.no/', icon: 'crop' },
-          { id: 'public-crispresso', label: 'CRISPResso2', href: 'https://crispresso.pinellolab.org/submission', icon: 'git-branch' },
-        ],
-      },
-      {
-        id: 'public-structure-discovery',
-        label: '蛋白结构与分子发现',
-        children: [
-          { id: 'public-rcsb', label: 'RCSB Protein Data Bank', href: 'https://www.rcsb.org/', icon: 'database' },
-          { id: 'public-alphafold', label: 'AlphaFold Protein Structure Database', href: 'https://alphafold.ebi.ac.uk/', icon: 'atom' },
-          { id: 'public-chembl', label: 'ChEMBL', href: 'https://www.ebi.ac.uk/chembl/', icon: 'flask' },
-          { id: 'public-autodock', label: 'AutoDock Vina', href: 'https://github.com/forlilab/AutoDock-Vina', icon: 'boxes' },
-        ],
-      },
-      {
-        id: 'public-proteomics-data',
-        label: '蛋白质组与公共数据',
-        children: [
-          { id: 'public-pride', label: 'PRIDE Archive', href: 'https://www.ebi.ac.uk/pride/', icon: 'archive' },
-          { id: 'public-uniprot', label: 'UniProt', href: 'https://www.uniprot.org/', icon: 'book-open' },
-          { id: 'public-maxquant', label: 'MaxQuant', href: 'https://maxquant.org/', icon: 'chart' },
-          { id: 'public-skyline', label: 'Skyline', href: 'https://skyline.ms/project/home/software/Skyline/begin.view', icon: 'table' },
-        ],
-      },
-    ],
+    children: publicToolCategoryLinks,
   },
 ];
 
@@ -209,6 +176,18 @@ const sceneResourceLinks: SiteNavigationLink[] = scenesNavGroups.flatMap((group)
     href: `/scenes/${link.slug}`,
   })),
 );
+
+const protocolGroupLinks: SiteNavigationLink[] = PROTOCOL_GROUPS.map((group) => ({
+  id: `protocol-group-${group.id}`,
+  label: group.label,
+  href: `/protocols?group=${encodeURIComponent(group.id)}`,
+}));
+
+const bufferCategoryLinks: SiteNavigationLink[] = BUFFER_CATEGORY_ORDER.map((category) => ({
+  id: `buffer-category-${category}`,
+  label: category,
+  href: `/protocols?tab=buffers&category=${encodeURIComponent(category)}`,
+}));
 
 const resourceLinks: SiteNavigationLink[] = [
   {
@@ -221,11 +200,13 @@ const resourceLinks: SiteNavigationLink[] = [
     id: 'protocol-library',
     label: '标准实验方法',
     href: '/protocols',
+    children: protocolGroupLinks,
   },
   {
     id: 'buffers',
     label: '缓冲液配制',
-    href: '/support?tab=buffers',
+    href: '/protocols?tab=buffers',
+    children: bufferCategoryLinks,
   },
 ];
 
