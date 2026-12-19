@@ -77,7 +77,10 @@ describe('Protocols Batch 2 scientific schematics, mobile portrait artwork & cle
     mobileDetail.unmount();
 
     const desktopDetail = render(<ProtocolDetailHeroBackdrop category="分子生物学" />);
-    expect(desktopDetail.container.firstElementChild).toHaveAttribute('data-print-hide', 'true');
+    expect(desktopDetail.container.firstElementChild).not.toHaveAttribute('data-print-hide');
+    expect(desktopDetail.container.firstElementChild).toHaveAttribute('data-print-artwork', 'true');
+    expect(desktopDetail.container.firstElementChild?.className).toContain('print:block');
+    expect(desktopDetail.container.querySelector('img')?.getAttribute('loading')).toBe('eager');
     desktopDetail.unmount();
 
     const listBanner = render(

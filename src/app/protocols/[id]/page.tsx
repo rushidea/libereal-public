@@ -175,14 +175,14 @@ export default function ProtocolDetailPage() {
             <article data-print-article="true" className="min-w-0 space-y-5 print:space-y-4">
               {/* Overview Header Card */}
               <section
-                className={`relative isolate overflow-hidden rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}
+                className={`relative isolate overflow-hidden rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 print:min-h-[136px] print:pb-5 ${uiSurfaces.panelStrong}`}
               >
-                {/* Mobile Portrait (<640px) top illustration strip + Desktop (>=640px) right illustration backdrop; both hidden in print */}
+                {/* Mobile Portrait (<640px) top illustration strip; Desktop (>=640px) & Print right illustration */}
                 <ProtocolDetailMobileBanner category={protocol.category} />
                 <ProtocolDetailHeroBackdrop category={protocol.category} />
 
                 <div className="relative">
-                  <div className="flex items-start gap-4 sm:max-w-[60%] print:max-w-none">
+                  <div className="flex items-start gap-4 sm:max-w-[60%] print:max-w-[60%]">
                     <div
                       data-print-hide="true"
                       className="libereal-icon-tile mt-0.5 h-11 w-11 shrink-0 sm:h-12 sm:w-12 print:hidden"
@@ -215,13 +215,13 @@ export default function ProtocolDetailPage() {
                   </div>
 
                   <p
-                    className={`mt-4 sm:max-w-[62%] print:max-w-none text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
+                    className={`mt-4 sm:max-w-[60%] print:max-w-[60%] text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
                   >
                     {protocol.description}
                   </p>
 
                   {relatedBuffers.length > 0 ? (
-                    <p className="mt-2.5 hidden text-[12px] leading-[1.55] text-[#374151] print:block">
+                    <p className="mt-2.5 hidden text-[12px] leading-[1.55] text-[#374151] print:block print:max-w-[60%]">
                       配套缓冲液：{relatedBuffers.map((b) => b.name).join('；')}
                     </p>
                   ) : null}
