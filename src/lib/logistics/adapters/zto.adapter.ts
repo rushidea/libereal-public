@@ -1,4 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { constants as cryptoConstants, createHash, randomUUID } from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
 import { recordCarrierApiLog } from '../api-log';
 import {
   isCarrierEnvEnabled,
@@ -240,10 +242,67 @@ export function classifyZtoNode(
   return defaultClassifyRouteNode(node);
 }
 
+type ZtoHttpResponse = {
+  ok: boolean;
+  status: number;
+  json(): Promise<unknown>;
+};
+
+/**
+ * ZTO's production gateway (japi.zto.com) requires legacy TLS renegotiation,
+ * which Node 26 / OpenSSL 3 disables by default in undici fetch().
+ * Keep full certificate verification enabled while allowing legacy renegotiation
+ * only on ZTO adapter requests when no custom fetchImpl is injected.
+ */
+function postZtoWithLegacyTls(
+  urlString: string,
+  headers: Record<string, string>,
+  body: string,
+): Promise<ZtoHttpResponse> {
+  return new Promise((resolve, reject) => {
+    const parsedUrl = new URL(urlString);
+    const isHttps = parsedUrl.protocol === 'https:';
+    const transport = isHttps ? https : http;
+    const req = transport.request(
+      parsedUrl,
+      {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Length': String(Buffer.byteLength(body, 'utf8')),
+        },
+        ...(isHttps
+          ? { secureOptions: cryptoConstants.SSL_OP_LEGACY_SERVER_CONNECT }
+          : {}),
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer | string) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+        res.on('end', () => {
+          const status = res.statusCode ?? 0;
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            async json() {
+              return JSON.parse(text) as unknown;
+            },
+          });
+        });
+      },
+    );
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
+
 async function querySingleZtoWaybill(
   item: AdapterQueryItem,
   config: ZtoConfig,
-  fetchImpl: typeof fetch,
+  fetchImpl?: typeof fetch,
 ): Promise<{
   nodes: UnifiedRawRouteNode[];
   statusCode: string | null;
@@ -261,19 +320,22 @@ async function querySingleZtoWaybill(
   }
   const bodyJson = JSON.stringify(payload);
   const dataDigest = computeZtoDataDigest(bodyJson, config.appSecret);
+  const requestHeaders = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'x-appKey': config.appKey,
+    'x-dataDigest': dataDigest,
+  };
 
-  let response: Response;
+  let response: ZtoHttpResponse;
   try {
-    response = await fetchImpl(config.apiBaseUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'x-appKey': config.appKey,
-        'x-dataDigest': dataDigest,
-      },
-      body: bodyJson,
-      cache: 'no-store',
-    });
+    response = fetchImpl
+      ? await fetchImpl(config.apiBaseUrl, {
+          method: 'POST',
+          headers: requestHeaders,
+          body: bodyJson,
+          cache: 'no-store',
+        })
+      : await postZtoWithLegacyTls(config.apiBaseUrl, requestHeaders, bodyJson);
   } catch (err) {
     await recordCarrierApiLog({
       carrierCode: 'ZTO',
@@ -368,7 +430,7 @@ export function createZtoCarrierAdapter(configOverride?: ZtoConfig): CarrierAdap
       if (!hasZtoCredentials(config)) {
         throw new Error('中通开放平台凭据未配置');
       }
-      const fetchImpl = options?.fetchImpl ?? fetch;
+      const fetchImpl = options?.fetchImpl;
 
       const deduped = new Map<string, AdapterQueryItem>();
       for (const item of items) {
