@@ -18,6 +18,7 @@ export type BufferSummary = {
   iconColor: string;
   bgColor: string;
   description: string;
+  aliases?: string[];
   concentrationMultipliers?: number[];
 };
 
@@ -49,8 +50,35 @@ function toSummary(buffer: BufferDetail): BufferSummary {
     iconColor: buffer.iconColor,
     bgColor: buffer.bgColor,
     description: buffer.description,
+    aliases: buffer.aliases,
     concentrationMultipliers: buffer.concentrationMultipliers,
   };
+}
+
+function normalizeBufferSearchToken(value: string): string {
+  return value.toLowerCase().replace(/[\s\-_/'"’]/g, '');
+}
+
+/** Matches a buffer card across id, title, description, category, and common aliases. */
+export function matchesBufferQuery(buffer: BufferSummary, rawQuery: string): boolean {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return true;
+
+  const lower = trimmed.toLowerCase();
+  const compact = normalizeBufferSearchToken(trimmed);
+  const candidates = [
+    buffer.id,
+    buffer.name,
+    buffer.description,
+    buffer.category,
+    ...(buffer.aliases ?? []),
+  ];
+
+  return candidates.some((candidate) => {
+    const candidateLower = candidate.toLowerCase();
+    if (candidateLower.includes(lower)) return true;
+    return compact.length > 0 && normalizeBufferSearchToken(candidate).includes(compact);
+  });
 }
 
 /** Card/list entries — derived from buffers-detail so counts stay in sync. */
