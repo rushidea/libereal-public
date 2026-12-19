@@ -1,4 +1,5 @@
 import { Beaker, Droplets, Activity, Dna, Brain, Microscope, Factory, FlaskConical } from 'lucide-react';
+import { newCrossDisciplinaryBuffers } from './protocol-shards/shard-molecular-and-buffers';
 
 export type BufferDetail = {
   id: string;
@@ -1886,8 +1887,11 @@ export const buffers: BufferDetail[] = [
       '消化肿瘤或肺组织最后过滤网总是糊成一坨鼻涕拉丝，就是死细胞漏出的基因组 DNA 粘在一起——补上 0.1 mg/mL DNase I 立刻丝滑过筛，活细胞得率直接翻倍。',
     ],
   },
+  ...newCrossDisciplinaryBuffers,
 ];
 
+const bufferByIdMap = new Map<string, BufferDetail>(buffers.map((b) => [b.id, b]));
+
 export function getBufferById(id: string): BufferDetail | undefined {
-  return buffers.find(b => b.id === id);
+  return bufferByIdMap.get(id);
 }

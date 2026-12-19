@@ -102,10 +102,11 @@ type CompactCategoryTab = {
 };
 
 const PROTOCOL_HOME_GROUPS = [
-  { id: 'molecular', label: '分子与基因', categories: ['分子生物学'] },
+  { id: 'molecular', label: '分子与基因', categories: ['分子生物学', '病毒与递送'] },
   { id: 'protein-immune', label: '蛋白与免疫', categories: ['蛋白检测', '免疫检测', '蛋白研究', '放射免疫'] },
   { id: 'cell-imaging', label: '细胞与成像', categories: ['细胞培养', '细胞成像', '细胞结构与功能'] },
-  { id: 'single-cell-flow', label: '单细胞与分选', categories: ['细胞分析', '单细胞分析', '磁珠分选', '细胞分离'] },
+  { id: 'single-cell-flow', label: '单细胞与分选', categories: ['细胞分析', '单细胞分析', '细胞代谢', '磁珠分选', '细胞分离'] },
+  { id: 'animal-plant', label: '动物与植物', categories: ['动物与模式生物', '植物生物学'] },
 ] as const;
 
 type ProtocolGroupFilter = 'all' | (typeof PROTOCOL_HOME_GROUPS)[number]['id'];
