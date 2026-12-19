@@ -1851,6 +1851,27 @@ html.dark .protocol-editorial-art-img {
     display: block !important;
   }
 
+  /* Keep the right-side scientific header illustration & vector schematics crisp on white paper (even if printed from Dark Mode) */
+  [data-print-artwork="true"] {
+    display: block !important;
+    mix-blend-mode: multiply !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .protocol-editorial-art-img,
+  html.dark .protocol-editorial-art-img {
+    opacity: 0.92 !important;
+    filter: brightness(1.04) contrast(1.05) !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  [data-print-article="true"] svg[role="img"] {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
   [data-print-article="true"] .libereal-panel,
   [data-print-article="true"] .libereal-panel-strong {
     border: 0 !important;
