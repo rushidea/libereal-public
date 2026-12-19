@@ -14,7 +14,7 @@ import CalculatorsPanel from '@/components/calculators/CalculatorsPanel';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SpectrumViewer from '@/components/spectra/SpectrumViewer';
 import type { ProtocolContent, RecipeContent, UserRecipe } from '@/components/community/types';
-import { bufferCategories, bufferSummaries } from '@/data/buffers-summary';
+import { bufferCategories, bufferSummaries, matchesBufferQuery } from '@/data/buffers-summary';
 import { protocolCategories, protocolSummaries, type ProtocolSummary } from '@/data/protocols-summary';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -33,7 +33,7 @@ const TAB_ITEMS: { id: TabType; label: string; mobileSpan: string }[] = [
 ];
 
 const PROTOCOL_KEYWORDS = ['Western Blot', 'ELISA', 'qRT-PCR', '流式', 'BCA', 'CCK-8', 'CRISPR'] as const;
-const BUFFER_KEYWORDS = ['PBS', 'TBST', 'TAE', 'RIPA', 'TE', '抗原修复'] as const;
+const BUFFER_KEYWORDS = ['HBSS', 'PBS', 'DPBS', 'TBST', 'MOPS', 'TAE', 'RIPA', '抗原修复'] as const;
 const COMMUNITY_KEYWORDS = ['神经元', '磷酸化', 'Western'] as const;
 
 const DIFFICULTY_DOT_CLASS: Record<ProtocolSummary['difficulty'], string> = {
@@ -181,11 +181,7 @@ function ProtocolsContent() {
 
   const filteredBuffers = bufferSummaries.filter((b) => {
     const matchCategory = selectedCategory === '全部' || b.category === selectedCategory;
-    const matchSearch =
-      !normalizedQuery ||
-      b.name.toLowerCase().includes(normalizedQuery) ||
-      b.description.toLowerCase().includes(normalizedQuery) ||
-      b.category.toLowerCase().includes(normalizedQuery);
+    const matchSearch = matchesBufferQuery(b, searchQuery);
     return matchCategory && matchSearch;
   });
 
