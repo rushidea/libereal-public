@@ -1,4 +1,11 @@
-import { Dna, Activity, Brain, Microscope, BarChart3, FlaskConical, Droplets, CircleDot } from 'lucide-react';
+import { Dna, Activity, Brain, Microscope, BarChart3, FlaskConical, BookOpen, Droplets, CircleDot } from 'lucide-react';
+import type { ProtocolIconName, ProtocolShardRecord } from './protocol-taxonomy';
+import { cellMetabolismProtocols } from './protocol-shards/shard-cell-metabolism';
+import { animalPlantProtocols } from './protocol-shards/shard-animal-plant';
+import { viralProteinProtocols } from './protocol-shards/shard-viral-protein';
+import { singleCellImagingProtocols } from './protocol-shards/shard-singlecell-imaging';
+import { molecularNewProtocols } from './protocol-shards/shard-molecular-and-buffers';
+import { LEGACY_PROTOCOL_ENRICHMENT } from './protocol-shards/legacy-enrichment';
 
 export type Protocol = {
   id: string;
@@ -10,13 +17,51 @@ export type Protocol = {
   difficulty: '基础' | '中级' | '高级';
   duration: string;
   description: string;
+  aliases?: string[];
+  relatedBufferIds?: string[];
+  relatedTrendIds?: string[];
+  schematicId?: string;
   steps: string[];
   tips: string[];
   communityTips?: string[];
   relatedProducts?: { name: string; cat: string; code: string }[];
 };
 
-export const protocols: Protocol[] = [
+const PROTOCOL_ICON_COMPONENTS: Record<ProtocolIconName, React.ElementType> = {
+  Dna,
+  Activity,
+  Brain,
+  Microscope,
+  BarChart3,
+  FlaskConical,
+  BookOpen,
+  Droplets,
+  CircleDot,
+};
+
+function shardToProtocol(record: ProtocolShardRecord): Protocol {
+  return {
+    id: record.id,
+    title: record.title,
+    category: record.category,
+    icon: PROTOCOL_ICON_COMPONENTS[record.iconName] || Dna,
+    iconColor: record.iconColor,
+    bgColor: record.bgColor,
+    difficulty: record.difficulty,
+    duration: record.duration,
+    description: record.description,
+    aliases: record.aliases,
+    relatedBufferIds: record.relatedBufferIds,
+    relatedTrendIds: record.relatedTrendIds,
+    schematicId: record.schematicId,
+    steps: record.steps,
+    tips: record.tips,
+    communityTips: record.communityTips,
+    relatedProducts: record.relatedProducts,
+  };
+}
+
+const legacyProtocolsBase: Protocol[] = [
   {
     id: 'western-blot',
     title: 'Western Blot 实验指南',
@@ -1630,6 +1675,29 @@ export const protocols: Protocol[] = [
   },
 ];
 
+const enrichedLegacyProtocols: Protocol[] = legacyProtocolsBase.map((item) => {
+  const enrichment = LEGACY_PROTOCOL_ENRICHMENT[item.id];
+  if (!enrichment) return item;
+  return {
+    ...item,
+    aliases: enrichment.aliases,
+    relatedBufferIds: enrichment.relatedBufferIds ? [...enrichment.relatedBufferIds] : undefined,
+    relatedTrendIds: enrichment.relatedTrendIds ? [...enrichment.relatedTrendIds] : undefined,
+    schematicId: enrichment.schematicId,
+  };
+});
+
+export const protocols: Protocol[] = [
+  ...enrichedLegacyProtocols,
+  ...cellMetabolismProtocols.map(shardToProtocol),
+  ...animalPlantProtocols.map(shardToProtocol),
+  ...viralProteinProtocols.map(shardToProtocol),
+  ...singleCellImagingProtocols.map(shardToProtocol),
+  ...molecularNewProtocols.map(shardToProtocol),
+];
+
+const protocolByIdMap = new Map<string, Protocol>(protocols.map((p) => [p.id, p]));
+
 export function getProtocolById(id: string): Protocol | undefined {
-  return protocols.find(p => p.id === id);
+  return protocolByIdMap.get(id);
 }

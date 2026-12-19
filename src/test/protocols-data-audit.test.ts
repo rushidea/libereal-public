@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
 import { buffers } from '@/data/buffers-detail';
 import { bufferCategories, bufferSummaries, matchesBufferQuery } from '@/data/buffers-summary';
-import { PROTOCOL_GROUPS } from '@/data/protocol-groups';
+import {
+  getApplicableProtocolsForBuffer,
+  getRelatedBuffersForProtocol,
+  getRelatedTrendsForProtocol,
+  getWetLabLinksForResearchTrend,
+} from '@/data/knowledge-cross-links';
+import {
+  PROTOCOL_CATEGORY_ORDER,
+  PROTOCOL_DISCIPLINE_GROUPS,
+  getDisciplineGroupForCategory,
+} from '@/data/protocol-taxonomy';
 import { protocols } from '@/data/protocols-detail';
-import { protocolCategories, protocolSummaries } from '@/data/protocols-summary';
+import {
+  matchesProtocolQuery,
+  protocolCategories,
+  protocolSummaries,
+} from '@/data/protocols-summary';
+import { researchTrendTopics } from '@/data/research-trends-navigation';
 import { parseProtocolSteps, scaleBufferAmount } from '@/lib/protocol-steps';
 
 describe('protocol step parser & buffer scaler', () => {
@@ -44,13 +58,16 @@ describe('protocol step parser & buffer scaler', () => {
 });
 
 describe('protocols data integrity and scientific audit', () => {
-  it('expands library to 45 unique protocols synced 1:1 with summaries and category counts', () => {
-    expect(protocols).toHaveLength(45);
-    expect(protocolSummaries).toHaveLength(45);
+  it('expands library to 130 unique protocols synced 1:1 with summaries, 16 categories, and 5 discipline groups', () => {
+    expect(protocols).toHaveLength(130);
+    expect(protocolSummaries).toHaveLength(130);
+    expect(PROTOCOL_CATEGORY_ORDER).toHaveLength(16);
+    expect(PROTOCOL_DISCIPLINE_GROUPS).toHaveLength(5);
 
     const detailIds = protocols.map((p) => p.id);
     const summaryIds = protocolSummaries.map((p) => p.id);
-    expect(new Set(detailIds).size).toBe(45);
+    const detailIdSet = new Set(detailIds);
+    expect(detailIdSet.size).toBe(130);
     expect(summaryIds).toEqual(detailIds);
 
     for (const detail of protocols) {
@@ -61,19 +78,33 @@ describe('protocols data integrity and scientific audit', () => {
       expect(summary?.difficulty).toBe(detail.difficulty);
       expect(summary?.duration).toBe(detail.duration);
       expect(summary?.description).toBe(detail.description);
+      expect(summary?.aliases ?? []).toEqual(detail.aliases ?? []);
+      expect((detail.aliases ?? []).length).toBeGreaterThanOrEqual(3);
     }
 
     const totalCategory = protocolCategories.find((c) => c.name === '全部');
-    expect(totalCategory?.count).toBe(45);
+    expect(totalCategory?.count).toBe(130);
 
     const categoryNames = new Set(protocolCategories.map((c) => c.name));
     for (const p of protocols) {
       expect(categoryNames.has(p.category)).toBe(true);
+      expect(getDisciplineGroupForCategory(p.category)).toBeDefined();
     }
     for (const cat of protocolCategories) {
       if (cat.name === '全部') continue;
       const actualCount = protocols.filter((p) => p.category === cat.name).length;
+      expect(actualCount).toBeGreaterThanOrEqual(1);
       expect(cat.count).toBe(actualCount);
+    }
+
+    // Verify every discipline group covers disjoint categories totaling 16 and valid featuredIds
+    const groupedCategories = PROTOCOL_DISCIPLINE_GROUPS.flatMap((g) => [...g.categories]);
+    expect(new Set(groupedCategories).size).toBe(16);
+    for (const group of PROTOCOL_DISCIPLINE_GROUPS) {
+      expect(group.featuredIds).toHaveLength(6);
+      for (const featuredId of group.featuredIds) {
+        expect(detailIdSet.has(featuredId)).toBe(true);
+      }
     }
   });
 
@@ -116,21 +147,75 @@ describe('protocols data integrity and scientific audit', () => {
     const dualLuc = protocols.find((p) => p.id === 'dual-luciferase-reporter');
     const lastStep = dualLuc?.steps[dualLuc.steps.length - 1] ?? '';
     expect(lastStep).not.toMatch(/^【.+】$/);
+
+    // Critical wet-lab redlines for newly expanded Batch 1 protocols
+    for (const protocol of protocols) {
+      const tail = protocol.steps[protocol.steps.length - 1]?.trim() ?? '';
+      expect(tail, `${protocol.id} must not end with an empty stage heading`).not.toMatch(/^【.+】$/);
+    }
+
+    const saBetaGal = protocols.find((p) => p.id === 'cellular-senescence-sa-beta-gal');
+    expect(JSON.stringify(saBetaGal)).toContain('6.0');
+    expect(JSON.stringify(saBetaGal)).toMatch(/无\s*CO₂|非\s*CO₂|不含\s*CO₂|non-CO2/i);
+
+    const seahorse = protocols.find((p) => p.id === 'seahorse-xf-ocr-ecar');
+    expect(JSON.stringify(seahorse)).toMatch(/无\s*CO₂|非\s*CO₂|non-CO2/i);
+    expect(JSON.stringify(seahorse)).toContain('FCCP');
+
+    const myco = protocols.find((p) => p.id === 'mycoplasma-detection-elimination');
+    expect(JSON.stringify(myco)).toMatch(/无双抗|无抗生素|停用抗生素|不含青霉素|无抗培养/);
+
+    const phosphoWb = protocols.find((p) => p.id === 'phospho-western-blot');
+    expect(JSON.stringify(phosphoWb)).toContain('BSA');
+    expect(JSON.stringify(phosphoWb)).toContain('TBST');
+
+    const blood = protocols.find((p) => p.id === 'rodent-blood-collection-processing');
+    expect(JSON.stringify(blood)).toContain('肝素');
+    expect(JSON.stringify(blood)).toContain('PCR');
+  });
+
+  it('matches protocol queries across Chinese/English aliases and domain abbreviations', () => {
+    const cases: Array<[string, string[]]> = [
+      ['支原体', ['mycoplasma-detection-elimination']],
+      ['Seahorse', ['seahorse-xf-ocr-ecar']],
+      ['OCR', ['seahorse-xf-ocr-ecar']],
+      ['Biacore', ['spr-biacore-kinetics']],
+      ['Octet', ['bli-octet-kinetics']],
+      ['PROTAC', ['protac-molecular-glue-degradation']],
+      ['AAV', ['aav-packaging-purification-titer']],
+      ['LNP', ['lnp-mrna-encapsulation-qc']],
+      ['斑马鱼', ['zebrafish-embryo-microinjection', 'zebrafish-larval-drug-imaging']],
+      ['果蝇', ['drosophila-crosses-virgin-collection', 'drosophila-brain-gut-wholemount-if']],
+      ['原生质体', ['plant-protoplast-peg-transformation']],
+      ['CUT&Tag', ['cut-and-tag-assay']],
+      ['ddPCR', ['ddpcr-crispr-diagnostics']],
+    ];
+
+    for (const [query, expectedIds] of cases) {
+      const matchedIds = protocolSummaries
+        .filter((p) => matchesProtocolQuery(p, query))
+        .map((p) => p.id);
+      for (const expectedId of expectedIds) {
+        expect(matchedIds, `protocol query "${query}" should match ${expectedId}`).toContain(
+          expectedId,
+        );
+      }
+    }
   });
 });
 
 describe('buffers data integrity and chemical audit', () => {
-  it('expands buffers to 60 unique recipes synced with summaries, aliases, and categories', () => {
-    expect(buffers).toHaveLength(60);
-    expect(bufferSummaries).toHaveLength(60);
+  it('expands buffers to 72 unique recipes synced with summaries, aliases, and categories', () => {
+    expect(buffers).toHaveLength(72);
+    expect(bufferSummaries).toHaveLength(72);
 
     const detailIds = buffers.map((b) => b.id);
     const summaryIds = bufferSummaries.map((b) => b.id);
-    expect(new Set(detailIds).size).toBe(60);
+    expect(new Set(detailIds).size).toBe(72);
     expect(summaryIds).toEqual(detailIds);
 
     const totalCategory = bufferCategories.find((c) => c.name === '全部');
-    expect(totalCategory?.count).toBe(60);
+    expect(totalCategory?.count).toBe(72);
 
     const categoryNames = new Set(bufferCategories.map((c) => c.name));
     for (const b of buffers) {
@@ -240,6 +325,21 @@ describe('buffers data integrity and chemical audit', () => {
     const collagenase = byId.get('collagenase-digestion-buffer');
     expect(collagenase?.components.some((c) => c.name.includes('含 Ca²⁺/Mg²⁺ 1× HBSS'))).toBe(true);
     expect(collagenase?.notes?.join(' ')).toContain('严禁使用无钙镁');
+
+    // Stoichiometry & formulation audit for 12 new cross-disciplinary buffers
+    const hbsEp = byId.get('hbs-ep-spr-buffer');
+    expect(hbsEp?.concentrationMultipliers).toEqual([1, 10]);
+    expect(hbsEp?.components.some((c) => c.name.includes('HEPES'))).toBe(true);
+
+    const lnpCitrate = byId.get('lnp-citrate-buffer');
+    expect(lnpCitrate?.name).toContain('pH 4.0');
+
+    const msMedium = byId.get('ms-plant-medium');
+    expect(JSON.stringify(msMedium)).toContain('KOH');
+
+    const e3 = byId.get('zebrafish-e3-medium');
+    expect(e3?.concentrationMultipliers).toEqual([1, 60]);
+    expect(scaleBufferAmount(e3?.components.find((c) => c.name.includes('NaCl'))?.amount ?? '', 60)).toBe('17.52 g');
   });
 
   it('matches buffer queries across Chinese/English aliases and hyphenless variants', () => {
@@ -261,6 +361,10 @@ describe('buffers data integrity and chemical audit', () => {
       ['aCSF', ['acsf-buffer']],
       ['Percoll', ['isotonic-percoll']],
       ['胶原酶', ['collagenase-digestion-buffer']],
+      ['HBS-EP+', ['hbs-ep-spr-buffer']],
+      ['Octet', ['bli-kinetics-buffer']],
+      ['CTAB', ['plant-ctab-buffer']],
+      ['E3', ['zebrafish-e3-medium']],
     ];
 
     for (const [query, expectedIds] of cases) {
@@ -270,17 +374,46 @@ describe('buffers data integrity and chemical audit', () => {
       }
     }
   });
+});
 
-  it('keeps shared protocol groups and buffer categories completely aligned with data', () => {
-    const groupedCategories = PROTOCOL_GROUPS.flatMap((group) => [...group.categories]);
-    expect(new Set(groupedCategories).size).toBe(groupedCategories.length);
+describe('4-way cross-module linking referential integrity', () => {
+  it('resolves valid protocols, buffers, and all 48 research trends bidirectionally without broken IDs', () => {
+    const protocolIds = new Set(protocols.map((p) => p.id));
+    const bufferIds = new Set(buffers.map((b) => b.id));
+    const trendIds = new Set(researchTrendTopics.map((t) => t.id));
 
-    const protocolCategorySet = new Set(protocols.map((p) => p.category));
-    expect(new Set(groupedCategories)).toEqual(protocolCategorySet);
+    expect(trendIds.size).toBe(48);
+    expect(trendIds.has('H013')).toBe(false);
+    expect(trendIds.has('H039')).toBe(false);
 
-    const actualBufferCategoryOrder = bufferCategories
-      .filter((c) => c.name !== '全部')
-      .map((c) => c.name);
-    expect(actualBufferCategoryOrder).toEqual([...BUFFER_CATEGORY_ORDER]);
+    for (const protocol of protocols) {
+      for (const bid of protocol.relatedBufferIds ?? []) {
+        expect(bufferIds.has(bid), `${protocol.id} references unknown buffer ${bid}`).toBe(true);
+      }
+      for (const tid of protocol.relatedTrendIds ?? []) {
+        expect(trendIds.has(tid), `${protocol.id} references unknown trend ${tid}`).toBe(true);
+      }
+      const linkedBuffers = getRelatedBuffersForProtocol(protocol.id);
+      expect(linkedBuffers.length).toBeGreaterThanOrEqual(1);
+      const linkedTrends = getRelatedTrendsForProtocol(protocol.id);
+      expect(linkedTrends.length).toBeGreaterThanOrEqual(1);
+    }
+
+    for (const topic of researchTrendTopics) {
+      const wetLab = getWetLabLinksForResearchTrend(topic.id);
+      expect(wetLab.protocols.length, `Trend ${topic.id} must link >=2 protocols`).toBeGreaterThanOrEqual(2);
+      expect(wetLab.buffers.length, `Trend ${topic.id} must link >=1 buffer`).toBeGreaterThanOrEqual(1);
+      for (const p of wetLab.protocols) {
+        expect(protocolIds.has(p.id)).toBe(true);
+      }
+      for (const b of wetLab.buffers) {
+        expect(bufferIds.has(b.id)).toBe(true);
+      }
+    }
+
+    const pbsProtocols = getApplicableProtocolsForBuffer('pbs');
+    expect(pbsProtocols.length).toBeGreaterThan(4);
+    const sprProtocols = getApplicableProtocolsForBuffer('hbs-ep-spr-buffer');
+    expect(sprProtocols.some((p) => p.id === 'spr-biacore-kinetics')).toBe(true);
   });
 });

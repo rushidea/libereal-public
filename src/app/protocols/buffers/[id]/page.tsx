@@ -18,7 +18,9 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import { BufferApplicableProtocolsSection } from '@/components/protocols/CrossModuleLinks';
 import { getBufferById } from '@/data/buffers-detail';
+import { getApplicableProtocolsForBuffer } from '@/data/knowledge-cross-links';
 import { scaleBufferAmount } from '@/lib/protocol-steps';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -28,6 +30,7 @@ export default function BufferDetailPage() {
   const id = params.id as string;
 
   const buffer = getBufferById(id);
+  const applicableProtocols = buffer ? getApplicableProtocolsForBuffer(buffer.id) : [];
   const backParams = searchParams.toString();
   const backHref = backParams ? `/protocols?${backParams}` : '/protocols?tab=buffers';
 
@@ -307,6 +310,8 @@ export default function BufferDetailPage() {
                 </ul>
               </section>
             ) : null}
+
+            <BufferApplicableProtocolsSection protocols={applicableProtocols} />
           </div>
         </main>
       </div>
