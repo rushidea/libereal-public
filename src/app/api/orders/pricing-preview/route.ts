@@ -210,7 +210,7 @@ async function unifiedVerifiedItems(
         multiLinePromotionIds.add(promotion.id);
       }
     }
-    for (const rule of snapshot.evidence.legacyCartPromotions) {
+    for (const rule of snapshot.evidence.legacyCartPromotions ?? []) {
       if (['gift', 'addon', 'bundle', 'buy_n_get_m'].includes(rule.type)) {
         multiLinePromotionIds.add(rule.id);
       }
