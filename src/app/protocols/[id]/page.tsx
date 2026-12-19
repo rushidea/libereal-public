@@ -8,11 +8,14 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import { ProtocolDetailHeroBackdrop } from '@/components/protocols/ProtocolCategoryArtwork';
 import ProtocolNotesTabs from '@/components/protocols/ProtocolNotesTabs';
+import ProtocolSchematicPanel from '@/components/protocols/ProtocolSchematicPanel';
 import ProtocolWorkbenchSidebar from '@/components/protocols/ProtocolWorkbenchSidebar';
 import ProtocolWorkflowStrip, {
   type WorkflowStageNode,
 } from '@/components/protocols/ProtocolWorkflowStrip';
+import { getSchematicForProtocol } from '@/components/protocols/schematics';
 import {
   getRelatedBuffersForProtocol,
   getRelatedTrendsForProtocol,
@@ -52,6 +55,14 @@ export default function ProtocolDetailPage() {
 
   const relatedTrends = useMemo(
     () => (protocol ? getRelatedTrendsForProtocol(protocol.id) : []),
+    [protocol],
+  );
+
+  const schematic = useMemo(
+    () =>
+      protocol
+        ? getSchematicForProtocol(protocol.id, protocol.schematicId)
+        : undefined,
     [protocol],
   );
 
@@ -152,85 +163,91 @@ export default function ProtocolDetailPage() {
           <div className="space-y-5 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-6 lg:space-y-0 xl:grid-cols-[minmax(0,1fr)_340px]">
             <div className="min-w-0 space-y-5">
               {/* Overview Header Card */}
-              <section className={`rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
-                <div className="flex items-start gap-4">
-                  <div className="libereal-icon-tile mt-0.5 h-11 w-11 shrink-0 sm:h-12 sm:w-12">
-                    <Icon className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h1
-                      className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
-                    >
-                      {protocol.title}
-                    </h1>
-                    <div
-                      className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}
-                    >
-                      <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
-                        <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
-                        <span>{protocol.difficulty}</span>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <Link
-                        href={`/protocols?category=${encodeURIComponent(protocol.category)}`}
-                        className={`hover:underline hover:underline-offset-4 ${uiSurfaces.textInteractive}`}
+              <section className={`relative isolate overflow-hidden rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
+                <ProtocolDetailHeroBackdrop category={protocol.category} />
+                <div className="relative">
+                  <div className="flex items-start gap-4 sm:max-w-[74%]">
+                    <div className="libereal-icon-tile mt-0.5 h-11 w-11 shrink-0 sm:h-12 sm:w-12">
+                      <Icon className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h1
+                        className={`libereal-heading-balance text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText}`}
                       >
-                        {protocol.category}
-                      </Link>
-                      <span aria-hidden="true">·</span>
-                      <span>预计耗时 {protocol.duration}</span>
+                        {protocol.title}
+                      </h1>
+                      <div
+                        className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}
+                      >
+                        <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
+                          <span>{protocol.difficulty}</span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <Link
+                          href={`/protocols?category=${encodeURIComponent(protocol.category)}`}
+                          className={`hover:underline hover:underline-offset-4 ${uiSurfaces.textInteractive}`}
+                        >
+                          {protocol.category}
+                        </Link>
+                        <span aria-hidden="true">·</span>
+                        <span>预计耗时 {protocol.duration}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p
+                    className={`mt-4 sm:max-w-[76%] text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
+                  >
+                    {protocol.description}
+                  </p>
+
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCopySteps}
+                        className={`${copied ? uiSurfaces.buttonSecondary : uiSurfaces.button} ${uiSurfaces.focusRing}`}
+                      >
+                        {copied ? (
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Copy className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        <span>{copied ? '已复制完整步骤' : '复制步骤'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className={`${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+                      >
+                        <Printer className="h-4 w-4" aria-hidden="true" />
+                        <span>打印方案</span>
+                      </button>
+                    </div>
+
+                    <div
+                      className={`flex items-center gap-3 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}
+                    >
+                      <span>
+                        操作进度：{checkedSteps.length} / {parsed.totalSteps}
+                      </span>
+                      {checkedSteps.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setCheckedSteps([])}
+                          className={`min-h-[44px] px-1 underline sm:min-h-[36px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                        >
+                          清空勾选
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 </div>
-
-                <p
-                  className={`mt-4 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
-                >
-                  {protocol.description}
-                </p>
-
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleCopySteps}
-                      className={`${copied ? uiSurfaces.buttonSecondary : uiSurfaces.button} ${uiSurfaces.focusRing}`}
-                    >
-                      {copied ? (
-                        <Check className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-4 w-4" aria-hidden="true" />
-                      )}
-                      <span>{copied ? '已复制完整步骤' : '复制步骤'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      className={`${uiSurfaces.button} ${uiSurfaces.focusRing}`}
-                    >
-                      <Printer className="h-4 w-4" aria-hidden="true" />
-                      <span>打印方案</span>
-                    </button>
-                  </div>
-
-                  <div
-                    className={`flex items-center gap-3 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}
-                  >
-                    <span>
-                      操作进度：{checkedSteps.length} / {parsed.totalSteps}
-                    </span>
-                    {checkedSteps.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => setCheckedSteps([])}
-                        className={`min-h-[44px] px-1 underline sm:min-h-[36px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
-                      >
-                        清空勾选
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
               </section>
+
+              {/* Scheme B Collapsible High-Precision Scientific Vector Schematic */}
+              {schematic ? <ProtocolSchematicPanel schematic={schematic} /> : null}
 
               {/* Steps Section with Scheme A Embedded Interactive Workflow Strip */}
               <section

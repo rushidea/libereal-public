@@ -11,6 +11,12 @@ import ProtocolCard from '@/components/ProtocolCard';
 import SiteFooter from '@/components/SiteFooter';
 import CalculatorsPanel from '@/components/calculators/CalculatorsPanel';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import {
+  ProtocolListCategoryBanner,
+  getProtocolCategoryArtworkSrc,
+  getProtocolCategoryDescription,
+  getProtocolDisciplineArtworkSrc,
+} from '@/components/protocols/ProtocolCategoryArtwork';
 import ProtocolsMobileFilterSheet from '@/components/protocols/ProtocolsMobileFilterSheet';
 import SpectrumViewer from '@/components/spectra/SpectrumViewer';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -83,11 +89,18 @@ function isDifficultyFilter(value: string | null): value is DifficultyFilter {
   return value !== null && (DIFFICULTY_OPTIONS as readonly string[]).includes(value);
 }
 
-function isGroupFilter(value: string | null): value is ProtocolDisciplineGroupId {
-  return (
-    value !== null &&
-    PROTOCOL_DISCIPLINE_GROUPS.some((group) => group.id === value)
-  );
+const LEGACY_GROUP_ALIASES: Readonly<Record<string, ProtocolDisciplineGroupId>> = {
+  molecular: 'molecular-viral',
+  'cell-imaging': 'cell-organoid',
+  'single-cell-flow': 'singlecell-metab',
+};
+
+function resolveGroupFilter(value: string | null): ProtocolDisciplineGroupId | undefined {
+  if (!value) return undefined;
+  if (PROTOCOL_DISCIPLINE_GROUPS.some((group) => group.id === value)) {
+    return value as ProtocolDisciplineGroupId;
+  }
+  return LEGACY_GROUP_ALIASES[value];
 }
 
 function buildProtocolsQuery(params: {
@@ -182,6 +195,7 @@ function ProtocolsContent() {
     rawCategory && categories.some((c) => c.name === rawCategory) ? rawCategory : '全部';
 
   const rawGroup = searchParams.get('group');
+  const resolvedRawGroup = resolveGroupFilter(rawGroup);
   const derivedGroupFromCategory =
     activeTab === 'protocols' && selectedCategory !== '全部'
       ? getDisciplineGroupForCategory(selectedCategory)?.id
@@ -189,9 +203,7 @@ function ProtocolsContent() {
 
   const selectedGroup: GroupFilter =
     activeTab === 'protocols'
-      ? isGroupFilter(rawGroup)
-        ? rawGroup
-        : derivedGroupFromCategory ?? 'all'
+      ? resolvedRawGroup ?? derivedGroupFromCategory ?? 'all'
       : 'all';
 
   const activeDisciplineGroup =
@@ -950,6 +962,26 @@ function ProtocolsContent() {
               </div>
             ) : filteredProtocols.length > 0 ? (
               <div>
+                {selectedCategory !== '全部' ? (
+                  (() => {
+                    const art = getProtocolCategoryArtworkSrc(selectedCategory);
+                    const desc = getProtocolCategoryDescription(selectedCategory);
+                    return art && desc ? (
+                      <ProtocolListCategoryBanner
+                        title={selectedCategory}
+                        description={desc}
+                        artworkSrc={art}
+                      />
+                    ) : null;
+                  })()
+                ) : activeDisciplineGroup ? (
+                  <ProtocolListCategoryBanner
+                    title={activeDisciplineGroup.label}
+                    description={activeDisciplineGroup.description}
+                    artworkSrc={getProtocolDisciplineArtworkSrc(activeDisciplineGroup.id)}
+                  />
+                ) : null}
+
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
                   {paginatedProtocols.map((item) => (
                     <ProtocolCard
