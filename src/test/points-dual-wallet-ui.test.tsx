@@ -806,6 +806,9 @@ describe('Dual-wallet UI integration & badges', () => {
     const legacyOrder: AdminOrderRecord = {
       id: 'demo-seed-ORD-001',
       email: 'legacy@example.com',
+      name: '合成用户',
+      phone: '13800000000',
+      institution: '合成实验室',
       status: 'pending',
       paymentMethod: 'bank_transfer',
       subtotal: 500,
