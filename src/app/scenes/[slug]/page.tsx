@@ -28,9 +28,11 @@ import { getSchematicForProtocol, type ProtocolSchematicEntry } from '@/componen
 import SceneAnchorScroll from '@/components/scenes/SceneAnchorScroll';
 import SceneBufferRecipesPanel from '@/components/scenes/SceneBufferRecipesPanel';
 import SceneBundleSelector from '@/components/scenes/SceneBundleSelector';
+import SceneCoreMerchandising from '@/components/scenes/SceneCoreMerchandising';
 import SceneDifficultyWorkbench from '@/components/scenes/SceneDifficultyWorkbench';
 import SceneEmbeddedToolsPanel from '@/components/scenes/SceneEmbeddedToolsPanel';
 import SceneHashLink from '@/components/scenes/SceneHashLink';
+import { SceneMerchandisingProvider } from '@/components/scenes/SceneMerchandisingProvider';
 import ScenePrepListBuilder from '@/components/scenes/ScenePrepListBuilder';
 import SceneProductDecisionHub from '@/components/scenes/SceneProductDecisionHub';
 import SceneResourceExplorer from '@/components/scenes/SceneResourceExplorer';
@@ -39,6 +41,7 @@ import SceneWorkflowNavigator from '@/components/scenes/SceneWorkflowNavigator';
 import SiteFooter from '@/components/SiteFooter';
 import { experimentFaqCategories } from '@/data/experiment-faqs';
 import { getSceneWorkbenchLinks } from '@/data/knowledge-cross-links';
+import { getSceneCampaignBanner } from '@/data/scene-campaign-banners';
 import { getSceneBySlug, scenes } from '@/data/scenes';
 import { getSceneTheme } from '@/lib/scene-theme';
 import { getSceneUiCopy } from '@/lib/scene-ui-copy';
@@ -162,6 +165,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
   const isFlowCytometry = scene.slug === 'flow-cytometry';
 
   const workbench = getSceneWorkbenchLinks(scene.slug);
+  const campaignBanner = getSceneCampaignBanner(scene.slug);
 
   // Deduplicate SVG schematics referenced by this scene
   const seenSchematicIds = new Set<string>();
@@ -361,6 +365,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
 
         <SceneStageNavBar items={stageNavItems} />
 
+        <SceneMerchandisingProvider sceneSlug={scene.slug}>
         {isWorkbench && ui.workflow ? (
           <div id="workflow" className="scroll-mt-[calc(var(--site-header-height)+4.5rem)]">
             <SceneWorkflowNavigator workflow={scene.workflow} theme={theme} ui={ui.workflow} />
@@ -461,6 +466,12 @@ export default async function ScenePage({ params }: ScenePageProps) {
             ) : null}
           </section>
         ) : null}
+
+        <SceneCoreMerchandising
+          sceneSlug={scene.slug}
+          sceneTitle={scene.title}
+          campaignBanner={campaignBanner}
+        />
 
         {isWorkbench && ui.decisions ? (
           <div id="product-decisions" className="scroll-mt-[calc(var(--site-header-height)+4.5rem)]">
@@ -565,6 +576,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
             ui={ui.resources}
           />
         </div>
+        </SceneMerchandisingProvider>
 
         {workbench.trends.length > 0 ? (
           <section className={`mb-8 rounded-brand-lg p-4 sm:p-5 ${uiSurfaces.panel}`}>

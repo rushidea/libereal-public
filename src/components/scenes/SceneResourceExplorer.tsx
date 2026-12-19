@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { BarChart3, BookOpen, Building2, ExternalLink, LifeBuoy } from 'lucide-react';
+import { useOptionalSceneMerchandising } from '@/components/scenes/SceneMerchandisingProvider';
 import type { SceneResource } from '@/data/scenes';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { sceneSurfaceClasses, type SceneTheme } from '@/lib/scene-theme';
@@ -30,17 +31,17 @@ type SceneResourceExplorerProps = {
 
 const tabs: Array<{
   id: ResourceTab;
-  labelKey: 'tabProtocols' | 'tabSoftware' | 'tabSupport' | 'tabBrands';
-  shortLabel: string;
+  label: string;
   icon: typeof BookOpen;
 }> = [
-  { id: 'protocols', labelKey: 'tabProtocols', shortLabel: '实验方案', icon: BookOpen },
-  { id: 'software', labelKey: 'tabSoftware', shortLabel: '开源工具', icon: BarChart3 },
-  { id: 'support', labelKey: 'tabSupport', shortLabel: '支持资料', icon: LifeBuoy },
-  { id: 'brands', labelKey: 'tabBrands', shortLabel: '相关品牌', icon: Building2 },
+  { id: 'protocols', label: '实验方案', icon: BookOpen },
+  { id: 'software', label: '免费开源工具', icon: BarChart3 },
+  { id: 'support', label: '支持资料', icon: LifeBuoy },
+  { id: 'brands', label: '相关品牌', icon: Building2 },
 ];
 
 export default function SceneResourceExplorer({ protocols, analysisSoftware = [], supportLinks, brands, ui }: SceneResourceExplorerProps) {
+  const merchandising = useOptionalSceneMerchandising();
   const toolsFirst = Boolean(ui.tabSoftware?.includes('工具')) && analysisSoftware.length > 0;
   const [activeTab, setActiveTab] = useState<ResourceTab>(() => (toolsFirst ? 'software' : 'protocols'));
   const brandDescription = ui.brandLinkDescription ?? '查看该品牌相关产品。';
@@ -53,16 +54,24 @@ export default function SceneResourceExplorer({ protocols, analysisSoftware = []
       return 0;
     });
   }, [analysisSoftware.length, toolsFirst]);
+  const stockedBrands = merchandising.data?.stockedBrands;
   const items = useMemo<SceneLink[]>(() => {
     if (activeTab === 'protocols') return protocols;
     if (activeTab === 'software') return analysisSoftware;
     if (activeTab === 'support') return supportLinks;
+    if (stockedBrands && stockedBrands.length > 0) {
+      return stockedBrands.map((brand) => ({
+        label: brand.name,
+        href: brand.href,
+        description: brandDescription.replace('{brand}', brand.name),
+      }));
+    }
     return brands.map((brand) => ({
       label: brand,
       href: `/products/catalog?brand=${encodeURIComponent(brand)}`,
       description: brandDescription.replace('{brand}', brand),
     }));
-  }, [activeTab, analysisSoftware, brandDescription, brands, protocols, supportLinks]);
+  }, [activeTab, analysisSoftware, brandDescription, brands, protocols, stockedBrands, supportLinks]);
   const groupedItems = useMemo(() => {
     const groups: Array<{ category: string; items: SceneLink[] }> = [];
     for (const item of items) {
@@ -130,8 +139,9 @@ export default function SceneResourceExplorer({ protocols, analysisSoftware = []
           </p>
         </div>
         <div
-          role="tablist"
-          className={`flex max-w-full gap-1 overflow-x-auto rounded-brand p-1 ${sceneSurfaceClasses.subPanel}`}
+          role="group"
+          aria-label="切换资料分类"
+          className={`flex max-w-full gap-1 overflow-x-auto rounded-brand p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${sceneSurfaceClasses.subPanel}`}
         >
           {visibleTabs.map((tab) => {
             const Icon = tab.icon;
@@ -140,18 +150,16 @@ export default function SceneResourceExplorer({ protocols, analysisSoftware = []
               <button
                 key={tab.id}
                 type="button"
-                role="tab"
-                aria-selected={isActive}
+                aria-pressed={isActive}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-brand border px-3 text-[length:var(--type-button)] font-medium transition sm:min-h-[36px] ${sceneSurfaceClasses.focusRing} ${
+                className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-brand border px-3 text-[length:var(--type-button)] font-medium transition sm:min-h-[36px] ${sceneSurfaceClasses.focusRing} ${
                   isActive
                     ? 'border-[var(--brand-color-primary-border)] bg-[var(--surface-panel)] text-[var(--brand-color-text-interactive)]'
                     : `border-transparent ${sceneSurfaceClasses.mutedText} hover:text-[var(--brand-color-text)]`
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="sm:hidden">{tab.shortLabel}</span>
-                <span className="hidden sm:inline">{ui[tab.labelKey] ?? tab.shortLabel}</span>
+                <span>{tab.label}</span>
               </button>
             );
           })}

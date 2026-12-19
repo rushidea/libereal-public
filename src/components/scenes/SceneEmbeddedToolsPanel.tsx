@@ -138,7 +138,21 @@ export default function SceneEmbeddedToolsPanel({
           />
         );
       case 'spectra':
-        return <SpectrumViewer />;
+        return (
+          <div className="space-y-3">
+            <div>
+              <h3
+                className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}
+              >
+                荧光光谱与仪器通道
+              </h3>
+              <p className={`mt-1 text-[length:var(--type-card-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+                选择常用流式染料，结合预设仪器或手动激光/滤光片配置，快速查看激发、发射光谱与通道兼容性。
+              </p>
+            </div>
+            <SpectrumViewer />
+          </div>
+        );
       case 'cd-markers':
         return <CDMarkerToolBody />;
       case 'buffer-calc':
