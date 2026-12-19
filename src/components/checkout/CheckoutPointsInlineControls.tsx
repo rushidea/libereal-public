@@ -2,7 +2,7 @@
 
 import { pointsDisplayText } from '@/components/points/PointsHistoryTable';
 import { isThirdPartyPaymentMethod } from '@/data/payment-methods';
-import { formatBluePointsFromCents, formatYuanFromCents } from '@/lib/points';
+import { formatBluePointsFromCents, formatPoints, formatYuanFromCents } from '@/lib/points';
 import type { CustomerSafeDualWalletSummary } from '@/lib/points-dual-wallet-checkout';
 import type { DualWalletSource } from '@/lib/points-tier-engine';
 import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
@@ -224,10 +224,10 @@ export default function CheckoutPointsInlineControls({
               <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--brand-color-text)]">
                 <span>
                   {pricingPreviewLoading && maxOrderCap == null
-                    ? '正在按本单产品类型核算可用绿分…'
+                    ? '核算可用绿分中…'
                     : maxOrderCap != null
-                      ? `按本单产品类型核算：最高可抵 ${maxOrderCap} 绿分（${formatYuanFromCents(maxOrderCap)}）`
-                      : '按本单产品类型核算可用绿分'}
+                      ? `本单最高可抵 ${maxOrderCap} 绿分（${formatYuanFromCents(maxOrderCap)}）`
+                      : '本单可用绿分'}
                 </span>
                 <span className="tabular-nums text-[var(--brand-color-text-secondary)]">
                   {sourceLabel}可用 {availableRebatePoints} · 本次上限 {usableGreenMax} 绿分
@@ -236,7 +236,7 @@ export default function CheckoutPointsInlineControls({
 
               {maxOrderCap === 0 ? (
                 <p className="text-xs text-[var(--brand-color-warning-text)]">
-                  本单所选商品类型暂不支持绿色积分抵扣，无法使用绿分减免。
+                  本单暂不支持绿分抵扣
                 </p>
               ) : (
                 <div className="flex items-center gap-2">
@@ -273,7 +273,7 @@ export default function CheckoutPointsInlineControls({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums text-[var(--brand-color-text-secondary)]">
-                <span>100 绿色积分 = ¥1.00</span>
+                <span>100 绿分 = ¥1 · 确认收货满 30 天后可用</span>
                 <span className="font-medium text-[var(--brand-color-text-interactive)]">
                   本单实际抵扣：{redeemedRebatePoints} 绿分（{formatYuanFromCents(redeemedRebatePoints)}）
                 </span>
@@ -282,7 +282,7 @@ export default function CheckoutPointsInlineControls({
               {greenLines.length > 0 && (
                 <details className={`border-t border-dashed pt-2 ${uiSurfaces.border}`}>
                   <summary className="cursor-pointer text-xs text-[var(--brand-color-text-interactive)]">
-                    查看本单各商品可用绿分明细
+                    查看各商品绿分明细
                   </summary>
                   <ul className="mt-2 space-y-1.5">
                     {greenLines.map((line, idx) => {
@@ -295,15 +295,17 @@ export default function CheckoutPointsInlineControls({
                         >
                           <div className="flex min-w-0 items-center gap-1.5">
                             <span className="truncate text-[var(--brand-color-text)]">{title}</span>
-                            <span
-                              className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] tabular-nums ${POINTS_BADGE_TONE_CLASSES[line.badgeGroup]}`}
-                            >
-                              {line.badgeLabel}
-                              {line.maxRedemptionCapPct > 0 ? ` · 最高抵扣${line.maxRedemptionCapPct}%` : ''}
-                            </span>
+                            {line.greenTierLabel && (
+                              <span
+                                className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] tabular-nums ${POINTS_BADGE_TONE_CLASSES[line.badgeGroup]}`}
+                              >
+                                {line.greenTierLabel}
+                              </span>
+                            )}
                           </div>
                           <span className="shrink-0 tabular-nums text-[var(--brand-color-text)]">
-                            可用 {line.maxRebateRedeemPoints} 绿分
+                            {line.maxRebateRedeemPoints > 0 ? `可用 ${line.maxRebateRedeemPoints} 绿分` : '不可抵扣'}
+                            {line.earnedRebatePoints > 0 ? ` · +${formatPoints(line.earnedRebatePoints)} Green Points` : ''}
                           </span>
                         </li>
                       );
@@ -311,10 +313,6 @@ export default function CheckoutPointsInlineControls({
                   </ul>
                 </details>
               )}
-
-              <p className="text-[11px] leading-relaxed text-[var(--brand-color-text-secondary)]">
-                新获绿色积分在确认收货满 30 天后自动入账。
-              </p>
             </div>
           )}
         </div>

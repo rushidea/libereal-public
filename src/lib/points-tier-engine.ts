@@ -155,6 +155,7 @@ export interface StorefrontPointsBadge {
   lineId: string;
   badgeGroup: PointsBadgeGroup;
   badgeLabel: string;
+  greenTierLabel: string | null;
   maxRedemptionCapPct: number;
   rebatePct: number;
   estimatedRebatePoints: number;
@@ -450,21 +451,54 @@ export function evaluateCartMarginTiers(
   });
 }
 
+/** Maps internal T1–T8b tier IDs to customer-safe Green 1–8 labels (never exposes internal codes). */
+export function toCustomerGreenTierLabel(tier: PointsTierId): string | null {
+  switch (tier) {
+    case 'T1':
+    case 'DATA_MISSING_COST':
+      return 'Green 1';
+    case 'T2':
+      return 'Green 2';
+    case 'T3':
+      return 'Green 3';
+    case 'T4':
+      return 'Green 4';
+    case 'T5':
+      return 'Green 5';
+    case 'T6':
+      return 'Green 6';
+    case 'T7':
+      return 'Green 7';
+    case 'T8':
+    case 'T8a':
+    case 'T8b':
+      return 'Green 8';
+    case 'BELOW_T1_RISK':
+      return null;
+  }
+}
+
 /** Public storefront badge projection: strictly strips cost and margin bps. */
 export function toStorefrontPointsBadge(
   evaluated: Pick<
     EvaluatedLineTier,
     'lineId' | 'badgeGroup' | 'badgeLabel' | 'redemptionCapRate' | 'rebateRate' | 'linePayableCents'
-  > & { earnedRebatePoints?: number },
+  > & { tier?: PointsTierId; earnedRebatePoints?: number },
 ): StorefrontPointsBadge {
+  const estimatedRebatePoints =
+    evaluated.earnedRebatePoints ?? scaledFloor(evaluated.linePayableCents, evaluated.rebateRate);
+  const greenTierLabel =
+    evaluated.tier && (evaluated.rebateRate > 0 || estimatedRebatePoints > 0)
+      ? toCustomerGreenTierLabel(evaluated.tier)
+      : null;
   return {
     lineId: evaluated.lineId,
     badgeGroup: evaluated.badgeGroup,
     badgeLabel: evaluated.badgeLabel,
+    greenTierLabel,
     maxRedemptionCapPct: Math.round(evaluated.redemptionCapRate * 10000) / 100,
     rebatePct: Math.round(evaluated.rebateRate * 10000) / 100,
-    estimatedRebatePoints:
-      evaluated.earnedRebatePoints ?? scaledFloor(evaluated.linePayableCents, evaluated.rebateRate),
+    estimatedRebatePoints,
   };
 }
 

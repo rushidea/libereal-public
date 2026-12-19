@@ -44,6 +44,10 @@ import { GET as balanceGET } from '@/app/api/points/balance/route';
 import { GET as logsGET } from '@/app/api/points/logs/route';
 import { POST as alipayNotifyPOST } from '@/app/api/payments/alipay/notify/route';
 import { POST as alipayPOST } from '@/app/api/orders/[id]/alipay/route';
+import {
+  resolveUnifiedPromoGroupIds,
+  sumOrderMerchandiseDiscountYuan,
+} from '@/lib/points-dual-wallet-checkout';
 import { POST as pricingPreviewPOST } from '@/app/api/orders/pricing-preview/route';
 import { POST as ordersPOST } from '@/app/api/orders/route';
 import { GET as adminOrderGET, PATCH as adminOrderPATCH } from '@/app/api/admin/orders/[id]/route';
@@ -633,5 +637,117 @@ describe('Dual-wallet T1-T8 end-to-end route integration', () => {
       { params: Promise.resolve({ id: orderId }) },
     );
     expect(legacyRefundRes.status).toBe(400);
+  });
+
+  it('allocates brand-scoped coupons only to in-scope lines, groups unified promos, and redacts margin/cost for orders.read-only admins', async () => {
+    const db = getTestDb();
+    await prisma.product.createMany({
+      data: [
+        { id: 'prod-in-brand', name: '品牌A试剂', catalogNumber: 'BR-A-1', brand: 'BrandA', price: 1000, costPrice: 700, costTaxBasis: 'included' }, // 30% -> T2
+        { id: 'prod-out-brand', name: '品牌B试剂', catalogNumber: 'BR-B-1', brand: 'BrandB', price: 1000, costPrice: 500, costTaxBasis: 'included' }, // 50% -> T3
+      ],
+    });
+    await prisma.coupon.create({
+      data: {
+        id: 'coup-brand-a',
+        name: 'BrandA满500减200',
+        type: 'threshold',
+        threshold: 500,
+        discount: 200,
+        scopeType: 'brand',
+        scopeTargets: JSON.stringify(['BrandA']),
+        approvalStatus: 'auto',
+        instances: {
+          create: { id: 'inst-brand-a', userId: 'buyer-e2e', code: 'BRANDA200', status: 'active', issueApprovalStatus: 'auto' },
+        },
+      },
+    });
+
+    const previewRes = await pricingPreviewPOST(
+      jsonReq('https://libereal.cn/api/orders/pricing-preview', {
+        items: [
+          { productId: 'prod-in-brand', catalogNumber: 'BR-A-1', brand: 'BrandA', name: '品牌A试剂', price: 1000, quantity: 1 },
+          { productId: 'prod-out-brand', catalogNumber: 'BR-B-1', brand: 'BrandB', name: '品牌B试剂', price: 1000, quantity: 1 },
+        ],
+        paymentMethod: 'bank_transfer',
+        couponCode: 'BRANDA200',
+        pointsMode: 'dual_wallet',
+        requestedRebatePoints: 0,
+      }),
+    );
+    expect(previewRes.status).toBe(200);
+    const previewJson = await previewRes.json();
+    // BrandA line absorbs the entire ¥200 coupon (payable ¥800), BrandB stays untouched at ¥1000!
+    expect(previewJson.dualWallet.lines[0].linePayableCents).toBe(80000);
+    expect(previewJson.dualWallet.lines[1].linePayableCents).toBe(100000);
+
+    // Unified promo group resolver pairs qualifier + benefit lines without merging unrelated single-item discounts
+    const groups = resolveUnifiedPromoGroupIds(
+      [
+        { selectedPromotionId: null, unifiedOccupiedPromotionId: 'gift-1' },
+        { selectedPromotionId: 'gift-1', unifiedOccupiedPromotionId: 'gift-1' },
+        { selectedPromotionId: 'sale-1', unifiedOccupiedPromotionId: 'sale-1' },
+        { selectedPromotionId: 'sale-1', unifiedOccupiedPromotionId: 'sale-1' },
+      ],
+      [{}, {}, {}, {}],
+    );
+    expect(groups).toEqual(['gift-1', 'gift-1', null, null]);
+    expect(sumOrderMerchandiseDiscountYuan([
+      { type: 'discount', amount: -100 },
+      { type: 'manual', amount: -25.5 },
+      { type: 'shipping', amount: 50 },
+      { type: 'coupon', amount: -200 },
+      { type: 'discount', amount: 30 },
+    ])).toBe(125.5);
+
+    // Verify orders.read-only admin cannot see realTimeMarginBps or resolvedUnitCostCents
+    const createRes = await ordersPOST(
+      jsonReq('https://libereal.cn/api/orders', {
+        items: [
+          { productId: 'prod-in-brand', catalogNumber: 'BR-A-1', brand: 'BrandA', name: '品牌A试剂', price: 1000, quantity: 1 },
+        ],
+        paymentMethod: 'bank_transfer',
+        invoiceTitle: '合成测试大学',
+        invoiceTaxId: '91110000000000001X',
+        pointsMode: 'dual_wallet',
+        requestedRebatePoints: 0,
+        acceptedLegalIds: [],
+      }),
+    );
+    expect(createRes.status).toBe(200);
+    const { orderId } = await createRes.json();
+
+    asAdmin();
+    const superRes = await adminOrderGET(
+      new NextRequest(`https://libereal.cn/api/admin/orders/${orderId}`),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(superRes.status).toBe(200);
+    const superJson = await superRes.json();
+    expect(superJson.order.canSeeCostAndMargin).toBe(true);
+    expect(superJson.order.items[0].realTimeMarginBps).toBe(3000);
+    expect(superJson.order.items[0].resolvedUnitCostCents).toBe(70000);
+    expect(superJson.order.items[0].rebateRate).toBeGreaterThan(0);
+    expect(superJson.order.rebateSettlement).toMatchObject({ status: 'not_credited' });
+
+    seedUser(db, { id: 'orders_reader', email: 'reader@test.com', name: 'Reader', role: 'admin' });
+    db.prepare(`INSERT OR IGNORE INTO AdminRole (id, key, name, description, updatedAt) VALUES ('role_ord_read', 'ord_read', '订单只读', '', datetime('now'))`).run();
+    db.prepare(`INSERT OR IGNORE INTO AdminPermission (id, key, resource, action, name) VALUES ('perm_orders_read', 'orders.read', 'orders', 'read', 'orders.read')`).run();
+    db.prepare(`INSERT OR IGNORE INTO AdminRolePermission (roleId, permissionId) SELECT 'role_ord_read', id FROM AdminPermission WHERE key = 'orders.read'`).run();
+    db.prepare(`INSERT INTO AdminUserRole (userId, roleId) VALUES ('orders_reader', 'role_ord_read')`).run();
+    mocks.auth.mockResolvedValue({
+      user: { id: 'orders_reader', email: 'reader@test.com', name: 'Reader', role: 'admin', sessionId: 'sess-ord-read' },
+    });
+    const readerRes = await adminOrderGET(
+      new NextRequest(`https://libereal.cn/api/admin/orders/${orderId}`),
+      { params: Promise.resolve({ id: orderId }) },
+    );
+    expect(readerRes.status).toBe(200);
+    const readerJson = await readerRes.json();
+    expect(readerJson.order.canSeeCostAndMargin).toBe(false);
+    expect(readerJson.order.items[0]).not.toHaveProperty('realTimeMarginBps');
+    expect(readerJson.order.items[0]).not.toHaveProperty('resolvedUnitCostCents');
+    expect(readerJson.order.items[0].marginTier).toBeTruthy();
+    expect(readerJson.order.items[0].rebatePointsEarned).toBeGreaterThan(0);
   });
 });
