@@ -5,10 +5,14 @@ import { getAdminPermissions } from '@/lib/admin-user-permissions';
 import { prisma } from '@/lib/prisma';
 import { getPublicSiteOrigin } from '@/lib/site-url';
 import {
-  authorizeMonitorMachine, findUntrustedAuthField, isMonitorId, isMonitorRegion, loadHarnessToolsConfig, sha256Hex,
+  authorizeMonitorMachine, findUntrustedAuthField, isMonitorId, isMonitorRegion, isSupportedHarnessEnvironment,
+  loadHarnessToolsConfig, resolveHarnessEnvironment, sha256Hex,
   type BrainV2Scope, type BrainWriteScope, type HarnessClientConfig, type KnocketScope, type MonitorRegion, type MonitorScope,
 } from './auth';
-import { LOCALHOST_MONITOR_URL, monitorAudience, SUPERVISOR_PAIRING_CHALLENGE, SUPERVISOR_STAGING_ORIGIN } from './supervisor-grant';
+import {
+  LOCALHOST_MONITOR_URL, monitorAudience, SUPERVISOR_PAIRING_CHALLENGE,
+  SUPERVISOR_PRODUCTION_ORIGIN, SUPERVISOR_STAGING_ORIGIN,
+} from './supervisor-grant';
 import { aggregateResources, allowedWorkspaceResources, verifiedWorkspacePayload, WORKSPACE_TTL_MS } from './workspace-snapshot';
 import { boundedText, MonitorFailure, monitorFail } from './monitor-request';
 
@@ -30,13 +34,28 @@ export function strictParams(params: URLSearchParams, required: readonly string[
   if (new Set(keys).size !== keys.length || required.some(key => !params.has(key))
     || keys.some(key => !required.includes(key) && !optional.includes(key))) monitorFail(400, 'invalid_monitor_parameters');
 }
-export function stagingRequest(request: NextRequest) {
-  const stagingHost = new URL(SUPERVISOR_STAGING_ORIGIN).host;
+function requestMatchesOrigin(request: NextRequest, expectedOrigin: string) {
+  const expectedHost = new URL(expectedOrigin).host;
   const host = request.headers.get('host');
-  // Next can build an internal URL behind the staging proxy. Only the ordinary Host identifies that ingress.
-  const matchesHost = host !== null ? host === stagingHost : request.nextUrl.origin === SUPERVISOR_STAGING_ORIGIN
+  // Next can build an internal URL behind the reverse proxy. Only the ordinary Host identifies that ingress.
+  const matchesHost = host !== null ? host === expectedHost : request.nextUrl.origin === expectedOrigin
     && !request.headers.has('forwarded') && !request.headers.has('x-forwarded-host');
-  if (getPublicSiteOrigin(SUPERVISOR_STAGING_ORIGIN) !== SUPERVISOR_STAGING_ORIGIN || !matchesHost) {
+  return getPublicSiteOrigin(expectedOrigin) === expectedOrigin && matchesHost;
+}
+export function stagingRequest(request: NextRequest) {
+  if (!requestMatchesOrigin(request, SUPERVISOR_STAGING_ORIGIN)) {
+    monitorFail(403, 'monitor_site_forbidden');
+  }
+}
+export function activeHarnessSiteRequest(request: NextRequest) {
+  const config = loadHarnessToolsConfig();
+  if (!config?.enabled || !isSupportedHarnessEnvironment(config.environment)) {
+    monitorFail(503, 'monitor_authority_unavailable');
+  }
+  const expectedOrigin = resolveHarnessEnvironment(config) === 'production'
+    ? SUPERVISOR_PRODUCTION_ORIGIN
+    : SUPERVISOR_STAGING_ORIGIN;
+  if (!requestMatchesOrigin(request, expectedOrigin)) {
     monitorFail(403, 'monitor_site_forbidden');
   }
 }
@@ -76,7 +95,7 @@ export function monitorPeer(clientId: string, scope: MonitorScope, region: Monit
   return { peer, globalInquiryIds: config.pilotInquiryIds };
 }
 export function machineIdentity(request: NextRequest, scope: MonitorScope | 'harness.brain.read' | BrainWriteScope | BrainV2Scope | KnocketScope, extraHeaders: readonly string[] = []) {
-  stagingRequest(request);
+  activeHarnessSiteRequest(request);
   const allowed = ['x-libereal-harness-token', 'x-libereal-harness-client-id', 'x-libereal-harness-env', ...extraHeaders];
   for (const name of request.headers.keys()) {
     if ((name.startsWith('x-libereal-harness-') && !allowed.includes(name)) || /^x-(?:admin|actor|session|jwt|role|permission|mfa|approved)(?:-|$)/.test(name)) {

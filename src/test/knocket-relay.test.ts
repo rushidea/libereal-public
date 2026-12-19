@@ -542,9 +542,19 @@ describe('Knocket OpenAI endpoints', () => {
     '＜th\u200bink＞unfinished', '</think>', '<analysis unfinished', '<reasoning>mixed</think>',
     '<tool_call>unfinished', '</function_calls', 'other＠example.invalid', '内部人员@示例.invalid', 'agent@intranet',
     '１３８\u200b００００１００１',
-    '+1 (202) 555-0101', '010-55550101',
+    '+1 (202) 555-0101', '010-55550101', 'tel:13800001002',
   ])('replaces the whole reply containing %s', sensitive => {
     expect(redactKnocketOutboundText('Public answer ' + sensitive + ' and 345元', ['extra-secret'])).toBe(SUPPORT_FALLBACK);
+  });
+
+  it('allows alphanumeric, Merck dot, CAS, and allowlisted public catalog numbers without weakening phone blocking', () => {
+    const gibcoReply = '官网目前上架 Gibco A5256701、A5256501 和 A5256901，另有 BS087-1000ml、01148-500G、1.00014.2500 和 CAS 12345-67-8。';
+    expect(redactKnocketOutboundText(gibcoReply)).toBe(gibcoReply.normalize('NFKC'));
+    const pureSkuReply = '现货货号 1002061000（参考价 ¥120），另有 201011201。';
+    expect(redactKnocketOutboundText(pureSkuReply)).toBe(SUPPORT_FALLBACK);
+    expect(redactKnocketOutboundText(pureSkuReply, [], [], ['1002061000', '201011201'])).toBe(pureSkuReply.normalize('NFKC'));
+    expect(redactKnocketOutboundText('联系电话 13800001002', [], [], ['13800001002'])).toBe(SUPPORT_FALLBACK);
+    expect(redactKnocketOutboundText('Call +1 (202) 555-0101', [], [], ['+1 (202) 555-0101'])).toBe(SUPPORT_FALLBACK);
   });
 
   it('checks the full reply before truncating and ignores extra secrets shorter than six characters', () => {

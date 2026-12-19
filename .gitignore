@@ -124,3 +124,6 @@ next-env.d.ts
 /docs/private/
 /scripts/private/
 /.local-commercial/
+
+# Rendered hyperframes video artifacts (store outside Git)
+hyperframes/**/renders/*.mp4

@@ -8,9 +8,16 @@ export const ROBOTS_DISALLOW_PATHS = [
   '/register',
   '/cart',
   '/order',
+  '/ord',
   '/checkout',
+  '/inquiry',
+  '/payments/',
+  '/compare',
+  '/dev/',
   '/reset-password',
   '/forgot-password',
+  '/protocols/user/',
+  '/protocols/buffers/user/',
 ] as const;
 
 /** Public paths called out for crawlers. `/` already allows the rest of the site. */

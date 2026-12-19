@@ -20,6 +20,7 @@ async function countDistinctProductSitemapKeys(): Promise<number> {
       SELECT 1
       FROM Product
       WHERE hazardous = 0
+        AND isListed = 1
         AND deletedAt IS NULL
         AND catalogNumber != ''
         AND brand != ''
@@ -28,6 +29,55 @@ async function countDistinctProductSitemapKeys(): Promise<number> {
     )
   `;
   return Number(rows[0]?.n ?? 0);
+}
+
+async function listProductShardLastModified(): Promise<Array<{ shard: string; lastModified?: Date }>> {
+  const rows = await prisma.$queryRaw<Array<{ shardIndex: bigint | number; lastMod: string | Date | null }>>`
+    WITH distinct_products AS (
+      SELECT
+        MAX(updatedAt) AS updatedAt,
+        ROW_NUMBER() OVER (ORDER BY brand ASC, catalogNumber ASC) - 1 AS rn
+      FROM Product
+      WHERE hazardous = 0
+        AND isListed = 1
+        AND deletedAt IS NULL
+        AND catalogNumber != ''
+        AND brand != ''
+        AND name != ''
+      GROUP BY brand, catalogNumber
+    )
+    SELECT
+      CAST(rn / ${SITEMAP_URL_LIMIT} AS INTEGER) AS shardIndex,
+      MAX(updatedAt) AS lastMod
+    FROM distinct_products
+    GROUP BY shardIndex
+    ORDER BY shardIndex ASC
+  `;
+
+  if (rows.length === 0) {
+    return [{ shard: 'products-0.xml' }];
+  }
+
+  return rows.map((row) => {
+    const parsed = row.lastMod ? new Date(row.lastMod) : undefined;
+    const lastModified = parsed && !Number.isNaN(parsed.getTime()) ? parsed : undefined;
+    return {
+      shard: `products-${Number(row.shardIndex)}.xml`,
+      lastModified,
+    };
+  });
+}
+
+function getLatestPagesLastModified(): Date | undefined {
+  let latest: Date | undefined;
+  for (const article of getAllWechatArticleMetas()) {
+    const candidate = article.dateModified ?? article.publishedDate ?? article.date;
+    const parsed = new Date(candidate);
+    if (!Number.isNaN(parsed.getTime()) && (!latest || parsed > latest)) {
+      latest = parsed;
+    }
+  }
+  return latest;
 }
 
 export async function listProductSitemapShardIds(): Promise<string[]> {
@@ -39,6 +89,27 @@ export async function listProductSitemapShardIds(): Promise<string[]> {
 export async function listSitemapShardHrefs(): Promise<string[]> {
   const productShards = await listProductSitemapShardIds();
   return ['pages.xml', ...productShards].map((shard) => canonicalSiteUrl(`/sitemaps/${shard}`));
+}
+
+export async function listSitemapIndexEntries(): Promise<SitemapUrlEntry[]> {
+  const productShards = await listProductShardLastModified();
+  const latestProductMod = productShards.reduce<Date | undefined>(
+    (acc, shard) => (shard.lastModified && (!acc || shard.lastModified > acc) ? shard.lastModified : acc),
+    undefined,
+  );
+  const latestArticleMod = getLatestPagesLastModified();
+  const pagesLastModified =
+    latestProductMod && latestArticleMod
+      ? (latestProductMod > latestArticleMod ? latestProductMod : latestArticleMod)
+      : (latestProductMod ?? latestArticleMod);
+
+  return [
+    { loc: canonicalSiteUrl('/sitemaps/pages.xml'), lastModified: pagesLastModified },
+    ...productShards.map((shard) => ({
+      loc: canonicalSiteUrl(`/sitemaps/${shard.shard}`),
+      lastModified: shard.lastModified,
+    })),
+  ];
 }
 
 export async function buildPagesSitemapEntries(): Promise<SitemapUrlEntry[]> {

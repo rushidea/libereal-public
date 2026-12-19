@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { PurchaseError } from '@/lib/purchase-terms';
 import { getPublicSiteOrigin } from '@/lib/site-url';
 import { brainWriteTargetAllowed, HARNESS_HEADER_REGION, harnessError, isMonitorId, isMonitorRegion,
+  loadHarnessToolsConfig, resolveHarnessEnvironment,
   type BrainWriteTarget, type HarnessClientConfig, type HarnessErrorClass, type MonitorRegion } from './auth';
 import { brainDraftActions } from './brain-actions';
 import type { BrainEnvelope, BrainOrderChain } from './brain-contract';
@@ -9,7 +10,7 @@ import { brainWriteScope } from './brain-write-contract';
 import { isBrainActionAdmitted } from './brain-write-effects';
 import { HarnessServiceError } from './inquiry-tools-service';
 import { boundedText, machineIdentity, monitorHeaders, MonitorFailure } from './monitor-workspace-authorization';
-import { SUPERVISOR_STAGING_ORIGIN } from './supervisor-grant';
+import { SUPERVISOR_PRODUCTION_ORIGIN, SUPERVISOR_STAGING_ORIGIN } from './supervisor-grant';
 
 function failure(status: number, kind: HarnessErrorClass, code: string, message: string) {
   const response = harnessError(status, kind, code, message, status >= 500);
@@ -21,11 +22,13 @@ const BRAIN_WRITE_CAPABILITY_HEADER = 'x-libereal-harness-brain-write';
 type BrainIdentity = { region: MonitorRegion; clientId: string; client: HarnessClientConfig };
 type Options = { method: 'GET' | 'POST'; query?: boolean; chain?: boolean };
 export function assertBrainStagingSite() {
+  const expectedEnv = resolveHarnessEnvironment(loadHarnessToolsConfig());
+  const expectedOrigin = expectedEnv === 'production' ? SUPERVISOR_PRODUCTION_ORIGIN : SUPERVISOR_STAGING_ORIGIN;
   const declared = [process.env.AUTH_URL, process.env.NEXTAUTH_URL, process.env.NEXT_PUBLIC_SITE_URL].filter(Boolean);
-  const staging = declared.every(value => {
-    try { return new URL(value!).origin === SUPERVISOR_STAGING_ORIGIN; } catch { return false; }
+  const matches = declared.every(value => {
+    try { return new URL(value!).origin === expectedOrigin; } catch { return false; }
   });
-  if (!staging || getPublicSiteOrigin() !== SUPERVISOR_STAGING_ORIGIN) throw new MonitorFailure(403, 'brain_site_forbidden');
+  if (!matches || getPublicSiteOrigin() !== expectedOrigin) throw new MonitorFailure(403, 'brain_site_forbidden');
 }
 function authorize(req: NextRequest, options: Options): BrainIdentity {
   assertBrainStagingSite();
@@ -108,7 +111,11 @@ async function brainRead<T extends object>(req: NextRequest, options: Options, r
     if ('error' in result) return safeFailure(result.error);
     // Display capability does not participate in the authoritative object or draft hashes.
     const data = writeCapability === '1' ? displayWriteCapabilities(result.data, current) : result.data;
-    const out: BrainEnvelope<T> = { ...data, ok: true, schemaVersion: 1, environment: 'staging', region: identity.region, readAt: new Date().toISOString() };
+    const out: BrainEnvelope<T> = {
+      ...data, ok: true, schemaVersion: 1,
+      environment: resolveHarnessEnvironment(loadHarnessToolsConfig()),
+      region: identity.region, readAt: new Date().toISOString(),
+    };
     const headers = new Headers(monitorHeaders);
     if (options.chain && contract === '2') headers.set(BRAIN_CONTRACT_HEADER, '2');
     if (writeCapability === '1') headers.set(BRAIN_WRITE_CAPABILITY_HEADER, '1');

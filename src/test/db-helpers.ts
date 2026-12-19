@@ -1035,6 +1035,9 @@ export function getTestDb(): Database.Database {
   if (!sfApiLogColumns.some((column) => column.name === 'carrierCode')) {
     _db.exec(readFileSync(resolve('prisma/migrations/20261218231500_add_carrier_code_to_sf_api_log/migration.sql'), 'utf8'));
   }
+  if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='SupportConversation'").get()) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261219000000_add_storefront_support_chat/migration.sql'), 'utf8'));
+  }
   return _db;
 }
 
@@ -1149,6 +1152,8 @@ export function seedAdmin(db: Database.Database, id = 'admin_test_id', email = '
 export function clearAllTables(db: Database.Database) {
   // 清表顺序：先子表后父表（外键依赖）
   db.exec(`
+    DELETE FROM SupportMessage;
+    DELETE FROM SupportConversation;
     DELETE FROM FinanceEvent;
     DELETE FROM FinanceInvoiceAllocation;
     DELETE FROM FinanceInvoice;

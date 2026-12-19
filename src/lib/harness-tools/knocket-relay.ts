@@ -14,6 +14,8 @@ export const DEFAULT_WAIT_TIMEOUT_MS = 22_000;
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_PER_IP = 60;
 const RATE_LIMIT_GLOBAL = 120;
+const PUBLIC_SUPPORT_RATE_LIMIT_PER_IP = 12;
+const PUBLIC_SUPPORT_RATE_LIMIT_GLOBAL = 60;
 const MAX_WAITERS = 20;
 const FINISHED_TTL_MS = 120_000;
 const MAX_FINISHED_JOBS = 500;
@@ -134,7 +136,39 @@ function normalizeKnocketText(text: string) {
 const secretPattern = /-----BEGIN|Bearer\s|eyJ[A-Za-z0-9_-]{3,}\.|sk-|gh[pousr]_|github_pat_|AIza|hbrain_v2_|[a-f0-9]{40,}/i;
 const internalPattern = /进货价|采购价|采购成本|底价|最低售价|成本价|毛利率?|返点|返利|供应商报价|内部审批|内部游标|审批游标|动作哈希|\/api\/internal\/|\/api\/v2\/|search_local_quotes|list_local_rfqs|list_brand_suppliers|get_business_board|check_enterprise_mail/i;
 const emailPattern = /[\p{L}\p{M}\p{N}_.!#$%&'*+\/=?^\x60{}|~-]+@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*/gu;
-const phonePattern = /(?<![\d+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?)?\d(?:[ .-]?\d){6,14}(?!\d)/g;
+const phonePattern = /(?<![A-Za-z\d+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?)?\d(?:[ .-]?\d){6,14}(?![A-Za-z\d])/g;
+const merckDotCatalogPattern = /^\d\.\d{5}\.\d{4}$/;
+const casRegistryPattern = /^\d{2,7}-\d{2}-\d$/;
+const chinaMobileLikePattern = /^1[3-9]\d{9}$/;
+
+function isNonPhoneCatalogIdentifier(candidate: string): boolean {
+  return merckDotCatalogPattern.test(candidate) || casRegistryPattern.test(candidate);
+}
+
+function isCatalogAllowlistEligible(candidate: string): boolean {
+  if (candidate.startsWith('+') || candidate.startsWith('(')) return false;
+  const compact = candidate.replace(/[ .-]/g, '');
+  if (chinaMobileLikePattern.test(compact)) return false;
+  return true;
+}
+
+export function findUnmatchedPhoneCandidates(text: string, messages: RelayInput['messages'] = []): string[] {
+  const visible = stripReasoning(normalizeKnocketText(text))?.trim();
+  if (!visible) return [];
+  const userPhones = new Set(
+    messages
+      .filter(message => message.role === 'user')
+      .flatMap(message => normalizeKnocketText(message.content).match(phonePattern) ?? []),
+  );
+  const matches = visible.match(phonePattern) ?? [];
+  return [...new Set(
+    matches.filter(phone =>
+      !userPhones.has(phone)
+      && !isNonPhoneCatalogIdentifier(phone)
+      && isCatalogAllowlistEligible(phone),
+    ),
+  )];
+}
 const serviceEmails = new Set(Object.values(SERVICE_EMAILS).map(email => normalizeKnocketText(email).toLowerCase()));
 
 function stripReasoning(text: string) {
@@ -159,7 +193,10 @@ function stripReasoning(text: string) {
 type RelayInput = Pick<z.output<typeof knocketChatCompletionSchema>, 'model' | 'messages'>;
 
 export function redactKnocketOutboundText(
-  text: string, extraSecrets: readonly string[] = [], messages: RelayInput['messages'] = [],
+  text: string,
+  extraSecrets: readonly string[] = [],
+  messages: RelayInput['messages'] = [],
+  allowedCatalogNumbers: readonly string[] = [],
 ) {
   const visible = stripReasoning(normalizeKnocketText(text))?.trim();
   if (!visible || secretPattern.test(visible) || internalPattern.test(visible)) return SUPPORT_FALLBACK;
@@ -172,8 +209,13 @@ export function redactKnocketOutboundText(
     .map(message => normalizeKnocketText(message.content));
   const userEmails = new Set(userMessages.flatMap(content => content.toLowerCase().match(emailPattern) ?? []));
   const userPhones = new Set(userMessages.flatMap(content => content.match(phonePattern) ?? []));
+  const allowedNumbers = new Set(allowedCatalogNumbers.map(item => normalizeKnocketText(item)).filter(Boolean));
   if ((visible.toLowerCase().match(emailPattern) ?? []).some(email => !serviceEmails.has(email) && !userEmails.has(email))
-    || (visible.match(phonePattern) ?? []).some(phone => !userPhones.has(phone))) return SUPPORT_FALLBACK;
+    || (visible.match(phonePattern) ?? []).some(phone =>
+      !userPhones.has(phone)
+      && !isNonPhoneCatalogIdentifier(phone)
+      && !(isCatalogAllowlistEligible(phone) && allowedNumbers.has(phone)),
+    )) return SUPPORT_FALLBACK;
   return visible.slice(0, 2000).toWellFormed();
 }
 
@@ -214,8 +256,10 @@ type RelayState = {
   jobs: Map<string, PendingJob>;
   finished: Map<string, number>;
   waiters: Set<WorkerWaiter>;
+  supportBridgeWaiters: Set<() => void>;
   lastHeartbeat: Partial<Record<MonitorRegion, number>>;
   requests: { ip: string; time: number }[];
+  publicRequests: { ip: string; time: number }[];
 };
 
 declare global {
@@ -224,20 +268,72 @@ declare global {
 
 function relayState(): RelayState {
   return globalThis.__liberealKnocketRelay ??= {
-    jobs: new Map(), finished: new Map(), waiters: new Set(), lastHeartbeat: {}, requests: [],
+    jobs: new Map(), finished: new Map(), waiters: new Set(), supportBridgeWaiters: new Set(),
+    lastHeartbeat: {}, requests: [], publicRequests: [],
   };
 }
 
-function consumeRateLimit(req: Request) {
+function consumeSlidingWindowRateLimit(
+  bucketKey: 'requests' | 'publicRequests',
+  req: Request,
+  perIpLimit: number,
+  globalLimit: number,
+) {
   const state = relayState();
   const time = Date.now();
   const clientIp = getTrustedClientIp(req);
   const ip = isIP(clientIp) ? clientIp : 'unknown';
-  state.requests = state.requests.filter(entry => entry.time > time - RATE_WINDOW_MS);
-  if (state.requests.length >= RATE_LIMIT_GLOBAL ||
-      state.requests.filter(entry => entry.ip === ip).length >= RATE_LIMIT_PER_IP) return false;
-  state.requests.push({ ip, time });
+  const active = state[bucketKey].filter(entry => entry.time > time - RATE_WINDOW_MS);
+  state[bucketKey] = active;
+  if (active.length >= globalLimit || active.filter(entry => entry.ip === ip).length >= perIpLimit) return false;
+  active.push({ ip, time });
   return true;
+}
+
+function consumeRateLimit(req: Request) {
+  return consumeSlidingWindowRateLimit('requests', req, RATE_LIMIT_PER_IP, RATE_LIMIT_GLOBAL);
+}
+
+/** Strict public rate limit for the same-origin storefront support endpoint. */
+export function consumeStorefrontSupportRateLimit(req: Request) {
+  return consumeSlidingWindowRateLimit(
+    'publicRequests',
+    req,
+    PUBLIC_SUPPORT_RATE_LIMIT_PER_IP,
+    PUBLIC_SUPPORT_RATE_LIMIT_GLOBAL,
+  );
+}
+
+/** Returns whether a Mac Harness relay worker recently polled the active region. */
+export function isRelayWorkerOnline(region = resolveRelayRegion()) {
+  const heartbeat = relayState().lastHeartbeat[region];
+  return heartbeat !== undefined && Date.now() - heartbeat < WORKER_HEARTBEAT_TTL_MS;
+}
+
+/** Wakes any long-polling Harness support-bridge worker waiting for Feishu outbound events. */
+export function notifySupportBridgeEvent() {
+  const state = relayState();
+  for (const wake of [...state.supportBridgeWaiters]) {
+    wake();
+  }
+}
+
+/** Waits up to `waitMs` for a support-bridge event notification or abort signal. */
+export function waitForSupportBridgeEvent(waitMs: number, signal: AbortSignal): Promise<void> {
+  if (waitMs <= 0 || signal.aborted) return Promise.resolve();
+  const state = relayState();
+  if (state.supportBridgeWaiters.size >= MAX_WAITERS) return Promise.resolve();
+  return new Promise(resolve => {
+    const finish = () => {
+      state.supportBridgeWaiters.delete(finish);
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, waitMs);
+    state.supportBridgeWaiters.add(finish);
+    signal.addEventListener('abort', finish, { once: true });
+  });
 }
 
 function waitTimeoutMs() {
@@ -260,7 +356,12 @@ function activeJobs(state: RelayState, now: number) {
   return [...state.jobs.values()];
 }
 
-export async function enqueueAndWait(input: RelayInput, signal: AbortSignal, region = resolveRelayRegion()): Promise<RelayResult> {
+export async function enqueueAndWait(
+  input: RelayInput,
+  signal: AbortSignal,
+  region = resolveRelayRegion(),
+  options?: { waitTimeoutMs?: number },
+): Promise<RelayResult> {
   if (signal.aborted) return { status: 'aborted', replyText: SUPPORT_FALLBACK };
   const state = relayState();
   const now = Date.now();
@@ -277,7 +378,9 @@ export async function enqueueAndWait(input: RelayInput, signal: AbortSignal, reg
 
   return new Promise(resolve => {
     const jobId = randomUUID();
-    const deadline = now + Math.min(waitTimeoutMs(), JOB_TTL_MS);
+    const configuredWaitMs = options?.waitTimeoutMs ?? waitTimeoutMs();
+    const boundedWaitMs = Math.min(JOB_TTL_MS, Math.max(1, configuredWaitMs));
+    const deadline = now + boundedWaitMs;
     const abort = () => finish({ status: 'aborted', replyText: SUPPORT_FALLBACK });
     const timer = setTimeout(() => finish({ status: 'timeout_fallback', replyText: SUPPORT_FALLBACK }), deadline - now);
     const finish = (result: RelayResult) => {
@@ -348,9 +451,23 @@ export async function claimNextJob(clientId: string, region: MonitorRegion, wait
   });
 }
 
+export function peekJobMessages(
+  clientId: string, region: MonitorRegion, jobId: string, claimToken: string,
+): RelayInput['messages'] | null {
+  const state = relayState();
+  const job = state.jobs.get(jobId);
+  if (!job) return null;
+  if (job.claim?.clientId !== clientId || job.claim.region !== region
+    || !timingSafeEqual(digest(job.claim.token), digest(claimToken))) {
+    return null;
+  }
+  return job.messages;
+}
+
 export function completeJob(
   clientId: string, region: MonitorRegion, jobId: string, claimToken: string, payload: KnocketWorkerReply,
   extraSecrets: readonly string[] = [],
+  allowedCatalogNumbers: readonly string[] = [],
 ) {
   const state = relayState();
   const now = Date.now();
@@ -365,7 +482,7 @@ export function completeJob(
 
   const replyText = redactKnocketOutboundText(payload.replyText, [
     ...extraSecrets, process.env.KNOCKET_AI_RELAY_API_KEY?.trim() ?? '', job.claim.token,
-  ], job.messages);
+  ], job.messages, allowedCatalogNumbers);
   job.finish({ ...payload, replyText });
   return { status: 200, completedAt: new Date(now).toISOString() } as const;
 }
@@ -374,6 +491,7 @@ export function resetKnocketRelayForTest() {
   const state = globalThis.__liberealKnocketRelay;
   if (!state) return;
   for (const waiter of state.waiters.values()) waiter.finish(null);
+  for (const wake of [...state.supportBridgeWaiters]) wake();
   for (const job of state.jobs.values()) job.finish({ status: 'aborted', replyText: SUPPORT_FALLBACK });
   delete globalThis.__liberealKnocketRelay;
 }

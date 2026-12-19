@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildProductSeoTitle } from '@/lib/seo/product-title';
+import { buildProductSeoDescription, buildProductSeoTitle } from '@/lib/seo/product-title';
 
 describe('buildProductSeoTitle', () => {
   it('leaves a short product title unchanged', () => {
@@ -51,5 +51,50 @@ describe('buildProductSeoTitle', () => {
     expect(title).toBe(`| ${brand} Cat#${catalogNumber}`);
     expect(title).toContain(brand);
     expect(title).toContain(catalogNumber);
+  });
+});
+
+describe('buildProductSeoDescription', () => {
+  it('enriches short English vendor descriptions with brand, catalog number, and procurement context', () => {
+    const desc = buildProductSeoDescription({
+      name: 'Goat Anti-Pig IgG H&L',
+      brand: 'Abcam',
+      catalogNumber: 'ab102127',
+      description: 'Suitable for IHC-P, ICC, WB, ELISA.',
+      category: '二抗',
+    });
+    expect(desc).toContain('Abcam Goat Anti-Pig IgG H&L（货号 ab102127）');
+    expect(desc).toContain('二抗');
+    expect(desc).toContain('Suitable for IHC-P, ICC, WB, ELISA');
+    expect(desc).toContain('LIBEREAL');
+    expect(Array.from(desc).length).toBeLessThanOrEqual(160);
+  });
+
+  it('builds a complete fallback when raw vendor description is missing', () => {
+    const desc = buildProductSeoDescription({
+      name: 'Anti-RAB10 Antibody',
+      brand: 'Abcam',
+      catalogNumber: 'ab315174',
+      category: '一抗',
+      target: 'RAB10',
+      spec: '100ul',
+    });
+    expect(desc).toContain('Abcam Anti-RAB10 Antibody（货号 ab315174）');
+    expect(desc).toContain('靶点 RAB10');
+    expect(desc).toContain('规格 100ul');
+    expect(desc).toContain('LIBEREAL');
+  });
+
+  it('keeps rich descriptions that already contain brand and catalog number within budget', () => {
+    const raw = `Abcam Anti-GAPDH Antibody (ab9485) is a rabbit polyclonal antibody validated for WB, IHC-P, ICC/IF and ELISA across human, mouse and rat samples in peer-reviewed research.`;
+    const desc = buildProductSeoDescription({
+      name: 'Anti-GAPDH Antibody',
+      brand: 'Abcam',
+      catalogNumber: 'ab9485',
+      description: raw,
+    });
+    expect(desc).toContain('Abcam');
+    expect(desc).toContain('ab9485');
+    expect(Array.from(desc).length).toBeLessThanOrEqual(160);
   });
 });

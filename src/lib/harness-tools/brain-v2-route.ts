@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { HARNESS_HEADER_REGION, HARNESS_HEADER_TOKEN, isMonitorId, isMonitorRegion,
+  loadHarnessToolsConfig, resolveHarnessEnvironment,
   type BrainV2Scope, type HarnessClientConfig, type MonitorRegion } from './auth';
 import { redactBrainV2 } from './brain-v2-redaction';
 import { boundedText, machineIdentity, MonitorFailure, monitorHeaders } from './monitor-workspace-authorization';
@@ -87,7 +88,9 @@ export async function brainV2Route(
       process.env.AUTH_SECRET, process.env.NEXTAUTH_SECRET,
     ]);
     return NextResponse.json({
-      ok: true, schemaVersion: 2, tool, environment: 'staging', region: initial.region, observedAt: new Date().toISOString(), data,
+      ok: true, schemaVersion: 2, tool,
+      environment: resolveHarnessEnvironment(loadHarnessToolsConfig()),
+      region: initial.region, observedAt: new Date().toISOString(), data,
     }, { headers: monitorHeaders });
   } catch (error) {
     let status = 503;
