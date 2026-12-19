@@ -1,9 +1,36 @@
+import type { Metadata } from 'next';
 import SiteFooter from '@/components/SiteFooter';
 import OpenPlatformLegalDownloads from '@/components/legal/OpenPlatformLegalDownloads';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { ClipboardCheck, Plug, Truck, Award, Mail, Zap, Shield, Users, Package } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import { canonicalSiteUrl } from '@/lib/site-url';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+
+const OPEN_PLATFORM_TITLE = '厂家直供合作与供应链对接';
+const OPEN_PLATFORM_DESCRIPTION =
+  'LIBEREAL 面向生物试剂原厂、品牌方及授权供应商开展自营采购合作，提供目录建档、规格参数协同、询价履约与合作文书下载。';
+const OPEN_PLATFORM_URL = canonicalSiteUrl('/open-platform');
+
+export const metadata: Metadata = {
+  title: OPEN_PLATFORM_TITLE,
+  description: OPEN_PLATFORM_DESCRIPTION,
+  alternates: {
+    canonical: OPEN_PLATFORM_URL,
+  },
+  openGraph: {
+    type: 'website',
+    locale: 'zh_CN',
+    url: OPEN_PLATFORM_URL,
+    title: OPEN_PLATFORM_TITLE,
+    description: OPEN_PLATFORM_DESCRIPTION,
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: OPEN_PLATFORM_TITLE,
+    description: OPEN_PLATFORM_DESCRIPTION,
+  },
+};
 
 export default function OpenPlatformPage() {
   return (

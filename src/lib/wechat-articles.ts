@@ -2,7 +2,7 @@ import 'server-only';
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import type { WechatArticle, WechatArticleMeta } from '@/data/wechat-articles';
-import { renderArticleMarkdown } from '@/lib/seo/article-markdown';
+import { renderArticleMarkdown, resolveArticleImageAttrs } from '@/lib/seo/article-markdown';
 
 const ARTICLES_DIR = join(process.cwd(), 'content', 'wechat');
 /** 仅以三位数字编号开头的 .md 文件视为文章，排除 CONTENT-CALENDAR.md 等辅助文件。 */
@@ -48,16 +48,6 @@ function parseFrontMatter(raw: string): ParsedFrontMatter | null {
 
 /** 文章图片在 public/ 下的基础路径前缀，用于站内图片 URL 生成。 */
 const ARTICLE_IMAGE_BASE = '/wechat/articles';
-
-/** 把正文中非绝对地址的图片引用补全为 /wechat/articles/<slug>/ 下的站内地址。 */
-function resolveImagePaths(html: string, slug: string): string {
-  return html.replace(/<img([^>]*?)src="([^"]+)"/g, (match, attrs, src) => {
-    if (/^(https?:)?\/\//.test(src) || src.startsWith('/') || src.startsWith('data:')) {
-      return match;
-    }
-    return `<img${attrs}src="${ARTICLE_IMAGE_BASE}/${slug}/${src}"`;
-  });
-}
 
 function toMeta(slug: string, data: Record<string, string>): WechatArticleMeta | null {
   const title = data.title?.trim();
@@ -106,7 +96,7 @@ function loadArticle(fileName: string): WechatArticle | null {
   if (!meta) return null;
   // 正文开头的 H1 与 frontmatter title 重复，页面已有自己的 <h1>，渲染时去掉。
   const bodyWithoutTitleH1 = parsed.body.replace(/^#{1}\s+.+\n?/, '');
-  const contentHtml = resolveImagePaths(renderArticleMarkdown(bodyWithoutTitleH1), slug);
+  const contentHtml = resolveArticleImageAttrs(renderArticleMarkdown(bodyWithoutTitleH1), slug, meta.title);
   return { ...meta, contentHtml };
 }
 

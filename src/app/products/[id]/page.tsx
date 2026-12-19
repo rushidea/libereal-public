@@ -19,8 +19,8 @@ import JsonLd from '@/components/JsonLd';
 import { buildBreadcrumbListJsonLd, buildProductJsonLd } from '@/lib/seo/json-ld';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
 import { noindexFollowRobots } from '@/lib/seo/robots';
-import { canonicalSiteUrl } from '@/lib/site-url';
-import { buildProductSeoTitle } from '@/lib/seo/product-title';
+import { canonicalSiteUrl, toAbsoluteCanonicalUrl } from '@/lib/site-url';
+import { buildProductSeoDescription, buildProductSeoTitle } from '@/lib/seo/product-title';
 import ProductDetailClient from './ProductDetailClient';
 import { computeStorefrontPointsBadge } from '@/lib/storefront-points-badge';
 import { Product } from '@/types/Product';
@@ -158,15 +158,42 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   if (!product) notFound();
 
   const title = buildProductSeoTitle(product.name, product.brand, product.catalogNumber);
-  const description =
-    product.description?.trim() ||
-    `${product.brand} ${product.name}（货号 ${product.catalogNumber}）${product.category ? `，${product.category}` : ''}${product.target ? `，靶点 ${product.target}` : ''}。LIBEREAL 生物试剂采购平台。`;
+  const description = buildProductSeoDescription({
+    name: product.name,
+    brand: product.brand,
+    catalogNumber: product.catalogNumber,
+    description: product.description,
+    category: product.category,
+    target: product.target,
+    spec: product.spec,
+  });
+  const canonicalUrl = canonicalSiteUrl(productCanonicalPath(product.catalogNumber, product.brand));
+  const productImagePath = getProductImageUrl({
+    imageUrl: product.imageUrl ?? undefined,
+    category: product.category ?? undefined,
+    subcategory: product.subcategory ?? undefined,
+  });
+  const productImageUrl = productImagePath ? toAbsoluteCanonicalUrl(productImagePath) : undefined;
 
   return {
     title: { absolute: title },
     description,
     alternates: {
-      canonical: canonicalSiteUrl(productCanonicalPath(product.catalogNumber, product.brand)),
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      type: 'website',
+      locale: 'zh_CN',
+      url: canonicalUrl,
+      title,
+      description,
+      ...(productImageUrl ? { images: [{ url: productImageUrl, alt: product.name }] } : {}),
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      ...(productImageUrl ? { images: [productImageUrl] } : {}),
     },
   };
 }
@@ -526,6 +553,16 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     false,
     protectedBrands,
   ).displayPrice;
+  const guestVariantPrices = variantInquiryOnly
+    ? []
+    : attachVariantsDisplayPrice(
+        relatedVariants,
+        false,
+        undefined,
+        { inquiryOnly: variantInquiryOnly, brandPolicy, parentOriginalPrice: product.originalPrice },
+      )
+        .map((variant) => (variant.displayPrice?.hasPrice ? variant.displayPrice.salePrice : null))
+        .filter((price): price is number => price !== null && Number.isFinite(price) && price > 0);
   const includesBasePackage = mergeProductPackageOptions(product, productVariants).some((option) => !option.id);
   const canonicalPath = productCanonicalPath(product.catalogNumber, product.brand);
   const referenceImages = getProductReferenceImages(product.imageUrl);
@@ -534,22 +571,22 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     category: product.category ?? undefined,
     subcategory: product.subcategory ?? undefined,
   });
+  const productJsonLd = buildProductJsonLd({
+    name: product.name,
+    brand: product.brand,
+    catalogNumber: product.catalogNumber,
+    description: product.description,
+    imageUrl: productImage,
+    canonicalPath,
+    inStock: baseStock.inStock,
+    pricingMode: effectivePricingMode,
+    guestDisplayPrice,
+    variantPrices: guestVariantPrices,
+  });
 
   return (
     <>
-      <JsonLd
-        data={buildProductJsonLd({
-          name: product.name,
-          brand: product.brand,
-          catalogNumber: product.catalogNumber,
-          description: product.description,
-          imageUrl: productImage,
-          canonicalPath,
-          inStock: baseStock.inStock,
-          pricingMode: effectivePricingMode,
-          guestDisplayPrice,
-        })}
-      />
+      {productJsonLd ? <JsonLd data={productJsonLd} /> : null}
       <JsonLd
         data={buildBreadcrumbListJsonLd([
           { name: '首页', path: '/' },

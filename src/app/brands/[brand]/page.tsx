@@ -1,6 +1,8 @@
+import { notFound } from 'next/navigation';
 import JsonLd from '@/components/JsonLd';
 import {
   getBrandDisplayName,
+  getBrandInfo,
   resolveDbBrandName,
 } from '@/data/brands';
 import { ProductSearchService } from '@/lib/product-search';
@@ -20,6 +22,7 @@ export default async function BrandProductsPage({
   const { brand } = await params;
   const brandSlug = decodeURIComponent(brand);
   const dbBrandName = resolveDbBrandName(brandSlug);
+  const brandInfo = getBrandInfo(brandSlug);
   const displayName = getBrandDisplayName(brandSlug);
   const [result, protectedBrands] = await Promise.all([
     ProductSearchService.search({
@@ -29,6 +32,9 @@ export default async function BrandProductsPage({
     }),
     resolveProtectedBrandPolicySet(),
   ]);
+  if (result.pagination.total === 0 && !brandInfo) {
+    notFound();
+  }
   const products = sanitizeProductsWithVariants(result.products, false, protectedBrands);
 
   return (

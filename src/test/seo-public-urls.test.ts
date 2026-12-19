@@ -8,7 +8,7 @@ import {
   STOREFRONT_SITEMAP_PRODUCT_WHERE,
 } from '@/lib/seo/public-urls';
 import { renderSitemapIndex, renderUrlset, SITEMAP_XML_HEADERS } from '@/lib/seo/sitemap-xml';
-import { config as proxyConfig } from '@/proxy';
+import { config as proxyConfig, isSearchCrawlerUserAgent } from '@/proxy';
 
 describe('public SEO URL rules', () => {
   it('builds canonical product paths with brand query and skips variants-only URLs', () => {
@@ -34,9 +34,11 @@ describe('public SEO URL rules', () => {
     expect(isPrivateSeoPath('/products/9272S?brand=CST')).toBe(false);
   });
 
-  it('publishes the LIBEREAL MAIL homepage and keeps it out of private SEO paths', () => {
+  it('publishes the LIBEREAL MAIL homepage and open-platform page', () => {
     expect(STATIC_SITEMAP_PATHS).toContain('/mail');
+    expect(STATIC_SITEMAP_PATHS).toContain('/open-platform');
     expect(isPrivateSeoPath('/mail')).toBe(false);
+    expect(isPrivateSeoPath('/open-platform')).toBe(false);
   });
 
   it('keeps public static paths out of the private list', () => {
@@ -80,13 +82,14 @@ describe('sitemap XML', () => {
     expect(xml).not.toContain('<lastmod>not-a-date</lastmod>');
   });
 
-  it('renders a sitemap index of shard files', () => {
+  it('renders a sitemap index of shard files with optional lastmod', () => {
     const xml = renderSitemapIndex([
-      'https://libereal.cn/sitemaps/pages.xml',
+      { loc: 'https://libereal.cn/sitemaps/pages.xml', lastModified: '2026-12-18T00:00:00.000Z' },
       'https://libereal.cn/sitemaps/products-0.xml',
     ]);
     expect(xml).toContain('<sitemapindex');
-    expect(xml).toContain('https://libereal.cn/sitemaps/pages.xml');
+    expect(xml).toContain('<loc>https://libereal.cn/sitemaps/pages.xml</loc><lastmod>2026-12-18T00:00:00.000Z</lastmod>');
+    expect(xml).toContain('<loc>https://libereal.cn/sitemaps/products-0.xml</loc>');
     expect(xml).not.toContain('/login');
     expect(xml).not.toContain('/protocols/user/');
   });
@@ -98,10 +101,18 @@ describe('sitemap XML', () => {
 });
 
 describe('proxy matcher for crawler files', () => {
-  it('skips robots and sitemap paths so Googlebot does not receive session cookies', () => {
+  it('skips robots, sitemap, and indexnow key paths so crawlers do not receive session cookies', () => {
     const matcher = proxyConfig.matcher[0];
     expect(matcher).toContain('robots.txt');
     expect(matcher).toContain('sitemap.xml');
     expect(matcher).toContain('sitemaps/');
+    expect(matcher).toContain('indexnow-key.txt');
+  });
+
+  it('detects common search engine crawler user agents', () => {
+    expect(isSearchCrawlerUserAgent('Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)')).toBe(true);
+    expect(isSearchCrawlerUserAgent('Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)')).toBe(true);
+    expect(isSearchCrawlerUserAgent('Mozilla/5.0 (compatible; Baiduspider/2.0; +http://www.baidu.com/search/spider.html)')).toBe(true);
+    expect(isSearchCrawlerUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36')).toBe(false);
   });
 });
