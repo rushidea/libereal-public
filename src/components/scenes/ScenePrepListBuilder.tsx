@@ -422,7 +422,7 @@ export default function ScenePrepListBuilder({ sceneSlug, ui }: ScenePrepListBui
   const { isCompactStainingScene, sampleCountLabel, batchSizeLabel, targetCountLabel } =
     getScenePrepParamLabels(sceneSlug);
 
-  const listLimit = isDesktop ? 16 : 8;
+  const listLimit = isDesktop ? 8 : 5;
   const visibleItems = expanded ? estimate.items : estimate.items.slice(0, listLimit);
 
   const procurementListBlock = (
