@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
 import { buffers } from '@/data/buffers-detail';
-import { bufferCategories, bufferSummaries } from '@/data/buffers-summary';
+import { bufferCategories, bufferSummaries, matchesBufferQuery } from '@/data/buffers-summary';
 import { PROTOCOL_GROUPS } from '@/data/protocol-groups';
 import { protocols } from '@/data/protocols-detail';
 import { protocolCategories, protocolSummaries } from '@/data/protocols-summary';
@@ -120,17 +120,17 @@ describe('protocols data integrity and scientific audit', () => {
 });
 
 describe('buffers data integrity and chemical audit', () => {
-  it('expands buffers to 34 unique recipes synced with summaries and categories', () => {
-    expect(buffers).toHaveLength(34);
-    expect(bufferSummaries).toHaveLength(34);
+  it('expands buffers to 60 unique recipes synced with summaries, aliases, and categories', () => {
+    expect(buffers).toHaveLength(60);
+    expect(bufferSummaries).toHaveLength(60);
 
     const detailIds = buffers.map((b) => b.id);
     const summaryIds = bufferSummaries.map((b) => b.id);
-    expect(new Set(detailIds).size).toBe(34);
+    expect(new Set(detailIds).size).toBe(60);
     expect(summaryIds).toEqual(detailIds);
 
     const totalCategory = bufferCategories.find((c) => c.name === '全部');
-    expect(totalCategory?.count).toBe(34);
+    expect(totalCategory?.count).toBe(60);
 
     const categoryNames = new Set(bufferCategories.map((c) => c.name));
     for (const b of buffers) {
@@ -139,6 +139,7 @@ describe('buffers data integrity and chemical audit', () => {
       expect(b.preparation.length).toBeGreaterThanOrEqual(2);
       expect(b.notes?.length ?? 0).toBeGreaterThanOrEqual(2);
       expect(b.communityTips?.length ?? 0).toBeGreaterThanOrEqual(1);
+      expect(b.aliases?.length ?? 0).toBeGreaterThanOrEqual(2);
     }
     for (const cat of bufferCategories) {
       if (cat.name === '全部') continue;
@@ -185,6 +186,89 @@ describe('buffers data integrity and chemical audit', () => {
     const lysis = byId.get('lysis-buffer');
     expect(lysis?.components.some((c) => c.name === 'SDS')).toBe(false);
     expect(lysis?.components.some((c) => c.name.includes('脱氧胆酸钠'))).toBe(false);
+
+    // Stoichiometry & safety audit for newly added high-frequency buffers
+    const hbss = byId.get('hbss');
+    expect(hbss?.name).toContain('含 Ca²⁺/Mg²⁺');
+    expect(hbss?.components.some((c) => c.name.includes('CaCl₂'))).toBe(true);
+    expect(hbss?.components.some((c) => c.name.includes('MgCl₂'))).toBe(true);
+    expect(hbss?.components.some((c) => c.name.includes('MgSO₄'))).toBe(true);
+    expect(hbss?.components.find((c) => c.name.includes('NaHCO₃'))?.amount).toBe('0.35 g');
+    expect(hbss?.notes?.join(' ')).toContain('严禁高压灭菌');
+
+    const hbssCmf = byId.get('hbss-ca-mg-free');
+    expect(hbssCmf?.name).toContain('无 Ca²⁺/Mg²⁺');
+    expect(hbssCmf?.components.some((c) => /CaCl₂|MgCl₂|MgSO₄/.test(c.name))).toBe(false);
+    expect(hbssCmf?.notes?.join(' ')).toContain('严禁高压灭菌');
+
+    const dpbs = byId.get('dpbs');
+    expect(dpbs?.components.find((c) => c.name.includes('Na₂HPO₄'))?.amount).toBe('1.15 g');
+    expect(dpbs?.concentrationMultipliers).toEqual([1, 10]);
+
+    const ebss = byId.get('ebss');
+    expect(ebss?.components.find((c) => c.name.includes('NaHCO₃'))?.amount).toBe('2.2 g');
+
+    const mops = byId.get('mops-sds-running-buffer');
+    expect(mops?.concentrationMultipliers).toEqual([1, 20]);
+    expect(scaleBufferAmount(mops?.components.find((c) => c.name.includes('MOPS'))?.amount ?? '', 20)).toBe('209.2 g');
+
+    const mes = byId.get('mes-sds-running-buffer');
+    expect(mes?.concentrationMultipliers).toEqual([1, 20]);
+    expect(scaleBufferAmount(mes?.components.find((c) => c.name.includes('MES'))?.amount ?? '', 20)).toBe('195.2 g');
+
+    const edtaStock = byId.get('edta-stock');
+    expect(edtaStock?.components.find((c) => c.name.includes('Na₂EDTA·2H₂O'))?.amount).toBe('186.1 g');
+    expect(edtaStock?.components.some((c) => c.name.includes('NaOH'))).toBe(true);
+
+    const ponceau = byId.get('ponceau-s');
+    expect(ponceau?.components.find((c) => c.name.includes('Ponceau S'))?.amount).toBe('1 g');
+
+    const caps = byId.get('caps-transfer-buffer');
+    expect(caps?.concentrationMultipliers).toBeUndefined();
+    expect(caps?.components.find((c) => c.name.includes('CAPS'))?.amount).toBe('2.21 g');
+
+    const niNta = byId.get('ni-nta-purification-buffers');
+    expect(niNta?.components.some((c) => c.name.includes('咪唑'))).toBe(true);
+    expect(niNta?.notes?.join(' ')).toContain('严禁添加 EDTA');
+
+    const acsf = byId.get('acsf-buffer');
+    expect(acsf?.notes?.join(' ')).toContain('95% O₂ / 5% CO₂');
+
+    const percoll = byId.get('isotonic-percoll');
+    expect(percoll?.components.find((c) => c.name.includes('Percoll'))?.amount).toBe('90 mL');
+
+    const collagenase = byId.get('collagenase-digestion-buffer');
+    expect(collagenase?.components.some((c) => c.name.includes('含 Ca²⁺/Mg²⁺ 1× HBSS'))).toBe(true);
+    expect(collagenase?.notes?.join(' ')).toContain('严禁使用无钙镁');
+  });
+
+  it('matches buffer queries across Chinese/English aliases and hyphenless variants', () => {
+    const cases: Array<[string, string[]]> = [
+      ['HBSS', ['hbss', 'hbss-ca-mg-free']],
+      ['Hanks', ['hbss', 'hbss-ca-mg-free']],
+      ['汉克斯', ['hbss', 'hbss-ca-mg-free']],
+      ['无钙镁', ['hbss-ca-mg-free', 'dpbs']],
+      ['DPBS', ['dpbs', 'pbs']],
+      ['EBSS', ['ebss']],
+      ['MOPS', ['mops-sds-running-buffer']],
+      ['MES', ['mes-sds-running-buffer']],
+      ['Ponceau', ['ponceau-s']],
+      ['丽春红', ['ponceau-s']],
+      ['Laemmli', ['sds-loading']],
+      ['PBS-T', ['pbst']],
+      ['TBS-T', ['tbst']],
+      ['ACK', ['rbc-lysis-buffer']],
+      ['aCSF', ['acsf-buffer']],
+      ['Percoll', ['isotonic-percoll']],
+      ['胶原酶', ['collagenase-digestion-buffer']],
+    ];
+
+    for (const [query, expectedIds] of cases) {
+      const matchedIds = bufferSummaries.filter((b) => matchesBufferQuery(b, query)).map((b) => b.id);
+      for (const expectedId of expectedIds) {
+        expect(matchedIds, `query "${query}" should match ${expectedId}`).toContain(expectedId);
+      }
+    }
   });
 
   it('keeps shared protocol groups and buffer categories completely aligned with data', () => {
