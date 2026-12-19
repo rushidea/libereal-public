@@ -140,6 +140,14 @@ export function buildProductJsonLd(input: ProductJsonLdInput) {
   const image = input.imageUrl ? toAbsoluteCanonicalUrl(input.imageUrl) : undefined;
   const availability = input.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock';
   const seller = { '@id': `${origin}/#organization` };
+  // Owner-approved policy: reagent products do not accept non-defective returns;
+  // shipping terms vary per storage condition and are confirmed manually, so shippingDetails is intentionally omitted.
+  const hasMerchantReturnPolicy = {
+    '@type': 'MerchantReturnPolicy',
+    applicableCountry: 'CN',
+    returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+    merchantReturnLink: canonicalSiteUrl('/legal/sales-terms'),
+  };
 
   const positivePrices = [
     input.guestDisplayPrice.salePrice,
@@ -173,6 +181,7 @@ export function buildProductJsonLd(input: ProductJsonLdInput) {
       availability,
       url: canonicalUrl,
       seller,
+      hasMerchantReturnPolicy,
     };
   } else {
     jsonLd.offers = {
@@ -183,6 +192,7 @@ export function buildProductJsonLd(input: ProductJsonLdInput) {
       itemCondition: 'https://schema.org/NewCondition',
       url: canonicalUrl,
       seller,
+      hasMerchantReturnPolicy,
     };
   }
 

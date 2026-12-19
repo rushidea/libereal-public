@@ -46,9 +46,9 @@ describe('standalone product route identity', () => {
     }
     const metadata = await generateMetadata(route());
     const tree = await ProductDetailPage(route());
-    const children = tree.props.children as ReactElement<{ data?: Record<string, unknown>; product?: { catalogNumber: string; displayPrice?: { salePrice: number } } }>[];
-    const client = children.find((child) => child.type === ProductDetailClient)!;
-    const productLd = children.find((child) => child.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data!;
+    const children = tree.props.children as Array<ReactElement<{ data?: Record<string, unknown>; product?: { catalogNumber: string; displayPrice?: { salePrice: number } } }> | null>;
+    const client = children.find((child) => child?.type === ProductDetailClient)!;
+    const productLd = children.find((child) => child?.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data!;
     const path = '/products/SAMPLE%2FT?brand=Sample%20Brand';
     expect(metadata.title).toEqual({ absolute: expect.stringContaining('SAMPLE/T') });
     expect(metadata.alternates?.canonical).toEqual(expect.stringContaining(path));
@@ -64,10 +64,10 @@ describe('standalone product route identity', () => {
       where.catalogNumber === record.catalogNumber ? [{ ...record, price: 0, originalPrice: null, promotionalPrice: 80, pricingMode: 'inquiry' }] : []
     ));
     const tree = await ProductDetailPage(route());
-    const children = tree.props.children as ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { hasPrice: boolean } } }>[];
-    const productLd = children.find((child) => child.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data!;
-    const client = children.find((child) => child.type === ProductDetailClient)!;
-    expect(productLd).not.toHaveProperty('offers');
+    const children = tree.props.children as Array<ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { hasPrice: boolean } } }> | null>;
+    const productLd = children.find((child) => child?.type === JsonLd && child.props.data?.['@type'] === 'Product');
+    const client = children.find((child) => child?.type === ProductDetailClient)!;
+    expect(productLd).toBeUndefined();
     expect(client.props.product?.displayPrice?.hasPrice).toBe(false);
   });
 
@@ -77,10 +77,10 @@ describe('standalone product route identity', () => {
       where.catalogNumber === record.catalogNumber ? [{ ...record, brandRecordId: 'brand-protected', price: 100, pricingMode: 'fixed' }] : []
     ));
     const tree = await ProductDetailPage(route());
-    const children = tree.props.children as ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { hasPrice: boolean } } }>[];
-    const productLd = children.find((child) => child.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data!;
-    const client = children.find((child) => child.type === ProductDetailClient)!;
-    expect(productLd).not.toHaveProperty('offers');
+    const children = tree.props.children as Array<ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { hasPrice: boolean } } }> | null>;
+    const productLd = children.find((child) => child?.type === JsonLd && child.props.data?.['@type'] === 'Product');
+    const client = children.find((child) => child?.type === ProductDetailClient)!;
+    expect(productLd).toBeUndefined();
     expect(client.props.product?.displayPrice?.hasPrice).toBe(false);
   });
 
@@ -94,10 +94,10 @@ describe('standalone product route identity', () => {
         : []
     ));
     let tree = await ProductDetailPage(route());
-    let children = tree.props.children as ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { salePrice: number; hasPrice: boolean; isPromo: boolean } } }>[];
-    expect(children.find((child) => child.type === ProductDetailClient)!.props.product?.displayPrice)
+    let children = tree.props.children as Array<ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { salePrice: number; hasPrice: boolean; isPromo: boolean } } }> | null>;
+    expect(children.find((child) => child?.type === ProductDetailClient)!.props.product?.displayPrice)
       .toMatchObject({ salePrice: 70, hasPrice: true, isPromo: false });
-    expect(children.find((child) => child.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data?.offers)
+    expect(children.find((child) => child?.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data?.offers)
       .toMatchObject({ price: 70 });
 
     db.product.findMany.mockImplementation(async ({ where }) => (
@@ -106,10 +106,10 @@ describe('standalone product route identity', () => {
         : []
     ));
     tree = await ProductDetailPage(route());
-    children = tree.props.children as ReactElement<{ data?: Record<string, unknown>; product?: { displayPrice?: { salePrice: number; hasPrice: boolean; isPromo: boolean } } }>[];
-    expect(children.find((child) => child.type === ProductDetailClient)!.props.product?.displayPrice)
+    children = tree.props.children as typeof children;
+    expect(children.find((child) => child?.type === ProductDetailClient)!.props.product?.displayPrice)
       .toMatchObject({ salePrice: 50, hasPrice: true, isPromo: true });
-    expect(children.find((child) => child.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data?.offers)
+    expect(children.find((child) => child?.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data?.offers)
       .toMatchObject({ price: 50 });
 
     db.brand.findMany.mockResolvedValue([{
@@ -117,8 +117,7 @@ describe('standalone product route identity', () => {
     }]);
     tree = await ProductDetailPage(route());
     children = tree.props.children as typeof children;
-    expect(children.find((child) => child.type === ProductDetailClient)!.props.product?.displayPrice?.hasPrice).toBe(false);
-    expect(children.find((child) => child.type === JsonLd && child.props.data?.['@type'] === 'Product')!.props.data)
-      .not.toHaveProperty('offers');
+    expect(children.find((child) => child?.type === ProductDetailClient)!.props.product?.displayPrice?.hasPrice).toBe(false);
+    expect(children.find((child) => child?.type === JsonLd && child.props.data?.['@type'] === 'Product')).toBeUndefined();
   });
 });

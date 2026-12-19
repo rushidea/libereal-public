@@ -59,7 +59,14 @@ describe('buildProductJsonLd', () => {
       priceCurrency: 'CNY',
       itemCondition: 'https://schema.org/NewCondition',
       seller: { '@id': expect.stringContaining('/#organization') },
+      hasMerchantReturnPolicy: {
+        '@type': 'MerchantReturnPolicy',
+        applicableCountry: 'CN',
+        returnPolicyCategory: 'https://schema.org/MerchantReturnNotPermitted',
+        merchantReturnLink: expect.stringContaining('/legal/sales-terms'),
+      },
     });
+    expect(priced?.offers).not.toHaveProperty('shippingDetails');
 
     const inquiry = buildProductJsonLd({
       name: 'Custom Antibody',

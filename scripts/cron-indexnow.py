@@ -55,6 +55,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Include core static landing pages and categories in the submission batch.",
     )
+    parser.add_argument(
+        "--no-write-key-file",
+        action="store_true",
+        help="Do not write IndexNow key files under public/ (use when served dynamically).",
+    )
     return parser.parse_args()
 
 
@@ -72,7 +77,7 @@ def load_env(path: Path) -> dict[str, str]:
 
 
 def env_get(env: dict[str, str], key: str) -> str:
-    return env.get(key, "").strip()
+    return (env.get(key) or os.environ.get(key) or "").strip()
 
 
 def hostname_only(raw: str) -> str:
@@ -275,7 +280,7 @@ def main() -> int:
     token = env_get(env, "BAIDU_PUSH_TOKEN")
     site = hostname_only(env_get(env, "BAIDU_PUSH_SITE") or ORIGIN)
     db_path = env_get(env, "DATABASE_PATH") or str(app_root / "prisma" / "dev.db")
-    if key:
+    if key and not args.no_write_key_file:
         public_dir = app_root / "public"
         write_key_file(public_dir / "indexnow-key.txt", key)
         write_key_file(public_dir / f"{key}.txt", key)
