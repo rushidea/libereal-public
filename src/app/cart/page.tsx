@@ -287,14 +287,13 @@ export default function CartPage() {
                             : badge.rebatePct > 0
                               ? calculateEstimatedRebatePoints(Math.round((lineTotal ?? 0) * 100), badge.rebatePct / 100)
                               : 0;
+                        if (!badge.greenTierLabel || estLinePoints <= 0) return null;
                         return (
                           <div className="mt-1 flex flex-wrap gap-1.5">
                             <span
                               className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums ${POINTS_BADGE_TONE_CLASSES[badge.badgeGroup]}`}
                             >
-                              {badge.badgeLabel}
-                              {badge.maxRedemptionCapPct > 0 ? ` · 最高抵扣${badge.maxRedemptionCapPct}%` : ''}
-                              {estLinePoints > 0 ? ` · 预计获得 ${formatPoints(estLinePoints)} Green Point` : ''}
+                              {badge.greenTierLabel} · 预计获得 {formatPoints(estLinePoints)} Green Points
                             </span>
                           </div>
                         );

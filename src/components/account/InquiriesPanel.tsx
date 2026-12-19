@@ -305,7 +305,7 @@ export function QuoteReviewDialog({
             {normalizeOrderPaymentMethod(confirmed.paymentMethod) === 'bank_transfer' && (confirmed.invoiceTitle || confirmed.invoiceTaxId) && (
               <div className="mb-3 rounded-lg border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] px-3 py-2 text-[length:var(--type-meta)] text-[var(--brand-color-text)]">
                 <p>发票抬头：{confirmed.invoiceTitle || '—'}</p>
-                <p className="mt-0.5 font-mono">组织机构代码：{confirmed.invoiceTaxId || '—'}</p>
+                <p className="mt-0.5 font-mono">统一社会信用代码（税号）：{confirmed.invoiceTaxId || '—'}</p>
               </div>
             )}
             <LegalConsentChecklist context="checkout" acceptedIds={acceptedIds} onChange={setAcceptedIds} onRequiredIdsChange={setRequiredIds} />

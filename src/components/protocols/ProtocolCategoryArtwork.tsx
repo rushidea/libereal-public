@@ -188,8 +188,9 @@ export function ProtocolDetailMobileBanner({ category }: { category: string }) {
 }
 
 /**
- * Desktop (>=640px) right-aligned editorial illustration backdrop inside the Protocol Detail header card.
- * Hidden on mobile (handled by ProtocolDetailMobileBanner) and hidden during print for pure text clarity.
+ * Desktop (>=640px) and Print right-aligned editorial illustration inside the Protocol Detail header card.
+ * Hidden only on mobile screen (where ProtocolDetailMobileBanner renders above the title),
+ * and explicitly enabled in @media print (`print:block`) so printed protocols include the illustration.
  */
 export function ProtocolDetailHeroBackdrop({ category }: { category: string }) {
   const artworkSrc = getProtocolCategoryArtworkSrc(category);
@@ -197,15 +198,16 @@ export function ProtocolDetailHeroBackdrop({ category }: { category: string }) {
 
   return (
     <div
-      data-print-hide="true"
+      data-print-artwork="true"
       aria-hidden="true"
-      className="pointer-events-none absolute inset-y-0 right-0 hidden w-[40%] select-none mix-blend-multiply [mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_32%,rgba(0,0,0,0.92)_84%)] dark:mix-blend-screen sm:block print:hidden"
+      className="pointer-events-none absolute inset-y-0 right-0 hidden w-[40%] select-none mix-blend-multiply [mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_32%,rgba(0,0,0,0.92)_84%)] dark:mix-blend-screen sm:block print:block print:w-[38%]"
     >
       <Image
         src={artworkSrc}
         alt=""
         fill
         unoptimized
+        loading="eager"
         className="protocol-editorial-art-img object-cover object-right"
       />
     </div>

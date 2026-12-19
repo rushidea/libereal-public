@@ -22,7 +22,7 @@ import { POST as ship } from '@/app/api/admin/orders/[id]/shipments/route';
 import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 
 const mocks = vi.hoisted(() => ({ admin: vi.fn(), consume: vi.fn() }));
-vi.mock('@/lib/session', () => ({ requireAdmin: mocks.admin }));
+vi.mock('@/lib/session', () => ({ requireAdmin: mocks.admin, getAdminPermissions: vi.fn(async () => ['orders.read', 'orders.write']) }));
 vi.mock('@/lib/security/security-step-up', () => ({ consumeSecurityStepUpGrant: mocks.consume }));
 
 const productId = 'p';

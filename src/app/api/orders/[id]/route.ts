@@ -22,14 +22,13 @@ import { CustomerUnavailableProductError } from '@/lib/product-visibility';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
 import { refundOrderPointsProportionally, requirePointsRefund, POINTS_REFUND_FAILED } from '@/lib/points-checkout-service';
 import {
-  commitOrderDualWalletAllocation,
   creditOrderPendingRebatePoints,
-  previewDualWalletCheckout,
+  getOrderRebateSettlementOverview,
+  recalculateOrderDualWallet,
   releaseUnpaidOrderDualWalletHold,
   reverseAllOrderDualWalletLinesOnCancel,
 } from '@/lib/points-dual-wallet-service';
-import { buildDualWalletAdjustments, buildDualWalletPreviewLines, validateDualWalletPaymentCompatibility } from '@/lib/points-dual-wallet-checkout';
-import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
+import { validateDualWalletPaymentCompatibility } from '@/lib/points-dual-wallet-checkout';
 import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { customerCanReadOrder } from '@/lib/customer-order-access';
 import { requireOrganizationPermission } from '@/lib/organization-service';
@@ -109,6 +108,9 @@ export async function GET(
     const creditReviewPending = order.status === 'pending'
       && isPostDeliveryPaymentMethod(order.paymentMethod)
       && order.events.some((event) => event.type === 'credit_review_required');
+    const rebateSettlement = order.rebatePointsPolicyVersion
+      ? await getOrderRebateSettlementOverview(prisma, order)
+      : null;
     return NextResponse.json({
       ...rest,
       receivable: undefined,
@@ -123,6 +125,7 @@ export async function GET(
       payment: getAlipayPaymentSummary(order, getLatestAlipayAttempt(paymentAttempts)),
       ownerPrepaySettlement: settlementViews.get(order.id) ?? null,
       creditReviewPending,
+      rebateSettlementStatus: rebateSettlement?.status ?? null,
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     console.error('[order GET] error:', err);
@@ -480,81 +483,17 @@ export async function PATCH(
           }, tx);
         }
         if (replacementItems && hadDualWallet && !isInactiveOrderStatus(body.status) && order.customerId) {
-          const updatedWithLines = updated as typeof updated & {
-            orderItems: Array<{ id: string; position: number; productId: string | null; unitPrice: number; quantity: number; metadata: string | null }>;
-            adjustments: Array<{ type: string; amount: number }>;
-          };
-          const couponDiscountYuan = updatedWithLines.adjustments
-            .filter((adj) => adj.type === 'coupon')
-            .reduce((sum, adj) => sum + Math.max(0, -adj.amount), 0);
-          const dualLines = buildDualWalletPreviewLines({
-            items: updatedWithLines.orderItems.map((item) => ({
-              productId: item.productId,
-              variantId: readVariantId(item as unknown as Record<string, unknown>),
-              quantity: item.quantity,
-              lineTotal: item.unitPrice * item.quantity,
-            })),
-            couponDiscountYuan,
-            inquiryQuoteConfirmed: Boolean(order.inquiryId),
-          });
-          let preview = await previewDualWalletCheckout(tx, {
-            userId: order.customerId,
-            policy: getActivePointsTierPolicy(),
-            lines: dualLines,
-            requestedRebatePoints: priorRebatePointsUsed,
-            requestedCashWalletCents: priorCashWalletCentsUsed,
-            walletSource: priorWalletSource,
-            useGroupWallets: priorWalletSource === 'group',
-          });
-          if (!preview.ok && priorRebatePointsUsed === 0 && priorCashWalletCentsUsed === 0) {
-            preview = await previewDualWalletCheckout(tx, {
-              userId: order.customerId,
-              policy: getActivePointsTierPolicy(),
-              lines: dualLines,
-              requestedRebatePoints: 0,
-              requestedCashWalletCents: 0,
-              walletSource: 'personal',
-              useGroupWallets: false,
-            });
-          }
-          if (!preview.ok) throw new Error('DUAL_WALLET_ORDER_ITEMS_LOCKED');
-
-          const dualAdjustments = buildDualWalletAdjustments(preview.allocation);
-          if (dualAdjustments.length > 0) {
-            await tx.orderAdjustment.createMany({
-              data: dualAdjustments.map((adj) => ({
-                orderId: id,
-                type: adj.type,
-                label: adj.label,
-                amount: adj.amount,
-                reason: adj.reason ?? null,
-              })),
-            });
-          }
-          const finalAmounts = calculateOrderAmounts(
-            updatedWithLines.orderItems.map((item) => ({ unitPrice: item.unitPrice, quantity: item.quantity })),
-            [...updatedWithLines.adjustments, ...dualAdjustments],
-          );
-          await tx.order.update({
-            where: { id },
-            data: {
-              subtotal: finalAmounts.subtotal,
-              adjustmentTotal: finalAmounts.adjustmentTotal,
-              total: finalAmounts.total,
+          await recalculateOrderDualWallet(tx, {
+            orderId: id,
+            actorUserId: user.id,
+            reason: '管理员修改订单商品后重算积分',
+            priorHoldOverride: {
+              rebatePointsUsed: priorRebatePointsUsed,
+              cashWalletCentsUsed: priorCashWalletCentsUsed,
+              walletSource: priorWalletSource,
+              alreadyReleased: true,
             },
           });
-          const lineIdToOrderItemId = new Map(
-            updatedWithLines.orderItems.map((oi) => [`L${oi.position}`, oi.id]),
-          );
-          const committed = await commitOrderDualWalletAllocation(tx, {
-            orderId: id,
-            userId: order.customerId,
-            groupId: preview.groupId,
-            allocation: preview.allocation,
-            lineIdToOrderItemId,
-            reason: '管理员修改订单商品后重算积分',
-          });
-          if (!committed.ok) throw new Error('DUAL_WALLET_ORDER_ITEMS_LOCKED');
         }
         if (confirmedLineWarnings.length > 0) {
           await writeAuditLog({
@@ -676,7 +615,7 @@ export async function PATCH(
     if (err instanceof CustomerUnavailableProductError) {
       return NextResponse.json({ error: err.customerMessage, code: 'CATALOG_LINE_UNAVAILABLE' }, { status: 409 });
     }
-    if (['CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'CREDIT_USER_NOT_FOUND', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INVENTORY_CATALOG_UNRESOLVED', 'INVENTORY_PRODUCT_NOT_FOUND', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT', 'ORDER_ITEMS_LOCKED', 'DUAL_WALLET_ORDER_ITEMS_LOCKED', 'SHIPMENT_REQUIRED'].includes(message)) {
+    if (['CREDIT_LIMIT_EXCEEDED', 'CREDIT_ACCOUNT_SUSPENDED', 'CREDIT_USER_NOT_FOUND', 'RECEIVABLE_NOT_FOUND', 'INVALID_ORDER_TRANSITION', 'INVENTORY_CATALOG_UNRESOLVED', 'INVENTORY_PRODUCT_NOT_FOUND', 'INSUFFICIENT_AVAILABLE_INVENTORY', 'VARIANT_INSUFFICIENT_STOCK', 'ALIPAY_PAYMENT_REQUIRED', 'PAID_ORDER_REFUND_REQUIRED', 'ORDER_CANCELLATION_CONFLICT', 'ORDER_ITEMS_LOCKED', 'DUAL_WALLET_ORDER_ITEMS_LOCKED', 'DUAL_WALLET_REDEEM_CAP_EXCEEDED', 'DUAL_WALLET_RECALC_CONFLICT', 'SHIPMENT_REQUIRED'].includes(message)) {
       return NextResponse.json({ error: message }, { status: 409 });
     }
     if (['INVALID_ORDER_STATUS', 'INVALID_ORDER_AMOUNT'].includes(message)) return NextResponse.json({ error: message }, { status: 400 });

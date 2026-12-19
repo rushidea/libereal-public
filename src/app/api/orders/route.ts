@@ -28,6 +28,8 @@ import {
   buildDualWalletRevisionPoints,
   parseDualWalletCheckoutIntent,
   resolveCartPromoGroupIds,
+  resolveCouponInScopeFlags,
+  resolveUnifiedPromoGroupIds,
   toCustomerSafeDualWalletSummary,
   validateDualWalletPaymentCompatibility,
 } from '@/lib/points-dual-wallet-checkout';
@@ -118,7 +120,7 @@ async function unifiedOrderItems(
   rawItems: PriceLookupItem[],
   userId: string,
   excludedPromotionIds?: string[],
-): Promise<{ verifiedItems: Array<import('@/lib/pricing').VerifiedItem & { sourceIndex: number }>; verifiedSubtotal: number; mismatchedCount: number; evidenceHash: string }> {
+): Promise<{ verifiedItems: Array<import('@/lib/pricing').VerifiedItem & { sourceIndex: number }>; verifiedSubtotal: number; mismatchedCount: number; evidenceHash: string; multiLinePromotionIds: Set<string> }> {
   const build = async (tx: import('@prisma/client').Prisma.TransactionClient) => {
     const identities: UnifiedPricingIdentity[] = [];
     for (const item of rawItems) identities.push((await resolveIdentities(tx, { lines: [{ productId: item.productId, catalogNumber: item.catalogNumber,
@@ -200,7 +202,25 @@ async function unifiedOrderItems(
       }
     }
     rows.sort((a, b) => a.sourceIndex - b.sourceIndex || b.unitPrice - a.unitPrice);
-    return { verifiedItems: rows, verifiedSubtotal: Number(verifiedSubtotalCents) / 100, mismatchedCount: 0, evidenceHash: snapshot.evidenceHash };
+    const multiLinePromotionIds = new Set<string>();
+    for (const promotion of snapshot.evidence.promotions) {
+      let multiGroup = false;
+      try {
+        const def = typeof promotion.ruleDefinition === 'string'
+          ? JSON.parse(promotion.ruleDefinition) as { groups?: unknown[] }
+          : (promotion.ruleDefinition as { groups?: unknown[] } | null);
+        if (Array.isArray(def?.groups) && def.groups.length > 1) multiGroup = true;
+      } catch { /* ignore malformed ruleDefinition */ }
+      if (multiGroup || ['bundle', 'gift', 'addon', 'buy_n_get_m'].includes(promotion.type)) {
+        multiLinePromotionIds.add(promotion.id);
+      }
+    }
+    for (const rule of snapshot.evidence.legacyCartPromotions ?? []) {
+      if (['gift', 'addon', 'bundle', 'buy_n_get_m'].includes(rule.type)) {
+        multiLinePromotionIds.add(rule.id);
+      }
+    }
+    return { verifiedItems: rows, verifiedSubtotal: Number(verifiedSubtotalCents) / 100, mismatchedCount: 0, evidenceHash: snapshot.evidenceHash, multiLinePromotionIds };
   };
   if ('$transaction' in client) return (client as typeof prisma).$transaction((tx) => build(tx));
   return build(client as import('@prisma/client').Prisma.TransactionClient);
@@ -652,12 +672,19 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     let pointsRevisionValue: { personalPoints: number; groupPoints: number; pointsDiscount: number } | null = null;
 
     if (dualIntent.mode === 'dual_wallet') {
-      const promoGroupIds = resolveCartPromoGroupIds(promoLines, promoEvals);
+      const multiLinePromotionIds = 'multiLinePromotionIds' in priced
+        ? (priced.multiLinePromotionIds as Set<string>)
+        : undefined;
+      const promoGroupIds = dependencies.ready
+        ? resolveUnifiedPromoGroupIds(verifiedItems, promoLines, multiLinePromotionIds)
+        : resolveCartPromoGroupIds(promoLines, promoEvals);
+      const couponInScope = couponAdjustment ? resolveCouponInScopeFlags(promoLines, couponRuleConfig) : undefined;
       const dualLines = buildDualWalletPreviewLines({
         items: verifiedItems,
         lineDiscounts: promoComputation.lineDiscounts,
         promoGroupIds,
         couponDiscountYuan: couponAdjustment ? -couponAdjustment.amount : 0,
+        couponInScope,
       });
       const preview = await previewDualWalletCheckout(prisma, {
         userId: session.user.id as string,

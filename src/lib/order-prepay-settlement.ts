@@ -27,6 +27,8 @@ import {
   buildDualWalletAdjustments,
   buildDualWalletPreviewLines,
   parseDualWalletCheckoutIntent,
+  resolveCouponInScopeFlags,
+  sumOrderMerchandiseDiscountYuan,
   toCustomerSafeDualWalletSummary,
   validateDualWalletPaymentCompatibility,
   type CustomerSafeDualWalletSummary,
@@ -511,6 +513,11 @@ async function resolveCoupon(
       amount: -evaluation.adjustments[0].amount,
       reason: `券码 ${instance.code}${instance.coupon.stackable ? '（可叠加）' : ''} · ${formatCouponScopeLabel(scope)}`,
     } satisfies CheckoutAdjustment,
+    couponRuleConfig: {
+      couponType: config.couponType,
+      scope: config.scope,
+      promotionPolicy: config.promotionPolicy,
+    } satisfies Pick<CouponRuleConfig, 'couponType' | 'scope' | 'promotionPolicy'>,
     scopedSubtotal: typeof details?.subtotal === 'number' ? details.subtotal : 0,
     promotionValidation: promotionPolicy ? {
       promotionPolicyFingerprint: JSON.stringify(promotionPolicy),
@@ -534,6 +541,22 @@ async function resolveCoupon(
         };
       }),
     } : undefined,
+  };
+}
+
+async function bookedCouponRuleConfig(
+  db: Db,
+  orderId: string,
+): Promise<Pick<CouponRuleConfig, 'couponType' | 'scope' | 'promotionPolicy'> | undefined> {
+  const instance = await db.couponInstance.findFirst({
+    where: { redeemedOrderId: orderId, status: 'used' },
+    include: { coupon: true },
+  });
+  if (!instance) return undefined;
+  return {
+    couponType: instance.coupon.type as CouponRuleConfig['couponType'],
+    scope: parseCouponScope(instance.coupon.scopeType, instance.coupon.scopeTargets),
+    promotionPolicy: configuredCouponPromotionPolicy(),
   };
 }
 
@@ -698,6 +721,7 @@ async function quoteDualWalletPrepayAmounts(
   dualIntent: { requestedRebatePoints: number; requestedCashWalletCents: number; walletSource: DualWalletSource; useGroupWallets: boolean },
   couponAdjustment: CheckoutAdjustment | null,
   creditHeldDualWallet: boolean,
+  couponRuleConfig?: Pick<CouponRuleConfig, 'couponType' | 'scope' | 'promotionPolicy'>,
 ): Promise<{
   amounts: { subtotal: number; adjustmentTotal: number; total: number };
   adjustments: CheckoutAdjustment[];
@@ -735,6 +759,11 @@ async function quoteDualWalletPrepayAmounts(
     throw error;
   }
 
+  const orderCouponLines = couponAdjustment && couponRuleConfig ? await couponLines(db, order) : [];
+  const couponInScope = couponAdjustment && couponRuleConfig
+    ? resolveCouponInScopeFlags(orderCouponLines, couponRuleConfig)
+    : undefined;
+  const orderDiscountYuan = sumOrderMerchandiseDiscountYuan(preserved);
   const dualLines = buildDualWalletPreviewLines({
     items: order.orderItems.map((item) => ({
       productId: item.productId,
@@ -743,6 +772,8 @@ async function quoteDualWalletPrepayAmounts(
       lineTotal: item.unitPrice * item.quantity,
     })),
     couponDiscountYuan: couponAdjustment ? -couponAdjustment.amount : 0,
+    couponInScope,
+    orderDiscountYuan,
     inquiryQuoteConfirmed: true,
   });
 
@@ -906,7 +937,11 @@ export async function previewOrderPrepaySettlement(actor: PrepaySettlementActor,
   const dualParams = resolveDualWalletPrepayParams(order, input);
   const keepingCoupon = selection.couponCode !== '' && selection.couponCode === currentCouponCode;
   const coupon = keepingCoupon
-    ? { adjustment: bookedCouponAdjustment(order), scopedSubtotal: 0 }
+    ? {
+        adjustment: bookedCouponAdjustment(order),
+        scopedSubtotal: 0,
+        couponRuleConfig: await bookedCouponRuleConfig(prisma, order.id),
+      }
     : await resolveCoupon(prisma, {
       code: selection.couponCode,
       userId: order.customerId as string,
@@ -922,6 +957,7 @@ export async function previewOrderPrepaySettlement(actor: PrepaySettlementActor,
       dualParams,
       coupon.adjustment,
       order.rebatePointsPolicyVersion != null,
+      coupon.couponRuleConfig,
     );
     const dualWallet: CustomerSafeDualWalletSummary = toCustomerSafeDualWalletSummary(quotedDual.allocation);
     return {
@@ -1011,7 +1047,11 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
 
       const keepingCouponPreview = selection.couponCode !== '' && selection.couponCode === currentCouponCode;
       const previewCoupon = keepingCouponPreview
-        ? { adjustment: bookedCouponAdjustment(order), scopedSubtotal: 0 }
+        ? {
+            adjustment: bookedCouponAdjustment(order),
+            scopedSubtotal: 0,
+            couponRuleConfig: await bookedCouponRuleConfig(tx, order.id),
+          }
         : await resolveCoupon(tx, {
           code: selection.couponCode,
           userId: order.customerId as string,
@@ -1025,6 +1065,7 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
         dualParams,
         previewCoupon.adjustment,
         order.rebatePointsPolicyVersion != null,
+        previewCoupon.couponRuleConfig,
       );
       const heldSplits = parseHeldDualWalletBalances(order);
       const splitsMatch =
@@ -1108,11 +1149,12 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
       const keepingCoupon = selection.couponCode !== '' && heldCouponCode === selection.couponCode;
       if (!keepingCoupon) await restoreRedeemedOrderCoupons(tx, releasedOrder.id);
 
-      let coupon: { adjustment: CheckoutAdjustment | null; scopedSubtotal: number; promotionValidation?: CouponPromotionValidationContext };
+      let coupon: { adjustment: CheckoutAdjustment | null; scopedSubtotal: number; promotionValidation?: CouponPromotionValidationContext; couponRuleConfig?: Pick<CouponRuleConfig, 'couponType' | 'scope' | 'promotionPolicy'> };
       if (keepingCoupon) {
         coupon = {
           adjustment: bookedCouponAdjustment(releasedOrder),
           scopedSubtotal: 0,
+          couponRuleConfig: await bookedCouponRuleConfig(tx, releasedOrder.id),
         };
       } else {
         const lines = await couponLines(tx, releasedOrder);
@@ -1125,7 +1167,7 @@ export async function applyOrderPrepaySettlement(actor: PrepaySettlementActor, o
         });
       }
 
-      const quotedDual = await quoteDualWalletPrepayAmounts(tx, releasedOrder, dualParams, coupon.adjustment, false);
+      const quotedDual = await quoteDualWalletPrepayAmounts(tx, releasedOrder, dualParams, coupon.adjustment, false, coupon.couponRuleConfig);
 
       const receivable = await tx.accountReceivable.findUnique({ where: { orderId: releasedOrder.id } });
       try {

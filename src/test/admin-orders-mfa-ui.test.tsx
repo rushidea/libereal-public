@@ -322,7 +322,8 @@ describe('Admin orders MFA step-up flow', () => {
     }));
     render(<AdminOrdersPage />);
     fireEvent.click((await screen.findAllByText(order.id))[0]);
-    expect(await screen.findByText(/蓝色积分 · 已用 1.11 蓝分/)).toBeVisible();
+    expect(await screen.findByText('蓝色积分')).toBeVisible();
+    expect(screen.getByText(/已用 1\.11 蓝分/)).toBeVisible();
     expect(screen.queryByPlaceholderText('按退款金额退积分')).toBeNull();
     fireEvent.change(screen.getByLabelText('选择订单行'), { target: { value: 'item-1' } });
     fireEvent.change(screen.getByLabelText('退货数量'), { target: { value: '1' } });
