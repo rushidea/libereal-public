@@ -1,6 +1,8 @@
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import { ResearchTrendWetLabLinks } from '@/components/protocols/CrossModuleLinks';
 import SiteFooter from '@/components/SiteFooter';
+import { getWetLabLinksForResearchTrend } from '@/data/knowledge-cross-links';
 import type { ResearchTopicStructuredEvidence } from '@/data/knowledge/research-trends-b07-evidence';
 import type { getResearchDeepDiveTopicBySlug } from '@/data/knowledge/research-trends-deep-dive';
 import { researchTrendsSnapshot } from '@/data/knowledge/research-trends';
@@ -294,6 +296,15 @@ export default function ResearchTopicMiniReview({
             <MiniReviewChapter chapter={methodsChapter} intro="下表汇总各方法学路径的测量对象、适用问题与主要局限；展开条目可查阅样本设计与质控要点。">
               <MethodOverviewTable methods={methods} />
               <MiniReviewMethodDetails methods={methods} referenceById={referenceById} />
+              {(() => {
+                const wetLabLinks = getWetLabLinksForResearchTrend(topic.topic_id);
+                return (
+                  <ResearchTrendWetLabLinks
+                    protocols={wetLabLinks.protocols}
+                    buffers={wetLabLinks.buffers}
+                  />
+                );
+              })()}
             </MiniReviewChapter>
 
             {applicationsChapter ? (
