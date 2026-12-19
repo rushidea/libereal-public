@@ -437,7 +437,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
                   <h2
                     className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}
                   >
-                    关联标准实验方案
+                    相关标准适用方案
                   </h2>
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">

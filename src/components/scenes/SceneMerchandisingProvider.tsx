@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -13,13 +14,16 @@ import type { SceneMerchandisingPayload } from '@/lib/scene-merchandising';
 export type SceneMerchandisingContextValue = {
   data: SceneMerchandisingPayload | null;
   loading: boolean;
+  refreshing: boolean;
   error: boolean;
+  refresh: () => void;
 };
 
 type FetchState = {
   slug: string;
   data: SceneMerchandisingPayload | null;
   loading: boolean;
+  refreshing: boolean;
   error: boolean;
 };
 
@@ -28,7 +32,9 @@ const SceneMerchandisingContext = createContext<SceneMerchandisingContextValue |
 const EMPTY_MERCHANDISING_CONTEXT: SceneMerchandisingContextValue = {
   data: null,
   loading: false,
+  refreshing: false,
   error: false,
+  refresh: () => {},
 };
 
 function isMerchandisingPayload(
@@ -53,17 +59,29 @@ export function SceneMerchandisingProvider({
   sceneSlug: string;
   children: ReactNode;
 }) {
+  const [refreshTick, setRefreshTick] = useState(0);
   const [state, setState] = useState<FetchState>(() => ({
     slug: sceneSlug,
     data: null,
     loading: true,
+    refreshing: false,
     error: false,
   }));
 
+  const refresh = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      refreshing: true,
+      error: false,
+    }));
+    setRefreshTick((tick) => tick + 1);
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
+    const rotateQuery = refreshTick > 0 ? `?rotate=${Date.now()}` : '';
 
-    fetch(`/api/scenes/${encodeURIComponent(sceneSlug)}/merchandising`, {
+    fetch(`/api/scenes/${encodeURIComponent(sceneSlug)}/merchandising${rotateQuery}`, {
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -82,34 +100,38 @@ export function SceneMerchandisingProvider({
           slug: sceneSlug,
           data: payload,
           loading: false,
+          refreshing: false,
           error: false,
         });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setState({
+        setState((prev) => ({
           slug: sceneSlug,
-          data: null,
+          data: prev.slug === sceneSlug ? prev.data : null,
           loading: false,
+          refreshing: false,
           error: true,
-        });
+        }));
       });
 
     return () => {
       controller.abort();
     };
-  }, [sceneSlug]);
+  }, [sceneSlug, refreshTick]);
 
   const value = useMemo<SceneMerchandisingContextValue>(() => {
     if (state.slug !== sceneSlug) {
-      return { data: null, loading: true, error: false };
+      return { data: null, loading: true, refreshing: false, error: false, refresh };
     }
     return {
       data: state.data,
       loading: state.loading,
+      refreshing: state.refreshing,
       error: state.error,
+      refresh,
     };
-  }, [sceneSlug, state]);
+  }, [sceneSlug, state, refresh]);
 
   return (
     <SceneMerchandisingContext.Provider value={value}>

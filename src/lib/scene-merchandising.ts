@@ -47,8 +47,8 @@ export type SceneSwapSearchOptions = {
   limit?: number;
 };
 
-const SLOT_CANDIDATE_LIMIT = 12;
-const SLOT_DISPLAY_LIMIT = 4;
+const SLOT_CANDIDATE_LIMIT = 24;
+const SLOT_DISPLAY_LIMIT = 6;
 const FEATURED_TARGET_COUNT = 6;
 const PREP_CANDIDATE_LIMIT = 6;
 const MAX_STOCKED_BRANDS = 10;
@@ -247,14 +247,69 @@ function sanitizeToPublicProducts(
   return byId;
 }
 
-function selectFeaturedProducts(slotProductLists: Product[][]): Product[] {
+function createSeededRandom(seed: number): () => number {
+  let state = (seed >>> 0) || 1;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function rotateWithinQualityTiers(
+  items: ProductSearchItem[],
+  rotationSeed: number,
+): ProductSearchItem[] {
+  if (items.length <= 1) return items;
+  const rand = createSeededRandom(rotationSeed);
+  const tierGroups = new Map<number, ProductSearchItem[]>();
+
+  for (const item of items) {
+    const tier =
+      (hasRealProductImage(item.imageUrl) ? 4 : 0) +
+      (item.inStock ? 2 : 0) +
+      (isPromotionalCandidate(item) ? 1 : 0);
+    const group = tierGroups.get(tier);
+    if (group) {
+      group.push(item);
+    } else {
+      tierGroups.set(tier, [item]);
+    }
+  }
+
+  const orderedTiers = [...tierGroups.keys()].sort((a, b) => b - a);
+  const rotated: ProductSearchItem[] = [];
+
+  for (const tier of orderedTiers) {
+    const group = [...(tierGroups.get(tier) ?? [])];
+    for (let i = group.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = group[i];
+      group[i] = group[j];
+      group[j] = tmp;
+    }
+    rotated.push(...group);
+  }
+
+  return rotated;
+}
+
+function selectFeaturedProducts(slotProductLists: Product[][], slotOffset = 0): Product[] {
   const featured: Product[] = [];
   const seenIds = new Set<string>();
   const seenCatalogNumbers = new Set<string>();
-  const maxDepth = slotProductLists.reduce((max, list) => Math.max(max, list.length), 0);
+  const slotCount = slotProductLists.length;
+  if (slotCount === 0) return featured;
+  const normalizedOffset = ((slotOffset % slotCount) + slotCount) % slotCount;
+  const orderedLists = [
+    ...slotProductLists.slice(normalizedOffset),
+    ...slotProductLists.slice(0, normalizedOffset),
+  ];
+  const maxDepth = orderedLists.reduce((max, list) => Math.max(max, list.length), 0);
 
   for (let round = 0; round < maxDepth && featured.length < FEATURED_TARGET_COUNT; round += 1) {
-    for (const list of slotProductLists) {
+    for (const list of orderedLists) {
       if (featured.length >= FEATURED_TARGET_COUNT) break;
       const candidate = list[round];
       if (!candidate) continue;
@@ -357,7 +412,14 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
-export async function getSceneMerchandising(sceneSlug: string): Promise<SceneMerchandisingPayload> {
+export type SceneMerchandisingOptions = {
+  rotationSeed?: number;
+};
+
+export async function getSceneMerchandising(
+  sceneSlug: string,
+  options: SceneMerchandisingOptions = {},
+): Promise<SceneMerchandisingPayload> {
   const profile = getSceneMerchandisingProfile(sceneSlug);
   if (!profile) {
     return {
@@ -400,8 +462,15 @@ export async function getSceneMerchandising(sceneSlug: string): Promise<SceneMer
   );
   const prepTopByQueryKey = new Map<string, ProductSearchItem | null>(prepResults);
 
+  const effectiveSeed =
+    typeof options.rotationSeed === 'number' && Number.isFinite(options.rotationSeed)
+      ? Math.floor(options.rotationSeed)
+      : ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0);
+
   const allRawProducts: ProductSearchItem[] = [];
-  const trimmedSlotCandidates = slotCandidates.map((list) => list.slice(0, SLOT_DISPLAY_LIMIT));
+  const trimmedSlotCandidates = slotCandidates.map((list, idx) =>
+    rotateWithinQualityTiers(list, effectiveSeed + (idx + 1) * 7919).slice(0, SLOT_DISPLAY_LIMIT),
+  );
   for (const list of trimmedSlotCandidates) {
     allRawProducts.push(...list);
   }
@@ -420,7 +489,10 @@ export async function getSceneMerchandising(sceneSlug: string): Promise<SceneMer
       .filter((product): product is Product => Boolean(product)),
   }));
 
-  const featuredProducts = selectFeaturedProducts(slots.map((slot) => slot.products));
+  const featuredProducts = selectFeaturedProducts(
+    slots.map((slot) => slot.products),
+    effectiveSeed,
+  );
 
   const prepMatches: Record<string, Product> = {};
   for (const [itemId, query] of prepEntries) {
