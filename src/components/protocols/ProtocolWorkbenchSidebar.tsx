@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight, BookOpen, FlaskConical, Package } from 'lucide-react';
+import { ArrowRight, BookOpen, Compass, FlaskConical, Package } from 'lucide-react';
+import type { CrossLinkedScene } from '@/data/knowledge-cross-links';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export type LinkedBufferItem = {
@@ -27,6 +28,7 @@ export interface ProtocolWorkbenchSidebarProps {
   relatedBuffers: readonly LinkedBufferItem[];
   relatedTrends: readonly LinkedTrendItem[];
   relatedProducts?: readonly LinkedProductItem[];
+  relatedScenes?: readonly CrossLinkedScene[];
   category: string;
 }
 
@@ -34,10 +36,48 @@ export default function ProtocolWorkbenchSidebar({
   relatedBuffers,
   relatedTrends,
   relatedProducts,
+  relatedScenes,
   category,
 }: ProtocolWorkbenchSidebarProps) {
   return (
     <aside aria-label="实验配套资源" className="min-w-0 space-y-4 lg:sticky lg:top-24">
+      {relatedScenes && relatedScenes.length > 0 ? (
+        <section className={`${uiSurfaces.panel} min-w-0 p-5`}>
+          <h2
+            className={`mb-3 flex items-center gap-2 text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}
+          >
+            <Compass
+              className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
+              aria-hidden="true"
+            />
+            <span>所属实验场景工作台</span>
+          </h2>
+          <ul className="divide-y divide-[var(--brand-color-hairline)]">
+            {relatedScenes.map((scene) => (
+              <li key={scene.slug}>
+                <Link
+                  href={`/scenes/${scene.slug}`}
+                  className={`group flex min-h-[44px] items-center justify-between gap-3 py-2.5 text-[length:var(--type-card-body)] transition-colors hover:text-[var(--brand-color-text-interactive)] ${uiSurfaces.focusRing}`}
+                >
+                  <span className="min-w-0">
+                    <span className={`block truncate font-medium ${uiSurfaces.text} group-hover:text-[var(--brand-color-text-interactive)]`}>
+                      {scene.title}
+                    </span>
+                    <span className={`mt-0.5 block truncate text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
+                      {scene.eyebrow}
+                    </span>
+                  </span>
+                  <ArrowRight
+                    className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none ${uiSurfaces.textInteractive}`}
+                    aria-hidden="true"
+                  />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {relatedBuffers.length > 0 ? (
         <section className={`${uiSurfaces.panel} min-w-0 p-5`}>
           <h2
