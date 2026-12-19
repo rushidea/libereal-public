@@ -394,7 +394,7 @@ describe('Dual-wallet UI integration & badges', () => {
 
     // Select a non-alipay payment method and verify corporate invoice validation before filling fields
     fireEvent.click(screen.getByLabelText('对公转账'));
-    expect(screen.getByText(/请仔细核对发票抬头与组织机构代码/)).toBeVisible();
+    expect(screen.getByText(/请仔细核对发票抬头与 18 位统一社会信用代码/)).toBeVisible();
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /确认下单/ })).toBeEnabled();
     });
@@ -403,7 +403,7 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(screen.queryByRole('button', { name: '同意并确认提交' })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/发票抬头/), { target: { value: '合成测试大学' } });
-    fireEvent.change(screen.getByLabelText(/组织机构代码/), { target: { value: '91110000000000001X' } });
+    fireEvent.change(screen.getByLabelText(/统一社会信用代码/), { target: { value: '91110000000000001X' } });
     fireEvent.click(screen.getByRole('button', { name: /确认下单/ }));
     const confirmModalBtn = await screen.findByRole('button', { name: '同意并确认提交' });
     fireEvent.click(confirmModalBtn);
@@ -798,5 +798,47 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(screen.queryByText('实时毛利 / 成本')).toBeNull();
     expect(screen.queryByText('25.00%')).toBeNull();
     expect(screen.getByText('¥950.00 × 5%')).toBeVisible();
+  });
+
+  it('OrderDetailDrawer still renders the rebate card for historical pre-dual-wallet orders', () => {
+    const noop = () => {};
+    const asyncNoop = async () => {};
+    const legacyOrder: AdminOrderRecord = {
+      id: 'demo-seed-ORD-001',
+      email: 'legacy@example.com',
+      status: 'pending',
+      paymentMethod: 'bank_transfer',
+      subtotal: 500,
+      total: 500,
+      createdAt: '2026-12-18T17:51:05.000Z',
+      rebatePointsPolicyVersion: null,
+      items: [],
+      adjustments: [],
+      detailLoaded: true,
+    };
+
+    render(
+      <OrderDetailDrawer
+        order={legacyOrder}
+        detailError=""
+        archivedTab={false}
+        permissions={['orders.read']}
+        orderItems={legacyOrder.items}
+        setOrderItems={noop}
+        onClose={noop}
+        onRetryDetail={noop}
+        fetchData={asyncNoop}
+        updateOrderStatus={async () => null}
+        beginMfaStepUp={asyncNoop}
+        requestConfirmation={noop}
+        onArchiveOrder={noop}
+        onDeleteOrder={noop}
+        onRestoreOrder={noop}
+      />,
+    );
+
+    expect(screen.getByText('积分与返利明细')).toBeVisible();
+    expect(screen.getByText('历史订单（双钱包前）')).toBeVisible();
+    expect(screen.getByText(/本单创建于双钱包上线前/)).toBeVisible();
   });
 });

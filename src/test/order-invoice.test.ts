@@ -13,14 +13,15 @@ describe('order-invoice helper', () => {
     expect(normalizeInvoiceTaxId('  9132 0114 3392 9369 0a ')).toBe('91320114339293690A');
   });
 
-  it('validates 9-char org code (with or without hyphen) and 18-char unified social credit code', () => {
-    expect(isValidInvoiceTaxId('12345678-9')).toBe(true);
-    expect(isValidInvoiceTaxId('12345678X')).toBe(true);
+  it('validates strictly 18-char unified social credit code and rejects legacy 9-char org codes', () => {
     expect(isValidInvoiceTaxId('91320114339293690A')).toBe(true);
-    expect(isValidInvoiceTaxId('1234567')).toBe(false);
-    expect(isValidInvoiceTaxId('-12345678')).toBe(false);
-    expect(isValidInvoiceTaxId('1234--5678')).toBe(false);
-    expect(isValidInvoiceTaxId('中文税号123456')).toBe(false);
+    expect(isValidInvoiceTaxId('12100000400002145K')).toBe(true);
+    expect(isValidInvoiceTaxId('12345678-9')).toBe(false);
+    expect(isValidInvoiceTaxId('12345678X')).toBe(false);
+    expect(isValidInvoiceTaxId('91320114339293690')).toBe(false);
+    expect(isValidInvoiceTaxId('91320114339293690AA')).toBe(false);
+    expect(isValidInvoiceTaxId('91320114-39293690A')).toBe(false);
+    expect(isValidInvoiceTaxId('中文税号123456789012')).toBe(false);
   });
 
   it('requires valid title and taxId when paymentMethod is bank_transfer', () => {

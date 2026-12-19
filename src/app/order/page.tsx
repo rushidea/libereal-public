@@ -1279,7 +1279,7 @@ export default function OrderCheckoutPage() {
                 </label>
                 <label htmlFor="checkout-invoice-tax-id" className="block space-y-1.5">
                   <span className="block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
-                    组织机构代码 <span className="text-[var(--brand-color-error-text)]">*</span>
+                    统一社会信用代码（税号） <span className="text-[var(--brand-color-error-text)]">*</span>
                   </span>
                   <input
                     id="checkout-invoice-tax-id"
@@ -1292,12 +1292,12 @@ export default function OrderCheckoutPage() {
                         setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTaxId: undefined }));
                       }
                     }}
-                    placeholder="例如：91320114339293690A 或 12345678-9"
+                    placeholder="例如：91320114339293690A"
                     aria-invalid={Boolean(invoiceFieldErrors.invoiceTaxId)}
                     className={`min-h-11 w-full px-3 font-mono text-[length:var(--type-body)] uppercase ${uiSurfaces.input}`}
                   />
                   <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
-                    支持 9 位组织机构代码或 18 位统一社会信用代码（税号）
+                    请填写 18 位统一社会信用代码（纳税人识别号/税号）
                   </span>
                   {invoiceFieldErrors.invoiceTaxId && (
                     <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
