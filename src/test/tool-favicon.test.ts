@@ -26,6 +26,7 @@ describe('tool favicon cache', () => {
     expect(getToolFaviconSrc('/scenes/elisa#elisa-calculator')).toBe(
       '/images/tool-favicons/elisa-calculator.svg',
     );
+    expect(getToolFaviconSrc('/scenes/elisa')).toBeNull();
   });
 
   it('prefers explicit local iconUrl over hostname lookup', () => {

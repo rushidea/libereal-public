@@ -16,6 +16,7 @@ import {
   Crop,
   Database,
   Dna,
+  ExternalLink,
   Eye,
   FlaskConical,
   GitBranch,
@@ -86,16 +87,25 @@ const navigationIcons: Record<SiteNavigationIcon, LucideIcon> = {
   table: Table2,
 };
 
-function NavigationIcon({ icon, href }: { icon?: SiteNavigationIcon; href?: string }) {
-  const faviconSrc = href ? getToolFaviconSrc(href) : null;
+function isExternalHref(href?: string): boolean {
+  return Boolean(href && (href.startsWith('http://') || href.startsWith('https://')));
+}
+
+function NavigationIcon({ icon, iconUrl, href }: { icon?: SiteNavigationIcon; iconUrl?: string; href?: string }) {
+  if (!icon && !iconUrl) return null;
+  const faviconSrc = href ? getToolFaviconSrc(href, iconUrl) : null;
   const Icon = icon ? navigationIcons[icon] : null;
   if (faviconSrc) {
     return (
       <span
         aria-hidden="true"
-        className="h-4 w-4 shrink-0 rounded-sm bg-contain bg-center bg-no-repeat"
-        style={{ backgroundImage: `url("${faviconSrc}")` }}
-      />
+        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border border-[var(--brand-color-hairline)] bg-white/95 dark:bg-white/92"
+      >
+        <span
+          className="block h-3.5 w-3.5 bg-contain bg-center bg-no-repeat"
+          style={{ backgroundImage: `url("${faviconSrc}")` }}
+        />
+      </span>
     );
   }
 
@@ -157,7 +167,7 @@ function MenuTrigger({
 }) {
   const content = (
     <>
-      <NavigationIcon icon={link.icon} href={link.href} />
+      <NavigationIcon icon={link.icon} iconUrl={link.iconUrl} href={link.href} />
       <span className="min-w-0 flex-1 truncate">{link.label}</span>
       {hasChildren ? <ChevronRight className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${headerMutedText}`} /> : null}
     </>
@@ -176,6 +186,20 @@ function MenuTrigger({
   }
 
   if (link.href) {
+    if (isExternalHref(link.href)) {
+      return (
+        <a
+          href={link.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={onClose}
+          className={className}
+        >
+          {content}
+          {!hasChildren ? <ExternalLink aria-hidden="true" className={`h-3 w-3 shrink-0 opacity-60 ${headerMutedText}`} /> : null}
+        </a>
+      );
+    }
     return (
       <Link href={link.href} onClick={onClose} className={className}>
         {content}
@@ -263,6 +287,7 @@ function CascadeDropdown({
   if (deepLink) {
     return (
       <DeepCascadeDropdown
+        label={label}
         links={links}
         deepLink={deepLink}
         onClose={onClose}
@@ -284,11 +309,13 @@ function CascadeDropdown({
 }
 
 function DeepCascadeDropdown({
+  label,
   links,
   deepLink,
   onClose,
   onQuickOrder,
 }: {
+  label: string;
   links: SiteNavigationLink[];
   deepLink: SiteNavigationLink;
   onClose: () => void;
@@ -301,7 +328,7 @@ function DeepCascadeDropdown({
     <div data-header-popup className={`w-[min(62rem,calc(100vw-2rem))] overflow-hidden ${popupSurface}`}>
       <div className="grid max-h-[calc(100vh-8rem)] grid-cols-[12rem_18rem_minmax(0,1fr)] divide-x divide-[var(--brand-color-border-secondary)]">
         <div className="min-w-0 overflow-y-auto p-2">
-          <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>研究工具</p>
+          <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{label}</p>
           <div className="space-y-0.5">
             {links.map((link) => {
               const isDeepLink = link.id === deepLink.id;
@@ -354,14 +381,14 @@ function DeepCascadeDropdown({
 
         <div className="min-w-0 overflow-y-auto p-2">
           <p className={`px-2 pb-1 text-[11px] font-medium ${headerMutedText}`}>{activeCategory?.label ?? '选择工具分类'}</p>
-          <div className="space-y-0.5">
+          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
             {activeCategory?.children?.map((tool) => (
               <LinkItem
                 key={tool.id}
                 link={tool}
                 onClose={onClose}
                 onQuickOrder={onQuickOrder}
-                className={`flex items-center rounded-[var(--brand-border-radius)] px-3 py-2 text-sm ${popupItem}`}
+                className={`flex items-center gap-2 rounded-[var(--brand-border-radius)] px-2.5 py-2 text-[13px] ${popupItem}`}
               />
             ))}
           </div>

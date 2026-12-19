@@ -9,6 +9,7 @@ import {
   FlaskConical,
 } from 'lucide-react';
 import { buffers, type BufferDetail } from './buffers-detail';
+import { BUFFER_CATEGORY_ORDER } from './buffer-categories';
 
 export type BufferSummary = {
   id: string;
@@ -66,19 +67,9 @@ const categoryIcons: Record<string, React.ElementType> = {
   细胞分离: Droplets,
 };
 
-const categoryOrder = [
-  '细胞培养',
-  '蛋白检测',
-  '分子生物学',
-  '细胞成像',
-  '蛋白研究',
-  '免疫检测',
-  '细胞分离',
-] as const;
-
 export const bufferCategories = [
   { name: '全部', icon: Factory, count: bufferSummaries.length },
-  ...categoryOrder.map((name) => ({
+  ...BUFFER_CATEGORY_ORDER.map((name) => ({
     name,
     icon: categoryIcons[name],
     count: bufferSummaries.filter((b) => b.category === name).length,

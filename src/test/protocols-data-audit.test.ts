@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
 import { buffers } from '@/data/buffers-detail';
 import { bufferCategories, bufferSummaries } from '@/data/buffers-summary';
+import { PROTOCOL_GROUPS } from '@/data/protocol-groups';
 import { protocols } from '@/data/protocols-detail';
 import { protocolCategories, protocolSummaries } from '@/data/protocols-summary';
 import { parseProtocolSteps, scaleBufferAmount } from '@/lib/protocol-steps';
@@ -183,5 +185,18 @@ describe('buffers data integrity and chemical audit', () => {
     const lysis = byId.get('lysis-buffer');
     expect(lysis?.components.some((c) => c.name === 'SDS')).toBe(false);
     expect(lysis?.components.some((c) => c.name.includes('脱氧胆酸钠'))).toBe(false);
+  });
+
+  it('keeps shared protocol groups and buffer categories completely aligned with data', () => {
+    const groupedCategories = PROTOCOL_GROUPS.flatMap((group) => [...group.categories]);
+    expect(new Set(groupedCategories).size).toBe(groupedCategories.length);
+
+    const protocolCategorySet = new Set(protocols.map((p) => p.category));
+    expect(new Set(groupedCategories)).toEqual(protocolCategorySet);
+
+    const actualBufferCategoryOrder = bufferCategories
+      .filter((c) => c.name !== '全部')
+      .map((c) => c.name);
+    expect(actualBufferCategoryOrder).toEqual([...BUFFER_CATEGORY_ORDER]);
   });
 });
