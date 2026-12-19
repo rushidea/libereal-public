@@ -328,7 +328,7 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                 <KeyValueList className="max-lg:[&>.dv-kv-row]:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)] max-lg:[&>.dv-kv-row]:gap-x-2" items={[
                   { label: '付款方式', value: translatePaymentMethod(order.paymentMethod || '') || '-' },
                   ...(order.invoiceTitle ? [{ label: '发票抬头', value: order.invoiceTitle }] : []),
-                  ...(order.invoiceTaxId ? [{ label: '组织机构代码', value: <span className="font-mono tabular-nums">{order.invoiceTaxId}</span> }] : []),
+                  ...(order.invoiceTaxId ? [{ label: '统一社会信用代码（税号）', value: <span className="font-mono tabular-nums">{order.invoiceTaxId}</span> }] : []),
                   { label: '下单时间', value: <span className="tabular-nums">{formatDate(order.createdAt)}</span> },
                   ...(order.inquiryId ? [{ label: '关联询价', value: <AccountInquiryId id={order.inquiryId} size="compact" className="max-w-full" /> }] : []),
                 ]} />

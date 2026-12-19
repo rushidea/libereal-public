@@ -496,7 +496,7 @@ function OrdersContent({ viewer }: { viewer: string }) {
                                     <div>发票抬头：<span className="text-gray-800 dark:text-slate-900">{selectedOrder.invoiceTitle}</span></div>
                                   )}
                                   {selectedOrder.invoiceTaxId && (
-                                    <div>组织机构代码：<span className="font-mono tabular-nums text-gray-800 dark:text-slate-900">{selectedOrder.invoiceTaxId}</span></div>
+                                    <div>统一社会信用代码（税号）：<span className="font-mono tabular-nums text-gray-800 dark:text-slate-900">{selectedOrder.invoiceTaxId}</span></div>
                                   )}
                                 </div>
                               )}
@@ -593,7 +593,7 @@ function OrdersContent({ viewer }: { viewer: string }) {
                             <p className="text-[length:var(--type-meta)] text-gray-700 dark:text-slate-900">发票抬头：{selectedOrder.invoiceTitle}</p>
                           )}
                           {selectedOrder.invoiceTaxId && (
-                            <p className="font-mono text-[length:var(--type-meta)] tabular-nums text-gray-700 dark:text-slate-900">组织机构代码：{selectedOrder.invoiceTaxId}</p>
+                            <p className="font-mono text-[length:var(--type-meta)] tabular-nums text-gray-700 dark:text-slate-900">统一社会信用代码（税号）：{selectedOrder.invoiceTaxId}</p>
                           )}
                         </div>
                       )}
