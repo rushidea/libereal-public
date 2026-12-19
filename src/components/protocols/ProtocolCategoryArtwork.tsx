@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import { ArrowRight } from 'lucide-react';
 import {
   PROTOCOL_CATEGORY_SLUGS,
   type ProtocolCategory,
@@ -49,8 +50,71 @@ export function getProtocolCategoryDescription(category: string): string | undef
 }
 
 /**
- * Desktop-only (>=640px) editorial banner when viewing a filtered discipline group or category.
- * Hidden on mobile (<640px) so protocol cards remain immediately visible above the fold.
+ * Editorial header strip for each discipline section on the default /protocols curated view.
+ * Visible on both mobile portrait (<640px) and desktop (>=640px) with non-overlapping right artwork.
+ */
+export function ProtocolCuratedGroupHeader({
+  headingId,
+  label,
+  description,
+  artworkSrc,
+  onSelectGroup,
+}: {
+  headingId: string;
+  label: string;
+  description: string;
+  artworkSrc: string;
+  onSelectGroup: () => void;
+}) {
+  return (
+    <div
+      data-print-hide="true"
+      className={`relative isolate mb-3.5 overflow-hidden rounded-[var(--brand-border-radius-lg)] px-4 py-3.5 sm:mb-4 sm:px-5 sm:py-4 ${uiSurfaces.panel}`}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 right-0 w-[46%] select-none mix-blend-multiply [mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.55)_26%,black_70%)] dark:mix-blend-screen sm:w-[44%]"
+      >
+        <Image
+          src={artworkSrc}
+          alt=""
+          fill
+          unoptimized
+          className="protocol-editorial-art-img object-cover object-right"
+        />
+      </div>
+
+      <div className="relative flex items-center justify-between gap-3">
+        <div className="min-w-0 max-w-[62%] sm:max-w-[60%]">
+          <h2
+            id={headingId}
+            className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}
+          >
+            {label}
+          </h2>
+          <p
+            className={`mt-1 line-clamp-1 text-[length:var(--type-meta)] sm:line-clamp-none sm:text-[length:var(--type-card-body)] ${uiSurfaces.textSecondary}`}
+          >
+            {description}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onSelectGroup}
+          className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]/90 px-3 text-[length:var(--type-card-button)] font-medium backdrop-blur-[4px] transition-colors hover:border-[var(--brand-color-primary-border-hover)] sm:min-h-[36px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+        >
+          <span>查看本组方案</span>
+          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Responsive editorial banner when viewing a filtered discipline group or category.
+ * Compact on mobile portrait (<640px) so both the illustration and protocol cards remain visible.
  */
 export function ProtocolListCategoryBanner({
   title,
@@ -62,30 +126,30 @@ export function ProtocolListCategoryBanner({
   artworkSrc: string;
 }) {
   return (
-    <div className="mb-5 hidden sm:block">
+    <div data-print-hide="true" className="mb-4 sm:mb-5">
       <div
-        className={`relative isolate overflow-hidden rounded-[var(--brand-border-radius-lg)] px-6 py-5 ${uiSurfaces.panel}`}
+        className={`relative isolate overflow-hidden rounded-[var(--brand-border-radius-lg)] px-4 py-3.5 sm:px-6 sm:py-5 ${uiSurfaces.panel}`}
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 w-[52%] select-none mix-blend-multiply [mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_28%,black_72%)] dark:mix-blend-screen"
+          className="pointer-events-none absolute inset-y-0 right-0 w-[48%] select-none mix-blend-multiply [mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.55)_26%,black_72%)] dark:mix-blend-screen sm:w-[50%]"
         >
           <Image
             src={artworkSrc}
             alt=""
             fill
             unoptimized
-            className="research-topic-hero-image object-cover object-right"
+            className="protocol-editorial-art-img object-cover object-right"
           />
         </div>
-        <div className="relative max-w-[60%]">
+        <div className="relative max-w-[58%] sm:max-w-[58%]">
           <h2
-            className={`text-[length:var(--type-section)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] ${uiSurfaces.titleText}`}
+            className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}
           >
             {title}
           </h2>
           <p
-            className={`mt-1.5 text-[length:var(--type-card-body)] leading-[1.55] ${uiSurfaces.textSecondary}`}
+            className={`mt-1 line-clamp-2 text-[length:var(--type-meta)] leading-[1.5] sm:mt-1.5 sm:line-clamp-none sm:text-[length:var(--type-card-body)] sm:leading-[1.55] ${uiSurfaces.textSecondary}`}
           >
             {description}
           </p>
@@ -96,7 +160,36 @@ export function ProtocolListCategoryBanner({
 }
 
 /**
- * Subtle right-aligned editorial illustration backdrop inside the Protocol Detail header card.
+ * Mobile-portrait top illustration strip (<640px) so narrow screens display the full artwork
+ * cleanly above the title without colliding with body copy; hidden during printing.
+ */
+export function ProtocolDetailMobileBanner({ category }: { category: string }) {
+  const artworkSrc = getProtocolCategoryArtworkSrc(category);
+  if (!artworkSrc) return null;
+
+  return (
+    <div
+      data-print-hide="true"
+      aria-hidden="true"
+      className="relative -mx-5 -mt-5 mb-4 h-28 overflow-hidden border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] sm:hidden print:hidden"
+    >
+      <div className="pointer-events-none absolute inset-0 select-none mix-blend-multiply dark:mix-blend-screen">
+        <Image
+          src={artworkSrc}
+          alt=""
+          fill
+          unoptimized
+          className="protocol-editorial-art-img object-cover object-right"
+        />
+      </div>
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[var(--brand-color-bg-container)]/50 to-transparent" />
+    </div>
+  );
+}
+
+/**
+ * Desktop (>=640px) right-aligned editorial illustration backdrop inside the Protocol Detail header card.
+ * Hidden on mobile (handled by ProtocolDetailMobileBanner) and hidden during print for pure text clarity.
  */
 export function ProtocolDetailHeroBackdrop({ category }: { category: string }) {
   const artworkSrc = getProtocolCategoryArtworkSrc(category);
@@ -104,15 +197,16 @@ export function ProtocolDetailHeroBackdrop({ category }: { category: string }) {
 
   return (
     <div
+      data-print-hide="true"
       aria-hidden="true"
-      className="pointer-events-none absolute inset-y-0 right-0 hidden w-[46%] select-none mix-blend-multiply [mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.32)_36%,rgba(0,0,0,0.88)_86%)] dark:mix-blend-screen sm:block"
+      className="pointer-events-none absolute inset-y-0 right-0 hidden w-[40%] select-none mix-blend-multiply [mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_32%,rgba(0,0,0,0.92)_84%)] dark:mix-blend-screen sm:block print:hidden"
     >
       <Image
         src={artworkSrc}
         alt=""
         fill
         unoptimized
-        className="research-topic-hero-image object-cover object-right"
+        className="protocol-editorial-art-img object-cover object-right"
       />
     </div>
   );

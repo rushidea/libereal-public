@@ -1784,3 +1784,87 @@ html[data-theme-transition] [data-light-tier="card"] .libereal-light-dual-night 
     transition-delay: 0ms !important;
   }
 }
+
+/* Crisp mobile + desktop editorial illustration filter for Protocols banners & detail headers */
+.protocol-editorial-art-img {
+  opacity: 0.92;
+  filter: brightness(1.04) contrast(1.05);
+}
+
+html.dark .protocol-editorial-art-img {
+  opacity: 0.82;
+  filter: invert(1) hue-rotate(155deg) saturate(0.75) brightness(0.96) contrast(1.18);
+}
+
+/* Clean article-only print output for laboratory protocols & buffer recipes */
+@media print {
+  :root,
+  html,
+  html.dark,
+  body,
+  html.dark body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    --brand-color-text: #111827 !important;
+    --brand-color-text-secondary: #374151 !important;
+    --brand-color-text-quaternary: #6b7280 !important;
+    --brand-color-text-interactive: #111827 !important;
+    --brand-color-border: #d1d5db !important;
+    --brand-color-hairline: #e5e7eb !important;
+    --brand-color-bg-container: #ffffff !important;
+    --brand-color-bg-subtle: #f9fafb !important;
+    --brand-color-bg-active: #f3f4f6 !important;
+    --brand-color-bg-layout: #ffffff !important;
+    --surface: #ffffff !important;
+    --surface-strong: #ffffff !important;
+    --surface-border: #e5e7eb !important;
+    --service-page-background: #ffffff !important;
+    --page-background: #ffffff !important;
+  }
+
+  /* Hide global navigation, mobile bottom bar, footer, and floating chat/support widgets */
+  header[data-fixed-header="true"],
+  nav[aria-label="移动端主导航"],
+  nav[aria-label="面包屑导航"],
+  nav[aria-label="Breadcrumb"],
+  .libereal-mobile-nav,
+  footer,
+  [data-print-hide="true"],
+  [data-support-widget],
+  [id*="knocket" i],
+  [class*="knocket" i],
+  [id*="contact-widget" i],
+  [class*="contact-widget" i],
+  body > iframe,
+  body > div[style*="position: fixed"],
+  body > div[style*="position:fixed"] {
+    display: none !important;
+  }
+
+  [data-print-page="true"] {
+    min-height: 0 !important;
+    padding-bottom: 0 !important;
+    background: #ffffff !important;
+  }
+
+  [data-print-workbench="true"] {
+    display: block !important;
+  }
+
+  [data-print-article="true"] .libereal-panel,
+  [data-print-article="true"] .libereal-panel-strong {
+    border: 0 !important;
+    border-bottom: 1px solid #e5e7eb !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    background: transparent !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
+  [data-print-article="true"] > :last-child.libereal-panel,
+  [data-print-article="true"] > div:last-child .libereal-panel {
+    border-bottom: 0 !important;
+  }
+}

@@ -8,7 +8,10 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { ProtocolDetailHeroBackdrop } from '@/components/protocols/ProtocolCategoryArtwork';
+import {
+  ProtocolDetailHeroBackdrop,
+  ProtocolDetailMobileBanner,
+} from '@/components/protocols/ProtocolCategoryArtwork';
 import ProtocolNotesTabs from '@/components/protocols/ProtocolNotesTabs';
 import ProtocolSchematicPanel from '@/components/protocols/ProtocolSchematicPanel';
 import ProtocolWorkbenchSidebar from '@/components/protocols/ProtocolWorkbenchSidebar';
@@ -139,35 +142,51 @@ export default function ProtocolDetailPage() {
     <>
       <AdaptiveHeader showNav={true} />
 
-      <div className={`min-h-screen overflow-x-clip pb-20 lg:pb-10 ${uiSurfaces.servicePage}`}>
-        <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-8">
-          <Breadcrumb
-            items={[
-              { label: '首页', href: '/' },
-              { label: '实验方案库', href: backHref },
-              { label: protocol.title },
-            ]}
-          />
+      <div
+        data-print-page="true"
+        className={`min-h-screen overflow-x-clip pb-20 lg:pb-10 ${uiSurfaces.servicePage}`}
+      >
+        <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-8 print:max-w-none print:px-0 print:py-0">
+          <div data-print-hide="true" className="print:hidden">
+            <Breadcrumb
+              items={[
+                { label: '首页', href: '/' },
+                { label: '实验方案库', href: backHref },
+                { label: protocol.title },
+              ]}
+            />
 
-          <div className="mb-4">
-            <Link
-              href={backHref}
-              className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-button)] font-medium sm:min-h-[38px] ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>返回方案库</span>
-            </Link>
+            <div className="mb-4">
+              <Link
+                href={backHref}
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-button)] font-medium sm:min-h-[38px] ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>返回方案库</span>
+              </Link>
+            </div>
           </div>
 
-          {/* 2-Column Workbench: 68% Main Flow on Left, 32% Sticky Companion Resources on Right */}
-          <div className="space-y-5 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-6 lg:space-y-0 xl:grid-cols-[minmax(0,1fr)_340px]">
-            <div className="min-w-0 space-y-5">
+          {/* 2-Column Workbench on screen; pure 1-column article body when printed */}
+          <div
+            data-print-workbench="true"
+            className="space-y-5 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-6 lg:space-y-0 xl:grid-cols-[minmax(0,1fr)_340px]"
+          >
+            <article data-print-article="true" className="min-w-0 space-y-5 print:space-y-4">
               {/* Overview Header Card */}
-              <section className={`relative isolate overflow-hidden rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
+              <section
+                className={`relative isolate overflow-hidden rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}
+              >
+                {/* Mobile Portrait (<640px) top illustration strip + Desktop (>=640px) right illustration backdrop; both hidden in print */}
+                <ProtocolDetailMobileBanner category={protocol.category} />
                 <ProtocolDetailHeroBackdrop category={protocol.category} />
+
                 <div className="relative">
-                  <div className="flex items-start gap-4 sm:max-w-[74%]">
-                    <div className="libereal-icon-tile mt-0.5 h-11 w-11 shrink-0 sm:h-12 sm:w-12">
+                  <div className="flex items-start gap-4 sm:max-w-[60%] print:max-w-none">
+                    <div
+                      data-print-hide="true"
+                      className="libereal-icon-tile mt-0.5 h-11 w-11 shrink-0 sm:h-12 sm:w-12 print:hidden"
+                    >
                       <Icon className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -180,16 +199,15 @@ export default function ProtocolDetailPage() {
                         className={`mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}
                       >
                         <span className={`inline-flex items-center gap-1.5 ${uiSurfaces.textSecondary}`}>
-                          <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
-                          <span>{protocol.difficulty}</span>
+                          <span
+                            data-print-hide="true"
+                            className={`h-1.5 w-1.5 rounded-full print:hidden ${dotClass}`}
+                            aria-hidden="true"
+                          />
+                          <span>难度：{protocol.difficulty}</span>
                         </span>
                         <span aria-hidden="true">·</span>
-                        <Link
-                          href={`/protocols?category=${encodeURIComponent(protocol.category)}`}
-                          className={`hover:underline hover:underline-offset-4 ${uiSurfaces.textInteractive}`}
-                        >
-                          {protocol.category}
-                        </Link>
+                        <span>{protocol.category}</span>
                         <span aria-hidden="true">·</span>
                         <span>预计耗时 {protocol.duration}</span>
                       </div>
@@ -197,12 +215,22 @@ export default function ProtocolDetailPage() {
                   </div>
 
                   <p
-                    className={`mt-4 sm:max-w-[76%] text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
+                    className={`mt-4 sm:max-w-[62%] print:max-w-none text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}
                   >
                     {protocol.description}
                   </p>
 
-                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
+                  {relatedBuffers.length > 0 ? (
+                    <p className="mt-2.5 hidden text-[12px] leading-[1.55] text-[#374151] print:block">
+                      配套缓冲液：{relatedBuffers.map((b) => b.name).join('；')}
+                    </p>
+                  ) : null}
+
+                  {/* Action Toolbar (hidden when printing) */}
+                  <div
+                    data-print-hide="true"
+                    className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] pt-4 print:hidden"
+                  >
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -249,7 +277,7 @@ export default function ProtocolDetailPage() {
               {/* Scheme B Collapsible High-Precision Scientific Vector Schematic */}
               {schematic ? <ProtocolSchematicPanel schematic={schematic} /> : null}
 
-              {/* Steps Section with Scheme A Embedded Interactive Workflow Strip */}
+              {/* Steps Section */}
               <section
                 aria-labelledby="protocol-steps-heading"
                 className={`rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panel}`}
@@ -261,12 +289,15 @@ export default function ProtocolDetailPage() {
                   >
                     实验步骤
                   </h2>
-                  <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+                  <span
+                    data-print-hide="true"
+                    className={`text-[length:var(--type-meta)] print:hidden ${uiSurfaces.textSecondary}`}
+                  >
                     点击序号可勾记当前操作进度
                   </span>
                 </div>
 
-                <div className="mb-5">
+                <div data-print-hide="true" className="mb-5 print:hidden">
                   <ProtocolWorkflowStrip
                     stages={workflowStages}
                     activeStageId={activeStageId}
@@ -274,14 +305,14 @@ export default function ProtocolDetailPage() {
                   />
                 </div>
 
-                <div className="space-y-6">
+                <div className="space-y-6 print:space-y-4">
                   {parsed.sections.map((section, sIdx) => {
                     const stageAnchorId = `protocol-stage-${sIdx}`;
                     return (
-                      <div key={sIdx} id={stageAnchorId} className="scroll-mt-24">
+                      <div key={sIdx} id={stageAnchorId} className="scroll-mt-24 break-inside-avoid-page">
                         {section.title ? (
-                          <div className="mb-3 flex flex-wrap items-center gap-2.5">
-                            <span className="rounded bg-[var(--brand-color-bg-active)] px-2 py-0.5 font-mono text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                          <div className="mb-3 flex flex-wrap items-center gap-2.5 print:mb-2">
+                            <span className="rounded bg-[var(--brand-color-bg-active)] px-2 py-0.5 font-mono text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)] print:border print:border-[#d1d5db] print:bg-transparent print:text-[#111827]">
                               阶段 {sIdx + 1}
                             </span>
                             <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>
@@ -290,17 +321,21 @@ export default function ProtocolDetailPage() {
                           </div>
                         ) : null}
 
-                        <ol className="space-y-3">
+                        <ol className="space-y-3 print:space-y-2">
                           {section.items.map((step) => {
                             const isDone = checkedSteps.includes(step.index);
                             return (
-                              <li key={step.index} className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-x-2">
+                              <li
+                                key={step.index}
+                                className="grid grid-cols-[44px_minmax(0,1fr)] items-start gap-x-2 print:grid-cols-[26px_minmax(0,1fr)] print:gap-x-1.5"
+                              >
                                 <button
                                   type="button"
+                                  data-print-hide="true"
                                   onClick={() => toggleStep(step.index)}
                                   aria-pressed={isDone}
                                   aria-label={`标记第 ${step.index} 步完成`}
-                                  className={`-mt-1 inline-flex size-[44px] cursor-pointer items-center justify-center rounded-full transition-transform active:scale-95 ${uiSurfaces.focusRing}`}
+                                  className={`-mt-1 inline-flex size-[44px] cursor-pointer items-center justify-center rounded-full transition-transform active:scale-95 print:hidden ${uiSurfaces.focusRing}`}
                                 >
                                   <span
                                     className={`inline-flex h-7 w-7 items-center justify-center rounded-full border text-[length:var(--type-meta)] font-medium tabular-nums transition-colors ${
@@ -313,8 +348,14 @@ export default function ProtocolDetailPage() {
                                   </span>
                                 </button>
                                 <span
-                                  className={`pt-0.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${
-                                    isDone ? `line-through ${uiSurfaces.textSecondary}` : uiSurfaces.text
+                                  aria-hidden="true"
+                                  className="hidden pt-0.5 font-mono text-[13px] font-medium tabular-nums text-[#111827] print:inline-block"
+                                >
+                                  {step.index}.
+                                </span>
+                                <span
+                                  className={`pt-0.5 text-[length:var(--type-body)] leading-[var(--type-leading-body)] print:no-underline! print:text-[#111827]! ${
+                                    isDone ? `line-through print:no-underline ${uiSurfaces.textSecondary}` : uiSurfaces.text
                                   }`}
                                 >
                                   {step.text}
@@ -329,20 +370,22 @@ export default function ProtocolDetailPage() {
                 </div>
               </section>
 
-              {/* Merged Anti-Clutter Tabbed Notes Card (Pitfalls + Community Bench Tricks) */}
+              {/* Merged Anti-Clutter Tabbed Notes Card (prints both sections cleanly without tab controls) */}
               <ProtocolNotesTabs
                 tips={protocol.tips}
                 communityTips={protocol.communityTips}
               />
-            </div>
+            </article>
 
-            {/* Right Sticky Workbench Sidebar (Companion Buffers, Research Trends, Catalog Reagents) */}
-            <ProtocolWorkbenchSidebar
-              relatedBuffers={relatedBuffers}
-              relatedTrends={relatedTrends}
-              relatedProducts={protocol.relatedProducts}
-              category={protocol.category}
-            />
+            {/* Right Sticky Workbench Sidebar (screen navigation only — excluded from print output) */}
+            <div data-print-hide="true" className="print:hidden">
+              <ProtocolWorkbenchSidebar
+                relatedBuffers={relatedBuffers}
+                relatedTrends={relatedTrends}
+                relatedProducts={protocol.relatedProducts}
+                category={protocol.category}
+              />
+            </div>
           </div>
         </main>
       </div>

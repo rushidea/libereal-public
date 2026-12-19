@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowRight, ChevronLeft, ChevronRight, Search, SlidersHorizontal, Users, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search, SlidersHorizontal, Users, X } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import BufferCard from '@/components/BufferCard';
@@ -12,6 +12,7 @@ import SiteFooter from '@/components/SiteFooter';
 import CalculatorsPanel from '@/components/calculators/CalculatorsPanel';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import {
+  ProtocolCuratedGroupHeader,
   ProtocolListCategoryBanner,
   getProtocolCategoryArtworkSrc,
   getProtocolCategoryDescription,
@@ -922,30 +923,13 @@ function ProtocolsContent() {
 
                   return (
                     <section key={group.id} aria-labelledby={`group-heading-${group.id}`}>
-                      <div className="mb-3.5 flex items-end justify-between gap-4 border-b border-[var(--brand-color-hairline)] pb-2.5 sm:mb-4">
-                        <div className="min-w-0">
-                          <h2
-                            id={`group-heading-${group.id}`}
-                            className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.titleText}`}
-                          >
-                            {group.label}
-                          </h2>
-                          <p
-                            className={`mt-1 hidden text-[length:var(--type-card-body)] sm:block ${uiSurfaces.textSecondary}`}
-                          >
-                            {group.description}
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleGroupChange(group.id, true)}
-                          className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 text-[length:var(--type-button)] font-medium hover:underline hover:underline-offset-4 sm:min-h-[36px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
-                        >
-                          <span>查看本组方案</span>
-                          <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        </button>
-                      </div>
+                      <ProtocolCuratedGroupHeader
+                        headingId={`group-heading-${group.id}`}
+                        label={group.label}
+                        description={group.description}
+                        artworkSrc={getProtocolDisciplineArtworkSrc(group.id)}
+                        onSelectGroup={() => handleGroupChange(group.id, true)}
+                      />
 
                       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
                         {featuredItems.map((item) => (
