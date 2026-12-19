@@ -47,4 +47,6 @@ wechatUrl: "https://mp.weixin.qq.com/s/qXTaEpXIF40pljDCqbCpwA"
 
 该囤的照囤，只是别囤出明年的库存来。效期不等人，冰箱也就那么点地方。
 
+---
+
 撰稿：采购组-薅羊毛 | 编辑：Sea | 校对：Peter

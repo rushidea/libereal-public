@@ -75,6 +75,12 @@ jobs:
       - name: Run unit tests
         run: npm run test:run
 
+      # Articles vanish silently when front-matter loses a required field or
+      # content/wechat is absent from the build — pages 404 and the sitemap
+      # loses every article entry. Fail here instead of shipping zero articles.
+      - name: Check WeChat article integrity
+        run: node scripts/check-wechat-articles.mjs
+
   catalog-search-promotion-validation:
     runs-on: ubuntu-latest
     steps:
