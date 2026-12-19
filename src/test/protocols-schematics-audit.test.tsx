@@ -3,9 +3,14 @@ import path from 'node:path';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
+  ProtocolCuratedGroupHeader,
+  ProtocolDetailHeroBackdrop,
+  ProtocolDetailMobileBanner,
+  ProtocolListCategoryBanner,
   getProtocolCategoryArtworkSrc,
   getProtocolCategoryDescription,
 } from '@/components/protocols/ProtocolCategoryArtwork';
+import ProtocolNotesTabs from '@/components/protocols/ProtocolNotesTabs';
 import ProtocolSchematicPanel from '@/components/protocols/ProtocolSchematicPanel';
 import {
   ALL_PROTOCOL_SCHEMATICS,
@@ -15,7 +20,7 @@ import {
 import { PROTOCOL_CATEGORY_ORDER, PROTOCOL_CATEGORY_SLUGS } from '@/data/protocol-taxonomy';
 import { protocols } from '@/data/protocols-detail';
 
-describe('Protocols Batch 2 scientific schematics & editorial category artwork', () => {
+describe('Protocols Batch 2 scientific schematics, mobile portrait artwork & clean print', () => {
   it('provides 20 unique vector scientific schematics that render cleanly with CSS token parity', () => {
     expect(ALL_PROTOCOL_SCHEMATICS).toHaveLength(20);
     const ids = ALL_PROTOCOL_SCHEMATICS.map((item) => item.id);
@@ -40,21 +45,84 @@ describe('Protocols Batch 2 scientific schematics & editorial category artwork',
     }
   });
 
-  it('supports collapsing and expanding the schematic panel cleanly', () => {
+  it('collapses schematic on screen while preserving print:block output and hiding toggle controls in print', () => {
     const sample = getSchematicForProtocol('seahorse-xf-ocr-ecar');
     expect(sample).toBeDefined();
     if (!sample) return;
 
     const { container } = render(<ProtocolSchematicPanel schematic={sample} />);
-    expect(container.querySelector('svg[role="img"]')).not.toBeNull();
-
     const toggleBtn = screen.getByRole('button', { name: '收起示意图' });
-    fireEvent.click(toggleBtn);
-    expect(container.querySelector('svg[role="img"]')).toBeNull();
+    expect(toggleBtn).toHaveAttribute('data-print-hide', 'true');
 
+    fireEvent.click(toggleBtn);
     const expandBtn = screen.getByRole('button', { name: '展开示意图' });
+    expect(expandBtn).toBeInTheDocument();
+
+    const printPreservedBody = container.querySelector('.hidden.print\\:block');
+    expect(printPreservedBody).not.toBeNull();
+    expect(printPreservedBody?.querySelector('svg[role="img"]')).not.toBeNull();
+
     fireEvent.click(expandBtn);
-    expect(container.querySelector('svg[role="img"]')).not.toBeNull();
+    expect(container.querySelector('.hidden.print\\:block')).toBeNull();
+  });
+
+  it('renders editorial category illustrations visibly on mobile portrait (<640px) and marks decorative chrome data-print-hide', () => {
+    const mobileDetail = render(<ProtocolDetailMobileBanner category="分子生物学" />);
+    const mobileImg = mobileDetail.container.querySelector('img');
+    expect(mobileImg).not.toBeNull();
+    expect(mobileImg?.getAttribute('src')).toContain('molecular-biology.webp');
+    expect(mobileImg?.className).toContain('protocol-editorial-art-img');
+    expect(mobileDetail.container.firstElementChild?.className).toContain('sm:hidden');
+    expect(mobileDetail.container.firstElementChild).toHaveAttribute('data-print-hide', 'true');
+    mobileDetail.unmount();
+
+    const desktopDetail = render(<ProtocolDetailHeroBackdrop category="分子生物学" />);
+    expect(desktopDetail.container.firstElementChild).toHaveAttribute('data-print-hide', 'true');
+    desktopDetail.unmount();
+
+    const listBanner = render(
+      <ProtocolListCategoryBanner
+        title="分子生物学"
+        description="核酸提取与基因编辑"
+        artworkSrc="/images/protocols/categories/molecular-biology.webp"
+      />,
+    );
+    // Must NOT hide the banner on mobile portrait (<640px)
+    expect(listBanner.container.firstElementChild?.className).not.toContain('hidden');
+    expect(listBanner.container.querySelector('img')?.className).toContain('protocol-editorial-art-img');
+    listBanner.unmount();
+
+    const groupHeader = render(
+      <ProtocolCuratedGroupHeader
+        headingId="group-test"
+        label="分子与病毒递送"
+        description="核酸、病毒包装与 LNP 递送"
+        artworkSrc="/images/protocols/categories/viral-delivery.webp"
+        onSelectGroup={() => {}}
+      />,
+    );
+    expect(groupHeader.container.querySelector('img')?.getAttribute('src')).toContain('viral-delivery.webp');
+    expect(groupHeader.container.firstElementChild).toHaveAttribute('data-print-hide', 'true');
+    groupHeader.unmount();
+  });
+
+  it('prints both pitfalls and community tips sequentially without interactive tab buttons', () => {
+    const { container } = render(
+      <ProtocolNotesTabs
+        tips={['避坑条目一：全程冰上操作']}
+        communityTips={['社区窍门一：分装避免反复冻融']}
+      />,
+    );
+
+    const screenWrapper = container.querySelector('[data-print-hide="true"]');
+    expect(screenWrapper).not.toBeNull();
+
+    const printOnlyBlock = container.querySelector('.hidden.print\\:block');
+    expect(printOnlyBlock).not.toBeNull();
+    expect(printOnlyBlock?.textContent).toContain('关键避坑要点');
+    expect(printOnlyBlock?.textContent).toContain('避坑条目一：全程冰上操作');
+    expect(printOnlyBlock?.textContent).toContain('社区实战小窍门');
+    expect(printOnlyBlock?.textContent).toContain('社区窍门一：分装避免反复冻融');
   });
 
   it('ships all 16 lightweight WebP category header illustrations under public/images/protocols/categories', () => {

@@ -90,30 +90,41 @@ export default function BufferDetailPage() {
     <>
       <AdaptiveHeader showNav={true} />
 
-      <div className={`min-h-screen overflow-x-clip pb-20 lg:pb-8 ${uiSurfaces.servicePage}`}>
-        <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
-          <Breadcrumb
-            items={[
-              { label: '首页', href: '/' },
-              { label: '实验方案库', href: '/protocols' },
-              { label: '缓冲液配制', href: backHref },
-              { label: buffer.name },
-            ]}
-          />
+      <div
+        data-print-page="true"
+        className={`min-h-screen overflow-x-clip pb-20 lg:pb-8 ${uiSurfaces.servicePage}`}
+      >
+        <main
+          data-print-article="true"
+          className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8 print:max-w-none print:px-0 print:py-0"
+        >
+          <div data-print-hide="true" className="print:hidden">
+            <Breadcrumb
+              items={[
+                { label: '首页', href: '/' },
+                { label: '实验方案库', href: '/protocols' },
+                { label: '缓冲液配制', href: backHref },
+                { label: buffer.name },
+              ]}
+            />
 
-          <div className="mb-4">
-            <Link
-              href={backHref}
-              className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-button)] font-medium ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>返回缓冲液列表</span>
-            </Link>
+            <div className="mb-4">
+              <Link
+                href={backHref}
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-button)] font-medium ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>返回缓冲液列表</span>
+              </Link>
+            </div>
           </div>
 
           <section className={`mb-5 rounded-[var(--brand-border-radius-lg)] p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
             <div className="flex items-start gap-4">
-              <div className="libereal-icon-tile mt-0.5 h-12 w-12 shrink-0">
+              <div
+                data-print-hide="true"
+                className="libereal-icon-tile mt-0.5 h-12 w-12 shrink-0 print:hidden"
+              >
                 <Icon className="h-6 w-6" aria-hidden="true" />
               </div>
               <div className="min-w-0 flex-1">
@@ -139,7 +150,10 @@ export default function BufferDetailPage() {
               {buffer.description}
             </p>
 
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] pt-4">
+            <div
+              data-print-hide="true"
+              className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-hairline)] pt-4 print:hidden"
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -190,13 +204,15 @@ export default function BufferDetailPage() {
               </div>
 
               {multipliers ? (
-                <SegmentedControl
-                  label="浓度档位"
-                  options={multipliers.map((value) => ({ value: String(value), label: `${value}×` }))}
-                  value={String(activeMult)}
-                  onChange={(value) => setMultiplier(Number(value))}
-                  className="tabular-nums"
-                />
+                <div data-print-hide="true" className="print:hidden">
+                  <SegmentedControl
+                    label="浓度档位"
+                    options={multipliers.map((value) => ({ value: String(value), label: `${value}×` }))}
+                    value={String(activeMult)}
+                    onChange={(value) => setMultiplier(Number(value))}
+                    className="tabular-nums"
+                  />
+                </div>
               ) : null}
             </div>
 
@@ -311,7 +327,9 @@ export default function BufferDetailPage() {
               </section>
             ) : null}
 
-            <BufferApplicableProtocolsSection protocols={applicableProtocols} />
+            <div data-print-hide="true" className="print:hidden">
+              <BufferApplicableProtocolsSection protocols={applicableProtocols} />
+            </div>
           </div>
         </main>
       </div>
