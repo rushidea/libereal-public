@@ -4,6 +4,13 @@ import { useState, type ReactNode } from 'react';
 import DocumentDigestField from '@/components/admin/purchases/DocumentDigestField';
 import { workbenchControl, workbenchCompactControl } from '@/components/admin/workbench/workbench-styles';
 import type { fulfillmentWorkspace } from '@/lib/fulfillment-parcels';
+import {
+  CARRIER_OPTIONS,
+  detectCarrierCode,
+  getCarrierMetadata,
+  guessCarrierFromWaybill,
+  isCarrierRequiresPhoneLast4,
+} from '@/lib/logistics/carrier-registry';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type JsonDates<T> = T extends Date ? string : T extends Array<infer Item> ? JsonDates<Item>[] :
@@ -106,7 +113,11 @@ export function DispatchForm({ view, submit, busy, readAt, canReviewHold }: {
   const [checked, setChecked] = useState<Workspace | null>(null);
   const [looking, setLooking] = useState(false);
   const [lookupError, setLookupError] = useState('');
+  const [carrier, setCarrier] = useState('');
+  const [carrierTouched, setCarrierTouched] = useState(false);
+  const [trackingNumber, setTrackingNumber] = useState('');
   const sources = earlier ? checked : view;
+  const requiresPhoneLast4 = isCarrierRequiresPhoneLast4(detectCarrierCode(carrier, trackingNumber));
 
   async function lookup() {
     if (!date || looking) return;
@@ -340,9 +351,73 @@ export function DispatchForm({ view, submit, busy, readAt, canReviewHold }: {
           {rows.length > 0 && (
             <>
               <div className="grid gap-3 sm:grid-cols-2">
-                <Label title="承运方"><input name="carrier" className={inputStyle} /></Label>
-                <Label title="运单号"><input name="trackingNumber" className={inputStyle} /></Label>
-                <Label title="顺丰校验尾号（可选，后4位）"><input name="checkPhoneLast4" maxLength={4} placeholder="顺丰件可填，默认自动取" className={inputStyle} /></Label>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-sm font-medium ${uiSurfaces.titleText}`}>常用承运方快捷选</span>
+                    <select
+                      aria-label="常用承运方"
+                      value={
+                        CARRIER_OPTIONS.find((opt) => opt.code !== 'OTHER' && opt.label === carrier.trim())?.code ??
+                        (carrier.trim() ? 'OTHER' : '')
+                      }
+                      onChange={(event) => {
+                        const code = event.target.value;
+                        if (!code || code === 'OTHER') {
+                          setCarrier('');
+                          setCarrierTouched(code === 'OTHER');
+                          return;
+                        }
+                        const meta = CARRIER_OPTIONS.find((opt) => opt.code === code);
+                        if (meta) {
+                          setCarrier(meta.label);
+                          setCarrierTouched(true);
+                        }
+                      }}
+                      className={`rounded-[var(--brand-border-radius)] px-2 py-0.5 text-xs ${uiSurfaces.inputCompact}`}
+                    >
+                      <option value="">自定义 / 按单号识别</option>
+                      {CARRIER_OPTIONS.map((opt) => (
+                        <option key={opt.code} value={opt.code}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <Label title="承运方">
+                    <input
+                      name="carrier"
+                      value={carrier}
+                      onChange={(event) => {
+                        const val = event.target.value;
+                        setCarrier(val);
+                        setCarrierTouched(val.trim().length > 0);
+                      }}
+                      className={inputStyle}
+                    />
+                  </Label>
+                </div>
+                <Label title="运单号">
+                  <input
+                    name="trackingNumber"
+                    value={trackingNumber}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      setTrackingNumber(val);
+                      if (!carrierTouched) {
+                        const guessed = guessCarrierFromWaybill(val);
+                        if (guessed) {
+                          setCarrier(getCarrierMetadata(guessed).label);
+                        }
+                      }
+                    }}
+                    className={inputStyle}
+                  />
+                </Label>
+                {requiresPhoneLast4 && (
+                  <Label title={`${getCarrierMetadata(detectCarrierCode(carrier, trackingNumber)).label}校验尾号（可选，后4位）`}>
+                    <input name="checkPhoneLast4" maxLength={4} placeholder="可选，默认自动取" className={inputStyle} />
+                  </Label>
+                )}
                 <Label title="包裹标签（可选）"><input name="packageLabel" maxLength={40} placeholder="如 常温箱 / 干冰低温箱" className={inputStyle} /></Label>
               </div>
               {view.feedSource && (

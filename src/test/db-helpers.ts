@@ -1031,6 +1031,10 @@ export function getTestDb(): Database.Database {
   if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ShipmentTracking'").get()) {
     _db.exec(readFileSync(resolve('prisma/migrations/20261218160000_add_sf_express_logistics_tracking/migration.sql'), 'utf8'));
   }
+  const sfApiLogColumns = _db.pragma('table_info(SfApiLog)') as { name: string }[];
+  if (!sfApiLogColumns.some((column) => column.name === 'carrierCode')) {
+    _db.exec(readFileSync(resolve('prisma/migrations/20261218231500_add_carrier_code_to_sf_api_log/migration.sql'), 'utf8'));
+  }
   if (!_db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='SupportConversation'").get()) {
     _db.exec(readFileSync(resolve('prisma/migrations/20261219000000_add_storefront_support_chat/migration.sql'), 'utf8'));
   }

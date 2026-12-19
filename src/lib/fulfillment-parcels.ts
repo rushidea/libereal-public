@@ -14,8 +14,9 @@ import { availableReceipt, confirmPreview, inputObject, optionalText, parcelIncl
 import { receiptInventoryOptions } from '@/lib/fulfillment-stock';
 import { historicalShipmentWorkspace } from '@/lib/fulfillment-legacy';
 import { pendingLegacyInventory } from '@/lib/fulfillment-legacy-stock';
-import { isSfExpressCarrier, normalizePhoneLast4 } from '@/lib/sf-express/config';
-import { ensureShipmentTracking, serializeAdminTracking } from '@/lib/sf-express/sync-service';
+import { isApiTrackingSupported } from '@/lib/logistics/adapters';
+import { normalizePhoneLast4 } from '@/lib/logistics/carrier-registry';
+import { ensureShipmentTracking, serializeAdminTracking } from '@/lib/logistics/sync-service';
 
 export { previewParcelEvent, recordParcelEvent } from '@/lib/fulfillment-events';
 
@@ -417,7 +418,7 @@ export async function dispatchParcel(tx: Db, orderId: string, raw: unknown, acto
     source:row.holdSource,assignments:row.holdAssignments,
   }] : []),input,actor);
   await reconcilePendingForParcel(tx, parcel);
-  if (isSfExpressCarrier(input.carrier, input.trackingNumber)) {
+  if (isApiTrackingSupported(input.carrier, input.trackingNumber)) {
     await ensureShipmentTracking(tx, {
       orderId,
       shipmentId,
