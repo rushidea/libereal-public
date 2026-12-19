@@ -8,8 +8,15 @@ import { workbenchControl, workbenchCompactControl } from '@/components/admin/wo
 import { useToast } from '@/context/ToastContext';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import SfTrackingInlineBlock from '@/components/admin/fulfillment/SfTrackingInlineBlock';
-import { isSfExpressCarrier } from '@/lib/sf-express/config';
-import type { AdminTrackingDiagnosticView } from '@/lib/sf-express/types';
+import {
+  CARRIER_OPTIONS,
+  detectCarrierCode,
+  getCarrierMetadata,
+  guessCarrierFromWaybill,
+  isCarrierApiIntegrated,
+  isCarrierRequiresPhoneLast4,
+} from '@/lib/logistics/carrier-registry';
+import type { AdminTrackingDiagnosticView } from '@/lib/logistics/types';
 
 export type ShipmentSuggestedBatch = {
   batchId: string;
@@ -327,6 +334,7 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
   const { runWithMfa, mfaDialog, mfaPending } = useAdminMfaAction();
   const batchRefreshNotice = '库存批次信息已更新，请重新确认批次分配后再提交。';
   const [carrier, setCarrier] = useState('');
+  const [carrierTouched, setCarrierTouched] = useState(false);
   const [trackingNumber, setTrackingNumber] = useState('');
   const [checkPhoneLast4, setCheckPhoneLast4] = useState('');
   const [packageLabel, setPackageLabel] = useState('');
@@ -440,6 +448,7 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
       }
       submissionKeyRef.current = null;
       setCarrier('');
+      setCarrierTouched(false);
       setTrackingNumber('');
       setCheckPhoneLast4('');
       setPackageLabel('');
@@ -549,37 +558,96 @@ function ShipmentPanelInner({ order, orderItems, fetchData, canWriteOrders }: Sh
             </div>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label className={`text-xs ${uiSurfaces.textSecondary}`}>
-              <span className="mb-1 flex items-center justify-between gap-2">
-                <span>物流公司</span>
-                <button
-                  type="button"
-                  onClick={() => setCarrier('顺丰速运')}
-                  className={`text-[11px] font-medium underline ${uiSurfaces.textInteractive}`}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="shipment-carrier-input" className={`text-xs ${uiSurfaces.textSecondary}`}>
+                  物流公司
+                </label>
+                <select
+                  aria-label="选择常用物流"
+                  value={
+                    CARRIER_OPTIONS.find((opt) => opt.code !== 'OTHER' && opt.label === carrier.trim())?.code ??
+                    (carrier.trim() ? 'OTHER' : '')
+                  }
+                  onChange={(event) => {
+                    const code = event.target.value;
+                    if (!code) {
+                      setCarrier('');
+                      setCarrierTouched(false);
+                      return;
+                    }
+                    if (code === 'OTHER') {
+                      setCarrier('');
+                      setCarrierTouched(true);
+                      return;
+                    }
+                    const meta = CARRIER_OPTIONS.find((opt) => opt.code === code);
+                    if (meta) {
+                      setCarrier(meta.label);
+                      setCarrierTouched(true);
+                    }
+                  }}
+                  className={`rounded-[var(--brand-border-radius)] px-2 py-0.5 text-xs ${uiSurfaces.inputCompact}`}
                 >
-                  填顺丰速运
-                </button>
-              </span>
-              <input aria-label="物流公司" value={carrier} onChange={(event) => setCarrier(event.target.value)} placeholder="物流公司" className={`w-full px-3 py-1.5 text-sm ${uiSurfaces.input} ${workbenchCompactControl}`} />
-            </label>
+                  <option value="">常用物流快捷选</option>
+                  {CARRIER_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <input
+                id="shipment-carrier-input"
+                aria-label="物流公司"
+                value={carrier}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  setCarrier(val);
+                  setCarrierTouched(val.trim().length > 0);
+                }}
+                placeholder="物流公司"
+                className={`w-full px-3 py-1.5 text-sm ${uiSurfaces.input} ${workbenchCompactControl}`}
+              />
+            </div>
             <label className={`text-xs ${uiSurfaces.textSecondary}`}>
-              <span className="mb-1 block">运单号</span>
-              <input aria-label="运单号" value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} placeholder="运单号" className={`w-full px-3 py-1.5 text-sm font-mono ${uiSurfaces.input} ${workbenchCompactControl}`} />
+              <span className="mb-1.5 block">运单号</span>
+              <input
+                aria-label="运单号"
+                value={trackingNumber}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  setTrackingNumber(val);
+                  if (!carrierTouched) {
+                    const guessed = guessCarrierFromWaybill(val);
+                    if (guessed) {
+                      setCarrier(getCarrierMetadata(guessed).label);
+                    }
+                  }
+                }}
+                placeholder="运单号"
+                className={`w-full px-3 py-1.5 text-sm font-mono ${uiSurfaces.input} ${workbenchCompactControl}`}
+              />
             </label>
           </div>
-          {isSfExpressCarrier(carrier, trackingNumber) && (
+          {(isCarrierApiIntegrated(carrier, trackingNumber) ||
+            isCarrierRequiresPhoneLast4(detectCarrierCode(carrier, trackingNumber))) && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className={`text-xs ${uiSurfaces.textSecondary}`}>
-                <span className="mb-1 block">顺丰校验尾号（可选，默认取收货人后4位）</span>
-                <input
-                  aria-label="顺丰校验尾号"
-                  value={checkPhoneLast4}
-                  maxLength={4}
-                  onChange={(event) => setCheckPhoneLast4(event.target.value.replace(/\D/g, '').slice(0, 4))}
-                  placeholder="4位数字"
-                  className={`w-full px-3 py-1.5 text-sm font-mono ${uiSurfaces.input} ${workbenchCompactControl}`}
-                />
-              </label>
+              {isCarrierRequiresPhoneLast4(detectCarrierCode(carrier, trackingNumber)) && (
+                <label className={`text-xs ${uiSurfaces.textSecondary}`}>
+                  <span className="mb-1 block">
+                    {getCarrierMetadata(detectCarrierCode(carrier, trackingNumber)).label}校验尾号（可选，默认取收货人后4位）
+                  </span>
+                  <input
+                    aria-label="校验尾号"
+                    value={checkPhoneLast4}
+                    maxLength={4}
+                    onChange={(event) => setCheckPhoneLast4(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="4位数字"
+                    className={`w-full px-3 py-1.5 text-sm font-mono ${uiSurfaces.input} ${workbenchCompactControl}`}
+                  />
+                </label>
+              )}
               <label className={`text-xs ${uiSurfaces.textSecondary}`}>
                 <span className="mb-1 block">包裹标签（可选）</span>
                 <input

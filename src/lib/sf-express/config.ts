@@ -1,3 +1,9 @@
+import {
+  detectCarrierCode,
+  isCarrierEnvEnabled,
+  normalizePhoneLast4 as normalizeCarrierPhoneLast4,
+  normalizeWaybillNo as normalizeCarrierWaybillNo,
+} from '@/lib/logistics/carrier-registry';
 import type { SfEnv } from './types';
 
 export type SfConfig = {
@@ -29,19 +35,15 @@ export const SF_TOKEN_TTL_MS = 95 * 60 * 1000;
 export const SF_LOG_RETENTION_DAYS = 30;
 
 export function isSfTrackingEnabled(): boolean {
-  return process.env.SF_TRACKING_ENABLED?.trim().toLowerCase() === 'true';
+  return isCarrierEnvEnabled('SF');
 }
 
 export function normalizePhoneLast4(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const digits = raw.replace(/\D/g, '');
-  if (digits.length < 4) return null;
-  return digits.slice(-4);
+  return normalizeCarrierPhoneLast4(raw);
 }
 
 export function normalizeWaybillNo(raw: string | null | undefined): string | null {
-  const trimmed = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
-  return trimmed.length > 0 ? trimmed : null;
+  return normalizeCarrierWaybillNo(raw);
 }
 
 export function isSfExpressCarrier(
@@ -50,17 +52,7 @@ export function isSfExpressCarrier(
 ): boolean {
   const normalizedTracking = normalizeWaybillNo(trackingNumber);
   if (!normalizedTracking) return false;
-  const normalizedCarrier = typeof carrier === 'string' ? carrier.trim() : '';
-  if (normalizedCarrier) {
-    if (/顺丰|sf[\s_-]?express|^sf$/i.test(normalizedCarrier)) {
-      return true;
-    }
-    // Explicit non-SF carrier specified (e.g., 京东/圆通/中通/德邦)
-    if (/京东|jd|中通|zto|圆通|yto|申通|sto|韵达|yunda|德邦|deppon|ems|邮政|菜鸟|极兔|j&t|跨越|ky|fedex|dhl|ups/i.test(normalizedCarrier)) {
-      return false;
-    }
-  }
-  return /^SF\d{10,}$/i.test(normalizedTracking);
+  return detectCarrierCode(carrier, normalizedTracking) === 'SF';
 }
 
 export function getSfConfig(): SfConfig {

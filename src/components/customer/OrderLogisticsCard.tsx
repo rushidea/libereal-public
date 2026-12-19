@@ -1,15 +1,33 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, RefreshCw, Truck } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  RefreshCw,
+  Truck,
+} from 'lucide-react';
 import { RelativeTime } from '@/components/ui/RelativeTime';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { formatDate } from '@/components/ui/formatDate';
+import {
+  buildManualQueryUrl,
+  detectCarrierCode,
+  getCarrierMetadata,
+  getCarrierTrackingMode,
+} from '@/lib/logistics/carrier-registry';
+import type { CustomerOrderLogisticsPayload } from '@/lib/logistics/logistics-view';
+import { LOGISTICS_STAGE_LABELS } from '@/lib/logistics/status-dictionary';
+import type {
+  CustomerLogisticsShipment,
+  CustomerTrackingSummary,
+  LogisticsDisplayStage,
+} from '@/lib/logistics/types';
 import { uiSurfaces } from '@/lib/ui-surfaces';
-import { isSfExpressCarrier } from '@/lib/sf-express/config';
-import { SF_STAGE_LABELS } from '@/lib/sf-express/status-dictionary';
-import type { CustomerOrderLogisticsPayload } from '@/lib/sf-express/logistics-view';
-import type { CustomerLogisticsShipment, CustomerTrackingSummary, SfDisplayStage } from '@/lib/sf-express/types';
 import ShipmentProgress from './ShipmentProgress';
 
 export type InitialShipmentInput = {
@@ -33,14 +51,14 @@ const SHIPPING_LABELS: Record<string, string> = {
   dedicated_delivery: '专送',
 };
 
-const PROGRESS_STEPS: Array<{ key: SfDisplayStage; label: string }> = [
+const PROGRESS_STEPS: Array<{ key: LogisticsDisplayStage; label: string }> = [
   { key: 'collected', label: '已揽收' },
   { key: 'in_transit', label: '运输中' },
   { key: 'delivering', label: '派送中' },
   { key: 'signed', label: '已签收' },
 ];
 
-function stepIndexForStage(stage: SfDisplayStage): number {
+function stepIndexForStage(stage: LogisticsDisplayStage): number {
   if (stage === 'collected') return 0;
   if (stage === 'in_transit') return 1;
   if (stage === 'delivering') return 2;
@@ -48,7 +66,7 @@ function stepIndexForStage(stage: SfDisplayStage): number {
   return -1;
 }
 
-function stageTone(stage: SfDisplayStage): 'neutral' | 'success' | 'warning' | 'error' | 'info' {
+function stageTone(stage: LogisticsDisplayStage): 'neutral' | 'success' | 'warning' | 'error' | 'info' {
   if (stage === 'signed') return 'success';
   if (stage === 'exception') return 'error';
   if (stage === 'pending_pickup' || stage === 'voided') return 'neutral';
@@ -57,21 +75,51 @@ function stageTone(stage: SfDisplayStage): 'neutral' | 'success' | 'warning' | '
 
 function normalizeInitialShipments(initial?: ReadonlyArray<InitialShipmentInput>): CustomerLogisticsShipment[] {
   if (!initial?.length) return [];
-  return initial.map((s) => ({
-    id: s.id,
-    method: s.method,
-    status: s.status,
-    carrier: s.carrier ?? null,
-    trackingNumber: s.trackingNumber ?? null,
-    pickupPoint: s.pickupPoint ?? null,
-    contactName: s.contactName ?? null,
-    contactPhone: s.contactPhone ?? null,
-    shippedAt: s.shippedAt ?? null,
-    deliveredAt: s.deliveredAt ?? null,
-    fulfillmentParcelStatus: s.fulfillmentParcel?.status ?? null,
-    isSfExpress: Boolean(s.tracking) || isSfExpressCarrier(s.carrier, s.trackingNumber),
-    tracking: s.tracking ? { ...s.tracking, nodes: [] } : null,
-  }));
+  return initial.map((s) => {
+    const carrierCode = s.tracking
+      ? detectCarrierCode(s.tracking.carrierCode, s.tracking.waybillNo)
+      : detectCarrierCode(s.carrier, s.trackingNumber);
+    const meta = getCarrierMetadata(carrierCode);
+    const trackingMode = s.tracking ? 'api' : getCarrierTrackingMode(carrierCode);
+    const carrierLabel =
+      carrierCode === 'OTHER' && s.carrier?.trim() ? s.carrier.trim() : meta.label;
+    return {
+      id: s.id,
+      method: s.method,
+      status: s.status,
+      carrier: s.carrier ?? null,
+      trackingNumber: s.trackingNumber ?? null,
+      pickupPoint: s.pickupPoint ?? null,
+      contactName: s.contactName ?? null,
+      contactPhone: s.contactPhone ?? null,
+      shippedAt: s.shippedAt ?? null,
+      deliveredAt: s.deliveredAt ?? null,
+      fulfillmentParcelStatus: s.fulfillmentParcel?.status ?? null,
+      isSfExpress: carrierCode === 'SF',
+      carrierCode,
+      carrierLabel,
+      trackingMode,
+      manualQueryUrl: buildManualQueryUrl(carrierCode, s.trackingNumber),
+      tracking: s.tracking ? { ...s.tracking, nodes: [] } : null,
+    };
+  });
+}
+
+function enrichShipmentDefaults(s: CustomerLogisticsShipment): CustomerLogisticsShipment {
+  if (s.carrierCode && s.carrierLabel && s.trackingMode) {
+    return s;
+  }
+  const carrierCode = s.tracking
+    ? detectCarrierCode(s.tracking.carrierCode, s.tracking.waybillNo)
+    : detectCarrierCode(s.carrier, s.trackingNumber);
+  const meta = getCarrierMetadata(carrierCode);
+  return {
+    ...s,
+    carrierCode,
+    carrierLabel: s.carrierLabel || (carrierCode === 'OTHER' && s.carrier?.trim() ? s.carrier.trim() : meta.label),
+    trackingMode: s.trackingMode || (s.tracking ? 'api' : getCarrierTrackingMode(carrierCode)),
+    manualQueryUrl: s.manualQueryUrl ?? buildManualQueryUrl(carrierCode, s.trackingNumber),
+  };
 }
 
 export default function OrderLogisticsCard({
@@ -81,14 +129,14 @@ export default function OrderLogisticsCard({
   orderId: string;
   initialShipments?: ReadonlyArray<InitialShipmentInput>;
 }) {
-  const hasSfShipment = initialShipments?.some(
-    (s) => Boolean(s.tracking) || isSfExpressCarrier(s.carrier, s.trackingNumber),
+  const hasApiTrackingCandidate = initialShipments?.some(
+    (s) => Boolean(s.tracking) || getCarrierTrackingMode(detectCarrierCode(s.carrier, s.trackingNumber)) === 'api',
   ) ?? true;
   const [shipments, setShipments] = useState<CustomerLogisticsShipment[]>(() =>
     normalizeInitialShipments(initialShipments),
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(!initialShipments?.length && hasSfShipment);
+  const [loading, setLoading] = useState<boolean>(!initialShipments?.length && hasApiTrackingCandidate);
   const [refreshing, setRefreshing] = useState(false);
   const [degraded, setDegraded] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -96,7 +144,7 @@ export default function OrderLogisticsCard({
   const [expandedAll, setExpandedAll] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (!hasSfShipment) return;
+    if (!hasApiTrackingCandidate) return;
     let cancelled = false;
     (async () => {
       try {
@@ -106,7 +154,7 @@ export default function OrderLogisticsCard({
         if (cancelled || !response.ok) return;
         const data = (await response.json()) as CustomerOrderLogisticsPayload;
         if (!cancelled && Array.isArray(data.shipments)) {
-          setShipments(data.shipments);
+          setShipments(data.shipments.map(enrichShipmentDefaults));
           setDegraded(Boolean(data.degraded));
         }
       } catch {
@@ -118,7 +166,7 @@ export default function OrderLogisticsCard({
     return () => {
       cancelled = true;
     };
-  }, [hasSfShipment, orderId]);
+  }, [hasApiTrackingCandidate, orderId]);
 
   const activeShipment = shipments.find((s) => s.id === selectedId) ?? shipments[0] ?? null;
 
@@ -134,7 +182,7 @@ export default function OrderLogisticsCard({
       });
       const data = (await response.json()) as CustomerOrderLogisticsPayload;
       if (response.ok && Array.isArray(data.shipments)) {
-        setShipments(data.shipments);
+        setShipments(data.shipments.map(enrichShipmentDefaults));
         setDegraded(Boolean(data.degraded));
         if (data.cooledDown) {
           setNotice('刚刚已更新过，当前为最新同步结果。');
@@ -175,22 +223,47 @@ export default function OrderLogisticsCard({
     );
   }
 
-  const anySfOrder = shipments.some((s) => s.isSfExpress || s.tracking !== null);
-  if (!anySfOrder) {
+  const anyApiTracked = shipments.some((s) => s.tracking !== null || s.trackingMode === 'api');
+  if (!anyApiTracked) {
     return (
       <section id="logistics" aria-label="发货记录" className="border-t border-[var(--brand-color-border)] pt-4 space-y-3">
         <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>发货记录</p>
         {shipments.map((shipment) => (
           <div key={shipment.id} className="flex items-start gap-3 text-[length:var(--type-body)]">
-            <Truck className={`w-4 h-4 mt-0.5 ${uiSurfaces.textInteractive}`} aria-hidden="true" />
-            <div>
+            <Truck className={`w-4 h-4 mt-0.5 shrink-0 ${uiSurfaces.textInteractive}`} aria-hidden="true" />
+            <div className="min-w-0 flex-1 space-y-1">
               <p className={`font-medium ${uiSurfaces.titleText}`}>
                 {SHIPPING_LABELS[shipment.method] || shipment.method}
               </p>
               {shipment.trackingNumber && (
-                <p className={`tabular-nums ${uiSurfaces.textSecondary}`}>
-                  {shipment.carrier || '物流'} · {shipment.trackingNumber}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`tabular-nums ${uiSurfaces.textSecondary}`}>
+                    {shipment.carrier || shipment.carrierLabel || '物流'} · {shipment.trackingNumber}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(shipment.trackingNumber!)}
+                    aria-label={`复制运单号 ${shipment.trackingNumber}`}
+                    className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--brand-border-radius)] px-2 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+                  >
+                    {copiedWaybill === shipment.trackingNumber ? (
+                      <Check className="h-3.5 w-3.5 text-[var(--brand-color-success-text)]" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                  {shipment.manualQueryUrl && (
+                    <a
+                      href={shipment.manualQueryUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`inline-flex min-h-[44px] items-center gap-1 rounded-[var(--brand-border-radius)] px-2.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                    >
+                      官网查件
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
               )}
               <ShipmentProgress
                 shipment={{
@@ -218,6 +291,10 @@ export default function OrderLogisticsCard({
   const isExpanded = activeShipment ? Boolean(expandedAll[activeShipment.id]) : false;
   const visibleNodes = isExpanded ? nodes : nodes.slice(0, 3);
   const currentStep = tracking ? stepIndexForStage(tracking.displayStage) : -1;
+  const activeCarrierLabel = activeShipment
+    ? (activeShipment.carrierLabel || activeShipment.carrier || SHIPPING_LABELS[activeShipment.method] || activeShipment.method)
+    : '';
+  const isManualLinkOnly = Boolean(activeShipment && !tracking && activeShipment.trackingMode === 'manual_link');
 
   return (
     <section id="logistics" aria-label="发货与物流" className="border-t border-[var(--brand-color-border)] pt-4 space-y-4">
@@ -267,8 +344,8 @@ export default function OrderLogisticsCard({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
-                  {activeShipment.carrier || SHIPPING_LABELS[activeShipment.method] || activeShipment.method}
+                <span className={`inline-flex items-center rounded-[var(--brand-border-radius)] px-2 py-0.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.badgeInfo}`}>
+                  {activeCarrierLabel}
                 </span>
                 {activeShipment.trackingNumber && (
                   <span className={`font-mono text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
@@ -300,7 +377,7 @@ export default function OrderLogisticsCard({
             <div className="flex flex-wrap items-center gap-3">
               {tracking ? (
                 <StatusDot
-                  label={tracking.displayStage === 'exception' ? '异常/待处理' : SF_STAGE_LABELS[tracking.displayStage]}
+                  label={tracking.displayStage === 'exception' ? '异常/待处理' : LOGISTICS_STAGE_LABELS[tracking.displayStage]}
                   tone={stageTone(tracking.displayStage)}
                 />
               ) : (
@@ -325,6 +402,18 @@ export default function OrderLogisticsCard({
                   {refreshing ? '同步中…' : '刷新物流'}
                 </button>
               )}
+
+              {isManualLinkOnly && activeShipment.manualQueryUrl && (
+                <a
+                  href={activeShipment.manualQueryUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--brand-border-radius)] px-3 text-[length:var(--type-meta)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                >
+                  官网查件
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              )}
             </div>
           </div>
 
@@ -340,13 +429,13 @@ export default function OrderLogisticsCard({
             </div>
           )}
 
-          {degraded && !notice && (
+          {degraded && tracking && !notice && (
             <div role="status" className={`rounded-[var(--brand-border-radius)] px-3 py-2 text-[length:var(--type-meta)] ${uiSurfaces.statusWarning}`}>
               物流同步服务繁忙，当前展示最近一次同步记录。
             </div>
           )}
 
-          {/* SF Express 4-stage progress bar or exception notice */}
+          {/* 4-stage progress bar or exception notice */}
           {tracking && (
             tracking.displayStage === 'exception' ? (
               <div role="alert" className={`rounded-[var(--brand-border-radius)] px-3.5 py-3 text-[length:var(--type-meta)] ${uiSurfaces.statusError}`}>
@@ -394,7 +483,7 @@ export default function OrderLogisticsCard({
             )
           )}
 
-          {/* Route timeline or empty states */}
+          {/* Route timeline or manual-link guidance */}
           {tracking ? (
             nodes.length > 0 ? (
               <div className="space-y-3 border-t border-[var(--brand-color-border)] pt-3">
@@ -448,14 +537,17 @@ export default function OrderLogisticsCard({
             ) : (
               <div className={`rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] px-3.5 py-3 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
                 {tracking.emptyReason === 'expired_over_90d'
-                  ? '顺丰接口仅支持查询 3 个月内轨迹；如需核验历史签收信息，请联系客服 support@libereal.cn。'
+                  ? `${activeCarrierLabel}接口仅支持查询 3 个月内轨迹；如需核验历史签收信息，请联系客服 support@libereal.cn。`
                   : tracking.emptyReason === 'phone_mismatch_or_no_permission'
                     ? '暂未匹配到运单校验手机号或尚无查询权限，请联系客服 support@libereal.cn 协助核对。'
-                    : '已出单，等待顺丰揽收同步，请稍后再查。'}
+                    : `已出单，等待${activeCarrierLabel}揽收同步，请稍后再查。`}
               </div>
             )
           ) : (
             <div className={`space-y-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+              {isManualLinkOnly && (
+                <p>当前承运商暂未开通自动轨迹同步，可复制运单号前往官网查询最新进度。</p>
+              )}
               {activeShipment.pickupPoint && <p>自提点：{activeShipment.pickupPoint}</p>}
               {activeShipment.contactName && (
                 <p>联系人：{activeShipment.contactName} {activeShipment.contactPhone || ''}</p>
