@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Calculator, Copy, FlaskConical, PackageCheck, Plus, Trash2 } from 'lucide-react';
 import type { Product } from '@/types/Product';
+import { uiSurfaces } from '@/lib/ui-surfaces';
 import { sceneSurfaceClasses, type SceneTheme } from '@/lib/scene-theme';
 import type { SceneUiCopy } from '@/lib/scene-ui-copy';
 import { buildProductSearchQuery } from '@/lib/product-search-contract';
@@ -55,13 +56,13 @@ const configs: Record<string, PrepConfig> = {
     title: 'Western Blot 材料准备',
     summary: '告诉我们样本量与跑胶安排，我们为您估算通用耗材与常备器材；一抗、二抗等核心试剂请自行选购。',
     baseItems: [
-      { name: '目标蛋白一抗', category: 'kit', reason: 'WB 信号来源，需确认应用、物种和样本类型。', href: '/products?sub=WB抗体' },
-      { name: 'HRP 偶联二抗', category: 'kit', reason: '需匹配一抗宿主来源。', href: '/products?sub=HRP偶联二抗' },
-      { name: 'ECL 发光液', category: 'reagent', reason: '用于化学发光检测。', href: '/products?sub=WB辅助试剂' },
-      { name: 'PVDF/NC 膜', category: 'consumable', reason: '按蛋白大小和转膜条件选择膜材。', href: '/products?keyword=PVDF' },
-      { name: '预染蛋白 Marker', category: 'consumable', reason: '判断分子量和转膜效率。', href: '/products?keyword=marker' },
-      { name: '裂解液 + BCA 定量试剂', category: 'reagent', reason: '保证样本提取和上样量一致。', href: '/products?keyword=BCA' },
-      { name: '封闭液 / TBST', category: 'reagent', reason: '控制背景和洗膜一致性。', href: '/products?sub=WB辅助试剂' },
+      { name: '目标蛋白一抗', category: 'kit', reason: 'WB 信号来源，需确认应用、物种和样本类型。', href: '/products/catalog?sub=WB抗体' },
+      { name: 'HRP 偶联二抗', category: 'kit', reason: '需匹配一抗宿主来源。', href: '/products/catalog?sub=HRP偶联二抗' },
+      { name: 'ECL 发光液', category: 'reagent', reason: '用于化学发光检测。', href: '/products/catalog?sub=WB辅助试剂' },
+      { name: 'PVDF/NC 膜', category: 'consumable', reason: '按蛋白大小和转膜条件选择膜材。', href: '/products/catalog?keyword=PVDF' },
+      { name: '预染蛋白 Marker', category: 'consumable', reason: '判断分子量和转膜效率。', href: '/products/catalog?keyword=marker' },
+      { name: '裂解液 + BCA 定量试剂', category: 'reagent', reason: '保证样本提取和上样量一致。', href: '/products/catalog?keyword=BCA' },
+      { name: '封闭液 / TBST', category: 'reagent', reason: '控制背景和洗膜一致性。', href: '/products/catalog?sub=WB辅助试剂' },
     ],
     groups: [
       {
@@ -73,7 +74,7 @@ const configs: Record<string, PrepConfig> = {
             label: '细胞样本',
             description: '常规细胞裂解和表达检测。',
             items: [
-              { name: '蛋白酶抑制剂', category: 'reagent', reason: '减少裂解过程中的蛋白降解，细胞样本必备。', href: '/products?keyword=protease%20inhibitor' },
+              { name: '蛋白酶抑制剂', category: 'reagent', reason: '减少裂解过程中的蛋白降解，细胞样本必备。', href: '/products/catalog?keyword=protease%20inhibitor' },
             ],
           },
           {
@@ -81,7 +82,7 @@ const configs: Record<string, PrepConfig> = {
             label: '组织样本',
             description: '组织匀浆和复杂样本裂解。',
             items: [
-              { name: '蛋白酶抑制剂', category: 'reagent', reason: '组织样本降解风险更高，建议高浓度或鸡尾酒抑制剂。', href: '/products?keyword=protease%20inhibitor' },
+              { name: '蛋白酶抑制剂', category: 'reagent', reason: '组织样本降解风险更高，建议高浓度或鸡尾酒抑制剂。', href: '/products/catalog?keyword=protease%20inhibitor' },
               { name: '匀浆耗材 / 低吸附管', category: 'consumable', reason: '减少样本损失并提升裂解一致性。' },
             ],
           },
@@ -90,8 +91,8 @@ const configs: Record<string, PrepConfig> = {
             label: '磷酸化样本',
             description: '关注信号通路或修饰状态。',
             items: [
-              { name: '磷酸酶抑制剂', category: 'reagent', reason: '保护磷酸化状态，避免裂解后快速丢失信号。', href: '/products?keyword=phosphatase%20inhibitor' },
-              { name: 'BSA 封闭液', category: 'reagent', reason: '磷酸化抗体检测应避免含酪蛋白的奶粉封闭，改用 BSA。', href: '/products?sub=WB辅助试剂' },
+              { name: '磷酸酶抑制剂', category: 'reagent', reason: '保护磷酸化状态，避免裂解后快速丢失信号。', href: '/products/catalog?keyword=phosphatase%20inhibitor' },
+              { name: 'BSA 封闭液', category: 'reagent', reason: '磷酸化抗体检测应避免含酪蛋白的奶粉封闭，改用 BSA。', href: '/products/catalog?sub=WB辅助试剂' },
             ],
           },
         ],
@@ -111,8 +112,8 @@ const configs: Record<string, PrepConfig> = {
             label: '低丰度蛋白',
             description: '条带弱或曝光时间长。',
             items: [
-              { name: '高灵敏 ECL（升级常规 ECL）', category: 'reagent', reason: '低丰度目标建议高灵敏版本以提升信噪比。', href: '/products?sub=WB辅助试剂' },
-              { name: '阳性对照样本', category: 'control', reason: '区分抗体问题和样本表达问题，弱信号场景尤其重要。', href: '/products?keyword=positive%20control' },
+              { name: '高灵敏 ECL（升级常规 ECL）', category: 'reagent', reason: '低丰度目标建议高灵敏版本以提升信噪比。', href: '/products/catalog?sub=WB辅助试剂' },
+              { name: '阳性对照样本', category: 'control', reason: '区分抗体问题和样本表达问题，弱信号场景尤其重要。', href: '/products/catalog?keyword=positive%20control' },
             ],
           },
           {
@@ -128,7 +129,7 @@ const configs: Record<string, PrepConfig> = {
             label: '高分子量蛋白',
             description: '转膜效率和胶浓度更关键。',
             items: [
-              { name: '高分子量专用转膜缓冲液', category: 'reagent', reason: '提高大蛋白转膜效率，降低信号损失。', href: '/products?sub=WB辅助试剂' },
+              { name: '高分子量专用转膜缓冲液', category: 'reagent', reason: '提高大蛋白转膜效率，降低信号损失。', href: '/products/catalog?sub=WB辅助试剂' },
             ],
           },
         ],
@@ -142,8 +143,8 @@ const configs: Record<string, PrepConfig> = {
             label: '首次搭建',
             description: '需要完整跑通链路。',
             items: [
-              { name: '内参抗体', category: 'control', reason: '判断上样量和转膜一致性，首次搭建必备。', href: '/products?sub=内参抗体' },
-              { name: '上样缓冲液和还原剂', category: 'reagent', reason: '完整样本制备链路必备，Laemmli buffer 等。', href: '/products?sub=WB辅助试剂' },
+              { name: '内参抗体', category: 'control', reason: '判断上样量和转膜一致性，首次搭建必备。', href: '/products/catalog?sub=内参抗体' },
+              { name: '上样缓冲液和还原剂', category: 'reagent', reason: '完整样本制备链路必备，Laemmli buffer 等。', href: '/products/catalog?sub=WB辅助试剂' },
             ],
           },
           {
@@ -151,8 +152,8 @@ const configs: Record<string, PrepConfig> = {
             label: '条件优化',
             description: '已有结果，调整背景或信号。',
             items: [
-              { name: '低背景封闭液（替代常规封闭液）', category: 'reagent', reason: '商业低背景封闭液可有效减少背景和杂带。', href: '/products?sub=WB辅助试剂' },
-              { name: '交叉吸附 HRP 二抗', category: 'reagent', reason: '降低非特异结合风险，适合多抗或种属相近样本。', href: '/products?sub=HRP偶联二抗' },
+              { name: '低背景封闭液（替代常规封闭液）', category: 'reagent', reason: '商业低背景封闭液可有效减少背景和杂带。', href: '/products/catalog?sub=WB辅助试剂' },
+              { name: '交叉吸附 HRP 二抗', category: 'reagent', reason: '降低非特异结合风险，适合多抗或种属相近样本。', href: '/products/catalog?sub=HRP偶联二抗' },
             ],
           },
           {
@@ -169,10 +170,10 @@ const configs: Record<string, PrepConfig> = {
     title: 'ELISA 材料准备',
     summary: '告诉我们样本类型、目标分子与项目规模，我们为您整理试剂盒、标准品、耗材与常备器材建议。',
     baseItems: [
-      { name: '目标指标 ELISA 试剂盒', category: 'kit', reason: '核心检测产品，需匹配物种、样本和检测范围。', href: '/products?cat=ELISA试剂盒' },
-      { name: '标准品 / 标准曲线材料', category: 'control', reason: '定量检测的基础。', href: '/products?sub=抗体对和蛋白标准品' },
-      { name: '洗液、TMB 底物、终止液', category: 'reagent', reason: '影响背景、显色和读数窗口。', href: '/products?sub=ELISA辅助试剂' },
-      { name: '封板膜、吸头、酶标板相关耗材', category: 'consumable', reason: '保证加样和孵育一致性。', href: '/products?sub=ELISA辅助试剂' },
+      { name: '目标指标 ELISA 试剂盒', category: 'kit', reason: '核心检测产品，需匹配物种、样本和检测范围。', href: '/products/catalog?cat=ELISA试剂盒' },
+      { name: '标准品 / 标准曲线材料', category: 'control', reason: '定量检测的基础。', href: '/products/catalog?sub=抗体对和蛋白标准品' },
+      { name: '洗液、TMB 底物、终止液', category: 'reagent', reason: '影响背景、显色和读数窗口。', href: '/products/catalog?sub=ELISA辅助试剂' },
+      { name: '封板膜、吸头、酶标板相关耗材', category: 'consumable', reason: '保证加样和孵育一致性。', href: '/products/catalog?sub=ELISA辅助试剂' },
     ],
     groups: [
       {
@@ -184,8 +185,8 @@ const configs: Record<string, PrepConfig> = {
             label: '血清 / 血浆',
             description: '常见体液样本，关注基质效应。',
             items: [
-              { name: '验证血清/血浆样本的试剂盒', category: 'kit', reason: '优先选择说明书明确验证的样本类型。', href: '/products?cat=ELISA试剂盒' },
-              { name: '样本稀释液', category: 'reagent', reason: '降低基质干扰并让 OD 落入检测范围。', href: '/products?sub=ELISA辅助试剂' },
+              { name: '验证血清/血浆样本的试剂盒', category: 'kit', reason: '优先选择说明书明确验证的样本类型。', href: '/products/catalog?cat=ELISA试剂盒' },
+              { name: '样本稀释液', category: 'reagent', reason: '降低基质干扰并让 OD 落入检测范围。', href: '/products/catalog?sub=ELISA辅助试剂' },
             ],
           },
           {
@@ -193,7 +194,7 @@ const configs: Record<string, PrepConfig> = {
             label: '细胞上清',
             description: '关注分泌因子和低丰度指标。',
             items: [
-              { name: '高灵敏或低检测下限试剂盒', category: 'kit', reason: '细胞上清目标浓度可能较低。', href: '/products?keyword=high%20sensitivity%20ELISA' },
+              { name: '高灵敏或低检测下限试剂盒', category: 'kit', reason: '细胞上清目标浓度可能较低。', href: '/products/catalog?keyword=high%20sensitivity%20ELISA' },
               { name: '无菌收集管和低吸附耗材', category: 'consumable', reason: '降低样本损失和污染风险。' },
             ],
           },
@@ -202,7 +203,7 @@ const configs: Record<string, PrepConfig> = {
             label: '组织匀浆',
             description: '样本处理差异会显著影响结果。',
             items: [
-              { name: '样本预处理/提取试剂', category: 'reagent', reason: '提高组织样本提取一致性。', href: '/products?sub=ELISA辅助试剂' },
+              { name: '样本预处理/提取试剂', category: 'reagent', reason: '提高组织样本提取一致性。', href: '/products/catalog?sub=ELISA辅助试剂' },
               { name: '质控样本', category: 'control', reason: '用于判断板间差和处理批次差异。' },
             ],
           },
@@ -217,7 +218,7 @@ const configs: Record<string, PrepConfig> = {
             label: '浓度范围明确',
             description: '已有文献或预实验范围。',
             items: [
-              { name: '检测范围匹配的完整试剂盒', category: 'kit', reason: '避免样本 OD 超出标准曲线。', href: '/products?cat=ELISA试剂盒' },
+              { name: '检测范围匹配的完整试剂盒', category: 'kit', reason: '避免样本 OD 超出标准曲线。', href: '/products/catalog?cat=ELISA试剂盒' },
             ],
           },
           {
@@ -225,8 +226,8 @@ const configs: Record<string, PrepConfig> = {
             label: '浓度未知',
             description: '第一次做该指标或样本。',
             items: [
-              { name: '预实验小包装或宽范围试剂盒', category: 'kit', reason: '先确定样本稀释倍数和检测窗口。', href: '/products?cat=ELISA试剂盒' },
-              { name: '额外样本稀释液', category: 'reagent', reason: '用于 2-3 个稀释梯度摸底。', href: '/products?sub=ELISA辅助试剂' },
+              { name: '预实验小包装或宽范围试剂盒', category: 'kit', reason: '先确定样本稀释倍数和检测窗口。', href: '/products/catalog?cat=ELISA试剂盒' },
+              { name: '额外样本稀释液', category: 'reagent', reason: '用于 2-3 个稀释梯度摸底。', href: '/products/catalog?sub=ELISA辅助试剂' },
             ],
           },
           {
@@ -234,8 +235,8 @@ const configs: Record<string, PrepConfig> = {
             label: '方法开发',
             description: '需要抗体对或自建检测体系。',
             items: [
-              { name: '抗体对', category: 'kit', reason: '用于自建夹心法或方法优化。', href: '/products?sub=抗体对和蛋白标准品' },
-              { name: '重组蛋白标准品', category: 'control', reason: '用于标准曲线和回收率评估。', href: '/products?sub=抗体对和蛋白标准品' },
+              { name: '抗体对', category: 'kit', reason: '用于自建夹心法或方法优化。', href: '/products/catalog?sub=抗体对和蛋白标准品' },
+              { name: '重组蛋白标准品', category: 'control', reason: '用于标准曲线和回收率评估。', href: '/products/catalog?sub=抗体对和蛋白标准品' },
             ],
           },
         ],
@@ -249,7 +250,7 @@ const configs: Record<string, PrepConfig> = {
             label: '预实验',
             description: '先验证指标和样本兼容性。',
             items: [
-              { name: '1 盒试剂盒 + 预留重复孔耗材', category: 'kit', reason: '用于确认检测范围和样本稀释倍数。', href: '/products?cat=ELISA试剂盒' },
+              { name: '1 盒试剂盒 + 预留重复孔耗材', category: 'kit', reason: '用于确认检测范围和样本稀释倍数。', href: '/products/catalog?cat=ELISA试剂盒' },
             ],
           },
           {
@@ -257,9 +258,9 @@ const configs: Record<string, PrepConfig> = {
             label: '批量检测',
             description: '多样本或多批次项目。',
             items: [
-              { name: '同批次/近批次试剂盒', category: 'kit', reason: '降低批间差异。', href: '/products?cat=ELISA试剂盒' },
+              { name: '同批次/近批次试剂盒', category: 'kit', reason: '降低批间差异。', href: '/products/catalog?cat=ELISA试剂盒' },
               { name: '桥接质控样本', category: 'control', reason: '用于连接不同检测批次。' },
-              { name: '批量吸头、封板膜、洗液', category: 'consumable', reason: '高频消耗项需要提前估算。', href: '/products?sub=ELISA辅助试剂' },
+              { name: '批量吸头、封板膜、洗液', category: 'consumable', reason: '高频消耗项需要提前估算。', href: '/products/catalog?sub=ELISA辅助试剂' },
             ],
           },
           {
@@ -267,7 +268,7 @@ const configs: Record<string, PrepConfig> = {
             label: '多指标检测',
             description: '同一批样本检测多个因子。',
             items: [
-              { name: '多指标联检或抗体芯片', category: 'kit', reason: '提高样本利用率并统一检测窗口。', href: '/products?sub=抗体芯片' },
+              { name: '多指标联检或抗体芯片', category: 'kit', reason: '提高样本利用率并统一检测窗口。', href: '/products/catalog?sub=抗体芯片' },
               { name: '统一质控材料', category: 'control', reason: '便于比较多个指标结果。' },
             ],
           },
@@ -279,11 +280,11 @@ const configs: Record<string, PrepConfig> = {
     title: 'IHC 免疫组化材料准备',
     summary: '告诉我们切片量、靶标数量和样本类型，我们为您整理一抗、修复、封闭、检测、显色与封片相关建议。',
     baseItems: [
-      { name: 'IHC 验证一抗', category: 'kit', reason: '核心染色试剂，需确认 IHC/IHC-P/IHC-Fr 应用、物种和组织图片。', href: '/products?sub=IHC和成像抗体' },
-      { name: 'HRP 聚合物检测系统 / 二抗', category: 'kit', reason: '需匹配一抗宿主来源和明场/荧光检测方式。', href: '/products?sub=二抗' },
-      { name: '抗原修复液', category: 'reagent', reason: 'FFPE 样本通常需要热修复，pH 和时间会影响信号。', href: '/products?keyword=antigen%20retrieval' },
-      { name: '封闭液与内源酶封闭液', category: 'reagent', reason: '降低非特异背景和内源性过氧化物酶干扰。', href: '/products?keyword=blocking%20buffer' },
-      { name: 'DAB 显色液 / 复染 / 封片剂', category: 'reagent', reason: '控制最终显色、组织形态和图像保存。', href: '/products?sub=IHC和成像试剂' },
+      { name: 'IHC 验证一抗', category: 'kit', reason: '核心染色试剂，需确认 IHC/IHC-P/IHC-Fr 应用、物种和组织图片。', href: '/products/catalog?sub=IHC和成像抗体' },
+      { name: 'HRP 聚合物检测系统 / 二抗', category: 'kit', reason: '需匹配一抗宿主来源和明场/荧光检测方式。', href: '/products/catalog?cat=二抗' },
+      { name: '抗原修复液', category: 'reagent', reason: 'FFPE 样本通常需要热修复，pH 和时间会影响信号。', href: '/products/catalog?keyword=antigen%20retrieval' },
+      { name: '封闭液与内源酶封闭液', category: 'reagent', reason: '降低非特异背景和内源性过氧化物酶干扰。', href: '/products/catalog?keyword=blocking%20buffer' },
+      { name: 'DAB 显色液 / 复染 / 封片剂', category: 'reagent', reason: '控制最终显色、组织形态和图像保存。', href: '/products/catalog?sub=IHC和成像试剂' },
     ],
     groups: [
       {
@@ -295,7 +296,7 @@ const configs: Record<string, PrepConfig> = {
             label: 'FFPE 石蜡切片',
             description: '常规 IHC-P，重点关注脱蜡和抗原修复。',
             items: [
-              { name: '柠檬酸/EDTA 抗原修复液', category: 'reagent', reason: 'FFPE 样本多数需要热修复，建议准备不同 pH 条件对比。', href: '/products?keyword=antigen%20retrieval' },
+              { name: '柠檬酸/EDTA 抗原修复液', category: 'reagent', reason: 'FFPE 样本多数需要热修复，建议准备不同 pH 条件对比。', href: '/products/catalog?keyword=antigen%20retrieval' },
               { name: '脱蜡透明和水化相关试剂', category: 'reagent', reason: '脱蜡不彻底会导致背景高和染色不均。' },
             ],
           },
@@ -305,7 +306,7 @@ const configs: Record<string, PrepConfig> = {
             description: '更关注固定方式、组织形态和荧光背景。',
             items: [
               { name: '组织固定液（PFA/丙酮等）', category: 'reagent', reason: '冰冻切片固定方式直接影响抗原保留和形态。' },
-              { name: '抗荧光淬灭封片剂', category: 'reagent', reason: '若做免疫荧光或荧光二抗，需降低荧光衰减。', href: '/products?keyword=antifade%20mounting%20medium' },
+              { name: '抗荧光淬灭封片剂', category: 'reagent', reason: '若做免疫荧光或荧光二抗，需降低荧光衰减。', href: '/products/catalog?keyword=antifade%20mounting%20medium' },
             ],
           },
           {
@@ -314,7 +315,7 @@ const configs: Record<string, PrepConfig> = {
             description: '大批量样本，重点控制批间一致性。',
             items: [
               { name: '桥接质控切片', category: 'control', reason: '用于连接不同染色批次和评分窗口。' },
-              { name: '批量防脱载玻片', category: 'consumable', reason: '减少高温修复和批量洗涤时脱片风险。', href: '/products?keyword=adhesion%20slides' },
+              { name: '批量防脱载玻片', category: 'consumable', reason: '减少高温修复和批量洗涤时脱片风险。', href: '/products/catalog?keyword=adhesion%20slides' },
             ],
           },
         ],
@@ -328,7 +329,7 @@ const configs: Record<string, PrepConfig> = {
             label: 'HRP-DAB 明场',
             description: '最常用 IHC 显色方式。',
             items: [
-              { name: 'DAB 显色液', category: 'reagent', reason: 'HRP 检测系统的常用底物，显色时间需固定。', href: '/products?keyword=DAB' },
+              { name: 'DAB 显色液', category: 'reagent', reason: 'HRP 检测系统的常用底物，显色时间需固定。', href: '/products/catalog?keyword=DAB' },
               { name: '苏木素复染液', category: 'reagent', reason: '显示细胞核形态，便于组织定位判断。' },
             ],
           },
@@ -337,8 +338,8 @@ const configs: Record<string, PrepConfig> = {
             label: '荧光 / 共定位',
             description: '用于免疫荧光、共定位或多标记观察。',
             items: [
-              { name: '荧光二抗', category: 'kit', reason: '需匹配一抗宿主和显微镜通道。', href: '/products?sub=二抗' },
-              { name: 'DAPI / 抗淬灭封片剂', category: 'reagent', reason: '核染和图像保存常用配套。', href: '/products?keyword=DAPI' },
+              { name: '荧光二抗', category: 'kit', reason: '需匹配一抗宿主和显微镜通道。', href: '/products/catalog?cat=二抗' },
+              { name: 'DAPI / 抗淬灭封片剂', category: 'reagent', reason: '核染和图像保存常用配套。', href: '/products/catalog?keyword=DAPI' },
             ],
           },
           {
@@ -346,8 +347,8 @@ const configs: Record<string, PrepConfig> = {
             label: '多重 IHC',
             description: '同一切片检测多个靶点。',
             items: [
-              { name: '多重 IHC 检测试剂', category: 'kit', reason: '多靶点顺序染色需避免通道串扰和抗体交叉反应。', href: '/products?sub=IHC和成像试剂' },
-              { name: '交叉吸附二抗 / 同型对照', category: 'control', reason: '降低多抗体体系中的非特异信号。', href: '/products?keyword=isotype%20control' },
+              { name: '多重 IHC 检测试剂', category: 'kit', reason: '多靶点顺序染色需避免通道串扰和抗体交叉反应。', href: '/products/catalog?sub=IHC和成像试剂' },
+              { name: '交叉吸附二抗 / 同型对照', category: 'control', reason: '降低多抗体体系中的非特异信号。', href: '/products/catalog?keyword=isotype%20control' },
             ],
           },
         ],
@@ -361,7 +362,7 @@ const configs: Record<string, PrepConfig> = {
             label: '首次搭建',
             description: '先跑通完整染色链路。',
             items: [
-              { name: '阳性组织对照', category: 'control', reason: '判断抗体、修复和检测系统是否有效。', href: '/products?keyword=positive%20control' },
+              { name: '阳性组织对照', category: 'control', reason: '判断抗体、修复和检测系统是否有效。', href: '/products/catalog?keyword=positive%20control' },
               { name: '无一抗阴性对照材料', category: 'control', reason: '用于判断检测系统和组织背景。' },
             ],
           },
@@ -370,8 +371,8 @@ const configs: Record<string, PrepConfig> = {
             label: '条件优化',
             description: '已有结果，调整信号或背景。',
             items: [
-              { name: '不同 pH 抗原修复液对比', category: 'reagent', reason: '弱信号或背景高时常需要比较 pH6 与 pH9。', href: '/products?keyword=antigen%20retrieval' },
-              { name: '抗体稀释液 / 低背景封闭液', category: 'reagent', reason: '帮助控制非特异染色和边缘背景。', href: '/products?keyword=antibody%20diluent' },
+              { name: '不同 pH 抗原修复液对比', category: 'reagent', reason: '弱信号或背景高时常需要比较 pH6 与 pH9。', href: '/products/catalog?keyword=antigen%20retrieval' },
+              { name: '抗体稀释液 / 低背景封闭液', category: 'reagent', reason: '帮助控制非特异染色和边缘背景。', href: '/products/catalog?keyword=antibody%20diluent' },
             ],
           },
           {
@@ -390,11 +391,11 @@ const configs: Record<string, PrepConfig> = {
     title: '免疫荧光材料准备',
     summary: '告诉我们样本量、荧光通道和实验阶段，我们为您整理一抗、荧光二抗、核染、封闭通透、抗淬灭封片与成像材料。',
     baseItems: [
-      { name: 'IF 验证一抗', category: 'kit', reason: '核心染色试剂，需确认 IF/ICC 或 IF-Fr 应用、物种和定位图片。', href: '/products?sub=IHC和成像抗体' },
-      { name: '荧光二抗', category: 'kit', reason: '需匹配一抗宿主、显微镜通道和多标实验的交叉吸附要求。', href: '/products?sub=荧光偶联二抗' },
-      { name: 'DAPI / 核染料', category: 'reagent', reason: '用于细胞核定位和图像配准。', href: '/products?keyword=DAPI' },
-      { name: '固定、通透和封闭试剂', category: 'reagent', reason: '决定抗原保留、抗体进入和背景水平。', href: '/products?sub=IHC和成像试剂' },
-      { name: '抗淬灭封片剂', category: 'reagent', reason: '保护荧光信号，延长图像保存时间。', href: '/products?keyword=antifade%20mounting%20medium' },
+      { name: 'IF 验证一抗', category: 'kit', reason: '核心染色试剂，需确认 IF/ICC 或 IF-Fr 应用、物种和定位图片。', href: '/products/catalog?sub=IHC和成像抗体' },
+      { name: '荧光二抗', category: 'kit', reason: '需匹配一抗宿主、显微镜通道和多标实验的交叉吸附要求。', href: '/products/catalog?sub=荧光偶联二抗' },
+      { name: 'DAPI / 核染料', category: 'reagent', reason: '用于细胞核定位和图像配准。', href: '/products/catalog?keyword=DAPI' },
+      { name: '固定、通透和封闭试剂', category: 'reagent', reason: '决定抗原保留、抗体进入和背景水平。', href: '/products/catalog?sub=IHC和成像试剂' },
+      { name: '抗淬灭封片剂', category: 'reagent', reason: '保护荧光信号，延长图像保存时间。', href: '/products/catalog?keyword=antifade%20mounting%20medium' },
     ],
     groups: [
       {
@@ -406,8 +407,8 @@ const configs: Record<string, PrepConfig> = {
             label: '贴壁细胞 / 爬片',
             description: '常规 IF/ICC，重点关注固定、通透和爬片。',
             items: [
-              { name: '细胞爬片 / 成像孔板', category: 'consumable', reason: '贴壁细胞成像常用载体，需匹配显微镜载物台。', href: '/products?keyword=coverslip' },
-              { name: '4% PFA 固定液', category: 'reagent', reason: '大多数胞内蛋白 IF 的常用固定方式。', href: '/products?keyword=paraformaldehyde' },
+              { name: '细胞爬片 / 成像孔板', category: 'consumable', reason: '贴壁细胞成像常用载体，需匹配显微镜载物台。', href: '/products/catalog?keyword=coverslip' },
+              { name: '4% PFA 固定液', category: 'reagent', reason: '大多数胞内蛋白 IF 的常用固定方式。', href: '/products/catalog?keyword=paraformaldehyde' },
             ],
           },
           {
@@ -415,8 +416,8 @@ const configs: Record<string, PrepConfig> = {
             label: '冰冻切片',
             description: '关注组织形态、自发荧光和防脱片。',
             items: [
-              { name: '防脱载玻片', category: 'consumable', reason: '减少洗涤和孵育过程中的组织脱落。', href: '/products?keyword=adhesion%20slides' },
-              { name: '自发荧光淬灭剂', category: 'reagent', reason: '组织样本背景较强时用于降低非特异荧光。', href: '/products?keyword=autofluorescence%20quencher' },
+              { name: '防脱载玻片', category: 'consumable', reason: '减少洗涤和孵育过程中的组织脱落。', href: '/products/catalog?keyword=adhesion%20slides' },
+              { name: '自发荧光淬灭剂', category: 'reagent', reason: '组织样本背景较强时用于降低非特异荧光。', href: '/products/catalog?keyword=autofluorescence%20quencher' },
             ],
           },
           {
@@ -424,8 +425,8 @@ const configs: Record<string, PrepConfig> = {
             label: 'FFPE 切片 IF',
             description: '需要兼顾抗原修复和荧光背景。',
             items: [
-              { name: '抗原修复液', category: 'reagent', reason: 'FFPE 样本通常需要热修复以恢复抗原表位。', href: '/products?keyword=antigen%20retrieval' },
-              { name: '低背景封闭液', category: 'reagent', reason: '降低组织自发荧光和非特异结合造成的背景。', href: '/products?keyword=blocking%20buffer' },
+              { name: '抗原修复液', category: 'reagent', reason: 'FFPE 样本通常需要热修复以恢复抗原表位。', href: '/products/catalog?keyword=antigen%20retrieval' },
+              { name: '低背景封闭液', category: 'reagent', reason: '降低组织自发荧光和非特异结合造成的背景。', href: '/products/catalog?keyword=blocking%20buffer' },
             ],
           },
         ],
@@ -439,7 +440,7 @@ const configs: Record<string, PrepConfig> = {
             label: '单标 + DAPI',
             description: '一个目标蛋白，基础通道组合。',
             items: [
-              { name: '匹配单通道荧光二抗', category: 'kit', reason: '按一抗宿主和显微镜滤块选择 488/555/594/647 等通道。', href: '/products?sub=荧光偶联二抗' },
+              { name: '匹配单通道荧光二抗', category: 'kit', reason: '按一抗宿主和显微镜滤块选择 488/555/594/647 等通道。', href: '/products/catalog?sub=荧光偶联二抗' },
             ],
           },
           {
@@ -447,7 +448,7 @@ const configs: Record<string, PrepConfig> = {
             label: '双标 / 共定位',
             description: '两个目标蛋白，需要避免宿主和光谱冲突。',
             items: [
-              { name: '交叉吸附荧光二抗', category: 'kit', reason: '降低多标体系中的二抗交叉结合。', href: '/products?sub=荧光偶联二抗' },
+              { name: '交叉吸附荧光二抗', category: 'kit', reason: '降低多标体系中的二抗交叉结合。', href: '/products/catalog?sub=荧光偶联二抗' },
               { name: '单染对照材料', category: 'control', reason: '用于设置采集参数并判断串色。' },
             ],
           },
@@ -456,8 +457,8 @@ const configs: Record<string, PrepConfig> = {
             label: '多标 / 多重成像',
             description: '多个靶点或低丰度目标，通道和信号放大更关键。',
             items: [
-              { name: '直接偶联抗体试剂盒', category: 'kit', reason: '同宿主一抗或多重染色时可降低二抗交叉反应。', href: '/products?sub=荧光偶联试剂盒' },
-              { name: 'TSA 信号放大试剂', category: 'reagent', reason: '低丰度靶点或多重 IF 可考虑放大信号。', href: '/products?keyword=TSA' },
+              { name: '直接偶联抗体试剂盒', category: 'kit', reason: '同宿主一抗或多重染色时可降低二抗交叉反应。', href: '/products/catalog?sub=荧光偶联试剂盒' },
+              { name: 'TSA 信号放大试剂', category: 'reagent', reason: '低丰度靶点或多重 IF 可考虑放大信号。', href: '/products/catalog?keyword=TSA' },
             ],
           },
         ],
@@ -471,7 +472,7 @@ const configs: Record<string, PrepConfig> = {
             label: '首次搭建',
             description: '先跑通染色和成像链路。',
             items: [
-              { name: '阳性对照样本', category: 'control', reason: '判断抗体和成像通道是否有效。', href: '/products?keyword=positive%20control' },
+              { name: '阳性对照样本', category: 'control', reason: '判断抗体和成像通道是否有效。', href: '/products/catalog?keyword=positive%20control' },
               { name: '无一抗阴性对照', category: 'control', reason: '用于判断二抗背景和样本自发荧光。' },
             ],
           },
@@ -480,8 +481,8 @@ const configs: Record<string, PrepConfig> = {
             label: '条件优化',
             description: '已有图像，调整信号、背景或串色。',
             items: [
-              { name: '抗体稀释液 / 低背景封闭液', category: 'reagent', reason: '帮助降低背景并保持抗体孵育一致。', href: '/products?keyword=antibody%20diluent' },
-              { name: '自发荧光淬灭剂', category: 'reagent', reason: '组织样本背景强时可用于优化信噪比。', href: '/products?keyword=autofluorescence%20quencher' },
+              { name: '抗体稀释液 / 低背景封闭液', category: 'reagent', reason: '帮助降低背景并保持抗体孵育一致。', href: '/products/catalog?keyword=antibody%20diluent' },
+              { name: '自发荧光淬灭剂', category: 'reagent', reason: '组织样本背景强时可用于优化信噪比。', href: '/products/catalog?keyword=autofluorescence%20quencher' },
             ],
           },
           {
@@ -500,11 +501,11 @@ const configs: Record<string, PrepConfig> = {
     title: '流式细胞术材料准备',
     summary: '告诉我们样本量、上机批次和 panel marker 数，我们为您整理抗体、死活染、补偿/FMO、流式管、滤网与样本制备建议。',
     baseItems: [
-      { name: '流式验证抗体', category: 'kit', reason: '核心染色试剂，需确认 Flow/FCM 应用、克隆号、物种和荧光素。', href: '/products?sub=流式抗体' },
-      { name: '死活染料', category: 'reagent', reason: '用于排除死细胞非特异吸附，提升门控可靠性。', href: '/products?sub=流式实验试剂' },
-      { name: 'FACS Buffer / 染色缓冲液', category: 'reagent', reason: '保持细胞状态并降低非特异结合。', href: '/products?sub=流式实验试剂' },
-      { name: '流式管、细胞滤网和低吸附耗材', category: 'consumable', reason: '减少聚团、堵针和样本损失。', href: '/products?sub=样本制备' },
-      { name: '补偿、FMO 和同型对照', category: 'control', reason: '多色实验判断补偿矩阵、门控边界和非特异背景。', href: '/products?sub=同型对照抗体' },
+      { name: '流式验证抗体', category: 'kit', reason: '核心染色试剂，需确认 Flow/FCM 应用、克隆号、物种和荧光素。', href: '/products/catalog?sub=流式抗体' },
+      { name: '死活染料', category: 'reagent', reason: '用于排除死细胞非特异吸附，提升门控可靠性。', href: '/products/catalog?sub=流式实验试剂' },
+      { name: 'FACS Buffer / 染色缓冲液', category: 'reagent', reason: '保持细胞状态并降低非特异结合。', href: '/products/catalog?sub=流式实验试剂' },
+      { name: '流式管、细胞滤网和低吸附耗材', category: 'consumable', reason: '减少聚团、堵针和样本损失。', href: '/products/catalog?sub=样本制备' },
+      { name: '补偿、FMO 和同型对照', category: 'control', reason: '多色实验判断补偿矩阵、门控边界和非特异背景。', href: '/products/catalog?sub=同型对照抗体' },
     ],
     groups: [
       {
@@ -516,8 +517,8 @@ const configs: Record<string, PrepConfig> = {
             label: 'PBMC / 血液样本',
             description: '关注红细胞裂解、Fc 受体和细胞活率。',
             items: [
-              { name: '红细胞裂解液', category: 'reagent', reason: '全血或骨髓样本常需去除红细胞。', href: '/products?keyword=RBC%20lysis' },
-              { name: 'Fc Block', category: 'reagent', reason: '免疫细胞 Fc 受体丰富，建议封闭降低背景。', href: '/products?keyword=Fc%20Block' },
+              { name: '红细胞裂解液', category: 'reagent', reason: '全血或骨髓样本常需去除红细胞。', href: '/products/catalog?keyword=RBC%20lysis' },
+              { name: 'Fc Block', category: 'reagent', reason: '免疫细胞 Fc 受体丰富，建议封闭降低背景。', href: '/products/catalog?keyword=Fc%20Block' },
             ],
           },
           {
@@ -525,8 +526,8 @@ const configs: Record<string, PrepConfig> = {
             label: '组织消化样本',
             description: '重点控制消化、过滤和碎片干扰。',
             items: [
-              { name: '组织消化酶 / DNase', category: 'reagent', reason: '提升单细胞悬液质量并减少黏连。', href: '/products?keyword=collagenase%20DNase' },
-              { name: '细胞滤网', category: 'consumable', reason: '去除组织碎片和细胞团，降低堵针风险。', href: '/products?keyword=cell%20strainer' },
+              { name: '组织消化酶 / DNase', category: 'reagent', reason: '提升单细胞悬液质量并减少黏连。', href: '/products/catalog?keyword=collagenase%20DNase' },
+              { name: '细胞滤网', category: 'consumable', reason: '去除组织碎片和细胞团，降低堵针风险。', href: '/products/catalog?keyword=cell%20strainer' },
             ],
           },
           {
@@ -534,8 +535,8 @@ const configs: Record<string, PrepConfig> = {
             label: '细胞系',
             description: '常规表面染色或功能检测。',
             items: [
-              { name: '无酶细胞解离液', category: 'reagent', reason: '表面 marker 易受胰酶影响时可降低抗原丢失。', href: '/products?keyword=cell%20dissociation' },
-              { name: '细胞计数和活率试剂', category: 'reagent', reason: '上机前确认浓度和活率，便于统一染色体积。', href: '/products?sub=细胞健康检测试剂盒' },
+              { name: '无酶细胞解离液', category: 'reagent', reason: '表面 marker 易受胰酶影响时可降低抗原丢失。', href: '/products/catalog?keyword=cell%20dissociation' },
+              { name: '细胞计数和活率试剂', category: 'reagent', reason: '上机前确认浓度和活率，便于统一染色体积。', href: '/products/catalog?sub=细胞健康检测试剂盒' },
             ],
           },
         ],
@@ -549,7 +550,7 @@ const configs: Record<string, PrepConfig> = {
             label: '表面 marker',
             description: '常规免疫分型或表面抗原检测。',
             items: [
-              { name: 'Fc Block', category: 'reagent', reason: '表面染色常见非特异结合来源。', href: '/products?keyword=Fc%20Block' },
+              { name: 'Fc Block', category: 'reagent', reason: '表面染色常见非特异结合来源。', href: '/products/catalog?keyword=Fc%20Block' },
             ],
           },
           {
@@ -557,8 +558,8 @@ const configs: Record<string, PrepConfig> = {
             label: '胞内 / 核内染色',
             description: '胞内因子、转录因子或磷酸化信号。',
             items: [
-              { name: '固定/通透试剂盒', category: 'reagent', reason: '胞内或核内靶点需要与抗体和死活染兼容的固定通透体系。', href: '/products?sub=流式实验试剂' },
-              { name: '蛋白运输阻断剂', category: 'reagent', reason: '胞内因子检测常需刺激和阻断分泌。', href: '/products?keyword=protein%20transport%20inhibitor' },
+              { name: '固定/通透试剂盒', category: 'reagent', reason: '胞内或核内靶点需要与抗体和死活染兼容的固定通透体系。', href: '/products/catalog?sub=流式实验试剂' },
+              { name: '蛋白运输阻断剂', category: 'reagent', reason: '胞内因子检测常需刺激和阻断分泌。', href: '/products/catalog?keyword=protein%20transport%20inhibitor' },
             ],
           },
           {
@@ -566,7 +567,7 @@ const configs: Record<string, PrepConfig> = {
             label: '细胞分选',
             description: '需要保活、无菌和分选后培养。',
             items: [
-              { name: '分选级缓冲液', category: 'reagent', reason: '降低剪切应激并维持分选后细胞活性。', href: '/products?sub=流式实验试剂' },
+              { name: '分选级缓冲液', category: 'reagent', reason: '降低剪切应激并维持分选后细胞活性。', href: '/products/catalog?sub=流式实验试剂' },
               { name: '无菌低吸附收集管', category: 'consumable', reason: '用于分选后细胞回收和后续培养。' },
             ],
           },
@@ -581,7 +582,7 @@ const configs: Record<string, PrepConfig> = {
             label: '首次搭建',
             description: '先跑通 panel、补偿和门控链路。',
             items: [
-              { name: '补偿微球 / 单染对照', category: 'control', reason: '每个荧光通道都需要补偿参考。', href: '/products?keyword=compensation%20beads' },
+              { name: '补偿微球 / 单染对照', category: 'control', reason: '每个荧光通道都需要补偿参考。', href: '/products/catalog?keyword=compensation%20beads' },
               { name: 'FMO 对照材料', category: 'control', reason: '用于确定边界 marker 的门控位置。' },
             ],
           },
@@ -591,7 +592,7 @@ const configs: Record<string, PrepConfig> = {
             description: '已有数据，调整信号、背景或串色。',
             items: [
               { name: '抗体滴定耗材', category: 'consumable', reason: '用于优化抗体用量和信噪比。' },
-              { name: '替代荧光素抗体', category: 'kit', reason: '串色严重或低表达 marker 可替换通道。', href: '/products?sub=流式抗体' },
+              { name: '替代荧光素抗体', category: 'kit', reason: '串色严重或低表达 marker 可替换通道。', href: '/products/catalog?sub=流式抗体' },
             ],
           },
           {
@@ -610,11 +611,11 @@ const configs: Record<string, PrepConfig> = {
     title: '分子生物学材料准备',
     summary: '告诉我们样本量、反应批次和靶标/构建数量，我们为您整理核酸提取、PCR/qPCR、反转录、电泳、纯化、克隆和无核酸酶耗材建议。',
     baseItems: [
-      { name: '核酸提取/纯化试剂盒', category: 'kit', reason: '模板质量直接决定 PCR/qPCR、克隆和测序结果。', href: '/products?sub=核酸纯化' },
-      { name: 'PCR/qPCR Master Mix', category: 'reagent', reason: '扩增核心体系，需按终点 PCR、qPCR 或高保真扩增选择。', href: '/products?sub=PCR试剂' },
+      { name: '核酸提取/纯化试剂盒', category: 'kit', reason: '模板质量直接决定 PCR/qPCR、克隆和测序结果。', href: '/products/catalog?sub=核酸纯化' },
+      { name: 'PCR/qPCR Master Mix', category: 'reagent', reason: '扩增核心体系，需按终点 PCR、qPCR 或高保真扩增选择。', href: '/products/catalog?sub=PCR试剂' },
       { name: '引物 / 探针', category: 'reagent', reason: '决定扩增特异性、效率和定量可靠性。' },
-      { name: 'Nuclease-free 水、滤芯吸头、低吸附管', category: 'consumable', reason: '降低 RNase/DNase 和扩增污染风险。', href: '/products?sub=分子生物学耗材' },
-      { name: '琼脂糖、DNA Marker、凝胶染料', category: 'consumable', reason: '用于 PCR 产物大小与质量确认。', href: '/products?sub=DNA分子量标准' },
+      { name: 'Nuclease-free 水、滤芯吸头、低吸附管', category: 'consumable', reason: '降低 RNase/DNase 和扩增污染风险。', href: '/products/catalog?sub=分子生物学耗材' },
+      { name: '琼脂糖、DNA Marker、凝胶染料', category: 'consumable', reason: '用于 PCR 产物大小与质量确认。', href: '/products/catalog?sub=DNA分子量标准' },
     ],
     groups: [
       {
@@ -626,7 +627,7 @@ const configs: Record<string, PrepConfig> = {
             label: 'DNA 模板',
             description: '基因分型、克隆片段或常规 PCR。',
             items: [
-              { name: '基因组 DNA / PCR 产物纯化试剂盒', category: 'kit', reason: '去除盐、蛋白和抑制物，提高扩增一致性。', href: '/products?sub=核酸纯化' },
+              { name: '基因组 DNA / PCR 产物纯化试剂盒', category: 'kit', reason: '去除盐、蛋白和抑制物，提高扩增一致性。', href: '/products/catalog?sub=核酸纯化' },
             ],
           },
           {
@@ -634,8 +635,8 @@ const configs: Record<string, PrepConfig> = {
             label: 'RNA / cDNA',
             description: 'RT-PCR、qRT-PCR 或表达定量。',
             items: [
-              { name: 'RNA 提取试剂盒', category: 'kit', reason: 'RNA 容易降解，建议使用专用提取和保护体系。', href: '/products?sub=核酸纯化' },
-              { name: '反转录试剂', category: 'reagent', reason: 'qRT-PCR 或 RT-PCR 必备，需按模板量和引物类型选择。', href: '/products?sub=反转录试剂' },
+              { name: 'RNA 提取试剂盒', category: 'kit', reason: 'RNA 容易降解，建议使用专用提取和保护体系。', href: '/products/catalog?sub=核酸纯化' },
+              { name: '反转录试剂', category: 'reagent', reason: 'qRT-PCR 或 RT-PCR 必备，需按模板量和引物类型选择。', href: '/products/catalog?sub=反转录试剂' },
             ],
           },
           {
@@ -643,8 +644,8 @@ const configs: Record<string, PrepConfig> = {
             label: '低起始量 / 复杂模板',
             description: '低拷贝、GC-rich、长片段或抑制物较多样本。',
             items: [
-              { name: '高灵敏或 GC-rich PCR 酶体系', category: 'reagent', reason: '复杂模板建议使用更耐受的扩增体系。', href: '/products?keyword=GC-rich%20PCR' },
-              { name: '模板浓缩/清理试剂', category: 'kit', reason: '减少抑制物并提高有效模板输入。', href: '/products?sub=核酸纯化' },
+              { name: '高灵敏或 GC-rich PCR 酶体系', category: 'reagent', reason: '复杂模板建议使用更耐受的扩增体系。', href: '/products/catalog?keyword=GC-rich%20PCR' },
+              { name: '模板浓缩/清理试剂', category: 'kit', reason: '减少抑制物并提高有效模板输入。', href: '/products/catalog?sub=核酸纯化' },
             ],
           },
         ],
@@ -658,7 +659,7 @@ const configs: Record<string, PrepConfig> = {
             label: '终点 PCR / 电泳确认',
             description: '片段确认、基因分型或克隆前扩增。',
             items: [
-              { name: '热启动 PCR Master Mix', category: 'reagent', reason: '提升特异性并降低非特异扩增。', href: '/products?sub=PCR试剂' },
+              { name: '热启动 PCR Master Mix', category: 'reagent', reason: '提升特异性并降低非特异扩增。', href: '/products/catalog?sub=PCR试剂' },
             ],
           },
           {
@@ -666,7 +667,7 @@ const configs: Record<string, PrepConfig> = {
             label: 'qPCR / qRT-PCR',
             description: '表达定量、拷贝数或低丰度检测。',
             items: [
-              { name: 'qPCR 专用板膜 / 管条', category: 'consumable', reason: '密封和光学质量影响 Ct 重复性。', href: '/products?keyword=qPCR%20plate' },
+              { name: 'qPCR 专用板膜 / 管条', category: 'consumable', reason: '密封和光学质量影响 Ct 重复性。', href: '/products/catalog?keyword=qPCR%20plate' },
               { name: '内参和阴性对照材料', category: 'control', reason: '用于判断模板污染、扩增效率和表达归一化。' },
             ],
           },
@@ -675,9 +676,9 @@ const configs: Record<string, PrepConfig> = {
             label: '克隆 / 构建 / 转染',
             description: '载体构建、突变、质粒制备或表达验证。',
             items: [
-              { name: '高保真 DNA 聚合酶', category: 'reagent', reason: '克隆和测序验证项目应减少扩增引入突变。', href: '/products?keyword=high%20fidelity%20polymerase' },
-              { name: '限制性内切酶 / 连接或组装试剂', category: 'reagent', reason: '按载体构建路线选择酶切连接或无缝组装。', href: '/products?sub=限制性内切酶' },
-              { name: '感受态细胞和质粒小提试剂盒', category: 'kit', reason: '用于转化、筛选和后续测序验证。', href: '/products?keyword=competent%20cells' },
+              { name: '高保真 DNA 聚合酶', category: 'reagent', reason: '克隆和测序验证项目应减少扩增引入突变。', href: '/products/catalog?keyword=high%20fidelity%20polymerase' },
+              { name: '限制性内切酶 / 连接或组装试剂', category: 'reagent', reason: '按载体构建路线选择酶切连接或无缝组装。', href: '/products/catalog?sub=限制性内切酶' },
+              { name: '感受态细胞和质粒小提试剂盒', category: 'kit', reason: '用于转化、筛选和后续测序验证。', href: '/products/catalog?keyword=competent%20cells' },
             ],
           },
         ],
@@ -692,7 +693,7 @@ const configs: Record<string, PrepConfig> = {
             description: '需要完整跑通提取、扩增和验证链路。',
             items: [
               { name: '阳性模板和无模板阴性对照', category: 'control', reason: '用于区分模板问题、体系问题和污染问题。' },
-              { name: 'PCR 工作区防污染耗材', category: 'consumable', reason: '首次搭建建议分区操作并使用滤芯吸头。', href: '/products?sub=分子生物学耗材' },
+              { name: 'PCR 工作区防污染耗材', category: 'consumable', reason: '首次搭建建议分区操作并使用滤芯吸头。', href: '/products/catalog?sub=分子生物学耗材' },
             ],
           },
           {
@@ -700,7 +701,7 @@ const configs: Record<string, PrepConfig> = {
             label: '条件优化',
             description: '已有结果，调整特异性、效率或构建成功率。',
             items: [
-              { name: '温度梯度 / Mg2+ / 添加剂优化材料', category: 'reagent', reason: '用于处理非特异扩增、弱扩增和 GC-rich 模板。', href: '/products?sub=PCR试剂' },
+              { name: '温度梯度 / Mg2+ / 添加剂优化材料', category: 'reagent', reason: '用于处理非特异扩增、弱扩增和 GC-rich 模板。', href: '/products/catalog?sub=PCR试剂' },
               { name: '替代引物或探针', category: 'reagent', reason: '非特异、二聚体或效率不佳时常需重新设计。' },
             ],
           },
@@ -718,119 +719,861 @@ const configs: Record<string, PrepConfig> = {
   },
 };
 
-configs['single-cell-omics'] = configs['flow-cytometry'];
-configs['spatial-biology'] = configs.immunofluorescence;
-configs['organoid-3d-culture'] = configs.immunofluorescence;
-configs['crispr-gene-editing'] = configs['molecular-biology'];
-configs['extracellular-vesicles'] = configs['flow-cytometry'];
-configs['proteomics-mass-spec'] = configs['western-blot'];
-configs['magnetic-cell-separation'] = configs['flow-cytometry'];
-configs['elispot-fluorospot'] = configs.elisa;
-configs['small-animal-imaging'] = {
-  title: '小动物实验与成像材料准备',
-  summary: '填写动物数量、成像批次和探针数量，整理麻醉保温、给药固定、探针底物和图像定量材料。',
+configs['single-cell-omics'] = {
+  title: '单细胞组学材料准备',
+  summary: '根据组织来源、目标捕获细胞数与建库策略，整理单细胞解离、活率质控、微流控捕获与文库构建所需材料。',
   baseItems: [
-    { name: '活体成像底物、探针或造影剂', category: 'reagent', reason: '按成像模态和模型选择，影响信号强度和采集窗口。', href: '/products?keyword=animal%20imaging%20probe' },
-    { name: '小动物麻醉与保温材料', category: 'consumable', reason: '保持麻醉深度、体温和体位稳定。', href: '/products?keyword=小动物%20麻醉' },
-    { name: '注射器、针头和灌胃针', category: 'consumable', reason: '用于腹腔、尾静脉、皮下或灌胃给药。', href: '/products?keyword=注射器%20灌胃针' },
-    { name: '动物固定器和生理监测耗材', category: 'consumable', reason: '减少体位差异并保留呼吸、体温等状态记录。', href: '/products?keyword=animal%20monitor' },
-    { name: '图像定量记录模板', category: 'control', reason: '统一 ROI、背景扣除、曝光或扫描参数。' },
+    { name: '单细胞建库核心试剂盒', category: 'kit', reason: '按建库平台和通量匹配捕获、逆转录与文库扩增体系。', href: '/products/catalog?keyword=single%20cell%20RNA-seq' },
+    { name: '温和组织解离酶与消化缓冲液', category: 'reagent', reason: '降低解离应激和细胞碎片，维持转录本完整性。', href: '/products/catalog?keyword=tissue%20dissociation' },
+    { name: '细胞筛网与低吸附离心耗材', category: 'consumable', reason: '去除细胞团块并减少珍贵细胞挂壁损失。', href: '/products/catalog?keyword=cell%20strainer' },
+    { name: '活率染色与细胞计数耗材', category: 'reagent', reason: '上机前确认细胞浓度、活率及结团率达标。', href: '/products/catalog?keyword=trypan%20blue' },
+    { name: '不含 Ca²⁺/Mg²⁺ 的 PBS 与 BSA 重悬液', category: 'reagent', reason: '标准洗涤和低粘附重悬缓冲，避免微流控通道堵塞。', href: '/products/catalog?keyword=PBS%20BSA' },
   ],
   groups: [
     {
-      id: 'modality',
-      label: '成像方式',
+      id: 'tissue',
+      label: '组织类型 / 解离路线',
       options: [
         {
-          id: 'bioluminescence',
-          label: '生物发光',
-          description: '报告基因、肿瘤负荷或感染模型常用。',
+          id: 'soft-tissue',
+          label: '常规软组织 / 免疫样本',
+          description: 'PBMC、脾脏或常规肿瘤组织，优先保持细胞活率。',
           items: [
-            { name: 'D-Luciferin 底物和避光分装耗材', category: 'reagent', reason: '生物发光核心底物，需控制剂量、溶解和采集间隔。', href: '/products?keyword=luciferin' },
+            { name: '红细胞裂解液与密度梯度分离液', category: 'reagent', reason: '去除红细胞和碎片，提高目标细胞捕获纯度。', href: '/products/catalog?keyword=RBC%20lysis' },
           ],
         },
         {
-          id: 'fluorescence',
-          label: '荧光成像',
-          description: '荧光探针、标记细胞或离体器官成像。',
+          id: 'fibrotic',
+          label: '致密 / 纤维化组织',
+          description: '皮肤、肺、心肌等难解离组织，需强化机械与酶解配合。',
           items: [
-            { name: '荧光探针和单通道对照', category: 'reagent', reason: '用于评估组织自发荧光、通道串扰和背景扣除。', href: '/products?keyword=fluorescent%20probe' },
-            { name: '脱毛与皮肤准备耗材', category: 'consumable', reason: '降低皮毛和皮肤背景，提高体表成像可比性。', href: '/products?keyword=depilatory%20animal' },
+            { name: '胶原酶 / 透明质酸酶 / DNase I 组合', category: 'reagent', reason: '消化致密基质并降解游离 DNA，减少细胞成团。', href: '/products/catalog?keyword=collagenase%20DNase' },
+            { name: '碎片去除液与死细胞去除磁珠', category: 'kit', reason: '提升上机悬液洁净度和最终有效细胞占比。', href: '/products/catalog?keyword=dead%20cell%20removal' },
           ],
         },
         {
-          id: 'tomography',
-          label: 'CT、MRI 或 PET',
-          description: '结构、代谢或示踪剂分布成像。',
+          id: 'frozen-nuclei',
+          label: '冻存组织 / 细胞核提取',
+          description: '适用于无法获取新鲜组织的回顾性样本。',
           items: [
-            { name: '造影剂或示踪剂给药记录材料', category: 'reagent', reason: '用于记录剂量、批次、半衰期、安全防护和采集窗口。', href: '/products?keyword=contrast%20agent' },
+            { name: '细胞核裂解提取缓冲液与 RNase 抑制剂', category: 'reagent', reason: '完整提取细胞核并抑制游离核糖核酸酶降解。', href: '/products/catalog?keyword=RNase%20inhibitor' },
           ],
         },
       ],
     },
     {
-      id: 'route',
-      label: '给药路线',
+      id: 'throughput',
+      label: '目标捕获细胞数 / 通道数',
       options: [
         {
-          id: 'ip',
-          label: '腹腔或皮下给药',
-          description: '底物、部分探针或药物常用给药路线。',
+          id: 'standard-capture',
+          label: '常规通量（单通道 5,000–10,000）',
+          description: '适用于常规分群和差异表达分析。',
           items: [
-            { name: '胰岛素针和无菌注射耗材', category: 'consumable', reason: '保证给药体积和注射位置一致。', href: '/products?keyword=insulin%20syringe' },
+            { name: '标准单细胞微流控芯片与油相耗材', category: 'consumable', reason: '按通道数预留 1–2 个备用孔位以防堵孔。', href: '/products/catalog?keyword=microfluidic%20chip' },
           ],
         },
         {
-          id: 'iv',
-          label: '尾静脉给药',
-          description: '血管内探针、纳米材料或示踪剂给药。',
+          id: 'high-capture',
+          label: '高通量混样（多样本 Multiplexing）',
+          description: '使用抗体寡核苷酸标签合并多样本上机。',
           items: [
-            { name: '尾静脉注射固定器和细针头', category: 'consumable', reason: '减少外漏，提高给药成功率和信号一致性。', href: '/products?keyword=tail%20vein%20injection' },
+            { name: '样本混样标签（HTO / CMO）', category: 'reagent', reason: '降低单样本通道成本并减轻批次效应。', href: '/products/catalog?keyword=cell%20hashing' },
           ],
         },
         {
-          id: 'gavage',
-          label: '灌胃给药',
-          description: '药效评价、代谢或口服给药模型。',
+          id: 'low-input',
+          label: '微量样本（< 5,000 细胞）',
+          description: '穿刺活检或分选稀有亚群，需重点防损耗。',
           items: [
-            { name: '小动物灌胃针和给药记录表', category: 'consumable', reason: '匹配动物体重和给药体积，减少操作差异。', href: '/products?keyword=gavage%20needle' },
+            { name: '低吸附管与专用微量缓冲液', category: 'consumable', reason: '最大程度回收稀有细胞，减少管壁残留。', href: '/products/catalog?keyword=low%20binding%20tube' },
           ],
         },
       ],
     },
     {
-      id: 'stage',
-      label: '实验阶段',
+      id: 'library',
+      label: '建库类型',
       options: [
         {
-          id: 'first',
-          label: '首次搭建',
-          description: '需要完整跑通动物准备、给药和采集。',
+          id: '3-prime',
+          label: "3' RNA-seq",
+          description: '最通用转录组单细胞建库路线。',
           items: [
-            { name: '阳性、阴性和未给药对照', category: 'control', reason: '用于区分模型信号、探针背景和采集参数问题。' },
-            { name: '动物状态评分和复苏观察表', category: 'control', reason: '用于记录麻醉、体温、体重和终点标准。' },
+            { name: '文库质控定量试剂（Qubit / 片段分析）', category: 'control', reason: '上机测序前确认文库片段分布与有效浓度。', href: '/products/catalog?keyword=Qubit%20dsDNA' },
           ],
         },
         {
-          id: 'optimize',
-          label: '条件优化',
-          description: '已有预实验结果，调整信号和背景。',
+          id: 'snrna',
+          label: 'snRNA-seq',
+          description: '单核转录组，兼容冻存组织和易受损细胞类型。',
           items: [
-            { name: '采集时间点梯度和曝光参数记录表', category: 'control', reason: '帮助确定最佳采集窗口和可比参数。' },
+            { name: 'DAPI / 7-AAD 核染质控与过滤耗材', category: 'reagent', reason: '分选纯化完整细胞核，排除双核和碎片。', href: '/products/catalog?keyword=DAPI' },
           ],
         },
         {
-          id: 'repeat',
-          label: '复购补货',
-          description: '体系已稳定，保持批次和参数一致。',
+          id: 'cite-seq',
+          label: 'CITE-seq（转录组 + 蛋白）',
+          description: '同步捕获 mRNA 与细胞表面蛋白标签。',
           items: [
-            { name: '同批次探针、底物或造影剂备注', category: 'control', reason: '长期项目建议记录批次，便于跨批次比较。' },
+            { name: '寡核苷酸偶联抗体面板与 Fc 封闭剂', category: 'kit', reason: '避免表面非特异结合，保障蛋白标签信噪比。', href: '/products/catalog?keyword=Fc%20block' },
+            { name: 'SPRIselect 纯化磁珠', category: 'reagent', reason: '用于分离 mRNA 文库与 ADT 蛋白标签文库。', href: '/products/catalog?keyword=SPRI%20beads' },
           ],
         },
       ],
     },
   ],
 };
+
+configs['spatial-biology'] = {
+  title: '空间生物学材料准备',
+  summary: '按样本类型、玻片通量与检测模式，规划组织切片固定、抗原修复、多重染色或空间转录组捕获相关材料。',
+  baseItems: [
+    { name: '空间捕获玻片或多重成像专用载玻片', category: 'consumable', reason: '保证组织贴附稳固并兼容光学成像与原位杂交。', href: '/products/catalog?keyword=adhesion%20slides' },
+    { name: '组织质控与 RNA 完整性评估试剂', category: 'control', reason: '空间转录组前需核实 DV200 / RIN 以保障捕获效率。', href: '/products/catalog?keyword=RNA%20extraction' },
+    { name: '无核酸酶 PBS、TBST 与缓冲液', category: 'reagent', reason: '保持原位操作环境洁净，降低 RNA 降解与背景。', href: '/products/catalog?keyword=nuclease-free%20PBS' },
+    { name: '封片剂与盖玻片耗材', category: 'consumable', reason: '保护组织形态和荧光信号，便于高倍扫描成像。', href: '/products/catalog?keyword=antifade%20mounting%20medium' },
+    { name: '组织定位与 ROI 规划记录模板', category: 'control', reason: '统一标记感兴趣区域、方向与连续切片编号。' },
+  ],
+  groups: [
+    {
+      id: 'sample',
+      label: '样本类型',
+      options: [
+        {
+          id: 'ffpe',
+          label: 'FFPE 石蜡切片',
+          description: '回顾性队列常用，重点控制脱蜡与交联解除。',
+          items: [
+            { name: '脱蜡透明与乙醇梯度水化试剂', category: 'reagent', reason: '确保石蜡彻底脱除，避免原位探针结合受阻。', href: '/products/catalog?keyword=deparaffinization' },
+            { name: '柠檬酸 / EDTA 抗原修复液', category: 'reagent', reason: '恢复表位可及性并减少组织脱片风险。', href: '/products/catalog?keyword=antigen%20retrieval' },
+          ],
+        },
+        {
+          id: 'fresh-frozen',
+          label: '新鲜冰冻切片（OCT）',
+          description: 'RNA 质量高，适合高灵敏空间转录组与原位捕获。',
+          items: [
+            { name: 'OCT 包埋剂与低温切片保护耗材', category: 'consumable', reason: '保持组织低温完整，减少冻融导致的 RNA 降解。', href: '/products/catalog?keyword=OCT%20compound' },
+            { name: '预冷甲醇 / PFA 固定液', category: 'reagent', reason: '固定组织形态并防止透化过程中转录本扩散。', href: '/products/catalog?keyword=paraformaldehyde' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'capture-scale',
+      label: '捕获区域 / 玻片数',
+      options: [
+        {
+          id: 'pilot-slide',
+          label: '预实验（1–2 张玻片 / 透化优化）',
+          description: '先确定组织透化时间或抗体稀释度。',
+          items: [
+            { name: '组织透化优化试纸 / 测试载玻片', category: 'consumable', reason: '正式上片前筛选最佳透化窗口，降低正式玻片浪费。', href: '/products/catalog?keyword=slide%20chamber' },
+          ],
+        },
+        {
+          id: 'cohort-slides',
+          label: '批量队列（4–12 张玻片）',
+          description: '多例患者或时间点对照，强调批间可比性。',
+          items: [
+            { name: '湿盒、批量染色架与桥接质控切片', category: 'control', reason: '统一孵育温度湿度并校准不同批次间的信号强度。', href: '/products/catalog?keyword=staining%20rack' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'mode',
+      label: '检测模式',
+      options: [
+        {
+          id: 'spatial-tx',
+          label: '空间转录组',
+          description: '全转录组或靶向探针空间条形码捕获与建库。',
+          items: [
+            { name: '空间转录组文库构建与扩增试剂', category: 'kit', reason: '包含探针连接、洗脱、PCR 扩增与索引接头。', href: '/products/catalog?keyword=spatial%20transcriptomics' },
+            { name: 'H&E 染色与成像校准试剂', category: 'reagent', reason: '提供组织形态底图，用于与空间表达矩阵配准。', href: '/products/catalog?keyword=hematoxylin%20eosin' },
+          ],
+        },
+        {
+          id: 'mihc-tsa',
+          label: 'mIHC-TSA 多重染色',
+          description: '基于酪酰胺信号放大在同一切片实现多靶标共定位。',
+          items: [
+            { name: 'TSA 多色荧光染料与 HRP 聚合物二抗', category: 'kit', reason: '逐轮放大信号后洗脱抗体，支持同源一抗多重染色。', href: '/products/catalog?cat=二抗' },
+            { name: 'DAPI 核染与光谱拆分单染对照', category: 'control', reason: '用于消除组织自发荧光与邻近通道串色。', href: '/products/catalog?keyword=DAPI' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['organoid-3d-culture'] = {
+  title: '类器官与 3D 培养材料准备',
+  summary: '依据培养体系、孔板规模及药敏/共培养需求，准备基质胶、专用培养基、细胞因子与 3D 活性检测材料。',
+  baseItems: [
+    { name: '类器官基础培养基与无血清添加剂（B27/N2）', category: 'reagent', reason: '维持干性和组织谱系分化平衡的核心营养体系。', href: '/products/catalog?keyword=organoid%20medium' },
+    { name: '关键生长因子组合（EGF/Noggin/R-spondin 等）', category: 'reagent', reason: '按器官类型调节 Wnt、BMP 等通路活性。', href: '/products/catalog?keyword=growth%20factor' },
+    { name: '低吸附吸头与细胞刮刀', category: 'consumable', reason: '减少类器官球体挂壁与机械剪切损伤。', href: '/products/catalog?keyword=low%20binding%20tips' },
+    { name: '支原体检测与无菌质控试剂', category: 'control', reason: '长期 3D 扩增建议定期排查污染与交叉混杂。', href: '/products/catalog?keyword=mycoplasma%20detection' },
+    { name: '类器官传代消化液与复苏缓冲', category: 'reagent', reason: '温和解离基质与球体，提高传代存活率。', href: '/products/catalog?keyword=TrypLE' },
+  ],
+  groups: [
+    {
+      id: 'system',
+      label: '培养体系',
+      options: [
+        {
+          id: 'matrigel-dome',
+          label: 'Matrigel 穹顶培养',
+          description: '经典 3D 细胞外基质包埋体系，适合大多数上皮类器官。',
+          items: [
+            { name: '低生长因子基质胶（GFR Matrigel）', category: 'reagent', reason: '提供稳定三维支撑并减少外源生长因子干扰。', href: '/products/catalog?keyword=Matrigel' },
+            { name: '预冷分装耗材与冰盒操作配件', category: 'consumable', reason: '全程低温操作避免基质胶提前凝固。', href: '/products/catalog?keyword=cryovial' },
+          ],
+        },
+        {
+          id: 'ula-spheroid',
+          label: '超低吸附球体（ULA）',
+          description: '无基质悬浮聚球，便于高通量成像与药物筛选。',
+          items: [
+            { name: '超低吸附 U/V 底培养板', category: 'consumable', reason: '形成尺寸均一的单一肿瘤或干细胞球体。', href: '/products/catalog?keyword=ultra%20low%20attachment%20plate' },
+          ],
+        },
+        {
+          id: 'organ-on-chip',
+          label: '器官芯片 / 微流控灌流',
+          description: '模拟流体剪切力、屏障结构或血管化微环境。',
+          items: [
+            { name: '微流控芯片通道预涂覆基质与无气泡连接件', category: 'consumable', reason: '保证细胞贴附均匀并维持长期稳定灌流。', href: '/products/catalog?keyword=microfluidic%20chip' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'plate-scale',
+      label: '孔板规模',
+      options: [
+        {
+          id: 'plate-24',
+          label: '24 / 48 孔扩增建库',
+          description: '适合建系、扩增、冻存与免疫荧光染色取材。',
+          items: [
+            { name: '类器官专用冻存液与程序降温耗材', category: 'reagent', reason: '保护多细胞三维结构，提高复苏后成球率。', href: '/products/catalog?keyword=freezing%20medium' },
+          ],
+        },
+        {
+          id: 'plate-96-384',
+          label: '96 / 384 孔筛选通量',
+          description: '适合多浓度梯度药敏测试与高内涵成像。',
+          items: [
+            { name: '黑色透明底光学板与多通道排枪耗材', category: 'consumable', reason: '降低孔间荧光串扰并提升高通量加样一致性。', href: '/products/catalog?keyword=black%20plate%2096' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'assay',
+      label: '下游应用扩展',
+      options: [
+        {
+          id: 'maintenance',
+          label: '常规扩增与鉴定',
+          description: '基础形态学观察、HE 与谱系 marker 染色。',
+          items: [
+            { name: '3D 免疫荧光透化与组织透明化试剂', category: 'reagent', reason: '提升抗体穿透深度并减少球体中心散射。', href: '/products/catalog?keyword=tissue%20clearing' },
+          ],
+        },
+        {
+          id: 'drug-screening',
+          label: '药敏评价（IC₅₀）',
+          description: '评估化疗、靶向药对类器官活性的抑制曲线。',
+          items: [
+            { name: '3D 细胞活力检测试剂（CellTiter-Glo 3D 等）', category: 'kit', reason: '强裂解力兼容致密球体 ATP 定量读数。', href: '/products/catalog?keyword=cell%20viability%203D' },
+          ],
+        },
+        {
+          id: 'immune-coculture',
+          label: '免疫细胞共培养',
+          description: 'T 细胞 / NK 细胞杀伤或免疫检查点评估。',
+          items: [
+            { name: '无动物源荧光示踪染料与杀伤检测底物', category: 'reagent', reason: '动态区分效应免疫细胞与靶类器官死亡信号。', href: '/products/catalog?keyword=cell%20tracker' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['magnetic-cell-separation'] = {
+  title: '免疫磁珠分选材料准备',
+  summary: '按分选策略、起始细胞总量与下游衔接方式，整理磁珠试剂、分选柱/磁架、缓冲液与纯度质控耗材。',
+  baseItems: [
+    { name: '目标细胞磁珠分选试剂盒', category: 'kit', reason: '匹配物种、靶细胞群及是否保留未标记表面表位。', href: '/products/catalog?keyword=magnetic%20cell%20separation' },
+    { name: '无菌分选缓冲液（PBS + BSA/EDTA）', category: 'reagent', reason: 'EDTA 减少细胞粘连，BSA 降低非特异吸附并保护活率。', href: '/products/catalog?keyword=MACS%20buffer' },
+    { name: '细胞过滤筛网（30–70 μm）', category: 'consumable', reason: '上柱前去除细胞团块，防止分选柱堵塞影响回收率。', href: '/products/catalog?keyword=cell%20strainer' },
+    { name: '分选纯度验证流式抗体与死活染料', category: 'control', reason: '分选前后取少量样本比对目标亚群纯度与活率。', href: '/products/catalog?keyword=flow%20cytometry%20antibody' },
+    { name: '低吸附收集管与离心管', category: 'consumable', reason: '减少珍贵分选亚群在管壁的残留损耗。', href: '/products/catalog?keyword=low%20binding%20tube' },
+  ],
+  groups: [
+    {
+      id: 'strategy',
+      label: '分选策略',
+      options: [
+        {
+          id: 'positive',
+          label: '正选（Positive Selection）',
+          description: '直接标记目标细胞，纯度高、操作快。',
+          items: [
+            { name: '与磁珠兼容的磁力架与分选柱', category: 'consumable', reason: '按细胞总量选择合适载量的分离柱规格。', href: '/products/catalog?keyword=MACS%20column' },
+          ],
+        },
+        {
+          id: 'negative',
+          label: '负选（Untouched Isolation）',
+          description: '去除非目标细胞，获得未结合抗体的纯净目标群。',
+          items: [
+            { name: '生物素抗体鸡尾酒与链霉亲和素磁珠', category: 'kit', reason: '避免抗体结合激活细胞，适合下游培养与单细胞。', href: '/products/catalog?keyword=biotin%20antibody%20cocktail' },
+          ],
+        },
+        {
+          id: 'depletion',
+          label: '去除法（Depletion）',
+          description: '定向去除特定干扰细胞（如 CD45⁺ 或死细胞）。',
+          items: [
+            { name: '死细胞去除或特定去除磁珠', category: 'kit', reason: '改善复杂组织样本上机质量与背景表现。', href: '/products/catalog?keyword=dead%20cell%20removal' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'cell-input',
+      label: '起始细胞总量',
+      options: [
+        {
+          id: 'small-input',
+          label: '微量（< 1×10⁷ 细胞）',
+          description: '小鼠外周血、穿刺样本或分选后二次纯化。',
+          items: [
+            { name: '小载量分选柱（MS 等）与 2 mL 收集管', category: 'consumable', reason: '降低死体积，提高微量细胞回收效率。', href: '/products/catalog?keyword=MS%20column' },
+          ],
+        },
+        {
+          id: 'medium-input',
+          label: '常规（1×10⁷ – 2×10⁸ 细胞）',
+          description: '标准 PBMC、脾脏或肿瘤浸润淋巴细胞分选。',
+          items: [
+            { name: '标准载量分选柱（LS 等）与 15 mL 离心管', category: 'consumable', reason: '保证流速稳定，避免过载造成纯度下降。', href: '/products/catalog?keyword=LS%20column' },
+          ],
+        },
+        {
+          id: 'large-input',
+          label: '高通量（> 2×10⁸ 细胞）',
+          description: '大体积白膜层或细胞治疗工艺开发。',
+          items: [
+            { name: '大规格缓冲液与多柱并行支架耗材', category: 'consumable', reason: '缩短分选停留时间，保持高细胞活率。', href: '/products/catalog?keyword=PBS%20BSA' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'downstream',
+      label: '下游衔接',
+      options: [
+        {
+          id: 'flow',
+          label: '流式分析 / 多色分型',
+          description: '验证纯度、亚群表型或胞内因子检测。',
+          items: [
+            { name: 'Fc 受体封闭剂（表位兼容性确认）', category: 'reagent', reason: '降低髓系细胞非特异吸附，注意避开磁珠识别表位。', href: '/products/catalog?keyword=Fc%20block' },
+          ],
+        },
+        {
+          id: 'culture',
+          label: '体外扩增 / 功能培养',
+          description: 'T 细胞激活、分化诱导或共培养杀伤实验。',
+          items: [
+            { name: '完全培养基与细胞因子补充剂', category: 'reagent', reason: '分选后立即转移至预温培养基促进细胞恢复。', href: '/products/catalog?keyword=cell%20culture%20medium' },
+          ],
+        },
+        {
+          id: 'single-cell',
+          label: '单细胞测序（scRNA-seq）',
+          description: '强调超洁净悬液、无核酸酶与高活率。',
+          items: [
+            { name: '不含 EDTA 的重悬洗涤缓冲液', category: 'reagent', reason: '分选后及时换液去除 EDTA，防止抑制微流控酶反应。', href: '/products/catalog?keyword=PBS%20BSA' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['elispot-fluorospot'] = {
+  title: 'ELISpot / FluoroSpot 材料准备',
+  summary: '根据检测模式（单色/多色）、96 孔板数量与刺激条件，估算包被板、配对抗体、显色/荧光底物与对照材料。',
+  baseItems: [
+    { name: 'ELISpot / FluoroSpot 试剂盒或预包被 PVDF 板', category: 'kit', reason: '优先选择配套已验证的膜板、捕获抗体与检测抗体对。', href: '/products/catalog?keyword=ELISpot' },
+    { name: '无血清细胞培养基与洗涤 PBS', category: 'reagent', reason: '减少血清内源蛋白引起的背景斑点并维持分泌活性。', href: '/products/catalog?keyword=serum-free%20medium' },
+    { name: '刺激物阳性对照（PMA/Ionomycin、PHA 或 CEF）', category: 'control', reason: '验证细胞活力与整个显色系统的有效性。', href: '/products/catalog?keyword=PMA%20ionomycin' },
+    { name: '乙醇活化液（仅未预湿 PVDF 板需要）', category: 'reagent', reason: '提高疏水 PVDF 膜亲水性以确保包被抗体均匀结合。', href: '/products/catalog?keyword=PVDF' },
+    { name: '排枪无菌吸头与板封膜耗材', category: 'consumable', reason: '确保孔间加样体积一致并避免孵育期间边缘蒸发。', href: '/products/catalog?keyword=pipette%20tips' },
+  ],
+  groups: [
+    {
+      id: 'assay-type',
+      label: '检测类型',
+      options: [
+        {
+          id: 'single-elispot',
+          label: '单色 ELISpot（HRP / ALP 显色）',
+          description: '常规 IFN-γ 或单一细胞因子分泌频率测定。',
+          items: [
+            { name: '即用型 TMB 或 BCIP/NBT 显色底物', category: 'reagent', reason: '膜显色底物必须匹配酶标体系，避免使用溶液法底物。', href: '/products/catalog?keyword=BCIP%20NBT' },
+          ],
+        },
+        {
+          id: 'multi-fluorospot',
+          label: '多色 FluoroSpot（双/三因子同孔）',
+          description: '单细胞水平同步检测 IFN-γ/IL-2/TNF-α 多功能分泌。',
+          items: [
+            { name: '低自发荧光 PVDF 板与荧光检测二抗', category: 'kit', reason: '降低膜背景并实现多通道独立读数。', href: '/products/catalog?keyword=FluoroSpot' },
+            { name: '荧光增强剂（Fluorescence Enhancer）', category: 'reagent', reason: '稳定荧光斑点亮度，延长扫描读板窗口。', href: '/products/catalog?keyword=fluorescence%20enhancer' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'plate-scale',
+      label: '96 孔板数量',
+      options: [
+        {
+          id: '1-plate',
+          label: '单板预实验（1 块板）',
+          description: '细胞浓度梯度滴定与刺激时间窗口摸索。',
+          items: [
+            { name: '活细胞计数与台盼蓝染色试剂', category: 'control', reason: '严格校准每孔输入活细胞数，减少孔间变异。', href: '/products/catalog?keyword=trypan%20blue' },
+          ],
+        },
+        {
+          id: 'multi-plate',
+          label: '批量队列（2–5 块板）',
+          description: '临床免疫原性或疫苗反应队列筛查。',
+          items: [
+            { name: '同批次底物备液与质控供体 PBMC', category: 'control', reason: '控制跨板显色时间与批次稳定性，便于横向比较。', href: '/products/catalog?keyword=PBMC' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'stimulation',
+      label: '刺激条件与对照设置',
+      options: [
+        {
+          id: 'antigen-peptide',
+          label: '抗原肽库 / 特异抗原刺激',
+          description: '需设置 DMSO 溶剂阴性对照以扣除背景。',
+          items: [
+            { name: '细胞培养级 DMSO 与抗原稀释液', category: 'reagent', reason: '保证各组溶剂终浓度完全一致，避免细胞毒性。', href: '/products/catalog?keyword=DMSO' },
+          ],
+        },
+        {
+          id: 'rest-recovery',
+          label: '冻存 PBMC 复苏静置',
+          description: '建议复苏后静置过夜并加入核酸酶去除细胞粘连。',
+          items: [
+            { name: 'Benzonase / DNase I 复苏保护酶', category: 'reagent', reason: '降解死细胞释放的 DNA，防止 PBMC 成团影响铺孔均匀性。', href: '/products/catalog?keyword=DNase%20I' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['crispr-gene-editing'] = {
+  title: 'CRISPR 基因编辑材料准备',
+  summary: '根据递送路线、编辑类型与筛选验证规模，整理 Cas 核酸酶/质粒、sgRNA、递送耗材与基因型/表型验证试剂。',
+  baseItems: [
+    { name: 'Cas9 / Cas12a 核酸酶或表达载体', category: 'kit', reason: '根据编辑方式选择高保真蛋白、mRNA 或慢病毒质粒。', href: '/products/catalog?keyword=Cas9' },
+    { name: '靶向 sgRNA 与阴性非靶向对照 sgRNA', category: 'reagent', reason: '建议每个靶基因设计 2–3 条独立 sgRNA 并配阴性对照。', href: '/products/catalog?keyword=sgRNA' },
+    { name: '无支原体细胞培养基与无菌冻存耗材', category: 'consumable', reason: '保障转染/电转后细胞恢复与单克隆扩增存活率。', href: '/products/catalog?keyword=cell%20culture%20medium' },
+    { name: '基因组 DNA 快速提取与测序 PCR 酶', category: 'kit', reason: '用于扩增编辑位点并送测 Sanger 或 NGS 评估效率。', href: '/products/catalog?cat=分子生物学' },
+    { name: '目标蛋白验证抗体（WB / 流式 / IF）', category: 'control', reason: '从蛋白水平确认敲除或编辑的最终功能表型。', href: '/products/catalog?cat=一抗' },
+  ],
+  groups: [
+    {
+      id: 'delivery',
+      label: '递送方式',
+      options: [
+        {
+          id: 'lipofection',
+          label: '脂质体转染',
+          description: '操作简便，适用于贴壁易转染细胞系。',
+          items: [
+            { name: 'CRISPR 专用脂质体转染试剂与 Opti-MEM', category: 'reagent', reason: '兼容质粒或 RNP 复合物递送，降低细胞毒性。', href: '/products/catalog?keyword=transfection%20reagent' },
+          ],
+        },
+        {
+          id: 'electroporation-rnp',
+          label: '电转 RNP 核糖核蛋白',
+          description: '脱靶率低、无外源 DNA 整合，适合原代细胞与干细胞。',
+          items: [
+            { name: '电转缓冲液与电转杯 / 芯片耗材', category: 'consumable', reason: '匹配细胞类型选择对应电转体系以平衡效率与活率。', href: '/products/catalog?keyword=electroporation' },
+            { name: 'NLS-Cas9 重组蛋白与化学修饰 sgRNA', category: 'kit', reason: '化学修饰可延长 sgRNA 半衰期，提升原代编辑效率。', href: '/products/catalog?keyword=Cas9%20protein' },
+          ],
+        },
+        {
+          id: 'lentivirus',
+          label: '慢病毒稳转 / 文库筛选',
+          description: '适用于难转染细胞系与长期稳定表达 sgRNA。',
+          items: [
+            { name: '慢病毒包装质粒套组与浓缩试剂', category: 'kit', reason: '提高病毒滴度以控制 MOI 并减少多拷贝整合。', href: '/products/catalog?keyword=lentivirus' },
+            { name: 'Polybrene 助转剂与抗生素筛药（Puromycin 等）', category: 'reagent', reason: '提高感染效率并筛选稳定整合阳性细胞池。', href: '/products/catalog?keyword=puromycin' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'edit-type',
+      label: '编辑类型',
+      options: [
+        {
+          id: 'ko',
+          label: '基因敲除（KO / NHEJ）',
+          description: '产生移码突变实现靶基因功能失活。',
+          items: [
+            { name: 'T7E1 / 错配酶切割检测试剂盒', category: 'kit', reason: '低成本快速初筛 Pool 细胞编辑效率。', href: '/products/catalog?keyword=T7E1' },
+          ],
+        },
+        {
+          id: 'hdr-ki',
+          label: '同源修复敲入（KI / HDR）',
+          description: '精准引入标签、点突变或报告基因。',
+          items: [
+            { name: 'ssODN / 双链供体模板与 HDR 增强剂', category: 'reagent', reason: '提高精准同源重组比例，抑制非同源末端连接竞争。', href: '/products/catalog?keyword=HDR%20enhancer' },
+          ],
+        },
+        {
+          id: 'base-prime',
+          label: '碱基编辑 / 先导编辑（BE / PE）',
+          description: '不产生双链断裂，精准实现单碱基替换或小片段改写。',
+          items: [
+            { name: '高保真扩增酶与靶向扩增子测序引物', category: 'reagent', reason: '通过深度测序精准定量碱基转换率与旁观者编辑。', href: '/products/catalog?keyword=high%20fidelity%20polymerase' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'validation',
+      label: '筛选验证规模',
+      options: [
+        {
+          id: 'pool-check',
+          label: '细胞池（Pool）快速验证',
+          description: '直接评估混合群体的编辑效率与表型趋势。',
+          items: [
+            { name: 'PCR 产物纯化回收试剂盒', category: 'kit', reason: '去除引物与盐离子，保障 Sanger 测序峰图清晰用于 ICE/TIDE 分析。', href: '/products/catalog?keyword=PCR%20purification' },
+          ],
+        },
+        {
+          id: 'single-clone',
+          label: '单克隆筛选与扩增（96 孔）',
+          description: '获得纯合敲除或杂合点突变稳定株。',
+          items: [
+            { name: '单克隆条件培养基与 96 孔平底板', category: 'consumable', reason: '提高单个细胞落孔后的增殖成活率。', href: '/products/catalog?keyword=96-well%20plate' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['extracellular-vesicles'] = {
+  title: '细胞外囊泡材料准备',
+  summary: '依据起始样本类型、分离纯化路线与 MISEV 表征项目，整理外泌体/EV 提取、浓缩、定量与鉴定所需材料。',
+  baseItems: [
+    { name: '0.22 μm / 0.45 μm 无菌针式滤器或瓶顶滤器', category: 'consumable', reason: '预去除细胞碎片与大颗粒，保护下游柱材或超离管。', href: '/products/catalog?keyword=syringe%20filter%200.22' },
+    { name: '0.22 μm 预过滤 PBS（低颗粒背景）', category: 'reagent', reason: '避免缓冲液自带颗粒干扰 NTA 粒径检测结果。', href: '/products/catalog?keyword=PBS' },
+    { name: '低蛋白吸附离心管与避光冻存管', category: 'consumable', reason: '减少囊泡在管壁吸附损失并避免反复冻融。', href: '/products/catalog?keyword=low%20binding%20tube' },
+    { name: 'BCA / Micro-BCA 蛋白定量试剂盒', category: 'kit', reason: '用于测定 EV 总蛋白浓度与计算颗粒/蛋白纯度比。', href: '/products/catalog?keyword=BCA' },
+    { name: 'EV 阳性/阴性 Marker 验证抗体组合', category: 'control', reason: '按 MISEV 指南同时检测 CD9/CD63/CD81/TSG101 及阴性标志 Calnexin。', href: '/products/catalog?cat=一抗' },
+  ],
+  groups: [
+    {
+      id: 'source',
+      label: '起始样本',
+      options: [
+        {
+          id: 'supernatant',
+          label: '细胞培养上清',
+          description: '大体积低浓度，需先去除血清来源外泌体干扰。',
+          items: [
+            { name: '去外泌体胎牛血清（Exosome-depleted FBS）或无血清培养基', category: 'reagent', reason: '防止牛血清背景 EV 混杂影响功能与组学解释。', href: '/products/catalog?keyword=exosome-depleted%20FBS' },
+          ],
+        },
+        {
+          id: 'plasma-serum',
+          label: '血浆 / 血清体液',
+          description: '高蛋白与脂蛋白背景，分离时需重点控制杂质共沉淀。',
+          items: [
+            { name: '抗凝采血管与梯度低温离心耗材', category: 'consumable', reason: '快速制备贫血小板血浆（PPP），避免血小板释放伪 EV。', href: '/products/catalog?keyword=centrifuge%20tube' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'isolation',
+      label: '分离路线',
+      options: [
+        {
+          id: 'uc',
+          label: '差速超速离心（UC）',
+          description: '金标准物理分离，适合大体积上清制备。',
+          items: [
+            { name: '超速离心管与配平耗材', category: 'consumable', reason: '确认管材耐受离心力及转子适配器规格。', href: '/products/catalog?keyword=ultracentrifuge%20tube' },
+          ],
+        },
+        {
+          id: 'sec',
+          label: '尺寸排阻色谱（SEC）',
+          description: '结构完整度高，能有效分离游离蛋白与囊泡组分。',
+          items: [
+            { name: 'SEC 尺寸排阻分离柱与洗脱收集管', category: 'kit', reason: '适合高纯度血浆 EV 及下游功能/质谱实验。', href: '/products/catalog?keyword=size%20exclusion%20column' },
+          ],
+        },
+        {
+          id: 'uf-precip',
+          label: '超滤浓缩 + 沉淀试剂盒',
+          description: '通量高、无需超离设备，适合临床小样本快速筛选。',
+          items: [
+            { name: '超滤离心管（10–100 kDa MWCO）', category: 'consumable', reason: '按目标囊泡尺寸截留浓缩，去除多余水分和小分子盐。', href: '/products/catalog?keyword=centrifugal%20filter' },
+            { name: '外泌体提取沉淀试剂盒', category: 'kit', reason: '快速回收 EV 沉淀用于常规 RNA/蛋白检测。', href: '/products/catalog?keyword=exosome%20isolation' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'characterization',
+      label: '表征鉴定项目',
+      options: [
+        {
+          id: 'wb-nta',
+          label: 'WB 标志物 + NTA 粒径',
+          description: '基础表征组合，确认粒径峰与膜蛋白/胞内蛋白标志。',
+          items: [
+            { name: 'RIPA 裂解液与高灵敏 ECL 发光液', category: 'reagent', reason: 'EV 蛋白量通常较低，建议配合高灵敏化学发光检测。', href: '/products/catalog?keyword=ECL' },
+          ],
+        },
+        {
+          id: 'tem-morphology',
+          label: 'TEM 透射电镜形态学',
+          description: '直观验证典型杯托状双层膜囊泡结构。',
+          items: [
+            { name: '铜网载网、戊二醛固定液与负染试剂', category: 'consumable', reason: '规范制样避免囊泡干缩破裂影响镜检形态。', href: '/products/catalog?keyword=glutaraldehyde' },
+          ],
+        },
+        {
+          id: 'cargo-omics',
+          label: '核酸 / 蛋白组学内容物',
+          description: 'miRNA 提取、测序或 LC-MS/MS 蛋白质谱分析。',
+          items: [
+            { name: '微量外泌体 RNA 提取试剂盒与 RNase 抑制剂', category: 'kit', reason: '提升低丰度小 RNA 回收效率并防止降解。', href: '/products/catalog?keyword=miRNA%20extraction' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['proteomics-mass-spec'] = {
+  title: '蛋白组学质谱前处理材料准备',
+  summary: '按前处理策略、定量模式与样本规模，估算蛋白提取、还原烷基化、酶解、除盐与同位素标记所需材料。',
+  baseItems: [
+    { name: '蛋白裂解液（含尿素 / SDS / SDC）与蛋白酶抑制剂', category: 'reagent', reason: '充分释放全细胞或组织蛋白并防止样本降解。', href: '/products/catalog?keyword=protease%20inhibitor' },
+    { name: 'BCA / Bradford 蛋白定量试剂盒', category: 'kit', reason: '确保每个样本进入酶解步骤的蛋白总量严格一致。', href: '/products/catalog?keyword=BCA' },
+    { name: 'DTT/TCEP 还原剂与 IAA/CAA 烷基化试剂', category: 'reagent', reason: '打开二硫键并封闭半胱氨酸巯基，避免重氧化干扰鉴定。', href: '/products/catalog?keyword=DTT%20iodoacetamide' },
+    { name: '测序级胰蛋白酶（Trypsin / Lys-C）', category: 'reagent', reason: '保证酶切位点特异性高、自切峰低，提升肽段覆盖率。', href: '/products/catalog?keyword=trypsin%20sequencing' },
+    { name: 'C18 固相萃取除盐柱 / StageTip 耗材', category: 'consumable', reason: '去除去污剂、盐离子及缓冲液杂质，保护质谱离子源与色谱柱。', href: '/products/catalog?keyword=C18%20desalting' },
+    { name: 'LC-MS 级水、乙腈与甲酸（FA）', category: 'reagent', reason: '减少背景离子污染与色谱基线漂移。', href: '/products/catalog?keyword=LC-MS%20water' },
+  ],
+  groups: [
+    {
+      id: 'prep-strategy',
+      label: '前处理策略',
+      options: [
+        {
+          id: 'in-solution',
+          label: '溶液内酶解（In-solution）',
+          description: '经典简洁，适合温和去污剂或低复杂度样本。',
+          items: [
+            { name: '低吸附蛋白管与碳酸氢铵（ABC）缓冲液', category: 'consumable', reason: '维持适宜 pH 环境并减少疏水肽段挂壁损耗。', href: '/products/catalog?keyword=low%20binding%20tube' },
+          ],
+        },
+        {
+          id: 'fasp',
+          label: 'FASP / S-Trap 超滤酶解',
+          description: '高效去除强去污剂（如 SDS），提升膜蛋白鉴定深度。',
+          items: [
+            { name: '10 / 30 kDa 超滤离心管', category: 'consumable', reason: '在滤膜上完成缓冲置换、还原烷基化与过夜酶切。', href: '/products/catalog?keyword=centrifugal%20filter' },
+          ],
+        },
+        {
+          id: 'turboid',
+          label: '邻近标记（TurboID / BioID）',
+          description: '捕获动态互作蛋白网络，需强背景洗涤质控。',
+          items: [
+            { name: '生物素与链霉亲和素磁珠（Streptavidin）', category: 'kit', reason: '富集生物素化邻近蛋白并承受高盐/尿素严苛洗涤。', href: '/products/catalog?keyword=streptavidin%20beads' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'quant',
+      label: '定量方式',
+      options: [
+        {
+          id: 'label-free',
+          label: 'Label-free（DDA / DIA）',
+          description: '无需同位素标记，适合大队列独立进样定量。',
+          items: [
+            { name: 'iRT 保留时间校准肽段或标准品', category: 'control', reason: 'DIA 数据采集与跨批次保留时间对齐必备。', href: '/products/catalog?keyword=peptide%20standard' },
+          ],
+        },
+        {
+          id: 'tmt',
+          label: 'TMT / iTRAQ 同位素标记',
+          description: '多样本混标同步检测，显著降低批次变异与缺失值。',
+          items: [
+            { name: 'TMT 标记试剂盒与羟胺终止液', category: 'kit', reason: '精确配平标记比例并及时淬灭游离标签。', href: '/products/catalog?keyword=TMT' },
+            { name: '高 pH 反相肽段分级柱', category: 'consumable', reason: '降低混合样本复杂度，提高低丰度蛋白检出数。', href: '/products/catalog?keyword=peptide%20fractionation' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'ptm-qc',
+      label: '富集与验证扩展',
+      options: [
+        {
+          id: 'global',
+          label: '全蛋白组表达谱',
+          description: '常规差异蛋白鉴定与通路富集分析。',
+          items: [
+            { name: '磷酸酶/蛋白酶抑制剂与进样内标记录表', category: 'control', reason: '追踪样本制备损耗与 LC-MS 系统稳定性。', href: '/products/catalog?keyword=protein%20standard' },
+          ],
+        },
+        {
+          id: 'phospho',
+          label: '磷酸化修饰组（TiO₂ / IMAC）',
+          description: '需先大输入量酶解再进行修饰肽段特异性富集。',
+          items: [
+            { name: '磷酸酶抑制剂鸡尾酒与 IMAC/TiO₂ 富集耗材', category: 'kit', reason: '防止内源磷酸酶去磷酸化并提高修饰位点鉴定深度。', href: '/products/catalog?keyword=phosphatase%20inhibitor' },
+          ],
+        },
+        {
+          id: 'validation-wb',
+          label: '候选蛋白 WB / PRM 验证',
+          description: '质谱筛选后对关键差异靶点进行正交验证。',
+          items: [
+            { name: '候选靶点一抗或内参抗体', category: 'control', reason: '用于独立样本集正交验证差异蛋白表达趋势。', href: '/products/catalog?cat=一抗' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+configs['small-animal-imaging'] = {
+  title: '啮齿类体内实验与活体成像材料准备',
+  summary: '填写动物只数、成像批次和模态数量，整理动物品系准备、成像底物/探针、麻醉保温与造模给药所需材料。',
+  baseItems: [
+    { name: '活体成像底物、近红外荧光探针或造影剂', category: 'reagent', reason: '按成像模态和模型选择，影响信号强度和采集窗口。', href: '/products/catalog?keyword=animal%20imaging%20probe' },
+    { name: '小动物麻醉与保温材料', category: 'consumable', reason: '保持麻醉深度、体温和体位稳定。', href: '/products/catalog?keyword=小动物%20麻醉' },
+    { name: '注射器、针头和灌胃针', category: 'consumable', reason: '用于腹腔、尾静脉、皮下或灌胃给药。', href: '/products/catalog?keyword=注射器%20灌胃针' },
+    { name: '动物固定器和生理监测耗材', category: 'consumable', reason: '减少体位差异并保留呼吸、体温等状态记录。', href: '/products/catalog?keyword=animal%20monitor' },
+    { name: '图像定量与伦理观察记录模板', category: 'control', reason: '统一 ROI、背景扣除、曝光参数与体重终点标准。' },
+  ],
+  groups: [
+    {
+      id: 'strain',
+      label: '动物品系与准备',
+      options: [
+        {
+          id: 'nude-balbc',
+          label: '裸鼠 / 免疫缺陷鼠（皮下或原位）',
+          description: '无毛背景低，常用于异种移植肿瘤负荷监测。',
+          items: [
+            { name: '无菌垫料与低自发荧光饲料备注', category: 'control', reason: '减少叶绿素相关消化道自发荧光干扰。', href: '/products/catalog?keyword=sterile%20saline' },
+          ],
+        },
+        {
+          id: 'c57-hair',
+          label: 'C57BL/6 / 有毛品系',
+          description: '深色皮毛会强吸收光信号，成像前需充分脱毛。',
+          items: [
+            { name: '动物脱毛膏与温和清洁棉签', category: 'consumable', reason: '降低毛发遮挡和皮肤背景，提升体表成像可比性。', href: '/products/catalog?keyword=depilatory%20animal' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'modality',
+      label: '成像模态',
+      options: [
+        {
+          id: 'bli',
+          label: '生物发光（BLI）',
+          description: '荧光素酶报告基因、肿瘤负荷或感染追踪常用。',
+          items: [
+            { name: 'D-Luciferin 底物与避光分装耗材', category: 'reagent', reason: '生物发光核心底物，需严格控制剂量与采集间隔。', href: '/products/catalog?keyword=luciferin' },
+          ],
+        },
+        {
+          id: 'fli-nir',
+          label: '近红外荧光（FLI）',
+          description: '近红外探针、纳米药物分布或离体器官成像。',
+          items: [
+            { name: '近红外荧光探针与未给药空白对照', category: 'reagent', reason: '用于评估组织自发荧光与背景扣除窗口。', href: '/products/catalog?keyword=fluorescent%20probe' },
+          ],
+        },
+        {
+          id: 'tomography',
+          label: 'CT / MRI / PET 模态',
+          description: '解剖结构、代谢或示踪剂分布定量成像。',
+          items: [
+            { name: '造影剂或示踪剂给药记录材料', category: 'reagent', reason: '用于记录剂量、批次、半衰期、防护与采集窗口。', href: '/products/catalog?keyword=contrast%20agent' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'cycle',
+      label: '造模 / 给药周期',
+      options: [
+        {
+          id: 'acute',
+          label: '单次 / 急性分布（1–3 天）',
+          description: '药物早期药代分布或短时程信号动态验证。',
+          items: [
+            { name: '尾静脉注射固定器和细针头', category: 'consumable', reason: '减少外漏，提高给药成功率和信号一致性。', href: '/products/catalog?keyword=tail%20vein%20injection' },
+          ],
+        },
+        {
+          id: 'chronic',
+          label: '连续造模 / 多周期随访（2–6 周）',
+          description: '药效评价、多次复扫与终点离体组织学验证。',
+          items: [
+            { name: '胰岛素针 / 小动物灌胃针与耳标标识耗材', category: 'consumable', reason: '维持个体长期追踪编号准确与给药体积一致。', href: '/products/catalog?keyword=gavage%20needle' },
+            { name: '角膜保护眼膏与复苏保温耗材', category: 'consumable', reason: '高频多次麻醉成像期间保护角膜与维持体温。', href: '/products/catalog?keyword=eye%20ointment' },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+export const SCENE_PREP_CONFIG_SLUGS = Object.keys(configs);
 
 function estimateElisaItems(
   sampleCount: number,
@@ -1988,6 +2731,118 @@ function estimateSmallAnimalImagingItems(
   };
 }
 
+function estimateProteomicsMassSpecItems(
+  sampleCount: number,
+  samplesPerBatch: number,
+  validationTargets: number,
+  conditionExtras: PrepItem[],
+): {
+  metrics: Array<{ label: string; value: string }>;
+  items: ProcurementItem[];
+} {
+  const effectiveSamples = Math.max(1, sampleCount);
+  const batches = Math.max(1, Math.ceil(effectiveSamples / Math.max(1, samplesPerBatch)));
+  const effectiveTargets = Math.max(1, validationTargets);
+  const estimatedTipsBoxes = Math.max(1, Math.ceil((effectiveSamples * 12) / 96));
+
+  const baseItems: ProcurementItem[] = [
+    {
+      name: '蛋白裂解液与蛋白酶抑制剂鸡尾酒',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 24)),
+      unit: '套',
+      catalogNumber: 'SCENE-PROT-LYSIS',
+      searchQuery: 'protein lysis buffer protease inhibitor',
+      note: `按 ${effectiveSamples} 个样本估算，兼容尿素/SDS/SDC 提取并防止蛋白降解。`,
+    },
+    {
+      name: 'BCA 蛋白定量试剂盒',
+      category: 'kit',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 40)),
+      unit: '盒',
+      catalogNumber: 'SCENE-PROT-BCA',
+      searchQuery: 'BCA protein assay kit',
+      note: '确保各样本进入还原烷基化与酶解环节的上样蛋白量一致。',
+    },
+    {
+      name: 'DTT / TCEP 还原剂与 IAA / CAA 烷基化试剂',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 30)),
+      unit: '套',
+      catalogNumber: 'SCENE-PROT-REDUCE',
+      searchQuery: 'DTT iodoacetamide',
+      note: '烷基化反应需避光进行，现配现用避免巯基副反应。',
+    },
+    {
+      name: '测序级胰蛋白酶（Trypsin / Lys-C）',
+      category: 'reagent',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 16)),
+      unit: '支',
+      catalogNumber: 'SCENE-PROT-TRYPSIN',
+      searchQuery: 'sequencing grade trypsin',
+      note: '按酶:蛋白 ≈ 1:50 估算，分批解冻避免反复冻融失活。',
+    },
+    {
+      name: 'C18 固相萃取除盐柱 / StageTip',
+      category: 'consumable',
+      quantity: effectiveSamples + batches * 2,
+      unit: '支',
+      catalogNumber: 'SCENE-PROT-C18',
+      searchQuery: 'C18 desalting column',
+      note: '含 QC 空白与备用除盐柱，有效去除盐离子与去污剂。',
+    },
+    {
+      name: '低蛋白吸附离心管与 LC-MS 级溶剂（水/乙腈/甲酸）',
+      category: 'consumable',
+      quantity: Math.max(1, Math.ceil(effectiveSamples / 20)),
+      unit: '套',
+      catalogNumber: 'SCENE-PROT-SOLVENT',
+      searchQuery: 'low binding tube LC-MS acetonitrile',
+      note: '减少疏水肽段挂壁损耗与质谱背景离子干扰。',
+    },
+    {
+      name: '低吸附无菌吸头（滤芯规格）',
+      category: 'consumable',
+      quantity: estimatedTipsBoxes,
+      unit: '盒',
+      catalogNumber: 'SCENE-PROT-TIPS',
+      searchQuery: 'low retention pipette tips',
+      note: '覆盖裂解定量、缓冲置换、酶解加样及除盐洗涤全程操作。',
+    },
+    {
+      name: '候选靶点正交验证抗体预留（WB / PRM 参考）',
+      category: 'control',
+      quantity: effectiveTargets,
+      unit: '个',
+      catalogNumber: 'SCENE-PROT-VALIDATE',
+      searchQuery: 'primary antibody western blot',
+      note: `预估 ${effectiveTargets} 个关键差异蛋白用于下游独立队列正交验证。`,
+    },
+  ];
+
+  const extraItems: ProcurementItem[] = conditionExtras
+    .filter((extra) => extra.name.trim().length > 0)
+    .map((extra, i) => ({
+      name: extra.name,
+      category: extra.category,
+      quantity: 1,
+      unit: '套',
+      catalogNumber: `SCENE-PROT-COND-${i}`,
+      searchQuery: extra.name,
+      note: extra.reason,
+    }));
+
+  return {
+    metrics: [
+      { label: '处理样本数', value: `${effectiveSamples} 个` },
+      { label: '酶解批次', value: `${batches} 批` },
+      { label: '除盐柱（含备用）', value: `${effectiveSamples + batches * 2} 支` },
+      { label: '待验证靶标', value: `${effectiveTargets} 个` },
+    ],
+    items: [...baseItems, ...extraItems],
+  };
+}
+
 function useIsDesktop() {
   const [isDesktop, setIsDesktop] = useState(false);
   useEffect(() => {
@@ -2000,8 +2855,7 @@ function useIsDesktop() {
   return isDesktop;
 }
 
-export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrepListBuilderProps) {
-  const t = theme;
+export default function ScenePrepListBuilder({ sceneSlug, ui }: ScenePrepListBuilderProps) {
   const config = configs[sceneSlug] ?? configs['western-blot'];
   const configGroups = useMemo(() => config?.groups ?? [], [config]);
   const [copied, setCopied] = useState(false);
@@ -2073,6 +2927,9 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
     }
     if (sceneSlug === 'molecular-biology' || sceneSlug === 'crispr-gene-editing') {
       return estimateMolecularBiologyItems(sampleCount, lanesPerGel, wbBlotCount, selectedConditionExtras);
+    }
+    if (sceneSlug === 'proteomics-mass-spec') {
+      return estimateProteomicsMassSpecItems(sampleCount, lanesPerGel, wbBlotCount, selectedConditionExtras);
     }
     return estimateWbItems(sampleCount, lanesPerGel, reservedLanes, wbBlotCount, selectedConditionExtras);
   }, [activeTargetMolecules, includeControls, lanesPerGel, replicates, reserveWells, reservedLanes, sampleCount, sceneSlug, selectedConditionExtras, species, standardPoints, wbBlotCount]);
@@ -2257,19 +3114,16 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
 
   const procurementListBlock = (
     <div className={`${sceneSurfaceClasses.card} overflow-hidden`}>
-      <div className={`flex items-center justify-between gap-3 border-b border-[var(--surface-border)] px-4 py-3 sm:px-5`}>
+      <div className="flex items-center justify-between gap-3 border-b border-[var(--surface-border)] px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2">
-          <p className={`text-sm font-semibold ${sceneSurfaceClasses.text}`}>{ui.listTitle}</p>
-          {estimate.items.length > listLimit ? (
-            <span className={`text-xs ${sceneSurfaceClasses.mutedText}`}>共 {estimate.items.length} 项</span>
-          ) : null}
+          <p className={`text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.listTitle}</p>
         </div>
         <button
           type="button"
           onClick={copyProcurementList}
-          className={`inline-flex min-h-10 items-center gap-1.5 rounded-brand px-3 py-1.5 text-xs font-medium text-white ${t.primaryBtn} ${t.primaryBtnHover} ${sceneSurfaceClasses.focusRing}`}
+          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand bg-[var(--brand-color-primary)] px-3.5 py-2 text-[length:var(--type-card-button)] font-medium text-[var(--brand-color-primary-text)] transition hover:bg-[var(--brand-color-primary-hover)] active:scale-[0.975] sm:min-h-[36px] ${sceneSurfaceClasses.focusRing}`}
         >
-          <Copy className="h-3.5 w-3.5" />
+          <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden />
           {copied ? ui.copyListDone : ui.copyListButton}
         </button>
       </div>
@@ -2282,15 +3136,17 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
               key={item.catalogNumber}
               className="flex items-baseline gap-3 border-b border-[var(--surface-border)] px-4 py-2.5 sm:px-5 lg:odd:border-r lg:odd:border-[var(--surface-border)]"
             >
-              <span className={`w-5 shrink-0 text-right text-xs font-semibold ${t.softText}`}>{index + 1}</span>
+              <span className="w-5 shrink-0 text-right text-[length:var(--type-card-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                {index + 1}
+              </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-3">
-                  <p className={`truncate text-sm font-medium ${sceneSurfaceClasses.text}`}>{item.name}</p>
-                  <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold ${t.softBg} ${t.softText}`}>
+                  <p className={`truncate text-[length:var(--type-card-body)] font-medium ${sceneSurfaceClasses.text}`}>{item.name}</p>
+                  <span className="shrink-0 rounded-md border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
                     {item.quantity} {item.unit}
                   </span>
                 </div>
-                <p className={`mt-0.5 text-xs leading-relaxed ${sceneSurfaceClasses.mutedText}`}>
+                <p className={`mt-0.5 text-[length:var(--type-card-meta)] leading-[var(--type-leading-body)] ${sceneSurfaceClasses.mutedText}`}>
                   {item.note}
                   {matchedProduct ? `　参考：${matchedProduct.brand} · ${matchedProduct.catalogNumber}` : ''}
                 </p>
@@ -2305,9 +3161,9 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
           <button
             type="button"
             onClick={() => setExpanded((value) => !value)}
-            className={`flex min-h-10 w-full items-center justify-center gap-1.5 ${sceneSurfaceClasses.card} px-4 py-2 text-sm font-medium ${sceneSurfaceClasses.text} transition ${t.hoverBg} ${sceneSurfaceClasses.focusRing}`}
+            className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 px-4 py-2 text-[length:var(--type-button)] font-medium transition hover:bg-[var(--surface-hover)] sm:min-h-[36px] ${sceneSurfaceClasses.card} ${sceneSurfaceClasses.text} ${sceneSurfaceClasses.focusRing}`}
           >
-            {expanded ? '收起' : `展开全部 ${estimate.items.length} 项`}
+            {expanded ? '收起清单' : '展开全部清单'}
           </button>
         </div>
       ) : null}
@@ -2318,12 +3174,16 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
     <section className={`mb-8 ${sceneSurfaceClasses.section} p-4 sm:p-5`}>
       <div className="mb-5">
         <div>
-          <div className={`mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-medium ${t.stepBadge}`}>
-            <FlaskConical className="h-4 w-4" />
+          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-1 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-interactive)]">
+            <FlaskConical className="h-3.5 w-3.5 shrink-0" aria-hidden />
             {ui.sectionBadge}
           </div>
-          <h2 className={`text-xl font-bold ${sceneSurfaceClasses.text}`}>{config.title}</h2>
-          <p className={`mt-1 text-sm leading-relaxed ${sceneSurfaceClasses.mutedText}`}>
+          <h2
+            className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}
+          >
+            {config.title}
+          </h2>
+          <p className={`mt-1 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${sceneSurfaceClasses.mutedText}`}>
             {config.summary}
           </p>
         </div>
@@ -2333,13 +3193,13 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
         <div className="space-y-4">
           <div className={`${sceneSurfaceClasses.card} p-4`}>
             <div className="mb-3">
-              <p className={`text-sm font-semibold ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
-              <p className={`mt-0.5 text-xs ${sceneSurfaceClasses.mutedText}`}>{ui.conditionsHint}</p>
+              <p className={`text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
+              <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${sceneSurfaceClasses.mutedText}`}>{ui.conditionsHint}</p>
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
               {configGroups.map((group) => (
                 <div key={group.id}>
-                  <p className={`mb-2 text-xs font-semibold uppercase tracking-wide ${sceneSurfaceClasses.mutedText}`}>{group.label}</p>
+                  <p className={`mb-2 text-[length:var(--type-card-meta)] font-medium ${sceneSurfaceClasses.mutedText}`}>{group.label}</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-1">
                     {group.options.map((option) => {
                       const isActive = selected[group.id] === option.id;
@@ -2348,12 +3208,18 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                           key={option.id}
                           type="button"
                           onClick={() => setSelected((current) => ({ ...current, [group.id]: option.id }))}
-                          className={`rounded-lg border px-3 py-2.5 text-left transition ${
-                            isActive ? `${t.activeBorder} ${t.activeBg} ${t.strongText}` : `${sceneSurfaceClasses.card} ${sceneSurfaceClasses.text} ${t.hoverBorder}`
+                          className={`min-h-[44px] rounded-brand border px-3 py-2.5 text-left transition ${sceneSurfaceClasses.focusRing} ${
+                            isActive
+                              ? 'border-[var(--brand-color-primary-border)] bg-[var(--surface-active)] text-[var(--brand-color-text)]'
+                              : `${sceneSurfaceClasses.card} ${sceneSurfaceClasses.text} hover:border-[var(--brand-color-primary-border)] hover:bg-[var(--surface-hover)]`
                           }`}
                         >
-                          <span className="block text-sm font-semibold">{option.label}</span>
-                          <span className={`mt-0.5 block text-xs leading-relaxed ${isActive ? t.softText : sceneSurfaceClasses.mutedText}`}>
+                          <span className="block text-[length:var(--type-card-body)] font-medium">{option.label}</span>
+                          <span
+                            className={`mt-0.5 block text-[length:var(--type-card-meta)] leading-[var(--type-leading-body)] ${
+                              isActive ? 'text-[var(--brand-color-text-interactive)]' : sceneSurfaceClasses.mutedText
+                            }`}
+                          >
                             {option.description}
                           </span>
                         </button>
@@ -2366,23 +3232,23 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
           </div>
 
           <div className={`${sceneSurfaceClasses.subPanel} p-4`}>
-            <div className="mb-3 flex items-center gap-2">
-              <Calculator className={`h-4 w-4 ${t.sectionIcon}`} />
-              <p className={`text-sm font-semibold ${sceneSurfaceClasses.text}`}>{ui.paramsTitle}</p>
-              <p className={`ml-auto text-xs ${sceneSurfaceClasses.mutedText}`}>{ui.planHint}</p>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <Calculator className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]" aria-hidden />
+              <p className={`text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.paramsTitle}</p>
+              <p className={`ml-auto text-[length:var(--type-card-meta)] ${sceneSurfaceClasses.mutedText}`}>{ui.planHint}</p>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+              <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                 样本数量
                 <input
                   type="number"
                   min={1}
                   value={sampleCount}
                   onChange={(event) => setSampleCount(Math.max(1, Number(event.target.value) || 1))}
-                  className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                  className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                 />
               </label>
-              <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+              <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                 每块胶泳道数
                 <input
                   type="number"
@@ -2390,10 +3256,10 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                   max={20}
                   value={lanesPerGel}
                   onChange={(event) => setLanesPerGel(Math.max(6, Number(event.target.value) || 10))}
-                  className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                  className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                 />
               </label>
-              <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+              <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                 每胶预留泳道
                 <input
                   type="number"
@@ -2401,10 +3267,10 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                   max={6}
                   value={reservedLanes}
                   onChange={(event) => setReservedLanes(Math.max(1, Number(event.target.value) || 2))}
-                  className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                  className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                 />
               </label>
-              <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+              <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                 检测目标数量
                 <input
                   type="number"
@@ -2412,15 +3278,15 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                   max={12}
                   value={wbBlotCount}
                   onChange={(event) => setWbBlotCount(Math.max(1, Number(event.target.value) || 1))}
-                  className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                  className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                 />
               </label>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {estimate.metrics.map((metric) => (
-                <div key={metric.label} className={`rounded-brand px-3 py-2 ${t.softBg}`}>
-                  <p className={`text-xs ${t.softText}`}>{metric.label}</p>
-                  <p className={`mt-0.5 text-sm font-semibold ${t.strongText}`}>{metric.value}</p>
+                <div key={metric.label} className="rounded-brand border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-2">
+                  <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">{metric.label}</p>
+                  <p className="mt-0.5 text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text)]">{metric.value}</p>
                 </div>
               ))}
             </div>
@@ -2432,13 +3298,13 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
         <div className="space-y-4">
           <div className={`${sceneSurfaceClasses.card} p-4`}>
             <div className="mb-3">
-              <p className={`text-sm font-semibold ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
-              <p className={`mt-0.5 text-xs ${sceneSurfaceClasses.mutedText}`}>{ui.conditionsHint}</p>
+              <p className={`text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
+              <p className={`mt-0.5 text-[length:var(--type-card-meta)] ${sceneSurfaceClasses.mutedText}`}>{ui.conditionsHint}</p>
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
               {configGroups.map((group) => (
                 <div key={group.id}>
-                  <p className={`mb-2 text-xs font-semibold uppercase tracking-wide ${sceneSurfaceClasses.mutedText}`}>{group.label}</p>
+                  <p className={`mb-2 text-[length:var(--type-card-meta)] font-medium ${sceneSurfaceClasses.mutedText}`}>{group.label}</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-1">
                     {group.options.map((option) => {
                       const isActive = selected[group.id] === option.id;
@@ -2447,12 +3313,18 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                           key={option.id}
                           type="button"
                           onClick={() => setSelected((current) => ({ ...current, [group.id]: option.id }))}
-                          className={`rounded-lg border px-3 py-2.5 text-left transition ${
-                            isActive ? `${t.activeBorder} ${t.activeBg} ${t.strongText}` : `${sceneSurfaceClasses.card} ${sceneSurfaceClasses.text} ${t.hoverBorder}`
+                          className={`min-h-[44px] rounded-brand border px-3 py-2.5 text-left transition ${sceneSurfaceClasses.focusRing} ${
+                            isActive
+                              ? 'border-[var(--brand-color-primary-border)] bg-[var(--surface-active)] text-[var(--brand-color-text)]'
+                              : `${sceneSurfaceClasses.card} ${sceneSurfaceClasses.text} hover:border-[var(--brand-color-primary-border)] hover:bg-[var(--surface-hover)]`
                           }`}
                         >
-                          <span className="block text-sm font-semibold">{option.label}</span>
-                          <span className={`mt-0.5 block text-xs leading-relaxed ${isActive ? t.softText : sceneSurfaceClasses.mutedText}`}>
+                          <span className="block text-[length:var(--type-card-body)] font-medium">{option.label}</span>
+                          <span
+                            className={`mt-0.5 block text-[length:var(--type-card-meta)] leading-[var(--type-leading-body)] ${
+                              isActive ? 'text-[var(--brand-color-text-interactive)]' : sceneSurfaceClasses.mutedText
+                            }`}
+                          >
                             {option.description}
                           </span>
                         </button>
@@ -2465,23 +3337,23 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
           </div>
 
           <div className={`${sceneSurfaceClasses.subPanel} p-4`}>
-            <div className="mb-3 flex items-center gap-2">
-              <Calculator className={`h-4 w-4 ${t.sectionIcon}`} />
-              <p className={`text-sm font-semibold ${sceneSurfaceClasses.text}`}>{ui.paramsTitle}</p>
-              <p className={`ml-auto text-xs ${sceneSurfaceClasses.mutedText}`}>{ui.planHint}</p>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <Calculator className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]" aria-hidden />
+              <p className={`text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.paramsTitle}</p>
+              <p className={`ml-auto text-[length:var(--type-card-meta)] ${sceneSurfaceClasses.mutedText}`}>{ui.planHint}</p>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+              <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                 {sampleCountLabel}
                 <input
                   type="number"
                   min={1}
                   value={sampleCount}
                   onChange={(event) => setSampleCount(Math.max(1, Number(event.target.value) || 1))}
-                  className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                  className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                 />
               </label>
-              <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+              <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                 {batchSizeLabel}
                 <input
                   type="number"
@@ -2489,10 +3361,10 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                   max={72}
                   value={lanesPerGel}
                   onChange={(event) => setLanesPerGel(Math.max(1, Number(event.target.value) || 12))}
-                  className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                  className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                 />
               </label>
-              <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+              <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                 {targetCountLabel}
                 <input
                   type="number"
@@ -2500,15 +3372,15 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                   max={12}
                   value={wbBlotCount}
                   onChange={(event) => setWbBlotCount(Math.max(1, Number(event.target.value) || 1))}
-                  className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                  className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                 />
               </label>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {estimate.metrics.map((metric) => (
-                <div key={metric.label} className={`rounded-brand px-3 py-2 ${t.softBg}`}>
-                  <p className={`text-xs ${t.softText}`}>{metric.label}</p>
-                  <p className={`mt-0.5 text-sm font-semibold ${t.strongText}`}>{metric.value}</p>
+                <div key={metric.label} className="rounded-brand border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-2">
+                  <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">{metric.label}</p>
+                  <p className="mt-0.5 text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text)]">{metric.value}</p>
                 </div>
               ))}
             </div>
@@ -2520,17 +3392,17 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
         <div className="grid gap-5 lg:grid-cols-[0.78fr_1.22fr] lg:items-start">
           <div className={`${sceneSurfaceClasses.subPanel} p-4`}>
             <div className="mb-4">
-              <p className={`text-base font-semibold ${sceneSurfaceClasses.text}`}>{ui.planTitle}</p>
-              <p className={`mt-1 text-sm ${sceneSurfaceClasses.mutedText}`}>{ui.planHint}</p>
+              <p className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}>{ui.planTitle}</p>
+              <p className={`mt-1 text-[length:var(--type-card-body)] ${sceneSurfaceClasses.mutedText}`}>{ui.planHint}</p>
             </div>
 
             <div className={`${sceneSurfaceClasses.card} p-4`}>
-              <p className={`mb-1 text-sm font-semibold ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
-              <p className={`mb-3 text-sm ${sceneSurfaceClasses.mutedText}`}>{ui.conditionsHint}</p>
+              <p className={`mb-1 text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.conditionsTitle}</p>
+              <p className={`mb-3 text-[length:var(--type-card-meta)] ${sceneSurfaceClasses.mutedText}`}>{ui.conditionsHint}</p>
               <div className="space-y-4">
                 {configGroups.map((group) => (
                   <div key={group.id}>
-                    <p className={`mb-2 text-xs font-semibold uppercase ${sceneSurfaceClasses.mutedText}`}>{group.label}</p>
+                    <p className={`mb-2 text-[length:var(--type-card-meta)] font-medium ${sceneSurfaceClasses.mutedText}`}>{group.label}</p>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-1">
                       {group.options.map((option) => {
                         const isActive = selected[group.id] === option.id;
@@ -2539,12 +3411,18 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                             key={option.id}
                             type="button"
                             onClick={() => setSelected((current) => ({ ...current, [group.id]: option.id }))}
-                            className={`rounded-lg border px-3 py-2.5 text-left transition ${
-                              isActive ? `${t.activeBorder} ${t.activeBg} ${t.strongText}` : `${sceneSurfaceClasses.card} ${sceneSurfaceClasses.text} ${t.hoverBorder}`
+                            className={`min-h-[44px] rounded-brand border px-3 py-2.5 text-left transition ${sceneSurfaceClasses.focusRing} ${
+                              isActive
+                                ? 'border-[var(--brand-color-primary-border)] bg-[var(--surface-active)] text-[var(--brand-color-text)]'
+                                : `${sceneSurfaceClasses.card} ${sceneSurfaceClasses.text} hover:border-[var(--brand-color-primary-border)] hover:bg-[var(--surface-hover)]`
                             }`}
                           >
-                            <span className="block text-sm font-semibold">{option.label}</span>
-                            <span className={`mt-1 block text-xs leading-relaxed ${isActive ? t.softText : sceneSurfaceClasses.mutedText}`}>
+                            <span className="block text-[length:var(--type-card-body)] font-medium">{option.label}</span>
+                            <span
+                              className={`mt-1 block text-[length:var(--type-card-meta)] leading-[var(--type-leading-body)] ${
+                                isActive ? 'text-[var(--brand-color-text-interactive)]' : sceneSurfaceClasses.mutedText
+                              }`}
+                            >
                               {option.description}
                             </span>
                           </button>
@@ -2558,26 +3436,26 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
 
             <div className={`mt-4 ${sceneSurfaceClasses.card} p-4`}>
               <div className="mb-4 flex items-center gap-2">
-                <Calculator className={`h-4 w-4 ${t.sectionIcon}`} />
-                <p className={`text-sm font-semibold ${sceneSurfaceClasses.text}`}>{ui.paramsTitle}</p>
+                <Calculator className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]" aria-hidden />
+                <p className={`text-[length:var(--type-card-title-compact)] font-medium ${sceneSurfaceClasses.text}`}>{ui.paramsTitle}</p>
               </div>
               <div className="grid gap-3">
-                <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+                <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                   样本数量
                   <input
                     type="number"
                     min={1}
                     value={sampleCount}
                     onChange={(event) => setSampleCount(Math.max(1, Number(event.target.value) || 1))}
-                    className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                    className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                   />
                 </label>
-                <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+                <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                   种属
                   <select
                     value={species}
                     onChange={(event) => setSpecies(event.target.value)}
-                    className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                    className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                   >
                     <option value="Human">Human</option>
                     <option value="Mouse">Mouse</option>
@@ -2587,20 +3465,20 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                     <option value="">其他/不限定</option>
                   </select>
                 </label>
-                <div className={`text-sm ${sceneSurfaceClasses.text}`}>
+                <div className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <span>目标分子</span>
                     <button
                       type="button"
                       onClick={addTargetMolecule}
-                      className={`inline-flex min-h-10 items-center gap-1 rounded-brand ${sceneSurfaceClasses.card} px-2 py-1 text-xs font-medium ${t.softText} ${t.hoverBg} ${sceneSurfaceClasses.focusRing}`}
+                      className={`inline-flex min-h-[44px] items-center gap-1 rounded-brand px-3 py-1 text-[length:var(--type-card-button)] font-medium text-[var(--brand-color-text-interactive)] transition hover:bg-[var(--surface-hover)] sm:min-h-[36px] ${sceneSurfaceClasses.card} ${sceneSurfaceClasses.focusRing}`}
                     >
-                      <Plus className="h-3.5 w-3.5" />
+                      <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
                       追加
                     </button>
                   </div>
                   {isMultiTargetElisa || targetMolecules.length > 1 ? (
-                    <p className={`mb-2 rounded-lg px-3 py-2 text-xs leading-relaxed ${t.softBg} ${t.softText}`}>
+                    <p className="mb-2 rounded-brand border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-2 text-[length:var(--type-card-meta)] leading-[var(--type-leading-body)] text-[var(--brand-color-text-interactive)]">
                       已按多指标处理；各目标会分别匹配试剂盒并计入配套建议。
                     </p>
                   ) : null}
@@ -2611,28 +3489,28 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                           value={target}
                           onChange={(event) => updateTargetMolecule(index, event.target.value)}
                           placeholder="如 TNF alpha / IL-6 / VEGF"
-                          className={`w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                          className={`min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                         />
                         {isMultiTargetElisa && targetMolecules.length > 1 ? (
                           <button
                             type="button"
                             onClick={() => removeTargetMolecule(index)}
-                            className={`inline-flex h-10 w-10 flex-shrink-0 items-center justify-center ${sceneSurfaceClasses.card} rounded-brand text-[var(--brand-color-error-text)] hover:bg-[var(--brand-color-error-bg)] ${sceneSurfaceClasses.focusRing}`}
+                            className={`inline-flex h-[44px] w-[44px] flex-shrink-0 items-center justify-center rounded-brand text-[var(--brand-color-error-text)] hover:bg-[var(--brand-color-error-bg)] sm:h-10 sm:w-10 ${sceneSurfaceClasses.card} ${sceneSurfaceClasses.focusRing}`}
                             aria-label="删除目标分子"
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Trash2 className="h-4 w-4 shrink-0" aria-hidden />
                           </button>
                         ) : null}
                       </div>
                     ))}
                   </div>
                 </div>
-                <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+                <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                   每个样本复孔数
                   <select
                     value={replicateMode}
                     onChange={(event) => setReplicateMode(event.target.value as '3' | '4' | '5' | 'custom')}
-                    className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                    className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                   >
                     <option value="3">3 复孔</option>
                     <option value="4">4 复孔</option>
@@ -2641,7 +3519,7 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                   </select>
                 </label>
                 {replicateMode === 'custom' ? (
-                  <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+                  <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                     自定义复孔数
                     <input
                       type="number"
@@ -2649,11 +3527,11 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                       max={24}
                       value={customReplicates}
                       onChange={(event) => setCustomReplicates(Math.max(3, Number(event.target.value) || 3))}
-                      className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                      className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                     />
                   </label>
                 ) : null}
-                <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+                <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                   标准曲线点数
                   <input
                     type="number"
@@ -2661,10 +3539,10 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                     max={12}
                     value={standardPoints}
                     onChange={(event) => setStandardPoints(Math.max(4, Number(event.target.value) || 8))}
-                    className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                    className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                   />
                 </label>
-                <label className={`text-sm ${sceneSurfaceClasses.text}`}>
+                <label className={`text-[length:var(--type-card-body)] ${sceneSurfaceClasses.text}`}>
                   预留/边缘/备用孔
                   <input
                     type="number"
@@ -2672,17 +3550,17 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
                     max={40}
                     value={reserveWells}
                     onChange={(event) => setReserveWells(Math.max(0, Number(event.target.value) || 0))}
-                    className={`mt-1 w-full px-3 py-2 text-sm ${sceneSurfaceClasses.input} ${t.inputFocus}`}
+                    className={`mt-1 min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums sm:min-h-[40px] ${sceneSurfaceClasses.input} ${sceneSurfaceClasses.focusRing}`}
                   />
                 </label>
-                <label className={`flex items-center gap-2 ${sceneSurfaceClasses.card} rounded-brand px-3 py-2 text-sm ${sceneSurfaceClasses.text}`}>
+                <label className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-brand px-3 py-2 text-[length:var(--type-card-body)] ${sceneSurfaceClasses.card} ${sceneSurfaceClasses.text}`}>
                   <input
                     type="checkbox"
                     checked={includeControls}
                     onChange={(event) => setIncludeControls(event.target.checked)}
-                    className={`h-4 w-4 rounded-brand border-[var(--surface-border)] ${t.checkbox} ${sceneSurfaceClasses.focusRing}`}
+                    className={`h-4 w-4 shrink-0 rounded border-[var(--surface-border)] accent-[var(--brand-color-primary)] ${sceneSurfaceClasses.focusRing}`}
                   />
-                  加入阳性/阴性对照复孔
+                  <span>加入阳性/阴性对照复孔</span>
                 </label>
               </div>
             </div>
@@ -2692,16 +3570,16 @@ export default function ScenePrepListBuilder({ sceneSlug, theme, ui }: ScenePrep
             <div className={`${sceneSurfaceClasses.card} p-4`}>
               <div className="mb-4">
                 <div className="flex items-center gap-2">
-                  <PackageCheck className={`h-5 w-5 ${t.sectionIcon}`} />
-                  <p className={`font-semibold ${sceneSurfaceClasses.text}`}>{ui.estimateTitle}</p>
+                  <PackageCheck className="h-5 w-5 shrink-0 text-[var(--brand-color-text-interactive)]" aria-hidden />
+                  <p className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.headingBalance} ${sceneSurfaceClasses.text}`}>{ui.estimateTitle}</p>
                 </div>
-                <p className={`mt-1 text-sm ${sceneSurfaceClasses.mutedText}`}>{ui.estimateHint}</p>
+                <p className={`mt-1 text-[length:var(--type-card-body)] ${sceneSurfaceClasses.mutedText}`}>{ui.estimateHint}</p>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 {estimate.metrics.map((metric) => (
-                  <div key={metric.label} className={`rounded-brand px-3 py-2 ${t.softBg}`}>
-                    <p className={`text-xs ${t.softText}`}>{metric.label}</p>
-                    <p className={`mt-1 text-sm font-semibold ${t.strongText}`}>{metric.value}</p>
+                  <div key={metric.label} className="rounded-brand border border-[var(--brand-color-primary-border)] bg-[var(--surface-badge)] px-3 py-2">
+                    <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">{metric.label}</p>
+                    <p className="mt-1 text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text)]">{metric.value}</p>
                   </div>
                 ))}
               </div>

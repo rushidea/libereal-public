@@ -21,6 +21,7 @@ import ProtocolWorkflowStrip, {
 import { getSchematicForProtocol } from '@/components/protocols/schematics';
 import {
   getRelatedBuffersForProtocol,
+  getRelatedScenesForProtocol,
   getRelatedTrendsForProtocol,
 } from '@/data/knowledge-cross-links';
 import { getProtocolById, type Protocol } from '@/data/protocols-detail';
@@ -58,6 +59,11 @@ export default function ProtocolDetailPage() {
 
   const relatedTrends = useMemo(
     () => (protocol ? getRelatedTrendsForProtocol(protocol.id) : []),
+    [protocol],
+  );
+
+  const relatedScenes = useMemo(
+    () => (protocol ? getRelatedScenesForProtocol(protocol.id) : []),
     [protocol],
   );
 
@@ -383,6 +389,7 @@ export default function ProtocolDetailPage() {
                 relatedBuffers={relatedBuffers}
                 relatedTrends={relatedTrends}
                 relatedProducts={protocol.relatedProducts}
+                relatedScenes={relatedScenes}
                 category={protocol.category}
               />
             </div>
