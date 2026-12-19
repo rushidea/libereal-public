@@ -9,6 +9,7 @@ import {
   ProtocolListCategoryBanner,
   getProtocolCategoryArtworkSrc,
   getProtocolCategoryDescription,
+  getProtocolCategoryPrintArtworkSrc,
 } from '@/components/protocols/ProtocolCategoryArtwork';
 import ProtocolNotesTabs from '@/components/protocols/ProtocolNotesTabs';
 import ProtocolSchematicPanel from '@/components/protocols/ProtocolSchematicPanel';
@@ -77,10 +78,19 @@ describe('Protocols Batch 2 scientific schematics, mobile portrait artwork & cle
     mobileDetail.unmount();
 
     const desktopDetail = render(<ProtocolDetailHeroBackdrop category="分子生物学" />);
-    expect(desktopDetail.container.firstElementChild).not.toHaveAttribute('data-print-hide');
-    expect(desktopDetail.container.firstElementChild).toHaveAttribute('data-print-artwork', 'true');
-    expect(desktopDetail.container.firstElementChild?.className).toContain('print:block');
-    expect(desktopDetail.container.querySelector('img')?.getAttribute('loading')).toBe('eager');
+    const screenBackdrop = desktopDetail.container.querySelector('[data-print-hide="true"]');
+    expect(screenBackdrop).not.toBeNull();
+    expect(screenBackdrop?.className).toContain('print:hidden');
+
+    const printBackdrop = desktopDetail.container.querySelector('[data-print-artwork="true"]');
+    expect(printBackdrop).not.toBeNull();
+    expect(printBackdrop?.className).not.toContain('mask-image');
+    expect(printBackdrop?.className).not.toContain('mix-blend');
+    const printImg = printBackdrop?.querySelector('img');
+    expect(printImg?.getAttribute('src')).toBe('/images/protocols/categories/molecular-biology-print.jpg');
+    expect(printImg?.getAttribute('loading')).toBe('eager');
+    expect(printImg?.getAttribute('decoding')).toBe('sync');
+    expect(printImg?.className).not.toContain('protocol-editorial-art-img');
     desktopDetail.unmount();
 
     const listBanner = render(
@@ -143,6 +153,16 @@ describe('Protocols Batch 2 scientific schematics, mobile portrait artwork & cle
       const sizeBytes = fs.statSync(diskPath).size;
       expect(sizeBytes).toBeGreaterThan(10 * 1024);
       expect(sizeBytes).toBeLessThan(150 * 1024);
+
+      const printSrc = getProtocolCategoryPrintArtworkSrc(category);
+      expect(printSrc).toBe(`/images/protocols/categories/${slug}-print.jpg`);
+      const printDiskPath = path.join(repoRoot, 'public', 'images', 'protocols', 'categories', `${slug}-print.jpg`);
+      expect(fs.existsSync(printDiskPath), `Missing print JPEG file: ${printDiskPath}`).toBe(true);
+      const printBytes = fs.readFileSync(printDiskPath);
+      expect(printBytes.length).toBeGreaterThan(20 * 1024);
+      expect(printBytes.length).toBeLessThan(120 * 1024);
+      expect(printBytes[0]).toBe(0xff);
+      expect(printBytes[1]).toBe(0xd8);
     }
   });
 });

@@ -1851,20 +1851,43 @@ html.dark .protocol-editorial-art-img {
     display: block !important;
   }
 
-  /* Keep the right-side scientific header illustration & vector schematics crisp on white paper (even if printed from Dark Mode) */
+  /* Pure baseline-sRGB JPEG print artwork: strip all mask-image / mix-blend-mode / filter properties that cause iOS WebKit PDF black boxes */
   [data-print-artwork="true"] {
     display: block !important;
-    mix-blend-mode: multiply !important;
+    position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 4px !important;
+    width: 38% !important;
+    height: auto !important;
+    opacity: 1 !important;
+    overflow: hidden !important;
+    background: #ffffff !important;
+    mix-blend-mode: normal !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+    filter: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
-  .protocol-editorial-art-img,
-  html.dark .protocol-editorial-art-img {
-    opacity: 0.92 !important;
-    filter: brightness(1.04) contrast(1.05) !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
+  [data-print-artwork="true"] img {
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    object-position: right center !important;
+    opacity: 1 !important;
+    mix-blend-mode: normal !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+    filter: none !important;
+  }
+
+  [data-print-article="true"] .isolate {
+    isolation: auto !important;
   }
 
   [data-print-article="true"] svg[role="img"] {
@@ -1879,7 +1902,8 @@ html.dark .protocol-editorial-art-img {
     border-radius: 0 !important;
     box-shadow: none !important;
     backdrop-filter: none !important;
-    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    background: #ffffff !important;
     padding-left: 0 !important;
     padding-right: 0 !important;
   }
