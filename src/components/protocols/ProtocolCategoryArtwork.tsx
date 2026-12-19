@@ -39,6 +39,11 @@ export function getProtocolCategoryArtworkSrc(category: string): string | undefi
   return slug ? `/images/protocols/categories/${slug}.webp` : undefined;
 }
 
+export function getProtocolCategoryPrintArtworkSrc(category: string): string | undefined {
+  const slug = (PROTOCOL_CATEGORY_SLUGS as Readonly<Record<string, string>>)[category];
+  return slug ? `/images/protocols/categories/${slug}-print.jpg` : undefined;
+}
+
 export function getProtocolDisciplineArtworkSrc(
   groupId: ProtocolDisciplineGroupId,
 ): string {
@@ -189,27 +194,47 @@ export function ProtocolDetailMobileBanner({ category }: { category: string }) {
 
 /**
  * Desktop (>=640px) and Print right-aligned editorial illustration inside the Protocol Detail header card.
- * Hidden only on mobile screen (where ProtocolDetailMobileBanner renders above the title),
- * and explicitly enabled in @media print (`print:block`) so printed protocols include the illustration.
+ * Separates the screen WebP layer (which uses CSS mask-image + mix-blend-mode) from a pure baseline-sRGB
+ * white-paper JPEG print layer so iOS Safari / AirPrint PDF generation never flattens a masked/blended
+ * layer into a solid black rectangle.
  */
 export function ProtocolDetailHeroBackdrop({ category }: { category: string }) {
   const artworkSrc = getProtocolCategoryArtworkSrc(category);
-  if (!artworkSrc) return null;
+  const printArtworkSrc = getProtocolCategoryPrintArtworkSrc(category);
+  if (!artworkSrc || !printArtworkSrc) return null;
 
   return (
-    <div
-      data-print-artwork="true"
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-y-0 right-0 hidden w-[40%] select-none mix-blend-multiply [mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_32%,rgba(0,0,0,0.92)_84%)] dark:mix-blend-screen sm:block print:block print:w-[38%]"
-    >
-      <Image
-        src={artworkSrc}
-        alt=""
-        fill
-        unoptimized
-        loading="eager"
-        className="protocol-editorial-art-img object-cover object-right"
-      />
-    </div>
+    <>
+      <div
+        data-print-hide="true"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 right-0 hidden w-[40%] select-none mix-blend-multiply [mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_32%,rgba(0,0,0,0.92)_84%)] dark:mix-blend-screen sm:block print:hidden"
+      >
+        <Image
+          src={artworkSrc}
+          alt=""
+          fill
+          unoptimized
+          className="protocol-editorial-art-img object-cover object-right"
+        />
+      </div>
+
+      <div
+        data-print-artwork="true"
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0 top-0 h-px w-px overflow-hidden opacity-0 select-none print:inset-y-0 print:right-0 print:h-auto print:w-[38%] print:opacity-100"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={printArtworkSrc}
+          alt=""
+          width={800}
+          height={450}
+          loading="eager"
+          decoding="sync"
+          className="h-full w-full object-cover object-right"
+        />
+      </div>
+    </>
   );
 }
