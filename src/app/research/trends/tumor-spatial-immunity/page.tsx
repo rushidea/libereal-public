@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import { ResearchTrendWetLabLinks } from '@/components/protocols/CrossModuleLinks';
 import SiteFooter from '@/components/SiteFooter';
+import { getWetLabLinksForResearchTrend } from '@/data/knowledge-cross-links';
 import { InteractiveReferencesSection, type ResearchReference } from '@/components/research/ResearchCitationControls';
 import {
   MethodOverviewTable,
@@ -133,6 +135,15 @@ export default function TumorSpatialImmunityPage() {
             >
               <MethodOverviewTable methods={methods} />
               <MiniReviewMethodDetails methods={methods} referenceById={referenceById} />
+              {(() => {
+                const wetLabLinks = getWetLabLinksForResearchTrend(topic.hotspotId);
+                return (
+                  <ResearchTrendWetLabLinks
+                    protocols={wetLabLinks.protocols}
+                    buffers={wetLabLinks.buffers}
+                  />
+                );
+              })()}
             </MiniReviewChapter>
 
             <InteractiveReferencesSection
