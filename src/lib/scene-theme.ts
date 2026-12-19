@@ -51,10 +51,11 @@ const baseSceneTheme: Omit<SceneTheme, 'heroImage' | 'heroIllustration'> = {
   pageBg: uiSurfaces.servicePage,
   heroOverlay:
     'bg-[color-mix(in_srgb,var(--surface-panel)_88%,transparent)] dark:bg-[color-mix(in_srgb,var(--surface-panel)_90%,transparent)]',
-  heroGlassPanel: 'border-white/20 bg-black/55 backdrop-blur-md',
-  heroGlassEyebrow: 'text-white/90',
-  heroGlassTitle: 'text-white',
-  heroGlassSummary: 'text-white/85',
+  heroGlassPanel:
+    'border-white/25 bg-black/28 backdrop-blur-sm shadow-[0_8px_24px_rgba(0,0,0,0.18)]',
+  heroGlassEyebrow: 'text-white/95 [text-shadow:0_1px_4px_rgba(0,0,0,0.45)]',
+  heroGlassTitle: 'text-white [text-shadow:0_1px_8px_rgba(0,0,0,0.45)]',
+  heroGlassSummary: 'text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.45)]',
   heroAsideBg: 'bg-[var(--surface-panel)]',
   heroBorder: 'border-[var(--surface-border)]',
   stepBadge: 'bg-[var(--surface-muted)] text-[var(--brand-color-text-interactive)]',

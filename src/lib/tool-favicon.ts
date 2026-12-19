@@ -93,6 +93,22 @@ export const TOOL_FAVICON_BY_PREFIX: ReadonlyArray<readonly [prefix: string, fil
   [
     "/scenes/elisa",
     "elisa-calculator.svg"
+  ],
+  [
+    "https://github.com/DeepLabCut/DeepLabCut",
+    "deeplabcut.svg"
+  ],
+  [
+    "https://www.tbi.univie.ac.at/RNA",
+    "viennarna.svg"
+  ],
+  [
+    "https://cran.r-project.org/package=drc",
+    "r-drc.svg"
+  ],
+  [
+    "https://www.genome.jp/kegg",
+    "kegg.svg"
   ]
 ];
 
@@ -171,7 +187,23 @@ export const CACHED_TOOL_FAVICON_FILES: Readonly<Record<string, string>> = {
   "www.rgenome.net": "www.rgenome.net.png",
   "www.targetscan.org": "www.targetscan.org.png",
   "www.uniprot.org": "www.uniprot.org.png",
-  "www.zotero.org": "www.zotero.org.png"
+  "www.zotero.org": "www.zotero.org.png",
+  "web.expasy.org": "web.expasy.org.svg",
+  "string-db.org": "string-db.org.svg",
+  "thebiogrid.org": "thebiogrid.org.svg",
+  "www.zhounan.org": "www.zhounan.org.svg",
+  "www.metaboanalyst.ca": "www.metaboanalyst.ca.svg",
+  "reactome.org": "reactome.org.svg",
+  "portal.brain-map.org": "portal.brain-map.org.svg",
+  "spikeinterface.readthedocs.io": "spikeinterface.readthedocs.io.svg",
+  "swharden.com": "swharden.com.svg",
+  "zfin.org": "zfin.org.svg",
+  "flybase.org": "flybase.org.svg",
+  "www.virtualflybrain.org": "www.virtualflybrain.org.svg",
+  "www.arabidopsis.org": "www.arabidopsis.org.svg",
+  "phytozome-next.jgi.doe.gov": "phytozome-next.jgi.doe.gov.svg",
+  "bioinformatics.psb.ugent.be": "bioinformatics.psb.ugent.be.svg",
+  "plantcv.danforthcenter.org": "plantcv.danforthcenter.org.svg"
 };
 
 export const CACHED_TOOL_FAVICON_HOSTS = new Set<string>(Object.keys(CACHED_TOOL_FAVICON_FILES));
