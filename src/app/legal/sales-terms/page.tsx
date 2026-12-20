@@ -7,15 +7,14 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 
-export const metadata: Metadata = {
-  title: '销售条款与条件',
-  description: 'LIBEREAL 销售条款与条件，规范产品订购、付款、发货及售后服务。',
-  alternates: {
-    canonical: canonicalSiteUrl('/legal/sales-terms'),
-  },
-};
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: '产品销售条款与试剂售后说明',
+  description:
+    'LIBEREAL 产品销售条款与条件，明确订购、付款、储存发货确认及售后规则：试剂类商品无质量问题不接受退换货，物流破损收货 3 日内、质量问题收货 1 个月内申诉。',
+  path: '/legal/sales-terms',
+});
 
 export default function SalesTermsPage() {
   return (

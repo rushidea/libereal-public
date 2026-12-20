@@ -6,16 +6,15 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import LegalContentRenderer from '@/components/legal/LegalContentRenderer';
 import { LEGAL_DOCUMENT_CONTENTS } from '@/data/legal-content';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-export const metadata: Metadata = {
-  title: '隐私政策',
-  description: 'LIBEREAL 隐私政策，说明我们如何收集、使用及保护您的个人信息。',
-  alternates: {
-    canonical: canonicalSiteUrl('/privacy'),
-  },
-};
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: '隐私政策与个人信息保护说明',
+  description:
+    'LIBEREAL 隐私政策，详细说明我们在账号注册、采购询价、订单履约与客服支持过程中如何收集、使用、存储和保护您的个人信息与机构联系资料。',
+  path: '/privacy',
+});
 
 export default function PrivacyPage() {
   const content = LEGAL_DOCUMENT_CONTENTS['site-privacy'];

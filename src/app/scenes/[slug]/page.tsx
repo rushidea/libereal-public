@@ -46,7 +46,7 @@ import { getSceneBySlug, scenes } from '@/data/scenes';
 import { getSceneTheme } from '@/lib/scene-theme';
 import { getSceneUiCopy } from '@/lib/scene-ui-copy';
 import { buildBreadcrumbListJsonLd } from '@/lib/seo/json-ld';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata, enrichSeoDescription } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getAllWechatArticleMetas } from '@/lib/wechat-articles';
 
@@ -147,14 +147,16 @@ export async function generateMetadata({ params }: ScenePageProps): Promise<Meta
   const { slug } = await params;
   const scene = getSceneBySlug(slug);
   if (!scene) return {};
-  const description = sceneDescriptionBySlug[slug] ?? `${scene.title} 配套采购、疑难协助与询价支持。`;
-  return {
-    title: `${scene.title} 应用场景`,
+  const rawDescription = sceneDescriptionBySlug[slug] ?? `${scene.title} 配套采购、疑难协助与询价支持。`;
+  const description = enrichSeoDescription(
+    rawDescription,
+    '整合标准实验流程、缓冲液配方、科研计算工具与相关试剂选型支持，助力高效推进课题实验。',
+  );
+  return buildSeoPageMetadata({
+    title: `${scene.title}科研应用场景与实验工作台`,
     description,
-    alternates: {
-      canonical: canonicalSiteUrl(`/scenes/${scene.slug}`),
-    },
-  };
+    path: `/scenes/${scene.slug}`,
+  });
 }
 
 function normalizeFaqKey(question: string): string {

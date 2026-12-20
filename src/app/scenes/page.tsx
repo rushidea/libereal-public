@@ -14,16 +14,15 @@ import SiteFooter from '@/components/SiteFooter';
 import { scenes } from '@/data/scenes';
 import { scenesNavGroups } from '@/data/scenes-navigation';
 import { getSceneTheme } from '@/lib/scene-theme';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-export const metadata: Metadata = {
-  title: '应用与场景',
-  description: '按实验类型浏览工作流程、公共工具与采购支持，覆盖蛋白检测、细胞分析、基因编辑等科研场景。',
-  alternates: {
-    canonical: canonicalSiteUrl('/scenes'),
-  },
-};
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: '科研应用场景：实验流程、公共工具与选型支持',
+  description:
+    '按实验目标浏览 LIBEREAL 科研应用场景工作台，覆盖 Western Blot、ELISA、IHC、细胞分析、类器官与基因编辑等方向，整合操作流程、工具与试剂选型。',
+  path: '/scenes',
+});
 
 const sceneGroups: SceneDirectoryGroup[] = scenesNavGroups.map(({ id, title, tabLabel, links }) => ({
   id,

@@ -4,15 +4,14 @@ import Link from 'next/link';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { ArrowLeft, Shield, Truck, RefreshCw, Headphones, CheckCircle, Clock, BadgeCheck } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 
-export const metadata: Metadata = {
-  title: '产品承诺',
-  description: 'LIBEREAL 正品保障、发货与售后服务说明。',
-  alternates: {
-    canonical: canonicalSiteUrl('/promise'),
-  },
-};
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: '正品保障、冷链履约与售后服务承诺',
+  description:
+    '了解 LIBEREAL 对生物试剂与实验耗材的正品授权采购标准、供应商资质核验、温控储存与发货确认机制、质量问题响应及售后申诉处理承诺。',
+  path: '/promise',
+});
 
 export default function PromisePage() {
   const promises = [
