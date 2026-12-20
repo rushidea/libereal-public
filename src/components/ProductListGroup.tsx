@@ -12,6 +12,7 @@ type ProductListGroupProps = {
   title: string;
   eyebrow?: string;
   products: Product[];
+  activeApplication?: string | readonly string[];
   imageSubcategoryOverride?: string;
   density?: ProductListDensity;
   showHeader?: boolean;
@@ -25,6 +26,7 @@ type ProductListGroupProps = {
 export default function ProductListGroup({
   title,
   products,
+  activeApplication,
   imageSubcategoryOverride,
   density = 'default',
   showHeader = true,
@@ -81,6 +83,7 @@ export default function ProductListGroup({
           <ProductListRow
             key={product.id}
             product={product}
+            activeApplication={activeApplication}
             density={compactPromotionList ? 'promotion' : 'default'}
             showFulfillment={showFulfillment}
             onAddToCart={onAddToCart}

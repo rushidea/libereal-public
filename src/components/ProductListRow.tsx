@@ -2,11 +2,14 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Check } from 'lucide-react';
+import { ArrowRight, Check, Package } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { Product, ProductVariant } from '@/types/Product';
 import { useCart } from '@/context/CartContext';
 import { StatusDot } from '@/components/ui';
+import ProductImage from '@/components/ProductImage';
+import { formatApplicationImageBadgeLabel, selectCatalogDetailApplication } from '@/lib/product-application-images';
+import { getProductImageAlt } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { cardFulfillment, variantFulfillment } from '@/lib/product-fulfillment';
 import VariantSelectModal from '@/components/VariantSelectModal';
@@ -16,6 +19,7 @@ import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 type ProductListRowProps = {
   product: Product;
+  activeApplication?: string | readonly string[];
   density?: 'default' | 'promotion';
   onAddToCart: (product: Product) => void;
   onRemoveFromCart: (productId: string) => void;
@@ -42,6 +46,7 @@ function toCartProduct(product: Product, variant: ProductVariant): Product {
 
 export default function ProductListRow({
   product,
+  activeApplication,
   density = 'default',
   onAddToCart,
   onRemoveFromCart,
@@ -58,6 +63,11 @@ export default function ProductListRow({
   const [showVariantModal, setShowVariantModal] = useState(false);
 
   const displayCatalog = singleVariant?.catalogNumber ?? product.catalogNumber;
+  const detailApplication = selectCatalogDetailApplication(activeApplication, product.displayImageApplication);
+  const imageApplication = detailApplication && product.displayImageApplication?.trim();
+  const showThumbnail = Boolean(detailApplication || product.displayImageUrl || product.imageUrl);
+  const detailHref = `/products/${encodeURIComponent(displayCatalog)}?brand=${encodeURIComponent(product.brand)}`
+    + (detailApplication ? `&app=${encodeURIComponent(detailApplication)}` : '');
   const displaySpec = singleVariant?.spec ?? (hasMultipleVariants ? undefined : product.spec);
   const priceDisplay = product.displayPrice;
   const effectivePrice = priceDisplay?.salePrice ?? 0;
@@ -110,29 +120,47 @@ export default function ProductListRow({
       <div className="absolute left-0 top-1/2 h-8 w-0.5 -translate-y-1/2 rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-primary)] opacity-0 transition-opacity group-hover:opacity-100" />
 
       <div className={`flex flex-col ${isPromotionDensity ? 'gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_8rem_7.75rem] lg:items-center lg:gap-4' : 'gap-4 sm:flex-row sm:items-center sm:justify-between'}`}>
-        <div className="min-w-0 flex-1">
-          <Link
-            href={`/products/${encodeURIComponent(displayCatalog)}?brand=${encodeURIComponent(product.brand)}`}
-            className={`text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] transition-colors group-hover:text-[var(--brand-color-text-interactive-hover)] ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
-          >
-            {product.name}
-          </Link>
-
-          <div className={`flex flex-wrap items-center ${isPromotionDensity ? 'mt-1 gap-x-2 gap-y-1' : 'mt-2 gap-2'}`}>
-            <span className={`${uiSurfaces.badge} min-h-0 px-2 py-0.5 font-mono text-[length:var(--type-card-meta)] tracking-wide ${uiSurfaces.textInteractive}`}>
-              {displayCatalog}
-            </span>
-            {displaySpec ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{displaySpec}</span> : null}
-            {hasMultipleVariants ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>多规格</span> : null}
-            {showDiscount ? <span className={`${uiSurfaces.badgeSuccess} min-h-0 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums tracking-wide`}>省 {discountPct}%</span> : null}
-            <PriceTraceCode itemKey={`row:${displayCatalog || product.id}`} />
-          </div>
-          {showFulfillment ? (
-            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--type-card-meta)]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
-              <StatusDot label={fulfillment.label} tone={fulfillment.tone} />
-              {fulfillment.detail ? <span className={uiSurfaces.textSecondary}>· {fulfillment.detail}</span> : null}
-            </p>
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          {showThumbnail ? (
+            <div className={`relative flex aspect-[4/3] w-20 shrink-0 items-center justify-center overflow-hidden rounded-[var(--brand-border-radius)] sm:w-24 ${uiSurfaces.bgContainer}`}>
+              <ProductImage
+                product={product}
+                alt={getProductImageAlt(product)}
+                sizes="(min-width: 640px) 96px, 80px"
+                className="object-contain"
+                displayImageOverlay={imageApplication ? (
+                  <span className="absolute inset-x-1 bottom-1 truncate rounded-[var(--brand-border-radius-pill)] bg-[var(--surface-media-scrim)] px-1 py-0.5 text-center text-[length:var(--type-card-meta)] tabular-nums text-[var(--text-on-media)]" title={imageApplication}>
+                    {formatApplicationImageBadgeLabel(imageApplication)}
+                  </span>
+                ) : null}
+                fallback={<Package className={`size-5 ${uiSurfaces.textSecondary}`} aria-hidden />}
+              />
+            </div>
           ) : null}
+          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <Link
+              href={detailHref}
+              className={`flex min-h-[var(--brand-control-height)] items-center text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] transition-colors group-hover:text-[var(--brand-color-text-interactive-hover)] lg:min-h-0 ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
+            >
+              {product.name}
+            </Link>
+
+            <div className={`flex flex-wrap items-center ${isPromotionDensity ? 'mt-1 gap-x-2 gap-y-1' : 'mt-2 gap-2'}`}>
+              <span className={`${uiSurfaces.badge} min-h-0 min-w-0 px-2 py-0.5 font-mono text-[length:var(--type-card-meta)] tabular-nums tracking-wide ${uiSurfaces.textInteractive}`}>
+                {displayCatalog}
+              </span>
+              {displaySpec ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{displaySpec}</span> : null}
+              {hasMultipleVariants ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>多规格</span> : null}
+              {showDiscount ? <span className={`${uiSurfaces.badgeSuccess} min-h-0 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums tracking-wide`}>省 {discountPct}%</span> : null}
+              <PriceTraceCode itemKey={`row:${displayCatalog || product.id}`} />
+            </div>
+            {showFulfillment ? (
+              <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--type-card-meta)]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
+                <StatusDot label={fulfillment.label} tone={fulfillment.tone} />
+                {fulfillment.detail ? <span className={uiSurfaces.textSecondary}>· {fulfillment.detail}</span> : null}
+              </p>
+            ) : null}
+          </div>
         </div>
 
         <div className={`${isPromotionDensity ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:contents' : 'flex items-center justify-between gap-5 sm:justify-end sm:gap-6'}`}>

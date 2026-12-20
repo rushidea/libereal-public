@@ -14,7 +14,8 @@ import { attachDisplayPrice, attachDisplayPrices, attachVariantsDisplayPrice, is
 import { computeBrandDefaultPrice } from '@/lib/supplier-quote-policy';
 import { getSafeProductDocumentUrl } from '@/lib/product-detail-content';
 import { getProductImageUrl } from '@/lib/productImage';
-import { getProductReferenceImages } from '@/lib/product-reference-images';
+import { MAX_PRODUCT_IMAGES } from '@/lib/product-application-images';
+import { mergeProductReferenceImages } from '@/lib/product-reference-images';
 import JsonLd from '@/components/JsonLd';
 import { buildBreadcrumbListJsonLd, buildProductJsonLd } from '@/lib/seo/json-ld';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
@@ -33,7 +34,7 @@ export const dynamic = 'force-dynamic';
 
 interface PageProps {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ brand?: string }>;
+  searchParams: Promise<{ brand?: string; app?: string }>;
 }
 
 const productDetailSelect = {
@@ -68,6 +69,11 @@ const productDetailSelect = {
   deletedAt: true,
   leadTime: true,
   imageUrl: true,
+  images: {
+    take: MAX_PRODUCT_IMAGES,
+    orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    select: { id: true, url: true, application: true, applicationRaw: true, caption: true, kind: true, sortOrder: true },
+  },
   casNumber: true,
   pricingMode: true,
   isListed: true,
@@ -200,7 +206,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
 
 export default async function ProductDetailPage({ params, searchParams }: PageProps) {
   const { id } = await params;
-  const { brand } = await searchParams;
+  const { brand, app } = await searchParams;
 
   const { product, choices } = await findProductForDetail(id, brand);
 
@@ -565,7 +571,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         .filter((price): price is number => price !== null && Number.isFinite(price) && price > 0);
   const includesBasePackage = mergeProductPackageOptions(product, productVariants).some((option) => !option.id);
   const canonicalPath = productCanonicalPath(product.catalogNumber, product.brand);
-  const referenceImages = getProductReferenceImages(product.imageUrl);
+  const referenceImages = mergeProductReferenceImages(product.imageUrl, product.images);
   const productImage = getProductImageUrl({
     imageUrl: product.imageUrl ?? undefined,
     category: product.category ?? undefined,
@@ -606,6 +612,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         variants={displayVariants as Product[]}
         related={displayRelated as Product[]}
         referenceImages={referenceImages}
+        initialApplication={app}
         includesBasePackage={includesBasePackage}
       />
     </>

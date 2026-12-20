@@ -8,6 +8,7 @@ import { brandDescriptions } from '@/data/brands';
 import { parseExplicitStockQuantity, stockQuantityFromInput } from '@/lib/admin-product-stock';
 import { GET as listProducts, PATCH as batchProducts, POST as createProduct, PUT as updateProduct } from '@/app/api/admin/products/route';
 import { DELETE as deleteProduct, GET as getProduct, POST as restoreProduct } from '@/app/api/admin/products/[id]/route';
+import { createProductInput } from '@/app/api/admin/products/catalog-input';
 import { GET as getCatalogMeta } from '@/app/api/admin/products/meta/route';
 import { POST as importProducts } from '@/app/api/admin/products/import/route';
 import { ProductSearchService } from '@/lib/product-search';
@@ -168,6 +169,59 @@ describe('admin product catalog models', () => {
   function request(method: string, data: unknown, suffix = '') {
     return new NextRequest(`http://localhost/api/admin/products${suffix}`, { method, body: JSON.stringify(data) });
   }
+
+  const imageDraft = {
+    catalogNumber: 'FIXTURE-IMAGE', name: 'Synthetic product', brand: 'Synthetic imaging brand', category: '一抗', price: 24,
+  };
+
+  it.each([
+    'http://images.example.invalid/item.png',
+    'javascript:void(0)',
+    '/\t/images.example.invalid/item.png',
+    '/\\images.example.invalid/item.png',
+    '\r/images/item.png',
+    '/images/item.png\n',
+    '/images/item\u007f.png',
+    '\t',
+  ])('rejects invalid primary and gallery URLs in create, update and import: %j', async (url) => {
+    for (const [field, fields] of [
+      ['imageUrl', { imageUrl: url }],
+      ['images.0.url', { images: [{ url }] }],
+    ] as const) {
+      const created = await createProduct(request('POST', { ...imageDraft, ...fields }));
+      const updated = await updateProduct(patchRequest(fields));
+      const imported = await importProducts(request('POST', { action: 'import', drafts: [{ ...imageDraft, ...fields }] }, '/import'));
+      expect([created.status, updated.status, imported.status]).toEqual([400, 400, 400]);
+      await expect(created.json()).resolves.toEqual({ error: `请检查字段 ${field} 的值。` });
+      await expect(updated.json()).resolves.toEqual({ error: `请检查字段 ${field} 的值。` });
+      await expect(imported.json()).resolves.toEqual({ error: `请检查字段 drafts.0.${field} 的值。` });
+    }
+    expect(await prisma.product.count()).toBe(1);
+    expect(await prisma.product.findUniqueOrThrow({ where: { id: 'product_1' } })).toHaveProperty('imageUrl', null);
+    expect(await prisma.productImage.count()).toBe(0);
+  });
+
+  it('accepts valid primary image URLs and supports clearing them', async () => {
+    const imageUrl = 'https://images.example.invalid/item.png';
+    const created = await createProduct(request('POST', { ...imageDraft, imageUrl: ` ${imageUrl} ` }));
+    expect(created.status).toBe(201);
+    await expect(created.json()).resolves.toMatchObject({ product: { imageUrl } });
+
+    for (const cleared of ['', null]) {
+      expect((await updateProduct(patchRequest({ imageUrl }))).status).toBe(200);
+      expect((await updateProduct(patchRequest({ imageUrl: cleared }))).status).toBe(200);
+      expect(await prisma.product.findUniqueOrThrow({ where: { id: 'product_1' } })).toHaveProperty('imageUrl', null);
+    }
+  });
+
+  it('limits gallery size, captions and raw application text', () => {
+    const image = { url: '/images/fixture.png', caption: 'c'.repeat(1000), applicationRaw: 'a'.repeat(100) };
+    const images = Array.from({ length: 50 }, (_, index) => ({ ...image, url: `/images/fixture-${index}.png` }));
+    expect(createProductInput.safeParse({ ...imageDraft, images }).success).toBe(true);
+    expect(createProductInput.safeParse({ ...imageDraft, images: [...images, image] }).success).toBe(false);
+    expect(createProductInput.safeParse({ ...imageDraft, images: [{ ...image, caption: `${image.caption}x` }] }).success).toBe(false);
+    expect(createProductInput.safeParse({ ...imageDraft, images: [{ ...image, applicationRaw: `${image.applicationRaw}x` }] }).success).toBe(false);
+  });
 
   it('creates a draft and its packages with initial prices and rejects occupied catalog numbers', async () => {
     const draft = {

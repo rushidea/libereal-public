@@ -3,6 +3,11 @@ import { prisma } from '@/lib/prisma';
 import { PRODUCT_ADMIN_LIST_SELECT } from '@/lib/prisma-selects';
 import { redactProductCostPrice } from '@/lib/product-cost-price';
 
+export const catalogImagesQuery = {
+  orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+  select: { id: true, url: true, application: true, applicationRaw: true, caption: true, kind: true, source: true, sortOrder: true },
+} satisfies Prisma.Product$imagesArgs;
+
 export const inventorySelect = {
   id: true,
   variantId: true,

@@ -11,6 +11,7 @@ import { useOptionalToast } from '@/context/ToastContext';
 import { StatusDot, TagOverflow } from '@/components/ui';
 import { useRouter } from 'next/navigation';
 import ProductImage from '@/components/ProductImage';
+import { formatApplicationImageBadgeLabel, selectCatalogDetailApplication } from '@/lib/product-application-images';
 import {
   getCategoryGradient,
   getDisplayBrand,
@@ -25,6 +26,7 @@ import { PriceTraceSurface } from '@/components/price-trace/PriceTraceSurface';
 
 interface ProductCardProps {
   product: Product;
+  activeApplication?: string | readonly string[];
   imageSubcategoryOverride?: string;
   onAddToCart: (product: Product) => void;
   onRemoveFromCart: (productId: string) => void;
@@ -32,6 +34,8 @@ interface ProductCardProps {
   showFulfillment?: boolean;
   promotionAction?: { href: string; label: string };
 }
+
+const imageBadgeClass = 'absolute bottom-2 z-10 truncate rounded-[var(--brand-border-radius-pill)] bg-[var(--surface-media-scrim)] px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums text-[var(--text-on-media)] backdrop-blur-sm';
 
 function toCartProduct(product: Product, variant: ProductVariant): Product {
   return {
@@ -48,6 +52,7 @@ function toCartProduct(product: Product, variant: ProductVariant): Product {
 
 export default function ProductCard({
   product,
+  activeApplication,
   imageSubcategoryOverride,
   onAddToCart,
   onRemoveFromCart,
@@ -138,13 +143,17 @@ export default function ProductCard({
   const imageAlt = getProductImageAlt(imageProduct);
   const categoryGradient = getCategoryGradient(product.category);
   const displayBrand = getDisplayBrand(product);
+  const detailApplication = selectCatalogDetailApplication(activeApplication, product.displayImageApplication);
+  const imageApplication = detailApplication && product.displayImageApplication?.trim();
+  const detailHref = `/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`
+    + (detailApplication ? `&app=${encodeURIComponent(detailApplication)}` : '');
   const specificationTags = [product.target && `靶点 ${product.target}`, product.host && `宿主 ${product.host}`]
     .filter((tag): tag is string => Boolean(tag));
 
   return (
     <div data-light-tier="card" className={`group relative flex h-full flex-col overflow-hidden rounded-[var(--brand-border-radius)] motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-[var(--shadow-panel)] hover:border-[var(--brand-color-primary-border-hover)] ${uiSurfaces.panel} ${uiSurfaces.lightCard}`}>
       <Link
-        href={`/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`}
+        href={detailHref}
         className={`relative block aspect-[4/3] overflow-hidden bg-gradient-to-br ${categoryGradient}`}
       >
         <ProductImage
@@ -152,6 +161,11 @@ export default function ProductCard({
           alt={imageAlt}
           sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
           className={`object-cover object-center ${uiSurfaces.lightMedia} motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.015]`}
+          displayImageOverlay={imageApplication ? (
+            <span className={`${imageBadgeClass} right-2 max-w-[52%]`} title={imageApplication}>
+              {formatApplicationImageBadgeLabel(imageApplication)}
+            </span>
+          ) : null}
           fallback={
             <div className="absolute inset-0 flex items-center justify-center">
               <Package className="h-10 w-10 text-white/40" />
@@ -172,7 +186,7 @@ export default function ProductCard({
         ) : null}
 
         {displayBrand && (
-          <span className="absolute bottom-2 left-2 z-10 max-w-[calc(100%-1rem)] truncate rounded-[var(--brand-border-radius-pill)] bg-slate-950/44 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium text-white backdrop-blur-sm">
+          <span className={`${imageBadgeClass} left-2 ${imageApplication ? 'max-w-[calc(48%-1.5rem)]' : 'max-w-[calc(100%-1rem)]'}`}>
             {displayBrand}
           </span>
         )}
@@ -180,10 +194,10 @@ export default function ProductCard({
 
       <div className="flex min-w-0 flex-1 flex-col px-2 pb-3.5 pt-3 sm:px-2.5">
         <Link
-          href={`/products/${encodeURIComponent(product.catalogNumber)}?brand=${encodeURIComponent(product.brand)}`}
-          className={`line-clamp-2 text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] transition-colors ${uiSurfaces.textInteractiveHover} ${uiSurfaces.titleText}`}
+          href={detailHref}
+          className={`flex min-h-[var(--brand-control-height)] items-center text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] transition-colors lg:min-h-0 ${uiSurfaces.textInteractiveHover} ${uiSurfaces.titleText}`}
         >
-          {product.name}
+          <span className="line-clamp-2 [overflow-wrap:anywhere]">{product.name}</span>
         </Link>
 
         <p className={`mt-1 font-mono text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>

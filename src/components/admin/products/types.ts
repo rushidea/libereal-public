@@ -72,8 +72,20 @@ export type CatalogVariant = Prices & {
   isActive: boolean;
 };
 
+export type CatalogProductImage = {
+  id: string;
+  url: string;
+  application: string | null;
+  applicationRaw: string | null;
+  caption: string | null;
+  kind: 'validation' | 'packshot' | 'gallery';
+  source: string | null;
+  sortOrder: number;
+};
+
 export type ProductDetail = CatalogProduct & {
   imageUrl: string | null;
+  images: CatalogProductImage[];
   description: string | null;
   leadTime: string | null;
   storageTemp: string | null;

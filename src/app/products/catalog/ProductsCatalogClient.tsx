@@ -18,6 +18,7 @@ import QuickOrderModal from '@/components/QuickOrderModal';
 
 import ProductCard from '@/components/ProductCard';
 import ProductListGroup from '@/components/ProductListGroup';
+import { deriveApplicationImageContext } from '@/lib/product-application-images';
 import { ProductGridSkeleton } from '@/components/Skeleton';
 import { groupProductsForListView } from '@/lib/product-list-groups';
 import { buildProductCatalogBreadcrumbItems } from '@/lib/product-breadcrumbs';
@@ -155,6 +156,11 @@ function ProductsContent() {
   const router = useRouter();
   const filters = useMemo(() => productSearchParamsFromUrl(new URLSearchParams(locationQuery)), [locationQuery]);
   const { category: cat = '', subcategory: sub = '', keyword: query = '' } = filters;
+  const activeApplications = deriveApplicationImageContext({
+    applications: getSelectedFacetValues(filters, 'application'),
+    subcategory: sub || undefined,
+    keyword: query || undefined,
+  });
   const currentCat = productCategories.find((category) => category.name === cat);
   const l2Index = currentCat ? currentCat.sub.findIndex(({ name }) => name === sub) : -1;
 
@@ -600,6 +606,7 @@ function ProductsContent() {
                     title={group.title}
                     eyebrow={group.eyebrow}
                     products={group.products}
+                    activeApplication={activeApplications}
                     imageSubcategoryOverride={sub || undefined}
                     onAddToCart={addToCart}
                     onRemoveFromCart={removeItem}
@@ -613,6 +620,7 @@ function ProductsContent() {
                   <ProductCard
                     key={product.id}
                     product={product}
+                    activeApplication={activeApplications}
                     imageSubcategoryOverride={sub || undefined}
                     onAddToCart={addToCart}
                     onRemoveFromCart={removeItem}

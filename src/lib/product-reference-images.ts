@@ -5,6 +5,14 @@ import { isValidProductImageUrl } from '@/lib/productImage';
 const GENERIC_FALLBACK_RE = /\/general\.(?:webp|png|jpe?g|gif|svg)$/i;
 const MAX_SIBLING_INDEX = 5;
 
+export type ProductReferenceImage = {
+  url: string;
+  application?: string | null;
+  applicationRaw?: string | null;
+  caption?: string | null;
+  kind?: string;
+};
+
 export function isGenericFallbackProductImage(url: string): boolean {
   const clean = url.trim().split('?')[0]?.split('#')[0] ?? '';
   return GENERIC_FALLBACK_RE.test(clean);
@@ -62,4 +70,21 @@ export function getProductReferenceImages(
   }
 
   return urls;
+}
+
+export function mergeProductReferenceImages(
+  imageUrl: string | null | undefined,
+  productImages: readonly ProductReferenceImage[] = [],
+  publicRoot?: string,
+): ProductReferenceImage[] {
+  const images = new Map<string, ProductReferenceImage>();
+  for (const { url, application, applicationRaw, caption, kind } of productImages) {
+    if (!isValidProductImageUrl(url)) continue;
+    const src = url.trim();
+    if (!images.has(src)) images.set(src, { url: src, application, applicationRaw, caption, kind });
+  }
+  for (const url of getProductReferenceImages(imageUrl, publicRoot)) {
+    if (!images.has(url)) images.set(url, { url });
+  }
+  return [...images.values()];
 }
