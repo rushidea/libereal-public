@@ -205,7 +205,7 @@ function LoginForm() {
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
-      <main className="flex flex-1 items-center justify-center px-4 pb-12">
+      <main className="flex flex-1 items-center justify-center px-4 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:pb-12">
         <div className="w-full max-w-md">
           <div className="libereal-panel rounded-brand-lg p-5 sm:p-8">
             <div className="text-center mb-8">

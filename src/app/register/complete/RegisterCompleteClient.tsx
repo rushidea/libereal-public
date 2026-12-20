@@ -174,7 +174,7 @@ function RegisterCompleteForm() {
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
-      <main className="flex flex-1 items-center justify-center px-4 py-8 pb-16">
+      <main className="flex flex-1 items-center justify-center px-4 pt-8 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-8 lg:pb-16">
         <div className="w-full max-w-lg">
           <div className={`${uiSurfaces.panelStrong} rounded-[var(--brand-border-radius-lg)] p-6 sm:p-8`}>
             {/* 两步进度指示 */}

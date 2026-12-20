@@ -42,7 +42,7 @@ export function AdminStickyBatchBar({
         aria-label="批量操作"
         className={`fixed inset-x-3 bottom-[calc(var(--mobile-bottom-nav-height)+0.75rem)] z-[calc(var(--site-overlay-z)-2)]
           mx-auto flex max-h-[50dvh] max-w-5xl flex-wrap items-center gap-3 overflow-y-auto overscroll-contain
-          rounded-[var(--brand-border-radius-lg)] p-3 lg:bottom-5 ${uiSurfaces.panelStrong}`}
+          libereal-floating-batch-bar p-3 lg:bottom-5`}
       >
         <p role="status" className={`shrink-0 text-sm font-medium tabular-nums ${uiSurfaces.titleText}`}>
           已选 {selectedCount.toLocaleString('zh-CN')} 条

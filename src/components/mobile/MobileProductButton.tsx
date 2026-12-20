@@ -27,7 +27,7 @@ export default function MobileProductButton({ active = false }: MobileProductBut
         aria-expanded={open}
         aria-haspopup="dialog"
       >
-        <FlaskConical size={22} className="pointer-events-none" />
+        <FlaskConical size={20} className="pointer-events-none" />
         <span>产品</span>
       </button>
 

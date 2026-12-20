@@ -98,7 +98,7 @@ function MergeForm() {
     return (
       <div className="min-h-screen libereal-service-page flex flex-col">
         <AdaptiveHeader />
-        <main className="flex flex-1 items-center justify-center px-4 pb-12">
+        <main className="flex flex-1 items-center justify-center px-4 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:pb-12">
           <div className="w-full max-w-md bg-[var(--brand-color-bg-container)] backdrop-blur-md rounded-brand-lg shadow-xl border border-[var(--surface-border)] p-8 text-center">
             <AlertCircle className="w-10 h-10 text-[var(--brand-color-text)] mx-auto mb-4" />
             <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">无法合并账户</h1>
@@ -116,7 +116,7 @@ function MergeForm() {
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
-      <main className="flex flex-1 items-center justify-center px-4 pb-12">
+      <main className="flex flex-1 items-center justify-center px-4 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:pb-12">
         <div className="w-full max-w-md">
           <div className="libereal-panel rounded-brand-lg p-5 sm:p-8">
             <div className="text-center mb-6">

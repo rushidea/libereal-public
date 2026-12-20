@@ -53,7 +53,7 @@ export default function SiteFooter() {
   return (
     <footer
       data-site-footer
-      className="relative mt-auto overflow-hidden border-t border-[var(--brand-color-border)] bg-[var(--brand-color-bg-elevated)] px-4 py-8 dark:bg-[var(--brand-color-bg-container)] dark:text-[var(--brand-color-text)]"
+      className="relative mt-auto overflow-hidden border-t border-[var(--brand-color-border)] bg-[var(--brand-color-bg-elevated)] px-4 pt-8 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-8 dark:bg-[var(--brand-color-bg-container)] dark:text-[var(--brand-color-text)]"
     >
       <div
         className="pointer-events-none absolute inset-0 opacity-100 dark:hidden"

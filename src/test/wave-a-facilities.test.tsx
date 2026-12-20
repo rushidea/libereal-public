@@ -226,7 +226,7 @@ describe('Wave A toast and display facilities', () => {
     fireEvent.click(screen.getByRole('button', { name: '普通' }));
     fireEvent.click(screen.getByRole('button', { name: '短撤销' }));
     fireEvent.click(screen.getByRole('button', { name: '新增撤销' }));
-    expect(screen.getByRole('status')).toHaveClass('bg-[var(--brand-color-info-bg)]');
+    expect(screen.getByRole('status')).toHaveClass('bg-[color-mix(in_srgb,var(--brand-color-info-bg)_86%,transparent)]');
     expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('已更新草稿');
     const short = screen.getByRole('button', { name: '恢复草稿' });
     act(() => vi.advanceTimersByTime(300));
