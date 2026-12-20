@@ -281,7 +281,7 @@ const CUSTOM_SVGS = {
 
 /** URL-prefix overrides -> filenames in OUT_DIR (for shared domains + internal routes). */
 const PREFIX_SPECS = [
-  { prefix: '/scenes/elisa', file: 'elisa-calculator.svg', svgKey: 'elisa-calculator.svg' },
+  { prefix: '/scenes/elisa#elisa-calculator', file: 'elisa-calculator.svg', svgKey: 'elisa-calculator.svg' },
   { prefix: 'https://github.com/sokrypton/ColabFold', file: 'colabfold.svg', svgKey: 'colabfold.svg' },
   { prefix: 'https://github.com/jwohlwend/boltz', file: 'boltz.svg', svgKey: 'boltz.svg' },
   { prefix: 'https://github.com/chaidiscovery/chai-lab', file: 'chai-1.png', urls: ['https://avatars.githubusercontent.com/chaidiscovery?s=128'] },

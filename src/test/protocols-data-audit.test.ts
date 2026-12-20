@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
 import { buffers } from '@/data/buffers-detail';
 import { bufferCategories, bufferSummaries, matchesBufferQuery } from '@/data/buffers-summary';
 import {
@@ -415,5 +416,18 @@ describe('4-way cross-module linking referential integrity', () => {
     expect(pbsProtocols.length).toBeGreaterThan(4);
     const sprProtocols = getApplicableProtocolsForBuffer('hbs-ep-spr-buffer');
     expect(sprProtocols.some((p) => p.id === 'spr-biacore-kinetics')).toBe(true);
+  });
+
+  it('keeps shared protocol discipline groups and buffer categories completely aligned with data', () => {
+    const groupedCategories = PROTOCOL_DISCIPLINE_GROUPS.flatMap((group) => [...group.categories]);
+    expect(new Set(groupedCategories).size).toBe(groupedCategories.length);
+
+    const protocolCategorySet = new Set(protocols.map((p) => p.category));
+    expect(new Set(groupedCategories)).toEqual(protocolCategorySet);
+
+    const actualBufferCategoryOrder = bufferCategories
+      .filter((c) => c.name !== '全部')
+      .map((c) => c.name);
+    expect(actualBufferCategoryOrder).toEqual([...BUFFER_CATEGORY_ORDER]);
   });
 });

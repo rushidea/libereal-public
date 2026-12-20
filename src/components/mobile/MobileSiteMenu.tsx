@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Menu } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Menu } from 'lucide-react';
 import BottomPopup from './BottomPopup';
 import {
   mobileSiteNavigation,
@@ -11,6 +11,10 @@ import {
 } from '@/data/site-navigation';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { EdgeFade } from '@/components/ui';
+
+function isExternalHref(href?: string): boolean {
+  return Boolean(href && (href.startsWith('http://') || href.startsWith('https://')));
+}
 
 type MobileSiteMenuProps = {
   isOpen: boolean;
@@ -64,13 +68,26 @@ function MobileNavigationLink({
             {link.label}
           </button>
         ) : link.href ? (
-          <Link
-            href={link.href}
-            onClick={onClose}
-            className={linkTextClassName}
-          >
-            {link.label}
-          </Link>
+          isExternalHref(link.href) ? (
+            <a
+              href={link.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onClose}
+              className={`flex items-center justify-between gap-2 ${linkTextClassName}`}
+            >
+              <span>{link.label}</span>
+              <ExternalLink aria-hidden="true" className="h-3.5 w-3.5 shrink-0 opacity-60" />
+            </a>
+          ) : (
+            <Link
+              href={link.href}
+              onClick={onClose}
+              className={linkTextClassName}
+            >
+              {link.label}
+            </Link>
+          )
         ) : (
           <span className={`min-w-0 flex-1 min-h-[44px] py-2.5 text-left text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>{link.label}</span>
         )}

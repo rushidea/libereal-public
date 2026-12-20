@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
+import { PROTOCOL_DISCIPLINE_GROUPS } from '@/data/protocol-taxonomy';
 import { mobileSiteNavigation, siteNavigation } from '@/data/site-navigation';
+import { getUniquePublicTools, groupPublicTools } from '@/lib/public-tools';
+import { getToolFaviconSrc } from '@/lib/tool-favicon';
 
 describe('site navigation', () => {
   it('contains the five public top-level sections in the required order', () => {
@@ -49,8 +53,22 @@ describe('site navigation', () => {
     expect(researchTools?.groups[0]?.links.filter((link) => link.id !== 'public-tools').every((link) => !link.children?.length)).toBe(true);
     expect(researchTools?.groups[0]?.links.find((link) => link.id === 'public-tools')?.children?.every((link) => link.children?.length)).toBe(true);
     expect(resources?.groups[0]?.links.find((link) => link.id === 'scenes')?.children?.length).toBeGreaterThan(8);
-    expect(resources?.groups[0]?.links.find((link) => link.id === 'protocol-library')?.children).toBeUndefined();
-    expect(resources?.groups[0]?.links.find((link) => link.id === 'buffers')?.children).toBeUndefined();
+    expect(resources?.groups[0]?.links.find((link) => link.id === 'protocol-library')?.children).toEqual(
+      PROTOCOL_DISCIPLINE_GROUPS.map((group) => ({
+        id: `protocol-group-${group.id}`,
+        label: group.label,
+        href: `/protocols?group=${encodeURIComponent(group.id)}`,
+      })),
+    );
+    const buffersLink = resources?.groups[0]?.links.find((link) => link.id === 'buffers');
+    expect(buffersLink?.href).toBe('/protocols?tab=buffers');
+    expect(buffersLink?.children).toEqual(
+      BUFFER_CATEGORY_ORDER.map((category) => ({
+        id: `buffer-category-${category}`,
+        label: category,
+        href: `/protocols?tab=buffers&category=${encodeURIComponent(category)}`,
+      })),
+    );
     expect(resources?.groups[0]?.links.filter((link) => link.label === '实验方案库')).toHaveLength(0);
     expect(academicSupport?.groups[0]?.links.every((link) => link.children?.length)).toBe(true);
     expect(researchTools?.groups[0]?.links.find((link) => link.id === 'calculators')?.href)
@@ -59,17 +77,29 @@ describe('site navigation', () => {
       .toBe('/discoveries?tab=journals&journal=jbr');
   });
 
-  it('keeps public tools at three levels with a distinct icon for every tool', () => {
+  it('keeps public tools at three levels synced with homepage resource groups and local favicons', () => {
     const publicTools = siteNavigation
       .find((item) => item.id === 'research-tools')
       ?.groups[0]?.links.find((link) => link.id === 'public-tools');
-    const tools = publicTools?.children?.flatMap((category) => category.children ?? []) ?? [];
+    const expectedGroups = groupPublicTools(getUniquePublicTools());
+    const navGroups = publicTools?.children ?? [];
+    const tools = navGroups.flatMap((category) => category.children ?? []);
 
-    expect(publicTools?.children?.length).toBeGreaterThan(0);
-    expect(publicTools?.children?.every((category) => category.children?.length)).toBe(true);
+    expect(navGroups.map((group) => group.label)).toEqual(expectedGroups.map((group) => group.title));
+    expect(navGroups).toHaveLength(7);
+    expect(tools.length).toBeGreaterThanOrEqual(99);
+    expect(new Set(tools.map((tool) => tool.id)).size).toBe(tools.length);
+
+    expectedGroups.forEach((expectedGroup, idx) => {
+      const navTools = navGroups[idx]?.children ?? [];
+      expect(navTools.map((tool) => [tool.label, tool.href])).toEqual(
+        expectedGroup.items.map((tool) => [tool.label, tool.href]),
+      );
+    });
+
     expect(tools.every((tool) => Boolean(tool.href))).toBe(true);
     expect(tools.every((tool) => Boolean(tool.icon))).toBe(true);
-    expect(new Set(tools.map((tool) => tool.icon)).size).toBe(tools.length);
+    expect(tools.every((tool) => Boolean(getToolFaviconSrc(tool.href ?? '', tool.iconUrl)))).toBe(true);
   });
 
   it('does not repeat a parent link as one of its direct child links', () => {
