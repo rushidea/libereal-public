@@ -107,6 +107,8 @@ export interface AdminOrderRecord {
   rebateSettlement?: AdminOrderRebateSettlement | null;
   canSeeCostAndMargin?: boolean;
   id: string;
+  inquiryId?: string | null;
+  inquiryOrderSeq?: number | null;
   name: string;
   email: string;
   phone: string;

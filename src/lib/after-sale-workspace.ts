@@ -250,7 +250,7 @@ export async function afterSaleQueue(tx: Db, search: string | undefined, pending
   do {
     const rows = await tx.afterSaleCase.findMany({ where: {
       AND: [
-        ...(search ? [{ OR: [{ id:{contains:search} }, { orderId:{contains:search} }, { item:{name:{contains:search}} }] }] : []),
+        ...(search ? [{ OR: [{ id:{contains:search} }, { orderId:{contains:search} }, { order:{inquiryId:{contains:search}} }, { item:{name:{contains:search}} }] }] : []),
         ...(pending ? [{ OR: [{ NOT:{ customerState:'closed', supplierState:{in:['resolved','no_claim']} } },
           { events:{some:{action:'bind_original_parcel'}} }] }] : []),
       ],

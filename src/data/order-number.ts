@@ -1,18 +1,20 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import {
+  DOCUMENT_NUMBER_ALLOCATION_ATTEMPTS,
+  generateDirectOrderDocumentId,
+  randomDocumentCode,
+  shanghaiDateStamp,
+  type DocumentCodeToken,
+} from '@/data/document-number';
 
-const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
-
-/** 同一上海日订单号冲突时，事务内重新查最高序号的次数（含第一次）。 */
-export const ORDER_NUMBER_ALLOCATION_ATTEMPTS = 3;
+/** 订单号唯一冲突时，事务内重新分配的次数（含第一次）。 */
+export const ORDER_NUMBER_ALLOCATION_ATTEMPTS = DOCUMENT_NUMBER_ALLOCATION_ATTEMPTS;
 
 /** 撞号且重试耗尽时返回给客户端的固定文案，不含数据库或异常详情。 */
 export const ORDER_NUMBER_BUSY_ERROR = '订单提交繁忙，请稍后重试';
 
 export function orderDateInShanghai(date: Date): string {
-  return new Date(date.getTime() + SHANGHAI_OFFSET_MS)
-    .toISOString()
-    .slice(0, 10)
-    .replace(/-/g, '');
+  return shanghaiDateStamp(date);
 }
 
 export function orderNumberPrefix(date: Date): string {
@@ -28,7 +30,7 @@ export function sequenceOfOrderId(orderId: string, date: Date): number | null {
   return Number.isFinite(sequence) ? sequence : null;
 }
 
-/** 在同一上海日的订单号里取数值最大的序号，忽略其他日期和非数字后缀。 */
+/** 在同一上海日的旧数字流水订单号里取数值最大的序号，忽略其他日期和非数字后缀。 */
 export function highestSameDayOrderId(date: Date, orderIds: readonly string[]): string | null {
   let bestId: string | null = null;
   let bestSequence = -1;
@@ -51,20 +53,29 @@ export function nextOrderNumber(date: Date, latestOrderId: string | null): strin
   return `${prefix}${String(sequence).padStart(3, '0')}`;
 }
 
+function orderIdUniqueConflict(): Error & { code: 'P2002'; meta: { target: string[] } } {
+  const error = new Error('Unique constraint failed on the fields: (`id`)') as Error & { code: 'P2002'; meta: { target: string[] } };
+  error.code = 'P2002';
+  error.meta = { target: ['id'] };
+  return error;
+}
+
 type OrderNumberClient = Pick<Prisma.TransactionClient, 'order'> | Pick<PrismaClient, 'order'>;
 
 /**
- * 在调用方事务内查询当日最高序号并生成下一个订单号。
- * 购物车下单和后台代客下单共用这一上海日序号。
- * 接受报价生成的订单不走这里：订单号用询价号加随机短后缀，既看得到关联，又不是连续整数，也不占用当日序号。
+ * 在调用方事务内生成直购 / 后台代客订单号：`ORD-YYYYMMDD-XXXX`。
+ * 返回前查重；若撞号抛 P2002 交由事务外层回滚重试。
+ * 询价转订单走 `withAllocatedInquiryOrderNumber`，复用原询价案号根并追加 `-N` 分批序号。
  */
-export async function allocateOrderNumber(db: OrderNumberClient, now: Date = new Date()): Promise<string> {
-  const prefix = orderNumberPrefix(now);
-  const sameDayOrders = await db.order.findMany({
-    where: { id: { startsWith: prefix } },
-    select: { id: true },
-  });
-  return nextOrderNumber(now, highestSameDayOrderId(now, sameDayOrders.map((order) => order.id)));
+export async function allocateOrderNumber(
+  db: OrderNumberClient,
+  now: Date = new Date(),
+  token: DocumentCodeToken = randomDocumentCode,
+): Promise<string> {
+  const orderId = generateDirectOrderDocumentId(now, token);
+  const clash = await db.order.findUnique({ where: { id: orderId }, select: { id: true } });
+  if (clash) throw orderIdUniqueConflict();
+  return orderId;
 }
 
 export function isUniqueConstraintError(error: unknown): error is { code: 'P2002'; meta?: { target?: unknown }; message?: string } {
@@ -103,12 +114,13 @@ export async function withAllocatedOrderNumber<TResult>(
   db: Pick<PrismaClient, '$transaction'>,
   run: (tx: Prisma.TransactionClient, orderId: string) => Promise<TResult>,
   now: Date = new Date(),
+  token: DocumentCodeToken = randomDocumentCode,
 ): Promise<TResult> {
   let lastError: unknown;
   for (let attempt = 0; attempt < ORDER_NUMBER_ALLOCATION_ATTEMPTS; attempt += 1) {
     try {
       return await db.$transaction(async (tx) => {
-        const orderId = await allocateOrderNumber(tx, now);
+        const orderId = await allocateOrderNumber(tx, now, token);
         return run(tx, orderId);
       });
     } catch (error) {

@@ -15,6 +15,8 @@ import {
   withUniqueInquiryPublicId,
 } from '@/data/inquiry-order-number';
 
+const fixedNow = new Date('2026-12-20T16:30:00.000Z'); // 2026-12-21 Asia/Shanghai
+
 function scripted(values: string[]) {
   let index = 0;
   return (length: number) => {
@@ -43,39 +45,61 @@ function memoryOrders(rows: Array<{ inquiryId: string; inquiryOrderSeq: number |
 }
 
 describe('inquiry and linked order numbers', () => {
-  it('builds a public inquiry id from the unguessable alphabet', () => {
-    const id = generateInquiryPublicId(scripted(['7K3M9Q2P']));
-    expect(id).toBe('INQ-7K3M9Q2P');
+  it('builds a unified INQ-YYYYMMDD-XXXX inquiry id from the unguessable alphabet', () => {
+    const id = generateInquiryPublicId(scripted(['7K3M']), fixedNow);
+    expect(id).toBe('INQ-20261221-7K3M');
     expect(PUBLIC_NUMBER_ALPHABET).toHaveLength(32);
     expect(PUBLIC_NUMBER_ALPHABET.includes('I')).toBe(false);
     expect(PUBLIC_NUMBER_ALPHABET.includes('O')).toBe(false);
     expect(PUBLIC_NUMBER_ALPHABET.includes('0')).toBe(false);
     expect(PUBLIC_NUMBER_ALPHABET.includes('1')).toBe(false);
-    const samples = new Set(Array.from({ length: 20 }, () => randomPublicToken(8)));
-    expect(samples.size).toBe(20);
+    const samples = new Set(Array.from({ length: 20 }, () => randomPublicToken(4)));
+    expect(samples.size).toBeGreaterThanOrEqual(19);
     for (const sample of samples) {
-      expect(sample).toMatch(new RegExp(`^[${PUBLIC_NUMBER_ALPHABET}]{8}$`));
+      expect(sample).toMatch(new RegExp(`^[${PUBLIC_NUMBER_ALPHABET}]{4}$`));
     }
   });
 
   it('rejects a token outside the public alphabet', () => {
-    expect(() => generateInquiryPublicId(scripted(['00000000']))).toThrow('INVALID_INQUIRY_CODE');
+    expect(() => generateInquiryPublicId(scripted(['0000']), fixedNow)).toThrow('INVALID_INQUIRY_CODE');
   });
 
-  it('shares the inquiry id and stores the sequence separately from the public suffix', async () => {
+  it('derives ORD-<caseRoot>-<seq> from new, legacy random, and legacy UUID inquiries', async () => {
+    const unifiedInq = 'INQ-20261221-7K3M';
+    const batch1 = await allocateInquiryLinkedOrderNumber(memoryOrders([]), unifiedInq, randomPublicToken, fixedNow);
+    expect(batch1).toEqual({ orderId: 'ORD-20261221-7K3M-1', inquiryOrderSeq: 1 });
+    expect(orderNumberSharesInquiry(unifiedInq, batch1.orderId)).toBe(true);
+
+    const batch2 = await allocateInquiryLinkedOrderNumber(
+      memoryOrders([{ inquiryId: unifiedInq, inquiryOrderSeq: 1 }]),
+      unifiedInq,
+      randomPublicToken,
+      fixedNow,
+    );
+    expect(batch2).toEqual({ orderId: 'ORD-20261221-7K3M-2', inquiryOrderSeq: 2 });
+    expect(orderNumberSharesInquiry(unifiedInq, batch2.orderId)).toBe(true);
+
+    // Legacy 8-char random inquiry converts to ORD-7K3M9Q2P-1
+    const legacyRandom = 'INQ-7K3M9Q2P';
+    const fromLegacyRandom = await allocateInquiryLinkedOrderNumber(memoryOrders([]), legacyRandom, randomPublicToken, fixedNow);
+    expect(fromLegacyRandom).toEqual({ orderId: 'ORD-7K3M9Q2P-1', inquiryOrderSeq: 1 });
+    expect(orderNumberSharesInquiry(legacyRandom, fromLegacyRandom.orderId)).toBe(true);
+    expect(orderNumberSharesInquiry(legacyRandom, 'INQ-7K3M9Q2P-K7MP')).toBe(true);
+
+    // Legacy UUID inquiry gets a fresh unified ORD-YYYYMMDD-XXXX-N
     const legacyId = 'id_68011acc-6134-4f0a-9c2b-111111111111';
-    const first = await allocateInquiryLinkedOrderNumber(memoryOrders([]), legacyId, scripted(['K7MP']));
-    expect(first).toEqual({ orderId: `${legacyId}-K7MP`, inquiryOrderSeq: 1 });
-    expect(orderNumberSharesInquiry(legacyId, first.orderId)).toBe(true);
+    const first = await allocateInquiryLinkedOrderNumber(memoryOrders([]), legacyId, scripted(['K7MP']), fixedNow);
+    expect(first).toEqual({ orderId: 'ORD-20261221-K7MP-1', inquiryOrderSeq: 1 });
+    expect(orderNumberSharesInquiry(legacyId, `${legacyId}-K7MP`)).toBe(true);
     expect(orderNumberSharesInquiry(legacyId, 'ORD-20261021-001')).toBe(false);
 
     const second = await allocateInquiryLinkedOrderNumber(
       memoryOrders([{ inquiryId: legacyId, inquiryOrderSeq: null }]),
       legacyId,
       scripted(['R8NQ']),
+      fixedNow,
     );
-    expect(second.inquiryOrderSeq).toBe(2);
-    expect(second.orderId).toBe(`${legacyId}-R8NQ`);
+    expect(second).toEqual({ orderId: 'ORD-20261221-R8NQ-2', inquiryOrderSeq: 2 });
 
     const third = await allocateInquiryLinkedOrderNumber(
       memoryOrders([
@@ -84,9 +108,9 @@ describe('inquiry and linked order numbers', () => {
       ]),
       legacyId,
       scripted(['W3HX']),
+      fixedNow,
     );
-    expect(third.inquiryOrderSeq).toBe(5);
-    expect(third.orderId.endsWith('-0005')).toBe(false);
+    expect(third).toEqual({ orderId: 'ORD-20261221-W3HX-5', inquiryOrderSeq: 5 });
   });
 
   it('does not treat a checkout idempotency conflict as a number conflict', () => {
@@ -112,7 +136,7 @@ describe('inquiry and linked order numbers', () => {
   });
 
   it('retries an inquiry id collision inside the transaction and then keeps the new id', async () => {
-    const ids = new Set(['INQ-AAAAAAAA']);
+    const ids = new Set(['INQ-20261221-AAAA']);
     let reads = 0;
     const tx = {
       inquiry: {
@@ -126,26 +150,32 @@ describe('inquiry and linked order numbers', () => {
       $transaction: async <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
     } as unknown as Pick<PrismaClient, '$transaction'>;
 
-    const created = await withUniqueInquiryPublicId(db, async (_client, inquiryId) => {
-      ids.add(inquiryId);
-      return inquiryId;
-    }, scripted(['AAAAAAAA', 'BBBBBBBB']));
+    const created = await withUniqueInquiryPublicId(
+      db,
+      async (_client, inquiryId) => {
+        ids.add(inquiryId);
+        return inquiryId;
+      },
+      scripted(['AAAA', 'BBBB']),
+      fixedNow,
+    );
 
-    expect(created).toBe('INQ-BBBBBBBB');
+    expect(created).toBe('INQ-20261221-BBBB');
     expect(reads).toBe(2);
-    expect(INQUIRY_PUBLIC_ID_ATTEMPTS).toBe(3);
+    expect(INQUIRY_PUBLIC_ID_ATTEMPTS).toBe(5);
   });
 
   it('retries an order-number collision without retrying a business error', async () => {
     const rows: Array<{ id: string; inquiryId: string; inquiryOrderSeq: number }> = [];
     let attempts = 0;
+    const legacyId = 'id_68011acc-6134-4f0a-9c2b-111111111111';
     const tx = {
       order: {
         findMany: async () => rows.map((row) => ({ inquiryOrderSeq: row.inquiryOrderSeq })),
         findUnique: async ({ where }: { where: { id: string } }) => rows.find((row) => row.id === where.id) ?? null,
         create: async ({ data }: { data: { id: string; inquiryOrderSeq: number } }) => {
           if (rows.some((row) => row.id === data.id)) throw orderIdConflict();
-          rows.push({ id: data.id, inquiryId: 'INQ-CCCCCCCC', inquiryOrderSeq: data.inquiryOrderSeq });
+          rows.push({ id: data.id, inquiryId: legacyId, inquiryOrderSeq: data.inquiryOrderSeq });
           return data;
         },
       },
@@ -163,22 +193,27 @@ describe('inquiry and linked order numbers', () => {
     } as unknown as Pick<PrismaClient, '$transaction'>;
     const token = scripted(['AAAA', 'BBBB']);
 
-    const allocate = () => withAllocatedInquiryOrderNumber(db, 'INQ-CCCCCCCC', async (client, orderId, inquiryOrderSeq) => {
-      attempts += 1;
-      await tx.order.create({ data: { id: orderId, inquiryOrderSeq } });
-      if (attempts === 1) {
+    const allocate = () => withAllocatedInquiryOrderNumber(
+      db,
+      legacyId,
+      async (_client, orderId, inquiryOrderSeq) => {
+        attempts += 1;
         await tx.order.create({ data: { id: orderId, inquiryOrderSeq } });
-      }
-      return { orderId, inquiryOrderSeq };
-    }, token);
+        if (attempts === 1) {
+          await tx.order.create({ data: { id: orderId, inquiryOrderSeq } });
+        }
+        return { orderId, inquiryOrderSeq };
+      },
+      token,
+      fixedNow,
+    );
 
-    await expect(allocate()).resolves.toEqual({ orderId: 'INQ-CCCCCCCC-BBBB', inquiryOrderSeq: 1 });
-    expect(rows.map((row) => row.id)).toEqual(['INQ-CCCCCCCC-BBBB']);
-    expect(orderNumberSharesInquiry('INQ-CCCCCCCC', rows[0].id)).toBe(true);
+    await expect(allocate()).resolves.toEqual({ orderId: 'ORD-20261221-BBBB-1', inquiryOrderSeq: 1 });
+    expect(rows.map((row) => row.id)).toEqual(['ORD-20261221-BBBB-1']);
 
-    await expect(withAllocatedInquiryOrderNumber(db, 'INQ-CCCCCCCC', async () => {
+    await expect(withAllocatedInquiryOrderNumber(db, 'INQ-20261221-CCCC', async () => {
       throw new Error('QUOTE_STALE');
-    }, scripted(['CCCC']))).rejects.toThrow('QUOTE_STALE');
-    expect(INQUIRY_ORDER_NUMBER_ATTEMPTS).toBe(3);
+    }, scripted(['CCCC']), fixedNow)).rejects.toThrow('QUOTE_STALE');
+    expect(INQUIRY_ORDER_NUMBER_ATTEMPTS).toBe(5);
   });
 });

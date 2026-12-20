@@ -57,6 +57,10 @@ describe('admin order list query', () => {
     expect(where.AND.some((clause) => JSON.stringify(clause).includes('ORD-1'))).toBe(true);
     const searchClause = where.AND.find((clause) => Array.isArray(clause.OR) && JSON.stringify(clause.OR).includes('shipments'));
     expect(searchClause?.OR).toEqual(expect.arrayContaining([
+      { id: { contains: 'ORD-1' } },
+      { inquiryId: { contains: 'ORD-1' } },
+      { purchaseOrders: { some: { id: { contains: 'ORD-1' } } } },
+      { afterSaleCases: { some: { id: { contains: 'ORD-1' } } } },
       { shipments: { some: { trackingNumber: { contains: 'ORD-1' } } } },
       { shipments: { some: { carrier: { contains: 'ORD-1' } } } },
       { fulfillmentParcels: { some: { trackingNumber: { contains: 'ORD-1' } } } },

@@ -42,6 +42,8 @@ import {
 
 const orderListSelect = {
   id: true,
+  inquiryId: true,
+  inquiryOrderSeq: true,
   email: true,
   customerId: true,
   subtotal: true,

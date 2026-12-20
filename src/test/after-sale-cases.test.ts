@@ -762,6 +762,7 @@ describe('售后沿用原订单和短失事实', () => {
       orderItemId: itemId, quantity: 1, issue: 'other', channel: 'email',
     }));
     const caseId = opened.caseId!;
+    expect(caseId).toMatch(/^AS-\d{8}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-01$/);
     await record(saleInput('claim', 'assign-money-source-check', {}, caseId));
     await record(saleInput('agreement', 'customer-terms-for-preview-only', { remedy: 'refund', amountCents: 10000, method: 'bank',
       recipient: '合成买方', destination: '合成回款渠道末四位', customerDecision: '合成负例，仅核对准备条件' }, caseId));

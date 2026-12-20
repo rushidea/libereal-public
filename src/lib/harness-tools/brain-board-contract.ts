@@ -129,7 +129,7 @@ export function parsedTime(value: unknown): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
-const safeSubjectId = /^(?:c[a-z0-9]{24}|usr_[a-z0-9]{8,24}|id_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|INQ-[A-Z0-9]{8}(?:-[A-Z0-9]{4})?|ORD-\d{8}-\d{3,8})$/;
+const safeSubjectId = /^(?:c[a-z0-9]{24}|usr_[a-z0-9]{8,24}|id_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|INQ-\d{8}-[A-Z0-9]{4}|INQ-[A-Z0-9]{8}(?:-[A-Z0-9]{4})?|ORD-\d{8}-[A-Z0-9]{4}(?:-\d{1,4})?|ORD-\d{8}-\d{3,8}|ORD-[A-Z0-9]{8}-\d{1,4}|(?:PO|AS)-(?:\d{8}-[A-Z0-9]{4}(?:-\d{1,4})?|\d{8}-\d{3,8}|[A-Z0-9]{8}-[A-Z0-9]{1,4})-\d{2,4})$/;
 export const safeSubject = (kind: Subject['subjectKind'], id: string | null): Subject | undefined =>
   id !== null && isMonitorId(id) && safeSubjectId.test(id) ? { subjectKind: kind, subjectId: id } : undefined;
 

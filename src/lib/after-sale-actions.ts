@@ -1,3 +1,10 @@
+import type { Prisma } from '@prisma/client';
+import {
+  DOCUMENT_NUMBER_ALLOCATION_ATTEMPTS,
+  formatChildDocumentId,
+  nextOrderScopedSequence,
+} from '@/data/document-number';
+import { isOrderIdUniqueConflict } from '@/data/order-number';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { purchaseObject } from '@/lib/purchase-activity';
 import { PurchaseError, requiredText } from '@/lib/purchase-terms';
@@ -346,6 +353,29 @@ async function planAction(tx: Db, view: AfterSaleWorkspace, row: SaleCase, input
   return { operation: { note: requiredText(data.note,'办结依据、客户答复和实际处理结果'), reissueVersion:invoice?.version, supplierState: supplierProgress(row,view.deliveries,view.shortfalls.find(loss=>loss.resolutionId===row.shortfallId)).state }, customerState: 'closed' };
 }
 
+async function createAfterSaleCaseWithNumber(
+  tx: Db,
+  orderId: string,
+  data: Omit<Prisma.AfterSaleCaseUncheckedCreateInput, 'id' | 'orderId'>,
+) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < DOCUMENT_NUMBER_ALLOCATION_ATTEMPTS; attempt += 1) {
+    const existing = await tx.afterSaleCase.findMany({ where: { orderId }, select: { id: true } });
+    const seq = nextOrderScopedSequence(existing.map((item) => item.id), 'AS');
+    const caseId = formatChildDocumentId('AS', orderId, seq);
+    try {
+      return await tx.afterSaleCase.create({ data: { id: caseId, orderId, ...data } });
+    } catch (error) {
+      lastError = error;
+      // Only retry on primary key (`id`) collision; `sourceKey` conflicts must bubble up immediately.
+      if (!isOrderIdUniqueConflict(error) || attempt === DOCUMENT_NUMBER_ALLOCATION_ATTEMPTS - 1) {
+        throw error;
+      }
+    }
+  }
+  throw lastError;
+}
+
 export async function afterSaleAction(tx: Db, input: SaleInput, actor: SaleActor, confirmation?: {
   hash: string; authorization?: SaleAuthorization; customer?: boolean;
 }, customer = false) {
@@ -408,10 +438,10 @@ export async function afterSaleAction(tx: Db, input: SaleInput, actor: SaleActor
   if (!confirmation) return { actionHash, snapshot, caseId: row?.id ?? null, eventId: null, repeated: false };
   condition(confirmation.hash === actionHash,'原订单、售后进度或批准内容已变化，请重新预览');
   if (!customer) condition(confirmation.authorization?.permission === salePermission(input),'缺少服务端核实的经办权限和身份验证');
-  const saved = opened ? await tx.afterSaleCase.create({ data: { orderItemId:opened.orderItemId, quantity:opened.quantity,
+  const saved = opened ? await createAfterSaleCaseWithNumber(tx, orderId, { orderItemId:opened.orderItemId, quantity:opened.quantity,
     issue:opened.issue, channel:opened.channel, report:opened.report, shortfallId:opened.shortfallId, sourceKey:opened.sourceKey,
-    relatedCents: opened.relatedCents == null ? null : BigInt(opened.relatedCents), orderId, reportedAt: new Date(proof.occurredAt),
-    sourceReference: proof.reference, sourceRow: proof.documentRow, sourceSha256: proof.sha256, createdBy: actor.id } }) : row!;
+    relatedCents: opened.relatedCents == null ? null : BigInt(opened.relatedCents), reportedAt: new Date(proof.occurredAt),
+    sourceReference: proof.reference, sourceRow: proof.documentRow, sourceSha256: proof.sha256, createdBy: actor.id }) : row!;
   if (!opened) {
     const updated = await tx.afterSaleCase.updateMany({ where: { id: saved.id, orderId, revision: saved.revision },
       data: { revision: { increment: 1 }, customerState: plan.customerState, supplierState: plan.supplierState ?? currentSupplierState, ownerId: plan.ownerId, shortfallId: plan.shortfallId } });

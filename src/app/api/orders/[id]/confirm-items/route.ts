@@ -160,7 +160,8 @@ export async function POST(
     // 已过期报价（status 为 expired，或 sent 且 validUntil 已到）不能接受，返回 QUOTE_EXPIRED，并把询价标为 quote_expired。不新增权限。
     // 报价有效期内可以分批确认：每次确认新建一张订单，询价保持 quote_sent，直到可下单的报价行全部完成才把报价标为 accepted、询价标为 closed。
     // 询价已放弃、已关闭、已归档，或不是 quote_sent 时不能继续确认。不新增权限。
-    // 由此生成的订单号是「询价号-随机短后缀」，并在同一事务内写入 inquiryOrderSeq。购物车和后台代客下单仍用上海日序号。不新增权限。
+    // 由此生成的订单号统一为「ORD-<案号根>-<inquiryOrderSeq>」（复用原询价案号根；非标旧询价分配新案号根）。
+    // 购物车和后台代客下单生成无分批后缀的「ORD-YYYYMMDD-XXXX」。不新增权限。
     if (isAdmin) {
       if (dualIntent.mode === 'dual_wallet' && (dualIntent.requestedRebatePoints > 0 || dualIntent.requestedCashWalletCents > 0)) {
         return NextResponse.json({ error: '管理员代客接受报价不能代扣客户积分或现金钱包' }, { status: 400 });
