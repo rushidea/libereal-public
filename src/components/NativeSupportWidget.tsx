@@ -563,7 +563,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
 
   useEffect(() => {
     if (open && activeTab === 'chat' && !pendingAction) {
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
     }
   }, [open, activeTab, pendingAction]);
 
@@ -926,7 +926,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
     return (
       <div
         data-native-support-widget="true"
-        className="libereal-support-widget fixed bottom-[calc(80px+env(safe-area-inset-bottom,0px))] right-5 z-40 flex flex-col items-end lg:bottom-10 lg:right-5"
+        className="libereal-support-widget fixed bottom-[calc(var(--mobile-bottom-nav-height)+0.75rem)] right-5 z-[calc(var(--site-header-z)+15)] flex flex-col items-end lg:bottom-10 lg:right-5"
       >
         {unreadPreview && unreadBadge && (
           <div className="mb-2.5 flex w-[256px] max-w-[calc(100vw-40px)] items-start gap-2 rounded-2xl border border-[var(--brand-color-border)] bg-[var(--ks-card-bg)] p-3 text-[var(--ks-text-primary)] shadow-[0_12px_32px_rgba(15,23,42,0.16)]">
@@ -1094,7 +1094,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
   return (
     <div
       data-native-support-widget="true"
-      className={`libereal-support-widget fixed bottom-[calc(80px+env(safe-area-inset-bottom,0px))] right-3 sm:right-5 z-40 lg:bottom-10 lg:right-5 flex flex-col overflow-hidden rounded-[20px] bg-[var(--ks-card-bg)] text-[var(--ks-text-primary)] shadow-[0_12px_40px_rgba(0,0,0,0.14)] dark:border dark:border-[var(--brand-color-border)] ${
+      className={`libereal-support-widget fixed bottom-[calc(var(--mobile-bottom-nav-height)+0.75rem)] right-3 sm:right-5 z-[calc(var(--site-overlay-z)+50)] lg:bottom-10 lg:right-5 flex flex-col overflow-hidden rounded-[20px] bg-[var(--ks-card-bg)] text-[var(--ks-text-primary)] shadow-[0_12px_40px_rgba(0,0,0,0.14)] dark:border dark:border-[var(--brand-color-border)] max-h-[calc(100dvh-96px-env(safe-area-inset-bottom,0px))] lg:max-h-[calc(100dvh-56px)] ${
         expanded
           ? 'h-[min(760px,calc(100dvh-80px))] w-[calc(100vw-24px)] max-w-[520px]'
           : 'h-[min(680px,calc(100dvh-100px))] w-[calc(100vw-24px)] max-w-[400px]'
@@ -1402,7 +1402,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 disabled={sending && !isHumanMode}
                 placeholder={copy.placeholder}
                 aria-label="输入咨询内容"
-                className="min-h-[36px] min-w-0 flex-1 bg-transparent px-1 text-[13px] font-normal text-[var(--ks-text-primary)] placeholder:text-[var(--ks-text-muted)] focus:outline-none"
+                className="libereal-support-composer-input min-h-[36px] min-w-0 flex-1 bg-transparent px-1 text-[16px] leading-[1.4] sm:text-[13px] font-normal text-[var(--ks-text-primary)] placeholder:text-[var(--ks-text-muted)] focus:outline-none"
               />
               <button
                 type="submit"

@@ -1,6 +1,8 @@
-import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { ADMIN_ROLE_DEFINITIONS, type AdminRoleKey } from '@/lib/admin-permissions';
+import type { PointsTierPolicy } from '@/lib/points-tier-engine';
+import { setPointsTierPolicyForTest } from '@/lib/points-tier-policy';
 import { prisma } from '@/lib/prisma';
 import { applyOrderAmountAdjustment } from '@/lib/order-amount-adjustment';
 import { postVerifiedCustomerCash } from '@/lib/customer-cash';
@@ -325,5 +327,149 @@ describe('admin order amount adjustments', () => {
     expect(getTestDb().prepare('SELECT total FROM "Order" WHERE id = ?').get('o1')).toEqual({ total: 3850 });
     expect(getTestDb().prepare('SELECT amount FROM AccountReceivable WHERE orderId = ?').get('o1')).toEqual({ amount: 3850 });
     expect(getTestDb().prepare('SELECT usedAmount FROM CreditAccount WHERE userId = ?').get('user_1')).toEqual({ usedAmount: 3850 });
+  });
+
+  describe('dual-wallet order adjustments recalculation', () => {
+    const POLICY: PointsTierPolicy = {
+      version: 'adj-dual-v1',
+      pointsPerYuan: 100,
+      cashWalletEarnsRebate: true,
+      missingCostFallback: { rebateRate: 0.005, redemptionCapRate: 0, badgeGroup: 'basic', badgeLabel: '基础积分回馈' },
+      belowMinMarginFallback: { maxMarginInclusive: 0.01, rebateRate: 0, redemptionCapRate: 0, badgeGroup: 'none', badgeLabel: '不参与高返利' },
+      tiers: [
+        { id: 'T1', name: 'T1', priority: 1, marginMinExclusive: 0.01, marginMaxInclusive: 0.15, rebateRate: 0.02, redemptionCapRate: 0.05, badgeGroup: 'basic', badgeLabel: '基础积分回馈' },
+        { id: 'T2', name: 'T2', priority: 2, marginMinExclusive: 0.15, marginMaxInclusive: 0.30, rebateRate: 0.05, redemptionCapRate: 0.10, badgeGroup: 'value', badgeLabel: '超值积分' },
+        { id: 'T3', name: 'T3', priority: 3, marginMinExclusive: 0.30, marginMaxInclusive: 1.0, rebateRate: 0.10, redemptionCapRate: 0.25, badgeGroup: 'vip', badgeLabel: '尊享高返' },
+      ],
+    };
+
+    afterEach(() => {
+      setPointsTierPolicyForTest(null);
+    });
+
+    async function seedDualOrder(opts: { status: 'pending' | 'confirmed'; price: number; cost: number; redeemedPts: number; creditPending?: boolean }) {
+      setPointsTierPolicyForTest(POLICY);
+      await prisma.product.create({
+        data: { id: 'p-dual', name: '合成双钱包试剂', catalogNumber: 'SYN-DW-1', brand: 'Synth', price: opts.price, costPrice: opts.cost, costTaxBasis: 'included' },
+      });
+      await prisma.user.update({ where: { id: 'user_1' }, data: { rebatePoints: 0, pendingRebatePoints: 0 } });
+      const initialCapPts = Math.floor(opts.price * 100 * 0.25);
+      const usedPts = Math.min(opts.redeemedPts, initialCapPts);
+      const afterRebateCents = opts.price * 100 - usedPts;
+      const earned = Math.floor(afterRebateCents * 0.10);
+      await prisma.order.create({
+        data: {
+          id: 'o-dw',
+          email: 'buyer@test.com',
+          customerId: 'user_1',
+          subtotal: opts.price,
+          adjustmentTotal: usedPts > 0 ? -(usedPts / 100) : 0,
+          total: afterRebateCents / 100,
+          status: opts.status,
+          paymentMethod: 'bank_transfer',
+          rebatePointsPolicyVersion: POLICY.version,
+          rebatePointsUsed: usedPts,
+          rebatePointsEarned: earned,
+          orderItems: {
+            create: {
+              id: 'oi-dw',
+              position: 0,
+              productId: 'p-dual',
+              name: '合成双钱包试剂',
+              unitPrice: opts.price,
+              quantity: 1,
+              marginTier: 'T3',
+              realTimeMarginBps: 4000,
+              rebatePointsAllocated: usedPts,
+              cashWalletCentsAllocated: 0,
+              lineCashPaidCents: afterRebateCents,
+              rebatePointsEarned: earned,
+              pointsSnapshot: JSON.stringify({
+                policyVersion: POLICY.version,
+                rebateRate: 0.10,
+                redemptionCapRate: 0.25,
+                resolvedUnitCostCents: opts.cost * 100,
+                promoGroupId: null,
+                externalCashPaidCents: afterRebateCents,
+                rebateBasisCents: afterRebateCents,
+                orderPersonalRebatePointsUsed: usedPts,
+                orderGroupRebatePointsUsed: 0,
+                orderPersonalCashWalletCentsUsed: 0,
+                orderGroupCashWalletCentsUsed: 0,
+              }),
+            },
+          },
+          ...(usedPts > 0 ? {
+            adjustments: {
+              create: { type: 'rebate_points_redeem', label: '返利积分抵扣', amount: -(usedPts / 100), reason: `个人 ${usedPts} 分` },
+            },
+          } : {}),
+          ...(opts.status === 'confirmed' ? {
+            receivable: {
+              create: { id: 'ar-dw', userId: 'user_1', amount: afterRebateCents / 100, status: 'open', confirmedAt: new Date(), paymentTermDaysSnapshot: 30 },
+            },
+          } : {}),
+        },
+      });
+      if (opts.status === 'confirmed') {
+        await prisma.creditAccount.create({
+          data: { id: 'ca-dw', userId: 'user_1', baseLimit: 5000, usedAmount: afterRebateCents / 100, status: 'active', paymentTermDays: 30 },
+        });
+      }
+      if (opts.creditPending && earned > 0) {
+        await prisma.user.update({ where: { id: 'user_1' }, data: { pendingRebatePoints: earned } });
+        await prisma.pointsLog.create({
+          data: { userId: 'user_1', delta: earned, type: 'order_rebate_pending', walletType: 'rebate_points', relatedId: 'o-dw', reason: '待解冻' },
+        });
+      }
+    }
+
+    it('recalculates tier, refunds excess green points, and restores on delete for pending orders', async () => {
+      await seedDualOrder({ status: 'pending', price: 1000, cost: 600, redeemedPts: 20000 });
+      // Add -300 discount -> net 700, cost 600 -> margin 14.29% (T1: 5% cap = 3500 pts, 2% rebate)
+      const res = await postAdjustment('o-dw', { type: 'discount', label: '议价减免', amount: -300, reason: '大客户优惠' });
+      expect(res.status).toBe(201);
+      expect((await res.json()).total).toBe(665); // 1000 - 300 - 35
+
+      const ord = await prisma.order.findUniqueOrThrow({ where: { id: 'o-dw' }, include: { orderItems: true, adjustments: true } });
+      expect(ord.rebatePointsUsed).toBe(3500);
+      expect(ord.orderItems[0].marginTier).toBe('T1');
+      // (70000 - 3500) * 2% = 1330
+      expect(ord.rebatePointsEarned).toBe(1330);
+      const user = await prisma.user.findUniqueOrThrow({ where: { id: 'user_1' } });
+      expect(user.rebatePoints).toBe(16500); // 20000 - 3500 refunded
+
+      // Positive shipping adjustment does not inflate margin or rebate
+      const shipRes = await postAdjustment('o-dw', { type: 'shipping', label: '冷链运费', amount: 100 });
+      expect(shipRes.status).toBe(201);
+      const ordAfterShip = await prisma.order.findUniqueOrThrow({ where: { id: 'o-dw' } });
+      expect(ordAfterShip.total).toBe(765);
+      expect(ordAfterShip.rebatePointsEarned).toBe(1330);
+      expect(ordAfterShip.rebatePointsUsed).toBe(3500);
+    });
+
+    it('adjusts pendingRebatePoints on confirmed order discount and blocks cap-breaching discounts with 409', async () => {
+      await seedDualOrder({ status: 'confirmed', price: 1000, cost: 600, redeemedPts: 3000, creditPending: true });
+      // Initial afterRebate = 970, earned = 9700
+      // Apply -300 discount -> net 700, margin 14.29% (T1: cap 5% = 3500 >= 3000 ok!, rebate 2%)
+      const okRes = await postAdjustment('o-dw', { type: 'discount', label: '确认后议价', amount: -300 });
+      expect(okRes.status).toBe(201);
+      const ord = await prisma.order.findUniqueOrThrow({ where: { id: 'o-dw' }, include: { orderItems: true } });
+      expect(ord.orderItems[0].marginTier).toBe('T1');
+      // (70000 - 3000) * 2% = 1340
+      expect(ord.rebatePointsEarned).toBe(1340);
+      const user = await prisma.user.findUniqueOrThrow({ where: { id: 'user_1' } });
+      expect(user.pendingRebatePoints).toBe(1340);
+      const recalcLog = await prisma.pointsLog.findFirstOrThrow({ where: { relatedId: 'o-dw', type: 'order_rebate_recalc' } });
+      expect(recalcLog.delta).toBe(1340 - 9700);
+
+      // Apply another -200 discount -> net 500 < cost 600 -> BELOW_T1_RISK (cap 0 < 3000) -> 409!
+      const blockedRes = await postAdjustment('o-dw', { type: 'discount', label: '破底线折让', amount: -200 });
+      expect(blockedRes.status).toBe(409);
+      expect(await blockedRes.json()).toEqual({ error: 'DUAL_WALLET_REDEEM_CAP_EXCEEDED' });
+      const stillOrd = await prisma.order.findUniqueOrThrow({ where: { id: 'o-dw' } });
+      expect(stillOrd.total).toBe(670); // rolled back cleanly
+      expect(stillOrd.rebatePointsEarned).toBe(1340);
+    });
   });
 });

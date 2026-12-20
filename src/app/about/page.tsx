@@ -4,16 +4,14 @@ import Link from 'next/link';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { ArrowLeft, Target, Users, Heart, Award, Mail } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 
-export const metadata: Metadata = {
-  title: '关于我们',
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: '关于 LIBEREAL 与南京天放生物科技有限公司',
   description:
-    '了解南京天放生物科技有限公司及 LIBEREAL 生物试剂采购平台，专注为科研工作者提供高品质抗体、ELISA试剂盒及分子生物学产品。',
-  alternates: {
-    canonical: canonicalSiteUrl('/about'),
-  },
-};
+    '了解南京天放生物科技有限公司及 LIBEREAL 生物试剂采购平台，专注为科研工作者提供高品质抗体、ELISA 试剂盒、蛋白及分子生物学产品与技术支持。',
+  path: '/about',
+});
 
 export default function AboutPage() {
   return (

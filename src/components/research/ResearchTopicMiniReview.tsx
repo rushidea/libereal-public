@@ -1,6 +1,13 @@
+import Link from 'next/link';
+import { ArrowRight, Compass } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import { ResearchTrendWetLabLinks } from '@/components/protocols/CrossModuleLinks';
 import SiteFooter from '@/components/SiteFooter';
+import {
+  getRelatedScenesForTrend,
+  getWetLabLinksForResearchTrend,
+} from '@/data/knowledge-cross-links';
 import type { ResearchTopicStructuredEvidence } from '@/data/knowledge/research-trends-b07-evidence';
 import type { getResearchDeepDiveTopicBySlug } from '@/data/knowledge/research-trends-deep-dive';
 import { researchTrendsSnapshot } from '@/data/knowledge/research-trends';
@@ -294,6 +301,54 @@ export default function ResearchTopicMiniReview({
             <MiniReviewChapter chapter={methodsChapter} intro="下表汇总各方法学路径的测量对象、适用问题与主要局限；展开条目可查阅样本设计与质控要点。">
               <MethodOverviewTable methods={methods} />
               <MiniReviewMethodDetails methods={methods} referenceById={referenceById} />
+              {(() => {
+                const wetLabLinks = getWetLabLinksForResearchTrend(topic.topic_id);
+                const relatedScenes = getRelatedScenesForTrend(topic.topic_id);
+                return (
+                  <>
+                    <ResearchTrendWetLabLinks
+                      protocols={wetLabLinks.protocols}
+                      buffers={wetLabLinks.buffers}
+                    />
+                    {relatedScenes.length > 0 ? (
+                      <section
+                        aria-label="关联实验场景工作台"
+                        className={`mt-5 rounded-[var(--brand-border-radius-lg)] p-4 sm:p-5 ${uiSurfaces.panel}`}
+                      >
+                        <h3 className={`mb-3 flex items-center gap-2 ${miniReviewStyles.cardTitle}`}>
+                          <Compass
+                            className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
+                            aria-hidden="true"
+                          />
+                          <span>关联实验场景工作台</span>
+                        </h3>
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          {relatedScenes.map((scene) => (
+                            <Link
+                              key={scene.slug}
+                              href={`/scenes/${scene.slug}`}
+                              className={`group flex min-h-[44px] items-center justify-between gap-3 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2.5 transition-colors hover:border-[var(--brand-color-border-strong)] ${uiSurfaces.focusRing}`}
+                            >
+                              <span className="min-w-0">
+                                <span className={`block truncate text-[length:var(--type-card-body)] font-medium ${uiSurfaces.text} group-hover:text-[var(--brand-color-text-interactive)]`}>
+                                  {scene.title}
+                                </span>
+                                <span className={`mt-0.5 block truncate text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
+                                  {scene.eyebrow}
+                                </span>
+                              </span>
+                              <ArrowRight
+                                className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none ${uiSurfaces.textInteractive}`}
+                                aria-hidden="true"
+                              />
+                            </Link>
+                          ))}
+                        </div>
+                      </section>
+                    ) : null}
+                  </>
+                );
+              })()}
             </MiniReviewChapter>
 
             {applicationsChapter ? (

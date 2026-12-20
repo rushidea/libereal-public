@@ -5,6 +5,8 @@ import OrderPage from '@/app/order/page';
 import ProductDetailClient from '@/app/products/[id]/ProductDetailClient';
 import PointsHistoryTable from '@/components/points/PointsHistoryTable';
 import PointsTopupSection from '@/components/points/PointsTopupSection';
+import { OrderDetailDrawer } from '@/components/admin/orders/OrderDetailDrawer';
+import type { AdminOrderRecord } from '@/components/admin/orders/order-types';
 import { computeStorefrontPointsBadge } from '@/lib/storefront-points-badge';
 import { DEFAULT_PUBLIC_POINTS_TIER_POLICY, type PointsTierPolicy } from '@/lib/points-tier-engine';
 import type { Product } from '@/types/Product';
@@ -115,6 +117,7 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(badge).toEqual({
       badgeGroup: 'vip',
       badgeLabel: '尊享高返 / 积分畅抵',
+      greenTierLabel: 'Green 6',
       maxRedemptionCapPct: 15,
       rebatePct: 8,
       estimatedRebatePoints: 8000,
@@ -136,13 +139,14 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(decimalPriceBadge).toEqual({
       badgeGroup: 'value',
       badgeLabel: '超值积分',
+      greenTierLabel: 'Green 4',
       maxRedemptionCapPct: 8,
       rebatePct: 3.5,
       estimatedRebatePoints: 4742,
     });
   });
 
-  it('ProductDetailClient displays Green Point estimate instead of rebate percentage and updates across variants', () => {
+  it('ProductDetailClient displays Green tier label and Green Points estimate only and updates across variants', () => {
     const product: Product = {
       id: 'prod-syn-value',
       brand: 'Synthetic Lab',
@@ -155,6 +159,7 @@ describe('Dual-wallet UI integration & badges', () => {
       pointsBadge: {
         badgeGroup: 'value',
         badgeLabel: '超值积分',
+        greenTierLabel: 'Green 4',
         maxRedemptionCapPct: 8,
         rebatePct: 3.5,
         estimatedRebatePoints: 4742,
@@ -171,6 +176,7 @@ describe('Dual-wallet UI integration & badges', () => {
       pointsBadge: {
         badgeGroup: 'vip',
         badgeLabel: '尊享高返 / 积分畅抵',
+        greenTierLabel: 'Green 6',
         maxRedemptionCapPct: 15,
         rebatePct: 8,
         estimatedRebatePoints: 20000,
@@ -180,17 +186,19 @@ describe('Dual-wallet UI integration & badges', () => {
     render(<ProductDetailClient product={product} variants={[largerVariant]} related={[]} />);
 
     const badge = screen.getByTestId('product-points-badge');
-    expect(badge).toHaveTextContent('超值积分');
-    expect(badge).toHaveTextContent('最高抵扣8%');
-    expect(badge).toHaveTextContent('预计获得 4,742 Green Point');
+    expect(badge).toHaveTextContent('Green 4');
+    expect(badge).toHaveTextContent('预计获得 4,742 Green Points');
+    expect(within(badge).queryByText(/超值积分/)).toBeNull();
+    expect(within(badge).queryByText(/最高抵扣/)).toBeNull();
     expect(within(badge).queryByText(/实付返利/)).toBeNull();
     expect(within(badge).queryByText(/3\.5%/)).toBeNull();
 
     fireEvent.click(screen.getByRole('radio', { name: /500 tests/ }));
     const switchedBadge = screen.getByTestId('product-points-badge');
-    expect(switchedBadge).toHaveTextContent('尊享高返 / 积分畅抵');
-    expect(switchedBadge).toHaveTextContent('最高抵扣15%');
-    expect(switchedBadge).toHaveTextContent('预计获得 20,000 Green Point');
+    expect(switchedBadge).toHaveTextContent('Green 6');
+    expect(switchedBadge).toHaveTextContent('预计获得 20,000 Green Points');
+    expect(within(switchedBadge).queryByText(/尊享高返/)).toBeNull();
+    expect(within(switchedBadge).queryByText(/最高抵扣/)).toBeNull();
   });
 
   it('OrderPage moves dual-wallet into settlement, keeps defaults unchecked, blocks third-party mixing, and submits cleanly', async () => {
@@ -277,6 +285,7 @@ describe('Dual-wallet UI integration & badges', () => {
                   lineId: 'L0',
                   badgeGroup: 'vip',
                   badgeLabel: '尊享高返 / 积分畅抵',
+                  greenTierLabel: 'Green 6',
                   maxRedemptionCapPct: 15,
                   rebatePct: 8,
                 },
@@ -292,6 +301,7 @@ describe('Dual-wallet UI integration & badges', () => {
                   earnedRebatePoints: earned,
                   badgeGroup: 'vip',
                   badgeLabel: '尊享高返 / 积分畅抵',
+                  greenTierLabel: 'Green 6',
                   maxRedemptionCapPct: 15,
                   rebatePct: 8,
                   estimatedRebatePoints: earned,
@@ -359,7 +369,7 @@ describe('Dual-wallet UI integration & badges', () => {
     // Activating Green Points opens calculator box showing product-type cap calculation
     fireEvent.click(rebateCheckbox);
     expect(screen.getByTestId('green-points-calculator-box')).toBeVisible();
-    expect(await screen.findByText(/按本单产品类型核算：最高可抵 15000 绿分/)).toBeVisible();
+    expect(await screen.findByText(/本单最高可抵 15000 绿分/)).toBeVisible();
     fireEvent.change(screen.getByLabelText('使用绿色积分'), { target: { value: '5000' } });
 
     await waitFor(() => {
@@ -375,14 +385,16 @@ describe('Dual-wallet UI integration & badges', () => {
     await waitFor(() => {
       expect(screen.getByText('应付总额').parentElement).toHaveTextContent('¥830.00');
     });
-    expect(screen.getByText(/尊享高返 \/ 积分畅抵/)).toBeInTheDocument();
-    expect(screen.getByText(/最高抵扣15%/)).toBeInTheDocument();
-    expect(screen.getByText(/\+6,640 Green Point/)).toBeInTheDocument();
+    expect(screen.getByText('Green 6')).toBeInTheDocument();
+    expect(screen.queryByText(/尊享高返/)).toBeNull();
+    expect(screen.queryByText(/最高抵扣15%/)).toBeNull();
+    expect(screen.getAllByText(/\+6,640 Green Points/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('+6,640 Green Points')).toBeInTheDocument();
     expect(screen.queryByText(/返 8%/)).toBeNull();
 
     // Select a non-alipay payment method and verify corporate invoice validation before filling fields
     fireEvent.click(screen.getByLabelText('对公转账'));
-    expect(screen.getByText(/请仔细核对发票抬头与组织机构代码/)).toBeVisible();
+    expect(screen.getByText(/请仔细核对发票抬头与 18 位统一社会信用代码/)).toBeVisible();
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /确认下单/ })).toBeEnabled();
     });
@@ -391,7 +403,7 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(screen.queryByRole('button', { name: '同意并确认提交' })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/发票抬头/), { target: { value: '合成测试大学' } });
-    fireEvent.change(screen.getByLabelText(/组织机构代码/), { target: { value: '91110000000000001X' } });
+    fireEvent.change(screen.getByLabelText(/统一社会信用代码/), { target: { value: '91110000000000001X' } });
     fireEvent.click(screen.getByRole('button', { name: /确认下单/ }));
     const confirmModalBtn = await screen.findByRole('button', { name: '同意并确认提交' });
     fireEvent.click(confirmModalBtn);
@@ -515,6 +527,7 @@ describe('Dual-wallet UI integration & badges', () => {
                   earnedRebatePoints: 0,
                   badgeGroup: 'vip',
                   badgeLabel: '尊享高返 / 积分畅抵',
+                  greenTierLabel: 'Green 6',
                   maxRedemptionCapPct: 15,
                   rebatePct: 8,
                 },
@@ -677,5 +690,158 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(screen.getByText('绿色积分已入账')).toBeInTheDocument();
     expect(screen.getByText('+800 绿分')).toBeInTheDocument();
     expect(screen.getByText('-200 绿分')).toBeInTheDocument();
+  });
+
+  it('OrderDetailDrawer shows per-line rebate breakdown and gates cost/margin columns by canSeeCostAndMargin', () => {
+    const baseOrder: AdminOrderRecord = {
+      id: 'ORD-REBATE-1',
+      name: '测试科研',
+      email: 'buyer@test.com',
+      phone: '13800000000',
+      institution: '合成大学',
+      subtotal: 1000,
+      total: 950,
+      status: 'confirmed',
+      createdAt: '2026-12-19T00:00:00.000Z',
+      paymentMethod: 'bank_transfer',
+      rebatePointsPolicyVersion: 'libereal-t1-t8-v1',
+      rebatePointsUsed: 5000,
+      rebatePointsEarned: 4750,
+      rebatePointsClawedBack: 0,
+      cashWalletCentsUsed: 0,
+      cashWalletCentsRefunded: 0,
+      rebateSettlement: {
+        status: 'pending',
+        reason: 'within_complaint_window',
+        receivedAt: '2026-12-19T00:00:00.000Z',
+        unlockAt: '2027-01-18T00:00:00.000Z',
+      },
+      canSeeCostAndMargin: true,
+      detailLoaded: true,
+      items: [
+        {
+          id: 'oi-1',
+          name: '合成酶试剂盒',
+          catalogNumber: 'SYN-KIT-01',
+          quantity: 1,
+          price: 1000,
+          marginTier: 'T5',
+          realTimeMarginBps: 2500,
+          resolvedUnitCostCents: 75000,
+          rebateRate: 0.05,
+          redemptionCapRate: 0.12,
+          rebateBasisCents: 95000,
+          rebatePointsAllocated: 5000,
+          cashWalletCentsAllocated: 0,
+          rebatePointsEarned: 4750,
+          rebatePointsClawedBack: 0,
+          returnedQuantity: 0,
+        },
+      ],
+    };
+
+    const noop = () => {};
+    const asyncNoop = async () => {};
+    const { rerender } = render(
+      <OrderDetailDrawer
+        order={baseOrder}
+        detailError=""
+        archivedTab={false}
+        permissions={['orders.read', 'pricing.read']}
+        orderItems={baseOrder.items}
+        setOrderItems={noop}
+        onClose={noop}
+        onRetryDetail={noop}
+        fetchData={asyncNoop}
+        updateOrderStatus={async () => null}
+        beginMfaStepUp={asyncNoop}
+        requestConfirmation={noop}
+        onArchiveOrder={noop}
+        onDeleteOrder={noop}
+        onRestoreOrder={noop}
+      />,
+    );
+
+    expect(screen.getByText('积分与返利明细')).toBeVisible();
+    expect(screen.getByText('libereal-t1-t8-v1')).toBeVisible();
+    expect(screen.getByText(/待解冻 · 确认收货未满 30 天/)).toBeVisible();
+    expect(screen.getByText('实时毛利 / 成本')).toBeVisible();
+    expect(screen.getByText('25.00%')).toBeVisible();
+    expect(screen.getByText('成本 ¥750.00')).toBeVisible();
+    expect(screen.getByText('¥950.00 × 5%')).toBeVisible();
+    expect(screen.getByText('+4750 绿分')).toBeVisible();
+
+    const redactedOrder: AdminOrderRecord = {
+      ...baseOrder,
+      canSeeCostAndMargin: false,
+      items: [{ ...baseOrder.items[0], realTimeMarginBps: undefined, resolvedUnitCostCents: undefined }],
+    };
+    rerender(
+      <OrderDetailDrawer
+        order={redactedOrder}
+        detailError=""
+        archivedTab={false}
+        permissions={['orders.read']}
+        orderItems={redactedOrder.items}
+        setOrderItems={noop}
+        onClose={noop}
+        onRetryDetail={noop}
+        fetchData={asyncNoop}
+        updateOrderStatus={async () => null}
+        beginMfaStepUp={asyncNoop}
+        requestConfirmation={noop}
+        onArchiveOrder={noop}
+        onDeleteOrder={noop}
+        onRestoreOrder={noop}
+      />,
+    );
+    expect(screen.queryByText('实时毛利 / 成本')).toBeNull();
+    expect(screen.queryByText('25.00%')).toBeNull();
+    expect(screen.getByText('¥950.00 × 5%')).toBeVisible();
+  });
+
+  it('OrderDetailDrawer still renders the rebate card for historical pre-dual-wallet orders', () => {
+    const noop = () => {};
+    const asyncNoop = async () => {};
+    const legacyOrder: AdminOrderRecord = {
+      id: 'demo-seed-ORD-001',
+      email: 'legacy@example.com',
+      name: '合成用户',
+      phone: '13800000000',
+      institution: '合成实验室',
+      status: 'pending',
+      paymentMethod: 'bank_transfer',
+      subtotal: 500,
+      total: 500,
+      createdAt: '2026-12-18T17:51:05.000Z',
+      rebatePointsPolicyVersion: null,
+      items: [],
+      adjustments: [],
+      detailLoaded: true,
+    };
+
+    render(
+      <OrderDetailDrawer
+        order={legacyOrder}
+        detailError=""
+        archivedTab={false}
+        permissions={['orders.read']}
+        orderItems={legacyOrder.items}
+        setOrderItems={noop}
+        onClose={noop}
+        onRetryDetail={noop}
+        fetchData={asyncNoop}
+        updateOrderStatus={async () => null}
+        beginMfaStepUp={asyncNoop}
+        requestConfirmation={noop}
+        onArchiveOrder={noop}
+        onDeleteOrder={noop}
+        onRestoreOrder={noop}
+      />,
+    );
+
+    expect(screen.getByText('积分与返利明细')).toBeVisible();
+    expect(screen.getByText('历史订单（双钱包前）')).toBeVisible();
+    expect(screen.getByText(/本单创建于双钱包上线前/)).toBeVisible();
   });
 });

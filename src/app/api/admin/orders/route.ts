@@ -28,6 +28,9 @@ import type { SfDisplayStage } from '@/lib/sf-express/types';
 import { initialOrderStatus } from '@/lib/order-domain';
 import { isOrderIdUniqueConflict, ORDER_NUMBER_BUSY_ERROR, withAllocatedOrderNumber } from '@/data/order-number';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
+import { buildDualWalletPreviewLines } from '@/lib/points-dual-wallet-checkout';
+import { commitOrderDualWalletAllocation, previewDualWalletCheckout } from '@/lib/points-dual-wallet-service';
+import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
 import type { AdminOrderLogisticsSummary } from '@/components/admin/orders/order-types';
 import {
   adminOrderStatusCounts,
@@ -579,7 +582,55 @@ export async function POST(req: NextRequest) {
             },
           },
         },
+        include: {
+          orderItems: {
+            orderBy: { position: 'asc' },
+            select: { id: true, position: true, productId: true, unitPrice: true, quantity: true, metadata: true },
+          },
+        },
       });
+      if (customer?.id) {
+        const dualLines = buildDualWalletPreviewLines({
+          items: created.orderItems.map((item) => {
+            let variantId: string | null = null;
+            if (item.metadata) {
+              try {
+                const parsed = JSON.parse(item.metadata) as { variantId?: unknown };
+                if (typeof parsed.variantId === 'string' && parsed.variantId) variantId = parsed.variantId;
+              } catch { /* ignore malformed metadata */ }
+            }
+            return {
+              productId: item.productId,
+              variantId,
+              quantity: item.quantity,
+              lineTotal: item.unitPrice * item.quantity,
+            };
+          }),
+          inquiryQuoteConfirmed: true,
+        });
+        const dualPreview = await previewDualWalletCheckout(tx, {
+          userId: customer.id,
+          policy: getActivePointsTierPolicy(),
+          lines: dualLines,
+          requestedRebatePoints: 0,
+          requestedCashWalletCents: 0,
+          walletSource: 'personal',
+          useGroupWallets: false,
+        });
+        if (dualPreview.ok) {
+          const lineIdToOrderItemId = new Map(
+            created.orderItems.map((oi) => [`L${oi.position}`, oi.id]),
+          );
+          await commitOrderDualWalletAllocation(tx, {
+            orderId: created.id,
+            userId: customer.id,
+            groupId: null,
+            allocation: dualPreview.allocation,
+            lineIdToOrderItemId,
+            reason: '管理员创建订单核算返利',
+          });
+        }
+      }
       await writeAuditLog({
         actorId: admin.id,
         actorEmail: admin.email,

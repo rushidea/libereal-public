@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { NextRequest } from 'next/server';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
@@ -1158,4 +1160,56 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
     expect(screen.getAllByText('gibco 血清产地不同品质有区别么?')).toHaveLength(1);
     expect(postCount).toBe(1);
   }, 10_000);
+
+  it('keeps the chat composer input at 16px on mobile and coarse-pointer devices to prevent iOS auto-zoom', () => {
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        ok: true,
+        aiOnline: true,
+        humanVerificationRequired: false,
+        conversation: null,
+        messages: [],
+      }),
+    );
+
+    render(createElement(KnocketWidget));
+    fireEvent.click(screen.getByRole('button', { name: '打开在线客服' }));
+    fireEvent.click(screen.getByText('开始聊天').closest('button')!);
+
+    const input = screen.getByLabelText('输入咨询内容');
+    expect(input.className).toContain('libereal-support-composer-input');
+    expect(input.className).toContain('text-[16px]');
+    expect(input.className).toContain('sm:text-[13px]');
+
+    const globalsCss = readFileSync(resolve(process.cwd(), 'src/app/globals.css'), 'utf8');
+    expect(globalsCss).toMatch(
+      /@media\s*\(pointer:\s*coarse\)\s*\{[^}]*\.libereal-support-composer-input\s*\{[^}]*font-size:\s*16px;/,
+    );
+  });
+
+  it('stacks the launcher and opened dialog above the site header and overlays', () => {
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        ok: true,
+        aiOnline: true,
+        humanVerificationRequired: false,
+        conversation: null,
+        messages: [],
+      }),
+    );
+
+    const { container } = render(createElement(KnocketWidget));
+    const launcherWrapper = container.querySelector('[data-native-support-widget="true"]')!;
+    expect(launcherWrapper.className).toContain('z-[calc(var(--site-header-z)+15)]');
+    expect(launcherWrapper.className).not.toMatch(/\bz-40\b/);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开在线客服' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('z-[calc(var(--site-overlay-z)+50)]');
+    expect(dialog.className).not.toMatch(/\bz-40\b/);
+    expect(dialog.className).toContain('max-h-[calc(100dvh-96px-env(safe-area-inset-bottom,0px))]');
+    expect(dialog.className).toContain('lg:max-h-[calc(100dvh-56px)]');
+  });
 });

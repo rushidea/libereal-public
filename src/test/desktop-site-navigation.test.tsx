@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, expect, it, vi } from 'vitest';
 import DesktopSiteNavigation from '@/components/DesktopSiteNavigation';
 import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
-import { PROTOCOL_GROUPS } from '@/data/protocol-groups';
+import { PROTOCOL_DISCIPLINE_GROUPS } from '@/data/protocol-taxonomy';
 import { getUniquePublicTools, groupPublicTools } from '@/lib/public-tools';
 
 afterEach(() => {
@@ -79,7 +79,7 @@ it('renders protocol and buffer second-level menus and keeps ELISA scene link ic
   const protocolsLink = scoped.getByRole('link', { name: '标准实验方法' });
   expect(protocolsLink).toHaveAttribute('href', '/protocols');
   const protocolsScoped = within(protocolsLink.closest('[data-nav-item]') as HTMLElement);
-  for (const group of PROTOCOL_GROUPS) {
+  for (const group of PROTOCOL_DISCIPLINE_GROUPS) {
     expect(protocolsScoped.getByRole('link', { name: group.label })).toHaveAttribute(
       'href',
       `/protocols?group=${encodeURIComponent(group.id)}`,

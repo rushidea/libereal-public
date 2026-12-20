@@ -6,34 +6,13 @@
  *   node scripts/wechat-draft-fetch.mjs list
  *   node scripts/wechat-draft-fetch.mjs get <media_id> [--out <file.json>]
  *
- * Requires .env with AUTH_WECHAT_MP_ID and AUTH_WECHAT_MP_SECRET.
+ * Requires AUTH_WECHAT_MP_ID and AUTH_WECHAT_MP_SECRET — read from ./.env, or from
+ * runtime.json on the server (see scripts/wechat-env.mjs).
  * The calling IP must be in the WeChat IP whitelist.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-
-async function loadEnv() {
-  const envPath = join(process.cwd(), '.env');
-  if (!existsSync(envPath)) {
-    console.error('Error: .env not found. Run from project root.');
-    process.exit(1);
-  }
-  const content = await readFile(envPath, 'utf-8');
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eqIdx = trimmed.indexOf('=');
-    if (eqIdx === -1) continue;
-    const key = trimmed.slice(0, eqIdx).trim();
-    let value = trimmed.slice(eqIdx + 1).trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    if (!process.env[key]) process.env[key] = value;
-  }
-}
+import { writeFile } from 'node:fs/promises';
+import { loadEnv } from './wechat-env.mjs';
 
 const API_BASE = 'https://api.weixin.qq.com/cgi-bin';
 

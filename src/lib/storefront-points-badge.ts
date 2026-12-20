@@ -10,6 +10,7 @@ import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
 export interface StorefrontPointsBadgeView {
   badgeGroup: PointsBadgeGroup;
   badgeLabel: string;
+  greenTierLabel: string | null;
   maxRedemptionCapPct: number;
   rebatePct: number;
   estimatedRebatePoints: number;
@@ -77,13 +78,14 @@ export function computeStorefrontPointsBadge(args: {
 
   if (!evaluated) return null;
   const badge = toStorefrontPointsBadge(evaluated);
-  if (badge.badgeGroup === 'none' || (badge.maxRedemptionCapPct <= 0 && badge.estimatedRebatePoints <= 0)) {
+  if (badge.badgeGroup === 'none' || !badge.greenTierLabel || badge.estimatedRebatePoints <= 0) {
     return null;
   }
 
   return {
     badgeGroup: badge.badgeGroup,
     badgeLabel: badge.badgeLabel,
+    greenTierLabel: badge.greenTierLabel,
     maxRedemptionCapPct: badge.maxRedemptionCapPct,
     rebatePct: badge.rebatePct,
     estimatedRebatePoints: badge.estimatedRebatePoints,

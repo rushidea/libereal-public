@@ -41,8 +41,13 @@ export default function MobileBottomNav() {
 
   return (
     <>
-      <nav aria-label="移动端主导航" className={`fixed bottom-0 left-0 right-0 z-50 lg:hidden ${navHidden ? 'hidden' : 'block'} ${uiSurfaces.mobileNav}`}>
-        <div className="mx-auto grid w-full max-w-lg grid-cols-4 gap-1 px-2 py-1.5">
+      <nav
+        aria-label="移动端主导航"
+        aria-hidden={navHidden || undefined}
+        data-hidden={navHidden ? 'true' : 'false'}
+        className={`z-50 lg:hidden ${uiSurfaces.mobileNav}`}
+      >
+        <div className="grid w-full grid-cols-4 gap-1">
           <MobileProductButton active={productActive} />
 
           <MobileSupportButton active={supportActive} />
@@ -57,15 +62,16 @@ export default function MobileBottomNav() {
               aria-haspopup="dialog"
               className={`${uiSurfaces.mobileNavItem} ${accountActive || showAccountMenu ? uiSurfaces.mobileNavItemActive : ''}`}
             >
-              <User size={22} className="pointer-events-none" />
+              <User size={20} className="pointer-events-none" />
               <span>账户</span>
             </button>
           ) : (
             <Link
               href="/login"
+              aria-current={accountActive ? 'page' : undefined}
               className={`${uiSurfaces.mobileNavItem} ${accountActive ? uiSurfaces.mobileNavItemActive : ''}`}
             >
-              <User size={22} className="pointer-events-none" />
+              <User size={20} className="pointer-events-none" />
               <span>账户</span>
             </Link>
           )}

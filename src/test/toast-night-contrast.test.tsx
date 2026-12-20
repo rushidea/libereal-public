@@ -25,7 +25,7 @@ describe('ToastProvider night-safe tones', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'trigger' }));
     const toast = screen.getByRole('status');
-    expect(toast.className).toContain('bg-[var(--brand-color-info-bg)]');
+    expect(toast.className).toContain('bg-[color-mix(in_srgb,var(--brand-color-info-bg)_86%,transparent)]');
     expect(toast.className).toContain('border-[var(--brand-color-info-border)]');
     expect(screen.getByText('购物车已临时保存在本机').className).toContain(
       'text-[var(--brand-color-text)]',

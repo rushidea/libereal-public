@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import MobileSiteMenu from '@/components/mobile/MobileSiteMenu';
 import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
-import { PROTOCOL_GROUPS } from '@/data/protocol-groups';
+import { PROTOCOL_DISCIPLINE_GROUPS } from '@/data/protocol-taxonomy';
 
 vi.mock('@/components/mobile/BottomPopup', () => ({
   default: ({ isOpen, placement, children }: { isOpen: boolean; placement?: string; children: ReactNode }) => (
@@ -56,7 +56,7 @@ describe('MobileSiteMenu', () => {
 
     expect(screen.getByRole('link', { name: '前往标准实验方法' })).toHaveAttribute('href', '/protocols');
     fireEvent.click(screen.getByRole('button', { name: '标准实验方法' }));
-    for (const group of PROTOCOL_GROUPS) {
+    for (const group of PROTOCOL_DISCIPLINE_GROUPS) {
       expect(screen.getByRole('link', { name: group.label })).toHaveAttribute(
         'href',
         `/protocols?group=${encodeURIComponent(group.id)}`,

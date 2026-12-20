@@ -393,8 +393,13 @@ export default function AdminSidebar({ collapsed = false, onToggleCollapse }: Ad
         </nav>
       </aside>
 
-      <nav aria-label="移动端管理导航" className={`fixed bottom-0 left-0 right-0 z-50 lg:hidden ${navHidden ? 'hidden' : 'block'} ${uiSurfaces.mobileNav}`}>
-        <div className="mx-auto flex w-full max-w-lg items-stretch gap-1 px-2 py-1.5">
+      <nav
+        aria-label="移动端管理导航"
+        aria-hidden={navHidden || undefined}
+        data-hidden={navHidden ? 'true' : 'false'}
+        className={`z-50 lg:hidden ${uiSurfaces.mobileNav}`}
+      >
+        <div className="flex w-full items-stretch gap-0.5">
           {primaryMobileItems.map(item => {
             const active = isActive(pathname, item);
             const Icon = item.icon;
@@ -403,10 +408,10 @@ export default function AdminSidebar({ collapsed = false, onToggleCollapse }: Ad
                 key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={`min-h-11 min-w-0 flex-1 ${uiSurfaces.mobileNavItem} ${active ? uiSurfaces.mobileNavItemActive : ''}`}
+                className={`min-w-0 flex-1 ${uiSurfaces.mobileNavItem} ${active ? uiSurfaces.mobileNavItemActive : ''}`}
               >
                 <span className="relative">
-                  <Icon className="w-[22px] h-[22px] mb-0.5 pointer-events-none" />
+                  <Icon className="h-5 w-5 pointer-events-none" />
                   <span className="absolute -top-1.5 -right-2">
                     <TodoBadge count={badgeByHref[item.href] || 0} compact testId={item.href === '/admin/inquiries' ? 'admin-nav-badge-inquiries' : undefined} />
                   </span>
@@ -420,10 +425,10 @@ export default function AdminSidebar({ collapsed = false, onToggleCollapse }: Ad
             onClick={() => setShowMore(true)}
             aria-expanded={showMore}
             aria-haspopup="dialog"
-            className={`min-h-11 min-w-0 flex-1 ${uiSurfaces.mobileNavItem} ${moreActive || showMore ? uiSurfaces.mobileNavItemActive : ''}`}
+            className={`min-w-0 flex-1 ${uiSurfaces.mobileNavItem} ${moreActive || showMore ? uiSurfaces.mobileNavItemActive : ''}`}
           >
             <span className="relative">
-              <MoreHorizontal className="w-[22px] h-[22px] mb-0.5 pointer-events-none" />
+              <MoreHorizontal className="h-5 w-5 pointer-events-none" />
               <span className="absolute -top-1.5 -right-2">
                 <TodoBadge count={moreTodoTotal} compact />
               </span>

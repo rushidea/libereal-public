@@ -7,6 +7,7 @@ import {
   classifyRealTimeMargin,
   evaluateCartMarginTiers,
   resolveTaxInclusiveUnitCostCents,
+  toCustomerGreenTierLabel,
   toStorefrontPointsBadge,
   validatePointsTierPolicy,
   type CheckoutTierLineInput,
@@ -383,6 +384,7 @@ describe('points-tier-engine', () => {
         lineId: 'L1',
         badgeGroup: 'vip',
         badgeLabel: '尊享高返 / 积分畅抵',
+        greenTierLabel: 'Green 7',
         maxRedemptionCapPct: 20,
         rebatePct: 10,
         estimatedRebatePoints: 10000,
@@ -602,6 +604,50 @@ describe('points-tier-engine', () => {
           availableSpendableRebatePoints: 0,
         }),
       ).toThrow('INVALID_RETURN_QUANTITY');
+    });
+  });
+
+  describe('customer Green 1-8 label projection', () => {
+    it('maps T1-T8b to Green 1-8, DATA_MISSING_COST to Green 1, and BELOW_T1_RISK to null', () => {
+      expect(toCustomerGreenTierLabel('T1')).toBe('Green 1');
+      expect(toCustomerGreenTierLabel('T2')).toBe('Green 2');
+      expect(toCustomerGreenTierLabel('T3')).toBe('Green 3');
+      expect(toCustomerGreenTierLabel('T4')).toBe('Green 4');
+      expect(toCustomerGreenTierLabel('T5')).toBe('Green 5');
+      expect(toCustomerGreenTierLabel('T6')).toBe('Green 6');
+      expect(toCustomerGreenTierLabel('T7')).toBe('Green 7');
+      expect(toCustomerGreenTierLabel('T8')).toBe('Green 8');
+      expect(toCustomerGreenTierLabel('T8a')).toBe('Green 8');
+      expect(toCustomerGreenTierLabel('T8b')).toBe('Green 8');
+      expect(toCustomerGreenTierLabel('DATA_MISSING_COST')).toBe('Green 1');
+      expect(toCustomerGreenTierLabel('BELOW_T1_RISK')).toBeNull();
+    });
+
+    it('includes greenTierLabel in toStorefrontPointsBadge and strips internal codes', () => {
+      const badge = toStorefrontPointsBadge({
+        lineId: 'L1',
+        tier: 'T6',
+        badgeGroup: 'vip',
+        badgeLabel: '尊享高返 / 积分畅抵',
+        redemptionCapRate: 0.18,
+        rebateRate: 0.07,
+        linePayableCents: 100000,
+      });
+      expect(badge.greenTierLabel).toBe('Green 6');
+      expect(badge.estimatedRebatePoints).toBe(7000);
+      expect(badge).not.toHaveProperty('tier');
+
+      const zeroBadge = toStorefrontPointsBadge({
+        lineId: 'L2',
+        tier: 'BELOW_T1_RISK',
+        badgeGroup: 'none',
+        badgeLabel: '不参与高返利',
+        redemptionCapRate: 0,
+        rebateRate: 0,
+        linePayableCents: 100000,
+      });
+      expect(zeroBadge.greenTierLabel).toBeNull();
+      expect(zeroBadge.estimatedRebatePoints).toBe(0);
     });
   });
 });

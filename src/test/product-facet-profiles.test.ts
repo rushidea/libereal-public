@@ -147,11 +147,13 @@ describe('product facet profiles', () => {
       'Sandwich', 'Sandwich ELISA', 'I-ELISA', 'Indirect ELISA', 'sELISA',
       'Competitive ELISA', 'In-Cell ELISA', 'Peptide ELISA (DELFIA)', 'ELISA and/or ELISA-like Assays',
       'Flow Cyt (Intra)', 'FC', 'ChIC/CUT&RUN-seq', 'Immunofluorescence (Immunocytochemistry)',
-      "Single Cell Analysis - InTraSeq™ 3'", 'ELISPOT',
+      "Single Cell Analysis - InTraSeq™ 3'", 'ELISPOT', 'eCLIP', 'SDS-PAGE',
+      'IHC Leica Bond', 'IHC-DISCOVERY', 'Immunofluorescence (Frozen)',
     ])).toEqual([
       'WB', 'Dot Blot', 'CUT&Tag', 'ChIP', 'Simple Western', 'ELISA',
-      'Flow Cytometry', 'CUT&RUN', 'ICC/IF', 'Single Cell Analysis', 'ELISPOT',
+      'Flow Cytometry', 'CUT&RUN', 'IF/ICC', 'Single Cell Analysis', 'ELISPOT', 'eCLIP', 'IHC-P',
     ]);
+    expect(normalizeApplicationToken('SDS-PAGE')).toBeNull();
     expect(normalizeApplicationToken('Purification')).toBeNull();
     expect(normalizeApplicationToken('50%')).toBeNull();
 

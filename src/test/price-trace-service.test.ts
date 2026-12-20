@@ -259,6 +259,10 @@ describe('price-trace DB service & hash-chain ledger integration', () => {
       deltaB: 12,
       deltaY: 2,
       cellPx: 12,
+      dayTone: 'cool-mint',
+      dayDeltaR: 6,
+      dayDeltaG: 2,
+      dayDeltaB: 0,
     });
 
     // 3b. Batch lookup supports mixed 6-char masterCode + 8-char Crockford code & ignores invalid tokens

@@ -31,6 +31,7 @@ import { formatDate } from '@/components/ui/formatDate';
 import { KeyValueList } from '@/components/ui/KeyValueList';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { formatPoints } from '@/lib/points';
 import { useAccountRecord } from '@/components/account/useAccountRecord';
 import { isOrderRecord } from '@/lib/account-record-view';
 
@@ -92,6 +93,10 @@ type Order = {
   pointsGroupId?: string | null;
   pointsDiscount?: number;
   pointsApplied?: boolean;
+  rebatePointsPolicyVersion?: string | null;
+  rebatePointsEarned?: number;
+  rebatePointsClawedBack?: number;
+  rebateSettlementStatus?: 'not_credited' | 'pending' | 'settled' | 'clawed_back' | null;
   ownerPrepaySettlement?: {
     eligible: boolean;
     couponCode: string | null;
@@ -323,7 +328,7 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                 <KeyValueList className="max-lg:[&>.dv-kv-row]:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)] max-lg:[&>.dv-kv-row]:gap-x-2" items={[
                   { label: '付款方式', value: translatePaymentMethod(order.paymentMethod || '') || '-' },
                   ...(order.invoiceTitle ? [{ label: '发票抬头', value: order.invoiceTitle }] : []),
-                  ...(order.invoiceTaxId ? [{ label: '组织机构代码', value: <span className="font-mono tabular-nums">{order.invoiceTaxId}</span> }] : []),
+                  ...(order.invoiceTaxId ? [{ label: '统一社会信用代码（税号）', value: <span className="font-mono tabular-nums">{order.invoiceTaxId}</span> }] : []),
                   { label: '下单时间', value: <span className="tabular-nums">{formatDate(order.createdAt)}</span> },
                   ...(order.inquiryId ? [{ label: '关联询价', value: <AccountInquiryId id={order.inquiryId} size="compact" className="max-w-full" /> }] : []),
                 ]} />
@@ -440,6 +445,27 @@ function OrderDetail({ id, viewer }: { id: string; viewer: string }) {
                     </span>
                     <span className={`text-[length:var(--type-section)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>{formatPrice(order.total)}</span>
                   </div>
+                  {order.rebatePointsPolicyVersion && !['cancelled', 'closed'].includes(order.status) && (order.rebatePointsEarned ?? 0) > 0 && (() => {
+                    const netEarned = Math.max(0, (order.rebatePointsEarned ?? 0) - (order.rebatePointsClawedBack ?? 0));
+                    const settled = order.rebateSettlementStatus === 'settled';
+                    const statusText = order.rebateSettlementStatus === 'settled'
+                      ? '已入账'
+                      : order.rebateSettlementStatus === 'pending'
+                        ? '待解冻'
+                        : order.rebateSettlementStatus === 'clawed_back'
+                          ? '已扣回'
+                          : '待确认';
+                    return (
+                      <div className="flex justify-between gap-8 text-[length:var(--type-meta)] tabular-nums">
+                        <span className="text-[var(--brand-color-text-secondary)]">
+                          {settled ? '已获 Green Points' : '预计获得 Green Points'}
+                        </span>
+                        <span className={`font-medium ${uiSurfaces.textInteractive}`}>
+                          +{formatPoints(netEarned)} Green Points · {statusText}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>

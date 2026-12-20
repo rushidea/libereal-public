@@ -39,6 +39,8 @@
   --brand-color-fill-quaternary: #f7fef9;
   --brand-color-bg-layout: #ecfdf5;
   --brand-color-bg-container: #ffffff;
+  --surface-media-scrim: rgb(0 0 0 / 60%);
+  --text-on-media: #ffffff;
   --brand-color-bg-elevated: #ffffff;
   --brand-color-border: #bbf7d0;
   --brand-color-border-secondary: #dcfce7;

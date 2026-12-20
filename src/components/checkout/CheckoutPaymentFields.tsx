@@ -391,15 +391,15 @@ export function CheckoutPaymentFields({
               </label>
               <label className="grid gap-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
                 <span>
-                  组织机构代码
+                  统一社会信用代码（税号）
                   {requireCorporateInvoice && <span className="ml-0.5 text-[var(--brand-color-error-text)]">*</span>}
                 </span>
                 <input
                   type="text"
                   value={invoiceTaxId ?? ''}
                   onChange={(event) => onInvoiceTaxIdChange(event.target.value)}
-                  placeholder="9 位组织机构代码或 18 位统一社会信用代码"
-                  aria-label="组织机构代码"
+                  placeholder="18 位统一社会信用代码（税号）"
+                  aria-label="统一社会信用代码（税号）"
                   className={`min-h-11 w-full px-3 font-mono text-[length:var(--type-body)] uppercase ${uiSurfaces.input}`}
                 />
               </label>

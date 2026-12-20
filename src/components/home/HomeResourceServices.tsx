@@ -31,7 +31,6 @@ import HomeSectionHeader from '@/components/home/HomeSectionHeader';
 import Reveal from '@/components/home/Reveal';
 import { getIcon } from '@/data/home-resources';
 import { protocolSummaries, type ProtocolSummary } from '@/data/protocols-summary';
-import { PROTOCOL_GROUPS as PROTOCOL_HOME_GROUPS, type ProtocolGroupId } from '@/data/protocol-groups';
 import { getUniquePublicTools, TOOL_LAYOUT_GROUPS, type PublicToolItem, type ToolGroupId } from '@/lib/public-tools';
 import { getToolFaviconSrc } from '@/lib/tool-favicon';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -102,7 +101,15 @@ type CompactCategoryTab = {
   label: string;
 };
 
-type ProtocolGroupFilter = 'all' | ProtocolGroupId;
+const PROTOCOL_HOME_GROUPS = [
+  { id: 'molecular', label: '分子与基因', categories: ['分子生物学', '病毒与递送'] },
+  { id: 'protein-immune', label: '蛋白与免疫', categories: ['蛋白检测', '免疫检测', '蛋白研究', '放射免疫'] },
+  { id: 'cell-imaging', label: '细胞与成像', categories: ['细胞培养', '细胞成像', '细胞结构与功能'] },
+  { id: 'single-cell-flow', label: '单细胞与分选', categories: ['细胞分析', '单细胞分析', '细胞代谢', '磁珠分选', '细胞分离'] },
+  { id: 'animal-plant', label: '动物与植物', categories: ['动物与模式生物', '植物生物学'] },
+] as const;
+
+type ProtocolGroupFilter = 'all' | (typeof PROTOCOL_HOME_GROUPS)[number]['id'];
 type ToolGroupFilter = 'all' | ToolGroupId;
 
 function isExternalHref(href: string) {

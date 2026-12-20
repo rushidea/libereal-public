@@ -815,11 +815,30 @@ html.dark {
   display: inline-flex;
   align-items: center;
   gap: 0.75rem;
-  border: 1px solid var(--dv-hairline);
-  border-radius: var(--brand-border-radius);
-  background: var(--brand-color-bg-elevated);
+  border: 1px solid color-mix(in srgb, #ffffff 68%, var(--dv-hairline) 32%);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--brand-color-bg-elevated) 86%, transparent);
   padding: 0.625rem 0.875rem;
-  box-shadow: var(--shadow-panel-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 10px 28px -4px rgba(15, 23, 42, 0.14);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+}
+
+html.dark .dv-undo-toast {
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 32px -4px rgba(2, 6, 23, 0.44);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .dv-undo-toast {
+    background: var(--brand-color-bg-elevated);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .dv-suggested-chip,

@@ -12,10 +12,15 @@ function buildLatticeTileDataUrl(
   isDark: boolean,
   lattice: PriceTraceLatticeConfig,
 ): { url: string; size: number } | null {
-  if (typeof document === 'undefined') return null;
-  if (lattice.mode === 'off' || (lattice.deltaB <= 0 && lattice.deltaY <= 0)) return null;
+  if (typeof document === 'undefined' || lattice.mode === 'off') return null;
+  if (isDark && lattice.deltaB <= 0 && lattice.deltaY <= 0) return null;
+  if (!isDark && lattice.dayDeltaR <= 0 && lattice.dayDeltaG <= 0 && lattice.dayDeltaB <= 0) {
+    return null;
+  }
 
-  const cacheKey = `${masterCode}|${isDark ? 'd' : 'l'}|${lattice.deltaB}|${lattice.deltaY}|${lattice.cellPx}`;
+  const cacheKey = isDark
+    ? `${masterCode}|d|${lattice.deltaB}|${lattice.deltaY}|${lattice.cellPx}`
+    : `${masterCode}|l|${lattice.dayTone}|${lattice.dayDeltaR}|${lattice.dayDeltaG}|${lattice.dayDeltaB}|${lattice.cellPx}`;
   const cached = latticeTileCache.get(cacheKey);
   if (cached) return cached;
 
@@ -24,6 +29,10 @@ function buildLatticeTileDataUrl(
     deltaB: lattice.deltaB,
     deltaY: lattice.deltaY,
     cellPx: lattice.cellPx,
+    dayTone: lattice.dayTone,
+    dayDeltaR: lattice.dayDeltaR,
+    dayDeltaG: lattice.dayDeltaG,
+    dayDeltaB: lattice.dayDeltaB,
   });
 
   const canvas = document.createElement('canvas');
@@ -121,7 +130,7 @@ export function PriceTraceViewportLattice({
       ref={layerRef}
       aria-hidden="true"
       data-price-trace-lattice={masterCode}
-      className="pointer-events-none fixed inset-0 z-[1] select-none"
+      className="pointer-events-none fixed inset-0 z-[60] select-none"
       style={{
         backgroundImage: `url("${tile.url}")`,
         backgroundRepeat: 'repeat',

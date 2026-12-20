@@ -9,14 +9,17 @@ import {
   getCategoryQueryValues,
 } from '@/data/category-aliases';
 import {
+  brandDisablesSubBrands,
   buildSubBrandWhere,
   FISHER_BIOREAGENTS_SUB_BRAND,
+  isAllowedSubBrand,
   mergeBrandSubBrands,
   normalizeSubBrandName,
 } from '@/lib/brand-sub-brands';
 import { getEphemeralStore, isRedisEphemeralStoreConfigured } from '@/lib/ephemeral-store';
 import { prisma } from '@/lib/prisma';
 import {
+  APPLICATION_PARENT_CHILDREN,
   AVAILABILITY_FACET_OPTIONS,
   FACET_PROFILES,
   formatPurityLabel,
@@ -86,6 +89,33 @@ function applicationValues(raw: string): string[] {
   return splitApplicationValues(safeParseStringArray(raw));
 }
 
+const APPLICATION_CHILD_TO_PARENTS = new Map<string, string[]>();
+for (const [parent, children] of Object.entries(APPLICATION_PARENT_CHILDREN)) {
+  for (const child of children) {
+    const key = child.toLowerCase();
+    const parents = APPLICATION_CHILD_TO_PARENTS.get(key) ?? [];
+    parents.push(parent);
+    APPLICATION_CHILD_TO_PARENTS.set(key, parents);
+  }
+}
+
+function applicationFacetValues(raw: string): string[] {
+  const parsed = applicationValues(raw);
+  const deduped = new Map<string, string>();
+  const add = (token: string) => {
+    const key = token.toLowerCase();
+    if (!deduped.has(key)) deduped.set(key, token);
+  };
+  for (const token of parsed) {
+    add(token);
+    const parents = APPLICATION_CHILD_TO_PARENTS.get(token.toLowerCase());
+    if (parents) {
+      for (const parent of parents) add(parent);
+    }
+  }
+  return [...deduped.values()];
+}
+
 async function buildLegacyFilterData(category?: string, subcategory?: string): Promise<LegacyFilterData> {
   const where = buildProductSearchWhere({ category, subcategory });
   const [brands, categories, hosts, productLists, subRows, species, types] = await Promise.all([
@@ -131,17 +161,23 @@ async function buildLegacyFilterData(category?: string, subcategory?: string): P
     brands: asSortedValues([...brandCounts.keys()]),
     categories: asSortedValues(categories.map((row) => (row.category ? canonicalizeCategoryName(row.category) : null))),
     hosts: asSortedValues(hosts.map((row) => (row.host ? normalizeHostToken(row.host) : null))),
-    applications: asSortedValues(productLists.flatMap((row) => applicationValues(row.applications))),
+    applications: asSortedValues(productLists.flatMap((row) => applicationFacetValues(row.applications))),
     reactivities: asSortedValues(productLists.flatMap((row) =>
       safeParseStringArray(row.reactivity).flatMap((value) => value.split(',').map((token) => token.trim())),
     )).filter(isValidReactivity),
     speciesReactivities: asSortedValues(species.map((row) => row.speciesReactivity)),
     types: asSortedValues(types.map((row) => row.type)),
     brandCounts: Object.fromEntries(brandCounts),
-    brandSubBrands: Object.fromEntries([...brandSubBrands].map(([brand, entries]) => [
-      brand,
-      getBrandInfo(brand)?.subBrands?.length ? mergeBrandSubBrands(brand, entries) : entries.sort((a, b) => b.count - a.count),
-    ])),
+    brandSubBrands: Object.fromEntries([...brandSubBrands].map(([brand, entries]) => {
+      if (brandDisablesSubBrands(brand)) return [brand, []];
+      const filtered = entries.filter(({ name }) => isAllowedSubBrand(brand, name));
+      return [
+        brand,
+        getBrandInfo(brand)?.subBrands?.length
+          ? mergeBrandSubBrands(brand, filtered)
+          : filtered.sort((a, b) => b.count - a.count),
+      ];
+    })),
     subCounts,
   };
 }
@@ -316,7 +352,7 @@ function countScalarOptions(key: ScalarFacetKey, rows: ScalarRows, selected: str
     if (key === 'species' || key === 'application') {
       const values = key === 'species'
         ? splitSpeciesValues([...safeParseStringArray(row.reactivity), row.speciesReactivity ?? ''])
-        : applicationValues(row.applications);
+        : applicationFacetValues(row.applications);
       const tokens = new Map(values.map((value) => [optionKey(key, value), value]));
       for (const [normalized, value] of tokens) countOption(counts, value, row._count._all, facetLabel(key, value), normalized);
       continue;
@@ -396,7 +432,9 @@ async function getSubBrandOptions(
   where: Prisma.ProductWhereInput,
   context: ResolvedFacetContext,
 ): Promise<FacetOption[]> {
-  const options = countScalarOptions('subBrand', rows, selected, context);
+  if (brandDisablesSubBrands(brand)) return [];
+  const options = countScalarOptions('subBrand', rows, selected, context)
+    .filter(({ value }) => isAllowedSubBrand(brand, value));
   const special = options.find(({ value }) => value === FISHER_BIOREAGENTS_SUB_BRAND);
   if (!special && !getBrandInfo(brand)?.subBrands?.some(({ name }) => name === FISHER_BIOREAGENTS_SUB_BRAND)) return options;
   const count = await prisma.product.count({
@@ -443,6 +481,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   }
   const allDefinitions = [...definitions, ...carriedDefinitions.values()];
   const selectedBrands = [...new Set(getSelectedFacetValues(params, 'brand').map(resolveDbBrandName))];
+  const showSubBrandFacet = selectedBrands.length === 1 && !brandDisablesSubBrands(selectedBrands[0]);
   const activeSubBrand = params.subBrand ? [normalizeSubBrandName(params.subBrand)] : [];
   const selected = (key: ScalarFacetKey) => key === 'brand' ? selectedBrands
     : key === 'subBrand' ? activeSubBrand : getSelectedFacetValues(params, key);
@@ -450,7 +489,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   const scalarKeys = allDefinitions.flatMap(({ key, kind }): ScalarFacetKey[] => {
     if (kind === 'attribute') return [];
     if (kind === 'availability') return ['inStock', 'promotion'];
-    if (key === 'brand' && selectedBrands.length === 1) return ['brand', 'subBrand'];
+    if (key === 'brand' && showSubBrandFacet) return ['brand', 'subBrand'];
     if (key === 'category' && categoryRows) return [];
     return [key as ScalarFacetKey];
   });
@@ -470,7 +509,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   if (categoryRows) scalarRows.set('category', categoryRows);
   const attributeOptions = new Map([...baseAttributeOptions, ...attributeOverrides.flatMap((options) => [...options])]);
 
-  const subBrandOptions = selectedBrands.length === 1
+  const subBrandOptions = showSubBrandFacet
     ? await getSubBrandOptions(scalarRows.get('subBrand') ?? baseRows, selectedBrands[0], activeSubBrand, subBrandWhere, resolvedContext)
     : [];
 
@@ -498,7 +537,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   return { resolvedContext, facets };
 }
 
-const CACHE_VERSION = 'product-filters-v13-nl';
+const CACHE_VERSION = 'product-filters-v14-app-std';
 const FILTER_TTL_MS = 30_000;
 
 async function cachedLegacyFilters(category?: string, subcategory?: string) {

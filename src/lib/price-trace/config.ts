@@ -4,12 +4,17 @@ export interface PriceTraceKeyRing {
 }
 
 export type PriceTraceLatticeMode = 'off' | 'blue-only' | 'camera-robust';
+export type PriceTraceDayTone = 'cool-mint' | 'cool-ice' | 'legacy-yellow';
 
 export interface PriceTraceLatticeConfig {
   mode: PriceTraceLatticeMode;
   deltaB: number;
   deltaY: number;
   cellPx: number;
+  dayTone: PriceTraceDayTone;
+  dayDeltaR: number;
+  dayDeltaG: number;
+  dayDeltaB: number;
 }
 
 const MIN_SECRET_LENGTH = 16;
@@ -66,14 +71,61 @@ export function getPriceTraceLatticeCellPx(env: NodeJS.ProcessEnv = process.env)
   return Math.min(20, Math.max(8, Math.round(raw)));
 }
 
+export function getPriceTraceLatticeDayTone(env: NodeJS.ProcessEnv = process.env): PriceTraceDayTone {
+  const raw = env.PRICE_TRACE_LATTICE_DAY_TONE?.trim().toLowerCase();
+  if (raw === 'cool-ice') return 'cool-ice';
+  if (raw === 'legacy-yellow') return 'legacy-yellow';
+  return 'cool-mint';
+}
+
+function clampDayDeltaOverride(rawValue: string | undefined, fallback: number): number {
+  if (rawValue === undefined || rawValue.trim() === '') return fallback;
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(16, Math.max(0, Math.round(parsed)));
+}
+
+export function getPriceTraceLatticeDayDeltas(
+  env: NodeJS.ProcessEnv = process.env,
+): { dayDeltaR: number; dayDeltaG: number; dayDeltaB: number } {
+  const tone = getPriceTraceLatticeDayTone(env);
+  let baseR = 6;
+  let baseG = 2;
+  let baseB = 0;
+
+  if (tone === 'cool-ice') {
+    baseR = 5;
+    baseG = 3;
+    baseB = 0;
+  } else if (tone === 'legacy-yellow') {
+    const dy = getPriceTraceLatticeDeltaY(env);
+    const db = getPriceTraceLatticeDeltaB(env);
+    baseR = dy;
+    baseG = dy;
+    baseB = dy + db;
+  }
+
+  return {
+    dayDeltaR: clampDayDeltaOverride(env.PRICE_TRACE_LATTICE_DAY_DELTA_R, baseR),
+    dayDeltaG: clampDayDeltaOverride(env.PRICE_TRACE_LATTICE_DAY_DELTA_G, baseG),
+    dayDeltaB: clampDayDeltaOverride(env.PRICE_TRACE_LATTICE_DAY_DELTA_B, baseB),
+  };
+}
+
 export function getPriceTraceLatticeConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): PriceTraceLatticeConfig {
+  const dayTone = getPriceTraceLatticeDayTone(env);
+  const { dayDeltaR, dayDeltaG, dayDeltaB } = getPriceTraceLatticeDayDeltas(env);
   return {
     mode: getPriceTraceLatticeMode(env),
     deltaB: getPriceTraceLatticeDeltaB(env),
     deltaY: getPriceTraceLatticeDeltaY(env),
     cellPx: getPriceTraceLatticeCellPx(env),
+    dayTone,
+    dayDeltaR,
+    dayDeltaG,
+    dayDeltaB,
   };
 }
 

@@ -4,16 +4,14 @@ import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { Mail, MessageCircle } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { SERVICE_EMAILS } from '@/data/serviceEmails';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 
-export const metadata: Metadata = {
-  title: '联系我们',
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: '联系我们：产品咨询、技术支持与商务合作',
   description:
-    '联系 LIBEREAL 生物试剂采购平台，获取产品咨询、技术支持与商务合作信息。电子邮件 support@libereal.cn，工作日快速响应。',
-  alternates: {
-    canonical: canonicalSiteUrl('/contact'),
-  },
-};
+    '联系 LIBEREAL 生物试剂采购平台，获取产品货号询价、实验技术支持、订单履约协助与供应商直供合作对接。服务邮箱 support@libereal.cn，工作日快速响应。',
+  path: '/contact',
+});
 
 export default function ContactPage() {
   return (

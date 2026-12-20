@@ -2,7 +2,7 @@ import { productCategories } from './categories';
 import { brandPageHref, getBrandDisplayName } from './brands';
 import { researchTrendNavigation } from './research-trends-navigation';
 import { scenesNavGroups } from './scenes-navigation';
-import { PROTOCOL_GROUPS } from './protocol-groups';
+import { PROTOCOL_DISCIPLINE_GROUPS } from './protocol-taxonomy';
 import { BUFFER_CATEGORY_ORDER } from './buffer-categories';
 import { getUniquePublicTools, groupPublicTools, type ToolGroupId } from '@/lib/public-tools';
 
@@ -177,7 +177,7 @@ const sceneResourceLinks: SiteNavigationLink[] = scenesNavGroups.flatMap((group)
   })),
 );
 
-const protocolGroupLinks: SiteNavigationLink[] = PROTOCOL_GROUPS.map((group) => ({
+const protocolGroupLinks: SiteNavigationLink[] = PROTOCOL_DISCIPLINE_GROUPS.map((group) => ({
   id: `protocol-group-${group.id}`,
   label: group.label,
   href: `/protocols?group=${encodeURIComponent(group.id)}`,

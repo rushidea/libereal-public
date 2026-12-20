@@ -6,16 +6,15 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import LegalContentRenderer from '@/components/legal/LegalContentRenderer';
 import { LEGAL_DOCUMENT_CONTENTS } from '@/data/legal-content';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-export const metadata: Metadata = {
-  title: '网站使用条款',
-  description: 'LIBEREAL 网站使用条款，规范用户访问与使用本平台的行为。',
-  alternates: {
-    canonical: canonicalSiteUrl('/terms'),
-  },
-};
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: 'LIBEREAL 网站使用条款与用户规范',
+  description:
+    'LIBEREAL 网站使用条款，明确用户访问科研资料、使用免费计算工具、提交产品询价及管理账号时的权利义务、数据合规要求与平台服务规范。',
+  path: '/terms',
+});
 
 export default function TermsPage() {
   const content = LEGAL_DOCUMENT_CONTENTS['site-terms'];

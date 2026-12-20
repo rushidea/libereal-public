@@ -534,6 +534,23 @@ export function getTestDb(): Database.Database {
     );
     CREATE INDEX IF NOT EXISTS Product_deletedAt_idx ON Product(deletedAt);
     CREATE INDEX IF NOT EXISTS Product_isListed_deletedAt_idx ON Product(isListed, deletedAt);
+    CREATE TABLE IF NOT EXISTS ProductImage (
+      id TEXT NOT NULL PRIMARY KEY,
+      productId TEXT NOT NULL,
+      url TEXT NOT NULL,
+      application TEXT,
+      applicationRaw TEXT,
+      caption TEXT,
+      kind TEXT NOT NULL DEFAULT 'validation',
+      source TEXT,
+      sortOrder INTEGER NOT NULL DEFAULT 0,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL,
+      FOREIGN KEY (productId) REFERENCES Product(id) ON DELETE CASCADE ON UPDATE CASCADE
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS ProductImage_productId_url_key ON ProductImage(productId, url);
+    CREATE INDEX IF NOT EXISTS ProductImage_productId_sortOrder_idx ON ProductImage(productId, sortOrder);
+    CREATE INDEX IF NOT EXISTS ProductImage_productId_application_sortOrder_idx ON ProductImage(productId, application, sortOrder);
     CREATE TABLE IF NOT EXISTS ProductVariant (
       id TEXT PRIMARY KEY,
       productId TEXT NOT NULL,
@@ -1228,6 +1245,7 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM ProductPriceBreak;
     DELETE FROM ProductAttribute;
     DELETE FROM ProductVariant;
+    DELETE FROM ProductImage;
     DELETE FROM Product;
     DELETE FROM ProductCategory;
     DELETE FROM Brand;

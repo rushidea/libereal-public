@@ -17,8 +17,8 @@ import SupportTabs from '@/components/support/SupportTabs';
 import SupportCategoryPills from '@/components/support/SupportCategoryPills';
 import SupportResourceGrid from '@/components/support/SupportResourceGrid';
 import SupportFaqPanel from '@/components/support/SupportFaqPanel';
-import { protocolSummaries, protocolCategories } from '@/data/protocols-summary';
-import { bufferSummaries, bufferCategories } from '@/data/buffers-summary';
+import { matchesProtocolQuery, protocolSummaries, protocolCategories } from '@/data/protocols-summary';
+import { bufferSummaries, bufferCategories, matchesBufferQuery } from '@/data/buffers-summary';
 import { getProtocolById } from '@/data/protocols-detail';
 import { getBufferById } from '@/data/buffers-detail';
 import { uiSurfaces } from '@/lib/ui-surfaces';
@@ -100,19 +100,13 @@ function SupportContent() {
 
   const filteredProtocols = protocolSummaries.filter((p) => {
     const matchCategory = selectedCategory === '全部' || p.category === selectedCategory;
-    const matchSearch =
-      !searchQuery ||
-      p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.description.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchSearch = matchesProtocolQuery(p, searchQuery);
     return matchCategory && matchSearch;
   });
 
   const filteredBuffers = bufferSummaries.filter((b) => {
     const matchCategory = selectedCategory === '全部' || b.category === selectedCategory;
-    const matchSearch =
-      !searchQuery ||
-      b.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      b.description.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchSearch = matchesBufferQuery(b, searchQuery);
     return matchCategory && matchSearch;
   });
 

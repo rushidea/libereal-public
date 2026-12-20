@@ -6,15 +6,14 @@ import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 
-export const metadata: Metadata = {
-  title: 'Cookie 政策',
-  description: 'LIBEREAL Cookie 政策，说明我们如何使用 Cookie 及类似技术。',
-  alternates: {
-    canonical: canonicalSiteUrl('/cookies'),
-  },
-};
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: 'Cookie 政策与浏览器偏好设置说明',
+  description:
+    'LIBEREAL Cookie 政策，说明本站如何出于登录会话维持、安全防护、界面主题偏好与设备适配等必要用途使用 Cookie 及浏览器本地存储技术。',
+  path: '/cookies',
+});
 
 export default function CookiesPage() {
   return (

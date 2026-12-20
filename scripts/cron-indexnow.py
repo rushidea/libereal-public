@@ -14,10 +14,12 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ORIGIN = "https://libereal.cn"
+DEFAULT_PAGES_SITEMAP_URL = "http://127.0.0.1:3000/sitemaps/pages.xml"
 INDEXNOW_ENDPOINT = "https://api.indexnow.org/indexnow"
 BAIDU_ENDPOINT = "http://data.zz.baidu.com/urls"
 BING_SUBMIT_URL_BATCH_ENDPOINT = "https://ssl.bing.com/webmaster/api.svc/json/SubmitUrlbatch"
@@ -53,7 +55,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--include-pages",
         action="store_true",
-        help="Include core static landing pages and categories in the submission batch.",
+        help="Include pages from pages.xml (falling back to core landing pages) in the submission batch.",
+    )
+    parser.add_argument(
+        "--pages-sitemap-url",
+        default=DEFAULT_PAGES_SITEMAP_URL,
+        help="URL used to fetch pages.xml when --include-pages is enabled.",
     )
     parser.add_argument(
         "--no-write-key-file",
@@ -235,6 +242,27 @@ def core_landing_urls() -> list[str]:
     return [f"{ORIGIN}{path}" for path in CORE_LANDING_PATHS]
 
 
+def fetch_pages_sitemap_urls(sitemap_url: str = DEFAULT_PAGES_SITEMAP_URL, timeout: int = 30) -> list[str]:
+    try:
+        with urllib.request.urlopen(sitemap_url, timeout=timeout) as resp:
+            xml_text = resp.read().decode("utf-8", "replace")
+        root = ET.fromstring(xml_text)
+        ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+        urls: list[str] = []
+        seen: set[str] = set()
+        for loc in root.findall(".//sm:loc", ns):
+            url = (loc.text or "").strip()
+            if not url.startswith(ORIGIN) or url in seen:
+                continue
+            seen.add(url)
+            urls.append(url)
+        if urls:
+            return urls
+    except Exception:
+        pass
+    return core_landing_urls()
+
+
 def merge_unique_urls(*groups: list[str], limit: int = URL_LIMIT) -> list[str]:
     seen: set[str] = set()
     merged: list[str] = []
@@ -285,7 +313,11 @@ def main() -> int:
         write_key_file(public_dir / "indexnow-key.txt", key)
         write_key_file(public_dir / f"{key}.txt", key)
     product_urls = list_recent_urls(db_path)
-    urls = merge_unique_urls(core_landing_urls(), product_urls) if args.include_pages else product_urls
+    if args.include_pages:
+        page_urls = fetch_pages_sitemap_urls(args.pages_sitemap_url)
+        urls = merge_unique_urls(page_urls, product_urls)
+    else:
+        urls = product_urls
     result = {
         "ok": True,
         "urlCount": len(urls),

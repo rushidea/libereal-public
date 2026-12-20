@@ -2,27 +2,53 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Activity, ArrowLeft, CheckCircle2, Dna, Droplets, Library, LineChart, ListChecks, Microscope, Package, Wrench } from 'lucide-react';
+import {
+  Activity,
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  Compass,
+  Dna,
+  Droplets,
+  FileText,
+  FlaskConical,
+  Library,
+  LineChart,
+  ListChecks,
+  Microscope,
+  Package,
+  Sparkles,
+  Wrench,
+} from 'lucide-react';
 import AdaptiveHeaderWithProductSearch from '@/components/AdaptiveHeaderWithProductSearch';
 import JsonLd from '@/components/JsonLd';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
+import { getSchematicForProtocol, type ProtocolSchematicEntry } from '@/components/protocols/schematics';
 import SceneAnchorScroll from '@/components/scenes/SceneAnchorScroll';
+import SceneBufferRecipesPanel from '@/components/scenes/SceneBufferRecipesPanel';
 import SceneBundleSelector from '@/components/scenes/SceneBundleSelector';
-import SceneHashLink from '@/components/scenes/SceneHashLink';
+import SceneCoreMerchandising from '@/components/scenes/SceneCoreMerchandising';
 import SceneDifficultyWorkbench from '@/components/scenes/SceneDifficultyWorkbench';
-import SceneElisaCalculator from '@/components/scenes/SceneElisaCalculator';
-import SceneFlowSpectrumViewer from '@/components/scenes/SceneFlowSpectrumViewer';
+import SceneEmbeddedToolsPanel from '@/components/scenes/SceneEmbeddedToolsPanel';
+import SceneHashLink from '@/components/scenes/SceneHashLink';
+import { SceneMerchandisingProvider } from '@/components/scenes/SceneMerchandisingProvider';
 import ScenePrepListBuilder from '@/components/scenes/ScenePrepListBuilder';
 import SceneProductDecisionHub from '@/components/scenes/SceneProductDecisionHub';
 import SceneResourceExplorer from '@/components/scenes/SceneResourceExplorer';
+import SceneStageNavBar, { type SceneStageNavItem } from '@/components/scenes/SceneStageNavBar';
 import SceneWorkflowNavigator from '@/components/scenes/SceneWorkflowNavigator';
 import SiteFooter from '@/components/SiteFooter';
+import { experimentFaqCategories } from '@/data/experiment-faqs';
+import { getSceneWorkbenchLinks } from '@/data/knowledge-cross-links';
+import { getSceneCampaignBanner } from '@/data/scene-campaign-banners';
 import { getSceneBySlug, scenes } from '@/data/scenes';
-import { buildBreadcrumbListJsonLd } from '@/lib/seo/json-ld';
 import { getSceneTheme } from '@/lib/scene-theme';
 import { getSceneUiCopy } from '@/lib/scene-ui-copy';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildBreadcrumbListJsonLd } from '@/lib/seo/json-ld';
+import { buildSeoPageMetadata, enrichSeoDescription } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+import { getAllWechatArticleMetas } from '@/lib/wechat-articles';
 
 const heroIconsBySlug: Record<string, Array<typeof Package>> = {
   elisa: [Package, LineChart, Wrench],
@@ -32,16 +58,11 @@ const heroIconsBySlug: Record<string, Array<typeof Package>> = {
   'small-animal-imaging': [Microscope, Activity, LineChart, Wrench],
   'molecular-biology': [Dna, ListChecks, Wrench],
   'western-blot': [Package, ListChecks, Wrench],
-};
-
-const heroFocusRingBySlug: Record<string, string> = {
-  elisa: 'focus-visible:ring-green-500/70',
-  ihc: 'focus-visible:ring-rose-500/70',
-  immunofluorescence: 'focus-visible:ring-purple-500/70',
-  'flow-cytometry': 'focus-visible:ring-amber-500/70',
-  'small-animal-imaging': 'focus-visible:ring-sky-500/70',
-  'molecular-biology': 'focus-visible:ring-cyan-500/70',
-  'western-blot': 'focus-visible:ring-blue-500/70',
+  'viral-delivery-lnp': [Dna, Package, ListChecks, Wrench],
+  'protein-biophysics-tpd': [FlaskConical, LineChart, ListChecks, Wrench],
+  'cell-metabolism-death': [Activity, Droplets, LineChart, Wrench],
+  'neuroscience-model-organisms': [Microscope, Activity, ListChecks, Wrench],
+  'plant-biology': [Dna, Droplets, LineChart, Wrench],
 };
 
 function HeroHighlightCard({
@@ -57,15 +78,18 @@ function HeroHighlightCard({
 }) {
   const icons = heroIconsBySlug[sceneSlug] ?? [Package, LineChart, Wrench];
   const StepIcon = icons[index] ?? CheckCircle2;
-  const focusRing = heroFocusRingBySlug[sceneSlug] ?? 'focus-visible:ring-[var(--brand-color-border)]/70';
   const inner = (
     <>
-      <span className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full ${theme.stepBadge}`}>
-        <StepIcon className={`h-4 w-4 ${theme.stepIcon}`} />
+      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-brand-sm ${theme.stepBadge}`}>
+        <StepIcon className={`h-4 w-4 ${theme.stepIcon}`} aria-hidden="true" />
       </span>
-      <div>
-        <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{highlight.title}</p>
-        <p className="mt-1 text-[length:var(--type-body)] leading-relaxed text-[var(--brand-color-text-tertiary)]">{highlight.description}</p>
+      <div className="min-w-0">
+        <p className={`text-[length:var(--type-card-title-compact)] font-medium ${uiSurfaces.titleText}`}>
+          {highlight.title}
+        </p>
+        <p className={`mt-1 text-[length:var(--type-card-meta)] leading-relaxed ${uiSurfaces.textSecondary}`}>
+          {highlight.description}
+        </p>
       </div>
     </>
   );
@@ -74,14 +98,18 @@ function HeroHighlightCard({
     return (
       <SceneHashLink
         href={highlight.href}
-        className={`flex gap-3 rounded-xl bg-white/90 p-3 shadow-sm transition hover:bg-white hover:shadow-md focus-visible:outline-none focus-visible:ring-2 ${focusRing}`}
+        className={`flex min-h-[44px] gap-3 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-panel)] p-3 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
       >
         {inner}
       </SceneHashLink>
     );
   }
 
-  return <div className="flex gap-3 rounded-xl bg-white/90 p-3 shadow-sm">{inner}</div>;
+  return (
+    <div className="flex gap-3 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-panel)] p-3">
+      {inner}
+    </div>
+  );
 }
 
 export function generateStaticParams() {
@@ -108,20 +136,31 @@ const sceneDescriptionBySlug: Record<string, string> = {
   'proteomics-mass-spec': '蛋白组学与质谱分析工作台：样本制备、酶解脱盐、质谱数据分析、公共数据库和候选验证。',
   'molecular-biology': '分子生物学工作台：核酸提取、PCR/qPCR、克隆转染、材料准备与疑难排查。',
   'western-blot': 'Western Blot 实验工作台：抗体选型、材料准备与疑难排查。',
+  'viral-delivery-lnp': '病毒包装与核酸递送工作台：载体选型、材料准备、质量控制与采购支持。',
+  'protein-biophysics-tpd': '蛋白互作与靶向降解工作台：亲和动力学测定、靶向降解验证、蛋白纯化和热稳定性表征。',
+  'cell-metabolism-death': '细胞代谢与死亡机制工作台：线粒体能量代谢、铁死亡检测、自噬流和细胞衰老表型分析。',
+  'neuroscience-model-organisms': '神经科学与模式生物工作台：原代神经培养、脑立体定位、脑片电生理和模式生物研究。',
+  'plant-biology': '植物分子与生理实验工作台：原生质体转化、农杆菌转化、核酸提取和叶绿素荧光检测。',
 };
 
 export async function generateMetadata({ params }: ScenePageProps): Promise<Metadata> {
   const { slug } = await params;
   const scene = getSceneBySlug(slug);
   if (!scene) return {};
-  const description = sceneDescriptionBySlug[slug] ?? `${scene.title} 配套采购、疑难协助与询价支持。`;
-  return {
-    title: `${scene.title} 应用场景`,
+  const rawDescription = sceneDescriptionBySlug[slug] ?? `${scene.title} 配套采购、疑难协助与询价支持。`;
+  const description = enrichSeoDescription(
+    rawDescription,
+    '整合标准实验流程、缓冲液配方、科研计算工具与相关试剂选型支持，助力高效推进课题实验。',
+  );
+  return buildSeoPageMetadata({
+    title: `${scene.title}科研应用场景与实验工作台`,
     description,
-    alternates: {
-      canonical: canonicalSiteUrl(`/scenes/${scene.slug}`),
-    },
-  };
+    path: `/scenes/${scene.slug}`,
+  });
+}
+
+function normalizeFaqKey(question: string): string {
+  return question.replace(/[\s？?。.,，！!]/g, '').toLowerCase();
 }
 
 export default async function ScenePage({ params }: ScenePageProps) {
@@ -134,12 +173,78 @@ export default async function ScenePage({ params }: ScenePageProps) {
   const ui = getSceneUiCopy(scene.slug);
   const heroHeading = ui.heroTitle ?? scene.title;
   const isWorkbench = Boolean(ui.workflow && ui.decisions);
-  const scrollSectionClass = '';
   const isElisa = scene.slug === 'elisa';
   const isFlowCytometry = scene.slug === 'flow-cytometry';
 
+  const workbench = getSceneWorkbenchLinks(scene.slug);
+  const campaignBanner = getSceneCampaignBanner(scene.slug);
+
+  // Deduplicate SVG schematics referenced by this scene
+  const seenSchematicIds = new Set<string>();
+  const sceneSchematics: ProtocolSchematicEntry[] = [];
+  for (const protocolId of workbench.schematicProtocolIds) {
+    const entry = getSchematicForProtocol(protocolId);
+    if (!entry || seenSchematicIds.has(entry.id)) continue;
+    seenSchematicIds.add(entry.id);
+    sceneSchematics.push(entry);
+    if (sceneSchematics.length >= 2) break;
+  }
+
+  // Match curated WeChat deep-dive articles for this scene
+  const allWechatArticles = getAllWechatArticleMetas();
+  const articleMap = new Map(allWechatArticles.map((article) => [article.slug, article]));
+  const matchedArticles = workbench.wechatArticleSlugs
+    .map((articleSlug) => articleMap.get(articleSlug))
+    .filter((article): article is NonNullable<typeof article> => Boolean(article));
+
+  // Merge scene FAQs with matched experiment FAQ category (deduplicated)
+  const seenFaqKeys = new Set<string>();
+  const mergedFaqs: { question: string; answer: string }[] = [];
+  for (const faq of scene.faqs) {
+    const key = normalizeFaqKey(faq.question);
+    if (seenFaqKeys.has(key)) continue;
+    seenFaqKeys.add(key);
+    mergedFaqs.push({ question: faq.question, answer: faq.answer });
+  }
+  if (workbench.experimentFaqCategoryId) {
+    const faqCategory = experimentFaqCategories.find(
+      (cat) => cat.id === workbench.experimentFaqCategoryId,
+    );
+    if (faqCategory) {
+      for (const faq of faqCategory.faqs) {
+        const key = normalizeFaqKey(faq.q);
+        if (seenFaqKeys.has(key)) continue;
+        seenFaqKeys.add(key);
+        mergedFaqs.push({ question: faq.q, answer: faq.a });
+      }
+    }
+  }
+
+  const hasRecipesOrTools = workbench.buffers.length > 0 || workbench.embeddedTools.length > 0;
+  const embeddedAnchorId = isElisa
+    ? 'elisa-calculator'
+    : isFlowCytometry
+      ? 'spectrum-viewer'
+      : undefined;
+
+  const stageNavItems: SceneStageNavItem[] = [];
+  if (isWorkbench && ui.workflow) {
+    stageNavItems.push({ id: 'workflow', label: '实验流程' });
+  }
+  if (isWorkbench && ui.decisions) {
+    stageNavItems.push({ id: 'product-decisions', label: '选型决策' });
+  }
+  if (hasRecipesOrTools) {
+    stageNavItems.push({ id: 'recipes-tools', label: '配方与工具' });
+  }
+  if (isWorkbench) {
+    stageNavItems.push({ id: 'prep-assistant', label: '备货清单' });
+    stageNavItems.push({ id: 'difficulty', label: '疑难排障' });
+    stageNavItems.push({ id: 'support', label: '延伸资料' });
+  }
+
   return (
-    <div className={`relative isolate min-h-screen overflow-hidden flex flex-col ${theme.pageBg}`}>
+    <div className={`relative isolate flex min-h-screen flex-col overflow-x-clip ${theme.pageBg}`}>
       <JsonLd
         data={buildBreadcrumbListJsonLd([
           { name: '首页', path: '/' },
@@ -147,108 +252,241 @@ export default async function ScenePage({ params }: ScenePageProps) {
           { name: scene.title },
         ])}
       />
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 top-[42%] z-0 bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(245,243,255,0.78)_38%,rgba(221,214,254,1)_100%)] dark:bg-[linear-gradient(180deg,rgba(76,29,149,0)_0%,rgba(76,29,149,0.34)_38%,rgba(49,46,129,0.62)_100%)]"
-        aria-hidden
-      />
       {isWorkbench ? <SceneAnchorScroll /> : null}
       <AdaptiveHeaderWithProductSearch showNav />
-      <main className="relative z-10 flex-1 mx-auto w-full max-w-6xl px-4 py-8 pb-24 lg:pb-10">
-        <div className="mb-5">
-          <Link href="/" className={`inline-flex items-center gap-1 text-[length:var(--type-body)] text-[var(--brand-color-text-tertiary)] ${theme.backLinkHover}`}>
-            <ArrowLeft className="h-4 w-4" />
-            返回首页
-          </Link>
-        </div>
+      <main className="relative z-10 mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 sm:px-6 sm:py-8 lg:pb-12">
+        <nav aria-label="面包屑导航" className="mb-4">
+          <ol className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+            <li>
+              <Link
+                href="/"
+                className={`inline-flex min-h-[44px] items-center px-1 transition-colors hover:text-[var(--brand-color-text-interactive)] sm:min-h-[32px] ${uiSurfaces.focusRing}`}
+              >
+                首页
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li>
+              <Link
+                href="/scenes"
+                className={`inline-flex min-h-[44px] items-center px-1 transition-colors hover:text-[var(--brand-color-text-interactive)] sm:min-h-[32px] ${uiSurfaces.focusRing}`}
+              >
+                应用与场景
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li aria-current="page" className={`font-medium ${uiSurfaces.titleText}`}>
+              {scene.title}
+            </li>
+          </ol>
+        </nav>
 
-        <section data-light-tier="hero" className={`relative mb-6 overflow-hidden rounded-[var(--brand-border-radius)] border shadow-sm ${theme.heroBorder} ${uiSurfaces.lightHero}`}>
+        <section
+          data-light-tier="hero"
+          className={`relative mb-6 overflow-hidden rounded-brand-lg border border-[var(--surface-border)] bg-[var(--surface-panel)] ${uiSurfaces.lightHero}`}
+        >
           {theme.heroIllustration ? (
             <div className="relative z-10 grid gap-0 lg:grid-cols-[1.1fr_0.9fr]">
-              <div className="relative min-h-[320px] lg:min-h-[360px]">
+              <div className="relative min-h-[300px] bg-[var(--surface-muted)] lg:min-h-[360px]">
                 <Image
                   src={theme.heroIllustration}
-                  alt={scene.slug === 'elisa'
-                    ? '科研人员使用多道移液器向 ELISA 微孔板加样'
-                    : `${scene.title}实验场景示意图`}
+                  alt={
+                    scene.slug === 'elisa'
+                      ? '科研人员使用多道移液器向 ELISA 微孔板加样'
+                      : `${scene.title}实验场景示意图`
+                  }
                   fill
                   priority
                   className={`object-cover ${uiSurfaces.lightMediaHero}`}
                   sizes="(max-width: 1024px) 100vw, 55vw"
                 />
-                <div className="relative z-10 flex min-h-[320px] flex-col justify-start p-4 sm:min-h-[360px] sm:p-5">
-                  <div className={`max-w-sm rounded-xl border p-3.5 backdrop-blur-sm sm:p-4 ${theme.heroGlassPanel}`}>
-                    <div className={`mb-2 inline-flex w-fit items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-2.5 py-0.5 text-[length:var(--type-meta)] font-medium ${theme.heroGlassEyebrow}`}>
-                      <Icon className="h-3.5 w-3.5" />
-                      {scene.eyebrow}
+                <div className="relative z-10 flex min-h-[300px] flex-col justify-end p-4 sm:min-h-[360px] sm:p-5">
+                  <div className={`max-w-md rounded-brand-lg border p-4 ${theme.heroGlassPanel}`}>
+                    <div
+                      className={`mb-2 inline-flex w-fit items-center gap-1.5 text-[length:var(--type-card-meta)] font-medium ${theme.heroGlassEyebrow}`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{scene.eyebrow}</span>
                     </div>
-                    <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${theme.heroGlassTitle}`}>{heroHeading}</h1>
-                    <p className={`mt-1.5 line-clamp-2 text-[length:var(--type-body)] leading-relaxed ${theme.heroGlassSummary}`}>{scene.summary}</p>
+                    <h1
+                      className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.headingBalance} ${theme.heroGlassTitle}`}
+                    >
+                      {heroHeading}
+                    </h1>
+                    <p className={`mt-1.5 line-clamp-2 text-[length:var(--type-card-body)] leading-relaxed ${theme.heroGlassSummary}`}>
+                      {scene.summary}
+                    </p>
                   </div>
                 </div>
               </div>
 
-              <div className={`relative border-t border-[var(--brand-color-border)]/80 p-5 sm:p-6 backdrop-blur-[1px] lg:border-l lg:border-t-0 ${theme.heroAsideBg}`}>
+              <div
+                className={`relative border-t border-[var(--surface-border)] p-5 sm:p-6 lg:border-l lg:border-t-0 ${theme.heroAsideBg}`}
+              >
                 <div
-                  className={`pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat ${uiSurfaces.lightMediaHero}`}
+                  className={`pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat opacity-40 ${uiSurfaces.lightMediaHero}`}
                   style={{ backgroundImage: `url(${theme.heroImage})` }}
-                  aria-hidden
+                  aria-hidden="true"
                 />
-                <div className={`pointer-events-none absolute inset-0 ${theme.heroOverlay}`} aria-hidden />
-                <div className="relative z-10 space-y-3">
+                <div className={`pointer-events-none absolute inset-0 ${theme.heroOverlay}`} aria-hidden="true" />
+                <div className="relative z-10 space-y-2.5">
                   {ui.heroHighlights.map((highlight, index) => (
-                    <HeroHighlightCard key={highlight.title} highlight={highlight} theme={theme} index={index} sceneSlug={scene.slug} />
+                    <HeroHighlightCard
+                      key={highlight.title}
+                      highlight={highlight}
+                      theme={theme}
+                      index={index}
+                      sceneSlug={scene.slug}
+                    />
                   ))}
                 </div>
               </div>
             </div>
           ) : (
-            <>
-              <div
-                className={`pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat ${uiSurfaces.lightMediaHero}`}
-                style={{ backgroundImage: `url(${theme.heroImage})` }}
-                aria-hidden
-              />
-              <div className={`pointer-events-none absolute inset-0 ${theme.heroOverlay}`} aria-hidden />
-              <div className="relative z-10 grid gap-0 lg:grid-cols-[1.1fr_0.9fr]">
-                <div className="p-5 sm:p-6">
-                  <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-6">
-                    <div className="min-w-0 flex-1">
-                      <div className={`mb-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[length:var(--type-body)] font-medium ${scene.accentClass}`}>
-                        <Icon className="h-4 w-4" />
-                        {scene.eyebrow}
-                      </div>
-                      <h1 className="text-[var(--brand-color-text)] text-[length:var(--type-display-mobile)] sm:text-[length:var(--type-display)] leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] font-medium libereal-heading-balance">{heroHeading}</h1>
-                      <p className="mt-3 max-w-2xl text-[length:var(--type-body)] leading-relaxed text-[var(--brand-color-text-secondary)]">{scene.summary}</p>
-                    </div>
-                  </div>
+            <div className="relative z-10 grid gap-0 lg:grid-cols-[1.1fr_0.9fr]">
+              <div className="p-5 sm:p-6">
+                <div className={`mb-3 inline-flex items-center gap-2 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{scene.eyebrow}</span>
                 </div>
-
-                <div className={`border-t border-[var(--brand-color-border)]/80 p-5 sm:p-6 backdrop-blur-[1px] lg:border-l lg:border-t-0 ${theme.heroAsideBg}`}>
-                  <div className="space-y-3">
-                    {ui.heroHighlights.map((highlight, index) => (
-                      <HeroHighlightCard key={highlight.title} highlight={highlight} theme={theme} index={index} sceneSlug={scene.slug} />
-                    ))}
-                  </div>
+                <h1
+                  className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}
+                >
+                  {heroHeading}
+                </h1>
+                <p className={`mt-3 max-w-2xl text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
+                  {scene.summary}
+                </p>
+              </div>
+              <div className={`border-t border-[var(--surface-border)] p-5 sm:p-6 lg:border-l lg:border-t-0 ${theme.heroAsideBg}`}>
+                <div className="space-y-2.5">
+                  {ui.heroHighlights.map((highlight, index) => (
+                    <HeroHighlightCard
+                      key={highlight.title}
+                      highlight={highlight}
+                      theme={theme}
+                      index={index}
+                      sceneSlug={scene.slug}
+                    />
+                  ))}
                 </div>
               </div>
-            </>
+            </div>
           )}
         </section>
 
+        <SceneStageNavBar items={stageNavItems} />
+
+        <SceneMerchandisingProvider sceneSlug={scene.slug}>
         {isWorkbench && ui.workflow ? (
-          <div id="workflow" className={scrollSectionClass}>
+          <div id="workflow" className="scroll-mt-[calc(var(--site-header-height)+4.5rem)]">
             <SceneWorkflowNavigator workflow={scene.workflow} theme={theme} ui={ui.workflow} />
           </div>
         ) : null}
 
-        {isElisa && ui.calculatorGuide ? (
-          <div id="elisa-calculator" className={scrollSectionClass}>
-            <SceneElisaCalculator theme={theme} guide={ui.calculatorGuide} />
-          </div>
+        {sceneSchematics.length > 0 || workbench.protocols.length > 0 ? (
+          <section className="mb-8 space-y-4">
+            {sceneSchematics.map((schematic, idx) => (
+              <details
+                key={schematic.id}
+                open={idx === 0}
+                className={`group rounded-brand-lg p-4 sm:p-5 ${uiSurfaces.panel}`}
+              >
+                <summary
+                  className={`flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden ${uiSurfaces.focusRing}`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Compass
+                        className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
+                        aria-hidden="true"
+                      />
+                      <h2
+                        className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] ${uiSurfaces.titleText}`}
+                      >
+                        {schematic.title}
+                      </h2>
+                    </div>
+                    {schematic.subtitle ? (
+                      <p className={`mt-1 text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
+                        {schematic.subtitle}
+                      </p>
+                    ) : null}
+                  </div>
+                  <span className={`inline-flex shrink-0 items-center gap-1 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.textInteractive}`}>
+                    <span className="group-open:hidden">展开示意</span>
+                    <span className="hidden group-open:inline">收起示意</span>
+                    <ChevronDown
+                      className="h-4 w-4 transition-transform group-open:rotate-180"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </summary>
+
+                <div className="mt-4">
+                  <div className="overflow-x-auto rounded-brand border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] p-2.5 sm:p-3.5">
+                    <div className="min-w-[540px] sm:min-w-0">{schematic.renderSvg()}</div>
+                  </div>
+                  <p className={`mt-1.5 text-[length:var(--type-card-meta)] sm:hidden ${uiSurfaces.textQuaternary}`}>
+                    手机竖屏可左右滑动查看完整矢量细节
+                  </p>
+                  {schematic.caption ? (
+                    <p className={`mt-2 text-[length:var(--type-card-meta)] leading-[1.55] ${uiSurfaces.textSecondary}`}>
+                      {schematic.caption}
+                    </p>
+                  ) : null}
+                </div>
+              </details>
+            ))}
+
+            {workbench.protocols.length > 0 ? (
+              <div className={`rounded-brand-lg p-4 sm:p-5 ${uiSurfaces.panel}`}>
+                <div className="mb-3 flex items-center gap-2">
+                  <BookOpen
+                    className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
+                    aria-hidden="true"
+                  />
+                  <h2
+                    className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}
+                  >
+                    相关标准适用方案
+                  </h2>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {workbench.protocols.map((protocol) => (
+                    <Link
+                      key={protocol.id}
+                      href={`/protocols/${protocol.id}`}
+                      className={`group flex min-h-[44px] flex-col justify-between gap-2 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+                    >
+                      <span className={`text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}>
+                        {protocol.title}
+                      </span>
+                      <span className="flex items-center justify-between gap-2">
+                        <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
+                          {protocol.category} · {protocol.difficulty}
+                        </span>
+                        <ArrowRight
+                          className="h-3.5 w-3.5 shrink-0 text-[var(--brand-color-text-secondary)] motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 group-hover:text-[var(--brand-color-text-interactive)]"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </section>
         ) : null}
 
+        <SceneCoreMerchandising
+          sceneSlug={scene.slug}
+          sceneTitle={scene.title}
+          campaignBanner={campaignBanner}
+        />
+
         {isWorkbench && ui.decisions ? (
-          <div id="product-decisions" className={scrollSectionClass}>
+          <div id="product-decisions" className="scroll-mt-[calc(var(--site-header-height)+4.5rem)]">
             <SceneProductDecisionHub
               decisionPoints={scene.decisionPoints}
               fallbackProductLinks={scene.productLinks}
@@ -258,25 +496,89 @@ export default async function ScenePage({ params }: ScenePageProps) {
           </div>
         ) : null}
 
-        {isFlowCytometry ? (
-          <div id="spectrum-viewer" className={scrollSectionClass}>
-            <SceneFlowSpectrumViewer theme={theme} />
-          </div>
+        {hasRecipesOrTools ? (
+          <section id="recipes-tools" className="mb-8 scroll-mt-[calc(var(--site-header-height)+4.5rem)] space-y-5">
+            <div className="flex items-center gap-2">
+              <FlaskConical
+                className="h-5 w-5 shrink-0 text-[var(--brand-color-text-interactive)]"
+                aria-hidden="true"
+              />
+              <h2
+                className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}
+              >
+                配方与工具
+              </h2>
+            </div>
+
+            {workbench.buffers.length > 0 ? (
+              <SceneBufferRecipesPanel buffers={workbench.buffers} />
+            ) : null}
+
+            {workbench.embeddedTools.length > 0 ? (
+              <div id={embeddedAnchorId} className="scroll-mt-[calc(var(--site-header-height)+4.5rem)]">
+                <SceneEmbeddedToolsPanel
+                  toolIds={workbench.embeddedTools}
+                  elisaGuide={isElisa ? ui.calculatorGuide : undefined}
+                />
+              </div>
+            ) : null}
+          </section>
         ) : null}
 
-        <div id={isWorkbench ? 'prep-assistant' : undefined} className={isWorkbench ? scrollSectionClass : undefined}>
+        <div id={isWorkbench ? 'prep-assistant' : undefined} className={isWorkbench ? 'scroll-mt-[calc(var(--site-header-height)+4.5rem)]' : undefined}>
           <ScenePrepListBuilder sceneSlug={scene.slug} theme={theme} ui={ui.prep} />
         </div>
 
-        <div id={isWorkbench ? 'bundle-selector' : undefined} className={isWorkbench ? scrollSectionClass : undefined}>
+        <div id={isWorkbench ? 'bundle-selector' : undefined} className={isWorkbench ? 'scroll-mt-[calc(var(--site-header-height)+4.5rem)]' : undefined}>
           <SceneBundleSelector bundles={scene.bundles} theme={theme} sceneTitle={scene.title} />
         </div>
 
-        <div id={isWorkbench ? 'difficulty' : undefined} className={isWorkbench ? scrollSectionClass : undefined}>
+        <div id={isWorkbench ? 'difficulty' : undefined} className={isWorkbench ? 'scroll-mt-[calc(var(--site-header-height)+4.5rem)]' : undefined}>
           <SceneDifficultyWorkbench difficulties={scene.difficulties} theme={theme} ui={ui.difficulty} />
         </div>
 
-        <div id={isWorkbench ? 'support' : undefined} className={isWorkbench ? scrollSectionClass : undefined}>
+        {matchedArticles.length > 0 ? (
+          <section className={`mb-8 rounded-brand-lg p-4 sm:p-5 ${uiSurfaces.panel}`}>
+            <div className="mb-3 flex items-center gap-2">
+              <FileText
+                className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
+                aria-hidden="true"
+              />
+              <h2
+                className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}
+              >
+                实操避坑长文
+              </h2>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {matchedArticles.map((article) => (
+                <Link
+                  key={article.slug}
+                  href={`/discoveries/${article.slug}`}
+                  className={`group flex min-h-[44px] flex-col justify-between gap-2 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+                >
+                  <div>
+                    <h3 className={`text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}>
+                      {article.title}
+                    </h3>
+                    <p className={`mt-1.5 line-clamp-2 text-[length:var(--type-card-meta)] leading-relaxed ${uiSurfaces.textSecondary}`}>
+                      {article.summary}
+                    </p>
+                  </div>
+                  <span className={`inline-flex items-center gap-1 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.textInteractive}`}>
+                    <span>阅读全文</span>
+                    <ArrowRight
+                      className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        <div id={isWorkbench ? 'support' : undefined} className={isWorkbench ? 'scroll-mt-[calc(var(--site-header-height)+4.5rem)]' : undefined}>
           <SceneResourceExplorer
             protocols={scene.protocols}
             analysisSoftware={scene.analysisSoftware}
@@ -286,17 +588,70 @@ export default async function ScenePage({ params }: ScenePageProps) {
             ui={ui.resources}
           />
         </div>
+        </SceneMerchandisingProvider>
 
-        <section id="faq" className="mb-8 scroll-mt-site-header rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-white p-5 shadow-sm">
+        {workbench.trends.length > 0 ? (
+          <section className={`mb-8 rounded-brand-lg p-4 sm:p-5 ${uiSurfaces.panel}`}>
+            <div className="mb-3 flex items-center gap-2">
+              <Sparkles
+                className="h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]"
+                aria-hidden="true"
+              />
+              <h2
+                className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}
+              >
+                前沿研究热点专题
+              </h2>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {workbench.trends.map((trend) => (
+                <Link
+                  key={trend.id}
+                  href={trend.href}
+                  className={`group flex min-h-[44px] flex-col justify-between gap-2 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 transition-colors hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+                >
+                  <div>
+                    <p className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
+                      {trend.sectionLabel}
+                    </p>
+                    <h3 className={`mt-1 text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}>
+                      {trend.label}
+                    </h3>
+                  </div>
+                  <span className={`inline-flex items-center gap-1 text-[length:var(--type-card-button)] font-medium ${uiSurfaces.textInteractive}`}>
+                    <span>查看专题</span>
+                    <ArrowRight
+                      className="h-3.5 w-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        <section id="faq" className={`mb-8 scroll-mt-site-header rounded-brand-lg p-5 sm:p-6 ${uiSurfaces.panel}`}>
           <div className="mb-4 flex items-center gap-2">
-            <Library className={`h-5 w-5 ${theme.sectionIcon}`} />
-            <h2 className="text-[var(--brand-color-text)] text-[length:var(--type-section-mobile)] sm:text-[length:var(--type-section)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance">{ui.faqTitle}</h2>
+            <Library className={`h-5 w-5 shrink-0 ${theme.sectionIcon}`} aria-hidden="true" />
+            <h2
+              className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}
+            >
+              {ui.faqTitle}
+            </h2>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {scene.faqs.map((faq) => (
-              <div key={faq.question} className="rounded-xl border border-[var(--brand-color-border)] bg-white p-3">
-                <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{faq.question}</p>
-                <p className="mt-1 text-[length:var(--type-body)] leading-relaxed text-[var(--brand-color-text-tertiary)]">{faq.answer}</p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {mergedFaqs.map((faq) => (
+              <div
+                key={faq.question}
+                className="rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5"
+              >
+                <p className={`text-[length:var(--type-card-title-compact)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}>
+                  {faq.question}
+                </p>
+                <p className={`mt-1.5 text-[length:var(--type-card-meta)] leading-relaxed ${uiSurfaces.textSecondary}`}>
+                  {faq.answer}
+                </p>
               </div>
             ))}
           </div>

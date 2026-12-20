@@ -50,6 +50,16 @@ export interface ProductDocumentItem {
   sortOrder?: number;
 }
 
+export interface ProductImageItem {
+  id?: string;
+  url: string;
+  application?: string | null;
+  applicationRaw?: string | null;
+  caption?: string | null;
+  kind?: 'validation' | 'packshot' | 'gallery' | string;
+  sortOrder?: number;
+}
+
 export interface Product extends Partial<Pool> {
   hasProductPromotionalPrice?: boolean;
   catalogReferenceCents?: number | null;
@@ -81,6 +91,9 @@ export interface Product extends Partial<Pool> {
   promotion?: boolean;
   subBrand?: string;
   imageUrl?: string;
+  displayImageUrl?: string;
+  displayImageApplication?: string | null;
+  images?: ProductImageItem[];
   casNumber?: string;
   hazardous?: boolean;
   variants?: ProductVariant[];

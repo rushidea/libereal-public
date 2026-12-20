@@ -1,10 +1,11 @@
 import { productPool, storefrontStock, variantPool, type Pool } from '@/lib/inventory/fulfillment-decision';
-import type { Prisma } from '@prisma/client';
+import { Prisma, type ProductImage } from '@prisma/client';
 import { getDbBrandQueryValues } from '@/data/brands';
 import { getCategoryQueryValues, getSubcategoryQueryValues } from '@/data/category-aliases';
 import { buildSubBrandWhere } from '@/lib/brand-sub-brands';
 import { prisma } from '@/lib/prisma';
 import { PRODUCT_ADMIN_LIST_SELECT, PRODUCT_LIST_SELECT } from '@/lib/prisma-selects';
+import { deriveApplicationImageContext, MAX_PRODUCT_IMAGES, resolveProductImageForContext } from '@/lib/product-application-images';
 import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 import { createHash } from 'crypto';
 import { getEphemeralStore, isRedisEphemeralStoreConfigured } from '@/lib/ephemeral-store';
@@ -13,6 +14,7 @@ import { correctSearchTokens, getSearchDictionaryTerms } from '@/lib/product-sea
 import { parseNaturalLanguageQuery, type ParsedSearchQuery, type ParsedSearchToken } from '@/lib/product-search-query';
 import {
   expandApplicationQueryTokens,
+  expandCanonicalApplicationFilterValues,
   expandHostQueryTokens,
   expandSpeciesQueryTokens,
   isPercentagePurityFilter,
@@ -29,6 +31,7 @@ import {
 } from '@/lib/product-facet-profiles';
 import { mergeProductPackageOptions, sortProductVariants } from '@/lib/product-variants';
 import { getSearchIndexVersion } from '@/lib/product-search-index-version';
+import type { Product } from '@/types/Product';
 export type { ProductSearchParams, ProductSearchPagination, ProductSearchSort, ProductSearchMeta } from '@/lib/product-search-contract';
 export { productSearchParamsFromUrl } from '@/lib/product-search-contract';
 
@@ -47,7 +50,7 @@ export type ProductSearchVariant = Partial<Pool> & {
   leadTime?: string | null;
 };
 
-export type ProductSearchItem = Partial<Pool> & Omit<Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>, 'applications' | 'reactivity'> & {
+export type ProductSearchItem = Partial<Pool> & Omit<Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>, 'applications' | 'reactivity'> & Pick<Product, 'displayImageUrl' | 'displayImageApplication'> & {
   applications: string[];
   reactivity: string[];
   variants?: ProductSearchVariant[];
@@ -459,7 +462,7 @@ export async function prepareProductFacetVocabulary(
   const rawApplications = getSelectedFacetValues(params, 'application');
   const rawSpecies = getSelectedFacetValues(params, 'species');
   const hosts = new Set(rawHosts.map((value) => value.toLowerCase()));
-  const applications = new Set(rawApplications.map((value) => value.toLowerCase()));
+  const applications = new Set(expandCanonicalApplicationFilterValues(rawApplications).map((value) => value.toLowerCase()));
   const species = new Set(rawSpecies.map((value) => value.toLowerCase()));
   const storage = new Set(getSelectedFacetValues(params, 'storageTemp'));
   const purities = getSelectedFacetValues(params, 'purity');
@@ -1276,8 +1279,46 @@ export class ProductSearchService {
       ? rows.map((row) => ({ ...row, applications: safeParseStringArray(row.applications), reactivity: safeParseStringArray(row.reactivity) }))
       : await attachVariants(rows);
 
+    const pageProductIds = products.map(({ id }) => id);
+    // Apply the same per-product limit as the detail gallery in one page query.
+    const pageImages = pageProductIds.length ? await prisma.$queryRaw<
+      Pick<ProductImage, 'productId' | 'url' | 'application' | 'kind' | 'sortOrder'>[]
+    >(Prisma.sql`
+      SELECT image.productId, image.url, image.application, image.kind, image.sortOrder
+      FROM Product AS product
+      JOIN ProductImage AS image ON image.id IN (
+        SELECT id FROM ProductImage
+        WHERE productId = product.id
+        ORDER BY sortOrder, id
+        LIMIT ${MAX_PRODUCT_IMAGES}
+      )
+      WHERE product.id IN (${Prisma.join(pageProductIds)})
+      ORDER BY image.productId, image.sortOrder, image.id
+    `) : [];
+    const imagesByProductId = new Map<string, typeof pageImages>();
+    for (const image of pageImages) {
+      const images = imagesByProductId.get(image.productId);
+      if (images) images.push(image);
+      else imagesByProductId.set(image.productId, [image]);
+    }
+    const imageContext = {
+      applications: getSelectedFacetValues(params, 'application'),
+      subcategory: params.subcategory,
+      keyword: params.keyword,
+    };
+    const hasApplicationContext = deriveApplicationImageContext(imageContext).length > 0;
     const result: ProductSearchResult<ProductSearchItem> = {
-      products,
+      products: products.map((product) => {
+        const { displayImageUrl, displayImageApplication } = resolveProductImageForContext({
+          imageUrl: product.imageUrl,
+          images: imagesByProductId.get(product.id),
+        }, imageContext);
+        return {
+          ...product,
+          ...(displayImageUrl !== undefined ? { displayImageUrl } : {}),
+          ...(displayImageApplication !== null || hasApplicationContext ? { displayImageApplication } : {}),
+        };
+      }),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
       ...(plan.searchMeta ? { searchMeta: plan.searchMeta } : {}),
     };

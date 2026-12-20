@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUFFER_CATEGORY_ORDER } from '@/data/buffer-categories';
-import { PROTOCOL_GROUPS } from '@/data/protocol-groups';
+import { PROTOCOL_DISCIPLINE_GROUPS } from '@/data/protocol-taxonomy';
 import { mobileSiteNavigation, siteNavigation } from '@/data/site-navigation';
 import { getUniquePublicTools, groupPublicTools } from '@/lib/public-tools';
 import { getToolFaviconSrc } from '@/lib/tool-favicon';
@@ -54,7 +54,7 @@ describe('site navigation', () => {
     expect(researchTools?.groups[0]?.links.find((link) => link.id === 'public-tools')?.children?.every((link) => link.children?.length)).toBe(true);
     expect(resources?.groups[0]?.links.find((link) => link.id === 'scenes')?.children?.length).toBeGreaterThan(8);
     expect(resources?.groups[0]?.links.find((link) => link.id === 'protocol-library')?.children).toEqual(
-      PROTOCOL_GROUPS.map((group) => ({
+      PROTOCOL_DISCIPLINE_GROUPS.map((group) => ({
         id: `protocol-group-${group.id}`,
         label: group.label,
         href: `/protocols?group=${encodeURIComponent(group.id)}`,

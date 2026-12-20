@@ -20,7 +20,8 @@ import { compareBatches, eligible, releaseOrderInventory, reserveOrderInventory 
 import { orderStatusRequiresFinanceWrite, receivableOccupiesCredit } from '@/lib/order-finance-access';
 import { alipayCancellationPending, recordOrderChangeDuringAlipayReview } from '@/lib/order-payment-review';
 import { alipayReceiptWhere } from '@/lib/payment-concurrency';
-import { requireAdmin } from '@/lib/session';
+import { getAdminPermissions, requireAdmin } from '@/lib/session';
+import { canReadProductCostPrice } from '@/lib/admin-permissions';
 import { getLatestAlipayAttempt, merchantOrderApprovalPreview, ORDER_APPROVAL_INCLUDE, orderApprovalConflict, verifyMerchantOrderAcceptance } from '@/lib/order-approval';
 import { authorizeAdminOrderMutation, consumeAdminOrderStepUp, extractStepUpToken } from '@/lib/admin-order-step-up';
 import { writeAuditLog } from '@/lib/audit';
@@ -29,6 +30,8 @@ import { isPostDeliveryPaymentMethod, normalizeOrderPaymentMethod } from '@/data
 import { refundOrderPointsProportionally, requirePointsRefund, POINTS_REFUND_FAILED } from '@/lib/points-checkout-service';
 import {
   creditOrderPendingRebatePoints,
+  getOrderRebateSettlementOverview,
+  parseStoredLinePointsSnapshot,
   reverseAllOrderDualWalletLinesOnCancel,
 } from '@/lib/points-dual-wallet-service';
 
@@ -94,9 +97,14 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       return fromStatus === 'pending' && toStatus === 'confirmed' && Boolean(actorId)
         && details.action === 'accept_order' && details.actorType === 'libereal_admin';
     });
+    const permissions = await getAdminPermissions(admin);
+    const canSeeCostAndMargin = canReadProductCostPrice(permissions);
+    const rebateSettlement = await getOrderRebateSettlementOverview(prisma, order);
     return NextResponse.json({
       order: {
         ...rest,
+        canSeeCostAndMargin,
+        rebateSettlement,
         shipments: shipments.map((s) => ({
           ...s,
           tracking: serializeAdminTracking(s.tracking),
@@ -105,9 +113,13 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         receivable: undefined,
         items: orderItems.map((item) => {
           const r = reservationsByItemId.get(item.id);
+          const snap = parseStoredLinePointsSnapshot(item.pointsSnapshot);
           const dualWalletFields = {
             marginTier: item.marginTier,
-            realTimeMarginBps: item.realTimeMarginBps,
+            rebateRate: snap?.rebateRate ?? null,
+            redemptionCapRate: snap?.redemptionCapRate ?? null,
+            rebateBasisCents: snap?.rebateBasisCents ?? null,
+            promoGroupId: snap?.promoGroupId ?? null,
             rebatePointsAllocated: item.rebatePointsAllocated,
             cashWalletCentsAllocated: item.cashWalletCentsAllocated,
             lineCashPaidCents: item.lineCashPaidCents,
@@ -116,6 +128,12 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
             cashWalletCentsRefunded: item.cashWalletCentsRefunded,
             rebatePointsClawedBack: item.rebatePointsClawedBack,
             returnedQuantity: item.returnedQuantity,
+            ...(canSeeCostAndMargin
+              ? {
+                  realTimeMarginBps: item.realTimeMarginBps,
+                  resolvedUnitCostCents: snap?.resolvedUnitCostCents ?? null,
+                }
+              : {}),
           };
           if (!r) return { ...orderItemView(item), ...dualWalletFields };
           return {

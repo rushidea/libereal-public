@@ -44,7 +44,7 @@ export default function MobileSupportButton({ active = false }: MobileSupportBut
         aria-expanded={open}
         aria-haspopup="dialog"
       >
-        <Wrench size={22} className="pointer-events-none" />
+        <Wrench size={20} className="pointer-events-none" />
         <span>工具</span>
       </button>
 
