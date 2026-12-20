@@ -136,6 +136,11 @@ export function OrdersTable({
                     className={`min-w-0 text-left ${uiSurfaces.focusRing}`}
                   >
                     <p className={`break-all font-mono text-xs font-medium ${uiSurfaces.titleText}`}>{order.id}</p>
+                    {order.inquiryId && (
+                      <p className={`mt-0.5 break-all font-mono text-[11px] ${uiSurfaces.textSecondary}`}>
+                        来源 {order.inquiryId}{order.inquiryOrderSeq ? ` · 第 ${order.inquiryOrderSeq} 批` : ''}
+                      </p>
+                    )}
                     <p className={`mt-1 text-sm font-medium ${uiSurfaces.titleText}`}>{order.name || order.email}</p>
                     <p className={`text-xs ${uiSurfaces.textSecondary}`}>
                       {[order.institution, formatOrderPaymentMethod(order.paymentMethod || '')].filter(Boolean).join(' · ') || '—'}
@@ -287,6 +292,14 @@ export function OrdersTable({
                       <div className="break-all font-mono text-xs text-[var(--text-title)]" title={order.id}>
                         {order.id}
                       </div>
+                      {order.inquiryId && (
+                        <div
+                          className="mt-0.5 break-all font-mono text-[11px] text-[var(--text-secondary)]"
+                          title={`来源询价 ${order.inquiryId}${order.inquiryOrderSeq ? ` · 第 ${order.inquiryOrderSeq} 批` : ''}`}
+                        >
+                          来源 {order.inquiryId}{order.inquiryOrderSeq ? ` · 第 ${order.inquiryOrderSeq} 批` : ''}
+                        </div>
+                      )}
                     </th>
                     <td className="min-w-0 px-3 py-2 align-top">
                       <div className="break-words font-medium text-[var(--text-title)]" title={order.name || order.email}>

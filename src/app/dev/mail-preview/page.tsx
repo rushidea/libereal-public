@@ -47,7 +47,7 @@ function buildMailPreviewSamples(siteUrl: string) {
           headline: '报价通知',
           message: '您的询价单已收到报价，请查看并确认产品。',
           detailUrl: `${siteUrl}/account/inquiries`,
-          callout: '询价单 #INQ-20260322-001 · 共 3 款产品',
+          callout: '询价单 #INQ-20261221-7K3M · 共 3 款产品',
         },
         siteUrl
       ),
@@ -59,7 +59,7 @@ function buildMailPreviewSamples(siteUrl: string) {
       ...buildNotificationMail(
         {
           headline: '新订单',
-          message: '新订单 ORD-20260322-001，金额 ¥12,800',
+          message: '新订单 ORD-20261221-7K3M-1，金额 ¥12,800',
           detailUrl: `${siteUrl}/admin/orders`,
           ctaLabel: '进入管理后台',
         },

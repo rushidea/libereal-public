@@ -224,7 +224,7 @@ describe('POST /api/admin/orders (admin create order)', () => {
     }) as NextRequest);
     const json = await res.json();
     expect(res.status).toBe(200);
-    expect(json.orderId).toMatch(/^ORD-\d{8}-\d{3}$/);
+    expect(json.orderId).toMatch(/^ORD-\d{8}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
     expect(json.order.subtotal).toBe(350);
     expect(json.order.adjustmentTotal).toBe(15);
     expect(json.order.total).toBe(365);
@@ -396,7 +396,7 @@ describe('POST /api/admin/orders (admin create order)', () => {
     });
   });
 
-  it('increments daily sequence (ORD-DATE-001 → ORD-DATE-002)', async () => {
+  it('allocates distinct unified ORD-YYYYMMDD-XXXX order numbers', async () => {
     const res1 = await ordersPOST(makeReq({
       customerEmail: 'a@test.com',
       items: [{ name: 'X', price: 100, quantity: 1 }],

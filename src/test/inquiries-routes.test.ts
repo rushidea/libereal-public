@@ -762,16 +762,10 @@ describe('POST /api/inquiries/[id]/quote (admin send quote)', () => {
 
     const orders = db.prepare('SELECT id, inquiry_order_seq FROM "Order" ORDER BY inquiry_order_seq').all() as Array<{ id: string; inquiry_order_seq: number }>;
     expect(orders.map((order) => order.inquiry_order_seq)).toEqual([1, 2, 3]);
-    const suffixes = orders.map((order) => {
-      expect(order.id.startsWith('i1-')).toBe(true);
-      expect(order.id).not.toMatch(/^ORD-\d{8}-\d+$/);
-      return order.id.slice('i1-'.length);
-    });
-    expect(new Set(suffixes).size).toBe(3);
-    for (const [index, suffix] of suffixes.entries()) {
-      expect(suffix).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
-      expect(suffix).not.toBe(String(index + 1).padStart(4, '0'));
+    for (const [index, order] of orders.entries()) {
+      expect(order.id).toMatch(new RegExp(`^ORD-\\d{8}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-${index + 1}$`));
     }
+    expect(new Set(orders.map((order) => order.id)).size).toBe(3);
 
     const again = await confirmSelection(quoteRow.id, 'batch-4', [1], { 1: 1 });
     expect(again.status).toBe(409);

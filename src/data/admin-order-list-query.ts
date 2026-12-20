@@ -136,6 +136,9 @@ export function buildAdminActiveOrderWhere(query: AdminOrderListQuery): WhereCla
     and.push({
       OR: [
         { id: { contains: query.search } },
+        { inquiryId: { contains: query.search } },
+        { purchaseOrders: { some: { id: { contains: query.search } } } },
+        { afterSaleCases: { some: { id: { contains: query.search } } } },
         { email: { contains: query.search } },
         { addressSnapshot: { is: { name: { contains: query.search } } } },
         { addressSnapshot: { is: { institution: { contains: query.search } } } },

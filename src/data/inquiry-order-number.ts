@@ -1,28 +1,31 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import {
+  DOCUMENT_CODE_ALPHABET,
+  DOCUMENT_CODE_LENGTH,
+  DOCUMENT_NUMBER_ALLOCATION_ATTEMPTS,
+  formatInquiryLinkedOrderDocumentId,
+  generateInquiryDocumentId,
+  orderNumberSharesInquiry as sharesInquiryRoot,
+  randomDocumentCode,
+  type DocumentCodeToken,
+} from '@/data/document-number';
 import { isOrderIdUniqueConflict, isUniqueConstraintError } from '@/data/order-number';
 
 /**
- * 公开询价号与由此询价生成的订单号共用的字符表。
- * 去掉容易和数字混淆的 I、O、0、1。共 32 个字符，256 能被 32 整除，取模没有偏差。
+ * 公开询价号与订单号共用的无混淆字符表（32 字符，去掉 I、O、0、1）。
  */
-export const PUBLIC_NUMBER_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const PUBLIC_NUMBER_ALPHABET = DOCUMENT_CODE_ALPHABET;
 
-/** 嵌在公开询价号里的短码长度。32^8，不能靠连续整数枚举。 */
-export const INQUIRY_PUBLIC_CODE_LENGTH = 8;
+/** 嵌在公开询价号里的随机短码长度。 */
+export const INQUIRY_PUBLIC_CODE_LENGTH = DOCUMENT_CODE_LENGTH;
 
-/** 同一询价下订单号的随机短后缀。不是询价内序号本身。 */
-export const INQUIRY_ORDER_SUFFIX_LENGTH = 4;
+/** 询价号主键冲突时，事务内换新短码的次数（含第一次）。 */
+export const INQUIRY_PUBLIC_ID_ATTEMPTS = DOCUMENT_NUMBER_ALLOCATION_ATTEMPTS;
 
-/** 询价号主键冲突时，事务内换一个新短码的次数（含第一次）。 */
-export const INQUIRY_PUBLIC_ID_ATTEMPTS = 3;
+/** 询价订单号冲突时，事务内重新分配的次数（含第一次）。 */
+export const INQUIRY_ORDER_NUMBER_ATTEMPTS = DOCUMENT_NUMBER_ALLOCATION_ATTEMPTS;
 
-/** 询价订单号冲突时，事务内重新取后缀和序号的次数（含第一次）。 */
-export const INQUIRY_ORDER_NUMBER_ATTEMPTS = 3;
-
-const PUBLIC_CODE_PATTERN = new RegExp(`^[${PUBLIC_NUMBER_ALPHABET}]{${INQUIRY_PUBLIC_CODE_LENGTH}}$`);
-const ORDER_SUFFIX_PATTERN = new RegExp(`^[${PUBLIC_NUMBER_ALPHABET}]{${INQUIRY_ORDER_SUFFIX_LENGTH}}$`);
-
-export type PublicToken = (length: number) => string;
+export type PublicToken = DocumentCodeToken;
 
 function constraintTargets(error: { meta?: { target?: unknown } }): string[] {
   const target = error.meta?.target;
@@ -74,45 +77,36 @@ export function inquiryPublicIdConflict(): Error & { code: 'P2002'; meta: { targ
 
 /** 生成指定长度的公开短码。调用方要在事务里用唯一约束接住碰撞。 */
 export function randomPublicToken(length: number): string {
-  const cryptoObj = globalThis.crypto;
-  if (!cryptoObj?.getRandomValues) {
-    throw new Error('安全随机数不可用，不能生成编号');
-  }
-  const bytes = new Uint8Array(length);
-  cryptoObj.getRandomValues(bytes);
-  let out = '';
-  for (let index = 0; index < length; index += 1) {
-    out += PUBLIC_NUMBER_ALPHABET[bytes[index] % PUBLIC_NUMBER_ALPHABET.length];
-  }
-  return out;
+  return randomDocumentCode(length);
 }
 
-/** 新询价的公开编号：`INQ-` 加 8 位短码。旧的 `id_{uuid}` 不改写。 */
-export function generateInquiryPublicId(token: PublicToken = randomPublicToken): string {
-  const code = token(INQUIRY_PUBLIC_CODE_LENGTH);
-  if (!PUBLIC_CODE_PATTERN.test(code)) {
-    throw new Error('INVALID_INQUIRY_CODE');
-  }
-  return `INQ-${code}`;
+/** 新询价的公开编号：`INQ-YYYYMMDD-XXXX`。旧单号不改写。 */
+export function generateInquiryPublicId(
+  token: PublicToken = randomPublicToken,
+  now: Date = new Date(),
+): string {
+  return generateInquiryDocumentId(now, token);
 }
 
+/** 判断订单号是否与询价单号共享同一业务案号根（兼容新旧规则）。 */
 export function orderNumberSharesInquiry(inquiryId: string, orderId: string): boolean {
-  const prefix = `${inquiryId}-`;
-  if (!inquiryId || !orderId.startsWith(prefix)) return false;
-  return ORDER_SUFFIX_PATTERN.test(orderId.slice(prefix.length));
+  return sharesInquiryRoot(inquiryId, orderId);
 }
 
 type InquiryOrderClient = Pick<Prisma.TransactionClient, 'order'> | Pick<PrismaClient, 'order'>;
 
 /**
- * 在调用方事务内生成「询价号-短后缀」。
- * 后缀是随机短码；询价内第几次确认记在 inquiryOrderSeq，不出现在公开编号里。
- * 已有订单（含没有序号的旧订单）会计入下一次序号，避免映射重复。
+ * 在调用方事务内为询价确认转单生成订单号：
+ * - 新询价 `INQ-YYYYMMDD-XXXX` → `ORD-YYYYMMDD-XXXX-N`
+ * - 旧询价 `INQ-XXXXXXXX` → `ORD-XXXXXXXX-N`
+ * - 其他历史询价（如 `id_<uuid>`）→ `ORD-YYYYMMDD-XXXX-N`
+ * `N` 同步写入 `inquiryOrderSeq`。已有订单（含没有序号的旧订单）会计入下一次序号。
  */
 export async function allocateInquiryLinkedOrderNumber(
   db: InquiryOrderClient,
   inquiryId: string,
   token: PublicToken = randomPublicToken,
+  now: Date = new Date(),
 ): Promise<{ orderId: string; inquiryOrderSeq: number }> {
   const rows = await db.order.findMany({
     where: { inquiryId },
@@ -120,11 +114,8 @@ export async function allocateInquiryLinkedOrderNumber(
   });
   const maxSeq = rows.reduce((max, row) => Math.max(max, row.inquiryOrderSeq ?? 0), 0);
   const inquiryOrderSeq = Math.max(maxSeq + 1, rows.length + 1);
-  const suffix = token(INQUIRY_ORDER_SUFFIX_LENGTH);
-  if (!ORDER_SUFFIX_PATTERN.test(suffix)) {
-    throw new Error('INVALID_ORDER_SUFFIX');
-  }
-  return { orderId: `${inquiryId}-${suffix}`, inquiryOrderSeq };
+  const orderId = formatInquiryLinkedOrderDocumentId(inquiryId, inquiryOrderSeq, now, token);
+  return { orderId, inquiryOrderSeq };
 }
 
 /**
@@ -135,12 +126,13 @@ export async function withUniqueInquiryPublicId<TResult>(
   db: Pick<PrismaClient, '$transaction'>,
   run: (tx: Prisma.TransactionClient, inquiryId: string) => Promise<TResult>,
   token: PublicToken = randomPublicToken,
+  now: Date = new Date(),
 ): Promise<TResult> {
   let lastError: unknown;
   for (let attempt = 0; attempt < INQUIRY_PUBLIC_ID_ATTEMPTS; attempt += 1) {
     try {
       return await db.$transaction(async (tx) => {
-        const inquiryId = generateInquiryPublicId(token);
+        const inquiryId = generateInquiryPublicId(token, now);
         const clash = await tx.inquiry.findUnique({ where: { id: inquiryId }, select: { id: true } });
         if (clash) throw inquiryPublicIdConflict();
         return run(tx, inquiryId);
@@ -164,12 +156,13 @@ export async function withAllocatedInquiryOrderNumber<TResult>(
   inquiryId: string,
   run: (tx: Prisma.TransactionClient, orderId: string, inquiryOrderSeq: number) => Promise<TResult>,
   token: PublicToken = randomPublicToken,
+  now: Date = new Date(),
 ): Promise<TResult> {
   let lastError: unknown;
   for (let attempt = 0; attempt < INQUIRY_ORDER_NUMBER_ATTEMPTS; attempt += 1) {
     try {
       return await db.$transaction(async (tx) => {
-        const allocated = await allocateInquiryLinkedOrderNumber(tx, inquiryId, token);
+        const allocated = await allocateInquiryLinkedOrderNumber(tx, inquiryId, token, now);
         const taken = await tx.order.findUnique({ where: { id: allocated.orderId }, select: { id: true } });
         if (taken) throw inquiryPublicIdConflict();
         return run(tx, allocated.orderId, allocated.inquiryOrderSeq);

@@ -10,6 +10,11 @@ import { previewShipmentAttribution, purchaseFulfillmentReview, type ShipmentAtt
 import { agreedDocumentTerms, assertSupplierDocumentScopes, missingDocumentScopes, restoreDocumentScopes } from '@/lib/purchase-document-scope';
 import { decisionDocumentRow, decisionMaterialTerms, decisionTermsChanged, previewDecisionDocuments, type CustomerDecisionDocument, type DecisionDocumentInput, type DecisionEffect } from '@/lib/purchase-decision-documents';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
+import {
+  DOCUMENT_NUMBER_ALLOCATION_ATTEMPTS,
+  formatChildDocumentId,
+  nextOrderScopedSequence,
+} from '@/data/document-number';
 import { loadPurchaseOrderSource, loadPurchaseLines, type PurchaseSource, type SourceOrder } from '@/lib/purchase-source';
 import { assertNewSupplierPaymentRoutingEvidence, assertUnusedSupplierPayment, readSupplierPaymentIssues, purchasePaymentRecords, supplierPaymentCorrections, supplierPaymentEvidence,
   supplierPaymentExceptions, type PaymentEvidence, type PaymentIssueOutcome } from '@/lib/purchase-payments';
@@ -434,15 +439,26 @@ async function touchDraft(tx: Db, orderId: string, id: string) {
 }
 
 async function createDraft(tx: Db, orderId: string, groupKey: string) {
-  const stamp = now();
-  await tx.$executeRaw`INSERT INTO PurchaseOrder (id,orderId,groupKey,status,revision,createdAt,updatedAt)
-    VALUES (${`PO-${randomUUID()}`},${orderId},${groupKey},'draft',1,${stamp},${stamp}) ON CONFLICT DO NOTHING`;
-  const [row] = await tx.$queryRaw<{ id: string; committed: number }[]>`
+  const existing = await tx.$queryRaw<{ id: string; committed: number }[]>`
     SELECT p.id,EXISTS(SELECT 1 FROM PurchaseActivity a WHERE a.purchaseOrderId=p.id
       AND a.action IN ('register_order','record_payment','correct_payment_attribution')) AS committed FROM PurchaseOrder p
     WHERE p.orderId=${orderId} AND p.groupKey=${groupKey} AND p.status='draft'`;
-  if (!row) conflict();
-  return row;
+  if (existing[0]) return existing[0];
+  const stamp = now();
+  for (let attempt = 0; attempt < DOCUMENT_NUMBER_ALLOCATION_ATTEMPTS; attempt += 1) {
+    const orderRows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM PurchaseOrder WHERE orderId=${orderId}`;
+    const seq = nextOrderScopedSequence(orderRows.map((item) => item.id), 'PO');
+    const poId = formatChildDocumentId('PO', orderId, seq);
+    await tx.$executeRaw`INSERT INTO PurchaseOrder (id,orderId,groupKey,status,revision,createdAt,updatedAt)
+      VALUES (${poId},${orderId},${groupKey},'draft',1,${stamp},${stamp}) ON CONFLICT DO NOTHING`;
+    const [row] = await tx.$queryRaw<{ id: string; committed: number }[]>`
+      SELECT p.id,EXISTS(SELECT 1 FROM PurchaseActivity a WHERE a.purchaseOrderId=p.id
+        AND a.action IN ('register_order','record_payment','correct_payment_attribution')) AS committed FROM PurchaseOrder p
+      WHERE p.orderId=${orderId} AND p.groupKey=${groupKey} AND p.status='draft'`;
+    if (row) return row;
+  }
+  conflict();
 }
 
 async function findOpenDraft(tx: Db, orderId: string, terms: PurchaseTerms) {

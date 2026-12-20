@@ -5,14 +5,16 @@ import { Check, ChevronDown, ChevronUp, Copy } from 'lucide-react';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 /**
- * Legacy inquiry ids are `id_` plus a UUID. New inquiry ids are `INQ-` plus 8 public characters.
- * An order number is that inquiry id plus a 4-character suffix, so the suffix is excluded here.
- * The alphabet matches `PUBLIC_NUMBER_ALPHABET` in src/data/inquiry-order-number.ts.
+ * Legacy inquiry ids are `id_` plus a UUID, or `INQ-` plus 8 public characters.
+ * New inquiry ids are `INQ-YYYYMMDD-XXXX` (8-digit Shanghai date + 4-char public code).
+ * Legacy derived order numbers append a 4-char suffix, so that suffix is excluded here.
+ * The alphabet matches `DOCUMENT_CODE_ALPHABET` in src/data/document-number.ts.
  */
 const PUBLIC_NUMBER_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const LEGACY_INQUIRY_ID = 'id_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const UNIFIED_INQUIRY_ID = `INQ-\\d{8}-[${PUBLIC_NUMBER_ALPHABET}]{4}`;
 const LINKED_INQUIRY_ID = `INQ-[${PUBLIC_NUMBER_ALPHABET}]{8}`;
-const INQUIRY_ID_SOURCE = `(?<![A-Za-z0-9])(?:${LEGACY_INQUIRY_ID}|${LINKED_INQUIRY_ID})(?!-[${PUBLIC_NUMBER_ALPHABET}]{4})`;
+const INQUIRY_ID_SOURCE = `(?<![A-Za-z0-9])(?:${LEGACY_INQUIRY_ID}|${UNIFIED_INQUIRY_ID}|${LINKED_INQUIRY_ID})(?!-[${PUBLIC_NUMBER_ALPHABET}]{4})`;
 
 export type InquiryIdTextPart = { type: 'text' | 'id'; value: string };
 

@@ -8,6 +8,7 @@ import { CatalogRepricingFinance } from '@/components/admin/CatalogRepricingFina
 import CustomerCreditEditor from '@/components/admin/CustomerCreditEditor';
 import FulfillmentPanel from '@/components/admin/fulfillment/FulfillmentPanel';
 import { AdminDrawer } from '@/components/admin/workbench';
+import { InquiryIdDisplay } from '@/components/InquiryIdDisplay';
 import { workbenchCompactControl, workbenchControl, workbenchDanger, workbenchSelected } from '@/components/admin/workbench/workbench-styles';
 import ShipmentPanel from '@/components/admin/orders/ShipmentPanel';
 import AlipayPaymentStatusView from '@/components/payment/AlipayPaymentStatus';
@@ -673,6 +674,21 @@ function OrderDetailContent({
                   <span className={`text-xs ${uiSurfaces.textSecondary}`}>
                     当前订单状态 {ORDER_STATUS_CONFIG[displayedStatus]?.label ?? displayedStatus}
                   </span>
+                )}
+                {order.inquiryId && (
+                  <div className="inline-flex flex-wrap items-center gap-1.5 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] px-2 py-1 text-xs">
+                    <span className={uiSurfaces.textSecondary}>来源询价</span>
+                    <InquiryIdDisplay id={order.inquiryId} size="compact" />
+                    {order.inquiryOrderSeq ? (
+                      <span className={uiSurfaces.textSecondary}>· 第 {order.inquiryOrderSeq} 批</span>
+                    ) : null}
+                    <Link
+                      href={`/admin/inquiries?search=${encodeURIComponent(order.inquiryId)}`}
+                      className={`inline-flex min-h-7 items-center gap-1 font-medium underline underline-offset-2 ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                    >
+                      查看询价
+                    </Link>
+                  </div>
                 )}
                 {order.acceptedAt && (
                   <span className={`inline-flex items-center gap-1.5 text-xs ${uiSurfaces.badgeSuccess}`}>

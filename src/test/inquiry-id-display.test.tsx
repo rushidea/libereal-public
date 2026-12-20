@@ -163,7 +163,8 @@ describe('splitInquiryIdText', () => {
 
   it('recognizes a generated inquiry id and does not treat its order number as an inquiry id', () => {
     const id = generateInquiryPublicId();
-    const orderId = `${id}-K7MP`;
+    expect(id).toMatch(/^INQ-\d{8}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
+    const orderId = `ORD-${id.slice('INQ-'.length)}-1`;
     expect(orderNumberSharesInquiry(id, orderId)).toBe(true);
     expect(splitInquiryIdText(`询价 ${id} 完成`)).toEqual([
       { type: 'text', value: '询价 ' },
@@ -171,6 +172,16 @@ describe('splitInquiryIdText', () => {
       { type: 'text', value: ' 完成' },
     ]);
     expect(splitInquiryIdText(`订单 ${orderId}`)).toEqual([{ type: 'text', value: `订单 ${orderId}` }]);
+  });
+
+  it('recognizes unified INQ-YYYYMMDD-XXXX ids without abbreviating them', () => {
+    const unified = 'INQ-20261221-7K3M';
+    expect(abbreviateInquiryId(unified)).toBe(unified);
+    expect(splitInquiryIdText(`新询价单 ${unified}，客户：甲`)).toEqual([
+      { type: 'text', value: '新询价单 ' },
+      { type: 'id', value: unified },
+      { type: 'text', value: '，客户：甲' },
+    ]);
   });
 });
 
