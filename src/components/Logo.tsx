@@ -8,8 +8,8 @@ export default function Logo({ className = '' }: { className?: string }) {
       src="/footer-logo.png"
       alt="LIBEREAL logo"
       className={className}
-      width={120}
-      height={40}
+      width={80}
+      height={80}
       suppressHydrationWarning
     />
   );

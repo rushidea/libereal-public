@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 350" role="img" aria-labelledby="libereal-mark-title">
+  <title id="libereal-mark-title">Libereal</title>
+  <defs>
+    <linearGradient id="libereal-mark-l1" gradientUnits="userSpaceOnUse" x1="140" y1="335" x2="140" y2="15">
+      <stop offset="0%" stop-color="#065F46"/>
+      <stop offset="45%" stop-color="#047857"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="libereal-mark-l2" gradientUnits="userSpaceOnUse" x1="140" y1="305" x2="140" y2="138">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="libereal-mark-l3" gradientUnits="userSpaceOnUse" x1="140" y1="272" x2="140" y2="184">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="55%" stop-color="#22C55E"/>
+      <stop offset="100%" stop-color="#4ADE80"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="url(#libereal-mark-l1)">
+      <path d="M 116 330 L 116 20"/>
+      <path d="M 164 330 L 164 20"/>
+      <path d="M 116 94 L 72 50"/>
+      <path d="M 164 94 L 208 50"/>
+      <path d="M 116 163 L 39 86"/>
+      <path d="M 164 163 L 241 86"/>
+    </g>
+    <g stroke="url(#libereal-mark-l2)">
+      <path d="M 80 302 L 80 208 Q 80 196 71.51 187.51 L 26 142"/>
+      <path d="M 200 302 L 200 208 Q 200 196 208.49 187.51 L 254 142"/>
+    </g>
+    <g stroke="url(#libereal-mark-l3)">
+      <path d="M 44 268 L 44 226 Q 44 216 36.93 208.93 L 16 188"/>
+      <path d="M 236 268 L 236 226 Q 236 216 243.07 208.93 L 264 188"/>
+    </g>
+  </g>
+</svg>
