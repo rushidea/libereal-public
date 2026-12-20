@@ -1187,4 +1187,29 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
       /@media\s*\(pointer:\s*coarse\)\s*\{[^}]*\.libereal-support-composer-input\s*\{[^}]*font-size:\s*16px;/,
     );
   });
+
+  it('stacks the launcher and opened dialog above the site header and overlays', () => {
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        ok: true,
+        aiOnline: true,
+        humanVerificationRequired: false,
+        conversation: null,
+        messages: [],
+      }),
+    );
+
+    const { container } = render(createElement(KnocketWidget));
+    const launcherWrapper = container.querySelector('[data-native-support-widget="true"]')!;
+    expect(launcherWrapper.className).toContain('z-[calc(var(--site-header-z)+15)]');
+    expect(launcherWrapper.className).not.toMatch(/\bz-40\b/);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开在线客服' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('z-[calc(var(--site-overlay-z)+50)]');
+    expect(dialog.className).not.toMatch(/\bz-40\b/);
+    expect(dialog.className).toContain('max-h-[calc(100dvh-96px-env(safe-area-inset-bottom,0px))]');
+    expect(dialog.className).toContain('lg:max-h-[calc(100dvh-56px)]');
+  });
 });
