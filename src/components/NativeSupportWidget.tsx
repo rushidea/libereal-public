@@ -563,7 +563,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
 
   useEffect(() => {
     if (open && activeTab === 'chat' && !pendingAction) {
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
     }
   }, [open, activeTab, pendingAction]);
 
@@ -1402,7 +1402,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
                 disabled={sending && !isHumanMode}
                 placeholder={copy.placeholder}
                 aria-label="输入咨询内容"
-                className="min-h-[36px] min-w-0 flex-1 bg-transparent px-1 text-[13px] font-normal text-[var(--ks-text-primary)] placeholder:text-[var(--ks-text-muted)] focus:outline-none"
+                className="libereal-support-composer-input min-h-[36px] min-w-0 flex-1 bg-transparent px-1 text-[16px] leading-[1.4] sm:text-[13px] font-normal text-[var(--ks-text-primary)] placeholder:text-[var(--ks-text-muted)] focus:outline-none"
               />
               <button
                 type="submit"
