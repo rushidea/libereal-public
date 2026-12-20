@@ -63,7 +63,7 @@ function ResetPasswordForm() {
     return (
       <div className="min-h-screen libereal-service-page flex flex-col">
         <AdaptiveHeader />
-        <main className="flex-1 flex items-center justify-center px-4 py-12">
+        <main className="flex-1 flex items-center justify-center px-4 pt-12 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-12">
           <div className="w-full max-w-md text-center">
             <AlertCircle className="w-12 h-12 text-[var(--brand-color-text-secondary)] mx-auto mb-4" />
             <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">无效的重置链接</h2>
@@ -80,7 +80,7 @@ function ResetPasswordForm() {
     return (
       <div className="min-h-screen libereal-service-page flex flex-col">
         <AdaptiveHeader />
-        <main className="flex-1 flex items-center justify-center px-4 py-12">
+        <main className="flex-1 flex items-center justify-center px-4 pt-12 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-12">
           <div className="w-full max-w-md text-center">
             <StepIndicator steps={['设置新密码', '重置完成']} currentStep={1} label="重置密码进度" className="mb-5" />
             <CheckCircle className="w-14 h-14 text-[var(--brand-color-text-interactive)] mx-auto mb-4" />
@@ -100,7 +100,7 @@ function ResetPasswordForm() {
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
 
-      <main className="flex-1 flex items-center justify-center px-4 py-12">
+      <main className="flex-1 flex items-center justify-center px-4 pt-12 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-12">
         <div className="w-full max-w-md">
           <div className="libereal-panel rounded-brand-lg p-8">
             <StepIndicator steps={['设置新密码', '重置完成']} currentStep={0} label="重置密码进度" className="mb-5" />

@@ -29,17 +29,17 @@ const noProvider: ToastContextType = { show: () => {}, showUndo: () => {} };
 
 const toastTone = {
   success: {
-    box: 'border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)]',
+    box: 'border-[var(--brand-color-success-border)] bg-[color-mix(in_srgb,var(--brand-color-success-bg)_86%,transparent)]',
     icon: 'text-[var(--brand-color-success)]',
     Icon: CheckCircle,
   },
   error: {
-    box: 'border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)]',
+    box: 'border-[var(--brand-color-error-border)] bg-[color-mix(in_srgb,var(--brand-color-error-bg)_86%,transparent)]',
     icon: 'text-[var(--brand-color-error)]',
     Icon: AlertCircle,
   },
   info: {
-    box: 'border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)]',
+    box: 'border-[var(--brand-color-info-border)] bg-[color-mix(in_srgb,var(--brand-color-info-bg)_86%,transparent)]',
     icon: 'text-[var(--brand-color-info)]',
     Icon: Info,
   },
@@ -101,7 +101,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className="sr-only" aria-live="polite" aria-relevant="additions">
         {toasts.map((toast) => toast.type === 'undo' && <div key={toast.id}>{toast.message}</div>)}
       </div>
-      <div className="pointer-events-none fixed bottom-20 left-1/2 z-[calc(var(--site-overlay-z)+20)] flex w-max max-w-[calc(100%_-_2rem)] -translate-x-1/2 flex-col gap-2 lg:bottom-6">
+      <div className="pointer-events-none fixed bottom-[calc(var(--mobile-bottom-nav-height)+0.75rem)] left-1/2 z-[calc(var(--site-overlay-z)+20)] flex w-max max-w-[calc(100%_-_2rem)] -translate-x-1/2 flex-col gap-2 lg:bottom-6">
         {toasts.map((toast) => {
           if (toast.type === 'undo') {
             return (
@@ -122,7 +122,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div
               key={toast.id}
               role="status"
-              className={`libereal-popover-enter pointer-events-auto flex items-center gap-3 rounded-xl border px-4 py-2 shadow-[var(--shadow-panel-strong)] backdrop-blur-sm ${box}`}
+              className={`libereal-popover-enter libereal-floating-toast pointer-events-auto flex items-center gap-3 border px-4 py-2 ${box}`}
             >
               <Icon aria-hidden="true" className={`h-5 w-5 shrink-0 ${icon}`} />
               <span className="min-w-0 flex-1 break-words text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{toast.message}</span>

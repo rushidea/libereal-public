@@ -141,7 +141,7 @@ export default function HomeClient() {
       {mobileProductSheet && (
         <>
           <div className="fixed inset-0 z-site-overlay bg-black/40" onClick={() => setMobileProductSheet(false)} />
-          <div className="fixed bottom-0 left-0 right-0 z-site-overlay max-h-[80vh] overflow-y-auto rounded-t-[var(--brand-border-radius)] bg-[var(--brand-color-bg-modal)] pb-8 safe-area-inset-bottom">
+          <div className="fixed bottom-0 left-0 right-0 z-site-overlay max-h-[80vh] overflow-y-auto pb-8 libereal-mobile-bottom-sheet safe-area-inset-bottom">
             <div className="w-12 h-1 bg-[var(--brand-color-bg-active)] rounded-full mx-auto mt-3 mb-4" />
             <div className="px-4 pb-2">
               <h3 className="text-[var(--brand-color-text)] mb-4 text-[length:var(--type-card-title)] leading-[var(--type-leading-card-title)] font-medium libereal-heading-balance">产品分类</h3>

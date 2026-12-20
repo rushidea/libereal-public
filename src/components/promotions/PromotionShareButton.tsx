@@ -213,7 +213,7 @@ export default function PromotionShareButton({
       </button>
 
       {copied ? (
-        <p className={`fixed bottom-20 left-1/2 z-[260] -translate-x-1/2 flex items-center gap-1 rounded-full px-4 py-2 text-xs shadow-lg ${uiSurfaces.modal} ${uiSurfaces.statusSuccess}`}>
+        <p className={`fixed bottom-[calc(var(--mobile-bottom-nav-height)+0.75rem)] left-1/2 z-[260] -translate-x-1/2 flex items-center gap-1 rounded-full libereal-floating-toast px-4 py-2 text-xs ${uiSurfaces.modal} ${uiSurfaces.statusSuccess}`}>
           <Check size={14} /> 链接已复制
         </p>
       ) : null}

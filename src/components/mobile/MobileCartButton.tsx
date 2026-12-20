@@ -96,13 +96,15 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
         aria-haspopup="dialog"
         aria-label="购物车"
       >
-        <ShoppingCart size={22} className="pointer-events-none" />
+        <span className="relative inline-flex items-center justify-center">
+          <ShoppingCart size={20} className="pointer-events-none" />
+          {badge && (
+            <span className="absolute -right-2.5 -top-1.5 flex h-[18px] min-h-0 min-w-[18px] items-center justify-center rounded-full bg-[var(--brand-color-error-bg)] px-1 text-[length:var(--type-card-meta)] font-medium leading-none tabular-nums text-[var(--brand-color-error-text)] dark:text-red-200">
+              {badge}
+            </span>
+          )}
+        </span>
         <span>购物车</span>
-        {badge && (
-          <span className={`absolute -right-0.5 -top-0.5 flex h-5 min-h-0 min-w-[20px] items-center justify-center px-1 text-[length:var(--type-card-meta)] rounded-full bg-[var(--brand-color-error-bg)] font-medium tabular-nums text-[var(--brand-color-error-text)] dark:text-red-200`}>
-            {badge}
-          </span>
-        )}
       </button>
 
       <BottomPopup label="购物车" isOpen={open} onClose={() => setOpen(false)}>
@@ -192,7 +194,7 @@ export default function MobileCartButton({ active = false }: MobileCartButtonPro
         {undoToasts.map((entry) => <div key={entry.id}>{entry.message}</div>)}
       </div>
       {!open && undoList.length > 0 && (
-        <div className="pointer-events-none fixed bottom-20 left-1/2 z-[calc(var(--site-overlay-z)+20)] flex w-max max-w-[calc(100%_-_2rem)] -translate-x-1/2 flex-col gap-2">
+        <div className="pointer-events-none fixed bottom-[calc(var(--mobile-bottom-nav-height)+0.75rem)] left-1/2 z-[calc(var(--site-overlay-z)+20)] flex w-max max-w-[calc(100%_-_2rem)] -translate-x-1/2 flex-col gap-2">
           {undoList}
         </div>
       )}
