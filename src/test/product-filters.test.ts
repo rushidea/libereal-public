@@ -132,6 +132,33 @@ describe('product filter facets backed by SQLite', () => {
     expect(optionCounts(empty, 'availability')).toEqual({ inStock: 0 });
   });
 
+  it('rolls IHC-P and IHC-Fr counts into IHC once per product and keeps search parity', async () => {
+    product('p1', { applications: '["IHC-P"]' });
+    product('p2', { applications: '["IHC-Fr"]' });
+    product('p3', { applications: '["IHC-P", "IHC-Fr"]' });
+    product('p4', { applications: '["IHC", "IHC-P", "IHC Leica Bond"]' });
+    product('p5', { applications: '["IF", "ICC/IF", "SDS-PAGE", "eCLIP"]' });
+
+    const data = await buildDynamicFilterData({ category: '一抗' });
+    expect(optionCounts(data, 'application')).toEqual({
+      IHC: 4,
+      'IHC-P': 3,
+      'IHC-Fr': 2,
+      'IF/ICC': 1,
+      eCLIP: 1,
+    });
+    expect(data.applications).toEqual(expect.arrayContaining(['IHC', 'IHC-P', 'IHC-Fr', 'IF/ICC', 'eCLIP']));
+    expect(data.applications).not.toContain('SDS-PAGE');
+    expect(data.applications).not.toContain('IF');
+    expect(data.applications).not.toContain('ICC/IF');
+
+    await expect(total({ category: '一抗', applications: ['IHC'] })).resolves.toBe(4);
+    await expect(total({ category: '一抗', applications: ['IHC-P'] })).resolves.toBe(3);
+    await expect(total({ category: '一抗', applications: ['IHC-Fr'] })).resolves.toBe(2);
+    await expect(total({ category: '一抗', applications: ['IF/ICC'] })).resolves.toBe(1);
+    await expect(total({ category: '一抗', applications: ['eCLIP'] })).resolves.toBe(1);
+  });
+
   it('keeps an active known option removable when the inferred profile becomes mixed', async () => {
     product('p1', { host: 'Rabbit' });
     product('p2', { host: 'Rabbit' });
@@ -259,7 +286,7 @@ describe('product filter facets backed by SQLite', () => {
 
     const abData = await buildDynamicFilterData({ category: '一抗' });
     expect(optionCounts(abData, 'application')).toEqual({
-      ELISA: 3, WB: 2, 'Dot Blot': 2, 'CUT&Tag': 2, ChIP: 2, IF: 1, 'Flow Cytometry': 1,
+      ELISA: 3, WB: 2, 'Dot Blot': 2, 'CUT&Tag': 2, ChIP: 2, 'IF/ICC': 1, 'Flow Cytometry': 1,
     });
     expect(optionCounts(abData, 'host')).toEqual({ Mouse: 2, Rabbit: 1 });
     expect(optionCounts(abData, 'species')).toEqual({ Monkey: 2, Drosophila: 1, 通用: 1 });

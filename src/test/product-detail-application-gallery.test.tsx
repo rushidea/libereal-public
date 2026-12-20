@@ -69,8 +69,8 @@ describe('application images in the catalog', () => {
 
   it('passes the selected application through the list view', () => {
     render(<ProductListGroup {...productActions} title="Synthetic group" showHeader={false} products={[product]}
-      isInCart={() => false} activeApplication="ICC/IF" />);
-    expect(screen.getByRole('link', { name: product.name })).toHaveAttribute('href', '/products/FIXTURE-IMG?brand=Synthetic%20Imaging&app=ICC%2FIF');
+      isInCart={() => false} activeApplication="IF/ICC" />);
+    expect(screen.getByRole('link', { name: product.name })).toHaveAttribute('href', '/products/FIXTURE-IMG?brand=Synthetic%20Imaging&app=IF%2FICC');
   });
 
   it('renders the list thumbnail and clears its application label when the image falls back', () => {

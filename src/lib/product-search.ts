@@ -14,6 +14,7 @@ import { correctSearchTokens, getSearchDictionaryTerms } from '@/lib/product-sea
 import { parseNaturalLanguageQuery, type ParsedSearchQuery, type ParsedSearchToken } from '@/lib/product-search-query';
 import {
   expandApplicationQueryTokens,
+  expandCanonicalApplicationFilterValues,
   expandHostQueryTokens,
   expandSpeciesQueryTokens,
   isPercentagePurityFilter,
@@ -461,7 +462,7 @@ export async function prepareProductFacetVocabulary(
   const rawApplications = getSelectedFacetValues(params, 'application');
   const rawSpecies = getSelectedFacetValues(params, 'species');
   const hosts = new Set(rawHosts.map((value) => value.toLowerCase()));
-  const applications = new Set(rawApplications.map((value) => value.toLowerCase()));
+  const applications = new Set(expandCanonicalApplicationFilterValues(rawApplications).map((value) => value.toLowerCase()));
   const species = new Set(rawSpecies.map((value) => value.toLowerCase()));
   const storage = new Set(getSelectedFacetValues(params, 'storageTemp'));
   const purities = getSelectedFacetValues(params, 'purity');

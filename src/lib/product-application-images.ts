@@ -12,9 +12,6 @@ export const APPLICATION_FALLBACK_FAMILIES: Readonly<Partial<Record<string, read
   'IHC-Fr': ['IHC', 'IHC-P', 'mIHC'],
   IHC: ['IHC-P', 'IHC-Fr', 'mIHC'],
   mIHC: ['IHC-P', 'IHC', 'IHC-Fr'],
-  IF: ['ICC/IF', 'ICC'],
-  'ICC/IF': ['IF', 'ICC'],
-  ICC: ['ICC/IF', 'IF'],
   ChIP: ['ChIP-seq', 'CUT&RUN', 'CUT&Tag'],
   'ChIP-seq': ['ChIP', 'CUT&RUN', 'CUT&Tag'],
   'CUT&RUN': ['ChIP', 'CUT&Tag', 'ChIP-seq'],
@@ -24,14 +21,14 @@ export const APPLICATION_FALLBACK_FAMILIES: Readonly<Partial<Record<string, read
 const SUBCATEGORY_APPLICATIONS = new Map<string, readonly string[]>([
   ['WB抗体', ['WB']],
   ['流式抗体', ['Flow Cytometry']],
-  ['IHC和成像抗体', ['IHC-P', 'IHC', 'IF', 'ICC/IF', 'IHC-Fr', 'mIHC']],
+  ['IHC和成像抗体', ['IHC-P', 'IHC', 'IF/ICC', 'IHC-Fr', 'mIHC']],
   ['ChIP和IP抗体', ['ChIP', 'IP']],
 ]);
 
 // Keep catalog fragments joined by punctuation intact, and match longer application names first.
 const APPLICATION_KEYWORDS = new RegExp(
-  String.raw`(?<![\w-]|\w[./&])(?:流式|Flow(?:\s+Cytometry)?|FACS|Simple\s+Western|Western\s+Blot|WB` +
-    String.raw`|IHC-P|IHC-Fr|mIHC|IHC|ICC/IF|ICC|IF|ChIP-seq|ChIP|CUT&RUN|CUT&Tag|IP|ELISA|Dot\s+Blot` +
+  String.raw`(?<![\w-]|\w[./&])(?:流式|免疫荧光|石蜡|Flow(?:\s+Cytometry)?|FACS|Simple\s+Western|Western\s+Blot|WB` +
+    String.raw`|IHC-P|IHC-Fr|mIHC|IHC|IF/ICC|ICC/IF|ICC|IF|ChIP-seq|ChIP|CUT&RUN|CUT&Tag|eCLIP|IP|ELISA|Dot\s+Blot` +
     String.raw`|Functional\s+Studies|Mass\s+Spectrometry|Peptide\s+Array|Single\s+Cell\s+Analysis)(?![\w-]|[./&]\w)`,
   'gi',
 );
@@ -75,9 +72,12 @@ export function deriveApplicationImageContext({ applications, subcategory, keywo
   if (fromSubcategory) return [...fromSubcategory];
 
   const matches = keyword?.normalize('NFKC').match(APPLICATION_KEYWORDS) ?? [];
-  return splitApplicationValues(matches.map((token) => (
-    token === '流式' || token.toLowerCase() === 'flow' ? 'Flow Cytometry' : token
-  )));
+  return splitApplicationValues(matches.map((token) => {
+    if (token === '流式' || token.toLowerCase() === 'flow') return 'Flow Cytometry';
+    if (token === '免疫荧光') return 'IF/ICC';
+    if (token === '石蜡') return 'IHC-P';
+    return token;
+  }));
 }
 
 export function isSameApplicationOrFamily(imageApp: string | null | undefined, targetApp: string): boolean {

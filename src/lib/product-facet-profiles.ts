@@ -238,13 +238,22 @@ const applicationAliases: ReadonlyArray<readonly [string, ...string[]]> = [
     'Competitive ELISA', 'In-Cell ELISA', 'Peptide ELISA', 'Peptide ELISA (DELFIA)',
     'ELISA and/or ELISA-like Assays',
   ],
-  ['IHC', 'Immunohistochemistry', 'IHC Leica Bond', 'IHC-DISCOVERY', 'IHC - Wmt', 'IHC (PFA fixed)', 'Immunohistochemistry (PFA fixed)'],
-  ['IHC-P', 'Immunohistochemistry (Paraffin)', 'IHC (Paraffin)'],
+  ['IHC', 'Immunohistochemistry', 'IHC - Wmt', 'IHC (PFA fixed)', 'Immunohistochemistry (PFA fixed)'],
+  ['IHC-P', 'Immunohistochemistry (Paraffin)', 'IHC (Paraffin)', 'IHC Leica Bond', 'IHC-DISCOVERY'],
   ['IHC-Fr', 'Immunohistochemistry (Frozen)', 'Immunohistochemistry (Free-floating)', 'IHC-FoFr'],
   ['mIHC', 'Multiplex Immunohistochemistry', 'Multiplex IHC'],
-  ['IF', 'Immunofluorescence', 'Immunofluorescence (Frozen)', 'Fluorescence Microscopy'],
-  ['ICC/IF', 'Immunofluorescence (Immunocytochemistry)', 'Immunocytochemistry/Immunofluorescence'],
-  ['ICC', 'Immunocytochemistry'],
+  [
+    'IF/ICC',
+    'IF',
+    'ICC/IF',
+    'ICC',
+    'Immunofluorescence',
+    'Immunofluorescence (Immunocytochemistry)',
+    'Immunocytochemistry/Immunofluorescence',
+    'Immunofluorescence (Frozen)',
+    'Immunocytochemistry',
+    'Fluorescence Microscopy',
+  ],
   ['IP', 'Immunoprecipitation'],
   [
     'Flow Cytometry', 'Flow Cytometry (Fixed/Permeabilized)', 'Flow Cytometry (Intracellular)',
@@ -259,7 +268,11 @@ const applicationAliases: ReadonlyArray<readonly [string, ...string[]]> = [
   ['Mass Spectrometry', 'Mass Spec'],
   ['Peptide Array', 'PepArr'],
   ['Single Cell Analysis', "Single Cell Analysis - InTraSeq 3'"],
+  ['eCLIP'],
 ];
+export const APPLICATION_PARENT_CHILDREN: Readonly<Record<string, readonly string[]>> = {
+  IHC: ['IHC-P', 'IHC-Fr'],
+};
 const applicationByAlias = new Map(applicationAliases.flatMap((aliases) =>
   aliases.map((alias) => [alias.toLowerCase(), aliases] as const),
 ));
@@ -268,7 +281,7 @@ const excludedApplicationTokens = new Set([
   'background descriptions', 'shipping condition', 'shipping', 'post-translational modifications',
   'packing specification', 'conjugation', 'detection principle', 'antibody specificity',
   'specificity', 'species reactivity', 'host species', 'isotype', 'storage', 'immunogen',
-  'bl', 'id', 'im', 'ie', 'did', 'ia', 'agg', 'ap',
+  'bl', 'id', 'im', 'ie', 'did', 'ia', 'agg', 'ap', 'sds-page',
 ]);
 
 /** Canonicalize application tags, dropping scraped metadata headings and placeholders. */
@@ -301,8 +314,27 @@ export function splitApplicationValues(value: string | readonly string[] | null 
   return [...deduped.values()];
 }
 
+export function expandCanonicalApplicationFilterValues(values: string | readonly string[]): string[] {
+  const canonical = splitApplicationValues(values);
+  const deduped = new Map<string, string>();
+  const add = (token: string) => {
+    const key = token.toLowerCase();
+    if (!deduped.has(key)) deduped.set(key, token);
+  };
+  for (const token of canonical) {
+    add(token);
+    const children = Object.hasOwn(APPLICATION_PARENT_CHILDREN, token)
+      ? APPLICATION_PARENT_CHILDREN[token]
+      : undefined;
+    if (children) {
+      for (const child of children) add(child);
+    }
+  }
+  return [...deduped.values()];
+}
+
 export function expandApplicationQueryTokens(values: string | readonly string[]): string[] {
-  return [...new Set(splitApplicationValues(values).flatMap((token) => {
+  return [...new Set(expandCanonicalApplicationFilterValues(values).flatMap((token) => {
     const aliases = applicationByAlias.get(token.toLowerCase());
     return aliases ? [...aliases] : [token];
   }))];

@@ -30,7 +30,7 @@ const applicationImages = [
   { application: 'WB', url: 'https://images.example.invalid/wb.png' },
   { application: 'Flow Cytometry', url: 'https://images.example.invalid/flow.png' },
   { application: 'IHC-P', url: 'https://images.example.invalid/ihc-p.png' },
-  { application: 'IF', url: 'https://images.example.invalid/if.png' },
+  { application: 'IF/ICC', url: 'https://images.example.invalid/if.png' },
   { application: 'IP', url: 'https://images.example.invalid/ip.png' },
   { application: 'ChIP', url: 'https://images.example.invalid/chip.png' },
   { application: 'ELISA', url: 'https://images.example.invalid/elisa.png' },

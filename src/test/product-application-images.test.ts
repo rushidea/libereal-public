@@ -15,9 +15,10 @@ const applications = [
   ['IHC-Fr', 'Immunohistochemistry (Frozen)', 'IHC-Fr'],
   ['IHC', 'Immunohistochemistry', 'IHC'],
   ['mIHC', 'Multiplex IHC', 'mIHC'],
-  ['IF', 'Immunofluorescence', 'IF'],
-  ['ICC/IF', 'Immunocytochemistry/Immunofluorescence', 'ICC/IF'],
-  ['ICC', 'Immunocytochemistry', 'ICC'],
+  ['IF/ICC', 'Immunofluorescence', 'IF/ICC'],
+  ['IF/ICC', 'Immunocytochemistry/Immunofluorescence', 'IF/ICC'],
+  ['IF/ICC', 'Immunocytochemistry', 'IF/ICC'],
+  ['eCLIP', 'eclip', 'eCLIP'],
   ['Flow Cytometry', 'FACS', '流式'],
   ['IP', 'Immunoprecipitation', 'IP'],
   ['ChIP', 'Chromatin IP', 'ChIP'],
@@ -44,13 +45,13 @@ describe('deriveApplicationImageContext', () => {
       applications: ['facs', 'Western Blot', 'ICC/IF', 'flow cytometry', ' WB ', 'unknown'],
       subcategory: 'ChIP和IP抗体',
       keyword: 'ELISA',
-    })).toEqual(['Flow Cytometry', 'WB', 'ICC/IF']);
+    })).toEqual(['Flow Cytometry', 'WB', 'IF/ICC']);
   });
 
   it.each([
     ['WB抗体', ['WB']],
     ['流式抗体', ['Flow Cytometry']],
-    ['IHC和成像抗体', ['IHC-P', 'IHC', 'IF', 'ICC/IF', 'IHC-Fr', 'mIHC']],
+    ['IHC和成像抗体', ['IHC-P', 'IHC', 'IF/ICC', 'IHC-Fr', 'mIHC']],
     ['ChIP和IP抗体', ['ChIP', 'IP']],
   ] as const)('uses the application order for %s ahead of keyword intent', (subcategory, expected) => {
     expect(deriveApplicationImageContext({ applications: [], subcategory, keyword: 'ELISA' })).toEqual(expected);
@@ -62,10 +63,12 @@ describe('deriveApplicationImageContext', () => {
 
   it.each([
     ['抗体流式检测', ['Flow Cytometry']],
+    ['免疫荧光染色', ['IF/ICC']],
+    ['石蜡切片', ['IHC-P']],
     ['Flow or FACS', ['Flow Cytometry']],
     ['Western   Blot, then WB and IHC-Fr', ['WB', 'IHC-Fr']],
     ['ＷＢ，ＥＬＩＳＡ', ['WB', 'ELISA']],
-    ['ICC/IF; IHC-P; ChIP-seq; Simple Western; IP', ['ICC/IF', 'IHC-P', 'ChIP-seq', 'Simple Western', 'IP']],
+    ['ICC/IF; IHC-P; ChIP-seq; Simple Western; IP; eCLIP', ['IF/ICC', 'IHC-P', 'ChIP-seq', 'Simple Western', 'IP', 'eCLIP']],
   ] as const)('extracts standalone applications from %s in query order', (keyword, expected) => {
     expect(deriveApplicationImageContext({ subcategory: '标签抗体', keyword })).toEqual(expected);
   });
@@ -132,9 +135,6 @@ describe('application image matching', () => {
     'IHC-Fr': ['IHC', 'IHC-P', 'mIHC'],
     IHC: ['IHC-P', 'IHC-Fr', 'mIHC'],
     mIHC: ['IHC-P', 'IHC', 'IHC-Fr'],
-    IF: ['ICC/IF', 'ICC'],
-    'ICC/IF': ['IF', 'ICC'],
-    ICC: ['ICC/IF', 'IF'],
     ChIP: ['ChIP-seq', 'CUT&RUN', 'CUT&Tag'],
     'ChIP-seq': ['ChIP', 'CUT&RUN', 'CUT&Tag'],
     'CUT&RUN': ['ChIP', 'CUT&Tag', 'ChIP-seq'],
@@ -150,25 +150,26 @@ describe('application image matching', () => {
     }
   });
 
-  it('uses application order across families and prefers non-packshots within a family application', () => {
+  it('matches unified IF/ICC images directly and honors application order ahead of families', () => {
     const ifPackshot = { ...image('if-packshot', 'IF', -10), kind: 'packshot' };
     const ifValidation = image('if', 'IF', 5);
     const western = image('western', 'Simple Western', -5);
     const images = [western, ifPackshot, ifValidation];
 
     expect(resolveProductImageForContext({ images }, { applications: ['ICC/IF', 'WB'] })).toEqual({
-      displayImageUrl: ifValidation.url, displayImageApplication: 'IF', matched: 'family',
+      displayImageUrl: ifValidation.url, displayImageApplication: 'IF/ICC', matched: 'exact',
     });
     expect(resolveProductImageForContext({ images }, { applications: ['WB', 'ICC/IF'] })).toEqual({
-      displayImageUrl: western.url, displayImageApplication: 'Simple Western', matched: 'family',
+      displayImageUrl: ifValidation.url, displayImageApplication: 'IF/ICC', matched: 'exact',
     });
   });
 
   it.each([
     ['WB', 'Simple Western'],
     ['IHC-P', 'IHC-Fr', 'IHC', 'mIHC'],
-    ['IF', 'ICC/IF', 'ICC'],
+    ['IF/ICC'],
     ['ChIP', 'ChIP-seq', 'CUT&RUN', 'CUT&Tag'],
+    ['eCLIP'],
     ['Flow Cytometry'], ['IP'], ['ELISA'], ['Dot Blot'], ['Functional Studies'],
     ['Mass Spectrometry'], ['Peptide Array'], ['Single Cell Analysis'],
   ].map((group) => [group.join(', '), group] as const))('isolates %s from every other modality', (_label, group) => {
