@@ -19,6 +19,7 @@ import {
 import { getEphemeralStore, isRedisEphemeralStoreConfigured } from '@/lib/ephemeral-store';
 import { prisma } from '@/lib/prisma';
 import {
+  APPLICATION_PARENT_CHILDREN,
   AVAILABILITY_FACET_OPTIONS,
   FACET_PROFILES,
   formatPurityLabel,
@@ -88,6 +89,33 @@ function applicationValues(raw: string): string[] {
   return splitApplicationValues(safeParseStringArray(raw));
 }
 
+const APPLICATION_CHILD_TO_PARENTS = new Map<string, string[]>();
+for (const [parent, children] of Object.entries(APPLICATION_PARENT_CHILDREN)) {
+  for (const child of children) {
+    const key = child.toLowerCase();
+    const parents = APPLICATION_CHILD_TO_PARENTS.get(key) ?? [];
+    parents.push(parent);
+    APPLICATION_CHILD_TO_PARENTS.set(key, parents);
+  }
+}
+
+function applicationFacetValues(raw: string): string[] {
+  const parsed = applicationValues(raw);
+  const deduped = new Map<string, string>();
+  const add = (token: string) => {
+    const key = token.toLowerCase();
+    if (!deduped.has(key)) deduped.set(key, token);
+  };
+  for (const token of parsed) {
+    add(token);
+    const parents = APPLICATION_CHILD_TO_PARENTS.get(token.toLowerCase());
+    if (parents) {
+      for (const parent of parents) add(parent);
+    }
+  }
+  return [...deduped.values()];
+}
+
 async function buildLegacyFilterData(category?: string, subcategory?: string): Promise<LegacyFilterData> {
   const where = buildProductSearchWhere({ category, subcategory });
   const [brands, categories, hosts, productLists, subRows, species, types] = await Promise.all([
@@ -133,7 +161,7 @@ async function buildLegacyFilterData(category?: string, subcategory?: string): P
     brands: asSortedValues([...brandCounts.keys()]),
     categories: asSortedValues(categories.map((row) => (row.category ? canonicalizeCategoryName(row.category) : null))),
     hosts: asSortedValues(hosts.map((row) => (row.host ? normalizeHostToken(row.host) : null))),
-    applications: asSortedValues(productLists.flatMap((row) => applicationValues(row.applications))),
+    applications: asSortedValues(productLists.flatMap((row) => applicationFacetValues(row.applications))),
     reactivities: asSortedValues(productLists.flatMap((row) =>
       safeParseStringArray(row.reactivity).flatMap((value) => value.split(',').map((token) => token.trim())),
     )).filter(isValidReactivity),
@@ -324,7 +352,7 @@ function countScalarOptions(key: ScalarFacetKey, rows: ScalarRows, selected: str
     if (key === 'species' || key === 'application') {
       const values = key === 'species'
         ? splitSpeciesValues([...safeParseStringArray(row.reactivity), row.speciesReactivity ?? ''])
-        : applicationValues(row.applications);
+        : applicationFacetValues(row.applications);
       const tokens = new Map(values.map((value) => [optionKey(key, value), value]));
       for (const [normalized, value] of tokens) countOption(counts, value, row._count._all, facetLabel(key, value), normalized);
       continue;
@@ -509,7 +537,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   return { resolvedContext, facets };
 }
 
-const CACHE_VERSION = 'product-filters-v13-nl';
+const CACHE_VERSION = 'product-filters-v14-app-std';
 const FILTER_TTL_MS = 30_000;
 
 async function cachedLegacyFilters(category?: string, subcategory?: string) {
