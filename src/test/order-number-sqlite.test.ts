@@ -79,7 +79,7 @@ describe('order number on Prisma 7 SQLite', () => {
     }, shanghaiMorning);
 
     expect(attempts).toBe(2);
-    expect(order.id).toBe(`${orderNumberPrefix(shanghaiMorning)}001`);
+    expect(order.id).toMatch(new RegExp(`^${orderNumberPrefix(shanghaiMorning)}[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$`));
     expect(await prisma.order.count()).toBe(1);
     expect(await prisma.inventoryReservation.count()).toBe(1);
     expect(await prisma.inventoryAccount.findUnique({ where: { id: 'acc-product' } })).toMatchObject({
