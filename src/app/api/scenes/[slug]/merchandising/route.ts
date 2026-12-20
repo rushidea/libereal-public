@@ -37,7 +37,12 @@ export async function GET(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ products }, { headers: PRIVATE_NO_STORE_HEADERS });
     }
 
-    const payload = await getSceneMerchandising(normalizedSlug);
+    const rotateParam = searchParams.get('rotate');
+    const parsedRotate = rotateParam ? Number(rotateParam) : undefined;
+    const payload = await getSceneMerchandising(normalizedSlug, {
+      rotationSeed:
+        parsedRotate !== undefined && Number.isFinite(parsedRotate) ? parsedRotate : undefined,
+    });
     return NextResponse.json(payload, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (error) {
     console.error('[scenes merchandising GET] error:', error);

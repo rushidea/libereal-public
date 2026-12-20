@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Check, Package, ShoppingCart, Tag } from 'lucide-react';
+import { ArrowRight, Check, Package, RefreshCw, ShoppingCart, Tag } from 'lucide-react';
 import VariantSelectModal from '@/components/VariantSelectModal';
 import { useSceneMerchandising } from '@/components/scenes/SceneMerchandisingProvider';
 import { useCart } from '@/context/CartContext';
@@ -146,7 +146,7 @@ export default function SceneCoreMerchandising({
   sceneTitle,
   campaignBanner,
 }: SceneCoreMerchandisingProps) {
-  const { data, loading, error } = useSceneMerchandising();
+  const { data, loading, refreshing, error, refresh } = useSceneMerchandising();
   const { addItem } = useCart();
   const toast = useToast();
 
@@ -298,28 +298,44 @@ export default function SceneCoreMerchandising({
               <h2
                 className={`text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] sm:text-[length:var(--type-section)] ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}
               >
-                本实验常用现货与主推
+                本场景常用试剂与耗材
               </h2>
               <p className={`mt-1 text-[length:var(--type-body)] leading-[var(--type-leading-body)] ${uiSurfaces.textSecondary}`}>
-                按实验关键环节快速挑选常用试剂与耗材。
+                从在售现货与常备目录中动态轮换推荐，按实验关键环节快速挑选。
               </p>
             </div>
-            {activeSlot?.catalogHref ? (
-              <Link
-                href={activeSlot.catalogHref}
-                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap text-[length:var(--type-button)] font-medium hover:underline sm:min-h-[32px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
-              >
-                <span>查看全部</span>
-                <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              </Link>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-3">
+              {!loading ? (
+                <button
+                  type="button"
+                  onClick={refresh}
+                  disabled={refreshing}
+                  className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] px-3 text-[length:var(--type-card-button)] font-medium transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-wait disabled:opacity-60 sm:min-h-[34px] ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 shrink-0 ${refreshing ? 'motion-safe:animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>换一批</span>
+                </button>
+              ) : null}
+              {activeSlot?.catalogHref ? (
+                <Link
+                  href={activeSlot.catalogHref}
+                  className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap text-[length:var(--type-button)] font-medium hover:underline sm:min-h-[34px] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                >
+                  <span>查看全部</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </Link>
+              ) : null}
+            </div>
           </div>
 
           {!loading && activeSlots.length > 0 ? (
             <div
               role="group"
               aria-label="按实验环节筛选常用产品"
-              className="mb-4 flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="mb-4 flex min-w-0 flex-wrap gap-1.5"
             >
               <button
                 type="button"

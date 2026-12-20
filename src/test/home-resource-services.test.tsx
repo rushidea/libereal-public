@@ -250,8 +250,8 @@ describe('HomeResourceServices', () => {
     expect(screen.getByText(cellFlowTools[0].label)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/篇指南|个开源\/免费工具|项站内在线工具/);
 
-    // Ensure non-empty unique count matches 99 and ko-fi is excluded globally
-    expect(expectedToolCount).toBe(99);
+    // Ensure non-empty unique count matches 120 and ko-fi is excluded globally
+    expect(expectedToolCount).toBe(120);
     expect(container.querySelectorAll('a[href*="ko-fi.com"]')).toHaveLength(0);
   });
 });

@@ -58,6 +58,11 @@ const heroIconsBySlug: Record<string, Array<typeof Package>> = {
   'small-animal-imaging': [Microscope, Activity, LineChart, Wrench],
   'molecular-biology': [Dna, ListChecks, Wrench],
   'western-blot': [Package, ListChecks, Wrench],
+  'viral-delivery-lnp': [Dna, Package, ListChecks, Wrench],
+  'protein-biophysics-tpd': [FlaskConical, LineChart, ListChecks, Wrench],
+  'cell-metabolism-death': [Activity, Droplets, LineChart, Wrench],
+  'neuroscience-model-organisms': [Microscope, Activity, ListChecks, Wrench],
+  'plant-biology': [Dna, Droplets, LineChart, Wrench],
 };
 
 function HeroHighlightCard({
@@ -131,6 +136,11 @@ const sceneDescriptionBySlug: Record<string, string> = {
   'proteomics-mass-spec': '蛋白组学与质谱分析工作台：样本制备、酶解脱盐、质谱数据分析、公共数据库和候选验证。',
   'molecular-biology': '分子生物学工作台：核酸提取、PCR/qPCR、克隆转染、材料准备与疑难排查。',
   'western-blot': 'Western Blot 实验工作台：抗体选型、材料准备与疑难排查。',
+  'viral-delivery-lnp': '病毒包装与核酸递送工作台：载体选型、材料准备、质量控制与采购支持。',
+  'protein-biophysics-tpd': '蛋白互作与靶向降解工作台：亲和动力学测定、靶向降解验证、蛋白纯化和热稳定性表征。',
+  'cell-metabolism-death': '细胞代谢与死亡机制工作台：线粒体能量代谢、铁死亡检测、自噬流和细胞衰老表型分析。',
+  'neuroscience-model-organisms': '神经科学与模式生物工作台：原代神经培养、脑立体定位、脑片电生理和模式生物研究。',
+  'plant-biology': '植物分子与生理实验工作台：原生质体转化、农杆菌转化、核酸提取和叶绿素荧光检测。',
 };
 
 export async function generateMetadata({ params }: ScenePageProps): Promise<Metadata> {
@@ -437,7 +447,7 @@ export default async function ScenePage({ params }: ScenePageProps) {
                   <h2
                     className={`text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] ${uiSurfaces.titleText}`}
                   >
-                    关联标准实验方案
+                    相关标准适用方案
                   </h2>
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">

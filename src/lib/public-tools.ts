@@ -78,6 +78,9 @@ export const TOOL_LAYOUT_GROUPS: readonly ToolLayoutGroup[] = [
       'AI 模型库',
       '类器官分析',
       '空间组学分析',
+      '脑图谱',
+      '行为学分析',
+      '表型定量',
     ],
   },
   {
@@ -96,6 +99,11 @@ export const TOOL_LAYOUT_GROUPS: readonly ToolLayoutGroup[] = [
       'sgRNA 设计',
       '脱靶评估',
       '编辑结果分析',
+      '载体设计',
+      '序列校验',
+      'mRNA 设计',
+      '植物数据库',
+      '调控分析',
     ],
   },
   {
@@ -110,6 +118,8 @@ export const TOOL_LAYOUT_GROUPS: readonly ToolLayoutGroup[] = [
       '化合物与生物活性数据',
       'AI 分子建模与化学信息学',
       '分子对接与虚拟筛选',
+      '蛋白信息',
+      '互作网络',
     ],
   },
   {
@@ -124,6 +134,9 @@ export const TOOL_LAYOUT_GROUPS: readonly ToolLayoutGroup[] = [
       '靶向质谱验证',
       'EV 数据库',
       'EV 规范与记录',
+      '死亡机制',
+      '代谢分析',
+      '通路数据库',
     ],
   },
   {
@@ -137,6 +150,9 @@ export const TOOL_LAYOUT_GROUPS: readonly ToolLayoutGroup[] = [
       '开源实验记录',
       '文献管理',
       '本站推荐工具',
+      '中和效价',
+      '电生理分析',
+      '模式生物库',
     ],
   },
 ];

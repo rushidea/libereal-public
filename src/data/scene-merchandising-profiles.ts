@@ -170,8 +170,68 @@ const PROT_PREP_QUERIES: Readonly<Record<string, SceneMerchandisingQuery>> = {
   'SCENE-PROT-VALIDATE': { category: '一抗', sub: 'WB抗体', application: 'WB' },
 };
 
+const VIRAL_PREP_QUERIES: Readonly<Record<string, SceneMerchandisingQuery>> = {
+  'SCENE-VIRAL-TRANSFECTION': { category: '细胞生物学', sub: '细胞培养试剂', search: '转染' },
+  'SCENE-VIRAL-PLASMID-KIT': { category: '分子生物学', sub: '核酸纯化', search: '质粒' },
+  'SCENE-VIRAL-IODIXANOL': { category: '化学试剂', sub: '常规化学试剂', search: '碘克沙醇' },
+  'SCENE-VIRAL-ULTRAFILTER': { category: '合成材料', sub: '过滤与分离耗材', search: '超滤' },
+  'SCENE-VIRAL-NUCLEASE': { category: '分子生物学', sub: '修饰酶', search: '核酸酶' },
+  'SCENE-VIRAL-MEDIA': { category: '细胞生物学', sub: '细胞培养试剂', search: 'DMEM' },
+  'SCENE-VIRAL-QPCR': { category: '分子生物学', sub: 'PCR试剂', search: 'qPCR' },
+  'SCENE-VIRAL-LNP-BUFFER': { category: '化学试剂', sub: '常规化学试剂', search: '柠檬酸' },
+  'SCENE-VIRAL-TUBES': { category: '合成材料', sub: '管类与样本储存', search: '离心管' },
+};
+
+const BIOPHYS_PREP_QUERIES: Readonly<Record<string, SceneMerchandisingQuery>> = {
+  'SCENE-BIOPHYS-RECOMB-PROT': { category: '蛋白和细胞系', sub: '重组蛋白' },
+  'SCENE-BIOPHYS-NINTA-RESIN': { category: '合成材料', sub: '过滤与分离耗材', search: '层析柱' },
+  'SCENE-BIOPHYS-INHIBITOR': { category: '分子生物学', sub: '小分子化合物', search: '抑制剂' },
+  'SCENE-BIOPHYS-TAG-AB': { category: '一抗', sub: '标签抗体' },
+  'SCENE-BIOPHYS-SPR-BUFFER': { category: '化学试剂', sub: '常规化学试剂', search: 'HEPES' },
+  'SCENE-BIOPHYS-LYSIS': { category: '蛋白和细胞系', sub: '裂解液' },
+  'SCENE-BIOPHYS-CENTRIFUGE-FILTER': { category: '合成材料', sub: '过滤与分离耗材', search: '超滤' },
+  'SCENE-BIOPHYS-BSA': { category: '化学试剂', sub: '常规化学试剂', search: 'BSA' },
+  'SCENE-BIOPHYS-MICROPLATE': { category: '合成材料', sub: '微孔板与反应板', search: '微孔板' },
+};
+
+const METAB_PREP_QUERIES: Readonly<Record<string, SceneMerchandisingQuery>> = {
+  'SCENE-METAB-ROS-KIT': { category: '生化和细胞检测试剂盒', sub: '代谢检测试剂盒', search: 'ROS' },
+  'SCENE-METAB-FERRO-KIT': { category: '生化和细胞检测试剂盒', sub: '代谢检测试剂盒', search: '铁' },
+  'SCENE-METAB-MITO-PROBE': { category: '化学试剂', sub: '分子探针', search: 'JC-1' },
+  'SCENE-METAB-AUTOPHAGY-AB': { category: '一抗', sub: 'WB抗体', search: 'LC3' },
+  'SCENE-METAB-INHIBITOR': { category: '分子生物学', sub: '小分子化合物', search: '抑制剂' },
+  'SCENE-METAB-CCK8': { category: '生化和细胞检测试剂盒', sub: '细胞健康检测试剂盒', search: 'CCK-8' },
+  'SCENE-METAB-HBSS': { category: '细胞生物学', sub: '细胞培养试剂', search: 'HBSS' },
+  'SCENE-METAB-PLATE': { category: '合成材料', sub: '细胞培养器皿', search: '培养板' },
+  'SCENE-METAB-MEDIA': { category: '细胞生物学', sub: '细胞培养试剂' },
+};
+
+const NEURO_PREP_QUERIES: Readonly<Record<string, SceneMerchandisingQuery>> = {
+  'SCENE-NEURO-AB': { category: '一抗', sub: 'IHC和成像抗体', application: 'IHC' },
+  'SCENE-NEURO-MEDIA': { category: '细胞生物学', sub: '细胞培养试剂' },
+  'SCENE-NEURO-FACTOR': { category: '蛋白和细胞系', sub: '细胞因子' },
+  'SCENE-NEURO-ACSF-SALTS': { category: '化学试剂', sub: '常规化学试剂', search: 'HEPES' },
+  'SCENE-NEURO-PFA': { category: '化学试剂', sub: '常规化学试剂', search: '多聚甲醛' },
+  'SCENE-NEURO-FLUOR-SEC': { category: '二抗', sub: '荧光偶联二抗' },
+  'SCENE-NEURO-DISH': { category: '合成材料', sub: '细胞培养器皿', search: '培养皿' },
+  'SCENE-NEURO-INHIBITOR': { category: '分子生物学', sub: '小分子化合物', search: '抑制剂' },
+  'SCENE-NEURO-SLIDES': { category: '合成材料', sub: '显微镜与成像耗材', search: '载玻片' },
+};
+
+const PLANT_PREP_QUERIES: Readonly<Record<string, SceneMerchandisingQuery>> = {
+  'SCENE-PLANT-ENZYME': { category: '分子生物学', sub: '修饰酶', search: '酶' },
+  'SCENE-PLANT-CTAB': { category: '化学试剂', sub: '常规化学试剂', search: 'CTAB' },
+  'SCENE-PLANT-ANTIBIOTIC': { category: '分子生物学', sub: '小分子化合物', search: '卡那霉素' },
+  'SCENE-PLANT-HORMONE': { category: '分子生物学', sub: '小分子化合物', search: '植物' },
+  'SCENE-PLANT-PEG': { category: '化学试剂', sub: '常规化学试剂', search: 'PEG' },
+  'SCENE-PLANT-PCR': { category: '分子生物学', sub: 'PCR试剂' },
+  'SCENE-PLANT-TAG-AB': { category: '一抗', sub: '标签抗体' },
+  'SCENE-PLANT-RNA-KIT': { category: '分子生物学', sub: '核酸纯化', search: 'RNA' },
+  'SCENE-PLANT-TUBES': { category: '合成材料', sub: '管类与样本储存', search: '离心管' },
+};
+
 /**
- * 全部 15 个实验场景的结构化选品槽位与备货项查询档案。
+ * 全部 20 个实验场景的结构化选品槽位与备货项查询档案。
  * 每个场景配置 3–4 个核心实验环节槽位，所有分类严格引用 src/data/categories.ts。
  */
 export const SCENE_MERCHANDISING_PROFILES: Readonly<Record<string, SceneMerchandisingProfile>> = {
@@ -334,6 +394,51 @@ export const SCENE_MERCHANDISING_PROFILES: Readonly<Record<string, SceneMerchand
       slot('animal-tools', '给药与实验耗材', { category: '合成材料', sub: '专用实验耗材' }),
     ],
     prepItemQueries: ANIMAL_PREP_QUERIES,
+  },
+  'viral-delivery-lnp': {
+    slots: [
+      slot('viral-transfection', '转染与培养试剂', { category: '细胞生物学', sub: '细胞培养试剂', search: '转染' }),
+      slot('viral-plasmid-purification', '质粒与核酸纯化', { category: '分子生物学', sub: '核酸纯化', search: '质粒' }),
+      slot('viral-titer-qpcr', '滴度定量 PCR', { category: '分子生物学', sub: 'PCR试剂', search: 'qPCR' }),
+      slot('viral-concentration', '超滤与浓缩耗材', { category: '合成材料', sub: '过滤与分离耗材', search: '超滤' }),
+    ],
+    prepItemQueries: VIRAL_PREP_QUERIES,
+  },
+  'protein-biophysics-tpd': {
+    slots: [
+      slot('biophys-recomb', '重组蛋白与靶标', { category: '蛋白和细胞系', sub: '重组蛋白' }),
+      slot('biophys-compounds', '降解剂与小分子', { category: '分子生物学', sub: '小分子化合物' }),
+      slot('biophys-tag-ab', '标签与互作抗体', { category: '一抗', sub: '标签抗体' }),
+      slot('biophys-purification', '层析与超滤耗材', { category: '合成材料', sub: '过滤与分离耗材', search: '层析柱' }),
+    ],
+    prepItemQueries: BIOPHYS_PREP_QUERIES,
+  },
+  'cell-metabolism-death': {
+    slots: [
+      slot('metab-assays', '代谢检测试剂盒', { category: '生化和细胞检测试剂盒', sub: '代谢检测试剂盒' }),
+      slot('metab-health', '活性与死亡检测', { category: '生化和细胞检测试剂盒', sub: '细胞健康检测试剂盒' }),
+      slot('metab-probes', '线粒体与荧光探针', { category: '化学试剂', sub: '分子探针' }),
+      slot('metab-inhibitors', '通路调控小分子', { category: '分子生物学', sub: '小分子化合物' }),
+    ],
+    prepItemQueries: METAB_PREP_QUERIES,
+  },
+  'neuroscience-model-organisms': {
+    slots: [
+      slot('neuro-ab', '神经标志物一抗', { category: '一抗', sub: 'IHC和成像抗体', application: 'IHC' }),
+      slot('neuro-fluor-sec', '荧光偶联二抗', { category: '二抗', sub: '荧光偶联二抗' }),
+      slot('neuro-factors', '神经营养与因子', { category: '蛋白和细胞系', sub: '细胞因子' }),
+      slot('neuro-slides', '成像与模式生物耗材', { category: '合成材料', sub: '显微镜与成像耗材' }),
+    ],
+    prepItemQueries: NEURO_PREP_QUERIES,
+  },
+  'plant-biology': {
+    slots: [
+      slot('plant-extraction', '植物核酸提取纯化', { category: '分子生物学', sub: '核酸纯化' }),
+      slot('plant-pcr', 'PCR 与扩增试剂', { category: '分子生物学', sub: 'PCR试剂' }),
+      slot('plant-tag-ab', '标签与表达验证抗体', { category: '一抗', sub: '标签抗体' }),
+      slot('plant-reagents', '转化与常规化学试剂', { category: '化学试剂', sub: '常规化学试剂' }),
+    ],
+    prepItemQueries: PLANT_PREP_QUERIES,
   },
 };
 

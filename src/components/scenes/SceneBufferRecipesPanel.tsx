@@ -101,38 +101,110 @@ export default function SceneBufferRecipesPanel({ buffers }: SceneBufferRecipesP
         </Link>
       </div>
 
-      {buffers.length > 1 ? (
-        <div
-          role="tablist"
-          aria-label="选择常用缓冲液"
-          className="mb-4 flex min-w-0 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          {buffers.map((buffer) => {
-            const active = buffer.id === activeBuffer.id;
-            return (
-              <button
-                key={buffer.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setSelectedId(buffer.id);
-                  setMultiplier(1);
-                }}
-                className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center whitespace-nowrap rounded-brand border px-3 text-[length:var(--type-card-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
-                  active
-                    ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
-                    : 'border-[var(--surface-border)] bg-[var(--surface-muted)] text-[var(--brand-color-text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]'
-                }`}
-              >
-                {buffer.name}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      <div
+        className={
+          buffers.length > 1
+            ? 'grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start'
+            : ''
+        }
+      >
+        {buffers.length > 1 ? (
+          <>
+            {/* 移动端与平板：<=4 项自动换行胶囊，>4 项使用原生下拉选择，彻底避免跨屏横向滚动 */}
+            <div className="lg:hidden">
+              {buffers.length <= 4 ? (
+                <div
+                  role="group"
+                  aria-label="选择常用缓冲液"
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {buffers.map((buffer) => {
+                    const active = buffer.id === activeBuffer.id;
+                    return (
+                      <button
+                        key={buffer.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setSelectedId(buffer.id);
+                          setMultiplier(1);
+                        }}
+                        className={`inline-flex min-h-[44px] cursor-pointer items-center rounded-brand border px-3 text-left text-[length:var(--type-card-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
+                          active
+                            ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                            : 'border-[var(--surface-border)] bg-[var(--surface-muted)] text-[var(--brand-color-text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]'
+                        }`}
+                      >
+                        {buffer.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <label className="block">
+                  <span className={`mb-1.5 block text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>
+                    切换常用缓冲液配方
+                  </span>
+                  <select
+                    aria-label="切换常用缓冲液配方"
+                    value={activeBuffer.id}
+                    onChange={(event) => {
+                      setSelectedId(event.target.value);
+                      setMultiplier(1);
+                    }}
+                    className={`h-[44px] w-full rounded-brand border border-[var(--surface-border)] bg-[var(--surface-input)] px-3 py-0 text-[length:var(--type-card-body)] leading-none ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
+                  >
+                    {buffers.map((buffer) => (
+                      <option key={buffer.id} value={buffer.id}>
+                        {buffer.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
 
-      <div className="rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 sm:p-4">
+            {/* 桌面端：左竖排配方清单（鼠标原生上下滚轮，自然折行不撑宽） */}
+            <div
+              role="group"
+              aria-label="选择常用缓冲液"
+              className="hidden max-h-[440px] space-y-1 overflow-y-auto rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-2 lg:block"
+            >
+              {buffers.map((buffer) => {
+                const active = buffer.id === activeBuffer.id;
+                return (
+                  <button
+                    key={buffer.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setSelectedId(buffer.id);
+                      setMultiplier(1);
+                    }}
+                    className={`flex min-h-[40px] w-full cursor-pointer flex-col items-start rounded-brand border px-3 py-2 text-left transition-colors ${uiSurfaces.focusRing} ${
+                      active
+                        ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                        : 'border-transparent bg-transparent text-[var(--brand-color-text)] hover:border-[var(--surface-border)] hover:bg-[var(--surface-panel)]'
+                    }`}
+                  >
+                    <span className="line-clamp-2 text-[length:var(--type-card-body)] font-medium leading-[1.35]">
+                      {buffer.name}
+                    </span>
+                    <span
+                      className={`mt-0.5 text-[length:var(--type-card-meta)] ${
+                        active ? 'opacity-85' : uiSurfaces.textSecondary
+                      }`}
+                    >
+                      {buffer.category}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : null}
+
+        <div className="min-w-0 rounded-brand border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 sm:p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <h4 className={`text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
@@ -260,6 +332,7 @@ export default function SceneBufferRecipesPanel({ buffers }: SceneBufferRecipesP
               基准 {baseVolumeMl} mL → 目标 {targetVolumeMl} mL（{effectiveMultiplier}×）
             </span>
           )}
+        </div>
         </div>
       </div>
     </div>
