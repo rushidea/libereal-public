@@ -6,7 +6,7 @@ import { advanceSearchIndexVersion } from '@/lib/product-search-index-version';
 import { getAdminPermissions, requireAdmin } from '@/lib/session';
 import { CatalogError, catalogErrorResponse, catalogStepUp, consumeProductStepUp, parseCatalogInput, readCatalogBody, restoreProductInput } from '../catalog-input';
 import { changeProductTrashState, refreshCatalogViews } from '../catalog-mutations';
-import { formatCatalogFields, inventorySelect, promotionSelect, summarizeInventory, summarizePromotions } from '../catalog-query';
+import { catalogImagesQuery, formatCatalogFields, inventorySelect, promotionSelect, summarizeInventory, summarizePromotions } from '../catalog-query';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -24,6 +24,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
         categoryRecord: true,
         subcategoryRecord: true,
         variants: { orderBy: { catalogNumber: 'asc' } },
+        images: catalogImagesQuery,
         attributes: { orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }] },
         documents: { orderBy: [{ sortOrder: 'asc' }, { title: 'asc' }] },
         prices: { where: includeCostPrice ? undefined : { kind: { not: 'cost' } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 100 },

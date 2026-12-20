@@ -216,7 +216,7 @@ function toPublicProduct(item: SanitizedSearchItem): Product {
     ...(item.reactivity?.length ? { reactivity: item.reactivity } : {}),
     inStock: Boolean(item.inStock),
     ...(item.promotion ? { promotion: true } : {}),
-    ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}),
+    ...(isValidProductImageUrl(item.imageUrl) ? { imageUrl: item.imageUrl.trim() } : {}),
     ...(typeof item.hazardous === 'boolean' ? { hazardous: item.hazardous } : {}),
     ...(item.leadTime ? { leadTime: item.leadTime } : {}),
     displayPrice: item.displayPrice,

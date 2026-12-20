@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useMemo, useRef, useTransition, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useState, useCallback, useEffect, useId, useMemo, useRef, useTransition, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { getProductCartKey, useCart } from '@/context/CartContext';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -20,6 +20,10 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import Breadcrumb from '@/components/Breadcrumb';
 import { buildProductDetailBreadcrumbItems } from '@/lib/product-breadcrumbs';
 import ProductImage from '@/components/ProductImage';
+import { Modal } from '@/components/ui';
+import { formatApplicationImageBadgeLabel, selectInitialGalleryApplication } from '@/lib/product-application-images';
+import { normalizeApplicationToken } from '@/lib/product-facet-profiles';
+import type { ProductReferenceImage } from '@/lib/product-reference-images';
 import { getProductImageAlt, getProductImageUrl } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { getEffectiveProductPrice } from '@/lib/product-pricing';
@@ -85,8 +89,183 @@ interface ProductDetailClientProps {
   product: Product;
   variants: Product[];
   related: Product[];
-  referenceImages?: string[];
+  referenceImages?: ProductReferenceImage[] | string[];
+  initialApplication?: string;
   includesBasePackage?: boolean;
+}
+
+function ProductReferenceGallery({ product, referenceImages, initialApplication, presentation }: {
+  product: Product;
+  referenceImages: ProductReferenceImage[] | string[];
+  initialApplication?: string;
+  presentation: ReturnType<typeof getReferenceImagesPresentation>;
+}) {
+  const images = referenceImages.map((image) => typeof image === 'string'
+    ? { url: image, application: null, caption: null }
+    : { ...image, application: normalizeApplicationToken(image.application ?? '') });
+  const applications = [...new Set(images.flatMap(({ application }) => application ? [application] : []))];
+  const showTabs = applications.length > 1;
+  const [selectedApplication, setSelectedApplication] = useState(() => (
+    showTabs ? selectInitialGalleryApplication(applications, initialApplication) : null
+  ));
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const tabPanelId = useId();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tabs = [null, ...applications];
+  const activeApplication = showTabs && tabs.includes(selectedApplication) ? selectedApplication : null;
+  const filteredImages = activeApplication ? images.filter(({ application }) => application === activeApplication) : images;
+  const imageCount = filteredImages.length;
+  const lightboxImage = lightboxIndex === null ? undefined : filteredImages[lightboxIndex];
+  const lightboxOpen = Boolean(lightboxImage);
+  const imageAlt = getProductImageAlt(product);
+
+  const moveLightbox = useCallback((step: number) => {
+    setLightboxIndex((index) => index === null ? null : (index + step + imageCount) % imageCount);
+  }, [imageCount]);
+
+  useEffect(() => {
+    if (!lightboxOpen || imageCount < 2) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+      event.preventDefault();
+      moveLightbox(event.key === 'ArrowLeft' ? -1 : 1);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightboxOpen, imageCount, moveLightbox]);
+
+  function selectTab(application: string | null) {
+    setSelectedApplication(application);
+    setLightboxIndex(null);
+  }
+
+  function handleTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
+    const lastTab = tabs.length - 1;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft': next = index === 0 ? lastTab : index - 1; break;
+      case 'ArrowRight': next = index === lastTab ? 0 : index + 1; break;
+      case 'Home': next = 0; break;
+      case 'End': next = lastTab; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectTab(tabs[next]);
+    tabRefs.current[next]?.focus();
+  }
+
+  const lightboxButtonClass = `min-h-[44px] min-w-[44px] px-0! ${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing}`;
+
+  return (
+    <section id="sec-verify" aria-labelledby="product-verify-heading" className={`scroll-mt-28 rounded-2xl p-5 ${uiSurfaces.panel}`}>
+      <h2 id="product-verify-heading" className={`mb-3 text-[length:var(--type-section-mobile)] font-medium leading-snug ${uiSurfaces.titleText}`}>
+        {presentation.heading}
+      </h2>
+      {showTabs && (
+        <div role="tablist" aria-label="图片应用" className="mb-3 flex flex-wrap gap-1.5">
+          {tabs.map((application, index) => {
+            const selected = application === activeApplication;
+            return (
+              <button
+                key={application ?? ''}
+                ref={(node) => { tabRefs.current[index] = node; }}
+                id={`${tabPanelId}-${index}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={tabPanelId}
+                tabIndex={selected ? 0 : -1}
+                className={`min-h-[44px] max-w-full break-words font-medium md:min-h-9! ${selected ? uiSurfaces.buttonSecondary : uiSurfaces.buttonGhost} ${uiSurfaces.focusRing}`}
+                onClick={() => selectTab(application)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+              >
+                {application ? formatApplicationImageBadgeLabel(application) : '全部'}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <div
+        id={showTabs ? tabPanelId : undefined}
+        role={showTabs ? 'tabpanel' : undefined}
+        aria-labelledby={showTabs ? `${tabPanelId}-${tabs.indexOf(activeApplication)}` : undefined}
+        className={`grid gap-3 ${imageCount > 1 ? 'sm:grid-cols-2' : ''}`}
+      >
+        {filteredImages.map(({ url, application, caption }, index) => {
+          const label = application ? formatApplicationImageBadgeLabel(application) : null;
+          const alt = caption?.trim() || `${imageAlt} ${label ?? '参考图'} ${index + 1}`;
+          return (
+            <button
+              key={url}
+              type="button"
+              onClick={() => setLightboxIndex(index)}
+              className={`flex min-h-[44px] min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border p-3 transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.border} ${uiSurfaces.bgLayout} ${uiSurfaces.focusRing}`}
+              aria-label={`查看大图：${alt}`}
+            >
+              <Image
+                src={url}
+                alt={alt}
+                width={1200}
+                height={900}
+                unoptimized
+                className={`mx-auto h-auto w-auto max-w-full rounded-lg object-contain ${imageCount === 1 ? 'max-h-[420px]' : 'max-h-[320px]'}`}
+              />
+              <span className={`mt-2 flex max-w-full flex-wrap items-center justify-center gap-x-2 break-words text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+                {label && <span className={`min-w-0 font-medium ${uiSurfaces.titleText}`}>{label}</span>}
+                <span className={`inline-flex items-center gap-1 ${uiSurfaces.textInteractive}`}>
+                  <ZoomIn aria-hidden="true" className="size-3.5" /> 点击查看大图
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className={`mt-2.5 text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>
+        {presentation.caption}
+      </p>
+
+      {lightboxImage && lightboxIndex !== null && (
+        <Modal open ariaLabel={`${product.name} 参考图预览`} onClose={() => setLightboxIndex(null)} className="max-w-5xl!">
+          <div className="mb-3 flex items-center justify-end gap-2">
+            {imageCount > 1 && (
+              <>
+                <button type="button" onClick={() => moveLightbox(-1)} className={lightboxButtonClass} aria-label="上一张参考图">
+                  <ChevronLeft aria-hidden="true" className="size-5" />
+                </button>
+                <span aria-live="polite" className={`text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
+                  {lightboxIndex + 1} / {imageCount}
+                </span>
+                <button type="button" onClick={() => moveLightbox(1)} className={lightboxButtonClass} aria-label="下一张参考图">
+                  <ChevronRight aria-hidden="true" className="size-5" />
+                </button>
+              </>
+            )}
+            <button type="button" onClick={() => setLightboxIndex(null)} className={lightboxButtonClass} aria-label="关闭大图" data-modal-initial-focus>
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+          <Image
+            src={lightboxImage.url}
+            alt={lightboxImage.caption?.trim() || `${imageAlt} 参考图 ${lightboxIndex + 1}`}
+            width={1200}
+            height={900}
+            unoptimized
+            className="mx-auto h-auto max-h-[70dvh] w-auto max-w-full rounded-lg object-contain"
+          />
+          {(lightboxImage.application || lightboxImage.caption) && (
+            <div className="mt-3 space-y-2">
+              {lightboxImage.application && (
+                <span className={`${uiSurfaces.badge} max-w-full whitespace-normal break-words font-medium`}>
+                  {formatApplicationImageBadgeLabel(lightboxImage.application)}
+                </span>
+              )}
+              {lightboxImage.caption && <p className={`whitespace-pre-wrap break-words ${uiSurfaces.text}`}>{lightboxImage.caption}</p>}
+            </div>
+          )}
+        </Modal>
+      )}
+    </section>
+  );
 }
 
 /**
@@ -101,6 +280,7 @@ export default function ProductDetailClient({
   variants,
   related,
   referenceImages = [],
+  initialApplication,
   includesBasePackage,
 }: ProductDetailClientProps) {
   const { addItem, addQuickOrderItem, removeItem, isInCart, items } = useCart();
@@ -114,7 +294,6 @@ export default function ProductDetailClient({
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [searchQuery, setSearchQuery] = useState('');
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const packagingVariants = variants.filter((variant) => Boolean(variant.variantId));
   const showBasePackage = includesBasePackage ?? mergeProductPackageOptions(
@@ -241,21 +420,6 @@ export default function ProductDetailClient({
     return acquireKnocketSuppression();
   }, [hasVariants]);
 
-  useEffect(() => {
-    if (lightboxIndex === null) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setLightboxIndex(null);
-      } else if (event.key === 'ArrowLeft' && referenceImages.length > 1) {
-        setLightboxIndex((prev) => (prev === null ? null : (prev - 1 + referenceImages.length) % referenceImages.length));
-      } else if (event.key === 'ArrowRight' && referenceImages.length > 1) {
-        setLightboxIndex((prev) => (prev === null ? null : (prev + 1) % referenceImages.length));
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxIndex, referenceImages.length]);
-
   const handleToggleCart = () => {
     const cartProduct = selectedVariant.variantId ? { ...selectedVariant, id: product.id } : selectedVariant;
     if (requiresInquiry) {
@@ -338,41 +502,13 @@ export default function ProductDetailClient({
   );
 
   const referenceImagesNode = referenceImages.length > 0 ? (
-    <section id="sec-verify" aria-labelledby="product-verify-heading" className={`scroll-mt-28 rounded-2xl p-5 ${uiSurfaces.panel}`}>
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="product-verify-heading" className={`text-base font-medium leading-snug ${uiSurfaces.titleText}`}>{referenceImagesPresentation.heading}</h2>
-        {referenceImages.length > 1 && (
-          <span className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>共 {referenceImages.length} 张</span>
-        )}
-      </div>
-      <div className={`grid gap-3 ${referenceImages.length > 1 ? 'sm:grid-cols-2' : ''}`}>
-        {referenceImages.map((src, idx) => (
-          <button
-            key={src}
-            type="button"
-            onClick={() => setLightboxIndex(idx)}
-            className={`group flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3 transition-colors hover:border-[var(--brand-color-primary)] ${uiSurfaces.focusRing}`}
-            aria-label={`查看大图：${getProductImageAlt(product)} 参考图 ${idx + 1}`}
-          >
-            <Image
-              src={src}
-              alt={`${getProductImageAlt(product)} 参考图 ${idx + 1}`}
-              width={1200}
-              height={900}
-              unoptimized
-              className={`mx-auto h-auto w-auto max-w-full rounded-lg object-contain ${referenceImages.length === 1 ? 'max-h-[420px]' : 'max-h-[320px]'}`}
-            />
-            <span className={`mt-2 inline-flex items-center gap-1 text-xs font-medium ${uiSurfaces.textInteractive}`}>
-              <ZoomIn aria-hidden="true" className="size-3.5" />
-              {referenceImages.length > 1 ? `参考图 ${idx + 1} · 点击查看大图` : '点击查看大图'}
-            </span>
-          </button>
-        ))}
-      </div>
-      <p className={`mt-2.5 text-xs ${uiSurfaces.textSecondary}`}>
-        {referenceImagesPresentation.caption}
-      </p>
-    </section>
+    <ProductReferenceGallery
+      key={initialApplication}
+      product={product}
+      referenceImages={referenceImages}
+      initialApplication={initialApplication}
+      presentation={referenceImagesPresentation}
+    />
   ) : null;
 
   const breadcrumbItems = useMemo(
@@ -833,74 +969,6 @@ export default function ProductDetailClient({
 
       <SiteFooter />
       <MobileBottomNav />
-
-      {lightboxIndex !== null && referenceImages[lightboxIndex] ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${product.name} 参考图预览`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-          onClick={() => setLightboxIndex(null)}
-        >
-          <div
-            className="relative flex max-h-[90vh] max-w-5xl flex-col items-center rounded-2xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-modal)] p-3 sm:p-4 shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setLightboxIndex(null)}
-              className="absolute right-3 top-3 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-900/80 text-white transition hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-              aria-label="关闭大图"
-            >
-              <X className="h-4 w-4" />
-            </button>
-
-            {referenceImages.length > 1 ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLightboxIndex((prev) =>
-                      prev === null ? null : (prev - 1 + referenceImages.length) % referenceImages.length,
-                    )
-                  }
-                  className="absolute left-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/75 text-white transition hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                  aria-label="上一张参考图"
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLightboxIndex((prev) => (prev === null ? null : (prev + 1) % referenceImages.length))
-                  }
-                  className="absolute right-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/75 text-white transition hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                  aria-label="下一张参考图"
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
-              </>
-            ) : null}
-
-            <Image
-              src={referenceImages[lightboxIndex]}
-              alt={`${getProductImageAlt(product)} 参考图 ${lightboxIndex + 1}`}
-              width={1200}
-              height={900}
-              unoptimized
-              className="max-h-[78vh] h-auto w-auto max-w-full rounded-lg object-contain"
-            />
-            <div className={`mt-2.5 flex items-center gap-3 text-xs ${uiSurfaces.textSecondary}`}>
-              <span className={`font-medium ${uiSurfaces.titleText}`}>{product.name}</span>
-              <span>
-                {referenceImages.length > 1
-                  ? `${lightboxIndex + 1} / ${referenceImages.length}`
-                  : `${product.brand} 参考图`}
-              </span>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </>
   );
 }

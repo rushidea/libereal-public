@@ -10,16 +10,42 @@ export function normalizeSubBrandName(name: string): string {
   return name === 'invariant' ? 'Invariant' : name;
 }
 
+/** Return true when a brand explicitly declares no sub-brands (`subBrands: []`). */
+export function brandDisablesSubBrands(brand: string): boolean {
+  const defined = getBrandInfo(brand)?.subBrands;
+  return Array.isArray(defined) && defined.length === 0;
+}
+
+/**
+ * Return false when a sub-brand should be suppressed in catalog filters:
+ * - brands configured with `subBrands: []` never expose sub-brands;
+ * - self-referential sub-brands matching the parent brand name (case-insensitive)
+ *   are suppressed unless explicitly declared in `brands.ts`.
+ */
+export function isAllowedSubBrand(brand: string, subBrand: string): boolean {
+  const trimmed = subBrand.trim();
+  if (!trimmed) return false;
+  if (brandDisablesSubBrands(brand)) return false;
+  const canonicalBrand = brand.trim().toLowerCase();
+  if (trimmed.toLowerCase() === canonicalBrand) {
+    const defined = getBrandInfo(brand)?.subBrands ?? [];
+    return defined.some((sb) => sb.name.trim().toLowerCase() === canonicalBrand);
+  }
+  return true;
+}
+
 /** Merge DB sub-brand counts with canonical order from brands.ts (in-stock only). */
 export function mergeBrandSubBrands(
   brand: string,
   dbSubBrands: { name: string; count: number }[],
 ): { name: string; count: number }[] {
+  if (brandDisablesSubBrands(brand)) return [];
   const canonical = getBrandInfo(brand)?.subBrands?.map((sb) => sb.name) ?? [];
   const countByName = new Map<string, number>();
 
   for (const { name, count } of dbSubBrands) {
     const normalized = normalizeSubBrandName(name);
+    if (!isAllowedSubBrand(brand, normalized)) continue;
     countByName.set(normalized, (countByName.get(normalized) ?? 0) + count);
   }
 

@@ -2,10 +2,13 @@
 
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
+import ProductImage from '@/components/ProductImage';
 import { AdminDrawer, adminErrorMessage } from '@/components/admin/workbench';
+import { MAX_PRODUCT_IMAGE_CAPTION_LENGTH, MAX_PRODUCT_IMAGES } from '@/lib/product-application-images';
+import { isValidProductImageUrl } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { CatalogBadge, CatalogField, CategoryFields, catalogAlert, catalogInput, catalogLink, formatMoney, formatQuantity, inventoryHref, storefrontHref } from './catalog-controls';
-import type { CatalogMeta, CatalogVariant, PricingMode, ProductDetail, ProductRow } from './types';
+import type { CatalogMeta, CatalogProductImage, CatalogVariant, PricingMode, ProductDetail, ProductRow } from './types';
 
 const requiredText = { catalogNumber: '货号', name: '产品名称', brand: '品牌' };
 const priceLabels = { originalPrice: '目录价', price: '日常售价', costPrice: '进货价', minimumSalePrice: '最低成交价' };
@@ -25,6 +28,7 @@ const productTextKeys = Object.keys(textLabels) as Array<keyof typeof textLabels
 const numericKeys = Object.keys(numericLabels) as Array<keyof typeof numericLabels>;
 const listKeys = Object.keys(listLabels) as Array<keyof typeof listLabels>;
 const priceKeys = Object.keys(priceLabels) as Array<keyof typeof priceLabels>;
+const imageKindLabels: Record<CatalogProductImage['kind'], string> = { validation: '验证图', packshot: '产品图', gallery: '参考图' };
 
 type TaxDraft = { costTaxBasis: string; costVatRate: string };
 
@@ -71,6 +75,12 @@ type VariantDraft = TaxDraft & Record<keyof typeof priceLabels | 'catalogNumber'
   id?: string;
   isActive: boolean;
   removed: boolean;
+};
+
+type ImageDraft = Pick<CatalogProductImage, 'url' | 'kind' | 'applicationRaw'> & {
+  key: string;
+  application: string;
+  caption: string;
 };
 
 type DrawerProps = {
@@ -120,6 +130,9 @@ function buildProductPayload(draft: ProductDraft, previous: ProductDraft, varian
   for (const key of productTextKeys) {
     const value = draft[key].trim();
     if (key in requiredText && !value) throw new Error(`请填写${textLabels[key]}。`);
+    if (key === 'imageUrl' && draft[key] !== previous[key] && !/^ *$/.test(draft[key]) && !isValidProductImageUrl(draft[key])) {
+      throw new Error('请检查主图链接。');
+    }
     if (value !== previous[key].trim()) payload[key] = value || null;
   }
   for (const key of numericKeys) {
@@ -207,25 +220,51 @@ function EditorForm({
 }: DrawerProps & { product?: ProductDetail }) {
   const [initial] = useState(() => makeDraft(product));
   const [initialVariants] = useState(() => product?.variants.map((variant) => makeVariantDraft(variant.id, variant)) ?? []);
+  const [initialImages] = useState<ImageDraft[]>(() => product?.images?.map(({ id, url, application, applicationRaw, caption, kind }) => ({
+    key: id, url, application: application ?? '', applicationRaw, caption: caption ?? '', kind,
+  })) ?? []);
   const [draft, setDraft] = useState(initial);
   const [variants, setVariants] = useState(initialVariants);
+  const [images, setImages] = useState(initialImages);
   const [error, setError] = useState<string>();
   const brandList = useId();
   const nextVariant = useRef(0);
+  const nextImage = useRef(0);
   const editable = canWrite && !product?.deletedAt;
   const editablePrices = editable && canWritePrices;
   const locked = !editable || saving;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial) || JSON.stringify(variants) !== JSON.stringify(initialVariants);
+  const imagesChanged = JSON.stringify(images) !== JSON.stringify(initialImages);
+  const dirty = imagesChanged || JSON.stringify(draft) !== JSON.stringify(initial) || JSON.stringify(variants) !== JSON.stringify(initialVariants);
   const setField = <K extends keyof ProductDraft>(key: K, value: ProductDraft[K]) => setDraft((previous) => ({ ...previous, [key]: value }));
   const patchVariant = (key: string, fields: Partial<VariantDraft>) => setVariants((previous) =>
     previous.map((variant) => variant.key === key ? { ...variant, ...fields } : variant),
   );
+  const patchImage = (key: string, fields: Partial<Pick<ImageDraft, 'url' | 'application' | 'caption' | 'kind'>>) => setImages((previous) =>
+    previous.map((image) => image.key === key ? { ...image, ...fields } : image),
+  );
+
+  function moveImage(key: string, step: -1 | 1) {
+    setImages((previous) => {
+      const index = previous.findIndex((image) => image.key === key);
+      const target = index + step;
+      if (index < 0 || target < 0 || target >= previous.length) return previous;
+      const reordered = [...previous];
+      [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
+      return reordered;
+    });
+  }
 
   async function save() {
     setError(undefined);
     let payload;
     try {
       payload = buildProductPayload(draft, initial, variants, initialVariants, product);
+      if (imagesChanged) {
+        payload.images = images.map(({ url, application, applicationRaw, caption, kind }, index) => {
+          if (!isValidProductImageUrl(url)) throw new Error(`请检查第 ${index + 1} 张图片的链接。`);
+          return { url: url.trim(), application: application.trim() || null, applicationRaw, caption: caption.trim() || null, kind };
+        });
+      }
     } catch (error) {
       setError(error instanceof Error ? error.message : '请检查商品字段。');
       return;
@@ -284,6 +323,57 @@ function EditorForm({
             </label>
           </div>
           {textField('imageUrl')}
+          <section aria-label="应用场景图片" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className={`text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>应用场景图片</h3>
+              {editable && (
+                <button type="button" disabled={images.length >= MAX_PRODUCT_IMAGES} className={`min-h-[44px] ${uiSurfaces.buttonSecondary}`} onClick={() => {
+                  const image: ImageDraft = { key: `new-image-${nextImage.current++}`, url: '', application: '', applicationRaw: null, caption: '', kind: 'validation' };
+                  setImages((previous) => [...previous, image]);
+                }}>添加图片</button>
+              )}
+            </div>
+            {images.length === 0 ? <p className={`text-sm ${uiSurfaces.textSecondary}`}>暂无图片</p> : (
+              <ul className="space-y-3">
+                {images.map((image, index) => (
+                  <li key={image.key} className={`space-y-2 rounded-lg p-3 ${uiSurfaces.toolbar}`}>
+                    <div className="flex items-end gap-2">
+                      {isValidProductImageUrl(image.url) && (
+                        <div className={`relative size-11 shrink-0 overflow-hidden rounded ${uiSurfaces.bgContainer}`}>
+                          <ProductImage product={{ imageUrl: image.url }} alt={image.caption || image.application} sizes="44px" className="object-contain" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <CatalogField label="图片链接">
+                          <input className={catalogInput} value={image.url} onChange={(event) => patchImage(image.key, { url: event.target.value })} />
+                        </CatalogField>
+                      </div>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <CatalogField label="应用">
+                        <input className={catalogInput} value={image.application} onChange={(event) => patchImage(image.key, { application: event.target.value })} />
+                      </CatalogField>
+                      <CatalogField label="图片类型">
+                        <select className={catalogInput} value={image.kind} onChange={(event) => patchImage(image.key, { kind: event.target.value as ImageDraft['kind'] })}>
+                          {Object.entries(imageKindLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+                        </select>
+                      </CatalogField>
+                    </div>
+                    <CatalogField label="图注">
+                      <textarea rows={2} maxLength={MAX_PRODUCT_IMAGE_CAPTION_LENGTH} className={catalogInput} value={image.caption} onChange={(event) => patchImage(image.key, { caption: event.target.value })} />
+                    </CatalogField>
+                    {editable && (
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        <button type="button" className={`min-h-[44px] ${uiSurfaces.buttonGhost}`} disabled={index === 0} onClick={() => moveImage(image.key, -1)}>上移</button>
+                        <button type="button" className={`min-h-[44px] ${uiSurfaces.buttonGhost}`} disabled={index === images.length - 1} onClick={() => moveImage(image.key, 1)}>下移</button>
+                        <button type="button" className={`min-h-[44px] ${uiSurfaces.buttonDanger}`} onClick={() => setImages((previous) => previous.filter(({ key }) => key !== image.key))}>移除</button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
           {textField('description', true)}
           {product?.isListed && !product.deletedAt && !product.hazardous && (
             <Link href={storefrontHref(product.id)} target="_blank" rel="noreferrer" className={catalogLink}>在前台查看商品</Link>

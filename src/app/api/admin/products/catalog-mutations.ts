@@ -10,7 +10,7 @@ import {
   asNewVariant, CatalogError, productPriceFields, variantPriceFields,
   type BatchProductInput, type CreateProductInput, type NewVariant, type UpdateProductInput,
 } from './catalog-input';
-import { parseCatalogStringList } from './catalog-query';
+import { catalogImagesQuery, parseCatalogStringList } from './catalog-query';
 
 type Tx = Prisma.TransactionClient;
 type Actor = { id: string; email: string };
@@ -90,8 +90,50 @@ function supplierStatusPatch(inStock: boolean) {
   };
 }
 
+async function syncCatalogImages(tx: Tx, productId: string, images: NonNullable<CreateProductInput['images']>) {
+  const seenUrls = new Set<string>();
+  const existing = images.length ? await tx.productImage.findMany({
+    where: { productId, url: { in: images.map(({ url }) => url) } },
+    ...catalogImagesQuery,
+  }) : [];
+  const existingByUrl = new Map(existing.map((image) => [image.url, image]));
+  const added: Prisma.ProductImageCreateManyInput[] = [];
+  let updatedCount = 0;
+  let reordered = false;
+
+  for (const [index, image] of images.entries()) {
+    const { url, application, applicationRaw, caption, kind, sortOrder = index } = image;
+    if (seenUrls.has(url)) continue;
+    seenUrls.add(url);
+    const fields = { application, applicationRaw, caption, kind, sortOrder };
+    const previous = existingByUrl.get(url);
+    if (!previous) {
+      added.push({ ...fields, url, productId, source: 'admin' });
+      continue;
+    }
+
+    const data = diff(previous, fields);
+    if (Object.keys(data).length) {
+      await tx.productImage.update({ where: { id: previous.id }, data });
+      updatedCount += 1;
+      reordered ||= data.sortOrder !== undefined;
+    }
+  }
+
+  const { count: removedCount } = await tx.productImage.deleteMany({
+    where: { productId, ...(seenUrls.size ? { url: { notIn: [...seenUrls] } } : {}) },
+  });
+  if (added.length) await tx.productImage.createMany({ data: added });
+  return {
+    existing,
+    changed: added.length + removedCount + updatedCount > 0,
+    previousCount: existing.length + removedCount,
+    summary: { addedCount: added.length, removedCount, updatedCount, reordered, imageCount: seenUrls.size },
+  };
+}
+
 export async function createCatalogProduct(tx: Tx, input: CreateProductInput, actor: Actor, reason: string) {
-  const { variants = [], ...fields } = input;
+  const { variants = [], images, ...fields } = input;
   assertUniqueVariantCatalogs(variants);
   const data = serializeCatalogLists(fields);
   const profile = await ensureProductTaxonomy(tx, {
@@ -110,14 +152,21 @@ export async function createCatalogProduct(tx: Tx, input: CreateProductInput, ac
     }
     createdVariants.push(created);
   }
+  const imageChanges = images === undefined ? undefined : await syncCatalogImages(tx, product.id, images);
   await auditProduct(tx, actor, product.id, {
     action: 'product.create', resource: 'products', reason,
     after: {
       ...auditValues(data), isListed: product.isListed, pricingMode: product.pricingMode,
       variants: createdVariants.map((variant) => auditValues(variant, (field) => field !== 'promotionalPrice' && field !== 'productId')),
+      ...(imageChanges ? { imageCount: imageChanges.summary.imageCount } : {}),
     },
+    ...(imageChanges ? { metadata: { images: imageChanges.summary } } : {}),
   });
-  return { ...product, variants: createdVariants };
+  return {
+    ...product,
+    variants: createdVariants,
+    ...(imageChanges ? { images: await tx.productImage.findMany({ where: { productId: product.id }, ...catalogImagesQuery }) } : {}),
+  };
 }
 
 function profileIds(profile: Awaited<ReturnType<typeof ensureProductTaxonomy>>) {
@@ -159,7 +208,7 @@ export async function updateCatalogProduct(
   tx: Tx, input: UpdateProductInput, stockQuantity: number | undefined, actor: Actor,
   rights: { mayReadCost: boolean; mayWritePrices: boolean; dryRun?: boolean },
 ) {
-  const { id, variants, removedVariantIds, inStock, reason, ...fields } = input;
+  const { id, variants, removedVariantIds, images, inStock, reason, ...fields } = input;
   const previous = await tx.product.findUnique({ where: { id }, include: { variants: true } });
   if (!previous) throw new CatalogError('产品不存在或已删除。', 404);
   if (previous.deletedAt) throw new CatalogError('该产品已删除，请先从回收站恢复。', 409);
@@ -216,9 +265,12 @@ export async function updateCatalogProduct(
     const available = counting ? stockQuantity - (account?.reservedQuantity ?? 0) : pool.availableQuantity;
     if (inStock && ownOnly && available <= 0) throw new CatalogError(ownOnlyEmptyError, 409);
   }
-  const changed = Object.keys(patch).length > 0 || variantsChanged || stockChanged || statusChanged;
-
-  if (!changed) return { product: previous, changed } as const;
+  const imageChanges = images === undefined ? undefined : await syncCatalogImages(tx, id, images);
+  const changed = Object.keys(patch).length > 0 || variantsChanged || imageChanges?.changed || stockChanged || statusChanged;
+  if (!changed) {
+    const product = imageChanges ? { ...previous, images: imageChanges.existing } : previous;
+    return { product, changed } as const;
+  }
 
   await assertVariantsCanBeRemoved(tx, plan.removed);
   const product = await tx.product.update({
@@ -278,14 +330,29 @@ export async function updateCatalogProduct(
     await editSupplierInventory(tx, id, null, supplierStatusPatch(inStock), actor.id);
   }
 
-  const saved = await tx.product.findUniqueOrThrow({ where: { id }, include: { variants: { orderBy: { catalogNumber: 'asc' } } } });
+  const saved = await tx.product.findUniqueOrThrow({
+    where: { id },
+    include: { variants: { orderBy: { catalogNumber: 'asc' } }, images: imageChanges ? catalogImagesQuery : false },
+  });
   const basic = auditChanges(previous, patch, false);
-  if (Object.keys(basic.after).length || variantEdits.length || plan.removed.length || stockChanged || statusChanged) {
+  if (Object.keys(basic.after).length || variantEdits.length || plan.removed.length || imageChanges?.changed || stockChanged || statusChanged) {
     await auditProduct(tx, actor, id, {
       action: 'product.updated', resource: 'products', reason,
-      before: { ...basic.before, ...(stockChanged || statusChanged ? { stockQuantity: previous.stockQuantity, inStock: previous.inStock } : {}) },
-      after: { ...basic.after, ...(stockChanged || statusChanged ? { stockQuantity: saved.stockQuantity, inStock: saved.inStock } : {}) },
-      metadata: { variants: variantEdits, removedVariants: plan.removed.map(({ id, catalogNumber, spec }) => ({ id, catalogNumber, spec })) },
+      before: {
+        ...basic.before,
+        ...(stockChanged || statusChanged ? { stockQuantity: previous.stockQuantity, inStock: previous.inStock } : {}),
+        ...(imageChanges?.changed ? { imageCount: imageChanges.previousCount } : {}),
+      },
+      after: {
+        ...basic.after,
+        ...(stockChanged || statusChanged ? { stockQuantity: saved.stockQuantity, inStock: saved.inStock } : {}),
+        ...(imageChanges?.changed ? { imageCount: imageChanges.summary.imageCount } : {}),
+      },
+      metadata: {
+        variants: variantEdits,
+        removedVariants: plan.removed.map(({ id, catalogNumber, spec }) => ({ id, catalogNumber, spec })),
+        ...(imageChanges?.changed ? { images: imageChanges.summary } : {}),
+      },
     });
   }
   if (changedPrices) {

@@ -4,6 +4,9 @@ import { z } from 'zod';
 import type { SessionUser } from '@/lib/session';
 import { consumeSecurityStepUpGrant } from '@/lib/security/security-step-up';
 import { VariantRemovalBlockedError } from '@/lib/variant-removal-guard';
+import { normalizeApplicationToken } from '@/lib/product-facet-profiles';
+import { MAX_PRODUCT_IMAGE_CAPTION_LENGTH, MAX_PRODUCT_IMAGES } from '@/lib/product-application-images';
+import { isValidProductImageUrl } from '@/lib/productImage';
 
 export class CatalogError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -66,6 +69,8 @@ export async function consumeProductStepUp(
 const text = z.string().trim();
 const requiredText = text.min(1);
 const nullableText = text.nullable().transform((value) => value || null);
+const imageUrl = z.string().refine(isValidProductImageUrl).transform((value) => value.trim());
+const primaryImageUrl = z.union([imageUrl, z.string().regex(/^ *$/).transform(() => null), z.null()]);
 const numberValue = (value: unknown) => typeof value === 'string' && value.trim() ? Number(value) : value;
 const nonnegative = z.number().nonnegative();
 const requiredNumber = z.preprocess(numberValue, nonnegative);
@@ -101,6 +106,15 @@ const newVariant = z.object({
   isActive: z.boolean().optional(),
 });
 
+const productImage = z.object({
+  url: imageUrl,
+  application: nullableText.transform((value) => value ? normalizeApplicationToken(value) : null).optional(),
+  applicationRaw: text.max(100).nullable().transform((value) => value || null).optional(),
+  caption: text.max(MAX_PRODUCT_IMAGE_CAPTION_LENGTH).nullable().transform((value) => value || null).optional(),
+  kind: z.enum(['validation', 'packshot', 'gallery']).optional(),
+  sortOrder: z.int32().optional(),
+});
+
 const productFields = z.object({
   ...prices,
   catalogNumber: requiredText,
@@ -122,7 +136,8 @@ const productFields = z.object({
   productUsage: nullableText.optional(),
   speciesReactivity: nullableText.optional(),
   speciesPredicted: nullableText.optional(),
-  imageUrl: nullableText.optional(),
+  imageUrl: primaryImageUrl.optional(),
+  images: z.array(productImage).max(MAX_PRODUCT_IMAGES).optional(),
   casNumber: nullableText.optional(),
   leadTime: nullableText.optional(),
   storageTemp: nullableText.optional(),

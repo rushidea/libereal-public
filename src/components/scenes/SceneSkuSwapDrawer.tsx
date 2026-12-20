@@ -5,6 +5,7 @@ import { Package, Search, X } from 'lucide-react';
 import type { Product } from '@/types/Product';
 import type { ProcurementItem } from '@/data/scene-prep-configs';
 import { Modal } from '@/components/ui/Modal';
+import ProductImage from '@/components/ProductImage';
 import { isPricedProduct } from '@/lib/product-pricing';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -263,18 +264,14 @@ function SwapDrawerBody({
                   }`}
                 >
                   <div className="flex items-start gap-3">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-brand border border-[var(--brand-color-hairline)] bg-white">
-                      {product.imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={product.imageUrl}
-                          alt={product.name}
-                          className="h-full w-full object-contain p-0.5"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <Package className="h-5 w-5 text-neutral-400" aria-hidden />
-                      )}
+                    <div className={`relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-brand border border-[var(--brand-color-hairline)] ${uiSurfaces.bgContainer}`}>
+                      <ProductImage
+                        product={product}
+                        alt={product.name}
+                        sizes="48px"
+                        className="object-contain p-0.5"
+                        fallback={<Package className={`size-5 ${uiSurfaces.textSecondary}`} aria-hidden />}
+                      />
                     </div>
 
                     <div className="min-w-0 flex-1">
