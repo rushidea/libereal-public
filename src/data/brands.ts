@@ -159,6 +159,55 @@ export const brandDescriptions: Record<string, BrandDescription> = {
     detail: `近岸蛋白官方产品分类包括细胞因子、靶点蛋白、参照抗体、病毒研究相关产品及基质胶和培养基。当前品牌页尚未展示可浏览的产品条目；请联系咨询具体靶点、货号与供货信息。`,
     subBrands: [],
   },
+  '青岛海博': {
+    name: '青岛海博（HopeBio）',
+    aliases: ['HopeBio', '海博生物', '青岛海博生物'],
+    description: '青岛海博生物专注于微生物培养基及配套试剂研发生产，覆盖食品、药品、饮用水与化妆品微生物检测所需的干粉培养基、即用型培养基、生化鉴定与菌种保存耗材。',
+    detail: `青岛海博（HopeBio）产品严格对照 GB 4789 等国家食品安全标准及药典要求，提供干粉培养基、即用型平板与液体培养基、培养基添加剂、生化鉴定管、菌种保存管及采样配套用品。`,
+    subBrands: [],
+  },
+  'QIAGEN': {
+    name: 'QIAGEN（凯杰）',
+    aliases: ['凯杰', 'Qiagen'],
+    description: 'QIAGEN（凯杰）提供样本制备与检测一体化解决方案，核心涵盖质粒纯化、基因组 DNA 与 RNA 提取、PCR/qPCR 试剂、反转录与表观遗传研究试剂盒。',
+    detail: `QIAGEN（凯杰）常用产品线包括 QIAprep、QIAquick、MinElute、QIAamp、DNeasy、RNeasy、miRNeasy 及 QuantiTect 等核酸纯化与分子检测系列，可按货号咨询现行供货与报价。`,
+    subBrands: [],
+  },
+  'Corning': {
+    name: 'Corning（康宁）',
+    aliases: ['康宁', 'Axygen', 'Costar'],
+    description: 'Corning（康宁）生命科学产品涵盖细胞培养器皿、液体处理耗材与过滤系统，旗下包括 Axygen（吸头、离心管、PCR 与冻存耗材）和 Costar（细胞培养板、酶标板、Transwell 小室与血清移液管）。',
+    detail: `可按子品牌查找：Axygen 提供移液器吸头、微量离心管、PCR 管/板/膜与冻存管；Costar 提供细胞培养板、酶标板、Transwell 迁移小室及一次性血清移液管；Corning 主线提供培养瓶/皿、离心管及真空过滤系统。`,
+    subBrands: [
+      { name: 'Axygen', description: '移液吸头、离心管、PCR 耗材与冻存管' },
+      { name: 'Costar', description: '细胞培养板、酶标板、Transwell 小室与血清移液管' },
+    ],
+  },
+  'MabTech': {
+    name: 'MabTech',
+    aliases: ['Mabtech'],
+    description: 'MabTech 专注免疫学研究工具，核心产品包括细胞因子与免疫球蛋白 ELISpot、FluoroSpot、ELISA 检测试剂盒及配对单克隆抗体。',
+    detail: `MabTech 产品广泛应用于疫苗评估、细胞免疫监测及肿瘤免疫研究，提供人、小鼠、非人灵长类、兔、牛等多种属的 ELISpot 与 ELISA 开发试剂盒。`,
+    subBrands: [],
+  },
+  'Chondrex': {
+    name: 'Chondrex',
+    description: 'Chondrex 专注自身免疫、炎症与胶原蛋白研究领域，提供胶原蛋白诱导关节炎（CIA）模型试剂、抗胶原抗体、ELISA 检测试剂盒及辅助免疫试剂。',
+    detail: `Chondrex 产品线覆盖多物种胶原蛋白、佐剂、抗胶原抗体测定试剂盒及炎症标志物检测工具，具体货号与现行报价请咨询确认。`,
+    subBrands: [],
+  },
+  'ImmunoStar': {
+    name: 'ImmunoStar',
+    description: 'ImmunoStar 专注神经科学与内分泌研究抗体，以神经递质（如 5-HT、多巴胺、GABA）、神经肽及受体特异性抗体著称。',
+    detail: `ImmunoStar 抗体广泛用于免疫组化与神经环路标记研究，覆盖神经递质、代谢酶、受体及配套对照肽等品类。`,
+    subBrands: [],
+  },
+  'ProImmune': {
+    name: 'ProImmune',
+    description: 'ProImmune 专注抗原特异性 T 细胞免疫监测，提供 MHC I/II 类五聚体/多聚体试剂、表位肽及免疫反应检测工具。',
+    detail: `ProImmune Pro5® MHC Pentamer 等产品用于流式检测抗原特异性 CD8+ T 细胞应答，具体等位基因与多肽组合请按需求询价确认。`,
+    subBrands: [],
+  },
 };
 
 export const inquiryBrands = Object.entries(brandDescriptions)
