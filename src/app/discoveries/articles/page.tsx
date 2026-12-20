@@ -6,16 +6,15 @@ import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
 import WechatArticleList from '@/components/discoveries/WechatArticleList';
 import { getAllWechatArticleMetas } from '@/lib/wechat-articles';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-export const metadata: Metadata = {
-  title: '全部文章',
-  description: '实验室科普与行业观察全部文章。',
-  alternates: {
-    canonical: canonicalSiteUrl('/discoveries/articles'),
-  },
-};
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: '实验室科普与实验实践全部文章',
+  description:
+    '按发布时间浏览 LIBEREAL 全部实验室科普与科研实践文章，涵盖抗体选型保存、细胞污染鉴定、qPCR 引物设计、试剂库存管理与日常实验排查清单。',
+  path: '/discoveries/articles',
+});
 
 export default function WechatArticlesArchivePage() {
   const articles = getAllWechatArticleMetas();

@@ -9,15 +9,14 @@ import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import { LegalDocumentDownloads } from '@/components/legal/LegalConsentChecklist';
 import { listLegalDocuments } from '@/lib/legal-documents';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 
-export const metadata: Metadata = {
-  title: '法律声明',
-  description: 'LIBEREAL 网站法律声明，包含公司信息、知识产权声明及免责声明。',
-  alternates: {
-    canonical: canonicalSiteUrl('/legal'),
-  },
-};
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: '网站法律声明、公司资质与免责说明',
+  description:
+    '查看 LIBEREAL（南京天放生物科技有限公司）网站法律声明，包括运营主体信息、商标与知识产权声明、产品技术信息参考边界及平台合规文书说明。',
+  path: '/legal',
+});
 
 export const dynamic = 'force-dynamic';
 

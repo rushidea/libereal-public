@@ -9,16 +9,15 @@ import SiteFooter from '@/components/SiteFooter';
 import { getAllWechatArticleMetas } from '@/lib/wechat-articles';
 import { WECHAT_ARTICLE_PREVIEW_COUNT } from '@/data/wechat-articles';
 import { DISCOVERY_JOURNALS, type DiscoveryJournalId } from '@/data/discoveries';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
-export const metadata: Metadata = {
-  title: '发现',
-  description: '实验室科普文章与生物医药期刊的近期论文。',
-  alternates: {
-    canonical: canonicalSiteUrl('/discoveries'),
-  },
-};
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: '科研发现：实验室科普与期刊论文速递',
+  description:
+    '汇集 LIBEREAL 实验室科普专栏与生物医药权威期刊近期论文动态，覆盖抗体保存、细胞培养、Western Blot、IHC 与分子实验常见排查经验。',
+  path: '/discoveries',
+});
 
 function isDiscoveryJournalId(value: string | undefined): value is DiscoveryJournalId {
   return DISCOVERY_JOURNALS.some((journal) => journal.id === value);

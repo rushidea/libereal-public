@@ -1,16 +1,14 @@
 import type { Metadata } from 'next';
-import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildSeoPageMetadata } from '@/lib/seo/page-metadata';
 
 export const revalidate = 3600;
 
-export const metadata: Metadata = {
-  title: '产品目录',
+export const metadata: Metadata = buildSeoPageMetadata({
+  title: '生物试剂与实验耗材全量产品目录',
   description:
-    '浏览 LIBEREAL 生物试剂产品目录，涵盖抗体、ELISA试剂盒、蛋白、分子生物学试剂等，支持按品牌、类别、应用筛选与在线询价。',
-  alternates: {
-    canonical: canonicalSiteUrl('/products/catalog'),
-  },
-};
+    '浏览 LIBEREAL 生物试剂与实验耗材全量产品目录，涵盖一抗、二抗、ELISA 试剂盒、蛋白与分子生物学试剂，支持按品牌、分类、应用及反应性多维筛选。',
+  path: '/products/catalog',
+});
 
 export default function ProductsCatalogLayout({ children }: { children: React.ReactNode }) {
   return children;

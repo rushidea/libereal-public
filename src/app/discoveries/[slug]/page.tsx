@@ -9,6 +9,7 @@ import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import SiteFooter from '@/components/SiteFooter';
 import { getAllWechatArticleSlugs, getWechatArticleBySlug } from '@/lib/wechat-articles';
 import { buildBreadcrumbListJsonLd } from '@/lib/seo/json-ld';
+import { enrichSeoDescription } from '@/lib/seo/page-metadata';
 import { canonicalSiteUrl, toAbsoluteCanonicalUrl } from '@/lib/site-url';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
@@ -29,18 +30,29 @@ export async function generateMetadata({
 
   const url = canonicalSiteUrl(`/discoveries/${slug}`);
   const cover = article.cover ? toAbsoluteCanonicalUrl(article.cover) : undefined;
+  const description = enrichSeoDescription(
+    article.summary,
+    'LIBEREAL 实验室科普与生物科研实践指南，分享一线实验技巧、试剂管理与排查经验。',
+  );
   return {
     title: article.title,
-    description: article.summary,
+    description,
     alternates: { canonical: url },
     openGraph: {
       type: 'article',
+      locale: 'zh_CN',
       title: article.title,
-      description: article.summary,
+      description,
       url,
       publishedTime: article.publishedDate ?? article.date,
       modifiedTime: article.dateModified ?? article.publishedDate ?? article.date,
       images: cover ? [{ url: cover }] : undefined,
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: article.title,
+      description,
+      images: cover ? [cover] : undefined,
     },
   };
 }
