@@ -97,6 +97,18 @@ export function selectCatalogDetailApplication(
     : candidates?.[0];
 }
 
+const JCR_RENDITION_SUFFIX_RE = /\/_jcr_content\/renditions(?:\/.*)?$/i;
+
+export function canonicalProductImageAssetKey(url: string): string {
+  const clean = url.trim().split('?')[0]?.split('#')[0] ?? '';
+  return clean.replace(JCR_RENDITION_SUFFIX_RE, '');
+}
+
+export function isProductImageRenditionUrl(url: string): boolean {
+  const clean = url.trim().split('?')[0]?.split('#')[0] ?? '';
+  return JCR_RENDITION_SUFFIX_RE.test(clean);
+}
+
 export function resolveProductImageForContext(
   product: { imageUrl?: string | null; images?: readonly ProductImageItem[] },
   context: ApplicationImageContext,
@@ -118,8 +130,9 @@ export function resolveProductImageForContext(
   const displayImageUrl = isValidProductImageUrl(product.imageUrl) ? product.imageUrl : images[0]?.url;
   if (!displayImageUrl) return { displayImageApplication: null, matched: 'none' };
 
+  const displayImageKey = canonicalProductImageAssetKey(displayImageUrl);
   const displayImageApplication = images.find(({ url, application }) => (
-    application && url.trim() === displayImageUrl.trim()
+    application && canonicalProductImageAssetKey(url) === displayImageKey
   ))?.application ?? null;
   return { displayImageUrl, displayImageApplication, matched: applications.length ? 'fallback' : 'default' };
 }

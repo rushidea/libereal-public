@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { canonicalProductImageAssetKey, isProductImageRenditionUrl } from '@/lib/product-application-images';
 import { isValidProductImageUrl } from '@/lib/productImage';
+
+export { canonicalProductImageAssetKey };
 
 const GENERIC_FALLBACK_RE = /\/general\.(?:webp|png|jpe?g|gif|svg)$/i;
 const MAX_SIBLING_INDEX = 5;
@@ -72,6 +75,16 @@ export function getProductReferenceImages(
   return urls;
 }
 
+function pickPreferredValue<T extends string | null | undefined>(
+  existing: T,
+  incoming: T,
+): T {
+  const hasExisting = typeof existing === 'string' ? existing.trim().length > 0 : false;
+  if (hasExisting) return existing;
+  const hasIncoming = typeof incoming === 'string' ? incoming.trim().length > 0 : false;
+  return hasIncoming ? incoming : existing;
+}
+
 export function mergeProductReferenceImages(
   imageUrl: string | null | undefined,
   productImages: readonly ProductReferenceImage[] = [],
@@ -81,10 +94,31 @@ export function mergeProductReferenceImages(
   for (const { url, application, applicationRaw, caption, kind } of productImages) {
     if (!isValidProductImageUrl(url)) continue;
     const src = url.trim();
-    if (!images.has(src)) images.set(src, { url: src, application, applicationRaw, caption, kind });
+    const key = canonicalProductImageAssetKey(src);
+    const existing = images.get(key);
+    if (!existing) {
+      images.set(key, { url: src, application, applicationRaw, caption, kind });
+      continue;
+    }
+    const preferredUrl = isProductImageRenditionUrl(existing.url) && !isProductImageRenditionUrl(src)
+      ? src
+      : existing.url;
+    images.set(key, {
+      url: preferredUrl,
+      application: pickPreferredValue(existing.application, application),
+      applicationRaw: pickPreferredValue(existing.applicationRaw, applicationRaw),
+      caption: pickPreferredValue(existing.caption, caption),
+      kind: pickPreferredValue(existing.kind, kind),
+    });
   }
   for (const url of getProductReferenceImages(imageUrl, publicRoot)) {
-    if (!images.has(url)) images.set(url, { url });
+    const key = canonicalProductImageAssetKey(url);
+    const existing = images.get(key);
+    if (!existing) {
+      images.set(key, { url });
+    } else if (isProductImageRenditionUrl(existing.url) && !isProductImageRenditionUrl(url)) {
+      images.set(key, { ...existing, url });
+    }
   }
   return [...images.values()];
 }
