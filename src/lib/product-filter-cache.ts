@@ -9,8 +9,10 @@ import {
   getCategoryQueryValues,
 } from '@/data/category-aliases';
 import {
+  brandDisablesSubBrands,
   buildSubBrandWhere,
   FISHER_BIOREAGENTS_SUB_BRAND,
+  isAllowedSubBrand,
   mergeBrandSubBrands,
   normalizeSubBrandName,
 } from '@/lib/brand-sub-brands';
@@ -138,10 +140,16 @@ async function buildLegacyFilterData(category?: string, subcategory?: string): P
     speciesReactivities: asSortedValues(species.map((row) => row.speciesReactivity)),
     types: asSortedValues(types.map((row) => row.type)),
     brandCounts: Object.fromEntries(brandCounts),
-    brandSubBrands: Object.fromEntries([...brandSubBrands].map(([brand, entries]) => [
-      brand,
-      getBrandInfo(brand)?.subBrands?.length ? mergeBrandSubBrands(brand, entries) : entries.sort((a, b) => b.count - a.count),
-    ])),
+    brandSubBrands: Object.fromEntries([...brandSubBrands].map(([brand, entries]) => {
+      if (brandDisablesSubBrands(brand)) return [brand, []];
+      const filtered = entries.filter(({ name }) => isAllowedSubBrand(brand, name));
+      return [
+        brand,
+        getBrandInfo(brand)?.subBrands?.length
+          ? mergeBrandSubBrands(brand, filtered)
+          : filtered.sort((a, b) => b.count - a.count),
+      ];
+    })),
     subCounts,
   };
 }
@@ -396,7 +404,9 @@ async function getSubBrandOptions(
   where: Prisma.ProductWhereInput,
   context: ResolvedFacetContext,
 ): Promise<FacetOption[]> {
-  const options = countScalarOptions('subBrand', rows, selected, context);
+  if (brandDisablesSubBrands(brand)) return [];
+  const options = countScalarOptions('subBrand', rows, selected, context)
+    .filter(({ value }) => isAllowedSubBrand(brand, value));
   const special = options.find(({ value }) => value === FISHER_BIOREAGENTS_SUB_BRAND);
   if (!special && !getBrandInfo(brand)?.subBrands?.some(({ name }) => name === FISHER_BIOREAGENTS_SUB_BRAND)) return options;
   const count = await prisma.product.count({
@@ -443,6 +453,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   }
   const allDefinitions = [...definitions, ...carriedDefinitions.values()];
   const selectedBrands = [...new Set(getSelectedFacetValues(params, 'brand').map(resolveDbBrandName))];
+  const showSubBrandFacet = selectedBrands.length === 1 && !brandDisablesSubBrands(selectedBrands[0]);
   const activeSubBrand = params.subBrand ? [normalizeSubBrandName(params.subBrand)] : [];
   const selected = (key: ScalarFacetKey) => key === 'brand' ? selectedBrands
     : key === 'subBrand' ? activeSubBrand : getSelectedFacetValues(params, key);
@@ -450,7 +461,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   const scalarKeys = allDefinitions.flatMap(({ key, kind }): ScalarFacetKey[] => {
     if (kind === 'attribute') return [];
     if (kind === 'availability') return ['inStock', 'promotion'];
-    if (key === 'brand' && selectedBrands.length === 1) return ['brand', 'subBrand'];
+    if (key === 'brand' && showSubBrandFacet) return ['brand', 'subBrand'];
     if (key === 'category' && categoryRows) return [];
     return [key as ScalarFacetKey];
   });
@@ -470,7 +481,7 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   if (categoryRows) scalarRows.set('category', categoryRows);
   const attributeOptions = new Map([...baseAttributeOptions, ...attributeOverrides.flatMap((options) => [...options])]);
 
-  const subBrandOptions = selectedBrands.length === 1
+  const subBrandOptions = showSubBrandFacet
     ? await getSubBrandOptions(scalarRows.get('subBrand') ?? baseRows, selectedBrands[0], activeSubBrand, subBrandWhere, resolvedContext)
     : [];
 
