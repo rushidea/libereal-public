@@ -41,18 +41,53 @@ function toPublic(doc: {
 
 let complianceSyncPromise: Promise<void> | null = null;
 
+const UPDATED_LEGAL_VERSION = '2026-12-21';
+
+const UPDATED_PDF_DOC_IDS = [
+  'index',
+  'supplier-agreement',
+  'brand-authorization',
+  'customer-purchase',
+  'distribution',
+  'nda',
+  'attachment-price',
+  'attachment-qualification',
+  'attachment-dealer-auth',
+  'attachment-quote',
+  'sop-esign',
+  'sop-lawyer-review',
+];
+
 async function syncComplianceLegalDocuments() {
+  const cookiesSeed = LEGAL_DOCUMENT_SEEDS.find((seed) => seed.id === 'site-cookies');
   await Promise.all([
     prisma.legalDocument.updateMany({
-      where: { id: 'site-privacy', version: '2025-01-01' },
-      data: { version: '2026-12-17' },
+      where: {
+        id: { in: ['site-privacy', 'site-terms', 'site-sales-terms'] },
+        version: { in: ['2025-01-01', '2026-07-17', '2026-07-17.2', '2026-07-17.3', '2026-12-17'] },
+      },
+      data: { version: UPDATED_LEGAL_VERSION },
     }),
     prisma.legalDocument.updateMany({
       where: {
-        id: { in: ['site-terms', 'site-sales-terms'] },
-        version: { in: ['2026-07-17', '2026-07-17.3'] },
+        id: { in: UPDATED_PDF_DOC_IDS },
+        version: { in: ['2026-06-30', '2026-07-17', '2026-07-17.2', '2026-07-17.3'] },
       },
-      data: { version: '2026-12-17' },
+      data: { version: UPDATED_LEGAL_VERSION },
+    }),
+    prisma.legalDocument.updateMany({
+      where: {
+        id: 'site-terms',
+        description: '使用 libereal 网站服务的基本规则与责任边界。',
+      },
+      data: { description: '使用 LIBEREAL 网站服务的基本规则与责任边界。' },
+    }),
+    prisma.legalDocument.updateMany({
+      where: {
+        id: 'distribution',
+        description: 'libereal 作为供货方与下游经销商合作。',
+      },
+      data: { description: 'LIBEREAL 作为供货方与下游经销商合作。' },
     }),
     prisma.legalDocument.updateMany({
       where: { id: 'supplier-agreement', showOnOpenPlatform: false },
@@ -72,6 +107,29 @@ async function syncComplianceLegalDocuments() {
       },
     }),
   ]);
+
+  if (cookiesSeed) {
+    await prisma.legalDocument.upsert({
+      where: { id: cookiesSeed.id },
+      create: {
+        id: cookiesSeed.id,
+        version: cookiesSeed.version,
+        title: cookiesSeed.title,
+        category: cookiesSeed.category,
+        kind: cookiesSeed.kind,
+        fileName: cookiesSeed.fileName ?? null,
+        sitePath: cookiesSeed.sitePath ?? null,
+        description: cookiesSeed.description,
+        published: cookiesSeed.published,
+        requireRegister: cookiesSeed.requireRegister,
+        requireCheckout: cookiesSeed.requireCheckout,
+        showOnLegalPage: cookiesSeed.showOnLegalPage,
+        showOnOpenPlatform: cookiesSeed.showOnOpenPlatform,
+        sortOrder: cookiesSeed.sortOrder,
+      },
+      update: {},
+    });
+  }
 }
 
 export async function ensureLegalDocumentsSeeded() {
