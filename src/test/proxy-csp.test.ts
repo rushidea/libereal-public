@@ -11,18 +11,19 @@ describe('proxy CSP', () => {
     );
   });
 
-  it('allows the Knocket widget and drops Chatway hosts', () => {
+  it('drops third-party Knocket/Tencent IM and Chatway hosts while preserving required origins', () => {
     const csp = buildCsp(true);
 
-    expect(csp).toContain('https://trtc.io');
-    expect(csp).toContain('https://api.trtc.io');
-    expect(csp).toContain('wss://wss.im.qcloud.com');
-    expect(csp).toContain('wss://*.my-imcloud.com');
-    expect(csp).toContain('https://web.sdk.qcloud.com');
-    expect(csp).toContain('https://web.sdk.cloud.tencent.cn');
-    expect(csp).toContain('https://web.sdk.tencent.cn');
+    expect(csp).toContain('https://challenges.cloudflare.com');
     expect(csp).toContain('https://fonts.gstatic.com');
-    expect(csp).toContain('https://console.trtc.io');
+    expect(csp).toContain("media-src 'self'");
+    expect(csp).not.toContain('trtc.io');
+    expect(csp).not.toContain('qcloud.com');
+    expect(csp).not.toContain('my-imcloud.com');
+    expect(csp).not.toContain('my-cpaas.com');
+    expect(csp).not.toContain('tim.qq.com');
+    expect(csp).not.toContain('162.14.13.203');
+    expect(csp).not.toContain('tencent.cn');
     expect(csp).not.toContain('chatway');
   });
 });

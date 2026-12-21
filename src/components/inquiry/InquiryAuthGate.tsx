@@ -8,12 +8,12 @@ import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const INQUIRY_RETURN_PATH = '/inquiry';
 
-function openKnocketConsultation(): void {
+function openSupportConsultation(): void {
   if (typeof document === 'undefined') return;
-  const host = document.getElementById('contact-widget-auto');
-  if (!host) return;
-  const launcher = host.shadowRoot?.querySelector('button') ?? host.querySelector('button');
-  if (launcher instanceof HTMLElement) launcher.click();
+  const launcher = document.querySelector<HTMLElement>(
+    '[data-native-support-widget="true"] [data-support-launcher="true"]',
+  );
+  launcher?.click();
 }
 
 type InquiryAuthGateProps = {
@@ -46,7 +46,7 @@ export default function InquiryAuthGate({ variant, onClose, onNavigateAuth }: In
         type="button"
         onClick={() => {
           if (onClose) flushSync(onClose);
-          openKnocketConsultation();
+          openSupportConsultation();
         }}
         className={`min-h-[44px] w-full sm:w-auto rounded-lg border border-brand-200 bg-brand-50 px-5 py-2.5 text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive} transition hover:bg-brand-100 dark:border-brand-300 ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
       >

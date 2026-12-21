@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef, startTransition } fr
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Suspense } from 'react';
 import { useModalFocus } from '@/hooks/useModalFocus';
-import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
+import { acquireSupportWidgetSuppression } from '@/lib/suppress-support-widget';
 
 import { X, Package, SlidersHorizontal, GitCompare } from 'lucide-react';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -178,7 +178,7 @@ function ProductsContent() {
 
   useEffect(() => {
     if (!sidebarOpen) return;
-    const releaseKnocket = acquireKnocketSuppression();
+    const releaseSupportWidget = acquireSupportWidgetSuppression();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const desktop = window.matchMedia('(min-width: 1024px)');
@@ -189,7 +189,7 @@ function ProductsContent() {
     return () => {
       desktop.removeEventListener('change', handleViewport);
       document.body.style.overflow = previousOverflow;
-      releaseKnocket();
+      releaseSupportWidget();
     };
   }, [closeSidebar, sidebarOpen]);
 

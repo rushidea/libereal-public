@@ -75,7 +75,7 @@ export default function CookiesPage() {
           <section>
             <h2 className="text-[var(--brand-color-text)] mb-3 text-[length:var(--type-section-mobile)] leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] font-medium libereal-heading-balance sm:text-[length:var(--type-section)]">第三方安全与验证技术</h2>
             <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] leading-relaxed">
-              当您触发人机安全验证（Cloudflare Turnstile）、在线客服支持（Knocket）或选择面向海外及具备访问条件用户的 Google 账号登录功能时，相应服务仅在必要限度内生成验证令牌或会话标识，不用作商业广告追踪。
+              当您触发人机安全验证（Cloudflare Turnstile）或选择面向海外及具备访问条件用户的 Google 账号登录功能时，相应服务仅在必要限度内生成验证令牌或会话标识，不用作商业广告追踪。本站自有在线客服仅使用第一方必要会话标识（libereal_support_sid），不接入第三方客服追踪脚本。
             </p>
           </section>
 

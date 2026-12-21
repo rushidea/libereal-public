@@ -29,7 +29,7 @@ import { POST as ackEventPOST } from '@/app/api/internal/harness/support/events/
 import { POST as humanReplyPOST } from '@/app/api/internal/harness/support/human-reply/route';
 import { GET as conversationsGET } from '@/app/api/internal/harness/support/conversations/route';
 import { GET as conversationDetailGET } from '@/app/api/internal/harness/support/conversations/[id]/route';
-import KnocketWidget from '@/components/KnocketWidget';
+import SupportWidget from '@/components/SupportWidget';
 import { KNOCKET_SCOPES, type HarnessToolScope, type MonitorRegion } from '@/lib/harness-tools/auth';
 import { claimNextJob, completeJob, resetKnocketRelayForTest } from '@/lib/harness-tools/knocket-relay';
 import { SUPERVISOR_STAGING_ORIGIN as origin } from '@/lib/harness-tools/supervisor-grant';
@@ -585,9 +585,8 @@ describe('Native support chat APIs & Feishu bridge endpoints', () => {
   });
 });
 
-describe('KnocketWidget & NativeSupportWidget UI', () => {
+describe('SupportWidget & NativeSupportWidget UI', () => {
   beforeEach(() => {
-    vi.stubEnv('NEXT_PUBLIC_KNOCKET_IDENTIFIER', 'synthetic-knocket-id');
     mocks.useSession.mockReturnValue({ status: 'unauthenticated', data: null });
     mocks.usePathname.mockReturnValue('/products/L267');
   });
@@ -598,14 +597,22 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
     vi.restoreAllMocks();
   });
 
-  it('loads legacy Knocket script and omits NativeSupportWidget when native widget flag is off', () => {
+  it('renders nothing and no third-party scripts when native widget flag is off or on /admin', () => {
     vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'false');
-    const view = render(createElement(KnocketWidget));
-    expect(view.container.querySelector('script#knocket')).not.toBeNull();
+    const disabledView = render(createElement(SupportWidget));
+    expect(disabledView.container.innerHTML).toBe('');
+    expect(disabledView.container.querySelector('script')).toBeNull();
     expect(screen.queryByRole('button', { name: '打开在线客服' })).toBeNull();
+    cleanup();
+
+    vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
+    mocks.usePathname.mockReturnValue('/admin/orders');
+    const adminView = render(createElement(SupportWidget));
+    expect(adminView.container.innerHTML).toBe('');
+    expect(adminView.container.querySelector('script')).toBeNull();
   });
 
-  it('replaces Knocket with 1:1 circular launcher, supports Home/Chat tabs, expand, messaging, and human handoff', async () => {
+  it('renders 1:1 circular launcher, supports Home/Chat tabs, expand, messaging, and human handoff', async () => {
     vi.stubEnv('NEXT_PUBLIC_NATIVE_SUPPORT_WIDGET_ENABLED', 'true');
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -674,9 +681,9 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
       return Response.json({ ok: true });
     });
 
-    const view = render(createElement(KnocketWidget));
-    // Must never render third-party Knocket script when native widget is active
-    expect(view.container.querySelector('script#knocket')).toBeNull();
+    const view = render(createElement(SupportWidget));
+    // Must never render any third-party script when native widget is active
+    expect(view.container.querySelector('script')).toBeNull();
 
     const launcher = screen.getByRole('button', { name: '打开在线客服' });
     expect(launcher.className).toContain('libereal-support-launcher');
@@ -685,7 +692,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
     expect(dialog).toBeTruthy();
     expect(dialog.textContent).not.toMatch(/Knocket|飞书|Feishu|Harness/i);
 
-    // Default tab is Knocket-style Home hero + Start Chat card + instant FAQ quick-replies
+    // Default tab is Home hero + Start Chat card + instant FAQ quick-replies
     expect(screen.getByText('欢迎您👋')).toBeTruthy();
     expect(screen.getByText('有什么可以效力？')).toBeTruthy();
     expect(screen.getByText('开始聊天')).toBeTruthy();
@@ -741,7 +748,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
 
     // Admin routes suppress widget cleanly
     mocks.usePathname.mockReturnValue('/admin/orders');
-    view.rerender(createElement(KnocketWidget));
+    view.rerender(createElement(SupportWidget));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByRole('button', { name: '打开在线客服' })).toBeNull();
   });
@@ -825,7 +832,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
       return Response.json({ ok: true });
     });
 
-    render(createElement(KnocketWidget));
+    render(createElement(SupportWidget));
     await waitFor(() => {
       expect(sessionCalls).toContain('/api/support/session');
     });
@@ -970,7 +977,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
     });
 
     try {
-      render(createElement(KnocketWidget));
+      render(createElement(SupportWidget));
       fireEvent.click(screen.getByRole('button', { name: '打开在线客服' }));
       fireEvent.click(screen.getByText('开始聊天').closest('button')!);
 
@@ -1108,7 +1115,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
       return Promise.resolve(Response.json({ ok: true }));
     });
 
-    render(createElement(KnocketWidget));
+    render(createElement(SupportWidget));
     fireEvent.click(screen.getByRole('button', { name: '打开在线客服' }));
     fireEvent.click(screen.getByText('开始聊天').closest('button')!);
 
@@ -1173,7 +1180,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
       }),
     );
 
-    render(createElement(KnocketWidget));
+    render(createElement(SupportWidget));
     fireEvent.click(screen.getByRole('button', { name: '打开在线客服' }));
     fireEvent.click(screen.getByText('开始聊天').closest('button')!);
 
@@ -1200,7 +1207,7 @@ describe('KnocketWidget & NativeSupportWidget UI', () => {
       }),
     );
 
-    const { container } = render(createElement(KnocketWidget));
+    const { container } = render(createElement(SupportWidget));
     const launcherWrapper = container.querySelector('[data-native-support-widget="true"]')!;
     expect(launcherWrapper.className).toContain('z-[calc(var(--site-header-z)+15)]');
     expect(launcherWrapper.className).not.toMatch(/\bz-40\b/);

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalFocus } from '@/hooks/useModalFocus';
-import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
+import { acquireSupportWidgetSuppression } from '@/lib/suppress-support-widget';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 type ModalName =
@@ -94,7 +94,7 @@ function ModalSurface({
     const opener = active instanceof HTMLElement && active !== document.body && !dialog.contains(active) ? active : null;
     const order = ++openGeneration;
     openModals.push(dialog);
-    const release = acquireKnocketSuppression();
+    const release = acquireSupportWidgetSuppression();
     return () => {
       const wasTop = openModals.at(-1) === dialog;
       openModals.splice(openModals.indexOf(dialog), 1);
