@@ -39,7 +39,7 @@ import {
   getSafeProductDocumentUrl,
 } from '@/lib/product-detail-content';
 import { getVariantOptionCopy, isSameNormalizedSpec, mergeProductPackageOptions, sortProductVariants } from '@/lib/product-variants';
-import { acquireKnocketSuppression } from '@/lib/suppress-knocket';
+import { acquireSupportWidgetSuppression } from '@/lib/suppress-support-widget';
 import { getCartPromotionQualificationViews } from '@/lib/cart-promotions/detect';
 import { isEligibleMainProduct } from '@/lib/cart-promotions/matching';
 import { PROMOTION_RULES } from '@/lib/cart-promotions/rules';
@@ -417,7 +417,7 @@ export default function ProductDetailClient({
   useEffect(() => {
     if (!hasVariants) return;
     // 客服气泡会挡住手机端加购区；有页内规格选择时临时隐藏。
-    return acquireKnocketSuppression();
+    return acquireSupportWidgetSuppression();
   }, [hasVariants]);
 
   const handleToggleCart = () => {

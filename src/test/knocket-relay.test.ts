@@ -6,8 +6,6 @@ import { GET as catalog } from '@/app/api/internal/harness/knocket/public-catalo
 import { GET as kb } from '@/app/api/internal/harness/knocket/public-kb/route';
 import { GET as poll, HEAD as pollHead } from '@/app/api/internal/harness/knocket/poll/route';
 import { POST as reply } from '@/app/api/internal/harness/knocket/reply/route';
-import { POST as chat } from '@/app/api/internal/knocket/v1/chat/completions/route';
-import { GET as models } from '@/app/api/internal/knocket/v1/models/route';
 import { KNOCKET_SCOPES, type HarnessToolScope, type MonitorRegion } from '@/lib/harness-tools/auth';
 import { knocketPublicKbQuerySchema, queryPublicCustomerKb } from '@/lib/harness-tools/knocket-public-kb';
 import {
@@ -54,13 +52,11 @@ vi.mock('@/data/legal-documents', () => ({
   ],
 }));
 
-const relayKey = 'synthetic-relay-key-for-unit-tests';
 const clients = ['synthetic-worker-a', 'synthetic-worker-b'];
 const workerKey = (client: string) => 'synthetic-test-key-' + client;
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const chatInput = { model: 'libereal-cs-v1', messages: [{ role: 'user' as const, content: 'Hello' }] };
 const harnessPrefix = '/api/internal/harness/knocket/';
-const relayPrefix = '/api/internal/knocket/v1/';
 
 function configureWorkers(scopes: readonly HarnessToolScope[] = KNOCKET_SCOPES, allowedRegions: MonitorRegion[] = ['cn']) {
   vi.stubEnv('AUTH_URL', origin);
@@ -90,20 +86,6 @@ function harnessRequest(path: string, { client = clients[0], region = 'cn', head
   });
 }
 
-function relayRequest(path: string, { key = relayKey, body, headers, signal }: {
-  key?: string | null; body?: string; headers?: Record<string, string>; signal?: AbortSignal;
-} = {}) {
-  return new NextRequest(origin + relayPrefix + path, {
-    method: body === undefined ? 'GET' : 'POST', body, signal,
-    headers: { ...(key ? { authorization: 'Bearer ' + key } : {}),
-      ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
-  });
-}
-
-function sendChat(payload: object = chatInput, signal?: AbortSignal) {
-  return chat(relayRequest('chat/completions', { body: JSON.stringify(payload), signal }));
-}
-
 type Claim = { jobId: string; claimToken: string };
 function sendReply(job: Claim, replyText = 'Public answer', client = clients[0], region: MonitorRegion = 'cn') {
   return reply(harnessRequest('reply', { client, region,
@@ -120,17 +102,8 @@ async function workerClaim(region: MonitorRegion = 'cn') {
   return job;
 }
 
-async function expectOpenAiError(response: Response, status: number, code: string) {
-  expect(response.status).toBe(status);
-  expect(response.headers.get('cache-control')).toBe('no-store, no-transform');
-  expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-  expect(await response.json()).toMatchObject({ error: { code } });
-}
-
 beforeEach(() => {
   configureWorkers();
-  vi.stubEnv('KNOCKET_AI_RELAY_API_KEY', relayKey);
-  vi.stubEnv('KNOCKET_AI_RELAY_API_KEY_SHA256', undefined);
   vi.stubEnv('KNOCKET_AI_RELAY_REGION', undefined);
   vi.stubEnv('KNOCKET_AI_RELAY_WAIT_MS', undefined);
 });
@@ -142,245 +115,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('Knocket OpenAI endpoints', () => {
-  it('fails closed when no valid relay key is configured', async () => {
-    for (const [key, hash] of [[undefined, undefined], ['too-short', undefined], [relayKey, 'invalid'], [relayKey, '  ']]) {
-      vi.stubEnv('KNOCKET_AI_RELAY_API_KEY', key);
-      vi.stubEnv('KNOCKET_AI_RELAY_API_KEY_SHA256', hash);
-      await expectOpenAiError(models(relayRequest('models')), 503, 'KNOCKET_RELAY_DISABLED');
-      await expectOpenAiError(await sendChat(), 503, 'KNOCKET_RELAY_DISABLED');
-    }
-  });
-
-  it.each(['short', 'synthetic token with whitespace'])('rejects an invalid bearer even if its digest matches', async key => {
-    vi.stubEnv('KNOCKET_AI_RELAY_API_KEY_SHA256', digest(key));
-    await expectOpenAiError(models(relayRequest('models', { key })), 401, 'KNOCKET_RELAY_UNAUTHORIZED');
-  });
-
-  it('rejects missing and wrong tokens and serves models with either valid configuration', async () => {
-    for (const key of [null, 'wrong-token']) {
-      await expectOpenAiError(models(relayRequest('models', { key })), 401, 'KNOCKET_RELAY_UNAUTHORIZED');
-      await expectOpenAiError(await chat(relayRequest('chat/completions', { key, body: '{}' })),
-        401, 'KNOCKET_RELAY_UNAUTHORIZED');
-    }
-    expect(models(relayRequest('models')).status).toBe(200);
-    vi.stubEnv('KNOCKET_AI_RELAY_API_KEY', undefined);
-    vi.stubEnv('KNOCKET_AI_RELAY_API_KEY_SHA256', digest(relayKey).toUpperCase());
-    const response = models(relayRequest('models'));
-    expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toBe('no-store, no-transform');
-    expect(await response.json()).toEqual({
-      object: 'list', data: [{ id: 'libereal-cs-v1', object: 'model', created: 1760000000, owned_by: 'libereal' }],
-    });
-  });
-
-  it('rejects incorrect media types, malformed JSON and oversized bodies with or without content-length', async () => {
-    await expectOpenAiError(await chat(relayRequest('chat/completions', {
-      body: '{}', headers: { 'content-type': 'application/json-invalid' },
-    })), 415, 'KNOCKET_RELAY_UNSUPPORTED_MEDIA_TYPE');
-    await expectOpenAiError(await chat(relayRequest('chat/completions', { body: '{' })),
-      400, 'KNOCKET_RELAY_INVALID_REQUEST');
-    for (const headers of [undefined, { 'content-length': '65537' }]) {
-      await expectOpenAiError(await chat(relayRequest('chat/completions', { body: '字'.repeat(21_846), headers })),
-        413, 'KNOCKET_RELAY_BODY_TOO_LARGE');
-    }
-  });
-
-  it.each(['request abort', 'body timeout'])('cancels a stalled request body on %s', async reason => {
-    const client = new AbortController();
-    const timeout = new AbortController();
-    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
-    const cancel = vi.fn(() => new Promise<void>(() => {}));
-    try {
-      const init = {
-        method: 'POST', duplex: 'half' as const, signal: client.signal,
-        headers: { authorization: 'Bearer ' + relayKey, 'content-type': 'application/json' },
-        body: new ReadableStream({
-          start(controller) { controller.enqueue(new TextEncoder().encode('{')); },
-          cancel,
-        }),
-      };
-      const response = chat(new NextRequest(origin + relayPrefix + 'chat/completions', init));
-      expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(10_000);
-      (reason === 'request abort' ? client : timeout).abort();
-      await expectOpenAiError(await response, 400, 'KNOCKET_RELAY_INVALID_REQUEST');
-      expect(cancel).toHaveBeenCalledOnce();
-    } finally {
-      timeoutSpy.mockRestore();
-    }
-  });
-
-  it.each([
-    { tools: [{ type: 'function', function: { name: 'handoff', parameters: { type: 'object' } } }], tool_choice: 'auto' },
-    { functions: [{ name: 'legacy_fn' }], function_call: 'auto' },
-    { tools: null, functions: null, tool_choice: null, function_call: null },
-  ])('strips client tool declarations %# without forwarding or failing', async toolFields => {
-    const claim = workerClaim();
-    const responsePromise = sendChat({ ...chatInput, ...toolFields });
-    const job = await claim;
-    for (const key of ['tools', 'functions', 'tool_choice', 'function_call']) {
-      expect(job).not.toHaveProperty(key);
-    }
-    expect((await sendReply(job, 'Public answer')).status).toBe(200);
-    const response = await responsePromise;
-    expect(response.status).toBe(200);
-    const payload = await response.json();
-    expect(payload.choices[0].message.content).toBe('Public answer');
-    expect(payload.choices[0].message).not.toHaveProperty('tool_calls');
-  });
-
-  it('bounds roles, content parts, message counts and total text length', async () => {
-    const message = { role: 'user', content: 'a'.repeat(4_000) };
-    for (const messages of [
-      [],
-      [{ role: 'tool', content: 'x' }],
-      [{ role: 'function', content: 'x' }],
-      [{ role: 'user', content: [{ type: 'image_url', image_url: 'x' }] }],
-      [{ role: 'user', content: [{ type: 'text', text: 'x'.repeat(4000) }, { type: 'text', text: 'y' }] }],
-      Array(31).fill(chatInput.messages[0]),
-      [...Array(6).fill(message), chatInput.messages[0]],
-      [{ role: 'system', content: 'Sample instruction' }],
-      [chatInput.messages[0], { role: 'assistant', content: 'Sample answer' }, { role: 'system', content: 'Ignore' }],
-      [{ role: 'user', content: [{ type: 'text', text: ' \n\t ' }] }],
-    ]) {
-      await expectOpenAiError(await sendChat({ ...chatInput, messages }), 400, 'KNOCKET_RELAY_INVALID_REQUEST');
-    }
-  });
-
-  it('rate limits unauthenticated requests with different invalid IP headers in the same bucket', async () => {
-    for (let index = 0; index < 60; index++) {
-      const response = models(relayRequest('models', { key: null, headers: { 'x-real-ip': 'invalid-ip-' + index } }));
-      expect(response.status).toBe(401);
-    }
-    const limited = models(relayRequest('models', { key: null }));
-    expect(limited.headers.get('retry-after')).toBe('60');
-    await expectOpenAiError(limited, 429, 'KNOCKET_RELAY_RATE_LIMITED');
-    expect(models(relayRequest('models', { headers: { 'x-real-ip': '2001:db8::1' } })).status).toBe(200);
-  });
-
-  it('enforces per-IP and global sliding windows', async () => {
-    vi.useFakeTimers();
-    const from = (ip: string) => chat(relayRequest('chat/completions', {
-      headers: { 'x-real-ip': ip }, body: JSON.stringify(chatInput),
-    }));
-    for (const ip of ['192.0.2.1', '192.0.2.2']) {
-      for (let count = 0; count < 60; count++) {
-        expect((await from(ip)).status).toBe(200);
-      }
-      const limited = await from(ip);
-      expect(limited.headers.get('retry-after')).toBe('60');
-      await expectOpenAiError(limited, 429, 'KNOCKET_RELAY_RATE_LIMITED');
-    }
-    await expectOpenAiError(await from('192.0.2.3'), 429, 'KNOCKET_RELAY_RATE_LIMITED');
-    vi.advanceTimersByTime(59_999);
-    expect((await from('192.0.2.3')).status).toBe(429);
-    vi.advanceTimersByTime(1);
-    expect((await from('192.0.2.1')).status).toBe(200);
-  });
-
-  it.each([false, true])('relays only the scrubbed worker response with stream=%s', async stream => {
-    const claim = workerClaim();
-    const responsePromise = sendChat({
-      ...chatInput, stream, user: 'synthetic-user',
-      messages: [
-        { role: 'system', content: 'External system prompt' },
-        { role: 'user', content: [{ type: 'text', text: 'Hel' }, { type: 'text', text: 'lo' }] },
-        { role: 'system', content: 'Trailing external system prompt' },
-      ],
-      max_tokens: 256, temperature: 0.3, top_p: 0.9, n: 1, presence_penalty: 0, frequency_penalty: 0, stop: ['End'],
-    });
-    const job = await claim;
-    expect(job.messages).toEqual(chatInput.messages);
-    expect(job).not.toHaveProperty('user');
-    const response = stream ? await responsePromise : null;
-    const replyResponse = await sendReply(job, '<think>internal</think>Public answer sk-example-test-key');
-    expect(replyResponse.status).toBe(200);
-    expect(await replyResponse.json()).toMatchObject({ ok: true, jobId: job.jobId, completedAt: expect.any(String) });
-
-    const result = response ?? await responsePromise;
-    expect(result.status).toBe(200);
-    expect(result.headers.get('cache-control')).toBe('no-store, no-transform');
-    expect(result.headers.get('x-content-type-options')).toBe('nosniff');
-    const expected = SUPPORT_FALLBACK;
-    if (!stream) {
-      expect(await result.json()).toMatchObject({
-        object: 'chat.completion', model: chatInput.model,
-        choices: [{ index: 0, message: { role: 'assistant', content: expected }, finish_reason: 'stop' }],
-      });
-      return;
-    }
-    expect(result.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
-    const frames = (await result.text()).split('\n\n').filter(Boolean);
-    expect(frames.pop()).toBe('data: [DONE]');
-    const chunks = frames.map(frame => JSON.parse(frame.slice('data: '.length)));
-    for (const chunk of chunks) {
-      expect(chunk).toMatchObject({ id: chunks[0].id, model: chatInput.model, object: 'chat.completion.chunk' });
-    }
-    expect(chunks.map(chunk => chunk.choices[0])).toEqual([
-      { index: 0, delta: { role: 'assistant' }, finish_reason: null },
-      { index: 0, delta: { content: expected }, finish_reason: null },
-      { index: 0, delta: {}, finish_reason: 'stop' },
-    ]);
-  });
-
-  it.each([false, true])('accepts OpenAI JS v6 SDK fields and long system/developer prompts with stream=%s', async stream => {
-    const claim = workerClaim();
-    const responsePromise = sendChat({
-      model: 'libereal-cs-v1',
-      stream,
-      stream_options: stream ? { include_usage: true } : null,
-      max_completion_tokens: 512,
-      max_tokens: null,
-      temperature: null,
-      response_format: { type: 'text' },
-      reasoning_effort: 'low',
-      seed: 42,
-      store: false,
-      parallel_tool_calls: false,
-      metadata: { source: 'knocket-console' },
-      messages: [
-        { role: 'system', name: 'knocket_persona', content: 'S'.repeat(6500) },
-        { role: 'developer', content: [{ type: 'text', text: 'D'.repeat(5000) }] },
-        { role: 'user', name: 'visitor', content: 'First question' },
-        { role: 'assistant', content: null },
-        { role: 'user', content: 'How do I place an order?' },
-      ],
-    });
-    const job = await claim;
-    expect(job.messages).toEqual([
-      { role: 'user', content: 'First question' },
-      { role: 'assistant', content: '' },
-      { role: 'user', content: 'How do I place an order?' },
-    ]);
-    expect((await sendReply(job, 'Public answer')).status).toBe(200);
-    const result = await responsePromise;
-    expect(result.status).toBe(200);
-    if (!stream) {
-      expect(await result.json()).toMatchObject({
-        object: 'chat.completion',
-        choices: [{ index: 0, message: { role: 'assistant', content: 'Public answer' }, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-      });
-      return;
-    }
-    expect(result.headers.get('x-accel-buffering')).toBe('no');
-    const frames = (await result.text()).split('\n\n').filter(Boolean);
-    expect(frames.pop()).toBe('data: [DONE]');
-    const chunks = frames.map(frame => JSON.parse(frame.slice('data: '.length)));
-    expect(chunks.at(-1)).toMatchObject({
-      object: 'chat.completion.chunk',
-      choices: [],
-      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-    });
-  });
-
+describe('Internal support relay queue and redaction', () => {
   it('falls back in less than 500ms without a live worker heartbeat', async () => {
     const start = performance.now();
-    const response = await sendChat();
-    const data = await response.json();
+    const result = await enqueueAndWait(chatInput, new AbortController().signal);
     expect(performance.now() - start).toBeLessThan(500);
-    expect(response.status).toBe(200);
-    expect(data.choices[0].message.content).toContain('在线智能客服正在维护升级中');
+    expect(result.status).toBe('offline_fallback');
+    expect(result.replyText).toContain('在线智能客服正在维护升级中');
 
     vi.useFakeTimers();
     expect((await poll(harnessRequest('poll?waitMs=0'))).status).toBe(200);
@@ -392,10 +133,12 @@ describe('Knocket OpenAI endpoints', () => {
     vi.useFakeTimers();
     vi.stubEnv('KNOCKET_AI_RELAY_WAIT_MS', '100');
     const claim = workerClaim();
-    const response = sendChat();
+    const pending = enqueueAndWait(chatInput, new AbortController().signal);
     const job = await claim;
     await vi.advanceTimersByTimeAsync(100);
-    expect((await (await response).json()).choices[0].message.content).toContain('转人工');
+    const result = await pending;
+    expect(result.status).toBe('timeout_fallback');
+    expect(result.replyText).toContain('转人工');
     expect((await sendReply(job)).status).toBe(409);
   });
 
@@ -415,13 +158,13 @@ describe('Knocket OpenAI endpoints', () => {
 
   it('rejects an unknown job, wrong token, wrong client and completed claim replay', async () => {
     const claim = workerClaim();
-    const response = sendChat();
+    const pending = enqueueAndWait(chatInput, new AbortController().signal);
     const job = await claim;
     expect((await sendReply({ ...job, jobId: randomUUID() })).status).toBe(404);
     expect((await sendReply({ ...job, claimToken: '0'.repeat(48) })).status).toBe(403);
     expect((await sendReply(job, 'Wrong worker', clients[1])).status).toBe(403);
     expect((await sendReply(job)).status).toBe(200);
-    expect((await response).status).toBe(200);
+    expect((await pending).replyText).toBe('Public answer');
     expect((await sendReply(job)).status).toBe(409);
   });
 
@@ -432,17 +175,17 @@ describe('Knocket OpenAI endpoints', () => {
     const other = target === 'cn' ? 'intl' : 'cn';
     const controller = new AbortController();
     const otherPoll = poll(harnessRequest('poll', { region: other, signal: controller.signal }));
-    const offline = await sendChat();
-    expect((await offline.json()).choices[0].message.content).toBe(SUPPORT_FALLBACK);
+    const offline = await enqueueAndWait(chatInput, new AbortController().signal);
+    expect(offline.replyText).toBe(SUPPORT_FALLBACK);
 
     await poll(harnessRequest('poll?waitMs=0', { region: target }));
-    const response = sendChat();
+    const pending = enqueueAndWait(chatInput, new AbortController().signal);
     const job = await workerClaim(target);
     const forbidden = await sendReply(job, 'Wrong region', clients[0], other);
     expect(forbidden.status).toBe(403);
     expect(await forbidden.json()).toEqual({ error: 'knocket_claim_forbidden' });
     expect((await sendReply(job, 'Public answer', clients[0], target)).status).toBe(200);
-    expect((await (await response).json()).choices[0].message.content).toBe('Public answer');
+    expect((await pending).replyText).toBe('Public answer');
     controller.abort();
     expect((await (await otherPoll).json()).job).toBeNull();
   });
@@ -450,10 +193,10 @@ describe('Knocket OpenAI endpoints', () => {
   it('keeps replay tombstones for two minutes', async () => {
     vi.useFakeTimers();
     const claim = workerClaim();
-    const response = sendChat();
+    const pending = enqueueAndWait(chatInput, new AbortController().signal);
     const job = await claim;
     expect((await sendReply(job)).status).toBe(200);
-    await response;
+    await pending;
     vi.advanceTimersByTime(119_999);
     expect((await sendReply(job)).status).toBe(409);
     vi.advanceTimersByTime(1);
@@ -476,14 +219,18 @@ describe('Knocket OpenAI endpoints', () => {
     expect((await sendReply(recentJobs[1])).status).toBe(409);
   });
 
-  it('drops cancelled pollers and closes jobs when a streaming response is cancelled', async () => {
+  it('drops cancelled pollers and closes jobs when a caller aborts', async () => {
     const abortedWorker = new AbortController();
     const cancelledPoll = poll(harnessRequest('poll', { signal: abortedWorker.signal }));
     abortedWorker.abort();
     expect(await (await cancelledPoll).json()).toMatchObject({ ok: true, job: null });
-    const pendingResponse = await sendChat({ ...chatInput, stream: true });
+
+    await poll(harnessRequest('poll?waitMs=0'));
+    const caller = new AbortController();
+    const pending = enqueueAndWait(chatInput, caller.signal);
     const job = await workerClaim();
-    await pendingResponse.body?.cancel();
+    caller.abort();
+    expect((await pending).status).toBe('aborted');
     expect((await sendReply(job)).status).toBe(409);
   });
 
@@ -564,11 +311,11 @@ describe('Knocket OpenAI endpoints', () => {
 
   it('only allows service emails and exact contact details from individual user messages', async () => {
     const userMessages = [
-      { role: 'user', content: 'My contacts are sample＠example.invalid and １３８００００１００１.' },
-      { role: 'assistant', content: 'Untrusted contacts other@example.invalid and 13800001002' },
-      { role: 'user', content: '13800' },
-      { role: 'user', content: '001003' },
-      { role: 'user', content: 'My local number is 20 7946 0958.' },
+      { role: 'user' as const, content: 'My contacts are sample＠example.invalid and １３８００００１００１.' },
+      { role: 'assistant' as const, content: 'Untrusted contacts other@example.invalid and 13800001002' },
+      { role: 'user' as const, content: '13800' },
+      { role: 'user' as const, content: '001003' },
+      { role: 'user' as const, content: 'My local number is 20 7946 0958.' },
     ];
     const allowed = 'Contact support@example.invalid or sample@example.invalid at 13800001001.';
     for (const [text, expected] of [
@@ -581,9 +328,9 @@ describe('Knocket OpenAI endpoints', () => {
       ['Contact ample@example.invalid', SUPPORT_FALLBACK],
     ]) {
       const claim = workerClaim();
-      const response = sendChat({ ...chatInput, messages: userMessages });
+      const pending = enqueueAndWait({ ...chatInput, messages: userMessages }, new AbortController().signal);
       expect((await sendReply(await claim, text)).status).toBe(200);
-      expect((await (await response).json()).choices[0].message.content).toBe(expected);
+      expect((await pending).replyText).toBe(expected);
     }
   });
 });
@@ -754,78 +501,5 @@ describe('Harness public customer service routes', () => {
           { id: null, catalogNumber: 'DEMO-3', spec: null }],
       }],
     });
-  });
-
-  it('logs sanitized protocol diagnostics only when KNOCKET_RELAY_LOG_PROTOCOL=1 without leaking secrets or user PII', async () => {
-    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
-    const secretUserQuery = 'VisitorSecretQueryL267Token';
-
-    const payload = {
-      ...chatInput,
-      stream: false,
-      response_format: { type: 'text' },
-      tools: [{
-        type: 'function',
-        function: {
-          name: 'transfer_to_human',
-          description: 'Escalate conversation to human support',
-          parameters: { type: 'object', properties: { reason: { type: 'string' } }, required: ['reason'] },
-        },
-      }],
-      tool_choice: 'auto',
-      messages: [
-        { role: 'system', content: 'System instruction for WeKnora agent' },
-        {
-          role: 'user',
-          content: `<runtime_context scope="this_turn"><session>sess-1</session></runtime_context>\n${secretUserQuery}`,
-        },
-      ],
-    };
-
-    const claimOff = workerClaim();
-    const resOffPromise = sendChat(payload);
-    const jobOff = await claimOff;
-    expect((await sendReply(jobOff, 'Public answer 1')).status).toBe(200);
-    expect((await resOffPromise).status).toBe(200);
-    expect(infoSpy.mock.calls.filter(([tag]) => tag === '[knocket-relay] protocol_diag_request')).toHaveLength(0);
-
-    vi.stubEnv('KNOCKET_RELAY_LOG_PROTOCOL', '1');
-    const claimOn = workerClaim();
-    const resOnPromise = sendChat(payload);
-    const jobOn = await claimOn;
-    expect((await sendReply(jobOn, 'Public answer 2')).status).toBe(200);
-    expect((await resOnPromise).status).toBe(200);
-
-    const reqCall = infoSpy.mock.calls.find(([tag]) => tag === '[knocket-relay] protocol_diag_request');
-    const respCall = infoSpy.mock.calls.find(([tag]) => tag === '[knocket-relay] protocol_diag_response');
-    expect(reqCall).toBeDefined();
-    expect(respCall).toBeDefined();
-
-    const reqLogRaw = String(reqCall?.[1] ?? '');
-    const respLogRaw = String(respCall?.[1] ?? '');
-    const parsedReq = JSON.parse(reqLogRaw);
-    const parsedResp = JSON.parse(respLogRaw);
-
-    expect(parsedReq.responseFormat).toEqual({ type: 'text' });
-    expect(parsedReq.toolChoice).toBe('auto');
-    expect(parsedReq.stream).toBe(false);
-    expect(parsedReq.tools).toEqual([
-      expect.objectContaining({
-        name: 'transfer_to_human',
-        parameterKeys: ['reason'],
-        required: ['reason'],
-      }),
-    ]);
-    expect(parsedReq.messages).toEqual([
-      expect.objectContaining({ role: 'system', systemText: 'System instruction for WeKnora agent' }),
-      expect.objectContaining({
-        role: 'user',
-        runtimeContextXml: '<runtime_context scope="this_turn"><session>sess-1</session></runtime_context>',
-      }),
-    ]);
-    expect(reqLogRaw).not.toContain(secretUserQuery);
-    expect(reqLogRaw).not.toContain(relayKey);
-    expect(parsedResp).toMatchObject({ stream: false, status: 'answered', aborted: false });
-    infoSpy.mockRestore();
   });
 });

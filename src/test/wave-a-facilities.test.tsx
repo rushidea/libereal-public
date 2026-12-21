@@ -12,7 +12,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const suppression = 'data-suppress-knocket-count';
+const suppression = 'data-suppress-support-widget-count';
 
 describe('Wave A shared dialogs', () => {
   it('loops both Tab directions, dismisses only the top layer and restores trigger focus', () => {
@@ -87,7 +87,7 @@ describe('Wave A shared dialogs', () => {
     expect(child).toHaveBeenCalledOnce();
     expect(parent).not.toHaveBeenCalled();
     unmount();
-    expect(document.body).not.toHaveAttribute('data-suppress-knocket');
+    expect(document.body).not.toHaveAttribute('data-suppress-support-widget');
   });
 
   it.each([false, true])('restores or preserves focus on a same-commit nested close (explicit target: %s)', async (explicitTarget) => {

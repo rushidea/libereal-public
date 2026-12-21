@@ -9,7 +9,7 @@ import CartSync from "@/context/CartSync";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import ErrorBoundaryProvider from "@/components/ErrorBoundaryProvider";
 import ThemeInit from "@/components/ThemeInit";
-import KnocketWidget from "@/components/KnocketWidget";
+import SupportWidget from "@/components/SupportWidget";
 import ViewportDebug from "@/components/ViewportDebug";
 import ForcedAckOverlay from "@/components/ForcedAckOverlay";
 import ProfileCompletionGate from "@/components/ProfileCompletionGate";
@@ -144,7 +144,7 @@ export default function RootLayout({
               </CartProvider>
             </ToastProvider>
           </ThemeProvider>
-          <KnocketWidget />
+          <SupportWidget />
         </Providers>
         <ViewportDebug />
       </body>

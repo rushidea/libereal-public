@@ -380,7 +380,7 @@ function reconcileOptimisticMessage(
   return replyMessage ? mergeMessages(withUser, [replyMessage]) : withUser;
 }
 
-/** 1:1 Knocket-style Libereal Chat widget with launcher hop, instant FAQ replies & anti-bot Turnstile gate. */
+/** Libereal Chat widget with launcher hop, instant FAQ replies & anti-bot Turnstile gate. */
 export default function NativeSupportWidget({ viewingProduct, entryPath }: NativeSupportWidgetProps) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -972,6 +972,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
               if (activeTab === 'chat') clearUnreadNotifications();
             }}
             aria-label="打开在线客服"
+            data-support-launcher="true"
             className={`libereal-support-launcher relative flex h-12 w-12 items-center justify-center rounded-full bg-[var(--ks-primary)] text-white shadow-[0_8px_24px_rgba(131,167,141,0.42)] transition hover:bg-[var(--ks-primary-hover)] active:scale-[0.975] motion-reduce:transition-none motion-reduce:active:scale-100 ${uiSurfaces.focusRing}`}
           >
             <LauncherSparkleChatIcon />
@@ -1105,7 +1106,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
       {/* Main Content: Home Tab (default) or Chat Tab */}
       {activeTab === 'home' ? (
         <div className="flex flex-1 flex-col overflow-y-auto bg-[var(--ks-card-bg)]">
-          {/* Knocket Silky Sage Hero Header */}
+          {/* Silky Sage Hero Header */}
           <div className="libereal-support-hero relative flex min-h-[250px] shrink-0 flex-col justify-start overflow-hidden px-6 pt-8 pb-10">
             <svg
               aria-hidden="true"
@@ -1221,7 +1222,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         </div>
       ) : (
         <>
-          {/* Knocket Sage Chat Header */}
+          {/* Sage Chat Header */}
           <header className="libereal-support-chat-header relative flex h-[58px] shrink-0 items-center justify-between gap-2 px-4 text-white">
             <div className="flex min-w-0 items-center gap-2.5">
               <h2 className="truncate text-[17px] font-bold leading-[25px] text-white">
@@ -1417,7 +1418,7 @@ export default function NativeSupportWidget({ viewingProduct, entryPath }: Nativ
         </>
       )}
 
-      {/* Knocket-style Bottom Two-Tab Navigation (Zero Watermark) */}
+      {/* Bottom Two-Tab Navigation (Zero Watermark) */}
       <nav
         aria-label="客服窗口导航"
         className="grid grid-cols-2 gap-3 border-t border-[var(--ks-nav-border)] bg-[var(--ks-nav-bg)] px-4 py-2.5"

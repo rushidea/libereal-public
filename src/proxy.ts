@@ -12,11 +12,8 @@ import type { NextRequest } from 'next/server';
  */
 export function buildCsp(isProd: boolean): string {
   const scriptSrc = isProd
-    ? "'self' 'unsafe-inline' https://challenges.cloudflare.com https://trtc.io"
-    : "'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://trtc.io";
-  // Knocket loads sdk.js and sdk.css from trtc.io, then calls api.trtc.io.
-  // Live chat uses Tencent IM (China production hosts). Dynamic backups replace
-  // the leading * with an app id or random prefix on *.my-imcloud.com / *.my-cpaas.com.
+    ? "'self' 'unsafe-inline' https://challenges.cloudflare.com"
+    : "'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com";
   const connectSrc = [
     "'self'",
     'https://challenges.cloudflare.com',
@@ -24,29 +21,15 @@ export function buildCsp(isProd: boolean): string {
     'https://www.jbr-pub.org.cn',
     'https://nature.com',
     'https://www.sciencenet.cn',
-    'https://trtc.io',
-    'https://api.trtc.io',
-    'https://events.im.qcloud.com',
-    'https://web.sdk.qcloud.com',
-    'https://web.sdk.cloud.tencent.cn',
-    'https://web.sdk.tencent.cn',
-    'https://*.my-imcloud.com',
-    'wss://wss.im.qcloud.com',
-    'wss://wssv6.im.qcloud.com',
-    'wss://wss.tim.qq.com',
-    'wss://wss.im.tencent.cn',
-    'wss://162.14.13.203',
-    'wss://*.my-imcloud.com',
-    'wss://*.my-cpaas.com',
   ].join(' ');
 
   return [
     "default-src 'self'",
     `script-src ${scriptSrc}`,
-    "style-src 'self' 'unsafe-inline' https://trtc.io",
+    "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
-    "font-src 'self' data: https://fonts.gstatic.com https://console.trtc.io",
-    "media-src 'self' https://console.trtc.io",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "media-src 'self'",
     `connect-src ${connectSrc}`,
     "frame-src 'self' https://challenges.cloudflare.com",
     "worker-src 'self' blob:",

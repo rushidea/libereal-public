@@ -12,8 +12,6 @@ export const WORKER_HEARTBEAT_TTL_MS = 20_000;
 export const DEFAULT_WAIT_TIMEOUT_MS = 22_000;
 
 const RATE_WINDOW_MS = 60_000;
-const RATE_LIMIT_PER_IP = 60;
-const RATE_LIMIT_GLOBAL = 120;
 const PUBLIC_SUPPORT_RATE_LIMIT_PER_IP = 12;
 const PUBLIC_SUPPORT_RATE_LIMIT_GLOBAL = 60;
 const MAX_WAITERS = 20;
@@ -29,45 +27,6 @@ export const knocketOpenAiHeaders = {
 
 function digest(value: string) {
   return createHash('sha256').update(value).digest();
-}
-
-export function verifyKnocketRelayBearer(req: Request) {
-  const configuredHash = process.env.KNOCKET_AI_RELAY_API_KEY_SHA256;
-  const hash = configuredHash?.trim() ?? '';
-  const disabled = { status: 503, code: 'KNOCKET_RELAY_DISABLED' } as const;
-  if (configuredHash && !/^[a-f0-9]{64}$/i.test(hash)) return disabled;
-  const key = process.env.KNOCKET_AI_RELAY_API_KEY?.trim();
-  const expected = hash ? Buffer.from(hash, 'hex')
-    : key && /^\S{24,}$/.test(key) ? digest(key) : null;
-  if (!expected) return disabled;
-
-  const token = req.headers.get('authorization')?.match(/^Bearer[ \t]+(\S+)$/i)?.[1];
-  if (!token || token.length < 24 || !timingSafeEqual(digest(token), expected)) {
-    return { status: 401, code: 'KNOCKET_RELAY_UNAUTHORIZED' } as const;
-  }
-  return null;
-}
-
-export function knocketOpenAiError(status: number, code: string, message: string, headers?: HeadersInit) {
-  const responseHeaders = new Headers(headers);
-  for (const [name, value] of Object.entries(knocketOpenAiHeaders)) responseHeaders.set(name, value);
-  const type = status >= 500 ? 'server_error'
-    : status === 401 ? 'authentication_error'
-    : status === 429 ? 'rate_limit_error' : 'invalid_request_error';
-  return Response.json({ error: { message, type, code } }, { status, headers: responseHeaders });
-}
-
-export function authorizeKnocketOpenAi(req: Request) {
-  if (!consumeRateLimit(req)) {
-    return knocketOpenAiError(429, 'KNOCKET_RELAY_RATE_LIMITED', 'Too many requests.', { 'Retry-After': '60' });
-  }
-  const failure = verifyKnocketRelayBearer(req);
-  if (failure) {
-    return knocketOpenAiError(failure.status, failure.code,
-      failure.status === 401 ? 'Invalid relay credentials.' : 'The relay is unavailable.',
-      failure.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : undefined);
-  }
-  return null;
 }
 
 const unboundedTextPartSchema = z.object({ type: z.literal('text'), text: z.string() });
@@ -123,11 +82,6 @@ export const knocketChatCompletionSchema = z.object({
   n: z.number().int().min(1).max(128).nullish(),
   stop: z.union([z.string().max(4000), z.array(z.string().max(4000)).max(4)]).nullish(),
 });
-
-export function hasKnocketToolFields(input: unknown) {
-  return input !== null && typeof input === 'object' && ['tools', 'functions', 'tool_choice', 'function_call']
-    .some(field => Object.hasOwn(input, field));
-}
 
 function normalizeKnocketText(text: string) {
   return text.normalize('NFKC').replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '');
@@ -288,10 +242,6 @@ function consumeSlidingWindowRateLimit(
   if (active.length >= globalLimit || active.filter(entry => entry.ip === ip).length >= perIpLimit) return false;
   active.push({ ip, time });
   return true;
-}
-
-function consumeRateLimit(req: Request) {
-  return consumeSlidingWindowRateLimit('requests', req, RATE_LIMIT_PER_IP, RATE_LIMIT_GLOBAL);
 }
 
 /** Strict public rate limit for the same-origin storefront support endpoint. */
@@ -481,7 +431,7 @@ export function completeJob(
   }
 
   const replyText = redactKnocketOutboundText(payload.replyText, [
-    ...extraSecrets, process.env.KNOCKET_AI_RELAY_API_KEY?.trim() ?? '', job.claim.token,
+    ...extraSecrets, job.claim.token,
   ], job.messages, allowedCatalogNumbers);
   job.finish({ ...payload, replyText });
   return { status: 200, completedAt: new Date(now).toISOString() } as const;

@@ -449,21 +449,21 @@ describe('规格选择和询价登录弹窗', () => {
     fireEvent.click(trigger);
     const dialog = within(screen.getByRole('dialog', { name: product.name }));
     expect(dialog.getByRole('button', { name: '关闭对话框' })).toHaveFocus();
-    expect(document.body).toHaveAttribute('data-suppress-knocket', 'true');
+    expect(document.body).toHaveAttribute('data-suppress-support-widget', 'true');
     expect(dialog.getByRole('button', { name: '加入购物车' })).toBeDisabled();
     fireEvent.click(dialog.getByRole('radio', { name: /Synthetic second package/ }));
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: '加入购物车' })); });
     expect(trigger).toHaveFocus();
     expect(confirm).toHaveBeenCalledWith(variant);
-    expect(document.body).not.toHaveAttribute('data-suppress-knocket');
+    expect(document.body).not.toHaveAttribute('data-suppress-support-widget');
   });
 
   it('询价弹窗关闭并解除客服抑制后再打开人工咨询', () => {
-    const launcherClicked = vi.fn(() => expect(document.body).not.toHaveAttribute('data-suppress-knocket'));
+    const launcherClicked = vi.fn(() => expect(document.body).not.toHaveAttribute('data-suppress-support-widget'));
     function InquiryExample() {
       const [open, setOpen] = useState(true);
       return <>
-        <div id="contact-widget-auto"><button type="button" onClick={launcherClicked}>合成人工客服入口</button></div>
+        <div data-native-support-widget="true"><button data-support-launcher="true" type="button" onClick={launcherClicked}>合成人工客服入口</button></div>
         {open && <InquiryAuthGate variant="modal" onClose={() => setOpen(false)} />}
       </>;
     }
