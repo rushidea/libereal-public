@@ -35,7 +35,17 @@ function parseVariants(metadata: string | null): Variant[] {
     const meta = JSON.parse(metadata);
     if (Array.isArray(meta.variants)) {
       return meta.variants
-        .filter((v: unknown): v is { name: string; cost: number } => !!v && typeof (v as Record<string, unknown>).name === 'string' && typeof (v as Record<string, unknown>).cost === 'number')
+        .filter((v: unknown): v is { name: string; cost: number } => {
+          if (!v || typeof v !== 'object') return false;
+          const record = v as Record<string, unknown>;
+          return (
+            typeof record.name === 'string' &&
+            record.name.trim().length > 0 &&
+            typeof record.cost === 'number' &&
+            Number.isSafeInteger(record.cost) &&
+            record.cost > 0
+          );
+        })
         .slice(0, 3);
     }
   } catch {}
@@ -89,7 +99,7 @@ export default function PointsProductCard({ product, userPoints, onRedeem }: Pro
                     : 'border-gray-200 text-[var(--brand-color-text-secondary)] hover:border-gray-300 bg-white/60'
                 } min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
               >
-                {v.name} <span className="opacity-70">{v.cost}分</span>
+                {v.name} <span className="opacity-70 tabular-nums">{formatPoints(v.cost)} 绿分</span>
               </button>
             ))}
           </div>
@@ -97,8 +107,8 @@ export default function PointsProductCard({ product, userPoints, onRedeem }: Pro
 
         <div className="flex items-center justify-between mt-2">
           <div>
-            <div className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>所需积分</div>
-            <div className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text-interactive)]">{formatPoints(activeCost)}</div>
+            <div className={`text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>所需绿色积分</div>
+            <div className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text-interactive)] tabular-nums">{formatPoints(activeCost)} 绿分</div>
           </div>
           <button
             onClick={() => onRedeem(product, hasVariants ? selected : undefined)}
@@ -108,14 +118,14 @@ export default function PointsProductCard({ product, userPoints, onRedeem }: Pro
                 ? 'bg-gray-100 text-[var(--brand-color-text-secondary)] cursor-not-allowed'
                 : `${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`
             } min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}
-            title={!canAfford ? '积分不足' : !inStock ? '已售罄' : '兑换'}
+            title={!canAfford ? '可用绿色积分不足' : !inStock ? '已售罄' : '兑换'}
           >
             {!canAfford ? <Lock className="w-3.5 h-3.5" /> : <ShoppingCart className="w-3.5 h-3.5" />}
             兑换
           </button>
         </div>
         {!canAfford && (
-          <p className={`mt-2 text-[length:var(--type-meta)] ${uiSurfaces.statusError}`}>还差 {formatPoints(activeCost - userPoints)} 积分</p>
+          <p className={`mt-2 text-[length:var(--type-meta)] ${uiSurfaces.statusError} tabular-nums`}>还差 {formatPoints(activeCost - userPoints)} 绿分</p>
         )}
         {!inStock && (
           <p className={`mt-2 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>已售罄</p>

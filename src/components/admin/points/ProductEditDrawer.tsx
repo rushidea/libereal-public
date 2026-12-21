@@ -56,6 +56,12 @@ export function ProductEditDrawer({ product, canWrite, onClose, onSaved }: {
   const metadata = readMetadata(product?.metadata);
   const variantsDirty = JSON.stringify(form.variants) !== JSON.stringify(initial.variants);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  const filledVariantCosts = form.variants
+    .map(({ name, cost }) => ({ name: name.trim(), cost: cost.trim() }))
+    .filter(({ name, cost }) => name && integerInRange(cost, 1))
+    .map(({ cost }) => Number(cost));
+  const minVariantCost = filledVariantCosts.length > 0 ? Math.min(...filledVariantCosts) : null;
+  const hasBaseMismatch = minVariantCost !== null && integerInRange(form.pointsCost, 1) && Number(form.pointsCost) !== minVariantCost;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -96,6 +102,9 @@ export function ProductEditDrawer({ product, canWrite, onClose, onSaved }: {
             <label className={pointsField}>描述
               <textarea className={pointsInput} rows={2} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
             </label>
+            <p className={`text-sm ${uiSurfaces.textSecondary}`}>
+              所有兑换标价均以绿色积分计（100 绿分 = 1 元，例如 30 元礼品请填写 3000）。
+            </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className={pointsField}>商品分类
                 <select className={pointsInput} value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>
@@ -118,7 +127,12 @@ export function ProductEditDrawer({ product, canWrite, onClose, onSaved }: {
             </div>
             {metadata ? <fieldset className="space-y-2 border-t border-[var(--brand-color-hairline)] pt-3">
               <legend className={`text-sm font-medium ${uiSurfaces.titleText}`}>规格选项</legend>
-              <p className={`text-sm ${uiSurfaces.textSecondary}`}>启用规格后，兑换将按所选规格扣除积分。两个字段留空可移除该规格。</p>
+              <p className={`text-sm ${uiSurfaces.textSecondary}`}>启用规格后，兑换将按所选规格扣除绿色积分。两个字段留空可移除该规格。</p>
+              {hasBaseMismatch && minVariantCost !== null && (
+                <p className={`text-xs ${uiSurfaces.statusError} tabular-nums`}>
+                  提示：建议主价与最低规格价（{minVariantCost.toLocaleString('zh-CN')} 绿分）保持一致，便于前台排序与列表展示。
+                </p>
+              )}
               {form.variants.map((variant, index) => (
                 <div key={index} className="grid grid-cols-2 gap-2 tabular-nums">
                   <label className={pointsField}>规格 {index + 1} 名称

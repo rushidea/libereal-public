@@ -844,4 +844,89 @@ describe('Dual-wallet UI integration & badges', () => {
     expect(screen.getByText('历史订单（双钱包前）')).toBeVisible();
     expect(screen.getByText(/本单创建于双钱包上线前/)).toBeVisible();
   });
+
+  it('PointsPage shop tab checks spendable green points instead of legacy points', async () => {
+    const products = [
+      {
+        id: 'pp-3000',
+        name: '云盘会员',
+        description: '5TB 云存储空间',
+        category: 'digital',
+        imageUrl: null,
+        pointsCost: 3000,
+        stock: 10,
+        metadata: null,
+      },
+      {
+        id: 'pp-8000',
+        name: '洗发水',
+        description: '个人装洗发水',
+        category: 'physical',
+        imageUrl: null,
+        pointsCost: 8000,
+        stock: -1,
+        metadata: null,
+      },
+    ];
+
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/points/products')) {
+        return Response.json({ products });
+      }
+      if (url.includes('/api/points/balance')) {
+        return Response.json({
+          personalPoints: 0,
+          group: null,
+          dualWallet: {
+            group: null,
+            personal: { cashWalletCents: 0, rebatePoints: 5000, pendingRebatePoints: 0 },
+          },
+        });
+      }
+      return Response.json({ currentPoints: 0, currentTier: 'standard', groupLogs: [] });
+    }));
+
+    render(<PointsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '积分商城' }));
+
+    const cloudHeading = await screen.findByRole('heading', { name: '云盘会员' });
+    const cloudCard = cloudHeading.closest('div.p-4') as HTMLElement;
+    expect(within(cloudCard).getByText('所需绿色积分')).toBeVisible();
+    expect(within(cloudCard).getByText('3,000 绿分')).toBeVisible();
+    expect(within(cloudCard).getByRole('button', { name: '兑换' })).toBeEnabled();
+
+    const shampooHeading = screen.getByRole('heading', { name: '洗发水' });
+    const shampooCard = shampooHeading.closest('div.p-4') as HTMLElement;
+    expect(within(shampooCard).getByRole('button', { name: '兑换' })).toBeDisabled();
+    expect(within(shampooCard).getByText('还差 3,000 绿分')).toBeVisible();
+
+    cleanup();
+
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/points/products')) {
+        return Response.json({ products: [products[0]] });
+      }
+      if (url.includes('/api/points/balance')) {
+        return Response.json({
+          personalPoints: 99999,
+          group: null,
+          dualWallet: {
+            group: null,
+            personal: { cashWalletCents: 0, rebatePoints: 100, pendingRebatePoints: 0 },
+          },
+        });
+      }
+      return Response.json({ currentPoints: 99999, currentTier: 'standard', groupLogs: [] });
+    }));
+
+    render(<PointsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '积分商城' }));
+    const blockedHeading = await screen.findByRole('heading', { name: '云盘会员' });
+    const blockedCard = blockedHeading.closest('div.p-4') as HTMLElement;
+    expect(within(blockedCard).getByRole('button', { name: '兑换' })).toBeDisabled();
+    expect(within(blockedCard).getByText('还差 2,900 绿分')).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/现金钱包|返利积分|¥/);
+  });
 });

@@ -253,6 +253,35 @@ describe('points product management', () => {
     expect(response.status).toBe(400);
     expect(getTestDb().prepare('SELECT id FROM PointsProduct WHERE id=?').get('p1')).toEqual({ id: 'p1' });
   });
+
+  it.each([
+    '{',
+    [],
+    { variants: 'bad' },
+    { variants: [{ name: '', cost: 100 }] },
+    { variants: [{ name: 'A', cost: 0 }] },
+    { variants: [{ name: 'A', cost: -5 }] },
+    { variants: [{ name: 'A', cost: 1.5 }] },
+    { variants: [{ name: 'A', cost: 1 }, { name: 'B', cost: 2 }, { name: 'C', cost: 3 }, { name: 'D', cost: 4 }] },
+  ])('rejects invalid metadata on create and patch: %j', async (metadata) => {
+    expect((await createProduct(request('products', 'POST', { ...product, metadata }))).status).toBe(400);
+    seedProduct('p-meta');
+    expect((await patchProduct(request('products/p-meta', 'PATCH', { metadata }), params('p-meta'))).status).toBe(400);
+  });
+
+  it('normalizes valid metadata variants while preserving unknown keys', async () => {
+    const created = await createProduct(request('products', 'POST', {
+      ...product,
+      metadata: { subcategory: '工具', variants: [{ name: ' 标准 ', cost: '3000' }] },
+    }));
+    expect(created.status).toBe(200);
+    const { id } = await created.json();
+    const row = getTestDb().prepare('SELECT metadata FROM PointsProduct WHERE id=?').get(id) as { metadata: string };
+    expect(JSON.parse(row.metadata)).toEqual({
+      subcategory: '工具',
+      variants: [{ name: '标准', cost: 3000 }],
+    });
+  });
 });
 
 it('permits an exact email target with points.write, without a customer search request', async () => {

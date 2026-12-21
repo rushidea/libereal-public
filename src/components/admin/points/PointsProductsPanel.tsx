@@ -21,6 +21,31 @@ const statuses = [
 ] as const;
 const active = (product: PointsProduct) => product.isActive === true || product.isActive === 1;
 
+function parseProductVariants(metadata: string | null): Array<{ name: string; cost: number }> {
+  if (!metadata) return [];
+  try {
+    const parsed: unknown = JSON.parse(metadata);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
+    const variants = (parsed as Record<string, unknown>).variants;
+    if (!Array.isArray(variants)) return [];
+    return variants
+      .filter((v): v is { name: string; cost: number } => {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+        const record = v as Record<string, unknown>;
+        return (
+          typeof record.name === 'string' &&
+          record.name.trim().length > 0 &&
+          typeof record.cost === 'number' &&
+          Number.isSafeInteger(record.cost) &&
+          record.cost > 0
+        );
+      })
+      .slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
 function matchesStatus(product: PointsProduct, status: string) {
   if (status === 'active') return active(product);
   if (status === 'inactive') return !active(product);
@@ -82,15 +107,40 @@ export function PointsProductsPanel() {
       </AdminFilterBar>
       {(error || list.error) && <p role="alert" className={workbenchErrorBox}>{error || list.error}</p>}
       {notice && <p role="status" className={workbenchSuccessBox}>{notice}</p>}
-      <PointsTable label="积分礼遇列表" columns={['礼遇', '分类', '兑换积分', '库存', '上架状态', ...(canWrite ? ['操作'] : [])]}
+      <PointsTable label="积分礼遇列表" columns={['礼遇', '分类', '兑换积分（绿分）', '库存', '上架状态', ...(canWrite ? ['操作'] : [])]}
         loading={list.loading} empty={!rows.length}>
         {rows.map((product) => {
           const category = categoryBadge(product.category);
+          const variants = parseProductVariants(product.metadata);
+          const variantCosts = variants.map((v) => v.cost);
+          const minCost = variantCosts.length ? Math.min(...variantCosts) : product.pointsCost;
+          const maxCost = variantCosts.length ? Math.max(...variantCosts) : product.pointsCost;
+          const hasPriceMismatch = variants.length > 0 && product.pointsCost !== minCost;
           return (
             <tr key={product.id}>
               <td className="min-w-40">{product.name}{product.description && <p className={`line-clamp-2 ${uiSurfaces.textSecondary}`}>{product.description}</p>}</td>
               <td className="whitespace-nowrap"><span className={category.className}>{category.label}</span></td>
-              <td>{product.pointsCost.toLocaleString('zh-CN')}</td>
+              <td className="tabular-nums">
+                {variants.length > 0 ? (
+                  <div className="space-y-0.5">
+                    <div>
+                      {minCost === maxCost
+                        ? `${minCost.toLocaleString('zh-CN')} 绿分`
+                        : `${minCost.toLocaleString('zh-CN')} ~ ${maxCost.toLocaleString('zh-CN')} 绿分`}
+                    </div>
+                    <p className={`text-xs ${uiSurfaces.textSecondary}`}>
+                      {variants.map((v) => `${v.name} ${v.cost.toLocaleString('zh-CN')}`).join(' / ')}
+                    </p>
+                    {hasPriceMismatch && (
+                      <p className={`text-xs ${uiSurfaces.statusError}`}>
+                        主价 {product.pointsCost.toLocaleString('zh-CN')} 未对齐最低规格价
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <span>{product.pointsCost.toLocaleString('zh-CN')} 绿分</span>
+                )}
+              </td>
               <td className="whitespace-nowrap">{product.stock === -1 ? '不限量' : product.stock.toLocaleString('zh-CN')}</td>
               <td className="whitespace-nowrap"><span className={badgeClass(active(product) ? 'success' : 'default')}>{active(product) ? '已上架' : '已下架'}</span></td>
               {canWrite && <td>

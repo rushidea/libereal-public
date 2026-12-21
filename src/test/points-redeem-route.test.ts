@@ -283,6 +283,28 @@ describe('POST /api/points/redeem', () => {
     expect(res.status).toBe(404);
   });
 
+  it('ignores non-positive or non-integer variant costs and prevents 0-point redemption', async () => {
+    const db = getTestDb();
+    seedProduct(db, {
+      id: 'p-bad-var',
+      name: '异常规格商品',
+      pointsCost: 300,
+      stock: 5,
+      metadata: JSON.stringify({
+        variants: [
+          { name: '零价', cost: 0 },
+          { name: '负价', cost: -10 },
+          { name: '小数', cost: 12.5 },
+        ],
+      }),
+    });
+
+    const res = await POST(makeRequest({ productId: 'p-bad-var', variantIndex: 0 }) as NextRequest);
+    expect(res.status).toBe(200);
+    const redemptions = db.prepare('SELECT pointsCost, variantName FROM PointsRedemption').all() as Array<{ pointsCost: number; variantName: string | null }>;
+    expect(redemptions).toEqual([{ pointsCost: 300, variantName: null }]);
+  });
+
   it('returns 401 when not logged in', async () => {
     authMock.mockResolvedValueOnce(null);
     const res = await POST(makeRequest({ productId: 'p1' }) as NextRequest);
