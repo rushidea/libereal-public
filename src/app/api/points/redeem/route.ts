@@ -94,11 +94,17 @@ export async function POST(req: NextRequest) {
         const meta = JSON.parse(product.metadata);
         if (Array.isArray(meta.variants)) {
           variants = (meta.variants as unknown[])
-            .filter((v): v is { name: string; cost: number } =>
-              !!v &&
-              typeof (v as Record<string, unknown>).name === 'string' &&
-              typeof (v as Record<string, unknown>).cost === 'number'
-            )
+            .filter((v): v is { name: string; cost: number } => {
+              if (!v || typeof v !== 'object') return false;
+              const record = v as Record<string, unknown>;
+              return (
+                typeof record.name === 'string' &&
+                record.name.trim().length > 0 &&
+                typeof record.cost === 'number' &&
+                Number.isSafeInteger(record.cost) &&
+                record.cost > 0
+              );
+            })
             .slice(0, 3);
         }
       } catch {

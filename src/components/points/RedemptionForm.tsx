@@ -32,7 +32,17 @@ function parseVariants(metadata: string | null | undefined): Variant[] {
     const meta = JSON.parse(metadata);
     if (Array.isArray(meta.variants)) {
       return meta.variants
-        .filter((v: unknown): v is { name: string; cost: number } => !!v && typeof (v as Record<string, unknown>).name === 'string' && typeof (v as Record<string, unknown>).cost === 'number')
+        .filter((v: unknown): v is { name: string; cost: number } => {
+          if (!v || typeof v !== 'object') return false;
+          const record = v as Record<string, unknown>;
+          return (
+            typeof record.name === 'string' &&
+            record.name.trim().length > 0 &&
+            typeof record.cost === 'number' &&
+            Number.isSafeInteger(record.cost) &&
+            record.cost > 0
+          );
+        })
         .slice(0, 3);
     }
   } catch {}
@@ -89,7 +99,7 @@ export default function RedemptionForm({ product, variantIndex, onConfirm, onCan
             {product.name}
             {activeName && <span className="ml-1.5 text-[length:var(--type-meta)] font-normal text-[var(--brand-color-text-interactive)] bg-white/70 px-1.5 py-0.5 rounded">{activeName}</span>}
           </p>
-          <KeyValueList className="tabular-nums" items={[{ label: '消耗', value: `${formatPoints(activeCost)} 积分` }]} />
+          <KeyValueList className="tabular-nums" items={[{ label: '消耗绿色积分', value: `${formatPoints(activeCost)} 绿分` }]} />
         </div>
 
         {requiresShipping && (

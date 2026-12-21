@@ -117,6 +117,7 @@ function PointsPageContent() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedVariantIndex, setSelectedVariantIndex] = useState<number | undefined>(undefined);
   const [redeemError, setRedeemError] = useState('');
+  const spendableGreenPoints = pointsBalance?.dualWallet?.personal.rebatePoints ?? 0;
 
 
   function switchTab(next: typeof tab) {
@@ -376,7 +377,7 @@ function PointsPageContent() {
                     <PointsProductCard
                       key={p.id}
                       product={p}
-                      userPoints={currentPoints}
+                      userPoints={spendableGreenPoints}
                       onRedeem={(product, variantIndex) => {
                         setSelectedProduct(product);
                         setSelectedVariantIndex(variantIndex);
@@ -449,7 +450,7 @@ function PointsPageContent() {
                           </p>
                         </div>
                         <div className="text-right">
-                          <div className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text-interactive)]">-{formatPoints(r.pointsCost)}</div>
+                          <div className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text-interactive)] tabular-nums">-{formatPoints(r.pointsCost)} 绿分</div>
                           <StatusDot label={statusInfo.label} tone={statusInfo.tone} />
                         </div>
                       </div>

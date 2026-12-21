@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { extractAdminStepUpToken, readAdminPointsMutation, requireAdminPointsMutation } from '@/lib/admin-points-step-up';
 import type { Prisma } from '@prisma/client';
 
-import { parseProductInteger, VALID_CATEGORIES } from '../product-fields';
+import { parseAndValidateProductMetadata, parseProductInteger, VALID_CATEGORIES } from '../product-fields';
 
 export async function PATCH(
   req: NextRequest,
@@ -53,7 +53,11 @@ export async function PATCH(
     }
     if (isActive !== undefined) updateData.isActive = !!isActive;
     if (metadata !== undefined) {
-      updateData.metadata = metadata ? (typeof metadata === 'string' ? metadata : JSON.stringify(metadata)) : null;
+      const parsedMetadata = parseAndValidateProductMetadata(metadata);
+      if (!parsedMetadata.ok) {
+        return NextResponse.json({ error: parsedMetadata.error }, { status: 400 });
+      }
+      updateData.metadata = parsedMetadata.serialized;
     }
 
     if (Object.keys(updateData).length === 0) {

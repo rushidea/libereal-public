@@ -369,8 +369,12 @@ describe('points injection, groups and products', () => {
   it('preserves unknown metadata keys when editing product variants', async () => {
     mockApi((_url, init) => init?.method === 'PATCH' ? json({ success: true }) : json({ products: [product] }));
     render(<ProductsPage />);
+    expect(await screen.findByText('24 绿分')).toBeVisible();
+    expect(screen.getByText('标准 24')).toBeVisible();
+    expect(screen.getByText(/主价 20 未对齐最低规格价/)).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: '编辑' }));
     const drawer = screen.getByRole('dialog', { name: '编辑礼遇' });
+    expect(within(drawer).getByText(/100 绿分 = 1 元/)).toBeVisible();
     fireEvent.change(within(drawer).getByLabelText('规格 1 积分'), { target: { value: '28' } });
     fireEvent.click(within(drawer).getByRole('button', { name: '保存礼遇' }));
     await screen.findByText('礼遇已保存。');

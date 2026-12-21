@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 import { readAdminPointsMutation } from '@/lib/admin-points-step-up';
 
-import { parseProductInteger, VALID_CATEGORIES } from './product-fields';
+import { parseAndValidateProductMetadata, parseProductInteger, VALID_CATEGORIES } from './product-fields';
 
 export async function GET(req: NextRequest) {
   const user = await requireAdmin('points.read');
@@ -47,6 +47,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '库存必须 >= -1（-1 表示无限）' }, { status: 400 });
     }
 
+    const parsedMetadata = parseAndValidateProductMetadata(metadata);
+    if (!parsedMetadata.ok) {
+      return NextResponse.json({ error: parsedMetadata.error }, { status: 400 });
+    }
+
     const product = await prisma.pointsProduct.create({
       data: {
         name: name.trim(),
@@ -56,7 +61,7 @@ export async function POST(req: NextRequest) {
         pointsCost: cost,
         stock: stockVal,
         isActive: true,
-        metadata: metadata ? (typeof metadata === 'string' ? metadata : JSON.stringify(metadata)) : null,
+        metadata: parsedMetadata.serialized,
       },
     });
 
