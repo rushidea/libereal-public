@@ -97,6 +97,7 @@ export const FACET_PROFILES = {
   分子生物学: { label: '分子生物学', dimensions: [type, application, storage, brand, availability], attributeKeys: ['grade'] },
   化学试剂: { label: '化学试剂', dimensions: [dimension('purity', '纯度与级别'), storage, brand, availability], attributeKeys: ['grade'] },
   细胞生物学: { label: '细胞生物学', dimensions: [type, storage, brand, availability], attributeKeys: ['sterility'] },
+  微生物学: { label: '微生物学', dimensions: [type, storage, brand, availability], attributeKeys: ['sterility', 'grade'] },
   合成材料: { label: '合成材料', dimensions: [dimension('type', '耗材细分'), brand, availability], attributeKeys: ['material', 'volume', 'sterility'] },
   仪器设备: { label: '仪器设备', dimensions: [dimension('type', '设备细分'), brand, availability], attributeKeys: ['equipmentType', 'tempRange'] },
   抗体偶联试剂盒: { label: '抗体偶联试剂盒', dimensions: [dimension('type', '标记/类型'), application, storage, brand, availability], attributeKeys: ['conjugate'] },

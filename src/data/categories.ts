@@ -76,6 +76,13 @@ export const productCategories: Category[] = [
   { name: '细胞生物学', sub: [
     { name: '细胞培养试剂' },
   ]},
+  { name: '微生物学', sub: [
+    { name: '干粉培养基' },
+    { name: '即用型培养基' },
+    { name: '培养基添加剂与试剂' },
+    { name: '生化鉴定与检测' },
+    { name: '菌种保存与微生物采样' },
+  ]},
   { name: '合成材料', sub: [
     { name: '移液与液体处理', child: [
       '移液器吸头', '滤芯吸头', '无菌吸头', '普通吸头', '低吸附吸头',
