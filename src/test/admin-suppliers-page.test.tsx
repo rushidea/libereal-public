@@ -145,8 +145,73 @@ describe('AdminSuppliersPage workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '去供应商列表绑定' }));
     const manageButton = await screen.findByRole('button', { name: '管理' });
     fireEvent.click(manageButton);
-    const brandSelect = await screen.findByLabelText('品牌 / 子品牌') as HTMLSelectElement;
-    expect(brandSelect.value).toBe('Abcam');
+    const abcamCheckbox = await screen.findByRole('checkbox', { name: 'Abcam' }) as HTMLInputElement;
+    expect(abcamCheckbox.checked).toBe(true);
+  });
+
+  it('supports multi-select brand group selection and batch agreement POST', async () => {
+    const requests: Array<{ url: string; method: string; body?: string }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      requests.push({ url, method, body: typeof init?.body === 'string' ? init.body : undefined });
+      if (url === '/api/admin/suppliers' && method === 'GET') {
+        return Response.json({
+          suppliers: baseSuppliers,
+          unlinkedContacts: [],
+          availableBrands: [
+            'Abcam',
+            'CST',
+            'Thermo Fisher > Fisher BioReagents',
+            'Thermo Fisher > Gibco',
+            'Thermo Fisher > Invitrogen',
+          ],
+          parentBrands: ['Thermo Fisher'],
+          stats: {
+            totalSuppliers: 1,
+            activeSuppliers: 1,
+            coveredBrandCount: 1,
+            primaryBrandCount: 1,
+            unlinkedContactCount: 0,
+          },
+          permissions: { canReadCost: true, canWrite: true, canWriteCost: true },
+        });
+      }
+      if (url.endsWith('/api/admin/suppliers/sup-a/agreements') && method === 'POST') {
+        return Response.json({
+          success: true,
+          agreements: [],
+          createdCount: 2,
+          skippedBrandKeys: [],
+        });
+      }
+      return Response.json({});
+    }));
+
+    render(<AdminSuppliersPage />);
+    const manageButton = await screen.findByRole('button', { name: '管理' });
+    fireEvent.click(manageButton);
+
+    // Already bound sub-brand is disabled
+    const boundCheckbox = await screen.findByRole('checkbox', { name: 'Thermo Fisher > Fisher BioReagents' }) as HTMLInputElement;
+    expect(boundCheckbox.disabled).toBe(true);
+
+    // One-click select all unbound sub-brands under Thermo Fisher
+    fireEvent.click(screen.getByRole('button', { name: '全选 Thermo Fisher' }));
+    expect((screen.getByRole('checkbox', { name: 'Thermo Fisher > Gibco' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('checkbox', { name: 'Thermo Fisher > Invitrogen' }) as HTMLInputElement).checked).toBe(true);
+    expect(boundCheckbox.checked).toBe(false);
+
+    // Submit batch POST
+    fireEvent.click(screen.getByRole('button', { name: '批量添加 2 个品牌协议' }));
+    await waitFor(() => {
+      const batchReq = requests.find((r) => r.method === 'POST' && r.url.endsWith('/sup-a/agreements'));
+      expect(batchReq).toBeTruthy();
+      expect(JSON.parse(batchReq!.body!)).toMatchObject({
+        brandKeys: ['Thermo Fisher > Gibco', 'Thermo Fisher > Invitrogen'],
+        isPrimary: true,
+        supplyScope: 'full',
+      });
+    });
   });
 
   it('toggles supplier/brand views and respects cost read permission redaction', async () => {

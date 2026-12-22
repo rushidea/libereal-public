@@ -341,4 +341,91 @@ describe('Supply Chain & Brand Agreements API + Harness V2 read', () => {
     expect(deactivateAllowed.status).toBe(200);
     expect((await prisma.supplier.findUnique({ where: { id: sA.id } }))?.status).toBe('inactive');
   });
+
+  it('supports batch brandKeys creation, skips existing agreements without overwriting cost, and rejects parent brands or unauthorized displacement', async () => {
+    const sOemRes = await suppliersPOST(new NextRequest('http://localhost/api/admin/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '赛默飞原厂', supplierType: 'manufacturer' }),
+    }));
+    const sOem = (await sOemRes.json()).supplier;
+
+    const sOtherRes = await suppliersPOST(new NextRequest('http://localhost/api/admin/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '其他代理商', supplierType: 'distributor' }),
+    }));
+    const sOther = (await sOtherRes.json()).supplier;
+
+    // 1. Reject batch containing a parent brand with sub-brands
+    const parentBatchRes = await agreementPOST(
+      new NextRequest(`http://localhost/api/admin/suppliers/${sOem.id}/agreements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brandKeys: ['Thermo Fisher', 'Thermo Fisher > Invitrogen'],
+          isPrimary: true,
+        }),
+      }),
+      { params: Promise.resolve({ id: sOem.id }) },
+    );
+    expect(parentBatchRes.status).toBe(400);
+    expect((await parentBatchRes.json()).code).toBe('SUB_BRAND_SEPARATE_REQUIRED');
+
+    // 2. Seed one existing sub-brand with a custom cost discount (0.50) on sOem
+    const seedRes = await agreementPOST(
+      new NextRequest(`http://localhost/api/admin/suppliers/${sOem.id}/agreements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brandKey: 'Thermo Fisher > Fisher BioReagents',
+          isPrimary: true,
+          regularCostDiscountRate: 0.5,
+          costTaxBasis: 'included',
+        }),
+      }),
+      { params: Promise.resolve({ id: sOem.id }) },
+    );
+    expect(seedRes.status).toBe(200);
+
+    // 3. Batch add both sub-brands to sOem -> skips Fisher BioReagents, creates Invitrogen, preserves 0.5 cost discount
+    const batchRes = await agreementPOST(
+      new NextRequest(`http://localhost/api/admin/suppliers/${sOem.id}/agreements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brandKeys: ['Thermo Fisher > Fisher BioReagents', 'Thermo Fisher > Invitrogen', 'Thermo Fisher > Invitrogen'],
+          isPrimary: true,
+          supplyScope: 'full',
+        }),
+      }),
+      { params: Promise.resolve({ id: sOem.id }) },
+    );
+    expect(batchRes.status).toBe(200);
+    const batchJson = await batchRes.json();
+    expect(batchJson.createdCount).toBe(1);
+    expect(batchJson.skippedBrandKeys).toEqual(['Thermo Fisher > Fisher BioReagents']);
+    const fbRow = await prisma.supplierBrandAgreement.findFirst({
+      where: { supplierId: sOem.id, brandKey: 'Thermo Fisher > Fisher BioReagents' },
+    });
+    expect(fbRow?.regularCostDiscountRate).toBe(0.5);
+
+    // 4. purchase_operator cannot batch-create primary agreements displacing a cost-bearing primary
+    vi.spyOn(userPerms, 'getAdminPermissions').mockResolvedValueOnce(['admin.access', 'purchases.read', 'purchases.write']);
+    const deniedBatchDisplace = await agreementPOST(
+      new NextRequest(`http://localhost/api/admin/suppliers/${sOther.id}/agreements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brandKeys: ['Thermo Fisher > Fisher BioReagents', 'Thermo Fisher > Invitrogen'],
+          isPrimary: true,
+        }),
+      }),
+      { params: Promise.resolve({ id: sOther.id }) },
+    );
+    expect(deniedBatchDisplace.status).toBe(403);
+    expect((await prisma.supplierBrandAgreement.findFirst({
+      where: { supplierId: sOem.id, brandKey: 'Thermo Fisher > Fisher BioReagents' },
+    }))?.isPrimary).toBe(true);
+  });
 });

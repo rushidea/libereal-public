@@ -83,8 +83,7 @@ export const supplierInputSchema = z.object({
   notes: optionalText(2000),
 });
 
-export const agreementInputSchema = z.object({
-  brandKey: z.string().trim().min(1, '品牌或子品牌不能为空').max(200),
+const agreementBaseSchema = z.object({
   isPrimary: z.boolean().default(false),
   priorityOrder: z.number().int().min(1).max(99).default(1),
   status: z.enum(SUPPLIER_STATUSES).default('active'),
@@ -106,14 +105,29 @@ export const agreementInputSchema = z.object({
   leadTimeNote: optionalText(200),
   paymentTerms: optionalText(200),
   notes: optionalText(2000),
-}).superRefine((data, ctx) => {
+});
+
+function refineAgreementTaxAndDates(
+  data: z.infer<typeof agreementBaseSchema>,
+  ctx: z.RefinementCtx,
+) {
   if (data.costTaxBasis === 'excluded' && data.regularCostDiscountRate != null && data.costVatRate == null) {
     ctx.addIssue({ code: 'custom', path: ['costVatRate'], message: '未税成本折扣必须填写税率（如 0.13）' });
   }
   if (data.validFrom && data.validUntil && data.validUntil.getTime() < data.validFrom.getTime()) {
     ctx.addIssue({ code: 'custom', path: ['validUntil'], message: '失效日期不能早于生效日期' });
   }
-});
+}
+
+export const agreementInputSchema = agreementBaseSchema.extend({
+  brandKey: z.string().trim().min(1, '品牌或子品牌不能为空').max(200),
+}).superRefine(refineAgreementTaxAndDates);
+
+export const agreementBatchInputSchema = agreementBaseSchema.extend({
+  brandKeys: z.array(z.string().trim().min(1, '品牌或子品牌不能为空').max(200))
+    .min(1, '请至少选择一个品牌或子品牌')
+    .max(200, '单次最多批量添加 200 个品牌或子品牌'),
+}).superRefine(refineAgreementTaxAndDates);
 
 export function extractParentBrandName(brandKey: string): string {
   const normalized = normalizeBrandToken(brandKey);

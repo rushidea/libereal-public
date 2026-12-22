@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
-  Building2, Check, Edit2, ExternalLink, Link2, Loader2, Plus, Save, Star, Trash2, UserPlus,
+  Building2, Check, Edit2, ExternalLink, Link2, Loader2, Plus, Save, Star, Trash2, UserPlus, X,
 } from 'lucide-react';
 import {
   AdminConfirmDialog,
@@ -142,8 +142,19 @@ function SupplierEditDrawer({
   const [success, setSuccess] = useState('');
 
   // Agreement editor state
+  const boundBrandSet = useMemo(
+    () => new Set((supplier?.brandAgreements ?? []).map((a) => a.brandKey)),
+    [supplier?.brandAgreements],
+  );
+  const initialSelectedBrandKeys = useMemo(() => (
+    defaultBrandKey && availableBrands.includes(defaultBrandKey) && !boundBrandSet.has(defaultBrandKey)
+      ? [defaultBrandKey]
+      : []
+  ), [availableBrands, boundBrandSet, defaultBrandKey]);
   const [editingAgreementId, setEditingAgreementId] = useState<string | null>(null);
   const [agBrandKey, setAgBrandKey] = useState(initialBrandKey);
+  const [agBrandKeys, setAgBrandKeys] = useState<string[]>(initialSelectedBrandKeys);
+  const [agBrandFilter, setAgBrandFilter] = useState('');
   const [agIsPrimary, setAgIsPrimary] = useState(true);
   const [agPriority, setAgPriority] = useState('1');
   const [agStatus, setAgStatus] = useState<'active' | 'inactive'>('active');
@@ -186,9 +197,62 @@ function SupplierEditDrawer({
     setSuccess('');
   };
 
+  const filteredAvailableBrands = useMemo(() => {
+    const q = agBrandFilter.trim().toLowerCase();
+    if (!q) return availableBrands;
+    return availableBrands.filter((b) => b.toLowerCase().includes(q));
+  }, [availableBrands, agBrandFilter]);
+
+  const brandGroups = useMemo(() => {
+    const groups = new Map<string, string[]>();
+    for (const key of filteredAvailableBrands) {
+      const sepIdx = key.indexOf(' > ');
+      const parent = sepIdx > 0 ? key.slice(0, sepIdx) : key;
+      const list = groups.get(parent) ?? [];
+      list.push(key);
+      groups.set(parent, list);
+    }
+    return [...groups.entries()].map(([parent, keys]) => ({
+      parent,
+      keys,
+      isSubBrandGroup: keys.length > 1 || keys[0]?.includes(' > ') === true,
+    }));
+  }, [filteredAvailableBrands]);
+
+  const toggleBrandKey = (key: string) => {
+    if (boundBrandSet.has(key)) return;
+    setAgBrandKeys((prev) => (prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]));
+  };
+
+  const toggleBrandGroup = (keys: string[]) => {
+    const selectable = keys.filter((k) => !boundBrandSet.has(k));
+    if (selectable.length === 0) return;
+    setAgBrandKeys((prev) => {
+      const allSelected = selectable.every((k) => prev.includes(k));
+      if (allSelected) {
+        return prev.filter((k) => !selectable.includes(k));
+      }
+      const next = new Set(prev);
+      for (const k of selectable) next.add(k);
+      return [...next];
+    });
+  };
+
+  const selectAllFilteredBrands = () => {
+    const selectable = filteredAvailableBrands.filter((k) => !boundBrandSet.has(k));
+    if (selectable.length === 0) return;
+    setAgBrandKeys((prev) => {
+      const next = new Set(prev);
+      for (const k of selectable) next.add(k);
+      return [...next];
+    });
+  };
+
   const resetAgreementForm = () => {
     setEditingAgreementId(null);
     setAgBrandKey(initialBrandKey);
+    setAgBrandKeys([]);
+    setAgBrandFilter('');
     setAgIsPrimary(true);
     setAgPriority('1');
     setAgStatus('active');
@@ -266,8 +330,11 @@ function SupplierEditDrawer({
     if (!supplier?.id || !permissions.canWrite || agSaving || mfaPending) return;
     setError('');
     setSuccess('');
-    if (!agBrandKey.trim()) {
-      setError('请选择品牌或子品牌');
+    const targetKeys = editingAgreementId
+      ? (agBrandKey.trim() ? [agBrandKey.trim()] : [])
+      : agBrandKeys.filter((k) => !boundBrandSet.has(k));
+    if (targetKeys.length === 0) {
+      setError('请至少选择一个未绑定的品牌或子品牌');
       return;
     }
     setAgSaving(true);
@@ -278,7 +345,7 @@ function SupplierEditDrawer({
       const method = editingAgreementId ? 'PUT' : 'POST';
 
       const baseBody: Record<string, unknown> = {
-        brandKey: agBrandKey.trim(),
+        ...(editingAgreementId ? { brandKey: targetKeys[0] } : { brandKeys: targetKeys }),
         isPrimary: agIsPrimary,
         priorityOrder: agIsPrimary ? 1 : (Number.parseInt(agPriority, 10) || 2),
         status: agStatus,
@@ -308,8 +375,18 @@ function SupplierEditDrawer({
             ...(grantToken ? { stepUpToken: grantToken } : {}),
           }),
         });
-        const data = await res.json().catch(() => ({})) as { error?: unknown };
-        return { status: res.status, ok: res.ok, error: data.error };
+        const data = await res.json().catch(() => ({})) as {
+          error?: unknown;
+          createdCount?: number;
+          skippedBrandKeys?: string[];
+        };
+        return {
+          status: res.status,
+          ok: res.ok,
+          error: data.error,
+          createdCount: data.createdCount,
+          skippedBrandKeys: data.skippedBrandKeys,
+        };
       });
       if (result.kind === 'cancelled' || result.kind === 'busy') return;
       if (result.kind === 'authenticator-required') {
@@ -320,8 +397,16 @@ function SupplierEditDrawer({
         setError(adminErrorMessage(result.response.error, { status: result.response.status, fallback: '保存供货协议失败' }));
         return;
       }
-      await onChanged(`已保存「${agBrandKey.trim()}」供货协议`);
-      setSuccess(`已保存「${agBrandKey.trim()}」供货协议`);
+      const msg = editingAgreementId
+        ? `已更新「${targetKeys[0]}」供货协议`
+        : (() => {
+          const createdCount = result.response.createdCount ?? targetKeys.length;
+          const skippedCount = result.response.skippedBrandKeys?.length ?? 0;
+          if (createdCount === 1 && skippedCount === 0) return `已保存「${targetKeys[0]}」供货协议`;
+          return `已新增 ${createdCount} 个品牌/子品牌供货协议${skippedCount > 0 ? `（跳过 ${skippedCount} 个已绑定）` : ''}`;
+        })();
+      await onChanged(msg);
+      setSuccess(msg);
       resetAgreementForm();
     } catch {
       setError('保存供货协议时发生网络错误');
@@ -633,21 +718,160 @@ function SupplierEditDrawer({
 
               {permissions.canWrite && (
                 <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--brand-color-hairline)] pt-3 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor={`${formId}-ag-brand`} className={`mb-1 block text-xs ${uiSurfaces.textSecondary}`}>
-                      品牌 / 子品牌
-                    </label>
-                    <select
-                      id={`${formId}-ag-brand`}
-                      value={agBrandKey}
-                      onChange={(e) => setAgBrandKey(e.target.value)}
-                      className={`w-full px-2.5 py-1.5 text-xs ${uiSurfaces.input} ${workbenchControl}`}
-                    >
-                      {availableBrands.map((b) => (
-                        <option key={b} value={b}>{b}</option>
-                      ))}
-                    </select>
-                  </div>
+                  {editingAgreementId ? (
+                    <div>
+                      <label htmlFor={`${formId}-ag-brand`} className={`mb-1 block text-xs ${uiSurfaces.textSecondary}`}>
+                        品牌 / 子品牌
+                      </label>
+                      <select
+                        id={`${formId}-ag-brand`}
+                        value={agBrandKey}
+                        onChange={(e) => setAgBrandKey(e.target.value)}
+                        className={`w-full px-2.5 py-1.5 text-xs ${uiSurfaces.input} ${workbenchControl}`}
+                      >
+                        {availableBrands.map((b) => (
+                          <option key={b} value={b}>{b}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 sm:col-span-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className={`text-xs ${uiSurfaces.textSecondary}`}>
+                          品牌 / 子品牌（可多选，按各子品牌独立建协议）
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`text-xs tabular-nums ${uiSurfaces.textSecondary}`}>
+                            已选 {agBrandKeys.length} 项
+                          </span>
+                          <button
+                            type="button"
+                            onClick={selectAllFilteredBrands}
+                            className={`${uiSurfaces.button} min-h-8 px-2 py-1 text-xs`}
+                          >
+                            全选当前
+                          </button>
+                          {agBrandKeys.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setAgBrandKeys([])}
+                              className={`${uiSurfaces.button} min-h-8 px-2 py-1 text-xs`}
+                            >
+                              清空已选
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <input
+                        id={`${formId}-ag-brand-search`}
+                        type="search"
+                        value={agBrandFilter}
+                        onChange={(e) => setAgBrandFilter(e.target.value)}
+                        placeholder="筛选品牌或子品牌…"
+                        aria-label="筛选品牌或子品牌"
+                        className={`w-full px-2.5 py-1.5 text-xs ${uiSurfaces.input} ${workbenchControl}`}
+                      />
+
+                      {agBrandKeys.length > 0 && (
+                        <div className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto">
+                          {agBrandKeys.map((key) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => toggleBrandKey(key)}
+                              className={`inline-flex items-center gap-1 ${uiSurfaces.badgeInfo}`}
+                              aria-label={`取消选择 ${key}`}
+                            >
+                              <span>{key}</span>
+                              <X className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div
+                        role="group"
+                        aria-label="品牌 / 子品牌"
+                        className={`max-h-56 space-y-2 overflow-y-auto rounded-[var(--brand-border-radius)] border p-2.5 ${uiSurfaces.border}`}
+                      >
+                        {brandGroups.length === 0 ? (
+                          <p className={`py-3 text-center text-xs ${uiSurfaces.textSecondary}`}>没有匹配的品牌或子品牌</p>
+                        ) : (
+                          brandGroups.map((group) => {
+                            if (group.isSubBrandGroup) {
+                              const selectable = group.keys.filter((k) => !boundBrandSet.has(k));
+                              const allSelected = selectable.length > 0 && selectable.every((k) => agBrandKeys.includes(k));
+                              return (
+                                <div key={group.parent} className="space-y-1">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--brand-color-hairline)] pb-1">
+                                    <span className={`text-xs font-medium ${uiSurfaces.titleText}`}>
+                                      {group.parent}（{group.keys.length}）
+                                    </span>
+                                    {selectable.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleBrandGroup(group.keys)}
+                                        className={`text-xs ${uiSurfaces.textInteractive} hover:underline`}
+                                      >
+                                        {allSelected ? `取消全选 ${group.parent}` : `全选 ${group.parent}`}
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                                    {group.keys.map((key) => {
+                                      const bound = boundBrandSet.has(key);
+                                      const checked = agBrandKeys.includes(key);
+                                      return (
+                                        <label
+                                          key={key}
+                                          className={`flex min-h-9 items-center gap-2 rounded-[var(--brand-border-radius)] px-2 py-1 text-xs ${
+                                            bound ? 'opacity-60' : 'cursor-pointer hover:bg-[var(--brand-color-bg-subtle)]'
+                                          }`}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            disabled={bound}
+                                            onChange={() => toggleBrandKey(key)}
+                                            aria-label={key}
+                                          />
+                                          <span className="min-w-0 flex-1 truncate">{key}</span>
+                                          {bound && <span className={uiSurfaces.badge}>已绑定</span>}
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            }
+
+                            const key = group.keys[0];
+                            const bound = boundBrandSet.has(key);
+                            const checked = agBrandKeys.includes(key);
+                            return (
+                              <label
+                                key={key}
+                                className={`flex min-h-9 items-center gap-2 rounded-[var(--brand-border-radius)] px-2 py-1 text-xs ${
+                                  bound ? 'opacity-60' : 'cursor-pointer hover:bg-[var(--brand-color-bg-subtle)]'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={bound}
+                                  onChange={() => toggleBrandKey(key)}
+                                  aria-label={key}
+                                />
+                                <span className="min-w-0 flex-1 truncate">{key}</span>
+                                {bound && <span className={uiSurfaces.badge}>已绑定</span>}
+                              </label>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-end gap-3">
                     <label className="inline-flex min-h-[44px] items-center gap-2 text-xs">
                       <input
@@ -822,7 +1046,13 @@ function SupplierEditDrawer({
                       className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} gap-1.5`}
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      {agSaving ? '保存中…' : editingAgreementId ? '更新品牌协议' : '添加品牌协议'}
+                      {agSaving
+                        ? '保存中…'
+                        : editingAgreementId
+                          ? '更新品牌协议'
+                          : agBrandKeys.length > 1
+                            ? `批量添加 ${agBrandKeys.length} 个品牌协议`
+                            : '添加品牌协议'}
                     </button>
                     {editingAgreementId && (
                       <button
