@@ -175,12 +175,13 @@ export const brandDescriptions: Record<string, BrandDescription> = {
   },
   'Corning': {
     name: 'Corning（康宁）',
-    aliases: ['康宁', 'Axygen', 'Costar'],
-    description: 'Corning（康宁）生命科学产品涵盖细胞培养器皿、液体处理耗材与过滤系统，旗下包括 Axygen（吸头、离心管、PCR 与冻存耗材）和 Costar（细胞培养板、酶标板、Transwell 小室与血清移液管）。',
-    detail: `可按子品牌查找：Axygen 提供移液器吸头、微量离心管、PCR 管/板/膜与冻存管；Costar 提供细胞培养板、酶标板、Transwell 迁移小室及一次性血清移液管；Corning 主线提供培养瓶/皿、离心管及真空过滤系统。`,
+    aliases: ['康宁', 'Axygen', 'Costar', 'Falcon'],
+    description: 'Corning（康宁）生命科学产品涵盖细胞培养器皿、液体处理耗材与过滤系统，旗下包括 Axygen（吸头、离心管、PCR 与冻存耗材）、Costar（细胞培养板、酶标板、Transwell 小室与血清移液管）和 Falcon（细胞滤网与细胞培养耗材）。',
+    detail: `可按子品牌查找：Axygen 提供移液器吸头、微量离心管、PCR 管/板/膜与冻存管；Costar 提供细胞培养板、酶标板、Transwell 迁移小室及一次性血清移液管；Falcon 提供细胞滤网及细胞培养耗材；Corning 主线提供培养瓶/皿、离心管及真空过滤系统。`,
     subBrands: [
       { name: 'Axygen', description: '移液吸头、离心管、PCR 耗材与冻存管' },
       { name: 'Costar', description: '细胞培养板、酶标板、Transwell 小室与血清移液管' },
+      { name: 'Falcon', description: '细胞滤网（40/70/100 µm）与细胞培养耗材' },
     ],
   },
   'MabTech': {
