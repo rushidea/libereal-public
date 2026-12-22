@@ -77,6 +77,12 @@ export function clearV2Database() {
   const db = getTestDb();
   if (!db.prepare("SELECT name FROM sqlite_master WHERE name='BusinessLetterContact'").get()) {
     db.exec(readFileSync('prisma/migrations/20261117020000_business_letter_contacts/migration.sql', 'utf8'));
+    db.exec('ALTER TABLE "BusinessLetterContact" ADD COLUMN "supplierId" TEXT; CREATE INDEX "BusinessLetterContact_supplierId_idx" ON "BusinessLetterContact"("supplierId");');
+  } else {
+    const cols = db.prepare("PRAGMA table_info('BusinessLetterContact')").all() as Array<{ name: string }>;
+    if (!cols.some((col) => col.name === 'supplierId')) {
+      db.exec('ALTER TABLE "BusinessLetterContact" ADD COLUMN "supplierId" TEXT; CREATE INDEX IF NOT EXISTS "BusinessLetterContact_supplierId_idx" ON "BusinessLetterContact"("supplierId");');
+    }
   }
   db.exec('DELETE FROM BusinessLetterContact; DELETE FROM ResearchGroupMember;');
   clearAllTables(db);

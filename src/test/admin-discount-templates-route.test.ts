@@ -20,6 +20,7 @@ vi.mock('@/lib/admin-mfa-settings', () => ({
 }));
 
 import { GET, POST } from '@/app/api/admin/discount-templates/route';
+import { GET as brandsGET } from '@/app/api/admin/discount-templates/brands/route';
 import { DELETE, PUT } from '@/app/api/admin/discount-templates/[id]/route';
 import { POST as couponsPOST } from '@/app/api/admin/coupons/route';
 import * as sessionModule from '@/lib/session';
@@ -175,5 +176,141 @@ describe('Wave 3A discount-templates & coupons API routes', () => {
       action: 'admin_sensitive',
     });
     void mocks;
+  });
+
+  it('aggregates regular brand cost discounts with sub-brand isolation, promo exclusion, variant denominator fix, and tax conversion', async () => {
+    const db = getTestDb();
+    db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, subBrand, price, originalPrice, promotionalPrice, promotion, costPrice, cost_tax_basis, cost_vat_rate, createdAt, updatedAt)
+      VALUES
+        ('p-cost-1', 'AB-101', '含税常规1', 'Abcam', NULL, 200, 1000, NULL, 0, 520, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-2', 'AB-102', '含税常规2', 'Abcam', NULL, 200, 1000, NULL, 0, 521, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-3', 'AB-103', '含税偏高单品', 'Abcam', NULL, 200, 1000, NULL, 0, 680, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-promo-flag', 'AB-104', '促销标记排除', 'Abcam', NULL, 200, 1000, NULL, 1, 900, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-promo-price', 'AB-105', '促销价排除', 'Abcam', NULL, 200, 1000, 400, 0, 900, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-promo-link', 'AB-106', '活动绑定排除', 'Abcam', NULL, 200, 1000, NULL, 0, 950, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-skip', 'AB-107', '未税缺税率', 'Abcam', NULL, 200, 1000, NULL, 0, 900, 'excluded', NULL, datetime('now'), datetime('now')),
+        ('p-cost-noparentorig', 'AB-108', '无目录价不回退市场价', 'Abcam', NULL, 800, NULL, NULL, 0, 700, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-var-parent', 'TF-VP', '多规格父商品', 'Thermo Fisher', 'Invitrogen', 100, 100, NULL, 0, NULL, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-sub-1', 'TF-001', '子品牌A', 'Thermo Fisher', 'Fisher BioReagents', 500, 1000, NULL, 0, 500, 'excluded', 0.13, datetime('now'), datetime('now')),
+        ('p-sub-2', 'TF-002', '子品牌B', 'Thermo Fisher', 'Invitrogen', 500, 1000, NULL, 0, 480, 'included', NULL, datetime('now'), datetime('now'))
+    `).run();
+
+    // Variant without its own originalPrice MUST NOT divide by parent's small-pack originalPrice (100)
+    db.prepare(`
+      INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, originalPrice, costPrice, cost_tax_basis, isActive)
+      VALUES
+        ('v-bad-denom', 'p-var-parent', 'TF-VP-L', '500mL', 800, NULL, 180, 'included', 1),
+        ('v-good-denom', 'p-var-parent', 'TF-VP-S', '100mL', 400, 500, 240, 'included', 1)
+    `).run();
+
+    // Active PromotionProduct link excludes p-cost-promo-link
+    db.prepare(`
+      INSERT INTO Promotion (id, name, type, value, status, startsAt, endsAt, updatedAt)
+      VALUES ('promo-active-1', '年终活动', 'discount_rate', 0.7, 'active', datetime('now', '-1 day'), datetime('now', '+1 day'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO PromotionProduct (id, promotionId, productId, variantId, groupKey)
+      VALUES ('pp-1', 'promo-active-1', 'p-cost-promo-link', NULL, 'main')
+    `).run();
+
+    const res = await brandsGET();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.brands).toContain('Thermo Fisher > Fisher BioReagents');
+    expect(json.brands).toContain('Thermo Fisher > Invitrogen');
+    // Abcam: [0.52, 0.521, 0.68] -> 0.01 bucket mode 0.52 has 2/3 >= 50%, 1 SKU above regular (0.68)
+    expect(json.brandCostDiscounts.Abcam).toEqual({
+      regularCostRate: 0.52,
+      minCostRate: 0.52,
+      maxCostRate: 0.68,
+      aboveRegularCount: 1,
+      pricedSkuCount: 3,
+      basis: 'originalPrice',
+      source: 'catalog_regular',
+    });
+    // Sub-brands must not roll up into parent brand
+    expect(json.brandCostDiscounts['Thermo Fisher']).toBeUndefined();
+    // Fisher BioReagents: 500 * 1.13 / 1000 = 0.565
+    expect(json.brandCostDiscounts['Thermo Fisher > Fisher BioReagents'].regularCostRate).toBe(0.57);
+    // Invitrogen: v-bad-denom ignored, samples [240/500=0.48, 480/1000=0.48]
+    expect(json.brandCostDiscounts['Thermo Fisher > Invitrogen'].regularCostRate).toBe(0.48);
+    expect(json.brandCostDiscounts['Thermo Fisher > Invitrogen'].pricedSkuCount).toBe(2);
+  });
+
+  it('rejects parent brand discount when sub-brands exist, enforces confirmBelowCost, and checks unified rate only on uncovered brands', async () => {
+    const db = getTestDb();
+    db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, subBrand, price, originalPrice, costPrice, cost_tax_basis, createdAt, updatedAt)
+      VALUES
+        ('p-ab-floor', 'AB-201', '抗体A', 'Abcam', NULL, 800, 1000, 600, 'included', datetime('now'), datetime('now')),
+        ('p-tf-sub-a', 'TF-201', '试剂A', 'Thermo Fisher', 'Fisher BioReagents', 800, 1000, 550, 'included', datetime('now'), datetime('now')),
+        ('p-tf-sub-b', 'TF-202', '试剂B', 'Thermo Fisher', 'Invitrogen', 800, 1000, 450, 'included', datetime('now'), datetime('now'))
+    `).run();
+
+    // 1. Parent brand with sub-brands must be rejected
+    const parentRes = await POST(new NextRequest('http://localhost/api/admin/discount-templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: '误填父品牌',
+        discountRate: 0.85,
+        brandDiscounts: JSON.stringify({ 'Thermo Fisher': 0.7 }),
+      }),
+    }));
+    expect(parentRes.status).toBe(400);
+    const parentJson = await parentRes.json();
+    expect(parentJson.code).toBe('SUB_BRAND_SEPARATE_REQUIRED');
+
+    // 2. Unified discount below uncovered Abcam cost (0.6) is blocked without confirmBelowCost
+    const belowUnifiedRes = await POST(new NextRequest('http://localhost/api/admin/discount-templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: '统一过低',
+        discountRate: 0.5,
+        brandDiscounts: JSON.stringify({ 'Thermo Fisher > Fisher BioReagents': 0.65 }),
+      }),
+    }));
+    expect(belowUnifiedRes.status).toBe(400);
+    const belowUnifiedJson = await belowUnifiedRes.json();
+    expect(belowUnifiedJson.code).toBe('BELOW_COST_CONFIRMATION_REQUIRED');
+    expect(belowUnifiedJson.violations.some((v: { brand: string; source: string }) => v.brand === 'Abcam' && v.source === 'unified')).toBe(true);
+    // Explicitly covered Fisher BioReagents (0.65 >= 0.55) must not be flagged by unified 0.5
+    expect(belowUnifiedJson.violations.some((v: { brand: string }) => v.brand === 'Thermo Fisher > Fisher BioReagents')).toBe(false);
+
+    // 3. Passing confirmBelowCost: true allows saving (long-press confirmed)
+    const confirmedRes = await POST(new NextRequest('http://localhost/api/admin/discount-templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: '长按确认保存',
+        discountRate: 0.5,
+        brandDiscounts: JSON.stringify({ 'Thermo Fisher > Fisher BioReagents': 0.65 }),
+        confirmBelowCost: true,
+      }),
+    }));
+    expect(confirmedRes.status).toBe(200);
+    const confirmedJson = await confirmedRes.json();
+    expect(confirmedJson.success).toBe(true);
+
+    // 4. Unified 0.5 only covers uncovered brands: when Abcam & Fisher BioReagents are explicitly >= cost, Invitrogen (0.45) is safe -> 200
+    const coveredRes = await PUT(
+      new NextRequest(`http://localhost/api/admin/discount-templates/${confirmedJson.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: confirmedJson.id,
+          name: '覆盖后安全',
+          discountRate: 0.5,
+          brandDiscounts: JSON.stringify({
+            Abcam: 0.65,
+            'Thermo Fisher > Fisher BioReagents': 0.6,
+          }),
+        }),
+      }),
+      { params: Promise.resolve({ id: confirmedJson.id }) },
+    );
+    expect(coveredRes.status).toBe(200);
   });
 });

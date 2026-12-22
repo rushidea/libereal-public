@@ -2,6 +2,14 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/session';
 import { alignBrandDiscountsPayload } from '@/lib/discount-brand-align';
+import { loadCatalogBrandKeys } from '@/lib/discount-brand-catalog';
+import {
+  findBelowCostDiscounts,
+  findParentBrandConflicts,
+  formatBelowCostError,
+  formatParentBrandConflictError,
+  loadBrandCostDiscounts,
+} from '@/lib/discount-brand-cost';
 import {
   authorizePricingWriteRequest,
   ensurePricingWriteSession,
@@ -35,11 +43,12 @@ export async function POST(request: Request) {
     const auth = await authorizePricingWriteRequest(request, body);
     if (auth instanceof NextResponse) return auth;
 
-    const { name, discountRate, brandDiscounts, description } = body as {
+    const { name, discountRate, brandDiscounts, description, confirmBelowCost } = body as {
       name?: unknown;
       discountRate?: unknown;
       brandDiscounts?: unknown;
       description?: unknown;
+      confirmBelowCost?: unknown;
     };
 
     if (!name || typeof name !== 'string' || name.trim() === '') {
@@ -51,6 +60,31 @@ export async function POST(request: Request) {
     }
 
     const { serialized, result } = await alignBrandDiscountsPayload(prisma, brandDiscounts);
+    const catalogBrands = await loadCatalogBrandKeys(prisma);
+    const parentConflicts = findParentBrandConflicts(result.aligned, catalogBrands);
+    if (parentConflicts.length > 0) {
+      return NextResponse.json({
+        error: formatParentBrandConflictError(parentConflicts),
+        code: 'SUB_BRAND_SEPARATE_REQUIRED',
+        conflicts: parentConflicts,
+      }, { status: 400 });
+    }
+
+    const costMap = await loadBrandCostDiscounts(prisma);
+    const violations = findBelowCostDiscounts({
+      brandDiscounts: result.aligned,
+      unifiedDiscountRate: parsedRate.value,
+      catalogBrands,
+      costMap,
+    });
+    if (violations.length > 0 && confirmBelowCost !== true) {
+      return NextResponse.json({
+        error: formatBelowCostError(violations),
+        code: 'BELOW_COST_CONFIRMATION_REQUIRED',
+        violations,
+      }, { status: 400 });
+    }
+
     const consumeErr = await auth.consume();
     if (consumeErr) return consumeErr;
 

@@ -119,4 +119,95 @@ describe('AdminDiscountsPage workbench', () => {
     expect(screen.queryByRole('button', { name: '编辑模板 VIP 实验室' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '删除模板 VIP 实验室' })).not.toBeInTheDocument();
   });
+
+  it('shows 成本折扣 column, separates sub-brands, checks unified rate only on uncovered brands, and requires hold-to-confirm when below cost', async () => {
+    const requests: Array<{ url: string; method: string; body?: string }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      requests.push({
+        url,
+        method,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+      });
+      if (url.includes('/api/admin/access')) {
+        return Response.json({ permissions: ['pricing.read', 'pricing.write'] });
+      }
+      if (url.endsWith('/api/admin/discount-templates/brands')) {
+        return Response.json({
+          brands: ['Abcam', 'Thermo Fisher', 'Thermo Fisher > Fisher BioReagents', 'Thermo Fisher > Invitrogen'],
+          brandCostDiscounts: {
+            Abcam: {
+              regularCostRate: 0.52,
+              minCostRate: 0.52,
+              maxCostRate: 0.68,
+              aboveRegularCount: 2,
+              pricedSkuCount: 5,
+              basis: 'originalPrice',
+              source: 'catalog_regular',
+            },
+            'Thermo Fisher > Fisher BioReagents': {
+              regularCostRate: 0.55,
+              minCostRate: 0.55,
+              maxCostRate: 0.55,
+              aboveRegularCount: 0,
+              pricedSkuCount: 2,
+              basis: 'originalPrice',
+              source: 'agreement',
+              supplierName: '示例优供',
+            },
+          },
+        });
+      }
+      if (url.endsWith('/api/admin/discount-templates') && method === 'GET') {
+        return Response.json([
+          { id: 'tpl-1', name: 'VIP 实验室', discountRate: 0.85, brandDiscounts: '{}', description: '核心客户模板' },
+        ]);
+      }
+      if (url.endsWith('/api/admin/discount-templates/tpl-1') && method === 'PUT') {
+        return Response.json({ success: true, unmappedBrands: [] });
+      }
+      return Response.json({});
+    }));
+
+    render(<AdminDiscountsPage />);
+    expect(await screen.findByText('VIP 实验室')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '编辑模板 VIP 实验室' }));
+
+    // Column header and regular cost discount values + outlier hint
+    expect(await screen.findByRole('columnheader', { name: '成本折扣' })).toBeInTheDocument();
+    expect(screen.getByText('0.52（5.2折）')).toBeInTheDocument();
+    expect(screen.getByText('另有 2 款偏高（最高 0.68）')).toBeInTheDocument();
+    expect(screen.getByText('0.55（5.5折）')).toBeInTheDocument();
+    expect(screen.getByText('协议')).toBeInTheDocument();
+
+    // Parent brand with sub-brands must be disabled
+    expect(screen.getByLabelText('Thermo Fisher 折扣率（请按子品牌设置）')).toBeDisabled();
+
+    // Enter below-cost rate for Abcam -> switches save button to HoldToConfirm
+    const abcamInput = screen.getByLabelText('Abcam 折扣率');
+    fireEvent.change(abcamInput, { target: { value: '0.5' } });
+    expect(abcamInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('低于成本 0.52')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '保存模板' })).not.toBeInTheDocument();
+
+    const holdBtn = screen.getByRole('button', { name: /长按保存（低于成本）/ });
+    // Plain click does not submit
+    fireEvent.click(holdBtn);
+    expect(requests.filter((r) => r.method === 'PUT')).toHaveLength(0);
+
+    // Fix Abcam back to safe rate (above regular 0.52 even if below outlier 0.68) -> normal save button returns
+    fireEvent.change(abcamInput, { target: { value: '0.6' } });
+    expect(screen.getByRole('button', { name: '保存模板' })).toBeInTheDocument();
+
+    // Lower unified rate to 0.50: Abcam is already covered (0.6), only Fisher BioReagents (0.55) is uncovered
+    const unifiedInput = screen.getByLabelText('统一折扣率');
+    fireEvent.change(unifiedInput, { target: { value: '0.5' } });
+    expect(screen.getByText(/统一折扣率低于 1 个未单独配置品牌\/子品牌的成本折扣/)).toBeInTheDocument();
+    expect(screen.getByText(/Thermo Fisher > Fisher BioReagents（成本 0.55）/)).toBeInTheDocument();
+
+    // Explicitly cover Fisher BioReagents with safe rate -> risk clears and normal save returns
+    const fisherInput = screen.getByLabelText('Thermo Fisher > Fisher BioReagents 折扣率');
+    fireEvent.change(fisherInput, { target: { value: '0.6' } });
+    expect(screen.getByRole('button', { name: '保存模板' })).toBeInTheDocument();
+  });
 });

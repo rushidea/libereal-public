@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { listLetterContacts, type LetterContact } from '@/lib/business-letter-contacts';
+import { brandMatchKey, formatBrandDiscountKey } from '@/lib/discount-brand-catalog';
 import { orderItemView } from '@/lib/commerce-records';
 import { isAdminEmail } from '@/lib/auth-helpers';
 import { userSearch } from '@/lib/admin-user-query';
@@ -106,12 +107,95 @@ function productSearch(contains: string): Prisma.ProductWhereInput {
   ] };
 }
 
+export type BrainV2SupplyMeta = {
+  supplierId: string | null;
+  supplierStatus: 'active' | 'inactive' | 'unlinked';
+  agreements: Array<{
+    brandKey: string;
+    isPrimary: boolean;
+    priorityOrder: number;
+    supplyScope: 'full' | 'partial';
+  }>;
+};
+
+type ContactWithSupplyMeta = ReturnType<typeof contactResult> & { supplyMeta?: BrainV2SupplyMeta };
+
 export function brainV2ContactVersion(contact?: Pick<LetterContact, 'id' | 'revision'>) {
   return pricingContentHash({ subject: 'supplier_contact', id: contact?.id ?? null, revision: contact?.revision ?? 0 });
 }
 
-function contactResult(contact: LetterContact) {
-  return { ...contact, ...brainV2Privacy('business_sensitive', 'supplier_contact'), expectedVersion: brainV2ContactVersion(contact) };
+function contactResult(contact: LetterContact, supplyMeta?: BrainV2SupplyMeta) {
+  return {
+    ...contact,
+    ...brainV2Privacy('business_sensitive', 'supplier_contact'),
+    expectedVersion: brainV2ContactVersion(contact),
+    ...(supplyMeta ? { supplyMeta } : {}),
+  };
+}
+
+/**
+ * 附加纯结构化 supplyMeta（严格不含 paymentTerms、cost、discountRate 或自由文本），
+ * 避免误触发 Harness privacy-gateway 的 requiresOffline() 断网规则；
+ * 且绝不改动 brainV2ContactVersion 哈希输入。
+ */
+function rankSupplyMeta(meta: BrainV2SupplyMeta | undefined, targetBrandKey?: string | null): [number, number] {
+  if (!meta || meta.supplierStatus !== 'active') return [2, 999];
+  const targetMatch = targetBrandKey ? brandMatchKey(targetBrandKey) : null;
+  const matching = targetMatch
+    ? meta.agreements.find(a => brandMatchKey(a.brandKey) === targetMatch)
+    : meta.agreements.find(a => a.isPrimary);
+  if (!matching) return [1, 999];
+  return [matching.isPrimary ? 0 : 1, matching.priorityOrder];
+}
+
+function sortContactsForBrandKey(contacts: ContactWithSupplyMeta[], targetBrandKey?: string | null): ContactWithSupplyMeta[] {
+  return [...contacts].sort((a, b) => {
+    const sa = rankSupplyMeta(a.supplyMeta, targetBrandKey);
+    const sb = rankSupplyMeta(b.supplyMeta, targetBrandKey);
+    return sa[0] - sb[0] || sa[1] - sb[1];
+  });
+}
+
+async function attachSupplyMetaAndSort(
+  tx: Db,
+  contacts: LetterContact[],
+  targetBrandKey?: string | null,
+): Promise<ContactWithSupplyMeta[]> {
+  if (!contacts.length) return [];
+  const supplierIds = [...new Set(contacts.map(c => c.supplierId).filter((id): id is string => Boolean(id)))];
+  const suppliers = supplierIds.length
+    ? await tx.supplier.findMany({
+        where: { id: { in: supplierIds } },
+        select: {
+          id: true,
+          status: true,
+          brandAgreements: {
+            where: { status: 'active' },
+            select: { brandKey: true, isPrimary: true, priorityOrder: true, supplyScope: true },
+            orderBy: [{ isPrimary: 'desc' }, { priorityOrder: 'asc' }, { brandKey: 'asc' }],
+          },
+        },
+      })
+    : [];
+  const bySupplier = new Map(suppliers.map(s => [s.id, s]));
+
+  const enriched = contacts.map((contact) => {
+    const supplier = contact.supplierId ? bySupplier.get(contact.supplierId) : undefined;
+    const supplyMeta: BrainV2SupplyMeta = supplier
+      ? {
+          supplierId: supplier.id,
+          supplierStatus: supplier.status === 'active' ? 'active' : 'inactive',
+          agreements: supplier.brandAgreements.map(a => ({
+            brandKey: a.brandKey,
+            isPrimary: a.isPrimary,
+            priorityOrder: a.priorityOrder,
+            supplyScope: a.supplyScope === 'partial' ? 'partial' : 'full',
+          })),
+        }
+      : { supplierId: null, supplierStatus: 'unlinked', agreements: [] };
+    return contactResult(contact, supplyMeta);
+  });
+  return sortContactsForBrandKey(enriched, targetBrandKey);
 }
 
 export function readBrainV2Search(input: z.infer<typeof brainV2SearchQuery>) {
@@ -154,7 +238,7 @@ export function readBrainV2Search(input: z.infer<typeof brainV2SearchQuery>) {
         return { ...row, ...brainV2Privacy('public', 'catalog'), variants: row.variants.slice(0, searchVariantLimit), variantsHasMore,
           variantsNextUrl: variantsHasMore ? '/api/internal/harness/v2/read/catalog?' + variantQuery.toString() : null };
       }), input),
-      suppliers: { page: input.page, limit: input.limit, rows: suppliers.contacts.map(contactResult), hasMore: suppliers.hasMore },
+      suppliers: { page: input.page, limit: input.limit, rows: suppliers.contacts.map((c) => contactResult(c)), hasMore: suppliers.hasMore },
     };
   });
 }
@@ -173,27 +257,33 @@ export function readBrainV2Suppliers(input: z.infer<typeof brainV2SuppliersQuery
   return prisma.$transaction(async tx => {
     const brandIds = await brandsByFilter(tx, input);
     const { contacts, hasMore } = await listLetterContacts(input.q, { page: input.page, limit: input.limit, brandIds, company: input.company }, tx);
+    const enriched = await attachSupplyMetaAndSort(tx, contacts, input.brand ?? null);
     return {
       ...brainV2Privacy('business_sensitive', 'supplier_contact'),
       createExpectedVersion: brainV2ContactVersion(),
-      contacts: { page: input.page, limit: input.limit, rows: contacts.map(contactResult), hasMore },
+      contacts: { page: input.page, limit: input.limit, rows: enriched, hasMore },
     };
   });
 }
 
 type CatalogBrand = { id: string; name: string };
-async function suppliersForBrands(tx: Db, brands: CatalogBrand[]) {
-  const byBrand = new Map<string, ReturnType<typeof contactResult>[]>();
+async function suppliersForBrands(tx: Db, brands: CatalogBrand[], brandKeyByBrandId?: Map<string, string>) {
+  const byBrand = new Map<string, ContactWithSupplyMeta[]>();
+  const rawByBrand = new Map<string, LetterContact[]>();
   if (!brands.length) return { byBrand, hasMore: false };
   const { contacts, hasMore } = await listLetterContacts('', { brandIds: brands.map(brand => brand.id), limit: matchLimit }, tx);
   for (const contact of contacts) {
-    const view = contactResult(contact);
     for (const id of contact.brandIds) {
-      const current = byBrand.get(id) ?? [];
-      current.push(view);
-      byBrand.set(id, current);
+      const current = rawByBrand.get(id) ?? [];
+      current.push(contact);
+      rawByBrand.set(id, current);
     }
   }
+  await Promise.all(
+    [...rawByBrand.entries()].map(async ([id, group]) => {
+      byBrand.set(id, await attachSupplyMetaAndSort(tx, group, brandKeyByBrandId?.get(id) ?? null));
+    }),
+  );
   return { byBrand, hasMore };
 }
 
@@ -261,13 +351,14 @@ export function readBrainV2Catalog(input: z.infer<typeof brainV2CatalogQuery>) {
         const brand = row.brandRecord ?? brands.get(row.brand) ?? null;
         const matches = variantsByProduct.get(row.id) ?? [];
         const pagedVariants = variantPage ? resultPage(matches, variantPage) : null;
+        const productBrandKey = formatBrandDiscountKey(row.brand, row.subBrand);
         return { ...row, brandRecord: brand, stock: sellable(stock, row.id, row.stockQuantity),
           variants: (pagedVariants?.rows ?? matches).map(variant => ({
             ...variant, stock: sellable(stock, row.id, row.stockQuantity, variant.id),
           })),
           ...(pagedVariants && { variantsPage: pagedVariants.page, variantsLimit: pagedVariants.limit, variantsHasMore: pagedVariants.hasMore }),
           hasHistoricalPurchase: purchasedBrands.has(brand?.name ?? row.brand),
-          matchedSuppliers: brand ? matched.byBrand.get(brand.id) ?? [] : [],
+          matchedSuppliers: brand ? sortContactsForBrandKey(matched.byBrand.get(brand.id) ?? [], productBrandKey) : [],
           matchedSuppliersHasMore: matched.hasMore,
         };
       }) },
@@ -377,8 +468,8 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
     } }),
   ]);
   bounded(orderLines.map(line => line.inventoryReservation?.batchAllocations.length ?? 0), workflowLimit);
-  const products = await tx.product.findMany({ where: { id: { in: orderLines.flatMap(line => line.productId ? [line.productId] : []) } },
-    select: { id: true, stockQuantity: true, brand: true, brandRecordId: true } });
+    const products = await tx.product.findMany({ where: { id: { in: orderLines.flatMap(line => line.productId ? [line.productId] : []) } },
+      select: { id: true, stockQuantity: true, brand: true, subBrand: true, brandRecordId: true } });
   const byProduct = new Map(products.map(product => [product.id, product]));
   const stock = await skuInventory(tx, products.map(product => product.id));
   const requirements = new Map(workspace.lines.map(row => [row.orderItemId, row]));
@@ -411,7 +502,7 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
       && !requirement?.purchaseOrderId && !purchase && supplierQuote?.taxBasis === 'included' && Date.parse(supplierQuote.validUntil) > Date.now();
     const expectedVersion = pricingContentHash({ subject: 'purchase_line', ...base, item, inventory,
       remainingQuantity, heldQuantity, requirement, supplierQuote, currentPurchase: purchase?.version ?? null });
-    return { item: view, brandName: product?.brand ?? item.brand, brandId: product?.brandRecordId ?? null, inventory,
+    return { item: view, brandName: product?.brand ?? item.brand, brandKey: product ? formatBrandDiscountKey(product.brand, product.subBrand) : (item.brand ?? null), brandId: product?.brandRecordId ?? null, inventory,
       remainingQuantity, heldQuantity, shortageQuantity, requirement, supplierQuote, expectedVersion, canCreatePurchase };
   });
   const expectedVersion = pricingContentHash({ subject: 'manual_purchase', ...base, lines: lines.map(line => line.expectedVersion),
@@ -452,7 +543,11 @@ export function readBrainV2Order(id: string, page: Page) {
     const brandNames = [...new Set(purchase.lines.flatMap(line => line.brandName ? [line.brandName] : []))];
     const brands = await tx.brand.findMany({ where: { OR: [{ name: { in: brandNames } },
       { id: { in: purchase.lines.flatMap(line => line.brandId ? [line.brandId] : []) } }] }, select: brandSelect });
-    const suppliers = await suppliersForBrands(tx, brands);
+    const brandKeyById = new Map<string, string>();
+    for (const line of purchase.lines) {
+      if (line.brandId && line.brandKey) brandKeyById.set(line.brandId, line.brandKey);
+    }
+    const suppliers = await suppliersForBrands(tx, brands, brandKeyById);
     const { inquiry, ...base } = order;
     const recipient = order.addressSnapshot ?? (inquiry?.ownerScope === order.ownerScope &&
       inquiry.organizationId === order.organizationId ? inquiry : null);

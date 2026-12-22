@@ -50,6 +50,7 @@ export type CommerceLineInput = {
 export type CommerceLineFindingCode =
   | 'unit_price_invalid'
   | 'unit_price_below_catalog'
+  | 'unit_price_below_regular_floor'
   | 'unit_price_above_catalog'
   | 'unit_price_decimal_shift'
   | 'quantity_invalid'
