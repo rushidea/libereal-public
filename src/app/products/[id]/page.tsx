@@ -152,8 +152,8 @@ async function findProductForDetail(id: string, brand?: string, canViewLoginOnly
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { id } = await params;
   const { brand } = await searchParams;
-  const isFormalMember = await resolveIsFormalMember();
-  const { product, choices } = await findProductForDetail(id, brand, isFormalMember);
+  const canViewLoginOnly = await resolveIsFormalMember();
+  const { product, choices } = await findProductForDetail(id, brand, canViewLoginOnly);
 
   if (choices.length > 0) {
     return {
@@ -216,9 +216,9 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
 export default async function ProductDetailPage({ params, searchParams }: PageProps) {
   const { id } = await params;
   const { brand, app } = await searchParams;
-  const isFormalMember = await resolveIsFormalMember();
+  const canViewLoginOnly = await resolveIsFormalMember();
 
-  const { product, choices } = await findProductForDetail(id, brand, isFormalMember);
+  const { product, choices } = await findProductForDetail(id, brand, canViewLoginOnly);
 
   if (choices.length > 0) {
     return (
@@ -373,7 +373,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
       where: {
         catalogNumber: { startsWith: baseSku },
         brand: product.brand,
-        ...getStorefrontProductWhere(isFormalMember),
+        ...getStorefrontProductWhere(canViewLoginOnly),
       },
       include: { inventoryAccounts: productPool },
       orderBy: { catalogNumber: 'asc' },
@@ -511,6 +511,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
 
   // 方案③：服务端按请求者状态计算展示价，剥离 price/originalPrice/promotionalPrice 原始价。
   // 变体走 attachVariantsDisplayPrice：非正式会员仅对具备目录价的规格展示目录价（不泄露会员/促销价）。
+  const isFormalMember = await resolveIsFormalMember();
   const protectedBrands = await resolveProtectedBrandPolicySet();
   const brandPolicy = resolveBrandDisplayPolicy(product, protectedBrands);
   const productInquiryOnly = product.pricingMode === 'inquiry' || Boolean(product.loginOnly) || isProtectedBrandProduct(product, protectedBrands);
