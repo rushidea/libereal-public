@@ -8,10 +8,10 @@ import {
   type ProductIndexSourceRow,
 } from '@/lib/search-normalizer';
 
-export const SEARCH_INDEX_SCHEMA_VERSION = 'fts5-v1';
+export const SEARCH_INDEX_SCHEMA_VERSION = 'fts5-v2';
 
 const SMALL_CATALOG_SYNC_THRESHOLD = 5_000;
-const INCREMENTAL_SYNC_COOLDOWN_MS = 5_000;
+const INCREMENTAL_SYNC_COOLDOWN_MS = 60_000;
 const STAT_CHECK_COOLDOWN_MS = 1_000;
 const SQLITE_BUSY_TIMEOUT_MS = 5_000;
 
@@ -29,6 +29,7 @@ function initSidecarSchema(db: Database.Database): void {
     );
     CREATE TABLE IF NOT EXISTS IndexedProduct (
       productId TEXT PRIMARY KEY,
+      ftsRowId INTEGER NOT NULL,
       updatedAt TEXT NOT NULL
     );
     CREATE VIRTUAL TABLE IF NOT EXISTS ProductSearchFts USING fts5(
@@ -176,7 +177,7 @@ export function rebuildSearchIndexAtomic(options: {
       ) VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
     const insertIndexed = indexDb.prepare(`
-      INSERT INTO IndexedProduct (productId, updatedAt) VALUES (?, ?)
+      INSERT INTO IndexedProduct (productId, ftsRowId, updatedAt) VALUES (?, ?, ?)
     `);
 
     const sourceStmt = catalogDb.prepare(`${PRODUCT_INDEX_SELECT_SQL} WHERE deletedAt IS NULL`);
@@ -194,7 +195,7 @@ export function rebuildSearchIndexAtomic(options: {
           { ...row, variants: variantsByProductId.get(row.id) },
           casText,
         );
-        insertFts.run(
+        const info = insertFts.run(
           doc.productId,
           doc.sku_text,
           doc.title_text,
@@ -204,7 +205,7 @@ export function rebuildSearchIndexAtomic(options: {
           doc.detail_text,
         );
         const upd = String(row.updatedAt ?? '');
-        insertIndexed.run(row.id, upd);
+        insertIndexed.run(row.id, Number(info.lastInsertRowid), upd);
         if (upd > maxUpdatedAt) maxUpdatedAt = upd;
       }
     });
@@ -398,7 +399,7 @@ function syncIncrementalChanges(catalogDbPath: string, indexPath: string): void 
     const changedRows = catalogDb.prepare(`
       SELECT ${PRODUCT_INDEX_COLUMNS_SQL}, deletedAt
       FROM Product
-      WHERE updatedAt >= ?
+      WHERE updatedAt > ?
       ORDER BY updatedAt ASC
       LIMIT 500
     `).all(lastMaxUpd) as Array<ProductIndexSourceRow & { updatedAt: string; deletedAt: string | null }>;
@@ -407,26 +408,28 @@ function syncIncrementalChanges(catalogDbPath: string, indexPath: string): void 
 
     const activeIds = changedRows.filter((r) => !r.deletedAt).map((r) => r.id);
     const variantsById = loadVariantsByProductIds(catalogDb, activeIds);
-    const deleteFts = writeDb.prepare('DELETE FROM ProductSearchFts WHERE productId = ?');
+    const findIndexedRowId = writeDb.prepare('SELECT ftsRowId FROM IndexedProduct WHERE productId = ?');
+    const deleteFtsByRowId = writeDb.prepare('DELETE FROM ProductSearchFts WHERE rowid = ?');
     const deleteIndexed = writeDb.prepare('DELETE FROM IndexedProduct WHERE productId = ?');
     const insertFts = writeDb.prepare(`
       INSERT INTO ProductSearchFts (
         productId, sku_text, title_text, brand_text, taxonomy_text, spec_text, detail_text
       ) VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
-    const upsertIndexed = writeDb.prepare('INSERT OR REPLACE INTO IndexedProduct (productId, updatedAt) VALUES (?, ?)');
+    const upsertIndexed = writeDb.prepare('INSERT OR REPLACE INTO IndexedProduct (productId, ftsRowId, updatedAt) VALUES (?, ?, ?)');
     const setMeta = writeDb.prepare('INSERT OR REPLACE INTO _meta (key, value) VALUES (?, ?)');
 
     let nextMaxUpd = lastMaxUpd;
     const apply = writeDb.transaction(() => {
       for (const row of changedRows) {
-        deleteFts.run(row.id);
+        const prev = findIndexedRowId.get(row.id) as { ftsRowId: number } | undefined;
+        if (prev) deleteFtsByRowId.run(prev.ftsRowId);
         deleteIndexed.run(row.id);
         const upd = String(row.updatedAt ?? '');
         if (upd > nextMaxUpd) nextMaxUpd = upd;
         if (row.deletedAt) continue;
         const doc = buildProductSearchDocument({ ...row, variants: variantsById.get(row.id) });
-        insertFts.run(
+        const info = insertFts.run(
           doc.productId,
           doc.sku_text,
           doc.title_text,
@@ -435,7 +438,7 @@ function syncIncrementalChanges(catalogDbPath: string, indexPath: string): void 
           doc.spec_text,
           doc.detail_text,
         );
-        upsertIndexed.run(row.id, upd);
+        upsertIndexed.run(row.id, Number(info.lastInsertRowid), upd);
       }
       setMeta.run('maxUpdatedAt', nextMaxUpd);
     });
@@ -475,6 +478,29 @@ export function ensureSearchIndexSynced(): boolean {
     process.env.NODE_ENV === 'production'
   ) {
     return true;
+  }
+
+  // Fast path for large prebuilt sidecar index (> 5,000 products):
+  // avoid scanning dev.db with COUNT(*) on every sync window.
+  if (existsSync(indexPath)) {
+    const readDb = getAttachedReadDb(catalogDbPath, indexPath);
+    if (readDb) {
+      try {
+        const ver = readDb.prepare("SELECT value FROM _meta WHERE key = 'schemaVersion'").get() as { value: string } | undefined;
+        const totalMeta = readDb.prepare("SELECT value FROM _meta WHERE key = 'totalProducts'").get() as { value: string } | undefined;
+        const indexedTotal = Number(totalMeta?.value ?? 0);
+        if (ver?.value === SEARCH_INDEX_SCHEMA_VERSION && indexedTotal > SMALL_CATALOG_SYNC_THRESHOLD) {
+          if (state.stale || now - state.lastSyncAt >= INCREMENTAL_SYNC_COOLDOWN_MS) {
+            syncIncrementalChanges(catalogDbPath, indexPath);
+            state.stale = false;
+            state.lastSyncAt = now;
+          }
+          return true;
+        }
+      } catch {
+        // Fall through to full check
+      }
+    }
   }
 
   let catalogDb: Database.Database | null = null;

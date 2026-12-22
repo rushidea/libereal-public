@@ -398,6 +398,9 @@ export function buildProductSearchDocument(
 
   const sku_text = buildSkuColumn(row);
 
+  const isRecombinantProtein = row.category === '重组蛋白' ||
+    (/\brecombinant\b/i.test(cleanName) && !/\bantibod(?:y|ies)\b|\bmab\b|\bpab\b|抗体/i.test(cleanName));
+
   const titleParts = [
     tokenizeTextForFts(cleanName, {
       allowMediaGated: isMedia,
@@ -411,6 +414,7 @@ export function buildProductSearchDocument(
         emitConcepts: true,
       })
       : '',
+    isRecombinantProtein ? 'c_tax_recombinant_protein' : '',
     isMedia ? 'f_media' : '',
   ].filter(Boolean);
 

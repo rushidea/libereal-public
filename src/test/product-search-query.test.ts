@@ -98,7 +98,7 @@ describe('natural-language search query parser', () => {
     expect(expandSearchToken('TNF-α')).toEqual(expect.arrayContaining(['TNF-α', 'TNF alpha', 'TNFa']));
     expect(expandSearchToken('A5256-701')).toEqual(expect.arrayContaining(['A5256-701', 'A5256701']));
     expect(expandSearchToken('PDA')).toEqual(expect.arrayContaining(['PDA', '马铃薯葡萄糖', 'Potato Dextrose']));
-    expect(expandSearchToken('重组蛋白')).toEqual(expect.arrayContaining(['重组蛋白', 'Recombinant']));
+    expect(expandSearchToken('重组蛋白')).toEqual(expect.arrayContaining(['重组蛋白', 'Recombinant Protein']));
     expect(expandSearchToken('抑制剂')).toEqual(expect.arrayContaining(['抑制剂', 'Inhibitor']));
     expect(expandSearchToken('琼脂糖')).toEqual(expect.arrayContaining(['琼脂糖', 'Agarose']));
     expect(expandSearchToken('FBS').length).toBeLessThanOrEqual(6);
