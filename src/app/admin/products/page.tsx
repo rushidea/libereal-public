@@ -20,7 +20,7 @@ import type { ProductImportResult } from '@/lib/product-import-contract';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 const emptyFilters: CatalogFilters = {
-  search: '', brand: '', category: '', subcategory: '', listing: 'all', hazardous: 'all',
+  search: '', brand: '', category: '', subcategory: '', listing: 'all', hazardous: 'all', loginOnly: 'all',
   pricingMode: 'all', missing: 'none', hasVariants: 'all', sort: 'updated',
 };
 const emptyPlacement: ProductPlacement = { category: '', subcategory: '', type: '' };
@@ -29,10 +29,11 @@ const batchLimit = 500;
 
 const actionLabels: Record<CatalogBatchAction, string> = {
   list: '上架', unlist: '下架', set_hazardous: '标为危化', clear_hazardous: '取消危化',
+  set_login_only: '设为仅会员询价', clear_login_only: '取消仅会员',
   set_category: '修改分类', soft_delete: '移入回收站', restore: '恢复',
 };
 
-const activeBatch: CatalogBatchAction[] = ['list', 'unlist', 'set_category', 'set_hazardous', 'clear_hazardous', 'soft_delete'];
+const activeBatch: CatalogBatchAction[] = ['list', 'unlist', 'set_category', 'set_hazardous', 'clear_hazardous', 'set_login_only', 'clear_login_only', 'soft_delete'];
 const options = (values: Array<[string, string]>) => values.map(([value, label]) => ({ value, label }));
 const taxonomyOptions = (first: string, names: string[]) => [{ value: '', label: first }, ...names.map((name) => ({ value: name, label: name }))];
 
@@ -243,6 +244,7 @@ function ProductsWorkbench({ initialSearch }: { initialSearch: string }) {
       onChange: (subcategory) => updateFilters({ subcategory }),
     },
     { id: 'hazardous', label: '危化', value: filters.hazardous, options: options([['all', '全部'], ['true', '危化'], ['false', '非危化']]), onChange: (hazardous) => updateFilters({ hazardous }) },
+    { id: 'loginOnly', label: '可见性', value: filters.loginOnly, options: options([['all', '全部'], ['true', '仅会员询价'], ['false', '全站可见']]), onChange: (loginOnly) => updateFilters({ loginOnly }) },
     { id: 'pricingMode', label: '定价模式', value: filters.pricingMode, options: options([['all', '全部'], ['fixed', '固定价'], ['inquiry', '仅询价']]), onChange: (pricingMode) => updateFilters({ pricingMode }) },
     {
       id: 'missing', label: '缺价或分类', value: filters.missing, onChange: (missing) => updateFilters({ missing }),
@@ -261,6 +263,7 @@ function ProductsWorkbench({ initialSearch }: { initialSearch: string }) {
     activeFilterChips.push({ id: 'listing', label: `状态：${listingLabels[filters.listing] ?? filters.listing}`, onRemove: () => updateFilters({ listing: 'all' }) });
   }
   if (filters.hazardous !== 'all') activeFilterChips.push({ id: 'hazardous', label: filters.hazardous === 'true' ? '危化：是' : '危化：否', onRemove: () => updateFilters({ hazardous: 'all' }) });
+  if (filters.loginOnly !== 'all') activeFilterChips.push({ id: 'loginOnly', label: filters.loginOnly === 'true' ? '可见性：仅会员询价' : '可见性：全站可见', onRemove: () => updateFilters({ loginOnly: 'all' }) });
   if (filters.pricingMode !== 'all') activeFilterChips.push({ id: 'pricingMode', label: filters.pricingMode === 'fixed' ? '定价：固定价' : '定价：仅询价', onRemove: () => updateFilters({ pricingMode: 'all' }) });
   if (filters.missing !== 'none') {
     const missingLabels: Record<string, string> = { originalPrice: '缺目录价', price: '缺日常售价', category: '缺分类', any: '任一缺项' };
@@ -269,7 +272,7 @@ function ProductsWorkbench({ initialSearch }: { initialSearch: string }) {
   if (filters.hasVariants !== 'all') activeFilterChips.push({ id: 'hasVariants', label: filters.hasVariants === 'true' ? '规格：有规格' : '规格：无规格', onRemove: () => updateFilters({ hasVariants: 'all' }) });
   const hasActiveFilters = Boolean(
     filters.search || filters.brand || filters.category || filters.subcategory || filters.listing !== 'all'
-    || filters.hazardous !== 'all' || filters.pricingMode !== 'all' || filters.missing !== 'none' || filters.hasVariants !== 'all'
+    || filters.hazardous !== 'all' || filters.loginOnly !== 'all' || filters.pricingMode !== 'all' || filters.missing !== 'none' || filters.hasVariants !== 'all'
   );
   const stats = list?.stats ?? response?.data?.stats;
   const statCards: AdminStatCard[] = [

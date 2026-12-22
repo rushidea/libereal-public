@@ -387,7 +387,7 @@ export async function batchChangeProducts(tx: Tx, input: BatchProductInput, acto
   const ids = [...new Set(input.ids)];
   const products = await tx.product.findMany({
     where: { id: { in: ids }, deletedAt: action === 'restore' ? { not: null } : null },
-    select: { id: true, name: true, catalogNumber: true, brand: true, category: true, subcategory: true, type: true, isListed: true, hazardous: true, deletedAt: true },
+    select: { id: true, name: true, catalogNumber: true, brand: true, category: true, subcategory: true, type: true, isListed: true, hazardous: true, loginOnly: true, pricingMode: true, deletedAt: true },
   });
   let updatedCount = 0;
   for (const product of products) {
@@ -397,6 +397,8 @@ export async function batchChangeProducts(tx: Tx, input: BatchProductInput, acto
     }
     const fields = action === 'set_category' ? { category, subcategory: subcategory ?? null, type: type ?? null }
       : action === 'list' || action === 'unlist' ? { isListed: action === 'list' }
+      : action === 'set_login_only' ? { loginOnly: true, pricingMode: 'inquiry' }
+      : action === 'clear_login_only' ? { loginOnly: false }
       : { hazardous: action === 'set_hazardous' };
     const patch = diff(product, fields);
     if (Object.keys(patch).length === 0) continue;

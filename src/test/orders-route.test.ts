@@ -162,7 +162,7 @@ describe('POST /api/orders', () => {
       CREATE TABLE Product (id TEXT PRIMARY KEY, catalogNumber TEXT NOT NULL, name TEXT NOT NULL, brand TEXT NOT NULL, spec TEXT, price REAL NOT NULL,
         pricingMode TEXT NOT NULL DEFAULT 'fixed', originalPrice REAL, category TEXT, subcategory TEXT, inStock BOOLEAN NOT NULL DEFAULT 1, isListed BOOLEAN NOT NULL DEFAULT 1,
         promotionalPrice REAL, promotion BOOLEAN NOT NULL DEFAULT 0, costPrice REAL, minimumSalePrice REAL, subBrand TEXT, leadTime TEXT,
-        hazardous BOOLEAN NOT NULL DEFAULT 0, stockQuantity INTEGER NOT NULL DEFAULT -1, deletedAt DATETIME, brandRecordId TEXT);
+        hazardous BOOLEAN NOT NULL DEFAULT 0, loginOnly BOOLEAN NOT NULL DEFAULT 0, stockQuantity INTEGER NOT NULL DEFAULT -1, deletedAt DATETIME, brandRecordId TEXT);
       CREATE TABLE Brand (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, isActive BOOLEAN NOT NULL DEFAULT 1, defaultDiscountRate REAL, supplierQuoteRequiredAbove REAL);
       CREATE TABLE PromotionCatalogSelection (promotionId TEXT PRIMARY KEY, selectorsJson TEXT NOT NULL, frozenJson TEXT);
       CREATE TABLE ProductVariant (id TEXT PRIMARY KEY, productId TEXT NOT NULL, catalogNumber TEXT NOT NULL, spec TEXT NOT NULL,

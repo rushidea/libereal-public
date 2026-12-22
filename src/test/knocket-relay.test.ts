@@ -427,7 +427,7 @@ describe('Harness public customer service routes', () => {
   it('enriches public catalog entries with non-sensitive technical detail fields only', async () => {
     const product = {
       id: 'sample-detail-1', catalogNumber: 'L267', name: 'Lipid Peroxidation Probe', brand: 'DOJINDO', brandRecordId: null, subBrand: null,
-      category: '化学试剂', spec: '200tests', host: null, target: null, hazardous: false, leadTime: '1-2天',
+      category: '化学试剂', spec: '200tests', host: null, target: null, hazardous: false, loginOnly: false, leadTime: '1-2天',
       pricingMode: 'fixed', price: 1355, originalPrice: null, promotionalPrice: null, promotion: false,
       inStock: true, stockQuantity: 999, costPrice: 100, minimumSalePrice: 500,
       matchedSuppliers: ['secret-supplier'], hasHistoricalPurchase: false,
@@ -475,7 +475,7 @@ describe('Harness public customer service routes', () => {
   it('queries storefront search and projects only public product, price and variant fields', async () => {
     const product = {
       id: 'sample-1', catalogNumber: 'DEMO-1', name: 'Sample product', brand: 'Sample', brandRecordId: null, subBrand: null,
-      category: 'Supplies', spec: '1 unit', host: null, target: null, hazardous: false, leadTime: '3 days',
+      category: 'Supplies', spec: '1 unit', host: null, target: null, hazardous: false, loginOnly: false, leadTime: '3 days',
       pricingMode: 'fixed', price: 15, originalPrice: null, promotionalPrice: null, promotion: false,
       inStock: true, stockQuantity: 999, costPrice: 1, minimumSalePrice: 3,
       matchedSuppliers: ['synthetic-hidden'], hasHistoricalPurchase: true,

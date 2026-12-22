@@ -96,6 +96,7 @@ export interface Product extends Partial<Pool> {
   images?: ProductImageItem[];
   casNumber?: string;
   hazardous?: boolean;
+  loginOnly?: boolean;
   variants?: ProductVariant[];
   /** 服务端预计算的展示价（salePrice/strikethroughPrice/showGuestDiscount/hasPrice） */
   displayPrice?: ProductDisplayPrice;

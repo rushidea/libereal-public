@@ -21,6 +21,7 @@ async function countDistinctProductSitemapKeys(): Promise<number> {
       FROM Product
       WHERE hazardous = 0
         AND isListed = 1
+        AND loginOnly = 0
         AND deletedAt IS NULL
         AND catalogNumber != ''
         AND brand != ''
@@ -40,6 +41,7 @@ async function listProductShardLastModified(): Promise<Array<{ shard: string; la
       FROM Product
       WHERE hazardous = 0
         AND isListed = 1
+        AND loginOnly = 0
         AND deletedAt IS NULL
         AND catalogNumber != ''
         AND brand != ''

@@ -144,6 +144,7 @@ type PriceCarryingFields = {
   brand?: string | null;
   brandRecordId?: string | null;
   pricingMode?: string | null;
+  loginOnly?: boolean | null;
 };
 
 export type DisplayProduct<T extends PriceCarryingFields> = Omit<
@@ -186,12 +187,12 @@ export function attachDisplayPrice<
   const brandPolicy = resolveBrandDisplayPolicy(product, protectedBrands);
   const hasVariants = Array.isArray(variants) && variants.length > 0;
   const variantFloor = hasVariants ? lowestVariantPrice(variants, brandPolicy) : undefined;
-  const singleRequiresInquiry = product.pricingMode === 'inquiry' || isProtectedBrandProduct(product, protectedBrands);
+  const singleRequiresInquiry = product.pricingMode === 'inquiry' || Boolean(product.loginOnly) || isProtectedBrandProduct(product, protectedBrands);
   const variantsRequireInquiry = !brandPolicy
     ? isProtectedBrandProduct(product, protectedBrands)
     : variantFloor == null && isProtectedBrandProduct(product, protectedBrands);
   const requiresInquiry = hasVariants
-    ? (product.pricingMode === 'inquiry' || variantsRequireInquiry)
+    ? (product.pricingMode === 'inquiry' || Boolean(product.loginOnly) || variantsRequireInquiry)
     : singleRequiresInquiry;
   const brandDefaultPrice = !hasVariants && !requiresInquiry && brandPolicy?.defaultDiscountRate != null
     ? computeBrandDefaultPrice(product.originalPrice, brandPolicy.defaultDiscountRate)

@@ -9,7 +9,7 @@ import {
   isCstCatalogSizeSibling,
   usesCatalogPrefixVariantFallback,
 } from '@/lib/product-variant-lookup';
-import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
+import { getStorefrontProductWhere, isStorefrontProductVisible, STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
 import { attachDisplayPrice, attachDisplayPrices, attachVariantsDisplayPrice, isProtectedBrandProduct, resolveBrandDisplayPolicy, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
 import { computeBrandDefaultPrice } from '@/lib/supplier-quote-policy';
 import { getSafeProductDocumentUrl } from '@/lib/product-detail-content';
@@ -19,7 +19,7 @@ import { mergeProductReferenceImages } from '@/lib/product-reference-images';
 import JsonLd from '@/components/JsonLd';
 import { buildBreadcrumbListJsonLd, buildProductJsonLd } from '@/lib/seo/json-ld';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
-import { noindexFollowRobots } from '@/lib/seo/robots';
+import { noindexFollowRobots, noindexRobots } from '@/lib/seo/robots';
 import { canonicalSiteUrl, toAbsoluteCanonicalUrl } from '@/lib/site-url';
 import { buildProductSeoDescription, buildProductSeoTitle } from '@/lib/seo/product-title';
 import ProductDetailClient from './ProductDetailClient';
@@ -77,6 +77,7 @@ const productDetailSelect = {
   casNumber: true,
   pricingMode: true,
   isListed: true,
+  loginOnly: true,
   hazardous: true,
   cloneNumber: true,
   purity: true,
@@ -105,7 +106,7 @@ const productDetailSelect = {
 type ProductDetailRecord = Prisma.ProductGetPayload<{ select: typeof productDetailSelect }>;
 type ProductChoice = Pick<ProductDetailRecord, 'id' | 'brand' | 'catalogNumber' | 'name'>;
 
-async function findProductForDetail(id: string, brand?: string): Promise<{
+async function findProductForDetail(id: string, brand?: string, canViewLoginOnly = false): Promise<{
   product: ProductDetailRecord | null;
   choices: ProductChoice[];
 }> {
@@ -114,7 +115,7 @@ async function findProductForDetail(id: string, brand?: string): Promise<{
     select: productDetailSelect,
   });
 
-  if (productById && (productById.deletedAt || !productById.isListed || productById.hazardous)) {
+  if (productById && !isStorefrontProductVisible(productById, { canViewLoginOnly })) {
     return { product: null, choices: [] };
   }
 
@@ -124,7 +125,7 @@ async function findProductForDetail(id: string, brand?: string): Promise<{
 
   const products = await prisma.product.findMany({
     where: {
-      ...STOREFRONT_HIDDEN_HAZARDOUS,
+      ...getStorefrontProductWhere(canViewLoginOnly),
       ...(brand ? { brand } : {}),
       catalogNumber: id,
     },
@@ -151,7 +152,8 @@ async function findProductForDetail(id: string, brand?: string): Promise<{
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { id } = await params;
   const { brand } = await searchParams;
-  const { product, choices } = await findProductForDetail(id, brand);
+  const isFormalMember = await resolveIsFormalMember();
+  const { product, choices } = await findProductForDetail(id, brand, isFormalMember);
 
   if (choices.length > 0) {
     return {
@@ -173,6 +175,13 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     target: product.target,
     spec: product.spec,
   });
+  if (product.loginOnly) {
+    return {
+      title: { absolute: title },
+      description,
+      robots: noindexRobots,
+    };
+  }
   const canonicalUrl = canonicalSiteUrl(productCanonicalPath(product.catalogNumber, product.brand));
   const productImagePath = getProductImageUrl({
     imageUrl: product.imageUrl ?? undefined,
@@ -207,8 +216,9 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
 export default async function ProductDetailPage({ params, searchParams }: PageProps) {
   const { id } = await params;
   const { brand, app } = await searchParams;
+  const isFormalMember = await resolveIsFormalMember();
 
-  const { product, choices } = await findProductForDetail(id, brand);
+  const { product, choices } = await findProductForDetail(id, brand, isFormalMember);
 
   if (choices.length > 0) {
     return (
@@ -363,7 +373,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
       where: {
         catalogNumber: { startsWith: baseSku },
         brand: product.brand,
-        ...STOREFRONT_HIDDEN_HAZARDOUS,
+        ...getStorefrontProductWhere(isFormalMember),
       },
       include: { inventoryAccounts: productPool },
       orderBy: { catalogNumber: 'asc' },
@@ -426,6 +436,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     promotion: product.promotion,
     subBrand: product.subBrand ?? undefined,
     hazardous: !!product.hazardous,
+    loginOnly: !!product.loginOnly,
     salesUnit: product.salesUnit ?? undefined,
     ...baseStock,
   };
@@ -500,11 +511,10 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
 
   // 方案③：服务端按请求者状态计算展示价，剥离 price/originalPrice/promotionalPrice 原始价。
   // 变体走 attachVariantsDisplayPrice：非正式会员仅对具备目录价的规格展示目录价（不泄露会员/促销价）。
-  const isFormalMember = await resolveIsFormalMember();
   const protectedBrands = await resolveProtectedBrandPolicySet();
   const brandPolicy = resolveBrandDisplayPolicy(product, protectedBrands);
-  const productInquiryOnly = product.pricingMode === 'inquiry' || isProtectedBrandProduct(product, protectedBrands);
-  const effectivePricingMode = productInquiryOnly ? 'inquiry' : product.pricingMode;
+  const productInquiryOnly = product.pricingMode === 'inquiry' || Boolean(product.loginOnly) || isProtectedBrandProduct(product, protectedBrands);
+  const effectivePricingMode: 'fixed' | 'inquiry' = productInquiryOnly || product.pricingMode === 'inquiry' ? 'inquiry' : 'fixed';
   const brandDefaultPrice = !productInquiryOnly && brandPolicy?.defaultDiscountRate != null
     ? computeBrandDefaultPrice(product.originalPrice, brandPolicy.defaultDiscountRate)
     : null;
@@ -512,7 +522,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     product.promotionalPrice && product.promotionalPrice > 0
       ? product.promotionalPrice
       : (brandDefaultPrice ?? product.price);
-  const rawDisplayProduct = attachDisplayPrice({ ...parsedProduct, brandRecordId: product.brandRecordId }, isFormalMember, protectedBrands);
+  const rawDisplayProduct = attachDisplayPrice({ ...parsedProduct, brandRecordId: product.brandRecordId, pricingMode: effectivePricingMode }, isFormalMember, protectedBrands);
   const displayProduct = {
     ...rawDisplayProduct,
     pointsBadge: computeStorefrontPointsBadge({
@@ -525,7 +535,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     }),
   };
   const legacyBlanketInquiry = productInquiryOnly && !brandPolicy;
-  const variantInquiryOnly = product.pricingMode === 'inquiry' || legacyBlanketInquiry;
+  const variantInquiryOnly = product.pricingMode === 'inquiry' || Boolean(product.loginOnly) || legacyBlanketInquiry;
   const rawDisplayVariants = attachVariantsDisplayPrice(
     relatedVariants,
     isFormalMember && !variantInquiryOnly,
@@ -577,35 +587,39 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     category: product.category ?? undefined,
     subcategory: product.subcategory ?? undefined,
   });
-  const productJsonLd = buildProductJsonLd({
-    name: product.name,
-    brand: product.brand,
-    catalogNumber: product.catalogNumber,
-    description: product.description,
-    imageUrl: productImage,
-    canonicalPath,
-    inStock: baseStock.inStock,
-    pricingMode: effectivePricingMode,
-    guestDisplayPrice,
-    variantPrices: guestVariantPrices,
-  });
+  const productJsonLd = product.loginOnly
+    ? null
+    : buildProductJsonLd({
+        name: product.name,
+        brand: product.brand,
+        catalogNumber: product.catalogNumber,
+        description: product.description,
+        imageUrl: productImage,
+        canonicalPath,
+        inStock: baseStock.inStock,
+        pricingMode: effectivePricingMode,
+        guestDisplayPrice,
+        variantPrices: guestVariantPrices,
+      });
 
   return (
     <>
       {productJsonLd ? <JsonLd data={productJsonLd} /> : null}
-      <JsonLd
-        data={buildBreadcrumbListJsonLd([
-          { name: '首页', path: '/' },
-          { name: '产品中心', path: '/products' },
-          ...(product.category
-            ? [{ name: product.category, path: `/products/catalog?cat=${encodeURIComponent(product.category)}` }]
-            : []),
-          ...(product.category && product.subcategory
-            ? [{ name: product.subcategory, path: `/products/catalog?cat=${encodeURIComponent(product.category)}&sub=${encodeURIComponent(product.subcategory)}` }]
-            : []),
-          { name: product.name },
-        ])}
-      />
+      {product.loginOnly ? null : (
+        <JsonLd
+          data={buildBreadcrumbListJsonLd([
+            { name: '首页', path: '/' },
+            { name: '产品中心', path: '/products' },
+            ...(product.category
+              ? [{ name: product.category, path: `/products/catalog?cat=${encodeURIComponent(product.category)}` }]
+              : []),
+            ...(product.category && product.subcategory
+              ? [{ name: product.subcategory, path: `/products/catalog?cat=${encodeURIComponent(product.category)}&sub=${encodeURIComponent(product.subcategory)}` }]
+              : []),
+            { name: product.name },
+          ])}
+        />
+      )}
       <ProductDetailClient
         key={canonicalPath}
         product={displayProduct}

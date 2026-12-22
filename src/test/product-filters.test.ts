@@ -7,6 +7,7 @@ import { clearSearchDictionaryCache } from '@/lib/product-search-fuzzy';
 import { buildProductSearchQuery, productSearchParamsFromUrl, type ProductSearchParams } from '@/lib/product-search-contract';
 import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 
+vi.mock('@/lib/auth', () => ({ auth: async () => null }));
 vi.mock('next/cache', () => ({
   unstable_cache: (build: () => unknown) => build,
   revalidateTag: vi.fn(),

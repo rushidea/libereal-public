@@ -1332,6 +1332,7 @@ model Product {
   casNumber       String?
   hazardous       Boolean  @default(false)  // 危险化学品标记
   isListed        Boolean  @default(true)
+  loginOnly       Boolean  @default(false)  // 仅正式会员可见；未登录不可见/不可搜，禁止搜索引擎收录，强制仅询价
 
   leadTime        String?  // 货期/交货时间（如 "1-2 周" / "现货"）
   storageTemp     String?  // 储存温度（如 "-20°C" / "4°C" / "室温"）
@@ -1379,6 +1380,7 @@ model Product {
   @@index([stockQuantity])
   @@index([deletedAt])
   @@index([isListed, deletedAt])
+  @@index([loginOnly, isListed, deletedAt])
   @@index([pricingMode])
   @@index([brandRecordId])
   @@index([categoryRecordId])

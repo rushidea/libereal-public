@@ -51,6 +51,7 @@ type CatalogProduct = Prices & {
   salesUnit: string | null;
   pricingMode: PricingMode;
   isListed: boolean;
+  loginOnly: boolean;
   hazardous: boolean;
   deletedAt: string | null;
   inventory: InventorySummary;
@@ -123,6 +124,7 @@ export type ProductStats = {
   listed: number;
   unlisted: number;
   hazardous: number;
+  loginOnly?: number;
   missingOriginalPrice: number;
   trash: number;
 };
@@ -133,7 +135,7 @@ export type ProductList = {
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
 };
 
-export type CatalogBatchAction = 'list' | 'unlist' | 'set_hazardous' | 'clear_hazardous' | 'set_category' | 'soft_delete' | 'restore';
+export type CatalogBatchAction = 'list' | 'unlist' | 'set_hazardous' | 'clear_hazardous' | 'set_login_only' | 'clear_login_only' | 'set_category' | 'soft_delete' | 'restore';
 
 export type CatalogFilters = {
   search: string;
@@ -142,6 +144,7 @@ export type CatalogFilters = {
   subcategory: string;
   listing: string;
   hazardous: string;
+  loginOnly: string;
   pricingMode: string;
   missing: string;
   hasVariants: string;

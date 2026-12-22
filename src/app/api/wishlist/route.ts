@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { attachDisplayPrice, resolveIsFormalMember, resolveProtectedBrandPolicySet } from '@/lib/product-display';
-import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
+import { getStorefrontProductWhere } from '@/lib/product-visibility';
 
 export async function GET() {
   const session = await auth();
@@ -12,9 +12,13 @@ export async function GET() {
 
   try {
     const userId = session.user.id as string;
+    const [isFormalMember, protectedBrands] = await Promise.all([
+      resolveIsFormalMember(),
+      resolveProtectedBrandPolicySet(),
+    ]);
 
     const items = await prisma.wishlist.findMany({
-      where: { userId, product: STOREFRONT_HIDDEN_HAZARDOUS },
+      where: { userId, product: getStorefrontProductWhere(isFormalMember) },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -28,6 +32,7 @@ export async function GET() {
             brandRecordId: true,
             price: true,
             pricingMode: true,
+            loginOnly: true,
             originalPrice: true,
             promotionalPrice: true,
             category: true,
@@ -51,6 +56,7 @@ export async function GET() {
       brandRecordId: w.product.brandRecordId,
       price: w.product.price,
       pricingMode: w.product.pricingMode,
+      loginOnly: w.product.loginOnly,
       originalPrice: w.product.originalPrice,
       promotionalPrice: w.product.promotionalPrice,
       category: w.product.category,
@@ -59,12 +65,6 @@ export async function GET() {
       imageUrl: w.product.imageUrl,
       inStock: w.product.inStock,
     }));
-
-    // 方案③：按请求者状态计算展示价，剥离原始价
-    const [isFormalMember, protectedBrands] = await Promise.all([
-      resolveIsFormalMember(),
-      resolveProtectedBrandPolicySet(),
-    ]);
 
     return NextResponse.json(flat.map((item) => attachDisplayPrice(item, isFormalMember, protectedBrands)));
   } catch (err) {
@@ -86,9 +86,10 @@ export async function POST(req: NextRequest) {
     }
 
     const userId = session.user.id as string;
+    const isFormalMember = await resolveIsFormalMember();
 
     const product = await prisma.product.findUnique({
-      where: { id: productId, ...STOREFRONT_HIDDEN_HAZARDOUS },
+      where: { id: productId, ...getStorefrontProductWhere(isFormalMember) },
       select: { id: true },
     });
     if (!product) {

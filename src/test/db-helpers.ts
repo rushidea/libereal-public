@@ -510,6 +510,7 @@ export function getTestDb(): Database.Database {
       casNumber TEXT,
       hazardous INTEGER NOT NULL DEFAULT 0,
       isListed INTEGER NOT NULL DEFAULT 1,
+      loginOnly INTEGER NOT NULL DEFAULT 0,
       leadTime TEXT,
       storageTemp TEXT,
       storageBuffer TEXT,

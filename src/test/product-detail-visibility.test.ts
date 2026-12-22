@@ -7,8 +7,9 @@ import { verifyAndPriceItems } from '@/lib/pricing';
 import type { Product } from '@/types/Product';
 import { clearAllTables, closeTestDb, getTestDb } from './db-helpers';
 
+const mocks = vi.hoisted(() => ({ auth: vi.fn<() => Promise<{ user: { id: string } } | null>>(async () => null) }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('not-found'); } }));
-vi.mock('@/lib/auth', () => ({ auth: async () => null }));
+vi.mock('@/lib/auth', () => ({ auth: mocks.auth }));
 vi.mock('@/app/products/[id]/ProductDetailClient', () => ({ default: () => null }));
 vi.mock('@/components/AdaptiveHeader', () => ({ default: () => null }));
 
@@ -22,17 +23,44 @@ describe('storefront product detail visibility', () => {
   beforeEach(() => {
     const db = getTestDb();
     clearAllTables(db);
-    db.prepare(`INSERT INTO Product (id, catalogNumber, name, brand, spec, price, originalPrice, costPrice, isListed, pricingMode, updatedAt) VALUES
-      ('hidden','CAT-HIDDEN','隐藏商品','示例品牌','50 mL',100,200,60,0,'fixed',datetime('now')),
-      ('inquiry','CAT-INQUIRY','询价商品','示例品牌','50 mL',100,200,60,1,'inquiry',datetime('now'))`).run();
+    mocks.auth.mockResolvedValue(null);
+    db.prepare(`INSERT INTO Product (id, catalogNumber, name, brand, spec, price, originalPrice, costPrice, isListed, loginOnly, pricingMode, updatedAt) VALUES
+      ('hidden','CAT-HIDDEN','隐藏商品','示例品牌','50 mL',100,200,60,0,0,'fixed',datetime('now')),
+      ('inquiry','CAT-INQUIRY','询价商品','示例品牌','50 mL',100,200,60,1,0,'inquiry',datetime('now')),
+      ('memberonly','CAT-MEMBER','仅会员询价商品','示例品牌','50 mL',100,200,60,1,1,'fixed',datetime('now'))`).run();
     db.prepare(`INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, costPrice, isActive) VALUES
       ('active','inquiry','CAT-INQUIRY-50','50 mL',100,50,1),
       ('inactive','inquiry','CAT-INQUIRY-99','99 mL',99,40,0)`).run();
   });
 
-  it.each(['hidden', 'CAT-HIDDEN'])('returns not found for unlisted products via %s', async (id) => {
+  it.each(['hidden', 'CAT-HIDDEN', 'memberonly', 'CAT-MEMBER'])('returns not found for unlisted or loginOnly products via %s for guests', async (id) => {
     await expect(ProductDetailPage(detailProps(id))).rejects.toThrow('not-found');
     await expect(generateMetadata(detailProps(id))).rejects.toThrow('not-found');
+  });
+
+  it('serves loginOnly products to formal members with strict noindex, no canonical/OG, no JSON-LD, and forced inquiry', async () => {
+    const db = getTestDb();
+    db.prepare(`INSERT INTO User (id, email, name, role, approvalStatus, isNewUser, isFrozen, isBlacklisted, registrationStage, updatedAt)
+      VALUES ('formal-1', 'formal@example.com', '正式会员', 'USER', 'approved', 0, 0, 0, 'profile_complete', datetime('now'))`).run();
+    mocks.auth.mockResolvedValue({ user: { id: 'formal-1' } });
+
+    const meta = await generateMetadata(detailProps('memberonly'));
+    expect(meta.robots).toEqual({
+      index: false,
+      follow: false,
+      googleBot: { index: false, follow: false, noimageindex: true },
+    });
+    expect(meta.alternates).toBeUndefined();
+    expect(meta.openGraph).toBeUndefined();
+    expect(meta.twitter).toBeUndefined();
+
+    const page = await ProductDetailPage(detailProps('memberonly')) as ReactElement<{ children: Array<ReactElement | null> }>;
+    const [productLd, breadcrumbLd, clientEl] = page.props.children;
+    expect(productLd).toBeNull();
+    expect(breadcrumbLd).toBeNull();
+    expect(clientEl?.props).toMatchObject({
+      product: { loginOnly: true, pricingMode: 'inquiry', displayPrice: { hasPrice: false } },
+    });
   });
 
   it('passes inquiry mode and active packages without leaking raw price fields', async () => {

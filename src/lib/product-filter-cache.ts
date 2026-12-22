@@ -52,7 +52,7 @@ import {
   resolveStorefrontSearchPlan,
 } from '@/lib/product-search';
 import { buildProductSearchQuery, getSelectedFacetValues, type ProductSearchParams } from '@/lib/product-search-contract';
-import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
+import { getStorefrontProductWhere } from '@/lib/product-visibility';
 
 export function isValidHostSpecies(host: string): boolean {
   return normalizeHostToken(host) !== null;
@@ -116,18 +116,19 @@ function applicationFacetValues(raw: string): string[] {
   return [...deduped.values()];
 }
 
-async function buildLegacyFilterData(category?: string, subcategory?: string): Promise<LegacyFilterData> {
-  const where = buildProductSearchWhere({ category, subcategory });
+async function buildLegacyFilterData(category?: string, subcategory?: string, canViewLoginOnly = false): Promise<LegacyFilterData> {
+  const storefrontWhere = getStorefrontProductWhere(canViewLoginOnly);
+  const where = buildProductSearchWhere({ category, subcategory }, 'storefront', undefined, undefined, canViewLoginOnly);
   const [brands, categories, hosts, productLists, subRows, species, types] = await Promise.all([
     prisma.product.groupBy({ by: ['brand', 'subBrand'], _count: { _all: true }, where: { ...where, brand: { not: '' } } }),
-    prisma.product.groupBy({ by: ['category'], where: { ...STOREFRONT_HIDDEN_HAZARDOUS, category: { not: null } } }),
+    prisma.product.groupBy({ by: ['category'], where: { ...storefrontWhere, category: { not: null } } }),
     prisma.product.groupBy({ by: ['host'], where }),
     prisma.product.groupBy({ by: ['applications', 'reactivity'], where }),
     category ? prisma.product.groupBy({
       by: ['subcategory'],
       _count: { _all: true },
       where: {
-        ...STOREFRONT_HIDDEN_HAZARDOUS,
+        ...storefrontWhere,
         category: (() => {
           const values = getCategoryQueryValues(category);
           return values.length === 1 ? values[0] : { in: values };
@@ -445,10 +446,15 @@ async function getSubBrandOptions(
   return sortOptions(options);
 }
 
-async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterData, 'resolvedContext' | 'facets'>> {
+async function buildFacetData(
+  params: ProductSearchParams,
+  canViewLoginOnly = false,
+): Promise<Pick<FilterData, 'resolvedContext' | 'facets'>> {
   const explicit = params.category || params.subcategory ? resolveFacetProfile(params) : undefined;
   const categoryGroup = !explicit || FACET_PROFILES[explicit.profileKey].dimensions.some(({ kind }) => kind === 'category');
-  const searchPlan = params.keyword?.trim() ? await resolveStorefrontSearchPlan(params, 'storefront') : undefined;
+  const searchPlan = params.keyword?.trim()
+    ? await resolveStorefrontSearchPlan(params, 'storefront', undefined, canViewLoginOnly)
+    : undefined;
   const keywordOverride = searchPlan
     ? {
       tokens: searchPlan.tokens,
@@ -458,9 +464,9 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
       ...(searchPlan.forcedProductIds?.length ? { forcedProductIds: searchPlan.forcedProductIds } : {}),
     }
     : undefined;
-  const vocabulary = await prepareProductFacetVocabulary(params, 'storefront', !categoryGroup, false, keywordOverride);
-  const fullWhere = buildProductSearchWhere(params, 'storefront', vocabulary, keywordOverride);
-  const excluding = (key: FacetFilterKey) => buildProductSearchWhereExcluding(params, key, 'storefront', vocabulary, keywordOverride);
+  const vocabulary = await prepareProductFacetVocabulary(params, 'storefront', !categoryGroup, false, keywordOverride, canViewLoginOnly);
+  const fullWhere = buildProductSearchWhere(params, 'storefront', vocabulary, keywordOverride, canViewLoginOnly);
+  const excluding = (key: FacetFilterKey) => buildProductSearchWhereExcluding(params, key, 'storefront', vocabulary, keywordOverride, canViewLoginOnly);
 
   const categoryRows = explicit ? undefined : await groupScalarFacets(['category'], excluding('category'));
   const resolvedContext = explicit ?? resolveFacetProfile({
@@ -537,35 +543,46 @@ async function buildFacetData(params: ProductSearchParams): Promise<Pick<FilterD
   return { resolvedContext, facets };
 }
 
-const CACHE_VERSION = 'product-filters-v14-app-std';
+const CACHE_VERSION = 'product-filters-v15-login-only';
 const FILTER_TTL_MS = 30_000;
 
-async function cachedLegacyFilters(category?: string, subcategory?: string) {
+async function cachedLegacyFilters(category?: string, subcategory?: string, canViewLoginOnly = false) {
+  const visibilityScope = canViewLoginOnly ? 'member' : 'guest';
   try {
     return await unstable_cache(
-      () => buildLegacyFilterData(category, subcategory),
-      [CACHE_VERSION, 'legacy', category ?? '', subcategory ?? ''],
+      () => buildLegacyFilterData(category, subcategory, canViewLoginOnly),
+      [CACHE_VERSION, visibilityScope, 'legacy', category ?? '', subcategory ?? ''],
       { revalidate: 3600, tags: ['product-filters'] },
     )();
   } catch (error) {
     console.error('[product filters legacy cache]', error);
-    return buildLegacyFilterData(category, subcategory);
+    return buildLegacyFilterData(category, subcategory, canViewLoginOnly);
   }
 }
 
-export async function buildDynamicFilterData(params: ProductSearchParams): Promise<FilterData> {
+export async function buildDynamicFilterData(
+  params: ProductSearchParams,
+  options: { canViewLoginOnly?: boolean } = {},
+): Promise<FilterData> {
+  const canViewLoginOnly = Boolean(options.canViewLoginOnly);
   const [legacy, facets] = await Promise.all([
-    cachedLegacyFilters(params.category, params.subcategory),
-    buildFacetData(params),
+    cachedLegacyFilters(params.category, params.subcategory, canViewLoginOnly),
+    buildFacetData(params, canViewLoginOnly),
   ]);
   return { ...legacy, ...facets };
 }
 
-export async function fetchProductFiltersCached(category?: string, sub?: string): Promise<FilterData> {
-  const build = () => buildFacetData({ category, subcategory: sub });
+export async function fetchProductFiltersCached(
+  category?: string,
+  sub?: string,
+  options: { canViewLoginOnly?: boolean } = {},
+): Promise<FilterData> {
+  const canViewLoginOnly = Boolean(options.canViewLoginOnly);
+  const visibilityScope = canViewLoginOnly ? 'member' : 'guest';
+  const build = () => buildFacetData({ category, subcategory: sub }, canViewLoginOnly);
   const cached = async () => {
     try {
-      return await unstable_cache(build, [CACHE_VERSION, category ?? '', sub ?? ''], {
+      return await unstable_cache(build, [CACHE_VERSION, visibilityScope, category ?? '', sub ?? ''], {
         revalidate: FILTER_TTL_MS / 1000,
         tags: ['product-filters'],
       })();
@@ -574,19 +591,24 @@ export async function fetchProductFiltersCached(category?: string, sub?: string)
       return build();
     }
   };
-  const [legacy, facets] = await Promise.all([cachedLegacyFilters(category, sub), cached()]);
+  const [legacy, facets] = await Promise.all([cachedLegacyFilters(category, sub, canViewLoginOnly), cached()]);
   return { ...legacy, ...facets };
 }
 
-export async function fetchDynamicProductFilters(params: ProductSearchParams): Promise<FilterData> {
+export async function fetchDynamicProductFilters(
+  params: ProductSearchParams,
+  options: { canViewLoginOnly?: boolean } = {},
+): Promise<FilterData> {
+  const canViewLoginOnly = Boolean(options.canViewLoginOnly);
+  const visibilityScope = canViewLoginOnly ? 'member' : 'guest';
   const query = buildProductSearchQuery({ ...params, sort: undefined, page: undefined, limit: undefined });
   if ([...query.keys()].every((key) => key === 'category' || key === 'sub')) {
-    return fetchProductFiltersCached(params.category, params.subcategory);
+    return fetchProductFiltersCached(params.category, params.subcategory, { canViewLoginOnly });
   }
-  if (!isRedisEphemeralStoreConfigured()) return buildDynamicFilterData(params);
+  if (!isRedisEphemeralStoreConfigured()) return buildDynamicFilterData(params, { canViewLoginOnly });
 
   query.sort();
-  const cacheKey = `${CACHE_VERSION}:dynamic:${createHash('sha256').update(query.toString()).digest('hex')}`;
+  const cacheKey = `${CACHE_VERSION}:${visibilityScope}:dynamic:${createHash('sha256').update(query.toString()).digest('hex')}`;
   try {
     const cached = await getEphemeralStore().get(cacheKey);
     if (cached) {
@@ -596,7 +618,7 @@ export async function fetchDynamicProductFilters(params: ProductSearchParams): P
   } catch (error) {
     console.error('[product filters dynamic cache read]', error);
   }
-  const result = await buildDynamicFilterData(params);
+  const result = await buildDynamicFilterData(params, { canViewLoginOnly });
   try {
     await getEphemeralStore().set(cacheKey, JSON.stringify(result), FILTER_TTL_MS);
   } catch (error) {

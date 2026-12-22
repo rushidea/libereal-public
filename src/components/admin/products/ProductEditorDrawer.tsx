@@ -67,6 +67,7 @@ function patchTax(target: Record<string, unknown>, draft: TaxDraft, previous?: T
 type ProductDraft = TaxDraft & Record<keyof typeof textLabels | keyof typeof numericLabels | keyof typeof listLabels, string> & {
   pricingMode: PricingMode;
   isListed: boolean;
+  loginOnly: boolean;
   hazardous: boolean;
 };
 
@@ -100,7 +101,7 @@ function makeDraft(product?: ProductDetail): ProductDraft {
   return {
     costTaxBasis: product?.costTaxBasis ?? '', costVatRate: String(product?.costVatRate ?? ''),
     ...fields, ...lists, pricingMode: product?.pricingMode === 'inquiry' ? 'inquiry' : 'fixed',
-    isListed: product?.isListed ?? false, hazardous: product?.hazardous ?? false,
+    isListed: product?.isListed ?? false, loginOnly: product?.loginOnly ?? false, hazardous: product?.hazardous ?? false,
   } as ProductDraft;
 }
 
@@ -144,8 +145,11 @@ function buildProductPayload(draft: ProductDraft, previous: ProductDraft, varian
   for (const key of listKeys) {
     if (draft[key] !== previous[key]) payload[key] = draft[key].split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
   }
-  for (const key of ['isListed', 'pricingMode', 'hazardous'] as const) {
+  for (const key of ['isListed', 'loginOnly', 'pricingMode', 'hazardous'] as const) {
     if (!product || draft[key] !== previous[key]) payload[key] = draft[key];
+  }
+  if (draft.loginOnly && payload.pricingMode !== 'inquiry' && (!product || draft.loginOnly !== previous.loginOnly)) {
+    payload.pricingMode = 'inquiry';
   }
   const removedVariantIds = variants.flatMap((variant) => variant.removed && variant.id ? [variant.id] : []);
   const originals = new Map(original.map((variant) => [variant.id, variant]));
@@ -320,6 +324,13 @@ function EditorForm({
             </label>
             <label className="flex min-h-11 items-center gap-2">
               <input type="checkbox" checked={draft.hazardous} onChange={(event) => setField('hazardous', event.target.checked)} />危险化学品
+            </label>
+            <label className="inline-flex min-h-[44px] items-center gap-2 text-sm">
+              <input type="checkbox" checked={draft.loginOnly} onChange={(event) => {
+                const checked = event.target.checked;
+                setField('loginOnly', checked);
+                if (checked) setField('pricingMode', 'inquiry');
+              }} />仅正式会员可见（禁搜/noindex/仅询价）
             </label>
           </div>
           {textField('imageUrl')}

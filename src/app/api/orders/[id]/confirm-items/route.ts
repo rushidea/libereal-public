@@ -31,6 +31,7 @@ import { commitOrderDualWalletAllocation, previewDualWalletCheckout } from '@/li
 import { getActivePointsTierPolicy } from '@/lib/points-tier-policy';
 import { evaluatePostDeliveryCredit } from '@/lib/customer-credit';
 import { assertQuoteAcceptanceStock, quoteAcceptancePointsAudit } from '@/lib/quote-acceptance-guards';
+import { isFormalMemberUser } from '@/lib/product-pricing';
 import {
   isVariantStockInsufficientError,
   reserveOrderInventory,
@@ -505,13 +506,18 @@ export async function POST(
         } else if (settled?.pointsBreakdown && pointsUserId) {
           await assertCheckoutPointsAvailable(tx, pointsUserId, settled.amountsBeforePoints.total, settled.intent);
         }
+        const acceptanceActor = isAdmin ? null : await tx.user.findUnique({
+          where: { id: user.id },
+          select: { approvalStatus: true, isNewUser: true, isFrozen: true, isBlacklisted: true, registrationStage: true },
+        });
+        const canAcceptLoginOnly = isAdmin || isFormalMemberUser(acceptanceActor);
         const identities = await assertQuoteAcceptanceStock(tx, orderItems.map((item) => ({
           productId: item.productId ?? null,
           catalogNumber: item.catalogNumber,
           name: item.name,
           quantity: item.quantity,
           metadata: item.metadata ?? null,
-        })));
+        })), { canViewLoginOnly: canAcceptLoginOnly });
         const creditEval = await evaluatePostDeliveryCredit(tx, {
           userId: inquiry.userId,
           email: inquiry.email,
