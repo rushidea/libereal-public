@@ -12,6 +12,14 @@ import { getEphemeralStore, isRedisEphemeralStoreConfigured } from '@/lib/epheme
 import { getSelectedFacetValues, normalizeSearchList, type ProductSearchMeta, type ProductSearchParams, type ProductSearchResponse, type ProductSearchSort } from '@/lib/product-search-contract';
 import { correctSearchTokens, getSearchDictionaryTerms } from '@/lib/product-search-fuzzy';
 import { parseNaturalLanguageQuery, type ParsedSearchQuery, type ParsedSearchToken } from '@/lib/product-search-query';
+import { ensureSearchIndexSynced, querySearchIndexFts, type FtsQueryFilters } from '@/lib/product-search-index';
+import {
+  buildFtsMatchQuery,
+  MEDIA_CORE_FORM_RE,
+  MEDIA_LIQUID_WATER_RE,
+  stripLeadingCatalogPrefix,
+} from '@/lib/search-normalizer';
+import { isBoundedMediaAbbreviation } from '@/lib/search-vocabulary';
 import {
   expandApplicationQueryTokens,
   expandCanonicalApplicationFilterValues,
@@ -76,6 +84,8 @@ type SearchOptions = {
 const VARIANT_BRANDS = new Set(['CST']);
 const SEARCH_CACHE_TTL_MS = 30_000;
 const RELEVANCE_SCORE_LIMIT = 1500;
+/** Keep Prisma `id IN (...)` comfortably below SQLite/Prisma's 999-parameter P2029 ceiling. */
+const MAX_PRISMA_FORCED_IDS = 500;
 const CD_DIGIT_END_RE = /^CD\d+$/i;
 
 export type KeywordSearchOverride = {
@@ -93,6 +103,8 @@ export type StorefrontSearchPlan = {
   includeLongText: boolean;
   strictCdBoundary: boolean;
   forcedProductIds?: string[];
+  /** Present when resolved via sidecar FTS5 (used for direct broad-query pagination). */
+  ftsMatchQuery?: string;
   total?: number;
   searchMeta?: ProductSearchMeta;
 };
@@ -225,54 +237,6 @@ function productTypeWhere(value: string): Prisma.ProductWhereInput {
   return { OR: [{ type: value }, { name: { contains: value } }] };
 }
 
-const CD_RIGHT_BOUNDARY_SUFFIXES = [
-  ' ', '+', '-', '/', '(', ')', '[', ']', ',', '，', ';', '"',
-  '抗', '细', '重', '单', '多', '分', '蛋', '检', '阳', '阴',
-  'a', 'b', 'd', 'e', 'g', 'z',
-] as const;
-
-function buildCdBoundaryWhere(token: ParsedSearchToken, includeLongText: boolean): Prisma.ProductWhereInput {
-  const variants = token.variants.length > 0 ? token.variants : [token.normalized];
-  const cdVariants = variants.filter((variant) => CD_DIGIT_END_RE.test(variant));
-  const aliasVariants = variants.filter((variant) => !CD_DIGIT_END_RE.test(variant));
-  const clauses: Prisma.ProductWhereInput[] = [];
-
-  for (const cd of cdVariants) {
-    const numPart = cd.slice(2);
-    const exactCases = [...new Set([`CD${numPart}`, `Cd${numPart}`, `cd${numPart}`])];
-    clauses.push(
-      { target: { in: exactCases } },
-      { target: { endsWith: cd } },
-      { name: { endsWith: cd } },
-      { aliases: { endsWith: cd } },
-    );
-    for (const suffix of CD_RIGHT_BOUNDARY_SUFFIXES) {
-      const pattern = `${cd}${suffix}`;
-      clauses.push(
-        { target: { contains: pattern } },
-        { name: { contains: pattern } },
-        { aliases: { contains: pattern } },
-      );
-    }
-  }
-
-  for (const alias of aliasVariants) {
-    clauses.push(
-      { name: { contains: alias } },
-      { target: { contains: alias } },
-      { aliases: { contains: alias } },
-      { category: { contains: alias } },
-      { subcategory: { contains: alias } },
-      { type: { contains: alias } },
-    );
-    if (includeLongText) {
-      clauses.push({ productUsage: { contains: alias } }, { description: { contains: alias } });
-    }
-  }
-
-  return { OR: clauses };
-}
-
 type TokenWhereOptions = {
   includeLongText?: boolean;
   strictCdBoundary?: boolean;
@@ -280,10 +244,6 @@ type TokenWhereOptions = {
 
 function buildTokenWhere(token: ParsedSearchToken, options: TokenWhereOptions = {}): Prisma.ProductWhereInput {
   const includeLongText = options.includeLongText ?? true;
-  if (options.strictCdBoundary && token.kind === 'cd' && CD_DIGIT_END_RE.test(token.normalized)) {
-    return buildCdBoundaryWhere(token, includeLongText);
-  }
-
   const variants = token.variants.length > 0 ? token.variants : [token.normalized];
   const fieldMatches: Prisma.ProductWhereInput[] = variants.flatMap((variant): Prisma.ProductWhereInput[] => {
     const coreFields: Prisma.ProductWhereInput[] = [
@@ -702,76 +662,44 @@ function combineExtraWhere(base: Prisma.ProductWhereInput, extraWhere?: Prisma.P
   return extraWhere ? { AND: [base, extraWhere] } : base;
 }
 
-async function findCompactCatalogProductIds(
-  compactLower: string,
+function buildFtsScalarFilters(
+  params: ProductSearchParams,
   scope: SearchScope,
-  canViewLoginOnly = false,
-): Promise<string[]> {
-  if (!compactLower || compactLower.length < 5) return [];
-  try {
-    const productRows = scope === 'storefront'
-      ? canViewLoginOnly
-        ? await prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT id FROM Product
-            WHERE deletedAt IS NULL AND isListed = 1 AND hazardous = 0
-              AND replace(replace(lower(catalogNumber), '-', ''), '.', '') = ${compactLower}
-            LIMIT 100
-          `
-        : await prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT id FROM Product
-            WHERE deletedAt IS NULL AND isListed = 1 AND hazardous = 0 AND loginOnly = 0
-              AND replace(replace(lower(catalogNumber), '-', ''), '.', '') = ${compactLower}
-            LIMIT 100
-          `
-      : await prisma.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM Product
-          WHERE deletedAt IS NULL
-            AND replace(replace(lower(catalogNumber), '-', ''), '.', '') = ${compactLower}
-          LIMIT 100
-        `;
-    const variantRows = scope === 'storefront'
-      ? canViewLoginOnly
-        ? await prisma.$queryRaw<Array<{ productId: string }>>`
-            SELECT DISTINCT v.productId AS productId
-            FROM ProductVariant v
-            INNER JOIN Product p ON p.id = v.productId
-            WHERE v.isActive = 1 AND p.deletedAt IS NULL AND p.isListed = 1 AND p.hazardous = 0
-              AND replace(replace(lower(v.catalogNumber), '-', ''), '.', '') = ${compactLower}
-            LIMIT 100
-          `
-        : await prisma.$queryRaw<Array<{ productId: string }>>`
-            SELECT DISTINCT v.productId AS productId
-            FROM ProductVariant v
-            INNER JOIN Product p ON p.id = v.productId
-            WHERE v.isActive = 1 AND p.deletedAt IS NULL AND p.isListed = 1 AND p.hazardous = 0 AND p.loginOnly = 0
-              AND replace(replace(lower(v.catalogNumber), '-', ''), '.', '') = ${compactLower}
-            LIMIT 100
-          `
-      : await prisma.$queryRaw<Array<{ productId: string }>>`
-          SELECT DISTINCT v.productId AS productId
-          FROM ProductVariant v
-          INNER JOIN Product p ON p.id = v.productId
-          WHERE v.isActive = 1 AND p.deletedAt IS NULL
-            AND replace(replace(lower(v.catalogNumber), '-', ''), '.', '') = ${compactLower}
-          LIMIT 100
-        `;
-    return [...new Set([
-      ...productRows.map((row) => row.id),
-      ...variantRows.map((row) => row.productId),
-    ])];
-  } catch {
-    return [];
-  }
+  canViewLoginOnly: boolean,
+): Omit<FtsQueryFilters, 'matchQuery'> {
+  const brands = normalizeSearchList(getSelectedFacetValues(params, 'brand').flatMap(getDbBrandQueryValues));
+  const categoryValues = params.category?.trim() ? getCategoryQueryValues(params.category) : undefined;
+  const subcategory = params.subcategory?.trim();
+  const subcategoryValues = subcategory
+    ? (Object.hasOwn(Object.prototype, subcategory) ? [subcategory] : getSubcategoryQueryValues(subcategory))
+    : undefined;
+  const catalogNumbers = normalizeSearchList(params.catalogNumbers);
+
+  return {
+    scope,
+    canViewLoginOnly,
+    ...(brands.length ? { brands } : {}),
+    ...(categoryValues?.length ? { categoryValues } : {}),
+    ...(subcategoryValues?.length ? { subcategoryValues } : {}),
+    ...(params.inStockOnly ? { inStockOnly: true } : {}),
+    ...(params.promotion ? { promotion: true } : {}),
+    ...(catalogNumbers.length ? { catalogNumbers } : {}),
+    ...(params.target?.trim() ? { target: params.target.trim() } : {}),
+  };
+}
+
+function hasComplexPrismaFilters(params: ProductSearchParams, extraWhere?: Prisma.ProductWhereInput): boolean {
+  return Boolean(params.subBrand?.trim() || hasVocabularyFacets(params) || extraWhere);
 }
 
 /**
- * Resolve storefront keyword query in multi-stage cascade:
- * 1a) Core fields + strict CD boundaries (for CAS/CD/catalog/bio-target queries)
- * 1b) Full fields including long text + broad CD fallback
- * 2a) Compact hyphen/dot-insensitive catalog number fallback
- * 2b) Dictionary spell correction + AND
+ * Resolve storefront keyword query in multi-stage FTS5-first cascade:
+ * 1a) FTS5 core columns (sku, title, brand, taxonomy, spec) with standardized tokens & concepts
+ * 1b) FTS5 full columns including long text (description, productUsage)
+ * 2)  Dictionary spell correction + FTS5
  * 3)  Graceful multi-token relaxation (dropping unmatched modifiers or relaxing to OR)
- * Admin scope stays strict (multi-token AND only, no fuzzy/relaxation).
+ * Falls back cleanly to Prisma LIKE only when the sidecar FTS5 index is unavailable
+ * or a broad query (>2500 hits) carries Prisma-only complex filters.
  */
 export async function resolveStorefrontSearchPlan(
   params: ProductSearchParams,
@@ -791,16 +719,26 @@ export async function resolveStorefrontSearchPlan(
     };
   }
 
-  const probeVocabulary = hasVocabularyFacets(params)
-    ? await prepareProductFacetVocabulary({ ...params, keyword: undefined }, scope, true, true, undefined, canViewLoginOnly)
-    : undefined;
+  const complexFilters = hasComplexPrismaFilters(params, extraWhere);
+  const ftsReady = ensureSearchIndexSynced();
+  const ftsBaseFilters = ftsReady ? buildFtsScalarFilters(params, scope, canViewLoginOnly) : undefined;
 
-  const countFor = (
+  let cachedProbeVocabulary: FacetVocabulary | undefined | null = null;
+  const getProbeVocabulary = async () => {
+    if (cachedProbeVocabulary !== null) return cachedProbeVocabulary;
+    cachedProbeVocabulary = hasVocabularyFacets(params)
+      ? await prepareProductFacetVocabulary({ ...params, keyword: undefined }, scope, true, true, undefined, canViewLoginOnly)
+      : undefined;
+    return cachedProbeVocabulary;
+  };
+
+  const countViaPrisma = async (
     tokens: readonly ParsedSearchToken[],
     tokenCombine: 'and' | 'or' = 'and',
     overrideExtra: Pick<KeywordSearchOverride, 'includeLongText' | 'strictCdBoundary' | 'forcedProductIds'> = {},
   ) => {
-    const base = buildProductSearchWhere(params, scope, probeVocabulary, {
+    const vocabulary = await getProbeVocabulary();
+    const base = buildProductSearchWhere(params, scope, vocabulary, {
       tokens,
       tokenCombine,
       ...overrideExtra,
@@ -808,45 +746,82 @@ export async function resolveStorefrontSearchPlan(
     return prisma.product.count({ where: combineExtraWhere(base, extraWhere) });
   };
 
-  const preferCoreFirst = parsed.tokens.some(
-    (token) => token.kind === 'cas' || token.kind === 'cd' || token.kind === 'catalog',
-  ) || parsed.tokens.every((token) => /^[\x00-\x7Fαβγδκ]+$/.test(token.normalized));
+  type StageProbe = {
+    total: number;
+    forcedProductIds?: string[];
+    ftsMatchQuery?: string;
+    includeLongText: boolean;
+  };
 
-  // Stage 1a: core identity fields + strict CD boundaries for structured/bio queries
-  if (preferCoreFirst) {
-    const coreCount = await countFor(parsed.tokens, 'and', {
-      includeLongText: false,
-      strictCdBoundary: true,
-    });
-    if (coreCount > 0) {
-      return {
-        parsed,
-        tokens: parsed.tokens,
-        tokenCombine: 'and',
-        includeLongText: false,
-        strictCdBoundary: true,
-        total: coreCount,
-        searchMeta: {
-          originalQuery: rawKeyword,
-          matchMode: 'exact',
-        },
-      };
+  const probeTokens = async (
+    tokens: readonly ParsedSearchToken[],
+    combine: 'and' | 'or',
+    includeLongText: boolean,
+    rawForNegation?: string,
+  ): Promise<StageProbe> => {
+    if (ftsReady && ftsBaseFilters) {
+      const matchQuery = buildFtsMatchQuery(tokens, {
+        mode: 'storefront',
+        includeLongText,
+        combine,
+        rawQuery: rawForNegation,
+      });
+      if (matchQuery) {
+        const fts = querySearchIndexFts({
+          ...ftsBaseFilters,
+          matchQuery,
+          maxIds: MAX_PRISMA_FORCED_IDS,
+        });
+        if (fts) {
+          if (fts.total === 0) return { total: 0, includeLongText };
+          if (fts.matchedIds) {
+            if (!complexFilters) {
+              return {
+                total: fts.total,
+                forcedProductIds: fts.matchedIds,
+                ftsMatchQuery: matchQuery,
+                includeLongText,
+              };
+            }
+            const verifiedCount = await countViaPrisma(tokens, combine, {
+              includeLongText,
+              forcedProductIds: fts.matchedIds,
+            });
+            return {
+              total: verifiedCount,
+              ...(verifiedCount > 0 ? { forcedProductIds: fts.matchedIds } : {}),
+              includeLongText,
+            };
+          }
+          // Broad FTS match (> maxIds)
+          if (!complexFilters) {
+            return {
+              total: fts.total,
+              ftsMatchQuery: matchQuery,
+              includeLongText,
+            };
+          }
+          // Broad match + complex Prisma-only filters: let Prisma handle accurately
+        }
+      }
     }
-  }
 
-  // Stage 1b: full fields including description/productUsage + broad CD fallback
-  const exactCount = await countFor(parsed.tokens, 'and', {
-    includeLongText: true,
-    strictCdBoundary: false,
-  });
-  if (exactCount > 0) {
+    const total = await countViaPrisma(tokens, combine, { includeLongText });
+    return { total, includeLongText };
+  };
+
+  // Stage 1a: core identity columns (sku, title, brand, taxonomy, spec)
+  const coreHit = await probeTokens(parsed.tokens, 'and', false, rawKeyword);
+  if (coreHit.total > 0) {
     return {
       parsed,
       tokens: parsed.tokens,
       tokenCombine: 'and',
-      includeLongText: true,
-      strictCdBoundary: false,
-      total: exactCount,
+      includeLongText: false,
+      strictCdBoundary: true,
+      ...(coreHit.forcedProductIds ? { forcedProductIds: coreHit.forcedProductIds } : {}),
+      ...(coreHit.ftsMatchQuery ? { ftsMatchQuery: coreHit.ftsMatchQuery } : {}),
+      total: coreHit.total,
       searchMeta: {
         originalQuery: rawKeyword,
         matchMode: 'exact',
@@ -854,43 +829,31 @@ export async function resolveStorefrontSearchPlan(
     };
   }
 
-  // Stage 2a: compact hyphen/dot-insensitive catalog number lookup (e.g. BAHA00001A -> BAHA-00001-A)
-  if (parsed.tokens.length === 1 && parsed.tokens[0].kind === 'catalog' && parsed.tokens[0].normalized.length >= 5) {
-    const compact = parsed.tokens[0].normalized.replace(/[-.\s]/g, '').toLowerCase();
-    const compactIds = await findCompactCatalogProductIds(compact, scope, canViewLoginOnly);
-    if (compactIds.length > 0) {
-      const compactCount = await countFor(parsed.tokens, 'and', {
-        includeLongText: false,
-        strictCdBoundary: false,
-        forcedProductIds: compactIds,
-      });
-      if (compactCount > 0) {
-        return {
-          parsed,
-          tokens: parsed.tokens,
-          tokenCombine: 'and',
-          includeLongText: false,
-          strictCdBoundary: false,
-          forcedProductIds: compactIds,
-          total: compactCount,
-          searchMeta: {
-            originalQuery: rawKeyword,
-            matchMode: 'exact',
-          },
-        };
-      }
-    }
+  // Stage 1b: full columns including description / productUsage
+  const fullHit = await probeTokens(parsed.tokens, 'and', true, rawKeyword);
+  if (fullHit.total > 0) {
+    return {
+      parsed,
+      tokens: parsed.tokens,
+      tokenCombine: 'and',
+      includeLongText: true,
+      strictCdBoundary: false,
+      ...(fullHit.forcedProductIds ? { forcedProductIds: fullHit.forcedProductIds } : {}),
+      ...(fullHit.ftsMatchQuery ? { ftsMatchQuery: fullHit.ftsMatchQuery } : {}),
+      total: fullHit.total,
+      searchMeta: {
+        originalQuery: rawKeyword,
+        matchMode: 'exact',
+      },
+    };
   }
 
-  // Stage 2b: dictionary spell correction
+  // Stage 2: dictionary spell correction (e.g. "gbico血清" -> "Gibco 血清")
   const dictionary = await getSearchDictionaryTerms();
   const { correctedTokens, corrections, changed } = correctSearchTokens(parsed.tokens, dictionary);
   if (changed) {
-    const correctedCount = await countFor(correctedTokens, 'and', {
-      includeLongText: true,
-      strictCdBoundary: false,
-    });
-    if (correctedCount > 0) {
+    const correctedHit = await probeTokens(correctedTokens, 'and', true);
+    if (correctedHit.total > 0) {
       const effectiveQuery = correctedTokens.map((token) => token.raw).join(' ');
       return {
         parsed,
@@ -898,7 +861,9 @@ export async function resolveStorefrontSearchPlan(
         tokenCombine: 'and',
         includeLongText: true,
         strictCdBoundary: false,
-        total: correctedCount,
+        ...(correctedHit.forcedProductIds ? { forcedProductIds: correctedHit.forcedProductIds } : {}),
+        ...(correctedHit.ftsMatchQuery ? { ftsMatchQuery: correctedHit.ftsMatchQuery } : {}),
+        total: correctedHit.total,
         searchMeta: {
           originalQuery: rawKeyword,
           effectiveQuery,
@@ -914,26 +879,21 @@ export async function resolveStorefrontSearchPlan(
   const candidateTokens = changed ? correctedTokens : parsed.tokens;
   let suggestions: string[] = [];
   if (candidateTokens.length >= 2) {
-    const counts = await Promise.all(
-      candidateTokens.map((token) =>
-        countFor([token], 'and', { includeLongText: true, strictCdBoundary: token.kind === 'cd' }),
-      ),
+    const tokenHits = await Promise.all(
+      candidateTokens.map((token) => probeTokens([token], 'and', true)),
     );
     const matchedTokens: ParsedSearchToken[] = [];
     const droppedTokens: ParsedSearchToken[] = [];
     candidateTokens.forEach((token, idx) => {
-      if (counts[idx] > 0) matchedTokens.push(token);
+      if (tokenHits[idx].total > 0) matchedTokens.push(token);
       else droppedTokens.push(token);
     });
 
     suggestions = matchedTokens.slice(0, 5).map((token) => token.raw);
 
     if (matchedTokens.length >= 2 && droppedTokens.length >= 1) {
-      const subsetCount = await countFor(matchedTokens, 'and', {
-        includeLongText: true,
-        strictCdBoundary: false,
-      });
-      if (subsetCount > 0) {
+      const subsetHit = await probeTokens(matchedTokens, 'and', true);
+      if (subsetHit.total > 0) {
         const effectiveQuery = matchedTokens.map((token) => token.raw).join(' ');
         return {
           parsed,
@@ -941,7 +901,9 @@ export async function resolveStorefrontSearchPlan(
           tokenCombine: 'and',
           includeLongText: true,
           strictCdBoundary: false,
-          total: subsetCount,
+          ...(subsetHit.forcedProductIds ? { forcedProductIds: subsetHit.forcedProductIds } : {}),
+          ...(subsetHit.ftsMatchQuery ? { ftsMatchQuery: subsetHit.ftsMatchQuery } : {}),
+          total: subsetHit.total,
           searchMeta: {
             originalQuery: rawKeyword,
             effectiveQuery,
@@ -957,10 +919,10 @@ export async function resolveStorefrontSearchPlan(
 
     if (matchedTokens.length >= 1) {
       const combine: 'and' | 'or' = matchedTokens.length > 1 ? 'or' : 'and';
-      const relaxedCount = matchedTokens.length === 1
-        ? counts[candidateTokens.indexOf(matchedTokens[0])]
-        : await countFor(matchedTokens, 'or', { includeLongText: true, strictCdBoundary: false });
-      if (relaxedCount > 0) {
+      const relaxedHit = matchedTokens.length === 1
+        ? tokenHits[candidateTokens.indexOf(matchedTokens[0])]
+        : await probeTokens(matchedTokens, 'or', true);
+      if (relaxedHit.total > 0) {
         const effectiveQuery = matchedTokens.map((token) => token.raw).join(' ');
         return {
           parsed,
@@ -968,7 +930,9 @@ export async function resolveStorefrontSearchPlan(
           tokenCombine: combine,
           includeLongText: true,
           strictCdBoundary: false,
-          total: relaxedCount,
+          ...(relaxedHit.forcedProductIds ? { forcedProductIds: relaxedHit.forcedProductIds } : {}),
+          ...(relaxedHit.ftsMatchQuery ? { ftsMatchQuery: relaxedHit.ftsMatchQuery } : {}),
+          total: relaxedHit.total,
           searchMeta: {
             originalQuery: rawKeyword,
             effectiveQuery,
@@ -1073,14 +1037,21 @@ function scoreProductRelevance(
       ));
     if (exactSku) score += 1000;
     else if (
-      row.catalogNumber.toLowerCase().startsWith(queryLower) ||
-      equalsCI(row.casNumber, queryLower)
+      equalsCI(row.casNumber, queryLower) ||
+      (
+        row.catalogNumber.toLowerCase().startsWith(queryLower) &&
+        (
+          tokens.some((token) => token.kind === 'catalog' || token.kind === 'cas') ||
+          (queryLower.length >= 4 && !isBoundedMediaAbbreviation(queryLower))
+        )
+      )
     ) {
       score += 600;
     }
 
-    if (includesCI(row.name, queryLower)) {
-      const hasBoundary = matchesWordBoundary(row.name, parsed.normalized, CD_DIGIT_END_RE.test(parsed.normalized));
+    const cleanNameForScore = stripLeadingCatalogPrefix(row.name, row.catalogNumber);
+    if (includesCI(cleanNameForScore, queryLower)) {
+      const hasBoundary = matchesWordBoundary(cleanNameForScore, parsed.normalized, CD_DIGIT_END_RE.test(parsed.normalized));
       score += hasBoundary ? 320 : 60;
     }
   }
@@ -1186,6 +1157,19 @@ function scoreProductRelevance(
     score += Math.round(120 * (matchedTokenCount / tokens.length));
   }
 
+  const hasMediaAbbrQuery = tokens.some(
+    (token) => token.kind === 'word' && (token.variants.length > 0 ? token.variants : [token.normalized]).some(isBoundedMediaAbbreviation),
+  );
+  if (hasMediaAbbrQuery) {
+    if (MEDIA_CORE_FORM_RE.test(row.name) || row.category === '微生物学') {
+      score += 350;
+    } else if (MEDIA_LIQUID_WATER_RE.test(row.name)) {
+      score += 310;
+    } else {
+      score -= 100;
+    }
+  }
+
   const available = row.inStock && row.stockQuantity !== 0;
   if (available) {
     score += parsed.preferInStock ? 60 : 25;
@@ -1228,6 +1212,58 @@ export class ProductSearchService {
     }
 
     if (scope === 'admin') {
+      const adminKeyword = params.keyword?.trim();
+      const complexAdmin = hasComplexPrismaFilters(params, options.extraWhere);
+      if (adminKeyword && ensureSearchIndexSynced()) {
+        const parsedAdmin = parseNaturalLanguageQuery(adminKeyword);
+        const adminMatch = buildFtsMatchQuery(parsedAdmin.tokens, {
+          mode: 'admin',
+          includeLongText: true,
+        });
+        if (adminMatch) {
+          const adminFts = querySearchIndexFts({
+            ...buildFtsScalarFilters(params, 'admin', true),
+            matchQuery: adminMatch,
+            ...(complexAdmin ? { maxIds: MAX_PRISMA_FORCED_IDS } : { page, limit, sort: params.sort }),
+          });
+          if (adminFts && adminFts.total > 0) {
+            if (!complexAdmin && adminFts.pageIds) {
+              const unordered = adminFts.pageIds.length
+                ? await prisma.product.findMany({
+                  where: { id: { in: adminFts.pageIds } },
+                  select: PRODUCT_ADMIN_LIST_SELECT,
+                })
+                : [];
+              const byId = new Map(unordered.map((row) => [row.id, row]));
+              const ordered = adminFts.pageIds
+                .map((id) => byId.get(id))
+                .filter((row): row is Prisma.ProductGetPayload<{ select: typeof PRODUCT_ADMIN_LIST_SELECT }> => Boolean(row));
+              return {
+                products: ordered.map((row) => ({ ...row, applications: safeParseStringArray(row.applications), reactivity: safeParseStringArray(row.reactivity) })),
+                pagination: { page, limit, total: adminFts.total, totalPages: Math.ceil(adminFts.total / limit) },
+              };
+            }
+            if (complexAdmin && adminFts.matchedIds?.length) {
+              const override: KeywordSearchOverride = {
+                tokens: parsedAdmin.tokens,
+                forcedProductIds: adminFts.matchedIds,
+              };
+              const vocabulary = await prepareProductFacetVocabulary(params, scope, true, true, override);
+              const baseWhere = buildProductSearchWhere(params, scope, vocabulary, override);
+              const where = combineExtraWhere(baseWhere, options.extraWhere);
+              const [rows, total] = await Promise.all([
+                prisma.product.findMany({ where, skip: (page - 1) * limit, take: limit, orderBy: searchOrder(params.sort), select: PRODUCT_ADMIN_LIST_SELECT }),
+                prisma.product.count({ where }),
+              ]);
+              return {
+                products: rows.map((row) => ({ ...row, applications: safeParseStringArray(row.applications), reactivity: safeParseStringArray(row.reactivity) })),
+                pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+              };
+            }
+          }
+        }
+      }
+
       const vocabulary = await prepareProductFacetVocabulary(params, scope, true, true);
       const baseWhere = buildProductSearchWhere(params, scope, vocabulary);
       const where = combineExtraWhere(baseWhere, options.extraWhere);
@@ -1242,6 +1278,7 @@ export class ProductSearchService {
     }
 
     const plan = await resolveStorefrontSearchPlan(params, scope, options.extraWhere, canViewLoginOnly);
+    const complexStorefront = hasComplexPrismaFilters(params, options.extraWhere);
     const keywordOverride: KeywordSearchOverride | undefined = params.keyword?.trim()
       ? {
         tokens: plan.tokens,
@@ -1251,57 +1288,106 @@ export class ProductSearchService {
         ...(plan.forcedProductIds?.length ? { forcedProductIds: plan.forcedProductIds } : {}),
       }
       : undefined;
-    const vocabulary = await prepareProductFacetVocabulary(params, scope, true, true, keywordOverride, canViewLoginOnly);
-    const baseWhere = buildProductSearchWhere(params, scope, vocabulary, keywordOverride, canViewLoginOnly);
-    const where = combineExtraWhere(baseWhere, options.extraWhere);
-    const total = plan.total ?? await prisma.product.count({ where });
 
+    let total = plan.total;
     let rawRows: StorefrontListRow[];
-    const shouldRankByRelevance = Boolean(
-      keywordOverride &&
-      plan.tokens.length > 0 &&
-      (!params.sort || params.sort === 'relevance') &&
-      total > 0 &&
-      total <= RELEVANCE_SCORE_LIMIT,
-    );
 
-    if (total === 0) {
-      rawRows = [];
-    } else if (shouldRankByRelevance) {
-      const candidates = await prisma.product.findMany({
-        where,
-        select: PRODUCT_RELEVANCE_SELECT,
+    // Fast path for broad FTS5 queries (> 2,500 hits) without Prisma-only complex filters:
+    // paginate directly in SQLite FTS5 + catalog.Product join without scanning via Prisma LIKE.
+    if (
+      plan.ftsMatchQuery &&
+      !plan.forcedProductIds?.length &&
+      !complexStorefront &&
+      (total === undefined || total > 0)
+    ) {
+      const ftsPage = querySearchIndexFts({
+        ...buildFtsScalarFilters(params, scope, canViewLoginOnly),
+        matchQuery: plan.ftsMatchQuery,
+        maxIds: 0,
+        page,
+        limit,
+        sort: params.sort,
       });
-      const ranked = candidates
-        .map((row) => ({
-          row,
-          score: scoreProductRelevance(row, plan.parsed, plan.tokens),
-        }))
-        .sort((a, b) =>
-          b.score - a.score ||
-          Number(b.row.inStock && b.row.stockQuantity !== 0) - Number(a.row.inStock && a.row.stockQuantity !== 0) ||
-          b.row.createdAt.getTime() - a.row.createdAt.getTime() ||
-          a.row.id.localeCompare(b.row.id),
-        );
-      const pageIds = ranked.slice((page - 1) * limit, page * limit).map((entry) => entry.row.id);
-      if (pageIds.length === 0) {
-        rawRows = [];
+      if (ftsPage) {
+        total = ftsPage.total;
+        const pageIds = ftsPage.pageIds ?? [];
+        if (pageIds.length === 0) {
+          rawRows = [];
+        } else {
+          const unordered = await prisma.product.findMany({
+            where: { id: { in: pageIds } },
+            select: STOREFRONT_LIST_SELECT,
+          });
+          const byId = new Map(unordered.map((row) => [row.id, row]));
+          rawRows = pageIds.map((id) => byId.get(id)).filter((row): row is StorefrontListRow => Boolean(row));
+        }
       } else {
-        const unordered = await prisma.product.findMany({
-          where: { id: { in: pageIds } },
-          select: STOREFRONT_LIST_SELECT,
-        });
-        const byId = new Map(unordered.map((row) => [row.id, row]));
-        rawRows = pageIds.map((id) => byId.get(id)).filter((row): row is StorefrontListRow => Boolean(row));
+        const vocabulary = await prepareProductFacetVocabulary(params, scope, true, true, keywordOverride, canViewLoginOnly);
+        const baseWhere = buildProductSearchWhere(params, scope, vocabulary, keywordOverride, canViewLoginOnly);
+        const where = combineExtraWhere(baseWhere, options.extraWhere);
+        total = await prisma.product.count({ where });
+        rawRows = total === 0
+          ? []
+          : await prisma.product.findMany({
+            where,
+            skip: (page - 1) * limit,
+            take: limit,
+            orderBy: searchOrder(params.sort),
+            select: STOREFRONT_LIST_SELECT,
+          });
       }
     } else {
-      rawRows = await prisma.product.findMany({
-        where,
-        skip: (page - 1) * limit,
-        take: limit,
-        orderBy: searchOrder(params.sort),
-        select: STOREFRONT_LIST_SELECT,
-      });
+      const vocabulary = await prepareProductFacetVocabulary(params, scope, true, true, keywordOverride, canViewLoginOnly);
+      const baseWhere = buildProductSearchWhere(params, scope, vocabulary, keywordOverride, canViewLoginOnly);
+      const where = combineExtraWhere(baseWhere, options.extraWhere);
+      total = total ?? await prisma.product.count({ where });
+
+      const shouldRankByRelevance = Boolean(
+        keywordOverride &&
+        plan.tokens.length > 0 &&
+        (!params.sort || params.sort === 'relevance') &&
+        total > 0 &&
+        total <= RELEVANCE_SCORE_LIMIT,
+      );
+
+      if (total === 0) {
+        rawRows = [];
+      } else if (shouldRankByRelevance) {
+        const candidates = await prisma.product.findMany({
+          where,
+          select: PRODUCT_RELEVANCE_SELECT,
+        });
+        const ranked = candidates
+          .map((row) => ({
+            row,
+            score: scoreProductRelevance(row, plan.parsed, plan.tokens),
+          }))
+          .sort((a, b) =>
+            b.score - a.score ||
+            Number(b.row.inStock && b.row.stockQuantity !== 0) - Number(a.row.inStock && a.row.stockQuantity !== 0) ||
+            b.row.createdAt.getTime() - a.row.createdAt.getTime() ||
+            a.row.id.localeCompare(b.row.id),
+          );
+        const pageIds = ranked.slice((page - 1) * limit, page * limit).map((entry) => entry.row.id);
+        if (pageIds.length === 0) {
+          rawRows = [];
+        } else {
+          const unordered = await prisma.product.findMany({
+            where: { id: { in: pageIds } },
+            select: STOREFRONT_LIST_SELECT,
+          });
+          const byId = new Map(unordered.map((row) => [row.id, row]));
+          rawRows = pageIds.map((id) => byId.get(id)).filter((row): row is StorefrontListRow => Boolean(row));
+        }
+      } else {
+        rawRows = await prisma.product.findMany({
+          where,
+          skip: (page - 1) * limit,
+          take: limit,
+          orderBy: searchOrder(params.sort),
+          select: STOREFRONT_LIST_SELECT,
+        });
+      }
     }
 
     const rows = rawRows.map(({ inventoryAccounts, ...row }) => ({
