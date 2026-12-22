@@ -489,7 +489,7 @@ function SupplierEditDrawer({
       onClose={onClose}
       title={isEditing ? `编辑供应商 · ${supplier?.name ?? ''}` : '新增供应商'}
       subtitle="统一维护供应商档案、品牌/子品牌供货协议与共享联系人。"
-      width="xl"
+      width="2xl"
       footer={
         <>
           <button
@@ -1094,48 +1094,74 @@ function SupplierEditDrawer({
               )}
 
               {permissions.canWrite && (
-                <div className="grid grid-cols-1 gap-2 border-t border-[var(--brand-color-hairline)] pt-3 sm:grid-cols-4">
-                  <input
-                    type="text"
-                    value={ctName}
-                    onChange={(e) => setCtName(e.target.value)}
-                    placeholder="联系人姓名 *"
-                    aria-label="联系人姓名"
-                    className={`px-2.5 py-1.5 text-xs ${uiSurfaces.input} ${workbenchControl}`}
-                  />
-                  <input
-                    type="email"
-                    value={ctEmail}
-                    onChange={(e) => setCtEmail(e.target.value)}
-                    placeholder="邮箱"
-                    aria-label="联系人邮箱"
-                    className={`px-2.5 py-1.5 text-xs ${uiSurfaces.input} ${workbenchControl}`}
-                  />
-                  <input
-                    type="text"
-                    value={ctPhone}
-                    onChange={(e) => setCtPhone(e.target.value)}
-                    placeholder="电话"
-                    aria-label="联系人电话"
-                    className={`px-2.5 py-1.5 text-xs tabular-nums ${uiSurfaces.input} ${workbenchControl}`}
-                  />
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={ctQq}
-                      onChange={(e) => setCtQq(e.target.value)}
-                      placeholder="QQ"
-                      aria-label="联系人QQ"
-                      className={`min-w-0 flex-1 px-2.5 py-1.5 text-xs tabular-nums ${uiSurfaces.input} ${workbenchControl}`}
-                    />
+                <div className="space-y-2.5 border-t border-[var(--brand-color-hairline)] pt-3">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor={`${formId}-ct-name`} className={`mb-1 block text-xs ${uiSurfaces.textSecondary}`}>
+                        联系人姓名 <span className="text-[var(--brand-color-error-text)]">*</span>
+                      </label>
+                      <input
+                        id={`${formId}-ct-name`}
+                        type="text"
+                        value={ctName}
+                        onChange={(e) => setCtName(e.target.value)}
+                        placeholder="如：张经理"
+                        aria-label="联系人姓名"
+                        className={`w-full px-2.5 py-1.5 text-xs ${uiSurfaces.input} ${workbenchControl}`}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`${formId}-ct-email`} className={`mb-1 block text-xs ${uiSurfaces.textSecondary}`}>
+                        邮箱
+                      </label>
+                      <input
+                        id={`${formId}-ct-email`}
+                        type="email"
+                        value={ctEmail}
+                        onChange={(e) => setCtEmail(e.target.value)}
+                        placeholder="name@company.com"
+                        aria-label="联系人邮箱"
+                        className={`w-full px-2.5 py-1.5 text-xs ${uiSurfaces.input} ${workbenchControl}`}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`${formId}-ct-phone`} className={`mb-1 block text-xs ${uiSurfaces.textSecondary}`}>
+                        电话
+                      </label>
+                      <input
+                        id={`${formId}-ct-phone`}
+                        type="text"
+                        value={ctPhone}
+                        onChange={(e) => setCtPhone(e.target.value)}
+                        placeholder="手机号或座机"
+                        aria-label="联系人电话"
+                        className={`w-full px-2.5 py-1.5 text-xs tabular-nums ${uiSurfaces.input} ${workbenchControl}`}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`${formId}-ct-qq`} className={`mb-1 block text-xs ${uiSurfaces.textSecondary}`}>
+                        QQ
+                      </label>
+                      <input
+                        id={`${formId}-ct-qq`}
+                        type="text"
+                        value={ctQq}
+                        onChange={(e) => setCtQq(e.target.value)}
+                        placeholder="可选，填写 QQ 号"
+                        aria-label="联系人QQ"
+                        className={`w-full px-2.5 py-1.5 text-xs tabular-nums ${uiSurfaces.input} ${workbenchControl}`}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
                     <button
                       type="button"
                       onClick={() => void handleAddContact()}
                       disabled={ctSaving}
-                      className={`${uiSurfaces.button} ${workbenchControl} shrink-0 gap-1`}
+                      className={`${uiSurfaces.button} ${workbenchControl} gap-1.5`}
                     >
                       <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                      添加
+                      添加联系人
                     </button>
                   </div>
                 </div>

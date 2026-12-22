@@ -7,7 +7,7 @@ import { AdminConfirmDialog } from './AdminConfirmDialog';
 import { WorkbenchPortal, useWorkbenchDialog } from './workbench-dialog';
 import { workbenchBadgeText, workbenchControl, workbenchSelected } from './workbench-styles';
 
-export type AdminDrawerWidth = 'md' | 'lg' | 'xl';
+export type AdminDrawerWidth = 'md' | 'lg' | 'xl' | '2xl';
 export type AdminDrawerCloseSource = 'backdrop' | 'button' | 'escape';
 
 export type AdminDrawerTab = {
@@ -34,7 +34,7 @@ export type AdminDrawerProps = {
   children?: ReactNode;
 };
 
-const drawerWidths: Record<AdminDrawerWidth, string> = { md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-xl' };
+const drawerWidths: Record<AdminDrawerWidth, string> = { md: 'max-w-md', lg: 'max-w-lg', xl: 'max-w-xl', '2xl': 'max-w-3xl' };
 
 function DrawerPanel({
   title,
