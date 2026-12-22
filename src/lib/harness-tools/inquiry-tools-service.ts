@@ -4,6 +4,8 @@ import { writeAuditLog } from '@/lib/audit';
 import { isUniqueConstraintError } from '@/lib/checkout-idempotency';
 import { reviewCommerceLinesWithCatalog } from '@/lib/commerce-line-catalog';
 import { reviewCommerceLines } from '@/lib/commerce-line-review';
+import { formatBrandDiscountKey } from '@/lib/discount-brand-catalog';
+import { loadBrandCostDiscounts, lookupBrandCostSummary } from '@/lib/discount-brand-cost';
 import {
   buildFeedbackSummaryMap,
   emptyFeedbackSummary,
@@ -759,6 +761,42 @@ export async function previewInquiryQuoteForHarness(
 
   const allErrors = [...preliminaryReview.errors, ...catalogReview.errors];
   const allWarnings = [...preliminaryReview.warnings, ...catalogReview.warnings];
+
+  // Phase 3A：服务端内部核对报价是否低于品牌/子品牌日常基准（不含任何底价或敏感词，自动拦截无人值守发布）
+  if (reviewableLines.length > 0 && db.supplierBrandAgreement) {
+    const productIds = [...new Set(reviewableLines.map((l) => l.productId).filter((id): id is string => Boolean(id)))];
+    const variantIds = [...new Set(reviewableLines.map((l) => l.variantId).filter((id): id is string => Boolean(id)))];
+    const [costMap, prods, vars] = await Promise.all([
+      loadBrandCostDiscounts(db),
+      productIds.length > 0
+        ? db.product.findMany({ where: { id: { in: productIds } }, select: { id: true, brand: true, subBrand: true, originalPrice: true } })
+        : Promise.resolve([]),
+      variantIds.length > 0
+        ? db.productVariant.findMany({ where: { id: { in: variantIds } }, select: { id: true, originalPrice: true } })
+        : Promise.resolve([]),
+    ]);
+    const prodById = new Map(prods.map((p) => [p.id, p]));
+    const varById = new Map(vars.map((v) => [v.id, v]));
+    for (const line of reviewableLines) {
+      const prod = line.productId ? prodById.get(line.productId) : undefined;
+      if (!prod) continue;
+      const origPrice = line.variantId ? varById.get(line.variantId)?.originalPrice : prod.originalPrice;
+      if (typeof origPrice !== 'number' || !Number.isFinite(origPrice) || origPrice <= 0) continue;
+      const brandKey = formatBrandDiscountKey(prod.brand, prod.subBrand);
+      const summary = lookupBrandCostSummary(costMap, brandKey);
+      if (!summary) continue;
+      if (line.unitPrice / origPrice + 1e-9 < summary.regularCostRate) {
+        allWarnings.push({
+          code: 'unit_price_below_regular_floor',
+          severity: 'warning',
+          field: 'unitPrice',
+          lineId: line.inquiryItemId,
+          index: line.index,
+          message: '报价低于该品牌日常核算下限，请人工复核后再发布报价。',
+        });
+      }
+    }
+  }
   const pricedSubtotal = Math.round(
     lines.reduce((sum, line) => sum + (line.lineTotal ?? 0), 0) * 100,
   ) / 100;

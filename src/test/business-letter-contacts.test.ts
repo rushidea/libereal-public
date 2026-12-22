@@ -33,6 +33,7 @@ describe('private business correspondence directory', () => {
     db.exec('DROP TABLE IF EXISTS BusinessLetterDraft; DROP TABLE IF EXISTS BusinessLetterTemplate; DROP TABLE IF EXISTS BusinessLetterContact;');
     db.exec(readFileSync('prisma/migrations/20261117010000_business_letter_templates/migration.sql', 'utf8'));
     db.exec(readFileSync('prisma/migrations/20261117020000_business_letter_contacts/migration.sql', 'utf8'));
+    db.exec('ALTER TABLE "BusinessLetterContact" ADD COLUMN "supplierId" TEXT; CREATE INDEX "BusinessLetterContact_supplierId_idx" ON "BusinessLetterContact"("supplierId");');
   });
   beforeEach(() => {
     const db = getTestDb(); db.exec('DELETE FROM BusinessLetterDraft; DELETE FROM BusinessLetterTemplate; DELETE FROM BusinessLetterContact;');

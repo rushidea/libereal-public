@@ -136,8 +136,25 @@ describe('AdminDiscountsPage workbench', () => {
         return Response.json({
           brands: ['Abcam', 'Thermo Fisher', 'Thermo Fisher > Fisher BioReagents', 'Thermo Fisher > Invitrogen'],
           brandCostDiscounts: {
-            Abcam: { minCostRate: 0.52, maxCostRate: 0.6, pricedSkuCount: 3, basis: 'originalPrice' },
-            'Thermo Fisher > Fisher BioReagents': { minCostRate: 0.55, maxCostRate: 0.55, pricedSkuCount: 2, basis: 'originalPrice' },
+            Abcam: {
+              regularCostRate: 0.52,
+              minCostRate: 0.52,
+              maxCostRate: 0.68,
+              aboveRegularCount: 2,
+              pricedSkuCount: 5,
+              basis: 'originalPrice',
+              source: 'catalog_regular',
+            },
+            'Thermo Fisher > Fisher BioReagents': {
+              regularCostRate: 0.55,
+              minCostRate: 0.55,
+              maxCostRate: 0.55,
+              aboveRegularCount: 0,
+              pricedSkuCount: 2,
+              basis: 'originalPrice',
+              source: 'agreement',
+              supplierName: '示例优供',
+            },
           },
         });
       }
@@ -156,10 +173,12 @@ describe('AdminDiscountsPage workbench', () => {
     expect(await screen.findByText('VIP 实验室')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '编辑模板 VIP 实验室' }));
 
-    // Column header and cost discount values
+    // Column header and regular cost discount values + outlier hint
     expect(await screen.findByRole('columnheader', { name: '成本折扣' })).toBeInTheDocument();
-    expect(screen.getByText('0.52–0.6（最高 6折）')).toBeInTheDocument();
+    expect(screen.getByText('0.52（5.2折）')).toBeInTheDocument();
+    expect(screen.getByText('另有 2 款偏高（最高 0.68）')).toBeInTheDocument();
     expect(screen.getByText('0.55（5.5折）')).toBeInTheDocument();
+    expect(screen.getByText('协议')).toBeInTheDocument();
 
     // Parent brand with sub-brands must be disabled
     expect(screen.getByLabelText('Thermo Fisher 折扣率（请按子品牌设置）')).toBeDisabled();
@@ -168,7 +187,7 @@ describe('AdminDiscountsPage workbench', () => {
     const abcamInput = screen.getByLabelText('Abcam 折扣率');
     fireEvent.change(abcamInput, { target: { value: '0.5' } });
     expect(abcamInput).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByText('低于成本 0.6')).toBeInTheDocument();
+    expect(screen.getByText('低于成本 0.52')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '保存模板' })).not.toBeInTheDocument();
 
     const holdBtn = screen.getByRole('button', { name: /长按保存（低于成本）/ });
@@ -176,13 +195,13 @@ describe('AdminDiscountsPage workbench', () => {
     fireEvent.click(holdBtn);
     expect(requests.filter((r) => r.method === 'PUT')).toHaveLength(0);
 
-    // Fix Abcam back to safe rate -> normal save button returns
-    fireEvent.change(abcamInput, { target: { value: '0.65' } });
+    // Fix Abcam back to safe rate (above regular 0.52 even if below outlier 0.68) -> normal save button returns
+    fireEvent.change(abcamInput, { target: { value: '0.6' } });
     expect(screen.getByRole('button', { name: '保存模板' })).toBeInTheDocument();
 
-    // Lower unified rate to 0.52: Abcam is already covered (0.65), only Fisher BioReagents (0.55) is uncovered
+    // Lower unified rate to 0.50: Abcam is already covered (0.6), only Fisher BioReagents (0.55) is uncovered
     const unifiedInput = screen.getByLabelText('统一折扣率');
-    fireEvent.change(unifiedInput, { target: { value: '0.52' } });
+    fireEvent.change(unifiedInput, { target: { value: '0.5' } });
     expect(screen.getByText(/统一折扣率低于 1 个未单独配置品牌\/子品牌的成本折扣/)).toBeInTheDocument();
     expect(screen.getByText(/Thermo Fisher > Fisher BioReagents（成本 0.55）/)).toBeInTheDocument();
 

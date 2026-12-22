@@ -54,20 +54,21 @@ function formatCostRate(rate: number): string {
 
 function formatCostDiscountText(summary: BrandCostDiscountSummary | null): string {
   if (!summary) return '—';
-  if (Math.abs(summary.maxCostRate - summary.minCostRate) < 0.001) {
-    return `${formatCostRate(summary.maxCostRate)}（${formatFoldLabel(summary.maxCostRate)}）`;
-  }
-  return `${formatCostRate(summary.minCostRate)}–${formatCostRate(summary.maxCostRate)}（最高 ${formatFoldLabel(summary.maxCostRate)}）`;
+  return `${formatCostRate(summary.regularCostRate)}（${formatFoldLabel(summary.regularCostRate)}）`;
 }
 
 function formatCostDiscountTitle(summary: BrandCostDiscountSummary | null): string | undefined {
   if (!summary) return undefined;
-  const basisLabel = summary.basis === 'originalPrice'
-    ? '目录价'
-    : summary.basis === 'price'
-      ? '市场价'
-      : '目录价/市场价';
-  return `基于 ${summary.pricedSkuCount} 个含进货价商品按${basisLabel}核算`;
+  if (summary.source === 'agreement') {
+    const parts = [summary.supplierName ? `优先供应商：${summary.supplierName}` : '来源：供应商协议'];
+    if (summary.catalogVersion) parts.push(`版本：${summary.catalogVersion}`);
+    if (summary.validUntil) parts.push(`有效期至：${summary.validUntil.slice(0, 10)}`);
+    return parts.join(' · ');
+  }
+  const rangeText = Math.abs(summary.maxCostRate - summary.minCostRate) < 0.001
+    ? `${formatCostRate(summary.regularCostRate)}`
+    : `${formatCostRate(summary.minCostRate)}–${formatCostRate(summary.maxCostRate)}`;
+  return `基于 ${summary.pricedSkuCount} 个非促销商品按目录价核算（区间 ${rangeText}）`;
 }
 
 function groupCatalogBrandKeys(catalogBrands: string[]): string[] {
@@ -500,7 +501,32 @@ function TemplateEditDrawer({
                             className={`px-3 py-2 tabular-nums ${uiSurfaces.textSecondary}`}
                             title={isParentWithSubs ? '含子品牌，按子品牌独立核算' : formatCostDiscountTitle(costSummary)}
                           >
-                            {isParentWithSubs ? '按子品牌核算' : formatCostDiscountText(costSummary)}
+                            {isParentWithSubs ? (
+                              '按子品牌核算'
+                            ) : (
+                              <div className="space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>{formatCostDiscountText(costSummary)}</span>
+                                  {costSummary?.source === 'agreement' && (
+                                    <span className={uiSurfaces.badgeSuccess}>协议</span>
+                                  )}
+                                  {costSummary?.source === 'catalog_regular' && (
+                                    <span className={uiSurfaces.badge}>日常</span>
+                                  )}
+                                  <Link
+                                    href={`/admin/suppliers?brand=${encodeURIComponent(field.brand)}`}
+                                    className={`text-[11px] underline ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}
+                                  >
+                                    维护
+                                  </Link>
+                                </div>
+                                {costSummary && costSummary.aboveRegularCount > 0 && (
+                                  <p className={`text-[11px] tabular-nums ${uiSurfaces.textSecondary}`}>
+                                    另有 {costSummary.aboveRegularCount} 款偏高（最高 {formatCostRate(costSummary.maxCostRate)}）
+                                  </p>
+                                )}
+                              </div>
+                            )}
                           </td>
                           <td className="px-3 py-1.5">
                             {isParentWithSubs ? (

@@ -178,16 +178,40 @@ describe('Wave 3A discount-templates & coupons API routes', () => {
     void mocks;
   });
 
-  it('aggregates brand cost discounts with sub-brand isolation and tax basis conversion', async () => {
+  it('aggregates regular brand cost discounts with sub-brand isolation, promo exclusion, variant denominator fix, and tax conversion', async () => {
     const db = getTestDb();
     db.prepare(`
-      INSERT INTO Product (id, catalogNumber, name, brand, subBrand, price, originalPrice, costPrice, cost_tax_basis, cost_vat_rate, createdAt, updatedAt)
+      INSERT INTO Product (id, catalogNumber, name, brand, subBrand, price, originalPrice, promotionalPrice, promotion, costPrice, cost_tax_basis, cost_vat_rate, createdAt, updatedAt)
       VALUES
-        ('p-cost-1', 'AB-101', '含税低成本', 'Abcam', NULL, 200, 1000, 520, 'included', NULL, datetime('now'), datetime('now')),
-        ('p-cost-2', 'AB-102', '未税高成本', 'Abcam', NULL, 200, 1000, 500, 'excluded', 0.13, datetime('now'), datetime('now')),
-        ('p-cost-skip', 'AB-103', '未税缺税率', 'Abcam', NULL, 200, 1000, 900, 'excluded', NULL, datetime('now'), datetime('now')),
-        ('p-sub-1', 'TF-001', '子品牌A', 'Thermo Fisher', 'Fisher BioReagents', 500, 1000, 600, 'included', NULL, datetime('now'), datetime('now')),
-        ('p-sub-2', 'TF-002', '子品牌B', 'Thermo Fisher', 'Invitrogen', 500, 1000, 480, 'included', NULL, datetime('now'), datetime('now'))
+        ('p-cost-1', 'AB-101', '含税常规1', 'Abcam', NULL, 200, 1000, NULL, 0, 520, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-2', 'AB-102', '含税常规2', 'Abcam', NULL, 200, 1000, NULL, 0, 521, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-3', 'AB-103', '含税偏高单品', 'Abcam', NULL, 200, 1000, NULL, 0, 680, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-promo-flag', 'AB-104', '促销标记排除', 'Abcam', NULL, 200, 1000, NULL, 1, 900, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-promo-price', 'AB-105', '促销价排除', 'Abcam', NULL, 200, 1000, 400, 0, 900, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-promo-link', 'AB-106', '活动绑定排除', 'Abcam', NULL, 200, 1000, NULL, 0, 950, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-skip', 'AB-107', '未税缺税率', 'Abcam', NULL, 200, 1000, NULL, 0, 900, 'excluded', NULL, datetime('now'), datetime('now')),
+        ('p-cost-noparentorig', 'AB-108', '无目录价不回退市场价', 'Abcam', NULL, 800, NULL, NULL, 0, 700, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-var-parent', 'TF-VP', '多规格父商品', 'Thermo Fisher', 'Invitrogen', 100, 100, NULL, 0, NULL, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-sub-1', 'TF-001', '子品牌A', 'Thermo Fisher', 'Fisher BioReagents', 500, 1000, NULL, 0, 500, 'excluded', 0.13, datetime('now'), datetime('now')),
+        ('p-sub-2', 'TF-002', '子品牌B', 'Thermo Fisher', 'Invitrogen', 500, 1000, NULL, 0, 480, 'included', NULL, datetime('now'), datetime('now'))
+    `).run();
+
+    // Variant without its own originalPrice MUST NOT divide by parent's small-pack originalPrice (100)
+    db.prepare(`
+      INSERT INTO ProductVariant (id, productId, catalogNumber, spec, price, originalPrice, costPrice, cost_tax_basis, isActive)
+      VALUES
+        ('v-bad-denom', 'p-var-parent', 'TF-VP-L', '500mL', 800, NULL, 180, 'included', 1),
+        ('v-good-denom', 'p-var-parent', 'TF-VP-S', '100mL', 400, 500, 240, 'included', 1)
+    `).run();
+
+    // Active PromotionProduct link excludes p-cost-promo-link
+    db.prepare(`
+      INSERT INTO Promotion (id, name, type, value, status, startsAt, endsAt, updatedAt)
+      VALUES ('promo-active-1', '年终活动', 'discount_rate', 0.7, 'active', datetime('now', '-1 day'), datetime('now', '+1 day'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO PromotionProduct (id, promotionId, productId, variantId, groupKey)
+      VALUES ('pp-1', 'promo-active-1', 'p-cost-promo-link', NULL, 'main')
     `).run();
 
     const res = await brandsGET();
@@ -195,17 +219,23 @@ describe('Wave 3A discount-templates & coupons API routes', () => {
     const json = await res.json();
     expect(json.brands).toContain('Thermo Fisher > Fisher BioReagents');
     expect(json.brands).toContain('Thermo Fisher > Invitrogen');
-    // Abcam: 520/1000=0.52 and (500*1.13)/1000=0.565; p-cost-skip ignored
+    // Abcam: [0.52, 0.521, 0.68] -> 0.01 bucket mode 0.52 has 2/3 >= 50%, 1 SKU above regular (0.68)
     expect(json.brandCostDiscounts.Abcam).toEqual({
+      regularCostRate: 0.52,
       minCostRate: 0.52,
-      maxCostRate: 0.565,
-      pricedSkuCount: 2,
+      maxCostRate: 0.68,
+      aboveRegularCount: 1,
+      pricedSkuCount: 3,
       basis: 'originalPrice',
+      source: 'catalog_regular',
     });
     // Sub-brands must not roll up into parent brand
     expect(json.brandCostDiscounts['Thermo Fisher']).toBeUndefined();
-    expect(json.brandCostDiscounts['Thermo Fisher > Fisher BioReagents'].maxCostRate).toBe(0.6);
-    expect(json.brandCostDiscounts['Thermo Fisher > Invitrogen'].maxCostRate).toBe(0.48);
+    // Fisher BioReagents: 500 * 1.13 / 1000 = 0.565
+    expect(json.brandCostDiscounts['Thermo Fisher > Fisher BioReagents'].regularCostRate).toBe(0.57);
+    // Invitrogen: v-bad-denom ignored, samples [240/500=0.48, 480/1000=0.48]
+    expect(json.brandCostDiscounts['Thermo Fisher > Invitrogen'].regularCostRate).toBe(0.48);
+    expect(json.brandCostDiscounts['Thermo Fisher > Invitrogen'].pricedSkuCount).toBe(2);
   });
 
   it('rejects parent brand discount when sub-brands exist, enforces confirmBelowCost, and checks unified rate only on uncovered brands', async () => {

@@ -1472,6 +1472,7 @@ model ProductVariant {
 
 model BusinessLetterContact {
   id String @id
+  supplierId String?
   companyName String
   contactName String
   salutation String @default("")
@@ -1487,6 +1488,51 @@ model BusinessLetterContact {
   updatedBy String
 
   @@index([companyName, contactName])
+  @@index([supplierId])
+}
+
+model Supplier {
+  id              String   @id @default(cuid())
+  name            String   @unique
+  code            String?  @unique
+  supplierType    String   @default("distributor") // manufacturer | authorized_agent | distributor | platform
+  status          String   @default("active")      // active | inactive
+  region          String?
+  websiteUrl      String?  // 仅允许 http(s)://
+  paymentTerms    String?  // 仅授权后台可见，严禁进入 Harness supplyMeta
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  brandAgreements SupplierBrandAgreement[]
+
+  @@index([status, name])
+}
+
+model SupplierBrandAgreement {
+  id                      String    @id @default(cuid())
+  supplierId              String
+  brandKey                String    // 标准品牌/子品牌键（如 "Abcam" 或 "Thermo Fisher > Invitrogen"）
+  isPrimary               Boolean   @default(false)      // true = 优先供应商，false = 备选供应商
+  priorityOrder           Int       @default(1)          // 1=优先，2=第一备选…
+  status                  String    @default("active")   // active | inactive
+  supplyScope             String    @default("full")     // full = 全线常规产品 | partial = 部分品类/指定范围
+  scopeNote               String?   // 仅后台可见，不进入云端 supplyMeta
+  regularCostDiscountRate Float?    // 日常协议成本折扣（0 < rate <= 2，不含促销，pricing.write + MFA 门控）
+  costTaxBasis            String    @default("included") // included | excluded
+  costVatRate             Float?    // 0 <= vat <= 1；excluded 时必填
+  catalogVersion          String?   // 可选：协议/价目表版本备注（不存商品明细）
+  catalogUrl              String?   // 可选：参考链接，仅允许 http(s)://
+  validFrom               DateTime?
+  validUntil              DateTime?
+  leadTimeNote            String?
+  paymentTerms            String?   // 仅授权后台可见
+  notes                   String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  supplier                Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierId, brandKey])
+  @@index([brandKey, isPrimary, priorityOrder, status])
 }
 
 model Brand {

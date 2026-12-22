@@ -584,6 +584,71 @@ export function getTestDb(): Database.Database {
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS Supplier (
+      id TEXT PRIMARY KEY,
+      name TEXT UNIQUE NOT NULL,
+      code TEXT UNIQUE,
+      supplierType TEXT NOT NULL DEFAULT 'distributor',
+      status TEXT NOT NULL DEFAULT 'active',
+      region TEXT,
+      websiteUrl TEXT,
+      paymentTerms TEXT,
+      notes TEXT,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS Supplier_status_name_idx ON Supplier(status, name);
+    CREATE TABLE IF NOT EXISTS SupplierBrandAgreement (
+      id TEXT PRIMARY KEY,
+      supplierId TEXT NOT NULL,
+      brandKey TEXT NOT NULL,
+      isPrimary INTEGER NOT NULL DEFAULT 0,
+      priorityOrder INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'active',
+      supplyScope TEXT NOT NULL DEFAULT 'full',
+      scopeNote TEXT,
+      regularCostDiscountRate REAL,
+      costTaxBasis TEXT NOT NULL DEFAULT 'included',
+      costVatRate REAL,
+      catalogVersion TEXT,
+      catalogUrl TEXT,
+      validFrom DATETIME,
+      validUntil DATETIME,
+      leadTimeNote TEXT,
+      paymentTerms TEXT,
+      notes TEXT,
+      createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME NOT NULL,
+      FOREIGN KEY (supplierId) REFERENCES Supplier(id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS SupplierBrandAgreement_supplierId_brandKey_key
+      ON SupplierBrandAgreement(supplierId, brandKey);
+    CREATE INDEX IF NOT EXISTS SupplierBrandAgreement_brandKey_isPrimary_priorityOrder_status_idx
+      ON SupplierBrandAgreement(brandKey, isPrimary, priorityOrder, status);
+    CREATE UNIQUE INDEX IF NOT EXISTS SupplierBrandAgreement_active_primary_brandKey_idx
+      ON SupplierBrandAgreement(brandKey)
+      WHERE isPrimary = 1 AND status = 'active';
+    CREATE TABLE IF NOT EXISTS BusinessLetterContact (
+      id TEXT PRIMARY KEY,
+      supplierId TEXT,
+      companyName TEXT NOT NULL,
+      contactName TEXT NOT NULL,
+      salutation TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      qq TEXT NOT NULL DEFAULT '',
+      brandIds TEXT NOT NULL DEFAULT '[]',
+      notes TEXT NOT NULL DEFAULT '',
+      sourceReference TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 0,
+      revision INTEGER NOT NULL DEFAULT 1,
+      updatedAt TEXT NOT NULL,
+      updatedBy TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS BusinessLetterContact_companyName_contactName_idx
+      ON BusinessLetterContact(companyName, contactName);
+    CREATE INDEX IF NOT EXISTS BusinessLetterContact_supplierId_idx
+      ON BusinessLetterContact(supplierId);
     CREATE TABLE IF NOT EXISTS ProductCategory (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -1249,6 +1314,9 @@ export function clearAllTables(db: Database.Database) {
     DELETE FROM ProductImage;
     DELETE FROM Product;
     DELETE FROM ProductCategory;
+    DELETE FROM BusinessLetterContact;
+    DELETE FROM SupplierBrandAgreement;
+    DELETE FROM Supplier;
     DELETE FROM Brand;
     DELETE FROM "Order";
     DELETE FROM Inquiry;
