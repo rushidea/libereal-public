@@ -241,7 +241,7 @@ function PointsPageContent() {
           <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <p>
             <span className="font-medium">温馨提示：</span>
-            所有实物会员礼均为盲盒形式。
+            实物会员礼不指定具体品牌和款式，具体发货商品以当时合作供应商实际供货为准。
           </p>
         </div>
 

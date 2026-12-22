@@ -18,11 +18,11 @@ export type LegalDocumentSeed = {
   sortOrder: number;
 };
 
-/** 律师审定文书默认配置（与 docs/legal 目录 PDF 对应） */
+/** 合规与商事文书默认配置（PDF 源文件位于 docs/legal/，由 Private overlay 注入） */
 export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   {
     id: 'site-privacy',
-    version: '2026-12-17',
+    version: '2026-12-21',
     title: '隐私政策',
     category: 'site',
     kind: 'site',
@@ -37,7 +37,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'site-terms',
-    version: '2026-12-17',
+    version: '2026-12-21',
     title: '网站使用条款',
     category: 'site',
     kind: 'site',
@@ -52,7 +52,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'site-sales-terms',
-    version: '2026-12-17',
+    version: '2026-12-21',
     title: '销售条款和条件',
     category: 'site',
     kind: 'site',
@@ -66,13 +66,28 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
     sortOrder: 3,
   },
   {
+    id: 'site-cookies',
+    version: '2026-12-21',
+    title: 'Cookie 政策',
+    category: 'site',
+    kind: 'site',
+    sitePath: '/cookies',
+    description: '列明维持登录、安全校验、设备适配与自有客服所需的 Cookie 及本地存储。',
+    published: true,
+    requireRegister: false,
+    requireCheckout: false,
+    showOnLegalPage: true,
+    showOnOpenPlatform: false,
+    sortOrder: 4,
+  },
+  {
     id: 'index',
-    version: '2026-06-30',
+    version: '2026-12-21',
     title: '商事文书总索引',
     category: 'index',
     kind: 'pdf',
     fileName: '00-文书总索引',
-    description: '律师审定文书清单与使用说明。',
+    description: '商事文书模板清单、适用场景与使用说明。',
     published: true,
     requireRegister: false,
     requireCheckout: false,
@@ -82,7 +97,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'supplier-agreement',
-    version: '2026-07-17',
+    version: '2026-12-21',
     title: '供应商合作协议',
     category: 'contract',
     kind: 'pdf',
@@ -97,7 +112,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'brand-authorization',
-    version: '2026-06-30',
+    version: '2026-12-21',
     title: '品牌授权书模板',
     category: 'contract',
     kind: 'pdf',
@@ -112,7 +127,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'customer-purchase',
-    version: '2026-07-17.3',
+    version: '2026-12-21',
     title: '客户采购协议',
     category: 'contract',
     kind: 'pdf',
@@ -142,7 +157,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'distribution',
-    version: '2026-06-30',
+    version: '2026-12-21',
     title: '经销分销协议',
     category: 'contract',
     kind: 'pdf',
@@ -157,7 +172,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'nda',
-    version: '2026-06-30',
+    version: '2026-12-21',
     title: '保密协议（NDA）',
     category: 'contract',
     kind: 'pdf',
@@ -172,7 +187,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'attachment-price',
-    version: '2026-06-30',
+    version: '2026-12-21',
     title: '价格确认单模板',
     category: 'attachment',
     kind: 'pdf',
@@ -187,12 +202,12 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'attachment-qualification',
-    version: '2026-06-30',
+    version: '2026-12-21',
     title: '资质文件提交清单',
     category: 'attachment',
     kind: 'pdf',
     fileName: '附件B-资质文件提交清单',
-    description: '合作前资质材料汇总（生产/经销/进口）。',
+    description: '合作前资质材料汇总（生产/经销/进口/危化与管控品）。',
     published: true,
     requireRegister: false,
     requireCheckout: false,
@@ -202,7 +217,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'attachment-dealer-auth',
-    version: '2026-06-30',
+    version: '2026-12-21',
     title: '经销商授权委托书模板',
     category: 'attachment',
     kind: 'pdf',
@@ -217,7 +232,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'attachment-quote',
-    version: '2026-07-17.2',
+    version: '2026-12-21',
     title: '报价单模板',
     category: 'attachment',
     kind: 'pdf',
@@ -232,7 +247,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'sop-esign',
-    version: '2026-06-30',
+    version: '2026-12-21',
     title: '电子合同签署流程 SOP',
     category: 'sop',
     kind: 'pdf',
@@ -247,7 +262,7 @@ export const LEGAL_DOCUMENT_SEEDS: LegalDocumentSeed[] = [
   },
   {
     id: 'sop-lawyer-review',
-    version: '2026-06-30',
+    version: '2026-12-21',
     title: '大额合作律师审核机制',
     category: 'sop',
     kind: 'pdf',
