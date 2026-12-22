@@ -388,4 +388,106 @@ describe('natural-language & typo-tolerant storefront search', () => {
     const byTnfa = await ProductSearchService.search({ keyword: 'TNFa' });
     expect(byTnfa.products[0].catalogNumber).toBe('SYN-TNFA-1');
   });
+
+  it('bridges microbiology media abbreviations and enforces word boundaries against noise', async () => {
+    const db = getTestDb();
+    const insert = db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, category, subcategory, target, aliases, price, inStock, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 100, 1, datetime('now'), datetime('now'))
+    `);
+    // PDA / Potato Dextrose family + noise
+    insert.run('pda-no-agar', 'SYN-BL3282A', 'SYN-BL3282A PDA培养基(不含琼脂)', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('pda-agar', 'SYN-BL3283A', 'SYN-BL3283A PDA培养基(含琼脂)', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('pda-both', 'SYN-BM0015A', 'SYN-BM0015A 马铃薯葡萄糖琼脂(PDA)', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('pda-hb', 'SYN-HB0233', '马铃薯葡萄糖琼脂', '青岛海博', '微生物学', '干粉培养基', null, null);
+    insert.run('pda-hb-chl', 'SYN-HB0233-5', '马铃薯葡萄糖琼脂(含氯霉素)', '青岛海博', '微生物学', '干粉培养基', null, null);
+    insert.run('pda-mpda', 'SYN-HB9153', '改良马铃薯葡萄糖琼脂（mPDA)', '青岛海博', '微生物学', '干粉培养基', null, null);
+    insert.run('pd-water', 'SYN-BM0104A', 'SYN-BM0104A 马铃薯葡萄糖水（PD水）', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('noise-ntpdase', 'SYN-14481S', 'CD39/NTPDase 1 Rabbit mAb', 'CST', '一抗', '单抗和重组抗体', 'CD39', 'TPDA');
+    insert.run('noise-gnpda1', 'SYN-GNPDA1', 'GNPDA1 Antibody', 'Abcepta', '一抗', '重组多抗和传统多抗', null, null);
+    insert.run('noise-pdap1', 'SYN-PDAP1', 'PDAP1 Antibody', 'CST', '一抗', '重组多抗和传统多抗', null, null);
+    insert.run('noise-cpda', 'SYN-CPDA1', 'CPDA-1抗凝剂(无菌)', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('noise-ypda', 'SYN-YPDA', 'YPDA培养基', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('noise-ppda', 'SYN-PPDA', 'cis-PPDA, NMDA antagonist', 'Abcam', '生化试剂', null, null, null);
+    insert.run('noise-cis-pda', 'SYN-CISPDA', '2,3 cis-Piperidine dicarboxylic acid (cis PDA)', 'Abcam', '生化试剂', null, null, null);
+    // PDB / LB / PCA / EMB / SDA / NA / BS / TB / BHI / FTG / CT-SMAC + noise
+    insert.run('pdb-brush', 'BS-PDB-120', 'BS-PDB-120 培养皿刷小号', 'Biosharp', '合成材料', '细胞培养耗材', null, null);
+    insert.run('lb-media', 'SYN-BL1056A', 'SYN-BL1056A LB液体培养基（干粉）', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('lb-centrifuge', 'LB-CM-G18R', '高速冷冻离心机', 'LABGIC', '仪器设备', '离心机', null, null);
+    insert.run('pca-real', 'SYN-HB0101', '平板计数琼脂（PCA）', '青岛海博', '微生物学', '干粉培养基', null, null);
+    insert.run('pca-en', 'SYN-PCA-EN', 'Plate Count Agar', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('noise-pcar', 'SYN-PCAR', 'PCAR Antibody', 'Abcepta', '一抗', null, null, null);
+    insert.run('emb-hb', 'SYN-HB0107', '伊红美蓝琼脂', '青岛海博', '微生物学', '干粉培养基', null, null);
+    insert.run('emb-bs', 'SYN-BM0011A', 'SYN-BM0011A 伊红美蓝琼脂(EMB)', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('sda-bs', 'SYN-BM0094A', 'SYN-BM0094A 沙氏葡萄糖琼脂培养基(沙氏琼脂)', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('sda-hb', 'SYN-HB0235', '沙氏琼脂培养基（含氯霉素）', '青岛海博', '微生物学', '干粉培养基', null, null);
+    insert.run('noise-sdad1', 'SYN-SDAD1', 'SDAD1 Antibody', 'Abcepta', '一抗', null, null, null);
+    insert.run('na-hb', 'SYN-HB0109', '营养琼脂', '青岛海博', '微生物学', '干粉培养基', null, null);
+    insert.run('noise-nacl', 'SYN-NACL', 'NaCl 氯化钠', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('noise-rna', 'SYN-RNA', 'RNA提取试剂盒', 'Biosharp', '分子生物学', null, null, null);
+    insert.run('bs-media', 'SYN-BS-AGAR', '亚硫酸铋琼脂', '青岛海博', '微生物学', '干粉培养基', null, null);
+    insert.run('noise-bsa', 'SYN-BSA', 'BSA 牛血清白蛋白', 'Biosharp', '生化试剂', null, null, null);
+    insert.run('tb-media', 'SYN-BL1176A', 'SYN-BL1176A TB培养基粉剂(Terrific Broth)', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('noise-tbe', 'SYN-TBE', 'TBE电泳缓冲液', 'Biosharp', '化学试剂', null, null, null);
+    insert.run('bhi-hb', 'SYN-HB8297-1', '脑心浸液肉汤', '青岛海博', '微生物学', '干粉培养基', null, null);
+    insert.run('ftg-hb', 'SYN-HB5190-5', '硫乙醇酸盐流体培养基', '青岛海博', '微生物学', '干粉培养基', null, null);
+    insert.run('ct-smac-hb', 'SYN-HBPM08', '改良山梨醇麦康凯琼脂平板', '青岛海博', '微生物学', '即用型培养基', null, null);
+
+    // 1. pda / PDA finds all PDA & 马铃薯葡萄糖 products, excludes NTPDase/GNPDA1/PDAP1/CPDA-1/YPDA/cis-PPDA
+    const pdaRes = await ProductSearchService.search({ keyword: 'pda', limit: 20 });
+    const pdaSkus = pdaRes.products.map((product) => product.catalogNumber);
+    expect(pdaSkus).toEqual(expect.arrayContaining([
+      'SYN-BL3282A', 'SYN-BL3283A', 'SYN-BM0015A', 'SYN-HB0233', 'SYN-HB0233-5', 'SYN-HB9153', 'SYN-BM0104A',
+    ]));
+    for (const noiseSku of ['SYN-14481S', 'SYN-GNPDA1', 'SYN-PDAP1', 'SYN-CPDA1', 'SYN-YPDA', 'SYN-PPDA']) {
+      expect(pdaSkus).not.toContain(noiseSku);
+    }
+    // PD水 ranks after PDA培养基 and 马铃薯葡萄糖琼脂
+    const pdWaterIdx = pdaSkus.indexOf('SYN-BM0104A');
+    expect(pdWaterIdx).toBeGreaterThan(pdaSkus.indexOf('SYN-BL3282A'));
+    expect(pdWaterIdx).toBeGreaterThan(pdaSkus.indexOf('SYN-HB0233'));
+    expect(pdWaterIdx).toBeGreaterThan(pdaSkus.indexOf('SYN-HB9153'));
+
+    // 2. Direct searches for YPDA and CPDA-1 still succeed
+    const ypdaRes = await ProductSearchService.search({ keyword: 'YPDA' });
+    expect(ypdaRes.products.map((product) => product.catalogNumber)).toEqual(['SYN-YPDA']);
+    const cpdaRes = await ProductSearchService.search({ keyword: 'CPDA-1' });
+    expect(cpdaRes.products.map((product) => product.catalogNumber)).toEqual(['SYN-CPDA1']);
+
+    // 3. 马铃薯葡萄糖培养基 finds both Biosharp PDA培养基 and Haibo 马铃薯葡萄糖琼脂
+    const chineseMediaRes = await ProductSearchService.search({ keyword: '马铃薯葡萄糖培养基', limit: 20 });
+    expect(chineseMediaRes.products.map((product) => product.catalogNumber)).toEqual(expect.arrayContaining([
+      'SYN-BL3282A', 'SYN-BL3283A', 'SYN-HB0233', 'SYN-HB0233-5', 'SYN-HB9153',
+    ]));
+
+    // 4. PDB hits PD水 and skips BS-PDB-120 brush
+    const pdbRes = await ProductSearchService.search({ keyword: 'PDB' });
+    expect(pdbRes.products.map((product) => product.catalogNumber)).toEqual(['SYN-BM0104A']);
+
+    // 5. LB hits LB media and skips LABGIC LB-CM-G18R centrifuge; direct LB-CM still works
+    const lbRes = await ProductSearchService.search({ keyword: 'LB' });
+    expect(lbRes.products.map((product) => product.catalogNumber)).toEqual(['SYN-BL1056A']);
+    const lbSkuRes = await ProductSearchService.search({ keyword: 'LB-CM' });
+    expect(lbSkuRes.products.map((product) => product.catalogNumber)).toEqual(['LB-CM-G18R']);
+
+    // 6. Other microbiology abbreviations match cross-brand names without substring noise
+    expect((await ProductSearchService.search({ keyword: 'PCA' })).products.map((p) => p.catalogNumber).sort())
+      .toEqual(['SYN-HB0101', 'SYN-PCA-EN']);
+    expect((await ProductSearchService.search({ keyword: 'EMB' })).products.map((p) => p.catalogNumber).sort())
+      .toEqual(['SYN-BM0011A', 'SYN-HB0107']);
+    expect((await ProductSearchService.search({ keyword: 'SDA' })).products.map((p) => p.catalogNumber).sort())
+      .toEqual(['SYN-BM0094A', 'SYN-HB0235']);
+    expect((await ProductSearchService.search({ keyword: 'NA' })).products.map((p) => p.catalogNumber))
+      .toEqual(['SYN-HB0109']);
+    expect((await ProductSearchService.search({ keyword: 'BS' })).products.map((p) => p.catalogNumber))
+      .toEqual(['SYN-BS-AGAR']);
+    expect((await ProductSearchService.search({ keyword: 'TB' })).products.map((p) => p.catalogNumber))
+      .toEqual(['SYN-BL1176A']);
+    expect((await ProductSearchService.search({ keyword: 'BHI' })).products.map((p) => p.catalogNumber))
+      .toEqual(['SYN-HB8297-1']);
+    expect((await ProductSearchService.search({ keyword: 'FTG' })).products.map((p) => p.catalogNumber))
+      .toEqual(['SYN-HB5190-5']);
+    expect((await ProductSearchService.search({ keyword: 'CT-SMAC' })).products.map((p) => p.catalogNumber))
+      .toEqual(['SYN-HBPM08']);
+  });
 });

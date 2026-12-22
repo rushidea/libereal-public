@@ -543,7 +543,7 @@ async function buildFacetData(
   return { resolvedContext, facets };
 }
 
-const CACHE_VERSION = 'product-filters-v15-login-only';
+const CACHE_VERSION = 'product-filters-v16-media-abbr';
 const FILTER_TTL_MS = 30_000;
 
 async function cachedLegacyFilters(category?: string, subcategory?: string, canViewLoginOnly = false) {

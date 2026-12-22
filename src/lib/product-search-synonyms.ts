@@ -101,6 +101,46 @@ export const BIDIRECTIONAL_LAB_SYNONYMS: ReadonlyArray<readonly string[]> = [
   ['SDS', '十二烷基硫酸钠'],
   ['Tris', '三羟甲基氨基甲烷'],
 
+  // Microbiology & culture media (standard textbook/GB abbreviations <-> names)
+  ['PDA', '马铃薯葡萄糖', 'Potato Dextrose'],
+  ['PDB', 'PD水', '马铃薯葡萄糖水', 'Potato Dextrose Broth'],
+  ['PCA', '平板计数琼脂', 'Plate Count Agar'],
+  ['MPC', '乳平板计数琼脂'],
+  ['EMB', '伊红美蓝', 'Eosin Methylene Blue'],
+  ['SDA', '沙氏葡萄糖琼脂', '沙氏琼脂', 'Sabouraud Dextrose Agar'],
+  ['NA', '营养琼脂', 'Nutrient Agar'],
+  ['NB', '营养肉汤', 'Nutrient Broth'],
+  ['MAC', '麦康凯', 'MacConkey'],
+  ['CT-SMAC', '改良山梨醇麦康凯'],
+  ['XLD', '木糖赖氨酸脱氧胆盐'],
+  ['TTB', '四硫磺酸钠煌绿'],
+  ['SC', '亚硒酸盐胱氨酸'],
+  ['SF', '亚硒酸盐增菌液'],
+  ['BS', '亚硫酸铋琼脂'],
+  ['TSA', '胰蛋白胨大豆琼脂', '胰酪胨大豆琼脂', '大豆酪蛋白琼脂', 'Tryptic Soy Agar'],
+  ['TSB', '胰蛋白胨大豆肉汤', '胰酪胨大豆肉汤', '胰酪大豆胨液体培养基', 'Tryptic Soy Broth'],
+  ['FTG', '液体硫乙醇酸盐培养基', '硫乙醇酸盐流体培养基', 'Fluid Thioglycollate'],
+  ['BHI', '脑心浸出液', '脑心浸液', 'Brain Heart Infusion'],
+  ['BHIA', '脑心浸液琼脂', '脑心浸出液琼脂'],
+  ['BPW', '缓冲蛋白胨水', 'Buffered Peptone Water'],
+  ['APW', '碱性蛋白胨水', 'Alkaline Peptone Water'],
+  ['BGB', '亮绿乳糖胆盐'],
+  ['BGLB', '煌绿乳糖胆盐'],
+  ['EE肉汤', '肠道菌增菌肉汤', '煌绿胆盐葡萄糖肉汤'],
+  ['LST', '月桂基硫酸盐胰蛋白胨'],
+  ['TSI', '三糖铁'],
+  ['CMM', '庖肉培养基'],
+  ['VRBA', '结晶紫中性红胆盐琼脂'],
+  ['VRBGA', '结晶紫中性红胆盐葡萄糖琼脂'],
+  ['MYP', '甘露醇卵黄多粘菌素B琼脂'],
+  ['TSC', '胰胨-亚硫酸盐-环丝氨酸'],
+  ['TSSB', '胰酪胨大豆羊血琼脂'],
+  ['TPGYT', '胰蛋白胨葡萄糖酵母浸膏肉汤'],
+  ['PNCC', '蛋白胨-氯化钠-纤维二糖-多粘菌素E'],
+  ['DFI', '阪崎肠杆菌显色培养基'],
+  ['mCCDA', '改良CCD琼脂'],
+  ['TB', 'Terrific Broth'],
+
   // Lab consumables
   ['枪头', '吸头', '移液器吸头'],
   ['滤芯枪头', '滤芯吸头'],
@@ -162,6 +202,12 @@ const EXTRA_CJK_TERMS: readonly string[] = [
   '免疫荧光', '免疫沉淀', '酶联免疫', '流式细胞', '质粒提取', '提质粒',
   '分子量标准', '限制性内切酶', '反转录', '逆转录', '活性氧',
   '吉布科', '吉博科', '赛默飞', '艾博抗', '西格玛', '武汉三鹰', '近岸蛋白', '同仁化学',
+  '马铃薯葡萄糖', '平板计数琼脂', '平板计数', '乳平板计数', '伊红美蓝', '沙氏葡萄糖',
+  '沙氏琼脂', '沙氏', '营养琼脂', '营养肉汤', '麦康凯', '木糖赖氨酸', '脱氧胆盐',
+  '四硫磺酸钠', '亚硒酸盐', '亚硫酸铋', '胰蛋白胨', '胰酪胨', '大豆酪蛋白',
+  '硫乙醇酸盐', '脑心浸出液', '脑心浸液', '缓冲蛋白胨', '碱性蛋白胨', '亮绿乳糖',
+  '煌绿乳糖', '肠道菌增菌', '月桂基', '三糖铁', '庖肉培养基', '结晶紫', '甘露醇',
+  '羊血琼脂', '阪崎肠杆菌', '显色培养基', '琼脂', '肉汤',
   '优级', '特级', '南美', '巴西', '澳洲', '北美', '国产', '进口',
   '无菌', '滤芯', '灭菌', '无酶', '冻存', '冻干', '现货', '原装',
   '试剂盒', '一抗', '二抗', '单抗', '多抗', '内参', '抗体', '抗原',
@@ -216,6 +262,22 @@ export const DOMAIN_CJK_TERMS: readonly string[] = (() => {
 
   return [...set].sort((a, b) => b.length - a.length || a.localeCompare(b));
 })();
+
+/**
+ * Short ASCII microbiology/culture media abbreviations that must be matched on
+ * word boundaries in core identity fields (not as substrings inside gene names
+ * like NTPDase/GNPDA1/YPDA/SDAD1 or catalog prefixes like LB-CM-* / BS-PDB-*).
+ */
+export const BOUNDED_MEDIA_ABBREVIATIONS: ReadonlySet<string> = new Set([
+  'pda', 'pdb', 'pca', 'mpc', 'emb', 'sda', 'na', 'nb', 'mac', 'ct-smac',
+  'xld', 'ttb', 'sc', 'sf', 'bs', 'tsa', 'tsb', 'ftg', 'bhi', 'bhia',
+  'bpw', 'apw', 'bgb', 'bglb', 'lst', 'tsi', 'cmm', 'vrba', 'vrbga',
+  'myp', 'tsc', 'tssb', 'tpgyt', 'pncc', 'dfi', 'mccda', 'tb', 'lb', 'ypd', 'ypda', 'mrs',
+]);
+
+export function isBoundedMediaAbbreviation(term: string): boolean {
+  return BOUNDED_MEDIA_ABBREVIATIONS.has(term.trim().toLowerCase());
+}
 
 const SYNONYM_INDEX: Map<string, readonly string[]> = (() => {
   const index = new Map<string, Set<string>>();

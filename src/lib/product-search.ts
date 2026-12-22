@@ -12,6 +12,7 @@ import { getEphemeralStore, isRedisEphemeralStoreConfigured } from '@/lib/epheme
 import { getSelectedFacetValues, normalizeSearchList, type ProductSearchMeta, type ProductSearchParams, type ProductSearchResponse, type ProductSearchSort } from '@/lib/product-search-contract';
 import { correctSearchTokens, getSearchDictionaryTerms } from '@/lib/product-search-fuzzy';
 import { parseNaturalLanguageQuery, type ParsedSearchQuery, type ParsedSearchToken } from '@/lib/product-search-query';
+import { isBoundedMediaAbbreviation } from '@/lib/product-search-synonyms';
 import {
   expandApplicationQueryTokens,
   expandCanonicalApplicationFilterValues,
@@ -76,13 +77,17 @@ type SearchOptions = {
 const VARIANT_BRANDS = new Set(['CST']);
 const SEARCH_CACHE_TTL_MS = 30_000;
 const RELEVANCE_SCORE_LIMIT = 1500;
+const BOUNDED_MEDIA_CANDIDATE_LIMIT = 4000;
 const CD_DIGIT_END_RE = /^CD\d+$/i;
+const MEDIA_CORE_FORM_RE = /(?:培养基|琼脂|肉汤|平板|培养液|增菌液|agar|broth|medium|media)/i;
+const MEDIA_LIQUID_WATER_RE = /(?:蛋白胨水|葡萄糖水|pd水)/i;
 
 export type KeywordSearchOverride = {
   tokens: readonly ParsedSearchToken[];
   tokenCombine?: 'and' | 'or';
   includeLongText?: boolean;
   strictCdBoundary?: boolean;
+  strictMediaBoundary?: boolean;
   forcedProductIds?: readonly string[];
 };
 
@@ -92,6 +97,7 @@ export type StorefrontSearchPlan = {
   tokenCombine: 'and' | 'or';
   includeLongText: boolean;
   strictCdBoundary: boolean;
+  strictMediaBoundary?: boolean;
   forcedProductIds?: string[];
   total?: number;
   searchMeta?: ProductSearchMeta;
@@ -276,6 +282,7 @@ function buildCdBoundaryWhere(token: ParsedSearchToken, includeLongText: boolean
 type TokenWhereOptions = {
   includeLongText?: boolean;
   strictCdBoundary?: boolean;
+  strictMediaBoundary?: boolean;
 };
 
 function buildTokenWhere(token: ParsedSearchToken, options: TokenWhereOptions = {}): Prisma.ProductWhereInput {
@@ -285,7 +292,18 @@ function buildTokenWhere(token: ParsedSearchToken, options: TokenWhereOptions = 
   }
 
   const variants = token.variants.length > 0 ? token.variants : [token.normalized];
+  const strictMedia = Boolean(options.strictMediaBoundary && token.kind === 'word');
   const fieldMatches: Prisma.ProductWhereInput[] = variants.flatMap((variant): Prisma.ProductWhereInput[] => {
+    if (strictMedia && isBoundedMediaAbbreviation(variant)) {
+      return [
+        { name: { contains: variant } },
+        { target: { contains: variant } },
+        { aliases: { contains: variant } },
+        { category: { contains: variant } },
+        { subcategory: { contains: variant } },
+        { type: { contains: variant } },
+      ];
+    }
     const coreFields: Prisma.ProductWhereInput[] = [
       { name: { contains: variant } },
       { catalogNumber: { contains: variant } },
@@ -313,12 +331,15 @@ function buildTokenWhere(token: ParsedSearchToken, options: TokenWhereOptions = 
     return coreFields;
   });
 
-  if (token.isCodeLike || token.isLatinWord) {
+  const skuVariants = (token.isCodeLike || token.isLatinWord)
+    ? (strictMedia ? variants.filter((variant) => !isBoundedMediaAbbreviation(variant)) : variants)
+    : [];
+  if (skuVariants.length > 0) {
     fieldMatches.push({
       variants: {
         some: {
           isActive: true,
-          OR: variants.flatMap((variant): Prisma.ProductVariantWhereInput[] => [
+          OR: skuVariants.flatMap((variant): Prisma.ProductVariantWhereInput[] => [
             { catalogNumber: { contains: variant } },
             { spec: { contains: variant } },
           ]),
@@ -348,6 +369,7 @@ function createProductSearchWhere(
   const tokenWhereOptions: TokenWhereOptions = {
     includeLongText: keywordOverride?.includeLongText ?? true,
     strictCdBoundary: keywordOverride?.strictCdBoundary ?? false,
+    strictMediaBoundary: keywordOverride?.strictMediaBoundary ?? false,
   };
   const brands = normalizeSearchList(getSelectedFacetValues(params, 'brand').flatMap(getDbBrandQueryValues));
   const applications = getSelectedFacetValues(params, 'application');
@@ -812,6 +834,105 @@ export async function resolveStorefrontSearchPlan(
     (token) => token.kind === 'cas' || token.kind === 'cd' || token.kind === 'catalog',
   ) || parsed.tokens.every((token) => /^[\x00-\x7Fαβγδκ]+$/.test(token.normalized));
 
+  const hasBoundedMediaToken = parsed.tokens.some((token) =>
+    token.kind === 'word' &&
+    (token.variants.length > 0 ? token.variants : [token.normalized]).some(isBoundedMediaAbbreviation),
+  );
+
+  // Stage 1a (media abbreviations): filter short microbiology abbreviations on word boundaries
+  // in core identity fields so PDA skips NTPDase/GNPDA1/CPDA-1/YPDA and LB skips LB-CM-* SKUs.
+  if (hasBoundedMediaToken) {
+    const mediaWhere = combineExtraWhere(
+      buildProductSearchWhere(params, scope, probeVocabulary, {
+        tokens: parsed.tokens,
+        tokenCombine: 'and',
+        includeLongText: false,
+        strictCdBoundary: true,
+        strictMediaBoundary: true,
+      }, canViewLoginOnly),
+      extraWhere,
+    );
+    const coarseCount = await prisma.product.count({ where: mediaWhere });
+    if (coarseCount > 0 && coarseCount <= BOUNDED_MEDIA_CANDIDATE_LIMIT) {
+      const candidates = await prisma.product.findMany({
+        where: mediaWhere,
+        select: {
+          id: true,
+          name: true,
+          target: true,
+          aliases: true,
+          category: true,
+          subcategory: true,
+          type: true,
+          brand: true,
+          subBrand: true,
+          catalogNumber: true,
+          casNumber: true,
+          cloneNumber: true,
+          spec: true,
+          host: true,
+          speciesReactivity: true,
+          reactivity: true,
+          applications: true,
+          variants: {
+            where: { isActive: true },
+            select: { catalogNumber: true, spec: true },
+          },
+        },
+      });
+      const matchedIds = candidates
+        .filter((row) =>
+          parsed.tokens.every((token) => {
+            const variants = token.variants.length > 0 ? token.variants : [token.normalized];
+            const strictMedia = token.kind === 'word';
+            const identityFields = [row.name, row.target, row.aliases, row.category, row.subcategory, row.type];
+            const broadFields = [
+              ...identityFields,
+              row.brand,
+              row.subBrand,
+              row.catalogNumber,
+              row.casNumber,
+              row.cloneNumber,
+              row.spec,
+              row.host,
+              row.speciesReactivity,
+              row.reactivity,
+              row.applications,
+              ...row.variants.flatMap((v) => [v.catalogNumber, v.spec]),
+            ];
+            return variants.some((variant) => {
+              if (strictMedia && isBoundedMediaAbbreviation(variant)) {
+                const nameWithoutSkuPrefix = row.catalogNumber && row.name.toLowerCase().startsWith(row.catalogNumber.toLowerCase())
+                  ? row.name.slice(row.catalogNumber.length)
+                  : row.name;
+                return [nameWithoutSkuPrefix, row.target, row.aliases, row.category, row.subcategory, row.type]
+                  .some((field) => matchesWordBoundary(field, variant, false));
+              }
+              const needle = variant.toLowerCase();
+              return broadFields.some((field) => includesCI(field, needle));
+            });
+          }),
+        )
+        .map((row) => row.id);
+      if (matchedIds.length > 0 && matchedIds.length <= RELEVANCE_SCORE_LIMIT) {
+        return {
+          parsed,
+          tokens: parsed.tokens,
+          tokenCombine: 'and',
+          includeLongText: false,
+          strictCdBoundary: true,
+          strictMediaBoundary: true,
+          forcedProductIds: matchedIds,
+          total: matchedIds.length,
+          searchMeta: {
+            originalQuery: rawKeyword,
+            matchMode: 'exact',
+          },
+        };
+      }
+    }
+  }
+
   // Stage 1a: core identity fields + strict CD boundaries for structured/bio queries
   if (preferCoreFirst) {
     const coreCount = await countFor(parsed.tokens, 'and', {
@@ -1073,8 +1194,16 @@ function scoreProductRelevance(
       ));
     if (exactSku) score += 1000;
     else if (
-      row.catalogNumber.toLowerCase().startsWith(queryLower) ||
-      equalsCI(row.casNumber, queryLower)
+      (
+        equalsCI(row.casNumber, queryLower) ||
+        (
+          row.catalogNumber.toLowerCase().startsWith(queryLower) &&
+          (
+            tokens.some((token) => token.kind === 'catalog' || token.kind === 'cas') ||
+            (queryLower.length >= 4 && !isBoundedMediaAbbreviation(queryLower))
+          )
+        )
+      )
     ) {
       score += 600;
     }
@@ -1186,6 +1315,19 @@ function scoreProductRelevance(
     score += Math.round(120 * (matchedTokenCount / tokens.length));
   }
 
+  const hasMediaAbbrQuery = tokens.some(
+    (token) => token.kind === 'word' && (token.variants.length > 0 ? token.variants : [token.normalized]).some(isBoundedMediaAbbreviation),
+  );
+  if (hasMediaAbbrQuery) {
+    if (MEDIA_CORE_FORM_RE.test(row.name) || row.category === '微生物学') {
+      score += 350;
+    } else if (MEDIA_LIQUID_WATER_RE.test(row.name)) {
+      score += 310;
+    } else {
+      score -= 100;
+    }
+  }
+
   const available = row.inStock && row.stockQuantity !== 0;
   if (available) {
     score += parsed.preferInStock ? 60 : 25;
@@ -1248,6 +1390,7 @@ export class ProductSearchService {
         tokenCombine: plan.tokenCombine,
         includeLongText: plan.includeLongText,
         strictCdBoundary: plan.strictCdBoundary,
+        strictMediaBoundary: plan.strictMediaBoundary,
         ...(plan.forcedProductIds?.length ? { forcedProductIds: plan.forcedProductIds } : {}),
       }
       : undefined;
