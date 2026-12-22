@@ -20,6 +20,7 @@ vi.mock('@/lib/admin-mfa-settings', () => ({
 }));
 
 import { GET, POST } from '@/app/api/admin/discount-templates/route';
+import { GET as brandsGET } from '@/app/api/admin/discount-templates/brands/route';
 import { DELETE, PUT } from '@/app/api/admin/discount-templates/[id]/route';
 import { POST as couponsPOST } from '@/app/api/admin/coupons/route';
 import * as sessionModule from '@/lib/session';
@@ -175,5 +176,111 @@ describe('Wave 3A discount-templates & coupons API routes', () => {
       action: 'admin_sensitive',
     });
     void mocks;
+  });
+
+  it('aggregates brand cost discounts with sub-brand isolation and tax basis conversion', async () => {
+    const db = getTestDb();
+    db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, subBrand, price, originalPrice, costPrice, cost_tax_basis, cost_vat_rate, createdAt, updatedAt)
+      VALUES
+        ('p-cost-1', 'AB-101', '含税低成本', 'Abcam', NULL, 200, 1000, 520, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-cost-2', 'AB-102', '未税高成本', 'Abcam', NULL, 200, 1000, 500, 'excluded', 0.13, datetime('now'), datetime('now')),
+        ('p-cost-skip', 'AB-103', '未税缺税率', 'Abcam', NULL, 200, 1000, 900, 'excluded', NULL, datetime('now'), datetime('now')),
+        ('p-sub-1', 'TF-001', '子品牌A', 'Thermo Fisher', 'Fisher BioReagents', 500, 1000, 600, 'included', NULL, datetime('now'), datetime('now')),
+        ('p-sub-2', 'TF-002', '子品牌B', 'Thermo Fisher', 'Invitrogen', 500, 1000, 480, 'included', NULL, datetime('now'), datetime('now'))
+    `).run();
+
+    const res = await brandsGET();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.brands).toContain('Thermo Fisher > Fisher BioReagents');
+    expect(json.brands).toContain('Thermo Fisher > Invitrogen');
+    // Abcam: 520/1000=0.52 and (500*1.13)/1000=0.565; p-cost-skip ignored
+    expect(json.brandCostDiscounts.Abcam).toEqual({
+      minCostRate: 0.52,
+      maxCostRate: 0.565,
+      pricedSkuCount: 2,
+      basis: 'originalPrice',
+    });
+    // Sub-brands must not roll up into parent brand
+    expect(json.brandCostDiscounts['Thermo Fisher']).toBeUndefined();
+    expect(json.brandCostDiscounts['Thermo Fisher > Fisher BioReagents'].maxCostRate).toBe(0.6);
+    expect(json.brandCostDiscounts['Thermo Fisher > Invitrogen'].maxCostRate).toBe(0.48);
+  });
+
+  it('rejects parent brand discount when sub-brands exist, enforces confirmBelowCost, and checks unified rate only on uncovered brands', async () => {
+    const db = getTestDb();
+    db.prepare(`
+      INSERT INTO Product (id, catalogNumber, name, brand, subBrand, price, originalPrice, costPrice, cost_tax_basis, createdAt, updatedAt)
+      VALUES
+        ('p-ab-floor', 'AB-201', '抗体A', 'Abcam', NULL, 800, 1000, 600, 'included', datetime('now'), datetime('now')),
+        ('p-tf-sub-a', 'TF-201', '试剂A', 'Thermo Fisher', 'Fisher BioReagents', 800, 1000, 550, 'included', datetime('now'), datetime('now')),
+        ('p-tf-sub-b', 'TF-202', '试剂B', 'Thermo Fisher', 'Invitrogen', 800, 1000, 450, 'included', datetime('now'), datetime('now'))
+    `).run();
+
+    // 1. Parent brand with sub-brands must be rejected
+    const parentRes = await POST(new NextRequest('http://localhost/api/admin/discount-templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: '误填父品牌',
+        discountRate: 0.85,
+        brandDiscounts: JSON.stringify({ 'Thermo Fisher': 0.7 }),
+      }),
+    }));
+    expect(parentRes.status).toBe(400);
+    const parentJson = await parentRes.json();
+    expect(parentJson.code).toBe('SUB_BRAND_SEPARATE_REQUIRED');
+
+    // 2. Unified discount below uncovered Abcam cost (0.6) is blocked without confirmBelowCost
+    const belowUnifiedRes = await POST(new NextRequest('http://localhost/api/admin/discount-templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: '统一过低',
+        discountRate: 0.5,
+        brandDiscounts: JSON.stringify({ 'Thermo Fisher > Fisher BioReagents': 0.65 }),
+      }),
+    }));
+    expect(belowUnifiedRes.status).toBe(400);
+    const belowUnifiedJson = await belowUnifiedRes.json();
+    expect(belowUnifiedJson.code).toBe('BELOW_COST_CONFIRMATION_REQUIRED');
+    expect(belowUnifiedJson.violations.some((v: { brand: string; source: string }) => v.brand === 'Abcam' && v.source === 'unified')).toBe(true);
+    // Explicitly covered Fisher BioReagents (0.65 >= 0.55) must not be flagged by unified 0.5
+    expect(belowUnifiedJson.violations.some((v: { brand: string }) => v.brand === 'Thermo Fisher > Fisher BioReagents')).toBe(false);
+
+    // 3. Passing confirmBelowCost: true allows saving (long-press confirmed)
+    const confirmedRes = await POST(new NextRequest('http://localhost/api/admin/discount-templates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: '长按确认保存',
+        discountRate: 0.5,
+        brandDiscounts: JSON.stringify({ 'Thermo Fisher > Fisher BioReagents': 0.65 }),
+        confirmBelowCost: true,
+      }),
+    }));
+    expect(confirmedRes.status).toBe(200);
+    const confirmedJson = await confirmedRes.json();
+    expect(confirmedJson.success).toBe(true);
+
+    // 4. Unified 0.5 only covers uncovered brands: when Abcam & Fisher BioReagents are explicitly >= cost, Invitrogen (0.45) is safe -> 200
+    const coveredRes = await PUT(
+      new NextRequest(`http://localhost/api/admin/discount-templates/${confirmedJson.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: confirmedJson.id,
+          name: '覆盖后安全',
+          discountRate: 0.5,
+          brandDiscounts: JSON.stringify({
+            Abcam: 0.65,
+            'Thermo Fisher > Fisher BioReagents': 0.6,
+          }),
+        }),
+      }),
+      { params: Promise.resolve({ id: confirmedJson.id }) },
+    );
+    expect(coveredRes.status).toBe(200);
   });
 });

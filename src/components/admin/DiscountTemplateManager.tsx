@@ -22,10 +22,18 @@ import {
   stepUpHeaders,
   usePricingPermissions,
 } from '@/components/admin/discounts/usePricingPermissions';
+import { HoldToConfirm } from '@/components/ui/HoldToConfirm';
 import {
   alignBrandDiscounts,
+  brandMatchKey,
   parseBrandDiscountsJson,
 } from '@/lib/discount-brand-catalog';
+import {
+  findBelowCostDiscounts,
+  findParentBrandsWithSubBrands,
+  lookupBrandCostSummary,
+  type BrandCostDiscountSummary,
+} from '@/lib/discount-brand-cost';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 
 export interface DiscountTemplate {
@@ -38,9 +46,67 @@ export interface DiscountTemplate {
 
 type StatFilter = 'all' | 'withBrands' | 'unifiedOnly';
 
-function buildBrandJson(fields: { brand: string; value: string }[]): string {
+const SUB_BRAND_SEPARATOR = ' > ';
+
+function formatCostRate(rate: number): string {
+  return String(Math.round(rate * 10000) / 10000);
+}
+
+function formatCostDiscountText(summary: BrandCostDiscountSummary | null): string {
+  if (!summary) return '—';
+  if (Math.abs(summary.maxCostRate - summary.minCostRate) < 0.001) {
+    return `${formatCostRate(summary.maxCostRate)}（${formatFoldLabel(summary.maxCostRate)}）`;
+  }
+  return `${formatCostRate(summary.minCostRate)}–${formatCostRate(summary.maxCostRate)}（最高 ${formatFoldLabel(summary.maxCostRate)}）`;
+}
+
+function formatCostDiscountTitle(summary: BrandCostDiscountSummary | null): string | undefined {
+  if (!summary) return undefined;
+  const basisLabel = summary.basis === 'originalPrice'
+    ? '目录价'
+    : summary.basis === 'price'
+      ? '市场价'
+      : '目录价/市场价';
+  return `基于 ${summary.pricedSkuCount} 个含进货价商品按${basisLabel}核算`;
+}
+
+function groupCatalogBrandKeys(catalogBrands: string[]): string[] {
+  const parents = findParentBrandsWithSubBrands(catalogBrands);
+  const childSet = new Set<string>();
+  for (const children of parents.values()) {
+    for (const child of children) childSet.add(child);
+  }
+  const ordered: string[] = [];
+  const emitted = new Set<string>();
+  for (const key of catalogBrands) {
+    if (childSet.has(key) || emitted.has(key)) continue;
+    ordered.push(key);
+    emitted.add(key);
+    const children = parents.get(key);
+    if (children) {
+      for (const child of children) {
+        if (!emitted.has(child)) {
+          ordered.push(child);
+          emitted.add(child);
+        }
+      }
+    }
+  }
+  for (const key of catalogBrands) {
+    if (!emitted.has(key)) ordered.push(key);
+  }
+  return ordered;
+}
+
+function buildBrandMap(
+  fields: { brand: string; value: string }[],
+  parentMatchKeys: Set<string>,
+): Record<string, number> {
   const obj: Record<string, number> = {};
   for (const field of fields) {
+    if (!field.brand.includes(SUB_BRAND_SEPARATOR) && parentMatchKeys.has(brandMatchKey(field.brand))) {
+      continue;
+    }
     if (field.value.trim() !== '') {
       const value = Number.parseFloat(field.value);
       if (Number.isFinite(value) && value > 0 && value <= 2) {
@@ -48,6 +114,14 @@ function buildBrandJson(fields: { brand: string; value: string }[]): string {
       }
     }
   }
+  return obj;
+}
+
+function buildBrandJson(
+  fields: { brand: string; value: string }[],
+  parentMatchKeys: Set<string>,
+): string {
+  const obj = buildBrandMap(fields, parentMatchKeys);
   return Object.keys(obj).length > 0 ? JSON.stringify(obj) : '';
 }
 
@@ -57,7 +131,7 @@ function parseBrandDiscounts(
 ): { brand: string; value: string }[] {
   const parsed = parseBrandDiscountsJson(json) ?? {};
   const { aligned } = alignBrandDiscounts(parsed, catalogBrands);
-  return catalogBrands.map((brand) => ({
+  return groupCatalogBrandKeys(catalogBrands).map((brand) => ({
     brand,
     value: aligned[brand] != null ? String(aligned[brand]) : '',
   }));
@@ -82,6 +156,7 @@ function TemplateEditDrawer({
   open,
   template,
   catalogBrands,
+  brandCostDiscounts,
   brandsLoading,
   canWrite,
   onSaved,
@@ -92,6 +167,7 @@ function TemplateEditDrawer({
   open: boolean;
   template?: DiscountTemplate;
   catalogBrands: string[];
+  brandCostDiscounts: Record<string, BrandCostDiscountSummary>;
   brandsLoading: boolean;
   canWrite: boolean;
   onSaved: (message: string) => void;
@@ -100,12 +176,18 @@ function TemplateEditDrawer({
   mfaPending: boolean;
 }) {
   const formId = useId();
+  const parentBrandsMap = useMemo(() => findParentBrandsWithSubBrands(catalogBrands), [catalogBrands]);
+  const parentMatchKeys = useMemo(
+    () => new Set([...parentBrandsMap.keys()].map(brandMatchKey)),
+    [parentBrandsMap],
+  );
   const [name, setName] = useState(template?.name ?? '');
   const [discountRate, setDiscountRate] = useState(parseRateText(template?.discountRate));
   const [brandFields, setBrandFields] = useState<{ brand: string; value: string }[]>(() =>
     brandsLoading || catalogBrands.length === 0 ? [] : parseBrandDiscounts(template?.brandDiscounts ?? '', catalogBrands),
   );
   const [initialBrandsJson, setInitialBrandsJson] = useState('');
+  const [legacyParentKeys, setLegacyParentKeys] = useState<string[]>([]);
   const [description, setDescription] = useState(template?.description ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -121,21 +203,62 @@ function TemplateEditDrawer({
 
   useEffect(() => {
     if (brandsLoading || catalogBrands.length === 0) return;
+    const rawParsed = parseBrandDiscountsJson(template?.brandDiscounts ?? '') ?? {};
+    const { aligned } = alignBrandDiscounts(rawParsed, catalogBrands);
+    const legacy = Object.keys(aligned).filter(
+      (k) => !k.includes(SUB_BRAND_SEPARATOR) && parentMatchKeys.has(brandMatchKey(k)),
+    );
+    setLegacyParentKeys(legacy);
     const parsed = parseBrandDiscounts(template?.brandDiscounts ?? '', catalogBrands);
     setBrandFields(parsed);
-    setInitialBrandsJson(buildBrandJson(parsed));
-  }, [brandsLoading, catalogBrands, template?.brandDiscounts]);
+    setInitialBrandsJson(buildBrandJson(parsed, parentMatchKeys));
+  }, [brandsLoading, catalogBrands, parentMatchKeys, template?.brandDiscounts]);
 
-  const brandDiscounts = buildBrandJson(brandFields);
+  const brandMap = useMemo(() => buildBrandMap(brandFields, parentMatchKeys), [brandFields, parentMatchKeys]);
+  const brandDiscounts = useMemo(
+    () => (Object.keys(brandMap).length > 0 ? JSON.stringify(brandMap) : ''),
+    [brandMap],
+  );
+  const effectiveUnifiedRate = useMemo(() => {
+    if (discountRate.trim() === '') return 1.0;
+    const value = Number.parseFloat(discountRate);
+    return Number.isFinite(value) && value > 0 && value <= 2 ? value : null;
+  }, [discountRate]);
+
+  const belowCostViolations = useMemo(() => {
+    if (brandsLoading || catalogBrands.length === 0) return [];
+    return findBelowCostDiscounts({
+      brandDiscounts: brandMap,
+      unifiedDiscountRate: effectiveUnifiedRate,
+      catalogBrands,
+      costMap: brandCostDiscounts,
+    });
+  }, [brandsLoading, catalogBrands, brandMap, effectiveUnifiedRate, brandCostDiscounts]);
+
+  const brandViolationByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const v of belowCostViolations) {
+      if (v.source === 'brand') map.set(brandMatchKey(v.brand), v.floorRate);
+    }
+    return map;
+  }, [belowCostViolations]);
+
+  const unifiedViolations = useMemo(
+    () => belowCostViolations.filter((v) => v.source === 'unified'),
+    [belowCostViolations],
+  );
+  const hasBelowCostRisk = belowCostViolations.length > 0;
+
   const dirty = (
     name !== (template?.name ?? '')
     || discountRate !== parseRateText(template?.discountRate)
     || description !== (template?.description ?? '')
+    || legacyParentKeys.length > 0
     || (initialBrandsJson !== '' && brandDiscounts !== initialBrandsJson)
     || (initialBrandsJson === '' && brandDiscounts !== '')
   );
 
-  const handleSave = async () => {
+  const handleSave = async (options?: { confirmBelowCost?: boolean }) => {
     if (!canWrite || saving || mfaPending) return;
     setError('');
     setAuthenticatorHref(null);
@@ -153,6 +276,7 @@ function TemplateEditDrawer({
       parsedRate = value;
     }
     for (const field of brandFields) {
+      if (!field.brand.includes(SUB_BRAND_SEPARATOR) && parentMatchKeys.has(brandMatchKey(field.brand))) continue;
       if (field.value.trim() === '') continue;
       const v = Number.parseFloat(field.value);
       if (!Number.isFinite(v) || v <= 0 || v > 2) {
@@ -178,6 +302,7 @@ function TemplateEditDrawer({
             discountRate: parsedRate,
             brandDiscounts: brandDiscounts || null,
             description: description.trim(),
+            ...(options?.confirmBelowCost ? { confirmBelowCost: true } : {}),
             ...(grantToken ? { stepUpToken: grantToken } : {}),
           }),
         });
@@ -213,7 +338,7 @@ function TemplateEditDrawer({
       onClose={onClose}
       title={template?.id ? '编辑折扣模板' : '新建折扣模板'}
       subtitle="配置客户默认统一折扣率以及按品牌覆盖的差异化折扣率。"
-      width="lg"
+      width="xl"
       dirty={dirty && !saving}
       footer={
         <>
@@ -225,15 +350,29 @@ function TemplateEditDrawer({
           >
             取消
           </button>
-          <button
-            type="button"
-            onClick={() => void handleSave()}
-            disabled={!canWrite || saving || mfaPending || brandsLoading}
-            className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} gap-1.5`}
-          >
-            <Save className="h-4 w-4" aria-hidden="true" />
-            {saving ? '保存中…' : '保存模板'}
-          </button>
+          {hasBelowCostRisk ? (
+            <HoldToConfirm
+              durationMs={1200}
+              disabled={!canWrite || saving || mfaPending || brandsLoading}
+              onConfirm={() => void handleSave({ confirmBelowCost: true })}
+              className={`${uiSurfaces.buttonDanger} ${workbenchControl} ${workbenchDanger} inline-flex items-center justify-center gap-1.5`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Save className="h-4 w-4" aria-hidden="true" />
+                {saving ? '保存中…' : '长按保存（低于成本）'}
+              </span>
+            </HoldToConfirm>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={!canWrite || saving || mfaPending || brandsLoading}
+              className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} gap-1.5`}
+            >
+              <Save className="h-4 w-4" aria-hidden="true" />
+              {saving ? '保存中…' : '保存模板'}
+            </button>
+          )}
         </>
       }
     >
@@ -246,6 +385,18 @@ function TemplateEditDrawer({
                 前往绑定验证器
               </Link>
             )}
+          </div>
+        )}
+
+        {hasBelowCostRisk && (
+          <div role="alert" className={uiSurfaces.statusError}>
+            当前有 {belowCostViolations.length} 项折扣低于成本折扣下限，为防止误操作，需长按右下角「长按保存（低于成本）」按钮确认保存。
+          </div>
+        )}
+
+        {legacyParentKeys.length > 0 && (
+          <div role="status" className={uiSurfaces.statusInfo}>
+            原模板包含含子品牌的父品牌统一折扣（{legacyParentKeys.join('、')}），保存时将自动移除，请为各子品牌分别设置折扣。
           </div>
         )}
 
@@ -286,8 +437,15 @@ function TemplateEditDrawer({
             </span>
           </div>
           <p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>
-            常见折扣填写 0~1（例如 0.85 = 85 折）；留空将按 1.0（10 折，无统一优惠）保存。
+            常见折扣填写 0~1（例如 0.85 = 85 折）；留空将按 1.0（10 折，无统一优惠）保存。统一折扣率仅覆盖未单独设置折扣率的品牌或子品牌。
           </p>
+          {unifiedViolations.length > 0 && (
+            <p role="alert" className="mt-1.5 text-xs text-[var(--brand-color-error-text)] tabular-nums">
+              统一折扣率低于 {unifiedViolations.length} 个未单独配置品牌/子品牌的成本折扣：
+              {unifiedViolations.slice(0, 4).map((v) => `${v.brand}（成本 ${formatCostRate(v.floorRate)}）`).join('、')}
+              {unifiedViolations.length > 4 ? `等 ${unifiedViolations.length} 项` : ''}
+            </p>
+          )}
         </div>
 
         <div>
@@ -303,49 +461,97 @@ function TemplateEditDrawer({
                 产品库暂无品牌，无法配置品牌折扣
               </div>
             ) : (
-              <div className="dv-admin-scroll max-h-72 overflow-y-auto" role="region" aria-label="品牌折扣列表，可横向滚动" tabIndex={0}>
-                <table className="w-full min-w-[460px] text-left text-xs tabular-nums">
+              <div className="dv-admin-scroll max-h-80 overflow-auto" role="region" aria-label="品牌折扣列表，可横向滚动" tabIndex={0}>
+                <table className="w-full min-w-[560px] text-left text-xs tabular-nums">
                   <thead className={`bg-[var(--brand-color-bg-subtle)] ${uiSurfaces.textSecondary}`}>
                     <tr className="border-b border-[var(--brand-color-hairline)]">
                       <th scope="col" className="px-3 py-2.5 font-medium">品牌</th>
+                      <th scope="col" className="px-3 py-2.5 font-medium">成本折扣</th>
                       <th scope="col" className="px-3 py-2.5 font-medium">折扣率</th>
                       <th scope="col" className="w-20 px-3 py-2.5 font-medium">折算</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {brandFields.map((field, idx) => (
-                      <tr key={field.brand} className="border-t border-[var(--brand-color-hairline)] hover:bg-[var(--surface-hover)]">
-                        <td className={`px-3 py-2 ${uiSurfaces.titleText}`}>{field.brand}</td>
-                        <td className="px-3 py-1.5">
-                          <input
-                            type="number"
-                            min="0.01"
-                            max="2"
-                            step="0.01"
-                            aria-label={`${field.brand} 折扣率`}
-                            placeholder="留空不覆盖"
-                            value={field.value}
-                            disabled={!canWrite || saving}
-                            onChange={(e) => {
-                              const next = [...brandFields];
-                              next[idx] = { ...field, value: e.target.value };
-                              setBrandFields(next);
-                            }}
-                            className={`w-28 px-2.5 py-1.5 tabular-nums ${uiSurfaces.input} ${workbenchControl}`}
-                          />
-                        </td>
-                        <td className={`px-3 py-2 tabular-nums ${uiSurfaces.textSecondary}`}>
-                          {formatFoldLabel(field.value)}
-                        </td>
-                      </tr>
-                    ))}
+                    {brandFields.map((field, idx) => {
+                      const isSubBrand = field.brand.includes(SUB_BRAND_SEPARATOR);
+                      const isParentWithSubs = !isSubBrand && parentMatchKeys.has(brandMatchKey(field.brand));
+                      const costSummary = isParentWithSubs ? null : lookupBrandCostSummary(brandCostDiscounts, field.brand);
+                      const floorViolation = brandViolationByKey.get(brandMatchKey(field.brand));
+                      const displayBrand = isSubBrand
+                        ? field.brand.slice(field.brand.indexOf(SUB_BRAND_SEPARATOR) + SUB_BRAND_SEPARATOR.length)
+                        : field.brand;
+
+                      return (
+                        <tr
+                          key={field.brand}
+                          className={`border-t border-[var(--brand-color-hairline)] ${isParentWithSubs ? 'bg-[var(--brand-color-bg-subtle)]/50' : 'hover:bg-[var(--surface-hover)]'}`}
+                        >
+                          <td className={`px-3 py-2 ${isSubBrand ? 'pl-6' : ''} ${uiSurfaces.titleText}`}>
+                            {isSubBrand ? (
+                              <span className="inline-flex items-center gap-1">
+                                <span aria-hidden="true" className={uiSurfaces.textSecondary}>↳</span>
+                                <span>{displayBrand}</span>
+                              </span>
+                            ) : (
+                              <span className={isParentWithSubs ? 'font-medium' : undefined}>{displayBrand}</span>
+                            )}
+                          </td>
+                          <td
+                            className={`px-3 py-2 tabular-nums ${uiSurfaces.textSecondary}`}
+                            title={isParentWithSubs ? '含子品牌，按子品牌独立核算' : formatCostDiscountTitle(costSummary)}
+                          >
+                            {isParentWithSubs ? '按子品牌核算' : formatCostDiscountText(costSummary)}
+                          </td>
+                          <td className="px-3 py-1.5">
+                            {isParentWithSubs ? (
+                              <input
+                                type="text"
+                                disabled
+                                aria-label={`${field.brand} 折扣率（请按子品牌设置）`}
+                                value=""
+                                placeholder="请按子品牌设置"
+                                className={`w-32 px-2.5 py-1.5 opacity-60 ${uiSurfaces.input} ${workbenchControl}`}
+                              />
+                            ) : (
+                              <div>
+                                <input
+                                  type="number"
+                                  min="0.01"
+                                  max="2"
+                                  step="0.01"
+                                  aria-label={`${field.brand} 折扣率`}
+                                  aria-invalid={floorViolation != null ? 'true' : undefined}
+                                  placeholder="留空不覆盖"
+                                  value={field.value}
+                                  disabled={!canWrite || saving}
+                                  onChange={(e) => {
+                                    const next = [...brandFields];
+                                    next[idx] = { ...field, value: e.target.value };
+                                    setBrandFields(next);
+                                  }}
+                                  className={`w-28 px-2.5 py-1.5 tabular-nums ${uiSurfaces.input} ${workbenchControl} ${floorViolation != null ? 'border-[var(--brand-color-error-text)]' : ''}`}
+                                />
+                                {floorViolation != null && (
+                                  <p className="mt-1 text-[11px] text-[var(--brand-color-error-text)] tabular-nums">
+                                    低于成本 {formatCostRate(floorViolation)}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className={`px-3 py-2 tabular-nums ${uiSurfaces.textSecondary}`}>
+                            {isParentWithSubs ? '—' : formatFoldLabel(field.value)}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
           </div>
           <p className={`mt-1 text-xs ${uiSurfaces.textSecondary}`}>
-            品牌列表来自产品库；留空表示该品牌遵循统一折扣率或品牌默认折扣。
+            品牌列表来自产品库；留空表示遵循统一折扣率或品牌默认折扣。含子品牌的父品牌须按子品牌分别设置；成本折扣按含税进货价与目录价核算。
           </p>
         </div>
 
@@ -375,6 +581,7 @@ export default function DiscountTemplateManager() {
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState('');
   const [catalogBrands, setCatalogBrands] = useState<string[]>([]);
+  const [brandCostDiscounts, setBrandCostDiscounts] = useState<Record<string, BrandCostDiscountSummary>>({});
   const [brandsLoading, setBrandsLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statFilter, setStatFilter] = useState<StatFilter>('all');
@@ -409,8 +616,16 @@ export default function DiscountTemplateManager() {
     try {
       const res = await fetch('/api/admin/discount-templates/brands', { cache: 'no-store' });
       if (res.ok) {
-        const data = await res.json().catch(() => ({})) as { brands?: string[] };
+        const data = await res.json().catch(() => ({})) as {
+          brands?: string[];
+          brandCostDiscounts?: Record<string, BrandCostDiscountSummary>;
+        };
         setCatalogBrands(Array.isArray(data.brands) ? data.brands : []);
+        setBrandCostDiscounts(
+          data.brandCostDiscounts && typeof data.brandCostDiscounts === 'object' && !Array.isArray(data.brandCostDiscounts)
+            ? data.brandCostDiscounts
+            : {},
+        );
       }
     } catch {
       /* empty catalog brands shows clear empty state inside drawer */
@@ -637,6 +852,7 @@ export default function DiscountTemplateManager() {
         open={drawerOpen}
         template={editingTemplate}
         catalogBrands={catalogBrands}
+        brandCostDiscounts={brandCostDiscounts}
         brandsLoading={brandsLoading}
         canWrite={canWrite}
         onSaved={handleSaved}
