@@ -228,6 +228,41 @@ export function isAgreementEffective(
   return true;
 }
 
+export async function hasActiveCostBearingPrimaryAgreement(
+  db: Pick<PrismaClient, 'supplierBrandAgreement'>,
+  brandKey: string,
+  excludeAgreementId?: string,
+): Promise<boolean> {
+  const hit = await db.supplierBrandAgreement.findFirst({
+    where: {
+      brandKey,
+      isPrimary: true,
+      status: 'active',
+      regularCostDiscountRate: { not: null },
+      supplier: { status: 'active' },
+      ...(excludeAgreementId ? { id: { not: excludeAgreementId } } : {}),
+    },
+    select: { id: true },
+  });
+  return Boolean(hit);
+}
+
+export async function supplierHasActiveCostBearingPrimaryAgreement(
+  db: Pick<PrismaClient, 'supplierBrandAgreement'>,
+  supplierId: string,
+): Promise<boolean> {
+  const hit = await db.supplierBrandAgreement.findFirst({
+    where: {
+      supplierId,
+      isPrimary: true,
+      status: 'active',
+      regularCostDiscountRate: { not: null },
+    },
+    select: { id: true },
+  });
+  return Boolean(hit);
+}
+
 export async function clearOtherPrimaryAgreements(
   tx: Prisma.TransactionClient,
   brandKey: string,

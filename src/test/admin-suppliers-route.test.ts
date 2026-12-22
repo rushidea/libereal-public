@@ -15,6 +15,7 @@ vi.mock('@/lib/admin-mfa-settings', () => ({
 }));
 
 import { GET as suppliersGET, POST as suppliersPOST } from '@/app/api/admin/suppliers/route';
+import { PUT as supplierPUT } from '@/app/api/admin/suppliers/[id]/route';
 import { POST as agreementPOST } from '@/app/api/admin/suppliers/[id]/agreements/route';
 import { PUT as agreementPUT } from '@/app/api/admin/suppliers/[id]/agreements/[agreementId]/route';
 import { POST as contactPOST } from '@/app/api/admin/suppliers/[id]/contacts/route';
@@ -218,5 +219,126 @@ describe('Supply Chain & Brand Agreements API + Harness V2 read', () => {
     // Also verify readBrainV2Suppliers works cleanly
     const supRead = await readBrainV2Suppliers({ page: 1, limit: 20 });
     expect(supRead.contacts.rows[0].id).toBe(c2.id);
+  });
+
+  it('blocks purchase_operator from displacing or deactivating an active cost-bearing primary agreement', async () => {
+    // Seed supplier A (active primary with cost rate 0.52) and supplier B (backup without cost rate)
+    const sARes = await suppliersPOST(new NextRequest('http://localhost/api/admin/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '优先含成本A', supplierType: 'authorized_agent' }),
+    }));
+    const sA = (await sARes.json()).supplier;
+
+    const sBRes = await suppliersPOST(new NextRequest('http://localhost/api/admin/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '备选无成本B', supplierType: 'distributor' }),
+    }));
+    const sB = (await sBRes.json()).supplier;
+
+    const sCRes = await suppliersPOST(new NextRequest('http://localhost/api/admin/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '新供应商C', supplierType: 'distributor' }),
+    }));
+    const sC = (await sCRes.json()).supplier;
+
+    const agARes = await agreementPOST(
+      new NextRequest(`http://localhost/api/admin/suppliers/${sA.id}/agreements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brandKey: 'Thermo Fisher > Fisher BioReagents',
+          isPrimary: true,
+          regularCostDiscountRate: 0.52,
+          costTaxBasis: 'included',
+        }),
+      }),
+      { params: Promise.resolve({ id: sA.id }) },
+    );
+    expect(agARes.status).toBe(200);
+    const agA = (await agARes.json()).agreement;
+
+    // Backup agreement on B without cost fields
+    const agBRes = await agreementPOST(
+      new NextRequest(`http://localhost/api/admin/suppliers/${sB.id}/agreements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brandKey: 'Thermo Fisher > Fisher BioReagents',
+          isPrimary: false,
+          priorityOrder: 2,
+        }),
+      }),
+      { params: Promise.resolve({ id: sB.id }) },
+    );
+    expect(agBRes.status).toBe(200);
+    const agB = (await agBRes.json()).agreement;
+
+    // 1. purchase_operator cannot POST a cost-less isPrimary: true agreement to displace A
+    vi.spyOn(userPerms, 'getAdminPermissions').mockResolvedValueOnce(['admin.access', 'purchases.read', 'purchases.write']);
+    const displacePost = await agreementPOST(
+      new NextRequest(`http://localhost/api/admin/suppliers/${sC.id}/agreements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brandKey: 'Thermo Fisher > Fisher BioReagents',
+          isPrimary: true,
+        }),
+      }),
+      { params: Promise.resolve({ id: sC.id }) },
+    );
+    expect(displacePost.status).toBe(403);
+    expect((await prisma.supplierBrandAgreement.findUnique({ where: { id: agA.id } }))?.isPrimary).toBe(true);
+
+    // 2. purchase_operator cannot PUT a cost-less backup agreement to isPrimary: true to displace A
+    vi.spyOn(userPerms, 'getAdminPermissions').mockResolvedValueOnce(['admin.access', 'purchases.read', 'purchases.write']);
+    const displacePut = await agreementPUT(
+      new NextRequest(`http://localhost/api/admin/suppliers/${sB.id}/agreements/${agB.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brandKey: 'Thermo Fisher > Fisher BioReagents',
+          isPrimary: true,
+        }),
+      }),
+      { params: Promise.resolve({ id: sB.id, agreementId: agB.id }) },
+    );
+    expect(displacePut.status).toBe(403);
+    expect((await prisma.supplierBrandAgreement.findUnique({ where: { id: agA.id } }))?.isPrimary).toBe(true);
+
+    // 3. purchase_operator cannot deactivate supplier A while it holds an active cost-bearing primary agreement
+    vi.spyOn(userPerms, 'getAdminPermissions').mockResolvedValueOnce(['admin.access', 'purchases.read', 'purchases.write']);
+    const deactivateDenied = await supplierPUT(
+      new NextRequest(`http://localhost/api/admin/suppliers/${sA.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: sA.name,
+          supplierType: sA.supplierType,
+          status: 'inactive',
+        }),
+      }),
+      { params: Promise.resolve({ id: sA.id }) },
+    );
+    expect(deactivateDenied.status).toBe(403);
+    expect((await prisma.supplier.findUnique({ where: { id: sA.id } }))?.status).toBe('active');
+
+    // 4. pricing.write can deactivate supplier A (200)
+    const deactivateAllowed = await supplierPUT(
+      new NextRequest(`http://localhost/api/admin/suppliers/${sA.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: sA.name,
+          supplierType: sA.supplierType,
+          status: 'inactive',
+        }),
+      }),
+      { params: Promise.resolve({ id: sA.id }) },
+    );
+    expect(deactivateAllowed.status).toBe(200);
+    expect((await prisma.supplier.findUnique({ where: { id: sA.id } }))?.status).toBe('inactive');
   });
 });

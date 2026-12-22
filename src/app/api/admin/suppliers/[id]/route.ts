@@ -4,10 +4,12 @@ import { writeAuditLog } from '@/lib/audit';
 import { canReadProductCostPrice } from '@/lib/admin-permissions';
 import { getAdminPermissions, requireAdmin } from '@/lib/session';
 import { listLetterContacts } from '@/lib/business-letter-contacts';
+import { authorizePricingWriteRequest } from '@/lib/admin-pricing-write-auth';
 import {
   canReadSuppliers,
   canWriteSuppliers,
   redactAgreementCostFields,
+  supplierHasActiveCostBearingPrimaryAgreement,
   supplierInputSchema,
 } from '@/lib/admin-suppliers';
 
@@ -78,6 +80,25 @@ export async function PUT(
     const existing = await prisma.supplier.findUnique({ where: { id } });
     if (!existing) return NextResponse.json({ error: '供应商不存在' }, { status: 404 });
 
+    const bodyObj = body as Record<string, unknown>;
+    const deactivatesCostPrimary = existing.status === 'active'
+      && parsed.data.status === 'inactive'
+      && await supplierHasActiveCostBearingPrimaryAgreement(prisma, id);
+
+    let pricingAuth: Awaited<ReturnType<typeof authorizePricingWriteRequest>> | null = null;
+    if (deactivatesCostPrimary) {
+      if (!permissions.includes('pricing.write')) {
+        return NextResponse.json({
+          error: '停用持有含成本折扣优先协议的供应商需要定价写入权限（pricing.write）',
+          requiredPermission: 'pricing.write',
+        }, { status: 403 });
+      }
+      pricingAuth = await authorizePricingWriteRequest(request, bodyObj);
+      if (pricingAuth instanceof NextResponse) return pricingAuth;
+      const consumeErr = await pricingAuth.consume();
+      if (consumeErr) return consumeErr;
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
       const supplier = await tx.supplier.update({
         where: { id },
@@ -96,7 +117,7 @@ export async function PUT(
         actorId: actor.id,
         actorEmail: actor.email,
         action: 'supplier.updated',
-        resource: 'purchases',
+        resource: deactivatesCostPrimary ? 'pricing' : 'purchases',
         targetType: 'Supplier',
         targetId: id,
         before: existing,

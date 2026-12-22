@@ -105,22 +105,29 @@ function SupplierEditDrawer({
   open,
   supplier,
   availableBrands,
+  defaultBrandKey,
   permissions,
   onClose,
   onChanged,
+  onCreated,
   runWithMfa,
   mfaPending,
 }: {
   open: boolean;
   supplier: SupplierView | null;
   availableBrands: string[];
+  defaultBrandKey?: string;
   permissions: SupplierPermissions;
   onClose: () => void;
   onChanged: (message: string) => Promise<void>;
+  onCreated: (supplierId: string, message: string) => Promise<void>;
   runWithMfa: ReturnType<typeof useAdminMfaAction>['runWithMfa'];
   mfaPending: boolean;
 }) {
   const formId = useId();
+  const initialBrandKey = defaultBrandKey && availableBrands.includes(defaultBrandKey)
+    ? defaultBrandKey
+    : (availableBrands[0] ?? '');
   const isEditing = Boolean(supplier?.id);
   const [name, setName] = useState(supplier?.name ?? '');
   const [code, setCode] = useState(supplier?.code ?? '');
@@ -136,7 +143,7 @@ function SupplierEditDrawer({
 
   // Agreement editor state
   const [editingAgreementId, setEditingAgreementId] = useState<string | null>(null);
-  const [agBrandKey, setAgBrandKey] = useState(availableBrands[0] ?? '');
+  const [agBrandKey, setAgBrandKey] = useState(initialBrandKey);
   const [agIsPrimary, setAgIsPrimary] = useState(true);
   const [agPriority, setAgPriority] = useState('1');
   const [agStatus, setAgStatus] = useState<'active' | 'inactive'>('active');
@@ -181,7 +188,7 @@ function SupplierEditDrawer({
 
   const resetAgreementForm = () => {
     setEditingAgreementId(null);
-    setAgBrandKey(availableBrands[0] ?? '');
+    setAgBrandKey(initialBrandKey);
     setAgIsPrimary(true);
     setAgPriority('1');
     setAgStatus('active');
@@ -198,7 +205,7 @@ function SupplierEditDrawer({
   };
 
   const handleSaveSupplier = async () => {
-    if (!permissions.canWrite || saving) return;
+    if (!permissions.canWrite || saving || mfaPending) return;
     setError('');
     setSuccess('');
     if (!name.trim()) {
@@ -209,28 +216,45 @@ function SupplierEditDrawer({
     try {
       const url = supplier?.id ? `/api/admin/suppliers/${supplier.id}` : '/api/admin/suppliers';
       const method = supplier?.id ? 'PUT' : 'POST';
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          code: code.trim() || null,
-          supplierType,
-          status,
-          region: region.trim() || null,
-          websiteUrl: websiteUrl.trim() || null,
-          paymentTerms: paymentTerms.trim() || null,
-          notes: notes.trim() || null,
-        }),
+      const result = await runWithMfa(async (grantToken) => {
+        const res = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            ...stepUpHeaders(grantToken),
+          },
+          body: JSON.stringify({
+            name: name.trim(),
+            code: code.trim() || null,
+            supplierType,
+            status,
+            region: region.trim() || null,
+            websiteUrl: websiteUrl.trim() || null,
+            paymentTerms: paymentTerms.trim() || null,
+            notes: notes.trim() || null,
+            ...(grantToken ? { stepUpToken: grantToken } : {}),
+          }),
+        });
+        const data = await res.json().catch(() => ({})) as { error?: unknown; supplier?: { id?: string } };
+        return { status: res.status, ok: res.ok, error: data.error, supplierId: data.supplier?.id };
       });
-      const data = await res.json().catch(() => ({})) as { error?: unknown };
-      if (!res.ok) {
-        setError(adminErrorMessage(data.error, { status: res.status, fallback: '保存供应商失败' }));
+      if (result.kind === 'cancelled' || result.kind === 'busy') return;
+      if (result.kind === 'authenticator-required') {
+        setError(result.message);
         return;
       }
-      await onChanged(supplier?.id ? `已更新供应商「${name.trim()}」` : `已新增供应商「${name.trim()}」`);
-      if (!supplier?.id) onClose();
-      else setSuccess('供应商基础信息已保存');
+      if (!result.response.ok) {
+        setError(adminErrorMessage(result.response.error, { status: result.response.status, fallback: '保存供应商失败' }));
+        return;
+      }
+      if (!supplier?.id && result.response.supplierId) {
+        await onCreated(result.response.supplierId, `已新增供应商「${name.trim()}」`);
+        setSuccess('供应商已创建，可继续绑定品牌供货协议与联系人');
+      } else {
+        await onChanged(supplier?.id ? `已更新供应商「${name.trim()}」` : `已新增供应商「${name.trim()}」`);
+        if (!supplier?.id) onClose();
+        else setSuccess('供应商基础信息已保存');
+      }
     } catch {
       setError('保存供应商时发生网络错误，请稍后重试');
     } finally {
@@ -913,6 +937,7 @@ export default function SupplierManager() {
   const [error, setError] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
   const [search, setSearch] = useState(initialBrand);
+  const [preferredBrand, setPreferredBrand] = useState(initialBrand);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingSupplierId, setEditingSupplierId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SupplierView | null>(null);
@@ -976,6 +1001,18 @@ export default function SupplierManager() {
     setError('');
     await loadSuppliers();
   };
+
+  const handleCreated = async (supplierId: string, msg: string) => {
+    setEditingSupplierId(supplierId);
+    await handleChanged(msg);
+  };
+
+  const resolvedDefaultBrandKey = useMemo(() => {
+    const candidate = search.trim() || preferredBrand.trim();
+    if (!candidate) return undefined;
+    const hit = availableBrands.find((b) => b.toLowerCase() === candidate.toLowerCase());
+    return hit ?? undefined;
+  }, [search, preferredBrand, availableBrands]);
 
   const confirmDelete = async () => {
     if (!deleteTarget || deleting) return;
@@ -1178,7 +1215,42 @@ export default function SupplierManager() {
             </div>
           ) : viewMode === 'brand' ? (
             brandRows.length === 0 ? (
-              <div className={`py-8 text-center text-sm ${uiSurfaces.textSecondary}`}>暂无品牌供货协议记录。</div>
+              search.trim() ? (
+                <div className={`space-y-3 py-8 text-center text-sm ${uiSurfaces.textSecondary}`}>
+                  <p>品牌「<span className={`font-medium ${uiSurfaces.titleText}`}>{search.trim()}</span>」暂未配置供应商协议。</p>
+                  {permissions.canWrite && (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {suppliers.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreferredBrand(search.trim());
+                            setSearch('');
+                            setViewMode('supplier');
+                          }}
+                          className={`${uiSurfaces.button} ${workbenchControl}`}
+                        >
+                          去供应商列表绑定
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreferredBrand(search.trim());
+                          setEditingSupplierId(null);
+                          setDrawerOpen(true);
+                        }}
+                        className={`${uiSurfaces.buttonPrimary} ${workbenchControl} ${workbenchPrimaryHover} gap-1.5`}
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        新增供应商并绑定
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className={`py-8 text-center text-sm ${uiSurfaces.textSecondary}`}>暂无品牌供货协议记录。</div>
+              )
             ) : (
               <div className="space-y-3">
                 {brandRows.map(({ brandKey, rows }) => (
@@ -1296,16 +1368,18 @@ export default function SupplierManager() {
       </div>
 
       <SupplierEditDrawer
-        key={`${drawerOpen ? 'open' : 'closed'}-${editingSupplierId ?? 'new'}-${availableBrands.length}`}
+        key={`${drawerOpen ? 'open' : 'closed'}-${editingSupplierId ?? 'new'}-${availableBrands.length}-${resolvedDefaultBrandKey ?? ''}`}
         open={drawerOpen}
         supplier={editingSupplier}
         availableBrands={availableBrands}
+        defaultBrandKey={resolvedDefaultBrandKey}
         permissions={permissions}
         onClose={() => {
           setDrawerOpen(false);
           setEditingSupplierId(null);
         }}
         onChanged={handleChanged}
+        onCreated={handleCreated}
         runWithMfa={runWithMfa}
         mfaPending={mfaPending}
       />

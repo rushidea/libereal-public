@@ -8,6 +8,7 @@ import {
   assertValidAgreementBrandKey,
   canWriteSuppliers,
   clearOtherPrimaryAgreements,
+  hasActiveCostBearingPrimaryAgreement,
   loadAvailableSupplierBrandKeys,
   payloadContainsCostFields,
 } from '@/lib/admin-suppliers';
@@ -39,18 +40,6 @@ export async function POST(
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? '供货协议信息无效' }, { status: 400 });
     }
 
-    const requiresPricingAuth = touchesCost
-      || parsed.data.regularCostDiscountRate != null;
-
-    let pricingAuth: Awaited<ReturnType<typeof authorizePricingWriteRequest>> | null = null;
-    if (requiresPricingAuth) {
-      if (!permissions.includes('pricing.write')) {
-        return NextResponse.json({ error: '修改日常成本折扣需要定价写入权限（pricing.write）', requiredPermission: 'pricing.write' }, { status: 403 });
-      }
-      pricingAuth = await authorizePricingWriteRequest(request, bodyObj);
-      if (pricingAuth instanceof NextResponse) return pricingAuth;
-    }
-
     const supplier = await prisma.supplier.findUnique({ where: { id: supplierId }, select: { id: true, name: true } });
     if (!supplier) return NextResponse.json({ error: '供应商不存在' }, { status: 404 });
 
@@ -58,6 +47,28 @@ export async function POST(
     const brandCheck = assertValidAgreementBrandKey(parsed.data.brandKey, brandKeys);
     if (!brandCheck.ok) {
       return NextResponse.json({ error: brandCheck.error, code: brandCheck.code }, { status: 400 });
+    }
+
+    const displacesCostPrimary = parsed.data.isPrimary
+      && parsed.data.status === 'active'
+      && await hasActiveCostBearingPrimaryAgreement(prisma, brandCheck.brandKey);
+
+    const requiresPricingAuth = touchesCost
+      || parsed.data.regularCostDiscountRate != null
+      || displacesCostPrimary;
+
+    let pricingAuth: Awaited<ReturnType<typeof authorizePricingWriteRequest>> | null = null;
+    if (requiresPricingAuth) {
+      if (!permissions.includes('pricing.write')) {
+        return NextResponse.json({
+          error: displacesCostPrimary
+            ? '顶替已设日常成本折扣的优先供应商协议需要定价写入权限（pricing.write）'
+            : '修改日常成本折扣需要定价写入权限（pricing.write）',
+          requiredPermission: 'pricing.write',
+        }, { status: 403 });
+      }
+      pricingAuth = await authorizePricingWriteRequest(request, bodyObj);
+      if (pricingAuth instanceof NextResponse) return pricingAuth;
     }
 
     if (pricingAuth) {

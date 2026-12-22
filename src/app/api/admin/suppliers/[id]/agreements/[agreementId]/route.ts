@@ -8,6 +8,7 @@ import {
   assertValidAgreementBrandKey,
   canWriteSuppliers,
   clearOtherPrimaryAgreements,
+  hasActiveCostBearingPrimaryAgreement,
   loadAvailableSupplierBrandKeys,
   payloadContainsCostFields,
 } from '@/lib/admin-suppliers';
@@ -46,6 +47,16 @@ export async function PUT(
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? '供货协议信息无效' }, { status: 400 });
     }
 
+    const { brandKeys } = await loadAvailableSupplierBrandKeys(prisma);
+    const brandCheck = assertValidAgreementBrandKey(parsed.data.brandKey, brandKeys);
+    if (!brandCheck.ok) {
+      return NextResponse.json({ error: brandCheck.error, code: brandCheck.code }, { status: 400 });
+    }
+
+    const displacesCostPrimary = parsed.data.isPrimary
+      && parsed.data.status === 'active'
+      && await hasActiveCostBearingPrimaryAgreement(prisma, brandCheck.brandKey, agreementId);
+
     const switchesEffectivePrimary = (
       existing.regularCostDiscountRate != null
       && (
@@ -55,24 +66,18 @@ export async function PUT(
         || (parsed.data.validUntil?.getTime() ?? null) !== (existing.validUntil?.getTime() ?? null)
       )
     );
-    const requiresPricingAuth = touchesCost || switchesEffectivePrimary;
+    const requiresPricingAuth = touchesCost || switchesEffectivePrimary || displacesCostPrimary;
 
     let pricingAuth: Awaited<ReturnType<typeof authorizePricingWriteRequest>> | null = null;
     if (requiresPricingAuth) {
       if (!permissions.includes('pricing.write')) {
         return NextResponse.json({
-          error: '修改日常成本折扣或切换生效优先协议需要定价写入权限（pricing.write）',
+          error: '修改日常成本折扣或切换/顶替含成本的生效优先协议需要定价写入权限（pricing.write）',
           requiredPermission: 'pricing.write',
         }, { status: 403 });
       }
       pricingAuth = await authorizePricingWriteRequest(request, bodyObj);
       if (pricingAuth instanceof NextResponse) return pricingAuth;
-    }
-
-    const { brandKeys } = await loadAvailableSupplierBrandKeys(prisma);
-    const brandCheck = assertValidAgreementBrandKey(parsed.data.brandKey, brandKeys);
-    if (!brandCheck.ok) {
-      return NextResponse.json({ error: brandCheck.error, code: brandCheck.code }, { status: 400 });
     }
 
     if (pricingAuth) {
