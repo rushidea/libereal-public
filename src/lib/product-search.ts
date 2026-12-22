@@ -724,6 +724,41 @@ function combineExtraWhere(base: Prisma.ProductWhereInput, extraWhere?: Prisma.P
   return extraWhere ? { AND: [base, extraWhere] } : base;
 }
 
+async function findBoundedMediaGlobIds(
+  abbr: string,
+  scope: SearchScope,
+  canViewLoginOnly = false,
+): Promise<string[]> {
+  const normalized = abbr.trim().toLowerCase();
+  if (!/^[a-z0-9-]+$/.test(normalized)) return [];
+  const pattern = `*[^a-z0-9]${normalized}[^a-z0-9]*`;
+  const visibilitySql = scope === 'storefront'
+    ? canViewLoginOnly
+      ? Prisma.sql`AND isListed = 1 AND hazardous = 0`
+      : Prisma.sql`AND isListed = 1 AND hazardous = 0 AND loginOnly = 0`
+    : Prisma.empty;
+  try {
+    const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM Product
+      WHERE deletedAt IS NULL
+        ${visibilitySql}
+        AND (
+          (' ' || lower(CASE
+            WHEN lower(substr(name, 1, length(catalogNumber))) = lower(catalogNumber)
+            THEN substr(name, length(catalogNumber) + 1)
+            ELSE name
+          END) || ' ') GLOB ${pattern}
+          OR (' ' || lower(coalesce(target, '')) || ' ') GLOB ${pattern}
+          OR (' ' || lower(coalesce(aliases, '')) || ' ') GLOB ${pattern}
+        )
+      LIMIT 1500
+    `;
+    return rows.map((row) => row.id);
+  } catch {
+    return [];
+  }
+}
+
 async function findCompactCatalogProductIds(
   compactLower: string,
   scope: SearchScope,
@@ -841,18 +876,62 @@ export async function resolveStorefrontSearchPlan(
 
   // Stage 1a (media abbreviations): filter short microbiology abbreviations on word boundaries
   // in core identity fields so PDA skips NTPDase/GNPDA1/CPDA-1/YPDA and LB skips LB-CM-* SKUs.
+  // When broad SQLite LIKE matches > BOUNDED_MEDIA_CANDIDATE_LIMIT (e.g. EMB/NA/BS inside
+  // membrane/RNA/BSA/BS-* SKUs), narrow bounded variants via SKU-stripped SQLite GLOB first.
   if (hasBoundedMediaToken) {
-    const mediaWhere = combineExtraWhere(
-      buildProductSearchWhere(params, scope, probeVocabulary, {
-        tokens: parsed.tokens,
-        tokenCombine: 'and',
-        includeLongText: false,
-        strictCdBoundary: true,
-        strictMediaBoundary: true,
-      }, canViewLoginOnly),
-      extraWhere,
-    );
-    const coarseCount = await prisma.product.count({ where: mediaWhere });
+    const baseMediaWhere = buildProductSearchWhere(params, scope, probeVocabulary, {
+      tokens: parsed.tokens,
+      tokenCombine: 'and',
+      includeLongText: false,
+      strictCdBoundary: true,
+      strictMediaBoundary: true,
+    }, canViewLoginOnly);
+    let mediaWhere = combineExtraWhere(baseMediaWhere, extraWhere);
+    let coarseCount = await prisma.product.count({ where: mediaWhere });
+
+    if (coarseCount > BOUNDED_MEDIA_CANDIDATE_LIMIT) {
+      const globClauses = await Promise.all(
+        parsed.tokens.map(async (token): Promise<Prisma.ProductWhereInput> => {
+          const variants = token.variants.length > 0 ? token.variants : [token.normalized];
+          if (token.kind !== 'word' || !variants.some(isBoundedMediaAbbreviation)) {
+            return buildTokenWhere(token, {
+              includeLongText: false,
+              strictCdBoundary: true,
+              strictMediaBoundary: true,
+            });
+          }
+          const boundedVars = variants.filter(isBoundedMediaAbbreviation);
+          const otherVars = variants.filter((variant) => !isBoundedMediaAbbreviation(variant));
+          const idLists = await Promise.all(
+            boundedVars.map((variant) => findBoundedMediaGlobIds(variant, scope, canViewLoginOnly)),
+          );
+          const globIds = [...new Set(idLists.flat())];
+          const branches: Prisma.ProductWhereInput[] = [];
+          if (globIds.length > 0) branches.push({ id: { in: globIds } });
+          for (const variant of otherVars) {
+            branches.push(
+              { name: { contains: variant } },
+              { target: { contains: variant } },
+              { aliases: { contains: variant } },
+              { category: { contains: variant } },
+              { subcategory: { contains: variant } },
+              { type: { contains: variant } },
+            );
+          }
+          return branches.length > 0 ? { OR: branches } : { id: { in: [] } };
+        }),
+      );
+      const nonKeywordBase = buildProductSearchWhere(
+        { ...params, keyword: undefined },
+        scope,
+        probeVocabulary,
+        undefined,
+        canViewLoginOnly,
+      );
+      mediaWhere = combineExtraWhere({ AND: [nonKeywordBase, ...globClauses] }, extraWhere);
+      coarseCount = await prisma.product.count({ where: mediaWhere });
+    }
+
     if (coarseCount > 0 && coarseCount <= BOUNDED_MEDIA_CANDIDATE_LIMIT) {
       const candidates = await prisma.product.findMany({
         where: mediaWhere,
