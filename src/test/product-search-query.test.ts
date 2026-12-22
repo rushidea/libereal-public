@@ -51,6 +51,11 @@ describe('natural-language search query parser', () => {
     ['IL-1 beta', ['IL-1β']],
     ['NF kappa B', ['NF-κB']],
     ['beta actin', ['beta-actin']],
+    ['马铃薯葡萄糖培养基', ['马铃薯葡萄糖', '培养基']],
+    ['马铃薯葡萄糖琼脂', ['马铃薯葡萄糖', '琼脂']],
+    ['马铃薯葡萄糖水', ['马铃薯葡萄糖水']],
+    ['伊红美蓝琼脂', ['伊红美蓝', '琼脂']],
+    ['沙氏葡萄糖琼脂', ['沙氏葡萄糖琼脂']],
   ])('parses "%s" into tokens %j', (input, expectedTokens) => {
     const parsed = parseNaturalLanguageQuery(input);
     expect(parsed.tokens.map((token) => token.normalized)).toEqual(expectedTokens);
@@ -92,6 +97,10 @@ describe('natural-language search query parser', () => {
     expect(expandSearchToken('PD-L1')).toEqual(expect.arrayContaining(['PD-L1', 'PDL1', 'CD274']));
     expect(expandSearchToken('TNF-α')).toEqual(expect.arrayContaining(['TNF-α', 'TNF alpha', 'TNFa']));
     expect(expandSearchToken('A5256-701')).toEqual(expect.arrayContaining(['A5256-701', 'A5256701']));
+    expect(expandSearchToken('PDA')).toEqual(expect.arrayContaining(['PDA', '马铃薯葡萄糖', 'Potato Dextrose']));
+    expect(expandSearchToken('重组蛋白')).toEqual(expect.arrayContaining(['重组蛋白', 'Recombinant']));
+    expect(expandSearchToken('抑制剂')).toEqual(expect.arrayContaining(['抑制剂', 'Inhibitor']));
+    expect(expandSearchToken('琼脂糖')).toEqual(expect.arrayContaining(['琼脂糖', 'Agarose']));
     expect(expandSearchToken('FBS').length).toBeLessThanOrEqual(6);
   });
 });
@@ -120,7 +129,7 @@ describe('dictionary fuzzy spell correction', () => {
   });
 
   it('never rewrites short abbreviations, catalog codes, or CAS numbers', () => {
-    for (const protectedQuery of ['AKT', 'ERK', 'CD4', 'A5256701', '67-68-5']) {
+    for (const protectedQuery of ['AKT', 'ERK', 'CD4', 'PDA', 'PCA', 'SDA', 'LB', 'A5256701', '67-68-5']) {
       const parsed = parseNaturalLanguageQuery(protectedQuery);
       const result = correctSearchTokens(parsed.tokens, dictionary);
       expect(result.changed).toBe(false);
