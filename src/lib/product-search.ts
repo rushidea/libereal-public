@@ -84,6 +84,8 @@ type SearchOptions = {
 const VARIANT_BRANDS = new Set(['CST']);
 const SEARCH_CACHE_TTL_MS = 30_000;
 const RELEVANCE_SCORE_LIMIT = 1500;
+/** Keep Prisma `id IN (...)` comfortably below SQLite/Prisma's 999-parameter P2029 ceiling. */
+const MAX_PRISMA_FORCED_IDS = 500;
 const CD_DIGIT_END_RE = /^CD\d+$/i;
 
 export type KeywordSearchOverride = {
@@ -768,7 +770,7 @@ export async function resolveStorefrontSearchPlan(
         const fts = querySearchIndexFts({
           ...ftsBaseFilters,
           matchQuery,
-          maxIds: complexFilters ? 4_000 : 2_500,
+          maxIds: MAX_PRISMA_FORCED_IDS,
         });
         if (fts) {
           if (fts.total === 0) return { total: 0, includeLongText };
@@ -1222,7 +1224,7 @@ export class ProductSearchService {
           const adminFts = querySearchIndexFts({
             ...buildFtsScalarFilters(params, 'admin', true),
             matchQuery: adminMatch,
-            ...(complexAdmin ? { maxIds: 4_000 } : { page, limit, sort: params.sort }),
+            ...(complexAdmin ? { maxIds: MAX_PRISMA_FORCED_IDS } : { page, limit, sort: params.sort }),
           });
           if (adminFts && adminFts.total > 0) {
             if (!complexAdmin && adminFts.pageIds) {

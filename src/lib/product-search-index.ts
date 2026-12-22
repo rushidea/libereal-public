@@ -686,7 +686,7 @@ export function querySearchIndexFts(filters: FtsQueryFilters): FtsQueryResult | 
     else if (filters.scope === 'admin' && !filters.sort) orderBySql = 'p.createdAt DESC, p.id ASC';
 
     const result: FtsQueryResult = { total };
-    const maxIds = filters.maxIds ?? 2_500;
+    const maxIds = filters.maxIds ?? 500;
 
     if (total <= maxIds) {
       const idRows = db.prepare(`
