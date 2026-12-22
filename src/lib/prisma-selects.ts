@@ -23,6 +23,7 @@ export const PRODUCT_LIST_SELECT = {
   host: true,
   target: true,
   hazardous: true,
+  loginOnly: true,
   spec: true,
   price: true,
   pricingMode: true,

@@ -102,6 +102,8 @@ function makeListWhere(params: URLSearchParams): Prisma.ProductWhereInput {
   }
   const hazardous = params.get('hazardous');
   if (hazardous === 'true' || hazardous === 'false') where.hazardous = hazardous === 'true';
+  const loginOnly = params.get('loginOnly');
+  if (loginOnly === 'true' || loginOnly === 'false') where.loginOnly = loginOnly === 'true';
   const pricingMode = params.get('pricingMode');
   if (pricingMode === 'fixed' || pricingMode === 'inquiry') where.pricingMode = pricingMode;
   const hasVariants = params.get('hasVariants');
@@ -166,12 +168,13 @@ export async function listCatalogProducts(params: URLSearchParams, includeCostPr
     const totalProducts = await tx.product.count({ where: activeCatalog });
     const listed = await tx.product.count({ where: { ...activeCatalog, isListed: true } });
     const hazardous = await tx.product.count({ where: { ...activeCatalog, hazardous: true } });
+    const loginOnly = await tx.product.count({ where: { ...activeCatalog, loginOnly: true } });
     const missingOriginalPrice = await tx.product.count({ where: { ...activeCatalog, ...missingOriginal } });
     const trash = await tx.product.count({ where: { deletedAt: { not: null } } });
     const topBrands = await tx.product.findMany({
       where: activeCatalog, select: { brand: true }, distinct: ['brand'], orderBy: { brand: 'asc' }, take: 10,
     });
-    return { rows, total, totalProducts, listed, hazardous, missingOriginalPrice, trash, topBrands };
+    return { rows, total, totalProducts, listed, hazardous, loginOnly, missingOriginalPrice, trash, topBrands };
   });
   return {
     products: result.rows.map(({ variants, promotionLinks, inventoryAccounts, ...product }) => {
@@ -192,6 +195,7 @@ export async function listCatalogProducts(params: URLSearchParams, includeCostPr
       listed: result.listed,
       unlisted: result.totalProducts - result.listed,
       hazardous: result.hazardous,
+      loginOnly: result.loginOnly,
       missingOriginalPrice: result.missingOriginalPrice,
       trash: result.trash,
       topBrands: result.topBrands.map(({ brand }) => brand),

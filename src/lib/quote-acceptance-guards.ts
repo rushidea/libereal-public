@@ -25,7 +25,7 @@ type QuoteLine = {
 };
 
 export async function resolveQuoteLines(
-  db: GuardDb, lines: QuoteLine[], { persistSpec = false } = {},
+  db: GuardDb, lines: QuoteLine[], { persistSpec = false, canViewLoginOnly = false } = {},
 ) {
   const catalogLines = lines.map((line) => {
     const { spec } = quoteMetadata(line.metadata);
@@ -36,7 +36,7 @@ export async function resolveQuoteLines(
       spec: line.spec || (typeof spec === 'string' ? spec.trim() || null : null),
     };
   });
-  const resolved = await assertCatalogLinesAvailable(db, catalogLines, { allowUnknownProducts: true, resolveLegacyVariants: true });
+  const resolved = await assertCatalogLinesAvailable(db, catalogLines, { allowUnknownProducts: true, resolveLegacyVariants: true, canViewLoginOnly });
   return resolved.map(({ spec, ...identity }, index) => {
     const metadata = lines[index].metadata;
     const savedSpec = persistSpec ? spec || catalogLines[index].spec : null;
@@ -48,8 +48,8 @@ export async function resolveQuoteLines(
   });
 }
 
-export async function assertQuoteAcceptanceStock(db: GuardDb, lines: QuoteLine[]) {
-  const resolved = await resolveQuoteLines(db, lines);
+export async function assertQuoteAcceptanceStock(db: GuardDb, lines: QuoteLine[], { canViewLoginOnly = false } = {}) {
+  const resolved = await resolveQuoteLines(db, lines, { canViewLoginOnly });
   await assertVariantCheckoutStock(db, resolved.flatMap((identity, index) =>
     identity.inventoryExempt ? [] : [{ ...identity, quantity: lines[index].quantity }],
   ));

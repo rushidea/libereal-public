@@ -136,6 +136,7 @@ export function ProductsTable({ rows, selected, canWrite, onToggle, onTogglePage
                       <CatalogBadge tone={product.isListed ? 'success' : 'default'}>{product.isListed ? '在架' : '下架'}</CatalogBadge>
                     )}
                     {product.hazardous && <CatalogBadge tone="warning">危化</CatalogBadge>}
+                    {product.loginOnly && <CatalogBadge tone="info">仅会员询价</CatalogBadge>}
                   </div>
                 </td>
                 <td className="px-3 py-2 text-right align-top">

@@ -122,6 +122,7 @@ const productFields = z.object({
   brand: requiredText,
   pricingMode: z.enum(['fixed', 'inquiry']).optional(),
   isListed: z.boolean().optional(),
+  loginOnly: z.boolean().optional(),
   hazardous: z.boolean().optional(),
   category: nullableText.optional(),
   subcategory: nullableText.optional(),
@@ -170,7 +171,7 @@ export const updateProductInput = productFields.partial().extend({
 
 export const batchProductInput = z.object({
   ids: z.array(requiredText).min(1).max(500),
-  action: z.enum(['list', 'unlist', 'set_hazardous', 'clear_hazardous', 'set_category', 'soft_delete', 'restore']),
+  action: z.enum(['list', 'unlist', 'set_hazardous', 'clear_hazardous', 'set_login_only', 'clear_login_only', 'set_category', 'soft_delete', 'restore']),
   category: requiredText.optional(),
   subcategory: nullableText.optional(),
   type: nullableText.optional(),

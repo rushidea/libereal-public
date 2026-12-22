@@ -71,11 +71,12 @@ describe('GET /api/products/hot', () => {
     const db = getTestDb();
     try {
       clearAllTables(db);
-      db.prepare(`INSERT INTO Product (id, catalogNumber, name, brand, price, isListed, hazardous, deletedAt, updatedAt) VALUES
-        ('visible', 'VISIBLE', '合成在架', '示例', 30, 1, 0, NULL, datetime('now')),
-        ('unlisted', 'UNLISTED', '合成下架', '示例', 30, 0, 0, NULL, datetime('now')),
-        ('deleted', 'DELETED', '合成软删', '示例', 30, 1, 0, datetime('now'), datetime('now')),
-        ('hazardous', 'HAZARDOUS', '合成危化', '示例', 30, 1, 1, NULL, datetime('now'))`).run();
+      db.prepare(`INSERT INTO Product (id, catalogNumber, name, brand, price, isListed, hazardous, loginOnly, deletedAt, updatedAt) VALUES
+        ('visible', 'VISIBLE', '合成在架', '示例', 30, 1, 0, 0, NULL, datetime('now')),
+        ('unlisted', 'UNLISTED', '合成下架', '示例', 30, 0, 0, 0, NULL, datetime('now')),
+        ('deleted', 'DELETED', '合成软删', '示例', 30, 1, 0, 0, datetime('now'), datetime('now')),
+        ('hazardous', 'HAZARDOUS', '合成危化', '示例', 30, 1, 1, 0, NULL, datetime('now')),
+        ('loginonly', 'LOGINONLY', '合成仅会员', '示例', 30, 1, 0, 1, NULL, datetime('now'))`).run();
       const { prisma } = await vi.importActual<typeof import('@/lib/prisma')>('@/lib/prisma');
       mocks.productsFindMany.mockImplementation((args) => prisma.product.findMany(args));
       const response = await GET(new NextRequest('http://localhost/api/products/hot?limit=4'));
@@ -83,7 +84,7 @@ describe('GET /api/products/hot', () => {
       expect((await response.json()).products.map((item: { catalogNumber: string }) => item.catalogNumber)).toEqual(['VISIBLE']);
       expect(mocks.productsFindMany).toHaveBeenCalledTimes(2);
       for (const [query] of mocks.productsFindMany.mock.calls) {
-        expect(query.where).toMatchObject({ isListed: true, deletedAt: null, hazardous: false });
+        expect(query.where).toMatchObject({ isListed: true, deletedAt: null, hazardous: false, loginOnly: false });
       }
     } finally {
       closeTestDb();

@@ -5,11 +5,11 @@ import { resolveIsFormalMember, resolveProtectedBrandPolicySet, sanitizeProducts
 export async function GET(req: NextRequest) {
   try {
     const params = productSearchParamsFromUrl(new URL(req.url).searchParams);
-    const [result, isFormalMember, protectedBrands] = await Promise.all([
-      ProductSearchService.search(params),
+    const [isFormalMember, protectedBrands] = await Promise.all([
       resolveIsFormalMember(),
       resolveProtectedBrandPolicySet(),
     ]);
+    const result = await ProductSearchService.search(params, { canViewLoginOnly: isFormalMember });
     // 方案③：缓存内是无用户态原始数据，这里按请求者状态算展示价并剥离原始价（含变体）
     const products = sanitizeProductsWithVariants(result.products, isFormalMember, protectedBrands);
     return NextResponse.json({ ...result, products });

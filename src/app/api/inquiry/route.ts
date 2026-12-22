@@ -11,6 +11,7 @@ import { sendAdminOperationalEmail } from '@/lib/mail';
 import { toInquiryItemCreates } from '@/lib/commerce-records';
 import { assertNoPendingForcedAck } from '@/lib/notification-ack';
 import { incompleteRegistrationResponse, isRegistrationFormal } from '@/lib/registration-stage';
+import { isFormalMemberUser } from '@/lib/product-pricing';
 import { resolveRecordOwnership } from '@/lib/organization-record-access';
 import { organizationRbacErrorStatus, OrganizationRbacError } from '@/lib/organization-service';
 import { buildCheckoutRequestFingerprint, isUniqueConstraintError, validCheckoutAttemptId } from '@/lib/checkout-idempotency';
@@ -75,8 +76,9 @@ export async function POST(req: NextRequest) {
     // 身份从账户资料宽松抄入，不因不在可选列表而拦截询价。
 
     // Commerce restrictions are checked before an existing keyed request can replay.
+    let canViewLoginOnly = false;
     if (sessionUserId) {
-      const actor = await prisma.user.findUnique({ where: { id: sessionUserId }, select: { role: true, registrationStage: true, isFrozen: true, isBlacklisted: true, deactivatedAt: true, approvalStatus: true, creditAccount: { select: { status: true } } } });
+      const actor = await prisma.user.findUnique({ where: { id: sessionUserId }, select: { role: true, registrationStage: true, isFrozen: true, isBlacklisted: true, isNewUser: true, deactivatedAt: true, approvalStatus: true, creditAccount: { select: { status: true } } } });
       // Do not trust a stale/mocked session identity. The account must still
       // exist and be usable at the point the inquiry is submitted.
       if (!actor || actor.deactivatedAt) {
@@ -88,6 +90,7 @@ export async function POST(req: NextRequest) {
       if (actor.isFrozen || actor.isBlacklisted || actor.approvalStatus === 'rejected' || actor.creditAccount?.status === 'paused' || actor.creditAccount?.status === 'overdue_hold') {
         return NextResponse.json({ error: '账户当前无法提交采购订单或询价。' }, { status: 403 });
       }
+      canViewLoginOnly = isFormalMemberUser(actor);
     }
 
     // Resolve the actor and idempotency key before pricing or any other volatile work.
@@ -219,7 +222,7 @@ export async function POST(req: NextRequest) {
     try {
       id = await withUniqueInquiryPublicId(prisma, async (tx, inquiryId) => {
         await assertCustomerNotDeactivated(tx, sessionUserId);
-        await assertCatalogLinesAvailable(tx, verifiedItems);
+        await assertCatalogLinesAvailable(tx, verifiedItems, { canViewLoginOnly });
         await tx.inquiry.create({
           data: {
             id: inquiryId,

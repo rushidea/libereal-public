@@ -408,7 +408,7 @@ export async function PATCH(
             ...item, productId: item.productId ?? null, quantity: item.quantity ?? 1,
             variantId: readVariantId(body.items[index]),
             spec: typeof body.items[index].spec === 'string' ? body.items[index].spec.trim() : null,
-          })), { persistSpec: true });
+          })), { persistSpec: true, canViewLoginOnly: true });
           updateData.orderItems = {
             deleteMany: {},
             create: replacementItems.map((item, index) => {

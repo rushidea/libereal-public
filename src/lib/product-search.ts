@@ -6,7 +6,7 @@ import { buildSubBrandWhere } from '@/lib/brand-sub-brands';
 import { prisma } from '@/lib/prisma';
 import { PRODUCT_ADMIN_LIST_SELECT, PRODUCT_LIST_SELECT } from '@/lib/prisma-selects';
 import { deriveApplicationImageContext, MAX_PRODUCT_IMAGES, resolveProductImageForContext } from '@/lib/product-application-images';
-import { STOREFRONT_HIDDEN_HAZARDOUS } from '@/lib/product-visibility';
+import { getStorefrontProductWhere } from '@/lib/product-visibility';
 import { createHash } from 'crypto';
 import { getEphemeralStore, isRedisEphemeralStoreConfigured } from '@/lib/ephemeral-store';
 import { getSelectedFacetValues, normalizeSearchList, type ProductSearchMeta, type ProductSearchParams, type ProductSearchResponse, type ProductSearchSort } from '@/lib/product-search-contract';
@@ -70,6 +70,7 @@ type SearchOptions = {
   deduplicateVariants?: boolean;
   maxLimit?: number;
   extraWhere?: Prisma.ProductWhereInput;
+  canViewLoginOnly?: boolean;
 };
 
 const VARIANT_BRANDS = new Set(['CST']);
@@ -335,6 +336,7 @@ function createProductSearchWhere(
   excludeKey?: FacetFilterKey,
   vocabulary?: FacetVocabulary,
   keywordOverride?: KeywordSearchOverride,
+  canViewLoginOnly = false,
 ): Prisma.ProductWhereInput {
   const keyword = params.keyword?.trim();
   const tokens = keywordOverride
@@ -426,7 +428,7 @@ function createProductSearchWhere(
       ],
     } } });
   }
-  if (scope === 'storefront') Object.assign(where, STOREFRONT_HIDDEN_HAZARDOUS);
+  if (scope === 'storefront') Object.assign(where, getStorefrontProductWhere(canViewLoginOnly));
   if (and.length) where.AND = and;
   return where;
 }
@@ -436,8 +438,9 @@ export function buildProductSearchWhere(
   scope: SearchScope = 'storefront',
   vocabulary?: FacetVocabulary,
   keywordOverride?: KeywordSearchOverride,
+  canViewLoginOnly = false,
 ): Prisma.ProductWhereInput {
-  return createProductSearchWhere(params, scope, undefined, vocabulary, keywordOverride);
+  return createProductSearchWhere(params, scope, undefined, vocabulary, keywordOverride, canViewLoginOnly);
 }
 
 export function buildProductSearchWhereExcluding(
@@ -446,8 +449,9 @@ export function buildProductSearchWhereExcluding(
   scope: SearchScope = 'storefront',
   vocabulary?: FacetVocabulary,
   keywordOverride?: KeywordSearchOverride,
+  canViewLoginOnly = false,
 ): Prisma.ProductWhereInput {
-  return createProductSearchWhere(params, scope, excludeKey, vocabulary, keywordOverride);
+  return createProductSearchWhere(params, scope, excludeKey, vocabulary, keywordOverride, canViewLoginOnly);
 }
 
 /** Resolve exact stored spellings once for all queries sharing these fixed constraints. */
@@ -457,6 +461,7 @@ export async function prepareProductFacetVocabulary(
   retainCategory = true,
   retainBrand = false,
   keywordOverride?: KeywordSearchOverride,
+  canViewLoginOnly = false,
 ): Promise<FacetVocabulary> {
   const rawHosts = getSelectedFacetValues(params, 'host');
   const rawApplications = getSelectedFacetValues(params, 'application');
@@ -511,7 +516,7 @@ export async function prepareProductFacetVocabulary(
     subBrand: retainBrand ? params.subBrand : undefined,
     category: retainCategory ? params.category : undefined,
     subcategory: retainCategory ? params.subcategory : undefined,
-  }, scope, undefined, keywordOverride);
+  }, scope, undefined, keywordOverride, canViewLoginOnly);
 
   const [fieldEntries, attributeRows] = await Promise.all([
     Promise.all(matchers.map(async ([field, matches, broadTokens]) => {
@@ -556,7 +561,10 @@ function searchOrder(sort: ProductSearchSort | undefined): Prisma.ProductOrderBy
   return { createdAt: 'desc' };
 }
 
-async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>>) {
+async function attachVariants(
+  rows: Array<Prisma.ProductGetPayload<{ select: typeof PRODUCT_LIST_SELECT }>>,
+  canViewLoginOnly = false,
+) {
   const grouped = new Map<string, typeof rows[number]>();
   const deduplicated: typeof rows = [];
   for (const row of rows) {
@@ -579,7 +587,7 @@ async function attachVariants(rows: Array<Prisma.ProductGetPayload<{ select: typ
           where: {
             brand: { in: [...VARIANT_BRANDS] },
             catalogNumber: { in: bases.flatMap((base) => [`${base}T`, `${base}S`, `${base}L`]) },
-            ...STOREFRONT_HIDDEN_HAZARDOUS,
+            ...getStorefrontProductWhere(canViewLoginOnly),
           },
           select: {
             id: true,
@@ -694,16 +702,27 @@ function combineExtraWhere(base: Prisma.ProductWhereInput, extraWhere?: Prisma.P
   return extraWhere ? { AND: [base, extraWhere] } : base;
 }
 
-async function findCompactCatalogProductIds(compactLower: string, scope: SearchScope): Promise<string[]> {
+async function findCompactCatalogProductIds(
+  compactLower: string,
+  scope: SearchScope,
+  canViewLoginOnly = false,
+): Promise<string[]> {
   if (!compactLower || compactLower.length < 5) return [];
   try {
     const productRows = scope === 'storefront'
-      ? await prisma.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM Product
-          WHERE deletedAt IS NULL AND isListed = 1 AND hazardous = 0
-            AND replace(replace(lower(catalogNumber), '-', ''), '.', '') = ${compactLower}
-          LIMIT 100
-        `
+      ? canViewLoginOnly
+        ? await prisma.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM Product
+            WHERE deletedAt IS NULL AND isListed = 1 AND hazardous = 0
+              AND replace(replace(lower(catalogNumber), '-', ''), '.', '') = ${compactLower}
+            LIMIT 100
+          `
+        : await prisma.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM Product
+            WHERE deletedAt IS NULL AND isListed = 1 AND hazardous = 0 AND loginOnly = 0
+              AND replace(replace(lower(catalogNumber), '-', ''), '.', '') = ${compactLower}
+            LIMIT 100
+          `
       : await prisma.$queryRaw<Array<{ id: string }>>`
           SELECT id FROM Product
           WHERE deletedAt IS NULL
@@ -711,14 +730,23 @@ async function findCompactCatalogProductIds(compactLower: string, scope: SearchS
           LIMIT 100
         `;
     const variantRows = scope === 'storefront'
-      ? await prisma.$queryRaw<Array<{ productId: string }>>`
-          SELECT DISTINCT v.productId AS productId
-          FROM ProductVariant v
-          INNER JOIN Product p ON p.id = v.productId
-          WHERE v.isActive = 1 AND p.deletedAt IS NULL AND p.isListed = 1 AND p.hazardous = 0
-            AND replace(replace(lower(v.catalogNumber), '-', ''), '.', '') = ${compactLower}
-          LIMIT 100
-        `
+      ? canViewLoginOnly
+        ? await prisma.$queryRaw<Array<{ productId: string }>>`
+            SELECT DISTINCT v.productId AS productId
+            FROM ProductVariant v
+            INNER JOIN Product p ON p.id = v.productId
+            WHERE v.isActive = 1 AND p.deletedAt IS NULL AND p.isListed = 1 AND p.hazardous = 0
+              AND replace(replace(lower(v.catalogNumber), '-', ''), '.', '') = ${compactLower}
+            LIMIT 100
+          `
+        : await prisma.$queryRaw<Array<{ productId: string }>>`
+            SELECT DISTINCT v.productId AS productId
+            FROM ProductVariant v
+            INNER JOIN Product p ON p.id = v.productId
+            WHERE v.isActive = 1 AND p.deletedAt IS NULL AND p.isListed = 1 AND p.hazardous = 0 AND p.loginOnly = 0
+              AND replace(replace(lower(v.catalogNumber), '-', ''), '.', '') = ${compactLower}
+            LIMIT 100
+          `
       : await prisma.$queryRaw<Array<{ productId: string }>>`
           SELECT DISTINCT v.productId AS productId
           FROM ProductVariant v
@@ -749,6 +777,7 @@ export async function resolveStorefrontSearchPlan(
   params: ProductSearchParams,
   scope: SearchScope = 'storefront',
   extraWhere?: Prisma.ProductWhereInput,
+  canViewLoginOnly = false,
 ): Promise<StorefrontSearchPlan> {
   const rawKeyword = params.keyword?.trim() ?? '';
   const parsed = parseNaturalLanguageQuery(rawKeyword);
@@ -763,7 +792,7 @@ export async function resolveStorefrontSearchPlan(
   }
 
   const probeVocabulary = hasVocabularyFacets(params)
-    ? await prepareProductFacetVocabulary({ ...params, keyword: undefined }, scope, true, true)
+    ? await prepareProductFacetVocabulary({ ...params, keyword: undefined }, scope, true, true, undefined, canViewLoginOnly)
     : undefined;
 
   const countFor = (
@@ -775,7 +804,7 @@ export async function resolveStorefrontSearchPlan(
       tokens,
       tokenCombine,
       ...overrideExtra,
-    });
+    }, canViewLoginOnly);
     return prisma.product.count({ where: combineExtraWhere(base, extraWhere) });
   };
 
@@ -828,7 +857,7 @@ export async function resolveStorefrontSearchPlan(
   // Stage 2a: compact hyphen/dot-insensitive catalog number lookup (e.g. BAHA00001A -> BAHA-00001-A)
   if (parsed.tokens.length === 1 && parsed.tokens[0].kind === 'catalog' && parsed.tokens[0].normalized.length >= 5) {
     const compact = parsed.tokens[0].normalized.replace(/[-.\s]/g, '').toLowerCase();
-    const compactIds = await findCompactCatalogProductIds(compact, scope);
+    const compactIds = await findCompactCatalogProductIds(compact, scope, canViewLoginOnly);
     if (compactIds.length > 0) {
       const compactCount = await countFor(parsed.tokens, 'and', {
         includeLongText: false,
@@ -1177,6 +1206,7 @@ export class ProductSearchService {
   static async search(params: ProductSearchParams, options?: SearchOptions & { scope?: 'storefront' }): Promise<ProductSearchResult<ProductSearchItem>>;
   static async search(params: ProductSearchParams, options: SearchOptions = {}): Promise<ProductSearchResult<ProductSearchItem | AdminProductSearchItem>> {
     const scope = options.scope || 'storefront';
+    const canViewLoginOnly = scope === 'storefront' && Boolean(options.canViewLoginOnly);
     const maxLimit = options.maxLimit || (scope === 'admin' ? 1000 : 100);
     const page = Math.max(Math.floor(params.page && Number.isFinite(params.page) ? params.page : 1), 1);
     const limit = Math.min(Math.max(Math.floor(params.limit && Number.isFinite(params.limit) ? params.limit : 12), 1), maxLimit);
@@ -1185,9 +1215,11 @@ export class ProductSearchService {
       try {
         const version = await getSearchIndexVersion();
         const hash = createHash('sha256').update(JSON.stringify({
-          ...params, page, limit, extraWhere: options.extraWhere, deduplicateVariants: options.deduplicateVariants !== false,
+          ...params, page, limit, extraWhere: options.extraWhere,
+          deduplicateVariants: options.deduplicateVariants !== false,
+          canViewLoginOnly,
         })).digest('hex');
-        cacheKey = `product-search:${version}:${hash}`;
+        cacheKey = `product-search:${version}:${canViewLoginOnly ? 'member' : 'guest'}:${hash}`;
         const cached = await getEphemeralStore().get(cacheKey);
         if (cached) return JSON.parse(cached) as ProductSearchResult<ProductSearchItem>;
       } catch (error) {
@@ -1209,7 +1241,7 @@ export class ProductSearchService {
       };
     }
 
-    const plan = await resolveStorefrontSearchPlan(params, scope, options.extraWhere);
+    const plan = await resolveStorefrontSearchPlan(params, scope, options.extraWhere, canViewLoginOnly);
     const keywordOverride: KeywordSearchOverride | undefined = params.keyword?.trim()
       ? {
         tokens: plan.tokens,
@@ -1219,8 +1251,8 @@ export class ProductSearchService {
         ...(plan.forcedProductIds?.length ? { forcedProductIds: plan.forcedProductIds } : {}),
       }
       : undefined;
-    const vocabulary = await prepareProductFacetVocabulary(params, scope, true, true, keywordOverride);
-    const baseWhere = buildProductSearchWhere(params, scope, vocabulary, keywordOverride);
+    const vocabulary = await prepareProductFacetVocabulary(params, scope, true, true, keywordOverride, canViewLoginOnly);
+    const baseWhere = buildProductSearchWhere(params, scope, vocabulary, keywordOverride, canViewLoginOnly);
     const where = combineExtraWhere(baseWhere, options.extraWhere);
     const total = plan.total ?? await prisma.product.count({ where });
 
@@ -1277,7 +1309,7 @@ export class ProductSearchService {
     }));
     const products = options.deduplicateVariants === false
       ? rows.map((row) => ({ ...row, applications: safeParseStringArray(row.applications), reactivity: safeParseStringArray(row.reactivity) }))
-      : await attachVariants(rows);
+      : await attachVariants(rows, canViewLoginOnly);
 
     const pageProductIds = products.map(({ id }) => id);
     // Apply the same per-product limit as the detail gallery in one page query.

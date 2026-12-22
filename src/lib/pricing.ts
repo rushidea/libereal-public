@@ -16,6 +16,7 @@ import {
 } from '@/lib/supplier-quote-policy';
 import { readApprovedSupplierQuote } from '@/lib/supplier-quote-review';
 import { CustomerUnavailableProductError, isStorefrontProductVisible } from '@/lib/product-visibility';
+import { isFormalMemberUser } from '@/lib/product-pricing';
 import { isMissingRegistrationStageColumnError, REGISTRATION_STAGES } from '@/lib/registration-stage';
 
 export { CustomerUnavailableProductError } from '@/lib/product-visibility';
@@ -195,6 +196,8 @@ export interface PricingContext {
   allowManualAdjustment?: boolean;
   /** Admin-created orders may include hazardous SKUs; customer flows must not. */
   allowHazardousProducts?: boolean;
+  /** Admin/quote flows may override formal-member check for loginOnly SKUs. */
+  canViewLoginOnly?: boolean;
   /** Customer checkout must never persist a client-supplied price fallback. */
   allowClientFallback?: boolean;
   /** Checkout/order APIs require an explicit finite positive integer quantity. */
@@ -498,6 +501,7 @@ const pricingProductSelect = {
   subBrand: true,
   minimumSalePrice: true,
   hazardous: true,
+  loginOnly: true,
   category: true,
   subcategory: true,
   deletedAt: true,
@@ -578,6 +582,9 @@ export async function verifyAndPriceItems(
     discountRate: number | null;
     brandDiscounts: string | null;
     isFrozen: boolean;
+    isBlacklisted?: boolean;
+    isNewUser?: boolean;
+    approvalStatus?: string;
     registrationStage?: string | null;
   } | null = null;
   if (context.userId || context.customerEmail) {
@@ -585,7 +592,10 @@ export async function verifyAndPriceItems(
     try {
       user = await db.user.findFirst({
         where,
-        select: { id: true, email: true, tier: true, discountRate: true, brandDiscounts: true, isFrozen: true, registrationStage: true },
+        select: {
+          id: true, email: true, tier: true, discountRate: true, brandDiscounts: true,
+          isFrozen: true, isBlacklisted: true, isNewUser: true, approvalStatus: true, registrationStage: true,
+        },
       });
     } catch (error) {
       if (!isMissingRegistrationStageColumnError(error)) {
@@ -593,10 +603,14 @@ export async function verifyAndPriceItems(
       }
       user = await db.user.findFirst({
         where,
-        select: { id: true, email: true, tier: true, discountRate: true, brandDiscounts: true, isFrozen: true },
+        select: {
+          id: true, email: true, tier: true, discountRate: true, brandDiscounts: true,
+          isFrozen: true, isBlacklisted: true, isNewUser: true, approvalStatus: true,
+        },
       });
     }
   }
+  const canViewLoginOnly = context.canViewLoginOnly ?? isFormalMemberUser(user);
   const allowMemberDiscount = Boolean(
     user && !user.isFrozen && user.registrationStage !== REGISTRATION_STAGES.EMAIL_VERIFIED,
   );
@@ -683,7 +697,7 @@ export async function verifyAndPriceItems(
       if (supplierQuoteRequired && !supplierQuote && !context.allowQuoteRequired) throw new Error(SUPPLIER_WRITTEN_QUOTE_REQUIRED);
       if (product) {
         matchedDelisted = product.deletedAt != null || !product.isListed;
-        if (context.requireCatalogAvailability && !isStorefrontProductVisible(product)) {
+        if (context.requireCatalogAvailability && !isStorefrontProductVisible(product, { canViewLoginOnly })) {
           throw new CustomerUnavailableProductError(product.catalogNumber, product.name);
         }
         if (context.requireCatalogAvailability && variant?.isActive === false) {
@@ -716,7 +730,7 @@ export async function verifyAndPriceItems(
           ?? (item.catalogNumber ? context.manualAdjustments?.[item.catalogNumber] : undefined)
           ?? (item.productId ? context.manualAdjustments?.[item.productId] : undefined)
         : undefined;
-      if (product && !supplierQuote && (supplierQuoteRequired || (product.pricingMode === 'inquiry' && !(manualAdjustment && context.allowManualAdjustment)))) {
+      if (product && !supplierQuote && (supplierQuoteRequired || ((product.pricingMode === 'inquiry' || product.loginOnly) && !(manualAdjustment && context.allowManualAdjustment)))) {
         if (!context.allowQuoteRequired) throw new Error('PRODUCT_REQUIRES_INQUIRY');
         quoteRequired = true;
         pricingSnapshot = JSON.stringify({

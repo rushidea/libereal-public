@@ -79,7 +79,7 @@ export async function POST(
 
       // An unpaid quote must also retain its catalog identity for the later payment callback.
       const items = await tx.orderItem.findMany({ where: { orderId: id } });
-      const identities = await resolveQuoteLines(tx, items);
+      const identities = await resolveQuoteLines(tx, items, { canViewLoginOnly: true });
       for (const [index, item] of items.entries()) {
         const { productId, metadata, inventoryExempt } = identities[index];
         if (productId !== item.productId || metadata !== item.metadata || inventoryExempt !== item.inventoryExempt) {
