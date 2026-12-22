@@ -161,7 +161,7 @@ export function rebuildSearchIndexAtomic(options: {
   let catalogDb: Database.Database | null = null;
   let indexDb: Database.Database | null = null;
   try {
-    catalogDb = new Database(catalogDbPath, { readonly: true, timeout: SQLITE_BUSY_TIMEOUT_MS });
+    catalogDb = new Database(catalogDbPath, { readonly: true, timeout: 15_000 });
     const casEnrichment = loadCasEnrichmentMap(catalogDb);
     const variantsByProductId = loadVariantsByProductIds(catalogDb);
 
@@ -180,11 +180,18 @@ export function rebuildSearchIndexAtomic(options: {
       INSERT INTO IndexedProduct (productId, ftsRowId, updatedAt) VALUES (?, ?, ?)
     `);
 
-    const sourceStmt = catalogDb.prepare(`${PRODUCT_INDEX_SELECT_SQL} WHERE deletedAt IS NULL`);
+    // Keyset-paginated short reads (~15ms per batch) release the SHARED lock on dev.db
+    // between every batch so concurrent writers in SQLite delete-journal mode never stall.
+    const batchStmt = catalogDb.prepare(`
+      ${PRODUCT_INDEX_SELECT_SQL}
+      WHERE deletedAt IS NULL AND id > ?
+      ORDER BY id ASC
+      LIMIT ?
+    `);
     let totalProducts = 0;
     let casEnrichedProducts = 0;
     let maxUpdatedAt = '';
-    let batch: Array<ProductIndexSourceRow & { updatedAt: string }> = [];
+    let lastId = '';
 
     const flushBatch = indexDb.transaction((items: Array<ProductIndexSourceRow & { updatedAt: string }>) => {
       for (const row of items) {
@@ -210,20 +217,23 @@ export function rebuildSearchIndexAtomic(options: {
       }
     });
 
-    for (const row of sourceStmt.iterate() as Iterable<ProductIndexSourceRow & { updatedAt: string }>) {
-      batch.push(row);
-      totalProducts += 1;
-      if (batch.length >= batchSize) {
-        flushBatch(batch);
-        batch = [];
-      }
+    while (true) {
+      const batch = batchStmt.all(lastId, batchSize) as Array<ProductIndexSourceRow & { updatedAt: string }>;
+      if (batch.length === 0) break;
+      lastId = batch[batch.length - 1].id;
+      totalProducts += batch.length;
+      flushBatch(batch);
+      if (batch.length < batchSize) break;
     }
-    if (batch.length > 0) flushBatch(batch);
 
     // Compact FTS5 inverted index segments for optimal read speed and size
     indexDb.exec(`INSERT INTO ProductSearchFts(ProductSearchFts) VALUES('optimize')`);
 
-    const fingerprint = readCatalogFingerprint(catalogDb);
+    const fingerprint = totalProducts <= SMALL_CATALOG_SYNC_THRESHOLD
+      ? readCatalogFingerprint(catalogDb)
+      : `large:${totalProducts}:${maxUpdatedAt}`;
+    catalogDb.close();
+    catalogDb = null;
     const setMeta = indexDb.prepare('INSERT OR REPLACE INTO _meta (key, value) VALUES (?, ?)');
     setMeta.run('schemaVersion', SEARCH_INDEX_SCHEMA_VERSION);
     setMeta.run('rebuiltAt', new Date().toISOString());
