@@ -135,10 +135,31 @@ export default function InquiryPage() {
     }
     return allProductItems.filter(i => !isPricedProduct(i.product));
   }, [allProductItems, promotion.serverLineTotals, serverPricingFailed, serverPricingPending]);
-  const quickOrderItems = useMemo(
-    () => items.filter((item): item is QuickOrderItem => Boolean(item.isQuickOrder)),
-    [items],
-  );
+  const { quickOrderItems, quickOrderIdGroups } = useMemo(() => {
+    const merged = new Map<string, QuickOrderItem>();
+    const idGroups = new Map<string, string[]>();
+    for (const item of items) {
+      if (!item.isQuickOrder) continue;
+      const key = [
+        item.brand.trim().toLowerCase(),
+        item.catalogNumber.trim().toLowerCase(),
+        (item.variantId ?? '').trim().toLowerCase(),
+        (item.spec ?? '').trim().toLowerCase().replace(/\s+/g, ' '),
+        item.unit.trim().toLowerCase(),
+      ].join('|');
+      const prev = merged.get(key);
+      if (prev) {
+        merged.set(key, { ...prev, quantity: prev.quantity + Math.max(1, item.quantity || 1) });
+        const ids = idGroups.get(prev.quickId) ?? [prev.quickId];
+        ids.push(item.quickId);
+        idGroups.set(prev.quickId, ids);
+      } else {
+        merged.set(key, item);
+        idGroups.set(item.quickId, [item.quickId]);
+      }
+    }
+    return { quickOrderItems: [...merged.values()], quickOrderIdGroups: idGroups };
+  }, [items]);
   const unpricedItems = useMemo(() => [...productItems, ...quickOrderItems], [productItems, quickOrderItems]);
 
 
@@ -454,7 +475,10 @@ export default function InquiryPage() {
       if ('product' in item) {
         removeItem(getCartItemKey(item));
       } else {
-        removeItem((item as QuickOrderItem).quickId);
+        const primaryId = (item as QuickOrderItem).quickId;
+        for (const id of quickOrderIdGroups.get(primaryId) ?? [primaryId]) {
+          removeItem(id);
+        }
       }
     });
     setTimeout(() => {
@@ -676,7 +700,10 @@ export default function InquiryPage() {
 
                             <button
                               type="button"
-                              onClick={() => removeItem(itemId)}
+                              onClick={() => {
+                                const ids = quickOrderIdGroups.get(itemId) ?? [itemId];
+                                ids.forEach((id) => removeItem(id));
+                              }}
                               className={`inline-flex h-11 w-10 shrink-0 items-center justify-center rounded-[var(--brand-border-radius)] text-[var(--brand-color-text-tertiary)] transition hover:bg-[var(--brand-color-error-bg)] hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`}
                               aria-label="移除询价产品"
                             >

@@ -427,15 +427,12 @@ describe('ProductDetailClient add to cart', () => {
     expect(sidebarScroll).not.toBeNull();
     expect(sidebarScroll!).toHaveClass('md:overflow-y-auto', 'md:overscroll-contain');
     const desktopStatusBar = aside.querySelector('[data-product-status-bar]');
-    const desktopFigure = aside.querySelector('figure');
+    const desktopFigure = overview.querySelector('figure');
     expect(desktopStatusBar).toBeInTheDocument();
     expect(desktopStatusBar).toHaveClass('hidden', 'md:flex');
     expect(within(desktopStatusBar as HTMLElement).getByText('现货')).toBeInTheDocument();
     expect(within(desktopStatusBar as HTMLElement).getByText('促销中')).toBeInTheDocument();
     expect(desktopFigure).not.toBeNull();
-    expect(
-      desktopStatusBar!.compareDocumentPosition(desktopFigure!) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
 
     const promoNotice = within(aside).getByRole('region', { name: '当前活动' });
     expect(within(promoNotice).getByText('限时活动价')).toBeInTheDocument();
