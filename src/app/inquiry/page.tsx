@@ -5,7 +5,8 @@ import { useSession } from 'next-auth/react';
 import { useCart, getCartItemKey, QuickOrderItem, type ProductCartItem } from '@/context/CartContext';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { FileText, Send, CheckCircle, Package, Building2, User as UserIcon, Phone, Mail, MapPin, MessageSquare, CreditCard, ChevronRight, Minus, Plus, X } from 'lucide-react';
+import { FileText, Send, CheckCircle, Package, Building2, User as UserIcon, Phone, Mail, MapPin, MessageSquare, CreditCard, ChevronRight, Minus, Plus, Trash2 } from 'lucide-react';
+import ProductImage from '@/components/ProductImage';
 import SiteFooter from '@/components/SiteFooter';
 import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
@@ -274,6 +275,18 @@ export default function InquiryPage() {
     });
   }, [hydrated, step, confirmedItems, form, editStates]);
 
+  const hasInquiryStickyBar = hydrated && status !== 'loading' && (
+    (step === 'confirm' && unpricedItems.length > 0 && !serverPricingPending && !serverPricingFailed)
+    || (step === 'form' && confirmedItems.length > 0)
+  );
+  useEffect(() => {
+    if (!hasInquiryStickyBar) return;
+    document.body.dataset.stickyCheckoutBar = 'true';
+    return () => {
+      delete document.body.dataset.stickyCheckoutBar;
+    };
+  }, [hasInquiryStickyBar]);
+
   if (status === 'loading' || !hydrated) {
     return (
       <div className={`flex min-h-screen items-center justify-center ${uiSurfaces.servicePage}`}>
@@ -450,30 +463,36 @@ export default function InquiryPage() {
   };
 
   const inputClass = (hasError: boolean) =>
-    `w-full px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input} ${uiSurfaces.focusRing} ${hasError ? uiSurfaces.inputError : ''}`;
+    `min-h-[44px] w-full px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input} ${uiSurfaces.focusRing} ${hasError ? uiSurfaces.inputError : ''}`;
 
-  const labelClass = 'block text-[length:var(--type-body)] font-medium text-gray-700 mb-1.5';
+  const labelClass = 'mb-1.5 block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]';
 
   if (step === 'success') {
     return (
       <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
         <AdaptiveHeader />
 
-        <div className="flex-1 flex flex-col items-center justify-center px-4 py-20">
-          <div className="w-20 h-20 bg-brand-50 rounded-full flex items-center justify-center mb-6">
-            <CheckCircle className="w-10 h-10 text-brand-500" />
+        <div className="flex flex-1 flex-col items-center justify-center px-4 py-20">
+          <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-full border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)]">
+            <CheckCircle className="h-8 w-8 text-[var(--brand-color-primary)]" />
           </div>
           <InquirySteps step={step} />
-          <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] mb-3 text-[var(--brand-color-text)]">询价请求已提交</h1>
-          <p className="text-gray-500 text-center max-w-md mb-2">
-            感谢您的询价。我们的客服团队将在 <strong>24 小时</strong>内通过邮件或电话与您联系。
+          <h1 className="mb-3 text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">
+            询价请求已提交
+          </h1>
+          <p className="mb-2 max-w-md text-center text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
+            感谢您的询价。我们的客服团队将在 <span className="font-medium text-[var(--brand-color-text)]">24 小时</span>内通过邮件或电话与您联系。
           </p>
-          <p className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)] text-center mb-8">
+          <p className="mb-8 text-center text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
             询价确认邮件已发送至 {form.email}
           </p>
-          <div className="flex gap-3">
-            <Link href="/products" className="rounded-lg bg-[var(--brand-color-primary)] px-6 py-3 font-medium text-[var(--brand-color-primary-text)] transition-shadow hover:shadow-lg">继续浏览</Link>
-            <Link href="/" className="border border-gray-300 hover:border-gray-400 text-gray-600 px-6 py-3 rounded-lg font-medium transition-colors">返回首页</Link>
+          <div className="flex flex-wrap justify-center gap-3">
+            <Link href="/products" className={`${uiSurfaces.primaryButton} min-h-[44px] px-6`}>
+              继续浏览
+            </Link>
+            <Link href="/" className={`${uiSurfaces.buttonSecondary} min-h-[44px] px-6`}>
+              返回首页
+            </Link>
           </div>
         </div>
 
@@ -483,155 +502,244 @@ export default function InquiryPage() {
   }
 
   if (step === 'confirm') {
+    const totalConfirmUnits = editStates.reduce((sum, s, i) => sum + (s?.quantity ?? unpricedItems[i]?.quantity ?? 1), 0);
     return (
       <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
         <AdaptiveHeader />
 
-        <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-36 pt-6 sm:px-6 sm:pt-8 lg:pb-12">
           <Breadcrumb items={[
             { label: '首页', href: '/' },
             { label: '购物车', href: '/cart' },
             { label: '询价确认' }
           ]} />
 
-          <InquirySteps step={step} />
-          <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] mb-2 text-[var(--brand-color-text)]">询价产品确认</h1>
-          {status !== 'authenticated' && <div className="mb-4"><InquiryAuthGate variant="banner" /></div>}
-
-          <div className={`mb-6 rounded-[1.15rem] p-5 ${uiSurfaces.panelStrong}`}>
-            {serverPricingPending ? (
-              <div role="status" className="py-6 text-center text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
-                正在核对商品价格与询价范围…
-              </div>
-            ) : serverPricingFailed ? (
-              <div role="alert" className="space-y-3 py-4 text-center">
-                <p className={`text-[length:var(--type-body)] ${uiSurfaces.statusError}`}>
-                  {promotionIdentityError ? '无法确认登录身份，请重新登录后重试' : (promotion.issues[0]?.message || '价格核验暂时不可用，请重试')}
-                </p>
-                <div className="flex items-center justify-center gap-3">
-                  {!promotionIdentityError && (
-                    <button
-                      type="button"
-                      onClick={() => promotion.retry()}
-                      className={`${uiSurfaces.buttonSecondary} min-h-[44px] px-4 ${uiSurfaces.focusRing}`}
-                    >
-                      重试核价
-                    </button>
-                  )}
-                  <Link href="/cart" className={`${uiSurfaces.buttonGhost} min-h-[44px] px-4 ${uiSurfaces.focusRing}`}>
-                    返回购物车
-                  </Link>
-                </div>
-              </div>
-            ) : unpricedItems.length === 0 ? (
-              <div className="space-y-3 py-4 text-center">
-                <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">暂无需要询价的商品</p>
-                <Link href="/cart" className={`${uiSurfaces.buttonSecondary} inline-flex min-h-[44px] items-center px-4 ${uiSurfaces.focusRing}`}>
-                  返回购物车
-                </Link>
-              </div>
-            ) : (
-            <div className="space-y-4">
-              {unpricedItems.map((item, idx) => {
-                const itemName = 'product' in item ? (item as { product: { name: string } }).product.name : (item as QuickOrderItem).name;
-                const itemBrand = 'product' in item ? (item as { product: { brand: string } }).product.brand : (item as QuickOrderItem).brand;
-                const itemCatalog = 'product' in item ? (item as { product: { catalogNumber: string } }).product.catalogNumber : (item as QuickOrderItem).catalogNumber;
-                const itemSpec = 'product' in item ? ((item as { product: { spec: string | null } }).product.spec || '单位') : (item as QuickOrderItem).unit;
-                const itemId = 'product' in item ? getCartItemKey(item) : item.quickId;
-                const currentEdit = editStates[idx] || { quantity: 1, maxLeadTime: '' };
-                const setQuantity = (quantity: number) => {
-                  const nextQuantity = Math.max(1, quantity);
-                  setEditStates((prev) => {
-                    const newStates = [...prev];
-                    newStates[idx] = { ...(prev[idx] ?? currentEdit), quantity: nextQuantity };
-                    return newStates;
-                  });
-                  updateQuantity(itemId, nextQuantity);
-                };
-
-                return (
-                  <div key={idx} className={`rounded-xl p-4 ${uiSurfaces.panel}`}>
-                    <div className="mb-3 flex items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-medium text-gray-900">{itemName}</p>
-                        <p className="text-[length:var(--type-meta)] text-gray-500 mt-0.5">{itemBrand} · {itemCatalog}</p>
-                        <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">规格: {itemSpec}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeItem(itemId)}
-                        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-[var(--brand-color-text-secondary)] transition hover:bg-[var(--brand-color-error-bg)] hover:text-[var(--brand-color-error-text)] dark:hover:text-red-200"
-                        aria-label="移除询价产品"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="mb-1 block text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]" htmlFor={`inquiry-quantity-${itemId}`}>数量</label>
-                        <div className={`flex min-h-[44px] w-fit max-w-full items-center ${uiSurfaces.input}`}>
-                          <button
-                            type="button"
-                            onClick={() => setQuantity(currentEdit.quantity - 1)}
-                            className="flex h-full w-10 items-center justify-center text-gray-500 transition hover:text-[var(--brand-color-text-interactive-hover)] disabled:text-[var(--brand-color-text-secondary)]"
-                            disabled={currentEdit.quantity <= 1}
-                            aria-label="减少数量"
-                          >
-                            <Minus className="h-4 w-4" />
-                          </button>
-                          <input
-                            id={`inquiry-quantity-${itemId}`}
-                            inputMode="numeric"
-                            type="number"
-                            min="1"
-                            value={currentEdit.quantity}
-                            onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
-                            className="h-10 min-w-0 w-[48px] border-0 bg-transparent text-center text-[length:var(--type-body)] font-medium tabular-nums text-gray-800 outline-none focus:ring-0 dark:text-slate-700"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setQuantity(currentEdit.quantity + 1)}
-                            className="flex h-full w-10 items-center justify-center text-gray-500 transition hover:text-[var(--brand-color-text-interactive-hover)]"
-                            aria-label="增加数量"
-                          >
-                            <Plus className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </div>
-                      <div>
-                        <label htmlFor={`inquiry-lead-time-${itemId}`} className="mb-1 block text-[length:var(--type-meta)] text-gray-500">可等待的最长时间</label>
-                        <select
-                          id={`inquiry-lead-time-${itemId}`}
-                          value={currentEdit.maxLeadTime}
-                          onChange={(e) => {
-                            const newStates = [...editStates];
-                            newStates[idx] = { ...newStates[idx], maxLeadTime: e.target.value };
-                            setEditStates(newStates);
-                          }}
-                          className={`w-full px-3 py-2 text-[length:var(--type-body)] ${uiSurfaces.input}`}
-                        >
-                          {LEAD_TIME_OPTIONS.map(opt => (
-                            <option key={opt.value} value={opt.value}>{opt.label}</option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            )}
+          <div className="mb-6 mt-2 flex flex-wrap items-center justify-between gap-4">
+            <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">
+              询价产品确认
+            </h1>
+            <InquirySteps step={step} />
           </div>
 
-          <button
-            onClick={handleConfirmItems}
-            disabled={serverPricingPending || serverPricingFailed || unpricedItems.length === 0}
-            className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! disabled:opacity-50 w-full py-4 text-[length:var(--type-card-title)]`}
-          >
-            下一步：填写询价信息
-            <ChevronRight className="w-5 h-5" />
-          </button>
+          {status !== 'authenticated' && (
+            <div className="mb-5">
+              <InquiryAuthGate variant="banner" />
+            </div>
+          )}
+
+          <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-3">
+            <div className="min-w-0 lg:col-span-2">
+              <section className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] shadow-[var(--shadow-panel)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-4 py-3 sm:px-5">
+                  <h2 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
+                    待询价商品清单
+                  </h2>
+                  <span className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                    确认数量与期望货期
+                  </span>
+                </div>
+
+                {serverPricingPending ? (
+                  <div role="status" className="px-5 py-10 text-center text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
+                    正在核对商品价格与询价范围…
+                  </div>
+                ) : serverPricingFailed ? (
+                  <div role="alert" className="space-y-3 px-5 py-8 text-center">
+                    <p className={`text-[length:var(--type-body)] ${uiSurfaces.statusError}`}>
+                      {promotionIdentityError ? '无法确认登录身份，请重新登录后重试' : (promotion.issues[0]?.message || '价格核验暂时不可用，请重试')}
+                    </p>
+                    <div className="flex items-center justify-center gap-3">
+                      {!promotionIdentityError && (
+                        <button
+                          type="button"
+                          onClick={() => promotion.retry()}
+                          className={`${uiSurfaces.buttonSecondary} min-h-[44px] px-4 ${uiSurfaces.focusRing}`}
+                        >
+                          重试核价
+                        </button>
+                      )}
+                      <Link href="/cart" className={`${uiSurfaces.buttonGhost} min-h-[44px] px-4 ${uiSurfaces.focusRing}`}>
+                        返回购物车
+                      </Link>
+                    </div>
+                  </div>
+                ) : unpricedItems.length === 0 ? (
+                  <div className="space-y-3 px-5 py-10 text-center">
+                    <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">暂无需要询价的商品</p>
+                    <Link href="/cart" className={`${uiSurfaces.buttonSecondary} inline-flex min-h-[44px] items-center px-4 ${uiSurfaces.focusRing}`}>
+                      返回购物车
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[var(--brand-color-hairline)]">
+                    {unpricedItems.map((item, idx) => {
+                      const productObj = 'product' in item ? item.product : null;
+                      const itemName = productObj ? productObj.name : (item as QuickOrderItem).name;
+                      const itemBrand = productObj ? productObj.brand : (item as QuickOrderItem).brand;
+                      const itemCatalog = productObj ? productObj.catalogNumber : (item as QuickOrderItem).catalogNumber;
+                      const itemSpec = productObj ? (productObj.spec || '单位') : (item as QuickOrderItem).unit;
+                      const itemId = 'product' in item ? getCartItemKey(item) : item.quickId;
+                      const currentEdit = editStates[idx] || { quantity: 1, maxLeadTime: '' };
+                      const setQuantity = (quantity: number) => {
+                        const nextQuantity = Math.max(1, quantity);
+                        setEditStates((prev) => {
+                          const newStates = [...prev];
+                          newStates[idx] = { ...(prev[idx] ?? currentEdit), quantity: nextQuantity };
+                          return newStates;
+                        });
+                        updateQuantity(itemId, nextQuantity);
+                      };
+
+                      return (
+                        <div key={idx} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-3 px-4 py-4 sm:gap-x-4 sm:px-5">
+                          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-white p-1">
+                            {productObj ? (
+                              <ProductImage
+                                product={productObj}
+                                alt={itemName}
+                                sizes="48px"
+                                className="object-contain p-0.5"
+                                fallback={<Package aria-hidden="true" className="h-5 w-5 text-[var(--brand-color-text-quaternary)]" />}
+                              />
+                            ) : (
+                              <Package aria-hidden="true" className="h-5 w-5 text-[var(--brand-color-text-tertiary)]" />
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1 basis-44 space-y-1">
+                            <p className="break-words text-[length:var(--type-body)] font-medium leading-[var(--type-leading-card-title)] text-[var(--brand-color-text)]">
+                              {itemName}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                              <span className="rounded-[var(--brand-border-radius-xs)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 font-mono text-[length:var(--type-card-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">
+                                {itemBrand} · {itemCatalog}{itemSpec ? ` · ${itemSpec}` : ''}
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-warning-text)]">
+                                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--brand-color-warning-text)]" />
+                                <span>待报价</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex w-full items-center justify-between gap-2.5 sm:w-auto sm:justify-end">
+                            <div>
+                              <label className="sr-only" htmlFor={`inquiry-quantity-${itemId}`}>数量</label>
+                              <div className="inline-flex min-h-[44px] items-center overflow-hidden rounded-[var(--brand-border-radius)] border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-bg-container)]">
+                                <button
+                                  type="button"
+                                  onClick={() => setQuantity(currentEdit.quantity - 1)}
+                                  className={`flex h-11 w-10 items-center justify-center text-[var(--brand-color-text-secondary)] transition hover:bg-[var(--brand-color-bg-hover)] hover:text-[var(--brand-color-text)] disabled:opacity-40 ${uiSurfaces.focusRing}`}
+                                  disabled={currentEdit.quantity <= 1}
+                                  aria-label="减少数量"
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </button>
+                                <input
+                                  id={`inquiry-quantity-${itemId}`}
+                                  inputMode="numeric"
+                                  type="number"
+                                  min="1"
+                                  value={currentEdit.quantity}
+                                  onChange={(e) => setQuantity(parseInt(e.target.value, 10) || 1)}
+                                  className="h-10 w-11 min-w-0 border-0 bg-transparent text-center text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text)] outline-none focus:ring-0"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setQuantity(currentEdit.quantity + 1)}
+                                  className={`flex h-11 w-10 items-center justify-center text-[var(--brand-color-text-secondary)] transition hover:bg-[var(--brand-color-bg-hover)] hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
+                                  aria-label="增加数量"
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="min-w-[7rem]">
+                              <label htmlFor={`inquiry-lead-time-${itemId}`} className="sr-only">可等待的最长时间</label>
+                              <select
+                                id={`inquiry-lead-time-${itemId}`}
+                                value={currentEdit.maxLeadTime}
+                                onChange={(e) => {
+                                  const newStates = [...editStates];
+                                  newStates[idx] = { ...newStates[idx], maxLeadTime: e.target.value };
+                                  setEditStates(newStates);
+                                }}
+                                className={`min-h-[44px] w-full px-2.5 py-0 text-[length:var(--type-card-body)] ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+                              >
+                                {LEAD_TIME_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.value ? `货期：${opt.label}` : '货期：不限'}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => removeItem(itemId)}
+                              className={`inline-flex h-11 w-10 shrink-0 items-center justify-center rounded-[var(--brand-border-radius)] text-[var(--brand-color-text-tertiary)] transition hover:bg-[var(--brand-color-error-bg)] hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`}
+                              aria-label="移除询价产品"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
+
+            <aside
+              aria-label="询价摘要"
+              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 tabular-nums shadow-[var(--shadow-panel)] lg:col-span-1 lg:sticky lg:top-20"
+            >
+              <h2 className="mb-4 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
+                询价摘要
+              </h2>
+
+              <KeyValueList
+                className="mb-4"
+                items={[
+                  { label: '待报价种类', value: `${unpricedItems.length} 种` },
+                  { label: '总数量', value: `${totalConfirmUnits} 件` },
+                  { label: '报价时效', value: <span className="text-[var(--brand-color-success-text)]">预计 1–2 工作日内反馈</span> },
+                ]}
+              />
+
+              <div className="mb-4 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2.5 text-[length:var(--type-card-meta)] leading-relaxed text-[var(--brand-color-text-secondary)]">
+                提交后由专属客户经理确认含税报价与交期，支持导出正式报价单用于高校采购审批。
+              </div>
+
+              <div className="max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 max-lg:shadow-[var(--shadow-panel-strong)]">
+                <div className="min-w-0 lg:hidden">
+                  <p className="text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text)]">
+                    {unpricedItems.length} 项待报价
+                  </p>
+                  <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                    共 {totalConfirmUnits} 件
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleConfirmItems}
+                  disabled={serverPricingPending || serverPricingFailed || unpricedItems.length === 0}
+                  className={`${uiSurfaces.primaryButton} hover:bg-[var(--brand-color-primary-active)]! min-h-[44px] shrink-0 px-5 text-[length:var(--type-button)] disabled:opacity-50 lg:w-full`}
+                >
+                  <span>下一步：填写询价信息</span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+
+              <Link
+                href="/cart"
+                className="mt-3 block text-center text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)] transition-colors hover:text-[var(--brand-color-text-interactive)]"
+              >
+                返回购物车修改
+              </Link>
+            </aside>
+          </div>
         </main>
 
         <SiteFooter />
@@ -645,81 +753,73 @@ export default function InquiryPage() {
     <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
-        <InquirySteps step={step} />
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-10 h-10 bg-brand-500 rounded-lg flex items-center justify-center">
-            <FileText className="w-5 h-5 text-white" />
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-36 pt-6 sm:px-6 sm:pt-8 lg:pb-12">
+        <Breadcrumb items={[
+          { label: '首页', href: '/' },
+          { label: '购物车', href: '/cart' },
+          { label: '确认询价' }
+        ]} />
+
+        <div className="mb-6 mt-2 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-[var(--brand-border-radius)] border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-primary)]">
+              <FileText className="h-5 w-5" />
+            </div>
+            <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">
+              提交询价
+            </h1>
           </div>
-          <div>
-            <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-[var(--brand-color-text)]">提交询价</h1>
-            {status !== 'authenticated' && <div className="mt-3"><InquiryAuthGate variant="banner" /></div>}
-          </div>
+          <InquirySteps step={step} />
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="space-y-6 lg:col-span-2">
-            <OrganizationContextSelect value={organizationId} onChange={setOrganizationId} />
-            <div className={`overflow-hidden rounded-[1.15rem] ${uiSurfaces.panel}`}>
-              <div className="border-b border-white/70 bg-white/42 px-5 py-4 dark:border-slate-300 dark:bg-slate-200/40">
-                <h2 className="font-medium text-gray-800">询价商品</h2>
+        {status !== 'authenticated' && (
+          <div className="mb-5">
+            <InquiryAuthGate variant="banner" />
+          </div>
+        )}
+
+        <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-3">
+          <div className="min-w-0 space-y-6 lg:col-span-2">
+            <section className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] shadow-[var(--shadow-panel)]">
+              <div className="border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-5 py-3.5">
+                <h2 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] text-[var(--brand-color-text)]">
+                  询价商品
+                </h2>
               </div>
-              <div className="divide-y divide-gray-50">
+              <div className="divide-y divide-[var(--brand-color-hairline)]">
                 {confirmedItems.map((item, idx) => (
-                  <div key={idx} className="px-5 py-3.5 flex items-center gap-4">
-                    <div className="rounded p-2 flex-shrink-0 bg-amber-50">
-                      <Package className="w-4 h-4 text-amber-500" />
+                  <div key={idx} className="flex items-center gap-3.5 px-5 py-3.5">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] text-[var(--brand-color-warning-text)]">
+                      <Package className="h-4 w-4" />
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[length:var(--type-body)] font-medium text-gray-800 truncate">{item.name}</p>
-                      <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{item.brand} · {item.catalogNumber}{item.unit && ` · ${item.unit}`}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{item.name}</p>
+                      <p className="mt-0.5 font-mono text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                        {item.brand} · {item.catalogNumber}{item.unit && ` · ${item.unit}`}
+                      </p>
                     </div>
-                    <div className="text-right flex-shrink-0 tabular-nums">
-                      <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text-secondary)]">待报价</p>
-                      <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">× {item.quantity}</p>
-                      {item.maxLeadTime && <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{item.maxLeadTime}天</p>}
+                    <div className="shrink-0 text-right tabular-nums">
+                      <p className="text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-warning-text)]">待报价</p>
+                      <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                        × {item.quantity}{item.maxLeadTime ? ` · ${item.maxLeadTime}天` : ''}
+                      </p>
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
 
-            <form onSubmit={handleSubmit} className={`space-y-5 rounded-[1.15rem] p-5 ${uiSurfaces.panelStrong}`}>
-              <h2 className="font-medium text-gray-800 border-b border-gray-100 pb-3">联系信息</h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="inquiry-name" className={labelClass}><span className="flex items-center gap-1.5"><UserIcon className="w-3.5 h-3.5" /> 姓名 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span></label>
-                  <input id="inquiry-name" required type="text" placeholder="张三"
-                    value={form.name} onChange={(e) => setForm(form => ({...form, name: e.target.value }))}
-                    className={inputClass(!form.name)} />
-                </div>
-                <div>
-                  <label htmlFor="inquiry-email" className={labelClass}><span className="flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> 邮箱 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span></label>
-                  <input id="inquiry-email" required type="email" placeholder="you@institution.edu.cn"
-                    value={form.email} onChange={(e) => setForm(form => ({...form, email: e.target.value }))}
-                    className={inputClass(!form.email)} />
-                </div>
-                <div>
-                  <label htmlFor="inquiry-phone" className={labelClass}><span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> 电话 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span></label>
-                  <input id="inquiry-phone" required type="tel" placeholder="138 0000 0000"
-                    value={form.phone} onChange={(e) => {
-                      if (advisorError === 'phone') setAdvisorError(null);
-                      setForm(form => ({ ...form, phone: e.target.value }));
-                    }}
-                    className={inputClass(!form.phone)} />
-                </div>
-                <div>
-                  <label htmlFor="inquiry-institution" className={labelClass}><span className="flex items-center gap-1.5"><Building2 className="w-3.5 h-3.5" /> 单位/机构 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span></label>
-                  <input id="inquiry-institution" required type="text" placeholder="上海生物化学研究所"
-                    value={form.institution} onChange={(e) => setForm(form => ({...form, institution: e.target.value }))}
-                    className={inputClass(!form.institution)} />
-                </div>
-                <div>
-                  <label htmlFor="inquiry-department" className={labelClass}>部门</label>
-                  <input id="inquiry-department" type="text" placeholder="细胞生物学实验室"
-                    value={form.department} onChange={(e) => setForm(form => ({...form, department: e.target.value }))}
-                    className={inputClass(false)} />
+            <form
+              id="inquiry-submit-form"
+              onSubmit={handleSubmit}
+              className="space-y-5 rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 shadow-[var(--shadow-panel)]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--brand-color-hairline)] pb-3">
+                <h2 className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text)]">
+                  联系方式与收货信息
+                </h2>
+                <div className="empty:hidden">
+                  <OrganizationContextSelect value={organizationId} onChange={setOrganizationId} />
                 </div>
               </div>
 
@@ -730,17 +830,17 @@ export default function InquiryPage() {
                     id="inquiry-saved-address"
                     value={selectedAddressId}
                     onChange={(e) => {
-                      const address = savedAddresses.find(item => item.id === e.target.value);
+                      const address = savedAddresses.find((item) => item.id === e.target.value);
                       if (address) {
                         applySavedAddress(address);
                       } else {
                         setSelectedAddressId('');
                       }
                     }}
-                    className={`w-full px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`}
+                    className={`min-h-[44px] w-full px-3.5 py-0 text-[length:var(--type-body)] ${uiSurfaces.input}`}
                   >
                     <option value="">手动填写当前收货信息</option>
-                    {savedAddresses.map(address => (
+                    {savedAddresses.map((address) => (
                       <option key={address.id} value={address.id}>
                         {(address.label || '收货地址')} · {address.name} · {address.phone} · {address.address}
                       </option>
@@ -749,17 +849,69 @@ export default function InquiryPage() {
                 </div>
               )}
 
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="inquiry-name" className={labelClass}><span className="flex items-center gap-1.5"><UserIcon className="h-3.5 w-3.5 text-[var(--brand-color-text-secondary)]" /> 姓名 <span aria-hidden="true" className="text-[var(--brand-color-error-text)]">*</span></span></label>
+                  <input id="inquiry-name" required type="text" placeholder="张三"
+                    value={form.name} onChange={(e) => setForm((curr) => ({ ...curr, name: e.target.value }))}
+                    className={inputClass(!form.name)} />
+                </div>
+                <div>
+                  <label htmlFor="inquiry-email" className={labelClass}><span className="flex items-center gap-1.5"><Mail className="h-3.5 w-3.5 text-[var(--brand-color-text-secondary)]" /> 邮箱 <span aria-hidden="true" className="text-[var(--brand-color-error-text)]">*</span></span></label>
+                  <input id="inquiry-email" required type="email" placeholder="you@institution.edu.cn"
+                    value={form.email} onChange={(e) => setForm((curr) => ({ ...curr, email: e.target.value }))}
+                    className={inputClass(!form.email)} />
+                </div>
+                <div>
+                  <label htmlFor="inquiry-phone" className={labelClass}><span className="flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-[var(--brand-color-text-secondary)]" /> 电话 <span aria-hidden="true" className="text-[var(--brand-color-error-text)]">*</span></span></label>
+                  <input id="inquiry-phone" required type="tel" placeholder="138 0000 0000"
+                    value={form.phone} onChange={(e) => {
+                      if (advisorError === 'phone') setAdvisorError(null);
+                      setForm((curr) => ({ ...curr, phone: e.target.value }));
+                    }}
+                    className={`${inputClass(!form.phone)} tabular-nums`} />
+                </div>
+                <div>
+                  <label htmlFor="inquiry-institution" className={labelClass}><span className="flex items-center gap-1.5"><Building2 className="h-3.5 w-3.5 text-[var(--brand-color-text-secondary)]" /> 单位/机构 <span aria-hidden="true" className="text-[var(--brand-color-error-text)]">*</span></span></label>
+                  <input id="inquiry-institution" required type="text" placeholder="上海生物化学研究所"
+                    value={form.institution} onChange={(e) => setForm((curr) => ({ ...curr, institution: e.target.value }))}
+                    className={inputClass(!form.institution)} />
+                </div>
+                <div>
+                  <label htmlFor="inquiry-department" className={labelClass}>部门</label>
+                  <input id="inquiry-department" type="text" placeholder="细胞生物学实验室"
+                    value={form.department} onChange={(e) => setForm((curr) => ({ ...curr, department: e.target.value }))}
+                    className={inputClass(false)} />
+                </div>
+                <div>
+                  <label htmlFor="inquiry-payment" className={labelClass}><span className="flex items-center gap-1.5"><CreditCard className="h-3.5 w-3.5 text-[var(--brand-color-text-secondary)]" /> 付款方式 <span aria-hidden="true" className="text-[var(--brand-color-error-text)]">*</span></span></label>
+                  <select
+                    id="inquiry-payment"
+                    required
+                    value={form.paymentMethod}
+                    onChange={(e) => setForm((curr) => ({ ...curr, paymentMethod: e.target.value }))}
+                    className={`min-h-[44px] w-full px-3.5 py-0 text-[length:var(--type-body)] ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+                  >
+                    <option value="">请选择付款方式（必填）</option>
+                    <option value="对公转账">对公转账</option>
+                    <option value="锐竞平台">锐竞平台</option>
+                    <option value="喀斯玛平台">喀斯玛平台</option>
+                    <option value="支付宝">支付宝</option>
+                  </select>
+                </div>
+              </div>
+
               <div>
-                <label htmlFor="inquiry-address" className={labelClass}><span className="flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5" /> 通讯地址</span></label>
+                <label htmlFor="inquiry-address" className={labelClass}><span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-[var(--brand-color-text-secondary)]" /> 通讯地址</span></label>
                 <input id="inquiry-address" type="text" placeholder="上海市浦东新区张江高科技园区..."
-                  value={form.address} onChange={(e) => setForm(form => ({...form, address: e.target.value }))}
+                  value={form.address} onChange={(e) => setForm((curr) => ({ ...curr, address: e.target.value }))}
                   className={inputClass(false)} />
               </div>
 
               {identityRequiresAdvisor(form.identity) ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="inquiry-advisor-name" className={labelClass}>导师姓名 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
+                    <label htmlFor="inquiry-advisor-name" className={labelClass}>导师姓名 <span aria-hidden="true" className="text-[var(--brand-color-error-text)]">*</span></label>
                     <input
                       id="inquiry-advisor-name"
                       type="text"
@@ -774,11 +926,11 @@ export default function InquiryPage() {
                         if (advisorError === 'name') setAdvisorError(null);
                         setForm((current) => ({ ...current, advisorName: event.target.value }));
                       }}
-                      className={`${inputClass(advisorError === 'name')}${advisorNameFromProfile ? ' bg-gray-50' : ''}`}
+                      className={`${inputClass(advisorError === 'name')}${advisorNameFromProfile ? ' bg-[var(--brand-color-bg-disabled)]' : ''}`}
                     />
                     <CharCounter value={form.advisorName} max={50} className="mt-1 block text-right" />
                     {advisorError === 'name' && (
-                      <p id="inquiry-advisor-name-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">
+                      <p id="inquiry-advisor-name-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]">
                         请填写导师姓名
                       </p>
                     )}
@@ -798,11 +950,11 @@ export default function InquiryPage() {
                         if (advisorError === 'phone') setAdvisorError(null);
                         setForm((current) => ({ ...current, advisorPhone: event.target.value }));
                       }}
-                      className={`${inputClass(advisorError === 'phone')}${advisorPhoneFromProfile ? ' bg-gray-50' : ''}`}
+                      className={`${inputClass(advisorError === 'phone')} tabular-nums${advisorPhoneFromProfile ? ' bg-[var(--brand-color-bg-disabled)]' : ''}`}
                     />
                     <CharCounter value={form.advisorPhone} max={50} className="mt-1 block text-right" />
                     {advisorError === 'phone' && (
-                      <p id="inquiry-advisor-phone-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">
+                      <p id="inquiry-advisor-phone-error" role="alert" className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]">
                         导师电话与订购人电话相同数字超过6位，请填写另一电话号码。
                       </p>
                     )}
@@ -811,63 +963,30 @@ export default function InquiryPage() {
               ) : null}
 
               <div>
-                <label htmlFor="inquiry-payment" className={labelClass}><span className="flex items-center gap-1.5"><CreditCard className="w-3.5 h-3.5" /> 付款方式 <span aria-hidden="true" className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></span></label>
-                <select
-                  id="inquiry-payment"
-                  required
-                  value={form.paymentMethod}
-                  onChange={(e) => setForm(form => ({...form, paymentMethod: e.target.value }))}
-                  className={`w-full px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`}
-                >
-                  <option value="">请选择付款方式（必填）</option>
-                  <option value="对公转账">对公转账</option>
-                  <option value="锐竞平台">锐竞平台</option>
-                  <option value="喀斯玛平台">喀斯玛平台</option>
-                  <option value="支付宝">支付宝</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="inquiry-notes" className={labelClass}><span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 备注 / 特殊需求</span></label>
+                <label htmlFor="inquiry-notes" className={labelClass}><span className="flex items-center gap-1.5"><MessageSquare className="h-3.5 w-3.5 text-[var(--brand-color-text-secondary)]" /> 备注 / 特殊需求</span></label>
                 <textarea id="inquiry-notes" rows={3} placeholder="如：需要 COA 文档、指定批号、催单等..."
-                  value={form.notes} onChange={(e) => setForm(form => ({...form, notes: e.target.value }))}
-                  className={`w-full resize-none px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`} />
-                <p className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
+                  value={form.notes} onChange={(e) => setForm((curr) => ({ ...curr, notes: e.target.value }))}
+                  className={`w-full resize-none px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input} ${uiSurfaces.focusRing}`} />
+                <p className="mt-1.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
                   请勿在备注或附件信息中填写患者个人隐私、临床病历、人类遗传资源数据或涉密实验资料。
                 </p>
               </div>
 
               {rateLimitError && (
-                <div role="alert" className="rounded-lg bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{rateLimitError}</div>
+                <div role="alert" className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">
+                  {rateLimitError}
+                </div>
               )}
-
-              <div className="pt-2">
-                <LoadingButton
-                  type="submit"
-                  loading={submitting}
-                  loadingLabel="正在提交询价"
-                  onClick={(event) => {
-                    if (status === 'authenticated') return;
-                    event.preventDefault();
-                    setShowAuthGate(true);
-                  }}
-                  className={`w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}
-                >
-                  <span className="inline-flex items-center justify-center gap-2">
-                    <Send aria-hidden="true" className="h-4 w-4" /> 提交询价请求
-                  </span>
-                </LoadingButton>
-                <span className="sr-only" role="status">{submitting ? '正在提交询价' : ''}</span>
-                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] text-center mt-2">提交即表示您同意我们的 <a href="/privacy" className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>隐私政策</a> 和 <a href="/legal/sales-terms" className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>销售条款</a></p>
-              </div>
             </form>
           </div>
 
-          <div className="lg:col-span-1">
-            <div className={`sticky top-20 rounded-[1.15rem] p-5 ${uiSurfaces.panelStrong}`}>
-              <h3 className="font-medium text-gray-800 mb-4">订单摘要</h3>
+          <aside className="lg:col-span-1 lg:sticky lg:top-20" aria-label="询价摘要">
+            <div className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 tabular-nums shadow-[var(--shadow-panel)]">
+              <h3 className="mb-4 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
+                订单摘要
+              </h3>
               <KeyValueList
-                className="tabular-nums"
+                className="mb-4"
                 items={[
                   { label: '商品种类', value: `${confirmedItems.length} 种` },
                   { label: '商品件数', value: `${confirmedItems.reduce((sum, item) => sum + item.quantity, 0)} 件` },
@@ -875,8 +994,43 @@ export default function InquiryPage() {
                   { label: '合计', value: <span className={`font-medium ${uiSurfaces.textInteractive}`}>待报价</span> },
                 ]}
               />
+
+              <div className="mb-4 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2.5 text-[length:var(--type-card-meta)] leading-relaxed text-[var(--brand-color-text-secondary)]">
+                提交后由专属客户经理确认含税报价与交期，支持导出正式报价单用于高校采购审批。
+              </div>
+
+              <div className="max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 max-lg:shadow-[var(--shadow-panel-strong)]">
+                <div className="min-w-0 lg:hidden">
+                  <p className="text-[length:var(--type-card-body)] font-medium tabular-nums text-[var(--brand-color-text)]">
+                    {confirmedItems.length} 项待报价
+                  </p>
+                  <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                    待客服确认报价
+                  </p>
+                </div>
+                <LoadingButton
+                  type="submit"
+                  form="inquiry-submit-form"
+                  loading={submitting}
+                  loadingLabel="正在提交询价"
+                  onClick={(event) => {
+                    if (status === 'authenticated') return;
+                    event.preventDefault();
+                    setShowAuthGate(true);
+                  }}
+                  className={`min-h-[44px] shrink-0 px-5 text-[length:var(--type-button)] lg:w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}
+                >
+                  <span className="inline-flex items-center justify-center gap-2">
+                    <Send aria-hidden="true" className="h-4 w-4" /> 提交询价请求
+                  </span>
+                </LoadingButton>
+              </div>
+              <span className="sr-only" role="status">{submitting ? '正在提交询价' : ''}</span>
+              <p className="mt-3 text-center text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                提交即表示您同意我们的 <a href="/privacy" className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>隐私政策</a> 和 <a href="/legal/sales-terms" className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:underline`}>销售条款</a>
+              </p>
             </div>
-          </div>
+          </aside>
         </div>
       </main>
 
