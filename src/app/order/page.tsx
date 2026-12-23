@@ -740,6 +740,15 @@ export default function OrderCheckoutPage() {
     await createSpotOrder(checkoutAcceptedLegalIds);
   };
 
+  const hasOrderStickyBar = cartReady && productItems.length > 0;
+  useEffect(() => {
+    if (!hasOrderStickyBar) return;
+    document.body.dataset.stickyCheckoutBar = 'true';
+    return () => {
+      delete document.body.dataset.stickyCheckoutBar;
+    };
+  }, [hasOrderStickyBar]);
+
   const promotionReviewRows = spotItems.map((item, index) => {
     const product = item.product;
     const previewItem = pricingPreview?.items[index];

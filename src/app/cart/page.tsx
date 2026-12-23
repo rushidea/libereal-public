@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCart, getCartItemKey, type ProductCartItem, type QuickOrderItem } from '@/context/CartContext';
 import Link from 'next/link';
 import { ShoppingCart, Plus, Minus, Trash2, Package, History, Save, Clock, Loader2 } from 'lucide-react';
@@ -177,6 +177,14 @@ export default function CartPage() {
   const hasMisbrandedMain = !promotion.qualifications && hasMisbrandedEligibleAddonMain(toCartLines(pricedItems), promotion.evals);
   const checkoutDisabled = pricingUnavailable || hasInvalidPromotionQualification || hasMisbrandedMain || unknownItems.length > 0;
   const estimatedTotal = displayQuote?.total ?? 0;
+  const hasStickyCheckoutBar = pricedItems.length > 0;
+  useEffect(() => {
+    if (!hasStickyCheckoutBar) return;
+    document.body.dataset.stickyCheckoutBar = 'true';
+    return () => {
+      delete document.body.dataset.stickyCheckoutBar;
+    };
+  }, [hasStickyCheckoutBar]);
   const totalEstimatedGreenPoints = displayQuote
     ? pricedItems.reduce((sum, item) => sum + estimateLineGreenPoints(item, displayQuote.rows.get(getCartItemKey(item))?.lineTotal ?? null), 0)
     : 0;
