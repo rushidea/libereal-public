@@ -290,9 +290,15 @@ function isPrice(expression, checker, visited = new Set()) {
 
 const banned = [
   [/^font-(?:semibold|bold)$/, 'use a regular or medium font weight'],
+  [/^font-serif$/, 'use the unified sans-serif or monospace font family'],
+  [/^italic$/, 'keep storefront text upright (no italic)'],
+  [/^text-(?:4xl|5xl|6xl|7xl|8xl|9xl)$/, 'use the editorial type scale tokens'],
   [/^text-gray-(?:300|400)(?:\/\S+)?$/, 'use a semantic text color'],
   [/^rounded(?:-[trblse]{1,2})?-(?:2xl|3xl)$/, 'use the approved border radius'],
 ];
+
+const inventoryCountCopy = /(?:当前显示\s*(?:\d|\$\{)|查看全部\s*(?:\d|\$\{)[^\n]{0,24}[项款篇个条]|共\s*\d+\s*[项款篇个]\s*(?:生效)?(?:活动|商品|指南|工具|方案|品牌|问题))/;
+const externalFontHref = /fonts\.(?:googleapis|gstatic)\.com/i;
 
 function inspectFile(source, checker) {
   const diagnostics = new Map();
@@ -318,6 +324,43 @@ function inspectFile(source, checker) {
     return tabular;
   }
 
+  function checkAttributes(opening) {
+    if (!opening) return;
+    const tagName = opening.tagName.getText();
+    if (tagName === 'style') {
+      report(opening.getStart(), 'inline <style>: move styles to CSS tokens/utilities to preserve strict CSP');
+    }
+    if (tagName === 'link') {
+      for (const attr of opening.attributes.properties) {
+        if (!ts.isJsxAttribute(attr) || attr.name.getText() !== 'href' || !attr.initializer) continue;
+        const value = ts.isJsxExpression(attr.initializer) ? unwrap(attr.initializer.expression) : attr.initializer;
+        if (stringNode(value) && externalFontHref.test(value.text)) {
+          report(attr.getStart(), 'external font <link>: use local/system --brand-font-family tokens');
+        }
+      }
+    }
+  }
+
+  function checkCopyNode(child) {
+    if (ts.isJsxText(child) && inventoryCountCopy.test(child.text)) {
+      report(child.getStart(), 'inventory-count copy: omit section/filter count bragging on storefront surfaces');
+    }
+    if (ts.isJsxExpression(child) && child.expression) {
+      const expr = unwrap(child.expression);
+      if (stringNode(expr) && inventoryCountCopy.test(expr.text)) {
+        report(expr.getStart(), 'inventory-count copy: omit section/filter count bragging on storefront surfaces');
+      } else if (ts.isTemplateExpression(expr)) {
+        const sample = expr.templateSpans.reduce(
+          (acc, span) => `${acc}\${x}${span.literal.text}`,
+          expr.head.text,
+        );
+        if (inventoryCountCopy.test(sample)) {
+          report(expr.getStart(), 'inventory-count copy: omit section/filter count bragging on storefront surfaces');
+        }
+      }
+    }
+  }
+
   function visit(node, inherited = false) {
     if (ts.isCallExpression(node)) {
       const native = nativeCall(node, checker);
@@ -325,6 +368,7 @@ function inspectFile(source, checker) {
     }
 
     if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      if (ts.isJsxElement(node)) checkAttributes(node.openingElement);
       const tabular = ts.isJsxElement(node) ? hasTabular(node.openingElement) : false;
       const hasNumbers = inherited || tabular;
       const textChildren = node.children.filter(ts.isJsxText);
@@ -333,6 +377,7 @@ function inspectFile(source, checker) {
       if (!hasNumbers && currencyMarker) report(textChildren.find((child) => currency.test(child.text)).getStart(), 'price output requires tabular-nums on this element or an ancestor');
 
       for (const child of node.children) {
+        checkCopyNode(child);
         if (!hasNumbers && !currencyMarker &&
           ((ts.isJsxExpression(child) && isPrice(child.expression, checker)) || (ts.isJsxText(child) && currencyNumber.test(child.text)))) {
           report(child.getStart(), 'price output requires tabular-nums on this element or an ancestor');
@@ -342,7 +387,10 @@ function inspectFile(source, checker) {
       if (ts.isJsxElement(node)) visit(node.openingElement.attributes, false);
       return;
     }
-    if (ts.isJsxSelfClosingElement(node)) hasTabular(node);
+    if (ts.isJsxSelfClosingElement(node)) {
+      checkAttributes(node);
+      hasTabular(node);
+    }
     ts.forEachChild(node, (child) => visit(child, inherited));
   }
   visit(source);

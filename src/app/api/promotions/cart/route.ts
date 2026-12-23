@@ -276,6 +276,12 @@ async function post(req: NextRequest, dependencies: CartPreviewDependencies) {
     if (error instanceof Error && error.message === PROMOTION_PREFERENCE_UNAVAILABLE) return NextResponse.json({ error: '所选优惠方案已不可用，请刷新后重新选择', code: error.message },
       { status: 409, headers: { 'Cache-Control': 'no-store' } });
     if (error instanceof Error && ['UNIFIED_PRODUCT_OUT_OF_STOCK', 'UNIFIED_INSUFFICIENT_STOCK'].includes(error.message)) return NextResponse.json({ error: '部分商品库存不足，请调整购物车', code: error.message }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
+    if (error instanceof Error && ['PRODUCT_VARIANT_NOT_FOUND', 'UNIFIED_PRICING_PRODUCT_NOT_FOUND', 'PRODUCT_VARIANT_MISMATCH', 'PRODUCT_CATALOG_MISMATCH', 'PRODUCT_BRAND_MISMATCH', 'AMBIGUOUS_PRODUCT_CATALOG_NUMBER'].includes(error.message)) {
+      return NextResponse.json(
+        { error: '购物车中有商品或规格已更新或失效，请移除后重新添加', code: error.message },
+        { status: 409, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
     if (error instanceof Error && error.message === 'PROMOTION_COVERAGE_CONFLICT') return NextResponse.json({ error: '部分询价商品无法同时适用活动，请调整购物车后重试', code: error.message }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
     const discountError = discountPricingFailure(error);
     if (discountError) return NextResponse.json({ error: discountError }, { status: 409, headers: { 'Cache-Control': 'no-store' } });

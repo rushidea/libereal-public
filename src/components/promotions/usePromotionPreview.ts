@@ -130,9 +130,10 @@ export function usePromotionPreview(items: ProductCartItem[], viewerKey?: string
   if (!viewerReady || !state || state.pending) return { ...empty, loading: true };
   if (state.error) {
     const limited = state.error.code === 'PROMOTION_ENUMERATION_LIMIT' || state.error.code === 'PROMOTION_SOLVER_LIMIT';
+    const selfContained = /(?:请稍后重试|请刷新后重试|请调整购物车|请移除后重新添加|请刷新后重新选择)$/.test(state.error.message);
     return { ...empty, errorCode: state.error.code, issues: [{ ruleId: 'load', message: limited
       ? '活动组合过多，暂时无法计算准确价格，请减少购物车商品或数量；如果仍无法计算，请联系商家处理'
-      : `${state.error.message}，请刷新后重试` }] };
+      : selfContained ? state.error.message : `${state.error.message}，请刷新后重试` }] };
   }
   const viewKey = JSON.stringify([requestKey, state.revision]);
   if (preference && (!state.data?.enabled || !state.data.unified || !Array.isArray(state.data.linePromotions)

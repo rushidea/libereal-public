@@ -1070,6 +1070,12 @@ html.dark .libereal-mobile-nav {
     0 0 0 0.5px rgba(167, 243, 208, 0.12);
 }
 
+@media (max-width: 1023px) {
+  body[data-sticky-checkout-bar='true'] .libereal-support-widget:not([role='dialog']) {
+    bottom: calc(var(--mobile-bottom-nav-height) + 5rem + 0.75rem);
+  }
+}
+
 @media (min-width: 1024px) {
   .libereal-mobile-nav {
     display: none;
