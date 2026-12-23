@@ -157,7 +157,7 @@ function ProductReferenceGallery({ product, referenceImages, initialApplication,
   const lightboxButtonClass = `min-h-[44px] min-w-[44px] px-0! ${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing}`;
 
   return (
-    <section id="sec-verify" aria-labelledby="product-verify-heading" className={`scroll-mt-28 rounded-2xl p-5 ${uiSurfaces.panel}`}>
+    <section id="sec-verify" aria-labelledby="product-verify-heading" className={`scroll-mt-28 rounded-xl p-5 ${uiSurfaces.panel}`}>
       <h2 id="product-verify-heading" className={`mb-3 text-[length:var(--type-section-mobile)] font-medium leading-snug ${uiSurfaces.titleText}`}>
         {presentation.heading}
       </h2>
@@ -461,6 +461,10 @@ export default function ProductDetailClient({
   if (sds) documentLinks.push({ id: 'sds', label: 'SDS 安全数据表', href: sds });
 
   const referenceImagesPresentation = getReferenceImagesPresentation(product);
+  // 方案 B（数据优先，无首屏假瓶图）：仅用于抗体类（无实物产品图、多验证图试剂类）
+  // 方案 A（保留产品图展示）：耗材、一般试剂、仪器类
+  const isAntibodyDataFirst = detailCopy.profile === 'antibody';
+  const showHeroImage = !isAntibodyDataFirst && Boolean(imageUrl);
   const hasSpecs = Boolean(categorized.specs) || categorized.extraSpecGroups.length > 0;
   const hasUsage = Boolean(categorized.usage) || legacyUsageGroups.length > 0;
   const sectionLinks = (
@@ -532,9 +536,12 @@ export default function ProductDetailClient({
       <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-8">
         <Breadcrumb items={breadcrumbItems} />
-        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1.65fr)_minmax(260px,1fr)] md:grid-rows-[auto_1fr] md:gap-x-6 md:gap-y-4 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
-          <section aria-label="核心概览" className={`relative min-w-0 overflow-hidden rounded-2xl p-5 md:col-start-1 md:row-start-1 ${uiSurfaces.panelStrong}`}>
-            {imageUrl && (
+        <div
+          data-pdp-layout-mode={isAntibodyDataFirst ? 'data-first' : 'visual-hero'}
+          className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1.65fr)_minmax(260px,1fr)] md:grid-rows-[auto_1fr] md:gap-x-6 md:gap-y-4 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]"
+        >
+          <section aria-label="核心概览" className={`relative min-w-0 overflow-hidden rounded-xl p-5 md:col-start-1 md:row-start-1 ${uiSurfaces.panelStrong}`}>
+            {showHeroImage && (
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-x-0 top-0 h-[152px] overflow-hidden md:hidden"
@@ -566,19 +573,26 @@ export default function ProductDetailClient({
                 </span>
               )}
               {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
-              {imageUrl && (
+              {showHeroImage && (
                 <span className={`ml-auto rounded-full border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)]/90 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm md:hidden ${uiSurfaces.textSecondary}`}>
                   {imageCaption}
                 </span>
               )}
             </div>
 
-            <div className={`relative z-10 ${imageUrl ? 'pt-[96px] md:pt-0' : 'pt-0'}`}>
+            <div className={`relative z-10 ${showHeroImage ? 'pt-[96px] md:pt-0' : 'pt-0'}`}>
+              <div className={`mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs ${uiSurfaces.textSecondary}`}>
+                <span className={`font-medium [overflow-wrap:anywhere] ${uiSurfaces.textInteractive}`}>{brandLabel}</span>
+                {isAntibodyDataFirst && (product.subcategory || product.category) && (
+                  <span className={`rounded-md border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 text-[11px] font-medium ${uiSurfaces.textSecondary}`}>
+                    {[product.category, product.subcategory].filter(Boolean).join(' · ')}
+                  </span>
+                )}
+              </div>
               <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] [overflow-wrap:anywhere] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>
                 {selectedVariant.name}
               </h1>
-              <div className={`mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-sm ${uiSurfaces.textSecondary}`}>
-                <span className="[overflow-wrap:anywhere]">{brandLabel}</span>
+              <div className={`mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm ${uiSurfaces.textSecondary}`}>
                 <span className="inline-flex flex-wrap items-center gap-x-1.5">
                   <ProductCatalogNumber key={selectedVariant.catalogNumber} catalogNumber={selectedVariant.catalogNumber} />
                   <PriceTraceCode itemKey={`pdp:${selectedVariant.catalogNumber || product.id}`} separator="·" />
@@ -603,6 +617,12 @@ export default function ProductDetailClient({
               </dl>
             )}
 
+            {isAntibodyDataFirst && documentLinks.length > 0 && (
+              <div className="relative z-10 mt-3 flex flex-wrap gap-2">
+                <ProductDocumentLinks links={documentLinks} variant="inline" />
+              </div>
+            )}
+
             {sectionLinks.length >= 2 && (
               <nav aria-label="详情跳转" className="relative z-10 mt-3 flex flex-wrap gap-2">
                 {sectionLinks.map(({ href, label }) => (
@@ -624,7 +644,7 @@ export default function ProductDetailClient({
           >
             <div
               data-product-sidebar-scroll
-              className={`overflow-hidden rounded-2xl md:max-h-[calc(100dvh-var(--site-header-visible-height,0px)-1rem)] lg:max-h-[calc(100dvh-var(--site-header-visible-height,6.25rem)-1.5rem)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:[scrollbar-gutter:stable] motion-safe:md:transition-[max-height] motion-safe:md:duration-150 ${uiSurfaces.panelStrong}`}
+              className={`overflow-hidden rounded-xl md:max-h-[calc(100dvh-var(--site-header-visible-height,0px)-1rem)] lg:max-h-[calc(100dvh-var(--site-header-visible-height,6.25rem)-1.5rem)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:[scrollbar-gutter:stable] motion-safe:md:transition-[max-height] motion-safe:md:duration-150 ${uiSurfaces.panelStrong}`}
             >
               <div
                 data-product-status-bar
@@ -647,7 +667,7 @@ export default function ProductDetailClient({
                 )}
                 {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
               </div>
-              {imageUrl && (
+              {showHeroImage && (
                 <figure className="relative hidden aspect-[16/9] max-h-[185px] w-full overflow-hidden border-b border-[var(--brand-color-border)]/70 bg-slate-50 md:block dark:bg-slate-800/40 [@media(max-height:540px)]:max-h-[96px]">
                   <ProductImage
                     product={bannerProduct}
@@ -881,7 +901,7 @@ export default function ProductDetailClient({
             {categorized.background && <ProductBackgroundSection key={product.id} group={categorized.background} />}
 
             {product.pmids && product.pmids.length > 0 && (
-              <section className={`rounded-2xl p-5 ${uiSurfaces.panel}`}>
+              <section className={`rounded-xl p-5 ${uiSurfaces.panel}`}>
                 <h2 className={`mb-2 text-sm font-medium ${uiSurfaces.titleText}`}>引用文献</h2>
                 <div className="flex flex-wrap gap-2 tabular-nums">
                   {product.pmids.map((pmid) => (
@@ -900,7 +920,7 @@ export default function ProductDetailClient({
             )}
 
             {product.hazardous && (
-              <section className="rounded-2xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-5 text-[var(--brand-color-error-text)]">
+              <section className="rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-5 text-[var(--brand-color-error-text)]">
                 <h2 className="mb-2 flex items-center gap-2 text-sm font-medium">
                   <AlertTriangle aria-hidden="true" className="size-4" />
                   危险化学品安全提示
@@ -915,7 +935,7 @@ export default function ProductDetailClient({
             )}
 
             {documentLinks.length > 0 && (
-              <section id="sec-docs" aria-labelledby="technical-documents-heading" className={`scroll-mt-28 rounded-2xl p-5 ${uiSurfaces.panel}`}>
+              <section id="sec-docs" aria-labelledby="technical-documents-heading" className={`scroll-mt-28 rounded-xl p-5 ${uiSurfaces.panel}`}>
                 <h2 id="technical-documents-heading" className={`mb-3 text-base font-medium leading-snug ${uiSurfaces.titleText}`}>参考文档</h2>
                 <div className="flex flex-wrap gap-2">
                   <ProductDocumentLinks links={documentLinks} variant="inline" />
