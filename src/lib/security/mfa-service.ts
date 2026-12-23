@@ -12,7 +12,7 @@ import {
 } from './mfa-challenge-store';
 import { decryptMfaSecret, encryptMfaSecret, hashMfaRecoveryCode, hashMfaRecoveryCodeWithVersion, loadMfaKeyRing, loadMfaRecoveryPepperRing } from './mfa-crypto';
 import { isMfaPhase1Enabled, MFA_CHALLENGE_TTL_MS } from './mfa-config';
-import { buildTotpUri, findTotpStep, generateTotpSecret } from './mfa-totp';
+import { buildTotpUri, findTotpStep, generateTotpSecret, resolveTotpIssuer } from './mfa-totp';
 import { recordSecurityEvent } from './security-events';
 import {
   disableTotpAuthenticators,
@@ -268,7 +268,7 @@ export function createMfaSetup(userId: string): MfaSetupResult {
 
     return {
       secret,
-      otpauthUrl: buildTotpUri(secret, user.email),
+      otpauthUrl: buildTotpUri(secret, user.email, resolveTotpIssuer()),
     };
   });
 }
