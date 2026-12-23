@@ -315,6 +315,56 @@ export default function CartPage() {
               </section>
             )}
 
+            {!displayQuote && identityUsable && !promotion.loading && promotion.issues.length > 0 && productItems.length > 0 && (
+              <section
+                aria-label="待核对商品"
+                className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] shadow-[var(--shadow-panel)]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-4 py-3 sm:px-5">
+                  <h2 className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
+                    待核对商品
+                  </h2>
+                  <span className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                    价格暂未确认，可先移除已失效或缺货商品
+                  </span>
+                </div>
+                <div className="divide-y divide-[var(--brand-color-hairline)]">
+                  {productItems.map((item) => (
+                    <div
+                      key={getCartItemKey(item)}
+                      className="flex min-w-0 items-center gap-3 px-4 py-3.5 text-[length:var(--type-body)] sm:px-5"
+                    >
+                      <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-white p-1">
+                        <ProductImage
+                          product={item.product}
+                          alt={item.product.name}
+                          sizes="44px"
+                          className="object-contain p-0.5"
+                          fallback={<Package aria-hidden="true" className="h-4 w-4 text-[var(--brand-color-text-quaternary)]" />}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="break-words text-[length:var(--type-body)] font-medium leading-[var(--type-leading-card-title)] text-[var(--brand-color-text)]">
+                          {item.product.name}
+                        </p>
+                        <p className="break-words font-mono text-[length:var(--type-card-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">
+                          {item.product.brand ? `${item.product.brand} · ` : ''}{item.product.catalogNumber}{item.product.spec ? ` · ${item.product.spec}` : ''} · 数量 {item.quantity}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeWithUndo(item)}
+                        aria-label={`移除 ${item.product.name}`}
+                        className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[var(--brand-border-radius)] text-[var(--brand-color-text-tertiary)] transition-colors hover:text-[var(--brand-color-error-text)] ${uiSurfaces.focusRing}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {(Boolean(promotion.alternativePlans?.length) || promotionPreference) && (
               <div className={`rounded-[var(--brand-border-radius-lg)] p-4 ${uiSurfaces.panel}`}>
                 {Boolean(promotion.alternativePlans?.length) && (
