@@ -65,6 +65,20 @@ function productMatchesIdentifier(product: Product, identifier: string): boolean
     || getProductCartKey(product) === identifier;
 }
 
+function normalizeQuickOrderKeyPart(value?: string | null): string {
+  return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function getQuickOrderDedupKey(item: Pick<QuickOrderItem, 'brand' | 'catalogNumber' | 'variantId' | 'spec' | 'unit'>): string {
+  return [
+    normalizeQuickOrderKeyPart(item.brand),
+    normalizeQuickOrderKeyPart(item.catalogNumber),
+    normalizeQuickOrderKeyPart(item.variantId),
+    normalizeQuickOrderKeyPart(item.spec),
+    normalizeQuickOrderKeyPart(item.unit),
+  ].join('|');
+}
+
 export function getCartItemKey(item: CartItem): string {
   if (item.isQuickOrder) return item.quickId;
   return `${getProductCartKey(item.product)}:promotion:${item.addon?.ruleId ?? 'regular'}`;
@@ -482,12 +496,27 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const addQuickOrderItem = (
     item: Omit<QuickOrderItem, 'isQuickOrder' | 'quickId'>
   ) => {
-    const newItem: QuickOrderItem = {
-      ...item,
-      isQuickOrder: true,
-      quickId: `qo-${crypto.randomUUID()}`,
-    };
-    setItemsAndSync((prev) => [...prev, newItem], 'add');
+    const incomingKey = getQuickOrderDedupKey(item);
+    const addedQty = Math.max(1, item.quantity || 1);
+    setItemsAndSync((prev) => {
+      const existingIndex = prev.findIndex(
+        (entry) => entry.isQuickOrder && getQuickOrderDedupKey(entry) === incomingKey,
+      );
+      if (existingIndex === -1) {
+        const newItem: QuickOrderItem = {
+          ...item,
+          quantity: addedQty,
+          isQuickOrder: true,
+          quickId: `qo-${crypto.randomUUID()}`,
+        };
+        return [...prev, newItem];
+      }
+      return prev.map((entry, idx) =>
+        idx === existingIndex && entry.isQuickOrder
+          ? { ...entry, quantity: entry.quantity + addedQty }
+          : entry,
+      );
+    }, 'add');
   };
 
   const removeItem = (itemId: string) => {

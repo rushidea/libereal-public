@@ -50,7 +50,6 @@ import { productCanonicalPath } from '@/lib/seo/public-urls';
 import { formatPoints } from '@/lib/points';
 import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 
-const mobileImageMask = 'linear-gradient(to bottom, #000 0%, #000 56%, rgba(0, 0, 0, 0.35) 82%, transparent 100%)';
 const inventoryBadge = { success: uiSurfaces.badgeSuccess, warning: uiSurfaces.badgeWarning, error: uiSurfaces.badgeError };
 
 const PHYSICAL_PRODUCT_CATEGORIES = new Set(['材料合成', '合成材料', '仪器设备']);
@@ -538,156 +537,198 @@ export default function ProductDetailClient({
         <Breadcrumb items={breadcrumbItems} />
         <div
           data-pdp-layout-mode={isAntibodyDataFirst ? 'data-first' : 'visual-hero'}
-          className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1.65fr)_minmax(260px,1fr)] md:grid-rows-[auto_1fr] md:gap-x-6 md:gap-y-4 lg:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]"
+          className="space-y-5"
         >
-          <section aria-label="核心概览" className={`relative min-w-0 overflow-hidden rounded-xl p-5 md:col-start-1 md:row-start-1 ${uiSurfaces.panelStrong}`}>
-            {showHeroImage && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-[152px] overflow-hidden md:hidden"
-                style={{ maskImage: mobileImageMask, WebkitMaskImage: mobileImageMask }}
-              >
-                <ProductImage
-                  product={bannerProduct}
-                  alt=""
-                  sizes="(max-width: 767px) 100vw, 1px"
-                  className="object-cover object-[center_52%] opacity-[0.92] dark:opacity-[0.78] dark:brightness-[0.86] dark:contrast-[1.04]"
-                />
-              </div>
-            )}
-
-            <div className="relative z-10 mb-2.5 flex flex-wrap items-center gap-2 tabular-nums md:hidden">
-              <span className={inventoryBadge[inventory.tone]}>
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-                {inventory.label}
-              </span>
-              {inventory.detail && (
-                <span className={`rounded-full bg-[var(--brand-color-bg-container)]/90 px-2 py-1 text-xs ${uiSurfaces.textSecondary}`}>
-                  {inventory.detail}
-                </span>
-              )}
-              {product.hazardous && (
-                <span className={uiSurfaces.badgeError}>
-                  <AlertTriangle aria-hidden="true" className="size-3" />
-                  危险化学品 · 暂不可订购
-                </span>
-              )}
-              {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
-              {showHeroImage && (
-                <span className={`ml-auto rounded-full border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-container)]/90 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm md:hidden ${uiSurfaces.textSecondary}`}>
-                  {imageCaption}
-                </span>
-              )}
-            </div>
-
-            <div className={`relative z-10 ${showHeroImage ? 'pt-[96px] md:pt-0' : 'pt-0'}`}>
-              <div className={`mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs ${uiSurfaces.textSecondary}`}>
-                <span className={`font-medium [overflow-wrap:anywhere] ${uiSurfaces.textInteractive}`}>{brandLabel}</span>
-                {isAntibodyDataFirst && (product.subcategory || product.category) && (
-                  <span className={`rounded-md border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 text-[11px] font-medium ${uiSurfaces.textSecondary}`}>
-                    {[product.category, product.subcategory].filter(Boolean).join(' · ')}
-                  </span>
-                )}
-              </div>
-              <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] [overflow-wrap:anywhere] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>
-                {selectedVariant.name}
-              </h1>
-              <div className={`mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm ${uiSurfaces.textSecondary}`}>
-                <span className="inline-flex flex-wrap items-center gap-x-1.5">
-                  <ProductCatalogNumber key={selectedVariant.catalogNumber} catalogNumber={selectedVariant.catalogNumber} />
-                  <PriceTraceCode itemKey={`pdp:${selectedVariant.catalogNumber || product.id}`} separator="·" />
-                </span>
-              </div>
-              <ProductAliases aliases={product.aliases} />
-              {product.description && (
-                <p className={`mt-3 whitespace-pre-line text-[13px] leading-6 [overflow-wrap:anywhere] ${uiSurfaces.textSecondary}`}>
-                  {product.description}
-                </p>
-              )}
-            </div>
-
-            {quickSpecs.length > 0 && (
-              <dl className="relative z-10 mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 tabular-nums">
-                {quickSpecs.map(({ label, value }) => (
-                  <div key={label} className="min-w-0 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2">
-                    <dt className={`text-[11px] ${uiSurfaces.textSecondary}`}>{label}</dt>
-                    <dd className={`mt-0.5 text-[13px] font-medium [overflow-wrap:break-word] ${uiSurfaces.text}`}>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-
-            {isAntibodyDataFirst && documentLinks.length > 0 && (
-              <div className="relative z-10 mt-3 flex flex-wrap gap-2">
-                <ProductDocumentLinks links={documentLinks} variant="inline" />
-              </div>
-            )}
-
-            {sectionLinks.length >= 2 && (
-              <nav aria-label="详情跳转" className="relative z-10 mt-3 flex flex-wrap gap-2">
-                {sectionLinks.map(({ href, label }) => (
-                  <a
-                    key={href}
-                    href={href}
-                    className={`inline-flex min-h-11 items-center rounded-full border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 text-xs font-medium md:min-h-8 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
-                  >
-                    {label}
-                  </a>
-                ))}
-              </nav>
-            )}
-          </section>
-
-          <aside
-            aria-label="规格与购买"
-            className="min-w-0 md:sticky md:top-[calc(var(--site-header-visible-height,0px)+0.5rem)] lg:top-[calc(var(--site-header-visible-height,6.25rem)+0.75rem)] md:col-start-2 md:row-start-1 md:row-span-2 motion-safe:md:transition-[top] motion-safe:md:duration-150"
+          {/* Hero Grid: Option A (left white-ground photo stage + right purchase/identity) vs Option B (data-first left + compact purchase card right) */}
+          <div
+            className={`grid grid-cols-1 items-start gap-4 md:gap-6 ${
+              isAntibodyDataFirst
+                ? 'md:grid-cols-[minmax(0,1.65fr)_minmax(290px,1fr)] lg:grid-cols-[minmax(0,1.85fr)_minmax(340px,1fr)]'
+                : 'md:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]'
+            }`}
           >
-            <div
-              data-product-sidebar-scroll
-              className={`overflow-hidden rounded-xl md:max-h-[calc(100dvh-var(--site-header-visible-height,0px)-1rem)] lg:max-h-[calc(100dvh-var(--site-header-visible-height,6.25rem)-1.5rem)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:[scrollbar-gutter:stable] motion-safe:md:transition-[max-height] motion-safe:md:duration-150 ${uiSurfaces.panelStrong}`}
+            <section
+              aria-label="核心概览"
+              className={`min-w-0 rounded-xl p-5 sm:p-6 ${uiSurfaces.panelStrong}`}
+            >
+              {isAntibodyDataFirst ? (
+                <>
+                  <div className="mb-2.5 flex flex-wrap items-center gap-2 tabular-nums md:hidden">
+                    <span className={inventoryBadge[inventory.tone]}>
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                      {inventory.label}
+                    </span>
+                    {inventory.detail && (
+                      <span className={`rounded-full bg-[var(--brand-color-bg-subtle)] px-2 py-1 text-xs ${uiSurfaces.textSecondary}`}>
+                        {inventory.detail}
+                      </span>
+                    )}
+                    {product.hazardous && (
+                      <span className={uiSurfaces.badgeError}>
+                        <AlertTriangle aria-hidden="true" className="size-3" />
+                        危险化学品 · 暂不可订购
+                      </span>
+                    )}
+                    {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
+                  </div>
+
+                  <div className={`mb-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs ${uiSurfaces.textSecondary}`}>
+                    <span className={`font-medium [overflow-wrap:anywhere] ${uiSurfaces.textInteractive}`}>{brandLabel}</span>
+                    {(product.subcategory || product.category) && (
+                      <span className={`rounded-md border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 text-[11px] font-medium ${uiSurfaces.textSecondary}`}>
+                        {[product.category, product.subcategory].filter(Boolean).join(' · ')}
+                      </span>
+                    )}
+                  </div>
+
+                  <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] [overflow-wrap:anywhere] sm:text-[length:var(--type-display)] ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>
+                    {selectedVariant.name}
+                  </h1>
+
+                  <ProductAliases aliases={product.aliases} />
+
+                  <div className={`mt-2.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-sm ${uiSurfaces.textSecondary}`}>
+                    <span className="inline-flex flex-wrap items-center gap-x-1.5 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-1">
+                      <ProductCatalogNumber key={selectedVariant.catalogNumber} catalogNumber={selectedVariant.catalogNumber} />
+                      <PriceTraceCode itemKey={`pdp:${selectedVariant.catalogNumber || product.id}`} separator="·" />
+                    </span>
+                  </div>
+
+                  {product.description && (
+                    <p className={`mt-3 whitespace-pre-line text-[13px] leading-6 [overflow-wrap:anywhere] ${uiSurfaces.textSecondary}`}>
+                      {product.description}
+                    </p>
+                  )}
+
+                  {quickSpecs.length > 0 && (
+                    <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 tabular-nums">
+                      {quickSpecs.map(({ label, value }) => (
+                        <div key={label} className="min-w-0 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2.5">
+                          <dt className={`text-[11px] ${uiSurfaces.textSecondary}`}>{label}</dt>
+                          <dd className={`mt-0.5 text-[13px] font-medium [overflow-wrap:break-word] ${uiSurfaces.text}`}>{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+
+                  {documentLinks.length > 0 && (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <ProductDocumentLinks links={documentLinks} variant="inline" />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center gap-2 tabular-nums md:hidden">
+                    <span className={inventoryBadge[inventory.tone]}>
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                      {inventory.label}
+                    </span>
+                    {inventory.detail && (
+                      <span className={`rounded-full bg-[var(--brand-color-bg-subtle)] px-2 py-1 text-xs ${uiSurfaces.textSecondary}`}>
+                        {inventory.detail}
+                      </span>
+                    )}
+                    {product.hazardous && (
+                      <span className={uiSurfaces.badgeError}>
+                        <AlertTriangle aria-hidden="true" className="size-3" />
+                        危险化学品 · 暂不可订购
+                      </span>
+                    )}
+                    {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
+                  </div>
+
+                  {showHeroImage ? (
+                    <figure className="overflow-hidden rounded-xl border border-[var(--brand-color-border-secondary)] bg-white dark:bg-slate-900/40">
+                      <div className="relative aspect-[4/3] w-full p-4">
+                        <ProductImage
+                          product={bannerProduct}
+                          alt={getProductImageAlt(product)}
+                          sizes="(min-width: 1024px) 520px, (min-width: 768px) 44vw, 100vw"
+                          className="object-contain object-center"
+                        />
+                      </div>
+                      <figcaption className={`border-t border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-2 text-xs ${uiSurfaces.textSecondary}`}>
+                        {imageCaption}
+                      </figcaption>
+                    </figure>
+                  ) : null}
+
+                  {product.description && (
+                    <p className={`whitespace-pre-line text-[13px] leading-6 [overflow-wrap:anywhere] ${uiSurfaces.textSecondary}`}>
+                      {product.description}
+                    </p>
+                  )}
+
+                  {quickSpecs.length > 0 && (
+                    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 tabular-nums">
+                      {quickSpecs.map(({ label, value }) => (
+                        <div key={label} className="min-w-0 rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-3 py-2">
+                          <dt className={`text-[11px] ${uiSurfaces.textSecondary}`}>{label}</dt>
+                          <dd className={`mt-0.5 text-[13px] font-medium [overflow-wrap:break-word] ${uiSurfaces.text}`}>{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <aside
+              aria-label="规格与购买"
+              className="min-w-0 md:sticky md:top-[calc(var(--site-header-visible-height,0px)+0.5rem)] lg:top-[calc(var(--site-header-visible-height,6.25rem)+0.75rem)] motion-safe:md:transition-[top] motion-safe:md:duration-150"
             >
               <div
-                data-product-status-bar
-                className="hidden flex-wrap items-center gap-2 border-b border-[var(--brand-color-border)]/70 px-4 py-3 tabular-nums md:flex [@media(max-height:540px)]:py-2"
+                data-product-sidebar-scroll
+                className={`overflow-hidden rounded-xl md:max-h-[calc(100dvh-var(--site-header-visible-height,0px)-1rem)] lg:max-h-[calc(100dvh-var(--site-header-visible-height,6.25rem)-1.5rem)] md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:[scrollbar-gutter:stable] motion-safe:md:transition-[max-height] motion-safe:md:duration-150 ${uiSurfaces.panelStrong}`}
               >
-                <span className={inventoryBadge[inventory.tone]}>
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-                  {inventory.label}
-                </span>
-                {inventory.detail && (
-                  <span className={`rounded-full bg-[var(--brand-color-bg-subtle)] px-2 py-1 text-xs ${uiSurfaces.textSecondary}`}>
-                    {inventory.detail}
+                <div
+                  data-product-status-bar
+                  className="hidden flex-wrap items-center gap-2 border-b border-[var(--brand-color-border)]/70 px-5 py-3 tabular-nums md:flex [@media(max-height:540px)]:py-2"
+                >
+                  <span className={inventoryBadge[inventory.tone]}>
+                    <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                    {inventory.label}
                   </span>
-                )}
-                {product.hazardous && (
-                  <span className={uiSurfaces.badgeError}>
-                    <AlertTriangle aria-hidden="true" className="size-3" />
-                    危险化学品 · 暂不可订购
-                  </span>
-                )}
-                {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
-              </div>
-              {showHeroImage && (
-                <figure className="relative hidden aspect-[16/9] max-h-[185px] w-full overflow-hidden border-b border-[var(--brand-color-border)]/70 bg-slate-50 md:block dark:bg-slate-800/40 [@media(max-height:540px)]:max-h-[96px]">
-                  <ProductImage
-                    product={bannerProduct}
-                    alt=""
-                    sizes="(min-width: 1280px) 400px, (min-width: 768px) 34vw, 1px"
-                    className="object-cover object-center"
-                  />
-                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-900/58 via-slate-900/10 to-transparent" />
-                  <figcaption className="absolute inset-x-3 bottom-2 text-[11px] font-medium text-white">{imageCaption}</figcaption>
-                </figure>
-              )}
-              <div className="p-5 md:pb-16 lg:pb-5 [@media(max-height:540px)]:p-3.5 [@media(max-height:540px)]:pb-14 lg:[@media(max-height:540px)]:pb-3.5">
-                {hasVariants && (
-                  <div
-                    data-product-variant-panel
-                    className="@container relative isolate mb-5 overflow-hidden rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3"
-                  >
-                    <PriceTraceSurface
-                      itemKey={`pdp-variants:${selectedVariant.catalogNumber || product.id}`}
-                      className="!z-20"
+                  {inventory.detail && (
+                    <span className={`rounded-full bg-[var(--brand-color-bg-subtle)] px-2 py-1 text-xs ${uiSurfaces.textSecondary}`}>
+                      {inventory.detail}
+                    </span>
+                  )}
+                  {product.hazardous && (
+                    <span className={uiSurfaces.badgeError}>
+                      <AlertTriangle aria-hidden="true" className="size-3" />
+                      危险化学品 · 暂不可订购
+                    </span>
+                  )}
+                  {showPromoBadge && <span className={uiSurfaces.badgeInfo}>促销中</span>}
+                </div>
+
+                <div className="p-5 sm:p-6 [@media(max-height:540px)]:p-3.5">
+                  {!isAntibodyDataFirst && (
+                    <div className="mb-4">
+                      <p className={`mb-1 text-xs font-medium ${uiSurfaces.textInteractive}`}>{brandLabel}</p>
+                      <h1 className={`text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] [overflow-wrap:anywhere] lg:text-[length:var(--type-display)] ${uiSurfaces.titleText} ${uiSurfaces.headingBalance}`}>
+                        {selectedVariant.name}
+                      </h1>
+                      <div className={`mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm ${uiSurfaces.textSecondary}`}>
+                        <span className="inline-flex flex-wrap items-center gap-x-1.5 rounded-lg border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] px-2.5 py-1">
+                          <ProductCatalogNumber key={selectedVariant.catalogNumber} catalogNumber={selectedVariant.catalogNumber} />
+                          <PriceTraceCode itemKey={`pdp:${selectedVariant.catalogNumber || product.id}`} separator="·" />
+                        </span>
+                      </div>
+                      <ProductAliases aliases={product.aliases} />
+                    </div>
+                  )}
+
+                  {hasVariants && (
+                    <div
+                      data-product-variant-panel
+                      className="@container relative isolate mb-5 overflow-hidden rounded-xl border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] p-3"
+                    >
+                      <PriceTraceSurface
+                        itemKey={`pdp-variants:${selectedVariant.catalogNumber || product.id}`}
+                        className="!z-20"
                     />
                     <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
                       <h3
@@ -879,11 +920,34 @@ export default function ProductDetailClient({
                     查看购物车 →
                   </button>
                 )}
+                <p className={`mt-3 text-[11px] leading-5 ${uiSurfaces.textSecondary}`}>
+                  支持对公转账、锐竞/喀斯玛平台采购及在线开票
+                </p>
               </div>
             </div>
           </aside>
+          </div>
 
-          <div className="min-w-0 space-y-4 md:col-start-1 md:row-start-2">
+          {sectionLinks.length >= 2 && (
+            <nav
+              aria-label="详情跳转"
+              className="sticky top-[var(--site-header-visible-height,0px)] z-20 -mx-4 overflow-x-auto border-y border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-container)]/95 px-4 backdrop-blur-sm md:mx-0 md:rounded-xl md:border lg:top-[var(--site-header-visible-height,6.25rem)]"
+            >
+              <div className="flex min-w-max items-center gap-1 py-1">
+                {sectionLinks.map(({ href, label }) => (
+                  <a
+                    key={href}
+                    href={href}
+                    className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-3.5 text-[13px] font-medium transition-colors hover:bg-[var(--brand-color-bg-subtle)] md:min-h-9 ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-text-interactive)] ${uiSurfaces.focusRing}`}
+                  >
+                    {label}
+                  </a>
+                ))}
+              </div>
+            </nav>
+          )}
+
+          <div className="min-w-0 space-y-4">
             {detailCopy.profile === 'physical' ? (
               <>
                 {specsSectionsNode}
