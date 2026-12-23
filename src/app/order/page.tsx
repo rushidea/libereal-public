@@ -11,7 +11,8 @@ import Image from 'next/image';
 import SiteFooter from '@/components/SiteFooter';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { CheckCircle, MapPin, Plus, CreditCard, Package } from 'lucide-react';
+import ProductImage from '@/components/ProductImage';
+import { CheckCircle, Plus, Package } from 'lucide-react';
 import type { Product } from '@/types/Product';
 import Breadcrumb from '@/components/Breadcrumb';
 import LegalConsentModal from '@/components/legal/LegalConsentModal';
@@ -483,13 +484,15 @@ export default function OrderCheckoutPage() {
       return {
         label: '暂时缺货',
         detail: leadTime ? `预计 ${leadTime}` : '需确认交期',
-        className: 'text-amber-800 dark:text-amber-200',
+        dotClass: 'bg-[var(--brand-color-warning-text)]',
+        className: 'text-[var(--brand-color-warning-text)]',
       };
     }
     return {
       label: leadTime === '现货' || !leadTime ? '现货' : '可订购',
       detail: leadTime && leadTime !== '现货' ? `货期 ${leadTime}` : '',
-      className: uiSurfaces.textInteractive,
+      dotClass: 'bg-[var(--brand-color-primary)]',
+      className: uiSurfaces.textSecondary,
     };
   };
 
@@ -759,569 +762,716 @@ export default function OrderCheckoutPage() {
     <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader />
 
-      <main className="flex-1 max-w-4xl mx-auto w-full px-4 py-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-36 pt-6 sm:px-6 sm:pt-8 lg:pb-12">
         <Breadcrumb items={[
           { label: '首页', href: '/' },
           { label: '购物车', href: '/cart' },
           { label: '确认订单' }
         ]} />
 
-        <StepIndicator steps={['购物车', '确认订单', '提交完成']} currentStep={1} label="下单进度" className="mb-4" />
-        <h1 className="mb-6 text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] sm:text-[length:var(--type-display)] text-[var(--brand-color-text)]">确认订单</h1>
-
-        <div className="mb-6">
-          <OrganizationContextSelect value={organizationId} onChange={setOrganizationId} />
+        <div className="mb-6 mt-2 flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-[length:var(--type-display-mobile)] font-medium leading-[var(--type-leading-display)] tracking-[var(--type-tracking-display)] text-[var(--brand-color-text)] sm:text-[length:var(--type-display)]">
+            确认订单
+          </h1>
+          <StepIndicator steps={['购物车', '确认订单', '提交完成']} currentStep={1} label="下单进度" />
         </div>
 
         {error && (
-          <div className="mb-6 rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-4 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">
+          <div role="alert" className="mb-6 rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] p-4 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">
             {error}
           </div>
         )}
 
-        <div className={`mb-6 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
-          <h2 className="mb-4 flex items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
-            <Package className="w-5 h-5 text-brand-600" />
-            已选产品 {spotItems.length > 0 && inquiryItems.length > 0 && <span className="text-[length:var(--type-meta)] font-normal text-[var(--brand-color-warning-text)]">（部分产品需询价）</span>}
-          </h2>
-          <div className="space-y-3">
-            {spotItems.map((item, index) => {
-              const product = (item as { product: import('@/types/Product').Product }).product;
-              const previewItem = pricingPreview?.items[index];
-              const fallbackUnitPrice = getEffectiveProductPrice(product);
-              const finalLineTotal = previewItem?.finalLineTotal ?? fallbackUnitPrice * item.quantity;
-              const finalUnitPrice = previewItem?.finalUnitPrice ?? finalLineTotal / item.quantity;
-              const prePromotionUnitPrice = previewItem?.originalUnitPrice ?? previewItem?.unitPrice ?? fallbackUnitPrice;
-              const promotionDiscount = (previewItem?.promotionDiscount ?? 0) + (previewItem?.includedPromotionDiscount ?? 0);
-              const promotionLabels = previewItem?.promotionLabels ?? [];
-              return (
-                <div key={product.id} className="border-b border-gray-100 pb-3 last:border-b-0 last:pb-0 dark:border-slate-400/70">
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <p className="break-words text-[length:var(--type-body)] font-medium text-gray-900 dark:text-slate-900">{product.name}</p>
-                      <p className="mt-0.5 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700">
-                        {product.brand} · {product.catalogNumber}
-                        {product.spec && <span className="ml-1">· {product.spec}</span>}
-                        <PriceTraceCode itemKey={`order:${product.catalogNumber || product.id}`} separator=" · " />
-                      </p>
-                      {(() => {
-                        const fulfillment = getFulfillmentStatus(product);
-                        return (
-                          <p className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[length:var(--type-meta)] ${fulfillment.className}`}>
-                            <span className="font-medium">{fulfillment.label}</span>
-                            {fulfillment.detail ? <span>{fulfillment.detail}</span> : null}
-                          </p>
-                        );
-                      })()}
-                    </div>
-                    <div className="relative isolate -mx-1.5 shrink-0 overflow-hidden rounded px-1.5 py-0.5 text-right">
-                      <PriceTraceSurface itemKey={`order:${product.catalogNumber || product.id}`} />
-                      <div className="relative z-10">
-                        {!previewItem || !pricingConfirmed ? <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">价格待确认</p> : promotionDiscount > 0 && item.quantity === 1 ? (
-                          <p className={`${uiSurfaces.textInteractive} font-medium tabular-nums`}>
-                            <span className="mr-1 text-gray-500 line-through dark:text-slate-600">{formatPrice(prePromotionUnitPrice)}</span>
-                            <span className="mr-1 text-[length:var(--type-body)] font-normal text-gray-600 dark:text-slate-700">活动价</span>
-                            {formatPrice(finalLineTotal)}
-                          </p>
-                        ) : (
-                          <>
-                            <p className={`${uiSurfaces.textInteractive} font-medium tabular-nums`}>
-                              {formatPrice(finalLineTotal)}
-                            </p>
-                            {item.quantity > 1 && (previewItem?.priceTiers?.length ?? 0) > 1 ? (
-                              <div className="mt-0.5 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700 tabular-nums">
-                                {previewItem!.priceTiers!.map((tier) => (
-                                  <p key={tier.unitPrice}>{formatPrice(tier.unitPrice)} × {tier.quantity}</p>
-                                ))}
-                              </div>
-                            ) : item.quantity > 1 && (
-                              <p className="mt-0.5 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700 tabular-nums">
-                                {promotionDiscount > 0 && (
-                                  <span className="mr-1 text-gray-500 line-through dark:text-slate-600">
-                                    {formatPrice(prePromotionUnitPrice)}
-                                  </span>
-                                )}
-                                {promotionDiscount > 0 && <span className="mr-1">活动价</span>}
-                                {formatPrice(finalUnitPrice)} × {item.quantity}
-                              </p>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  {promotionDiscount > 0 && (
-                    <div className={`mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--brand-color-success-bg)] px-3 py-2 text-[length:var(--type-meta)] ${uiSurfaces.textInteractive}`}>
-                      <span>
-                        已享「{promotionLabels.length > 0 ? promotionLabels.join('、') : '活动优惠'}」
-                      </span>
-                      <span className="shrink-0 font-medium tabular-nums">优惠 {formatPrice(promotionDiscount)}</span>
-                    </div>
-                  )}
-                  <PricingBreakdown snapshot={previewItem?.pricingSnapshot} quantity={item.quantity} compact />
-                </div>
-              );
-            })}
-            {cartPricing.loading && <p className="text-[length:var(--type-body)] text-gray-700 dark:text-slate-800">正在确认购物车商品价格...</p>}
-            {cartPricing.issues.filter((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid').map((issue) => <p key={issue.ruleId} role="alert" className="text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{issue.message}</p>)}
-            {cartPricing.issues.length > 0 && <button type="button" onClick={cartPricing.retry} className={uiSurfaces.linkButton}>重新加载</button>}
-            {cartPricing.issues.length > 0 && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
-            {pricingLoading && <p className="text-[length:var(--type-body)] text-gray-700 dark:text-slate-800">正在计算会员、品牌和活动价格...</p>}
-            {pricingError && <p role="alert" className="text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">{pointsDisplayText(pricingError)}</p>}
-            {pricingError && <button type="button" onClick={() => setPricingRefreshNonce((value) => value + 1)} className={uiSurfaces.linkButton}>重新加载价格</button>}
-            {pricingError && promotionPreference && <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>}
-          </div>
-          {spotItems.length === 0 && (
-            <p className="text-[length:var(--type-body)] text-gray-600 dark:text-slate-700">无现货产品</p>
-          )}
-          <div className="mt-4 space-y-1 border-t border-gray-100 pt-4 tabular-nums dark:border-slate-400/70">
-            <div className="flex justify-between items-center text-[length:var(--type-body)]">
-              <span className="text-gray-700 dark:text-slate-800">商品金额</span>
-              <span className="text-gray-900 dark:text-slate-900">{pricingConfirmed ? formatPrice(spotSubtotal) : '待确认'}</span>
-            </div>
-            {promoDiscount !== 0 && (
-              <div className="flex justify-between items-center text-[length:var(--type-body)]">
-                <span className="text-gray-700 dark:text-slate-800">{promoDiscount > 0 ? '活动优惠' : '活动金额增加'}</span>
-                <span className={uiSurfaces.textInteractive}>{promoDiscount > 0 ? '- ' : '+ '}{formatPrice(Math.abs(promoDiscount))}</span>
-              </div>
-            )}
-            {usableCoupons.length > 0 && (
-              <div className="mt-3 space-y-1">
-                <p className="text-[length:var(--type-meta)] text-gray-500 dark:text-slate-600">选择优惠券</p>
-                {usableCoupons.map((coupon) => (
+        <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-3">
+          {/* Left Column (2fr): Address & Org -> Payment & Invoice -> Consolidated Items & Fulfillment Review */}
+          <div className="min-w-0 space-y-6 lg:col-span-2">
+            <section
+              aria-labelledby="checkout-address-heading"
+              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 shadow-[var(--shadow-panel)]"
+            >
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 id="checkout-address-heading" className="text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
+                  收货地址
+                </h2>
+                {!showNewAddress && (
                   <button
-                    key={coupon.instanceId}
                     type="button"
-                    onClick={() => setCouponCode(coupon.code)}
-                    className={`flex w-full min-h-11 flex-col items-start rounded-md border px-3 py-2 text-left text-[length:var(--type-body)] ${couponCode.trim() === coupon.code ? 'border-brand-500 bg-brand-50' : 'border-gray-200 dark:border-slate-400/70'}`}
+                    onClick={() => setShowNewAddress(true)}
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--brand-border-radius-sm)] text-[length:var(--type-card-body)] font-medium lg:min-h-0 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
                   >
-                    <span className="text-gray-800 dark:text-slate-900">{coupon.name} · {coupon.type === 'threshold' ? `满 ${coupon.threshold} 减 ${coupon.discount}` : `减 ${coupon.discount}`}</span>
-                    <span className={`text-[length:var(--type-meta)] ${uiSurfaces.textInteractive}`}>{coupon.scopeLabel || '全站商品'}</span>
+                    <Plus aria-hidden="true" className="h-4 w-4" />
+                    <span>使用新地址</span>
                   </button>
-                ))}
+                )}
               </div>
-            )}
-            <div className="mt-3 flex items-center gap-2">
-              <input
-                type="text"
-                value={couponCode}
-                onChange={(e) => setCouponCode(e.target.value)}
-                placeholder="优惠券码（可选）"
-                className={`min-h-11 w-full px-3 py-2 text-[length:var(--type-body)] ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
-              />
-            </div>
-            {(pricingPreview?.coupon?.scopeLabel || pricingPreview?.couponScopeLabel) && (
-              <p className="text-[length:var(--type-meta)] text-gray-500 dark:text-slate-600">{pricingPreview?.coupon?.scopeLabel || pricingPreview?.couponScopeLabel}</p>
-            )}
-            {couponError && (
-              <div className="mb-2 text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">{couponError}</div>
-            )}
-            {pricingPreview?.coupon && (
-              <div className="flex justify-between items-center text-[length:var(--type-body)]">
-                <span className="text-gray-700 dark:text-slate-800">{pricingPreview.coupon.label}</span>
-                <span className={uiSurfaces.textInteractive}>- {formatPrice(Math.abs(pricingPreview.coupon.amount))}</span>
-              </div>
-            )}
-            {platformFee > 0 && (
-              <>
-                <div className="flex justify-between items-center text-[length:var(--type-body)]">
-                  <span className="text-gray-700 dark:text-slate-800">支付服务费</span>
-                  <span className="text-gray-900 dark:text-slate-900">+ {formatPrice(platformFee)}</span>
-                </div>
-                {transferFee > 0 && <div className="flex justify-between items-center text-[length:var(--type-body)]">
-                  <span className="text-gray-700 dark:text-slate-800">其他服务费</span>
-                  <span className="text-gray-900 dark:text-slate-900">+ {formatPrice(transferFee)}</span>
-                </div>}
-              </>
-            )}
-            <CheckoutPointsInlineControls
-              pointsBalance={pointsBalance}
-              pricingPreviewDualWallet={pricingPreview?.dualWallet ?? null}
-              pricingPreviewLoading={pricingLoading}
-              orderLines={spotItems.map((item) => ({
-                key: getCartItemKey(item),
-                name: item.product.name,
-                brand: item.product.brand,
-                catalogNumber: item.product.catalogNumber,
-              }))}
-              totalBeforePointsCents={totalBeforePointsCents}
-              paymentMethod={paymentMethod}
-              walletSource={walletSource}
-              onWalletSourceChange={handleWalletSourceChange}
-              useRebatePoints={useRebatePoints}
-              onUseRebatePointsChange={handleUseRebatePointsChange}
-              rebatePointsInput={rebatePointsInput}
-              onRebatePointsInputChange={setRebatePointsInput}
-              useCashWallet={useCashWallet}
-              onUseCashWalletChange={handleUseCashWalletChange}
-              bluePointsInput={bluePointsInput}
-              onBluePointsInputChange={setBluePointsInput}
-              blueInputValid={blueInput !== null}
-              useLegacyPointsFallback={useLegacyPointsFallback}
-              onUseLegacyPointsFallbackChange={(checked) => {
-                setUseLegacyPointsFallback(checked);
-                setUseRebatePoints(false);
-                setRebatePointsInput('0');
-                setUseCashWallet(false);
-                setBluePointsInput('0');
-              }}
-              personalPointsInput={personalPointsInput}
-              onPersonalPointsInputChange={setPersonalPointsInput}
-              groupPointsInput={groupPointsInput}
-              onGroupPointsInputChange={setGroupPointsInput}
-              legacyPointsDiscount={pointsDiscount}
-              pointsError={pointsError}
-            />
-            {pricingPreview?.dualWallet && dualWalletEarnedPoints > 0 && (
-              <div className="flex justify-between items-center pt-1 text-[length:var(--type-body)] tabular-nums">
-                <span className="text-[var(--brand-color-text-secondary)]">预计获得 Green Points</span>
-                <span className={`font-medium ${uiSurfaces.textInteractive}`}>+{formatPoints(dualWalletEarnedPoints)} Green Points</span>
-              </div>
-            )}
-            {(pricingPreview?.promotionAdjustments.length ?? 0) > 0 && (
-              <details className="border-t border-dashed pt-2">
-                <summary className="cursor-pointer text-[length:var(--type-meta)] text-gray-500 dark:text-slate-600">
-                  查看 {pricingPreview?.promotionAdjustments.length} 项活动优惠
-                </summary>
-                <ul className="mt-2 space-y-1">
-                  {pricingPreview?.promotionAdjustments.map((l, idx) => (
-                    <li key={idx} className="flex justify-between items-center text-[length:var(--type-meta)] text-gray-500 dark:text-slate-600">
-                      <span className="truncate pr-2">{l.label}</span>
-                      <span className="shrink-0">- {formatPrice(-l.amount)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            <KeyValueList
-              className={`border-t pt-3 tabular-nums ${uiSurfaces.border}`}
-              items={[{
-                label: <>应付总额<PriceTraceCode itemKey="order:summary" separator=" · " /></>,
-                value: (
-                  <span className={`relative isolate -mx-1 inline-block overflow-hidden rounded px-1 py-0.5 text-[length:var(--type-section-mobile)] font-medium ${uiSurfaces.textInteractive}`}>
-                    <PriceTraceSurface itemKey="order:summary" guardTamper />
-                    <span className="relative z-10">
-                      {pricingConfirmed ? formatYuanFromCents(Math.round(total * 100)) : '待确认'}
-                    </span>
-                  </span>
-                ),
-              }]}
-            />
-          </div>
-        </div>
 
-        <section aria-label="活动与履约复核" className={`mb-6 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="font-medium text-gray-900 dark:text-slate-900">活动与履约复核</h2>
-              <p className="mt-1 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700">提交前确认活动价格、加购品收费方式与可交付状态</p>
-            </div>
-            {pricingLoading ? (
-              <span className="text-[length:var(--type-meta)] text-gray-600 dark:text-slate-700">正在核对</span>
-            ) : pricingError ? (
-              <span className="text-[length:var(--type-meta)] text-[var(--brand-color-error-text)] dark:text-red-200">待重新核验</span>
-            ) : (
-              <span className={`rounded-full bg-[var(--brand-color-success-bg)] px-2.5 py-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive}`}>
-                {promotionReviewRows.length > 0 ? '已核对活动' : '无适用活动'}
-              </span>
-            )}
-          </div>
-
-          <div className="mt-4 space-y-3">
-            {promotionReviewRows.map((row) => {
-              const fulfillment = getFulfillmentStatus(row.product);
-              const label = row.promotionLabels.length > 0
-                ? row.promotionLabels.join('、')
-                : row.isAddon ? '优惠加购活动' : '活动优惠';
-              return (
-                <div key={`${row.product.id}:${row.product.variantId ?? ''}:${row.isAddon ? 'addon' : 'regular'}`} className={`rounded-lg border p-3 tabular-nums ${uiSurfaces.border}`}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="break-words text-[length:var(--type-body)] font-medium text-gray-900 dark:text-slate-900">{row.product.name}</p>
-                        {row.isAddon && <span className={`rounded bg-[var(--brand-color-warning-bg)] px-2 py-0.5 text-[length:var(--type-meta)] font-medium ${uiSurfaces.text}`}>优惠加购</span>}
+              {!showNewAddress ? (
+                addresses.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {addresses.map(addr => {
+                      const selected = selectedAddressId === addr.id;
+                      return (
+                        <label
+                          key={addr.id}
+                          className={`relative flex cursor-pointer flex-col gap-1.5 rounded-[var(--brand-border-radius)] border p-4 transition-colors ${
+                            selected
+                              ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-bg-hover)]'
+                              : 'border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-bg-container)] hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--brand-color-bg-subtle)]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                              <input
+                                type="radio"
+                                name="address"
+                                value={addr.id}
+                                checked={selected}
+                                onChange={() => setSelectedAddressId(addr.id)}
+                                className="shrink-0 accent-[var(--brand-color-primary)]"
+                              />
+                              <span className="min-w-0 break-words text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">
+                                {addr.name}
+                              </span>
+                              <span className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">
+                                {addr.phone}
+                              </span>
+                            </div>
+                            {isDefaultAddress(addr) && (
+                              <span className="shrink-0 whitespace-nowrap rounded-[var(--brand-border-radius-xs)] border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-1.5 py-0.5 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-success-text)]">
+                                默认
+                              </span>
+                            )}
+                          </div>
+                          <p className="pl-5 text-[length:var(--type-card-body)] leading-relaxed text-[var(--brand-color-text-secondary)]">
+                            {addr.institution && <span className="text-[var(--brand-color-text)]">{addr.institution} · </span>}
+                            {addr.address}
+                          </p>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">
+                    暂无保存的收货地址，请点击右上角添加收货信息
+                  </p>
+                )
+              ) : (
+                <div>
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
+                          收货人 <span className="text-[var(--brand-color-error-text)]">*</span>
+                        </label>
+                        <input
+                          value={newAddress.name}
+                          onChange={e => setNewAddress(prev => ({ ...prev, name: e.target.value }))}
+                          placeholder="姓名"
+                          className={`min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] ${uiSurfaces.input}`}
+                        />
                       </div>
-                      <p className="mt-0.5 text-[length:var(--type-meta)] text-gray-600 dark:text-slate-700">
-                        {row.product.brand} · {row.product.catalogNumber}{row.product.spec ? ` · ${row.product.spec}` : ''} · 数量 {row.quantity}
-                      </p>
-                      <p className={`mt-1 text-[length:var(--type-meta)] ${fulfillment.className}`}>{fulfillment.label}{fulfillment.detail ? ` · ${fulfillment.detail}` : ''}</p>
+                      <div>
+                        <label className="mb-1 block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
+                          手机 <span className="text-[var(--brand-color-error-text)]">*</span>
+                        </label>
+                        <input
+                          value={newAddress.phone}
+                          onChange={e => setNewAddress(prev => ({ ...prev, phone: e.target.value }))}
+                          placeholder="手机号码"
+                          className={`min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] tabular-nums ${uiSurfaces.input}`}
+                        />
+                      </div>
                     </div>
-                    <div className="shrink-0 text-right text-[length:var(--type-meta)]">
-                      {row.finalLineTotal !== undefined && pricingConfirmed && (
-                        <p className="mt-0.5 text-gray-700 dark:text-slate-800">计入订单 {formatPrice(row.finalLineTotal)}</p>
-                      )}
+                    <div>
+                      <label className="mb-1 block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
+                        收货地址 <span className="text-[var(--brand-color-error-text)]">*</span>
+                      </label>
+                      <input
+                        value={newAddress.address}
+                        onChange={e => setNewAddress(prev => ({ ...prev, address: e.target.value }))}
+                        placeholder="详细收货地址"
+                        className={`min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] ${uiSurfaces.input}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
+                        单位 / 实验室 <span className="font-normal text-[var(--brand-color-text-secondary)]">（选填）</span>
+                      </label>
+                      <input
+                        value={newAddress.institution}
+                        onChange={e => setNewAddress(prev => ({ ...prev, institution: e.target.value }))}
+                        placeholder="单位名称或实验室名称"
+                        className={`min-h-[44px] w-full px-3 py-2 text-[length:var(--type-body)] ${uiSurfaces.input}`}
+                      />
                     </div>
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-dashed pt-2 text-[length:var(--type-meta)] text-gray-600 dark:border-slate-400/70 dark:text-slate-700">
-                    <span>{label}</span>
-                    {row.promotionDiscount > 0 && <span className={`font-medium ${uiSurfaces.textInteractive}`}>已优惠 {formatPrice(row.promotionDiscount)}</span>}
-                    {row.isAddon && row.promotionDiscount === 0 && pricingError && <span className="text-[var(--brand-color-error-text)] dark:text-red-200">活动价格待核验</span>}
+                  <div className="mt-4 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={handleSaveNewAddress}
+                      className={`min-h-[44px] rounded-[var(--brand-border-radius)] border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-2 text-[length:var(--type-button)] font-medium transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                    >
+                      保存此地址
+                    </button>
+                    {addresses.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => { setShowNewAddress(false); setNewAddress({ name: '', phone: '', address: '', institution: '' }); }}
+                        className={`min-h-[44px] rounded-[var(--brand-border-radius)] border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-bg-container)] px-4 py-2 text-[length:var(--type-button)] font-medium text-[var(--brand-color-text-secondary)] transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
+                      >
+                        取消
+                      </button>
+                    )}
                   </div>
                 </div>
-              );
-            })}
-            {!pricingLoading && !pricingError && promotionReviewRows.length === 0 && (
-              <p className="text-[length:var(--type-body)] text-gray-600 dark:text-slate-700">本单没有需要单独复核的促销价格。</p>
-            )}
-            {inquiryItems.length > 0 && (
-              <div className={`rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3 text-[length:var(--type-body)] ${uiSurfaces.text}`}>
-                <p className="font-medium">{inquiryItems.length} 项产品需询价</p>
-                <p className="mt-1 text-[length:var(--type-meta)]">询价产品不计入现货订单金额，确认后将同时保留询价清单。</p>
+              )}
+
+              <div className="mt-4 border-t border-[var(--brand-color-hairline)] pt-4 empty:hidden">
+                <OrganizationContextSelect value={organizationId} onChange={setOrganizationId} />
               </div>
-            )}
-          </div>
-        </section>
+            </section>
 
-        <div className={`mb-6 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
-          <h2 className="mb-4 flex items-center gap-2 font-medium text-gray-900 dark:text-slate-900">
-            <MapPin className="w-5 h-5 text-brand-600" />
-            收货地址
-          </h2>
-
-          {!showNewAddress ? (
-            <>
-              {addresses.length > 0 ? (
-                <div className="space-y-3 mb-4">
-                  {addresses.map(addr => (
+            <section
+              aria-labelledby="checkout-payment-heading"
+              className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 shadow-[var(--shadow-panel)]"
+            >
+              <h2 id="checkout-payment-heading" className="mb-4 text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
+                付款方式
+              </h2>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {PAYMENT_METHODS.map((method) => {
+                  const disabledByBluePoints = useCashWallet && isThirdPartyPaymentMethod(method.value);
+                  const selected = paymentMethod === method.value;
+                  return (
                     <label
-                      key={addr.id}
-                      className={`flex items-start gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${
-                        selectedAddressId === addr.id
-                          ? 'border-brand-400 bg-brand-50 dark:border-brand-600 dark:bg-brand-100/75'
-                          : 'border-gray-200 hover:border-brand-200 hover:bg-gray-50 dark:border-slate-400 dark:bg-slate-200/55 dark:hover:border-brand-500 dark:hover:bg-slate-200/80'
+                      key={method.value}
+                      className={`flex min-h-[44px] items-center gap-2 rounded-[var(--brand-border-radius)] border px-3 py-2.5 transition-colors ${
+                        disabledByBluePoints
+                          ? `cursor-not-allowed opacity-55 ${uiSurfaces.border}`
+                          : selected
+                            ? 'cursor-pointer border-[var(--brand-color-primary)] bg-[var(--brand-color-bg-hover)]'
+                            : 'cursor-pointer border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-bg-container)] hover:border-[var(--brand-color-primary-border-hover)] hover:bg-[var(--brand-color-bg-subtle)]'
                       }`}
                     >
                       <input
                         type="radio"
-                        name="address"
-                        value={addr.id}
-                        checked={selectedAddressId === addr.id}
-                        onChange={() => setSelectedAddressId(addr.id)}
-                        className="mt-1 shrink-0 accent-brand-600"
+                        name="payment"
+                        value={method.value}
+                        checked={selected}
+                        disabled={disabledByBluePoints}
+                        onChange={() => handlePaymentMethodChange(method.value)}
+                        className="shrink-0 accent-[var(--brand-color-primary)]"
+                        aria-label={method.label}
                       />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className="min-w-0 break-words font-medium text-gray-900 dark:text-slate-900">{addr.name}</span>
-                          <span className="text-[length:var(--type-body)] text-gray-700 dark:text-slate-800">{addr.phone}</span>
-                          {isDefaultAddress(addr) && (
-                            <span className={`shrink-0 whitespace-nowrap rounded bg-[var(--brand-color-success-bg)] px-2 py-0.5 text-[length:var(--type-meta)] ${uiSurfaces.textInteractive}`}>默认</span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700">
-                          {addr.institution && <span className="text-gray-700 dark:text-slate-800">{addr.institution} · </span>}
-                          {addr.address}
-                        </p>
-                      </div>
+                      {method.image ? (
+                        <Image src={method.image} alt={method.label} width={210} height={39} className="h-auto w-full max-w-[140px]" />
+                      ) : (
+                        <span className={`text-[length:var(--type-card-body)] font-medium ${selected ? uiSurfaces.textInteractive : 'text-[var(--brand-color-text)]'}`}>
+                          {method.label}
+                        </span>
+                      )}
+                      {disabledByBluePoints && (
+                        <span className="ml-auto text-[length:var(--type-card-meta)] text-[var(--brand-color-warning-text)]">
+                          暂不支持蓝分混付
+                        </span>
+                      )}
                     </label>
-                  ))}
+                  );
+                })}
+              </div>
+
+              {useCashWallet && (
+                <div className={`mt-3 ${uiSurfaces.statusWarning}`}>
+                  <p className="text-[length:var(--type-meta)]">
+                    已启用蓝色积分，暂不支持与锐竞、喀斯玛混合支付，请选择对公转账或支付宝。
+                  </p>
                 </div>
-              ) : (
-                <p className="mb-4 text-[length:var(--type-body)] text-gray-600 dark:text-slate-700">暂无保存的收货地址</p>
               )}
 
-              <button
-                type="button"
-                onClick={() => setShowNewAddress(true)}
-                className={`inline-flex min-h-[44px] items-center gap-2 rounded-sm text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
-              >
-                <Plus className="w-4 h-4" />使用新地址
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-1 block text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-800">收货人 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
-                    <input
-                      value={newAddress.name}
-                      onChange={e => setNewAddress(newAddress => ({...newAddress, name: e.target.value }))}
-                      placeholder="姓名"
-                      className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`}
-                    />
+              {isPlatformPayment && (
+                <div className="mt-3 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
+                  <p className={`text-[length:var(--type-card-body)] ${uiSurfaces.text}`}>
+                    如有支付服务费，将在右侧结算明细中实时显示。
+                  </p>
+                </div>
+              )}
+
+              {normalizeOrderPaymentMethod(paymentMethod) === 'bank_transfer' && (
+                <div className="mt-4 space-y-3 border-t border-[var(--brand-color-hairline)] pt-4">
+                  <div className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
+                    <p className="text-[length:var(--type-meta)] leading-5 text-[var(--brand-color-warning-text)]">
+                      {CORPORATE_INVOICE_REMINDER}
+                    </p>
                   </div>
-                  <div>
-                    <label className="mb-1 block text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-800">手机 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
-                    <input
-                      value={newAddress.phone}
-                      onChange={e => setNewAddress(newAddress => ({...newAddress, phone: e.target.value }))}
-                      placeholder="手机号码"
-                      className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`}
-                    />
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <label htmlFor="checkout-invoice-title" className="block space-y-1.5">
+                      <span className="block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
+                        发票抬头 <span className="text-[var(--brand-color-error-text)]">*</span>
+                      </span>
+                      <input
+                        id="checkout-invoice-title"
+                        ref={invoiceTitleRef}
+                        type="text"
+                        value={invoiceTitle}
+                        onChange={(event) => {
+                          setInvoiceTitle(event.target.value);
+                          if (invoiceFieldErrors.invoiceTitle) {
+                            setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTitle: undefined }));
+                          }
+                        }}
+                        placeholder="请填写完整的单位、学校或公司全称"
+                        aria-invalid={Boolean(invoiceFieldErrors.invoiceTitle)}
+                        className={`min-h-[44px] w-full px-3 text-[length:var(--type-body)] ${uiSurfaces.input}`}
+                      />
+                      {invoiceFieldErrors.invoiceTitle && (
+                        <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
+                          {invoiceFieldErrors.invoiceTitle}
+                        </span>
+                      )}
+                    </label>
+                    <label htmlFor="checkout-invoice-tax-id" className="block space-y-1.5">
+                      <span className="block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
+                        统一社会信用代码（税号） <span className="text-[var(--brand-color-error-text)]">*</span>
+                      </span>
+                      <input
+                        id="checkout-invoice-tax-id"
+                        ref={invoiceTaxIdRef}
+                        type="text"
+                        value={invoiceTaxId}
+                        onChange={(event) => {
+                          setInvoiceTaxId(event.target.value);
+                          if (invoiceFieldErrors.invoiceTaxId) {
+                            setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTaxId: undefined }));
+                          }
+                        }}
+                        placeholder="例如：91320114339293690A"
+                        aria-invalid={Boolean(invoiceFieldErrors.invoiceTaxId)}
+                        className={`min-h-[44px] w-full px-3 font-mono text-[length:var(--type-body)] uppercase tabular-nums ${uiSurfaces.input}`}
+                      />
+                      <span className="block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                        请填写 18 位统一社会信用代码（纳税人识别号 / 税号）
+                      </span>
+                      {invoiceFieldErrors.invoiceTaxId && (
+                        <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
+                          {invoiceFieldErrors.invoiceTaxId}
+                        </span>
+                      )}
+                    </label>
                   </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-800">收货地址 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
-                  <input
-                    value={newAddress.address}
-                    onChange={e => setNewAddress(newAddress => ({...newAddress, address: e.target.value }))}
-                    placeholder="详细收货地址"
-                    className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-800">单位/实验室 <span className="text-[length:var(--type-body)] text-gray-600 dark:text-slate-700">(选填)</span></label>
-                  <input
-                    value={newAddress.institution}
-                    onChange={e => setNewAddress(newAddress => ({...newAddress, institution: e.target.value }))}
-                    placeholder="单位名称或实验室名称"
-                    className={`min-h-11 tabular-nums w-full px-3 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`}
-                  />
-                </div>
-              </div>
-              <div className="flex gap-3 mt-4">
-                <button
-                  onClick={handleSaveNewAddress}
-                  className={`rounded-lg bg-[var(--brand-color-success-bg)] px-4 py-2 text-[length:var(--type-body)] font-medium transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
-                >
-                  保存此地址
-                </button>
-                {addresses.length > 0 && (
-                  <button
-                    onClick={() => { setShowNewAddress(false); setNewAddress({ name: '', phone: '', address: '', institution: '' }); }}
-                    className="rounded-lg bg-gray-100 px-4 py-2 text-[length:var(--type-body)] font-medium text-gray-600 transition-colors hover:bg-gray-200 dark:bg-slate-200/75 dark:text-slate-800 dark:hover:bg-slate-200"
-                  >
-                    取消
-                  </button>
+              )}
+            </section>
+
+            {/* Consolidated Single-Pass Items, Fulfillment & Promotion Review Section */}
+            <section
+              aria-label="活动与履约复核"
+              className="overflow-hidden rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] tabular-nums shadow-[var(--shadow-panel)]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-5 py-3.5">
+                <h2 className="flex flex-wrap items-baseline gap-2 text-[length:var(--type-card-title)] font-medium leading-[var(--type-leading-card-title)] tracking-[var(--type-tracking-card-title)] text-[var(--brand-color-text)]">
+                  <span>商品与履约清单</span>
+                  {spotItems.length > 0 && inquiryItems.length > 0 && (
+                    <span className="text-[length:var(--type-meta)] font-normal text-[var(--brand-color-warning-text)]">
+                      （部分产品需询价）
+                    </span>
+                  )}
+                </h2>
+
+                {pricingLoading ? (
+                  <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">正在核对</span>
+                ) : pricingError ? (
+                  <span className="text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]">待重新核验</span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-[var(--brand-border-radius-sm)] border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-2.5 py-0.5 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-success-text)]">
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--brand-color-primary)]" />
+                    <span>
+                      {promoDiscount > 0
+                        ? `已享优惠 ${formatPrice(promoDiscount)}`
+                        : promotionReviewRows.length > 0
+                          ? '已核对活动'
+                          : '无适用活动'}
+                    </span>
+                  </span>
                 )}
               </div>
-            </>
-          )}
-        </div>
 
-        <div className={`mb-8 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
-          <h2 className="mb-4 flex items-center gap-2 font-medium text-[var(--brand-color-text)]">
-            <CreditCard className="w-5 h-5 text-brand-600" />
-            付款方式
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {PAYMENT_METHODS.map((method) => {
-              const disabledByBluePoints = useCashWallet && isThirdPartyPaymentMethod(method.value);
-              return (
-                <label
-                  key={method.value}
-                  className={`flex min-h-11 items-center gap-2 p-3 rounded-xl border transition-colors ${
-                    disabledByBluePoints
-                      ? `cursor-not-allowed opacity-55 ${uiSurfaces.border}`
-                      : paymentMethod === method.value
-                        ? 'cursor-pointer border-brand-400 bg-brand-50 dark:border-brand-600 dark:bg-brand-100/75'
-                        : 'cursor-pointer border-gray-200 hover:border-brand-200 hover:bg-gray-50 dark:border-slate-400 dark:bg-slate-200/55 dark:hover:border-brand-500 dark:hover:bg-slate-200/80'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="payment"
-                    value={method.value}
-                    checked={paymentMethod === method.value}
-                    disabled={disabledByBluePoints}
-                    onChange={() => handlePaymentMethodChange(method.value)}
-                    className="accent-brand-600"
-                    aria-label={method.label}
-                  />
-                  {method.image ? (
-                    <Image src={method.image} alt={method.label} width={210} height={39} className="h-auto w-full max-w-[210px]" />
-                  ) : (
-                    <span className="text-[length:var(--type-body)] font-medium text-gray-800 dark:text-slate-900">{method.label}</span>
+              <div className="divide-y divide-[var(--brand-color-hairline)]">
+                {spotItems.map((item, index) => {
+                  const product = (item as { product: import('@/types/Product').Product }).product;
+                  const previewItem = pricingPreview?.items[index];
+                  const fallbackUnitPrice = getEffectiveProductPrice(product);
+                  const finalLineTotal = previewItem?.finalLineTotal ?? fallbackUnitPrice * item.quantity;
+                  const finalUnitPrice = previewItem?.finalUnitPrice ?? finalLineTotal / item.quantity;
+                  const prePromotionUnitPrice = previewItem?.originalUnitPrice ?? previewItem?.unitPrice ?? fallbackUnitPrice;
+                  const promotionDiscount = (previewItem?.promotionDiscount ?? 0) + (previewItem?.includedPromotionDiscount ?? 0);
+                  const promotionLabels = previewItem?.promotionLabels ?? [];
+                  const isAddon = Boolean(item.addon);
+                  const fulfillment = getFulfillmentStatus(product);
+
+                  return (
+                    <div key={`${product.id}:${product.variantId ?? ''}:${isAddon ? 'addon' : 'regular'}`} className="px-5 py-4">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex min-w-0 items-start gap-3.5">
+                          <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-white p-1">
+                            <ProductImage
+                              product={product}
+                              alt={product.name}
+                              sizes="48px"
+                              className="object-contain p-0.5"
+                              fallback={<Package aria-hidden="true" className="h-5 w-5 text-[var(--brand-color-text-quaternary)]" />}
+                            />
+                          </div>
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="break-words text-[length:var(--type-body)] font-medium leading-[var(--type-leading-card-title)] text-[var(--brand-color-text)]">
+                                {product.name}
+                              </p>
+                              {isAddon && (
+                                <span className="rounded-[var(--brand-border-radius-xs)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-1.5 py-0.5 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-warning-text)]">
+                                  优惠加购
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                              <span className="rounded-[var(--brand-border-radius-xs)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 font-mono text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                                {product.brand} · {product.catalogNumber}
+                                {product.spec && <span> · {product.spec}</span>}
+                                <PriceTraceCode itemKey={`order:${product.catalogNumber || product.id}`} separator=" · " />
+                              </span>
+                              <span className={`inline-flex flex-wrap items-center gap-1.5 text-[length:var(--type-card-meta)] ${fulfillment.className}`}>
+                                <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${fulfillment.dotClass}`} />
+                                <span className="font-medium">{fulfillment.label}</span>
+                                {fulfillment.detail ? <span>· {fulfillment.detail}</span> : null}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="relative isolate -mx-1.5 shrink-0 overflow-hidden rounded px-1.5 py-0.5 text-right">
+                          <PriceTraceSurface itemKey={`order:${product.catalogNumber || product.id}`} />
+                          <div className="relative z-10">
+                            {!previewItem || !pricingConfirmed ? (
+                              <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">价格待确认</p>
+                            ) : promotionDiscount > 0 && item.quantity === 1 ? (
+                              <p className={`${uiSurfaces.textInteractive} font-medium`}>
+                                <span className="mr-1.5 text-[length:var(--type-card-meta)] font-normal text-[var(--brand-color-text-tertiary)] line-through">
+                                  {formatPrice(prePromotionUnitPrice)}
+                                </span>
+                                <span className="mr-1 text-[length:var(--type-card-meta)] font-normal text-[var(--brand-color-text-secondary)]">
+                                  活动价
+                                </span>
+                                {formatPrice(finalLineTotal)}
+                              </p>
+                            ) : (
+                              <>
+                                <p className={`${uiSurfaces.textInteractive} font-medium`}>
+                                  {formatPrice(finalLineTotal)}
+                                </p>
+                                {item.quantity > 1 && (previewItem?.priceTiers?.length ?? 0) > 1 ? (
+                                  <div className="mt-0.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                                    {previewItem!.priceTiers!.map((tier) => (
+                                      <p key={tier.unitPrice}>{formatPrice(tier.unitPrice)} × {tier.quantity}</p>
+                                    ))}
+                                  </div>
+                                ) : item.quantity > 1 ? (
+                                  <p className="mt-0.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                                    {promotionDiscount > 0 && (
+                                      <span className="mr-1 text-[var(--brand-color-text-tertiary)] line-through">
+                                        {formatPrice(prePromotionUnitPrice)}
+                                      </span>
+                                    )}
+                                    {promotionDiscount > 0 && <span className="mr-1">活动价</span>}
+                                    {formatPrice(finalUnitPrice)} × {item.quantity}
+                                  </p>
+                                ) : (
+                                  <p className="mt-0.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                                    × {item.quantity}
+                                  </p>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {(isAddon || promotionDiscount > 0) && (
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-3 py-2 text-[length:var(--type-card-meta)] text-[var(--brand-color-success-text)]">
+                          <span>
+                            {promotionLabels.length > 0
+                              ? `已享「${promotionLabels.join('、')}」`
+                              : isAddon
+                                ? '优惠加购活动'
+                                : '已享活动优惠'}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-3">
+                            {promotionDiscount > 0 && (
+                              <span className="font-medium">优惠 {formatPrice(promotionDiscount)}</span>
+                            )}
+                            {isAddon && previewItem?.finalLineTotal !== undefined && pricingConfirmed && (
+                              <span>计入订单 {formatPrice(previewItem.finalLineTotal)}</span>
+                            )}
+                            {isAddon && promotionDiscount === 0 && pricingError && (
+                              <span className="text-[var(--brand-color-error-text)]">活动价格待核验</span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      <PricingBreakdown snapshot={previewItem?.pricingSnapshot} quantity={item.quantity} compact />
+                    </div>
+                  );
+                })}
+              </div>
+
+              {(cartPricing.loading || cartPricing.issues.length > 0 || pricingLoading || pricingError || spotItems.length === 0) && (
+                <div className="space-y-2 border-t border-[var(--brand-color-hairline)] px-5 py-3.5">
+                  {spotItems.length === 0 && !cartPricing.loading && (
+                    <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">无现货产品</p>
                   )}
-                  {disabledByBluePoints && (
-                    <span className="ml-auto text-[11px] text-[var(--brand-color-warning-text)]">暂不支持蓝分混付</span>
+                  {cartPricing.loading && (
+                    <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">正在确认购物车商品价格...</p>
                   )}
-                </label>
-              );
-            })}
+                  {cartPricing.issues.filter((issue) => issue.ruleId === 'load' || issue.ruleId === 'invalid').map((issue) => (
+                    <p key={issue.ruleId} role="alert" className="text-[length:var(--type-card-body)] text-[var(--brand-color-error-text)]">
+                      {issue.message}
+                    </p>
+                  ))}
+                  {cartPricing.issues.length > 0 && (
+                    <div className="flex flex-wrap gap-3">
+                      <button type="button" onClick={cartPricing.retry} className={uiSurfaces.linkButton}>重新加载</button>
+                      {promotionPreference && (
+                        <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>
+                      )}
+                    </div>
+                  )}
+                  {pricingLoading && (
+                    <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">正在计算会员、品牌和活动价格...</p>
+                  )}
+                  {pricingError && (
+                    <p role="alert" className="text-[length:var(--type-card-body)] text-[var(--brand-color-error-text)]">
+                      {pointsDisplayText(pricingError)}
+                    </p>
+                  )}
+                  {pricingError && (
+                    <div className="flex flex-wrap gap-3">
+                      <button type="button" onClick={() => setPricingRefreshNonce((value) => value + 1)} className={uiSurfaces.linkButton}>重新加载价格</button>
+                      {promotionPreference && (
+                        <button type="button" onClick={() => setPromotionPreference(null)} className={uiSurfaces.linkButton}>恢复默认方案</button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {inquiryItems.length > 0 && (
+                <div className="flex items-start gap-2.5 border-t border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-5 py-3 text-[length:var(--type-meta)] text-[var(--brand-color-warning-text)]">
+                  <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--brand-color-warning-text)]" />
+                  <p>
+                    另有 {inquiryItems.length} 项产品需询价，不计入现货订单金额；确认下单时将同时保留询价清单。
+                  </p>
+                </div>
+              )}
+            </section>
           </div>
-          {useCashWallet && (
-            <div className={`mt-3 ${uiSurfaces.statusWarning}`}>
-              <p className="text-xs">
-                已启用蓝色积分，暂不支持与锐竞、喀斯玛混合支付，请选择对公转账或支付宝。
-              </p>
-            </div>
-          )}
-          {isPlatformPayment && (
-            <div className="mt-3 rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
-              <p className={`text-[length:var(--type-body)] ${uiSurfaces.text}`}>
-                如有支付服务费，将在确认订单前显示。
-              </p>
-            </div>
-          )}
-          {normalizeOrderPaymentMethod(paymentMethod) === 'bank_transfer' && (
-            <div className="mt-4 space-y-3 rounded-xl border border-[var(--brand-color-border)] bg-[var(--surface-panel-muted)] p-4">
-              <div className="rounded-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
-                <p className="text-[length:var(--type-meta)] leading-5 text-[var(--brand-color-warning-text)]">
-                  {CORPORATE_INVOICE_REMINDER}
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <label htmlFor="checkout-invoice-title" className="block space-y-1.5">
-                  <span className="block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
-                    发票抬头 <span className="text-[var(--brand-color-error-text)]">*</span>
-                  </span>
-                  <input
-                    id="checkout-invoice-title"
-                    ref={invoiceTitleRef}
-                    type="text"
-                    value={invoiceTitle}
-                    onChange={(event) => {
-                      setInvoiceTitle(event.target.value);
-                      if (invoiceFieldErrors.invoiceTitle) {
-                        setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTitle: undefined }));
-                      }
-                    }}
-                    placeholder="请填写完整的单位、学校或公司全称"
-                    aria-invalid={Boolean(invoiceFieldErrors.invoiceTitle)}
-                    className={`min-h-11 w-full px-3 text-[length:var(--type-body)] ${uiSurfaces.input}`}
-                  />
-                  {invoiceFieldErrors.invoiceTitle && (
-                    <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
-                      {invoiceFieldErrors.invoiceTitle}
-                    </span>
-                  )}
-                </label>
-                <label htmlFor="checkout-invoice-tax-id" className="block space-y-1.5">
-                  <span className="block text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text)]">
-                    统一社会信用代码（税号） <span className="text-[var(--brand-color-error-text)]">*</span>
-                  </span>
-                  <input
-                    id="checkout-invoice-tax-id"
-                    ref={invoiceTaxIdRef}
-                    type="text"
-                    value={invoiceTaxId}
-                    onChange={(event) => {
-                      setInvoiceTaxId(event.target.value);
-                      if (invoiceFieldErrors.invoiceTaxId) {
-                        setInvoiceFieldErrors((prev) => ({ ...prev, invoiceTaxId: undefined }));
-                      }
-                    }}
-                    placeholder="例如：91320114339293690A"
-                    aria-invalid={Boolean(invoiceFieldErrors.invoiceTaxId)}
-                    className={`min-h-11 w-full px-3 font-mono text-[length:var(--type-body)] uppercase ${uiSurfaces.input}`}
-                  />
-                  <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
-                    请填写 18 位统一社会信用代码（纳税人识别号/税号）
-                  </span>
-                  {invoiceFieldErrors.invoiceTaxId && (
-                    <span className="block text-[length:var(--type-meta)] text-[var(--brand-color-error-text)]" role="alert">
-                      {invoiceFieldErrors.invoiceTaxId}
-                    </span>
-                  )}
-                </label>
-              </div>
-            </div>
-          )}
-        </div>
 
-        <LoadingButton
-          onClick={handleSubmit}
-          loading={submitting}
-          loadingLabel="正在提交订单"
-          disabled={!pricingConfirmed || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
-          className={`flex min-h-11 w-full items-center justify-center gap-2 text-[length:var(--type-button)] ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}
-        >
-          <span className="inline-flex items-center justify-center gap-2">
-            <CheckCircle aria-hidden="true" className="h-5 w-5" /> 确认下单
-          </span>
-        </LoadingButton>
-        <span className="sr-only" role="status">{submitting ? '正在提交订单' : ''}</span>
+          {/* Right Column (1fr, Sticky Summary Card): Coupons + Points/Wallet + Price Breakdown + Primary CTA */}
+          <aside
+            aria-label="结算明细"
+            className="rounded-[var(--brand-border-radius-lg)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-5 tabular-nums shadow-[var(--shadow-panel)] lg:col-span-1 lg:sticky lg:top-20"
+          >
+            <h2 className="mb-4 text-[length:var(--type-section-mobile)] font-medium leading-[var(--type-leading-section)] tracking-[var(--type-tracking-section)] text-[var(--brand-color-text)] sm:text-[length:var(--type-section)]">
+              结算明细
+            </h2>
+
+            <div className="space-y-4">
+              {/* Coupons */}
+              <div className="space-y-2">
+                <label htmlFor="checkout-coupon-code" className="block text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
+                  优惠券
+                </label>
+                {usableCoupons.length > 0 && (
+                  <div className="space-y-1.5">
+                    {usableCoupons.map((coupon) => {
+                      const active = couponCode.trim() === coupon.code;
+                      return (
+                        <button
+                          key={coupon.instanceId}
+                          type="button"
+                          onClick={() => setCouponCode(coupon.code)}
+                          className={`flex min-h-[44px] w-full flex-col items-start rounded-[var(--brand-border-radius)] border px-3 py-2 text-left text-[length:var(--type-card-body)] transition-colors ${
+                            active
+                              ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-bg-hover)]'
+                              : 'border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-bg-container)] hover:border-[var(--brand-color-primary-border-hover)]'
+                          } ${uiSurfaces.focusRing}`}
+                        >
+                          <span className="font-medium text-[var(--brand-color-text)]">
+                            {coupon.name} · {coupon.type === 'threshold' ? `满 ${coupon.threshold} 减 ${coupon.discount}` : `减 ${coupon.discount}`}
+                          </span>
+                          <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textInteractive}`}>
+                            {coupon.scopeLabel || '全站商品'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <input
+                  id="checkout-coupon-code"
+                  type="text"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value)}
+                  placeholder="优惠券码（可选）"
+                  className={`min-h-[44px] w-full px-3 py-2 text-[length:var(--type-card-body)] ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+                />
+                {(pricingPreview?.coupon?.scopeLabel || pricingPreview?.couponScopeLabel) && (
+                  <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                    {pricingPreview?.coupon?.scopeLabel || pricingPreview?.couponScopeLabel}
+                  </p>
+                )}
+                {couponError && (
+                  <div className="text-[length:var(--type-card-meta)] text-[var(--brand-color-error-text)]">
+                    {couponError}
+                  </div>
+                )}
+              </div>
+
+              {/* Points & Dual Wallet */}
+              <div className="border-t border-[var(--brand-color-hairline)] pt-3">
+                <CheckoutPointsInlineControls
+                  pointsBalance={pointsBalance}
+                  pricingPreviewDualWallet={pricingPreview?.dualWallet ?? null}
+                  pricingPreviewLoading={pricingLoading}
+                  orderLines={spotItems.map((item) => ({
+                    key: getCartItemKey(item),
+                    name: item.product.name,
+                    brand: item.product.brand,
+                    catalogNumber: item.product.catalogNumber,
+                  }))}
+                  totalBeforePointsCents={totalBeforePointsCents}
+                  paymentMethod={paymentMethod}
+                  walletSource={walletSource}
+                  onWalletSourceChange={handleWalletSourceChange}
+                  useRebatePoints={useRebatePoints}
+                  onUseRebatePointsChange={handleUseRebatePointsChange}
+                  rebatePointsInput={rebatePointsInput}
+                  onRebatePointsInputChange={setRebatePointsInput}
+                  useCashWallet={useCashWallet}
+                  onUseCashWalletChange={handleUseCashWalletChange}
+                  bluePointsInput={bluePointsInput}
+                  onBluePointsInputChange={setBluePointsInput}
+                  blueInputValid={blueInput !== null}
+                  useLegacyPointsFallback={useLegacyPointsFallback}
+                  onUseLegacyPointsFallbackChange={(checked) => {
+                    setUseLegacyPointsFallback(checked);
+                    setUseRebatePoints(false);
+                    setRebatePointsInput('0');
+                    setUseCashWallet(false);
+                    setBluePointsInput('0');
+                  }}
+                  personalPointsInput={personalPointsInput}
+                  onPersonalPointsInputChange={setPersonalPointsInput}
+                  groupPointsInput={groupPointsInput}
+                  onGroupPointsInputChange={setGroupPointsInput}
+                  legacyPointsDiscount={pointsDiscount}
+                  pointsError={pointsError}
+                />
+              </div>
+
+              {/* Price Breakdown */}
+              <div className="space-y-2 border-t border-[var(--brand-color-hairline)] pt-3 text-[length:var(--type-card-body)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--brand-color-text-secondary)]">商品金额</span>
+                  <span className="text-[var(--brand-color-text)]">{pricingConfirmed ? formatPrice(spotSubtotal) : '待确认'}</span>
+                </div>
+                {promoDiscount !== 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--brand-color-text-secondary)]">{promoDiscount > 0 ? '活动优惠' : '活动金额增加'}</span>
+                    <span className={promoDiscount > 0 ? 'text-[var(--brand-color-error-text)]' : uiSurfaces.text}>
+                      {promoDiscount > 0 ? '−' : '+'}{formatPrice(Math.abs(promoDiscount))}
+                    </span>
+                  </div>
+                )}
+                {pricingPreview?.coupon && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--brand-color-text-secondary)]">{pricingPreview.coupon.label}</span>
+                    <span className="text-[var(--brand-color-error-text)]">−{formatPrice(Math.abs(pricingPreview.coupon.amount))}</span>
+                  </div>
+                )}
+                {platformFee > 0 && (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--brand-color-text-secondary)]">支付服务费</span>
+                      <span className="text-[var(--brand-color-text)]">+{formatPrice(platformFee)}</span>
+                    </div>
+                    {transferFee > 0 && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[var(--brand-color-text-secondary)]">其他服务费</span>
+                        <span className="text-[var(--brand-color-text)]">+{formatPrice(transferFee)}</span>
+                      </div>
+                    )}
+                  </>
+                )}
+                {pricingPreview?.dualWallet && dualWalletEarnedPoints > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--brand-color-text-secondary)]">预计获得</span>
+                    <span className="font-medium text-[var(--brand-color-success-text)]">
+                      +{formatPoints(dualWalletEarnedPoints)} Green Points
+                    </span>
+                  </div>
+                )}
+                {(pricingPreview?.promotionAdjustments.length ?? 0) > 0 && (
+                  <details className="border-t border-dashed border-[var(--brand-color-hairline)] pt-2">
+                    <summary className="cursor-pointer text-[length:var(--type-card-meta)] text-[var(--brand-color-text-tertiary)]">
+                      查看 {pricingPreview?.promotionAdjustments.length} 项活动优惠
+                    </summary>
+                    <ul className="mt-1.5 space-y-1">
+                      {pricingPreview?.promotionAdjustments.map((l, idx) => (
+                        <li key={idx} className="flex items-center justify-between gap-2 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                          <span className="truncate pr-2">{l.label}</span>
+                          <span className="shrink-0">−{formatPrice(-l.amount)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+
+              {/* Total + Responsive Mobile Sticky Bar / Desktop Full-Width CTA */}
+              <div className="border-t border-[var(--brand-color-hairline)] pt-3 max-lg:fixed max-lg:inset-x-3 max-lg:bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] max-lg:z-30 max-lg:flex max-lg:items-center max-lg:justify-between max-lg:gap-3.5 max-lg:rounded-[var(--brand-border-radius-lg)] max-lg:border max-lg:border-[var(--brand-color-border)] max-lg:bg-[var(--brand-color-bg-container)] max-lg:px-3.5 max-lg:py-2.5 max-lg:shadow-[var(--shadow-panel-strong)] lg:space-y-4">
+                <div className="min-w-0 flex-1 pr-1 lg:pr-0">
+                  <KeyValueList
+                    className="tabular-nums max-lg:[&_.dv-kv-row]:flex! max-lg:[&_.dv-kv-row]:flex-col! max-lg:[&_.dv-kv-row]:items-start! max-lg:[&_.dv-kv-row]:gap-0!"
+                    items={[{
+                      label: <>应付总额<PriceTraceCode itemKey="order:summary" separator=" · " /></>,
+                      value: (
+                        <span className={`relative isolate inline-block overflow-hidden rounded px-1.5 py-0.5 text-[length:var(--type-section-mobile)] font-medium ${uiSurfaces.textInteractive}`}>
+                          <PriceTraceSurface itemKey="order:summary" guardTamper />
+                          <span className="relative z-10">
+                            {pricingConfirmed ? formatYuanFromCents(Math.round(total * 100)) : '待确认'}
+                          </span>
+                        </span>
+                      ),
+                    }]}
+                  />
+                </div>
+
+                <LoadingButton
+                  onClick={handleSubmit}
+                  loading={submitting}
+                  loadingLabel="正在提交订单"
+                  disabled={!pricingConfirmed || (spotItems.length > 0 && !pricingPreview) || (!selectedAddressId && !showNewAddress) || !paymentMethod}
+                  className={`flex min-h-[44px] shrink-0 items-center justify-center gap-2 px-5 text-[length:var(--type-button)] lg:w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]! ${uiSurfaces.focusRing}`}
+                >
+                  <span className="inline-flex items-center justify-center gap-2">
+                    <CheckCircle aria-hidden="true" className="h-4 w-4" />
+                    <span>确认下单</span>
+                  </span>
+                </LoadingButton>
+              </div>
+              <span className="sr-only" role="status">{submitting ? '正在提交订单' : ''}</span>
+            </div>
+          </aside>
+        </div>
       </main>
 
       <SiteFooter />
@@ -1337,12 +1487,12 @@ export default function OrderCheckoutPage() {
         <div className="my-4">
           <div className="space-y-3">
             {inquiryItems.map((item, idx) => (
-              <div key={idx} className="rounded-xl bg-gray-50 p-4 dark:bg-slate-200/65">
+              <div key={idx} className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] p-4">
                 <div className="flex items-start justify-between gap-2 tabular-nums">
                   <div className="min-w-0 flex-1 break-words">
-                    <p className="text-[length:var(--type-body)] font-medium text-gray-900 dark:text-slate-900">{item.name}</p>
-                    <p className="mt-0.5 text-[length:var(--type-body)] text-gray-700 dark:text-slate-700">{item.brand} · {item.catalogNumber}</p>
-                    <p className="mt-0.5 text-[length:var(--type-body)] text-gray-700 dark:text-slate-700">数量: {item.quantity}</p>
+                    <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{item.name}</p>
+                    <p className="mt-0.5 font-mono text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{item.brand} · {item.catalogNumber}</p>
+                    <p className="mt-0.5 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">数量：{item.quantity}</p>
                   </div>
                   <span className="shrink-0 text-[length:var(--type-body)] font-medium text-[var(--brand-color-text-secondary)]">
                     {item.price === null ? '待报价' : item.price === 0 ? '¥0' : `¥${item.price}`}
@@ -1359,14 +1509,14 @@ export default function OrderCheckoutPage() {
               type="button"
               data-modal-initial-focus
               onClick={() => setShowInquiryModal(false)}
-              className="min-h-[44px] flex-1 rounded-xl border border-gray-200 px-4 py-3 font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-slate-400 dark:text-slate-800 dark:hover:bg-slate-200/80"
+              className={`min-h-[44px] flex-1 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-neutral-border)] bg-[var(--brand-color-bg-container)] px-4 py-3 text-[length:var(--type-button)] font-medium text-[var(--brand-color-text-secondary)] transition-colors hover:bg-[var(--brand-color-bg-hover)] ${uiSurfaces.focusRing}`}
             >
               取消
             </button>
             <button
               type="button"
               onClick={handleConfirmWithInquiry}
-              className="min-h-[44px] flex-1 px-4 py-3 rounded-xl bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] font-medium hover:shadow-lg transition-shadow"
+              className={`min-h-[44px] flex-1 rounded-[var(--brand-border-radius)] bg-[var(--brand-color-primary)] px-4 py-3 text-[length:var(--type-button)] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] ${uiSurfaces.focusRing}`}
             >
               确认下单
             </button>

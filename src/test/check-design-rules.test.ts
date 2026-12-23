@@ -170,4 +170,39 @@ describe('design:check changed source selection', () => {
     expect(misuse.status).toBe(2);
     expect(misuse.stderr).toContain('Usage:');
   });
+
+  it('catches Stitch export traps: oversized type, italic/serif, inventory-count copy, inline style, and Google Fonts link', () => {
+    const { write, run } = fixture();
+    const badPath = 'src/components/StitchExportTrap.tsx';
+    write(badPath, [
+      'export function StitchExportTrap({ count }: { count: number }) {',
+      '  return (',
+      '    <div>',
+      '      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Aptos:wght@400;500&display=swap" />',
+      '      <style>{".icon { line-height: 1 }"}</style>',
+      '      <h1 className="lg:text-5xl font-serif italic">科研特惠</h1>',
+      '      <p>{`当前显示 ${count} 项活动`}</p>',
+      '      <button type="button">{`查看全部 ${count} 款`}</button>',
+      '    </div>',
+      '  );',
+      '}',
+    ].join('\n'));
+    const badResult = run(badPath);
+    expect(badResult.status).toBe(1);
+    expect(badResult.stderr).toContain('external font <link>');
+    expect(badResult.stderr).toContain('inline <style>');
+    expect(badResult.stderr).toContain('lg:text-5xl');
+    expect(badResult.stderr).toContain('font-serif');
+    expect(badResult.stderr).toContain('italic');
+    expect(badResult.stderr.match(/inventory-count copy/g)).toHaveLength(2);
+
+    const cleanPath = 'src/components/CleanCheckoutSummary.tsx';
+    write(cleanPath, [
+      'export function CleanCheckoutSummary({ count }: { count: number }) {',
+      '  return <summary className="tabular-nums text-[length:var(--type-meta)]">查看 {count} 项活动优惠</summary>;',
+      '}',
+    ].join('\n'));
+    const cleanResult = run(cleanPath);
+    expect(cleanResult.status, cleanResult.stderr).toBe(0);
+  });
 });
