@@ -297,7 +297,7 @@ export default function QuickOrderModal({ onClose }: QuickOrderModalProps) {
                     id="quick-order-batch-textarea"
                     value={batchText}
                     onChange={(e) => setBatchText(e.target.value)}
-                    placeholder={`每行一条，支持「品牌 | 货号 | 品名」或从 Excel 直接粘贴\n示例：\nSampleBio | LB-EGF-100UG | 重组人 EGF | 2 | 支\nSampleBio | LB-AKT-100UL | Phospho-AKT (Ser473) | 1 | 支`}
+                    placeholder="在此粘贴清单，每行一条"
                     rows={4}
                     className={`${uiSurfaces.input} flex-1 resize-y px-3 py-2.5 font-mono text-[length:var(--type-card-body)] leading-relaxed tabular-nums`}
                   />
@@ -385,8 +385,13 @@ export default function QuickOrderModal({ onClose }: QuickOrderModalProps) {
               )}
 
               {parsedItems.length === 0 && (
-                <div className="rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-4 py-3 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
-                  每行一条产品信息，点击「解析清单」后可逐行校对品牌、货号、数量与单位。
+                <div className="space-y-2 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-3.5 py-3 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                  <p>每行一条，支持 Excel 直接粘贴，格式：品牌 | 货号 | 品名 | 数量 | 单位</p>
+                  <div className="overflow-x-auto rounded-[var(--brand-border-radius-sm)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-container)] px-3 py-2 font-mono text-xs leading-relaxed tabular-nums text-[var(--brand-color-text)]">
+                    <div className="whitespace-nowrap">SampleBio | LB-EGF-100UG | 重组人 EGF | 2 | 支</div>
+                    <div className="whitespace-nowrap">SampleBio | LB-AKT-100UL | Phospho-AKT (Ser473) | 1 | 支</div>
+                  </div>
+                  <p>点击「解析清单」后可逐行校对品牌、货号、数量与单位。</p>
                 </div>
               )}
             </div>
