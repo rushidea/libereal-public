@@ -39,6 +39,11 @@ vi.mock('@/components/spectra/SpectrumViewer', () => ({ default: () => null }));
 vi.mock('@/components/community/Panels', () => ({ ProtocolsPanel: () => null, RecipesPanel: () => null }));
 vi.mock('@/context/CustomerNotificationsContext', () => ({
   useMarkNotificationModuleRead: () => undefined,
+  useCustomerNotifications: () => ({
+    unreadByModule: { notifications: 0, orders: 0, inquiries: 0 },
+    markIdsRead: async () => undefined,
+    markAllRead: async () => undefined,
+  }),
 }));
 vi.mock('@/context/WishlistContext', () => ({ useWishlist: () => useContext(WishlistFixture)! }));
 vi.mock('@/components/ui/ConfirmDialog', async (importOriginal) => {

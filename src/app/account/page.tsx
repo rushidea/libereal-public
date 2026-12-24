@@ -6,8 +6,8 @@ import { useSession } from 'next-auth/react';
 import { useSearchParams } from 'next/navigation';
 
 import {
-  Package, MapPin, Bell, ChevronRight, User, FileText,
-  Check, Truck,
+  Package, MapPin, Bell, ChevronRight, FileText,
+  Check, Truck, Plus,
   CheckCheck, Heart, Trash2,
 } from 'lucide-react';
 import SiteFooter from '@/components/SiteFooter';
@@ -62,8 +62,6 @@ interface Notification {
   createdAt: string;
 }
 
-const TIER_CONFIG: Record<string, { color: string }> = { standard: { color: uiSurfaces.badgeInfo } };
-
 const DASHBOARD_TAB_KEYS = ['overview', 'orders', 'inquiries', 'wishlist', 'protocols', 'recipes', 'notifications', 'addresses', 'spectra'];
 
 export default function AccountPage() {
@@ -72,54 +70,22 @@ export default function AccountPage() {
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get('tab');
   const [showQuickOrder, setShowQuickOrder] = useState(false);
-  const [profile, setProfile] = useState<{ viewerId: string; name: string } | null>(null);
+  const [profile, setProfile] = useState<{ viewerId: string; name: string; institution: string } | null>(null);
   const [membership, setMembership] = useState<{ viewerId: string; tier: string; points: number } | null>(null);
   const currentMembership = membership?.viewerId === viewerId ? membership : null;
-
-  function getGreeting() {
-    const now = new Date();
-    const hour = now.getHours();
-    const month = now.getMonth() + 1;
-    const day = now.getDate();
-
-    if (month === 1 && day === 1) return { icon: '🎆', text: '新年快乐' };
-    if (month === 1 && day >= 21 && day <= 27) return { icon: '🧧', text: '春节快乐' };
-    if (month === 2 && day === 14) return { icon: '💕', text: '情人节快乐' };
-    if (month === 3 && day === 8) return { icon: '🌸', text: '妇女节快乐' };
-    if (month === 3 && day === 15) return { icon: '🏮', text: '消费者日快乐' };
-    if (month === 4 && day === 1) return { icon: '🤡', text: '愚人节快乐' };
-    if (month === 4 && day === 5) return { icon: '🕯️', text: '清明节安康' };
-    if (month === 5 && day === 1) return { icon: '🔧', text: '劳动节快乐' };
-    if (month === 5 && day === 4) return { icon: '🌱', text: '青年节快乐' };
-    if (month === 5 && day === 20) return { icon: '🌹', text: '520快乐' };
-    if (month === 6 && day === 1) return { icon: '🎈', text: '儿童节快乐' };
-    if (month === 6 && day === 10) return { icon: '🐲', text: '端午节安康' };
-    if (month === 6 && day === 18) return { icon: '👨', text: '父亲节快乐' };
-    if (month === 7 && day === 1) return { icon: '🏳️', text: '建党节快乐' };
-    if (month === 8 && day === 1) return { icon: '🪖', text: '建军节快乐' };
-    if (month === 9 && day === 10) return { icon: '📚', text: '教师节快乐' };
-    if (month === 9 && day === 28) return { icon: '🌕', text: '中秋节快乐' };
-    if (month === 10 && day === 1) return { icon: '🎉', text: '国庆节快乐' };
-    if (month === 10 && day === 11) return { icon: '🌻', text: '重阳节安康' };
-    if (month === 11 && day === 11) return { icon: '🛒', text: '双十一快乐' };
-    if (month === 12 && day === 25) return { icon: '🎄', text: '圣诞节快乐' };
-    if (month === 12 && day === 24) return { icon: '🎅', text: '平安夜快乐' };
-
-    if (hour < 6) return { icon: '🌙', text: '夜深了' };
-    if (hour < 9) return { icon: '🌅', text: '早上好' };
-    if (hour < 12) return { icon: '☀️', text: '上午好' };
-    if (hour < 14) return { icon: '🌞', text: '中午好' };
-    if (hour < 18) return { icon: '🌤️', text: '下午好' };
-    if (hour < 21) return { icon: '🌆', text: '晚上好' };
-    return { icon: '🌙', text: '夜深了' };
-  }
 
   useEffect(() => {
     if (!viewerId) return;
     const controller = new AbortController();
     const { signal } = controller;
     fetch('/api/profile', { signal }).then(r => r.json()).then(data => {
-      if (!signal.aborted && data.profile) setProfile({ viewerId, name: data.profile.name || '' });
+      if (!signal.aborted && data.profile) {
+        setProfile({
+          viewerId,
+          name: data.profile.name || '',
+          institution: data.profile.institution || '',
+        });
+      }
     }).catch(() => {});
     fetch('/api/profile/points', { signal }).then(r => r.json()).then(data => {
       if (!signal.aborted) setMembership({ viewerId, tier: data.tier || 'standard', points: data.points || 0 });
@@ -132,36 +98,54 @@ export default function AccountPage() {
   );
   useMarkNotificationModuleRead(dashboardTabNotificationModule(userSubTab));
 
+  const displayName = (profile?.viewerId === viewerId && profile.name) || '科研用户';
+  const displayInstitution = profile?.viewerId === viewerId ? profile.institution : '';
+
   return (
     <div className={`flex min-h-screen flex-col ${uiSurfaces.servicePage}`}>
       <AdaptiveHeader showQuickOrder={showQuickOrder} onQuickOrderToggle={() => setShowQuickOrder(v => !v)} />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 pb-24 sm:px-6 sm:py-8 lg:pb-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 pb-24 sm:px-6 sm:py-6 lg:pb-10">
         <div className="hidden sm:block">
           <Breadcrumb items={[
             { label: '首页', href: '/' },
             { label: '我的账户' }
           ]} />
         </div>
-        <div className={`mb-4 rounded-brand-lg p-4 sm:p-5 ${uiSurfaces.panelStrong}`}>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className={`mb-5 rounded-xl p-5 ${uiSurfaces.panelStrong}`}>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <h1 className={`flex items-center gap-2 whitespace-nowrap text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
-                <User className="text-[var(--brand-color-text-interactive)]" size={22} />
-                我的账户
-              </h1>
-              <p className={`mt-0.5 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
-                管理订单、地址和积分
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className={`text-[length:var(--type-section)] font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>
+                  {displayName}
+                </h1>
+                {currentMembership && (
+                  <span className="inline-flex items-center rounded-full border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-primary-bg)] px-2.5 py-0.5 text-[length:var(--type-meta)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">
+                    Green Points: {currentMembership.points.toLocaleString('zh-CN')}
+                  </span>
+                )}
+              </div>
+              <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
+                {displayInstitution || '管理订单、询价、地址与积分'}
               </p>
             </div>
-            <p className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--type-body)] font-medium sm:justify-end sm:text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>
-              <span>{(() => { const g = getGreeting(); return `${g.icon} ${g.text}`; })()}，{(profile?.viewerId === viewerId && profile.name) || '用户'}</span>
-              {currentMembership && (
-                <span className={`inline-flex rounded-full px-2 py-0.5 text-[length:var(--type-meta)] font-medium tabular-nums ${TIER_CONFIG[currentMembership.tier]?.color || uiSurfaces.textSecondary}`}>
-                  {currentMembership.tier} · {currentMembership.points}积分
-                </span>
-              )}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowQuickOrder(true)}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                快速下单
+              </button>
+              <button
+                type="button"
+                onClick={() => setUserSubTab('addresses')}
+                className={`inline-flex min-h-[44px] items-center ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
+              >
+                管理地址
+              </button>
+            </div>
           </div>
         </div>
 
@@ -194,6 +178,8 @@ type Address = {
 };
 
 function UserDashboard({ activeTab, setActiveTab, viewerId }: { activeTab: string; setActiveTab: (tab: string) => void; viewerId: string | null }) {
+  const { unreadByModule } = useCustomerNotifications();
+  const totalUnread = Object.values(unreadByModule).reduce((sum, n) => sum + (Number(n) || 0), 0);
   const [wishlist, setWishlist] = useState<WishlistItem[] | null>(null);
   const [wishlistFailed, setWishlistFailed] = useState(false);
   const [wishlistReadAttempt, setWishlistReadAttempt] = useState(0);
@@ -326,46 +312,96 @@ function UserDashboard({ activeTab, setActiveTab, viewerId }: { activeTab: strin
   }, [viewerId]);
 
   if (activeTab === 'overview') {
+    const orderDotTone = (status: string): 'success' | 'error' | 'neutral' => {
+      if (status === '已完成' || status === '已发货') return 'success';
+      if (status === '已取消') return 'error';
+      return 'neutral';
+    };
+
     return (
       <>
-        <div className="grid grid-cols-3 gap-4 mb-4">
-          <div className={`rounded-brand-lg p-5 text-center ${uiSurfaces.panel}`}>
-            <div className="text-[length:var(--type-display)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">{myOrders.length}</div>
-            <div className="text-[length:var(--type-meta)] mt-1 text-[var(--brand-color-text-secondary)]">总订单数</div>
-          </div>
-          <button onClick={() => setActiveTab('wishlist')} className={`cursor-pointer rounded-brand-lg p-5 text-center transition-colors hover:bg-white/86 ${uiSurfaces.panel} min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]`}>
-            <div className="text-[length:var(--type-display)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">{wishlist?.length ?? '—'}</div>
-            <div className="text-[length:var(--type-meta)] mt-1 text-[var(--brand-color-text-secondary)]">收藏产品</div>
+        <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => setActiveTab('orders')}
+            className={`min-h-[44px] rounded-xl p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+          >
+            <div className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>总订单数</div>
+            <div className={`mt-1 text-[length:var(--type-display)] font-medium tabular-nums ${uiSurfaces.titleText}`}>{myOrders.length}</div>
           </button>
-          <div className={`rounded-brand-lg p-5 text-center ${uiSurfaces.panel}`}>
-            <div className="text-[length:var(--type-display)] font-medium tabular-nums text-[var(--brand-color-text-interactive)]">{addresses.length}</div>
-            <div className="text-[length:var(--type-meta)] mt-1 text-[var(--brand-color-text-secondary)]">收货地址</div>
-          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('wishlist')}
+            className={`min-h-[44px] rounded-xl p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+          >
+            <div className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>收藏产品</div>
+            <div className={`mt-1 text-[length:var(--type-display)] font-medium tabular-nums ${uiSurfaces.titleText}`}>{wishlist?.length ?? '—'}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('addresses')}
+            className={`min-h-[44px] rounded-xl p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+          >
+            <div className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>收货地址</div>
+            <div className={`mt-1 text-[length:var(--type-display)] font-medium tabular-nums ${uiSurfaces.titleText}`}>{addresses.length}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('notifications')}
+            className={`min-h-[44px] rounded-xl p-4 text-left transition-colors hover:border-[var(--brand-color-primary-border)] sm:p-5 ${uiSurfaces.panel} ${uiSurfaces.focusRing}`}
+          >
+            <div className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>未读通知</div>
+            <div className={`mt-1 text-[length:var(--type-display)] font-medium tabular-nums ${totalUnread > 0 ? uiSurfaces.textInteractive : uiSurfaces.titleText}`}>{totalUnread}</div>
+          </button>
         </div>
-        <div className={`rounded-brand-lg p-6 ${uiSurfaces.panelStrong}`}>
-          <div className="flex items-center justify-between mb-4">
+
+        <div className={`rounded-xl p-5 sm:p-6 ${uiSurfaces.panelStrong}`}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className={`font-medium ${uiSurfaces.titleText} libereal-heading-balance`}>最近订单</h3>
-            <button onClick={() => setActiveTab('orders')} className="text-[length:var(--type-body)] text-[var(--brand-color-text-interactive)] hover:text-[var(--brand-color-text-interactive-hover)] flex items-center gap-1 dark:hover:text-brand-300 min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">
-              查看全部 <ChevronRight size={14} />
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setActiveTab('inquiries')}
+                className={`inline-flex min-h-[44px] items-center text-[length:var(--type-meta)] font-medium ${uiSurfaces.textSecondary} hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
+              >
+                查看询价
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('orders')}
+                className={`inline-flex min-h-[44px] items-center gap-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+              >
+                查看全部 <ChevronRight size={14} aria-hidden="true" />
+              </button>
+            </div>
           </div>
-          <div className="space-y-3">
-            {myOrders.slice(0, 2).map(order => {
+          <div className="divide-y divide-[var(--brand-color-hairline)]">
+            {myOrders.slice(0, 5).map((order) => {
               const itemCount = order.items.length;
               return (
-              <div key={order.id} className="flex items-center justify-between border-b border-gray-50 py-3 last:border-0 dark:border-slate-300">
-                <div>
-                  <p className="max-w-[180px] truncate text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{order.id}</p>
-                  <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)]"><RelativeTime value={order.createdAt} /> · {itemCount}件产品</p>
+                <div key={order.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                  <div className="min-w-0">
+                    <p className={`max-w-[220px] truncate font-mono text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.titleText}`}>
+                      {order.id}
+                    </p>
+                    <p className={`mt-0.5 text-[length:var(--type-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>
+                      <RelativeTime value={order.createdAt} /> · {itemCount} 件产品
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className={`text-[length:var(--type-body)] font-medium tabular-nums ${uiSurfaces.titleText}`}>
+                      ¥{order.subtotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}
+                    </p>
+                    <div className="mt-0.5 flex justify-end">
+                      <StatusDot label={order.status} tone={orderDotTone(order.status)} />
+                    </div>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <p className="text-[length:var(--type-body)] font-medium tabular-nums text-[var(--brand-color-text)]">¥{order.subtotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</p>
-                  <StatusDot label={order.status} tone={order.status === '已完成' ? 'success' : 'neutral'} />
-                </div>
-              </div>
               );
             })}
-            {myOrders.length === 0 && <p className="text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] text-center py-4 text-[var(--brand-color-text-secondary)]">暂无订单</p>}
+            {myOrders.length === 0 && (
+              <p className={`py-6 text-center text-[length:var(--type-body)] ${uiSurfaces.textSecondary}`}>暂无订单</p>
+            )}
           </div>
         </div>
       </>
@@ -543,10 +579,15 @@ function NotificationsPanel() {
       ) : (
         <div className="space-y-3">
           {filtered.map(notif => {
-            const cfg = { quote_received: { icon: FileText, color: 'bg-brand-50 text-[var(--brand-color-text-interactive)] dark:bg-brand-500/20', label: '报价通知' }, order_created: { icon: Package, color: 'bg-blue-50 text-blue-600 dark:bg-blue-500/20 dark:text-blue-500', label: '订单生成' }, order_status_changed: { icon: Truck, color: 'bg-purple-50 text-purple-600 dark:bg-purple-500/20 dark:text-purple-500', label: '状态更新' }, default: { icon: Bell, color: 'bg-gray-50 text-[var(--brand-color-text-secondary)] dark:bg-gray-500/20 text-[var(--brand-color-text-secondary)]', label: '通知' } }[notif.type] || { icon: Bell, color: 'bg-gray-50 text-[var(--brand-color-text-secondary)] dark:bg-gray-500/20 text-[var(--brand-color-text-secondary)]', label: '通知' };
+            const cfg = {
+              quote_received: { icon: FileText, color: 'bg-[var(--brand-color-primary-bg)] text-[var(--brand-color-text-interactive)]', label: '报价通知' },
+              order_created: { icon: Package, color: 'bg-[var(--brand-color-info-bg)] text-[var(--brand-color-info-text)]', label: '订单生成' },
+              order_status_changed: { icon: Truck, color: 'bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-interactive)]', label: '状态更新' },
+              default: { icon: Bell, color: 'bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-secondary)]', label: '通知' },
+            }[notif.type] || { icon: Bell, color: 'bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-secondary)]', label: '通知' };
             const Icon = cfg.icon;
             return (
-              <div key={notif.id} className={`rounded-brand-lg transition-all ${uiSurfaces.panel} ${notif.isRead ? 'border-gray-100' : 'border-brand-200 dark:border-brand-200'}`}>
+              <div key={notif.id} className={`rounded-xl transition-all ${uiSurfaces.panel} ${notif.isRead ? '' : 'border-[var(--brand-color-primary-border)]'}`}>
                 <div className="p-4 flex items-start gap-3">
                   <div className={`w-10 h-10 rounded-brand flex items-center justify-center flex-shrink-0 ${cfg.color}`}><Icon className="w-5 h-5" /></div>
                   <div className="flex-1 min-w-0">
