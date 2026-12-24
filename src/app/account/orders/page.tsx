@@ -7,7 +7,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useState, useRef, Suspense,
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 
-import { Package, Search, Filter, Check, Truck, Eye, XCircle, RotateCcw } from 'lucide-react';
+import { Package, Search, Check, Truck, Eye, XCircle, RotateCcw } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { useMarkNotificationModuleRead } from '@/context/CustomerNotificationsContext';
 import SiteFooter from '@/components/SiteFooter';
@@ -282,370 +282,480 @@ function OrdersContent({ viewer }: { viewer: string }) {
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
 
-      <div className="flex-1">
-        <div className="max-w-6xl mx-auto px-4">
+      <main className="flex-1">
+        <div className="mx-auto max-w-6xl px-4 pb-10">
           <Breadcrumb items={[
             { label: '首页', href: '/' },
             { label: '我的账户', href: '/account' },
             { label: '我的订单' }
           ]} />
 
-          <div className={`mb-4 rounded-brand-lg p-4 ${uiSurfaces.panelStrong}`}>
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <Package className={`${uiSurfaces.textInteractive}`} size={22} />
-                <div>
-                  <h1 className="text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">我的订单</h1>
-                  <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">管理您的订单</p>
-                </div>
-              </div>
+          <header className="mb-5 flex flex-wrap items-end justify-between gap-3 pt-1">
+            <div>
+              <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">我的订单</h1>
+              <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">管理您的订单</p>
             </div>
-          </div>
+          </header>
 
           {notice && <div className="mb-4">{notice}</div>}
           {confirmation}
 
           {newOrderId && (
-            <div className="bg-brand-50 dark:bg-brand-900/30 border border-brand-200 dark:border-brand-700 rounded-xl px-5 py-4 mb-6 flex items-center justify-between gap-4">
+            <div className={`mb-5 flex items-center justify-between gap-4 rounded-brand border border-[var(--brand-color-border)] px-4 py-3 ${uiSurfaces.statusSuccess}`}>
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 bg-brand-500 rounded-full flex items-center justify-center flex-shrink-0">
-                  <Check className="w-4 h-4 text-white" />
-                </div>
+                <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]">
+                  <Check className="h-4 w-4" />
+                </span>
                 <div>
-                  <p className={`font-medium ${uiSurfaces.textInteractive} dark:text-brand-200`}>订单已生成！</p>
-                  <p className={`text-[length:var(--type-body)] ${uiSurfaces.textInteractive}`}>订单号：<span className="font-mono">{newOrderId}</span></p>
+                  <p className="text-[length:var(--type-body)] font-medium">订单已生成</p>
+                  <p className="text-[length:var(--type-meta)]">订单号：<span className="libereal-inline-code font-mono">{newOrderId}</span></p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button onClick={() => { setNewOrderId(null); bannerDismissed.current = true; router.replace('/account/orders'); }} className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} p-2 min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}>✕</button>
-              </div>
+              <button
+                type="button"
+                aria-label="关闭订单生成提示"
+                onClick={() => { setNewOrderId(null); bannerDismissed.current = true; router.replace('/account/orders'); }}
+                className={`min-h-[44px] min-w-[44px] rounded-brand text-[length:var(--type-meta)] transition-colors hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
+              >
+                ✕
+              </button>
             </div>
           )}
 
-          <div className="bg-white dark:bg-slate-200/65 rounded-xl shadow-sm border border-gray-200 dark:border-slate-400 p-4 mb-4 flex flex-col sm:flex-row gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-600" />
+          <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="订单状态筛选">
+              <button
+                type="button"
+                aria-pressed={statusFilter === ''}
+                onClick={() => { setStatusFilter(''); setPage(1); }}
+                className={`min-h-[44px] rounded-brand border px-3 py-1.5 text-[length:var(--type-meta)] font-medium transition-colors ${
+                  statusFilter === ''
+                    ? uiSurfaces.buttonPrimary
+                    : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]`
+                } ${uiSurfaces.focusRing}`}
+              >
+                全部
+              </button>
+              {STATUS_OPTIONS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={statusFilter === s}
+                  onClick={() => { setStatusFilter(s); setPage(1); }}
+                  className={`min-h-[44px] rounded-brand border px-3 py-1.5 text-[length:var(--type-meta)] font-medium transition-colors ${
+                    statusFilter === s
+                      ? uiSurfaces.buttonPrimary
+                      : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]`
+                  } ${uiSurfaces.focusRing}`}
+                >
+                  {STATUS_LABELS[s] || s}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full lg:w-72 lg:shrink-0">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--brand-color-text-secondary)]" />
               <input
                 type="text"
-                placeholder="搜索订单号/产品/收货人/地址..."
+                placeholder="搜索订单号或收货人..."
                 value={search}
-                onChange={e => setSearch(e.target.value)}
-                className={`w-full pl-9 pr-3 py-2 border border-gray-200 dark:border-slate-400 rounded-lg text-[length:var(--type-body)] text-gray-800 dark:text-slate-900 focus:outline-none focus:border-brand-400 placeholder:text-gray-500 dark:placeholder:text-gray-500 min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                className={`${uiSurfaces.input} min-h-[44px] w-full pl-9 pr-3 text-[length:var(--type-meta)]`}
               />
-            </div>
-            <div className="flex items-center gap-2">
-              <Filter className="w-4 h-4 text-gray-600" />
-              <select
-                value={statusFilter}
-                onChange={e => setStatusFilter(e.target.value)}
-                className={`border border-gray-200 dark:border-slate-400 rounded-lg px-3 py-2 text-[length:var(--type-body)] text-gray-800 dark:text-slate-900 focus:outline-none focus:border-brand-400 min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
-              >
-                <option value="">全部状态</option>
-                {STATUS_OPTIONS.map(s => (
-                  <option key={s} value={s}>{STATUS_LABELS[s] || s}</option>
-                ))}
-              </select>
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-200/65 rounded-xl shadow-sm border border-gray-200 dark:border-slate-400 overflow-hidden">
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-[length:var(--type-body)]">
+          <div className={`${uiSurfaces.panel} overflow-hidden rounded-brand-lg`}>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-[length:var(--type-card-body)]">
                 <thead>
-                  <tr className="bg-gray-50 dark:bg-slate-200/65 border-b border-gray-200 dark:border-slate-400">
-                    <th className="text-left px-4 py-3 font-medium text-gray-700 dark:text-slate-900">订单号</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-700 dark:text-slate-900">收货人</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-700 dark:text-slate-900">收货地址</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-700 dark:text-slate-900">金额</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-700 dark:text-slate-900">状态</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-700 dark:text-slate-900">时间</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-700 dark:text-slate-900"></th>
+                  <tr className="border-b border-[var(--brand-color-border)] bg-[var(--surface-muted)]">
+                    <th className="px-4 py-3 text-left text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)]">订单号</th>
+                    <th className="px-4 py-3 text-left text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)]">收货人</th>
+                    <th className="px-4 py-3 text-left text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)]">收货地址</th>
+                    <th className="px-4 py-3 text-right text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)]">金额</th>
+                    <th className="px-4 py-3 text-left text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)]">状态</th>
+                    <th className="px-4 py-3 text-left text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)]">时间</th>
+                    <th className="px-4 py-3 text-right text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)]">操作</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-[var(--brand-color-border)]">
                   {filtered.length === 0 ? (
-                    <tr><td colSpan={7} className="text-center py-12 text-gray-600"><EmptyState title={orders.length ? "没有符合条件的订单" : "暂无订单"} icon={<Package className="size-5" />} /></td></tr>
-                  ) : paginatedOrders.map(order => (
-                    <React.Fragment key={order.id}>
-                      <tr
-                        className={`border-b border-gray-100 dark:border-slate-400 cursor-pointer ${selectedOrder?.id === order.id ? 'bg-brand-100/50 hover:bg-brand-100/50' : 'hover:bg-gray-50/50 dark:hover:bg-gray-300/50'}`}
-                        onClick={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}
-                      >
-                        <td className="px-4 py-3 font-mono text-[length:var(--type-meta)] text-gray-600 whitespace-nowrap">
-                          {order.id}
-                          {order.ownerScope === 'organization' && <span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 font-sans text-[10px] text-blue-700">组织采购</span>}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-gray-900 dark:text-slate-900">{order.addressSnapshot?.name || '-'}</div>
-                        </td>
-                        <td className="px-4 py-3 text-gray-700 dark:text-slate-900 truncate max-w-[180px]">{order.addressSnapshot?.address || '-'}</td>
-                        <td className="tabular-nums px-4 py-3 font-medium text-gray-900 dark:text-slate-900">¥{order.total.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-col items-start gap-1.5">
-                            <StatusDot label={STATUS_LABELS[displayedOrderStatus(order)] || order.status} tone={STATUS_TONES[displayedOrderStatus(order)]} />
-                            {order.status === 'pending' && order.creditReviewPending && (
-                              <StatusDot label="待授信审核" tone="warning" />
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-[var(--brand-color-text-secondary)]">
+                        <EmptyState title={orders.length ? '没有符合条件的订单' : '暂无订单'} icon={<Package className="size-5" />} />
+                      </td>
+                    </tr>
+                  ) : paginatedOrders.map((order) => {
+                    const isExpanded = selectedOrder?.id === order.id;
+                    const displayStatus = displayedOrderStatus(order);
+                    return (
+                      <React.Fragment key={order.id}>
+                        <tr
+                          className={`cursor-pointer transition-colors ${isExpanded ? 'bg-[var(--surface-hover)]' : 'hover:bg-[var(--surface-hover)]'}`}
+                          onClick={() => setSelectedOrder(isExpanded ? null : order)}
+                        >
+                          <td className="whitespace-nowrap px-4 py-3.5 font-mono text-[length:var(--type-card-meta)] text-[var(--brand-color-text)]">
+                            {order.id}
+                            {order.ownerScope === 'organization' && (
+                              <span className="ml-2 inline-block rounded border border-[var(--brand-color-border)] px-1.5 py-0.5 font-sans text-[11px] font-normal text-[var(--brand-color-text-secondary)]">
+                                组织采购
+                              </span>
                             )}
-                            {order.shipments?.length > 0 && (
-                              <OrderListLogisticsBadge orderId={order.id} shipments={order.shipments} />
-                            )}
-                            {order.payment && <AlipayPaymentStatusView payment={order.payment} compact />}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-gray-600 text-[length:var(--type-meta)]"><RelativeTime value={order.createdAt} /></td>
-                        <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              onClick={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}
-                              className={`${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} font-medium text-[length:var(--type-meta)] flex items-center gap-1 min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
-                            >
-                              <Eye className="w-3.5 h-3.5" /> {selectedOrder?.id === order.id ? '收起' : '详情'}
-                            </button>
-                            {canCancelOrder(order) && (
-                              <LoadingButton onClick={() => cancelOrder(order)} disabled={orderActionId !== null} className="inline-flex items-center gap-1 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-error-text)] dark:text-red-200 hover:underline disabled:opacity-50" loading={orderActionId === order.id} loadingLabel="正在处理订单…">
-                                <XCircle className="w-3.5 h-3.5" />取消订单
-                              </LoadingButton>
-                            )}
-                            {canReorderOrder(order) && (
-                              <LoadingButton onClick={() => void reorderOrder(order)} disabled={orderActionId !== null} className={`inline-flex items-center gap-1 text-[length:var(--type-meta)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} disabled:opacity-50`} loading={orderActionId === order.id} loadingLabel="正在再次下单…">
-                                <RotateCcw className="w-3.5 h-3.5" />再来一单
-                              </LoadingButton>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                      {selectedOrder?.id === order.id && (
-                        <tr>
-                          <td colSpan={7} className="bg-brand-100/70 dark:bg-brand-900/30 p-4 border-b border-brand-200 dark:border-brand-700">
-                            <div className="bg-white dark:bg-slate-200/65 rounded-lg border border-brand-300 dark:border-brand-700 shadow-sm p-4 space-y-4">
-                              <div className="space-y-2">
-                                <p className="text-[length:var(--type-meta)] text-gray-600 font-medium">发货记录</p>
-                                {selectedOrder.shipments.length === 0 ? <p className="text-[length:var(--type-body)] text-gray-500">暂未发货</p> : selectedOrder.shipments.map((shipment) => (
-                                  <div key={shipment.id} className="flex items-start gap-2 text-[length:var(--type-body)] text-gray-600">
-                                    <Truck className="w-4 h-4 mt-0.5" />
-                                    <span>{SHIPPING_LABELS[shipment.method] || shipment.method}{shipment.carrier ? ` · ${shipment.carrier}` : ''}{shipment.trackingNumber ? ` · ${shipment.trackingNumber}` : ''}{shipment.pickupPoint ? ` · ${shipment.pickupPoint}` : ''}<ShipmentProgress shipment={shipment}/></span>
-                                  </div>
-                                ))}
-                              </div>
-
-                              <div>
-                                <p className="text-[length:var(--type-meta)] text-gray-600 mb-2 font-medium">产品清单</p>
-                                <div className="space-y-3">
-                                  {parseItems(selectedOrder.items).map((item, i) => {
-                                    const qty = item.quantity || 1;
-                                    const shipped = item.shippedQty || 0;
-                                    return (
-                                      <div key={i} className="bg-gray-50 dark:bg-slate-200/65 rounded-xl p-4 border border-gray-100 dark:border-slate-400">
-                                        <div className="flex items-start gap-3 mb-3">
-                                          <div className={`w-8 h-8 rounded flex items-center justify-center flex-shrink-0 bg-brand-50 ${uiSurfaces.textInteractive}`}>
-                                            <Package className="w-4 h-4" />
-                                          </div>
-                                          <div className="flex-1">
-                                            <p className="text-[length:var(--type-body)] font-medium text-gray-900 dark:text-slate-900">{item.name || '未知产品'}</p>
-                                            {item.productId && <p className="text-[length:var(--type-meta)] text-gray-500">SKU: {item.productId}</p>}
-                                          </div>
-                                        </div>
-                                        <div className="grid grid-cols-3 gap-3 text-[length:var(--type-body)]">
-                                          <div>
-                                            <p className="text-[length:var(--type-meta)] text-gray-600 mb-1">单价</p>
-                                            <p className={`tabular-nums font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(item.price || 0)}</p>
-                                          </div>
-                                          <div>
-                                            <p className="text-[length:var(--type-meta)] text-gray-600 mb-1">数量</p>
-                                            <p className="tabular-nums font-medium text-gray-700">× {qty}
-                                              {shipped > 0 && <span className="tabular-nums text-[length:var(--type-meta)] text-purple-600 ml-1">（已发 {shipped}）</span>}
-                                            </p>
-                                          </div>
-                                          <div>
-                                            <p className="text-[length:var(--type-meta)] text-gray-600 mb-1">货期</p>
-                                            <p className="font-medium text-gray-700 text-[length:var(--type-meta)]">{item.leadTime || '-'}</p>
-                                          </div>
-                                        </div>
-                                        <div className="mt-2 text-right">
-                                          <p className="tabular-nums text-[length:var(--type-body)] font-medium text-gray-800 dark:text-slate-900">小计：{formatPrice((item.price || 0) * qty)}</p>
-                                        </div>
-                                        <PricingBreakdown snapshot={item.pricingSnapshot} />
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-
-                              <div className="space-y-2 border-t border-gray-200 pt-4 dark:border-slate-400">
-                                <div className="flex justify-between text-[length:var(--type-body)]">
-                                  <span className="text-gray-600">商品合计</span>
-                                  <span className="tabular-nums text-gray-800 dark:text-slate-900">{formatPrice(selectedOrder.subtotal)}</span>
-                                </div>
-                                {selectedOrder.adjustments.map((adjustment) => (
-                                  <div key={adjustment.id} className="flex justify-between text-[length:var(--type-body)]">
-                                    <span className="text-gray-600">{adjustment.label}{adjustment.reason ? ` · ${adjustment.reason}` : ''}</span>
-                                    <span className="tabular-nums text-gray-800 dark:text-slate-900">{adjustment.amount >= 0 ? '+' : '−'} {formatPrice(Math.abs(adjustment.amount))}</span>
-                                  </div>
-                                ))}
-                                <div className="flex justify-between items-center border-t border-gray-100 pt-2 dark:border-slate-400">
-                                  <span className="font-medium text-gray-700">订单总计</span>
-                                  <span className={`text-[length:var(--type-section)] font-medium tabular-nums ${uiSurfaces.textInteractive}`}>{formatPrice(selectedOrder.total)}</span>
-                                </div>
-                              </div>
-                              {selectedOrder.paymentMethod && (
-                                <div className="space-y-1 text-right text-[length:var(--type-body)] text-gray-600">
-                                  <div>
-                                    付款方式：<span className="font-medium text-orange-600">{translatePaymentMethod(selectedOrder.paymentMethod)}</span>
-                                  </div>
-                                  {selectedOrder.invoiceTitle && (
-                                    <div>发票抬头：<span className="text-gray-800 dark:text-slate-900">{selectedOrder.invoiceTitle}</span></div>
-                                  )}
-                                  {selectedOrder.invoiceTaxId && (
-                                    <div>统一社会信用代码（税号）：<span className="font-mono tabular-nums text-gray-800 dark:text-slate-900">{selectedOrder.invoiceTaxId}</span></div>
-                                  )}
-                                </div>
+                          </td>
+                          <td className="px-4 py-3.5 font-medium text-[var(--brand-color-text)]">{order.addressSnapshot?.name || '-'}</td>
+                          <td className="max-w-[200px] truncate px-4 py-3.5 text-[var(--brand-color-text-secondary)]">{order.addressSnapshot?.address || '-'}</td>
+                          <td className="tabular-nums whitespace-nowrap px-4 py-3.5 text-right font-medium text-[var(--brand-color-text)]">
+                            ¥{order.total.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex flex-col items-start gap-1">
+                              <StatusDot label={STATUS_LABELS[displayStatus] || order.status} tone={STATUS_TONES[displayStatus]} />
+                              {order.status === 'pending' && order.creditReviewPending && (
+                                <StatusDot label="待授信审核" tone="warning" />
                               )}
-                              {selectedOrder.status === 'pending' && selectedOrder.creditReviewPending && (
-                                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[length:var(--type-meta)] leading-5 text-amber-900 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-200">
-                                  <strong>订单已提交，待人工授信审核：</strong>
-                                  当前订单金额超出可用授信额度，暂未占用额度或锁价，待财务审核并确认接单后生效。
-                                </div>
+                              {order.shipments?.length > 0 && (
+                                <OrderListLogisticsBadge orderId={order.id} shipments={order.shipments} />
                               )}
-                              {selectedOrder.ownerPrepaySettlement?.eligible && (
-                                <OrderPrepaySettlement
-                                  orderId={selectedOrder.id}
-                                  paymentMethod={selectedOrder.paymentMethod || ''}
-                                  personalPoints={selectedOrder.pointsPersonal ?? selectedOrder.ownerPrepaySettlement.personalPoints}
-                                  groupPoints={selectedOrder.pointsGroup ?? selectedOrder.ownerPrepaySettlement.groupPoints}
-                                  groupId={selectedOrder.pointsGroupId ?? selectedOrder.ownerPrepaySettlement.groupId}
-                                  couponCode={selectedOrder.ownerPrepaySettlement.couponCode}
-                                  onSettled={(patch) => {
-                                    setOrders((current) => current.map((item) => item.id === patch.id ? { ...item, ...patch } : item));
-                                    setSelectedOrder((current) => current?.id === patch.id ? { ...current, ...patch } : current);
-                                  }}
-                                />
+                              {order.payment && <AlipayPaymentStatusView payment={order.payment} compact />}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                            <RelativeTime value={order.createdAt} />
+                          </td>
+                          <td className="px-4 py-3.5" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedOrder(isExpanded ? null : order)}
+                                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 px-1.5 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                              >
+                                <Eye className="h-3.5 w-3.5" /> {isExpanded ? '收起' : '详情'}
+                              </button>
+                              {canCancelOrder(order) && (
+                                <LoadingButton
+                                  onClick={() => cancelOrder(order)}
+                                  disabled={orderActionId !== null}
+                                  className="inline-flex min-h-[44px] items-center gap-1 px-1.5 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-error-text)] hover:underline disabled:opacity-50"
+                                  loading={orderActionId === order.id}
+                                  loadingLabel="正在处理订单…"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />取消订单
+                                </LoadingButton>
                               )}
-                              <AlipayPaymentButton order={selectedOrder} payment={selectedOrder.payment} />
+                              {canReorderOrder(order) && (
+                                <LoadingButton
+                                  onClick={() => void reorderOrder(order)}
+                                  disabled={orderActionId !== null}
+                                  className={`inline-flex min-h-[44px] items-center gap-1 px-1.5 text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} disabled:opacity-50`}
+                                  loading={orderActionId === order.id}
+                                  loadingLabel="正在再次下单…"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" />再来一单
+                                </LoadingButton>
+                              )}
                             </div>
                           </td>
                         </tr>
-                      )}
-                    </React.Fragment>
-                  ))}
+                        {isExpanded && selectedOrder && (
+                          <tr className="bg-[var(--surface-muted)]">
+                            <td colSpan={7} className="p-5">
+                              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                                <div className="space-y-4 lg:col-span-7">
+                                  <div>
+                                    <p className="mb-2.5 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-secondary)]">产品清单</p>
+                                    <div className="divide-y divide-[var(--brand-color-border)] border-y border-[var(--brand-color-border)]">
+                                      {parseItems(selectedOrder.items).map((item, i) => {
+                                        const qty = item.quantity || 1;
+                                        const shipped = item.shippedQty || 0;
+                                        return (
+                                          <div key={i} className="py-3">
+                                            <div className="flex items-start justify-between gap-4">
+                                              <div className="min-w-0 flex-1">
+                                                <p className="text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">{item.name || '未知产品'}</p>
+                                                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                                                  {item.productId && <span className="font-mono">{item.productId}</span>}
+                                                  <span className="tabular-nums">单价 {formatPrice(item.price || 0)}</span>
+                                                  <span className="tabular-nums">
+                                                    数量 {qty}
+                                                    {shipped > 0 ? ` · 已发 ${shipped}` : ''}
+                                                  </span>
+                                                  <span>货期：{item.leadTime || '-'}</span>
+                                                </div>
+                                              </div>
+                                              <p className="tabular-nums shrink-0 text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">
+                                                {formatPrice((item.price || 0) * qty)}
+                                              </p>
+                                            </div>
+                                            <PricingBreakdown snapshot={item.pricingSnapshot} />
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+
+                                  <div className="space-y-1.5 pt-1 text-[length:var(--type-card-body)]">
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[var(--brand-color-text-secondary)]">商品合计</span>
+                                      <span className="tabular-nums text-[var(--brand-color-text)]">{formatPrice(selectedOrder.subtotal)}</span>
+                                    </div>
+                                    {selectedOrder.adjustments.map((adjustment) => (
+                                      <div key={adjustment.id} className="flex items-center justify-between">
+                                        <span className="text-[var(--brand-color-text-secondary)]">
+                                          {adjustment.label}{adjustment.reason ? ` · ${adjustment.reason}` : ''}
+                                        </span>
+                                        <span className={`tabular-nums ${adjustment.amount < 0 ? 'text-[var(--brand-color-error-text)]' : 'text-[var(--brand-color-text)]'}`}>
+                                          {adjustment.amount >= 0 ? '+' : '−'} {formatPrice(Math.abs(adjustment.amount))}
+                                        </span>
+                                      </div>
+                                    ))}
+                                    <div className="flex items-baseline justify-between border-t border-[var(--brand-color-border)] pt-2.5">
+                                      <span className="font-medium text-[var(--brand-color-text)]">订单总计</span>
+                                      <span className={`tabular-nums text-[length:var(--type-section)] font-medium ${uiSurfaces.textInteractive}`}>
+                                        {formatPrice(selectedOrder.total)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="space-y-5 lg:col-span-5 lg:border-l lg:border-[var(--brand-color-border)] lg:pl-6">
+                                  <div className="space-y-2">
+                                    <p className="text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-secondary)]">发货记录</p>
+                                    {selectedOrder.shipments.length === 0 ? (
+                                      <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">暂未发货</p>
+                                    ) : selectedOrder.shipments.map((shipment) => (
+                                      <div key={shipment.id} className="flex items-start gap-2 text-[length:var(--type-card-body)] text-[var(--brand-color-text)]">
+                                        <Truck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-color-text-interactive)]" />
+                                        <div className="min-w-0 flex-1">
+                                          <p>
+                                            {SHIPPING_LABELS[shipment.method] || shipment.method}
+                                            {shipment.carrier ? ` · ${shipment.carrier}` : ''}
+                                            {shipment.trackingNumber ? <span className="ml-1 font-mono">{shipment.trackingNumber}</span> : ''}
+                                            {shipment.pickupPoint ? ` · ${shipment.pickupPoint}` : ''}
+                                          </p>
+                                          <ShipmentProgress shipment={shipment} />
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+
+                                  {selectedOrder.paymentMethod && (
+                                    <div className="space-y-1.5 border-t border-[var(--brand-color-border)] pt-4 text-[length:var(--type-card-body)]">
+                                      <p className="mb-2 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-secondary)]">付款与开票信息</p>
+                                      <div className="flex items-baseline justify-between gap-4">
+                                        <span className="text-[var(--brand-color-text-secondary)]">付款方式</span>
+                                        <span className="font-medium text-[var(--brand-color-text)]">{translatePaymentMethod(selectedOrder.paymentMethod)}</span>
+                                      </div>
+                                      {selectedOrder.invoiceTitle && (
+                                        <div className="flex items-baseline justify-between gap-4">
+                                          <span className="shrink-0 text-[var(--brand-color-text-secondary)]">发票抬头</span>
+                                          <span className="text-right text-[var(--brand-color-text)]">{selectedOrder.invoiceTitle}</span>
+                                        </div>
+                                      )}
+                                      {selectedOrder.invoiceTaxId && (
+                                        <div className="flex items-baseline justify-between gap-4">
+                                          <span className="shrink-0 text-[var(--brand-color-text-secondary)]">统一社会信用代码（税号）</span>
+                                          <span className="font-mono tabular-nums text-[var(--brand-color-text)]">{selectedOrder.invoiceTaxId}</span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {selectedOrder.status === 'pending' && selectedOrder.creditReviewPending && (
+                                    <div className={`rounded-brand p-3 text-[length:var(--type-card-meta)] leading-5 ${uiSurfaces.statusWarning}`}>
+                                      <span className="font-medium">订单已提交，待人工授信审核：</span>
+                                      当前订单金额超出可用授信额度，暂未占用额度或锁价，待财务审核并确认接单后生效。
+                                    </div>
+                                  )}
+
+                                  {selectedOrder.ownerPrepaySettlement?.eligible && (
+                                    <OrderPrepaySettlement
+                                      orderId={selectedOrder.id}
+                                      paymentMethod={selectedOrder.paymentMethod || ''}
+                                      personalPoints={selectedOrder.pointsPersonal ?? selectedOrder.ownerPrepaySettlement.personalPoints}
+                                      groupPoints={selectedOrder.pointsGroup ?? selectedOrder.ownerPrepaySettlement.groupPoints}
+                                      groupId={selectedOrder.pointsGroupId ?? selectedOrder.ownerPrepaySettlement.groupId}
+                                      couponCode={selectedOrder.ownerPrepaySettlement.couponCode}
+                                      onSettled={(patch) => {
+                                        setOrders((current) => current.map((item) => item.id === patch.id ? { ...item, ...patch } : item));
+                                        setSelectedOrder((current) => current?.id === patch.id ? { ...current, ...patch } : current);
+                                      }}
+                                    />
+                                  )}
+
+                                  <AlipayPaymentButton order={selectedOrder} payment={selectedOrder.payment} />
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
-            <div className="md:hidden divide-y divide-gray-100 dark:divide-gray-700">
+            <div className="divide-y divide-[var(--brand-color-border)] md:hidden">
               {filtered.length === 0 ? (
-                <div className="text-center py-12 text-gray-600"><EmptyState title={orders.length ? "没有符合条件的订单" : "暂无订单"} icon={<Package className="size-5" />} /></div>
-              ) : paginatedOrders.map(order => (
-                <div key={order.id} className="p-4">
-                  <div className="flex items-start justify-between mb-3">
-                    <div>
-                      <p className="font-mono text-[length:var(--type-meta)] text-gray-500 mb-1">{order.id}</p>
-                      <StatusDot label={STATUS_LABELS[displayedOrderStatus(order)] || order.status} tone={STATUS_TONES[displayedOrderStatus(order)]} />
-                      {order.status === 'pending' && order.creditReviewPending && (
-                        <StatusDot label="待授信审核" tone="warning" />
-                      )}
-                      {order.shipments?.length > 0 && (
-                        <div className="mt-1"><OrderListLogisticsBadge orderId={order.id} shipments={order.shipments} /></div>
-                      )}
-                      {order.payment && <div className="mt-1.5"><AlipayPaymentStatusView payment={order.payment} compact /></div>}
-                    </div>
-                    <div className="text-right">
-                      <p className="tabular-nums font-medium text-gray-900 dark:text-slate-900">¥{order.total.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</p>
-                      <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]"><RelativeTime value={order.createdAt} /></p>
-                    </div>
-                  </div>
-                  <div className="text-[length:var(--type-body)] text-gray-600 mb-2">
-                    收货人：{order.addressSnapshot?.name || '-'}{order.addressSnapshot?.phone ? ` · ${order.addressSnapshot.phone}` : ''}
-                  </div>
-                  {order.addressSnapshot?.address && (
-                    <div className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-3">{order.addressSnapshot.address}</div>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      onClick={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}
-                      className={`min-w-0 flex-1 py-2 text-[length:var(--type-body)] ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} font-medium border border-brand-200 dark:border-brand-700 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-900/30 transition-colors min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
-                    >
-                      {selectedOrder?.id === order.id ? '收起详情' : '查看详情'}
-                    </button>
-                    {canCancelOrder(order) && (
-                      <LoadingButton onClick={() => cancelOrder(order)} disabled={orderActionId !== null} className="inline-flex items-center justify-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-[length:var(--type-body)] font-medium text-[var(--brand-color-error-text)] dark:text-red-200 hover:bg-[var(--brand-color-error-bg)] disabled:opacity-50" loading={orderActionId === order.id} loadingLabel="正在处理订单…">
-                        <XCircle className="h-4 w-4" />取消
-                      </LoadingButton>
-                    )}
-                    {canReorderOrder(order) && (
-                      <LoadingButton onClick={() => void reorderOrder(order)} disabled={orderActionId !== null} className={`inline-flex items-center justify-center gap-1 rounded-lg border border-brand-200 px-3 py-2 text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)] disabled:opacity-50`} loading={orderActionId === order.id} loadingLabel="正在再次下单…">
-                        <RotateCcw className="h-4 w-4" />再来一单
-                      </LoadingButton>
-                    )}
-                  </div>
-                  {selectedOrder?.id === order.id && (
-                    <div className="mt-4 p-4 bg-gray-50 dark:bg-slate-200/65 rounded-xl space-y-3 text-[length:var(--type-body)]">
-                      {selectedOrder.shipments.length > 0 && (
-                        <div>
-                          <p className="text-[length:var(--type-meta)] text-gray-500 mb-1">发货记录</p>
-                          {selectedOrder.shipments.map((shipment) => <p key={shipment.id} className="text-gray-700 dark:text-slate-900">{SHIPPING_LABELS[shipment.method] || shipment.method}{shipment.trackingNumber ? ` · ${shipment.trackingNumber}` : ''}<ShipmentProgress shipment={shipment}/></p>)}
-                        </div>
-                      )}
-                      {selectedOrder.paymentMethod && (
-                        <div className="space-y-1">
-                          <p className="text-[length:var(--type-meta)] text-gray-500">付款方式</p>
-                          <p className="text-orange-600 font-medium">{translatePaymentMethod(selectedOrder.paymentMethod)}</p>
-                          {selectedOrder.invoiceTitle && (
-                            <p className="text-[length:var(--type-meta)] text-gray-700 dark:text-slate-900">发票抬头：{selectedOrder.invoiceTitle}</p>
-                          )}
-                          {selectedOrder.invoiceTaxId && (
-                            <p className="font-mono text-[length:var(--type-meta)] tabular-nums text-gray-700 dark:text-slate-900">统一社会信用代码（税号）：{selectedOrder.invoiceTaxId}</p>
+                <div className="py-12 text-center text-[var(--brand-color-text-secondary)]">
+                  <EmptyState title={orders.length ? '没有符合条件的订单' : '暂无订单'} icon={<Package className="size-5" />} />
+                </div>
+              ) : paginatedOrders.map((order) => {
+                const isExpanded = selectedOrder?.id === order.id;
+                const displayStatus = displayedOrderStatus(order);
+                return (
+                  <div key={order.id} className="p-4">
+                    <div className="mb-3 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="mb-1 font-mono text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">{order.id}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusDot label={STATUS_LABELS[displayStatus] || order.status} tone={STATUS_TONES[displayStatus]} />
+                          {order.status === 'pending' && order.creditReviewPending && (
+                            <StatusDot label="待授信审核" tone="warning" />
                           )}
                         </div>
-                      )}
-                      {selectedOrder.status === 'pending' && selectedOrder.creditReviewPending && (
-                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[length:var(--type-meta)] leading-5 text-amber-900 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-200">
-                          <strong>订单已提交，待人工授信审核：</strong>
-                          当前订单金额超出可用授信额度，暂未占用额度或锁价，待财务审核并确认接单后生效。
-                        </div>
-                      )}
-                      {selectedOrder.ownerPrepaySettlement?.eligible && (
-                        <OrderPrepaySettlement
-                          orderId={selectedOrder.id}
-                          paymentMethod={selectedOrder.paymentMethod || ''}
-                          personalPoints={selectedOrder.pointsPersonal ?? selectedOrder.ownerPrepaySettlement.personalPoints}
-                          groupPoints={selectedOrder.pointsGroup ?? selectedOrder.ownerPrepaySettlement.groupPoints}
-                          groupId={selectedOrder.pointsGroupId ?? selectedOrder.ownerPrepaySettlement.groupId}
-                          couponCode={selectedOrder.ownerPrepaySettlement.couponCode}
-                          onSettled={(patch) => {
-                            setOrders((current) => current.map((item) => item.id === patch.id ? { ...item, ...patch } : item));
-                            setSelectedOrder((current) => current?.id === patch.id ? { ...current, ...patch } : current);
-                          }}
-                        />
-                      )}
-                      <AlipayPaymentButton order={selectedOrder} payment={selectedOrder.payment} />
-                      <div>
-                        <p className="text-[length:var(--type-meta)] text-gray-500 mb-2">产品清单</p>
-                        <div className="space-y-2">
-                          {parseItems(selectedOrder.items).map((item, i) => (
-                            <div key={i} className="bg-white dark:bg-slate-200/75 rounded-lg p-3 border border-gray-100 dark:border-slate-400">
-                              <p className="text-gray-800 dark:text-slate-900 font-medium">{item.name || '未知产品'}</p>
-                              <p className="tabular-nums text-[length:var(--type-meta)] text-gray-500">¥{item.price} × {item.quantity || 1}</p>
-                              <PricingBreakdown snapshot={item.pricingSnapshot} />
-                            </div>
-                          ))}
-                        </div>
+                        {order.shipments?.length > 0 && (
+                          <div className="mt-1"><OrderListLogisticsBadge orderId={order.id} shipments={order.shipments} /></div>
+                        )}
+                        {order.payment && <div className="mt-1.5"><AlipayPaymentStatusView payment={order.payment} compact /></div>}
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="tabular-nums font-medium text-[var(--brand-color-text)]">¥{order.total.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</p>
+                        <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]"><RelativeTime value={order.createdAt} /></p>
                       </div>
                     </div>
-                  )}
-                </div>
-              ))}
+                    <div className="mb-1 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">
+                      收货人：{order.addressSnapshot?.name || '-'}{order.addressSnapshot?.phone ? ` · ${order.addressSnapshot.phone}` : ''}
+                    </div>
+                    {order.addressSnapshot?.address && (
+                      <div className="mb-3 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">{order.addressSnapshot.address}</div>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOrder(isExpanded ? null : order)}
+                        className={`min-h-[44px] min-w-[44px] flex-1 rounded-brand border border-[var(--brand-color-border)] px-3 py-2 text-[length:var(--type-card-body)] font-medium transition-colors hover:bg-[var(--surface-hover)] ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
+                      >
+                        {isExpanded ? '收起详情' : '查看详情'}
+                      </button>
+                      {canCancelOrder(order) && (
+                        <LoadingButton
+                          onClick={() => cancelOrder(order)}
+                          disabled={orderActionId !== null}
+                          className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-brand border border-[var(--brand-color-error-border)] px-3 py-2 text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-error-text)] hover:bg-[var(--brand-color-error-bg)] disabled:opacity-50`}
+                          loading={orderActionId === order.id}
+                          loadingLabel="正在处理订单…"
+                        >
+                          <XCircle className="h-4 w-4" />取消
+                        </LoadingButton>
+                      )}
+                      {canReorderOrder(order) && (
+                        <LoadingButton
+                          onClick={() => void reorderOrder(order)}
+                          disabled={orderActionId !== null}
+                          className={`inline-flex min-h-[44px] items-center justify-center gap-1 rounded-brand border border-[var(--brand-color-border)] px-3 py-2 text-[length:var(--type-card-body)] font-medium hover:bg-[var(--surface-hover)] disabled:opacity-50 ${uiSurfaces.textInteractive}`}
+                          loading={orderActionId === order.id}
+                          loadingLabel="正在再次下单…"
+                        >
+                          <RotateCcw className="h-4 w-4" />再来一单
+                        </LoadingButton>
+                      )}
+                    </div>
+                    {isExpanded && selectedOrder && (
+                      <div className="mt-4 space-y-4 border-t border-[var(--brand-color-border)] pt-4 text-[length:var(--type-card-body)]">
+                        {selectedOrder.shipments.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-secondary)]">发货记录</p>
+                            {selectedOrder.shipments.map((shipment) => (
+                              <div key={shipment.id} className="text-[var(--brand-color-text)]">
+                                {SHIPPING_LABELS[shipment.method] || shipment.method}
+                                {shipment.trackingNumber ? <span className="ml-1 font-mono">{shipment.trackingNumber}</span> : ''}
+                                <ShipmentProgress shipment={shipment} />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {selectedOrder.paymentMethod && (
+                          <div className="space-y-1">
+                            <p className="text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-secondary)]">付款与开票信息</p>
+                            <p className="font-medium text-[var(--brand-color-text)]">{translatePaymentMethod(selectedOrder.paymentMethod)}</p>
+                            {selectedOrder.invoiceTitle && (
+                              <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">发票抬头：{selectedOrder.invoiceTitle}</p>
+                            )}
+                            {selectedOrder.invoiceTaxId && (
+                              <p className="font-mono text-[length:var(--type-card-meta)] tabular-nums text-[var(--brand-color-text-secondary)]">
+                                统一社会信用代码（税号）：{selectedOrder.invoiceTaxId}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                        {selectedOrder.status === 'pending' && selectedOrder.creditReviewPending && (
+                          <div className={`rounded-brand p-3 text-[length:var(--type-card-meta)] leading-5 ${uiSurfaces.statusWarning}`}>
+                            <span className="font-medium">订单已提交，待人工授信审核：</span>
+                            当前订单金额超出可用授信额度，暂未占用额度或锁价，待财务审核并确认接单后生效。
+                          </div>
+                        )}
+                        {selectedOrder.ownerPrepaySettlement?.eligible && (
+                          <OrderPrepaySettlement
+                            orderId={selectedOrder.id}
+                            paymentMethod={selectedOrder.paymentMethod || ''}
+                            personalPoints={selectedOrder.pointsPersonal ?? selectedOrder.ownerPrepaySettlement.personalPoints}
+                            groupPoints={selectedOrder.pointsGroup ?? selectedOrder.ownerPrepaySettlement.groupPoints}
+                            groupId={selectedOrder.pointsGroupId ?? selectedOrder.ownerPrepaySettlement.groupId}
+                            couponCode={selectedOrder.ownerPrepaySettlement.couponCode}
+                            onSettled={(patch) => {
+                              setOrders((current) => current.map((item) => item.id === patch.id ? { ...item, ...patch } : item));
+                              setSelectedOrder((current) => current?.id === patch.id ? { ...current, ...patch } : current);
+                            }}
+                          />
+                        )}
+                        <AlipayPaymentButton order={selectedOrder} payment={selectedOrder.payment} />
+                        <div>
+                          <p className="mb-2 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-secondary)]">产品清单</p>
+                          <div className="divide-y divide-[var(--brand-color-border)] border-y border-[var(--brand-color-border)]">
+                            {parseItems(selectedOrder.items).map((item, i) => (
+                              <div key={i} className="py-2.5">
+                                <p className="font-medium text-[var(--brand-color-text)]">{item.name || '未知产品'}</p>
+                                <p className="tabular-nums text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                                  ¥{item.price} × {item.quantity || 1}
+                                </p>
+                                <PricingBreakdown snapshot={item.pricingSnapshot} />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
 
           {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2 mt-6">
-              <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} className={`px-3 py-1.5 rounded-lg border border-gray-200 dark:border-slate-400 text-gray-600 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-800 min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}>上一页</button>
-              <span className="tabular-nums text-[length:var(--type-body)] text-gray-600">{page} / {totalPages}</span>
-              <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} className={`px-3 py-1.5 rounded-lg border border-gray-200 dark:border-slate-400 text-gray-600 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-gray-800 min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}>下一页</button>
+            <div className="mt-6 flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page === 1}
+                className={`min-h-[44px] min-w-[44px] rounded-brand border border-[var(--brand-color-border)] px-3.5 py-2 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-40 ${uiSurfaces.focusRing}`}
+              >
+                上一页
+              </button>
+              <span className="tabular-nums text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{page} / {totalPages}</span>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={page === totalPages}
+                className={`min-h-[44px] min-w-[44px] rounded-brand border border-[var(--brand-color-border)] px-3.5 py-2 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-40 ${uiSurfaces.focusRing}`}
+              >
+                下一页
+              </button>
             </div>
           )}
         </div>
-      </div>
+      </main>
 
       <MobileBottomNav />
       <SiteFooter />
