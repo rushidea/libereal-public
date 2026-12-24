@@ -10,8 +10,24 @@ import { brainV2Privacy } from './brain-v2-redaction';
 import { brainV2Pagination } from './brain-v2-route';
 
 const promotionStatus = z.enum(['active', 'scheduled', 'draft', 'paused', 'ended']);
-const couponType = z.enum(['threshold', 'unrestricted']);
+const couponType = z.enum(['threshold', 'unrestricted', 'percentage']);
 const approvalStatus = z.enum(['pending', 'approved', 'rejected', 'auto']);
+
+function safePromotionTemplate(ruleDefinition: string | null, fallbackType: string): string {
+  if (!ruleDefinition) return fallbackType;
+  try {
+    const parsed = JSON.parse(ruleDefinition) as unknown;
+    try {
+      return parsePromotionDefinition(parsed).template;
+    } catch {
+      return parsed && typeof parsed === 'object' && typeof (parsed as { template?: unknown }).template === 'string'
+        ? ((parsed as { template: string }).template.trim() || fallbackType)
+        : fallbackType;
+    }
+  } catch {
+    return fallbackType;
+  }
+}
 export const brainV2MarketingQuery = z.strictObject({
   ...brainV2Pagination,
   status: z.enum(['all', ...promotionStatus.options]).default('all'),
@@ -145,13 +161,17 @@ export async function readBrainV2Marketing(input: z.infer<typeof brainV2Marketin
         promoOrderCount30d: sales.promoOrderCount30d, lowMarginOrderCount30d: sales.lowMarginOrderCount30d,
         pendingPointsRedemptions, pendingResearchGroups },
       promotions: ledgerPage(promotions.map(({ _count, ruleDefinition, status, ...row }) => ({
-        ...row, template: ruleDefinition ? parsePromotionDefinition(JSON.parse(ruleDefinition)).template : row.type,
-        status: status === 'active' ? row.startsAt > now ? 'scheduled' : row.endsAt <= now ? 'ended' : 'active' : promotionStatus.parse(status),
+        ...row, template: safePromotionTemplate(ruleDefinition, row.type),
+        status: status === 'active'
+          ? row.startsAt > now ? 'scheduled' : row.endsAt <= now ? 'ended' : 'active'
+          : (promotionStatus.safeParse(status).data ?? 'draft'),
         isOpenEnded: isOpenEndedPromotionEnd(row.endsAt), skuCount: _count.products,
         ...(sales.byPromotion.get(row.id) ?? { orderCount30d: 0, salesCents30d: 0 }),
       })), input),
       coupons: ledgerPage(coupons.map(({ _count, type, threshold, discount, approvalStatus: approval, ...row }) => ({
-        ...row, couponType: couponType.parse(type), approvalStatus: approvalStatus.parse(approval),
+        ...row,
+        couponType: couponType.safeParse(type).data ?? (threshold > 0 ? 'threshold' : 'unrestricted'),
+        approvalStatus: approvalStatus.safeParse(approval).data ?? 'auto',
         minSpendCents: cents(threshold), discountValueCents: cents(discount),
         issuedCount: _count.instances, maxUses: row.maxUses || null, expiringInstances7d: expiringByCoupon.get(row.id) ?? 0,
       })), input),
