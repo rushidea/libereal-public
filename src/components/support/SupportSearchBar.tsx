@@ -29,25 +29,25 @@ export default function SupportSearchBar({
   onSearchQueryChange,
 }: SupportSearchBarProps) {
   return (
-    <div className={`mb-4 rounded-2xl p-4 ${uiSurfaces.panel}`}>
-      <div className="relative">
-        <Search size={18} className={`absolute left-4 top-1/2 -translate-y-1/2 ${uiSurfaces.textInteractive}`} />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => onSearchQueryChange(e.target.value)}
-          placeholder={getSearchPlaceholder(activeTab)}
-          className={`w-full py-2.5 pl-10 pr-10 ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
-        />
-        {searchQuery ? (
-          <button
-            onClick={() => onSearchQueryChange('')}
-            className={`absolute right-3 top-1/2 -translate-y-1/2 ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
-          >
-            <X size={16} />
-          </button>
-        ) : null}
-      </div>
+    <div className="relative w-full lg:w-72 lg:shrink-0">
+      <Search size={16} className={`pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ${uiSurfaces.textSecondary}`} />
+      <input
+        type="text"
+        value={searchQuery}
+        onChange={(e) => onSearchQueryChange(e.target.value)}
+        placeholder={getSearchPlaceholder(activeTab)}
+        className={`min-h-[44px] w-full rounded-brand py-2 pl-9 pr-10 text-[length:var(--type-meta)] ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+      />
+      {searchQuery ? (
+        <button
+          type="button"
+          aria-label="清除搜索"
+          onClick={() => onSearchQueryChange('')}
+          className={`absolute right-1 top-1/2 inline-flex min-h-[44px] min-w-[44px] -translate-y-1/2 items-center justify-center rounded-brand ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+        >
+          <X size={15} />
+        </button>
+      ) : null}
     </div>
   );
 }

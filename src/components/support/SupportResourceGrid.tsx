@@ -51,7 +51,7 @@ export default function SupportResourceGrid({
       ) : (
         <div className="text-center py-12">
           <Search className={`mx-auto mb-4 h-12 w-12 ${uiSurfaces.textQuaternary}`} />
-          <h3 className={`mb-2 text-lg font-semibold ${uiSurfaces.titleText}`}>未找到相关{resourceLabel}</h3>
+          <h3 className={`mb-2 text-[length:var(--type-card-title)] font-medium ${uiSurfaces.titleText}`}>未找到相关{resourceLabel}</h3>
           <p className={`text-sm ${uiSurfaces.mutedText}`}>
             试试其他关键词，或浏览全部{resourceLabel}
           </p>

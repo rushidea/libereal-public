@@ -21,20 +21,22 @@ export default function SupportCategoryPills({
   onSelectCategory,
 }: SupportCategoryPillsProps) {
   return (
-    <div className="flex flex-wrap gap-2 mb-6">
+    <div className="flex flex-wrap gap-1.5">
       {categories.map((cat) => {
         const Icon = cat.icon;
         return (
           <button
             key={cat.name}
+            type="button"
+            aria-pressed={selectedCategory === cat.name}
             onClick={() => onSelectCategory(cat.name)}
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-all ${uiSurfaces.focusRing} ${
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand border px-3 py-1.5 text-[length:var(--type-meta)] font-medium transition-colors ${uiSurfaces.focusRing} ${
               selectedCategory === cat.name
-                ? 'bg-brand-600 text-[var(--brand-color-text-on-primary)] shadow-md shadow-brand-600/20'
-                : `${uiSurfaces.panel} ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)]`
+                ? uiSurfaces.buttonPrimary
+                : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]`
             }`}
           >
-            <Icon className="w-3.5 h-3.5" />
+            <Icon className="h-3.5 w-3.5" />
             <span>{cat.name}</span>
           </button>
         );

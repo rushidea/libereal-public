@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next-auth/react', () => ({ signIn: vi.fn() }));
@@ -24,10 +24,13 @@ describe('LoginClient OAuth and passkey button layout', () => {
     vi.restoreAllMocks();
   });
 
-  it('aligns icons inline with labels and keeps uniform gap across Google, WeChat, and passkey buttons', () => {
+  it('defaults to email login tab and aligns Google, WeChat, and passkey buttons inside quick login tab', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ available: true }), { status: 200 })));
 
     render(<LoginClient />);
+
+    expect(screen.getByLabelText('邮箱')).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: '快捷登录' }));
 
     const googleButton = screen.getByRole('button', { name: '使用 Google 登录' });
     const wechatButton = screen.getByRole('button', { name: /使用微信/ });

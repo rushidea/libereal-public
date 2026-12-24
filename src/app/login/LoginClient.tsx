@@ -43,6 +43,13 @@ function LoginForm() {
   const [localError, setLocalError] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [turnstileReset, setTurnstileReset] = useState(0);
+  const initialTab = useMemo<'email' | 'quick'>(() => {
+    if (wechatParam != null) return 'quick';
+    if (error === 'GoogleLink' || error === 'GoogleEmailUnverified' || error === 'WechatLink') return 'quick';
+    if (error === 'Configuration' && searchParams.get('provider') === 'wechat') return 'quick';
+    return 'email';
+  }, [error, searchParams, wechatParam]);
+  const [loginTab, setLoginTab] = useState<'email' | 'quick'>(initialTab);
   const passkeyAvailable = useSyncExternalStore(subscribeToWebAuthn, browserSupportsWebAuthn, () => false);
 
   const authErrorMessage = useMemo(() => {
@@ -205,112 +212,196 @@ function LoginForm() {
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
-      <main className="flex flex-1 items-center justify-center px-4 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:pb-12">
-        <div className="w-full max-w-md">
-          <div className="libereal-panel rounded-brand-lg p-5 sm:p-8">
-            <div className="text-center mb-8">
-              <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-1 libereal-heading-balance">登录账户</h1>
-              <p className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)]">欢迎回来</p>
-            </div>
-
-            {(localError || error || wechatParam != null) && (
-              <div role="alert" className="mb-5 flex items-center gap-2 bg-[var(--brand-color-error-bg)] backdrop-blur-sm border border-[var(--brand-color-error-border)] text-[var(--brand-color-error-text)] dark:text-red-200 rounded-xl px-4 py-3 text-[length:var(--type-body)]">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{authErrorMessage}</span>
-              </div>
-            )}
-
-            <div className="flex flex-col gap-3">
-              {wechatHint && (
-                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)] bg-[var(--brand-color-warning-bg)] border border-[var(--brand-color-warning-border)] rounded-xl px-3 py-2">
-                  {wechatHint}
+      <main className="flex flex-1 items-center justify-center px-4 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] pt-6 lg:pb-12">
+        <div className="w-full max-w-[440px]">
+          <div className={`${uiSurfaces.panel} overflow-hidden rounded-brand-lg`}>
+            <div className="p-6 sm:p-8">
+              <div className="mb-6">
+                <h1 className="libereal-heading-balance mb-1 text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">
+                  登录账户
+                </h1>
+                <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">
+                  支持机构邮箱、微信、Google 与通行密钥
                 </p>
-              )}
-              {isGoogleLoginEnabled() && (
-              <LoadingButton onClick={handleGoogleSignIn} disabled={wechatLoading || passkeyLoading} loading={googleLoading} loadingLabel="正在跳转" className={`w-full ${uiSurfaces.buttonSecondary}`}>
-                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-                </svg>
-                使用 Google 登录
-              </LoadingButton>
-              )}
-              <LoadingButton onClick={handleWeChatSignIn} disabled={googleLoading || passkeyLoading || !wechatLoginAvailable} loading={wechatLoading} loadingLabel="正在跳转" className={`w-full ${uiSurfaces.buttonSecondary}`}>
-                <Image src="/images/wechat-logo.svg" alt="" width={28} height={28} className="h-5 w-5 shrink-0" />
-                {wechatButtonLabel}
-              </LoadingButton>
-              {passkeyAvailable && (
-                <LoadingButton onClick={() => void handlePasskeySignIn()} disabled={loading || googleLoading || wechatLoading} loading={passkeyLoading} loadingLabel="正在验证" className={`w-full ${uiSurfaces.buttonSecondary}`}>
-                  使用通行密钥登录
-                </LoadingButton>
-              )}
-            </div>
-
-            <div className="relative my-6">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-[var(--surface-border)]" />
               </div>
-              <div className="relative flex justify-center text-[length:var(--type-meta)]">
-                <span className="bg-[var(--brand-color-bg-container)] px-3 text-[var(--brand-color-text-secondary)]">或使用邮箱登录</span>
-              </div>
-            </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <TurnstileWidget
-                onVerify={(token) => setTurnstileToken(token)}
-                onExpire={() => setTurnstileToken('')}
-                theme="auto"
-                resetSignal={turnstileReset}
-              />
-              <div>
-                <label htmlFor="login-email" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1.5">邮箱</label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
-                  <input
-                    id="login-email"
-                    type="email"
-                    autoComplete="username"
-                    required
-                    placeholder="you@institution.edu.cn"
-                    value={form.email}
-                    onChange={(e) => setForm(form => ({...form, email: e.target.value }))}
-                    className="w-full border rounded-xl pl-10 pr-3.5 py-2.5 text-[var(--brand-color-text)] backdrop-blur-sm transition-all min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
+              <div
+                role="tablist"
+                aria-label="登录方式"
+                className="mb-6 grid grid-cols-2 gap-1 rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={loginTab === 'email'}
+                  onClick={() => setLoginTab('email')}
+                  className={`min-h-[44px] rounded-brand px-3 py-2 text-[length:var(--type-button)] font-medium transition-colors ${
+                    loginTab === 'email'
+                      ? uiSurfaces.buttonPrimary
+                      : `${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]`
+                  } ${uiSurfaces.focusRing}`}
+                >
+                  邮箱登录
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={loginTab === 'quick'}
+                  onClick={() => setLoginTab('quick')}
+                  className={`min-h-[44px] rounded-brand px-3 py-2 text-[length:var(--type-button)] font-medium transition-colors ${
+                    loginTab === 'quick'
+                      ? uiSurfaces.buttonPrimary
+                      : `${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]`
+                  } ${uiSurfaces.focusRing}`}
+                >
+                  快捷登录
+                </button>
+              </div>
+
+              {(localError || error || wechatParam != null) && (
+                <div
+                  role="alert"
+                  className="mb-5 flex items-center gap-2 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-card-body)] text-[var(--brand-color-error-text)] dark:text-red-200"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{authErrorMessage}</span>
+                </div>
+              )}
+
+              {loginTab === 'email' ? (
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <TurnstileWidget
+                    onVerify={(token) => setTurnstileToken(token)}
+                    onExpire={() => setTurnstileToken('')}
+                    theme="auto"
+                    resetSignal={turnstileReset}
                   />
-                </div>
-              </div>
+                  <div>
+                    <label htmlFor="login-email" className="mb-1.5 block text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">
+                      邮箱
+                    </label>
+                    <div className="relative">
+                      <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--brand-color-text-secondary)]" />
+                      <input
+                        id="login-email"
+                        type="email"
+                        autoComplete="username"
+                        required
+                        placeholder="you@institution.edu.cn"
+                        value={form.email}
+                        onChange={(e) => setForm((current) => ({ ...current, email: e.target.value }))}
+                        className={`${uiSurfaces.input} min-h-[44px] w-full rounded-brand py-2.5 pl-10 pr-3.5 text-[length:var(--type-body)] text-[var(--brand-color-text)]`}
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="login-password" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">密码</label>
-                  <Link
-                    href={
-                      form.email
-                        ? `/forgot-password?email=${encodeURIComponent(form.email)}`
-                        : '/forgot-password'
-                    }
-                    className="text-[var(--brand-color-text-interactive)] hover:text-[var(--brand-color-text-interactive-hover)] font-medium min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] inline-flex items-center text-[length:var(--type-button)]"
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label htmlFor="login-password" className="block text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">
+                        密码
+                      </label>
+                      <Link
+                        href={
+                          form.email
+                            ? `/forgot-password?email=${encodeURIComponent(form.email)}`
+                            : '/forgot-password'
+                        }
+                        className={`inline-flex min-h-[44px] items-center text-[length:var(--type-button)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                      >
+                        忘记密码？
+                      </Link>
+                    </div>
+                    <PasswordInput
+                      id="login-password"
+                      label="密码"
+                      autoComplete="current-password"
+                      required
+                      placeholder="••••••••"
+                      value={form.password}
+                      onChange={(e) => setForm((current) => ({ ...current, password: e.target.value }))}
+                    />
+                  </div>
+
+                  <LoadingButton
+                    type="submit"
+                    loading={loading}
+                    loadingLabel="正在登录"
+                    className={`min-h-[44px] w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}
                   >
-                    忘记密码？
-                  </Link>
+                    登录
+                  </LoadingButton>
+                </form>
+              ) : (
+                <div className="space-y-4">
+                  <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                    使用已绑定机构账号的快捷方式一键登录
+                  </p>
+                  {wechatHint && (
+                    <p className="rounded-brand border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-3 py-2 text-[length:var(--type-card-meta)] text-[var(--brand-color-text)]">
+                      {wechatHint}
+                    </p>
+                  )}
+                  <div className="flex flex-col gap-3">
+                    {isGoogleLoginEnabled() && (
+                      <LoadingButton
+                        onClick={handleGoogleSignIn}
+                        disabled={wechatLoading || passkeyLoading}
+                        loading={googleLoading}
+                        loadingLabel="正在跳转"
+                        className={`min-h-[44px] w-full ${uiSurfaces.buttonSecondary}`}
+                      >
+                        <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24">
+                          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                          <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+                          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+                        </svg>
+                        使用 Google 登录
+                      </LoadingButton>
+                    )}
+                    <LoadingButton
+                      onClick={handleWeChatSignIn}
+                      disabled={googleLoading || passkeyLoading || !wechatLoginAvailable}
+                      loading={wechatLoading}
+                      loadingLabel="正在跳转"
+                      className={`min-h-[44px] w-full ${uiSurfaces.buttonSecondary}`}
+                    >
+                      <Image src="/images/wechat-logo.svg" alt="" width={28} height={28} className="h-5 w-5 shrink-0" />
+                      {wechatButtonLabel}
+                    </LoadingButton>
+                    {passkeyAvailable && (
+                      <LoadingButton
+                        onClick={() => void handlePasskeySignIn()}
+                        disabled={loading || googleLoading || wechatLoading}
+                        loading={passkeyLoading}
+                        loadingLabel="正在验证"
+                        className={`min-h-[44px] w-full ${uiSurfaces.buttonSecondary}`}
+                      >
+                        使用通行密钥登录
+                      </LoadingButton>
+                    )}
+                  </div>
                 </div>
-                <PasswordInput id="login-password" label="密码" autoComplete="current-password" required placeholder="••••••••" value={form.password} onChange={(e) => setForm(form => ({ ...form, password: e.target.value }))} />
-              </div>
+              )}
+            </div>
 
-              <LoadingButton type="submit" loading={loading} loadingLabel="正在登录" className={`w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>登录</LoadingButton>
-            </form>
-
-            <div className="mt-5 text-center">
-              <Link href={callbackUrl === '/' ? '/register' : `/register?callbackUrl=${encodeURIComponent(callbackUrl)}`} className="text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)] min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] inline-flex items-center text-[length:var(--type-button)]">
-                还没有账户？<span className="text-[var(--brand-color-text-interactive)] font-medium">立即注册</span>
-              </Link>
+            <div className="border-t border-[var(--brand-color-border)] bg-[var(--surface-muted)] px-6 py-3 text-center text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+              支持课题组协同采购与机构对公结算
             </div>
           </div>
 
-          <div className="mt-4 text-center">
-            <Link href="/" className="text-[var(--brand-color-text-secondary)] hover:text-[var(--brand-color-text-interactive-hover)] flex items-center justify-center gap-1 min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)]">
-              <ArrowLeft className="w-4 h-4" /> 返回首页
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 px-1 text-[length:var(--type-button)]">
+            <Link
+              href={callbackUrl === '/' ? '/register' : `/register?callbackUrl=${encodeURIComponent(callbackUrl)}`}
+              className={`inline-flex min-h-[44px] items-center text-[var(--brand-color-text-secondary)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+            >
+              还没有账户？<span className={`ml-1 font-medium ${uiSurfaces.textInteractive}`}>立即注册</span>
+            </Link>
+            <Link
+              href="/"
+              className={`inline-flex min-h-[44px] items-center gap-1 text-[var(--brand-color-text-secondary)] ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+            >
+              <ArrowLeft className="h-4 w-4" /> 返回首页
             </Link>
           </div>
         </div>

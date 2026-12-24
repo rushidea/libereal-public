@@ -1,11 +1,10 @@
 'use client';
 
 import { useState, Suspense, useEffect } from 'react';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, Wrench } from 'lucide-react';
 import SiteFooter from '@/components/SiteFooter';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
+import Breadcrumb from '@/components/Breadcrumb';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import ProtocolDetailModal from '@/components/ProtocolDetailModal';
 import CalculatorsPanel from '@/components/calculators/CalculatorsPanel';
@@ -128,39 +127,43 @@ function SupportContent() {
       <AdaptiveHeader showNav={true} />
 
       <div className={`min-h-screen pb-16 lg:pb-0 ${uiSurfaces.servicePage}`}>
-        <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8">
-          <div className={`mb-6 flex items-center gap-3 rounded-[var(--brand-border-radius)] p-4 sm:gap-4 sm:p-5 ${uiSurfaces.panelStrong}`}>
-            <Link href="/" aria-label="返回首页" className={`${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing} inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center p-0`}>
-              <ArrowLeft className="w-5 h-5 text-[var(--brand-color-text-secondary)]" />
-            </Link>
-            <div className={`${uiSurfaces.iconTile} hidden shrink-0 sm:flex`}>
-              <Wrench aria-hidden="true" className="size-5" />
-            </div>
-            <div>
-              <h1 className={`text-[length:var(--type-section-mobile)] font-medium tracking-tight ${uiSurfaces.titleText}`}>实验与支持</h1>
-              <p className={`mt-0.5 text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>Protocol、缓冲液、计算器与常见问题。</p>
-            </div>
-          </div>
+        <main className="mx-auto max-w-6xl px-4 pb-10 sm:px-6">
+          <Breadcrumb items={[
+            { label: '首页', href: '/' },
+            { label: '实验与支持' },
+          ]} />
 
-          <SupportSearchBar
-            activeTab={activeTab}
-            searchQuery={searchQuery}
-            onSearchQueryChange={setSearchQuery}
-          />
+          <header className="mb-5 border-b border-[var(--brand-color-border)] pb-4 pt-1">
+            <h1 className={`libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] ${uiSurfaces.titleText}`}>
+              实验与支持
+            </h1>
+            <p className={`mt-1 text-[length:var(--type-meta)] ${uiSurfaces.mutedText}`}>
+              Protocol、缓冲液、计算器与常见问题。
+            </p>
+          </header>
 
           <SupportTabs
             activeTab={activeTab}
             onTabChange={handleTabChange}
           />
 
-          {showCategoryPills ? (
-            <SupportCategoryPills
+          <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            {showCategoryPills ? (
+              <SupportCategoryPills
+                activeTab={activeTab}
+                categories={categories}
+                selectedCategory={selectedCategory}
+                onSelectCategory={setSelectedCategory}
+              />
+            ) : (
+              <div className="hidden lg:block" />
+            )}
+            <SupportSearchBar
               activeTab={activeTab}
-              categories={categories}
-              selectedCategory={selectedCategory}
-              onSelectCategory={setSelectedCategory}
+              searchQuery={searchQuery}
+              onSearchQueryChange={setSearchQuery}
             />
-          ) : null}
+          </div>
 
           {activeTab === 'faqs' ? (
             <SupportFaqPanel
