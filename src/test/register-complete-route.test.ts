@@ -136,6 +136,60 @@ describe('POST /api/auth/register/complete', () => {
     expect(notifs[0].linkUrl).toBe('/admin/users?approvalStatus=pending&registrationStage=formal&userId=usr_stage1');
   });
 
+  it('allows enterprise registration with only core required fields (name, department, team/lab)', async () => {
+    const res = await completePOST(makeCompleteReq({
+      phone: '13800002222',
+      smsCode: '123456',
+      institutionType: '企业',
+      institutionName: '示例生物科技有限公司',
+      institutionUnit: '',
+      department: '抗体研发部',
+      institutionFacility: '',
+      piLab: '抗体发现一组',
+    }));
+    expect(res.status).toBe(200);
+    const user = getTestDb().prepare(`
+      SELECT institution, institutionType, institutionName, institutionUnit, department, institutionFacility, piLab, registrationStage
+      FROM User WHERE id = ?
+    `).get('usr_stage1') as Record<string, string | null>;
+    expect(user).toMatchObject({
+      institution: '示例生物科技有限公司-抗体研发部-抗体发现一组',
+      institutionType: '企业',
+      institutionName: '示例生物科技有限公司',
+      institutionUnit: null,
+      department: '抗体研发部',
+      institutionFacility: null,
+      piLab: '抗体发现一组',
+      registrationStage: 'formal',
+    });
+  });
+
+  it('allows university registration omitting optional department and facility fields', async () => {
+    const res = await completePOST(makeCompleteReq({
+      phone: '13800003333',
+      smsCode: '123456',
+      institutionType: '高校',
+      institutionName: '复旦大学',
+      institutionUnit: '生命科学学院',
+      department: '',
+      institutionFacility: '',
+      piLab: '陈教授实验室',
+    }));
+    expect(res.status).toBe(200);
+    const user = getTestDb().prepare(`
+      SELECT school, college, major, building, department, institutionFacility
+      FROM User WHERE id = ?
+    `).get('usr_stage1') as Record<string, string | null>;
+    expect(user).toMatchObject({
+      school: '复旦大学',
+      college: '生命科学学院',
+      major: null,
+      building: null,
+      department: null,
+      institutionFacility: null,
+    });
+  });
+
   it('rejects repeat submission once user is already formal (409)', async () => {
     const first = await completePOST(makeCompleteReq(validBody()));
     expect(first.status).toBe(200);

@@ -28,6 +28,8 @@ export default function LegalConsentChecklist({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeModalDoc, setActiveModalDoc] = useState<LegalDocumentPublic | null>(null);
+  const [reviewQueue, setReviewQueue] = useState<LegalDocumentPublic[]>([]);
+  const [reviewIndex, setReviewIndex] = useState(0);
 
   const shouldForceModal = requireModalConfirm ?? context === 'register';
 
@@ -61,20 +63,54 @@ export default function LegalConsentChecklist({
       return;
     }
     if (shouldForceModal) {
+      setReviewQueue([]);
+      setReviewIndex(0);
       setActiveModalDoc(doc);
       return;
     }
     onChange([...acceptedIds, doc.id]);
   };
 
+  const startBatchReview = () => {
+    const pendingDocs = documents.filter((doc) => !acceptedIds.includes(doc.id));
+    if (pendingDocs.length === 0) return;
+    setReviewQueue(pendingDocs);
+    setReviewIndex(0);
+    setActiveModalDoc(pendingDocs[0]);
+  };
+
+  const handleModalCancel = () => {
+    setReviewQueue([]);
+    setReviewIndex(0);
+    setActiveModalDoc(null);
+  };
+
   const handleModalConfirm = (docId: string) => {
-    if (!acceptedIds.includes(docId)) {
-      onChange([...acceptedIds, docId]);
+    const nextAccepted = acceptedIds.includes(docId) ? acceptedIds : [...acceptedIds, docId];
+    onChange(nextAccepted);
+
+    if (reviewQueue.length > 0) {
+      const nextIndex = reviewIndex + 1;
+      if (nextIndex < reviewQueue.length) {
+        setReviewIndex(nextIndex);
+        setActiveModalDoc(reviewQueue[nextIndex]);
+        return;
+      }
     }
+
+    setReviewQueue([]);
+    setReviewIndex(0);
     setActiveModalDoc(null);
   };
 
   const allAccepted = requiredIds.length > 0 && requiredIds.every((id) => acceptedIds.includes(id));
+  const isBatchReview = reviewQueue.length > 1;
+  const hasNextInQueue = isBatchReview && reviewIndex < reviewQueue.length - 1;
+  const modalConfirmLabel = activeModalDoc
+    ? (hasNextInQueue
+      ? `同意《${activeModalDoc.title}》并继续阅读下一份`
+      : `我已阅读并同意《${activeModalDoc.title}》`)
+    : undefined;
 
   if (loading) {
     return <p className={`text-xs ${uiSurfaces.mutedText} ${className}`}>加载协议...</p>;
@@ -91,8 +127,17 @@ export default function LegalConsentChecklist({
   return (
     <div className={`rounded-[var(--brand-border-radius-lg)] ${uiSurfaces.panel} p-3 ${className}`}>
       <p className={`mb-2 text-xs font-medium ${uiSurfaces.titleText}`}>
-        {context === 'register' ? '注册前请逐一阅读并确认以下协议（勾选时将弹出重要条款确认）' : '下单前请阅读并同意以下协议'}
+        {context === 'register' ? '注册前请阅读并确认以下协议' : '下单前请阅读并同意以下协议'}
       </p>
+      {shouldForceModal && documents.length > 1 && !allAccepted ? (
+        <button
+          type="button"
+          onClick={startBatchReview}
+          className={`${uiSurfaces.buttonSecondary} mb-3 min-h-[44px] w-full justify-center px-3 text-xs`}
+        >
+          一键依次阅读并同意全部协议
+        </button>
+      ) : null}
       <ul className="space-y-2">
         {documents.map((doc) => {
           const href = doc.kind === 'site' ? doc.sitePath ?? '#' : doc.downloadUrl ?? '#';
@@ -118,6 +163,8 @@ export default function LegalConsentChecklist({
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      setReviewQueue([]);
+                      setReviewIndex(0);
                       setActiveModalDoc(doc);
                     }}
                     className={`font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.textInteractiveActive} hover:underline ${uiSurfaces.focusRing}`}
@@ -156,13 +203,16 @@ export default function LegalConsentChecklist({
         })}
       </ul>
       {!allAccepted ? (
-        <p className={`mt-2 text-xs ${uiSurfaces.statusWarning}`}>请勾选全部必同意项后继续</p>
+        <p className={`mt-2 text-xs ${uiSurfaces.mutedText}`}>确认全部协议后即可继续</p>
       ) : null}
 
       <LegalDocumentModal
         open={Boolean(activeModalDoc)}
         document={activeModalDoc}
-        onCancel={() => setActiveModalDoc(null)}
+        stepIndex={isBatchReview ? reviewIndex : undefined}
+        totalSteps={isBatchReview ? reviewQueue.length : undefined}
+        confirmLabel={modalConfirmLabel}
+        onCancel={handleModalCancel}
         onConfirm={handleModalConfirm}
       />
     </div>
@@ -180,7 +230,7 @@ export function LegalDocumentDownloads({ documents, title = '文书下载', comp
 
   return (
     <section className={compact ? '' : 'mt-6'}>
-      {!compact ? <h2 className={`mb-3 text-lg font-semibold ${uiSurfaces.titleText}`}>{title}</h2> : null}
+      {!compact ? <h2 className={`mb-3 text-lg font-medium ${uiSurfaces.titleText}`}>{title}</h2> : null}
       <div className={`grid gap-2 ${compact ? '' : 'sm:grid-cols-2'}`}>
         {documents.map((doc) => {
           const href = doc.kind === 'site' ? doc.sitePath ?? '#' : doc.downloadUrl ?? '#';

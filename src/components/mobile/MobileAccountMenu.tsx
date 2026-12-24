@@ -17,7 +17,7 @@ function MobileUnreadBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
     <span
-      className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1 text-[10px] font-bold leading-none text-[var(--brand-color-text-on-primary)]"
+      className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-[var(--brand-color-error)] px-1 text-[10px] font-medium leading-none text-[var(--brand-color-text-on-primary)] tabular-nums"
       aria-label={`${count} 条未读`}
     >
       {count > 99 ? '99+' : count}
@@ -35,7 +35,7 @@ export default function MobileAccountMenu({ isOpen, onClose }: MobileAccountMenu
     return (
       <BottomPopup label="账户" isOpen={isOpen} onClose={onClose}>
         <div className="px-4 py-6">
-          <p className={`mb-1 text-center text-lg font-semibold ${uiSurfaces.titleText}`}>账户</p>
+          <p className={`mb-1 text-center text-lg font-medium ${uiSurfaces.titleText}`}>账户</p>
           <p className={`mb-6 text-center text-sm ${uiSurfaces.mutedText}`}>登录后可管理您的账户信息</p>
           <Link
             href="/login"
@@ -69,7 +69,7 @@ export default function MobileAccountMenu({ isOpen, onClose }: MobileAccountMenu
   return (
       <BottomPopup label="账户" isOpen={isOpen} onClose={onClose}>
       <div className={`border-b px-4 py-3 ${uiSurfaces.border}`}>
-        <p className={`text-sm font-semibold ${uiSurfaces.titleText}`}>账户</p>
+        <p className={`text-sm font-medium ${uiSurfaces.titleText}`}>账户</p>
         <p className={`mt-0.5 text-xs ${uiSurfaces.mutedText}`}>管理您的账户信息</p>
       </div>
       <div className="py-2">

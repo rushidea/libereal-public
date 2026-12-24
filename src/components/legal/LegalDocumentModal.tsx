@@ -14,12 +14,18 @@ type LegalDocumentModalProps = {
   open: boolean;
   onCancel: () => void;
   onConfirm: (docId: string) => void;
+  stepIndex?: number;
+  totalSteps?: number;
+  confirmLabel?: string;
 };
 
 type LegalDocumentModalBodyProps = {
   document: LegalDocumentPublic;
   onCancel: () => void;
   onConfirm: (docId: string) => void;
+  stepIndex?: number;
+  totalSteps?: number;
+  confirmLabel?: string;
 };
 
 export default function LegalDocumentModal({
@@ -27,6 +33,9 @@ export default function LegalDocumentModal({
   open,
   onCancel,
   onConfirm,
+  stepIndex,
+  totalSteps,
+  confirmLabel,
 }: LegalDocumentModalProps) {
   if (!open || !document) return null;
   if (typeof globalThis.document === 'undefined') return null;
@@ -37,6 +46,9 @@ export default function LegalDocumentModal({
       document={document}
       onCancel={onCancel}
       onConfirm={onConfirm}
+      stepIndex={stepIndex}
+      totalSteps={totalSteps}
+      confirmLabel={confirmLabel}
     />,
     globalThis.document.body,
   );
@@ -46,6 +58,9 @@ function LegalDocumentModalBody({
   document,
   onCancel,
   onConfirm,
+  stepIndex,
+  totalSteps,
+  confirmLabel,
 }: LegalDocumentModalBodyProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
@@ -106,6 +121,11 @@ function LegalDocumentModalBody({
       >
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
+            {totalSteps && totalSteps > 1 ? (
+              <p className={`mb-1 text-xs tabular-nums ${uiSurfaces.textInteractive}`}>
+                第 {(stepIndex ?? 0) + 1} / {totalSteps} 份协议
+              </p>
+            ) : null}
             <h2 id="legal-doc-modal-title" className={`text-lg font-medium ${uiSurfaces.titleText}`}>
               请仔细阅读《{document.title}》
             </h2>
@@ -181,7 +201,7 @@ function LegalDocumentModalBody({
               onClick={() => onConfirm(document.id)}
               className={`${uiSurfaces.buttonPrimary} min-h-[44px] w-full sm:w-auto px-4`}
             >
-              我已阅读并同意《{document.title}》
+              {confirmLabel ?? `我已阅读并同意《${document.title}》`}
             </button>
           </div>
         </div>

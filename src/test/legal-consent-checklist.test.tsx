@@ -155,4 +155,45 @@ describe('LegalConsentChecklist', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(termsCheckbox.checked).toBe(false);
   });
+
+  it('reviews all unaccepted documents sequentially inside one modal flow', async () => {
+    mockDocuments(REGISTER_DOCS);
+    render(<ControlledRegisterChecklist />);
+
+    const batchButton = await waitFor(() =>
+      screen.getByRole('button', { name: '一键依次阅读并同意全部协议' }),
+    );
+    fireEvent.click(batchButton);
+
+    expect(screen.getByText('第 1 / 2 份协议')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '请仔细阅读《隐私政策》' })).toBeInTheDocument();
+
+    const scrollBody1 = screen.getByTestId('legal-modal-scroll-body');
+    Object.defineProperty(scrollBody1, 'scrollHeight', { value: 900, configurable: true });
+    Object.defineProperty(scrollBody1, 'clientHeight', { value: 300, configurable: true });
+    Object.defineProperty(scrollBody1, 'scrollTop', { value: 600, writable: true, configurable: true });
+    fireEvent.scroll(scrollBody1);
+
+    const nextBtn = screen.getByRole('button', { name: '同意《隐私政策》并继续阅读下一份' }) as HTMLButtonElement;
+    await waitFor(() => expect(nextBtn.disabled).toBe(false));
+    fireEvent.click(nextBtn);
+
+    await waitFor(() => expect(screen.getByText('第 2 / 2 份协议')).toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: '请仔细阅读《网站使用条款》' })).toBeInTheDocument();
+
+    const scrollBody2 = screen.getByTestId('legal-modal-scroll-body');
+    Object.defineProperty(scrollBody2, 'scrollHeight', { value: 900, configurable: true });
+    Object.defineProperty(scrollBody2, 'clientHeight', { value: 300, configurable: true });
+    Object.defineProperty(scrollBody2, 'scrollTop', { value: 600, writable: true, configurable: true });
+    fireEvent.scroll(scrollBody2);
+
+    const finalBtn = screen.getByRole('button', { name: '我已阅读并同意《网站使用条款》' }) as HTMLButtonElement;
+    await waitFor(() => expect(finalBtn.disabled).toBe(false));
+    fireEvent.click(finalBtn);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect((screen.getByRole('checkbox', { name: /隐私政策/ }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('checkbox', { name: /网站使用条款/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole('button', { name: '一键依次阅读并同意全部协议' })).not.toBeInTheDocument();
+  });
 });
