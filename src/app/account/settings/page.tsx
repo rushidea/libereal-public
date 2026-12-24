@@ -4,11 +4,12 @@ import { AccountRecordLoading, useAccountNotice } from '@/components/account/Acc
 import OtpCodeInput from '@/components/security/OtpCodeInput';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import { LoadingButton } from '@/components/ui/LoadingButton';
+import { StatusDot } from '@/components/ui/StatusDot';
 import Image from 'next/image';
 import { useState, useEffect, useLayoutEffect, useRef, type ChangeEvent } from 'react';
 import { signIn, useSession } from 'next-auth/react';
 import { signInWithWeChat } from '@/lib/wechat-sign-in';
-import { User, Mail, Phone, Shield, CheckCircle, Lock, AlertCircle, KeyRound } from 'lucide-react';
+import { User, Mail, Phone, CheckCircle, Lock, AlertCircle, KeyRound } from 'lucide-react';
 import SiteFooter from '@/components/SiteFooter';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
@@ -549,40 +550,33 @@ function AccountSettings() {
             <AccountSidebar activeKey="settings" />
             <div className="min-w-0 max-w-4xl flex-1">
           {notice && <div className="mb-4">{notice}</div>}
-          <div className="mb-4 libereal-panel rounded-brand-lg p-4">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <Shield className="text-[var(--brand-color-text-interactive)]" size={22} />
-                <div>
-                  <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">账户设置</h1>
-                  <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">修改您的个人信息</p>
-                </div>
-              </div>
-            </div>
-          </div>
+          <header className="mb-5 border-b border-[var(--brand-color-border)] pb-4 pt-1">
+            <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">账户设置</h1>
+            <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">修改您的个人信息</p>
+          </header>
 
-          <div className="libereal-panel rounded-brand-lg p-4 mb-6">
-            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-4 libereal-heading-balance">基本信息</h2>
+          <section className={`${uiSurfaces.panel} mb-6 rounded-brand-lg p-5`}>
+            <h2 className="mb-4 border-b border-[var(--brand-color-border)] pb-3 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">基本信息</h2>
             {googleLinkStatus === 'success' && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-success-text)]">
+              <div className="mb-4 flex items-center gap-2 rounded-brand border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-success-text)]">
                 <CheckCircle className="h-4 w-4 flex-shrink-0" />
                 <span>Google 账号已绑定。</span>
               </div>
             )}
             {googleLinkStatus === 'conflict' && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">
+              <div className="mb-4 flex items-center gap-2 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">
                 <AlertCircle className="h-4 w-4 flex-shrink-0" />
                 <span>该 Google 账号已绑定其他账户，或邮箱已被占用。</span>
               </div>
             )}
             {wechatLinkStatus === 'success' && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-success-text)]">
+              <div className="mb-4 flex items-center gap-2 rounded-brand border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-success-text)]">
                 <CheckCircle className="h-4 w-4 flex-shrink-0" />
                 <span>微信账号已绑定。</span>
               </div>
             )}
             {wechatLinkStatus === 'conflict' && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">
+              <div className="mb-4 flex items-center gap-2 rounded-brand border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)] dark:text-red-200">
                 <AlertCircle className="h-4 w-4 flex-shrink-0" />
                 <span>该微信账号已绑定其他账户。</span>
               </div>
@@ -595,22 +589,27 @@ function AccountSettings() {
                   <input
                     value={profile.name}
                     onChange={e => setProfile(profile => ({...profile, name: e.target.value }))}
-                    className="w-full pl-10 pr-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
+                    className="w-full pl-10 pr-4 py-2.5 border rounded-brand text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">邮箱</label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">邮箱</label>
+                  {!profile.placeholderEmail && (
+                    <StatusDot label={profile.emailVerified ? '已验证' : '未验证'} tone={profile.emailVerified ? 'success' : 'warning'} />
+                  )}
+                </div>
                 <div className="relative">
                   <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--brand-color-text-secondary)]" />
                   <input
                     value={profile.email}
                     disabled
-                    className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full pl-10 pr-4 rounded-xl text-[length:var(--type-body)]"
+                    className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full pl-10 pr-4 rounded-brand text-[length:var(--type-body)]"
                   />
                 </div>
                 {!profile.placeholderEmail && !profile.emailVerified && (
-                  <div className="mt-2 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
+                  <div className="mt-2 rounded-brand border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
                     <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)]">邮箱尚未验证。验证通过前，不能查看或确认使用该邮箱提交的询价和报价。</p>
                     <div className="mt-2 flex gap-2">
                       <label className="sr-only" htmlFor="settings-current-email-code">当前邮箱验证码</label>
@@ -637,14 +636,14 @@ function AccountSettings() {
                       setPhoneSmsCode('');
                       setProfile(profile => ({ ...profile, tel: e.target.value }));
                     }}
-                    className="w-full pl-10 pr-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
+                    className="w-full pl-10 pr-4 py-2.5 border rounded-brand text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)] tabular-nums"
                   />
                 </div>
                 <p className="mt-1.5 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
                   {profile.phoneVerified ? '手机号已验证。' : '手机号尚未验证。'}手机号一年内只能更改一次。
                 </p>
                 {showPhoneVerification && (
-                  <div className="mt-2 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
+                  <div className="mt-2 rounded-brand border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3">
                     {phoneChanged && !canChangePhoneByDate ? (
                       <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)]">当前账号一年内已更改过手机号，暂不能再次更改。</p>
                     ) : (
@@ -659,9 +658,9 @@ function AccountSettings() {
                   </div>
                 )}
               </div>
-              <div className="rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 mb-4">
-                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text)]">
-                  <span className="font-medium">机构层级、实验室和导师信息注册后锁定。</span>
+              <div className="rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] px-4 py-3 mb-4">
+                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
+                  <span className="font-medium text-[var(--brand-color-text)]">机构层级、实验室和导师信息注册后锁定。</span>
                   身份未设置或不在客户可选列表时，可以在此选择一次，选定后锁定。如需修改请联系客服。
                   手机号一年内可修改一次。
                 </p>
@@ -672,28 +671,28 @@ function AccountSettings() {
                     <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
                     {institutionLabels.name} <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                   </label>
-                  <input value={profile.institutionName} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
+                  <input value={profile.institutionName} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-brand pr-3 text-[length:var(--type-body)]" />
                 </div>
                 <div>
                   <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
                     <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
                     {institutionLabels.unit} <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                   </label>
-                  <input value={profile.institutionUnit} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
+                  <input value={profile.institutionUnit} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-brand pr-3 text-[length:var(--type-body)]" />
                 </div>
                 <div>
                   <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
                     <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
                     {institutionLabels.department} <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                   </label>
-                  <input value={profile.department} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
+                  <input value={profile.department} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-brand pr-3 text-[length:var(--type-body)]" />
                 </div>
                 <div>
                   <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
                     <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
                     {institutionLabels.facility} <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                   </label>
-                  <input value={profile.institutionFacility} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
+                  <input value={profile.institutionFacility} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-brand pr-3 text-[length:var(--type-body)]" />
                 </div>
               </div>
               <div className="mt-2">
@@ -701,7 +700,7 @@ function AccountSettings() {
                   <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
                   PI / 导师实验室 <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                 </label>
-                <input value={profile.piLab} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
+                <input value={profile.piLab} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-brand pr-3 text-[length:var(--type-body)]" />
               </div>
               {profile.affiliatedLab && (
                 <div className="mt-2">
@@ -709,7 +708,7 @@ function AccountSettings() {
                     <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
                     依托实验室 <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                   </label>
-                  <input value={profile.affiliatedLab} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
+                  <input value={profile.affiliatedLab} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-brand pr-3 text-[length:var(--type-body)]" />
                 </div>
               )}
               <div className="mt-4">
@@ -722,7 +721,7 @@ function AccountSettings() {
                     <select
                       value={isCustomerIdentityOption(identityChoice) ? identityChoice : ''}
                       onChange={(event) => setIdentityChoice(event.target.value)}
-                      className="w-full px-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
+                      className="w-full px-4 py-2.5 border rounded-brand text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                     >
                       <option value="">请选择身份</option>
                       {CUSTOMER_IDENTITY_OPTIONS.map((option) => (
@@ -736,7 +735,7 @@ function AccountSettings() {
                     )}
                   </>
                 ) : (
-                  <input value={profile.identity} disabled placeholder="如：教授、研究员、学生" className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
+                  <input value={profile.identity} disabled placeholder="如：教授、研究员、学生" className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-brand pr-3 text-[length:var(--type-body)]" />
                 )}
               </div>
               <div className="mt-2">
@@ -744,31 +743,31 @@ function AccountSettings() {
                   <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
                   导师姓名 <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                 </label>
-                <input value={profile.advisorName} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
+                <input value={profile.advisorName} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-brand pr-3 text-[length:var(--type-body)]" />
               </div>
               <div className="mt-2">
                 <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">
                   <Lock size={12} className="inline mr-1 text-[var(--brand-color-text)]" />
                   导师电话 <span className="text-[var(--brand-color-text)] text-[length:var(--type-meta)]">（锁定）</span>
                 </label>
-                <input value={profile.advisorPhone} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-xl pr-3 text-[length:var(--type-body)]" />
+                <input value={profile.advisorPhone} disabled className="libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] min-h-[44px] w-full rounded-brand pr-3 text-[length:var(--type-body)] tabular-nums" />
               </div>
             </div>
             <button
               onClick={handleSave}
               disabled={saving}
-              className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] rounded-xl font-medium hover:bg-[var(--brand-color-primary-active)]! disabled:opacity-50 transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]"
+              className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] rounded-brand font-medium hover:bg-[var(--brand-color-primary-active)]! disabled:opacity-50 transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]"
             >
               {saving ? '保存中...' : saved ? <><CheckCircle size={16} /> 已保存</> : '保存修改'}
             </button>
-          </div>
+          </section>
 
-          <div className="libereal-panel rounded-brand-lg p-4 mb-6">
-            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-4 libereal-heading-balance">登录方式</h2>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
+          <section className={`${uiSurfaces.panel} mb-6 rounded-brand-lg p-5`}>
+            <h2 className="mb-4 border-b border-[var(--brand-color-border)] pb-3 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">登录方式</h2>
+            <div className="divide-y divide-[var(--brand-color-border)] overflow-hidden rounded-brand border border-[var(--brand-color-border)]">
+              <div className="flex items-center justify-between gap-4 bg-[var(--brand-color-bg-container)] px-4 py-3">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--brand-color-bg-container)] border border-[var(--surface-border)]">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)]">
                     <Mail className="h-4 w-4 text-[var(--brand-color-text-secondary)]" />
                   </span>
                   <div>
@@ -776,14 +775,12 @@ function AccountSettings() {
                     <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{profile.hasPassword ? '已设置，可使用邮箱密码登录' : '未设置独立密码'}</p>
                   </div>
                 </div>
-                <span className={`text-[length:var(--type-meta)] font-medium ${profile.hasPassword ? 'text-[var(--brand-color-success-text)]' : 'text-[var(--brand-color-text-secondary)]'}`}>
-                  {profile.hasPassword ? '已启用' : '未启用'}
-                </span>
+                <StatusDot label={profile.hasPassword ? '已启用' : '未启用'} tone={profile.hasPassword ? 'success' : 'neutral'} />
               </div>
 
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
+              <div className="flex items-center justify-between gap-4 bg-[var(--brand-color-bg-container)] px-4 py-3">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--brand-color-bg-container)] border border-[var(--surface-border)]">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)]">
                     <svg className="h-4 w-4" viewBox="0 0 24 24">
                       <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
                       <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
@@ -801,13 +798,13 @@ function AccountSettings() {
                   onClick={() => handleLinkProvider('google')}
                   aria-label={profile.googleLinked ? 'Google已绑定' : '绑定Google'}
                   disabled={profile.googleLinked || linkingProvider === 'google'}
-                  className="rounded-lg bg-[var(--brand-color-primary)] px-4 py-2 font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-active)]! disabled:cursor-not-allowed disabled:opacity-60 min-h-[44px] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]"
+                  className={`min-h-[44px] min-w-[44px] rounded-brand px-4 py-2 text-[length:var(--type-button)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${profile.googleLinked ? uiSurfaces.button : uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
                 >
                   {profile.googleLinked ? '已绑定' : linkingProvider === 'google' ? '跳转中...' : '绑定'}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
+              <div className="flex items-center justify-between gap-4 bg-[var(--brand-color-bg-container)] px-4 py-3">
                 <div className="flex items-center gap-3">
                   <Image src="/images/wechat-logo.svg" alt="" width={28} height={28} className="h-9 w-9" />
                   <div>
@@ -820,26 +817,26 @@ function AccountSettings() {
                   onClick={() => handleLinkProvider('wechat')}
                   aria-label={profile.wechatLinked ? '微信已绑定' : '绑定微信'}
                   disabled={profile.wechatLinked || linkingProvider === 'wechat'}
-                  className="rounded-lg bg-[var(--brand-color-primary)] px-4 py-2 font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-active)]! disabled:cursor-not-allowed disabled:opacity-60 min-h-[44px] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]"
+                  className={`min-h-[44px] min-w-[44px] rounded-brand px-4 py-2 text-[length:var(--type-button)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${profile.wechatLinked ? uiSurfaces.button : uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
                 >
                   {profile.wechatLinked ? '已绑定' : linkingProvider === 'wechat' ? '跳转中...' : '绑定'}
                 </button>
               </div>
             </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--brand-color-primary-border)] bg-[var(--surface-muted)] px-4 py-3">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] px-4 py-3">
               <div>
                 <p className="text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">双因素认证</p>
                 <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">使用验证器为账户增加额外保护。</p>
               </div>
-              <a href="/account/security" className="inline-flex min-h-[44px] items-center rounded-lg border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-bg-container)] px-3 py-2 font-medium text-[var(--brand-color-text-interactive)] transition hover:bg-[var(--surface-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-color-focus-ring-readable)] focus:ring-offset-2 focus:ring-offset-[var(--brand-color-bg-container)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)]">
+              <a href="/account/security" className={`inline-flex min-h-[44px] items-center rounded-brand px-3 py-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}>
                 管理账户安全
               </a>
             </div>
-          </div>
+          </section>
 
-          <div className="libereal-panel rounded-brand-lg p-4 mb-6">
-            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 libereal-heading-balance">个人展示信息</h2>
-            <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-4">仅用于您本人账户内展示昵称与头像；提交公开的科研经验或配方经管理员审核后仅以匿名形式发布，不会对外展示您的姓名、微信昵称或头像。</p>
+          <section className={`${uiSurfaces.panel} mb-6 rounded-brand-lg p-5`}>
+            <h2 className="mb-2 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">个人展示信息</h2>
+            <p className="mb-4 border-b border-[var(--brand-color-border)] pb-3 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">仅用于您本人账户内展示昵称与头像；提交公开的科研经验或配方经管理员审核后仅以匿名形式发布，不会对外展示您的姓名、微信昵称或头像。</p>
             <div className="space-y-4">
               <div>
                 <label className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">微信昵称</label>
@@ -847,7 +844,7 @@ function AccountSettings() {
                   value={profile.wechatNickname}
                   onChange={e => setProfile(profile => ({...profile, wechatNickname: e.target.value }))}
                   placeholder="您希望显示的昵称"
-                  className="w-full px-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
+                  className="w-full px-4 py-2.5 border rounded-brand text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                 />
               </div>
               <div className="flex items-center gap-4">
@@ -866,7 +863,7 @@ function AccountSettings() {
                   )}
                 </div>
                 <div>
-                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-[var(--brand-color-primary-border)] bg-[var(--surface-muted)] px-3 py-2 font-medium text-[var(--brand-color-text-interactive)] transition hover:bg-[var(--surface-hover)] min-h-[44px] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">
+                  <label className={`inline-flex min-h-[44px] cursor-pointer items-center rounded-brand px-3 py-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}>
                     本地更换头像
                     <input type="file" accept="image/*" onChange={handleAvatarChange} className="sr-only min-h-[44px]" />
                   </label>
@@ -877,19 +874,19 @@ function AccountSettings() {
             <button
               onClick={handleSave}
               disabled={saving}
-              className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] rounded-xl font-medium hover:bg-[var(--brand-color-primary-active)]! disabled:opacity-50 transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]"
+              className="mt-6 w-full flex items-center justify-center gap-2 py-2.5 bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] rounded-brand font-medium hover:bg-[var(--brand-color-primary-active)]! disabled:opacity-50 transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]"
             >
               {saving ? '保存中...' : saved ? <><CheckCircle size={16} /> 已保存</> : '保存个人展示信息'}
             </button>
-          </div>
+          </section>
 
           {!profile.hasPassword && (
-            <div className="libereal-panel rounded-brand-lg p-4 mb-6">
-              <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 flex items-center gap-2 libereal-heading-balance">
+            <section className={`${uiSurfaces.panel} mb-6 rounded-brand-lg p-5`}>
+              <h2 className="mb-2 flex items-center gap-2 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">
                 <KeyRound size={16} className="text-[var(--brand-color-text-secondary)]" />
                 设置邮箱与密码
               </h2>
-              <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-4">
+              <p className="mb-4 border-b border-[var(--brand-color-border)] pb-3 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">
                 {profile.placeholderEmail
                   ? '您当前使用第三方登录。请先验证真实邮箱，验证通过后邮箱才会生效，然后即可使用邮箱密码登录。'
                   : '设置独立密码后，除第三方登录外也可使用邮箱密码登录。'}
@@ -905,7 +902,7 @@ function AccountSettings() {
                         value={credentialForm.email}
                         onChange={e => setCredentialForm(form => ({ ...form, email: e.target.value }))}
                         placeholder="you@institution.edu.cn"
-                        className="w-full pl-10 pr-4 py-2.5 border rounded-xl text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
+                        className="w-full pl-10 pr-4 py-2.5 border rounded-brand text-[var(--brand-color-text)] min-h-[44px] libereal-input placeholder:text-[var(--brand-color-text-placeholder-readable)] text-[length:var(--type-body)]"
                       />
                     </div>
                     <div className="mt-2 flex gap-2">
@@ -934,12 +931,12 @@ function AccountSettings() {
                 </p>
               )}
               <LoadingButton onClick={() => void handleSetPassword()} loading={credentialSaving} loadingLabel="正在设置密码" disabled={!credentialForm.password || !credentialForm.confirmPassword || (profile.placeholderEmail && (!credentialForm.email || credentialForm.emailCode.length !== 6))} className={`mt-6 w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>设置邮箱与密码</LoadingButton>
-            </div>
+            </section>
           )}
 
           {profile.hasPassword && (
-          <div className="libereal-panel rounded-brand-lg p-4">
-            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-4 flex items-center gap-2 libereal-heading-balance">
+          <section className={`${uiSurfaces.panel} rounded-brand-lg p-5`}>
+            <h2 className="mb-4 flex items-center gap-2 border-b border-[var(--brand-color-border)] pb-3 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">
               <Lock size={16} className="text-[var(--brand-color-text-secondary)]" />
               修改密码
             </h2>
@@ -967,11 +964,11 @@ function AccountSettings() {
               </p>
             )}
               <LoadingButton onClick={() => void handlePasswordChange()} loading={passwordSaving} loadingLabel="正在修改密码" className={`mt-6 w-full ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>修改密码</LoadingButton>
-          </div>
+          </section>
           )}
 
-          <div className="libereal-panel rounded-brand-lg p-4 mt-6">
-            <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] mb-2 flex items-center gap-2 libereal-heading-balance">
+          <section className={`${uiSurfaces.panel} mt-6 rounded-brand-lg p-5`}>
+            <h2 className="mb-2 flex items-center gap-2 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">
               <Mail size={16} className="text-[var(--brand-color-text-secondary)]" />
               账号注销与个人信息删除
             </h2>
@@ -980,13 +977,15 @@ function AccountSettings() {
               <span className="font-medium text-[var(--brand-color-text)]">legal@libereal.cn</span>{' '}
               申请注销账号并删除或匿名化处理您的账户个人资料；我们将在核验身份后 15 个工作日内完成处理。依据《电子商务法》及国家财税规定，已成交订单、合同快照及发票档案需自交易完成之日起依法保存不少于 3 年，到期后统一删除或彻底匿名化。
             </p>
-            <a
-              href="mailto:legal@libereal.cn?subject=%E8%B4%A6%E5%8F%B7%E6%B3%A8%E9%94%80%E4%B8%8E%E4%B8%AA%E4%BA%BA%E4%BF%A1%E6%81%AF%E5%88%A0%E9%99%A4%E7%94%B3%E8%AF%B7"
-              className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-brand px-4 py-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
-            >
-              发送账号注销 / 删除申请邮件（legal@libereal.cn）
-            </a>
-          </div>
+            <div className="border-t border-[var(--brand-color-border)] pt-4">
+              <a
+                href="mailto:legal@libereal.cn?subject=%E8%B4%A6%E5%8F%B7%E6%B3%A8%E9%94%80%E4%B8%8E%E4%B8%AA%E4%BA%BA%E4%BF%A1%E6%81%AF%E5%88%A0%E9%99%A4%E7%94%B3%E8%AF%B7"
+                className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-brand border border-[var(--brand-color-error-border)] px-4 py-2 text-[length:var(--type-button)] font-medium text-[var(--brand-color-error-text)] transition-colors hover:bg-[var(--brand-color-error-bg)] dark:text-red-200 ${uiSurfaces.focusRing}`}
+              >
+                发送账号注销 / 删除申请邮件（legal@libereal.cn）
+              </a>
+            </div>
+          </section>
             </div>
           </div>
         </div>

@@ -9,9 +9,7 @@ import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   KeyRound,
-  LockKeyhole,
   RefreshCw,
-  ShieldCheck,
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import { AccountRecordLoading, useAccountConfirmation, useAccountNotice } from '@/components/account/AccountRecordState';
@@ -24,6 +22,7 @@ import SecurityStepUpDialog, { PasswordInput } from '@/components/security/Secur
 import { LoadingButton } from '@/components/ui/LoadingButton';
 import { SecretField } from '@/components/ui/SecretField';
 import { ClipboardButton } from '@/components/ui/ClipboardButton';
+import { StatusDot } from '@/components/ui/StatusDot';
 import OtpCodeInput from '@/components/security/OtpCodeInput';
 
 type MfaStatus = {
@@ -648,15 +647,10 @@ function AccountSecurity({ viewer }: { viewer: string }) {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
             <AccountSidebar activeKey="security" />
             <div className="min-w-0 max-w-4xl flex-1">
-          <section className="mb-6 rounded-brand-lg libereal-panel p-5">
-            <div className="flex items-start gap-3">
-              <ShieldCheck className="mt-0.5 text-[var(--brand-color-text-interactive)]" size={24} aria-hidden="true" />
-              <div>
-                <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">账户安全</h1>
-                <p className="mt-1 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">使用验证器为登录增加一层保护。恢复码只显示一次，请保存到安全位置。</p>
-              </div>
-            </div>
-          </section>
+          <header className="mb-5 border-b border-[var(--brand-color-border)] pb-4 pt-1">
+            <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">账户安全</h1>
+            <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">使用验证器为登录增加一层保护。恢复码只显示一次，请保存到安全位置。</p>
+          </header>
 
           {notice && <div className="mb-6">{notice}</div>}
           {confirmation}
@@ -665,33 +659,30 @@ function AccountSecurity({ viewer }: { viewer: string }) {
             <AccountRecordLoading inline shape="detail" message="正在读取账户安全状态…" />
           ) : status && (
             <div className="flex flex-col">
-              <section className="mb-6 rounded-brand-lg libereal-panel p-5">
+              <section className={`${uiSurfaces.panel} mb-6 rounded-brand-lg p-5`}>
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="flex items-start gap-3">
-                    <LockKeyhole className={`mt-0.5 ${status.enabled ? 'text-[var(--brand-color-success-text)]' : uiSurfaces.textSecondary}`} size={22} aria-hidden="true" />
-                    <div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">验证器应用</h2>
-                      <p className="mt-1 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">
-                        {status.enabled ? '已启用。密码、Google、微信和小程序登录都会要求验证。' : '尚未启用。可使用 Google Authenticator、Microsoft Authenticator、腾讯身份验证器、Apple 密码、Authy、1Password 或 Bitwarden 等验证器应用。'}
-                      </p>
+                      <StatusDot label={status.enabled ? '已启用' : '未启用'} tone={status.enabled ? 'success' : 'neutral'} />
                     </div>
+                    <p className="mt-1 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">
+                      {status.enabled ? '已启用。密码、Google、微信和小程序登录都会要求验证。' : '尚未启用。可使用 Google Authenticator、Microsoft Authenticator、腾讯身份验证器、Apple 密码、Authy、1Password 或 Bitwarden 等验证器应用。'}
+                    </p>
                   </div>
-                  <span className={`rounded-full px-3 py-1 text-[length:var(--type-meta)] font-medium ${status.enabled ? 'bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]' : 'bg-[var(--surface-muted)] text-[var(--brand-color-text-secondary)]'}`}>
-                    {status.enabled ? '已启用' : '未启用'}
-                  </span>
                 </div>
 
                 {!mfaAvailable ? (
-                  <p className="mt-5 rounded-xl border border-dashed border-[var(--surface-border)] px-4 py-5 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">双因素认证功能当前未开放。</p>
+                  <p className="mt-5 rounded-brand border border-dashed border-[var(--brand-color-border)] px-4 py-5 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">双因素认证功能当前未开放。</p>
                 ) : status.enabled ? (
-                  <div className="mt-5 grid gap-3 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)] sm:grid-cols-2">
-                    <div className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
-                      <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">启用时间</p>
-                      <p className="mt-1 font-medium text-[var(--brand-color-text)]"><span className="tabular-nums">{formatDate(status.confirmedAt)}</span></p>
+                  <div className="mt-5 grid grid-cols-1 divide-y divide-[var(--brand-color-border)] overflow-hidden rounded-brand border border-[var(--brand-color-border)] bg-[var(--surface-muted)] text-[length:var(--type-card-body)] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+                    <div className="px-4 py-3">
+                      <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">启用时间</p>
+                      <p className="mt-1 font-medium text-[var(--brand-color-text)] tabular-nums">{formatDate(status.confirmedAt)}</p>
                     </div>
-                    <div className="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
-                      <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">最近验证</p>
-                      <p className="mt-1 font-medium text-[var(--brand-color-text)]"><span className="tabular-nums">{formatDate(status.lastVerifiedAt)}</span></p>
+                    <div className="px-4 py-3">
+                      <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">最近验证</p>
+                      <p className="mt-1 font-medium text-[var(--brand-color-text)] tabular-nums">{formatDate(status.lastVerifiedAt)}</p>
                     </div>
                   </div>
                 ) : (
@@ -705,25 +696,28 @@ function AccountSecurity({ viewer }: { viewer: string }) {
                 )}
 
                 {status.enabled && (
-                  <div className="mt-5 flex flex-wrap gap-3 border-t border-[var(--surface-border)] pt-4">
-                    <button type="button" onClick={() => requestStepUp('recovery_codes', regenerateRecoveryCodes)} disabled={working} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--surface-border)] bg-[var(--brand-color-bg-container)] px-4 py-2.5 font-medium text-[var(--brand-color-text)] transition hover:border-[var(--brand-color-primary-border-hover)] hover:text-[var(--brand-color-text-interactive-hover)] disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-[var(--brand-color-focus-ring-readable)] focus:ring-offset-2 focus:ring-offset-[var(--brand-color-bg-container)] text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]">
-                      <RefreshCw size={16} />
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-border)] pt-4">
+                    <button
+                      type="button"
+                      onClick={() => requestStepUp('recovery_codes', regenerateRecoveryCodes)}
+                      disabled={working}
+                      className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-brand px-4 py-2 text-[length:var(--type-button)] font-medium disabled:opacity-60 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                    >
+                      <RefreshCw size={15} />
                       重新生成恢复码
                     </button>
-                  </div>
-                )}
-                {status.enabled && (
-                  <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--surface-border)] pt-4">
-                    <LoadingButton loading={working} loadingLabel="正在更新双因素认证" onClick={confirmDisableMfa} className={`${uiSurfaces.buttonDanger} dark:text-red-200! hover:bg-[var(--brand-color-error-bg)]!`}>
-                      关闭双因素认证
-                    </LoadingButton>
-                    <p className={`text-[length:var(--type-meta)] ${uiSurfaces.textSecondary}`}>关闭后，现有恢复码会立即失效。</p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <p className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>关闭后，现有恢复码会立即失效。</p>
+                      <LoadingButton loading={working} loadingLabel="正在更新双因素认证" onClick={confirmDisableMfa} className={`${uiSurfaces.buttonDanger} dark:text-red-200! hover:bg-[var(--brand-color-error-bg)]!`}>
+                        关闭双因素认证
+                      </LoadingButton>
+                    </div>
                   </div>
                 )}
               </section>
 
               {!setup && recoveryCodes.length > 0 && (
-                <section className="mb-6 rounded-brand-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-5 shadow-sm" role="alert">
+                <section className="mb-6 rounded-brand-lg border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-5" role="alert">
                   <h2 className="flex items-center gap-2 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance"><AlertCircle size={18} />立即保存恢复码</h2>
                   <p className="mt-2 text-[length:var(--type-body)] text-[var(--brand-color-text)]">每个恢复码只能使用一次。离开此页面后不会再次显示，请不要把它们发送给任何人。</p>
                   <div className="mt-4 space-y-2 tabular-nums">
@@ -736,12 +730,12 @@ function AccountSecurity({ viewer }: { viewer: string }) {
               )}
 
               {setup && (
-                <section className="mb-6 rounded-brand-lg border border-[var(--brand-color-primary-border)] bg-[var(--surface-muted)] p-5 shadow-sm">
+                <section className="mb-6 rounded-brand-lg border border-[var(--brand-color-primary-border)] bg-[var(--surface-muted)] p-5">
                   <h2 className="flex items-center gap-2 text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance"><KeyRound size={18} className="text-[var(--brand-color-text-interactive)]" />绑定验证器应用</h2>
                   <p className="mt-2 text-[length:var(--type-body)] text-[var(--brand-color-text)]">使用验证器应用扫描二维码，然后输入应用生成的 6 位验证码完成绑定。</p>
                   <div className="mt-4 space-y-3">
-                    <div className="flex flex-col items-center gap-3 rounded-xl border border-[var(--brand-color-primary-border)] bg-[var(--brand-color-bg-container)] p-4 sm:flex-row sm:items-start">
-                      <div className="flex aspect-square w-[220px] max-w-full shrink-0 items-center justify-center rounded-lg border border-[var(--surface-border)] bg-[var(--brand-color-bg-container)] p-2" aria-live="polite">
+                    <div className="flex flex-col items-center gap-3 rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-4 sm:flex-row sm:items-start">
+                      <div className="flex aspect-square w-[220px] max-w-full shrink-0 items-center justify-center rounded-brand border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)] p-2" aria-live="polite">
                         {qrCodeUrl ? (
                           <Image src={qrCodeUrl} alt="扫描以添加验证器" width={204} height={204} unoptimized className="h-auto max-w-full" />
                         ) : (
@@ -768,20 +762,20 @@ function AccountSecurity({ viewer }: { viewer: string }) {
               )}
 
               {passkeyEnabled && (
-              <section className="mb-6 rounded-brand-lg libereal-panel p-5">
-                <div className="flex flex-wrap items-start justify-between gap-4">
+              <section className={`${uiSurfaces.panel} mb-6 rounded-brand-lg p-5`}>
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--brand-color-border)] pb-4">
                   <div>
                     <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">通行密钥</h2>
-                    <p className="mt-1 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">使用设备生物识别或系统密钥登录。添加和删除通行密钥前，需要再次确认身份。</p>
+                    <p className="mt-1 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">使用设备生物识别或系统密钥登录。添加和删除通行密钥前，需要再次确认身份。</p>
                   </div>
-                  <LoadingButton loading={passkeyWorking} loadingLabel="正在添加通行密钥" onClick={() => requestStepUp('passkey_add', registerPasskey)} className={uiSurfaces.buttonSecondary}>添加通行密钥</LoadingButton>
+                  <LoadingButton loading={passkeyWorking} loadingLabel="正在添加通行密钥" onClick={() => requestStepUp('passkey_add', registerPasskey)} className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>添加通行密钥</LoadingButton>
                 </div>
                 {passkeys.length === 0 ? (
-                  <p className="mt-4 rounded-xl border border-dashed border-[var(--surface-border)] px-4 py-4 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">尚未添加通行密钥。</p>
+                  <p className="mt-4 rounded-brand border border-dashed border-[var(--brand-color-border)] px-4 py-4 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">尚未添加通行密钥。</p>
                 ) : (
-                  <div className="mt-4 space-y-2">
+                  <div className="mt-4 divide-y divide-[var(--brand-color-border)] overflow-hidden rounded-brand border border-[var(--brand-color-border)]">
                     {passkeys.map((passkey) => (
-                      <div key={passkey.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3">
+                      <div key={passkey.id} className="flex flex-wrap items-center justify-between gap-3 bg-[var(--brand-color-bg-container)] px-4 py-3">
                         {editingPasskeyId === passkey.id ? (
                           <form className="w-full min-w-0" aria-busy={passkeyWorking} onSubmit={(event) => { event.preventDefault(); void savePasskeyName(passkey); }} onKeyDown={(event) => { if (event.key === 'Escape' && !passkeyWorking) cancelRenamePasskey(); }}>
                             <label htmlFor={`passkey-name-${passkey.id}`} className={`block text-[length:var(--type-body)] ${uiSurfaces.titleText}`}>通行密钥名称</label>
@@ -793,8 +787,8 @@ function AccountSecurity({ viewer }: { viewer: string }) {
                           </form>
                         ) : (
                           <div className="min-w-0">
-                            <p className="truncate text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)]">{passkey.name || '通行密钥'}</p>
-                            <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">添加于 {formatDate(passkey.createdAt)}{passkey.lastUsedAt ? ` · 最近使用 ${formatDate(passkey.lastUsedAt)}` : ''}</p>
+                            <p className="truncate text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">{passkey.name || '通行密钥'}</p>
+                            <p className="mt-0.5 tabular-nums text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">添加于 {formatDate(passkey.createdAt)}{passkey.lastUsedAt ? ` · 最近使用 ${formatDate(passkey.lastUsedAt)}` : ''}</p>
                           </div>
                         )}
                         {editingPasskeyId !== passkey.id && (
@@ -809,24 +803,18 @@ function AccountSecurity({ viewer }: { viewer: string }) {
                 )}
               </section>)}
 
-              <section className="mb-6 rounded-brand-lg libereal-panel p-5">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">会话、设备与安全活动</h2>
-                    <p className="mt-1 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">查看登录设备、最近活动和登录地址。</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={revokeOtherSessions} disabled={securityWorking} className="min-h-[44px] rounded-lg border border-[var(--surface-border)] bg-[var(--brand-color-bg-container)] px-3 py-2 font-medium text-[var(--brand-color-text)] transition hover:border-[var(--brand-color-primary-border-hover)] hover:text-[var(--brand-color-text-interactive-hover)] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]">退出其他设备</button>
-                    <button type="button" onClick={revokeAllSessions} disabled={securityWorking} className="min-h-[44px] rounded-lg border border-[var(--brand-color-error-border)] bg-[var(--brand-color-bg-container)] px-3 py-2 font-medium text-[var(--brand-color-error-text)] dark:text-red-200 transition hover:bg-[var(--brand-color-error-bg)] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] text-[length:var(--type-button)] min-w-[44px]">退出全部设备</button>
-                  </div>
+              <section className={`${uiSurfaces.panel} mb-6 rounded-brand-lg p-5`}>
+                <div className="border-b border-[var(--brand-color-border)] pb-4">
+                  <h2 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">会话、设备与安全活动</h2>
+                  <p className="mt-1 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">查看登录设备、最近活动和登录地址。</p>
                 </div>
 
                 {securityLoading ? (
                   <div className="mt-5"><AccountRecordLoading inline shape="table" message="正在读取会话与设备…" /></div>
                 ) : (
                   <>
-                    <div className="mt-5 divide-y tabular-nums divide-[var(--surface-border)] rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)]">
-                        <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,6rem)] gap-4 px-4 py-2.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)] sm:grid">
+                    <div className="mt-4 divide-y tabular-nums divide-[var(--brand-color-border)] overflow-hidden rounded-brand border border-[var(--brand-color-border)]">
+                        <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,6rem)] gap-4 bg-[var(--surface-muted)] px-4 py-2.5 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-secondary)] sm:grid">
                           <span>活动</span>
                           <span>时间</span>
                           <span>IP 地址</span>
@@ -834,21 +822,27 @@ function AccountSecurity({ viewer }: { viewer: string }) {
                           <span>操作</span>
                         </div>
                         {securityActivityRows.length === 0 ? (
-                          <p className="px-4 py-5 text-[length:var(--type-body)] text-[var(--brand-color-text-secondary)]">暂无会话或安全活动记录。</p>
+                          <p className="px-4 py-5 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">暂无会话或安全活动记录。</p>
                         ) : securityActivityRows.map((row) => (
-                          <div key={row.id} className="grid grid-cols-2 items-start gap-x-4 gap-y-2 px-4 py-3 text-[length:var(--type-body)] sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,6rem)] sm:items-center sm:gap-4">
+                          <div key={row.id} className="grid grid-cols-2 items-start gap-x-4 gap-y-2 bg-[var(--brand-color-bg-container)] px-4 py-3 text-[length:var(--type-card-body)] sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,6rem)] sm:items-center sm:gap-4">
                             <div className="min-w-0 font-medium text-[var(--brand-color-text)]">
                               <span className="mb-0.5 block text-[length:var(--type-card-meta)] font-normal text-[var(--brand-color-text-secondary)] sm:hidden">活动</span>
-                              {row.label}
-                              {row.detail && <span className="ml-2 text-[length:var(--type-meta)] font-normal text-[var(--brand-color-text-secondary)]">{row.detail}</span>}
+                              <div className="flex flex-wrap items-center gap-2">
+                                {row.session?.current ? (
+                                  <StatusDot label="当前会话" tone="success" />
+                                ) : (
+                                  <span>{row.label}</span>
+                                )}
+                                {row.detail && <span className="text-[length:var(--type-card-meta)] font-normal text-[var(--brand-color-text-secondary)]">{row.detail}</span>}
+                              </div>
                             </div>
-                            <span className="min-w-0 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] break-words tabular-nums"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">时间</span>{formatDate(row.occurredAt)}</span>
-                            <span className="min-w-0 break-words text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">IP 地址</span>{row.ip || '未记录'}</span>
-                            <span className="min-w-0 break-words text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]" title={row.device}><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">设备</span>{row.device}</span>
+                            <span className="min-w-0 break-words tabular-nums text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">时间</span>{formatDate(row.occurredAt)}</span>
+                            <span className="min-w-0 break-words text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">IP 地址</span>{row.ip || '未记录'}</span>
+                            <span className="min-w-0 break-words text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]" title={row.device}><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">设备</span>{row.device}</span>
                             <span className="col-span-2 flex items-center justify-end sm:col-span-1 sm:justify-start">
                               <span className="mr-2 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">操作</span>
                               {row.session && !row.session.current ? (
-                                <button type="button" onClick={() => revokeSession(row.session!)} disabled={securityWorking} className="min-h-[44px] rounded-lg px-2 py-1 font-medium text-[var(--brand-color-error-text)] dark:text-red-200 transition hover:bg-[var(--brand-color-error-bg)] disabled:opacity-60 text-[length:var(--type-button)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)] min-w-[44px]">退出</button>
+                                <button type="button" onClick={() => revokeSession(row.session!)} disabled={securityWorking} className="min-h-[44px] min-w-[44px] rounded-brand px-2 py-1 text-[length:var(--type-button)] font-medium text-[var(--brand-color-error-text)] transition hover:bg-[var(--brand-color-error-bg)] disabled:opacity-60 dark:text-red-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]">退出</button>
                               ) : '—'}
                             </span>
                           </div>
@@ -856,10 +850,10 @@ function AccountSecurity({ viewer }: { viewer: string }) {
                     </div>
 
                     {securityDevices.length > 0 && (
-                      <div className="mt-5 border-t border-[var(--surface-border)] pt-5">
+                      <div className="mt-5 border-t border-[var(--brand-color-border)] pt-5">
                         <h3 className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">设备管理</h3>
-                        <div className="mt-3 divide-y tabular-nums divide-[var(--surface-border)] rounded-xl border border-[var(--surface-border)]">
-                            <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.55fr)_minmax(0,11rem)] gap-4 bg-[var(--surface-muted)] px-4 py-2.5 text-[length:var(--type-meta)] font-medium text-[var(--brand-color-text-secondary)] sm:grid">
+                        <div className="mt-3 divide-y tabular-nums divide-[var(--brand-color-border)] overflow-hidden rounded-brand border border-[var(--brand-color-border)]">
+                            <div className="hidden grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.55fr)_minmax(0,11rem)] gap-4 bg-[var(--surface-muted)] px-4 py-2.5 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-secondary)] sm:grid">
                               <span>设备</span>
                               <span>最近活动</span>
                               <span>IP 地址</span>
@@ -867,11 +861,11 @@ function AccountSecurity({ viewer }: { viewer: string }) {
                               <span>操作</span>
                             </div>
                             {securityDevices.map((device) => (
-                              <div key={device.id} className="grid grid-cols-2 items-start gap-x-4 gap-y-2 px-4 py-3 text-[length:var(--type-body)] sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.55fr)_minmax(0,11rem)] sm:items-center sm:gap-4">
+                              <div key={device.id} className="grid grid-cols-2 items-start gap-x-4 gap-y-2 bg-[var(--brand-color-bg-container)] px-4 py-3 text-[length:var(--type-card-body)] sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.55fr)_minmax(0,11rem)] sm:items-center sm:gap-4">
                                 <span className="min-w-0 break-words font-medium text-[var(--brand-color-text)]" title={device.name || undefined}><span className="mb-0.5 block text-[length:var(--type-card-meta)] font-normal text-[var(--brand-color-text-secondary)] sm:hidden">设备</span>{device.name || [device.browser, device.operatingSystem].filter(Boolean).join(' · ') || '未知设备'}</span>
-                                <span className="min-w-0 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] break-words tabular-nums"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">最近活动</span>{formatDate(device.lastSeenAt)}</span>
-                                <span className="min-w-0 break-words text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">IP 地址</span>{device.ip || '未记录'}</span>
-                                <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">会话</span><span className="tabular-nums">{device.sessionCount}</span></span>
+                                <span className="min-w-0 break-words tabular-nums text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">最近活动</span>{formatDate(device.lastSeenAt)}</span>
+                                <span className="min-w-0 break-words text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">IP 地址</span>{device.ip || '未记录'}</span>
+                                <span className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]"><span className="mb-0.5 block text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">会话</span><span className="tabular-nums">{device.sessionCount}</span></span>
                                 <div className="col-span-2 flex flex-wrap items-center justify-end gap-1 sm:col-span-1 sm:justify-start">
                                   <span className="mr-1 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] sm:hidden">操作</span>
                                   {editingDeviceId === device.id ? (
@@ -897,6 +891,28 @@ function AccountSecurity({ viewer }: { viewer: string }) {
                     )}
                   </>
                 )}
+
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--brand-color-border)] pt-4">
+                  <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">若怀疑账号密码泄露，建议先修改密码再执行全端退出。</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={revokeOtherSessions}
+                      disabled={securityWorking}
+                      className={`min-h-[44px] min-w-[44px] rounded-brand px-3.5 py-2 text-[length:var(--type-button)] font-medium disabled:opacity-60 ${uiSurfaces.buttonSecondary} ${uiSurfaces.focusRing}`}
+                    >
+                      退出其他设备
+                    </button>
+                    <button
+                      type="button"
+                      onClick={revokeAllSessions}
+                      disabled={securityWorking}
+                      className={`min-h-[44px] min-w-[44px] rounded-brand border border-[var(--brand-color-error-border)] px-3.5 py-2 text-[length:var(--type-button)] font-medium text-[var(--brand-color-error-text)] transition hover:bg-[var(--brand-color-error-bg)] disabled:opacity-60 dark:text-red-200 ${uiSurfaces.focusRing}`}
+                    >
+                      退出全部设备
+                    </button>
+                  </div>
+                </div>
               </section>
 
             </div>
