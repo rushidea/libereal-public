@@ -114,15 +114,18 @@ export default function ProductListRow({
   const showDiscount = !hasMultipleVariants && Boolean(listPrice && listPrice > effectivePrice);
   const discountPct = showDiscount ? Math.round((1 - effectivePrice / listPrice!) * 100) : 0;
   const isPromotionDensity = density === 'promotion';
+  const appTags = (product.applications ?? []).filter(Boolean).slice(0, 3);
+  const reactivitySummary = product.speciesReactivity?.trim()
+    || (product.reactivity?.filter(Boolean).slice(0, 3).join(' / ') ?? '');
 
   return (
-    <article className={`group relative transition-colors hover:bg-[var(--surface-hover)] ${isPromotionDensity ? 'promotion-sku-row' : 'px-5 py-4 sm:px-6 sm:py-5'}`}>
+    <article className={`group relative transition-colors hover:bg-[var(--surface-hover)] ${isPromotionDensity ? 'promotion-sku-row' : 'px-5 py-4 sm:px-6 sm:py-4'}`}>
       <div className="absolute left-0 top-1/2 h-8 w-0.5 -translate-y-1/2 rounded-[var(--brand-border-radius-pill)] bg-[var(--brand-color-primary)] opacity-0 transition-opacity group-hover:opacity-100" />
 
       <div className={`flex flex-col ${isPromotionDensity ? 'gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_8rem_7.75rem] lg:items-center lg:gap-4' : 'gap-4 sm:flex-row sm:items-center sm:justify-between'}`}>
         <div className="flex min-w-0 flex-1 items-start gap-3">
           {showThumbnail ? (
-            <div className={`relative flex aspect-[4/3] w-20 shrink-0 items-center justify-center overflow-hidden rounded-[var(--brand-border-radius)] sm:w-24 ${uiSurfaces.bgContainer}`}>
+            <div className={`relative flex aspect-[4/3] w-20 shrink-0 items-center justify-center overflow-hidden rounded-[var(--brand-border-radius)] border border-[var(--brand-color-hairline)] sm:w-24 ${uiSurfaces.bgContainer}`}>
               <ProductImage
                 product={product}
                 alt={getProductImageAlt(product)}
@@ -145,15 +148,36 @@ export default function ProductListRow({
               {product.name}
             </Link>
 
-            <div className={`flex flex-wrap items-center ${isPromotionDensity ? 'mt-1 gap-x-2 gap-y-1' : 'mt-2 gap-2'}`}>
+            <div className={`flex flex-wrap items-center ${isPromotionDensity ? 'mt-1 gap-x-2 gap-y-1' : 'mt-1.5 gap-x-2 gap-y-1'}`}>
+              <span className={`text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textSecondary}`}>
+                {product.brand}
+              </span>
+              <span aria-hidden="true" className="text-[var(--brand-color-text-quaternary)]">·</span>
               <span className={`${uiSurfaces.badge} min-h-0 min-w-0 px-2 py-0.5 font-mono text-[length:var(--type-card-meta)] tabular-nums tracking-wide ${uiSurfaces.textInteractive}`}>
                 {displayCatalog}
               </span>
-              {displaySpec ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>{displaySpec}</span> : null}
+              {displaySpec ? <span className={`text-[length:var(--type-card-meta)] tabular-nums ${uiSurfaces.textSecondary}`}>{displaySpec}</span> : null}
               {hasMultipleVariants ? <span className={`text-[length:var(--type-card-meta)] ${uiSurfaces.textSecondary}`}>多规格</span> : null}
               {showDiscount ? <span className={`${uiSurfaces.badgeSuccess} min-h-0 px-2 py-0.5 text-[length:var(--type-card-meta)] font-medium tabular-nums tracking-wide`}>省 {discountPct}%</span> : null}
               <PriceTraceCode itemKey={`row:${displayCatalog || product.id}`} />
             </div>
+            {!isPromotionDensity && (appTags.length > 0 || reactivitySummary) ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {appTags.map((app) => (
+                  <span
+                    key={app}
+                    className="inline-flex items-center rounded-[var(--brand-border-radius-sm)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--brand-color-text-secondary)]"
+                  >
+                    {app}
+                  </span>
+                ))}
+                {reactivitySummary ? (
+                  <span className="inline-flex max-w-full truncate items-center rounded-[var(--brand-border-radius-sm)] border border-[var(--brand-color-hairline)] bg-[var(--brand-color-bg-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--brand-color-text-secondary)]">
+                    {reactivitySummary}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
             {showFulfillment ? (
               <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--type-card-meta)]" aria-label={[fulfillment.label, fulfillment.detail].filter(Boolean).join('，')}>
                 <StatusDot label={fulfillment.label} tone={fulfillment.tone} />
