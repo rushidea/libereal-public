@@ -12,6 +12,8 @@ export const SEARCH_INDEX_SCHEMA_VERSION = 'fts5-v2';
 
 const SMALL_CATALOG_SYNC_THRESHOLD = 5_000;
 const INCREMENTAL_SYNC_COOLDOWN_MS = 60_000;
+const INCREMENTAL_SYNC_PAGE_SIZE = 500;
+const INCREMENTAL_SYNC_MAX_PAGES = 10;
 const STAT_CHECK_COOLDOWN_MS = 1_000;
 const SQLITE_BUSY_TIMEOUT_MS = 5_000;
 
@@ -191,6 +193,7 @@ export function rebuildSearchIndexAtomic(options: {
     let totalProducts = 0;
     let casEnrichedProducts = 0;
     let maxUpdatedAt = '';
+    let maxUpdatedId = '';
     let lastId = '';
 
     const flushBatch = indexDb.transaction((items: Array<ProductIndexSourceRow & { updatedAt: string }>) => {
@@ -213,7 +216,10 @@ export function rebuildSearchIndexAtomic(options: {
         );
         const upd = String(row.updatedAt ?? '');
         insertIndexed.run(row.id, Number(info.lastInsertRowid), upd);
-        if (upd > maxUpdatedAt) maxUpdatedAt = upd;
+        if (upd > maxUpdatedAt || (upd === maxUpdatedAt && row.id > maxUpdatedId)) {
+          maxUpdatedAt = upd;
+          maxUpdatedId = row.id;
+        }
       }
     });
 
@@ -238,6 +244,7 @@ export function rebuildSearchIndexAtomic(options: {
     setMeta.run('schemaVersion', SEARCH_INDEX_SCHEMA_VERSION);
     setMeta.run('rebuiltAt', new Date().toISOString());
     setMeta.run('maxUpdatedAt', maxUpdatedAt);
+    setMeta.run('maxUpdatedId', maxUpdatedId);
     setMeta.run('totalProducts', String(totalProducts));
     setMeta.run('catalogFingerprint', fingerprint);
 
@@ -396,28 +403,43 @@ function getAttachedReadDb(catalogDbPath: string, indexPath: string): Database.D
   }
 }
 
-function syncIncrementalChanges(catalogDbPath: string, indexPath: string): void {
+export interface IncrementalSyncResult {
+  syncedCount: number;
+  hasMore: boolean;
+}
+
+/**
+ * Incrementally sync rows updated after the persisted `(maxUpdatedAt, maxUpdatedId)`
+ * composite keyset cursor. Safely handles >pageSize rows sharing the exact same
+ * `updatedAt` timestamp without skipping any records.
+ */
+export function syncSearchIndexIncremental(
+  catalogDbPath: string,
+  indexPath: string,
+  options: { pageSize?: number; maxPages?: number } = {},
+): IncrementalSyncResult {
+  const pageSize = Math.max(1, options.pageSize ?? INCREMENTAL_SYNC_PAGE_SIZE);
+  const maxPages = Math.max(1, options.maxPages ?? INCREMENTAL_SYNC_MAX_PAGES);
   let catalogDb: Database.Database | null = null;
   let writeDb: Database.Database | null = null;
+  let syncedCount = 0;
+  let hasMore = false;
+
   try {
     catalogDb = new Database(catalogDbPath, { readonly: true, timeout: SQLITE_BUSY_TIMEOUT_MS });
     writeDb = new Database(indexPath, { timeout: SQLITE_BUSY_TIMEOUT_MS });
     writeDb.pragma('journal_mode = WAL');
-    const metaRow = writeDb.prepare("SELECT value FROM _meta WHERE key = 'maxUpdatedAt'").get() as { value: string } | undefined;
-    const lastMaxUpd = metaRow?.value ?? '';
+    const getMeta = writeDb.prepare('SELECT value FROM _meta WHERE key = ?');
+    let cursorUpd = (getMeta.get('maxUpdatedAt') as { value: string } | undefined)?.value ?? '';
+    let cursorId = (getMeta.get('maxUpdatedId') as { value: string } | undefined)?.value ?? '';
 
-    const changedRows = catalogDb.prepare(`
+    const pageStmt = catalogDb.prepare(`
       SELECT ${PRODUCT_INDEX_COLUMNS_SQL}, deletedAt
       FROM Product
-      WHERE updatedAt > ?
-      ORDER BY updatedAt ASC
-      LIMIT 500
-    `).all(lastMaxUpd) as Array<ProductIndexSourceRow & { updatedAt: string; deletedAt: string | null }>;
-
-    if (changedRows.length === 0) return;
-
-    const activeIds = changedRows.filter((r) => !r.deletedAt).map((r) => r.id);
-    const variantsById = loadVariantsByProductIds(catalogDb, activeIds);
+      WHERE updatedAt > ? OR (updatedAt = ? AND id > ?)
+      ORDER BY updatedAt ASC, id ASC
+      LIMIT ?
+    `);
     const findIndexedRowId = writeDb.prepare('SELECT ftsRowId FROM IndexedProduct WHERE productId = ?');
     const deleteFtsByRowId = writeDb.prepare('DELETE FROM ProductSearchFts WHERE rowid = ?');
     const deleteIndexed = writeDb.prepare('DELETE FROM IndexedProduct WHERE productId = ?');
@@ -428,33 +450,59 @@ function syncIncrementalChanges(catalogDbPath: string, indexPath: string): void 
     `);
     const upsertIndexed = writeDb.prepare('INSERT OR REPLACE INTO IndexedProduct (productId, ftsRowId, updatedAt) VALUES (?, ?, ?)');
     const setMeta = writeDb.prepare('INSERT OR REPLACE INTO _meta (key, value) VALUES (?, ?)');
+    const countIndexed = writeDb.prepare('SELECT count(*) AS cnt FROM IndexedProduct');
 
-    let nextMaxUpd = lastMaxUpd;
-    const apply = writeDb.transaction(() => {
-      for (const row of changedRows) {
-        const prev = findIndexedRowId.get(row.id) as { ftsRowId: number } | undefined;
-        if (prev) deleteFtsByRowId.run(prev.ftsRowId);
-        deleteIndexed.run(row.id);
-        const upd = String(row.updatedAt ?? '');
-        if (upd > nextMaxUpd) nextMaxUpd = upd;
-        if (row.deletedAt) continue;
-        const doc = buildProductSearchDocument({ ...row, variants: variantsById.get(row.id) });
-        const info = insertFts.run(
-          doc.productId,
-          doc.sku_text,
-          doc.title_text,
-          doc.brand_text,
-          doc.taxonomy_text,
-          doc.spec_text,
-          doc.detail_text,
-        );
-        upsertIndexed.run(row.id, Number(info.lastInsertRowid), upd);
+    for (let page = 0; page < maxPages; page += 1) {
+      const changedRows = pageStmt.all(cursorUpd, cursorUpd, cursorId, pageSize) as Array<
+        ProductIndexSourceRow & { updatedAt: string; deletedAt: string | null }
+      >;
+      if (changedRows.length === 0) {
+        hasMore = false;
+        break;
       }
-      setMeta.run('maxUpdatedAt', nextMaxUpd);
-    });
-    apply();
+
+      const activeIds = changedRows.filter((r) => !r.deletedAt).map((r) => r.id);
+      const variantsById = loadVariantsByProductIds(catalogDb, activeIds);
+
+      const applyPage = writeDb.transaction(() => {
+        for (const row of changedRows) {
+          const prev = findIndexedRowId.get(row.id) as { ftsRowId: number } | undefined;
+          if (prev) deleteFtsByRowId.run(prev.ftsRowId);
+          deleteIndexed.run(row.id);
+          const upd = String(row.updatedAt ?? '');
+          cursorUpd = upd;
+          cursorId = row.id;
+          if (row.deletedAt) continue;
+          const doc = buildProductSearchDocument({ ...row, variants: variantsById.get(row.id) });
+          const info = insertFts.run(
+            doc.productId,
+            doc.sku_text,
+            doc.title_text,
+            doc.brand_text,
+            doc.taxonomy_text,
+            doc.spec_text,
+            doc.detail_text,
+          );
+          upsertIndexed.run(row.id, Number(info.lastInsertRowid), upd);
+        }
+        setMeta.run('maxUpdatedAt', cursorUpd);
+        setMeta.run('maxUpdatedId', cursorId);
+        const totalRow = countIndexed.get() as { cnt: number };
+        setMeta.run('totalProducts', String(totalRow.cnt));
+      });
+      applyPage();
+      syncedCount += changedRows.length;
+
+      if (changedRows.length < pageSize) {
+        hasMore = false;
+        break;
+      }
+      hasMore = page === maxPages - 1;
+    }
+    return { syncedCount, hasMore };
   } catch {
     // Non-fatal: keep existing index readable
+    return { syncedCount, hasMore: true };
   } finally {
     if (writeDb) {
       try { writeDb.close(); } catch { /* ignore */ }
@@ -501,8 +549,8 @@ export function ensureSearchIndexSynced(): boolean {
         const indexedTotal = Number(totalMeta?.value ?? 0);
         if (ver?.value === SEARCH_INDEX_SCHEMA_VERSION && indexedTotal > SMALL_CATALOG_SYNC_THRESHOLD) {
           if (state.stale || now - state.lastSyncAt >= INCREMENTAL_SYNC_COOLDOWN_MS) {
-            syncIncrementalChanges(catalogDbPath, indexPath);
-            state.stale = false;
+            const syncResult = syncSearchIndexIncremental(catalogDbPath, indexPath);
+            state.stale = syncResult.hasMore;
             state.lastSyncAt = now;
           }
           return true;
@@ -567,8 +615,8 @@ export function ensureSearchIndexSynced(): boolean {
     }
 
     if (state.stale || now - state.lastSyncAt >= INCREMENTAL_SYNC_COOLDOWN_MS) {
-      syncIncrementalChanges(catalogDbPath, indexPath);
-      state.stale = false;
+      const syncResult = syncSearchIndexIncremental(catalogDbPath, indexPath);
+      state.stale = syncResult.hasMore;
       state.lastSyncAt = now;
     }
     return true;
