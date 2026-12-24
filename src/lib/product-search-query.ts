@@ -77,15 +77,16 @@ const SINGLE_CJK_FILLER_SET = new Set([
 ]);
 
 /**
- * Normalize fullwidth characters, Unicode dashes, trademarks, and excess whitespace.
+ * Normalize trademarks, Unicode compatibility forms (fullwidth, sub/superscripts),
+ * Unicode dashes, and excess whitespace.
+ * Strip `[™®©]` before NFKC so `™` is removed instead of becoming `TM`.
  */
 export function normalizeSearchInput(raw: string): string {
-  const halfwidth = raw.replace(/[\uFF01-\uFF5E]/g, (char) =>
-    String.fromCharCode(char.charCodeAt(0) - 0xFEE0),
-  ).replace(/\u3000/g, ' ');
-  return halfwidth
-    .replace(/[–—−－]/g, '-')
+  return raw
     .replace(/[™®©]/g, '')
+    .normalize('NFKC')
+    .replace(/\u3000/g, ' ')
+    .replace(/[–—−－]/g, '-')
     .replace(/\s+/g, ' ')
     .trim();
 }

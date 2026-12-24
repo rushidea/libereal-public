@@ -8,6 +8,16 @@ describe('natural-language search query parser', () => {
     expect(normalizeSearchInput('　Ｇｉｂｃｏ™　５００ｍｌ　６７–６８—５®  ')).toBe('Gibco 500ml 67-68-5');
   });
 
+  it('normalizes Unicode subscripts and superscripts to ASCII while still stripping trademark glyphs', () => {
+    expect(normalizeSearchInput('H₂O₂')).toBe('H2O2');
+    expect(normalizeSearchInput('C₅H₅N')).toBe('C5H5N');
+    expect(normalizeSearchInput('甲醇-d₄')).toBe('甲醇-d4');
+    expect(normalizeSearchInput('MPP⁺碘化物')).toBe('MPP+碘化物');
+    expect(normalizeSearchInput('1.7 cm²/well')).toBe('1.7 cm2/well');
+    expect(normalizeSearchInput('PhosSTOP™')).toBe('PhosSTOP');
+    expect(normalizeSearchInput('Millicell® EZ玻片，4孔')).toBe('Millicell EZ玻片,4孔');
+  });
+
   it('protects catalog codes, CAS numbers, and measurement specs while allowing CJK splitting', () => {
     expect(isCatalogOrCodeLike('A5256701')).toBe(true);
     expect(isCatalogOrCodeLike('67-68-5')).toBe(true);
