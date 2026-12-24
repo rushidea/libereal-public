@@ -25,7 +25,7 @@ vi.mock('@/components/AdaptiveHeader', () => ({ default: () => null }));
 vi.mock('@/components/mobile/MobileBottomNav', () => ({ default: () => null }));
 
 vi.mock('@/components/TurnstileWidget', () => ({
-  default: ({ onVerify, resetSignal = 0 }: { onVerify: (token: string) => void; resetSignal?: number }) => {
+  default: function MockTurnstileWidget({ onVerify, resetSignal = 0 }: { onVerify: (token: string) => void; resetSignal?: number }) {
     useEffect(() => {
       turnstileResetSignals.push(resetSignal);
     }, [resetSignal]);
