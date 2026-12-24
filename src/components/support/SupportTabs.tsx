@@ -11,10 +11,10 @@ export default function SupportTabs({
   onTabChange,
 }: SupportTabsProps) {
   const tabClass = (tab: SupportTab) =>
-    `min-w-[120px] flex-1 rounded-brand px-4 py-3 text-sm font-semibold transition-all ${uiSurfaces.focusRing} ${
+    `min-h-[44px] rounded-brand border px-4 py-2 text-[length:var(--type-button)] font-medium transition-colors ${uiSurfaces.focusRing} ${
       activeTab === tab
-        ? 'bg-brand-600 text-[var(--brand-color-text-on-primary)] shadow-md shadow-brand-600/20'
-        : `${uiSurfaces.panel} ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} hover:bg-[var(--surface-hover)]`
+        ? uiSurfaces.buttonPrimary
+        : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)]`
     }`;
 
   return (
