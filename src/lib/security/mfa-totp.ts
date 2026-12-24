@@ -47,7 +47,7 @@ export function generateTotpSecret(): string {
   return encodeBase32(randomBytes(MIN_SECRET_BYTES));
 }
 
-export function resolveTotpIssuer(env: NodeJS.ProcessEnv = process.env): string {
+export function resolveTotpIssuer(env: Partial<NodeJS.ProcessEnv> = process.env): string {
   if (env.LIBEREAL_RUNTIME_ENV === 'staging') return 'LIBEREAL-Staging';
   try {
     const rawUrl = env.AUTH_URL || env.NEXTAUTH_URL || env.NEXT_PUBLIC_SITE_URL || '';
