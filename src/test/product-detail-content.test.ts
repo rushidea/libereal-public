@@ -387,4 +387,43 @@ describe('product summary and legacy fallback data', () => {
     expect(getProductDetailCopy(antibody).profile).toBe('antibody');
     expect(categorizeProductAttributes(antibody.attributes, undefined, antibody).specs).toBeUndefined();
   });
+
+  it('classifies antibodies under broader categories to antibody profile while excluding kits, buffers, and consumables', () => {
+    expect(getProductDetailCopy({
+      category: '免疫检测',
+      subcategory: '单克隆抗体',
+      name: 'Synthetic Target Protein',
+    }).profile).toBe('antibody');
+
+    expect(getProductDetailCopy({
+      category: '流式细胞术',
+      subcategory: '流式试剂',
+      name: 'eBioscience Anti-Rat IgM FITC 100 ug',
+    }).profile).toBe('antibody');
+
+    expect(getProductDetailCopy({
+      category: '科研试剂',
+      subcategory: '免疫荧光',
+      host: 'Rabbit',
+      target: 'AKT',
+    }).profile).toBe('antibody');
+
+    expect(getProductDetailCopy({
+      category: 'ELISA试剂盒',
+      subcategory: '人 ELISA 试剂盒',
+      name: 'Human Anti-Sample ELISA Kit',
+    }).profile).toBe('general');
+
+    expect(getProductDetailCopy({
+      category: '生化试剂',
+      subcategory: '抗体稀释液',
+      name: 'Primary Antibody Dilution Buffer',
+    }).profile).toBe('general');
+
+    expect(getProductDetailCopy({
+      category: '材料合成',
+      subcategory: '实验室耗材',
+      name: 'Synthetic Dish',
+    }).profile).toBe('physical');
+  });
 });

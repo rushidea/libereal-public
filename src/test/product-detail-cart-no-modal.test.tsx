@@ -396,7 +396,7 @@ describe('ProductDetailClient add to cart', () => {
           id: 'p-promo-layout',
           brand: 'Sample',
           catalogNumber: 'PROMO-001',
-          name: '合成特价一抗',
+          name: '合成特价试剂',
           category: '生化试剂',
           imageUrl: 'https://images.example.invalid/promo-reagent.png',
           price: 100,
