@@ -317,7 +317,7 @@ export default function AdaptiveHeader({
                       <Plus size={18} className={headerInteractiveIcon} />
                     </button>
                   )}
-                  {session?.user && (
+                  {!isAdmin && session?.user && (
                     <Link
                       href="/account/notifications"
                       className={`relative flex min-h-[44px] min-w-[44px] items-center justify-center ${headerAction} -webkit-tap-highlight-transparent`}
@@ -376,7 +376,7 @@ export default function AdaptiveHeader({
                       )}
                     </button>
                   )}
-                  {!isMobileWidth && session?.user && (
+                  {!isMobileWidth && !isAdmin && session?.user && (
                     <Link
                       href="/account/notifications"
                       className={`relative flex min-h-[44px] min-w-[44px] items-center justify-center ${headerAction} -webkit-tap-highlight-transparent`}
@@ -435,7 +435,7 @@ export default function AdaptiveHeader({
                 )}
               </button>
 
-              {session?.user && (
+              {!isAdmin && session?.user && (
                 <div className="relative" ref={notifRef}>
                   <button
                     onClick={() => setShowNotifMenu(v => !v)}

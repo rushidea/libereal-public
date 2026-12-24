@@ -2,7 +2,7 @@ import { assertCustomerNotDeactivated, AmbiguousCheckoutCustomerError, Deactivat
 import { NextRequest, NextResponse } from 'next/server';
 import { customerShipmentFields } from '@/lib/fulfillment-legacy';
 import { prisma } from '@/lib/prisma';
-import { requireActiveSession, requireAdmin } from '@/lib/session';
+import { requireActiveSession } from '@/lib/session';
 import { AMBIGUOUS_PRODUCT_CATALOG_NUMBER, assertBrandDiscountPricesCurrent, CustomerUnavailableProductError, discountPricingFailure, getVerifiedInventoryError, revalidateReferencePriceEvidence, verifyAndPriceItems, type PriceLookupItem, type VerifiedItem } from '@/lib/pricing';
 import { assertCatalogLinesAvailable } from '@/lib/product-visibility';
 import { reportError } from '@/lib/errorReporting';
@@ -230,35 +230,30 @@ async function unifiedOrderItems(
 export async function GET(_req: NextRequest) {
   const activeUser = await requireActiveSession();
   if (activeUser instanceof NextResponse) return activeUser;
-  if (activeUser.role === 'admin') {
-    const admin = await requireAdmin('orders.read');
-    if (admin instanceof NextResponse) return admin;
-  }
   const session = { user: activeUser };
 
   try {
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { role: true, email: true, emailVerified: true },
+      select: { email: true, emailVerified: true },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
-    const isAdmin = user.role === 'admin';
     const personalEmail = verifiedStoredEmail(user);
 
-    const readableOrganizationIds = isAdmin ? [] : await getReadableOrganizationIds(session.user.id as string);
-    const orderCreatingOrganizationIds = isAdmin ? [] : await listOrganizationIdsForPermission(session.user.id as string, 'organization.orders.create');
-    const where: Prisma.OrderWhereInput = isAdmin
-      ? {}
-      : {
-          OR: [
-            { ownerScope: 'personal', customerId: session.user.id as string },
-            ...(personalEmail ? [{ ownerScope: 'personal' as const, email: personalEmail }] : []),
-            ...(readableOrganizationIds.length ? [{ ownerScope: 'organization', organizationId: { in: readableOrganizationIds } }] : []),
-            ...(orderCreatingOrganizationIds.length ? [{ ownerScope: 'organization', customerId: session.user.id as string, organizationId: { in: orderCreatingOrganizationIds } }] : []),
-          ],
-        };
+    const [readableOrganizationIds, orderCreatingOrganizationIds] = await Promise.all([
+      getReadableOrganizationIds(session.user.id as string),
+      listOrganizationIdsForPermission(session.user.id as string, 'organization.orders.create'),
+    ]);
+    const where: Prisma.OrderWhereInput = {
+      OR: [
+        { ownerScope: 'personal', customerId: session.user.id as string },
+        ...(personalEmail ? [{ ownerScope: 'personal' as const, email: personalEmail }] : []),
+        ...(readableOrganizationIds.length ? [{ ownerScope: 'organization', organizationId: { in: readableOrganizationIds } }] : []),
+        ...(orderCreatingOrganizationIds.length ? [{ ownerScope: 'organization', customerId: session.user.id as string, organizationId: { in: orderCreatingOrganizationIds } }] : []),
+      ],
+    };
     const orders = await prisma.order.findMany({
       where,
       orderBy: { createdAt: 'desc' },
@@ -277,8 +272,7 @@ export async function GET(_req: NextRequest) {
     const enriched = await Promise.all(
       orders.map(async (o) => {
         const { paymentAttempts, events, ...order } = o;
-        const canViewPhone = isAdmin
-          || o.customerId === session.user.id
+        const canViewPhone = o.customerId === session.user.id
           || (o.ownerScope === 'personal' && personalEmail !== null && normalizedEmailEquals(o.email, personalEmail));
         const userRow = await prisma.user.findUnique({
           where: { email: o.email },

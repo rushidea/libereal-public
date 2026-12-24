@@ -26,15 +26,18 @@ export async function getCustomerUnreadByModule(
   userId: string,
 ): Promise<CustomerNotificationModuleCounts> {
   const [personal, broadcasts] = await Promise.all([
-    prisma.notification.findMany({
-      where: {
-        email,
-        scope: NOTIFICATION_SCOPE_PERSONAL,
-        isRead: false,
-        deletedAt: null,
-      },
-      select: { type: true, linkUrl: true, metadata: true },
-    }),
+    email
+      ? prisma.notification.findMany({
+        where: {
+          email,
+          scope: NOTIFICATION_SCOPE_PERSONAL,
+          role: { not: 'admin' },
+          isRead: false,
+          deletedAt: null,
+        },
+        select: { type: true, linkUrl: true, metadata: true },
+      })
+      : Promise.resolve([]),
     prisma.notification.findMany({
       where: { scope: NOTIFICATION_SCOPE_BROADCAST, deletedAt: null },
       select: {
@@ -64,10 +67,12 @@ export async function getCustomerUnreadByModule(
 }
 
 async function personalIdsForModule(email: string, moduleName: CustomerNotificationModule): Promise<string[]> {
+  if (!email) return [];
   const rows = await prisma.notification.findMany({
     where: {
       email,
       scope: NOTIFICATION_SCOPE_PERSONAL,
+      role: { not: 'admin' },
       isRead: false,
       deletedAt: null,
     },
@@ -114,12 +119,13 @@ export async function markCustomerNotificationModuleRead(
     unreadBroadcastIdsForModule(userId, moduleName),
   ]);
 
-  if (personalIds.length > 0) {
+  if (personalIds.length > 0 && email) {
     await prisma.notification.updateMany({
       where: {
         id: { in: personalIds },
         email,
         scope: NOTIFICATION_SCOPE_PERSONAL,
+        role: { not: 'admin' },
         deletedAt: null,
       },
       data: { isRead: true },

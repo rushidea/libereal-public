@@ -5,12 +5,13 @@
  * and invoice events do not create notification rows today, so they have no badge.
  *
  * AI Ops permission matrix (not ADMIN_PERMISSION_KEYS):
- * - GET /api/notifications — session. Customers read personal rows for their
- *   email plus broadcasts. Admins read role=admin rows. Anonymous callers get
- *   an empty list. Response adds `unreadByModule` for customer sessions.
- * - PATCH /api/notifications — session. Customers may mark only their own
- *   personal rows and their own broadcast receipts. Body `{ module }` clears
- *   one sidebar module and cannot be combined with `ids` or `markAll`.
+ * - GET /api/notifications — session. Always reads the caller's own email-scoped
+ *   personal rows (excluding role=admin rows) plus broadcasts, with `unreadByModule`.
+ *   Anonymous callers get an empty list. Admin operational alerts live under
+ *   `/api/admin/notifications` and `/admin/*`.
+ * - PATCH /api/notifications — session. Always updates only the caller's own
+ *   personal rows (excluding role=admin) and broadcast receipts. Body `{ module }`
+ *   clears one sidebar module and cannot be combined with `ids` or `markAll`.
  */
 
 export const CUSTOMER_NOTIFICATION_MODULES = [

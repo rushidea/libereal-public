@@ -11,17 +11,17 @@ import {
   NOTIFICATION_SCOPE_BROADCAST,
   NOTIFICATION_SCOPE_PERSONAL,
 } from '@/lib/notification-ack';
-import { ensurePendingOrganizationApprovalNotifications } from '@/lib/organization-service';
 import { verifiedStoredEmail } from '@/lib/verified-email-access';
 
 /**
- * AI Ops permission matrix — customer inbox, not an ADMIN_PERMISSION_KEYS entry.
- * GET: session. Customers read email-scoped personal rows and broadcasts.
- *      Admins read role=admin rows. Anonymous callers receive `{ notifications: [] }`.
- *      Customer responses include `unreadByModule` (full unread counts, not the 50-row cap).
- * PATCH: session. Customers update only their own personal rows and broadcast receipts.
- *        `{ module }` clears one sidebar module and cannot be combined with `ids` or `markAll`.
- *        Admins update only role=admin rows and do not accept `module`.
+ * AI Ops permission matrix — personal account inbox, not an ADMIN_PERMISSION_KEYS entry.
+ * GET: session. Always returns the caller's own email-scoped personal rows (excluding
+ *      role=admin operational rows) and broadcasts, plus `unreadByModule` (full unread
+ *      counts, not the 50-row cap). Anonymous callers receive `{ notifications: [] }`.
+ * PATCH: session. Always updates only the caller's own personal rows (excluding role=admin)
+ *        and broadcast receipts. `{ module }` clears one sidebar module and cannot be
+ *        combined with `ids` or `markAll`.
+ * Admin operational notifications live under `/api/admin/notifications` and `/admin/*`.
  */
 
 type NotificationRow = {
@@ -75,24 +75,12 @@ export async function GET(_req: NextRequest) {
   try {
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { id: true, email: true, emailVerified: true, role: true },
+      select: { id: true, email: true, emailVerified: true },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
     const mailbox = verifiedStoredEmail(user);
-
-    if (user.role === 'admin') {
-      await ensurePendingOrganizationApprovalNotifications();
-      const rows = await prisma.notification.findMany({
-        where: { role: 'admin', deletedAt: null },
-        orderBy: { createdAt: 'desc' },
-        take: 50,
-      });
-      return NextResponse.json({
-        notifications: rows.map((row) => serializeNotification(row)),
-      });
-    }
 
     const [personal, broadcasts] = await Promise.all([
       mailbox
@@ -100,6 +88,7 @@ export async function GET(_req: NextRequest) {
           where: {
             email: mailbox,
             scope: NOTIFICATION_SCOPE_PERSONAL,
+            role: { not: 'admin' },
             deletedAt: null,
           },
           orderBy: { createdAt: 'desc' },
@@ -127,7 +116,7 @@ export async function GET(_req: NextRequest) {
       ...broadcasts.map((row) => serializeNotification(row, row.receipts[0] ?? null)),
     ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-    const unreadByModule = await getCustomerUnreadByModule(user.email, user.id);
+    const unreadByModule = await getCustomerUnreadByModule(mailbox ?? '', user.id);
     return NextResponse.json({ notifications: merged.slice(0, 50), unreadByModule });
   } catch (err) {
     console.error('[notifications GET] error:', err);
@@ -144,7 +133,7 @@ export async function PATCH(req: NextRequest) {
   try {
     const user = await prisma.user.findUnique({
       where: { id: session.user.id as string },
-      select: { id: true, email: true, emailVerified: true, role: true },
+      select: { id: true, email: true, emailVerified: true },
     });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -163,26 +152,6 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'module cannot be combined with ids or markAll' }, { status: 400 });
     }
 
-    if (user.role === 'admin') {
-      if (hasModule) {
-        return NextResponse.json({ error: 'module is only supported for customer notifications' }, { status: 400 });
-      }
-      if (markAll) {
-        await prisma.notification.updateMany({
-          where: { role: 'admin', isRead: false, deletedAt: null },
-          data: { isRead: true },
-        });
-      } else if (ids && Array.isArray(ids) && ids.length > 0) {
-        await prisma.notification.updateMany({
-          where: { id: { in: ids }, role: 'admin', deletedAt: null },
-          data: { isRead: true },
-        });
-      } else {
-        return NextResponse.json({ error: 'ids or markAll is required' }, { status: 400 });
-      }
-      return NextResponse.json({ success: true });
-    }
-
     if (!user.email) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
@@ -191,7 +160,7 @@ export async function PATCH(req: NextRequest) {
       if (!isCustomerNotificationModule(moduleName)) {
         return NextResponse.json({ error: 'invalid module' }, { status: 400 });
       }
-      await markCustomerNotificationModuleRead(user.email, user.id, moduleName);
+      await markCustomerNotificationModuleRead(mailbox ?? '', user.id, moduleName);
       return NextResponse.json({ success: true, module: moduleName });
     }
 
@@ -201,6 +170,7 @@ export async function PATCH(req: NextRequest) {
           where: {
             email: mailbox,
             scope: NOTIFICATION_SCOPE_PERSONAL,
+            role: { not: 'admin' },
             isRead: false,
             deletedAt: null,
           },
@@ -223,6 +193,7 @@ export async function PATCH(req: NextRequest) {
             id: { in: idList },
             email: mailbox,
             scope: NOTIFICATION_SCOPE_PERSONAL,
+            role: { not: 'admin' },
             deletedAt: null,
           },
           data: { isRead: true },
