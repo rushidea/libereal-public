@@ -50,13 +50,36 @@ export type ProductDetailCopy = {
 type ProductProfileSubject = Pick<
   Product,
   'category' | 'subcategory' | 'type' | 'host' | 'target' | 'applications' | 'reactivity'
->;
+> & { name?: string | null };
+
+const NON_ANTIBODY_RE = /试剂盒|缓冲液|稀释液|封闭液|洗液|培养基|血清|耗材|仪器|设备|磁珠|微球|酶标板|培养皿|离心管|移液|\b(?:elisa|kit|buffer|diluent|blocking|beads|plate|tube|pipette)\b/i;
+const ANTIBODY_LABEL_RE = /一抗|二抗|单抗|多抗|抗体|\b(?:antibod(?:y|ies)|mAb|pAb|anti-(?:human|mouse|rat|rabbit|goat|bovine|porcine|canine|monkey))\b/i;
 
 export function isAntibodyProduct(product: ProductProfileSubject): boolean {
-  const category = product.category?.trim();
-  if (category) return /^(?:一抗|二抗|抗体|antibod(?:y|ies)|(?:primary|secondary) antibodies)$/i.test(category);
-  return /抗体|单抗|多抗|\bantibod(?:y|ies)\b/i.test(product.type || product.subcategory || '') ||
-    Boolean(product.host && (product.target || product.applications?.length || product.reactivity?.length));
+  const category = product.category?.trim() ?? '';
+  const subcategory = product.subcategory?.trim() ?? '';
+  const type = product.type?.trim() ?? '';
+  const name = product.name?.trim() ?? '';
+
+  if (PHYSICAL_PRODUCT_CATEGORIES.has(category) || PHYSICAL_PRODUCT_SUBCATEGORY_RE.test(subcategory)) {
+    return false;
+  }
+  if (/^(?:一抗|二抗|抗体|antibod(?:y|ies)|(?:primary|secondary) antibodies)$/i.test(category)) {
+    return true;
+  }
+  if (NON_ANTIBODY_RE.test(category) || NON_ANTIBODY_RE.test(subcategory) || NON_ANTIBODY_RE.test(type)) {
+    return false;
+  }
+  if (ANTIBODY_LABEL_RE.test(category) || ANTIBODY_LABEL_RE.test(subcategory) || ANTIBODY_LABEL_RE.test(type)) {
+    return true;
+  }
+  if (Boolean(product.host && (product.target || product.applications?.length || product.reactivity?.length))) {
+    return true;
+  }
+  if (name && !NON_ANTIBODY_RE.test(name) && ANTIBODY_LABEL_RE.test(name)) {
+    return true;
+  }
+  return false;
 }
 
 export function getProductDetailProfile(product?: ProductProfileSubject): ProductDetailProfile {
