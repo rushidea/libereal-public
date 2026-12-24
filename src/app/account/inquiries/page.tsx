@@ -476,39 +476,38 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
 
-      <main className="flex-1 max-w-6xl mx-auto w-full px-4 pb-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-10">
         <Breadcrumb items={[
           { label: '首页', href: '/' },
           { label: '我的账户', href: '/account' },
           { label: '我的询价' }
         ]} />
 
-        <div className="mb-4 bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 p-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <FileText className={`${uiSurfaces.textInteractive}`} size={22} />
-              <div>
-                <h1 className="text-[length:var(--type-display)] font-medium text-gray-900 dark:text-slate-900">我的询价</h1>
-                <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">管理您的询价记录</p>
-              </div>
-            </div>
-            {!loadError && quoteSentCount > 0 && (
-              <span className="text-[length:var(--type-meta)] bg-amber-100 dark:bg-amber-500/30 text-amber-800 dark:text-amber-100 px-3 py-1 rounded-full">
-                {quoteSentCount} 条新报价待确认
-              </span>
-            )}
+        <header className="mb-5 flex flex-wrap items-end justify-between gap-3 pt-1">
+          <div>
+            <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">我的询价</h1>
+            <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">管理您的询价记录</p>
           </div>
-        </div>
+          {!loadError && quoteSentCount > 0 && (
+            <div className="inline-flex items-center rounded-brand border border-[var(--brand-color-border)] px-3 py-1.5">
+              <StatusDot label={`${quoteSentCount} 条新报价待确认`} tone="warning" />
+            </div>
+          )}
+        </header>
 
         {notice && <div className="mb-4">{notice}</div>}
-        {quoteNotice && <p role="alert" className="mb-4 rounded-brand border border-brand-200 px-4 py-3 text-[length:var(--type-body)]">{quoteNotice}</p>}
+        {quoteNotice && (
+          <p role="alert" className={`mb-4 rounded-brand border border-[var(--brand-color-border)] px-4 py-3 text-[length:var(--type-body)] ${uiSurfaces.panel}`}>
+            {quoteNotice}
+          </p>
+        )}
         {orderLinksError && !loadError && (
           <div className="mb-4"><AccountRecordState message="部分关联订单暂时加载失败。" onRetry={() => void fetchInquiries()} /></div>
         )}
         {loadError ? (
           <AccountRecordState message="询价暂时加载失败，请重试。" onRetry={() => void fetchInquiries()} />
         ) : inquiries.length === 0 ? (
-          <EmptyState title="暂无询价记录" icon={<Package className="size-5" />} secondaryAction={{ href: "/", label: "去逛逛" }} className={uiSurfaces.panel} />
+          <EmptyState title="暂无询价记录" icon={<Package className="size-5" />} secondaryAction={{ href: '/', label: '去逛逛' }} className={uiSurfaces.panel} />
         ) : (
           <div className="space-y-4">
             {inquiries.map((inquiry) => {
@@ -517,60 +516,84 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
               const quoteOpen = customerCanAcceptQuote({ inquiryStatus: inquiry.status, quote: inquiry.activeQuote });
               const statusCfg = STATUS_CONFIG[effectiveInquiryStatus(inquiry.status, inquiry.activeQuote)] || STATUS_CONFIG['pending_quote'];
               const linkedOrders = inquiryOrders[inquiry.id] || [];
+              const isExpanded = selectedInquiry?.id === inquiry.id;
+              const orderStatusTone = (status: string): 'neutral' | 'success' | 'warning' | 'info' => {
+                if (status === 'completed') return 'success';
+                if (status === 'pending' || status === 'unpaid') return 'warning';
+                if (status === 'confirmed' || status === 'shipped' || status === 'partially_shipped') return 'info';
+                return 'neutral';
+              };
 
               return (
                 <div
                   key={inquiry.id}
-                  className="bg-white dark:bg-slate-200/65 rounded-brand-lg shadow-sm border border-gray-100 dark:border-slate-400 overflow-hidden hover:shadow-md transition-shadow"
+                  className={`${uiSurfaces.panel} overflow-hidden rounded-brand-lg`}
                 >
                   <div
-                    className="p-6 cursor-pointer"
-                    onClick={() => setSelectedInquiry(selectedInquiry?.id === inquiry.id ? null : inquiry)}
+                    className={`cursor-pointer px-5 py-4 transition-colors ${isExpanded ? 'bg-[var(--surface-hover)]' : 'hover:bg-[var(--surface-hover)]'}`}
+                    onClick={() => setSelectedInquiry(isExpanded ? null : inquiry)}
                   >
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="min-w-0">
-                        <div className="mb-1 flex flex-wrap items-center gap-2">
-                          <AccountInquiryId id={inquiry.id} className="text-gray-800 dark:text-slate-900" />
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          <AccountInquiryId id={inquiry.id} className="font-mono text-[var(--brand-color-text)]" />
                           <StatusDot label={statusCfg.label} tone={statusCfg.tone} />
-                          {inquiry.ownerScope === 'organization' && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[length:var(--type-meta)] font-medium text-blue-700">组织采购</span>}
+                          {inquiry.ownerScope === 'organization' && (
+                            <span className="rounded border border-[var(--brand-color-border)] px-1.5 py-0.5 text-[11px] text-[var(--brand-color-text-secondary)]">
+                              组织采购
+                            </span>
+                          )}
                           {linkedOrders.length > 0 && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[length:var(--type-meta)] font-medium bg-blue-100 dark:bg-blue-500/30 text-blue-800 dark:text-blue-100">
-                              <ExternalLink className="w-3 h-3" />
+                            <span className="inline-flex items-center gap-1 rounded border border-[var(--brand-color-border)] px-1.5 py-0.5 text-[11px] text-[var(--brand-color-text-secondary)]">
+                              <ExternalLink className="h-3 w-3" />
                               {linkedOrders.length} 张订单
                             </span>
                           )}
+                          <span className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                            <RelativeTime value={inquiry.createdAt} />
+                          </span>
                         </div>
-                        <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]"><RelativeTime value={inquiry.createdAt} /></p>
+                        <p className="mt-1 truncate text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">
+                          {inquiry.institution}
+                        </p>
                       </div>
-                      <div className="text-right">
-                          <p className={`tabular-nums text-[length:var(--type-card-title)] font-medium ${uiSurfaces.textInteractive}`}>{inquiry.hasUnresolvedPricing ? '待报价确认' : formatPrice(inquiry.activeQuote?.subtotal ?? inquiry.subtotal)}</p>
-                        <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">{inquiry.hasUnresolvedPricing ? '已知价仅作部分小计' : `${items.length} 种产品`}</p>
+                      <div className="flex shrink-0 items-center gap-4">
+                        <div className="text-right">
+                          <p className={`tabular-nums text-[length:var(--type-card-title)] font-medium ${uiSurfaces.textInteractive}`}>
+                            {inquiry.hasUnresolvedPricing ? '待报价确认' : formatPrice(inquiry.activeQuote?.subtotal ?? inquiry.subtotal)}
+                          </p>
+                          <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                            {inquiry.hasUnresolvedPricing ? '已知价仅作部分小计' : `${items.length} 种产品`}
+                          </p>
+                        </div>
+                        <span className={`text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textInteractive}`}>
+                          {isExpanded ? '收起' : '查看明细'}
+                        </span>
                       </div>
                     </div>
-                    <p className="text-[length:var(--type-body)] text-gray-600">{inquiry.institution}</p>
                   </div>
 
-                  {selectedInquiry?.id === inquiry.id && (
-                    <div className="border-t border-gray-100 dark:border-slate-400 bg-gray-50/50 dark:bg-gray-700/30 p-6">
+                  {isExpanded && (
+                    <div className="border-t border-[var(--brand-color-border)] bg-[var(--surface-muted)] p-5">
                       {quoteExpired && inquiry.activeQuote && (
-                        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-400/40 dark:bg-amber-500/15">
-                          <div className="mb-2 flex items-center gap-2 text-amber-800 dark:text-amber-100">
-                            <Clock className="w-5 h-5" />
-                            <p className="font-medium">报价已过期</p>
+                        <div className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-brand border border-[var(--brand-color-border)] px-4 py-3 ${uiSurfaces.statusWarning}`}>
+                          <div className="flex items-center gap-2">
+                            <Clock className="h-4 w-4 shrink-0" />
+                            <p className="text-[length:var(--type-card-body)] font-medium">报价已过期</p>
                           </div>
-                          <p className="text-[length:var(--type-body)] text-amber-800/80 dark:text-amber-100/80">
+                          <p className="text-[length:var(--type-card-meta)]">
                             报价版本：v{inquiry.activeQuote.version} · 有效期：{inquiry.activeQuote.validUntil ? formatDate(inquiry.activeQuote.validUntil) : '未提供'}
                           </p>
                         </div>
                       )}
 
                       {quoteOpen && inquiry.activeQuote && (
-                        <div className="mb-4 p-4 bg-brand-50 dark:bg-brand-500/20 border border-brand-200 dark:border-brand-500/40 rounded-xl">
-                          <div className={`flex items-center gap-2 ${uiSurfaces.textInteractive} mb-2`}>
-                            <FileText className="w-5 h-5" />
-                            <p className="font-medium">您的询价已收到报价</p>
+                        <div className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-brand border border-[var(--brand-color-border)] px-4 py-3 ${uiSurfaces.statusSuccess}`}>
+                          <div className="flex items-center gap-2">
+                            <FileText className="h-4 w-4 shrink-0" />
+                            <p className="text-[length:var(--type-card-body)] font-medium">您的询价已收到报价</p>
                           </div>
-                          <p className={`text-[length:var(--type-body)] ${uiSurfaces.textInteractive}/80 ${uiSurfaces.textInteractive}/70`}>
+                          <p className="text-[length:var(--type-card-meta)]">
                             报价版本：v{inquiry.activeQuote.version} · 报价时间：{inquiry.activeQuote.sentAt ? formatDate(inquiry.activeQuote.sentAt) : '-'}
                           </p>
                         </div>
@@ -578,29 +601,25 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
 
                       {linkedOrders.length > 0 && (
                         <div className="mb-4">
-                          <p className="text-[length:var(--type-body)] font-medium text-gray-700 dark:text-gray-600 mb-2">已生成的订单</p>
-                          <div className="space-y-2">
-                            {linkedOrders.map(order => (
+                          <p className="mb-2 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-secondary)]">已生成的订单</p>
+                          <div className={`divide-y divide-[var(--brand-color-border)] overflow-hidden rounded-brand border border-[var(--brand-color-border)] ${uiSurfaces.panel}`}>
+                            {linkedOrders.map((order) => (
                               <Link
                                 key={order.id}
                                 href={`/account/orders/${encodeURIComponent(order.id)}`}
-                                className={`flex items-center justify-between p-3 bg-blue-50 dark:bg-blue-500/20 border border-blue-200 dark:border-blue-500/40 rounded-xl hover:bg-blue-100 dark:hover:bg-blue-500/30 transition-colors min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
+                                className={`flex min-h-[44px] items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-[var(--surface-hover)] ${uiSurfaces.focusRing}`}
                               >
-                                <div className="flex items-center gap-2">
-                                  <Package className="w-4 h-4 text-blue-600 dark:text-blue-500" />
-                                  <span className="text-[length:var(--type-body)] font-mono text-blue-800 dark:text-blue-100">{order.id}</span>
-                                  <span className={`inline-block px-2 py-0.5 rounded-full text-[length:var(--type-meta)] font-medium ${
- order.status === 'pending' ? 'bg-amber-100 dark:bg-amber-500/30 text-amber-800 dark:text-amber-100' :
- order.status === 'confirmed' ? 'bg-blue-100 dark:bg-blue-500/30 text-blue-800 dark:text-blue-100' :
- order.status === 'shipped' ? 'bg-purple-100 dark:bg-purple-500/30 text-purple-700 dark:text-purple-600' :
- 'bg-brand-100 dark:bg-brand-500/30 text-[var(--brand-color-text-interactive)]'
- }`}>
-                                    {(ORDER_STATUS_LABELS as Record<string, string>)[order.status] || order.status}
-                                  </span>
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                  <Package className={`h-4 w-4 shrink-0 ${uiSurfaces.textInteractive}`} />
+                                  <span className="font-mono text-[length:var(--type-card-body)] text-[var(--brand-color-text)]">{order.id}</span>
+                                  <StatusDot
+                                    label={(ORDER_STATUS_LABELS as Record<string, string>)[order.status] || order.status}
+                                    tone={orderStatusTone(order.status)}
+                                  />
                                 </div>
-                                <div className="flex items-center gap-3">
-                                  <span className="tabular-nums text-[length:var(--type-body)] font-medium text-blue-800 dark:text-blue-100">{formatPrice(order.subtotal)}</span>
-                                  <ExternalLink className="w-4 h-4 text-blue-600 dark:text-blue-500" />
+                                <div className="flex shrink-0 items-center gap-3">
+                                  <span className="tabular-nums text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">{formatPrice(order.subtotal)}</span>
+                                  <ExternalLink className="h-3.5 w-3.5 text-[var(--brand-color-text-secondary)]" />
                                 </div>
                               </Link>
                             ))}
@@ -609,20 +628,22 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
                       )}
 
                       {quoteOpen && (
-                        <div className="mb-3 flex items-center justify-between">
-                          <p className="text-[length:var(--type-body)] font-medium text-gray-700 dark:text-gray-600">
+                        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">
                             选择产品生成订单（已选 {selectedItems[inquiry.id]?.size || 0} 种）
                           </p>
-                          <div className="flex gap-2">
+                          <div className="flex items-center gap-2">
                             <button
+                              type="button"
                               onClick={(e) => { e.stopPropagation(); selectAll(inquiry.id, items); }}
-                              className={`text-[length:var(--type-meta)] text-blue-600 dark:text-blue-500 hover:text-blue-700 dark:hover:text-blue-600 underline min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
+                              className={`min-h-[44px] min-w-[44px] px-2 text-[length:var(--type-card-meta)] font-medium underline ${uiSurfaces.textInteractive} ${uiSurfaces.focusRing}`}
                             >
                               全选
                             </button>
                             <button
+                              type="button"
                               onClick={(e) => { e.stopPropagation(); clearSelection(inquiry.id); }}
-                              className={`text-[length:var(--type-meta)] text-gray-500 hover:text-gray-700 dark:hover:text-gray-600 underline min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
+                              className={`min-h-[44px] min-w-[44px] px-2 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)] underline hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
                             >
                               清除
                             </button>
@@ -630,11 +651,8 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
                         </div>
                       )}
 
-                      <div className="space-y-3">
+                      <div className={`divide-y divide-[var(--brand-color-border)] overflow-hidden rounded-brand border border-[var(--brand-color-border)] ${uiSurfaces.panel}`}>
                         {items.map((item, i) => {
-                          // 支持两种数据结构：
-                          // 1. 平铺结构（来自 /api/inquiry 创建的询价单）
-                          // 2. 嵌套结构（来自产品列表/快速下单）
                           const isQuick = item.isQuickOrder;
                           const productInfo = (item.product && typeof item.product === 'object') ? item.product : null;
                           const name = isQuick ? item.name : (item.name || productInfo?.name);
@@ -659,81 +677,90 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
                           return (
                             <div
                               key={i}
-                              className={`bg-white dark:bg-slate-200/75 rounded-xl border transition-colors ${
- canSelect ? 'cursor-pointer' : ''
- } ${
- isOrdered ? 'border-gray-200 dark:border-slate-400 bg-gray-50/50 dark:bg-slate-700/50 opacity-70' :
- isSelected ? 'border-brand-300 dark:border-brand-500 bg-brand-50/50 dark:bg-brand-500/20' : 'border-gray-100 dark:border-slate-400'
- }`}
+                              className={`px-4 py-3.5 transition-colors ${canSelect ? 'cursor-pointer' : ''} ${
+                                isOrdered
+                                  ? 'bg-[var(--surface-muted)] opacity-70'
+                                  : isSelected
+                                    ? 'bg-[var(--surface-hover)]'
+                                    : ''
+                              }`}
                               onClick={() => canSelect && !acceptanceAttempts[inquiry.id] ? toggleItem(inquiry.id, i) : undefined}
                             >
-                              <div className="p-4 flex items-center gap-3">
-                                {canSelect && (
-                                  <div className={`w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors ${
- isSelected ? 'bg-brand-500 dark:bg-brand-600 border-brand-500 dark:border-brand-600' : 'border-gray-300 dark:border-slate-400'
- }`}>
-                                    {isSelected && <Check className="w-3 h-3 text-white" />}
+                              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                                <div className="flex min-w-0 flex-1 items-start gap-3">
+                                  {canSelect && (
+                                    <div
+                                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
+                                        isSelected
+                                          ? 'border-[var(--brand-color-primary)] bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]'
+                                          : 'border-[var(--brand-color-border)] bg-[var(--brand-color-bg-container)]'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="h-3 w-3" />}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <p className="truncate text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">
+                                        {name || '未知产品'}
+                                      </p>
+                                      {isOrdered && (
+                                        <span className="whitespace-nowrap rounded border border-[var(--brand-color-border)] px-1.5 py-0.5 text-[11px] text-[var(--brand-color-text-secondary)]">
+                                          已转订单
+                                        </span>
+                                      )}
+                                      {needsQuote && !isOrdered && (
+                                        <span className="whitespace-nowrap rounded border border-[var(--brand-color-border)] px-1.5 py-0.5 text-[11px] text-[var(--brand-color-warning-text)]">
+                                          待报价
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="mt-0.5 truncate font-mono text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                                      {brand} · {catNum}
+                                    </p>
+                                    <p className="mt-1 tabular-nums text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                                      报价 {quotedQty} · 已接受 {alreadyAccepted} · 剩余 {remaining}
+                                    </p>
                                   </div>
-                                )}
+                                </div>
 
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <p className="text-[length:var(--type-body)] font-medium text-gray-900 dark:text-slate-900 truncate">{name || '未知产品'}</p>
-                                    {isOrdered && (
-                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[length:var(--type-meta)] font-medium bg-gray-200 dark:bg-gray-600/50 text-gray-500 whitespace-nowrap">
-                                        已转订单
+                                <div className="flex flex-wrap items-center justify-between gap-4 md:shrink-0 md:justify-end">
+                                  <div className="text-left md:text-right">
+                                    <p className={`tabular-nums text-[length:var(--type-card-body)] font-medium ${needsQuote ? 'text-[var(--brand-color-warning-text)]' : uiSurfaces.textInteractive}`}>
+                                      {needsQuote ? '待报价' : formatPrice(price)}
+                                    </p>
+                                    <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                                      货期：{leadTime || '-'}
+                                    </p>
+                                  </div>
+
+                                  <div className="shrink-0" onClick={(e) => canEdit && e.stopPropagation()}>
+                                    {canEdit ? (
+                                      <QuoteQuantityEditor
+                                        quotedQuantity={quotedQty}
+                                        orderedQty={alreadyAccepted}
+                                        minQuantity={item.minQuantity}
+                                        quantityStep={item.quantityStep}
+                                        value={finalQty}
+                                        disabled={Boolean(acceptanceAttempts[inquiry.id])}
+                                        onChange={(nextQty) => setItemQty(inquiry.id, i, nextQty)}
+                                        className={`${uiSurfaces.input} min-h-[44px] w-20 px-2 py-1 text-center text-[length:var(--type-card-body)] font-medium tabular-nums`}
+                                      />
+                                    ) : (
+                                      <span className="inline-block min-w-[3.5rem] text-center tabular-nums text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">
+                                        {isOrdered ? '已转订单' : `×${finalQty}`}
                                       </span>
                                     )}
-                                    {needsQuote && !isOrdered && (
-                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[length:var(--type-meta)] font-medium bg-amber-100 dark:bg-amber-500/30 text-amber-800 dark:text-amber-100 whitespace-nowrap">
-                                        待报价
-                                      </span>
-                                    )}
                                   </div>
-                                  <p className="text-[length:var(--type-meta)] text-gray-500 mt-0.5 truncate">{brand} · {catNum}</p>
-                                </div>
 
-                                <div className="text-right flex-shrink-0">
-                                  {needsQuote ? (
-                                    <p className="text-[length:var(--type-body)] font-medium text-amber-800 dark:text-amber-100">待报价</p>
-                                  ) : (
-                                    <p className="tabular-nums text-[length:var(--type-body)] font-medium text-gray-800 dark:text-slate-900">{formatPrice(subtotal)}</p>
-                                  )}
-                                  <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">×{finalQty}</p>
-                                </div>
-                              </div>
-
-                              <div className="grid grid-cols-2 gap-3 border-t border-gray-100 px-4 pb-4 pt-3 text-[length:var(--type-card-body)] tabular-nums sm:grid-cols-4 dark:border-slate-400">
-                                <div>
-                                  <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-1">单价</p>
-                                  <p className={`font-medium ${needsQuote ? 'text-amber-800 dark:text-amber-100' : uiSurfaces.textInteractive}`}>
-                                    {needsQuote ? '待报价' : formatPrice(price)}
-                                  </p>
-                                </div>
-                                <div>
-                                  <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-1">数量</p>
-                                  {canEdit ? (
-                                    <QuoteQuantityEditor
-                                      quotedQuantity={quotedQty}
-                                      orderedQty={alreadyAccepted}
-                                      minQuantity={item.minQuantity}
-                                      quantityStep={item.quantityStep}
-                                      value={finalQty}
-                                      disabled={Boolean(acceptanceAttempts[inquiry.id])}
-                                      onChange={(qty) => setItemQty(inquiry.id, i, qty)}
-                                      className="w-20 px-2 py-1 border border-gray-200 dark:border-slate-400 rounded-lg text-[length:var(--type-body)] font-medium text-gray-700 dark:text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-400"
-                                    />
-                                  ) : (
-                                    <p className="font-medium text-gray-700 dark:text-slate-900">{finalQty}</p>
-                                  )}
-                                </div>
-                                <div>
-                                  <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-1">接受情况</p>
-                                  <p className="text-[length:var(--type-meta)] font-medium text-gray-600">报价 {quotedQty} · 已接受 {alreadyAccepted} · 剩余 {remaining}</p>
-                                </div>
-                                <div>
-                                  <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mb-1">货期</p>
-                                  <p className="font-medium text-gray-700 dark:text-slate-900 text-[length:var(--type-meta)]">{leadTime || '-'}</p>
+                                  <div className="min-w-[5.5rem] text-right">
+                                    {needsQuote ? (
+                                      <p className="text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-warning-text)]">待报价</p>
+                                    ) : (
+                                      <p className="tabular-nums text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">{formatPrice(subtotal)}</p>
+                                    )}
+                                    <p className="tabular-nums text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">×{finalQty}</p>
+                                  </div>
                                 </div>
                               </div>
                             </div>
@@ -742,14 +769,16 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
                       </div>
 
                       {quoteExpired && inquiry.activeQuote && (
-                        <div className="mt-4 border-t border-gray-200 pt-4 dark:border-slate-400">
+                        <div className="mt-4 border-t border-[var(--brand-color-border)] pt-4">
                           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <p className="text-[length:var(--type-body)] text-gray-600">报价已过期，不能再接受。可以放弃该报价，或等待重新报价。</p>
+                            <p className="text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">
+                              报价已过期，不能再接受。可以放弃该报价，或等待重新报价。
+                            </p>
                             <button
                               type="button"
                               data-testid="decline-quote-button"
                               onClick={(e) => { e.stopPropagation(); setDeclineQuote(quoteIdentity(inquiry)); }}
-                              className={`min-h-[44px] w-full rounded-xl border border-gray-300 px-4 py-2.5 text-[length:var(--type-body)] font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 dark:border-slate-500 dark:text-slate-900 dark:hover:bg-slate-300/50 sm:w-auto min-w-[44px] ${uiSurfaces.focusRing}`}
+                              className={`min-h-[44px] min-w-[44px] w-full rounded-brand border border-[var(--brand-color-border)] px-4 py-2 text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)] transition-colors hover:bg-[var(--surface-hover)] sm:w-auto ${uiSurfaces.focusRing}`}
                             >
                               放弃
                             </button>
@@ -758,7 +787,7 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
                       )}
 
                       {(quoteOpen || acceptanceAttempts[inquiry.id]) && (
-                        <div className="mt-4 pt-4 border-t border-gray-200 dark:border-slate-400">
+                        <div className="mt-4 border-t border-[var(--brand-color-border)] pt-4">
                           {(() => {
                             const selId = selectedItems[inquiry.id];
                             const selCount = selId?.size || 0;
@@ -771,17 +800,22 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
                               }, 0) : 0;
 
                             return (
-                              <div className="flex items-center justify-between gap-4">
+                              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                                 <div>
-                                  <p className="font-medium text-gray-700 dark:text-gray-600">已选产品小计</p>
+                                  <p className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">已选产品小计</p>
                                   <p className={`tabular-nums text-[length:var(--type-section)] font-medium ${uiSurfaces.textInteractive}`}>{formatPrice(selTotal)}</p>
-                                  {selCount > 0 && <p className="text-[length:var(--type-meta)] text-gray-500">本次接受 {selQty} 件 · {selCount} 种产品</p>}
+                                  {selCount > 0 && (
+                                    <p className="tabular-nums text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
+                                      本次接受 {selQty} 件 · {selCount} 种产品
+                                    </p>
+                                  )}
                                 </div>
-                                <div className="flex items-center gap-3">
+                                <div className="flex flex-wrap items-center gap-3">
                                   {selCount > 0 && (
                                     <button
+                                      type="button"
                                       onClick={(e) => { e.stopPropagation(); clearSelection(inquiry.id); }}
-                                      className={`text-[length:var(--type-body)] text-gray-500 hover:text-gray-700 dark:hover:text-gray-600 underline min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
+                                      className={`min-h-[44px] min-w-[44px] px-2 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)] underline hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
                                     >
                                       清除选择
                                     </button>
@@ -790,15 +824,16 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
                                     <button
                                       type="button"
                                       onClick={(e) => { e.stopPropagation(); setDeclineQuote(quoteIdentity(inquiry)); }}
-                                      className={`text-[length:var(--type-body)] text-gray-600 underline min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
+                                      className={`min-h-[44px] min-w-[44px] px-2 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)] underline hover:text-[var(--brand-color-text)] ${uiSurfaces.focusRing}`}
                                     >
                                       放弃报价
                                     </button>
                                   )}
                                   <button
+                                    type="button"
                                     onClick={(e) => { e.stopPropagation(); openQuoteConfirmation(inquiry); }}
                                     disabled={selCount === 0 || submitting}
-                                    className={`bg-brand-500 hover:bg-brand-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-[length:var(--type-body)] font-medium px-6 py-2.5 rounded-xl transition-colors min-h-[44px] min-w-[44px] ${uiSurfaces.focusRing}`}
+                                    className={`min-h-[44px] min-w-[44px] rounded-brand px-6 py-2.5 text-[length:var(--type-card-body)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
                                   >
                                     确认提交订单 ({selCount})
                                   </button>
@@ -808,7 +843,7 @@ function MyInquiries({ session }: { session: NonNullable<ReturnType<typeof useSe
                           })()}
                         </div>
                       )}
-                      <div className="mt-4">
+                      <div className="mt-4 border-t border-[var(--brand-color-border)] pt-4">
                         <InquiryFeedbackSection
                           inquiryId={inquiry.id}
                           inquiryStatus={inquiry.status}
