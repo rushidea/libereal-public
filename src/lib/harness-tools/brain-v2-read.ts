@@ -9,10 +9,12 @@ import { userSearch } from '@/lib/admin-user-query';
 import { creditLimitForAccount, evaluatePostDeliveryCredit, retentionProgress, spend24mByUser } from '@/lib/customer-credit';
 import { ORDER_APPROVAL_INCLUDE, merchantOrderApprovalPreview } from '@/lib/order-approval';
 import { jsonObject } from '@/lib/order-catalog-repricing';
+import { resolveTaxInclusiveUnitCostCents } from '@/lib/points-tier-engine';
 import { pricingContentHash } from '@/lib/pricing-adjustment-approval';
 import { prisma } from '@/lib/prisma';
 import { previewPurchaseDraftRequirements, purchaseWorkspace } from '@/lib/purchase-orders';
 import { loadPurchaseLines, loadPurchaseOrderSource } from '@/lib/purchase-source';
+import { positiveCents } from '@/lib/purchase-terms';
 import { recordedSupplierOffers, supplierQuoteReviewView } from '@/lib/supplier-quote-review';
 import { readMonitorFinanceSummary } from './business-finance';
 import { previewMerchantApprovalForHarness } from './business-order-pricing';
@@ -63,6 +65,56 @@ function resultPage<T>(rows: T[], page: Page, offsetApplied = true) {
 
 function bounded(counts: number[], maximum: number) {
   if (counts.some(count => count > maximum)) throw new BrainV2Error(422, 'BRAIN_V2_SOURCE_LIMIT');
+}
+
+function toPositiveCents(yuan: number | null | undefined): number | null {
+  if (typeof yuan !== 'number' || !Number.isFinite(yuan) || yuan <= 0) return null;
+  const cents = Math.round(yuan * 100);
+  return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
+}
+
+async function loadCatalogUnitCostMap(
+  tx: Db,
+  entries: ReadonlyArray<{ lineId: string; productId: string | null; variantId: string | null }>,
+): Promise<Map<string, number | null>> {
+  const productIds = [...new Set(entries.flatMap(entry => (entry.productId ? [entry.productId] : [])))];
+  const variantIds = [...new Set(entries.flatMap(entry => (entry.variantId ? [entry.variantId] : [])))];
+  const [products, variants] = await Promise.all([
+    productIds.length
+      ? tx.product.findMany({
+          where: { id: { in: productIds } },
+          select: { id: true, price: true, promotionalPrice: true, costPrice: true, costTaxBasis: true, costVatRate: true },
+        })
+      : Promise.resolve([]),
+    variantIds.length
+      ? tx.productVariant.findMany({
+          where: { id: { in: variantIds } },
+          select: { id: true, productId: true, price: true, promotionalPrice: true, costPrice: true, baseQuantity: true, costTaxBasis: true, costVatRate: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const byProduct = new Map(products.map(product => [product.id, product]));
+  const byVariant = new Map(variants.map(variant => [variant.id, variant]));
+  const out = new Map<string, number | null>();
+  for (const entry of entries) {
+    const product = entry.productId ? byProduct.get(entry.productId) : undefined;
+    const rawVariant = entry.variantId ? byVariant.get(entry.variantId) : undefined;
+    const variant = rawVariant && (!entry.productId || rawVariant.productId === entry.productId) ? rawVariant : undefined;
+    const effectiveProductPrice = product?.promotionalPrice && product.promotionalPrice > 0 ? product.promotionalPrice : product?.price;
+    const effectiveVariantPrice = variant?.promotionalPrice && variant.promotionalPrice > 0 ? variant.promotionalPrice : variant?.price;
+    out.set(entry.lineId, resolveTaxInclusiveUnitCostCents({
+      variantId: entry.variantId,
+      productCostCents: toPositiveCents(product?.costPrice),
+      variantCostCents: toPositiveCents(variant?.costPrice),
+      productPriceCents: toPositiveCents(effectiveProductPrice),
+      variantPriceCents: toPositiveCents(effectiveVariantPrice),
+      variantBaseQuantity: variant?.baseQuantity ?? 1,
+      allowSamePriceParentFallback: true,
+      costTaxBasis: variant?.costTaxBasis ?? product?.costTaxBasis ?? null,
+      costVatRate: variant?.costVatRate ?? product?.costVatRate ?? null,
+    }));
+  }
+  return out;
 }
 
 const customerSelect = {
@@ -400,12 +452,28 @@ export function readBrainV2Inquiry(id: string, page: Page) {
       supplierQuoteReviewView(tx, id),
       recordedSupplierOffers(tx, id, now),
     ]);
+    const catalogCosts = await loadCatalogUnitCostMap(
+      tx,
+      lines.map(line => {
+        const rawVariant = jsonObject(line.metadata).variantId;
+        return {
+          lineId: line.id,
+          productId: line.productId ?? null,
+          variantId: typeof rawVariant === 'string' && rawVariant.trim() ? rawVariant.trim() : null,
+        };
+      }),
+    );
     const pricing = new Map(preview.data.lines.map(line => [line.inquiryItemId, line]));
     const pricingBasis = new Map(preview.pricingEvidence?.map(line => [line.inquiryItemId, line.snapshot]));
     return {
       ...brainV2Privacy('business_sensitive', 'customer_contact', 'customer_institution', 'commercial_pricing', 'inquiry_feedback', 'supplier_quote'),
       inquiry, expectedVersion,
-      lines: resultPage(lines.map(line => ({ ...line, currentPricing: pricing.get(line.id) ?? null, pricingBasis: pricingBasis.get(line.id) ?? null })), page),
+      lines: resultPage(lines.map(line => ({
+        ...line,
+        catalogUnitCostCents: catalogCosts.get(line.id) ?? null,
+        currentPricing: pricing.get(line.id) ?? null,
+        pricingBasis: pricingBasis.get(line.id) ?? null,
+      })), page),
       quotes: resultPage(quotes, page), quoteLines: resultPage(quoteLines, page), customerFeedback: resultPage(feedback, page),
       supplierWrittenQuotes: resultPage(writtenOffers, page, false), supplierQuoteReview: resultPage(supplierReview, page, false),
       pricing: { subtotal: preview.data.pricedSubtotal, missingReasons: resultPage(preview.data.missingInfo, page, false),
@@ -468,8 +536,25 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
     } }),
   ]);
   bounded(orderLines.map(line => line.inventoryReservation?.batchAllocations.length ?? 0), workflowLimit);
-    const products = await tx.product.findMany({ where: { id: { in: orderLines.flatMap(line => line.productId ? [line.productId] : []) } },
-      select: { id: true, stockQuantity: true, brand: true, subBrand: true, brandRecordId: true } });
+  const orderLineEntries = orderLines.map(line => {
+    const { inventoryReservation, ...item } = line;
+    const view = orderItemView(item);
+    return { inventoryReservation, item, view };
+  });
+  const [products, catalogCosts] = await Promise.all([
+    tx.product.findMany({
+      where: { id: { in: orderLines.flatMap(line => (line.productId ? [line.productId] : [])) } },
+      select: { id: true, stockQuantity: true, brand: true, subBrand: true, brandRecordId: true },
+    }),
+    loadCatalogUnitCostMap(
+      tx,
+      orderLineEntries.map(({ item, view }) => ({
+        lineId: item.id,
+        productId: item.productId ?? null,
+        variantId: view.variantId ?? null,
+      })),
+    ),
+  ]);
   const byProduct = new Map(products.map(product => [product.id, product]));
   const stock = await skuInventory(tx, products.map(product => product.id));
   const requirements = new Map(workspace.lines.map(row => [row.orderItemId, row]));
@@ -479,9 +564,7 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
   const sources = new Map(unpreparedSources.map(source => [source.orderItemId, source]));
   const base = { order, startVersion: workspace.startReview.version,
     manualActivities: workspace.activities.filter(row => row.action === 'harness_manual_in_progress').map(row => row.id) };
-  const lines = orderLines.map(line => {
-    const { inventoryReservation, ...item } = line;
-    const view = orderItemView(item);
+  const lines = orderLineEntries.map(({ inventoryReservation, item, view }) => {
     const product = item.productId ? byProduct.get(item.productId) : null;
     const inventory = sellable(stock, item.productId ?? '', product?.stockQuantity ?? null, view.variantId);
     const remainingQuantity = demand.get(item.id) ?? 0;
@@ -496,14 +579,62 @@ export async function brainV2PurchaseContext(tx: Db, id: string) {
     const requirement = requirements.get(item.id) ?? null;
     const purchase = workspace.orders.find(row => row.id === requirement?.purchaseOrderId);
     const supplierQuote = requirement?.source.written ?? sources.get(item.id)?.written ?? null;
+    let purchaseUnitCostCents: number | null = null;
+    let purchaseLinePayableCents: number | null = null;
+    let purchaseCoveredQty: number | null = null;
+    if (purchase && purchase.commitmentState !== 'supplier_cancelled') {
+      const poLine = purchase.lines.find(row => row.orderItemId === item.id);
+      if (poLine && (poLine.terms.currency ?? 'CNY') === 'CNY' && (poLine.terms.taxBasis ?? 'included') === 'included') {
+        const qty = poLine.source.quantity;
+        if (positiveCents(poLine.terms.linePayableCents) && qty > 0) {
+          purchaseLinePayableCents = poLine.terms.linePayableCents;
+          purchaseUnitCostCents = positiveCents(poLine.terms.unitPriceCents)
+            ? poLine.terms.unitPriceCents
+            : Math.round(poLine.terms.linePayableCents / qty);
+          purchaseCoveredQty = qty;
+        } else if (positiveCents(poLine.terms.unitPriceCents) && qty > 0) {
+          purchaseUnitCostCents = poLine.terms.unitPriceCents;
+          purchaseLinePayableCents = poLine.terms.unitPriceCents * qty;
+          purchaseCoveredQty = qty;
+        }
+      }
+    } else if (
+      requirement
+      && (requirement.terms.currency ?? 'CNY') === 'CNY'
+      && requirement.terms.taxBasis === 'included'
+      && positiveCents(requirement.terms.unitPriceCents)
+    ) {
+      const qty = requirement.source.quantity;
+      purchaseUnitCostCents = requirement.terms.unitPriceCents;
+      purchaseLinePayableCents = positiveCents(requirement.terms.linePayableCents)
+        ? requirement.terms.linePayableCents
+        : (qty > 0 ? requirement.terms.unitPriceCents * qty : null);
+      purchaseCoveredQty = qty > 0 ? qty : null;
+    }
     const canCreatePurchase = workspace.eligibility.eligible && !order.archivedAt
       && ['confirmed', 'partially_shipped'].includes(order.status) && shortageQuantity > 0
       && shortageQuantity === remainingQuantity && Boolean(requirement || unprepared.has(item.id))
       && !requirement?.purchaseOrderId && !purchase && supplierQuote?.taxBasis === 'included' && Date.parse(supplierQuote.validUntil) > Date.now();
     const expectedVersion = pricingContentHash({ subject: 'purchase_line', ...base, item, inventory,
       remainingQuantity, heldQuantity, requirement, supplierQuote, currentPurchase: purchase?.version ?? null });
-    return { item: view, brandName: product?.brand ?? item.brand, brandKey: product ? formatBrandDiscountKey(product.brand, product.subBrand) : (item.brand ?? null), brandId: product?.brandRecordId ?? null, inventory,
-      remainingQuantity, heldQuantity, shortageQuantity, requirement, supplierQuote, expectedVersion, canCreatePurchase };
+    return {
+      item: view,
+      brandName: product?.brand ?? item.brand,
+      brandKey: product ? formatBrandDiscountKey(product.brand, product.subBrand) : (item.brand ?? null),
+      brandId: product?.brandRecordId ?? null,
+      inventory,
+      remainingQuantity,
+      heldQuantity,
+      shortageQuantity,
+      requirement,
+      supplierQuote,
+      catalogUnitCostCents: catalogCosts.get(item.id) ?? null,
+      purchaseUnitCostCents,
+      purchaseLinePayableCents,
+      purchaseCoveredQty,
+      expectedVersion,
+      canCreatePurchase,
+    };
   });
   const expectedVersion = pricingContentHash({ subject: 'manual_purchase', ...base, lines: lines.map(line => line.expectedVersion),
     purchases: workspace.orders.map(row => row.version) });
