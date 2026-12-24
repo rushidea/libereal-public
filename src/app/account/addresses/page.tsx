@@ -26,11 +26,13 @@ interface Address {
 // 用 FormData 在 submit 时读 input 值，避免 React 任何 value/onChange 同步问题
 function AddressForm({
   defaultValues,
+  isEditing,
   saving,
   onSave,
   onCancel,
 }: {
   defaultValues: { name: string; phone: string; address: string; institution: string };
+  isEditing: boolean;
   saving: boolean;
   onSave: (data: { name: string; phone: string; address: string; institution: string }) => void;
   onCancel: () => void;
@@ -54,12 +56,17 @@ function AddressForm({
   };
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit} className={`rounded-brand-lg p-5 ${uiSurfaces.panelStrong}`}>
-      {notice}
-      <div className="space-y-4">
+    <form ref={formRef} onSubmit={handleSubmit} className={`${uiSurfaces.panel} overflow-hidden rounded-brand-lg`}>
+      <div className="border-b border-[var(--brand-color-border)] px-5 py-3.5">
+        <h2 className="text-[length:var(--type-card-title)] font-medium text-[var(--brand-color-text)]">
+          {isEditing ? '编辑收货地址' : '新增收货地址'}
+        </h2>
+      </div>
+      <div className="space-y-4 p-5">
+        {notice}
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="address-name" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">收货人 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
+            <label htmlFor="address-name" className="mb-1 block text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">收货人 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
             <input
               id="address-name"
               name="name"
@@ -67,11 +74,11 @@ function AddressForm({
               defaultValue={defaultValues.name}
               placeholder="姓名"
               autoComplete="off"
-              className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+              className={`min-h-[44px] w-full rounded-brand ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
             />
           </div>
           <div>
-            <label htmlFor="address-phone" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">手机 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
+            <label htmlFor="address-phone" className="mb-1 block text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">手机 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
             <input
               id="address-phone"
               name="phone"
@@ -79,12 +86,12 @@ function AddressForm({
               defaultValue={defaultValues.phone}
               placeholder="手机号码"
               autoComplete="off"
-              className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+              className={`min-h-[44px] w-full rounded-brand tabular-nums ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
             />
           </div>
         </div>
         <div>
-          <label htmlFor="address-address" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">收货地址 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
+          <label htmlFor="address-address" className="mb-1 block text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">收货地址 <span className="text-[var(--brand-color-error-text)] dark:text-red-200">*</span></label>
           <input
             id="address-address"
             name="address"
@@ -92,11 +99,11 @@ function AddressForm({
             defaultValue={defaultValues.address}
             placeholder="详细收货地址"
             autoComplete="off"
-            className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+            className={`min-h-[44px] w-full rounded-brand ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
           />
         </div>
         <div>
-          <label htmlFor="address-institution" className="block text-[length:var(--type-body)] font-medium text-[var(--brand-color-text)] mb-1">单位/实验室 <span className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-meta)]">(选填)</span></label>
+          <label htmlFor="address-institution" className="mb-1 block text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">单位/实验室 <span className="text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">(选填)</span></label>
           <input
             id="address-institution"
             name="institution"
@@ -104,21 +111,21 @@ function AddressForm({
             defaultValue={defaultValues.institution}
             placeholder="单位名称或实验室名称"
             autoComplete="off"
-            className={`min-h-[44px] w-full ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
+            className={`min-h-[44px] w-full rounded-brand ${uiSurfaces.input} ${uiSurfaces.focusRing}`}
           />
         </div>
       </div>
-      <div className="flex gap-3 mt-5">
-        <LoadingButton type="submit" loading={saving} className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>
-          保存地址
-        </LoadingButton>
+      <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--brand-color-border)] bg-[var(--surface-muted)] px-5 py-3.5">
         <button
           type="button"
           onClick={onCancel}
-          className="px-5 py-2.5 bg-gray-100 dark:bg-gray-700/50 text-[var(--brand-color-text)] rounded-lg text-[length:var(--type-body)] font-medium hover:bg-gray-200 dark:hover:bg-gray-600/50 transition-colors min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]"
+          className={`min-h-[44px] min-w-[44px] rounded-brand px-4 py-2 text-[length:var(--type-button)] font-medium ${uiSurfaces.button} ${uiSurfaces.focusRing}`}
         >
           取消
         </button>
+        <LoadingButton type="submit" loading={saving} className={`${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}>
+          保存地址
+        </LoadingButton>
       </div>
     </form>
   );
@@ -277,15 +284,22 @@ function AddressList({ viewerId }: { viewerId: string | null }) {
           { label: '收货地址' }
         ]} />
 
-        <div className={`mb-4 rounded-brand-lg p-4 ${uiSurfaces.panelStrong}`}>
-          <div className="flex items-center gap-2">
-            <MapPin className="text-[var(--brand-color-text-interactive)]" size={22} />
-            <div>
-              <h1 className="text-[length:var(--type-section)] font-medium text-[var(--brand-color-text)] libereal-heading-balance">收货地址</h1>
-              <p className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)] mt-0.5">管理您的收货地址</p>
-            </div>
+        <header className="mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-[var(--brand-color-border)] pb-4 pt-1">
+          <div>
+            <h1 className="libereal-heading-balance text-[length:var(--type-display)] font-medium leading-[1.15] tracking-[-0.03em] text-[var(--brand-color-text)]">收货地址</h1>
+            <p className="mt-1 text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">管理您的收货地址</p>
           </div>
-        </div>
+          {!showForm && !loading && !loadError && (
+            <button
+              type="button"
+              onClick={handleAdd}
+              disabled={!viewerId || saving || Boolean(deleting)}
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-brand px-4 py-2 text-[length:var(--type-button)] font-medium disabled:opacity-50 ${uiSurfaces.buttonPrimary} ${uiSurfaces.focusRing}`}
+            >
+              <Plus className="h-4 w-4" /> 新增地址
+            </button>
+          )}
+        </header>
 
         {notice}
         {confirmation}
@@ -298,77 +312,92 @@ function AddressList({ viewerId }: { viewerId: string | null }) {
           }} />
         ) : (
           <>
-            <div className="space-y-3 mb-6">
-              {addresses.map(addr => (
-                <div key={addr.id} className={`min-w-0 rounded-brand-lg p-4 ${uiSurfaces.panel}`}>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-start gap-3">
-                      <MapPin className={`w-5 h-5 mt-0.5 flex-shrink-0 ${addr.isDefault ? 'text-[var(--brand-color-text-interactive)]' : 'text-[var(--brand-color-text)]'}`} />
-                      <div>
-                        <div className="mb-1 flex flex-wrap items-center gap-2">
+            {addresses.length === 0 && !showForm ? (
+              <div className="mb-6">
+                <EmptyState title="暂无收货地址" icon={<MapPin />} />
+              </div>
+            ) : (
+              <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+                {addresses.map((addr) => (
+                  <article key={addr.id} className={`${uiSurfaces.panel} flex min-w-0 flex-col justify-between overflow-hidden rounded-brand-lg`}>
+                    <div className="p-5">
+                      <div className="mb-2 flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                           <span className="font-medium text-[var(--brand-color-text)]">{addr.name}</span>
-                          <span className="text-[var(--brand-color-text-secondary)] text-[length:var(--type-body)]">{addr.phone}</span>
-                          {addr.isDefault === 1 && (
-                            <StatusDot label="默认" tone="success" />
-                          )}
+                          <span className="tabular-nums text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">{addr.phone}</span>
                         </div>
-                        <p className="text-[length:var(--type-body)] text-[var(--brand-color-text)]">
-                          {addr.institution && <span className="text-[var(--brand-color-text)]">{addr.institution} · </span>}
-                          {addr.address}
+                        {addr.isDefault === 1 && (
+                          <StatusDot label="默认" tone="success" />
+                        )}
+                      </div>
+                      {addr.institution && (
+                        <p className="text-[length:var(--type-card-body)] font-medium text-[var(--brand-color-text)]">
+                          {addr.institution}
                         </p>
+                      )}
+                      <p className="mt-1 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)]">
+                        {addr.address}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-[var(--brand-color-border)] bg-[var(--surface-muted)] px-4 py-1.5">
+                      <div>
+                        {addr.isDefault !== 1 ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSetDefault(addr.id)}
+                            aria-label="设为默认"
+                            disabled={saving || Boolean(deleting)}
+                            className={`inline-flex min-h-[44px] items-center gap-1 rounded-brand px-2 text-[length:var(--type-card-meta)] font-medium disabled:opacity-50 ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                          >
+                            <Star className="h-3.5 w-3.5" /> 设为默认
+                          </button>
+                        ) : (
+                          <span className="px-2 text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">默认实验室收货点</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(addr)}
+                          aria-label="编辑地址"
+                          disabled={saving || Boolean(deleting)}
+                          className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-brand px-2 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--brand-color-text)] disabled:opacity-50 ${uiSurfaces.focusRing}`}
+                        >
+                          <Edit2 className="h-3.5 w-3.5" /> 编辑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(addr)}
+                          disabled={saving || Boolean(deleting)}
+                          aria-label={`删除 ${addr.name} 的地址`}
+                          className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-brand px-2 text-[length:var(--type-card-meta)] font-medium text-[var(--brand-color-error-text)] hover:bg-[var(--brand-color-error-bg)] disabled:opacity-50 dark:text-red-200 ${uiSurfaces.focusRing}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> 删除
+                        </button>
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {addr.isDefault !== 1 && (
-                        <button
-                          onClick={() => handleSetDefault(addr.id)}
-                          aria-label="设为默认"
-                          disabled={saving || Boolean(deleting)}
-                          className={`grid size-[44px] place-items-center ${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing}`}
-                        >
-                          <Star className="w-4 h-4" />
-                        </button>
-                      )}
-                      <button
-                        onClick={() => handleEdit(addr)}
-                        aria-label="编辑地址"
-                        disabled={saving || Boolean(deleting)}
-                        className={`grid size-[44px] place-items-center ${uiSurfaces.buttonGhost} ${uiSurfaces.focusRing}`}
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(addr)}
-                        disabled={saving || Boolean(deleting)} aria-label={`删除 ${addr.name} 的地址`}
-                        className={`grid size-[44px] place-items-center ${uiSurfaces.buttonDanger} hover:bg-[var(--brand-color-error-bg)]! dark:text-red-200! ${uiSurfaces.focusRing} disabled:opacity-50`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
+                  </article>
+                ))}
+              </div>
+            )}
 
-              {addresses.length === 0 && !showForm && (
-                <EmptyState title="暂无收货地址" icon={<MapPin />} />
-              )}
-            </div>
-
-            {/* Add/Edit form — uncontrolled with FormData */}
             {showForm ? (
               <AddressForm
-                key={editingId ?? "new-address"}
+                key={editingId ?? 'new-address'}
                 defaultValues={editDefaults}
+                isEditing={Boolean(editingId)}
                 saving={saving}
                 onSave={handleSave}
                 onCancel={() => { setShowForm(false); setEditingId(null); }}
               />
             ) : (
               <button
-                type="button" onClick={handleAdd} disabled={!viewerId || saving || Boolean(deleting)}
-                className="w-full flex items-center justify-center gap-2 py-3 border-2 border-dashed border-gray-200 dark:border-slate-400 rounded-brand text-[var(--brand-color-text-secondary)] hover:border-brand-300 hover:text-[var(--brand-color-text-interactive-hover)] dark:hover:border-brand-500 dark:hover:text-brand-400 transition-colors min-h-[44px] min-w-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-color-focus-ring-readable)]"
+                type="button"
+                onClick={handleAdd}
+                disabled={!viewerId || saving || Boolean(deleting)}
+                className={`flex min-h-[44px] min-w-[44px] w-full items-center justify-center gap-2 rounded-brand border border-dashed border-[var(--brand-color-border)] py-3 text-[length:var(--type-card-body)] text-[var(--brand-color-text-secondary)] transition-colors hover:border-[var(--brand-color-primary)] hover:text-[var(--brand-color-text-interactive)] ${uiSurfaces.focusRing}`}
               >
-                <Plus className="w-5 h-5" /> 新增收货地址
+                <Plus className="h-4 w-4" /> 新增收货地址
               </button>
             )}
           </>
