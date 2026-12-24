@@ -38,7 +38,7 @@ export default function InquiryAuthGate({ variant, onClose, onNavigateAuth }: In
       <Link
         href={registerHref}
         onClick={onNavigateAuth}
-        className={`min-h-[44px] w-full sm:w-auto justify-center rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-[length:var(--type-body)] font-medium text-gray-700 transition hover:border-brand-300 ${uiSurfaces.textInteractiveHover} dark:border-slate-400 dark:bg-slate-100 ${uiSurfaces.focusRing}`}
+        className={`${uiSurfaces.buttonSecondary} min-h-[44px] w-full sm:w-auto justify-center px-5 py-2.5 text-[length:var(--type-body)]`}
       >
         注册
       </Link>
@@ -48,7 +48,7 @@ export default function InquiryAuthGate({ variant, onClose, onNavigateAuth }: In
           if (onClose) flushSync(onClose);
           openSupportConsultation();
         }}
-        className={`min-h-[44px] w-full sm:w-auto rounded-lg border border-brand-200 bg-brand-50 px-5 py-2.5 text-[length:var(--type-body)] font-medium ${uiSurfaces.textInteractive} transition hover:bg-brand-100 dark:border-brand-300 ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+        className={`${uiSurfaces.buttonGhost} min-h-[44px] w-full sm:w-auto justify-center px-5 py-2.5 text-[length:var(--type-body)]`}
       >
         咨询人工
       </button>

@@ -13,6 +13,7 @@ import { MERGE_VERIFIED_COOKIE, normalizeEmail, userHasPassword } from '@/lib/au
 import { linkPendingOAuthToUser } from '@/lib/oauth-account-link';
 import { consumePendingRegistration } from '@/lib/pending-registration';
 import { buildLegacyInstitution, buildLegacySchoolFields, type InstitutionProfileInput } from '@/data/institution-profile';
+import { REGISTRATION_STAGES } from '@/lib/registration-stage';
 
 export async function GET() {
   const pending = await readPendingOAuthLinkCookie();
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest) {
 
     const user = await prisma.user.findUnique({
       where: { id: pending.targetUserId, deactivatedAt: null },
-      select: { id: true, email: true, password: true },
+      select: { id: true, email: true, password: true, registrationStage: true },
     });
 
     if (!user || !userHasPassword(user.password)) {
@@ -180,6 +181,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       provider: pending.provider as LinkProvider,
       email: user.email,
+      registrationStage: user.registrationStage ?? REGISTRATION_STAGES.FORMAL,
       message: `${providerLabel(pending.provider)} 账号已成功合并到您的账户`,
     });
   } catch (err) {

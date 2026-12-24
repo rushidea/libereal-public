@@ -9,6 +9,8 @@ const testRouter = vi.hoisted(() => ({
   search: new URLSearchParams(),
 }));
 
+const turnstileResetSignals: number[] = [];
+
 vi.mock('next-auth/react', () => ({
   useSession: () => ({ status: 'unauthenticated', data: null }),
   signIn: vi.fn(),
@@ -23,11 +25,16 @@ vi.mock('@/components/AdaptiveHeader', () => ({ default: () => null }));
 vi.mock('@/components/mobile/MobileBottomNav', () => ({ default: () => null }));
 
 vi.mock('@/components/TurnstileWidget', () => ({
-  default: ({ onVerify }: { onVerify: (token: string) => void }) => (
-    <button type="button" onClick={() => onVerify('synthetic-turnstile-token')}>
-      完成人机验证
-    </button>
-  ),
+  default: ({ onVerify, resetSignal = 0 }: { onVerify: (token: string) => void; resetSignal?: number }) => {
+    useEffect(() => {
+      turnstileResetSignals.push(resetSignal);
+    }, [resetSignal]);
+    return (
+      <button type="button" onClick={() => onVerify('synthetic-turnstile-token')}>
+        完成人机验证
+      </button>
+    );
+  },
 }));
 
 vi.mock('@/components/legal/LegalConsentChecklist', () => ({
@@ -50,7 +57,7 @@ vi.mock('@/components/legal/LegalConsentChecklist', () => ({
   },
 }));
 
-function fillBaseFields(password: string, confirmPassword = password) {
+function fillBaseFields(password: string) {
   fireEvent.change(screen.getByPlaceholderText('张三'), { target: { value: '张研究员' } });
   fireEvent.change(screen.getByPlaceholderText('you@institution.edu.cn'), {
     target: { value: 'researcher@example.edu.cn' },
@@ -59,13 +66,11 @@ function fillBaseFields(password: string, confirmPassword = password) {
     target: { value: '123456' },
   });
   fireEvent.change(screen.getByPlaceholderText(/至少 8 位/), { target: { value: password } });
-  fireEvent.change(screen.getByPlaceholderText('再次输入密码'), {
-    target: { value: confirmPassword },
-  });
 }
 
 describe('RegisterClient stage 1 validation & copy', () => {
   beforeEach(() => {
+    turnstileResetSignals.length = 0;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
@@ -82,13 +87,14 @@ describe('RegisterClient stage 1 validation & copy', () => {
     vi.unstubAllGlobals();
   });
 
-  it('omits the removed stage-1 helper subtitle and allows any >= 8 char password', async () => {
+  it('uses unified step indicator without duplicate numeric prefixes and allows any >= 8 char password without confirm input', async () => {
     render(<RegisterClient />);
 
     await waitFor(() => expect(screen.getByRole('heading', { name: '创建账户' })).toBeInTheDocument());
-    expect(
-      screen.queryByText('第一步只需验证邮箱并设置密码，登录后再补充手机号与机构资料'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('1. 验证邮箱并创建账号')).not.toBeInTheDocument();
+    expect(screen.getByText('创建账户', { selector: 'li span' })).toBeInTheDocument();
+    expect(screen.getByText('完善机构资料', { selector: 'li span' })).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('再次输入密码')).not.toBeInTheDocument();
 
     fillBaseFields('abc12345');
     fireEvent.click(screen.getByRole('button', { name: '完成人机验证' }));
@@ -96,7 +102,6 @@ describe('RegisterClient stage 1 validation & copy', () => {
 
     const submitBtn = screen.getByRole('button', { name: '下一步：完善机构资料' });
     expect(submitBtn).toBeEnabled();
-    expect(screen.queryByText('请确保密码满足所有要求')).not.toBeInTheDocument();
   });
 
   it('recognizes extended punctuation characters like "." in password strength meter and enables submit', async () => {
@@ -121,7 +126,34 @@ describe('RegisterClient stage 1 validation & copy', () => {
     expect(screen.getByRole('button', { name: '下一步：完善机构资料' })).toBeDisabled();
   });
 
-  it('does not prefill WeChat nickname into the real-name input on unlinked WeChat registration', async () => {
+  it('resets Turnstile token and increments resetSignal when registration fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/auth/register/oauth-context') {
+          return Response.json({ pending: null });
+        }
+        if (url === '/api/auth/register') {
+          return Response.json({ error: '邮箱验证码错误或已过期' }, { status: 400 });
+        }
+        return Response.json({});
+      }),
+    );
+
+    render(<RegisterClient />);
+    fillBaseFields('Test1234!');
+    fireEvent.click(screen.getByRole('button', { name: '完成人机验证' }));
+    fireEvent.click(screen.getByRole('button', { name: '同意全部协议' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '下一步：完善机构资料' }));
+
+    await waitFor(() => expect(screen.getByText('邮箱验证码错误或已过期')).toBeInTheDocument());
+    expect(Math.max(...turnstileResetSignals)).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: '下一步：完善机构资料' })).toBeDisabled();
+    expect(screen.getByText('请先完成人机验证')).toBeInTheDocument();
+  });
+
+  it('does not prefill WeChat nickname or show the contradictory nickname hint on unlinked WeChat registration', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
@@ -143,5 +175,6 @@ describe('RegisterClient stage 1 validation & copy', () => {
     render(<RegisterClient />);
     await waitFor(() => expect(screen.getByText(/请填写真实姓名并验证邮箱/)).toBeInTheDocument());
     expect(screen.getByPlaceholderText('张三')).toHaveValue('');
+    expect(screen.queryByText(/已为您填入微信昵称/)).not.toBeInTheDocument();
   });
 });

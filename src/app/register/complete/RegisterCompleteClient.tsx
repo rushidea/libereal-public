@@ -1,28 +1,33 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { signOut, useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
-  BookOpen,
-  Building,
-  Check,
-  FlaskConical,
-  GraduationCap,
   LogOut,
-  MessageSquare,
   Minus,
   Phone,
   Plus,
-  School,
 } from 'lucide-react';
 import AdaptiveHeader from '@/components/AdaptiveHeader';
 import MobileBottomNav from '@/components/mobile/MobileBottomNav';
-import { getInstitutionLabels, isSchoolInstitutionType } from '@/data/institution-profile';
+import { StepIndicator } from '@/components/ui/StepIndicator';
+import { LoadingButton } from '@/components/ui/LoadingButton';
+import OtpCodeInput from '@/components/security/OtpCodeInput';
+import { AccountRecordLoading } from '@/components/account/AccountRecordState';
+import {
+  INSTITUTION_TYPE_PRESETS,
+  getInstitutionFieldConfig,
+  getMissingRequiredInstitutionFields,
+  isSchoolInstitutionType,
+} from '@/data/institution-profile';
 import { sanitizeAuthCallbackUrl } from '@/lib/auth-callback-url';
 import { uiSurfaces } from '@/lib/ui-surfaces';
+
+const REGISTRATION_STEPS = ['创建账户', '完善机构资料', '完成'] as const;
+const OTHER_TYPE_VALUE = '__other__';
 
 function RegisterCompleteForm() {
   const router = useRouter();
@@ -30,6 +35,7 @@ function RegisterCompleteForm() {
   const searchParams = useSearchParams();
   const returnPath = sanitizeAuthCallbackUrl(searchParams.get('callbackUrl'), '');
 
+  const [selectedPreset, setSelectedPreset] = useState<string>('高校');
   const [form, setForm] = useState({
     phone: '',
     smsCode: '',
@@ -81,16 +87,53 @@ function RegisterCompleteForm() {
 
   const phoneValid = /^1[3-9]\d{9}$/.test(form.phone.replace(/\D/g, ''));
   const smsCodeValid = /^\d{6}$/.test(form.smsCode.trim());
-  const institutionLabels = getInstitutionLabels(form.institutionType);
-  const institutionFieldsValid = Boolean(
-    form.institutionType.trim()
-    && form.institutionName.trim()
-    && form.institutionUnit.trim()
-    && form.department.trim()
-    && form.institutionFacility.trim()
-    && form.piLab.trim(),
+  const fieldConfig = useMemo(() => getInstitutionFieldConfig(form.institutionType), [form.institutionType]);
+  const missingInstitutionFields = useMemo(
+    () => getMissingRequiredInstitutionFields({
+      institutionType: form.institutionType,
+      institutionName: form.institutionName,
+      institutionUnit: form.institutionUnit,
+      department: form.department,
+      institutionFacility: form.institutionFacility,
+      piLab: form.piLab,
+      affiliatedLab: form.affiliatedLab,
+    }),
+    [form],
   );
-  const canSubmit = phoneValid && smsCodeValid && institutionFieldsValid;
+  const canSubmit = phoneValid && smsCodeValid && missingInstitutionFields.length === 0;
+
+  const hasInteracted = Boolean(
+    form.phone
+    || form.smsCode
+    || form.institutionName
+    || form.institutionUnit
+    || form.department
+    || form.institutionFacility
+    || form.piLab
+    || form.affiliatedLab,
+  );
+
+  const submitBlockReason = useMemo(() => {
+    if (!hasInteracted) return '';
+    if (!phoneValid) return '请输入有效的中国大陆手机号';
+    if (!smsCodeValid) return '请输入 6 位短信验证码';
+    if (missingInstitutionFields.length > 0) return `请填写${missingInstitutionFields[0]}`;
+    return '';
+  }, [hasInteracted, missingInstitutionFields, phoneValid, smsCodeValid]);
+
+  const selectInstitutionPreset = (preset: string) => {
+    setSelectedPreset(preset);
+    if (preset === OTHER_TYPE_VALUE) {
+      setForm((prev) => ({
+        ...prev,
+        institutionType: (INSTITUTION_TYPE_PRESETS as readonly string[]).includes(prev.institutionType)
+          ? ''
+          : prev.institutionType,
+      }));
+      return;
+    }
+    setForm((prev) => ({ ...prev, institutionType: preset }));
+  };
 
   const sendSmsCode = async () => {
     setError('');
@@ -122,7 +165,7 @@ function RegisterCompleteForm() {
     e.preventDefault();
     setError('');
     if (!canSubmit) {
-      setError('请完整填写手机号、短信验证码和全部必填机构信息');
+      setError(submitBlockReason || '请完整填写手机号、短信验证码和必填机构信息');
       return;
     }
 
@@ -165,261 +208,278 @@ function RegisterCompleteForm() {
     }
   };
 
-  const inputClass = `w-full ${uiSurfaces.input} pl-10 pr-3.5 py-2.5 text-sm`;
+  const phoneInputClass = `w-full min-h-[44px] rounded-xl pl-10 pr-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`;
+  const fieldInputClass = `w-full min-h-[44px] rounded-xl px-3.5 py-2.5 text-[length:var(--type-body)] ${uiSurfaces.input}`;
+
+  const structuredFields = [
+    { key: 'institutionName' as const, id: 'register-institution-name', spec: fieldConfig.name, autoComplete: 'organization' },
+    { key: 'institutionUnit' as const, id: 'register-institution-unit', spec: fieldConfig.unit, autoComplete: 'off' },
+    { key: 'department' as const, id: 'register-department', spec: fieldConfig.department, autoComplete: 'off' },
+    { key: 'institutionFacility' as const, id: 'register-institution-facility', spec: fieldConfig.facility, autoComplete: 'off' },
+  ];
+  const requiredHierarchyFields = structuredFields.filter((field) => field.spec.required);
+  const optionalHierarchyFields = structuredFields.filter((field) => !field.spec.required);
 
   if (sessionStatus === 'loading' || sessionStatus === 'unauthenticated') {
-    return <div className="min-h-screen libereal-service-page" />;
+    return <AccountRecordLoading shape="detail" message="正在加载完善资料表单…" />;
   }
 
   return (
     <div className="min-h-screen libereal-service-page flex flex-col">
       <AdaptiveHeader />
       <main className="flex flex-1 items-center justify-center px-4 pt-8 pb-[calc(var(--mobile-bottom-nav-height)+1.5rem)] lg:py-8 lg:pb-16">
-        <div className="w-full max-w-lg">
-          <div className={`${uiSurfaces.panelStrong} rounded-[var(--brand-border-radius-lg)] p-6 sm:p-8`}>
-            {/* 两步进度指示 */}
-            <div className="mb-6 flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 text-[var(--brand-color-success-text)]">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--brand-color-success-bg)] border border-[var(--brand-color-success-border)]">
-                  <Check className="h-3.5 w-3.5" />
-                </span>
-                <span className="font-medium">1. 验证邮箱并创建账号</span>
-              </div>
-              <div className="h-px flex-1 bg-[var(--brand-color-border)]" />
-              <div className="flex items-center gap-2 text-[var(--brand-color-text-interactive)]">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] tabular-nums font-medium">
-                  2
-                </span>
-                <span className="font-medium">2. 完善手机与机构资料</span>
-              </div>
-            </div>
+        <div className="w-full max-w-lg mx-auto">
+      <div className="libereal-panel rounded-brand-lg p-5 sm:p-8">
+        <StepIndicator
+          steps={REGISTRATION_STEPS}
+          currentStep={1}
+          label="注册进度"
+          className="mb-5"
+        />
 
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-4 py-3">
-              <div className="min-w-0">
-                <p className={`text-xs ${uiSurfaces.mutedText}`}>当前登录账号（待激活正式状态）</p>
-                <p className={`truncate text-sm font-medium ${uiSurfaces.titleText}`}>
-                  {session?.user?.name ? `${session.user.name} · ` : ''}{session?.user?.email}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => signOut({ callbackUrl: '/login' })}
-                className={`${uiSurfaces.buttonGhost} min-h-[44px] px-3 text-xs flex items-center gap-1.5`}
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                退出登录
-              </button>
-            </div>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] px-4 py-3">
+          <div className="min-w-0">
+            <p className={`text-xs ${uiSurfaces.mutedText}`}>当前登录账号（待完善资料）</p>
+            <p className={`truncate text-[length:var(--type-body)] font-medium ${uiSurfaces.titleText}`}>
+              {session?.user?.name ? `${session.user.name} · ` : ''}{session?.user?.email}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => signOut({ callbackUrl: '/login' })}
+            className={`${uiSurfaces.buttonGhost} min-h-[44px] px-3 text-xs flex items-center gap-1.5`}
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            退出登录
+          </button>
+        </div>
 
-            <div className="mb-6">
-              <h1 className={`text-[22px] font-medium leading-[1.2] tracking-[-0.02em] libereal-heading-balance ${uiSurfaces.titleText}`}>
-                完善手机与机构资料
-              </h1>
-              <p className={`mt-1.5 text-sm ${uiSurfaces.mutedText}`}>
-                补充手机号验证及所在机构信息后，即可激活正式账户权限（询价、下单及会员价格）。
-              </p>
-            </div>
+        <div className="mb-5">
+          <h1 className="text-[length:var(--type-display)] font-medium text-[var(--brand-color-text)] mb-1 libereal-heading-balance">
+            完善手机与机构资料
+          </h1>
+          <p className={`text-[length:var(--type-body)] ${uiSurfaces.mutedText}`}>
+            验证手机号并填写所在单位信息后，即可开启询价、下单及会员价格。
+          </p>
+        </div>
 
-            {error && (
-              <div className={`mb-5 flex items-center gap-2 rounded-[var(--brand-border-radius)] px-4 py-3 text-sm ${uiSurfaces.statusError} border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)]`}>
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
+        {error && (
+          <div role="alert" className="mb-5 flex items-center gap-2 rounded-xl border border-[var(--brand-color-error-border)] bg-[var(--brand-color-error-bg)] px-4 py-3 text-[length:var(--type-body)] text-[var(--brand-color-error-text)]">
+            <AlertCircle className="w-4 h-4 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
 
-            <div className="mb-5 rounded-[var(--brand-border-radius)] border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] px-4 py-3 text-xs text-[var(--brand-color-warning-text)] leading-relaxed">
-              <p className="font-medium text-sm mb-1">提交后机构资料将锁定</p>
-              <p>手机号一年内仅可更改一次；机构层级与 PI 实验室信息提交后不可自行修改，请按实际情况如实填写。</p>
-              <p className="mt-1">本站仅面向科研与机构采购人员（不向 18 岁以下未成年人提供服务）；请勿在平台提交患者个人隐私、临床病历、人类遗传资源或涉密研究资料。</p>
-            </div>
+        <div className="mb-5 rounded-xl border border-[var(--brand-color-info-border)] bg-[var(--brand-color-info-bg)] px-4 py-3 text-xs leading-relaxed text-[var(--brand-color-text-secondary)]">
+          手机号一年内可自助更换一次；机构与实验室信息提交后将锁定，如后续需变更可联系客服协助修改。
+        </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                  <span className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5" /> 手机号 <span className="text-[var(--brand-color-error-text)]">*</span></span>
-                </label>
-                <div className="relative">
-                  <Phone className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
-                  <input
-                    type="tel"
-                    required
-                    inputMode="tel"
-                    placeholder="13800000000"
-                    value={form.phone}
-                    onChange={(e) => setForm((prev) => ({ ...prev, phone: e.target.value }))}
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                  <span className="flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> 短信验证码 <span className="text-[var(--brand-color-error-text)]">*</span></span>
-                </label>
-                <div className="flex gap-2">
-                  <div className="relative min-w-0 flex-1">
-                    <MessageSquare className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
-                    <input
-                      type="text"
-                      required
-                      inputMode="numeric"
-                      maxLength={6}
-                      placeholder="6 位验证码"
-                      value={form.smsCode}
-                      onChange={(e) => setForm((prev) => ({ ...prev, smsCode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-                      className={`${inputClass} tabular-nums`}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={sendSmsCode}
-                    disabled={smsSending || smsCountdown > 0 || !phoneValid}
-                    className={`${uiSurfaces.buttonSecondary} min-h-[44px] flex-shrink-0 px-3 text-sm tabular-nums`}
-                  >
-                    {smsSending ? '发送中' : smsCountdown > 0 ? `${smsCountdown}s` : '获取验证码'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                <div>
-                  <label className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                    <span className="flex items-center gap-1.5"><School className="w-3.5 h-3.5" /> 机构类型 <span className="text-[var(--brand-color-error-text)]">*</span></span>
-                  </label>
-                  <input
-                    type="text"
-                    list="institution-types"
-                    required
-                    placeholder="高校、医院、科研院所或其他"
-                    value={form.institutionType}
-                    onChange={(e) => setForm((prev) => ({ ...prev, institutionType: e.target.value }))}
-                    className={inputClass}
-                  />
-                  <datalist id="institution-types">
-                    <option value="高校" />
-                    <option value="医院" />
-                    <option value="科研院所" />
-                  </datalist>
-                </div>
-                <div>
-                  <label className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                    <span className="flex items-center gap-1.5"><School className="w-3.5 h-3.5" /> {institutionLabels.name} <span className="text-[var(--brand-color-error-text)]">*</span></span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder={institutionLabels.name === '医院' ? '某某医院' : institutionLabels.name === '科研院所' ? '某某研究院' : '南京医科大学'}
-                    value={form.institutionName}
-                    onChange={(e) => setForm((prev) => ({ ...prev, institutionName: e.target.value }))}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                    <span className="flex items-center gap-1.5"><GraduationCap className="w-3.5 h-3.5" /> {institutionLabels.unit} <span className="text-[var(--brand-color-error-text)]">*</span></span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder={institutionLabels.unit}
-                    value={form.institutionUnit}
-                    onChange={(e) => setForm((prev) => ({ ...prev, institutionUnit: e.target.value }))}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                    <span className="flex items-center gap-1.5"><BookOpen className="w-3.5 h-3.5" /> {institutionLabels.department} <span className="text-[var(--brand-color-error-text)]">*</span></span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder={institutionLabels.department}
-                    value={form.department}
-                    onChange={(e) => setForm((prev) => ({ ...prev, department: e.target.value }))}
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                  <span className="flex items-center gap-1.5"><Building className="w-3.5 h-3.5" /> {institutionLabels.facility} <span className="text-[var(--brand-color-error-text)]">*</span></span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder={institutionLabels.facility}
-                  value={form.institutionFacility}
-                  onChange={(e) => setForm((prev) => ({ ...prev, institutionFacility: e.target.value }))}
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                <label className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                  <span className="flex items-center gap-1.5"><FlaskConical className="w-3.5 h-3.5" /> PI / 导师实验室 <span className="text-[var(--brand-color-error-text)]">*</span></span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="XXX（导师姓名）实验室"
-                  value={form.piLab}
-                  onChange={(e) => setForm((prev) => ({ ...prev, piLab: e.target.value }))}
-                  className={inputClass}
-                />
-                <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>请填写您的导师姓名及其实验室名称，提交后不可修改</p>
-              </div>
-
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setForm((prev) => ({ ...prev, showAffiliatedLab: !prev.showAffiliatedLab }))}
-                  className={`flex min-h-[44px] items-center gap-1.5 text-sm font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover}`}
-                >
-                  {form.showAffiliatedLab ? <Minus className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-                  <span>{form.showAffiliatedLab ? '收起依托实验室信息' : '添加依托实验室信息（选填）'}</span>
-                </button>
-                {form.showAffiliatedLab && (
-                  <div className="mt-2 rounded-[var(--brand-border-radius)] border border-dashed border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4">
-                    <label className={`block text-sm font-medium mb-1.5 ${uiSurfaces.titleText}`}>
-                      <span className="flex items-center gap-1.5"><FlaskConical className="w-3.5 h-3.5" /> 依托实验室（选填）</span>
-                    </label>
-                    <p className={`text-xs mb-2 ${uiSurfaces.mutedText}`}>如果您所在的实验室与导师 PI 实验室不同，请填写您实际所在的实验室名称</p>
-                    <input
-                      type="text"
-                      placeholder="实际所在实验室名称"
-                      value={form.affiliatedLab}
-                      onChange={(e) => setForm((prev) => ({ ...prev, affiliatedLab: e.target.value }))}
-                      className={inputClass}
-                    />
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || !canSubmit}
-                className={`${uiSurfaces.buttonPrimary} w-full min-h-[44px] mt-2`}
-              >
-                {loading ? (
-                  <>
-                    <span className="animate-spin inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
-                    激活中...
-                  </>
-                ) : '激活正式账户'}
-              </button>
-            </form>
-
-            <div className={`mt-5 flex items-center justify-center gap-4 text-xs ${uiSurfaces.mutedText}`}>
-              <Link href="/support" className={`hover:underline ${uiSurfaces.textInteractive}`}>帮助与客服</Link>
-              <span>·</span>
-              <Link href="/privacy" target="_blank" className={`hover:underline ${uiSurfaces.textInteractive}`}>隐私政策</Link>
-              <span>·</span>
-              <Link href="/terms" target="_blank" className={`hover:underline ${uiSurfaces.textInteractive}`}>网站使用条款</Link>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label htmlFor="register-phone" className={`block text-[length:var(--type-body)] font-medium mb-1.5 ${uiSurfaces.titleText}`}>
+              手机号 <span className="text-[var(--brand-color-error-text)]">*</span>
+            </label>
+            <div className="relative">
+              <Phone className={`absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 ${uiSurfaces.mutedText}`} />
+              <input
+                id="register-phone"
+                type="tel"
+                autoComplete="tel"
+                required
+                inputMode="tel"
+                placeholder="13800000000"
+                value={form.phone}
+                onChange={(e) => setForm((prev) => ({ ...prev, phone: e.target.value }))}
+                className={`${phoneInputClass} tabular-nums`}
+              />
             </div>
           </div>
+
+          <div>
+            <label htmlFor="register-sms-code" className={`block text-[length:var(--type-body)] font-medium mb-1.5 ${uiSurfaces.titleText}`}>
+              短信验证码 <span aria-hidden="true" className="text-[var(--brand-color-error-text)]">*</span>
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative min-w-0 flex-1">
+                <OtpCodeInput
+                  id="register-sms-code"
+                  value={form.smsCode}
+                  onChange={(code) => setForm((prev) => ({ ...prev, smsCode: code }))}
+                  required
+                  maxLength={6}
+                  pattern={null}
+                  autoComplete="one-time-code"
+                  className="min-w-0 flex-1 tabular-nums"
+                />
+              </div>
+              <LoadingButton
+                type="button"
+                onClick={sendSmsCode}
+                loading={smsSending}
+                loadingLabel="正在发送验证码"
+                disabled={smsCountdown > 0 || !phoneValid}
+                className={`w-full sm:w-auto shrink-0 tabular-nums ${uiSurfaces.buttonSecondary}`}
+              >
+                {smsCountdown > 0 ? `${smsCountdown}s` : '获取验证码'}
+              </LoadingButton>
+            </div>
+          </div>
+
+          <div className="pt-2">
+            <span className={`block text-[length:var(--type-body)] font-medium mb-2 ${uiSurfaces.titleText}`}>
+              机构类型 <span className="text-[var(--brand-color-error-text)]">*</span>
+            </span>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="机构类型选择">
+              {[...INSTITUTION_TYPE_PRESETS, OTHER_TYPE_VALUE].map((preset) => {
+                const isOther = preset === OTHER_TYPE_VALUE;
+                const label = isOther ? '其他' : preset;
+                const active = selectedPreset === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => selectInstitutionPreset(preset)}
+                    className={`min-h-[44px] rounded-xl px-4 text-[length:var(--type-button)] transition-colors ${uiSurfaces.focusRing} ${
+                      active
+                        ? uiSurfaces.buttonPrimary
+                        : uiSurfaces.buttonSecondary
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            {selectedPreset === OTHER_TYPE_VALUE && (
+              <div className="mt-3">
+                <label htmlFor="register-institution-type-custom" className={`block text-[length:var(--type-meta)] mb-1.5 ${uiSurfaces.mutedText}`}>
+                  请填写自定义机构类型 <span className="text-[var(--brand-color-error-text)]">*</span>
+                </label>
+                <input
+                  id="register-institution-type-custom"
+                  type="text"
+                  required
+                  placeholder="例如：检测机构、第三方平台、协会"
+                  value={form.institutionType}
+                  onChange={(e) => setForm((prev) => ({ ...prev, institutionType: e.target.value }))}
+                  className={fieldInputClass}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            {requiredHierarchyFields.map((field) => (
+              <div key={field.key}>
+                <label htmlFor={field.id} className={`block text-[length:var(--type-body)] font-medium mb-1.5 ${uiSurfaces.titleText}`}>
+                  {field.spec.label} <span className="text-[var(--brand-color-error-text)]">*</span>
+                </label>
+                <input
+                  id={field.id}
+                  type="text"
+                  autoComplete={field.autoComplete}
+                  required
+                  placeholder={field.spec.placeholder}
+                  value={form[field.key]}
+                  onChange={(e) => setForm((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                  className={fieldInputClass}
+                />
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <label htmlFor="register-pi-lab" className={`block text-[length:var(--type-body)] font-medium mb-1.5 ${uiSurfaces.titleText}`}>
+              {fieldConfig.piLab.label} <span className="text-[var(--brand-color-error-text)]">*</span>
+            </label>
+            <input
+              id="register-pi-lab"
+              type="text"
+              required
+              placeholder={fieldConfig.piLab.placeholder}
+              value={form.piLab}
+              onChange={(e) => setForm((prev) => ({ ...prev, piLab: e.target.value }))}
+              className={fieldInputClass}
+            />
+            {fieldConfig.piLab.helperText && (
+              <p className={`mt-1 text-xs ${uiSurfaces.mutedText}`}>{fieldConfig.piLab.helperText}</p>
+            )}
+          </div>
+
+          {optionalHierarchyFields.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {optionalHierarchyFields.map((field) => (
+                <div key={field.key}>
+                  <label htmlFor={field.id} className={`block text-[length:var(--type-body)] font-medium mb-1.5 ${uiSurfaces.titleText}`}>
+                    {field.spec.label} <span className={`text-xs font-normal ${uiSurfaces.mutedText}`}>（选填）</span>
+                  </label>
+                  <input
+                    id={field.id}
+                    type="text"
+                    autoComplete={field.autoComplete}
+                    placeholder={field.spec.placeholder}
+                    value={form[field.key]}
+                    onChange={(e) => setForm((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                    className={fieldInputClass}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div>
+            <button
+              type="button"
+              onClick={() => setForm((prev) => ({ ...prev, showAffiliatedLab: !prev.showAffiliatedLab }))}
+              className={`flex min-h-[44px] items-center gap-1.5 text-[length:var(--type-button)] font-medium ${uiSurfaces.textInteractive} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+            >
+              {form.showAffiliatedLab ? <Minus className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              <span>{form.showAffiliatedLab ? `收起${fieldConfig.affiliatedLab.label}` : `添加${fieldConfig.affiliatedLab.label}（选填）`}</span>
+            </button>
+            {form.showAffiliatedLab && (
+              <div className="mt-2 rounded-xl border border-dashed border-[var(--brand-color-border)] bg-[var(--brand-color-bg-subtle)] p-4">
+                <label htmlFor="register-affiliated-lab" className={`block text-[length:var(--type-body)] font-medium mb-1.5 ${uiSurfaces.titleText}`}>
+                  {fieldConfig.affiliatedLab.label} <span className={`text-xs font-normal ${uiSurfaces.mutedText}`}>（选填）</span>
+                </label>
+                {fieldConfig.affiliatedLab.helperText && (
+                  <p className={`text-xs mb-2 ${uiSurfaces.mutedText}`}>{fieldConfig.affiliatedLab.helperText}</p>
+                )}
+                <input
+                  id="register-affiliated-lab"
+                  type="text"
+                  placeholder={fieldConfig.affiliatedLab.placeholder}
+                  value={form.affiliatedLab}
+                  onChange={(e) => setForm((prev) => ({ ...prev, affiliatedLab: e.target.value }))}
+                  className={fieldInputClass}
+                />
+              </div>
+            )}
+          </div>
+
+          <LoadingButton
+            type="submit"
+            loading={loading}
+            loadingLabel="正在激活账户"
+            disabled={!canSubmit}
+            className={`w-full mt-2 ${uiSurfaces.buttonPrimary} hover:bg-[var(--brand-color-primary-active)]!`}
+          >
+            激活正式账户
+          </LoadingButton>
+          {!canSubmit && submitBlockReason && (
+            <p className={`text-xs text-center mt-1.5 ${uiSurfaces.mutedText}`}>{submitBlockReason}</p>
+          )}
+        </form>
+
+        <div className={`mt-5 flex items-center justify-center gap-4 text-xs ${uiSurfaces.mutedText}`}>
+          <Link href="/support" className={`hover:underline ${uiSurfaces.textInteractive}`}>帮助与客服</Link>
+          <span>·</span>
+          <Link href="/privacy" target="_blank" className={`hover:underline ${uiSurfaces.textInteractive}`}>隐私政策</Link>
+          <span>·</span>
+          <Link href="/terms" target="_blank" className={`hover:underline ${uiSurfaces.textInteractive}`}>网站使用条款</Link>
         </div>
+      </div>
+    </div>
       </main>
       <MobileBottomNav />
     </div>
@@ -428,7 +488,7 @@ function RegisterCompleteForm() {
 
 export default function RegisterCompleteClient() {
   return (
-    <Suspense fallback={<div className="min-h-screen libereal-service-page" />}>
+    <Suspense fallback={<AccountRecordLoading shape="detail" message="正在加载完善资料表单…" />}>
       <RegisterCompleteForm />
     </Suspense>
   );

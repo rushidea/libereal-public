@@ -7,6 +7,7 @@ import { normalizeChinaMobilePhone, verifySmsCode } from '@/lib/sms-verification
 import {
   buildLegacyInstitution,
   buildLegacySchoolFields,
+  getMissingRequiredInstitutionFields,
   type InstitutionProfileInput,
 } from '@/data/institution-profile';
 import { REGISTRATION_STAGES } from '@/lib/registration-stage';
@@ -73,16 +74,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '请输入 6 位短信验证码' }, { status: 400 });
     }
 
-    if (
-      !institutionProfile.institutionType
-      || !institutionProfile.institutionName
-      || !institutionProfile.institutionUnit
-      || !institutionProfile.department
-      || !institutionProfile.institutionFacility
-      || !institutionProfile.piLab
-    ) {
+    const missingFields = getMissingRequiredInstitutionFields(institutionProfile);
+    if (missingFields.length > 0) {
       return NextResponse.json(
-        { error: '请完整填写机构类型、机构名称、组织单元、部门、具体单元和 PI 实验室信息（提交后不可修改）' },
+        { error: `请完整填写以下必填机构信息：${missingFields.join('、')}` },
         { status: 400 },
       );
     }
@@ -106,15 +101,15 @@ export async function POST(req: NextRequest) {
         institution: fullInstitution,
         institutionType: institutionProfile.institutionType,
         institutionName: institutionProfile.institutionName,
-        institutionUnit: institutionProfile.institutionUnit,
-        department: institutionProfile.department,
-        institutionFacility: institutionProfile.institutionFacility,
+        institutionUnit: institutionProfile.institutionUnit || null,
+        department: institutionProfile.department || null,
+        institutionFacility: institutionProfile.institutionFacility || null,
         school: legacy.school,
         college: legacy.college,
         major: legacy.major,
         building: legacy.building,
         piLab: institutionProfile.piLab,
-        affiliatedLab: institutionProfile.affiliatedLab,
+        affiliatedLab: institutionProfile.affiliatedLab || null,
         registrationStage: REGISTRATION_STAGES.FORMAL,
         profileCompletedAt: now,
       },
