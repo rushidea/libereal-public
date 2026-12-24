@@ -170,6 +170,59 @@ it('filters promotion and coupon pages and aggregates orders, issue counts and g
   expect(raw).not.toMatch(/synthetic-(?:hidden|secret)-|regularCostDiscountRate|minimumPriceApplied/);
 });
 
+it('tolerates legacy percentage coupons and non-v1 promotion ruleDefinition rows without failing the marketing ledger', async () => {
+  await seedV2Records();
+  await prisma.promotion.create({
+    data: {
+      id: 'synthetic-legacy-rule-promo',
+      name: 'Synthetic Legacy Rule Promo',
+      code: 'SYNTH-LEGACY',
+      type: 'rule',
+      value: 0.9,
+      status: 'archived_legacy',
+      ruleDefinition: '{"legacy":true}',
+      startsAt: date(-5),
+      endsAt: date(5),
+    },
+  });
+  await prisma.coupon.createMany({
+    data: [
+      {
+        id: 'synthetic-percentage-coupon',
+        name: 'Synthetic Percentage Coupon',
+        type: 'percentage',
+        threshold: 500,
+        discount: 10,
+        approvalStatus: 'auto',
+        validFrom: date(-1),
+      },
+      {
+        id: 'synthetic-custom-coupon',
+        name: 'Synthetic Legacy Custom Coupon',
+        type: 'legacy_fixed',
+        threshold: 0,
+        discount: 20,
+        approvalStatus: 'legacy_status',
+        validFrom: date(-1),
+      },
+    ],
+  });
+  const response = await marketing(v2Request('read/marketing?limit=10'));
+  expect(response.status).toBe(200);
+  const { data } = await read(response);
+  expect(data.promotions.rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'synthetic-legacy-rule-promo', template: 'rule', status: 'draft' }),
+    ]),
+  );
+  expect(data.coupons.rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'synthetic-percentage-coupon', couponType: 'percentage', approvalStatus: 'auto' }),
+      expect.objectContaining({ id: 'synthetic-custom-coupon', couponType: 'unrestricted', approvalStatus: 'auto' }),
+    ]),
+  );
+});
+
 async function seedFinanceOrders() {
   await seedV2Records();
   await seedV2Order();
