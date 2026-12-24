@@ -384,10 +384,6 @@ function LoginForm() {
                 </div>
               )}
             </div>
-
-            <div className="border-t border-[var(--brand-color-border)] bg-[var(--surface-muted)] px-6 py-3 text-center text-[length:var(--type-card-meta)] text-[var(--brand-color-text-secondary)]">
-              支持课题组协同采购与机构对公结算
-            </div>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 px-1 text-[length:var(--type-button)]">
