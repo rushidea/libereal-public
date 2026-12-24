@@ -168,6 +168,7 @@ type QuoteReviewItem = {
 type ReviewInquiry = {
   id: string;
   status: string;
+  address?: string | null;
   ownerScope?: string;
   organizationId?: string | null;
   activeQuote?: { id: string; version: number; status: string; validUntil?: string | null; items: QuoteReviewItem[] } | null;
@@ -198,7 +199,7 @@ export function captureQuoteReview(inquiry: ReviewInquiry, indices: ReadonlySet<
       type: item.type,
     },
   }));
-  return { inquiryId: inquiry.id, quoteId: quote.id, version: quote.version, fingerprint: quoteReviewFingerprint(inquiry), lines };
+  return { inquiryId: inquiry.id, quoteId: quote.id, version: quote.version, address: inquiry.address ?? null, fingerprint: quoteReviewFingerprint(inquiry), lines };
 }
 
 export type QuoteReview = NonNullable<ReturnType<typeof captureQuoteReview>>;
@@ -254,6 +255,13 @@ export function QuoteReviewDialog({
   const payable = describeCheckoutPayable({
     goodsSubtotal: subtotal,
     paymentMethod: settlement.paymentMethod,
+    addressText: review.address,
+    items: lines.map((line) => ({
+      quantity: line.quantity,
+      name: line.name,
+      category: line.nudge.category,
+      subcategory: line.nudge.subcategory,
+    })),
     personalPoints: settlement.personalPoints,
     groupPoints: settlement.groupPoints,
   });
@@ -296,7 +304,10 @@ export function QuoteReviewDialog({
         )}
         <div className="mb-4 rounded-brand bg-[var(--brand-color-primary-bg)] p-3">
           <p className={`break-words tabular-nums ${uiSurfaces.textInteractive}`}>
-            报价 {review.quoteId} · 商品 {formatPrice(subtotal)} · 应付 <span className="font-medium">{formatPrice(payable.payable)}</span>
+            报价 {review.quoteId} · 商品 {formatPrice(subtotal)}
+            {payable.shipping.enabled ? ` · 运费 ${payable.shippingFee === 0 ? '免运费' : formatPrice(payable.shippingFee)}` : ''}
+            {payable.fees.map((fee) => ` · ${fee.label} ${formatPrice(fee.amount)}`).join('')}
+            {' · '}应付 <span className="font-medium">{formatPrice(payable.payable)}</span>
           </p>
         </div>
         {confirmed && (

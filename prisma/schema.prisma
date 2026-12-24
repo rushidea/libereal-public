@@ -1336,6 +1336,7 @@ model Product {
 
   leadTime        String?  // 货期/交货时间（如 "1-2 周" / "现货"）
   storageTemp     String?  // 储存温度（如 "-20°C" / "4°C" / "室温"）
+  shippingWeightKg Float?  // 计费重量（kg，可选；为空时按规格与品类自动估算）
   storageBuffer   String?  // 储存缓冲液/条件
   expiryDate      String?  // 有效期/保质期
   lotNumber       String?
@@ -1456,6 +1457,7 @@ model ProductVariant {
   packageType     String?  // box | case | tier；普通规格为空
   salesUnit       String?
   baseQuantity    Int      @default(1)
+  shippingWeightKg Float?  // 计费重量（kg，可选；优先于主商品重量）
   isActive        Boolean  @default(true)
   source          String?
   product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)

@@ -15,7 +15,8 @@ import { verifiedEmailMatches } from '@/lib/verified-email-access';
 import { normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { adminActingPointsError } from '@/lib/admin-acting-points';
-import { paymentMethodAdjustments, type CheckoutAdjustment } from '@/lib/checkout-payment';
+import { checkoutSettlementAdjustments, type CheckoutAdjustment } from '@/lib/checkout-payment';
+import { loadShippingItemsMetadata } from '@/lib/checkout-shipping-loader';
 import { calculateOrderAmounts } from '@/lib/order-domain';
 import { normalizePointsIntent } from '@/lib/points-checkout';
 import { assertCheckoutPointsAvailable, settleCheckoutPayment } from '@/lib/checkout-payment-settlement';
@@ -94,10 +95,10 @@ export async function POST(
 
   try {
     const body = await req.json() as Record<string, unknown>;
-    const { itemIndices, quantities, quoteId, quoteVersion, acceptanceAttemptId, paymentMethod, invoiceTitle, invoiceTaxId, personalPoints, groupPoints, groupId,
+    const { itemIndices, quantities, quoteId, quoteVersion, acceptanceAttemptId, paymentMethod, invoiceTitle, invoiceTaxId, addressId, addressText, personalPoints, groupPoints, groupId,
       pointsMode, requestedRebatePoints, requestedCashWalletCents, walletSource, useGroupWallets } = body as {
       itemIndices?: unknown; quantities?: unknown; quoteId?: unknown; quoteVersion?: unknown; acceptanceAttemptId?: unknown;
-      paymentMethod?: unknown; invoiceTitle?: unknown; invoiceTaxId?: unknown; personalPoints?: unknown; groupPoints?: unknown; groupId?: unknown;
+      paymentMethod?: unknown; invoiceTitle?: unknown; invoiceTaxId?: unknown; addressId?: unknown; addressText?: unknown; personalPoints?: unknown; groupPoints?: unknown; groupId?: unknown;
       pointsMode?: unknown; requestedRebatePoints?: unknown; requestedCashWalletCents?: unknown; walletSource?: unknown; useGroupWallets?: unknown;
     };
     const dualIntent = parseDualWalletCheckoutIntent({
@@ -277,6 +278,25 @@ export async function POST(
       }
 
       const subtotal = orderItems.reduce((sum, item) => sum + lineTotalForAcceptedQuantity(item.price, item.quantity), 0);
+      let resolvedQuoteAddressText = typeof addressText === 'string' && addressText.trim()
+        ? addressText.trim()
+        : (inquiry.address ?? '');
+      if (typeof addressId === 'string' && addressId.trim() && prisma.address?.findFirst) {
+        const savedAddress = await prisma.address.findFirst({
+          where: { id: addressId.trim(), userId: inquiry.userId ?? user.id },
+          select: { address: true },
+        }).catch(() => null);
+        if (savedAddress?.address) resolvedQuoteAddressText = savedAddress.address;
+      }
+      const shippingItems = await loadShippingItemsMetadata(
+        prisma,
+        orderItems.map((item) => ({
+          productId: item.productId ?? null,
+          metadata: item.metadata ?? null,
+          quantity: item.quantity,
+          name: item.name,
+        })),
+      );
       const pointsUserId = inquiry.userId ?? (isAdmin ? null : user.id);
       if (
         !isAdmin
@@ -352,8 +372,14 @@ export async function POST(
         if (!preview.ok) {
           return NextResponse.json({ error: preview.error }, { status: 400 });
         }
+        const dualSettlement = checkoutSettlementAdjustments({
+          paymentMethod: normalizedPayment,
+          netMerchandise: subtotal,
+          addressText: resolvedQuoteAddressText,
+          items: shippingItems,
+        });
         const dualAdjustments: CheckoutAdjustment[] = [
-          ...paymentMethodAdjustments(normalizedPayment, subtotal),
+          ...dualSettlement.adjustments,
           ...buildDualWalletAdjustments(preview.allocation),
         ];
         const dualAmounts = calculateOrderAmounts(
@@ -373,6 +399,8 @@ export async function POST(
               paymentMethod: normalizedPayment,
               lineItems: orderItems.map((item) => ({ unitPrice: item.price, quantity: item.quantity })),
               platformFeeBase: subtotal,
+              addressText: resolvedQuoteAddressText,
+              shippingItems,
               personalPoints: pointsIntent.personalPoints,
               groupPoints: pointsIntent.groupPoints,
               groupId: pointsIntent.groupId,

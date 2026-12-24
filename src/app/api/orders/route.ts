@@ -14,7 +14,8 @@ import {
 } from '@/lib/legal-documents';
 import { orderItemView, toOrderItemCreates } from '@/lib/commerce-records';
 import { isOrderIdUniqueConflict, ORDER_NUMBER_BUSY_ERROR, withAllocatedOrderNumber } from '@/data/order-number';
-import { calculateCheckoutFeeAdjustments } from '@/lib/checkout-fees';
+import { calculateCheckoutSettlementAdjustments } from '@/lib/checkout-fees';
+import { loadShippingItemsMetadata } from '@/lib/checkout-shipping-loader';
 import { isPostDeliveryPaymentMethod, isThirdPartyPaymentMethod, normalizeOrderPaymentMethod } from '@/data/payment-methods';
 import { validateCorporateInvoiceInput } from '@/lib/order-invoice';
 import { getAlipayPaymentSummary } from '@/data/alipay-payment';
@@ -639,7 +640,38 @@ async function post(req: NextRequest, dependencies: UnifiedOrderDependencies) {
     }
 
     const promoDiscountTotalWithCoupon = promoDiscountTotal + (couponAdjustment ? -couponAdjustment.amount : 0);
-    const baseAdjustments = calculateCheckoutFeeAdjustments(verifiedSubtotal - promoDiscountTotalWithCoupon, isThirdPartyPaymentMethod(normalizedPaymentMethod));
+    const netMerchandise = Math.max(0, Math.round((verifiedSubtotal - promoDiscountTotalWithCoupon + Number.EPSILON) * 100) / 100);
+    let resolvedShippingAddressText = typeof addressText === 'string' ? addressText.trim() : '';
+    if (typeof addressId === 'string' && addressId.trim() && prisma.address?.findFirst) {
+      const savedAddress = await prisma.address.findFirst({
+        where: { id: addressId.trim(), userId: session.user.id as string },
+        select: { address: true },
+      }).catch(() => null);
+      if (savedAddress?.address) resolvedShippingAddressText = savedAddress.address;
+    }
+    const shippingItems = await loadShippingItemsMetadata(
+      dependencies.client,
+      verifiedItems.map((item) => ({
+        productId: item.productId,
+        variantId: item.variantId,
+        quantity: item.quantity,
+        name: item.name,
+        spec: item.spec,
+        salesUnit: item.unit,
+        category: item.category,
+        subcategory: item.subcategory,
+        storageTemp: item.storageTemp,
+        shippingWeightKg: item.shippingWeightKg,
+        packageType: item.packageType,
+      })),
+    );
+    const checkoutSettlement = calculateCheckoutSettlementAdjustments({
+      netMerchandise,
+      isThirdPartyPayment: isThirdPartyPaymentMethod(normalizedPaymentMethod),
+      addressText: resolvedShippingAddressText,
+      items: shippingItems,
+    });
+    const baseAdjustments = checkoutSettlement.adjustments;
 
     const intent = normalizePointsIntent({ personalPoints, groupPoints, groupId });
     // 积分抵扣上限基于「含券优惠后的应付金额」计算（券+积分共用同一金额基准，

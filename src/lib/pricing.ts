@@ -31,6 +31,8 @@ const pricingVariantSelect = {
   promotionalPrice: true,
   minimumSalePrice: true,
   productId: true,
+  packageType: true,
+  shippingWeightKg: true,
   inventoryAccounts: variantPool,
 } satisfies Prisma.ProductVariantSelect;
 
@@ -76,6 +78,9 @@ export interface VerifiedItem {
   category?: string | null;
   /** Product.subcategory，优惠券品类范围用。 */
   subcategory?: string | null;
+  storageTemp?: string | null;
+  shippingWeightKg?: number | null;
+  packageType?: string | null;
   /** Trusted Promotion table identity if established; null does not imply no active restriction. */
   selectedPromotionId?: string | null;
   /** Internal occupancy for a complete unified allocation, including ordinary-priced qualifier units. */
@@ -508,6 +513,8 @@ const pricingProductSelect = {
   isListed: true,
   inStock: true,
   leadTime: true,
+  storageTemp: true,
+  shippingWeightKg: true,
   stockQuantity: true,
   inventoryAccounts: productPool,
   promotionLinks: { include: { promotion: true } },
@@ -638,6 +645,9 @@ export async function verifyAndPriceItems(
     let matchedName: string | null = null;
     let matchedCategory: string | null = null;
     let matchedSubcategory: string | null = null;
+    let matchedStorageTemp: string | null = null;
+    let matchedShippingWeightKg: number | null = null;
+    let matchedPackageType: string | null = null;
     let matchedDelisted = false;
     let selectedPromotionId: string | null = null;
     let promotionIdentity: import('@/lib/coupon-scope').CouponPromotionIdentity = { state: 'unknown' };
@@ -722,6 +732,9 @@ export async function verifyAndPriceItems(
         matchedName = product.name;
         matchedCategory = product.category;
         matchedSubcategory = product.subcategory;
+        matchedStorageTemp = product.storageTemp ?? null;
+        matchedShippingWeightKg = variant?.shippingWeightKg ?? product.shippingWeightKg ?? null;
+        matchedPackageType = variant?.packageType ?? null;
         promotionEvidence = promotionPricingEvidence(product, variant, now);
       }
       const adjustmentKey = variant?.id || variant?.catalogNumber || product?.catalogNumber || item.catalogNumber || item.productId || undefined;
@@ -932,6 +945,9 @@ export async function verifyAndPriceItems(
       unit: item.unit ?? null,
       category: matchedCategory,
       subcategory: matchedSubcategory,
+      storageTemp: matchedStorageTemp,
+      shippingWeightKg: matchedShippingWeightKg,
+      packageType: matchedPackageType,
       delisted: matchedDelisted,
       selectedPromotionId,
       promotionIdentity,

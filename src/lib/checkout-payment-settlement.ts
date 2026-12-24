@@ -1,10 +1,12 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { normalizeOrderPaymentMethod, type OrderPaymentMethod } from '@/data/payment-methods';
 import {
+  checkoutSettlementAdjustments,
   paymentMethodAdjustments,
   pointsRedeemAdjustment,
   type CheckoutAdjustment,
 } from '@/lib/checkout-payment';
+import type { ShippingItemInput, ShippingQuote } from '@/lib/checkout-shipping';
 import { calculateOrderAmounts } from '@/lib/order-domain';
 import { normalizePointsIntent, type PointsRedeemBreakdown, type PointsRedeemIntent } from '@/lib/points-checkout';
 import { previewPointsRedeem } from '@/lib/points-checkout-service';
@@ -19,6 +21,9 @@ export async function settleCheckoutPayment(
     lineItems: Array<{ unitPrice: number; quantity: number }>;
     merchandiseAdjustments?: CheckoutAdjustment[];
     platformFeeBase: number;
+    addressText?: string | null;
+    shippingItems?: ShippingItemInput[];
+    shippingFeeOverride?: number | null;
     personalPoints?: unknown;
     groupPoints?: unknown;
     groupId?: unknown;
@@ -30,6 +35,7 @@ export async function settleCheckoutPayment(
       paymentMethod: OrderPaymentMethod;
       intent: PointsRedeemIntent;
       pointsBreakdown: PointsRedeemBreakdown | null;
+      shipping: ShippingQuote | null;
       adjustments: CheckoutAdjustment[];
       amountsBeforePoints: { subtotal: number; adjustmentTotal: number; total: number };
       amounts: { subtotal: number; adjustmentTotal: number; total: number };
@@ -39,8 +45,18 @@ export async function settleCheckoutPayment(
   if (!paymentMethod) return { ok: false, error: '请选择有效的付款方式' };
 
   const merchandiseAdjustments = input.merchandiseAdjustments ?? [];
+  const useShipping = input.shippingItems !== undefined || input.addressText !== undefined || input.shippingFeeOverride != null;
+  const settlement = useShipping
+    ? checkoutSettlementAdjustments({
+        paymentMethod,
+        netMerchandise: input.platformFeeBase,
+        addressText: input.addressText,
+        items: input.shippingItems,
+        shippingFeeOverride: input.shippingFeeOverride,
+      })
+    : null;
   const prePointsAdjustments = [
-    ...paymentMethodAdjustments(paymentMethod, input.platformFeeBase),
+    ...(settlement ? settlement.adjustments : paymentMethodAdjustments(paymentMethod, input.platformFeeBase)),
     ...merchandiseAdjustments,
   ];
   const amountsBeforePoints = calculateOrderAmounts(input.lineItems, prePointsAdjustments);
@@ -60,7 +76,16 @@ export async function settleCheckoutPayment(
   const pointsAdjustment = pointsRedeemAdjustment(pointsBreakdown);
   const adjustments = pointsAdjustment ? [...prePointsAdjustments, pointsAdjustment] : prePointsAdjustments;
   const amounts = calculateOrderAmounts(input.lineItems, adjustments);
-  return { ok: true, paymentMethod, intent, pointsBreakdown, adjustments, amountsBeforePoints, amounts };
+  return {
+    ok: true,
+    paymentMethod,
+    intent,
+    pointsBreakdown,
+    shipping: settlement?.shipping ?? null,
+    adjustments,
+    amountsBeforePoints,
+    amounts,
+  };
 }
 
 export async function assertCheckoutPointsAvailable(

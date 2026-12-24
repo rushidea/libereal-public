@@ -47,6 +47,7 @@ describe('POST /api/admin/orders fee and price validation', () => {
     const res = await ordersPOST(makeReq({
       customerEmail: 'cust@test.com',
       items: [{ name: '抗体A', price: 10.5, quantity: 2 }],
+      shippingFee: 12,
       platformFee: 1.25,
       transferFee: 0.5,
       paymentMethod: 'bank_transfer',
@@ -56,15 +57,15 @@ describe('POST /api/admin/orders fee and price validation', () => {
     expect(json.warnings).toEqual([]);
     expect(json.order.createdByAdminId).toBe('admin_test_id');
     expect(json.order.subtotal).toBe(21);
-    expect(json.order.adjustmentTotal).toBe(1.75);
-    expect(json.order.total).toBe(22.75);
+    expect(json.order.adjustmentTotal).toBe(13.75);
+    expect(json.order.total).toBe(34.75);
 
     const db = getTestDb();
     expect(db.prepare('SELECT created_by_admin_id, subtotal, adjustmentTotal, total FROM "Order" WHERE id = ?').get(json.orderId)).toEqual({
       created_by_admin_id: 'admin_test_id',
       subtotal: 21,
-      adjustmentTotal: 1.75,
-      total: 22.75,
+      adjustmentTotal: 13.75,
+      total: 34.75,
     });
     expect(db.prepare('SELECT actorId, actorEmail, reason FROM OrderStatusHistory WHERE orderId = ?').get(json.orderId)).toEqual({
       actorId: 'admin_test_id',
@@ -78,6 +79,7 @@ describe('POST /api/admin/orders fee and price validation', () => {
     });
     expect(db.prepare('SELECT type, amount, createdBy FROM OrderAdjustment WHERE orderId = ? ORDER BY type').all(json.orderId)).toEqual([
       { type: 'platform_fee', amount: 1.25, createdBy: 'admin_test_id' },
+      { type: 'shipping', amount: 12, createdBy: 'admin_test_id' },
       { type: 'transfer_fee', amount: 0.5, createdBy: 'admin_test_id' },
     ]);
     const audit = db.prepare('SELECT action, resource, targetType, targetId, actorId, actorEmail FROM AuditLog WHERE action = ?').get('order.admin_created');
@@ -93,6 +95,8 @@ describe('POST /api/admin/orders fee and price validation', () => {
 
   it('returns 400 in Chinese and does not create an order for illegal fees, prices, or quantities', async () => {
     const cases = [
+      { shippingFee: -1, platformFee: 0, transferFee: 0, items: [{ name: '抗体A', price: 10, quantity: 1 }], error: '运费必须是有限、非负、最多两位小数的数字' },
+      { shippingFee: 1.234, platformFee: 0, transferFee: 0, items: [{ name: '抗体A', price: 10, quantity: 1 }], error: '运费必须是有限、非负、最多两位小数的数字' },
       { platformFee: -1, transferFee: 0, items: [{ name: '抗体A', price: 10, quantity: 1 }], error: '平台服务费必须是有限、非负、最多两位小数的数字' },
       { platformFee: null, transferFee: 0, items: [{ name: '抗体A', price: 10, quantity: 1 }], error: '平台服务费必须是有限、非负、最多两位小数的数字' },
       { platformFee: 0, transferFee: 1.234, items: [{ name: '抗体A', price: 10, quantity: 1 }], error: '转账手续费必须是有限、非负、最多两位小数的数字' },

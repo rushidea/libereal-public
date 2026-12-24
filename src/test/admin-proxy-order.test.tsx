@@ -73,10 +73,36 @@ describe('代客下单请求', () => {
     expect(body.customerId).toBe(customer.id);
     expect(body.addressText).toBe('北京市海淀区学院路1号');
     expect(body.addressInstitution).toBe('清华大学');
-    expect(body.platformFee).toBe(4);
-    expect(body.transferFee).toBe(20);
+    expect(body.shippingFee).toBe(0);
+    expect(body.platformFee).toBe(0);
+    expect(body.transferFee).toBe(0);
     expect(body).not.toHaveProperty('forCustomerId');
     expect(body).not.toHaveProperty('extraFee');
+  });
+
+  it('支持手工覆盖运费字段 shippingFeeOverride', () => {
+    const body = buildAdminProxyOrderBody({
+      customerId: customer.id,
+      customerEmail: 'buyer@lab.test',
+      paymentMethod: 'rjmart',
+      subtotal: 200,
+      shippingFeeOverride: 25.5,
+      items: [{
+        productId: 'p1',
+        name: '抗体A',
+        brand: 'CST',
+        catalogNumber: 'CST-1',
+        spec: '100ul',
+        price: 100,
+        quantity: 2,
+        shippedQty: 0,
+        leadTime: null,
+        status: 'pending',
+      }],
+    });
+    expect(body.shippingFee).toBe(25.5);
+    expect(body.platformFee).toBe(0);
+    expect(body.transferFee).toBe(0);
   });
 
   it('把权限和地址错误转成可操作的中文提示', () => {
@@ -140,12 +166,37 @@ describe('代客下单页', () => {
     expect(body.addressId).toBe('addr_1');
     expect(body.customerId).toBe(customer.id);
     expect(body.addressText).toBe('北京市海淀区学院路1号');
-    expect(body.platformFee).toBe(4);
-    expect(body.transferFee).toBe(20);
+    expect(body.shippingFee).toBe(0);
+    expect(body.platformFee).toBe(0);
+    expect(body.transferFee).toBe(0);
     expect(body).not.toHaveProperty('forCustomerId');
     expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]) === '/api/orders')).toBe(false);
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/admin/orders'));
     expect(cart.removeItem).toHaveBeenCalledWith('p1');
+  });
+
+  it('支持管理员手工修改运费并一键恢复自动估算', async () => {
+    render(<NewOrderPage />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/admin/customers'));
+
+    fireEvent.click(screen.getByRole('button', { name: /请选择客户/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /李老师/ }));
+    fireEvent.click(screen.getByRole('button', { name: /13800001111/ }));
+    fireEvent.click(screen.getByRole('button', { name: /锐竞/ }));
+
+    const shippingInput = screen.getByLabelText('运费金额') as HTMLInputElement;
+    expect(shippingInput.value).toBe('0');
+    fireEvent.change(shippingInput, { target: { value: '35.50' } });
+    expect(screen.getByRole('button', { name: '恢复自动估算' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /确认下单/ }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/admin/orders', expect.objectContaining({ method: 'POST' })));
+    const orderCall = vi.mocked(fetch).mock.calls.find((call) => String(call[0]) === '/api/admin/orders');
+    const body = JSON.parse(String((orderCall?.[1] as RequestInit).body));
+    expect(body.shippingFee).toBe(35.5);
+
+    fireEvent.click(screen.getByRole('button', { name: '恢复自动估算' }));
+    expect((screen.getByLabelText('运费金额') as HTMLInputElement).value).toBe('0');
   });
 
   it('没有订单写权限时说明下一步，而不是把失败当成已下单', async () => {

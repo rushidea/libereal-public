@@ -10,6 +10,10 @@ const adminOrderCatalogSelect = {
   catalogNumber: true,
   spec: true,
   salesUnit: true,
+  category: true,
+  subcategory: true,
+  storageTemp: true,
+  shippingWeightKg: true,
   price: true,
   originalPrice: true,
   promotionalPrice: true,
@@ -32,6 +36,7 @@ const adminOrderCatalogSelect = {
       packageType: true,
       salesUnit: true,
       baseQuantity: true,
+      shippingWeightKg: true,
     },
   },
 } satisfies Prisma.ProductSelect;
