@@ -271,4 +271,119 @@ describe('Harness Brain V2 read', () => {
     expect((await catalog(v2Request('read/catalog?brandId=brand:../escape'))).status).toBe(400);
     expect((await suppliers(v2Request('read/suppliers?brandId=brand:..'))).status).toBe(400);
   });
+
+  it('projects tax-inclusive catalogUnitCostCents on order and inquiry lines without borrowing single-unit cost onto unpriced multi-pack variants', async () => {
+    await seedV2Order();
+    await prisma.product.update({
+      where: { id: f.productId },
+      data: { price: 3479, costPrice: 1100 },
+    });
+    const tier10Id = 'synthetic-variant-tier-10';
+    const unpricedTierId = 'synthetic-variant-unpriced-10';
+    const excludedVatProductId = 'synthetic-product-excl-vat';
+    await prisma.productVariant.createMany({
+      data: [
+        {
+          id: tier10Id,
+          productId: f.productId,
+          catalogNumber: 'SYNTH-FBS-10',
+          spec: '10 bottles pack',
+          packageType: 'tier',
+          salesUnit: 'set',
+          baseQuantity: 10,
+          price: 34790,
+          promotionalPrice: 20990,
+          costPrice: 11000,
+        },
+        {
+          id: unpricedTierId,
+          productId: f.productId,
+          catalogNumber: 'SYNTH-FBS-UNPRICED-10',
+          spec: '10 bottles unpriced pack',
+          packageType: 'tier',
+          salesUnit: 'set',
+          baseQuantity: 10,
+          price: 34790,
+          costPrice: null,
+        },
+      ],
+    });
+    await prisma.product.create({
+      data: {
+        id: excludedVatProductId,
+        name: 'Synthetic Excluded VAT Product',
+        brand: f.brand,
+        brandRecordId: f.brandId,
+        catalogNumber: 'SYNTH-EXCL-VAT',
+        category: '试剂',
+        spec: '100mL',
+        price: 200,
+        originalPrice: 250,
+        costPrice: 100,
+        costTaxBasis: 'excluded',
+        costVatRate: 0.13,
+      },
+    });
+    await prisma.orderItem.update({
+      where: { id: f.orderItemId },
+      data: {
+        unitPrice: 15999,
+        quantity: 1,
+        metadata: JSON.stringify({ variantId: tier10Id, spec: '10 bottles pack' }),
+      },
+    });
+    await prisma.orderItem.createMany({
+      data: [
+        {
+          id: 'synthetic-order-item-unpriced-tier',
+          orderId: f.orderId,
+          position: 1,
+          productId: f.productId,
+          catalogNumber: 'SYNTH-FBS-UNPRICED-10',
+          name: 'Synthetic Unpriced Pack',
+          brand: f.brand,
+          unitPrice: 20990,
+          quantity: 1,
+          metadata: JSON.stringify({ variantId: unpricedTierId, spec: '10 bottles unpriced pack' }),
+        },
+        {
+          id: 'synthetic-order-item-excl-vat',
+          orderId: f.orderId,
+          position: 2,
+          productId: excludedVatProductId,
+          catalogNumber: 'SYNTH-EXCL-VAT',
+          name: 'Synthetic Excluded VAT Product',
+          brand: f.brand,
+          unitPrice: 200,
+          quantity: 2,
+        },
+      ],
+    });
+    await prisma.inquiryItem.update({
+      where: { id: f.inquiryItemId },
+      data: {
+        productId: f.productId,
+        metadata: JSON.stringify({ variantId: tier10Id, spec: '10 bottles pack' }),
+      },
+    });
+
+    const orderBody = await read(await order(v2Request('read/orders/' + f.orderId), params(f.orderId)));
+    const byId = new Map(orderBody.lines.rows.map((row: { item: { id: string }; catalogUnitCostCents: number | null }) => [row.item.id, row]));
+    expect(byId.get(f.orderItemId)).toMatchObject({
+      catalogUnitCostCents: 1_100_000,
+      purchaseUnitCostCents: null,
+    });
+    expect(byId.get('synthetic-order-item-unpriced-tier')).toMatchObject({
+      catalogUnitCostCents: null,
+    });
+    expect(byId.get('synthetic-order-item-excl-vat')).toMatchObject({
+      catalogUnitCostCents: 11_300,
+    });
+
+    const inquiryBody = await read(await inquiry(v2Request('read/inquiries/' + f.inquiryId), params(f.inquiryId)));
+    expect(inquiryBody.lines.rows[0]).toMatchObject({
+      id: f.inquiryItemId,
+      catalogUnitCostCents: 1_100_000,
+    });
+  });
 });
