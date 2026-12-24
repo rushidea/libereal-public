@@ -47,6 +47,21 @@ export function generateTotpSecret(): string {
   return encodeBase32(randomBytes(MIN_SECRET_BYTES));
 }
 
+export function resolveTotpIssuer(env: Partial<NodeJS.ProcessEnv> = process.env): string {
+  if (env.LIBEREAL_RUNTIME_ENV === 'staging') return 'LIBEREAL-Staging';
+  try {
+    const rawUrl = env.AUTH_URL || env.NEXTAUTH_URL || env.NEXT_PUBLIC_SITE_URL || '';
+    if (rawUrl) {
+      const host = new URL(rawUrl).hostname.toLowerCase();
+      if (host.startsWith('staging.')) return 'LIBEREAL-Staging';
+      if (host === 'localhost' || host === '127.0.0.1') return 'LIBEREAL-Local';
+    }
+  } catch {
+    // Fall back to production label when URL env is unset or malformed.
+  }
+  return 'LIBEREAL-Prod';
+}
+
 export function buildTotpUri(secret: string, accountName: string, issuer = 'LIBEREAL'): string {
   const label = `${issuer}:${accountName}`;
   return `otpauth://totp/${encodeURIComponent(label)}?secret=${encodeURIComponent(secret)}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=${STEP_SECONDS}`;
