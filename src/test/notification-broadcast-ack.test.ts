@@ -378,4 +378,103 @@ describe('notification broadcast + forced ack', () => {
     const data = await list.json();
     expect(data.notifications).toHaveLength(0);
   });
+
+  it('admin GET/PATCH /api/notifications stays strictly isolated from admin operational alerts', async () => {
+    getTestDb().prepare('UPDATE User SET emailVerified = ? WHERE id = ?').run(new Date().toISOString(), 'admin_test_id');
+    ensurePendingOrganizationApprovalNotifications.mockReset();
+
+    const adminInquiry = await prisma.notification.create({
+      data: {
+        email: 'admin',
+        role: 'admin',
+        type: 'inquiry_received',
+        title: '后台新询价',
+        content: '全站询价',
+        scope: 'personal',
+      },
+    });
+    const adminOrgReview = await prisma.notification.create({
+      data: {
+        email: 'admin',
+        role: 'admin',
+        type: 'organization_approval_requested',
+        title: '后台组织审核',
+        content: '待审核',
+        scope: 'personal',
+      },
+    });
+    const adminRoleMatchingEmail = await prisma.notification.create({
+      data: {
+        email: 'admin@test.com',
+        role: 'admin',
+        type: 'order_created',
+        title: '同邮箱后台订单提醒',
+        content: '不应出现在个人账户',
+        scope: 'personal',
+      },
+    });
+    const personalInquiry = await prisma.notification.create({
+      data: {
+        email: 'admin@test.com',
+        role: 'customer',
+        type: 'quote_received',
+        title: '管理员本人报价',
+        content: '个人询价报价',
+        scope: 'personal',
+        metadata: JSON.stringify({ inquiryId: 'inq_admin_self' }),
+      },
+    });
+    const broadcast = await createForcedBroadcast('公共公告');
+
+    auth.mockResolvedValue({
+      user: { id: 'admin_test_id', email: 'admin@test.com', role: 'admin', sessionId: 'session-admin' },
+    });
+
+    const personalRes = await notificationsGet(new NextRequest('http://localhost/api/notifications'));
+    expect(personalRes.status).toBe(200);
+    const personalData = await personalRes.json();
+    expect(ensurePendingOrganizationApprovalNotifications).not.toHaveBeenCalled();
+    expect(personalData.notifications.map((row: { id: string }) => row.id).sort()).toEqual(
+      [personalInquiry.id, broadcast.id].sort(),
+    );
+    expect(personalData.unreadByModule).toMatchObject({
+      inquiries: 1,
+      orders: 0,
+      organizations: 0,
+      notifications: 1,
+    });
+
+    const clearInquiries = await notificationsPatch(
+      new NextRequest('http://localhost/api/notifications', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ module: 'inquiries' }),
+      }),
+    );
+    expect(clearInquiries.status).toBe(200);
+    expect((await prisma.notification.findUnique({ where: { id: personalInquiry.id } }))?.isRead).toBe(true);
+    expect((await prisma.notification.findUnique({ where: { id: adminInquiry.id } }))?.isRead).toBe(false);
+    expect((await prisma.notification.findUnique({ where: { id: adminOrgReview.id } }))?.isRead).toBe(false);
+    expect((await prisma.notification.findUnique({ where: { id: adminRoleMatchingEmail.id } }))?.isRead).toBe(false);
+
+    const markAll = await notificationsPatch(
+      new NextRequest('http://localhost/api/notifications', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ markAll: true }),
+      }),
+    );
+    expect(markAll.status).toBe(200);
+    expect((await prisma.notification.findUnique({ where: { id: adminInquiry.id } }))?.isRead).toBe(false);
+    expect((await prisma.notification.findUnique({ where: { id: adminOrgReview.id } }))?.isRead).toBe(false);
+    expect((await prisma.notification.findUnique({ where: { id: adminRoleMatchingEmail.id } }))?.isRead).toBe(false);
+
+    const adminRes = await adminGet(new NextRequest('http://localhost/api/admin/notifications'));
+    expect(adminRes.status).toBe(200);
+    expect(ensurePendingOrganizationApprovalNotifications).toHaveBeenCalledTimes(1);
+    const adminData = await adminRes.json();
+    expect(adminData.notifications.map((row: { id: string }) => row.id)).toEqual(
+      expect.arrayContaining([adminInquiry.id, adminOrgReview.id, adminRoleMatchingEmail.id]),
+    );
+  });
 });

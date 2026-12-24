@@ -191,4 +191,25 @@ describe('email-keyed inquiry access', () => {
     const verifiedBody = await verifiedOrders.json() as Array<{ id: string }>;
     expect(verifiedBody.map((item) => item.id).sort()).toEqual(['ord-guest', 'ord-own']);
   });
+
+  it('scopes GET /api/orders to the admin own orders even without orders.read', async () => {
+    const db = getTestDb();
+    db.prepare(`
+      INSERT INTO User (id, name, email, role, emailVerified, createdAt, updatedAt)
+      VALUES ('admin_no_orders_perm', '无权限管理员', 'admin-personal@test.com', 'admin', datetime('now'), datetime('now'), datetime('now'))
+    `).run();
+    db.prepare(`
+      INSERT INTO "Order" (id, email, customerId, subtotal, total, status, owner_scope, createdAt, updatedAt)
+      VALUES
+        ('ord-other-customer', ?, NULL, 100, 100, 'pending', 'personal', datetime('now'), datetime('now')),
+        ('ord-admin-by-id', 'wechat_admin@wechat.local', 'admin_no_orders_perm', 20, 20, 'pending', 'personal', datetime('now'), datetime('now')),
+        ('ord-admin-by-email', 'admin-personal@test.com', NULL, 30, 30, 'pending', 'personal', datetime('now'), datetime('now'))
+    `).run(victimEmail);
+
+    asUser({ id: 'admin_no_orders_perm', email: 'admin-personal@test.com', role: 'admin' });
+    const response = await ordersGET(new NextRequest('http://localhost/api/orders'));
+    expect(response.status).toBe(200);
+    const orders = await response.json() as Array<{ id: string }>;
+    expect(orders.map((order) => order.id).sort()).toEqual(['ord-admin-by-email', 'ord-admin-by-id']);
+  });
 });
