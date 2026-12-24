@@ -19,6 +19,7 @@ import { mergeProductReferenceImages } from '@/lib/product-reference-images';
 import JsonLd from '@/components/JsonLd';
 import { buildBreadcrumbListJsonLd, buildProductJsonLd } from '@/lib/seo/json-ld';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
+import { getProductDiscontinuedInfo, type ProductDiscontinuedNotice } from '@/lib/product-discontinued';
 import { noindexFollowRobots, noindexRobots } from '@/lib/seo/robots';
 import { canonicalSiteUrl, toAbsoluteCanonicalUrl } from '@/lib/site-url';
 import { buildProductSeoDescription, buildProductSeoTitle } from '@/lib/seo/product-title';
@@ -582,6 +583,34 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         .filter((price): price is number => price !== null && Number.isFinite(price) && price > 0);
   const includesBasePackage = mergeProductPackageOptions(product, productVariants).some((option) => !option.id);
   const canonicalPath = productCanonicalPath(product.catalogNumber, product.brand);
+  const discontinuedInfo = getProductDiscontinuedInfo(product.attributes);
+  let discontinuedNotice: ProductDiscontinuedNotice | undefined;
+  if (discontinuedInfo.isDiscontinued) {
+    let replacementProduct: ProductDiscontinuedNotice['replacementProduct'] = null;
+    if (discontinuedInfo.replacementCatalogNumber) {
+      const replacement = await prisma.product.findFirst({
+        where: {
+          ...getStorefrontProductWhere(canViewLoginOnly),
+          brand: product.brand,
+          catalogNumber: discontinuedInfo.replacementCatalogNumber,
+        },
+        select: { id: true, catalogNumber: true, name: true, brand: true },
+      });
+      if (replacement) {
+        replacementProduct = {
+          id: replacement.id,
+          catalogNumber: replacement.catalogNumber,
+          name: replacement.name,
+          href: productCanonicalPath(replacement.catalogNumber, replacement.brand),
+        };
+      }
+    }
+    discontinuedNotice = {
+      isDiscontinued: true,
+      replacementCatalogNumber: discontinuedInfo.replacementCatalogNumber,
+      replacementProduct,
+    };
+  }
   const referenceImages = mergeProductReferenceImages(product.imageUrl, product.images);
   const productImage = getProductImageUrl({
     imageUrl: product.imageUrl ?? undefined,
@@ -629,6 +658,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         referenceImages={referenceImages}
         initialApplication={app}
         includesBasePackage={includesBasePackage}
+        discontinuedNotice={discontinuedNotice}
       />
     </>
   );

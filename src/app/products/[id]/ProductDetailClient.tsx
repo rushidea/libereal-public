@@ -47,6 +47,7 @@ import { getRuleLifecycle } from '@/lib/cart-promotions/lifecycle';
 import type { AddonRuleConfig } from '@/lib/cart-promotions/types';
 import { getProductFulfillmentPresentation } from '@/lib/product-fulfillment';
 import { productCanonicalPath } from '@/lib/seo/public-urls';
+import type { ProductDiscontinuedNotice } from '@/lib/product-discontinued';
 import { formatPoints } from '@/lib/points';
 import { POINTS_BADGE_TONE_CLASSES } from '@/lib/storefront-points-badge';
 
@@ -91,6 +92,7 @@ interface ProductDetailClientProps {
   referenceImages?: ProductReferenceImage[] | string[];
   initialApplication?: string;
   includesBasePackage?: boolean;
+  discontinuedNotice?: ProductDiscontinuedNotice;
 }
 
 function ProductReferenceGallery({ product, referenceImages, initialApplication, presentation }: {
@@ -281,6 +283,7 @@ export default function ProductDetailClient({
   referenceImages = [],
   initialApplication,
   includesBasePackage,
+  discontinuedNotice,
 }: ProductDetailClientProps) {
   const { addItem, addQuickOrderItem, removeItem, isInCart, items } = useCart();
   const router = useRouter();
@@ -891,17 +894,56 @@ export default function ProductDetailClient({
                   </section>
                 )}
 
+                {discontinuedNotice?.isDiscontinued && (
+                  <section
+                    aria-label="商品下架提示"
+                    data-testid="product-discontinued-notice"
+                    className="mb-4 rounded-xl border border-[var(--brand-color-warning-border)] bg-[var(--brand-color-warning-bg)] p-3.5"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-color-warning-text)]" />
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-sm font-medium text-[var(--brand-color-warning-text)]">该商品已下架</h3>
+                        <p className={`mt-1 text-xs leading-5 ${uiSurfaces.textSecondary}`}>
+                          {discontinuedNotice.replacementCatalogNumber
+                            ? `厂家已停产此货号，推荐选用官方替代货号 ${discontinuedNotice.replacementCatalogNumber}。`
+                            : '厂家已停产此货号，暂不支持订购。'}
+                        </p>
+                      </div>
+                    </div>
+                    {discontinuedNotice.replacementProduct ? (
+                      <Link
+                        href={discontinuedNotice.replacementProduct.href}
+                        className={`mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-color-primary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] ${uiSurfaces.focusRing}`}
+                      >
+                        查看替代货号 {discontinuedNotice.replacementProduct.catalogNumber} <span aria-hidden="true">→</span>
+                      </Link>
+                    ) : discontinuedNotice.replacementCatalogNumber ? (
+                      <Link
+                        href={`/products/catalog?search=${encodeURIComponent(discontinuedNotice.replacementCatalogNumber)}`}
+                        className={`mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--brand-color-primary)] px-3 py-2.5 text-[13px] font-medium text-[var(--brand-color-primary-text)] transition-colors hover:bg-[var(--brand-color-primary-hover)] ${uiSurfaces.focusRing}`}
+                      >
+                        搜索替代货号 {discontinuedNotice.replacementCatalogNumber} <span aria-hidden="true">→</span>
+                      </Link>
+                    ) : null}
+                  </section>
+                )}
+
                 {/* Add to cart */}
                 <button
                   onClick={handleToggleCart}
-                  disabled={Boolean(selectedVariant.hazardous || (!requiresInquiry && !selectedVariant.inStock))}
+                  disabled={Boolean(discontinuedNotice?.isDiscontinued || selectedVariant.hazardous || (!requiresInquiry && !selectedVariant.inStock))}
                   className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${uiSurfaces.focusRing} ${
-                    inCart && !requiresInquiry
+                    inCart && !requiresInquiry && !discontinuedNotice?.isDiscontinued
                       ? 'border border-[var(--brand-color-success-border)] bg-[var(--brand-color-success-bg)] text-[var(--brand-color-success-text)]'
-                      : 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] enabled:hover:bg-[var(--brand-color-primary-hover)]'
+                      : discontinuedNotice?.isDiscontinued
+                        ? 'border border-[var(--brand-color-border-secondary)] bg-[var(--brand-color-bg-subtle)] text-[var(--brand-color-text-secondary)]'
+                        : 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)] enabled:hover:bg-[var(--brand-color-primary-hover)]'
                   }`}
                 >
-                  {selectedVariant.hazardous ? (
+                  {discontinuedNotice?.isDiscontinued ? (
+                    <><Package className="w-5 h-5" /> 该商品已下架</>
+                  ) : selectedVariant.hazardous ? (
                     <><AlertTriangle className="w-5 h-5" /> 危险化学品暂不可订购</>
                   ) : requiresInquiry ? (
                     <><Package className="w-5 h-5" /> 提交询价</>
