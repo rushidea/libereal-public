@@ -498,9 +498,9 @@ function ProductsContent() {
           </div>
         )}
 
-        <div className="flex gap-7">
-          <aside className="hidden lg:block w-52 flex-shrink-0">
-            <div className={`sticky top-32 rounded-[1.15rem] p-3.5 ${uiSurfaces.panelStrong}`}>
+        <div className="flex gap-6">
+          <aside className="hidden lg:block w-60 flex-shrink-0">
+            <div className={`sticky top-32 rounded-xl p-4 ${uiSurfaces.panelStrong}`}>
               <ProductFacetSidebar {...sidebarProps} onClear={hasNarrowingFilters ? clearAllFilters : undefined} />
             </div>
           </aside>
@@ -599,7 +599,7 @@ function ProductsContent() {
                 );
               })()
             ) : viewMode === 'list' ? (
-              <div className="space-y-5">
+              <div className="space-y-4">
                 {listGroups.map((group) => (
                   <ProductListGroup
                     key={group.title}
@@ -608,6 +608,7 @@ function ProductsContent() {
                     products={group.products}
                     activeApplication={activeApplications}
                     imageSubcategoryOverride={sub || undefined}
+                    showFulfillment
                     onAddToCart={addToCart}
                     onRemoveFromCart={removeItem}
                     isInCart={isInCart}
@@ -642,28 +643,50 @@ function ProductsContent() {
               return (
                 <div className="mt-9 flex flex-wrap items-center justify-center gap-2">
                   {page > 1 && (
-                    <button type="button" aria-label="上一页" onClick={() => setPage(p => p - 1)}
-                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition ${uiSurfaces.textInteractiveHover} ${uiSurfaces.panel}`}>‹</button>
+                    <button
+                      type="button"
+                      aria-label="上一页"
+                      onClick={() => setPage((p) => p - 1)}
+                      className={`inline-flex min-h-11 items-center rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-meta)] font-medium transition ${uiSurfaces.panel} ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                    >
+                      上一页
+                    </button>
                   )}
-                  {page > 2 && (
-                    <button type="button" onClick={() => setPage(1)}
-                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition ${uiSurfaces.textInteractiveHover} ${uiSurfaces.panel}`}>1</button>
+                  {page > 2 && !pagesToShow.includes(1) && (
+                    <button
+                      type="button"
+                      onClick={() => setPage(1)}
+                      className={`min-h-11 min-w-11 rounded-[var(--brand-border-radius)] text-[length:var(--type-body)] font-medium tabular-nums transition ${uiSurfaces.panel} ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                    >
+                      1
+                    </button>
                   )}
                   {pagesToShow.map((p, idx) =>
                     p === -1 ? (
-                      <span key={`ellipsis-${idx}`} className="flex h-10 w-10 items-center justify-center text-[var(--brand-color-text-secondary)]">…</span>
+                      <span key={`ellipsis-${idx}`} className="flex h-11 w-9 items-center justify-center text-[var(--brand-color-text-secondary)]">…</span>
                     ) : (
-                      <button key={p} type="button" aria-current={p === page ? 'page' : undefined} onClick={() => setPage(p)}
-                        className={`h-11 w-11 rounded-full text-[length:var(--type-body)] font-medium tabular-nums motion-safe:transition-colors ${uiSurfaces.focusRing} ${p === page ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]' : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover}`}`}>
+                      <button
+                        key={p}
+                        type="button"
+                        aria-current={p === page ? 'page' : undefined}
+                        onClick={() => setPage(p)}
+                        className={`min-h-11 min-w-11 rounded-[var(--brand-border-radius)] px-2 text-[length:var(--type-body)] font-medium tabular-nums motion-safe:transition-colors ${uiSurfaces.focusRing} ${p === page ? 'bg-[var(--brand-color-primary)] text-[var(--brand-color-primary-text)]' : `${uiSurfaces.panel} ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover}`}`}
+                      >
                         {p}
                       </button>
                     )
                   )}
                   {page < totalPages && (
-                    <button type="button" aria-label="下一页" onClick={() => setPage(p => p + 1)}
-                      className={`h-10 w-10 rounded-full text-[length:var(--type-body)] font-medium text-gray-600 transition ${uiSurfaces.textInteractiveHover} ${uiSurfaces.panel}`}>›</button>
+                    <button
+                      type="button"
+                      aria-label="下一页"
+                      onClick={() => setPage((p) => p + 1)}
+                      className={`inline-flex min-h-11 items-center rounded-[var(--brand-border-radius)] px-3.5 text-[length:var(--type-meta)] font-medium transition ${uiSurfaces.panel} ${uiSurfaces.textSecondary} ${uiSurfaces.textInteractiveHover} ${uiSurfaces.focusRing}`}
+                    >
+                      下一页
+                    </button>
                   )}
-                  <div className={`ml-3 flex items-center gap-1.5 rounded-full px-3 py-1.5 ${uiSurfaces.toolbar}`}>
+                  <div className={`ml-2 flex items-center gap-1.5 rounded-[var(--brand-border-radius)] px-3 py-1 ${uiSurfaces.toolbar}`}>
                     <span className="text-[length:var(--type-meta)] text-[var(--brand-color-text-secondary)]">跳转</span>
                     <input
                       type="number"
@@ -678,7 +701,7 @@ function ProductsContent() {
                         }
                       }}
                       aria-label="跳转页码"
-                      className={`h-11 w-14 rounded-md border-none bg-transparent text-center text-[length:var(--type-body)] tabular-nums ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
+                      className={`h-9 w-14 rounded-md border-none bg-transparent text-center text-[length:var(--type-body)] tabular-nums ${uiSurfaces.text} ${uiSurfaces.focusRing}`}
                       placeholder={`1-${totalPages}`}
                     />
                   </div>

@@ -1,8 +1,6 @@
 'use client';
 
-import Image from 'next/image';
 import type { Product } from '@/types/Product';
-import { getProductImageAlt, getProductImageUrl } from '@/lib/productImage';
 import { uiSurfaces } from '@/lib/ui-surfaces';
 import ProductListRow from '@/components/ProductListRow';
 
@@ -25,9 +23,9 @@ type ProductListGroupProps = {
 
 export default function ProductListGroup({
   title,
+  eyebrow,
   products,
   activeApplication,
-  imageSubcategoryOverride,
   density = 'default',
   showHeader = true,
   onAddToCart,
@@ -38,42 +36,21 @@ export default function ProductListGroup({
 }: ProductListGroupProps) {
   if (products.length === 0) return null;
 
-  const sample = products[0];
-  const imageUrl = getProductImageUrl({
-    imageUrl: undefined,
-    category: sample.category,
-    subcategory: imageSubcategoryOverride ?? sample.subcategory,
-  });
-  const imageAlt = getProductImageAlt({
-    name: title,
-    category: sample.category,
-    subcategory: imageSubcategoryOverride ?? sample.subcategory,
-  });
   const compactPromotionList = density === 'promotion';
 
   return (
-    <section className={`overflow-hidden rounded-[var(--brand-border-radius-lg)] ${compactPromotionList ? `border ${uiSurfaces.border} ${uiSurfaces.bgContainer}` : uiSurfaces.panelStrong}`}>
+    <section className={`overflow-hidden rounded-xl ${compactPromotionList ? `border ${uiSurfaces.border} ${uiSurfaces.bgContainer}` : uiSurfaces.panelStrong}`}>
       {showHeader ? (
-        <header>
-          {!compactPromotionList ? (
-            <div className="relative h-40 overflow-hidden sm:h-48">
-              {imageUrl ? (
-                <Image
-                  src={imageUrl}
-                  alt={imageAlt}
-                  fill
-                  sizes="(max-width: 1280px) 100vw, 1280px"
-                  className="object-cover object-center"
-                />
-              ) : (
-                <div className="absolute inset-0 bg-gradient-to-br from-brand-100 to-brand-50" />
-              )}
-            </div>
-          ) : null}
-          <div className={`border-b ${uiSurfaces.border} bg-[var(--surface-input)] ${compactPromotionList ? 'px-4 py-3 sm:px-5 lg:px-5 lg:py-2.5' : 'px-5 py-4 sm:px-6'} backdrop-blur-sm`}>
-            <div className="min-w-0">
-              <h3 className={`${compactPromotionList ? 'text-[length:var(--type-card-title)] lg:text-[length:var(--type-body)]' : 'text-[length:var(--type-card-title)] sm:text-[length:var(--type-section-mobile)]'} font-medium tracking-tight ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}>{title}</h3>
-            </div>
+        <header className={`flex flex-wrap items-baseline justify-between gap-2 border-b ${uiSurfaces.border} bg-[var(--brand-color-bg-subtle)] ${compactPromotionList ? 'px-4 py-2.5 sm:px-5' : 'px-5 py-3 sm:px-6'}`}>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            {eyebrow ? (
+              <span className={`text-[length:var(--type-card-meta)] font-medium ${uiSurfaces.textInteractive}`}>
+                {eyebrow}
+              </span>
+            ) : null}
+            <h3 className={`text-[length:var(--type-card-title)] font-medium tracking-tight ${uiSurfaces.headingBalance} ${uiSurfaces.titleText}`}>
+              {title}
+            </h3>
           </div>
         </header>
       ) : null}
