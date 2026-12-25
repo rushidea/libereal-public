@@ -86,9 +86,6 @@ export function POST(
             alreadyStored = true;
           }
         }
-        if (!alreadyStored) {
-          saveEncryptedInvoiceFile({ sha256: invoice.sha256, ext: body.ext, buffer });
-        }
       } catch (error) {
         if (error instanceof InvoiceStorageError) {
           throw new BrainV2Error(error.status, error.code);
@@ -96,14 +93,22 @@ export function POST(
         throw error;
       }
 
-      const existingNotif = await tx.notification.findFirst({
+      const orderNotifs = await tx.notification.findMany({
         where: {
           role: 'customer',
           type: 'invoice_issued',
           linkUrl: `/account/orders/${body.orderId}`,
-          content: { contains: invoice.number },
         },
-        select: { id: true },
+        select: { id: true, metadata: true },
+      });
+      const existingNotif = orderNotifs.some(row => {
+        if (!row.metadata) return false;
+        try {
+          const parsed = JSON.parse(row.metadata) as { invoiceId?: unknown };
+          return parsed.invoiceId === invoice.id;
+        } catch {
+          return false;
+        }
       });
       if (!existingNotif) {
         const orderRow = await tx.order.findUniqueOrThrow({
@@ -124,8 +129,17 @@ export function POST(
         });
       }
 
+      const existingAudit = await tx.auditLog.findFirst({
+        where: {
+          action: 'harness.brain.v2.invoice_uploaded',
+          targetType: 'FinanceInvoice',
+          targetId: invoice.id,
+        },
+        select: { id: true },
+      });
+
       identity.assertCurrent();
-      if (!alreadyStored) {
+      if (!existingAudit) {
         await writeAuditLog({
           actorId: actor.id,
           actorEmail: actor.email,
@@ -136,6 +150,17 @@ export function POST(
           after: { orderId: body.orderId, invoiceId: invoice.id, ext: body.ext, sha256: invoice.sha256, sizeBytes: buffer.length },
           metadata: { actorType: 'harness_machine', machineIdentityId: identity.client.clientId, region: identity.region },
         }, tx);
+      }
+
+      if (!alreadyStored) {
+        try {
+          saveEncryptedInvoiceFile({ sha256: invoice.sha256, ext: body.ext, buffer });
+        } catch (error) {
+          if (error instanceof InvoiceStorageError) {
+            throw new BrainV2Error(error.status, error.code);
+          }
+          throw error;
+        }
       }
 
       return {

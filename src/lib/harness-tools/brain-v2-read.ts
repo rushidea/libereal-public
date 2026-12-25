@@ -891,7 +891,12 @@ export function readBrainV2Order(id: string, page: Page) {
     const customerInvoicedCents = financeView.invoicePlans
       .filter(p => p.side === 'customer')
       .reduce((sum, p) => sum + p.usedCents, 0);
-    const customerRemainingInvoiceableCents = Math.max(0, financeView.principalCents - customerInvoicedCents);
+    const singleZeroPrincipalScope = financeView.customerInvoiceScopes.length === 1 && financeView.principalCents === 0
+      ? financeView.customerInvoiceScopes[0]
+      : null;
+    const customerRemainingInvoiceableCents = singleZeroPrincipalScope
+      ? Math.max(0, singleZeroPrincipalScope.roomCents ?? 0)
+      : Math.max(0, financeView.principalCents - customerInvoicedCents);
     const financePurchases = financeView.purchases.map(po => ({
       id: po.id,
       status: po.agreedCents === null ? 'review' : po.pendingInvoiceCents === 0 && po.reconciled ? 'reconciled' : 'open',

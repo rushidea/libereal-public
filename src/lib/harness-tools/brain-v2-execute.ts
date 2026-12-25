@@ -370,6 +370,7 @@ const receiptData = z.strictObject({
   quoteId: brainV2Id.optional(), quoteVersion: z.number().int().positive().optional(),
   orderId: brainV2Id.optional(), purchaseOrderId: brainV2Id.optional(), orderItemId: brainV2Id.optional(),
   parcelId: brainV2Id.optional(), shipmentId: brainV2Id.optional(),
+  forwardedShipmentId: brainV2Id.optional(), stockShipmentId: brainV2Id.optional(),
   activityId: brainV2Id.optional(), contactId: brainV2Id.optional(), userId: brainV2Id.optional(),
   postingId: brainV2Id.optional(), invoiceId: brainV2Id.optional(), caseId: brainV2Id.optional(),
   adjustmentId: brainV2Id.optional(),
@@ -1290,7 +1291,7 @@ async function recordFulfillmentDispatch(
   const [order, workspace, parcels] = await Promise.all([
     tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, status: true, archivedAt: true } }),
     purchaseWorkspace(tx, input.orderId),
-    tx.fulfillmentParcel.findMany({ where: { orderId: input.orderId }, select: { id: true } }),
+    tx.fulfillmentParcel.findMany({ where: { orderId: input.orderId }, orderBy: { id: 'asc' }, select: { id: true } }),
   ]);
   if (!order) throw new BrainV2Error(404, 'ORDER_NOT_FOUND');
   if (order.archivedAt || !['confirmed', 'partially_shipped'].includes(order.status)) {
@@ -1333,7 +1334,11 @@ async function recordFulfillmentDispatch(
   const preview = await previewDispatchParcel(tx, input.orderId, dispatchPayload, actor);
   const parcel = await dispatchParcel(tx, input.orderId, dispatchPayload, actor, preview.actionHash);
   const refreshedOrder = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { status: true } });
-  const refreshedParcels = await tx.fulfillmentParcel.findMany({ where: { orderId: input.orderId }, select: { id: true } });
+  const refreshedParcels = await tx.fulfillmentParcel.findMany({
+    where: { orderId: input.orderId },
+    orderBy: { id: 'asc' },
+    select: { id: true },
+  });
   const newVersion = pricingContentHash({
     subject: 'fulfillment_dispatch',
     orderStatus: refreshedOrder.status,

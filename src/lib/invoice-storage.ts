@@ -8,8 +8,10 @@ export type InvoiceFileExt = (typeof INVOICE_FILE_EXTENSIONS)[number];
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
 const PDF_MAGIC = Buffer.from('%PDF-', 'ascii');
+const PDF_EOF_MARKER = Buffer.from('%%EOF', 'ascii');
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
-const ZIP_EOCD_MAGIC = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+const ZIP_CD_SIG = 0x02014b50;
+const ZIP_EOCD_SIG = 0x06054b50;
 const DANGEROUS_PDF_RE = /\/(?:JavaScript|Launch)(?![A-Za-z0-9])|\/JS(?=\s|\[|<|\()/i;
 
 export class InvoiceStorageError extends Error {
@@ -53,6 +55,9 @@ export function validateInvoiceFileBuffer(buffer: Buffer, ext: InvoiceFileExt): 
     if (buffer.length < PDF_MAGIC.length || !buffer.subarray(0, PDF_MAGIC.length).equals(PDF_MAGIC)) {
       throw new InvoiceStorageError('INVALID_PDF_MAGIC', '上传文件不是有效的 PDF 文件', 400);
     }
+    if (buffer.lastIndexOf(PDF_EOF_MARKER) < PDF_MAGIC.length) {
+      throw new InvoiceStorageError('INVALID_PDF_STRUCTURE', '上传 PDF 文件缺少有效尾部结束标记', 400);
+    }
     if (DANGEROUS_PDF_RE.test(buffer.toString('latin1'))) {
       throw new InvoiceStorageError('DANGEROUS_PDF_CONTENT', 'PDF 包含被禁止的脚本或启动动作', 400);
     }
@@ -62,8 +67,54 @@ export function validateInvoiceFileBuffer(buffer: Buffer, ext: InvoiceFileExt): 
     if (buffer.length < ZIP_MAGIC.length || !buffer.subarray(0, ZIP_MAGIC.length).equals(ZIP_MAGIC)) {
       throw new InvoiceStorageError('INVALID_OFD_MAGIC', '上传文件不是有效的 OFD 文件', 400);
     }
-    const eocdOffset = buffer.lastIndexOf(ZIP_EOCD_MAGIC);
-    if (eocdOffset < 0 || !/ofd\.xml/i.test(buffer.toString('latin1'))) {
+    let eocdOffset = -1;
+    const minEocdOffset = Math.max(0, buffer.length - (22 + 65535));
+    for (let pos = buffer.length - 22; pos >= minEocdOffset; pos--) {
+      if (buffer.readUInt32LE(pos) === ZIP_EOCD_SIG) {
+        const commentLen = buffer.readUInt16LE(pos + 20);
+        if (pos + 22 + commentLen === buffer.length) {
+          eocdOffset = pos;
+          break;
+        }
+      }
+    }
+    if (eocdOffset < 0) {
+      throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', '上传文件缺少有效的 OFD 文档结构', 400);
+    }
+    const totalEntries = buffer.readUInt16LE(eocdOffset + 10);
+    const cdSize = buffer.readUInt32LE(eocdOffset + 12);
+    const cdOffset = buffer.readUInt32LE(eocdOffset + 16);
+    const cdEnd = cdOffset + cdSize;
+    if (totalEntries === 0 || cdSize < 46 || cdEnd > eocdOffset) {
+      throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', '上传文件缺少有效的 OFD 目录索引', 400);
+    }
+    let cursor = cdOffset;
+    let parsedEntries = 0;
+    let hasOfdRoot = false;
+    while (parsedEntries < totalEntries && cursor + 46 <= cdEnd) {
+      if (buffer.readUInt32LE(cursor) !== ZIP_CD_SIG) {
+        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 压缩目录结构损坏', 400);
+      }
+      const flags = buffer.readUInt16LE(cursor + 8);
+      const nameLen = buffer.readUInt16LE(cursor + 28);
+      const extraLen = buffer.readUInt16LE(cursor + 30);
+      const commentLen = buffer.readUInt16LE(cursor + 32);
+      const nextCursor = cursor + 46 + nameLen + extraLen + commentLen;
+      if (nextCursor > cdEnd) {
+        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 压缩目录项越界', 400);
+      }
+      const encoding = (flags & 0x0800) !== 0 ? 'utf8' : 'latin1';
+      const entryName = buffer.subarray(cursor + 46, cursor + 46 + nameLen).toString(encoding);
+      if (entryName.includes('\\') || entryName.startsWith('/') || entryName.split('/').includes('..')) {
+        throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', 'OFD 包含非法文件路径', 400);
+      }
+      if (/(?:^|\/)ofd\.xml$/i.test(entryName)) {
+        hasOfdRoot = true;
+      }
+      parsedEntries += 1;
+      cursor = nextCursor;
+    }
+    if (!hasOfdRoot || parsedEntries !== totalEntries || cursor !== cdEnd) {
       throw new InvoiceStorageError('INVALID_OFD_STRUCTURE', '上传文件缺少有效的 OFD 文档结构', 400);
     }
     return;

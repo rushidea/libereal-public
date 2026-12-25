@@ -5,6 +5,7 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sha256Hex } from '@/lib/harness-tools/auth';
+import { saveEncryptedInvoiceFile } from '@/lib/invoice-storage';
 import { prisma } from '@/lib/prisma';
 import { closeTestDb, getTestDb } from './db-helpers';
 import { clearV2Database, configureV2, fixture, seedV2Order, seedV2Records, seedWrittenV2Offer, v2Request } from './harness-brain-v2-fixture';
@@ -596,6 +597,27 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(paidResult.data.paidCents).toBe(5000);
     expect(paidResult.data.totalCents).toBe(5000);
 
+    // Idempotent replay of purchase.confirm_and_pay returns cached receipt without creating duplicate PO or payment
+    const paidReplay = await tier3WithYubiKey({
+      action: 'purchase.confirm_and_pay',
+      orderId: fixture.orderId,
+      purchaseOrderId: draftPoId,
+      payment: {
+        amountCents: 5000,
+        payee: fixture.company,
+        bankTrace: 'TRACE-REAL-COAPPROVED',
+        occurredAt: realBankOccurredAt,
+        reference: 'PAY-COAPPROVED-001',
+        referenceSha256: sha256Hex('pay-coapproved-001'),
+        accountTail4: '9088',
+      },
+      idempotencyKey: 'confirm-pay-real',
+      expectedVersion: draftPo.version,
+    }, 200);
+    expect(paidReplay.data.idempotentReplay).toBe(true);
+    expect(paidReplay.data.purchaseOrderId).toBe(draftPoId);
+    expect(await prisma.purchaseOrder.count({ where: { orderId: fixture.orderId } })).toBe(1);
+
     // Separate inquiry + quote + order test for standalone `purchase.approve` + `purchase.record_payment`
     const inquiry2Id = 'INQ-SYNTHV2-2';
     const inquiry2ItemId = 'synthetic-inquiry-line-v2-2';
@@ -1060,19 +1082,34 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       expectedVersion: (await readV2Order(stockOrderId)).data.expectedVersion,
     }, 200);
     const stockAccepted = await readV2Order(stockOrderId);
+    const stockOccurredAt = new Date().toISOString();
     const stockDispatch = await execV2({
       action: 'fulfillment.dispatch_from_warehouse',
       orderId: stockOrderId,
       stockLines: [{ orderItemId: stockItemId, quantity: 2, batchId: batch.id }],
       carrier: 'JD Logistics',
       trackingNumber: 'JD-STOCK-3A-01',
-      occurredAt: new Date().toISOString(),
+      occurredAt: stockOccurredAt,
       reference: 'OUTBOUND-STOCK-3A',
       sha256: sha256Hex('outbound-stock-3a'),
       idempotencyKey: 'wh-dispatch-stock-3a',
       expectedVersion: stockAccepted.data.fulfillmentWarehouseVersion,
     }, 200);
     expect(stockDispatch.data.status).toBe('dispatched');
+    const stockReplay = await execV2({
+      action: 'fulfillment.dispatch_from_warehouse',
+      orderId: stockOrderId,
+      stockLines: [{ orderItemId: stockItemId, quantity: 2, batchId: batch.id }],
+      carrier: 'JD Logistics',
+      trackingNumber: 'JD-STOCK-3A-01',
+      occurredAt: stockOccurredAt,
+      reference: 'OUTBOUND-STOCK-3A',
+      sha256: sha256Hex('outbound-stock-3a'),
+      idempotencyKey: 'wh-dispatch-stock-3a',
+      expectedVersion: stockAccepted.data.fulfillmentWarehouseVersion,
+    }, 200);
+    expect(stockReplay.data.idempotentReplay).toBe(true);
+    expect(stockReplay.data.stockShipmentId).toBe(stockDispatch.data.stockShipmentId);
     const stockOrderAfter = await prisma.order.findUniqueOrThrow({ where: { id: stockOrderId }, include: { orderItems: true } });
     expect(stockOrderAfter.status).toBe('shipped');
     expect(stockOrderAfter.orderItems[0]?.shippedQty).toBe(2);
@@ -1218,7 +1255,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       await uploadInvoicePOST(
         v2Request(`invoices/${invoiceId}/upload`, {
           credential: 'execute',
-          body: { orderId: fixture.orderId, ext: 'pdf', contentBase64: Buffer.from('%PDF-1.4\ndiff\n', 'utf8').toString('base64') },
+          body: { orderId: fixture.orderId, ext: 'pdf', contentBase64: Buffer.from('%PDF-1.4\ndiff\n%%EOF\n', 'utf8').toString('base64') },
         }),
         { params: Promise.resolve({ invoiceId }) },
       ),
@@ -1863,6 +1900,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
 
     const beforeMixOut = await readV2Order(mixedOrderId);
     const mixReceipt = beforeMixOut.data.fulfillment.receipts.rows[0];
+    const mixedOccurredAt = new Date().toISOString();
     const mixedOut = await execV2({
       action: 'fulfillment.dispatch_from_warehouse',
       orderId: mixedOrderId,
@@ -1870,7 +1908,7 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       stockLines: [{ orderItemId: mixedStockItemId, quantity: 1, batchId: batch.id }],
       carrier: 'SF Express',
       trackingNumber: 'SF-MIX-OUT-01',
-      occurredAt: new Date().toISOString(),
+      occurredAt: mixedOccurredAt,
       reference: 'OUT-MIX-01',
       sha256: sha256Hex('out-mix-01'),
       idempotencyKey: 'out-mix-01',
@@ -1879,6 +1917,24 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
     expect(mixedOut.data.forwardedShipmentId).toBeTruthy();
     expect(mixedOut.data.stockShipmentId).toBeTruthy();
     expect(mixedOut.data.forwardedShipmentId).not.toBe(mixedOut.data.stockShipmentId);
+
+    // Replay of mixed forwarded + stock dispatch succeeds via strict receiptData schema
+    const mixedReplay = await execV2({
+      action: 'fulfillment.dispatch_from_warehouse',
+      orderId: mixedOrderId,
+      forwardedLines: [{ purchaseOrderId: mixPoId, orderItemId: mixedFwdItemId, sourceReceiptId: mixReceipt.id, quantity: 1 }],
+      stockLines: [{ orderItemId: mixedStockItemId, quantity: 1, batchId: batch.id }],
+      carrier: 'SF Express',
+      trackingNumber: 'SF-MIX-OUT-01',
+      occurredAt: mixedOccurredAt,
+      reference: 'OUT-MIX-01',
+      sha256: sha256Hex('out-mix-01'),
+      idempotencyKey: 'out-mix-01',
+      expectedVersion: beforeMixOut.data.fulfillmentWarehouseVersion,
+    }, 200);
+    expect(mixedReplay.data.idempotentReplay).toBe(true);
+    expect(mixedReplay.data.forwardedShipmentId).toBe(mixedOut.data.forwardedShipmentId);
+    expect(mixedReplay.data.stockShipmentId).toBe(mixedOut.data.stockShipmentId);
     expect(await prisma.notification.count({
       where: { type: 'shipping_notification', linkUrl: `/account/orders/${mixedOrderId}` },
     })).toBe(1);
@@ -1967,5 +2023,199 @@ describe('Harness Stage 1B-4A: Tier-3 YubiKey, Finance, Warehouse & After-Sale',
       expectedVersion: readMixCase.expectedVersion,
     }, 409);
     expect(mismatchedRefund.code).toBe('BRAIN_V2_PURCHASE_REVIEW_REQUIRED');
+  });
+
+  it('covers Round 2 regressions: upload DB/audit recovery, exact invoiceId notification dedupe, strict PDF/OFD validation, and multi-parcel dispatch versioning', async () => {
+    const { orderAfterAccept } = await setupQuotedAndAcceptedOrder();
+    await tier3WithYubiKey({
+      action: 'finance.record_cash_posting',
+      orderId: fixture.orderId,
+      amountCents: 20000,
+      payerName: fixture.institution,
+      bankTrace: 'TRACE-R2-REGR',
+      occurredAt: new Date().toISOString(),
+      reference: 'BANK-R2-REGR',
+      sha256: sha256Hex('bank-r2-regr'),
+      idempotencyKey: 'cash-r2-regr',
+      expectedVersion: orderAfterAccept.data.financeExpectedVersion,
+    }, 200);
+
+    // 1) Two customer invoices where number "1001" is a prefix of "10010" both get distinct notifications,
+    //    and pre-saved encrypted file recovery writes missing AuditLog & Notification on retry.
+    const pdf1 = Buffer.from('%PDF-1.7\n% inv 10010\n%%EOF\n', 'utf8');
+    const sha1 = createHash('sha256').update(pdf1).digest('hex');
+    const inv10Res = await tier3WithYubiKey({
+      action: 'finance.record_customer_invoice',
+      orderId: fixture.orderId,
+      number: '10010',
+      issuer: 'Libereal Bio',
+      recipient: fixture.institution,
+      grossCents: 10000,
+      amountCents: 10000,
+      issuedAt: new Date().toISOString(),
+      reference: 'INV-R2-10010',
+      sha256: sha1,
+      idempotencyKey: 'inv-r2-10010',
+      expectedVersion: (await readV2Order()).data.financeExpectedVersion,
+    }, 200);
+    const inv10Id = inv10Res.data.invoiceId as string;
+
+    // Truncated PDF without %%EOF is rejected 400
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'pdf', contentBase64: Buffer.from('%PDF-1.7\n1 0 obj', 'utf8').toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      400,
+    );
+
+    // Fake ZIP mentioning "ofd.xml" only inside data bytes (valid EOCD + central directory lists "dum.txt") is rejected 400
+    const spoofedOfd = Buffer.from(
+      makeMinimalValidOfdBuffer('spoofed-body:ofd.xml').toString('latin1').replaceAll('OFD.xml', 'dum.txt'),
+      'latin1',
+    );
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'ofd', contentBase64: spoofedOfd.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      400,
+    );
+
+    // Upload inv 10010 cleanly -> 1 notification + 1 audit log
+    await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv10Id}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'pdf', contentBase64: pdf1.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: inv10Id }) },
+      ),
+      200,
+    );
+    expect(await prisma.notification.count({ where: { type: 'invoice_issued' } })).toBe(1);
+
+    // Second invoice "1001" (substring of "10010") with file pre-written on disk (simulating DB rollback recovery)
+    const pdf2 = Buffer.from('%PDF-1.7\n% inv 1001\n%%EOF\n', 'utf8');
+    const sha2 = createHash('sha256').update(pdf2).digest('hex');
+    const inv2Res = await tier3WithYubiKey({
+      action: 'finance.record_customer_invoice',
+      orderId: fixture.orderId,
+      number: '1001',
+      issuer: 'Libereal Bio',
+      recipient: fixture.institution,
+      grossCents: 10000,
+      amountCents: 10000,
+      issuedAt: new Date().toISOString(),
+      reference: 'INV-R2-1001',
+      sha256: sha2,
+      idempotencyKey: 'inv-r2-1001',
+      expectedVersion: (await readV2Order()).data.financeExpectedVersion,
+    }, 200);
+    const inv2Id = inv2Res.data.invoiceId as string;
+
+    saveEncryptedInvoiceFile({ sha256: sha2, ext: 'pdf', buffer: pdf2 });
+    const recoveredUpload = await parseJson(
+      await uploadInvoicePOST(
+        v2Request(`invoices/${inv2Id}/upload`, {
+          credential: 'execute',
+          body: { orderId: fixture.orderId, ext: 'pdf', contentBase64: pdf2.toString('base64') },
+        }),
+        { params: Promise.resolve({ invoiceId: inv2Id }) },
+      ),
+      200,
+    );
+    expect(recoveredUpload.data.alreadyStored).toBe(true);
+    expect(await prisma.notification.count({ where: { type: 'invoice_issued' } })).toBe(2);
+    expect(await prisma.auditLog.count({
+      where: { action: 'harness.brain.v2.invoice_uploaded', targetId: inv2Id },
+    })).toBe(1);
+
+    // 2) Multi-parcel fulfillment.record_dispatch version stability (two split parcels on the same PO)
+    const suppliers = await parseJson(await readSuppliersGET(v2Request('read/suppliers?brandId=' + fixture.brandId)), 200);
+    const supplier = suppliers.data.contacts.rows.find((s: { id: string }) => s.id === fixture.contactId);
+    const poTerms = {
+      payee: fixture.company,
+      paymentTerms: 'Prepay before dispatch',
+      freightTerms: 'Included',
+      settlementReference: 'SYNTH-SETTLEMENT-MP',
+      settlementSha256: sha256Hex('settlement-mp'),
+      coordinationReference: 'SYNTH-COORD-MP',
+      leadTimeAssessment: 'within_agreement',
+      deliveryRoute: 'supplier_to_libereal',
+    };
+    const createdPo = await execV2({
+      action: 'purchase.create_order',
+      orderId: fixture.orderId,
+      orderItemId: fixture.orderItemId,
+      supplierContactId: fixture.contactId,
+      supplierExpectedVersion: supplier.expectedVersion,
+      channel: 'email',
+      terms: poTerms,
+      idempotencyKey: 'create-po-mp',
+      expectedVersion: (await readV2Order()).data.lines.rows[0].expectedVersion,
+    }, 200);
+    const poId = createdPo.data.purchaseOrderId as string;
+    await tier3WithYubiKey({
+      action: 'purchase.confirm_and_pay',
+      orderId: fixture.orderId,
+      purchaseOrderId: poId,
+      payment: {
+        amountCents: 5000,
+        payee: fixture.company,
+        bankTrace: 'TRACE-MP-PAY',
+        occurredAt: new Date().toISOString(),
+        reference: 'PAY-MP',
+        referenceSha256: sha256Hex('pay-mp'),
+      },
+      idempotencyKey: 'pay-mp',
+      expectedVersion: (await readV2Order()).data.procurement.purchaseOrders.rows[0].version,
+    }, 200);
+    await execV2({
+      action: 'purchase.register_order',
+      orderId: fixture.orderId,
+      purchaseOrderId: poId,
+      reference: 'REG-MP',
+      referenceSha256: sha256Hex('reg-mp'),
+      occurredAt: new Date().toISOString(),
+      idempotencyKey: 'reg-mp',
+      expectedVersion: (await readV2Order()).data.procurement.purchaseOrders.rows[0].version,
+    }, 200);
+    const disp1Ver = (await readV2Order()).data.availableActions.find((a: { action: string }) => a.action === 'fulfillment.record_dispatch').expectedVersion;
+    await execV2({
+      action: 'fulfillment.record_dispatch',
+      orderId: fixture.orderId,
+      route: 'supplier_to_libereal',
+      lines: [{ purchaseOrderId: poId, orderItemId: fixture.orderItemId, quantity: 1 }],
+      carrier: 'SF Express',
+      trackingNumber: 'SF-MP-1',
+      occurredAt: new Date().toISOString(),
+      reference: 'WB-MP-1',
+      sha256: sha256Hex('wb-mp-1'),
+      idempotencyKey: 'wb-mp-1',
+      expectedVersion: disp1Ver,
+    }, 200);
+    const disp2Ver = (await readV2Order()).data.availableActions.find((a: { action: string }) => a.action === 'fulfillment.record_dispatch').expectedVersion;
+    const disp2 = await execV2({
+      action: 'fulfillment.record_dispatch',
+      orderId: fixture.orderId,
+      route: 'supplier_to_libereal',
+      lines: [{ purchaseOrderId: poId, orderItemId: fixture.orderItemId, quantity: 1 }],
+      carrier: 'SF Express',
+      trackingNumber: 'SF-MP-2',
+      occurredAt: new Date().toISOString(),
+      reference: 'WB-MP-2',
+      sha256: sha256Hex('wb-mp-2'),
+      idempotencyKey: 'wb-mp-2',
+      expectedVersion: disp2Ver,
+    }, 200);
+    expect(disp2.data.status).toBe('dispatched');
+    expect((await readV2Order()).data.fulfillment.parcels.rows).toHaveLength(2);
   });
 });
