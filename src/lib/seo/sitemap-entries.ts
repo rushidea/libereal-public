@@ -1,5 +1,7 @@
+import { Prisma } from '@prisma/client';
 import { protocolSummaries } from '@/data/protocols-summary';
 import { bufferSummaries } from '@/data/buffers-summary';
+import { researchTrendTopics } from '@/data/research-trends-navigation';
 import { scenes } from '@/data/scenes';
 import { getAllWechatArticleMetas } from '@/lib/wechat-articles';
 import { prisma } from '@/lib/prisma';
@@ -14,39 +16,56 @@ import {
 } from '@/lib/seo/public-urls';
 import type { SitemapUrlEntry } from '@/lib/seo/sitemap-xml';
 
+export const SITEMAP_MIN_DESCRIPTION_LENGTH = 50;
+export const SITEMAP_MIN_APPLICATIONS_LENGTH = 10;
+export const SITEMAP_MIN_TARGET_LENGTH = 2;
+
+const SITEMAP_QUALITY_PRODUCT_WHERE_SQL = Prisma.sql`
+  WHERE p.hazardous = 0
+    AND p.isListed = 1
+    AND p.loginOnly = 0
+    AND p.deletedAt IS NULL
+    AND p.catalogNumber != ''
+    AND p.brand != ''
+    AND p.name != ''
+    AND (
+      (p.imageUrl IS NOT NULL AND trim(p.imageUrl) != '')
+      OR EXISTS (SELECT 1 FROM ProductImage pi WHERE pi.productId = p.id)
+    )
+    AND (
+      length(trim(coalesce(p.description, ''))) >= ${SITEMAP_MIN_DESCRIPTION_LENGTH}
+      OR length(trim(coalesce(p.applications, ''))) >= ${SITEMAP_MIN_APPLICATIONS_LENGTH}
+      OR length(trim(coalesce(p.target, ''))) >= ${SITEMAP_MIN_TARGET_LENGTH}
+    )
+`;
+
+function parseSitemapTimestamp(raw: string | number | Date | null | undefined): Date | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  const parsed = raw instanceof Date ? raw : new Date(typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw);
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
+
 async function countDistinctProductSitemapKeys(): Promise<number> {
   const rows = await prisma.$queryRaw<Array<{ n: bigint | number }>>`
     SELECT COUNT(*) AS n FROM (
       SELECT 1
-      FROM Product
-      WHERE hazardous = 0
-        AND isListed = 1
-        AND loginOnly = 0
-        AND deletedAt IS NULL
-        AND catalogNumber != ''
-        AND brand != ''
-        AND name != ''
-      GROUP BY brand, catalogNumber
+      FROM Product p
+      ${SITEMAP_QUALITY_PRODUCT_WHERE_SQL}
+      GROUP BY p.brand, p.catalogNumber
     )
   `;
   return Number(rows[0]?.n ?? 0);
 }
 
 async function listProductShardLastModified(): Promise<Array<{ shard: string; lastModified?: Date }>> {
-  const rows = await prisma.$queryRaw<Array<{ shardIndex: bigint | number; lastMod: string | Date | null }>>`
+  const rows = await prisma.$queryRaw<Array<{ shardIndex: bigint | number; lastMod: string | number | Date | null }>>`
     WITH distinct_products AS (
       SELECT
-        MAX(updatedAt) AS updatedAt,
-        ROW_NUMBER() OVER (ORDER BY brand ASC, catalogNumber ASC) - 1 AS rn
-      FROM Product
-      WHERE hazardous = 0
-        AND isListed = 1
-        AND loginOnly = 0
-        AND deletedAt IS NULL
-        AND catalogNumber != ''
-        AND brand != ''
-        AND name != ''
-      GROUP BY brand, catalogNumber
+        MAX(p.updatedAt) AS updatedAt,
+        ROW_NUMBER() OVER (ORDER BY p.brand ASC, p.catalogNumber ASC) - 1 AS rn
+      FROM Product p
+      ${SITEMAP_QUALITY_PRODUCT_WHERE_SQL}
+      GROUP BY p.brand, p.catalogNumber
     )
     SELECT
       CAST(rn / ${SITEMAP_URL_LIMIT} AS INTEGER) AS shardIndex,
@@ -60,14 +79,10 @@ async function listProductShardLastModified(): Promise<Array<{ shard: string; la
     return [{ shard: 'products-0.xml' }];
   }
 
-  return rows.map((row) => {
-    const parsed = row.lastMod ? new Date(row.lastMod) : undefined;
-    const lastModified = parsed && !Number.isNaN(parsed.getTime()) ? parsed : undefined;
-    return {
-      shard: `products-${Number(row.shardIndex)}.xml`,
-      lastModified,
-    };
-  });
+  return rows.map((row) => ({
+    shard: `products-${Number(row.shardIndex)}.xml`,
+    lastModified: parseSitemapTimestamp(row.lastMod),
+  }));
 }
 
 function getLatestPagesLastModified(): Date | undefined {
@@ -163,18 +178,31 @@ export async function buildPagesSitemapEntries(): Promise<SitemapUrlEntry[]> {
     entries.push({ loc: canonicalSiteUrl(`/protocols/buffers/${buffer.id}`) });
   }
 
+  const seenLocs = new Set(entries.map((entry) => entry.loc));
+  for (const topic of researchTrendTopics) {
+    if (topic.status !== 'published') continue;
+    const loc = canonicalSiteUrl(topic.href);
+    if (seenLocs.has(loc)) continue;
+    seenLocs.add(loc);
+    entries.push({ loc });
+  }
+
   return entries.filter((entry) => isCanonicalSitemapUrl(entry.loc));
 }
 
 export async function buildProductSitemapEntries(shardIndex: number): Promise<SitemapUrlEntry[]> {
-  const rows = await prisma.product.groupBy({
-    by: ['brand', 'catalogNumber'],
-    where: STOREFRONT_SITEMAP_PRODUCT_WHERE,
-    _max: { updatedAt: true },
-    orderBy: [{ brand: 'asc' }, { catalogNumber: 'asc' }],
-    skip: shardIndex * SITEMAP_URL_LIMIT,
-    take: SITEMAP_URL_LIMIT,
-  });
+  const offset = shardIndex * SITEMAP_URL_LIMIT;
+  const rows = await prisma.$queryRaw<Array<{ brand: string; catalogNumber: string; updatedAt: string | number | Date | null }>>`
+    SELECT
+      p.brand AS brand,
+      p.catalogNumber AS catalogNumber,
+      MAX(p.updatedAt) AS updatedAt
+    FROM Product p
+    ${SITEMAP_QUALITY_PRODUCT_WHERE_SQL}
+    GROUP BY p.brand, p.catalogNumber
+    ORDER BY p.brand ASC, p.catalogNumber ASC
+    LIMIT ${SITEMAP_URL_LIMIT} OFFSET ${offset}
+  `;
 
   const seen = new Set<string>();
   const entries: SitemapUrlEntry[] = [];
@@ -182,7 +210,7 @@ export async function buildProductSitemapEntries(shardIndex: number): Promise<Si
     const loc = productCanonicalUrl(row.catalogNumber, row.brand);
     if (seen.has(loc)) continue;
     seen.add(loc);
-    entries.push({ loc, lastModified: row._max.updatedAt ?? undefined });
+    entries.push({ loc, lastModified: parseSitemapTimestamp(row.updatedAt) });
   }
   return entries;
 }

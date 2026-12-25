@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
+import { permanentRedirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { ProductGridSkeleton, Skeleton } from '@/components/Skeleton';
 import ProductsHomeClient from '@/app/products/ProductsHomeClient';
@@ -41,7 +41,7 @@ export default async function ProductsPage({ searchParams }: ProductsPageProps) 
   const queryString = buildQueryString(params);
 
   if (queryString) {
-    redirect(`/products/catalog?${queryString}`);
+    permanentRedirect(`/products/catalog?${queryString}`);
   }
 
   return (

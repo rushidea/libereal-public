@@ -76,6 +76,7 @@ export const STATIC_SITEMAP_PATHS = [
   '/faq',
   '/discoveries',
   '/discoveries/articles',
+  '/research/trends',
   '/protocols',
   '/about',
   '/open-platform',
